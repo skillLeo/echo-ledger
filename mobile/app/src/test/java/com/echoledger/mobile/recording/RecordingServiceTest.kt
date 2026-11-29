@@ -799,4 +799,117 @@ class RecordingServiceTest : AppTest() {
         assertEquals("record_now", first)
         assertTrue(xml.contains("com.echoledger.mobile.tile.TileTrampolineActivity"))
     }
+
+    /** WhatsApp's ongoing call notification as the notification listener sees it (answered at [atMs]). */
+    private fun whatsAppCall(atMs: Long): android.service.notification.StatusBarNotification {
+        val call = android.app.Notification.Builder(app, "calls")
+            .setCategory(android.app.Notification.CATEGORY_CALL)
+            .setUsesChronometer(true)
+            .setWhen(atMs)
+            .setContentText("Ongoing voice call")
+            .build()
+        @Suppress("DEPRECATION")
+        return android.service.notification.StatusBarNotification(
+            "com.whatsapp",
+            "com.whatsapp",
+            7,
+            null,
+            10_200,
+            0,
+            0,
+            call,
+            android.os.Process.myUserHandle(),
+            atMs
+        )
+    }
+
+    /**
+     * P-133: a game's voice chat puts the phone in MODE_IN_COMMUNICATION as a call does. Without the helper, only a call
+     * EchoLedger would record says "Call capture isn't ready", once per call; another app's voice chat says nothing.
+     */
+    @Test
+    fun `without the helper a game's voice chat says nothing, and a recorded app's call says capture isn't ready once`() {
+        shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        com.echoledger.mobile.core.CallNotices.clearForTest()
+        runBlocking { app.graph.settings.update { it.copy(autoRecordArmed = false) } }
+        val nm = app.getSystemService(android.app.NotificationManager::class.java)
+        val audio = app.getSystemService(android.media.AudioManager::class.java)
+        val listener = org.robolectric.Robolectric.buildService(com.echoledger.mobile.notify.CallerNameListener::class.java).create().get()
+        fun notReady() = shadowOf(nm).getNotification(com.echoledger.mobile.notify.Notifications.NOT_READY_ID)
+        fun watch() = repeat(3) { shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(6)) }
+        fun warnings() = CaptureLog.lines(app).count { it.contains("call seen without the helper") }
+        start(RecordingService.ACTION_ARM)
+        pumpUntil("armed") { settings().autoRecordArmed }
+
+        audio.mode = android.media.AudioManager.MODE_IN_COMMUNICATION
+        watch()
+        assertNull("a game in communication mode is not a call", notReady())
+
+        // WhatsApp's call notification names the call: it is one EchoLedger records, so it is said, once.
+        audio.mode = android.media.AudioManager.MODE_NORMAL
+        watch()
+        Thread.sleep(5)
+        val call = whatsAppCall(System.currentTimeMillis())
+        listener.onNotificationPosted(call)
+        audio.mode = android.media.AudioManager.MODE_IN_COMMUNICATION
+        watch()
+        assertEquals("Call capture isn't ready — tap to fix", notReady()?.extras?.getString(android.app.Notification.EXTRA_TITLE))
+        nm.cancel(com.echoledger.mobile.notify.Notifications.NOT_READY_ID)
+        watch()
+        assertNull("once per call", notReady())
+        assertEquals(1, warnings())
+
+        // The call ends (the mode is normal again; its notification's removal is not even seen), and a game's voice chat
+        // follows within the 3 minutes a notice is kept, with no new call notification: not that call.
+        Thread.sleep(5)
+        audio.mode = android.media.AudioManager.MODE_NORMAL
+        watch()
+        audio.mode = android.media.AudioManager.MODE_IN_COMMUNICATION
+        watch()
+        assertNull("the game after the call", notReady())
+        assertEquals(1, warnings())
+
+        // A call notification taken away (a call called off while it rang out) no longer names a call either.
+        audio.mode = android.media.AudioManager.MODE_NORMAL
+        watch()
+        Thread.sleep(5)
+        val calledOff = whatsAppCall(System.currentTimeMillis())
+        listener.onNotificationPosted(calledOff)
+        listener.onNotificationRemoved(calledOff)
+        audio.mode = android.media.AudioManager.MODE_IN_COMMUNICATION
+        watch()
+        assertNull("the game after a call notification went", notReady())
+        assertEquals(1, warnings())
+        audio.mode = android.media.AudioManager.MODE_NORMAL
+    }
+
+    /** The call notices live for the process: this test's calls never reach the next test. */
+    @org.junit.After
+    fun forgetCallNotices() {
+        com.echoledger.mobile.core.CallNotices.clearForTest()
+    }
+
+    @Test
+    fun `only a call EchoLedger would record is warned about without the helper`() {
+        val inComm = android.media.AudioManager.MODE_IN_COMMUNICATION
+        val inCall = android.media.AudioManager.MODE_IN_CALL
+        val on = com.echoledger.mobile.data.AppSettings(autoRecordArmed = true)
+        val sw = com.echoledger.mobile.core.SourceApp.WHATSAPP
+        assertEquals(sw, RecordingService.callToWarn(inComm, sw, on))
+        assertNull("no call notice: a game, or an app that can't be told", RecordingService.callToWarn(inComm, null, on))
+        assertNull(
+            "its auto-record switch is off",
+            RecordingService.callToWarn(inComm, sw, on.copy(autoRecordApps = mapOf("whatsapp" to false)))
+        )
+        assertNull(
+            "Don't record calls",
+            RecordingService.callToWarn(inComm, sw, on.copy(afterEachCall = com.echoledger.mobile.calls.CallChoice.OFF))
+        )
+        assertNull("Record phone calls is off", RecordingService.callToWarn(inCall, null, on))
+        assertEquals(
+            com.echoledger.mobile.core.SourceApp.PHONE_CALL,
+            RecordingService.callToWarn(inCall, null, on.copy(phoneCalls = "ask"))
+        )
+        assertNull(RecordingService.callToWarn(android.media.AudioManager.MODE_NORMAL, sw, on))
+    }
 }

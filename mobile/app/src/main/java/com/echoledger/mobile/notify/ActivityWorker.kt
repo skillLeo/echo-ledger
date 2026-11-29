@@ -45,7 +45,8 @@ class ActivityWorker(context: Context, params: WorkerParameters) : CoroutineWork
         }
         val texts = Activity.notificationText(shown)
         if (texts.size == 1 && shown.size > 1) {
-            Notifications.activity(applicationContext, "activity-summary", texts[0].first, texts[0].second, null)
+            val kind = summaryKind(shown.map { NotifyCategory.forActivity(it.kind) }) { Notifications.allows(applicationContext, it) }
+            Notifications.activity(applicationContext, "activity-summary", texts[0].first, texts[0].second, null, category = kind)
         } else {
             shown.zip(texts).forEach { (item, text) ->
                 Notifications.activity(
@@ -63,6 +64,15 @@ class ActivityWorker(context: Context, params: WorkerParameters) : CoroutineWork
 
     companion object {
         private const val NAME = "activity-poll"
+
+        /**
+         * The kind of the one line said for several items ([kinds], each let through): theirs when they share one, else
+         * Other, or the first one's when Other is not allowed ([allowed]), so the line is never held back as a whole.
+         */
+        internal fun summaryKind(kinds: List<NotifyCategory>, allowed: (NotifyCategory) -> Boolean): NotifyCategory {
+            val distinct = kinds.distinct()
+            return distinct.singleOrNull() ?: NotifyCategory.OTHER.takeIf(allowed) ?: distinct.first()
+        }
 
         fun seen(context: Context) = Activity.SeenStore(File(context.noBackupFilesDir, "activity_seen.json"))
 

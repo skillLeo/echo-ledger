@@ -12,7 +12,11 @@ package com.echoledger.mobile.core
 object CallNotices {
     enum class Kind { INCOMING, RINGING_OUT, ANSWERED }
 
-    data class Notice(val pkg: String, val kind: Kind, val atMs: Long, val answeredAtMs: Long? = null)
+    /**
+     * [key]: the call notification's own key ([android.service.notification.StatusBarNotification.getKey]), so a notice
+     * is known to stand only while its notification is showing ([removed]); null for one with no notification behind it.
+     */
+    data class Notice(val pkg: String, val kind: Kind, val atMs: Long, val answeredAtMs: Long? = null, val key: String? = null)
 
     /** Dialers whose call notifications stand for a SIM call. */
     val DIALERS = setOf("com.samsung.android.incallui", "com.samsung.android.dialer", "com.google.android.dialer", "com.android.incallui")
@@ -74,6 +78,9 @@ object CallNotices {
 
     private val recent = ArrayDeque<Notice>()
 
+    /** The keys of the call notifications still showing (P-133): one taken away is a call that ended. */
+    private val showing = mutableSetOf<String>()
+
     /** Called for every new notice while a call recording waits for its answer (set and cleared by the recorder). */
     @Volatile var onNotice: ((Notice) -> Unit)? = null
 
@@ -82,7 +89,15 @@ object CallNotices {
         recent.addLast(notice)
         while (recent.isNotEmpty() && notice.atMs - recent.first().atMs > KEEP_MS) recent.removeFirst()
         while (recent.size > 40) recent.removeFirst()
+        notice.key?.let { showing += it }
+        showing.retainAll(recent.mapNotNull { it.key }.toSet())
         onNotice?.invoke(notice)
+    }
+
+    /** A call notification went away ([key]): its notices no longer say a call is on ([callOn]). */
+    @Synchronized
+    fun removed(key: String) {
+        showing -= key
     }
 
     /** The newest notice from [pkg] (a dialer for [sim]) since [sinceMs]. */
@@ -90,12 +105,14 @@ object CallNotices {
     fun latest(pkg: String?, sim: Boolean, sinceMs: Long): Notice? = recent.lastOrNull { it.atMs >= sinceMs && matches(it, pkg, sim) }
 
     /**
-     * The newest notice since [sinceMs] that says an app call is on (answered, or ringing out), from whichever call app;
+     * The newest notice since [sinceMs] that says an app call is on (answered, or ringing out), from whichever call app,
+     * and whose notification is still showing (P-133: a call that ended a minute ago is not the voice chat of now);
      * null when there is none (a call is then not named after a guess).
      */
     @Synchronized
     fun callOn(sinceMs: Long): Notice? = recent.lastOrNull {
-        it.atMs >= sinceMs && it.kind != Kind.INCOMING && it.pkg !in DIALERS && it.pkg in CallTargets.KNOWN.keys
+        it.atMs >= sinceMs && it.kind != Kind.INCOMING && it.pkg !in DIALERS && it.pkg in CallTargets.KNOWN.keys &&
+            (it.key == null || it.key in showing)
     }
 
     /**
@@ -115,6 +132,7 @@ object CallNotices {
     @Synchronized
     internal fun clearForTest() {
         recent.clear()
+        showing.clear()
         onNotice = null
     }
 }

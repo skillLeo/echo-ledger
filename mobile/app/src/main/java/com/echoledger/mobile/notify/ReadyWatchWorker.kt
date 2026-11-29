@@ -68,7 +68,9 @@ class ReadyWatchWorker(context: Context, params: WorkerParameters) : CoroutineWo
                 ready.second,
                 id,
                 silent = notice != null,
-                category = NotifyCategory.TRANSCRIPTION
+                category = NotifyCategory.TRANSCRIPTION,
+                // Asked for on this recording ("Notify me when ready"): it comes through whatever the switch says.
+                asked = true
             )
             markNotified(applicationContext, id)
         }
