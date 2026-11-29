@@ -89,7 +89,8 @@ fun NotificationsSection(settings: AppSettings, update: ((AppSettings) -> AppSet
 
 /**
  * Each kind of notification on its own (since v1.6, Phase 1C B2 and B4): a switch, Test, and Android's own page for its
- * sound and vibration. A kind switched off in Android's settings says so, with the way back. Recording has no switch:
+ * sound and vibration. The switch and Android agree (P-133): off here takes the kind's channel away, and a kind switched
+ * off in Android's settings shows off here and says so; switching it on opens Android's page for it. Recording has no switch:
  * Android shows it while a recording runs. Call capture & readiness comes through even in quiet hours.
  */
 @Composable
@@ -103,7 +104,7 @@ private fun NotificationKinds(settings: AppSettings, update: ((AppSettings) -> A
     Text("Kinds of notification", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))
     NotifyCategory.entries.forEach { category ->
         val on = category.key !in settings.notifyOff
-        val androidOn = remember(looked) { Notifications.channelOn(context, category) }
+        val androidOn = remember(looked, on) { Notifications.channelOn(context, category) }
         Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -114,11 +115,13 @@ private fun NotificationKinds(settings: AppSettings, update: ((AppSettings) -> A
                     Text("Always on", color = Brand.Muted, fontSize = 12.sp)
                 } else {
                     Switch(
-                        checked = on,
+                        checked = on && androidOn,
                         onCheckedChange = { v ->
                             update { s ->
                                 s.copy(notifyOff = if (v) s.notifyOff - category.key else (s.notifyOff + category.key).distinct())
                             }
+                            Notifications.switchKind(context, category, v)?.let(::open)
+                            looked++
                         },
                         modifier = Modifier.semantics { contentDescription = category.title }
                     )
@@ -131,21 +134,28 @@ private fun NotificationKinds(settings: AppSettings, update: ((AppSettings) -> A
                 Text("You will not hear when calls stop being recorded.", color = Brand.Warning, fontSize = 12.sp)
             }
             Row {
-                TextButton(onClick = {
-                    if (!Notifications.test(context, category)) {
-                        // Since v1.6.1 a notice that opens Android's notification settings for this app when tapped.
-                        notices?.show(
-                            com.echoledger.mobile.core.Notice(
-                                "Allow notifications for EchoLedger first. Tap to open the settings.",
-                                com.echoledger.mobile.core.NoticeKind.ERROR,
-                                com.echoledger.mobile.core.NoticeTarget.SystemNotifications
-                            )
-                        ) ?: Toast.makeText(context, "Allow notifications for EchoLedger first.", Toast.LENGTH_SHORT).show()
-                    }
-                }, modifier = Modifier.semantics { contentDescription = "Test ${category.title}" }) { Text("Test") }
+                TextButton(
+                    onClick = {
+                        if (!Notifications.test(context, category)) {
+                            // Since v1.6.1 a notice that opens Android's notification settings for this app when tapped.
+                            notices?.show(
+                                com.echoledger.mobile.core.Notice(
+                                    "Allow notifications for EchoLedger first. Tap to open the settings.",
+                                    com.echoledger.mobile.core.NoticeKind.ERROR,
+                                    com.echoledger.mobile.core.NoticeTarget.SystemNotifications
+                                )
+                            ) ?: Toast.makeText(context, "Allow notifications for EchoLedger first.", Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    modifier = Modifier.semantics { contentDescription = "Test ${category.title}" },
+                    // Switched off here, nothing of this kind shows (most have no channel then): nothing to test.
+                    enabled = on
+                ) { Text("Test") }
                 TextButton(
                     onClick = { open(Notifications.channelSettings(context, category)) },
-                    modifier = Modifier.semantics { contentDescription = "Sound and vibration for ${category.title}" }
+                    modifier = Modifier.semantics { contentDescription = "Sound and vibration for ${category.title}" },
+                    // Nor any sound to set while it is off here.
+                    enabled = on
                 ) { Text(if (on && !androidOn) "Turn on in Android" else "Sound & vibration") }
             }
         }

@@ -48,8 +48,12 @@ class EchoLedgerApp : Application() {
             graph.scope.launch(Dispatchers.IO) {
                 runCatching {
                     // The channels were named in the phone's language a moment ago: in the app's, when it has its own.
-                    if (com.echoledger.mobile.ui.v2.shell.AppLook.choice(graph.settings.current()) != "system") {
+                    // A kind switched off in the app has no channel (P-133): they follow the switches as read.
+                    val read = graph.settings.current()
+                    if (com.echoledger.mobile.ui.v2.shell.AppLook.choice(read) != "system") {
                         Notifications.createChannels(this@EchoLedgerApp)
+                    } else {
+                        Notifications.followSwitches(this@EchoLedgerApp, read)
                     }
                 }
             }
@@ -81,6 +85,9 @@ class AppGraph(val context: Context) {
     /** Whether the after-call channel was last made (true) or removed (false) in this process; null before the first save. */
     @Volatile private var shownNotify: Boolean? = null
 
+    /** The kinds of notification switched off in the app as last saved in this process; null before the first save. */
+    @Volatile private var shownOff: Set<String>? = null
+
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     private val lookRefresh = Dispatchers.Default.limitedParallelism(1)
 
@@ -100,7 +107,14 @@ class AppGraph(val context: Context) {
                 shownNotify = notify
                 scope.launch(lookRefresh) { runCatching { com.echoledger.mobile.notify.AfterCallNotice.followFlag(context, notify) } }
             }
+            // A kind of notification switched off or on (P-133): its channel goes or comes back, whatever page is open.
+            val off = saved.notifyOff.toSet()
+            val offChanged = shownOff != off
+            shownOff = off
             val look = com.echoledger.mobile.ui.v2.shell.AppLook.choice(saved) to saved.textSize
+            if (offChanged && shownLook == look) {
+                scope.launch(lookRefresh) { runCatching { com.echoledger.mobile.notify.Notifications.followSwitches(context, saved) } }
+            }
             if (shownLook != look) {
                 // One after another, each with the latest language: a slow one never names them after an older choice.
                 scope.launch(lookRefresh) {

@@ -30,6 +30,8 @@ class CallerNameListener : NotificationListenerService() {
      */
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
         val pkg = sbn.packageName
+        // Its call is over: its notices no longer say a call is on (P-133).
+        if (pkg in CallTargets.KNOWN.keys || pkg in CallNotices.DIALERS) CallNotices.removed(sbn.key)
         if (CallSightings.appOf(pkg) == null || sbn.notification.category != Notification.CATEGORY_CALL) return
         val now = System.currentTimeMillis()
         CallSightings.update(this) { CallSightings.ended(it, pkg, now) }
@@ -63,7 +65,7 @@ class CallerNameListener : NotificationListenerService() {
             whenMs = n.`when`,
             text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString(),
             nowMs = now
-        )?.let { notice ->
+        )?.copy(key = sbn.key)?.let { notice ->
             CallNotices.record(notice)
             // An answered call is a call the missed-recording detector compares with the recordings (since v1.8).
             if (notice.kind == CallNotices.Kind.ANSWERED) {
