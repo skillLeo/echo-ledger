@@ -333,6 +333,13 @@ struct Drawn {
 #[derive(Default)]
 pub struct TrayCache(Mutex<Drawn>);
 
+/// The core's words changed language (D-252): the menu is drawn again at the next status read, whatever its shape.
+pub fn words_changed(app: &AppHandle) {
+    if let Some(cache) = app.try_state::<TrayCache>() {
+        cache.0.lock().unwrap_or_else(|p| p.into_inner()).shape = None;
+    }
+}
+
 impl TrayCache {
     /// What the tray must change to show `state` and `shape` from status read `generation`, kept as what it shows. A read
     /// older than the one shown changes nothing: several threads queue drawings on the main thread, and one read earlier
@@ -377,18 +384,21 @@ pub fn clock(ms: u64) -> String {
 
 /// The menu's first line, greyed (pure): what EchoLedger is doing now. "Recording · 12:04" (or "Paused · 12:04"),
 /// "⚠ Calls won't record" (with Fix… under it), else "Ready · Auto-record on" or "… off". `time` is the recording's.
+/// In the window's language (D-252, `words`).
 pub fn status_line(shape_recording: bool, paused: bool, calls_ready: Option<bool>, auto: bool, time: Option<&str>) -> String {
+    use crate::words::{tr, tr_with};
     if shape_recording {
-        let what = if paused { "Paused" } else { "Recording" };
-        return match time {
-            Some(time) => format!("{what} · {time}"),
-            None => what.to_string(),
+        return match (paused, time) {
+            (true, Some(time)) => tr_with("Paused · :time", &[("time", time)]),
+            (false, Some(time)) => tr_with("Recording · :time", &[("time", time)]),
+            (true, None) => tr("Paused"),
+            (false, None) => tr("Recording"),
         };
     }
     if calls_ready == Some(false) {
-        return "⚠ Calls won't record".to_string();
+        return tr("⚠ Calls won't record");
     }
-    format!("Ready · Auto-record {}", if auto { "on" } else { "off" })
+    if auto { tr("Ready · Auto-record on") } else { tr("Ready · Auto-record off") }
 }
 
 /// The status line's id: its words change every second while recording (`tick`), in place.
@@ -406,7 +416,9 @@ fn menu_entries(shape: &MenuShape) -> Vec<Entry> {
 }
 
 fn menu_entries_for(shape: &MenuShape, macos: bool) -> Vec<Entry> {
-    let w = |mac: &str, win: &str| (if macos { mac } else { win }).to_string();
+    use crate::words::{tr, tr_with};
+    // Each line in the window's language (D-252), from the platform's English.
+    let w = |mac: &str, win: &str| tr(if macos { mac } else { win });
     let greyed = |id: &'static str, label: String| Entry::Item { id, label, enabled: false, checked: None };
     let viewer = shape.viewer.as_ref().filter(|_| !shape.recording);
     let mut entries = vec![match viewer {
@@ -414,10 +426,10 @@ fn menu_entries_for(shape: &MenuShape, macos: bool) -> Vec<Entry> {
         None => greyed(STATUS_ID, status_line(shape.recording, shape.paused, shape.calls_ready, shape.auto, None)),
     }];
     if viewer.is_none() && !shape.recording && shape.calls_ready == Some(false) {
-        entries.push(item("ready", "Fix…"));
+        entries.push(item("ready", tr("Fix…")));
     }
     if shape.translate {
-        entries.push(item("translate_stop", TRANSLATE_LISTENING));
+        entries.push(item("translate_stop", tr(TRANSLATE_LISTENING)));
     }
     if let Some(line) = &shape.held_back {
         entries.push(greyed("held_back", line.clone()));
@@ -449,11 +461,11 @@ fn menu_entries_for(shape: &MenuShape, macos: bool) -> Vec<Entry> {
             entries.push(greyed("share_hidden", line.clone()));
         }
         entries.push(Entry::Submenu {
-            label: (if macos { title_mac } else { title_win }).to_string(),
+            label: tr(if macos { title_mac } else { title_win }),
             items: crate::native_menu::hide_from_shares(hiding, macos)
                 .into_iter()
                 .map(|line| match line {
-                    crate::native_menu::HideLine::Item { id, label } => item(id, label),
+                    crate::native_menu::HideLine::Item { id, label } => item(id, tr(label)),
                     crate::native_menu::HideLine::Separator => Entry::Separator,
                 })
                 .collect(),
@@ -464,14 +476,15 @@ fn menu_entries_for(shape: &MenuShape, macos: bool) -> Vec<Entry> {
         None => entries.push(item("hide_windows", w("Hide EchoLedger Windows", "Hide EchoLedger windows"))),
         Some(Hidden::Person) => entries.push(item("show_windows", w("Show EchoLedger Windows", "Show EchoLedger windows"))),
         Some(Hidden::Share) => {
-            entries.push(greyed("hidden_share", "Hidden while you share your screen".into()));
+            entries.push(greyed("hidden_share", tr("Hidden while you share your screen")));
             entries.push(item("show_windows", w("Show EchoLedger Windows", "Show EchoLedger windows")));
         }
-        Some(Hidden::ShareBar) => entries.push(greyed("hidden_share", HIDDEN_WHILE_SHARING.into())),
+        Some(Hidden::ShareBar) => entries.push(greyed("hidden_share", tr(HIDDEN_WHILE_SHARING))),
     }
     entries.push(Entry::Separator);
     if shape.review > 0 {
-        entries.push(item("review", format!("{} ({})", w("Review Recordings", "Review recordings"), shape.review)));
+        let count = shape.review.to_string();
+        entries.push(item("review", tr_with(if macos { "Review Recordings (:count)" } else { "Review recordings (:count)" }, &[("count", &count)])));
     }
     entries.push(item("open", w("Open EchoLedger", "Open EchoLedger")));
     entries.push(item(crate::app_menu::SETTINGS, w("Settings…", "Settings…")));
@@ -811,6 +824,42 @@ pub fn follow_settings(app: &AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_line_the_menu_can_show_is_one_the_window_translates() {
+        // D-252: the tray's words come through words::tr, from lines the window sends in its language. Every shape's
+        // lines, on both platforms, are known lines (a line added without its translation fails here).
+        let known = crate::words::known();
+        let shapes = [
+            MenuShape { calls_ready: Some(false), main_share: Some(MainShare::Shown), hidden: Some(Hidden::Share), translate: true, ..MenuShape::default() },
+            MenuShape { recording: true, paused: true, mic_note: true, main_share: Some(MainShare::Shown), hidden: Some(Hidden::Person), ..MenuShape::default() },
+            MenuShape { recording: true, auto: true, hidden: Some(Hidden::ShareBar), ..MenuShape::default() },
+            MenuShape { viewer: Some(crate::account::viewer_sentence(None)), held_back: Some(crate::privacy::held_back_line(crate::privacy::ASSIST)), ..MenuShape::default() },
+        ];
+        let mut seen = 0;
+        for shape in &shapes {
+            for macos in [true, false] {
+                let mut lines = Vec::new();
+                for entry in menu_entries_for(shape, macos) {
+                    match entry {
+                        Entry::Item { label, .. } => lines.push(label),
+                        Entry::Submenu { label, items } => {
+                            lines.push(label);
+                            lines.extend(items.into_iter().filter_map(|i| match i { Entry::Item { label, .. } => Some(label), _ => None }));
+                        }
+                        Entry::Separator => {}
+                    }
+                }
+                for line in lines {
+                    assert!(known.contains(&line), "{line:?} ({}) is not a line the window translates", if macos { "Mac" } else { "Windows" });
+                    seen += 1;
+                }
+            }
+        }
+        assert!(seen > 40);
+        // The status line with its time, and Review with its count, are known lines with their values filled in.
+        assert!(known.contains(&"Recording · :time".to_string()) && known.contains(&"Review Recordings (:count)".to_string()));
+    }
 
     /// The menu's lines in Windows' words (sentence case); a Mac's are checked on their own.
     fn labels(shape: &MenuShape) -> Vec<String> {

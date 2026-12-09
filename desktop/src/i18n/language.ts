@@ -9,7 +9,7 @@
 //
 // The app's other windows (the Live Translate overlay) have no account of their own: they speak the main window's
 // language, from what it keeps on this computer (useKeptLanguage below).
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Account } from "../lib/ipc";
 import { language, setLanguage, useLanguage, type Lang } from "./index";
 
@@ -73,9 +73,14 @@ export function chosenLanguage({ on, signedIn, account, kept, system = systemLan
  * server's flags have been read, `signedIn` null until the core says. Signed in, nothing changes until the flags are
  * known (the window may still be drawing the classic shell); signed out, the last answer kept here stands. Turned off
  * again, back to English; while Urdu stays off, <html> is left as it is.
+ *
+ * Returns the language once it is decided, null before (D-252): the flags and the sign-in known and the language set
+ * (its catalogue loaded). Classic and Urdu off are decided as English. What the window tells others (the core's words)
+ * waits for it, so the English a window starts in is never taken for a choice.
  */
-export function useFollowLanguage(urdu: boolean, known: boolean, signedIn: boolean | null, account: Pick<Account, "language"> | null | undefined) {
+export function useFollowLanguage(urdu: boolean, known: boolean, signedIn: boolean | null, account: Pick<Account, "language"> | null | undefined): Lang | null {
   const followed = useRef(false);
+  const [decided, setDecided] = useState<Lang | null>(null);
   const kept = readKeptLanguage();
   const on = signedIn === null ? null : signedIn ? (known ? urdu : null) : kept.on;
   const fromAccount = accountLanguage(account);
@@ -90,10 +95,24 @@ export function useFollowLanguage(urdu: boolean, known: boolean, signedIn: boole
   const want = on === null || signedIn === null ? null : chosenLanguage({ on, signedIn, account, kept: kept.account });
   useEffect(() => {
     if (want === null || on === null) return;
-    if (!on && !followed.current) return;
+    if (!on && !followed.current) {
+      // Urdu off from the start (classic, the flag off): English, decided as it is.
+      setDecided(want);
+      return;
+    }
     followed.current = on;
-    if (language() !== want || on) void setLanguage(want);
+    let live = true;
+    const done = () => {
+      // Another choice came meanwhile: that one decides.
+      if (live && language() === want) setDecided(want);
+    };
+    if (language() !== want || on) void setLanguage(want).then(done);
+    else done();
+    return () => {
+      live = false;
+    };
   }, [want, on]);
+  return decided;
 }
 
 /**

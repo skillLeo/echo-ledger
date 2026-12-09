@@ -165,9 +165,13 @@ pub enum Reveal {
 }
 
 /// The line the tray and Settings › Screen-share privacy show while a window stays off because its flag did not hold.
+/// The captions' and the Live Assist card's (the windows that can be held back) in the window's language (D-252,
+/// `words`); any other window's in English.
 pub fn held_back_line(label: &str) -> String {
     if label == crate::overlay::OVERLAY {
-        "The captions couldn't be hidden from screen shares, so they stay off.".into()
+        crate::words::tr("The captions couldn't be hidden from screen shares, so they stay off.")
+    } else if label == ASSIST {
+        crate::words::tr("The Live Assist card couldn't be hidden from screen shares, so it stays off.")
     } else {
         format!("The {} couldn't be hidden from screen shares, so it stays off.", window_name(label))
     }

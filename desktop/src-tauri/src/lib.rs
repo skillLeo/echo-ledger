@@ -60,6 +60,7 @@ pub mod title_click;
 pub mod translate;
 pub mod tray;
 pub mod ui_flags;
+pub mod words;
 pub mod updates;
 pub mod whatsapp;
 pub mod wintitle;
@@ -528,6 +529,11 @@ pub fn run() {
             app.manage(AppState::load(data_dir, smoke_test));
             // Managed first, then the keychain (it may wait on its prompt): a second launch meanwhile finds the state.
             app.state::<AppState>().load_token();
+            // The core's own words in the window's language as last kept (D-252): the tray, the Dock and the Jump List
+            // speak it from the start, before the window sends it again.
+            if let Some(kept) = words::load(&app.state::<AppState>().data_dir) {
+                words::set(kept);
+            }
             let handle = app.handle().clone();
             // The smoke test opens the windows and quits (smoke.rs): nothing below this runs in it.
             if smoke_test {
@@ -842,6 +848,7 @@ pub fn run() {
             commands::call_rule_update,
             commands::call_rule_delete,
             commands::call_rule_offer,
+            commands::core_words_set,
             commands::call_offers_reset,
             commands::sessions_opened,
             commands::sessions_unopened,
