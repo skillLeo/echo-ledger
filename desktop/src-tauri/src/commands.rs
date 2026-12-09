@@ -220,6 +220,9 @@ async fn adopt_registration(app: &AppHandle, api: &ApiClient, registered: crate:
     let account = ApiClient::new(api.base_url(), &final_pins, Some(registered.token.clone()))?.account().await;
     state.owner_checked.store(account.is_ok(), std::sync::atomic::Ordering::SeqCst);
     let incoming = crate::owner::Owner::new(api.base_url(), account.ok().flatten().as_ref().map(|a| a.email.as_str()));
+    // The keychain first, outside the queue's lock (it may be slow, or ask the person): the token the app uses is the one
+    // in memory, set under the lock below. A keychain that refuses leaves everything as it was.
+    state.token_store.save(&registered.token).map_err(AppError::Keychain)?;
     {
         // Held until the new sign-in's id is noted: whatever reads the sign-in id and the token under this lock
         // (call_prefs) finds both of the last sign-in or both of this one, never one of each.
@@ -233,7 +236,6 @@ async fn adopt_registration(app: &AppHandle, api: &ApiClient, registered: crate:
         // The last sign-in's call choices waiting to be sent (2.0.0-x), the offers counted and the one waiting for it
         // go, and its id with them, before the new token is in place.
         crate::call_prefs::retire_sign_in(&state);
-        state.token_store.save(&registered.token).map_err(AppError::Keychain)?;
         *state.token.lock().unwrap() = Some(registered.token);
         // A new sign-in: what the window kept for the last one is not this one's (a fresh sign-in id).
         state.note_sign_in(api.base_url(), &final_pins, &registered.device.id, &registered.device.name)?;
@@ -2459,9 +2461,17 @@ pub async fn call_rules_settings_set(app: AppHandle, settings: serde_json::Value
 pub async fn call_rule_save(app: AppHandle, rule: serde_json::Value) -> AppResult<crate::net::models::CallRules> {
     let state = app.state::<AppState>();
     ensure_unlocked(&state)?;
-    let answer = state.api()?.create_call_rule(&rule).await;
-    let saved = call_rule_answer(&app, answer).await?;
-    with_kept_rules(&app, |rules| crate::call_rules::with_rule(rules, saved)).await
+    let api = state.api()?;
+    call_rule_save_with(&app, &api, rule).await
+}
+
+/// [`call_rule_save`] with the client given: the after-call offer's Yes sends it with the client of the sign-in the offer
+/// was made for, read together with its id (call_prefs::signed_in).
+pub(crate) async fn call_rule_save_with(app: &AppHandle, api: &ApiClient, rule: serde_json::Value) -> AppResult<crate::net::models::CallRules> {
+    ensure_unlocked(&app.state::<AppState>())?;
+    let answer = api.create_call_rule(&rule).await;
+    let saved = call_rule_answer(app, answer).await?;
+    with_kept_rules(app, |rules| crate::call_rules::with_rule(rules, saved)).await
 }
 
 /// A rule's choice or name (`PATCH /api/call-rules/{id}`). One another device removed: the rules are read again and
