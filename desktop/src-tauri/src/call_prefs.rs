@@ -12,7 +12,6 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
@@ -195,7 +194,7 @@ pub fn merge(local: &Settings, account: &AccountPrefs, waiting: &Outbox) -> Merg
 
 /// This sign-in's id and API client, read together under `queue_lock`: a new sign-in holds that lock from retiring the
 /// last id until its own id is noted (commands::adopt_registration), so the two always belong to the same sign-in.
-fn signed_in(state: &crate::AppState) -> Option<(String, crate::net::api::ApiClient)> {
+pub fn signed_in(state: &crate::AppState) -> Option<(String, crate::net::api::ApiClient)> {
     let _guard = state.queue_lock.lock().unwrap_or_else(|p| p.into_inner());
     Some((state.sign_in_id()?, state.api().ok()?))
 }
@@ -337,29 +336,46 @@ pub fn back_off<T>(answer: &AppResult<T>) -> Option<Duration> {
     }
 }
 
-/// One run at a time, and none before a 429's time is over.
+/// One run at a time, and none before a 429's time is over. Whether a run is on and whether another was asked for are
+/// one state under one lock, so a request that comes as a run ends is never lost: it either makes that run go once
+/// more, or finds no run on and starts its own.
 #[derive(Debug, Default)]
 pub struct Drain {
-    busy: AtomicBool,
-    again: AtomicBool,
+    state: std::sync::Mutex<Runs>,
     not_before: std::sync::Mutex<Option<Instant>>,
 }
 
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+enum Runs {
+    #[default]
+    Idle,
+    Running,
+    /// Running, and asked for again meanwhile.
+    Again,
+}
+
 impl Drain {
-    /// Takes the run; false while another runs (it runs once more when it ends, for what came meanwhile).
+    /// Takes the run; false while another runs (that one runs once more when it ends, for what came meanwhile).
     pub fn start(&self) -> bool {
-        if self.busy.swap(true, Ordering::SeqCst) {
-            self.again.store(true, Ordering::SeqCst);
-            return false;
+        let mut runs = self.state.lock().unwrap_or_else(|p| p.into_inner());
+        match *runs {
+            Runs::Idle => {
+                *runs = Runs::Running;
+                true
+            }
+            Runs::Running | Runs::Again => {
+                *runs = Runs::Again;
+                false
+            }
         }
-        self.again.store(false, Ordering::SeqCst);
-        true
     }
 
-    /// The run is over; whether another was asked for meanwhile.
+    /// The run is over; true when another was asked for meanwhile (the run goes on, still held).
     pub fn end(&self) -> bool {
-        self.busy.store(false, Ordering::SeqCst);
-        self.again.swap(false, Ordering::SeqCst)
+        let mut runs = self.state.lock().unwrap_or_else(|p| p.into_inner());
+        let again = *runs == Runs::Again;
+        *runs = if again { Runs::Running } else { Runs::Idle };
+        again
     }
 
     /// Whether a run may send now.
@@ -378,10 +394,10 @@ impl Drain {
 /// Retry-After; anything else that may pass waits for the next config.
 pub async fn drain(app: &AppHandle) {
     let state = app.state::<crate::AppState>();
+    if !state.prefs_drain.start() {
+        return;
+    }
     loop {
-        if !state.prefs_drain.start() {
-            return;
-        }
         drain_once(app).await;
         if !state.prefs_drain.end() {
             return;
@@ -1001,13 +1017,56 @@ mod tests {
     }
 
     #[test]
+    fn a_request_as_a_run_ends_is_never_lost() {
+        // A run ending while a request comes, many times over, each round on its own: the request either finds no run on
+        // and makes its own, or makes the run on go once more. Never neither (no run after it while it waits).
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::{Arc, Barrier};
+        fn ask(drain: &Drain, asked: &AtomicUsize, covered: &AtomicUsize) {
+            asked.fetch_add(1, Ordering::SeqCst);
+            if drain.start() {
+                loop {
+                    // A pass sends everything asked for before it.
+                    covered.fetch_max(asked.load(Ordering::SeqCst), Ordering::SeqCst);
+                    if !drain.end() {
+                        break;
+                    }
+                }
+            }
+        }
+        for _ in 0..5_000 {
+            let drain = Arc::new(Drain::default());
+            let (asked, covered) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+            let together = Arc::new(Barrier::new(2));
+            let threads: Vec<_> = (0..2)
+                .map(|_| {
+                    let (drain, asked, covered, together) = (drain.clone(), asked.clone(), covered.clone(), together.clone());
+                    std::thread::spawn(move || {
+                        together.wait();
+                        ask(&drain, &asked, &covered);
+                    })
+                })
+                .collect();
+            for t in threads {
+                t.join().unwrap();
+            }
+            assert_eq!(covered.load(Ordering::SeqCst), asked.load(Ordering::SeqCst), "a request had no run after it");
+            assert!(drain.start(), "and nothing is left held");
+        }
+    }
+
+    #[test]
     fn one_run_at_a_time_and_a_429_holds_the_next_one_back_for_its_retry_after() {
         let drain = Drain::default();
         assert!(drain.start());
         assert!(!drain.start(), "a second run waits");
-        assert!(drain.end(), "and runs once more for what came meanwhile");
-        assert!(drain.start());
+        assert!(!drain.start(), "a third too: one more run covers both");
+        assert!(drain.end(), "the run goes once more for what came meanwhile, still held");
+        assert!(!drain.start(), "so nothing else starts meanwhile");
+        assert!(drain.end());
         assert!(!drain.end(), "nothing came: done");
+        assert!(drain.start(), "free again");
+        assert!(!drain.end());
         let now = Instant::now();
         assert!(drain.may_send(now));
         let busy = |after: Option<u64>| -> AppResult<()> { Err(AppError::Server { status: 429, message: String::new(), code: None, retry_after_secs: after }) };

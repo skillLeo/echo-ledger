@@ -630,8 +630,10 @@ fn a_new_sign_in_holds_the_queue_lock_from_retiring_the_last_id_until_its_own_is
     let lock = adopt.find("let _guard = state.queue_lock.lock()").expect("the lock");
     let block_end = lock + adopt[lock..].find("\n    }\n").expect("its block");
     let at = |needle: &str| adopt.find(needle).unwrap_or_else(|| panic!("{needle}"));
-    let (retire, save, token, noted) = (at("crate::call_prefs::retire_sign_in(&state);"), at("state.token_store.save(&registered.token)"), at("*state.token.lock().unwrap() = Some(registered.token);"), at("state.note_sign_in(api.base_url()"));
-    assert!(lock < retire && retire < save && save < token && token < noted && noted < block_end, "all under the lock");
+    let (save, retire, token, noted) = (at("state.token_store.save(&registered.token)"), at("crate::call_prefs::retire_sign_in(&state);"), at("*state.token.lock().unwrap() = Some(registered.token);"), at("state.note_sign_in(api.base_url()"));
+    assert!(lock < retire && retire < token && token < noted && noted < block_end, "the token in memory and the id under the lock");
+    // The keychain before the lock (it may be slow, or ask the person); a refusal changes nothing.
+    assert!(save < lock, "the keychain outside the lock");
     let unpair = &code[code.find("pub async fn unpair(").unwrap()..];
     assert!(unpair[..unpair.find("\n}\n").unwrap()].contains("crate::call_prefs::forget(&state);"));
 }

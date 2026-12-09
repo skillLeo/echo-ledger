@@ -1172,14 +1172,17 @@ pub async fn call_rule_offer(app: &AppHandle, id: &str, yes: bool) -> AppResult<
     let Some(waiting) = take_rule_offer(&state, id) else { return Ok(()) };
     surfaces(&state).drop_rule_offer(id);
     refresh_after_call(app);
-    if state.sign_in_id().as_deref() != Some(waiting.sign_in.as_str()) {
+    // The sign-in's id and its client, read together: a Yes goes with the token of the account the offer was made for,
+    // or not at all.
+    let Some((sign_in, api)) = crate::call_prefs::signed_in(&state) else { return Ok(()) };
+    if sign_in != waiting.sign_in {
         return Ok(());
     }
     if !yes {
         crate::call_prefs::queue_declined(app, &waiting.sign_in, waiting.offer.declined());
         return Ok(());
     }
-    let saved = crate::commands::call_rule_save(app.clone(), waiting.offer.rule()).await.map(|_| ());
+    let saved = crate::commands::call_rule_save_with(app, &api, waiting.offer.rule()).await.map(|_| ());
     if saved.is_err() {
         unoffer(&state, &waiting);
     }
@@ -2911,6 +2914,12 @@ mod call_rules_tests {
         // life on the confirmation is call_prefs::OfferSlot's (behaviour tests there); the window follows it.
         assert!(answer.contains("let rule_offer = if policy.follows_account() && decision.auto { offer_rule_for(&state, &decision, choice, offer.is_none()) } else { None };"));
         assert!(body(code, "pub fn refresh_after_call(").contains("follow_rule_offer(&app.state::<crate::AppState>());"));
+        // Yes goes with the client of the sign-in the offer was made for, read together with its id, or not at all.
+        let answered = body(code, "pub async fn call_rule_offer(");
+        let read = answered.find("let Some((sign_in, api)) = crate::call_prefs::signed_in(&state) else { return Ok(()) };").expect("read together");
+        let sent = answered.find("crate::commands::call_rule_save_with(app, &api, waiting.offer.rule())").expect("with that client");
+        assert!(read < answered.find("if sign_in != waiting.sign_in {").unwrap() && read < sent);
+        assert!(!answered.contains("state.api()"), "never a client read on its own");
     }
 }
 
