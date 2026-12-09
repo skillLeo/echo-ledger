@@ -76,7 +76,7 @@ export function TopBar({ status, account, needsYou, theme, onTheme, onPalette, o
     <header className="topbar" data-tauri-drag-region>
       <Menu label={`Workspace: ${here.name}`} title="Workspace" className="workspace-switch" buttonClass="workspace-btn" align="left"
         button={<>
-          <span className="workspace-avatar" aria-hidden="true">{initials(here.name)}</span>
+          <span className="workspace-avatar" aria-hidden="true">{initials(here.name) || "?"}</span>
           <span className="workspace-text"><span className="workspace-name">{here.name}</span>{roleText(here.role) && <span className="workspace-role">{roleText(here.role)}</span>}</span>
           <ChevronDownIcon size={14} />
         </>}
@@ -137,7 +137,7 @@ export function TopBar({ status, account, needsYou, theme, onTheme, onPalette, o
       </button>
       <button type="button" className="btn icon-only topbar-icon" onClick={onHelp} aria-label="Help & shortcuts" title="Help & shortcuts (?)"><HelpIcon size={18} /></button>
       <Menu label={`Account menu: ${name}`} title={name} buttonClass="avatar-btn"
-        button={<span className="avatar-initials" aria-hidden="true">{accountName ? initials(accountName) : <LucideUserIcon size={16} />}</span>}
+        button={<span className="avatar-initials" aria-hidden="true">{initials(accountName) || <LucideUserIcon size={16} />}</span>}
         header={
           <button type="button" className="menu-who as-button" data-menu-close onClick={onAccount} aria-label={`${name}${account?.email ? `, ${account.email}` : ""}${plan ? `, ${plan} plan` : ""}. Opens Settings`}>
             <Avatar name={accountName} size={36} />

@@ -706,6 +706,9 @@
 }
 /* Initials drawn, not written, where the holder is named otherwise (the rail's Account: FIX-06, label in name). */
 .el-avatar[data-initials]::before { content: attr(data-initials); }
+/* No name (D-251): the person icon, at about half the circle whatever its size. */
+.el-avatar[data-person] > .el-icon { inline-size: 55%; block-size: 55%; }
+.el-avatar[data-person] > .el-icon > svg { inline-size: 100%; block-size: 100%; }
 .el-avatar > img { inline-size: 100%; block-size: 100%; object-fit: cover; }
 /* DES-08, in the three levels and the account menu: initials on one of 8 solid colours (role.avatar.*, the server's
    avatar_color) and a 1 px inner ring over the colour or the photo, so neither melts into the background. */

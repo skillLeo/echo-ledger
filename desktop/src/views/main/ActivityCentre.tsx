@@ -13,7 +13,7 @@ import { useWindowShown } from "../../lib/visibility";
 import { whenPart, whenParts } from "../../lib/format";
 import { dayGroup, recordingName } from "../../lib/library";
 import { skippedLine, skippedMeta, uploadTitle, waitingItems, waitingSummary } from "../../lib/pending";
-import { AlertIcon, BellIcon, DesktopIcon, HourglassIcon, LucideServerIcon } from "../../components/Icons";
+import { AlertIcon, BellIcon, DesktopIcon, HourglassIcon, LucideServerIcon, LucideUserIcon } from "../../components/Icons";
 import { actionCount, BADGE_READ_LIMIT, isProblem, needsAction as asksForAction, SERVER_PROBLEM } from "../../lib/badge";
 import { PageHeader } from "../../components/Page";
 import { CheckIcon } from "../../components/ControlIcons";
@@ -95,7 +95,7 @@ function ActorTile({ actor }: { actor: ActivityActor }) {
   const [broken, setBroken] = useState<string | null>(null);
   return (
     <span className="activity-tile person" data-colour={avatarColour(personColour(actor), actorSeed(actor))} aria-hidden="true">
-      {photo && broken !== photo ? <img src={photo} alt="" onError={() => setBroken(photo)} /> : initials(actor.name, null)}
+      {photo && broken !== photo ? <img src={photo} alt="" onError={() => setBroken(photo)} /> : initials(actor.name, null) || <LucideUserIcon size={20} />}
     </span>
   );
 }

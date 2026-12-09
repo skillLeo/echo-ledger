@@ -7,6 +7,7 @@ import { inSmartView, isWaiting } from "../../lib/organise";
 import { dayGroup, itemState, recordingName, searchItems, sortItems } from "../../lib/library";
 import { formatTime, rowDate } from "../../lib/format";
 import { partsText } from "../../lib/languages";
+import { personInitials } from "../../lib/personInitials";
 import { facetsOf, kindOfItem, sourceOf, statusOf, type Kind } from "./facets";
 import { language, PDI, RLI, t, tc } from "../../i18n";
 
@@ -152,13 +153,13 @@ export type RowAvatar = { initials: string | null; icon: "mic" | "calendar" | "p
 /** How many tints a row's initials circle can have (the label colours, red left for failures). */
 export const AVATAR_TINTS = 7;
 
-/** "Hammad Bhai Uol" → "HU", "Omar" → "O"; a number or nothing → null (the row shows a person). */
+/**
+ * "Hammad Bhai Uol" → "HU", "Omar" → "O", by the one rule (lib/personInitials.ts); a phone number, or no name → null
+ * (the row shows a person).
+ */
 export function initialsOf(name: string): string | null {
-  const words = name.split(/\s+/).map((w) => w.replace(/[^\p{L}]/gu, "")).filter(Boolean);
-  if (!words.length) return null;
-  const first = [...words[0]][0];
-  const last = words.length > 1 ? [...words[words.length - 1]][0] : "";
-  return (first + last).toLocaleUpperCase();
+  if (!/\p{L}/u.test(name)) return null;
+  return personInitials(name) || null;
 }
 
 const tintOf = (name: string) => [...name].reduce((h, c) => (h * 31 + (c.codePointAt(0) ?? 0)) >>> 0, 7) % AVATAR_TINTS;

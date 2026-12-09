@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { Icon, type IconType } from "./Button";
+import { UserIcon } from "./icons";
 
 /** A flat panel with a hairline border (mixed items only, never a coloured edge). */
 export function Card({ children, className, label }: { children: ReactNode; className?: string; label?: string }) {
@@ -41,10 +42,12 @@ export function Avatar({ initials, size = "md", color, seed, photo, drawn = fals
 }) {
   const [broken, setBroken] = useState<string | null>(null);
   const showPhoto = !!photo && broken !== photo;
+  // No name (no initials, D-251): the person icon, as on the phone and the web.
+  const nobody = !showPhoto && !initials;
   return (
     <span className={`el-avatar el-avatar--${size}`} data-colour={avatarColour(color, seed ?? initials)} aria-hidden="true"
-      data-initials={drawn && !showPhoto ? initials : undefined}>
-      {showPhoto ? <img src={photo!} alt="" onError={() => setBroken(photo!)} /> : drawn ? null : initials}
+      data-initials={drawn && !showPhoto && !nobody ? initials : undefined} data-person={nobody ? "" : undefined}>
+      {showPhoto ? <img src={photo!} alt="" onError={() => setBroken(photo!)} /> : nobody ? <Icon icon={UserIcon} /> : drawn ? null : initials}
     </span>
   );
 }

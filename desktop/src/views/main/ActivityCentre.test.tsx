@@ -83,6 +83,8 @@ describe("activity page (B18)", () => {
       // Decision 27: a receipt asked for and unusual use keep their tiles, whoever they are about.
       { id: "a3", kind: "upgrade_receipt_requested", title: "Sara asked for your receipt", body: "", session_id: null, read: false, at: "2026-10-28T09:20:00Z", actor: sara },
       { id: "a4", kind: "unusual_usage", title: "Unusual use on your account", body: "", session_id: null, read: false, at: "2026-10-28T09:10:00Z", actor: sara },
+      // D-251: no name, the person icon in their colour.
+      { id: "a5", kind: "shared_with_you", title: "Someone sent you Notes", body: "", session_id: "s5", read: true, at: "2026-10-28T09:05:00Z", actor: { ...sara, id: 8, name: null } },
       { ...ITEMS[0], actor: null },
       ITEMS[1],
     ], unread_count: 2 });
@@ -93,6 +95,9 @@ describe("activity page (B18)", () => {
     expect(tile("Ana sent you Call with Omar")).toHaveClass("person");
     expect(tile("Sara asked to upgrade to Pro")).toHaveTextContent("SK");
     expect(tile("Sara asked to upgrade to Pro")).toHaveAttribute("data-colour", "5");
+    expect(tile("Someone sent you Notes")).toHaveClass("person");
+    expect(tile("Someone sent you Notes").querySelector("svg")).not.toBeNull();
+    expect(tile("Someone sent you Notes").textContent).toBe("");
     expect(tile("Sara asked for your receipt")).not.toHaveClass("person");
     expect(tile("Unusual use on your account")).not.toHaveClass("person");
     expect(tile("Unusual use on your account")).toHaveClass("neutral");

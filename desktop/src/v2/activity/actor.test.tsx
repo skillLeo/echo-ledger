@@ -106,6 +106,51 @@ describe("Activity: the person an item is about (2.0.0-aa)", () => {
     expect(callsOf("account_avatar_image")).toHaveLength(1);
   });
 
+  it("no picture is believed for 5 minutes and the same signed address only, as on the phone (D-251)", async () => {
+    respondWith("account_avatar_image", () => null);
+    await show();
+    expect(callsOf("account_avatar_image")).toHaveLength(1);
+    // Shown again within the 5 minutes, at the same address: not asked.
+    cleanup();
+    vi.setSystemTime(new Date(NOW.getTime() + 4 * 60_000));
+    await show();
+    expect(callsOf("account_avatar_image")).toHaveLength(1);
+    // 5 minutes on: asked again, and a picture now is kept and shown.
+    cleanup();
+    vi.setSystemTime(new Date(NOW.getTime() + 5 * 60_000));
+    respondWith("account_avatar_image", () => PHOTO);
+    await show();
+    expect(callsOf("account_avatar_image")).toHaveLength(2);
+    expect(rowOf("Ana sent you Call with Omar").querySelector(".el-avatar img")).toHaveAttribute("src", PHOTO);
+    // A picture is kept, however long: not asked again.
+    cleanup();
+    vi.setSystemTime(new Date(NOW.getTime() + 60 * 60_000));
+    await show();
+    expect(callsOf("account_avatar_image")).toHaveLength(2);
+  });
+
+  it("a new signed address asks again for a picture that wasn't there, at once (D-251)", async () => {
+    respondWith("account_avatar_image", () => null);
+    await show();
+    expect(callsOf("account_avatar_image")).toHaveLength(1);
+    cleanup();
+    const resigned = { ...ANA, avatar_url: "https://ledger.example.test/api/avatars/12/1763700000?signature=y" };
+    respond("activity_list", { data: ITEMS.map((i) => (i.actor === ANA ? { ...i, actor: resigned } : i)), unread_count: 4 });
+    respondWith("account_avatar_image", () => PHOTO);
+    await show();
+    expect(callsOf("account_avatar_image").map((c) => (c as { url: string }).url)).toEqual([ANA.avatar_url, resigned.avatar_url]);
+    expect(rowOf("Ana sent you Call with Omar").querySelector(".el-avatar img")).toHaveAttribute("src", PHOTO);
+  });
+
+  it("no name: the person icon in their colour, never an empty circle (D-251)", async () => {
+    respond("activity_list", { data: [{ ...ITEMS[1], actor: { ...SARA, name: null } }], unread_count: 1 });
+    await show();
+    const avatar = rowOf("Sara asked to upgrade to Pro").querySelector(".el-avatar")!;
+    expect(avatar).toHaveAttribute("data-person");
+    expect(avatar.querySelector(".el-icon svg")).not.toBeNull();
+    expect(avatar).toHaveAttribute("data-colour", "5");
+  });
+
   it("the core's call failing (locked, an error) shows the initials", async () => {
     fail("account_avatar_image", "EchoLedger is locked.");
     await show();
