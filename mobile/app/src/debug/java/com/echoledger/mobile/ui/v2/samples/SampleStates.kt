@@ -59,7 +59,7 @@ data class SampleStateCopy(
             failed = "ناکام",
             noTranscriptTitle = "ابھی ٹرانسکرپٹ نہیں بنا",
             noTranscriptBody = "اس 12:08 منٹ کی کال کے ٹرانسکرپٹ میں آپ کے باقی 88 میں سے 13 منٹ لگیں گے۔",
-            transcribe = "ٹرانسکرپٹ بنائیں",
+            transcribe = "ٹرانسکرائب کریں",
             transcriptFailedTitle = "ٹرانسکرپٹ نہیں بن سکا",
             transcriptFailedBody = "اس بار اسپیچ انجن اسے ٹرانسکرائب نہیں کر سکے۔ آپ کی آڈیو محفوظ ہے: دوبارہ کوشش کریں۔",
             accountError = "آپ کا اکاؤنٹ اور پلان لوڈ نہیں ہو سکا۔ اس فون کی ترتیبات کام کر رہی ہیں۔",

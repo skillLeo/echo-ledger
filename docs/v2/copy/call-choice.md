@@ -6,7 +6,7 @@ placeholders; names, apps and numbers inside Urdu lines are isolated (FSI…PDI)
 
 | key | English | Urdu |
 |---|---|---|
-| transcribe | Transcribe | ٹرانسکرپٹ بنائیں |
+| transcribe | Transcribe | ٹرانسکرائب کریں |
 | save_audio_only | Save audio only | صرف آڈیو محفوظ کریں |
 | save_audio_all | Save all as audio only | سب کی صرف آڈیو محفوظ کریں |
 | delete | Delete | حذف کریں |
@@ -15,16 +15,16 @@ placeholders; names, apps and numbers inside Urdu lines are isolated (FSI…PDI)
 | setting_title | After each call | ہر کال کے بعد |
 | setting_ask | Ask me | مجھ سے پوچھیں |
 | setting_ask_help | A small card after each call. | ہر کال کے بعد ایک چھوٹا کارڈ۔ |
-| setting_transcribe | Transcribe every call | ہر کال کا ٹرانسکرپٹ بنائیں |
+| setting_transcribe | Transcribe every call | ہر کال ٹرانسکرائب کریں |
 | setting_transcribe_help | No question. | کوئی سوال نہیں۔ |
 | setting_audio | Save audio only | صرف آڈیو محفوظ کریں |
-| setting_audio_help | No question. Transcribe later from the Library if you want. | کوئی سوال نہیں۔ چاہیں تو بعد میں لائبریری سے ٹرانسکرپٹ بنائیں۔ |
+| setting_audio_help | No question. Transcribe later from the Library if you want. | کوئی سوال نہیں۔ چاہیں تو بعد میں لائبریری سے ٹرانسکرائب کریں۔ |
 | setting_off | Don't record calls | کالز ریکارڈ نہ کریں |
 | setting_off_help | Calls are not recorded. You can still record one from the pill or Record. | کالز ریکارڈ نہیں ہوں گی۔ پھر بھی پِل یا ریکارڈ سے کوئی کال ریکارڈ کر سکتے ہیں۔ |
 | when_title | When to ask | کب پوچھیں |
 | when_after | After the call (recommended) | کال کے بعد (تجویز کردہ) |
 | when_start | At the start of the call | کال کے شروع میں |
-| pill_transcribe | Transcribe this call | اس کال کا ٹرانسکرپٹ بنائیں |
+| pill_transcribe | Transcribe this call | اس کال کو ٹرانسکرائب کریں |
 | pill_audio | Save audio only | صرف آڈیو محفوظ کریں |
 | pill_stop_delete | Stop and delete | روکیں اور حذف کریں |
 | start_banner | Recording this call | یہ کال ریکارڈ ہو رہی ہے |
@@ -48,8 +48,8 @@ placeholders; names, apps and numbers inside Urdu lines are isolated (FSI…PDI)
 | ac_saved | %1$s · call saved | %1$s · کال محفوظ ہو گئی |
 | ac_hint | Swipe away to keep the audio only. Change this in Settings › After each call. | صرف آڈیو رکھنے کے لیے ہٹا دیں۔ اسے ترتیبات › ہر کال کے بعد میں بدلیں۔ |
 | ac_grouped | %1$d calls saved | %1$d کالز محفوظ ہو گئیں |
-| ac_transcribe_all | Transcribe all | سب کا ٹرانسکرپٹ بنائیں |
-| ac_always_transcribe | Always transcribe | ہمیشہ ٹرانسکرپٹ بنائیں |
+| ac_transcribe_all | Transcribe all | سب ٹرانسکرائب کریں |
+| ac_always_transcribe | Always transcribe | ہمیشہ ٹرانسکرائب کریں |
 | ac_always_audio | Always audio only | ہمیشہ صرف آڈیو |
 | ac_ready | Transcript ready | ٹرانسکرپٹ تیار ہے |
 | ac_bar_saved | %1$s · %2$s saved | %1$s · %2$s محفوظ |
