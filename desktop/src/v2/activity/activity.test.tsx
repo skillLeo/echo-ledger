@@ -236,9 +236,9 @@ describe("the v2 Activity page", () => {
     expect(group.getAllByText("Upload didn't finish")).toHaveLength(3);
     expect(group.getByText("WhatsApp call · 2 times")).toBeInTheDocument();
     expect(group.getByText("Voice note")).toBeInTheDocument();
-    // Retry all: here and on the other devices, said so; the list is read again.
+    // Retry all uploads (the web's name): here and on the other devices, said so; the list is read again.
     const before = callsOf("activity_list").length;
-    fireEvent.click(within(line).getByRole("button", { name: "Retry all" }));
+    fireEvent.click(within(line).getByRole("button", { name: "Retry all uploads" }));
     await act(flushAsync);
     expect(callsOf("activity_retry_all")).toEqual([{ group: "upload_failed" }]);
     expect(say).toHaveBeenCalledWith("Trying again. Your other devices try theirs too.");
@@ -247,22 +247,22 @@ describe("the v2 Activity page", () => {
     expect(screen.queryByTestId("upload-group")).toBeNull();
   });
 
-  it("UX-08: one upload that didn't finish says Retry; offline Retry all says only this computer tried; with nothing to retry, the error", async () => {
+  it("UX-08: one upload that didn't finish still says Retry all uploads (it asks every device); offline it says only this computer tried; with nothing to retry, the error", async () => {
     respond("activity_groups", { data: [{ group: "upload_failed", count: 1, unread: 1, session_ids: ["s-u1"], at: null }] });
     respond("activity_retry_all", { retry_requested_at: null, count: 1, here: 1, others: "offline" });
     const { say } = await show();
     const line = row("1 recording didn't finish uploading");
-    fireEvent.click(within(line).getByRole("button", { name: "Retry" }));
+    fireEvent.click(within(line).getByRole("button", { name: "Retry all uploads" }));
     await act(flushAsync);
     expect(say).toHaveBeenCalledWith("Trying again on this computer. You're offline, so your other devices weren't asked.");
     // The server answered, but not as it should (a 500, an older server): not called offline.
     respond("activity_retry_all", { retry_requested_at: null, count: 1, here: 1, others: "failed" });
-    fireEvent.click(within(row("1 recording didn't finish uploading")).getByRole("button", { name: "Retry" }));
+    fireEvent.click(within(row("1 recording didn't finish uploading")).getByRole("button", { name: "Retry all uploads" }));
     await act(flushAsync);
     expect(say).toHaveBeenLastCalledWith("Trying again on this computer. Couldn't reach your other devices. Try again.");
     // Nothing here and the server can't be reached: the error, in red.
     fail("activity_retry_all", "The server is unreachable.");
-    fireEvent.click(within(row("1 recording didn't finish uploading")).getByRole("button", { name: "Retry" }));
+    fireEvent.click(within(row("1 recording didn't finish uploading")).getByRole("button", { name: "Retry all uploads" }));
     await act(flushAsync);
     expect(say).toHaveBeenLastCalledWith("The server is unreachable.", true);
   });
@@ -273,6 +273,10 @@ describe("the v2 Activity page", () => {
     expect(retryAllWords({ retry_requested_at: null, here: 1, others: "offline" })).toBe("Trying again on this computer. You're offline, so your other devices weren't asked.");
     expect(retryAllWords({ retry_requested_at: null, here: 1, others: "failed" })).toBe("Trying again on this computer. Couldn't reach your other devices. Try again.");
     expect(retryAllWords({ retry_requested_at: null, here: 1 })).toBe("Trying again on this computer. Couldn't reach your other devices. Try again.");
+    // Nothing on this computer was tried again: never "Trying again on this computer".
+    expect(retryAllWords({ retry_requested_at: null, here: 0, others: "offline" })).toBe("You're offline, so your other devices weren't asked. Try again when you're online.");
+    expect(retryAllWords({ retry_requested_at: null, here: 0, others: "failed" })).toBe("Couldn't reach your other devices. Try again.");
+    expect(retryAllWords({ retry_requested_at: null, here: 0 })).toBe("Couldn't reach your other devices. Try again.");
   });
 
   it("UX-08: this computer's own failed uploads stay one Open away: inside the group when the server lists them, else on their own line", async () => {
@@ -306,7 +310,7 @@ describe("the v2 Activity page", () => {
     respond("activity_groups", { data: [{ group: "upload_failed", count: 2, unread: 0, session_ids: ["s-a", "s-b"], at: null }] });
     respond("activity_retry_all", { retry_requested_at: NOW.toISOString(), count: 2, here: 2 });
     await show();
-    const button = within(row("2 recordings didn't finish uploading")).getByRole("button", { name: "Retry all" });
+    const button = within(row("2 recordings didn't finish uploading")).getByRole("button", { name: "Retry all uploads" });
     button.focus();
     // The uploads went up while Retry all was answered: the server has no group any more.
     respond("activity_groups", { data: [] });

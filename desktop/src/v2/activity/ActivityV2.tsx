@@ -3,7 +3,8 @@
 // and answers the badge counts), what is in progress, the quiet "Skipped 3 short calls" line with Restore, then the
 // notifications by day. A notification marks itself read and opens its recording. Built from v2 parts only.
 // UX-08 (2.0.0-r): the server keeps one item per recording and kind ("3 times" on a repeated one), and uploads that didn't
-// finish are one line, "3 recordings didn't finish uploading · Retry all", which opens to show each one.
+// finish are one line, "3 recordings didn't finish uploading · Retry all uploads" (the web's name: it asks every device
+// of the person, not only this line's), which opens to show each one.
 import { PanelToggle } from "../shell/NavRail";
 import { useEffect, useRef, useState } from "react";
 import { api, errorMessage, listenTo, type ActivityGroup, type ActivityItem, type AppStatus, type PendingItem, type RetryAllAnswer, type SkippedItem, type UploadItem } from "../../lib/ipc";
@@ -35,12 +36,14 @@ const retries = (i: Pick<ActivityItem, "kind" | "resolved">) => i.kind === "uplo
 /** The only group (2.0.0-r): uploads that didn't finish. */
 const UPLOADS = "upload_failed";
 
-/** What Retry all says it did: here and on the person's other devices; or only here, offline (a network error) or with
- * the server not answering as it should. */
+/** What Retry all uploads says it did: here and on the person's other devices; or only here, or nothing at all, when the
+ * server couldn't be asked (offline: a network error; or it didn't answer as it should). "On this computer" only when
+ * something here was tried again. */
 export function retryAllWords(answer: Pick<RetryAllAnswer, "retry_requested_at" | "here" | "others">): string {
   if (!answer.retry_requested_at) {
-    return answer.others === "offline" ? "Trying again on this computer. You're offline, so your other devices weren't asked."
-      : "Trying again on this computer. Couldn't reach your other devices. Try again.";
+    const here = answer.here > 0 ? "Trying again on this computer. " : "";
+    return answer.others === "offline" ? `${here}You're offline, so your other devices weren't asked.${here ? "" : " Try again when you're online."}`
+      : `${here}Couldn't reach your other devices. Try again.`;
   }
   return answer.here > 0 ? "Trying again. Your other devices try theirs too." : "Asked your other devices to try again.";
 }
@@ -283,7 +286,7 @@ export function ActivityV2({ status, show = "all", needsYou: badge, onOpenRecord
                   <ListRow icon={Icons.ErrorIcon} title={uploadGroupTitle(uploads.count)} strong={uploads.unread > 0}
                     endTop={uploads.at ? shortWhen(uploads.at) : undefined} expanded={groupOpen} chevron onClick={toggleGroup}
                     actionsShown="always" actions={(
-                      <Button size="sm" loading={retrying} loadingLabel="Retrying…" onClick={() => void retryAll()}>{uploads.count === 1 ? "Retry" : "Retry all"}</Button>
+                      <Button size="sm" loading={retrying} loadingLabel="Retrying…" onClick={() => void retryAll()}>Retry all uploads</Button>
                     )} />
                   {groupOpen && (
                     <li className="el-activity__group" data-testid="upload-group">
