@@ -564,6 +564,10 @@ const commands: Record<string, (args: Args) => unknown> = {
     if (screen === "controls-done") return makeAfterCallState({ done: makeCallDone({ ...call, id: call.id, kind: "audio", until }) });
     if (screen === "controls-discarded") return makeAfterCallState({ done: makeCallDone({ ...call, id: call.id, kind: "delete", until }) });
     if (screen === "controls-always") return makeAfterCallState({ done: makeCallDone({ ...call, id: call.id, kind: "transcribe", until, offerAlways: "always_transcribe" }) });
+    // The offer of a rule (contract 2.0.0-x): for the caller after a second Transcribe ("controls-offer"), or for the app
+    // when the call has no name ("controls-offer-app", Zoom, Save audio only).
+    if (screen === "controls-offer") return makeAfterCallState({ done: makeCallDone({ ...call, id: call.id, kind: "transcribe", until, offerRule: { kind: "contact", name: "Muneeb Quraishi", action: "always_transcribe" } }) });
+    if (screen === "controls-offer-app") return makeAfterCallState({ done: makeCallDone({ ...call, id: call.id, callerName: null, sourceApp: "zoom", kind: "audio", until, offerRule: { kind: "source", sourceApp: "zoom", action: "always_audio" } }) });
     // Back to back: Omar's call was saved as audio, then Muneeb's was stopped and deleted from the pill: one card, both Undos.
     // Undo on Omar's row: his card is back, Muneeb's Delete held under it with its own Undo.
     if (screen === "controls-held") return makeAfterCallState({ ask: makeChipItem("g1", { ...call, id: "g1", callerName: "Omar Khan", deadlineAt: new Date(Date.now() + 5_000).toISOString() }), held: [makeCallDone({ ...call, id: call.id, kind: "delete", until })] });

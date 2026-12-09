@@ -6,7 +6,8 @@
 // project.
 import { useMemo } from "react";
 import type { AfterEachCall, CallDone, CallGroup, PendingItem } from "../../lib/ipc";
-import { CALL_WORDS, alwaysOffer, cardMeta, cardName, doneText, groupHeadline, moreRows, progressStyle, useEscape, useSwipeAway, visibleRows } from "../../lib/callChoice";
+import { CALL_WORDS, alwaysOffer, cardMeta, cardName, doneText, groupHeadline, moreRows, progressStyle, ruleOfferText, useEscape, useSwipeAway, visibleRows } from "../../lib/callChoice";
+import { t } from "../../i18n";
 import { SourceAvatar } from "../library/SourceAvatar";
 import { Button, Icons } from "../components";
 
@@ -107,15 +108,18 @@ function DoneLine({ done, busy, onUndo, onTranscribe, testId, named = false }: {
 
 /** One confirmation with Undo for 5 s: "Transcribing…", "Saved as audio · Transcribe", "Deleted"; once, "Always do
  * this? Transcribe every call" [Yes] under it. */
-export function CallDoneCard({ done, busy = false, error = null, onUndo, onTranscribe, onAlways }: {
+export function CallDoneCard({ done, busy = false, error = null, onUndo, onTranscribe, onAlways, onRuleOffer }: {
   done: CallDone;
   busy?: boolean;
   error?: string | null;
   onUndo: () => void;
   onTranscribe: () => void;
   onAlways: (value: AfterEachCall) => void;
+  /** "Always transcribe calls with Ahmed?" answered (2.0.0-x): Yes, or No. */
+  onRuleOffer?: (yes: boolean) => void;
 }) {
   const offer = done.offerAlways;
+  const rule = !offer && onRuleOffer ? done.offerRule : null;
   return (
     <section className="el-aftercall el-aftercall--done" lang="en" data-hit role="status" aria-label={`${doneText(done)} ${cardName(done)}`} data-testid="call-done">
       <DoneLine done={done} busy={busy} onUndo={onUndo} onTranscribe={onTranscribe} />
@@ -123,6 +127,13 @@ export function CallDoneCard({ done, busy = false, error = null, onUndo, onTrans
         <div className="el-aftercall__done" data-testid="call-always">
           <span className="el-caption el-secondary el-aftercall__done-text" dir="auto">{alwaysOffer(offer)}</span>
           <Button variant="quiet" size="sm" disabled={busy} onClick={() => onAlways(offer)}>{CALL_WORDS.card_always_yes}</Button>
+        </div>
+      )}
+      {rule && (
+        <div className="el-aftercall__done" data-testid="call-rule-offer">
+          <span className="el-caption el-secondary el-aftercall__done-text" dir="auto">{ruleOfferText(rule)}</span>
+          <Button variant="quiet" size="sm" disabled={busy} onClick={() => onRuleOffer?.(true)}>{CALL_WORDS.card_always_yes}</Button>
+          <Button variant="quiet" size="sm" disabled={busy} onClick={() => onRuleOffer?.(false)}>{t("No")}</Button>
         </div>
       )}
       {error && <p className="el-field__error" role="alert">{error}</p>}

@@ -486,7 +486,7 @@ describe("wire types", () => {
     expect(sorted(tsUnionValues("ScreenTarget"))).toEqual(sorted(consts));
   });
 
-  it.each(["SiteRule", "PillPosition", "PendingItem", "UploadItem", "RecordingState", "CallDone", "CallGroup", "CardStreak", "AfterCallState", "SkippedItem", "InputDevice", "AskPayload", "NavigatePayload", "ShareOptions", "RequestLinkOptions", "ScreensPill", "ScreensStatus", "PlanInfo", "SignInOutcome", "UpdateStatus"])(
+  it.each(["SiteRule", "PillPosition", "PendingItem", "UploadItem", "RecordingState", "CallDone", "CallGroup", "CardStreak", "RuleOffer", "AfterCallState", "SkippedItem", "InputDevice", "AskPayload", "NavigatePayload", "ShareOptions", "RequestLinkOptions", "ScreensPill", "ScreensStatus", "PlanInfo", "SignInOutcome", "UpdateStatus"])(
     "%s fields match the Rust struct",
     (name) => {
       expect(sorted(tsInterfaceKeys(name))).toEqual(sorted(rustFields(rustSourceDeclaring("struct", name), name)));

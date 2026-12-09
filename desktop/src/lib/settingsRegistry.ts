@@ -152,6 +152,9 @@ export const SETTINGS: readonly SettingEntry[] = [
   { id: "calls.sites", title: "Call sites", page: "calls", section: "Websites", kind: "page", keywords: ["never record", "website rules", "browser"] },
   { id: "calls.rules", title: "Call rules", page: "calls", section: "Call rules", kind: "page", requires: { callRules: true },
     keywords: ["rule", "contact", "per app", "don't record", "always transcribe"], ru: ["call ke qawaid"], ur: ["کال کے قواعد"] },
+  // "Always … for <name>?" turned down or ignored, on any device, offered again (contract 2.0.0-x).
+  { id: "calls.offers_reset", title: "Show these offers again", page: "calls", section: "Call rules", kind: "action", requires: { callRules: true },
+    keywords: ["offer", "always for", "turned down", "declined", "ask again"], ru: ["dobara poochen"], ur: ["پیشکشیں دوبارہ"] },
 
   { id: "mic", title: "Microphone & audio", page: null, root: "Recording", kind: "page",
     keywords: ["microphone", "mic", "audio", "sound", "input"], ru: ["awaz", "aawaz", "mike", "mic"], ur: ["آواز", "مائیک"] },

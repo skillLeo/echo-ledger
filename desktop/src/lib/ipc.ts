@@ -1707,6 +1707,17 @@ export interface CallDone {
   durationMs: number;
   until: string;
   offerAlways: AfterEachCall | null;
+  /** "Always transcribe calls with Ahmed?" [Yes] (2.0.0-x): the rule Yes makes for this contact or app, offered once;
+   * ignored or No, never offered again on any device. Absent from an older core. */
+  offerRule?: RuleOffer | null;
+}
+
+/** The offer of a rule on a confirmation: a contact by name, or an app (its Source). */
+export interface RuleOffer {
+  kind: "contact" | "source";
+  name?: string;
+  sourceApp?: string;
+  action: "always_transcribe" | "always_audio";
 }
 
 /** "3 calls saved as audio · Review": back-to-back calls, never a stack of cards. Each call keeps what happens to it
@@ -2393,6 +2404,10 @@ export const api = {
   callRuleUpdate: (id: string, patch: { action?: CallAction; name?: string }) => invoke<CallRules>("call_rule_update", { id, patch }),
   /** Removes a rule (`DELETE /api/call-rules/{id}`); one already gone counts as removed. */
   callRuleDelete: (id: string) => invoke<CallRules>("call_rule_delete", { id }),
+  /** The offer of a rule on a confirmation: Yes makes it, No turns it down for every device (2.0.0-x). */
+  callRuleOffer: (id: string, yes: boolean) => invoke<void>("call_rule_offer", { id, yes }),
+  /** "Show these offers again" (2.0.0-x): the account's answer, with nothing turned down. */
+  callOffersReset: () => invoke<CallRules>("call_offers_reset"),
   /** One group's items (2.0.0-r: "upload_failed"), newest first. */
   activityGroupItems: (group: string, limit = 50) => invoke<{ data: ActivityItem[] }>("activity_group_list", { group, limit }),
   activityGroups: () => invoke<{ data: ActivityGroup[] }>("activity_groups"),

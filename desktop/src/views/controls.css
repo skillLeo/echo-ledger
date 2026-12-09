@@ -348,6 +348,8 @@
 .call-done-text { display: flex; flex: 1 1 auto; flex-direction: column; align-items: flex-start; min-width: 0; }
 .call-done-text > * { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .call-done-text b { font-weight: 600; }
+/* The offer of a rule ("Always save audio only for Zoom calls?") wraps rather than lose its end, in either direction. */
+.call-done-row .call-offer-text { display: block; white-space: normal; overflow-wrap: anywhere; text-overflow: clip; }
 /* The grouped card's first line wraps rather than clip, in either direction. */
 .call-group-headline { display: block; white-space: normal; overflow-wrap: anywhere; font-weight: 600; }
 .call-error { color: var(--danger); font-size: var(--text-xs); }

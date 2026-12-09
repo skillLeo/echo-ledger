@@ -284,6 +284,36 @@ describe("the after-call stack", () => {
     expect(callsOf("call_always")).toEqual([{ id: "p1", value: "always_audio" }]);
   });
 
+  it("offers a rule for the contact or the app once (2.0.0-x): Yes makes it, No turns it down, each through the core", async () => {
+    respond("call_rule_offer", null);
+    const offer = { kind: "contact" as const, name: "Omar Farooq", action: "always_transcribe" as const };
+    const { rerender } = render(<AfterCallStack state={{ ...STATE, ask: null, done: { ...done("transcribe"), offerRule: offer } }} onGone={() => undefined} />);
+    const line = screen.getByTestId("call-rule-offer");
+    expect(line).toHaveTextContent("Always transcribe calls with Omar Farooq?");
+    fireEvent.click(within(line).getByRole("button", { name: "Yes" }));
+    await act(flushAsync);
+    rerender(<AfterCallStack state={{ ...STATE, ask: null, done: { ...done("audio"), offerRule: { kind: "source", sourceApp: "zoom", action: "always_audio" } } }} onGone={() => undefined} />);
+    expect(screen.getByTestId("call-rule-offer")).toHaveTextContent("Always save audio only for Zoom calls?");
+    fireEvent.click(within(screen.getByTestId("call-rule-offer")).getByRole("button", { name: "No" }));
+    await act(flushAsync);
+    expect(callsOf("call_rule_offer")).toEqual([{ id: "p1", yes: true }, { id: "p1", yes: false }]);
+    // Never beside "Always do this?", and nothing without an offer (an older core sends none).
+    rerender(<AfterCallStack state={{ ...STATE, ask: null, done: { ...done("audio", "always_audio"), offerRule: offer } }} onGone={() => undefined} />);
+    expect(screen.getByTestId("call-always")).toBeInTheDocument();
+    expect(screen.queryByTestId("call-rule-offer")).toBeNull();
+    rerender(<AfterCallStack state={{ ...STATE, ask: null, done: done("audio") }} onGone={() => undefined} />);
+    expect(screen.queryByTestId("call-rule-offer")).toBeNull();
+  });
+
+  it("an offer's Yes that can't be saved now says why (offline: nothing is saved or turned down)", async () => {
+    fail("call_rule_offer", "Your call rules can't be changed now. Try again when you're online.");
+    render(<AfterCallStack state={{ ...STATE, ask: null, done: { ...done("audio"), offerRule: { kind: "contact", name: "Omar Farooq", action: "always_audio" } } }} onGone={() => undefined} />);
+    expect(screen.getByTestId("call-rule-offer")).toHaveTextContent("Always save audio only for calls with Omar Farooq?");
+    fireEvent.click(within(screen.getByTestId("call-rule-offer")).getByRole("button", { name: "Yes" }));
+    await act(flushAsync);
+    expect(screen.getByRole("alert")).toHaveTextContent("Try again when you're online.");
+  });
+
   it("a new call inside the 5 s keeps the earlier Undo: each call in the grouped card has its own, and Stop and delete's too", async () => {
     respond("call_undo", null);
     respond("call_done_transcribe", null);

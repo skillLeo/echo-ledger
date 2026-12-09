@@ -2,7 +2,7 @@
 // rows), plus normalising, folding, the fuzzy pass, pins, availability and the limits.
 import { describe, expect, it } from "vitest";
 import { closeEnough, distance, firstSentence, fold, normalise, searchSettings } from "./settingsIndex";
-import { breadcrumbOf, depthOf, pathOf, setting, SETTINGS } from "./settingsRegistry";
+import { breadcrumbOf, depthOf, pathOf, setting, SETTINGS, type SettingEntry } from "./settingsRegistry";
 
 const ids = (q: string, available?: Parameters<typeof searchSettings>[1]) => searchSettings(q, available).settings.map((r) => r.entry.id);
 const first = (q: string) => ids(q)[0];
@@ -213,5 +213,15 @@ describe("availability and limits", () => {
 
   it("marks the title words that matched, for the bold part of the row", () => {
     expect(searchSettings("lock aft").settings[0].matched).toEqual(["lock", "aft"]);
+  });
+});
+
+describe("Show these offers again (contract 2.0.0-x)", () => {
+  it("is found on the Calls page while the account's call rules are on, and not otherwise", () => {
+    const callRulesOn = (on: boolean) => (entry: SettingEntry) => !entry.requires?.callRules || on;
+    expect(ids("show these offers again", callRulesOn(true))[0]).toBe("calls.offers_reset");
+    expect(ids("offers", callRulesOn(true))).toContain("calls.offers_reset");
+    expect(ids("show these offers again", callRulesOn(false))).not.toContain("calls.offers_reset");
+    expect(pathOf(setting("calls.offers_reset"))).toContain("Calls & meetings");
   });
 });

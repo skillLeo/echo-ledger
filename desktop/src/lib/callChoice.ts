@@ -2,7 +2,8 @@
 // designs' after-call card, the pill's menu and Settings. The words are said in the window's language (getters through
 // t(), English as before: desktop Urdu, D3c); names and numbers stay isolated so a right-to-left window reads them right.
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
-import type { AfterEachCall, CallChoice, CallDone, PendingItem, Settings, SettingsPatch } from "./ipc";
+import type { AfterEachCall, CallChoice, CallDone, PendingItem, RuleOffer, Settings, SettingsPatch } from "./ipc";
+import { sourceAppLabel } from "./format";
 import { reviewDuration } from "./controls";
 import { t, tc } from "../i18n";
 
@@ -91,6 +92,16 @@ export const AFTER_EACH_CALL_OPTIONS: { value: AfterEachCall; readonly label: st
 export function alwaysOffer(value: AfterEachCall): string {
   const choice = AFTER_EACH_CALL_OPTIONS.find((o) => o.value === value)?.label;
   return choice ? t("Always do this? :choice", { choice }) : CALL_WORDS.card_always;
+}
+
+/** The offer of a rule in its words: "Always transcribe calls with Ahmed?", "Always save audio only for Zoom calls?". */
+export function ruleOfferText(offer: RuleOffer): string {
+  const transcribe = offer.action === "always_transcribe";
+  if (offer.kind === "contact" && offer.name) {
+    return transcribe ? t("Always transcribe calls with :name?", { name: offer.name }) : t("Always save audio only for calls with :name?", { name: offer.name });
+  }
+  const app = sourceAppLabel(offer.sourceApp ?? "");
+  return transcribe ? t("Always transcribe :app calls?", { app }) : t("Always save audio only for :app calls?", { app });
 }
 
 /** The rows a list of grouped calls shows before "+N more" (the core's after_call::GROUP_ROWS). */

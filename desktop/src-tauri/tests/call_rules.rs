@@ -181,6 +181,72 @@ async fn locked_the_tray_s_switch_changes_nothing_on_the_account() {
     }
 }
 
+#[tokio::test]
+async fn a_choice_waiting_for_one_account_is_never_sent_with_another_s_token() {
+    use desktop_lib::call_prefs::{Outbox, send_waiting};
+    // Contract 2.0.0-x: what waits is the sign-in's that made it.
+    let data = tempfile::tempdir().unwrap();
+    let mut waiting = Outbox::load(data.path(), "sign-in-a");
+    waiting.keys.insert("hint_seen".into(), json!(true));
+    waiting.decline(json!({"kind": "contact", "name": "Ahmed Khan"}));
+    waiting.save(data.path()).unwrap();
+    let server = MockServer::start(
+        Router::new()
+            .fixed("PATCH", "/api/call-rules/preferences", Reply::json(200, sample(json!("ask"))))
+            .fixed("POST", "/api/call-rules/declined", Reply::empty(201)),
+    );
+    let lock = std::sync::Mutex::new(());
+    // Another account signed in here: nothing of A's goes.
+    let other = send_waiting(&client(&server), data.path(), "sign-in-b", &lock).await;
+    assert!(other.answer.is_none() && !other.flag_off);
+    assert!(server.requests().is_empty(), "no request carries A's value");
+    // A, back: one key a request, then the offer turned down; nothing waits after.
+    let mine = send_waiting(&client(&server), data.path(), "sign-in-a", &lock).await;
+    assert!(mine.answer.is_some());
+    assert_eq!(server.requests_to("PATCH", "/api/call-rules/preferences")[0].json(), json!({"hint_seen": true}));
+    assert_eq!(server.requests_to("POST", "/api/call-rules/declined")[0].json(), json!({"kind": "contact", "name": "Ahmed Khan"}));
+    assert_eq!(Outbox::load(data.path(), "sign-in-a"), Outbox { sign_in: Some("sign-in-a".into()), ..Outbox::default() });
+    // Signed out or another account: both files go.
+    desktop_lib::call_prefs::clear(data.path());
+    assert!(!desktop_lib::call_prefs::path(data.path()).exists() && !desktop_lib::call_prefs::offers_path(data.path()).exists());
+    // And the counts for the offer start again for another account.
+    let mut offers = desktop_lib::call_prefs::Offers::load(data.path(), "sign-in-a");
+    offers.counts.push(("name:ahmed khan".into(), desktop_lib::after_call::CallChoice::Audio, 1));
+    offers.save(data.path()).unwrap();
+    assert!(desktop_lib::call_prefs::Offers::load(data.path(), "sign-in-b").counts.is_empty());
+    assert_eq!(desktop_lib::call_prefs::Offers::load(data.path(), "sign-in-a").counts.len(), 1);
+}
+
+#[tokio::test]
+async fn each_preference_goes_alone_and_a_route_that_is_not_there_drops_what_waits() {
+    use desktop_lib::call_prefs::{Outbox, send_waiting};
+    let data = tempfile::tempdir().unwrap();
+    let mut waiting = Outbox::load(data.path(), "s");
+    waiting.keys.insert("streak".into(), json!({"choice": "always_audio", "count": 2}));
+    waiting.keys.insert("hide_live_words".into(), json!(false));
+    waiting.save(data.path()).unwrap();
+    let lock = std::sync::Mutex::new(());
+    // Busy: everything waits, and the next run waits for the server's Retry-After.
+    let busy = MockServer::start(Router::new().fixed("PATCH", "/api/call-rules/preferences", Reply::json(429, json!({"message": "Too Many Attempts."})).header("Retry-After", "42")));
+    let held = send_waiting(&client(&busy), data.path(), "s", &lock).await;
+    assert_eq!(busy.requests().len(), 1, "stops at the first");
+    assert_eq!(held.back_off, Some(std::time::Duration::from_secs(42)));
+    assert_eq!(Outbox::load(data.path(), "s").keys.len(), 2);
+    // Taken: one key a request, only the key that changed.
+    let ok = MockServer::start(Router::new().fixed("PATCH", "/api/call-rules/preferences", Reply::json(200, sample(json!("ask")))));
+    send_waiting(&client(&ok), data.path(), "s", &lock).await;
+    let bodies: Vec<Value> = ok.requests().iter().map(|r| r.json()).collect();
+    assert_eq!(bodies, [json!({"hide_live_words": false}), json!({"streak": {"choice": "always_audio", "count": 2}})]);
+    assert!(Outbox::load(data.path(), "s").keys.is_empty());
+    // The flag off: nothing waits any more.
+    let mut again = Outbox::load(data.path(), "s");
+    again.keys.insert("hint_seen".into(), json!(true));
+    again.save(data.path()).unwrap();
+    let off = MockServer::start(Router::new().fixed("PATCH", "/api/call-rules/preferences", Reply::json(404, json!({"code": "not_found", "message": "Not found."}))));
+    assert!(send_waiting(&client(&off), data.path(), "s", &lock).await.flag_off);
+    assert!(Outbox::load(data.path(), "s").keys.is_empty());
+}
+
 fn kept_rule(id: &str, kind: &str, name: Option<&str>, source_app: Option<&str>, action: &str) -> CallRule {
     CallRule { id: id.into(), kind: kind.into(), name: name.map(str::to_string), source_app: source_app.map(str::to_string), action: action.into(), ..CallRule::default() }
 }
