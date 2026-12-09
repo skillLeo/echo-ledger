@@ -9,6 +9,7 @@ import { ConsentNotice } from "./ConsentNotice";
 import { AccountFlow, choosePicture, offers, ROWS, useAvatar, useFlows, useSecurityInfo } from "./AccountFlows";
 import { CLASSIC_KIT } from "./accountKit";
 import { initials } from "../../v2/settings/initials";
+import { LucideUserIcon } from "../../components/Icons";
 import { Sheet } from "./ProjectDialogs";
 import { ActionRow, DestructiveRow, InfoRow, LinkRow, Section } from "./SettingsControls";
 import { t } from "../../i18n";
@@ -108,7 +109,7 @@ export function ProfilePage({ account: given, status, run }: { account: Account;
   return (
     <div className="account-card">
       <Section footer={account.pending_email ? <p>Waiting for the code sent to {account.pending_email}.</p> : <p>Your teammates see your name and picture.</p>}>
-        <ActionRow id="profile.picture" label={ROWS.picture} value={avatar ? <img className="account-avatar" src={avatar} alt="" /> : <span className="account-initials" aria-hidden="true">{initials(account.name, account.email)}</span>}
+        <ActionRow id="profile.picture" label={ROWS.picture} value={avatar ? <img className="account-avatar" src={avatar} alt="" /> : <span className="account-initials" aria-hidden="true">{initials(account.name, account.email) || <LucideUserIcon size={18} />}</span>}
           onClick={() => void picture()} />
         {account.avatar_version != null && <SubRow label={ROWS.removePicture} title={ROWS.removePicture} danger onClick={() => flows.open({ kind: "remove_picture" })} />}
         <ActionRow id="profile.name" label={ROWS.name} value={<span dir="auto">{name}</span>} onClick={() => flows.open({ kind: "name" })} />

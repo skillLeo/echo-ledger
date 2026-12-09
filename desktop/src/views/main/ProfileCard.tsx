@@ -18,7 +18,7 @@ export function PlanChip({ name }: { name: string }) {
 export function Avatar({ name, size = 56 }: { name: string | null; size?: number }) {
   return (
     <span className="profile-avatar" style={{ width: size, height: size, fontSize: Math.round(size * 0.36) }} aria-hidden="true">
-      {name ? initials(name) : <LucideUserIcon size={Math.round(size * 0.45)} />}
+      {initials(name) || <LucideUserIcon size={Math.round(size * 0.45)} />}
     </span>
   );
 }

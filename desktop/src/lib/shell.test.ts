@@ -119,8 +119,10 @@ describe("small words of the shell", () => {
   it("makes initials and names the palette's keys per computer", () => {
     expect(initials("Sara Ahmed")).toBe("SA");
     expect(initials("ayesha")).toBe("A");
-    expect(initials("  ")).toBe("?");
-    expect(initials(null)).toBe("?");
+    // D-251: the first and the last word (lib/personInitials.ts); no name gives none, and the avatar shows a person.
+    expect(initials("Saif Ali Hassam")).toBe("SH");
+    expect(initials("  ")).toBe("");
+    expect(initials(null)).toBe("");
     expect(paletteKeys("macos")).toBe("⌘K");
     expect(paletteKeys("windows")).toBe("Ctrl+K");
   });
