@@ -67,6 +67,12 @@ fun EchoCountBadge(
             .semantics { this.contentDescription = contentDescription },
         contentAlignment = Alignment.Center
     ) {
-        Text(if (count > cap) "$cap+" else count.toString(), style = EchoV2.type.captionStrong, color = EchoV2.colors.textOnAccent)
+        // The number left to right in Urdu too ("99+", never "+99"), in the Latin face, so the pill keeps its height.
+        Text(
+            "\u2066" + (if (count > cap) "$cap+" else count.toString()) + "\u2069",
+            style = EchoV2.type.contentCaption.copy(fontWeight = EchoTokens.Type.bodyStrong.fontWeight),
+            color = EchoV2.colors.textOnAccent,
+            maxLines = 1
+        )
     }
 }

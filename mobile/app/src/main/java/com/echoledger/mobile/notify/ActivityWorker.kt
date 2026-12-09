@@ -26,7 +26,10 @@ class ActivityWorker(context: Context, params: WorkerParameters) : CoroutineWork
     override suspend fun doWork(): Result {
         val graph = (applicationContext as EchoLedgerApp).graph
         val api = graph.api() ?: return Result.success()
+        val asked = RetryAllRuns.owner(graph)
         val answer = runCatching { api.activity(20) }.getOrElse { return Result.success() }
+        // A Retry all pressed on another device or the console runs here once, even while the app is closed (UX-08).
+        runCatching { RetryAllRuns.follow(graph, answer.retryRequestedAt, asked) }
         val fresh = seen(applicationContext).fresh(answer.data)
         val canPost =
             ContextCompat.checkSelfPermission(applicationContext, Manifest.permission.POST_NOTIFICATIONS) ==

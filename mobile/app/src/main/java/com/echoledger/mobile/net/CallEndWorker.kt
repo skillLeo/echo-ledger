@@ -41,14 +41,24 @@ class CallEndWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         val api = graph.api() ?: return Result.success()
         return try {
             api.endCall(sessionId, endedAt, durationMs)
+            arrived(rec.id)
             Result.success()
         } catch (e: NotPairedException) {
             Result.success()
         } catch (e: ApiException) {
+            // 409: no longer recording, so the server has its end already (or it was decided). Any other refusal leaves
+            // the server without the end: this phone goes on counting the call as waiting.
+            if (e.status == 409) arrived(rec.id)
             if (e.status in DROPPED || UploadWorker.isPermanent(e.status)) Result.success() else Result.retry()
         } catch (e: IOException) {
             Result.retry()
         }
+    }
+
+    /** The end is on the server: the call waits there, so it leaves this phone's own count and the number is read again. */
+    private fun arrived(recordingId: String) {
+        (applicationContext as EchoLedgerApp).graph.recordings.update(recordingId) { it.copy(endPending = false) }
+        com.echoledger.mobile.notify.BadgeRefresh.ask()
     }
 
     companion object {
@@ -62,8 +72,12 @@ class CallEndWorker(context: Context, params: WorkerParameters) : CoroutineWorke
 
         fun workName(sessionId: String) = "call-end-$sessionId"
 
-        /** Queues the end of [recordingId]'s call: once per session (a second one keeps the first). */
+        /**
+         * Queues the end of [recordingId]'s call: once per session (a second one keeps the first). Until it is through, the
+         * call is counted as waiting on this phone ([com.echoledger.mobile.data.LocalRecording.endPending]).
+         */
         fun enqueue(context: Context, recordingId: String, sessionId: String, endedAtMs: Long, durationMs: Long) {
+            (context.applicationContext as? EchoLedgerApp)?.graph?.recordings?.update(recordingId) { it.copy(endPending = true) }
             val request = OneTimeWorkRequestBuilder<CallEndWorker>()
                 .setInputData(
                     workDataOf(

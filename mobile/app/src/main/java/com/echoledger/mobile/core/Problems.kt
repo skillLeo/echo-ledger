@@ -47,6 +47,12 @@ object Problems {
         else -> fallback
     }
 
+    /**
+     * Whether [e] is the connection's own failure (no network, the server not reached, a connection cut): never a server
+     * that answered (an error status, not signed in) or an answer that couldn't be read.
+     */
+    fun isOffline(e: Throwable?): Boolean = e != null && text(e, "") == OFFLINE
+
     private fun causedByCertificate(e: Throwable): Boolean =
         generateSequence(e.cause) { it.cause }.take(8).any { it is java.security.cert.CertificateException }
 

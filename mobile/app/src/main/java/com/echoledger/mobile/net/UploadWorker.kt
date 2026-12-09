@@ -92,6 +92,8 @@ class UploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                     session?.let { com.echoledger.mobile.notify.AfterCallNotice.uploaded(applicationContext, id, it) }
                     runCatching { graph.library.refresh() }
                     WidgetStateStore.refresh(applicationContext)
+                    // A kept call no longer waits on the server: Activity's number is read again (UX-08).
+                    com.echoledger.mobile.notify.BadgeRefresh.ask()
                     Result.success()
                 }
 

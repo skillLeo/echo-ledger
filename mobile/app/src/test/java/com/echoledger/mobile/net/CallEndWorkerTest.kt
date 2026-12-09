@@ -137,4 +137,30 @@ class CallEndWorkerTest : AppTest() {
         assertTrue("only with a session open", "stored.serverSessionId?.takeIf { waiting }" in guard)
         assertTrue("best-effort", "runCatching { CallEndWorker.enqueue(" in stop.substring(end - 30, end + 30))
     }
+
+    @Test
+    fun `the call is counted as waiting on this phone until its end is on the server, then the number is read again`() {
+        val rec = stored()
+        CallEndWorker.enqueue(app, rec.id, sid, 1_000L, 60_000)
+        assertTrue("queued: on its way", app.graph.recordings.get(rec.id)!!.endPending)
+        // Refused for good (gone, invalid): the server never counts it, so this phone goes on counting it.
+        server.on("PATCH", path, FakeServer.json(422, """{"message":"No.","code":"x"}"""))
+        run(rec)
+        assertTrue(app.graph.recordings.get(rec.id)!!.endPending)
+        val asks = com.echoledger.mobile.notify.BadgeRefresh.asks.value
+        server.on("PATCH", path, FakeServer.json(200, ServerFixtures.libraryItem(sid)))
+        assertEquals(ListenableWorker.Result.success(), run(rec))
+        assertEquals(false, app.graph.recordings.get(rec.id)!!.endPending)
+        assertTrue("Activity's number is read again", com.echoledger.mobile.notify.BadgeRefresh.asks.value > asks)
+        // 409 (no longer recording): the server has the end already.
+        app.graph.recordings.update(rec.id) { it.copy(endPending = true) }
+        server.on("PATCH", path, FakeServer.json(409, """{"message":"No.","code":"not_recording"}"""))
+        run(rec)
+        assertEquals(false, app.graph.recordings.get(rec.id)!!.endPending)
+        // Held for another account: never sent with this one's token, so it stays counted here.
+        val held = stored(owner = Owner("https://other.example", "someone@other.example"))
+        app.graph.recordings.update(held.id) { it.copy(endPending = true) }
+        run(held)
+        assertTrue(app.graph.recordings.get(held.id)!!.endPending)
+    }
 }

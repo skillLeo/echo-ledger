@@ -106,4 +106,30 @@
     <string name="v2_act_why_not_running">Auto-record was not running when the call started.</string>
     <string name="v2_act_keep_all">Transcribe all</string>
     <string name="v2_act_discard_all">Delete all</string>
+    <!-- UX-08 (contract 2.0.0-r and -v): uploads that didn't finish as one line, Retry all, done items, the server's problem. -->
+    <plurals name="v2_act_group_uploads">
+        <item quantity="one">%1$d recording didn\'t finish uploading</item>
+        <item quantity="other">%1$d recordings didn\'t finish uploading</item>
+    </plurals>
+    <string name="v2_act_retry_all">Retry all uploads</string>
+    <string name="v2_act_retrying">Retrying…</string>
+    <string name="v2_act_retry_all_done">Trying again. Your other devices try theirs too.</string>
+    <string name="v2_act_retry_all_asked">Asked your other devices to try again.</string>
+    <string name="v2_act_retry_all_offline">Trying again on this phone. You\'re offline, so your other devices weren\'t asked.</string>
+    <string name="v2_act_retry_all_unreached">Trying again on this phone. Couldn\'t reach your other devices. Try again.</string>
+    <string name="v2_act_retry_all_offline_none">You\'re offline, so your other devices weren\'t asked. Try again when you\'re connected.</string>
+    <string name="v2_act_retry_all_unreached_none">Couldn\'t reach your other devices. Try again.</string>
+    <string name="v2_act_k_uploaded">Uploaded</string>
+    <string name="v2_act_k_server_problem">Uploads are failing on the server</string>
+    <string name="v2_act_k_server_fixed">Fixed: uploads work again</string>
+    <plurals name="v2_act_times">
+        <item quantity="one">%1$d time</item>
+        <item quantity="other">%1$d times</item>
+    </plurals>
+    <string name="v2_nav_activity_failed">%1$s, something failed</string>
+    <!-- The classic Activity tab's spoken state (its name is said apart): how many need the person. -->
+    <plurals name="v2_nav_need_you">
+        <item quantity="one">%1$d needs you</item>
+        <item quantity="other">%1$d need you</item>
+    </plurals>
 </resources>
