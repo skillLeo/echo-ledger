@@ -1090,15 +1090,30 @@ class ApiClient(baseUrl: String, pins: List<String>, private val token: String?,
         return call(request("sessions/$id/notes").post(body).build(), com.echoledger.mobile.data.CallNotesResponse.serializer())!!.data
     }
 
-    /** `GET /api/activity` (since v1.1): the activity centre, newest first. */
-    suspend fun activity(limit: Int = 30): ActivityResponse {
-        val target = url("activity").toHttpUrl().newBuilder().addQueryParameter("limit", limit.toString()).build()
+    /** `GET /api/activity` (since v1.1): the activity centre, newest first; since 2.0.0-r only a [group]'s items. */
+    suspend fun activity(limit: Int = 30, group: String? = null): ActivityResponse {
+        val target = url("activity").toHttpUrl().newBuilder().addQueryParameter("limit", limit.toString())
+            .apply { group?.let { addQueryParameter("group", it) } }.build()
         return call(
             Request.Builder().url(target).apply {
                 token?.let { header("Authorization", "Bearer $it") }
             }.get().build(),
             ActivityResponse.serializer()
         )!!
+    }
+
+    /** `GET /api/activity/groups` (since 2.0.0-r): the groups with an unresolved item (uploads that didn't finish). */
+    suspend fun activityGroups(): com.echoledger.mobile.data.ActivityGroupsResponse =
+        call(request("activity/groups").get().build(), com.echoledger.mobile.data.ActivityGroupsResponse.serializer())!!
+
+    /** `GET /api/badge` (since 2.0.0-r): Activity's one number, the same in every app. */
+    suspend fun badge(): com.echoledger.mobile.data.BadgeDto =
+        call(request("badge").get().build(), com.echoledger.mobile.data.BadgeDto.serializer())!!
+
+    /** `POST /api/activity/retry-all` (since 2.0.0-r): asks the person's devices to retry their failed uploads. */
+    suspend fun retryAll(group: String = "upload_failed"): com.echoledger.mobile.data.RetryAllAnswer {
+        val body = buildJsonObject { put("group", group) }.toString().toRequestBody(jsonType)
+        return call(request("activity/retry-all").post(body).build(), com.echoledger.mobile.data.RetryAllAnswer.serializer())!!
     }
 
     /** `POST /api/activity/read` (since v1.1): those ids, or everything when null. */

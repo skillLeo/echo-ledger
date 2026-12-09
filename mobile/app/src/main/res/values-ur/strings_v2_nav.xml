@@ -106,4 +106,29 @@
     <string name="v2_act_why_not_running">کال شروع ہوتے وقت خودکار ریکارڈنگ چل نہیں رہی تھی۔</string>
     <string name="v2_act_keep_all">سب ٹرانسکرائب کریں</string>
     <string name="v2_act_discard_all">سب حذف کریں</string>
+    <!-- UX-08 (contract 2.0.0-r and -v): uploads that didn't finish as one line, Retry all, done items, the server's problem. -->
+    <plurals name="v2_act_group_uploads">
+        <item quantity="one">%1$d ریکارڈنگ اپ لوڈ نہیں ہو سکی</item>
+        <item quantity="other">%1$d ریکارڈنگز اپ لوڈ نہیں ہو سکیں</item>
+    </plurals>
+    <string name="v2_act_retry_all">تمام اپ لوڈ دوبارہ کریں</string>
+    <string name="v2_act_retrying">دوبارہ کوشش ہو رہی ہے…</string>
+    <string name="v2_act_retry_all_done">دوبارہ کوشش ہو رہی ہے۔ آپ کی دوسری ڈیوائسز بھی اپنی ریکارڈنگز دوبارہ بھیجیں گی۔</string>
+    <string name="v2_act_retry_all_asked">آپ کی دوسری ڈیوائسز سے دوبارہ کوشش کرنے کو کہہ دیا گیا ہے۔</string>
+    <string name="v2_act_retry_all_offline">اس فون پر دوبارہ کوشش ہو رہی ہے۔ آپ آف لائن ہیں، اس لیے دوسری ڈیوائسز سے نہیں کہا جا سکا۔</string>
+    <string name="v2_act_retry_all_unreached">اس فون پر دوبارہ کوشش ہو رہی ہے۔ دوسری ڈیوائسز تک رابطہ نہیں ہو سکا۔ دوبارہ کوشش کریں۔</string>
+    <string name="v2_act_retry_all_offline_none">آپ آف لائن ہیں، اس لیے دوسری ڈیوائسز سے نہیں کہا جا سکا۔ کنکشن ملنے پر دوبارہ کوشش کریں۔</string>
+    <string name="v2_act_retry_all_unreached_none">دوسری ڈیوائسز تک رابطہ نہیں ہو سکا۔ دوبارہ کوشش کریں۔</string>
+    <string name="v2_act_k_uploaded">اپ لوڈ ہو گئی</string>
+    <string name="v2_act_k_server_problem">سرور پر اپ لوڈز ناکام ہو رہے ہیں</string>
+    <string name="v2_act_k_server_fixed">ٹھیک ہو گیا: اپ لوڈز دوبارہ کام کر رہے ہیں</string>
+    <plurals name="v2_act_times">
+        <item quantity="one">%1$d بار</item>
+        <item quantity="other">%1$d بار</item>
+    </plurals>
+    <string name="v2_nav_activity_failed">%1$s، کچھ ناکام ہوا</string>
+    <plurals name="v2_nav_need_you">
+        <item quantity="one">%1$d آپ کی منتظر</item>
+        <item quantity="other">%1$d آپ کی منتظر</item>
+    </plurals>
 </resources>

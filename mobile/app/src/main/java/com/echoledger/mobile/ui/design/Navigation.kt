@@ -63,8 +63,17 @@ import com.echoledger.mobile.ui.LocalEchoType
 import com.echoledger.mobile.ui.Motion
 import com.echoledger.mobile.ui.reduceMotion
 
-/** One bottom-bar tab: outlined icon when inactive, filled when active; [badge] is a count (Activity). */
-data class NavTab(val key: String, val label: String, val icon: ImageVector, val activeIcon: ImageVector, val badge: Int = 0)
+/**
+ * One bottom-bar tab: outlined icon when inactive, filled when active; [bell] is Activity's number (UX-08: the same as
+ * the new design's bell, red only when something failed).
+ */
+data class NavTab(
+    val key: String,
+    val label: String,
+    val icon: ImageVector,
+    val activeIcon: ImageVector,
+    val bell: com.echoledger.mobile.ui.ActivityBadge.Bell? = null
+)
 
 /**
  * The bottom bar (64 dp + the system inset): two tabs, the record button raised in the middle, two tabs. Active = brand
@@ -106,6 +115,12 @@ private fun androidx.compose.foundation.layout.RowScope.TabSlot(
 ) {
     val c = LocalEchoColors.current
     val tint = if (active) c.accentText else c.textFaint
+    val bell = tab.bell?.takeIf { it.count > 0 }
+    // Said in the app's language: "6 need you", and "something failed" only when it did.
+    val state = bell?.let { b ->
+        val counted = androidx.compose.ui.res.pluralStringResource(com.echoledger.mobile.R.plurals.v2_nav_need_you, b.count, b.count)
+        if (b.failed) androidx.compose.ui.res.stringResource(com.echoledger.mobile.R.string.v2_nav_activity_failed, counted) else counted
+    }
     Column(
         Modifier
             .weight(1f)
@@ -113,7 +128,7 @@ private fun androidx.compose.foundation.layout.RowScope.TabSlot(
             .combinedClickable(role = Role.Tab, onClick = { if (active) onReselect(tab.key) else onSelect(tab.key) })
             .clearAndSetSemantics {
                 contentDescription = tab.label
-                if (tab.badge > 0) stateDescription = "${tab.badge} need you"
+                if (state != null) stateDescription = state
                 selected = active
                 role = Role.Tab
             },
@@ -122,16 +137,16 @@ private fun androidx.compose.foundation.layout.RowScope.TabSlot(
     ) {
         Box {
             Icon(if (active) tab.activeIcon else tab.icon, contentDescription = null, tint = tint, modifier = Modifier.size(24.dp))
-            if (tab.badge > 0) {
+            if (bell != null) {
                 Box(
                     Modifier.align(Alignment.TopEnd).offset(x = 8.dp, y = (-4).dp).sizeIn(minWidth = 16.dp, minHeight = 16.dp)
-                        .clip(CircleShape).background(c.dangerStrong).padding(horizontal = 4.dp),
+                        .clip(CircleShape).background(if (bell.failed) c.dangerStrong else c.accentStrong).padding(horizontal = 4.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        if (tab.badge > 9) "9+" else tab.badge.toString(),
+                        com.echoledger.mobile.ui.ActivityBadge.label(bell.count),
                         style = LocalEchoType.current.micro.tabular(),
-                        color = Color.White
+                        color = if (bell.failed) Color.White else c.onAccent
                     )
                 }
             }

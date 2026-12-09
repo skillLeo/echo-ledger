@@ -29,6 +29,7 @@ import com.echoledger.mobile.testsupport.ScreenTest
 import com.echoledger.mobile.testsupport.bodyText
 import com.echoledger.mobile.testsupport.pairLocally
 import com.echoledger.mobile.testsupport.pumpUntil
+import com.echoledger.mobile.testsupport.settle
 import com.echoledger.mobile.testsupport.storeRecording
 import java.io.File
 import kotlinx.coroutines.runBlocking
@@ -81,11 +82,11 @@ class ActivityCentreTest : ScreenTest() {
         )
         server.on("POST", "/api/activity/read", FakeServer.json(200, """{"unread_count":0}"""))
 
-        assertEquals(1, runBlocking { vm.activity() }!!.unreadCount)
+        assertEquals(1, settle { vm.activity() }!!.unreadCount)
         assertTrue(server.requestsTo("GET", "/api/activity").single().url.query!!.contains("limit=30"))
-        assertEquals(0, runBlocking { vm.markActivityRead(listOf("n1")) })
+        assertEquals(0, settle { vm.markActivityRead(listOf("n1")) })
         assertEquals("""{"ids":["n1"]}""", server.requestsTo("POST", "/api/activity/read").single().bodyText())
-        assertEquals(0, runBlocking { vm.markActivityRead() })
+        assertEquals(0, settle { vm.markActivityRead() })
         assertEquals("{}", server.requestsTo("POST", "/api/activity/read").last().bodyText())
         ActivityWorker.schedule(app) // enqueues without crashing
     }
@@ -198,9 +199,11 @@ class ActivityCentreTest : ScreenTest() {
     }
 
     @Test
-    fun `the badge shows 9+ above nine`() {
+    fun `the badge says the number up to 99, then 99+, as the server's label (UX-08)`() {
         assertEquals("9", ActivityBadge.label(9))
-        assertEquals("9+", ActivityBadge.label(10))
+        assertEquals("10", ActivityBadge.label(10))
+        assertEquals("99", ActivityBadge.label(99))
+        assertEquals("99+", ActivityBadge.label(100))
         assertEquals(2, ActivityBadge.needs(listOf(problem("a"), problem("b"), item("c"), problem("d").copy(read = true))))
     }
 

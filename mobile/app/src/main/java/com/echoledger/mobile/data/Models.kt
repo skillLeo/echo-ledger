@@ -1163,6 +1163,12 @@ data class ActivityItemDto(
      */
     val reason: String? = null,
     @SerialName("missed_recording_id") val missedRecordingId: String? = null,
+    /** Since 2.0.0-r (BE-02): how often the same thing happened to this recording (1 for most). */
+    @SerialName("repeat_count") val repeatCount: Int = 1,
+    /** Since 2.0.0-r: `upload_failed` for an upload that didn't finish, else null. */
+    val group: String? = null,
+    /** Since 2.0.0-r: what it asked for is done (an upload that has since reached the server reads "Uploaded"). */
+    val resolved: Boolean = false,
     /**
      * Since 2.0.0-aa: the person the item is about (a recording's sender, an upgrade asked for), whose picture or
      * initials take the kind's icon's place for [com.echoledger.mobile.ui.v2.activity.ActivityPeople.KINDS]. Null for
@@ -1216,6 +1222,30 @@ object LenientActor : kotlinx.serialization.KSerializer<ActorDto?> {
     }
 }
 
+/** `GET /api/activity/groups` (since 2.0.0-r): a group with at least one unresolved item, as one line. */
+@Serializable
+data class ActivityGroupDto(
+    val group: String,
+    val count: Int = 0,
+    val unread: Int = 0,
+    @SerialName("session_ids") val sessionIds: List<String> = emptyList(),
+    val at: String? = null
+)
+
+@Serializable
+data class ActivityGroupsResponse(
+    val data: List<ActivityGroupDto> = emptyList(),
+    @SerialName("retry_requested_at") val retryRequestedAt: String? = null
+)
+
+/** `GET /api/badge` (since 2.0.0-r, BE-04): Activity's one number, the same in every app and the web console. */
+@Serializable
+data class BadgeDto(val count: Int = 0, val label: String? = null, val tone: String? = null)
+
+/** `POST /api/activity/retry-all` (since 2.0.0-r, BE-03): when the person's Retry all was asked, and for how many. */
+@Serializable
+data class RetryAllAnswer(@SerialName("retry_requested_at") val retryRequestedAt: String? = null, val count: Int = 0)
+
 /** `POST /api/devices/missed-recordings` (since v1.8): the server's id for the report. */
 @Serializable
 data class MissedRecordingAnswer(val data: MissedRecordingRef)
@@ -1224,7 +1254,12 @@ data class MissedRecordingAnswer(val data: MissedRecordingRef)
 data class MissedRecordingRef(val id: String)
 
 @Serializable
-data class ActivityResponse(val data: List<ActivityItemDto> = emptyList(), @SerialName("unread_count") val unreadCount: Int = 0)
+data class ActivityResponse(
+    val data: List<ActivityItemDto> = emptyList(),
+    @SerialName("unread_count") val unreadCount: Int = 0,
+    /** Since 2.0.0-r: the person's latest Retry all (any device or the console), or null; run once on each device. */
+    @SerialName("retry_requested_at") val retryRequestedAt: String? = null
+)
 
 @Serializable
 data class UnreadAnswer(@SerialName("unread_count") val unreadCount: Int = 0)

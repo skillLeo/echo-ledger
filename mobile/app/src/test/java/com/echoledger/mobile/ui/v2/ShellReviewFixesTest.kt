@@ -261,7 +261,7 @@ class ShellReviewFixesTest : ScreenTest() {
                 }
             }
         }
-        pumpUntil("the row") { compose.onAllNodesWithText("1 recording didn't upload").fetchSemanticsNodes().isNotEmpty() }
+        pumpUntil("the row") { compose.onAllNodesWithText("1 recording didn't finish uploading").fetchSemanticsNodes().isNotEmpty() }
         compose.onNode(hasText("Retry") and hasClickAction()).performClick()
         pumpUntil("sent again") { app.graph.recordings.all().none { it.id == "r-failed" && it.state == "failed" } }
     }
