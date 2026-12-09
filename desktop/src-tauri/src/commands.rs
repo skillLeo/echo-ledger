@@ -96,7 +96,10 @@ pub fn status(app: &AppHandle) -> AppStatus {
     });
     let hidden = app.try_state::<crate::privacy::Privacy>().and_then(|p| crate::tray::hidden_line(&p));
     let held_back = app.try_state::<crate::privacy::Privacy>().and_then(|p| p.held_back().first().map(|l| crate::privacy::held_back_line(l)));
-    let switches = crate::tray::Switches { captions: state.live.is_live(), auto: settings.auto_mode, calls_ready: calls_ready.filter(|_| state.is_paired()), main_share, held_back, hidden, translate: crate::translate::is_running() };
+    // While the account's call rules decide (2.0.0-w), calls record by themselves unless its After each call is Don't record.
+    let auto_mode = crate::call_rules::records_by_themselves(&state, &settings);
+    let auto_locked = crate::call_rules::kept(&state).is_some() && state.lock.is_locked();
+    let switches = crate::tray::Switches { captions: state.live.is_live(), auto: auto_mode, auto_locked, calls_ready: calls_ready.filter(|_| state.is_paired()), main_share, held_back, hidden, translate: crate::translate::is_running() };
     // Calls that will not be recorded show on the icon itself, not only in its menu (Phase 1C).
     let tray_state = crate::tray::with_readiness(tray_state, switches.calls_ready == Some(false) && state.viewer_refusal().is_none());
     crate::tray::update(app, generation, tray_state, paused, mic_note, pending_decisions, switches.clone(), state.viewer_refusal());
@@ -114,7 +117,7 @@ pub fn status(app: &AppHandle) -> AppStatus {
         recording,
         captions_live: state.live.is_live(),
         dictation_active: crate::dictation::is_active(app),
-        auto_mode: settings.auto_mode,
+        auto_mode,
         pending_uploads: active,
         upload_errors: queue.items.iter().filter(|i| !i.is_failed()).filter_map(|i| i.last_error.clone()).collect(),
         shortcut_errors: state.shortcut_errors.lock().unwrap().clone(),
@@ -141,14 +144,28 @@ pub fn status(app: &AppHandle) -> AppStatus {
 
 /// The answer to the After a call notice: Always transcribe (one tap), or closed (Ask me stays). Said once either way.
 #[tauri::command]
-pub fn after_call_notice_answer(app: AppHandle, always_transcribe: bool) -> AppResult<AppStatus> {
-    let settings = app.state::<AppState>().update_settings(|s| {
+pub async fn after_call_notice_answer(app: AppHandle, always_transcribe: bool) -> AppResult<AppStatus> {
+    let state = app.state::<AppState>();
+    // While the account's rules decide (2.0.0-w), Always transcribe is the account's After each call.
+    let account = always_transcribe && crate::call_rules::kept(&state).is_some();
+    if account {
+        crate::call_rules::set_after_call(&app, crate::call_rules::ALWAYS_TRANSCRIBE).await?;
+    }
+    let settings = state.update_settings(|s| {
         s.after_call_notice = false;
-        if always_transcribe {
+        if always_transcribe && !account {
             s.after_call = crate::settings::AfterCall::AlwaysTranscribe;
         }
     })?;
     let _ = app.emit("settings:changed", &settings);
+    Ok(status(&app))
+}
+
+/// "Auto-record calls & meetings" from the window (the Record and Live menus, Home): one way for every control, the
+/// tray's (the account's After each call while its rules are kept, this computer's own switch otherwise).
+#[tauri::command]
+pub async fn auto_record_set(app: AppHandle, on: bool) -> AppResult<AppStatus> {
+    crate::call_rules::set_auto_record(&app, on).await?;
     Ok(status(&app))
 }
 
@@ -464,6 +481,7 @@ pub async fn unpair(app: AppHandle) -> AppResult<AppStatus> {
     state.api_cache.clear();
     state.note_sign_out()?;
     let _ = std::fs::remove_file(paths::library(&state.data_dir));
+    crate::call_rules::clear(&state.data_dir);
     *state.library.lock().await = LibraryCache::default();
     Ok(status(&app))
 }
@@ -2394,6 +2412,105 @@ async fn opened_many(app: &AppHandle, ids: Vec<String>, opened: bool) -> AppResu
         eprintln!("[echoledger] saving the Library after Mark as read or unread: {e}");
     }
     Ok(Some(answer))
+}
+
+/// Call rules (contract 2.0.0-w): the account's answer kept for this sign-in, read now when none is kept yet; `null`
+/// while the person's `call_rules` flag is off (this computer's own settings apply).
+#[tauri::command]
+pub async fn call_rules_get(app: AppHandle) -> AppResult<Option<crate::net::models::CallRules>> {
+    let state = app.state::<AppState>();
+    ensure_unlocked(&state)?;
+    if !crate::call_rules::flag_on(&state) {
+        return Ok(None);
+    }
+    if let Some(kept) = crate::call_rules::kept(&state) {
+        return Ok(Some(kept));
+    }
+    crate::call_rules::sync(&app).await;
+    Ok(crate::call_rules::kept(&state))
+}
+
+/// The account's After each call, When to ask and Short calls (`PUT /api/call-rules/settings`); the answer is kept.
+#[tauri::command]
+pub async fn call_rules_settings_set(app: AppHandle, settings: serde_json::Value) -> AppResult<crate::net::models::CallRules> {
+    let state = app.state::<AppState>();
+    ensure_unlocked(&state)?;
+    let answer = state.api()?.put_call_rule_settings(&settings).await;
+    let rules = call_rule_answer(&app, answer).await?;
+    crate::call_rules::keep(&app, &rules)?;
+    Ok(rules)
+}
+
+/// One rule for a contact or a Source (`POST /api/call-rules`, `201` new or `200` replaced): the kept answer with it.
+#[tauri::command]
+pub async fn call_rule_save(app: AppHandle, rule: serde_json::Value) -> AppResult<crate::net::models::CallRules> {
+    let state = app.state::<AppState>();
+    ensure_unlocked(&state)?;
+    let answer = state.api()?.create_call_rule(&rule).await;
+    let saved = call_rule_answer(&app, answer).await?;
+    with_kept_rules(&app, |rules| crate::call_rules::with_rule(rules, saved)).await
+}
+
+/// A rule's choice or name (`PATCH /api/call-rules/{id}`). One another device removed: the rules are read again and
+/// it says so.
+#[tauri::command]
+pub async fn call_rule_update(app: AppHandle, id: String, patch: serde_json::Value) -> AppResult<crate::net::models::CallRules> {
+    let state = app.state::<AppState>();
+    ensure_unlocked(&state)?;
+    use crate::call_rules::RuleChanged;
+    match call_rule_answer(&app, crate::call_rules::update_rule(&state.api()?, &id, &patch).await).await? {
+        RuleChanged::Gone(reread) => {
+            crate::call_rules::apply_reread(&app, reread);
+            Err(AppError::msg(crate::call_rules::RULE_GONE_TEXT))
+        }
+        RuleChanged::Saved(saved) => with_kept_rules(&app, |rules| crate::call_rules::with_rule(rules, saved)).await,
+        RuleChanged::Removed { .. } => Err(AppError::msg(crate::call_rules::RULE_GONE_TEXT)),
+    }
+}
+
+/// Removes a rule (`DELETE /api/call-rules/{id}`); one already gone counts as removed.
+#[tauri::command]
+pub async fn call_rule_delete(app: AppHandle, id: String) -> AppResult<crate::net::models::CallRules> {
+    let state = app.state::<AppState>();
+    ensure_unlocked(&state)?;
+    if let crate::call_rules::RuleChanged::Removed { reread: Some(reread) } = call_rule_answer(&app, crate::call_rules::delete_rule(&state.api()?, &id).await).await? {
+        crate::call_rules::apply_reread(&app, reread);
+    }
+    with_kept_rules(&app, |rules| crate::call_rules::without_rule(rules, &id)).await
+}
+
+/// A change's answer: in the app's words when it failed; a `404 not_found` (the flag turned off) forgets the kept rules
+/// and reads the config again, so this computer's own settings apply.
+async fn call_rule_answer<T>(app: &AppHandle, answer: AppResult<T>) -> AppResult<T> {
+    match answer {
+        Err(e) if crate::call_rules::flag_is_off(&e) => {
+            crate::call_rules::forget(app);
+            crate::actions::refresh_config_now(app).await;
+            Err(crate::call_rules::change_error(e))
+        }
+        other => other.map_err(crate::call_rules::change_error),
+    }
+}
+
+/// The kept rules changed by `change`, kept and returned (read first when none is kept yet). With none to change, the
+/// flag off says so; otherwise the answer is read afresh (it has the change), never one rule alone.
+async fn with_kept_rules(app: &AppHandle, change: impl FnOnce(crate::net::models::CallRules) -> crate::net::models::CallRules) -> AppResult<crate::net::models::CallRules> {
+    let state = app.state::<AppState>();
+    if crate::call_rules::kept(&state).is_none() {
+        crate::call_rules::sync(app).await;
+    }
+    let Some(kept) = crate::call_rules::kept(&state) else {
+        if !crate::call_rules::flag_on(&state) {
+            return Err(AppError::msg(crate::call_rules::FLAG_OFF_TEXT));
+        }
+        // The change is on the server: a fresh read has it, with everything else.
+        let fresh = state.api()?.call_rules().await.map_err(crate::call_rules::change_error)?;
+        crate::call_rules::keep(app, &fresh)?;
+        return Ok(fresh);
+    };
+    let rules = change(kept);
+    crate::call_rules::keep(app, &rules)?;
+    Ok(rules)
 }
 
 /// My views (contract 2.0.0-p "Saved views"): the person's saved filter sets, the same on every device. The page keeps
