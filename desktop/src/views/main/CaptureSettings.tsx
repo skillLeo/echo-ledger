@@ -27,8 +27,8 @@ import { BUILTIN_SITE_RULES, SITE_RULE_APPS, builtinEnabled, customRules, hasSam
 import { skipShorterThan } from "../../lib/pending";
 import { CALL_APPS, setting } from "../../lib/settingsRegistry";
 import { SourceAppIcon } from "../../components/Icons";
-import { ChoiceListRow, EntityRow, InfoRow, LinkRow, ResetRow, Section, SegmentedRow, SelectRow, SliderRow, SwitchRow, rowAttrs } from "./SettingsControls";
-import { ACCOUNT_DEFAULTS, accountAfterCall, accountAfterEachCall, accountAskWhen, ruleProblem, useCallRules } from "../../lib/callRules";
+import { ActionRow, ChoiceListRow, EntityRow, InfoRow, LinkRow, ResetRow, Section, SegmentedRow, SelectRow, SliderRow, SwitchRow, rowAttrs } from "./SettingsControls";
+import { ACCOUNT_DEFAULTS, accountAfterCall, accountAfterEachCall, accountAskWhen, ruleProblem, useCallRules, useOffersReset } from "../../lib/callRules";
 import { AFTER_EACH_CALL_OPTIONS, ASK_WHEN_OPTIONS, CALL_WORDS, afterEachCallOf, afterEachCallPatch } from "../../lib/callChoice";
 import { t } from "../../i18n";
 
@@ -76,6 +76,8 @@ export function CallsPage({ settings, patch, platform, onSites, consentRead, onC
       setProblem(ruleProblem(e));
     }
   };
+  // "Show these offers again" (2.0.0-x): every "Always … for <name>?" turned down, on any device, can come again.
+  const offers = useOffersReset(setAccount);
   const after = account ? accountAfterEachCall(account) : afterEachCallOf(settings);
   const auto = after !== "off";
   return (
@@ -91,8 +93,13 @@ export function CallsPage({ settings, patch, platform, onSites, consentRead, onC
         </Section>
       )}
       {account && onRules && (
-        <Section title="Call rules" footer={<p>For a contact or an app, on every device of your account.</p>}>
+        <Section title="Call rules" footer={<>
+          <p>For a contact or an app, on every device of your account.</p>
+          {offers.problem && <p role="alert">{offers.problem}</p>}
+        </>}>
           <LinkRow id="calls.rules" value={account.rules.length === 1 ? "1 rule" : `${account.rules.length} rules`} onOpen={onRules} chevron />
+          <ActionRow id="calls.offers_reset" title="Show these offers again" status={offers.done ? "Done" : undefined} disabled={offers.busy}
+            onClick={() => void offers.reset()} />
         </Section>
       )}
       {/* One setting: Don't record calls is the only switch for recording calls by themselves; the apps wait under it. */}

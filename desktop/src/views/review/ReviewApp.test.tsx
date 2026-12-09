@@ -35,7 +35,7 @@ function setup() {
   vi.stubGlobal("ResizeObserver", NoopResizeObserver);
   respondAll({
     overlay_set_hit_regions: undefined, pending_open: undefined, ask_answer: undefined, call_card_answer: undefined, call_undo: undefined,
-    call_done_transcribe: undefined, call_always: undefined, call_group_close: undefined,
+    call_done_transcribe: undefined, call_always: undefined, call_group_close: undefined, call_rule_offer: undefined,
   });
 }
 
@@ -192,6 +192,20 @@ describe("the confirmation (one at a time, Undo for 5 s)", () => {
     fireEvent.click(button("Yes"));
     await flushAsync();
     expect(callsOf("call_always")).toEqual([{ id: "p1", value: "always_audio" }]);
+  });
+
+  it("offers a rule for the contact or the app once (2.0.0-x): Yes makes it, No turns it down", async () => {
+    await renderWindow(makeAfterCallState({ done: makeCallDone({ id: "p1", kind: "transcribe", offerRule: { kind: "contact", name: "Omar", action: "always_transcribe" } }) }));
+    expect(screen.getByTestId("call-rule-offer")).toHaveTextContent("Always transcribe calls with Omar?");
+    fireEvent.click(button("Yes"));
+    await flushAsync();
+    await emitEvent("aftercall:state", makeAfterCallState({ done: makeCallDone({ id: "p2", kind: "audio", offerRule: { kind: "source", sourceApp: "zoom", action: "always_audio" } }) }));
+    expect(screen.getByTestId("call-rule-offer")).toHaveTextContent("Always save audio only for Zoom calls?");
+    fireEvent.click(button("No"));
+    await flushAsync();
+    expect(callsOf("call_rule_offer")).toEqual([{ id: "p1", yes: true }, { id: "p2", yes: false }]);
+    await emitEvent("aftercall:state", makeAfterCallState({ done: makeCallDone({ id: "p3", kind: "audio", offerAlways: "always_audio", offerRule: { kind: "source", sourceApp: "zoom", action: "always_audio" } }) }));
+    expect(screen.queryByTestId("call-rule-offer")).not.toBeInTheDocument();
   });
 
   it("never shows two things at once: the card comes first, then the grouped card, then a confirmation", async () => {

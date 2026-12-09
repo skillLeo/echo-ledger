@@ -114,8 +114,14 @@ pub fn clear(data_dir: &Path) {
 /// A contact's name as rules match it (the server's `cleanName` and key): trimmed, each run of whitespace one space, the
 /// first 120 characters, in lower case; none for no name.
 pub fn name_key(name: &str) -> Option<String> {
-    let clean: String = name.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(120).collect();
+    let clean = clean_name(name);
     (!clean.is_empty()).then(|| clean.to_lowercase())
+}
+
+/// A contact's name as it is sent and kept (the server's `cleanName`): trimmed, each run of whitespace one space, the
+/// first 120 characters.
+pub fn clean_name(name: &str) -> String {
+    name.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(120).collect()
 }
 
 /// The action for a call (pure; the server's `resolve`, docs/API.md "Which rule wins"): the first step with a rule, the
@@ -496,21 +502,25 @@ pub fn kept(state: &crate::AppState) -> Option<CallRules> {
     load(&state.data_dir, &state.sign_in_id()?)
 }
 
-/// Keeps `rules` for this sign-in and tells the window; the status follows (the tray's and the menus' ticks).
+/// Keeps `rules` for this sign-in and tells the window; the status follows (the tray's and the menus' ticks), and
+/// this computer's remembered choices follow the account's (2.0.0-x, call_prefs).
 pub fn keep(app: &AppHandle, rules: &CallRules) -> AppResult<()> {
     let state = app.state::<crate::AppState>();
     let Some(sign_in) = state.sign_in_id() else { return Ok(()) };
     save(&state.data_dir, &sign_in, rules)?;
     let _ = app.emit(EVENT, rules);
+    crate::call_prefs::follow(app, rules);
     crate::actions::emit_status(app);
     // Setup's and the tray's "not ready" follow the account's After each call.
     crate::readiness::wake(app);
     Ok(())
 }
 
-/// Forgets the kept answer (the flag is off) and tells the window, when there was one.
+/// Forgets the kept answer (the flag is off) and tells the window, when there was one. The account's choices waiting to
+/// be sent go too (2.0.0-x): an old value never goes weeks later when the flag comes back.
 pub fn forget(app: &AppHandle) {
     let state = app.state::<crate::AppState>();
+    crate::call_prefs::forget(&state);
     if path(&state.data_dir).exists() {
         clear(&state.data_dir);
         forgotten(app);
@@ -624,13 +634,19 @@ pub async fn sync(app: &AppHandle) {
     let Ok(api) = state.api() else { return };
     let version = config_version(&state).filter(|_| crate::ui_flags::cached(&state).is_on(FLAG));
     match sync_with(&api, &state.data_dir, &sign_in, version, &state.settings()).await {
-        Synced::Off { forgot: true } => forgotten(app),
+        Synced::Off { forgot } => {
+            // The account's choices waiting to be sent go with the flag (2.0.0-x).
+            crate::call_prefs::forget(&state);
+            if forgot {
+                forgotten(app);
+            }
+        }
         Synced::Read(rules) => {
             if let Err(e) = keep(app, &rules) {
                 eprintln!("[echoledger] keeping the call rules: {e}");
             }
         }
-        Synced::Off { forgot: false } | Synced::Kept | Synced::Wait => {}
+        Synced::Kept | Synced::Wait => {}
     }
 }
 

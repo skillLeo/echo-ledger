@@ -50,7 +50,8 @@ export function AfterCallStack({ state, screens = 0, onGone }: {
         <CallDoneCard key={`${done.id}-${done.kind}`} done={done} busy={busy} error={error}
           onUndo={() => void act(() => api.callUndo(done.id))}
           onTranscribe={() => void act(() => api.callDoneTranscribe(done.id))}
-          onAlways={(value: AfterEachCall) => void act(() => api.callAlways(done.id, value))} />
+          onAlways={(value: AfterEachCall) => void act(() => api.callAlways(done.id, value))}
+          onRuleOffer={(yes) => void act(() => api.callRuleOffer(done.id, yes))} />
       ) : error ? <p className="el-field__error" role="alert">{error}</p> : null}
     </div>
   );

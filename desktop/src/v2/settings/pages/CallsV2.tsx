@@ -12,7 +12,7 @@ import { sourceAppLabel } from "../../../lib/format";
 import { BUILTIN_SITE_RULES, SITE_RULE_APPS, builtinEnabled, customRules, hasSameRule, isNeverRule, ruleFromInput, rulePattern, withBuiltinEnabled } from "../../../lib/sites";
 import { AUTO_RECORD_APPS, appRecords } from "../../../views/main/CaptureSettings";
 import { AFTER_EACH_CALL_OPTIONS, ASK_WHEN_OPTIONS, CALL_WORDS, afterEachCallOf, afterEachCallPatch } from "../../../lib/callChoice";
-import { ACCOUNT_DEFAULTS, CALL_ACTIONS, RULE_SOURCES, accountAfterCall, cleanName, accountAfterEachCall, accountAskWhen, actionWords, confirmContactDontRecord, ruleLine, ruleProblem, ruleSubject, startNotes, useCallRules } from "../../../lib/callRules";
+import { ACCOUNT_DEFAULTS, CALL_ACTIONS, RULE_SOURCES, accountAfterCall, cleanName, accountAfterEachCall, accountAskWhen, actionWords, confirmContactDontRecord, ruleLine, ruleProblem, ruleSubject, startNotes, useCallRules, useOffersReset } from "../../../lib/callRules";
 import type { CallAction, CallRule } from "../../../lib/ipc";
 import { Button, Card, Icons, List, ListRow, Select, Status, TextField, Toggle } from "../../components";
 import { ChoiceSetting, Group, LinkSetting, ResetDefaults, SectionTitle, SelectSetting, SwitchSetting, type Patch } from "./rows";
@@ -42,6 +42,8 @@ export function CallsPageV2({ settings, patch, platform, onSites, onConsent, onR
       setProblem(ruleProblem(e));
     }
   };
+  // "Show these offers again" (2.0.0-x): every "Always … for <name>?" turned down, on any device, can come again.
+  const offers = useOffersReset(setAccount);
   const after = account ? accountAfterEachCall(account) : afterEachCallOf(settings);
   const recordsByThemselves = after !== "off";
   return (
@@ -58,8 +60,13 @@ export function CallsPageV2({ settings, patch, platform, onSites, onConsent, onR
       )}
       {account && onRules && (
         // The row says "Call rules": the group needs no title of its own.
-        <Group footer={<p>{t("For a contact or an app, on every device of your account.")}</p>}>
+        <Group footer={<>
+          <p>{t("For a contact or an app, on every device of your account.")}</p>
+          {offers.problem && <p role="alert">{offers.problem}</p>}
+        </>}>
           <LinkSetting id="calls.rules" value={String(account.rules.length)} onOpen={onRules} />
+          <ListRow compact anchor="calls.offers_reset" title={t("Show these offers again")} value={offers.done ? t("Done") : undefined}
+            disabled={offers.busy} onClick={() => void offers.reset()} />
         </Group>
       )}
       {/* One setting: Don't record calls is the only switch for recording calls by themselves; the apps wait under it. */}

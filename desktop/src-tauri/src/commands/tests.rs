@@ -619,3 +619,19 @@ fn each_sign_in_has_its_own_id_and_signing_out_forgets_it() {
     // Never exported with the settings.
     assert!(portable_settings(&state.settings())["settings"].get("signInId").is_none());
 }
+
+#[test]
+fn a_new_sign_in_holds_the_queue_lock_from_retiring_the_last_id_until_its_own_is_noted() {
+    // Contract 2.0.0-x: call_prefs reads the sign-in id and the token together under queue_lock, so the two always
+    // belong to the same sign-in; unpair clears what waits under the same lock.
+    let code = include_str!("../commands.rs");
+    let adopt = &code[code.find("async fn adopt_registration(").unwrap()..];
+    let adopt = &adopt[..adopt.find("\n}\n").unwrap()];
+    let lock = adopt.find("let _guard = state.queue_lock.lock()").expect("the lock");
+    let block_end = lock + adopt[lock..].find("\n    }\n").expect("its block");
+    let at = |needle: &str| adopt.find(needle).unwrap_or_else(|| panic!("{needle}"));
+    let (retire, save, token, noted) = (at("crate::call_prefs::retire_sign_in(&state);"), at("state.token_store.save(&registered.token)"), at("*state.token.lock().unwrap() = Some(registered.token);"), at("state.note_sign_in(api.base_url()"));
+    assert!(lock < retire && retire < save && save < token && token < noted && noted < block_end, "all under the lock");
+    let unpair = &code[code.find("pub async fn unpair(").unwrap()..];
+    assert!(unpair[..unpair.find("\n}\n").unwrap()].contains("crate::call_prefs::forget(&state);"));
+}

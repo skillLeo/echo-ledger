@@ -1190,6 +1190,24 @@ impl ApiClient {
         Self::ok_empty(resp).await
     }
 
+    /// `PATCH /api/call-rules/preferences` (since 2.0.0-x): one key on its own (`{"hint_seen": true}`); the whole answer.
+    pub async fn patch_call_preferences(&self, key: &serde_json::Value) -> AppResult<CallRules> {
+        let resp = self.authed(self.http.patch(self.url("call-rules/preferences")))?.json(key).send().await?;
+        Self::parse(resp).await
+    }
+
+    /// `POST /api/call-rules/declined` (since 2.0.0-x): an offer turned down, `201` new or `200` already there.
+    pub async fn add_declined(&self, item: &serde_json::Value) -> AppResult<()> {
+        let resp = self.authed(self.http.post(self.url("call-rules/declined")))?.json(item).send().await?;
+        Self::ok_empty(resp).await
+    }
+
+    /// `DELETE /api/call-rules/declined` (since 2.0.0-x): "Show these offers again", `204`.
+    pub async fn clear_declined(&self) -> AppResult<()> {
+        let resp = self.authed(self.http.delete(self.url("call-rules/declined")))?.send().await?;
+        Self::ok_empty(resp).await
+    }
+
     /// `api/call-rules/<id>` with the id as one path segment.
     fn call_rule_url(&self, id: &str) -> AppResult<reqwest::Url> {
         let mut url = reqwest::Url::parse(&self.url("call-rules")).map_err(|e| AppError::msg(format!("Bad server address: {e}")))?;

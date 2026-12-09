@@ -118,6 +118,33 @@ describe("Settings › Calls with the account's call rules", () => {
     expect(callsOf("call_rules_settings_set")).toEqual([{ settings: { after_call: "ask" } }]);
     expect(screen.getByRole("button", { name: /Call rules/ })).toHaveTextContent("3 rules");
   });
+
+  it.each(["new", "classic"] as const)("Show these offers again (2.0.0-x), %s look: forgets every offer turned down, through the core", async (look) => {
+    respond("call_rules_get", answer({ declined: [{ kind: "source", source_app: "zoom" }] }));
+    respond("call_offers_reset", answer({ declined: [] }));
+    if (look === "new") render(<CallsPageV2 settings={makeSettings()} patch={vi.fn()} platform="windows" onSites={vi.fn()} onConsent={vi.fn()} onRules={vi.fn()} />);
+    else render(<CallsPage settings={makeSettings()} patch={vi.fn()} platform="windows" onSites={vi.fn()} consentRead onConsent={vi.fn()} onRules={vi.fn()} />);
+    await flush();
+    // The new look's row holds its value beside the button; the classic row is the button.
+    const row = () => screen.getByRole("button", { name: /Show these offers again/ }).closest("li") ?? screen.getByRole("button", { name: /Show these offers again/ });
+    fireEvent.click(screen.getByRole("button", { name: /Show these offers again/ }));
+    await flush();
+    expect(callsOf("call_offers_reset")).toHaveLength(1);
+    expect(row()).toHaveTextContent("Done");
+    // Offline: the core's words, and nothing changes.
+    fail("call_offers_reset", "This can't be saved now: EchoLedger can't reach the server. Try again when you're online.");
+    fireEvent.click(screen.getByRole("button", { name: /Show these offers again/ }));
+    await flush();
+    expect(screen.getByRole("alert")).toHaveTextContent("can't reach the server");
+    expect(row()).not.toHaveTextContent("Done");
+  });
+
+  it("no Show these offers again while the flag is off", async () => {
+    respond("call_rules_get", null);
+    render(<CallsPageV2 settings={makeSettings()} patch={vi.fn()} platform="windows" onSites={vi.fn()} onConsent={vi.fn()} onRules={vi.fn()} />);
+    await flush();
+    expect(screen.queryByRole("button", { name: /Show these offers again/ })).toBeNull();
+  });
 });
 
 describe("Settings › Calls › Call rules", () => {

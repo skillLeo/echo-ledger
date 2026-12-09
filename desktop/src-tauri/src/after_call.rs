@@ -104,6 +104,9 @@ pub struct CallDone {
     pub until: String,
     /// "Always do this?" [Yes]: the After each call value Yes sets; offered once.
     pub offer_always: Option<AfterEachCall>,
+    /// "Always transcribe calls with Ahmed?" [Yes] (contract 2.0.0-x, decision 25): the rule Yes makes for this contact
+    /// or app, offered once; ignored, it is never offered again on any device.
+    pub offer_rule: Option<crate::call_prefs::RuleOffer>,
 }
 
 impl CallDone {
@@ -118,7 +121,7 @@ impl CallDone {
             mode: decision.mode,
             duration_ms: decision.duration_ms,
             until: (now + chrono::Duration::seconds(CONFIRM_SECONDS as i64)).to_rfc3339(),
-            offer_always: None,
+            offer_always: None, offer_rule: None,
         }
     }
 }
@@ -444,6 +447,15 @@ impl Surfaces {
         }
     }
 
+    /// The offer of a rule was answered, or its time is over: it leaves the confirmation of `id`.
+    pub fn drop_rule_offer(&mut self, id: &str) {
+        if let Some(Shown::Done { done, .. }) = &mut self.shown
+            && done.id == id
+        {
+            done.offer_rule = None;
+        }
+    }
+
     /// The grouped card goes (its ×, or Review with nothing left to keep on screen): its rows, for the caller to apply.
     pub fn take_group(&mut self, now: Instant) -> Vec<CallDone> {
         match self.shown.take() {
@@ -509,7 +521,7 @@ mod tests {
             mode: RecordingMode::Call,
             duration_ms: 44_000,
             until: "2026-11-22T10:00:05+00:00".into(),
-            offer_always: None,
+            offer_always: None, offer_rule: None,
         }
     }
 
