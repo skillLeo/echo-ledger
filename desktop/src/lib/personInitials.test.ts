@@ -1,7 +1,7 @@
 // D-251: one initials rule on the desktop, the phone's and the web's. The vectors are the phone's
 // (mobile/app/src/test/java/com/echoledger/mobile/core/PersonInitialsTest.kt), case for case, so a person shows the same
 // letters on every platform.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { personInitials, ZWNJ } from "./personInitials";
 import { initials } from "../v2/settings/initials";
 import { initials as classicInitials } from "./shell";
@@ -41,6 +41,20 @@ describe("a person's initials (the phone's PersonInitialsTest vectors)", () => {
     // A name in both scripts keeps them apart too, as the web does whenever one of the two is Arabic script.
     expect(personInitials("Ayesha خان")).toBe("A‌خ");
     expect(ZWNJ).toBe("‌");
+  });
+
+  it("upper case is the same on every computer: a Turkish one still gives II, never İİ", () => {
+    // A runtime whose own language is Turkish: toLocaleUpperCase() turns "i" into "İ" there.
+    const own = String.prototype.toLocaleUpperCase;
+    const turkish = vi.spyOn(String.prototype, "toLocaleUpperCase").mockImplementation(function (this: string) {
+      return own.call(this, "tr");
+    });
+    try {
+      expect("i".toLocaleUpperCase()).toBe("İ");
+      expect(personInitials("istanbul ilk")).toBe("II");
+    } finally {
+      turkish.mockRestore();
+    }
   });
 
   it("a letter outside the basic plane is kept whole", () => {

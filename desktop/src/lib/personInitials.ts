@@ -8,10 +8,14 @@
 /** U+200C, which keeps two Arabic-script letters from joining. */
 export const ZWNJ = "‌";
 
-/** The word's first letter or number (the web's `\p{L}` and `\p{N}`), whole (a letter outside the basic plane too). */
+/**
+ * The word's first letter or number (the web's `\p{L}` and `\p{N}`), whole (a letter outside the basic plane too), in
+ * upper case whatever the computer's language: toUpperCase, never toLocaleUpperCase (a Turkish computer would make "i"
+ * "İ"), as the phone's uppercase() and the web's mb_strtoupper.
+ */
 function firstLetter(word: string): string | null {
   for (const ch of word) {
-    if (/[\p{L}\p{N}]/u.test(ch)) return ch.toLocaleUpperCase();
+    if (/[\p{L}\p{N}]/u.test(ch)) return ch.toUpperCase();
   }
   return null;
 }
