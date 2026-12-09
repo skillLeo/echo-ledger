@@ -2,10 +2,10 @@
 // transcript that matches, the words marked, and "Show all in the list"), Projects, Ask, Settings, Commands (the
 // palette's and the action list's, UX-21). Arrow keys and Enter choose; Esc closes.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { CommandPalette } from "./CommandPalette";
+import { CommandPalette, rowPlacement } from "./CommandPalette";
 import { resetTauriMock, respond } from "../../test/tauri";
 import { makeItem, makeStatus } from "../../test/fixtures";
 import { registerAction } from "../../v2/actions/registry";
@@ -237,6 +237,50 @@ describe("the title row's search of everything (UX-20)", () => {
     expect(css).toContain("inline-size: min(var(--el-desktop-search-results-width), calc(100% - var(--el-space-16)))");
     search();
     expect(document.querySelector(".palette-backdrop")).toHaveClass("el-palette--row");
+  });
+
+  it("D-254: centred on the row's field, kept inside the window, and on a Mac clear of the window buttons in either direction", () => {
+    // An English window: the field in the middle, the box centred on it.
+    expect(rowPlacement({ left: 400, width: 480, top: 8, height: 36 }, 1280, 560, 80)).toEqual({ position: "fixed", top: 8, left: 640 });
+    // Urdu: the field near the window's left. Before, the box stopped 8 px from the edge, under the buttons with its ×;
+    // now it starts 80 + 8 px in, the room the title row keeps for them.
+    const urdu = rowPlacement({ left: 90, width: 300, top: 8, height: 36 }, 1280, 560, 80);
+    expect(urdu.left).toBe(88 + 280);
+    expect(rowPlacement({ left: 90, width: 300, top: 8, height: 36 }, 1280, 560, 0).left).toBe(8 + 280);
+    // Windows, or a Mac in full screen (no buttons): 8 px as before.
+    expect(rowPlacement({ left: 0, width: 200, top: 8, height: 36 }, 1280, 560).left).toBe(288);
+    // At the other edge it still stays 8 px inside.
+    expect(rowPlacement({ left: 1100, width: 180, top: 8, height: 36 }, 1280, 560, 80).left).toBe(1280 - 8 - 280);
+    // A window too narrow for 560 px: the box narrows to what's left, never under the buttons.
+    const narrow = rowPlacement({ left: 90, width: 300, top: 8, height: 36 }, 600, 560, 80);
+    expect(narrow.inlineSize).toBe(600 - 88 - 8);
+    expect((narrow.left as number) - (narrow.inlineSize as number) / 2).toBe(88);
+  });
+
+  it("D-254: the window's own state decides: a Mac with its title bar keeps the buttons' room, full screen doesn't", () => {
+    const root = document.documentElement;
+    const cell = document.createElement("div");
+    cell.className = "el-titlerow__middle";
+    document.body.append(cell);
+    const rect = vi.spyOn(cell, "getBoundingClientRect").mockReturnValue({ left: 90, width: 300, top: 8, height: 36, right: 390, bottom: 44, x: 90, y: 8, toJSON: () => ({}) } as DOMRect);
+    const width = window.innerWidth;
+    try {
+      root.dataset.platform = "macos";
+      root.setAttribute("data-titlebar", "");
+      search();
+      const half = Math.min(560, width - 96) / 2;
+      expect((document.querySelector(".palette") as HTMLElement).style.left).toBe(`${Math.min(Math.max(240, 88 + half), width - half - 8)}px`);
+      cleanup();
+      root.removeAttribute("data-titlebar");
+      search();
+      const full = Math.min(560, width - 16) / 2;
+      expect((document.querySelector(".palette") as HTMLElement).style.left).toBe(`${Math.min(Math.max(240, 8 + full), width - full - 8)}px`);
+    } finally {
+      rect.mockRestore();
+      cell.remove();
+      delete root.dataset.platform;
+      root.removeAttribute("data-titlebar");
+    }
   });
 
   it("outside the title row (classic, the sidebar shell) the palette keeps its groups", () => {
