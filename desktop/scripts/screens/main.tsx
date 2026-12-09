@@ -15,7 +15,7 @@ import { clearMocks, mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import "../../src/styles.css";
 import "../../src/views/controls.css";
 import { makeAfterCallState, makeChipItem, makeMicUser, makePlan, makeRecording, makeRecordingState, makeCallDone, makeCallGroup, makeSettings, makeStatus, makeUpgradeRequest, sampleEntitlements } from "../../src/test/fixtures";
-import { HELP_GUIDE, HELP_GUIDES, WHATS_NEW, SCREENS_R1, screenPictureFor, ACCOUNT, ACTIVITY, ACTIVITY_GROUPED, ACTIVITY_GROUPS, UPLOADS_FAILED, ANSWER, CLIENTS, ITEMS, LIBRARY_VIEWS, NOTES_R5, PENDING, REQUESTS, RULES, SHARED, SHARES, SKIPPED, TRANSCRIPTS, VIEWS, WORKSPACE } from "./data";
+import { HELP_GUIDE, HELP_GUIDES, WHATS_NEW, SCREENS_R1, screenPictureFor, ACCOUNT, ACTIVITY, ACTIVITY_GROUPED, CALL_RULES, ACTIVITY_PEOPLE, PERSON_PHOTO, ACTIVITY_GROUPS, UPLOADS_FAILED, ANSWER, CLIENTS, ITEMS, LIBRARY_VIEWS, NOTES_R5, PENDING, REQUESTS, RULES, SHARED, SHARES, SKIPPED, TRANSCRIPTS, VIEWS, WORKSPACE } from "./data";
 import { inFolderHere } from "../../src/lib/folders";
 import type { SmartFolder, UploadItem } from "../../src/lib/ipc";
 import conf from "../../src-tauri/tauri.conf.json";
@@ -99,7 +99,9 @@ const UPLOADS: UploadItem[] = [
   { id: "u-check", sourceApp: "google_meet", title: "Budget review", startedAt: new Date(Date.now() - 1_800_000).toISOString(), durationMs: 900_000, state: "verifying", lastError: null, attempts: 1, imported: false, progress: null, heldFor: null },
 ];
 const bluetooth = screen.endsWith("-bluetooth");
-const mac = screen.includes("-mac");
+// "&computer=macos": a Mac, for a screen whose name doesn't say "-mac" (the window's look is "&platform=macos"): what the
+// app is told of the computer says so too, so the keys it takes from it are a Mac's (the search's ⌘K, Record's menu).
+const mac = screen.includes("-mac") || params.get("computer") === "macos";
 const windows10 = screen.endsWith("-windows10");
 const onboarding = screen === "onboarding-mac";
 const NO_SYSTEM_AUDIO = { kind: "system_audio" as const, sentence: "System audio is off for EchoLedger: a recording will have your voice, not the other side of the call." };
@@ -116,7 +118,9 @@ const plan = makePlan({
 });
 const opened = screen === "library-backup" ? "r2" : "r5";
 // `&untitled=1`: the opened recording has no title (D-031: it is called Recording everywhere).
-const LISTED = params.get("untitled") === "1" ? ITEMS.map((i) => (i.id === opened ? { ...i, title: null, title_auto: false } : i)) : ITEMS;
+const UNTITLED = params.get("untitled") === "1" ? ITEMS.map((i) => (i.id === opened ? { ...i, title: null, title_auto: false } : i)) : ITEMS;
+// `&callrules=1`: the first call's caller is known (its window named him), for "Always for <name>" (contract 2.0.0-w).
+const LISTED = params.get("callrules") === "1" ? UNTITLED.map((i) => (i.id === "r1" ? { ...i, caller: { name: "Bilal Qureshi", number: null, source: "window_title" } } : i)) : UNTITLED;
 // v1.6: "-free" is an account on the Free plan (badges, Plan & usage, the own Groq key); "sign-in…" a computer signed out.
 // v1.7: or `&plan=free|pro|ultra`, with `&request=<stage>` (an upgrade request at that stage), `&near=1` (Pro near its
 // minutes), `&round=1` (two receipts added and not sent yet) and `&deleting=1` (the account is being deleted).
@@ -129,7 +133,9 @@ const planParam = params.get("plan");
 // "controls-share-notchecked" (the floating windows' badge), "controls-translate-box" / "-subtitles" (Live Translate
 // with its badge), "controls-check-card" (the test card of the test with the phone), "library-share-notice-mac" (the
 // main window opened during a whole-screen share), "settings-share-bar-mac" (the windows off while the sharing bar is on
-// screen: no Show, and when they come back).
+// screen: no Show, and when they come back). D-264: "&translate=editing" is Live Translate unlocked to move it (Done),
+// "&translate=hidden" hidden (the pill); "controls-assist" is the Live Assist card's window (560 x 440) playing its
+// development session (with "&assistfixture=1").
 const share = screen.includes("share");
 const shareResult = screen.includes("-fail") ? "fail" : screen.includes("-error") ? "error" : "pass";
 /** A desktop as a capture would show it: a page, its text, the green control, and the test window where it leaked. */
@@ -197,6 +203,11 @@ function privacyStatus() {
     permission: !screen.includes("-error"),
     floatingOpen: true,
     displays: mac ? 2 : 1,
+    // `&mainhide=1`: the main window hidden from screen shares until 16:30 today (the core's English words beside it).
+    ...(params.get("mainhide") === "1" ? {
+      mainHide: { until: { kind: "at", at_ms: new Date(new Date().setHours(16, 30, 0, 0)).getTime() }, sinceMs: Date.now() },
+      mainHiddenUntil: "until 16:30",
+    } : {}),
   };
 }
 const free = planParam === "free" || screen.endsWith("-free");
@@ -294,6 +305,7 @@ const SERVER_NOTICES: Record<string, unknown> = {
   "library-announcement": { appUpdate: null, announcement: { text: "New in 1.6: send a recording to WhatsApp from its page, as text, with the voice, or as a link.", level: "info", until: null }, maintenance: null, waiting: null },
 };
 
+let accountLanguage = params.get("applang") === "ur" ? "ur" : "en";
 const commands: Record<string, (args: Args) => unknown> = {
   ready_last: () => READY_REPORT,
   ready_check: () => READY_REPORT,
@@ -329,7 +341,20 @@ const commands: Record<string, (args: Args) => unknown> = {
     // "library-banners-mac": a forgotten permission and 80 % of the minutes at once; one banner shows.
     budget: screen === "library-banners-mac" ? "warn" : "ok",
   }),
-  account_get: () => (params.get("deleting") === "1" ? { ...ACCOUNT, deletes_at: "2026-12-09T10:00:00Z" } : ACCOUNT),
+  // "&applang=ur" (with v21_urdu in uiflags): the account's language is Urdu, so the app speaks it (src/i18n); the
+  // Language setting's PATCH is answered as the server would.
+  // `&email=…`: the account's email (D-229: a long one on the profile card).
+  account_get: () => ({
+    ...(params.get("deleting") === "1" ? { ...ACCOUNT, deletes_at: "2026-12-09T10:00:00Z" } : ACCOUNT),
+    ...(params.get("email") ? { email: params.get("email") } : {}),
+    language: accountLanguage,
+  }),
+  // Only the language is answered; every other account action (the Security page's "security"…) gets nothing, as before.
+  account_call: ({ action, body }) => {
+    if (action !== "language") return null;
+    accountLanguage = String((body as { language?: string } | null)?.language ?? "en");
+    return { ok: true, status: 200, data: { ...ACCOUNT, language: accountLanguage }, code: null, message: null, accepts: [], errorCodes: null, errors: null };
+  },
   // Send to WhatsApp (v1.6): the browser opens nothing here; the voice is "saved" in Downloads.
   whatsapp_open: () => false,
   save_audio_downloads: () => "C:\\Users\\Ayesha\\Downloads\\Kick-off Contoso website 2026-11-06.ogg",
@@ -353,8 +378,11 @@ const commands: Record<string, (args: Args) => unknown> = {
   library_refresh: () => (empty ? [] : LISTED),
   // `&noprojects=1`: an account with no project yet (UX-09: no Projects panel, one empty state on the page).
   // `&manyprojects=1`: 13 projects (the panel's search shows from 11); `&archived=1`: one of them archived (UX-09).
+  // `&projectscreens=1` (D-264): Northwind keeps its meetings' screens (its switch on, which classic's page shows), and
+  // its page lists the Weekly sync's three, with more to show.
   list_clients: () => ({ data: params.get("noprojects") === "1" ? [] : [
-    ...CLIENTS.map((c) => (params.get("archived") === "1" && c.id === "c-zed" ? { ...c, archived: true } : c)),
+    ...CLIENTS.map((c) => (params.get("archived") === "1" && c.id === "c-zed" ? { ...c, archived: true }
+      : params.get("projectscreens") === "1" && c.id === "c-north" ? { ...c, screens: true } : c)),
     ...(params.get("manyprojects") === "1" ? ["Bilal Traders", "Crescent Mills", "Dawood Exports", "Faisal Apparel", "Gulf Logistics", "Hamid & Sons", "Indus Cotton"]
       .map((name, i) => ({ id: `c-more-${i}`, name, session_count: 0, ai_notes: true, parent_id: null, path: [], children_count: 0, nested_session_count: 0 })) : []),
   ] }),
@@ -380,6 +408,11 @@ const commands: Record<string, (args: Args) => unknown> = {
     : TRANSCRIPTS[id as string] ?? { ...TRANSCRIPTS["t-r5"], id, suggestions: [], views: null }),
   transcript_views: () => VIEWS,
   session_screens: ({ id }) => ({ data: id === "r1" ? SCREENS_R1 : [] }),
+  client_screens: ({ id }) => {
+    if (params.get("projectscreens") !== "1") return null;
+    const r1 = ITEMS.find((i) => i.id === "r1")!;
+    return { data: id === "c-north" ? SCREENS_R1.map((s) => ({ ...s, session_id: r1.id, session_title: r1.title, session_started_at: r1.started_at })) : [], next_cursor: id === "c-north" ? "more" : null };
+  },
   screen_image: ({ url }) => screenPictureFor(String(url)),
   help_guides: ({ q }) => ({ data: q ? HELP_GUIDES.filter((g) => `${g.title} ${g.excerpt}`.toLowerCase().includes(String(q).toLowerCase())) : HELP_GUIDES }),
   help_guide: () => HELP_GUIDE,
@@ -396,19 +429,47 @@ const commands: Record<string, (args: Args) => unknown> = {
   // `&grouped=1` (UX-08): uploads that didn't finish as the server groups them, and its one Activity number (3 of them
   // and the failed transcript: 4, red).
   activity_list: () => {
-    const data = grouped ? ACTIVITY_GROUPED : ACTIVITY;
+    // `&deviceunread=1` (D-233): the new device's notification not read yet (it has nowhere to go: a plain row, Mark read).
+    const data = [...(params.get("actors") === "1" ? ACTIVITY_PEOPLE : []), ...(grouped ? ACTIVITY_GROUPED : ACTIVITY)]
+      .map((a) => (params.get("deviceunread") === "1" && a.kind === "device_paired" ? { ...a, read: false } : a));
     return { data, unread_count: data.filter((a) => !a.read).length, retry_requested_at: null };
   },
   activity_groups: () => ({ data: grouped ? ACTIVITY_GROUPS : [] }),
+  // `&callrules=1` (contract 2.0.0-w): the account's call rules are on, with a rule for a contact, one the phone set for
+  // a group, and two for apps (Zoom's Don't record noted before the caller is known).
+  call_rules_get: () => (params.get("callrules") === "1" ? CALL_RULES : null),
+  call_rules_settings_set: (args: Args) => ({ ...CALL_RULES, ...(args.settings as object) }),
+  // `&actors=1` (2.0.0-aa): the teammate's picture, as the core's kept copy.
+  account_avatar_image: (args: Args) => (args.version === 1763700000 ? PERSON_PHOTO : null),
   activity_group_list: () => ({ data: grouped ? UPLOADS_FAILED : [] }),
   activity_retry_all: () => ({ retry_requested_at: new Date().toISOString(), count: 3, here: 1 }),
   badge_get: () => (grouped ? { count: 4, label: "4", tone: "danger" } : null),
   // `&found=1`: recordings whose title holds what was typed come back, as from the server (D-087: they arrive later).
+  // `&hits=1` too: each with a line of its transcript where the word was said (the Library's "In transcripts").
   search_library: ({ query }) => {
     const q = String((query as { q?: string } | undefined)?.q ?? "").toLowerCase();
-    const data = params.get("found") === "1" && q ? ITEMS.filter((i) => i.title?.toLowerCase().includes(q)).map((session) => ({ session, hit_count: 1, hits: [] })) : [];
+    const hit = (session: (typeof ITEMS)[number]) => {
+      const snippet = `Can we go over the ${q} before Friday?`;
+      const at = snippet.toLowerCase().indexOf(q);
+      return [{ transcript_id: `t-${session.id}`, kind: "final", segment_index: 3, start_ms: 84_000, end_ms: 88_000, speaker: "Ahmed", snippet, highlights: [[at, q.length]] as [number, number][] }];
+    };
+    const data = params.get("found") === "1" && q
+      ? ITEMS.filter((i) => i.title?.toLowerCase().includes(q)).map((session) => ({ session, hit_count: params.get("hits") === "1" ? 3 : 1, hits: params.get("hits") === "1" ? hit(session) : [] }))
+      : [];
     return { data, next_page: null };
   },
+  // `&bin=1`: three recordings in Trash, one with no title, erased 48 hours after they were deleted.
+  bin_list: () => {
+    if (params.get("bin") !== "1") return null;
+    const hoursAgo = (h: number) => new Date(Date.now() - h * 3_600_000).toISOString();
+    const erase = (h: number) => new Date(Date.now() + (48 - h) * 3_600_000).toISOString();
+    return { data: [
+      { id: "b1", title: "Supplier call with Bilal", client: null, started_at: hoursAgo(30), duration_ms: 754_000, deleted_at: hoursAgo(2), erase_at: erase(2) },
+      { id: "b2", title: "", client: null, started_at: hoursAgo(50), duration_ms: 65_000, deleted_at: hoursAgo(20), erase_at: erase(20) },
+      { id: "b3", title: "Weekly sync (old)", client: null, started_at: hoursAgo(200), duration_ms: 2_520_000, deleted_at: hoursAgo(40), erase_at: erase(40) },
+    ] };
+  },
+  trash_keep_hours: () => 48,
   session_notes: ({ id }) => (id === "r5" ? { data: NOTES_R5 } : null),
   client_workspace: ({ id }) => ({ data: id === "c-acme" ? WORKSPACE : { ...WORKSPACE, client: { ...WORKSPACE.client, id, name: CLIENTS.find((c) => c.id === id)?.name ?? "" }, brief: null, memory: [], notes: [], files: [] } }),
   client_ask: () => ({ data: ANSWER }),
@@ -422,7 +483,8 @@ const commands: Record<string, (args: Args) => unknown> = {
   translate_status: () => params.get("translate") === "ended"
     ? { mode: "game", app: "Valorant", locked: true, hidden: false, status: "ended", notice: null, partial: "", original: "", text: "" }
     : screen.startsWith("controls-translate") ? {
-    mode: screen.endsWith("subtitles") ? "watch" : "game", app: "Valorant", locked: true, hidden: false, status: "live", notice: null, partial: "",
+    mode: screen.endsWith("subtitles") ? "watch" : "game", app: "Valorant", locked: params.get("translate") !== "editing", hidden: params.get("translate") === "hidden",
+    status: "live", notice: null, partial: "", hide_keys: mac ? "⌘⇧H" : "Ctrl+Shift+H", lock_keys: mac ? "⌘⇧T" : "Ctrl+Shift+T",
     original: screen.endsWith("subtitles") ? "" : "Necesitamos rotar al sitio B ahora mismo",
     text: screen.endsWith("subtitles") ? "We were never supposed to meet like this." : "We need to rotate to site B right now",
   } : null,
@@ -502,6 +564,10 @@ const commands: Record<string, (args: Args) => unknown> = {
     if (screen === "controls-done") return makeAfterCallState({ done: makeCallDone({ ...call, id: call.id, kind: "audio", until }) });
     if (screen === "controls-discarded") return makeAfterCallState({ done: makeCallDone({ ...call, id: call.id, kind: "delete", until }) });
     if (screen === "controls-always") return makeAfterCallState({ done: makeCallDone({ ...call, id: call.id, kind: "transcribe", until, offerAlways: "always_transcribe" }) });
+    // The offer of a rule (contract 2.0.0-x): for the caller after a second Transcribe ("controls-offer"), or for the app
+    // when the call has no name ("controls-offer-app", Zoom, Save audio only).
+    if (screen === "controls-offer") return makeAfterCallState({ done: makeCallDone({ ...call, id: call.id, kind: "transcribe", until, offerRule: { kind: "contact", name: "Muneeb Quraishi", action: "always_transcribe" } }) });
+    if (screen === "controls-offer-app") return makeAfterCallState({ done: makeCallDone({ ...call, id: call.id, callerName: null, sourceApp: "zoom", kind: "audio", until, offerRule: { kind: "source", sourceApp: "zoom", action: "always_audio" } }) });
     // Back to back: Omar's call was saved as audio, then Muneeb's was stopped and deleted from the pill: one card, both Undos.
     // Undo on Omar's row: his card is back, Muneeb's Delete held under it with its own Undo.
     if (screen === "controls-held") return makeAfterCallState({ ask: makeChipItem("g1", { ...call, id: "g1", callerName: "Omar Khan", deadlineAt: new Date(Date.now() + 5_000).toISOString() }), held: [makeCallDone({ ...call, id: call.id, kind: "delete", until })] });
@@ -548,6 +614,14 @@ async function render() {
     document.documentElement.dataset.window = "translate";
     document.body.style.background = screen.endsWith("subtitles") ? "#20242b" : "#3b4250";
     root.render(<TranslateOverlayApp />);
+    return;
+  }
+  if (screen === "controls-assist") {
+    const { default: AssistApp } = await import("../../src/v2/assist/AssistApp");
+    // The card's window itself (the screenshot's viewport is its size, 560 x 440), over a call's picture.
+    document.documentElement.dataset.window = "assist";
+    document.body.style.background = "#3b4250";
+    root.render(<AssistApp />);
     return;
   }
   if (screen === "controls-check-card") {

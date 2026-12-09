@@ -16,7 +16,7 @@ use crate::net::models::{OpenSessionRequest, UsageReport};
 use crate::pending::{self, Attach, DecisionFiles, DecisionInput, PendingDecision};
 use crate::net::sync::paths;
 use crate::net::uploader::{
-    AfterAttempt, DiscardQueue, PendingUpload, UploadOutcome, UploadQueue, UploadTiming, UsageQueue, after_attempt, delete_local_audio, states,
+    AfterAttempt, CallEnd, DiscardQueue, EndQueue, PendingUpload, UploadOutcome, UploadQueue, UploadTiming, UsageQueue, after_attempt, delete_local_audio, states,
 };
 use crate::overlay::{OVERLAY, set_overlay_visible};
 use crate::shortcuts::Action;
@@ -267,9 +267,14 @@ pub async fn start_call_recording_with(app: &AppHandle, source_app: &str, auto: 
     *state.system_watch.lock().unwrap_or_else(|p| p.into_inner()) = Default::default();
     *state.recording_started_at.lock().unwrap() = Some(Instant::now());
     state.auto_started.store(auto, Ordering::SeqCst);
-    // "When to ask: At the start of the call": "Recording this call · Don't record" beside the pill for 5 s.
+    if !auto {
+        crate::recovery::mark_by_hand(&paths::recordings(&state.data_dir).join(&info.client_ref));
+    }
+    // "When to ask: At the start of the call": "Recording this call · Don't record" beside the pill for 5 s. The account's
+    // After each call and When to ask while the call_rules flag is on (2.0.0-w).
     let settings = state.settings();
-    let banner = crate::after_call::start_banner(settings.after_each_call(), settings.ask_when, auto, RecordingMode::Call);
+    let policy = crate::call_rules::Policy::of(&state);
+    let banner = crate::after_call::start_banner(policy.after_each_call(&settings, Some(source_app)), policy.ask_when(&settings), auto, RecordingMode::Call);
     *state.start_banner.lock().unwrap_or_else(|p| p.into_inner()) = banner.then(|| (info.client_ref.clone(), Instant::now()));
     // The pill opens with the banner under it: its window is built with the room for it.
     crate::overlay::preset_pill_open(banner);
@@ -674,16 +679,47 @@ fn decide_finished(app: &AppHandle, finished: FinishedRecording, session: Option
     // Another account signed in while it ran: it stays the account's that made it.
     decision.owner = take_recording_owner(&state, &client_ref);
     let output = &finished.output;
-    // Short or silent automatic calls go quietly, unless the person chose for this one.
+    // The account's call rules while the flag is on (2.0.0-w), else this computer's own settings.
+    // Rules apply to a call recorded by itself; one started by hand or from the "Record?" chip is the person's own
+    // (decisions 28 and 29): no rule, Don't record or short call deletes it, it asks after it, and its card counts
+    // for nothing toward "Always do this?".
+    let end = crate::call_rules::Policy::of(&state).end_of_call(
+        &settings,
+        &crate::call_rules::Ended {
+            caller_name: decision.caller_name(),
+            source_app: &decision.source_app,
+            is_call: mode == RecordingMode::Call,
+            auto,
+            rules_apply: rules_apply(&state, &client_ref, auto),
+            pill_chosen: pill.is_some(),
+        },
+    );
+    decision.auto = end.by_itself;
+    // A contact's Don't record (decision 29: the only one that deletes a recording once made): what was written goes,
+    // nothing is uploaded and nothing asks; a choice made on the pill during the call is the person's own and stands.
+    // Before the short calls, so such a call is never kept for 24 hours among the skipped.
+    if end.drops {
+        let sessions: Vec<String> = decision.server_session_id().map(str::to_string).into_iter().chain(late).collect();
+        drop_for_rule(app, &finished.output.dir, &client_ref, &sessions);
+        return Ok(());
+    }
+    // Short or silent automatic calls go quietly, unless the person chose for this one: before every other rule.
     if pill.is_none()
-        && let Some(reason) = crate::skipped::reason(auto, mode, output.duration_ms, settings.skip_calls_shorter_than_s, output.speech_ms)
+        && let Some(reason) = crate::skipped::reason(end.by_itself, mode, output.duration_ms, end.short_call_seconds, output.speech_ms)
     {
         return skip_finished(app, decision, late, reason, now);
     }
     // A Live Assist session from a prep saves its call without the after-call card (docs/API_ASSIST.md `auto_saved`).
     let assist_saved = take_assist_saved(&state, &client_ref);
     let quiet = crate::activity::in_quiet_hours(settings.quiet_hours, &settings.quiet_from, &settings.quiet_to, crate::notifications::local_minutes());
-    let outcome = crate::after_call::outcome(OutcomeInput { setting: settings.after_call, ask_when: settings.ask_when, mode, pill, assist_saved, interactive, quiet });
+    let (setting, ask_when) = (end.setting, end.ask_when);
+    let outcome = crate::after_call::outcome(OutcomeInput { setting, ask_when, mode, pill, assist_saved, interactive, quiet });
+    // The end of the call (contract 2.0.0-z), before the card shows: from then on every device shows it waiting. Its
+    // session, or one opened while it stopped. Not for one kept at once (its upload's finish carries ended_at); a silent
+    // or skipped one sent its DELETE above. Stop and delete has it too, for its Undo.
+    if !matches!(outcome, Outcome::KeepNow { .. }) {
+        note_call_end(app, &finished, decision.server_session_id().or(late.as_deref()), decision.owner.as_ref());
+    }
     let id = decision.id.clone();
     // The card, or (back to back: something else holds the window) one grouped card with this call saved as audio.
     let before = (outcome == Outcome::Ask && interactive).then(|| surfaces(&state).arrive(&id, !settings.card_hint_seen, Instant::now()));
@@ -720,8 +756,9 @@ fn decide_finished(app: &AppHandle, finished: FinishedRecording, session: Option
         }
         Outcome::Ask if card => {
             // The first card says where to change it, once.
-            if !settings.card_hint_seen {
-                let _ = state.update_settings(|s| s.card_hint_seen = true);
+            if !settings.card_hint_seen && state.update_settings(|s| s.card_hint_seen = true).is_ok() {
+                // While the account's choices are kept (2.0.0-x), seen here is seen on every device.
+                crate::call_prefs::queue(app, crate::call_prefs::HINT_SEEN, serde_json::Value::Bool(true));
             }
             if let Some(at) = keep_at {
                 schedule_keep(app, at);
@@ -939,17 +976,38 @@ pub fn card_answer(app: &AppHandle, id: &str, choice: CallChoice) -> AppResult<(
         if choice == CallChoice::Delete { files.discard_later(id, at)? } else { files.choose(id, choice, at)? }
     };
     let mut offer = None;
-    if let Err(e) = state.update_settings(|s| {
-        let streak = crate::after_call::next_streak(s.card_streak, choice);
-        s.card_streak = Some(streak);
-        offer = crate::after_call::offers_always(streak, s.always_offered, s.after_each_call());
-        s.always_offered |= offer.is_some();
-    }) {
-        eprintln!("[echoledger] counting the card's answers: {e}");
+    // While the account's rules decide (2.0.0-w), its After each call for this app, and a card of a call the person
+    // started counts for nothing (decision 28).
+    let policy = crate::call_rules::Policy::of(&state);
+    let counts = !policy.follows_account() || decision.auto;
+    let now_after = policy.after_each_call(&state.settings(), Some(&decision.source_app));
+    if counts {
+        match state.update_settings(|s| {
+            let streak = crate::after_call::next_streak(s.card_streak, choice);
+            s.card_streak = Some(streak);
+            offer = crate::after_call::offers_always(streak, s.always_offered, now_after);
+            s.always_offered |= offer.is_some();
+        }) {
+            // While the account's choices are kept (2.0.0-x), each one that changed goes, on its own.
+            Ok(settings) => {
+                crate::call_prefs::queue(app, crate::call_prefs::STREAK, crate::call_prefs::streak_to_wire(settings.card_streak));
+                if offer.is_some() {
+                    crate::call_prefs::queue(app, crate::call_prefs::ALWAYS_OFFERED, serde_json::Value::Bool(true));
+                }
+            }
+            Err(e) => eprintln!("[echoledger] counting the card's answers: {e}"),
+        }
     }
+    // The offer of a rule for this contact or app (2.0.0-x): counted only while the account's rules decide and only for a
+    // call recorded by itself (never one started by hand or from the "Record?" chip, decision 28); never shown beside
+    // "Always do this?" (the answer still counts).
+    let rule_offer = if policy.follows_account() && decision.auto { offer_rule_for(&state, &decision, choice, offer.is_none()) } else { None };
     let held = surfaces(&state).clear_card(id).unwrap_or_default();
     if choice == CallChoice::Delete { schedule_discard(app, at) } else { schedule_keep(app, at) }
-    after_card(app, held, Some(CallDone { offer_always: offer, ..CallDone::of(&decision, choice, now) }));
+    after_card(app, held, Some(CallDone { offer_always: offer, offer_rule: rule_offer.as_ref().map(|(_, o)| o.clone()), ..CallDone::of(&decision, choice, now) }));
+    if let Some((sign_in, rule)) = rule_offer {
+        wait_for_rule_offer(app, id, sign_in, rule);
+    }
     emit_pending(app);
     refresh_after_call(app);
     Ok(())
@@ -1001,6 +1059,10 @@ pub fn done_transcribe(app: &AppHandle, id: &str) -> AppResult<()> {
 /// error when its time was already over.
 pub fn call_undo(app: &AppHandle, id: &str) -> AppResult<()> {
     let state = app.state::<crate::AppState>();
+    // The choice is taken back, and with it any offer it made: not turned down, and not spent.
+    if let Some(waiting) = take_rule_offer(&state, id) {
+        unoffer(&state, &waiting);
+    }
     let now = Utc::now();
     let at = now + chrono::Duration::seconds(pending::CHIP_SECONDS);
     let store = {
@@ -1025,11 +1087,124 @@ pub fn call_undo(app: &AppHandle, id: &str) -> AppResult<()> {
     Ok(())
 }
 
+/// The offer of a rule a card's answer makes now, counted for this sign-in (2.0.0-x), with that sign-in's id: only while
+/// the account's rules are kept. The answer always counts; `show` false holds the offer back.
+fn offer_rule_for(state: &crate::AppState, decision: &PendingDecision, choice: CallChoice, show: bool) -> Option<(String, crate::call_prefs::RuleOffer)> {
+    let rules = crate::call_rules::kept(state)?;
+    let _guard = state.queue_lock.lock().unwrap_or_else(|p| p.into_inner());
+    let sign_in = state.sign_in_id()?;
+    let mut offers = crate::call_prefs::Offers::load(&state.data_dir, &sign_in);
+    let offer = offers.count(&rules, decision.caller_name(), &decision.source_app, choice, show);
+    if let Err(e) = offers.save(&state.data_dir) {
+        eprintln!("[echoledger] counting the choices for an offer: {e}");
+    }
+    offer.map(|o| (sign_in, o))
+}
+
+/// The confirmation showing now, if any.
+fn shown_done(state: &crate::AppState) -> Option<CallDone> {
+    surfaces(state).done(Instant::now()).cloned()
+}
+
+/// The offer of a rule on the confirmation of `id`, made for `sign_in`: when it shows (not grouped with other calls),
+/// it waits for Yes or No; still there once the confirmation's time is over, it was ignored, and it is turned down for
+/// every device of that account (never another's: a sign-in since then drops it).
+fn wait_for_rule_offer(app: &AppHandle, id: &str, sign_in: String, offer: crate::call_prefs::RuleOffer) {
+    let state = app.state::<crate::AppState>();
+    let seconds = crate::after_call::CONFIRM_SECONDS;
+    // A little before the window's own end of the confirmation, so a refresh as it ends never reads "ignored" as
+    // "replaced".
+    let until = Instant::now() + Duration::from_secs(seconds) - Duration::from_millis(300);
+    let waiting = crate::call_prefs::WaitingOffer { id: id.to_string(), sign_in, offer, until };
+    let shown = shown_done(&state);
+    let unseen = state.rule_offer.lock().unwrap_or_else(|p| p.into_inner()).wait(waiting, shown.as_ref());
+    // Grouped with other calls (or one before it, replaced): never seen, not spent.
+    if let Some(unseen) = unseen {
+        unoffer(&state, &unseen);
+    }
+    let (app, id) = (app.clone(), id.to_string());
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(seconds + 1)).await;
+        if let Some(ignored) = take_rule_offer(&app.state::<crate::AppState>(), &id) {
+            crate::call_prefs::queue_declined(&app, &ignored.sign_in, ignored.offer.declined());
+        }
+    });
+}
+
+/// The window changed: an offer whose confirmation no longer shows it before its time is over (Transcribe on it, another
+/// call grouped with it) leaves, unspent.
+fn follow_rule_offer(state: &crate::AppState) {
+    let shown = shown_done(state);
+    let gone = state.rule_offer.lock().unwrap_or_else(|p| p.into_inner()).follow(shown.as_ref(), Instant::now());
+    if let Some(gone) = gone {
+        unoffer(state, &gone);
+    }
+}
+
+/// An offer of a rule that was never answered (not seen, its choice undone, its Yes not saved): its sign-in may be
+/// offered it again. Another sign-in now, nothing (its counts went with it).
+fn unoffer(state: &crate::AppState, waiting: &crate::call_prefs::WaitingOffer) {
+    let _guard = state.queue_lock.lock().unwrap_or_else(|p| p.into_inner());
+    if state.sign_in_id().as_deref() != Some(waiting.sign_in.as_str()) {
+        return;
+    }
+    let mut offers = crate::call_prefs::Offers::load(&state.data_dir, &waiting.sign_in);
+    if offers.unoffer(&waiting.offer)
+        && let Err(e) = offers.save(&state.data_dir)
+    {
+        eprintln!("[echoledger] counting the choices for an offer: {e}");
+    }
+}
+
+/// The offer of a rule waiting on the confirmation of `id`, taken (answered once).
+fn take_rule_offer(state: &crate::AppState, id: &str) -> Option<crate::call_prefs::WaitingOffer> {
+    state.rule_offer.lock().unwrap_or_else(|p| p.into_inner()).take(id)
+}
+
+/// The offer of a rule answered on the confirmation of `id`: Yes makes the rule (as Call rules does, checked for the
+/// lock); No turns it down, never made again on any device. Only for the sign-in it was made for. A Yes that can't be
+/// saved (offline) saves nothing, turns nothing down, and leaves the offer unspent.
+pub async fn call_rule_offer(app: &AppHandle, id: &str, yes: bool) -> AppResult<()> {
+    let state = app.state::<crate::AppState>();
+    if yes {
+        crate::commands::ensure_unlocked(&state)?;
+    }
+    let Some(waiting) = take_rule_offer(&state, id) else { return Ok(()) };
+    surfaces(&state).drop_rule_offer(id);
+    refresh_after_call(app);
+    // The sign-in's id and its client, read together: a Yes goes with the token of the account the offer was made for,
+    // or not at all.
+    let Some((sign_in, api)) = crate::call_prefs::signed_in(&state) else { return Ok(()) };
+    if sign_in != waiting.sign_in {
+        return Ok(());
+    }
+    if !yes {
+        crate::call_prefs::queue_declined(app, &waiting.sign_in, waiting.offer.declined());
+        return Ok(());
+    }
+    let saved = crate::commands::call_rule_save_with(app, &api, waiting.offer.rule()).await.map(|_| ());
+    if saved.is_err() {
+        unoffer(&state, &waiting);
+    }
+    saved
+}
+
 /// "Always do this?" › Yes on a confirmation: After each call becomes that choice (Don't record calls for Delete).
 pub fn call_always(app: &AppHandle, id: &str, value: crate::settings::AfterEachCall) -> AppResult<()> {
     let state = app.state::<crate::AppState>();
-    let settings = state.update_settings(|s| s.set_after_each_call(value))?;
     surfaces(&state).drop_offer(id);
+    // While the account's rules decide (2.0.0-w), its After each call, the same on every device.
+    if crate::call_rules::kept(&state).is_some() {
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            if let Err(e) = crate::call_rules::set_after_call(&app, crate::call_rules::after_call_of(value)).await {
+                let _ = app.emit("app:error", e.to_string());
+            }
+            refresh_after_call(&app);
+        });
+        return Ok(());
+    }
+    let settings = state.update_settings(|s| s.set_after_each_call(value))?;
     let _ = app.emit("settings:changed", &settings);
     emit_status(app);
     refresh_after_call(app);
@@ -1212,6 +1387,8 @@ pub fn after_call_state(app: &AppHandle) -> AfterCallState {
 
 /// Puts the after-call window in line with `after_call_state` (built when something is to be shown, let go when not).
 pub fn refresh_after_call(app: &AppHandle) {
+    // An offer of a rule whose confirmation was replaced or grouped before its time leaves, unspent (2.0.0-x).
+    follow_rule_offer(&app.state::<crate::AppState>());
     crate::overlay::show_after_call(app, &after_call_state(app));
 }
 
@@ -1347,8 +1524,15 @@ pub fn restore_pending(app: &AppHandle) {
 /// was already finished waits whatever the setting, as it may have been discarded, undone or uploaded before
 /// (`recovery::Recovery`).
 pub fn after_recovery(app: &AppHandle, cut_short: &[String]) {
-    if let Some(transcribe) = app.state::<crate::AppState>().settings().after_call.keeps_at_once() {
-        for id in cut_short {
+    let state = app.state::<crate::AppState>();
+    // The account's default while the call_rules flag is on (a Don't record waits in the Library, as Ask me).
+    let policy = crate::call_rules::Policy::of(&state);
+    let keeps = match policy.after(&state.settings(), None, "", true) {
+        crate::call_rules::CallAfter::Choose(setting) => setting.keeps_at_once(),
+        crate::call_rules::CallAfter::DontRecord => None,
+    };
+    if let Some(transcribe) = keeps {
+        for id in crate::recovery::recovered_to_keep(cut_short, policy.follows_account(), |id| crate::recovery::started_by_hand(&paths::recordings(&state.data_dir).join(id))) {
             if let Err(e) = keep_decision_as(app, id, transcribe) {
                 eprintln!("[echoledger] keeping the recovered recording {id}: {e}");
             }
@@ -1413,12 +1597,77 @@ fn take_caller(state: &crate::AppState, client_ref: &str) -> Option<crate::net::
 pub fn set_recording_caller(app: &AppHandle, name: String) {
     let state = app.state::<crate::AppState>();
     if let Some(info) = state.capture.info() {
-        let mut caller = state.recording_caller.lock().unwrap_or_else(|p| p.into_inner());
-        if caller.as_ref().is_some_and(|(r, _)| *r == info.client_ref) {
-            return;
+        {
+            let mut caller = state.recording_caller.lock().unwrap_or_else(|p| p.into_inner());
+            if caller.as_ref().is_some_and(|(r, _)| *r == info.client_ref) {
+                return;
+            }
+            *caller = Some((info.client_ref.clone(), crate::net::models::CallerDto { name: Some(name.clone()), number: None, source: Some("window_title".into()) }));
         }
-        *caller = Some((info.client_ref, crate::net::models::CallerDto { name: Some(name), number: None, source: Some("window_title".into()) }));
+        // A "Don't record" for this contact (contract 2.0.0-w, decisions 25 and 29): known only now, so the recording
+        // stops at once and what was written goes; only a call recorded by itself (decision 28), and never one with a
+        // choice made on the pill (the person's own, as at the end of a call).
+        let apply = rules_apply(&state, &info.client_ref, state.auto_started.load(Ordering::SeqCst));
+        let chosen = call_choice_of(&state, &info.client_ref).is_some();
+        if crate::call_rules::Policy::of(&state).stops_for_caller(&name, apply, chosen) {
+            let app = app.clone();
+            tauri::async_runtime::spawn(async move { stop_for_contact_rule(&app, info.client_ref).await });
+        }
     }
+}
+
+/// Whether the call rules apply to the recording `client_ref`: recorded by itself, and not from the "Record?" chip.
+fn rules_apply(state: &crate::AppState, client_ref: &str, auto: bool) -> bool {
+    crate::call_rules::rules_apply(auto, state.chip_recording.lock().unwrap_or_else(|p| p.into_inner()).as_deref(), client_ref)
+}
+
+/// A contact's "Don't record" met during the call (decisions 25 and 29). Crash-safe, in this order: the folder is
+/// marked as leaving and its server session queued to be deleted and erased from the Trash; then Live Assist, Live
+/// Translate and captions end; the recording stops; its folder goes. Nothing is uploaded and nothing asks. One neutral
+/// notice says it was stopped and deleted: never "not recorded", as it was, for a moment.
+async fn stop_for_contact_rule(app: &AppHandle, client_ref: String) {
+    let state = app.state::<crate::AppState>();
+    if state.capture.info().is_none_or(|i| i.client_ref != client_ref) {
+        return;
+    }
+    let dir = paths::recordings(&state.data_dir).join(&client_ref);
+    let open = state.session_link.lock().unwrap_or_else(|p| p.into_inner()).session_for(&client_ref);
+    if let Err(e) = crate::call_rules::mark_dropped(&state.data_dir, &dir, open.as_slice(), &state.queue_lock) {
+        eprintln!("[echoledger] marking a recording a call rule stops: {e}");
+    }
+    // Live Assist first, at once: its session taken, so it sends nothing more of the call while captions finish (never
+    // its unsent turns); only its end goes to the server, in the background. Then Live Translate, captions and the
+    // capture stop.
+    crate::assist::live::end_without_last_turns(app);
+    crate::translate::stop(app);
+    let session = match end_capture(app).await {
+        Ok(Some((_, session, _))) => session,
+        Ok(None) => None,
+        // Stopped or not, what was written goes: the marker and the queue are there already.
+        Err(e) => {
+            eprintln!("[echoledger] stopping a recording for a call rule: {e}");
+            None
+        }
+    };
+    let late = state.session_link.lock().unwrap_or_else(|p| p.into_inner()).end_stop(&client_ref);
+    let _ = take_call_choice(&state, &client_ref);
+    let sessions: Vec<String> = session.into_iter().chain(late).collect();
+    drop_for_rule(app, &dir, &client_ref, &sessions);
+    clear_captions(app);
+    emit_status(app);
+    emit_recording_state(app);
+}
+
+/// A recording a contact's rule said not to keep: marked as leaving, its server sessions queued to be deleted and
+/// erased from the Trash (offline they go later), then its folder goes; one neutral notice.
+fn drop_for_rule(app: &AppHandle, dir: &std::path::Path, client_ref: &str, sessions: &[String]) {
+    let state = app.state::<crate::AppState>();
+    if let Err(e) = crate::call_rules::drop_recording(&state.data_dir, dir, sessions, &state.queue_lock) {
+        eprintln!("[echoledger] deleting a recording a call rule stopped: {e}");
+    }
+    crate::screens::forget(app, client_ref);
+    state.upload_notify.notify_one();
+    crate::refusal::say(app, crate::call_rules::STOPPED_TEXT, crate::refusal::Asked::Other);
 }
 
 /// The chip changes of a finished recording (cleared, so the next recording starts without marks).
@@ -1774,6 +2023,40 @@ pub fn queue_usage_report(app: &AppHandle, report: UsageReport) -> AppResult<()>
     Ok(())
 }
 
+/// The end of a call, for every device (contract 2.0.0-z): when a recording that has an open server session (captions
+/// or Live Assist opened it) ends and its choice is pending, its end is queued (`ends.json`) before the card shows, so
+/// the server counts the call as waiting for its choice only once it is over. Without an open session nothing is sent.
+/// A call made while another account was signed in here waits for that account (`held.json`), as its deletions do.
+/// Best-effort: a hint for the server, so a file that cannot be written never stops the recording being kept.
+fn note_call_end(app: &AppHandle, finished: &FinishedRecording, session: Option<&str>, owner: Option<&crate::owner::Owner>) {
+    let Some(end) = crate::after_call::call_end(finished, session) else { return };
+    let state = app.state::<crate::AppState>();
+    let queued = match held_owner(&state, owner) {
+        Some(owner) => {
+            let _guard = state.queue_lock.lock().unwrap_or_else(|p| p.into_inner());
+            crate::owner::hold_end(&state.data_dir, owner, end)
+        }
+        None => queue_call_end(app, end),
+    };
+    if let Err(e) = queued {
+        eprintln!("[echoledger] keeping the end of a call to send: {e}");
+    }
+}
+
+/// Queues the end of a call (`ends.json`); the upload loop sends it before the uploads.
+pub fn queue_call_end(app: &AppHandle, end: CallEnd) -> AppResult<()> {
+    let state = app.state::<crate::AppState>();
+    let path = paths::ends(&state.data_dir);
+    {
+        let _guard = state.queue_lock.lock().unwrap_or_else(|p| p.into_inner());
+        let mut queue = EndQueue::load(&path);
+        queue.push(end);
+        queue.save(&path)?;
+    }
+    state.upload_notify.notify_one();
+    Ok(())
+}
+
 /// Queues a server session for deletion (`discards.json`): a discarded recording whose session was opened.
 pub fn queue_discard(app: &AppHandle, session_id: String) -> AppResult<()> {
     let state = app.state::<crate::AppState>();
@@ -2049,7 +2332,7 @@ pub fn spawn_upload_worker(app: AppHandle) {
 async fn run_upload_cycle(app: &AppHandle) {
     let state = app.state::<crate::AppState>();
     let data_dir = state.data_dir.clone();
-    let (usage, discards, uploads, waiting) = {
+    let (usage, discards, ends, uploads, waiting) = {
         let _guard = state.queue_lock.lock().unwrap_or_else(|p| p.into_inner());
         let uploads = UploadQueue::load(&paths::uploads(&data_dir));
         // Every recording still deciding, queued or skipped keeps its screens.
@@ -2060,7 +2343,15 @@ async fn run_upload_cycle(app: &AppHandle) {
             .chain(DecisionFiles::in_dir(&data_dir).load().items.into_iter().map(|d| d.id))
             .chain(SkippedFiles::in_dir(&data_dir).load().items.into_iter().map(|c| c.decision.id))
             .collect();
-        (UsageQueue::load(&paths::usage(&data_dir)).items, DiscardQueue::load(&paths::discards(&data_dir)).items, uploads, waiting)
+        (
+            UsageQueue::load(&paths::usage(&data_dir)).items,
+            // With the sessions a call rule's "Don't record" erases from the Trash (2.0.0-w), also one whose deletion a
+            // crash kept out of discards.json.
+            crate::net::uploader::with_purges(DiscardQueue::load(&paths::discards(&data_dir)).items, &crate::net::uploader::PurgeSet::load(&paths::purges(&data_dir))),
+            EndQueue::load(&paths::ends(&data_dir)).items,
+            uploads,
+            waiting,
+        )
     };
     crate::screens::sweep(app, waiting);
     // Failed items wait for Retry; v1 servers get no usage reports (kept until the server is upgraded). A recording made
@@ -2073,7 +2364,7 @@ async fn run_upload_cycle(app: &AppHandle) {
     let others_waiting = uploads.held(current.as_ref()) > 0;
     let known_v1 = state.server_config.lock().unwrap_or_else(|p| p.into_inner()).as_ref().is_some_and(|c| !c.is_v1_1());
     let usage_to_send = !usage.is_empty() && !known_v1;
-    if pending_uploads.is_empty() && discards.is_empty() && !usage_to_send && !crate::screens::due(app) && !(unknown && others_waiting) {
+    if pending_uploads.is_empty() && discards.is_empty() && ends.is_empty() && !usage_to_send && !crate::screens::due(app) && !(unknown && others_waiting) {
         return;
     }
     let Ok(api) = state.api() else { return };
@@ -2129,12 +2420,40 @@ async fn run_upload_cycle(app: &AppHandle) {
     }
 
     if !discards.is_empty() {
-        let drain = crate::net::uploader::drain_discards(&api, &discards).await;
+        // A call rule's "Don't record" (2.0.0-w): those sessions are erased from the Trash too.
+        let purge = crate::net::uploader::PurgeSet::load(&paths::purges(&data_dir));
+        let drain = crate::net::uploader::drain_discards_erasing(&api, &discards, &purge).await;
         if !drain.done.is_empty() {
             let path = paths::discards(&data_dir);
             let _guard = state.queue_lock.lock().unwrap_or_else(|p| p.into_inner());
             let mut queue = DiscardQueue::load(&path);
             queue.items.retain(|id| !drain.done.contains(id));
+            let _ = queue.save(&path);
+            if !drain.erased.is_empty() {
+                let purges = paths::purges(&data_dir);
+                let mut set = crate::net::uploader::PurgeSet::load(&purges);
+                set.items.retain(|id| !drain.erased.contains(id));
+                let _ = set.save(&purges);
+            }
+        }
+        if matches!(drain.stopped, Some(AppError::NotPaired)) {
+            let _ = app.emit("app:error", UNPAIRED);
+            return;
+        }
+        if drain.stopped.as_ref().is_some_and(|e| state.note_hold(e)) {
+            emit_status(app);
+            return;
+        }
+    }
+
+    // The ends of calls (2.0.0-z), before the uploads: a call is waiting on every device as soon as it is over.
+    if !ends.is_empty() {
+        let drain = crate::net::uploader::drain_ends(&api, &ends).await;
+        if !drain.done.is_empty() {
+            let path = paths::ends(&data_dir);
+            let _guard = state.queue_lock.lock().unwrap_or_else(|p| p.into_inner());
+            let mut queue = EndQueue::load(&path);
+            queue.items.retain(|e| !drain.done.contains(&e.session_id));
             let _ = queue.save(&path);
         }
         if matches!(drain.stopped, Some(AppError::NotPaired)) {
@@ -2368,7 +2687,10 @@ pub fn spawn_activity_poll(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
         loop {
             tokio::time::sleep(Duration::from_secs(60)).await;
-            refresh_config(&app).await;
+            // The account's choices that wait to be sent (2.0.0-x) go once the server answers again (the flag on).
+            if refresh_config(&app).await {
+                crate::call_prefs::drain(&app).await;
+            }
             let _ = poll_activity(&app).await;
         }
     });
@@ -2376,12 +2698,12 @@ pub fn spawn_activity_poll(app: AppHandle) {
 
 /// Reads `GET /api/config` (never refused, v1.6 P2.7) so the window's update, announcement and maintenance banners
 /// and the upload hold follow the server within a minute, whether or not anything waits to upload.
-async fn refresh_config(app: &AppHandle) {
+async fn refresh_config(app: &AppHandle) -> bool {
     let state = app.state::<crate::AppState>();
     if !state.is_paired() {
-        return;
+        return false;
     }
-    let Ok(api) = state.api() else { return };
+    let Ok(api) = state.api() else { return false };
     let was_held = state.uploads_held();
     match api.config().await {
         Ok(config) => {
@@ -2391,11 +2713,20 @@ async fn refresh_config(app: &AppHandle) {
                 state.upload_notify.notify_one();
             }
             emit_status(app);
+            // The account's call rules (2.0.0-w): read again when their version moved; gone with the flag.
+            crate::call_rules::sync(app).await;
+            true
         }
         Err(e) => {
             state.note_hold(&e);
+            false
         }
     }
+}
+
+/// Reads the config again now (a call-rules route said the flag is off): the flags and the call rules follow.
+pub async fn refresh_config_now(app: &AppHandle) {
+    let _ = refresh_config(app).await;
 }
 
 async fn poll_activity(app: &AppHandle) -> AppResult<()> {
@@ -2492,6 +2823,103 @@ mod start_up_tests {
         let gate = outside.find("if !ready_or_queue(&OUTSIDE, args) || app.try_state::<crate::AppState>().is_none() {").expect("gated");
         assert!(gate < outside.find("handle_links(app, args)").unwrap() && gate < outside.find(".state::<crate::AppState>()").unwrap());
         assert!(lib.contains("tauri_plugin_single_instance::init(|app, argv, _cwd| actions::show_main_from_outside(app, &argv))"));
+    }
+}
+
+#[cfg(test)]
+mod call_end_tests {
+    fn code() -> &'static str {
+        include_str!("actions.rs").split("\n#[cfg(test)]\nmod ").next().unwrap()
+    }
+
+    fn body<'a>(code: &'a str, start: &str) -> &'a str {
+        let from = &code[code.find(start).unwrap_or_else(|| panic!("{start}"))..];
+        &from[..from.find("\n}\n").unwrap()]
+    }
+
+    #[test]
+    fn the_end_of_a_call_is_queued_only_in_decide_finished_after_the_deletes_and_before_the_card() {
+        // Contract 2.0.0-z: one place queues it, after a silent or skipped recording went (its DELETE instead), not for
+        // one kept at once, and before the card shows or the choice is applied.
+        let code = code();
+        assert_eq!(code.matches("note_call_end(app,").count(), 1, "one call site");
+        let decide = body(code, "fn decide_finished(");
+        let end = decide.find("note_call_end(app, &finished, decision.server_session_id().or(late.as_deref()), decision.owner.as_ref());").expect("in decide_finished");
+        assert!(decide.find("if silent {").unwrap() < end && decide.find("return skip_finished(").unwrap() < end, "after the silent and skipped returns");
+        assert!(decide[..end].contains("if !matches!(outcome, Outcome::KeepNow { .. }) {"), "not for one kept at once");
+        for later in ["surfaces(&state).arrive(", "files.add(decision)?;", "Outcome::KeepNow { transcribe } => return keep_decision_as(", "show_or_group(app, done);"] {
+            assert!(end < decide.find(later).unwrap_or_else(|| panic!("{later}")), "before {later}");
+        }
+        // Never in the stop paths themselves: Stop and delete and the quit reach it only through decide_finished.
+        for stop in ["pub async fn stop_and_delete(", "pub async fn stop_recording(", "pub async fn stop_recording_for_quit("] {
+            let path = body(code, stop);
+            assert!(!path.contains("note_call_end") && !path.contains("queue_call_end"), "{stop}");
+            assert!(path.contains("decide_finished(app, finished, session, provider, auto, "), "{stop}");
+        }
+        // Best-effort: its write failing is said in the log, never returned.
+        let note = body(code, "fn note_call_end(");
+        assert!(!note.contains("-> AppResult") && note.contains("if let Err(e) = queued {"), "{note}");
+        assert!(note.contains("crate::owner::hold_end(&state.data_dir, owner, end)"), "another account's waits for it");
+    }
+}
+
+#[cfg(test)]
+mod call_rules_tests {
+    fn code() -> &'static str {
+        include_str!("actions.rs").split("\n#[cfg(test)]\nmod ").next().unwrap()
+    }
+
+    fn body<'a>(code: &'a str, start: &str) -> &'a str {
+        let from = &code[code.find(start).unwrap_or_else(|| panic!("{start}"))..];
+        &from[..from.find("\n}\n").unwrap()]
+    }
+
+    #[test]
+    fn a_call_follows_the_account_s_rules_while_the_flag_is_on() {
+        // Contract 2.0.0-w, decisions 28 and 29: the policy decides how the call ends (tests/call_rules.rs tests it);
+        // a contact's Don't record first, so such a call is never kept among the skipped; then short calls; then the
+        // card or what is kept, by the account's After each call and When to ask. A pill choice stands.
+        let code = code();
+        let decide = body(code, "fn decide_finished(");
+        let end = decide.find("Policy::of(&state).end_of_call(").expect("the policy decides");
+        assert!(decide.contains("rules_apply: rules_apply(&state, &client_ref, auto),") && decide.contains("pill_chosen: pill.is_some(),"));
+        let drop = decide.find("if end.drops {").expect("a contact's Don't record");
+        let skip = decide.find("crate::skipped::reason(end.by_itself, mode, output.duration_ms, end.short_call_seconds,").expect("short calls by the policy");
+        let outcome = decide.find("OutcomeInput { setting, ask_when,").expect("the account's After each call and When to ask");
+        assert!(end < drop && drop < skip && skip < outcome);
+        assert!(decide.contains("decision.auto = end.by_itself;"), "a card of a call the person started counts for nothing");
+        assert!(!decide.contains("settings.after_call") && !decide.contains("settings.skip_calls_shorter_than_s") && !decide.contains("ask_when: settings.ask_when"));
+        let caller = body(code, "pub fn set_recording_caller(");
+        assert!(caller.contains(".stops_for_caller(&name, apply, chosen)"), "the same rule during the call as at its end");
+        let start = body(code, "pub async fn start_call_recording_with(");
+        assert!(start.contains("policy.after_each_call(&settings, Some(source_app)), policy.ask_when(&settings), auto"), "the start banner");
+        let recovery = body(code, "pub fn after_recovery(");
+        assert!(recovery.contains("let policy = crate::call_rules::Policy::of(&state);") && recovery.contains("policy.after(&state.settings(), None, \"\", true)"));
+        assert!(recovery.contains("recovered_to_keep(cut_short, policy.follows_account(),"), "one the person started waits");
+    }
+
+    #[test]
+    fn the_card_s_memory_sends_its_own_key_and_the_offer_is_only_for_a_call_recorded_by_itself() {
+        // Contract 2.0.0-x: each write sends its one key (call_prefs::queue does nothing while the flag is off): the hint
+        // where it is first shown, the streak and "Always do this?" where the card is answered.
+        let code = code();
+        let decide = body(code, "fn decide_finished(");
+        assert!(decide.contains("if !settings.card_hint_seen && state.update_settings(|s| s.card_hint_seen = true).is_ok() {"));
+        assert!(decide.contains("crate::call_prefs::queue(app, crate::call_prefs::HINT_SEEN, serde_json::Value::Bool(true));"));
+        let answer = body(code, "pub fn card_answer(");
+        assert!(answer.contains("crate::call_prefs::queue(app, crate::call_prefs::STREAK, crate::call_prefs::streak_to_wire(settings.card_streak));"));
+        assert!(answer.contains("if offer.is_some() {\n                    crate::call_prefs::queue(app, crate::call_prefs::ALWAYS_OFFERED, serde_json::Value::Bool(true));"));
+        // The offer of a rule (decision 28): counted only for a call recorded by itself while the account's rules decide
+        // (decision.auto is false for one started by hand or from the chip), shown only without "Always do this?". Its
+        // life on the confirmation is call_prefs::OfferSlot's (behaviour tests there); the window follows it.
+        assert!(answer.contains("let rule_offer = if policy.follows_account() && decision.auto { offer_rule_for(&state, &decision, choice, offer.is_none()) } else { None };"));
+        assert!(body(code, "pub fn refresh_after_call(").contains("follow_rule_offer(&app.state::<crate::AppState>());"));
+        // Yes goes with the client of the sign-in the offer was made for, read together with its id, or not at all.
+        let answered = body(code, "pub async fn call_rule_offer(");
+        let read = answered.find("let Some((sign_in, api)) = crate::call_prefs::signed_in(&state) else { return Ok(()) };").expect("read together");
+        let sent = answered.find("crate::commands::call_rule_save_with(app, &api, waiting.offer.rule())").expect("with that client");
+        assert!(read < answered.find("if sign_in != waiting.sign_in {").unwrap() && read < sent);
+        assert!(!answered.contains("state.api()"), "never a client read on its own");
     }
 }
 

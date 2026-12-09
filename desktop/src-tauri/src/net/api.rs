@@ -11,6 +11,9 @@ use super::models::*;
 use super::pinning::build_http_client;
 use crate::error::{AppError, AppResult};
 
+/// Ids per `POST` / `DELETE /api/sessions/opened` request (contract 2.0.0-y: 1 to 200).
+pub const OPENED_IDS_PER_REQUEST: usize = 200;
+
 #[derive(Clone)]
 pub struct ApiClient {
     base: String,
@@ -575,15 +578,21 @@ impl ApiClient {
         Self::account_reply(resp).await
     }
 
-    /// A person's picture from its signed link (no token: the signature is the key). `None` for an expired or replaced
-    /// link (`403`, `404`), which the window answers with the copy it has or the initials. Redirects are refused (the
-    /// live client follows none): a picture comes from the link the server signed, never from where it points.
+    /// A person's picture from its signed link (no token: the signature is the key). `None` only when there is no picture
+    /// to have: an expired, replaced or removed link (`403`, `404`, `410`), or a redirect, which is refused (the live
+    /// client follows none: a picture comes from the link the server signed, never from where it points); the window
+    /// answers it with the initials and may keep that answer. Offline, a timeout, a 5xx, a 429 or any other answer is an
+    /// error, so the window asks again later.
     pub async fn avatar_bytes(&self, url: &str) -> AppResult<Option<Vec<u8>>> {
         let resp = self.live.get(url).timeout(AVATAR_TIMEOUT).send().await?;
-        if !resp.status().is_success() {
+        let status = resp.status();
+        if status.is_success() {
+            return Ok(Some(resp.bytes().await?.to_vec()));
+        }
+        if status.is_redirection() || matches!(status.as_u16(), 403 | 404 | 410) {
             return Ok(None);
         }
-        Ok(Some(resp.bytes().await?.to_vec()))
+        Err(Self::error(resp).await)
     }
 
     /// `POST /api/account/sign-out-everywhere` (since v1.5): every device and console session of the account, this
@@ -1014,6 +1023,15 @@ impl ApiClient {
         Self::parse(resp).await
     }
 
+    /// `PATCH /api/sessions/{id}` with the end of a call (contract 2.0.0-z): when it ended and how long it lasted, so
+    /// every device shows it waiting for a choice. The server keeps the first one; an older server answers `200` and
+    /// stores nothing. Not an organise action (`update_session` stays as it is).
+    pub async fn end_call(&self, session_id: &str, ended_at: &str, duration_ms: u64) -> AppResult<()> {
+        let body = json!({ "ended_at": ended_at, "duration_ms": duration_ms });
+        let resp = self.authed(self.http.patch(self.url(&format!("sessions/{session_id}"))))?.json(&body).send().await?;
+        Self::parse::<serde_json::Value>(resp).await.map(|_| ())
+    }
+
     pub async fn update_session(&self, id: &str, patch: &serde_json::Value) -> AppResult<serde_json::Value> {
         let resp = self.authed(self.http.patch(self.url(&format!("sessions/{id}"))))?.json(patch).send().await?;
         Self::parse(resp).await
@@ -1098,6 +1116,103 @@ impl ApiClient {
     pub async fn session_unopen(&self, id: &str) -> AppResult<()> {
         let resp = self.authed(self.http.delete(self.url(&format!("sessions/{id}/opened"))))?.send().await?;
         Self::ok_empty(resp).await
+    }
+
+    /// `POST /api/sessions/opened` (since 2.0.0-y): Mark as read for many recordings, one request per
+    /// [`OPENED_IDS_PER_REQUEST`] ids. See [`Self::opened_many`].
+    pub async fn sessions_opened(&self, ids: &[String]) -> AppResult<Option<OpenedMany>> {
+        self.opened_many(ids, true).await
+    }
+
+    /// `DELETE /api/sessions/opened` (since 2.0.0-y): Mark as unread for many recordings, the person's own opens taken
+    /// back, one request per [`OPENED_IDS_PER_REQUEST`] ids. See [`Self::opened_many`].
+    pub async fn sessions_unopened(&self, ids: &[String]) -> AppResult<Option<OpenedMany>> {
+        self.opened_many(ids, false).await
+    }
+
+    /// The ids in chunks of [`OPENED_IDS_PER_REQUEST`], their answers joined. `None` only when the first answer says the
+    /// server is older than the route: `405`, `404` (its `DELETE` reaches `DELETE /api/sessions/{id}` with the id
+    /// "opened" and deletes nothing), `403` for a `DELETE` (that route's answer to someone who may not record), or a
+    /// success without a `done` list; the caller then marks them one by one. Anything else (a 5xx, 408, 429, the network)
+    /// is an error, so a server that is down is never asked once per recording. A later chunk that fails ends the run
+    /// with what was done: its ids are in neither list.
+    async fn opened_many(&self, ids: &[String], opened: bool) -> AppResult<Option<OpenedMany>> {
+        let mut all = OpenedMany::default();
+        for (n, chunk) in ids.chunks(OPENED_IDS_PER_REQUEST).enumerate() {
+            let url = self.url("sessions/opened");
+            let request = if opened { self.http.post(url) } else { self.http.delete(url) };
+            let answer = match self.authed(request)?.json(&json!({ "ids": chunk })).send().await {
+                Err(e) => Err(e.into()),
+                Ok(resp) if resp.status().is_success() => Ok(resp.json::<OpenedMany>().await.ok()),
+                Ok(resp) if matches!(resp.status().as_u16(), 404 | 405) || (resp.status().as_u16() == 403 && !opened) => Ok(None),
+                Ok(resp) => Err(Self::error(resp).await),
+            };
+            match answer {
+                Ok(Some(answer)) => {
+                    all.done.extend(answer.done);
+                    all.not_found.extend(answer.not_found);
+                }
+                Ok(None) if n == 0 => return Ok(None),
+                Err(e) if n == 0 => return Err(e),
+                _ => break,
+            }
+        }
+        Ok(Some(all))
+    }
+
+    /// `GET /api/call-rules` (since 2.0.0-w, behind the `call_rules` flag; `404 not_found` while it is off).
+    pub async fn call_rules(&self) -> AppResult<CallRules> {
+        let resp = self.authed(self.http.get(self.url("call-rules")))?.send().await?;
+        Self::parse(resp).await
+    }
+
+    /// `PUT /api/call-rules/settings`: any of `after_call`, `ask_when` and `short_calls`; the whole answer back.
+    pub async fn put_call_rule_settings(&self, settings: &serde_json::Value) -> AppResult<CallRules> {
+        let resp = self.authed(self.http.put(self.url("call-rules/settings")))?.json(settings).send().await?;
+        Self::parse(resp).await
+    }
+
+    /// `POST /api/call-rules`: one rule, `201` when new, `200` when it replaced the one for the same contact or Source.
+    pub async fn create_call_rule(&self, rule: &serde_json::Value) -> AppResult<CallRule> {
+        let resp = self.authed(self.http.post(self.url("call-rules")))?.json(rule).send().await?;
+        Self::parse(resp).await
+    }
+
+    /// `PATCH /api/call-rules/{id}`: its `action` and/or `name`.
+    pub async fn update_call_rule(&self, id: &str, patch: &serde_json::Value) -> AppResult<CallRule> {
+        let resp = self.authed(self.http.patch(self.call_rule_url(id)?))?.json(patch).send().await?;
+        Self::parse(resp).await
+    }
+
+    /// `DELETE /api/call-rules/{id}`: `204`.
+    pub async fn delete_call_rule(&self, id: &str) -> AppResult<()> {
+        let resp = self.authed(self.http.delete(self.call_rule_url(id)?))?.send().await?;
+        Self::ok_empty(resp).await
+    }
+
+    /// `PATCH /api/call-rules/preferences` (since 2.0.0-x): one key on its own (`{"hint_seen": true}`); the whole answer.
+    pub async fn patch_call_preferences(&self, key: &serde_json::Value) -> AppResult<CallRules> {
+        let resp = self.authed(self.http.patch(self.url("call-rules/preferences")))?.json(key).send().await?;
+        Self::parse(resp).await
+    }
+
+    /// `POST /api/call-rules/declined` (since 2.0.0-x): an offer turned down, `201` new or `200` already there.
+    pub async fn add_declined(&self, item: &serde_json::Value) -> AppResult<()> {
+        let resp = self.authed(self.http.post(self.url("call-rules/declined")))?.json(item).send().await?;
+        Self::ok_empty(resp).await
+    }
+
+    /// `DELETE /api/call-rules/declined` (since 2.0.0-x): "Show these offers again", `204`.
+    pub async fn clear_declined(&self) -> AppResult<()> {
+        let resp = self.authed(self.http.delete(self.url("call-rules/declined")))?.send().await?;
+        Self::ok_empty(resp).await
+    }
+
+    /// `api/call-rules/<id>` with the id as one path segment.
+    fn call_rule_url(&self, id: &str) -> AppResult<reqwest::Url> {
+        let mut url = reqwest::Url::parse(&self.url("call-rules")).map_err(|e| AppError::msg(format!("Bad server address: {e}")))?;
+        url.path_segments_mut().map_err(|()| AppError::msg("Bad server address"))?.push(id);
+        Ok(url)
     }
 
     /// `api/lists[/<key>]` with the key as one path segment (spaces, Urdu letters and "/" encoded).

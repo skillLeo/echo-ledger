@@ -84,7 +84,13 @@ data class LocalRecording(
      * Delete that could not be shown with an Undo while EchoLedger kept running ("Not deleted yet.").
      */
     val restoredDelete: Boolean = false,
-    val notDeletedYet: Boolean = false
+    val notDeletedYet: Boolean = false,
+    /**
+     * UX-08: the call's end is on its way to the session the captions opened ([com.echoledger.mobile.net.CallEndWorker]
+     * queued and not through yet). The server counts a call as waiting only once it has the end, so until then this
+     * phone counts it in Activity's number itself (offline, held for another account, or just after the call).
+     */
+    val endPending: Boolean = false
 )
 
 /**

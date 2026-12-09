@@ -92,6 +92,8 @@ class UploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                     session?.let { com.echoledger.mobile.notify.AfterCallNotice.uploaded(applicationContext, id, it) }
                     runCatching { graph.library.refresh() }
                     WidgetStateStore.refresh(applicationContext)
+                    // A kept call no longer waits on the server: Activity's number is read again (UX-08).
+                    com.echoledger.mobile.notify.BadgeRefresh.ask()
                     Result.success()
                 }
 
@@ -135,11 +137,14 @@ class UploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         }
     }
 
-    /** Android 11 and older run expedited work as a foreground service: a quiet "Uploading" on the Uploads channel. */
+    /**
+     * Android 11 and older run expedited work as a foreground service: a quiet "Uploading" on Recording's channel, which
+     * is always there (P-133: Uploads' channel goes when its switch is off, and a foreground service can't do without one).
+     */
     override suspend fun getForegroundInfo(): ForegroundInfo {
         val notification = androidx.core.app.NotificationCompat.Builder(
             applicationContext,
-            com.echoledger.mobile.core.NotifyCategory.UPLOADS.channelId
+            com.echoledger.mobile.core.NotifyCategory.RECORDING.channelId
         )
             .setSmallIcon(com.echoledger.mobile.R.drawable.ic_stat_rec)
             .setContentTitle(com.echoledger.mobile.notify.NoticeWords.say(applicationContext, "Uploading a recording"))

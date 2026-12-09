@@ -43,7 +43,7 @@ export type TrayState = "idle" | "recording" | "paused" | "uploading" | "attenti
 export type BudgetState = "ok" | "warn" | "reached";
 export type AskAnswer = "record" | "ignore" | "always_ignore";
 export type MicDecision = "auto_record" | "recording" | "ignored" | "ask" | "off";
-export type IgnoreReason = "dictation" | "unknown_site" | "unknown_app" | "never_record" | "auto_off" | "app_off";
+export type IgnoreReason = "dictation" | "unknown_site" | "unknown_app" | "never_record" | "auto_off" | "app_off" | "call_rule";
 export type CaptionSize = "small" | "medium" | "large";
 export type CaptionWidth = "narrow" | "normal" | "wide";
 /** `reopen`: Screen Recording allowed in System Settings while EchoLedger ran, used once it is quit and reopened. */
@@ -373,6 +373,8 @@ export interface Account {
   avatar_version?: number | null;
   /** The colour of the initials' circle without a photo, 0–7 (since 2.0.0-r, BE-06); left out, one from the email. */
   avatar_color?: number | null;
+  /** The interface language of the apps and the console, "en" or "ur" (since 2.0.0-r, BE-06): the same everywhere. */
+  language?: string | null;
   /** The account has a password (one made with Google may not); null from a server before 2.0.0-l. */
   has_password?: boolean | null;
   /** An email change waiting for its code, and until when. */
@@ -391,7 +393,8 @@ export type NativeBarEntry =
     /** One of the core's own commands: what its look follows while there is no page (app_menu.rs CoreItem). */
     core?: { when: string[]; state: string | null; off: string | null; on: string | null; check: string | null };
   }
-  | { kind: "native"; action: string; native: string }
+  /** One of macOS's own items: the system's action and key; its words in the window's language ("&" written "&&"). */
+  | { kind: "native"; action: string; native: string; label: string }
   | { kind: "separator" }
   | { kind: "submenu"; action?: string; label: string; enabled: boolean; items: NativeBarEntry[] };
 
@@ -519,6 +522,30 @@ export interface ActivityItem {
   repeat_count?: number;
   /** `upload_failed` for an upload that didn't finish (2.0.0-r), else null. */
   group?: string | null;
+  /** The person it is about (contract 2.0.0-aa): their picture or initials take the kind's icon's place. Null, or no
+   * key from an older server, for every other item. */
+  actor?: ActivityActor | null;
+}
+
+/** A person the API shows beside something (since 2.0.0-l): Shared with me's `from`, an Activity item's `actor`. */
+export interface Person {
+  name?: string | null;
+  email?: string | null;
+  /** Their picture: a signed link and the version it is kept by; null shows the initials. */
+  avatar_url?: string | null;
+  avatar_version?: number | null;
+  /** The colour of the initials' circle without a photo, 0–7 (2.0.0-r); left out, one from the name. */
+  avatar_color?: number | null;
+}
+
+/** The person an Activity item is about (contract 2.0.0-aa): a recording's sender, the staff member who asked for a
+ * receipt, unusual use's person. */
+export interface ActivityActor extends Person {
+  id: number | string;
+  name: string | null;
+  avatar_url: string | null;
+  avatar_version: number | null;
+  avatar_color: number | null;
 }
 
 /** The one Activity number (2.0.0-r, `GET /api/badge`), the same on the phone and the web console. */
@@ -931,6 +958,8 @@ export interface LibraryItem {
   /** Where `title` came from (since 2.0.0-k): a person's own rename, the person called ("Call with …"), the automatic
    * title, or the app's name for an untitled recording. Missing on older servers. */
   title_source?: "own" | "person" | "auto" | "app";
+  /** Who the call was with, when known (since v1.2): a call app's window title, the phone's contacts… */
+  caller?: { name?: string | null; number?: string | null; source?: string | null } | null;
   started_at?: string;
   duration_ms?: number | null;
   status?: string;
@@ -986,8 +1015,9 @@ export interface LibraryItem {
   ended_at?: string | null;
   /** When its current upload or transcript attempt began (since 2.0.0-p): Needs you's 24 hours are counted from it. */
   processing_since?: string | null;
-  /** Its value in the Library's Source, Status and Language filters, as the server works them out (since 2.0.0-p). */
-  facets?: { source?: string; status?: string; language?: string } | null;
+  /** Its value in the Library's Source, Status and Language filters, as the server works them out (since 2.0.0-p), and
+   * its state in the glossary's words (`state`, since 2.0.0-r). */
+  facets?: { source?: string; status?: string; language?: string; kind?: string; state?: string } | null;
 }
 
 /**
@@ -1061,7 +1091,7 @@ export interface ShareOptions {
 export interface SharedItem {
   id: string;
   kind: "session" | "project";
-  from: { name?: string | null; email?: string | null } | null;
+  from: Person | null;
   note: string | null;
   title: string | null;
   sent_at: string | null;
@@ -1208,6 +1238,44 @@ export interface SessionOrganisePatch {
   /** The recording's language, changed without re-transcribing it (null: automatic). */
   language?: TranscriptionLanguage | null;
 }
+
+/** The four choices for a call (contract 2.0.0-w "The choices"). */
+export type CallAction = "ask" | "always_transcribe" | "always_audio" | "dont_record";
+
+/** One call rule: for a contact (`number` and/or `name`), a contact group (set on the phone) or a Source. */
+export interface CallRule {
+  id: string;
+  kind: "contact" | "group" | "source";
+  number?: string | null;
+  name?: string | null;
+  group?: "favourites" | "saved_contacts" | "unknown_numbers" | null;
+  source_app?: string | null;
+  action: CallAction;
+  created_at?: string | null;
+  updated_at?: string | null;
+}
+
+/** A new rule as the desktop makes them: a Source, or a contact by name (it knows no numbers). */
+export type CallRuleInput = { kind: "source"; source_app: string; action: CallAction } | { kind: "contact"; name: string; action: CallAction };
+
+/** `GET /api/call-rules` (contract 2.0.0-w): the account's settings (`after_call` null: never chosen) and its rules. */
+export interface CallRules {
+  after_call: CallAction | null;
+  ask_when: "after_call" | "at_start" | null;
+  short_calls: "dont_keep" | "keep" | null;
+  short_call_seconds: number | null;
+  version: number | null;
+  updated_at: string | null;
+  rules: CallRule[];
+  /** Turned-down offers (2.0.0-x), as sent. */
+  declined: unknown[];
+  /** The choices that follow the account (2.0.0-x), as sent. */
+  preferences?: unknown;
+}
+
+/** Mark as read / unread for many (contract 2.0.0-y): the recordings marked, and every other id as it was sent. */
+export type OpenedMany = { done: string[]; not_found: string[] };
+
 export type BulkAction = "move" | "label" | "unlabel" | "pin" | "unpin" | "keep" | "unkeep" | "important" | "unimportant" | "delete";
 /** A recording in the undo bin (B17; 48 hours unless the server says otherwise, lib/trash.ts). */
 export interface BinItem {
@@ -1639,6 +1707,17 @@ export interface CallDone {
   durationMs: number;
   until: string;
   offerAlways: AfterEachCall | null;
+  /** "Always transcribe calls with Ahmed?" [Yes] (2.0.0-x): the rule Yes makes for this contact or app, offered once;
+   * ignored or No, never offered again on any device. Absent from an older core. */
+  offerRule?: RuleOffer | null;
+}
+
+/** The offer of a rule on a confirmation: a contact by name, or an app (its Source). */
+export interface RuleOffer {
+  kind: "contact" | "source";
+  name?: string;
+  sourceApp?: string;
+  action: "always_transcribe" | "always_audio";
 }
 
 /** "3 calls saved as audio · Review": back-to-back calls, never a stack of cards. Each call keeps what happens to it
@@ -1857,6 +1936,8 @@ export interface EventPayloads {
   "dictation:level": number;
   "lock:changed": LockStatus;
   "activity:updated": number;
+  /** The account's call rules kept for this sign-in changed (contract 2.0.0-w); null: none, the flag is off. */
+  "call_rules:changed": CallRules | null;
   "signin:done": AppStatus;
   "signin:failed": string;
   /** A link of another browser sign-in (an earlier tab): what to say while this one keeps waiting. */
@@ -2064,6 +2145,13 @@ export const api = {
   markOpened: (id: string) => invoke<void>("session_opened", { id }),
   /** Mark as unread (`DELETE /api/sessions/{id}/opened`, contract 2.0.0-t). */
   markUnopened: (id: string) => invoke<void>("session_unopen", { id }),
+  /**
+   * Mark as read for many (`POST /api/sessions/opened`, contract 2.0.0-y), one request per 200 ids; null from an older
+   * server (mark them one by one then).
+   */
+  markOpenedMany: (ids: string[]) => invoke<OpenedMany | null>("sessions_opened", { ids }),
+  /** Mark as unread for many (`DELETE /api/sessions/opened`, contract 2.0.0-y), as markOpenedMany. */
+  markUnopenedMany: (ids: string[]) => invoke<OpenedMany | null>("sessions_unopened", { ids }),
   /** The person's lists in their order (since 2.0.0-m); null on a server without lists. */
   lists: () => invoke<ListItem[] | null>("lists_get"),
   /** "+": a new, empty list; without a colour the server picks the one fewest lists have. */
@@ -2303,6 +2391,25 @@ export const api = {
   eraseFromBin: (id: string) => invoke<void>("bin_erase", { id }),
   storage: () => invoke<StorageInfo>("storage_info"),
   activity: (limit = 30) => invoke<{ data: ActivityItem[]; unread_count: number; retry_requested_at?: string | null }>("activity_list", { limit }),
+  /** "Auto-record calls & meetings" (every control of it): the account's After each call while its call rules are
+   * kept (Don't record, or back to its last choice that records), this computer's own switch otherwise. */
+  autoRecordSet: (on: boolean) => invoke<AppStatus>("auto_record_set", { on }),
+  /** The account's call settings and rules (contract 2.0.0-w), kept for this sign-in; null while the flag is off. */
+  callRules: () => invoke<CallRules | null>("call_rules_get"),
+  /** After each call, When to ask and Short calls for the account (`PUT /api/call-rules/settings`). */
+  callRulesSettingsSet: (settings: Partial<Pick<CallRules, "after_call" | "ask_when" | "short_calls">>) => invoke<CallRules>("call_rules_settings_set", { settings }),
+  /** One rule for a contact (by name) or a Source; a second one for the same replaces it (`POST /api/call-rules`). */
+  callRuleSave: (rule: CallRuleInput) => invoke<CallRules>("call_rule_save", { rule }),
+  /** A rule's choice or name (`PATCH /api/call-rules/{id}`). */
+  callRuleUpdate: (id: string, patch: { action?: CallAction; name?: string }) => invoke<CallRules>("call_rule_update", { id, patch }),
+  /** Removes a rule (`DELETE /api/call-rules/{id}`); one already gone counts as removed. */
+  callRuleDelete: (id: string) => invoke<CallRules>("call_rule_delete", { id }),
+  /** The offer of a rule on a confirmation: Yes makes it, No turns it down for every device (2.0.0-x). */
+  callRuleOffer: (id: string, yes: boolean) => invoke<void>("call_rule_offer", { id, yes }),
+  /** The core's own words (the tray, the Dock, the Jump List, its notifications) in the window's language (D-252). */
+  coreWordsSet: (language: string, lines: Record<string, string>) => invoke<void>("core_words_set", { language, lines }),
+  /** "Show these offers again" (2.0.0-x): the account's answer, with nothing turned down. */
+  callOffersReset: () => invoke<CallRules>("call_offers_reset"),
   /** One group's items (2.0.0-r: "upload_failed"), newest first. */
   activityGroupItems: (group: string, limit = 50) => invoke<{ data: ActivityItem[] }>("activity_group_list", { group, limit }),
   activityGroups: () => invoke<{ data: ActivityGroup[] }>("activity_groups"),

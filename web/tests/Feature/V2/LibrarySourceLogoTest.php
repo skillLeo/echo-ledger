@@ -16,7 +16,7 @@ use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 
 /*
  * U9b: WEB-LIB-020, each row of the new Library leads with the app's own mark and a badge for the device it came from
- * (EL-Design's filament.v2.components.source-logo, as the desktop's SourceAvatar), named for assistive tools; and the
+ * (filament.v2.components.source-logo, as the desktop's SourceAvatar), named for assistive tools; and the
  * grouping's counts, worked out from the rows' raw columns for a large library, keep the groups' own keys.
  */
 
@@ -62,7 +62,7 @@ it('names the mark in Urdu when the console is in Urdu', function () {
 
     // Read without the invisible direction marks B8 puts around the app's name inside the Urdu sentence.
     $row = preg_replace('/[\x{2066}-\x{2069}]/u', '', logoRow(Livewire::test(ListCaptureSessions::class)->html(), (string) $this->whatsapp->id));
-    expect($row)->toContain('aria-label="واٹس ایپ، فون پر"');
+    expect($row)->toContain('aria-label="WhatsApp، فون پر"');
 });
 
 it('counts the groups from the rows\' raw columns with the same keys the groups give', function () {

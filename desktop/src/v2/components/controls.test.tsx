@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Button } from "./Button";
 import { SearchField, TextField } from "./fields";
 import { Select } from "./Select";
+import { Dialog } from "./Dialog";
 import { Checkbox, RadioGroup, Toggle } from "./choices";
 import { Badge, Status } from "./Badge";
 import { EmptyState } from "./EmptyState";
@@ -131,6 +132,50 @@ describe("Select", () => {
     fireEvent.click(screen.getByRole("combobox"));
     fireEvent.pointerDown(screen.getByText("Outside"));
     expect(screen.queryByRole("listbox")).toBeNull();
+  });
+
+  it("D-235: inside a dialog the list floats in its own layer over the dialog, never inside its body that clips it", () => {
+    const onChange = vi.fn();
+    const onClose = vi.fn();
+    render(
+      <Dialog open title="Move to project" onClose={onClose}>
+        <Language onChange={onChange} />
+      </Dialog>,
+    );
+    const control = screen.getByRole("combobox");
+    fireEvent.click(control);
+    const list = screen.getByRole("listbox", { name: "Transcript language" });
+    // Not in the dialog's body (overflow: auto) nor the dialog (overflow: hidden), but the page's layer above them.
+    expect(list.closest(".el-dialog__body")).toBeNull();
+    expect(list.closest(".el-dialog")).toBeNull();
+    expect(list.closest(".el-layer")).not.toBeNull();
+    expect(list).toHaveClass("el-menu--floating");
+    // Placed from the control (fixed, in the window), at least as wide as it.
+    expect(list.style.left).toMatch(/px$/);
+    expect(list.style.top).toMatch(/px$/);
+    expect(list.style.visibility).not.toBe("hidden");
+    // A press on an option is not "away": it picks, and neither the list nor the dialog closes first.
+    fireEvent.pointerDown(screen.getByRole("option", { name: "English" }));
+    expect(screen.getByRole("listbox")).toBeInTheDocument();
+    fireEvent.mouseDown(screen.getByRole("option", { name: "English" }));
+    fireEvent.click(screen.getByRole("option", { name: "English" }));
+    expect(onChange).toHaveBeenCalledWith("en");
+    expect(onClose).not.toHaveBeenCalled();
+    expect(control).toHaveFocus();
+    // The keyboard as anywhere else, Esc closing the list and not the dialog.
+    fireEvent.keyDown(control, { key: "ArrowDown" });
+    expect(control).toHaveAttribute("aria-expanded", "true");
+    fireEvent.keyDown(control, { key: "Escape" });
+    expect(control).toHaveAttribute("aria-expanded", "false");
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("D-235: the list's own CSS: fixed and as wide as its words, never the window's width", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const css = readFileSync(join(__dirname, "../styles/v2.css"), "utf8");
+    expect(css).toContain(".el-menu--floating, .el-menu--floating[data-up] { position: fixed; inset: auto; }");
+    expect(css).toContain(".el-select__list.el-menu--floating { min-inline-size: 0; }");
   });
 });
 

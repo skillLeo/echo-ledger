@@ -62,10 +62,12 @@ use Filament\Auth\Http\Requests\BlockEmailChangeVerificationRequest;
 use Filament\Auth\Http\Requests\EmailChangeVerificationRequest;
 use Filament\Notifications\Notification as FilamentNotification;
 use Filament\Support\Facades\FilamentTimezone;
+use Filament\Tables\Table;
 use Illuminate\Auth\Events\Login;
 use Illuminate\Auth\Events\PasswordReset;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Contracts\Foundation\Application;
+use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Foundation\Console\AboutCommand;
@@ -81,6 +83,7 @@ use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\URL;
+use Illuminate\Support\HtmlString;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Str;
 use Illuminate\Translation\Translator;
@@ -226,6 +229,13 @@ class AppServiceProvider extends ServiceProvider
             $action->modalSubmitActionLabel(static fn (Action $action): ?string => rtrim((string) $action->getLabel(), ' ….') ?: null);
         });
 
+        // A table's row actions have a column heading a screen reader says ("Actions", in the console's language;
+        // W-229, axe empty-table-header): the word is visually hidden, and theme.css keeps the column as narrow as
+        // the empty heading Filament draws without it (.el-actions-heading), so nothing moves on screen.
+        Table::configureUsing(static function (Table $table): void {
+            $table->recordActionsColumnLabel(static fn (): Htmlable => new HtmlString('<span class="el-actions-heading">'.e(__('Actions')).'</span>'));
+        });
+
         // Times are stored in UTC and shown in the zone chosen under Settings (read lazily: no query at boot).
         FilamentTimezone::set(fn (): string => app(SettingsRepository::class)->displayTimezone());
 
@@ -344,6 +354,8 @@ class AppServiceProvider extends ServiceProvider
             'account-two-factor' => 10, 'account-passkeys' => 10, 'account-proof-code' => 5] as $name => $perHour) {
             RateLimiter::for($name, fn (Request $request) => Limit::perHour($perHour)->by($name.':'.$person($request)));
         }
+        // Since 2.0.0-w (B5): changes to a person's call rules, from all their devices together.
+        RateLimiter::for('call-rules', fn (Request $request) => Limit::perMinute(60)->by('call-rules:'.$person($request)));
         // Sign in with Google (since v1.5): the redirect, Google's answer and the "confirm it is you" step.
         RateLimiter::for('google', fn (Request $request) => Limit::perMinute(20)->by('google:'.$request->ip()));
         RateLimiter::for('webhooks', fn (Request $request) => Limit::perMinute(300)->by('hook:'.$request->ip()));

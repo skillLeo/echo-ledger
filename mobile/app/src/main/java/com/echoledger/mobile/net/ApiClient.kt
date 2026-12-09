@@ -724,6 +724,19 @@ class ApiClient(baseUrl: String, pins: List<String>, private val token: String?,
         call(request("sessions/$id").patch(body).build(), null as KSerializer<Unit>?)
     }
 
+    /**
+     * `PATCH /api/sessions/{id}` with the end of a call (contract 2.0.0-z): `ended_at` (ISO 8601 UTC) and `duration_ms`, so
+     * every device shows it waiting at once. The server keeps the first one (a retry is safe); an older one answers 200
+     * and stores nothing.
+     */
+    suspend fun endCall(sessionId: String, endedAt: String, durationMs: Long) {
+        val body = buildJsonObject {
+            put("ended_at", endedAt)
+            put("duration_ms", durationMs)
+        }.toString().toRequestBody(jsonType)
+        call(request("sessions/$sessionId").patch(body).build(), null as KSerializer<Unit>?)
+    }
+
     // ---- Lists (contract 2.0.0-m) ----------------------------------------------------------------------------------
 
     private fun listPath(key: String) = "lists/" + java.net.URLEncoder.encode(key, "UTF-8").replace("+", "%20")
@@ -1077,15 +1090,30 @@ class ApiClient(baseUrl: String, pins: List<String>, private val token: String?,
         return call(request("sessions/$id/notes").post(body).build(), com.echoledger.mobile.data.CallNotesResponse.serializer())!!.data
     }
 
-    /** `GET /api/activity` (since v1.1): the activity centre, newest first. */
-    suspend fun activity(limit: Int = 30): ActivityResponse {
-        val target = url("activity").toHttpUrl().newBuilder().addQueryParameter("limit", limit.toString()).build()
+    /** `GET /api/activity` (since v1.1): the activity centre, newest first; since 2.0.0-r only a [group]'s items. */
+    suspend fun activity(limit: Int = 30, group: String? = null): ActivityResponse {
+        val target = url("activity").toHttpUrl().newBuilder().addQueryParameter("limit", limit.toString())
+            .apply { group?.let { addQueryParameter("group", it) } }.build()
         return call(
             Request.Builder().url(target).apply {
                 token?.let { header("Authorization", "Bearer $it") }
             }.get().build(),
             ActivityResponse.serializer()
         )!!
+    }
+
+    /** `GET /api/activity/groups` (since 2.0.0-r): the groups with an unresolved item (uploads that didn't finish). */
+    suspend fun activityGroups(): com.echoledger.mobile.data.ActivityGroupsResponse =
+        call(request("activity/groups").get().build(), com.echoledger.mobile.data.ActivityGroupsResponse.serializer())!!
+
+    /** `GET /api/badge` (since 2.0.0-r): Activity's one number, the same in every app. */
+    suspend fun badge(): com.echoledger.mobile.data.BadgeDto =
+        call(request("badge").get().build(), com.echoledger.mobile.data.BadgeDto.serializer())!!
+
+    /** `POST /api/activity/retry-all` (since 2.0.0-r): asks the person's devices to retry their failed uploads. */
+    suspend fun retryAll(group: String = "upload_failed"): com.echoledger.mobile.data.RetryAllAnswer {
+        val body = buildJsonObject { put("group", group) }.toString().toRequestBody(jsonType)
+        return call(request("activity/retry-all").post(body).build(), com.echoledger.mobile.data.RetryAllAnswer.serializer())!!
     }
 
     /** `POST /api/activity/read` (since v1.1): those ids, or everything when null. */
@@ -1244,6 +1272,29 @@ class ApiClient(baseUrl: String, pins: List<String>, private val token: String?,
         call(request("sessions/$id/opened").post(ByteArray(0).toRequestBody(jsonType)).build(), null as KSerializer<Unit>?)
     }
 
+    /** `DELETE /api/sessions/{id}/opened` (2.0.0-t): unread again for this user (the dot comes back everywhere). */
+    suspend fun markUnopened(id: String) {
+        call(request("sessions/$id/opened").delete().build(), null as KSerializer<Unit>?)
+    }
+
+    /**
+     * `POST /api/sessions/opened` (2.0.0-y): [ids] (1 to 200) read for this user; the answer says which it did and which it
+     * can't find. An older server answers 405, or a 2xx with no `done` ([com.echoledger.mobile.data.OpenedAnswer.done] null).
+     */
+    suspend fun markOpenedMany(ids: List<String>): com.echoledger.mobile.data.OpenedAnswer =
+        call(request("sessions/opened").post(idsBody(ids)).build(), com.echoledger.mobile.data.OpenedAnswer.serializer(), allowEmpty = true)
+            ?: com.echoledger.mobile.data.OpenedAnswer()
+
+    /**
+     * `DELETE /api/sessions/opened` (2.0.0-y): [ids] (1 to 200) unread again. An older server takes it for a recording with
+     * the id "opened" and deletes nothing: 404, or 403 for someone who may not record.
+     */
+    suspend fun markUnopenedMany(ids: List<String>): com.echoledger.mobile.data.OpenedAnswer = call(
+        request("sessions/opened").delete(idsBody(ids)).build(),
+        com.echoledger.mobile.data.OpenedAnswer.serializer(),
+        allowEmpty = true
+    ) ?: com.echoledger.mobile.data.OpenedAnswer()
+
     /** `DELETE /api/bin/{id}` (since v1.1): erase now instead of after 48 hours. */
     suspend fun eraseFromBin(id: String) {
         call(request("bin/$id").delete().build(), null as KSerializer<Unit>?)
@@ -1294,6 +1345,10 @@ class ApiClient(baseUrl: String, pins: List<String>, private val token: String?,
     /** `PATCH /api/account {"name"}`: the account as it is now. */
     suspend fun updateName(name: String): com.echoledger.mobile.data.AccountDto =
         call(request("account").patch(jsonBody { put("name", name.trim()) }).build(), com.echoledger.mobile.data.AccountDto.serializer())!!
+
+    /** `PATCH /api/account {language}` (BE-06): the account's language, `en` or `ur`, for every device. */
+    suspend fun updateLanguage(language: String): com.echoledger.mobile.data.AccountDto =
+        call(request("account").patch(jsonBody { put("language", language) }).build(), com.echoledger.mobile.data.AccountDto.serializer())!!
 
     /** `POST /api/account/avatar`, multipart `image` (a JPEG made on the phone, at most 5 MB). */
     suspend fun uploadAvatar(jpeg: ByteArray): com.echoledger.mobile.data.AvatarDto {

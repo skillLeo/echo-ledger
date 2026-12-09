@@ -11,6 +11,8 @@
 @font-face { font-family: "Noto Naskh Arabic"; src: url("./assets/fonts/noto-naskh-arabic-arabic.woff2") format("woff2"); font-weight: 400 700; font-display: swap; unicode-range: U+0600-06FF, U+0750-077F, U+0870-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC; }
 .segments[lang="ur"] .seg-text, .segments[lang="ur"] .seg-edit { font-family: "Noto Nastaliq Urdu", var(--font-sans); font-size: 19px; line-height: 2; }
 .segments[lang="ar"] .seg-text, .segments[lang="ar"] .seg-edit { font-family: "Noto Naskh Arabic", var(--font-sans); font-size: 18px; line-height: 1.7; }
+/* The window in Urdu (src/i18n, v21_urdu): Urdu words in Nastaliq, the rest in Inter (the face's range is Arabic only). */
+:root:lang(ur) { font-family: "Noto Nastaliq Urdu", var(--font-sans); }
 
 :root {
   /* colour: Radix slate + indigo, dark */
@@ -593,7 +595,16 @@ button.segment.active { background: var(--accent-soft); }
 .queue-rename { padding: 6px 10px; font-weight: 600; }
 .queue-client { height: 36px; padding: 0 var(--space-2); }
 .lang-chip { flex: none; align-self: center; padding: 1px 6px; border-radius: var(--radius-tag); border: 1px solid var(--border-strong); font-size: 11px; font-weight: 600; letter-spacing: 0.02em; color: var(--text-muted); }
-.queue-language { height: 32px; width: auto; max-width: 190px; }
+/* D-038: the closed language chip shows the short name; the native select lies transparent over it (its list and its
+   name stay), with select.chip's arrow on the chip. */
+.chip.queue-language { position: relative; height: 32px; width: auto; max-width: 190px; padding-inline-end: 28px; background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%); background-position: calc(100% - 15px) 50%, calc(100% - 10px) 50%; background-size: 5px 5px, 5px 5px; background-repeat: no-repeat; }
+[dir="rtl"] .chip.queue-language { background-position: 10px 50%, 15px 50%; }
+.queue-language > select { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.queue-language > select:disabled { cursor: default; }
+/* The list's own colours, as select.chip's (an .active chip's accent words would reach the list in WebView2). */
+.queue-language > select option { color: var(--text); background: var(--surface); }
+.queue-language:has(> select:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
+.queue-language:has(> select:disabled) { opacity: 0.5; cursor: default; }
 .queue-learn { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-radius: var(--radius-field); background: var(--accent-soft); }
 .queue-learn > span { flex: 1 1 auto; min-width: 0; }
 .queue-status { display: inline-flex; align-items: center; gap: 6px; font-size: var(--text-sm); color: var(--text-muted); flex: none; }
@@ -927,8 +938,8 @@ audio.player { display: none; }
 .activity-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; }
 .activity-item { display: flex; align-items: center; gap: var(--space-3); width: 100%; text-align: left; background: transparent; border: 0; border-radius: var(--radius-field); padding: 10px var(--space-3); color: var(--text); cursor: pointer; font: inherit; transition: background-color var(--motion-fast) var(--ease-out); }
 .activity-item:hover { background: var(--surface-3); }
-.activity-item:disabled { cursor: default; }
-.activity-item:disabled:hover { background: transparent; }
+.activity-item:disabled, .activity-item.static { cursor: default; }
+.activity-item:disabled:hover, .activity-item.static:hover { background: transparent; }
 .activity-main { flex: 1; min-width: 0; display: grid; gap: 2px; }
 .activity-title { display: flex; align-items: center; gap: 6px; font-weight: 500; font-size: 15px; min-width: 0; }
 .activity-title > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -938,6 +949,16 @@ audio.player { display: none; }
 .activity-tile { width: 44px; height: 44px; border-radius: var(--radius-field); display: grid; place-items: center; flex: none; background: var(--accent-soft); color: var(--accent-text); }
 .activity-tile.failed { background: var(--danger-soft); color: var(--danger); }
 .activity-tile.neutral { background: var(--surface-2); color: var(--text-muted); }
+/* A person's item (contract 2.0.0-aa): their picture in the tile's place, else their initials on their colour. */
+.activity-tile.person { border-radius: 50%; overflow: hidden; color: var(--el-role-avatar-text); background: var(--el-role-avatar-0); font-size: var(--text-md); font-weight: 700; }
+.activity-tile.person > img { width: 100%; height: 100%; object-fit: cover; }
+.activity-tile.person[data-colour="1"] { background: var(--el-role-avatar-1); }
+.activity-tile.person[data-colour="2"] { background: var(--el-role-avatar-2); }
+.activity-tile.person[data-colour="3"] { background: var(--el-role-avatar-3); }
+.activity-tile.person[data-colour="4"] { background: var(--el-role-avatar-4); }
+.activity-tile.person[data-colour="5"] { background: var(--el-role-avatar-5); }
+.activity-tile.person[data-colour="6"] { background: var(--el-role-avatar-6); }
+.activity-tile.person[data-colour="7"] { background: var(--el-role-avatar-7); }
 .action-card { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-radius: var(--radius-md); background: var(--accent-soft); margin-bottom: var(--space-2); }
 .action-card > svg { flex: none; color: var(--accent-text); }
 .action-card-main { flex: 1; min-width: 0; display: grid; gap: 2px; }
@@ -1090,6 +1111,9 @@ audio.player { display: none; }
 .translate-hidden.box { top: 6px; }
 .translate-hidden.subtitles { bottom: 6px; }
 .translate-done { position: absolute; top: 6px; right: 8px; font-size: 11px; padding: 2px 8px; border-radius: 999px; border: 0; background: rgba(255, 255, 255, 0.9); color: #1c2024; cursor: pointer; }
+/* Urdu (D-264): the overlay's own words (the hidden pill, Done) in Nastaliq at Urdu's smallest size, not the sans face the
+   overlay keeps for its translations (a translation's own language decides its letters). */
+:lang(ur) :is(.translate-hidden, .translate-done) { font-family: "Noto Nastaliq Urdu", var(--font-sans); font-size: var(--el-text-urdu-caption-size, 14px); line-height: var(--el-text-urdu-caption-line, 28px); }
 @keyframes translate-pulse { 50% { opacity: 0.35; } }
 @media (prefers-reduced-motion: reduce) { .translate-dots { animation: none; } }
 .translate-form { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin: 8px 0; }
@@ -1233,7 +1257,8 @@ body.dragging-recordings, body.dragging-recordings * { cursor: grabbing !importa
 .sheet .column { display: grid; gap: var(--space-2); }
 .project-picker { display: grid; gap: var(--space-2); }
 .pick-list { display: grid; gap: 1px; max-height: 300px; overflow: auto; border: 1px solid var(--border); border-radius: var(--radius-field); padding: var(--space-1); }
-.pick-row { display: flex; align-items: center; gap: var(--space-2); min-height: 36px; min-width: 0; padding: 0 var(--space-2) 0 calc(var(--space-2) + var(--depth, 0) * 18px); border-radius: var(--radius-sm); cursor: pointer; }
+/* A row's depth indents it from the window's start edge (right to left in Urdu, as its folder and radio). */
+.pick-row { display: flex; align-items: center; gap: var(--space-2); min-height: 36px; min-width: 0; padding-block: 0; padding-inline: calc(var(--space-2) + var(--depth, 0) * 18px) var(--space-2); border-radius: var(--radius-sm); cursor: pointer; }
 .pick-row:hover { background: var(--surface-3); }
 .pick-row.chosen { background: var(--accent-soft); }
 .pick-row.blocked { cursor: default; color: var(--text-faint); }
@@ -1241,7 +1266,12 @@ body.dragging-recordings, body.dragging-recordings * { cursor: grabbing !importa
 .pick-row input { flex: none; margin: 0; }
 .pick-row svg { flex: none; color: var(--accent-text); }
 .pick-row.blocked svg { color: var(--text-faint); }
-.pick-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A name that reads left to right (dir="auto": an English project in an Urdu window) still lines up with its row, at the
+   window's start edge beside its folder and its radio (match-parent: WebKit reads only the prefixed value). */
+.pick-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: match-parent; text-align: -webkit-match-parent; }
+/* Urdu (D-263, as the new design's rows in D-262): the name clips its overflow and Nastaliq's ink rises above its line,
+   so in Urdu the clip box takes room on every side that its margins give back; the row's layout is unchanged. */
+:lang(ur) .pick-name { padding: var(--space-3) var(--space-2) var(--space-1); margin: calc(-1 * var(--space-3)) calc(-1 * var(--space-2)) calc(-1 * var(--space-1)); }
 .pick-note { flex: none; font-size: var(--text-xs); color: var(--text-faint); }
 .btn.inline-link { height: auto; padding: 0 2px; vertical-align: baseline; font-size: inherit; }
 .shared-list { gap: var(--space-2); }
@@ -1633,7 +1663,12 @@ body.dragging-recordings, body.dragging-recordings * { cursor: grabbing !importa
 .set-meters .set-meter-pair { gap: var(--space-2); max-width: 70%; }
 .set-meters .meter { width: 96px; }
 .set-preview { display: grid; place-items: center; margin-bottom: var(--space-4); padding: var(--space-5); border-radius: var(--radius-md); background: #1c2024; }
-.caption-sample { display: grid; gap: 4px; padding: 10px 14px; border-radius: var(--radius-field); color: #edeef0; max-width: 420px; line-height: 1.4; }
+.caption-sample { padding: 10px 14px; border-radius: var(--radius-field); color: #edeef0; max-width: 420px; line-height: 1.4; }
+/* D-242: the newest lines, as the overlay shows them (lines x the line height, the newest at the bottom; the older ones
+   go out of view at the top, inside the card's padding). In Urdu the card sits on the right, as the overlay's. */
+.caption-sample-lines { display: flex; flex-direction: column; justify-content: flex-end; max-height: calc(var(--caption-lines, 3) * 1.4em); overflow: hidden; }
+.caption-sample-lines > div { flex: none; }
+[dir="rtl"] .caption-sample { justify-self: right; }
 .caption-sample span { font-weight: 600; white-space: pre; }
 .set-swatches { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; margin-left: auto; }
 .swatch { width: 24px; height: 24px; padding: 0; border-radius: var(--radius-full); border: 1px solid var(--border-strong); cursor: pointer; }
@@ -1659,7 +1694,8 @@ body.dragging-recordings, body.dragging-recordings * { cursor: grabbing !importa
 .nav-row.active { background: var(--accent-soft); }
 .nav-row.active .set-title { color: var(--accent-text); font-weight: 600; }
 .nav-row.active .set-icon { color: var(--accent-text); }
-.nav-count { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: var(--radius-full); background: var(--surface-2); color: var(--text); font-size: var(--text-xs); font-weight: 600; }
+/* Settings' search count only (D-002: a bare .nav-count here turned the sidebar's Activity badge grey). */
+.settings-root .nav-count { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: var(--radius-full); background: var(--surface-2); color: var(--text); font-size: var(--text-xs); font-weight: 600; }
 .settings-search { margin-bottom: var(--space-1); }
 .settings-single .settings-search { margin: var(--space-4) 0 0; }
 .set-search { width: 100%; min-width: 0; }
@@ -1813,6 +1849,8 @@ button.state-main:hover { background: var(--surface-3); }
 
 @container settings (max-width: 759px) {
   .profile-card { flex-wrap: wrap; }
+  /* D-229: the words at their own width, so Upgrade wraps under them instead of cutting the email short. */
+  .profile-body { flex: 1 1 auto; }
   .settings-single .set-end { max-width: 55%; }
 }
 .set-sub .btn.inline-link, .set-foot .btn.inline-link { background: transparent; color: var(--accent-text); font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }

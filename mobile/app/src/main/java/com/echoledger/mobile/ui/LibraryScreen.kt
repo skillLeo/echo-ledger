@@ -25,6 +25,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.History
@@ -33,7 +34,6 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SearchOff
-import androidx.compose.material.icons.rounded.Sort
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -220,12 +220,12 @@ fun LibraryScreen(
     }
     var renaming by remember { mutableStateOf<LibraryItem?>(null) }
     renaming?.let { item ->
-        RenameDialog(item.title.orEmpty(), onRename = { title ->
+        RenameDialog(item.title.orEmpty(), own = ownTitle(item), onRename = { title ->
             renaming = null
             scope.launch {
                 if (vm.organise(item.id, title = title)) {
                     picked = emptySet()
-                    vm.showMessage("Renamed")
+                    vm.showMessage(if (title.isEmpty()) "Back to the title EchoLedger gives it" else "Renamed")
                 }
             }
         }, onDismiss = { renaming = null })
@@ -256,7 +256,16 @@ fun LibraryScreen(
                         onKeep = { run(ids, if (it) "keep" else "unkeep") },
                         onExport = { format -> scope.launch { vm.exportSelected(ids, format)?.let { shareFile(context, it) } } },
                         onDelete = { run(ids, "delete") },
-                        onRename = { renaming = items.firstOrNull { it.id == ids.singleOrNull() } }
+                        onRename = { renaming = items.firstOrNull { it.id == ids.singleOrNull() } },
+                        // Contract 2.0.0-y: what wasn't done stays selected, and the message says how many.
+                        onRead = { read ->
+                            scope.launch {
+                                val done = vm.setOpened(ids, read)
+                                // Only what was done or is gone leaves: a tick changed meanwhile, or one a filter hides, stays.
+                                picked = picked - done.done - done.notFound
+                                vm.showMessage(classicOpenedWords(context.resources, done, read))
+                            }
+                        }
                     )
                 }
             } else if (!searching) {
@@ -298,7 +307,7 @@ fun LibraryScreen(
                         }
                     },
                     trailing = {
-                        BarIcon(Icons.Rounded.Sort, "View: group, sort and density", { viewOpen = true })
+                        BarIcon(Icons.AutoMirrored.Rounded.Sort, "View: group, sort and density", { viewOpen = true })
                     }
                 )
                 if (!searching && items.any { !it.deleted }) {
@@ -389,10 +398,12 @@ fun LibraryScreen(
                     if (binOpen) {
                         item(key = "bin") {
                             Box(Modifier.padding(horizontal = Space.screen, vertical = Space.s2)) {
-                                BinSection(load = { vm.bin() }, restore = { vm.restore(it) }, erase = { vm.eraseNow(it) }, onClose = {
-                                    binOpen =
-                                        false
-                                })
+                                BinSection(
+                                    load = { vm.binOrError() },
+                                    restore = { vm.restore(it) },
+                                    erase = { vm.eraseNow(it) },
+                                    onClose = { binOpen = false }
+                                )
                             }
                         }
                     }
@@ -801,3 +812,10 @@ fun GroupHeader(name: String, count: Int, folded: Boolean, selection: GroupSelec
         )
     }
 }
+
+/**
+ * Classic's words for marking many read or unread (contract 2.0.0-y): v2's, from the same strings, so they are in the
+ * app's language (Urdu too) and say the same on both designs.
+ */
+internal fun classicOpenedWords(res: android.content.res.Resources, run: MainViewModel.OpenedRun, read: Boolean): String =
+    com.echoledger.mobile.ui.v2.library.openedWords(res, run, read)

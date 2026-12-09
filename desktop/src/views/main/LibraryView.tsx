@@ -16,7 +16,7 @@ import { MoveRecordingsDialog, moveRecordings, movedText } from "./ProjectDialog
 import { playerLength, activeIndex, activeWord, continuesTurn, findMatches, hasUncertainWords, KEY_SECONDS, markParts, newTerms, playerKey, skipTarget, snippetParts, speakerLabels, speakerName, suggestionSpan, uncertainWord } from "../../lib/player";
 import { ExportMenu, FindBar, HistoryPanel, LearnOfferBar, PlayerControls, PlayerDock, ReplaceBar, SpeakersPanel, SuggestionPop, VocabularyHint, Waveform } from "./TranscriptTools";
 import { ShareDialog } from "./ShareDialog";
-import { copiedTranscript, DEFAULT_UNSURE, formatDuration, formatWhen, timestamp, type UnsureMarkers } from "../../lib/format";
+import { copiedTranscript, DEFAULT_UNSURE, formatDuration, formatWhen, timestamp, whenPart, whenParts, type UnsureMarkers } from "../../lib/format";
 import { bookmarksOf, filterByTag, itemState, LIVE_STATUS_MS, libraryTags, needsLiveStatus, recordingName, searchItems, SORT_LABELS, sortItems, type Bookmark, type SortKey } from "../../lib/library";
 import { GROUP_LABELS, groupBy, loadChoice, loadOpened, rememberOpened, saveChoice, toggleGroup, type GroupKey, type LibraryViewChoice } from "../../lib/libraryGroups";
 import { GroupHeader, ViewMenu } from "./LibraryGrouping";
@@ -117,8 +117,9 @@ const VIEW_LINE: Record<LibraryViewKey, string> = {
 
 /** The row's time: the clock for today, the day before that (the day group names the rest). */
 export function rowTime(iso?: string): string {
-  const when = formatWhen(iso);
-  return when.startsWith("Today · ") || when.startsWith("Yesterday · ") ? when.slice(when.indexOf(" · ") + 3) : when.split(" · ")[0];
+  const parts = whenParts(iso);
+  if (!parts) return "";
+  return whenPart(parts.today || parts.yesterday ? parts.time : parts.day);
 }
 
 /** The speaker's initial for the avatar of a speaker block. */
@@ -373,7 +374,7 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
   const dropMove = async (ids: string[], projectId: string | null) => {
     try {
       await moveRecordings(ids, projectId);
-      notify(movedText(ids.length, items.find((i) => i.id === ids[0])?.title, folders, projectId), false,
+      notify(movedText(ids.length, items.find((i) => i.id === ids[0])?.title, folders, projectId, "en"), false,
         projectId ? { kind: "project", id: projectId } : { kind: "library", folder: "inbox" });
       if (ids.length > 1) endSelecting();
     } catch (e) {
@@ -383,14 +384,17 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
   /** A row pressed and moved: the recording, or every selected one when it is selected, follows the pointer. */
   const startDrag = (e: React.PointerEvent, item: LibraryItem) => {
     const ids = selecting && picked.has(item.id) ? pickedIds : [item.id];
-    beginRecordingDrag(e, () => ({ ids, label: dragLabel(ids.map((id) => items.find((i) => i.id === id)?.title)) }), (moved, projectId) => void dropMove(moved, projectId));
+    beginRecordingDrag(e, () => ({ ids, label: dragLabel(ids.map((id) => items.find((i) => i.id === id)?.title), "en") }), (moved, projectId) => void dropMove(moved, projectId));
   };
   // A smart folder's recordings: the server's list (each shown as saved here when it is), else what this computer can tell.
   const shared = smartFolder === "shared";
   const folderBase = useMemo(() => {
     if (smartView) return items.filter((i) => inSmartView(i, smartView));
-    if (!smartFolder || smartFolder === "shared") return items;
-    if (folderItems === null) return items.filter((i) => inFolderHere(i, smartFolder) === true);
+    // A call's session still `recording` (being recorded, or waiting for Keep or Discard) is only in Waiting, as on the
+    // server and in the new design (contract 2.0.0-z).
+    const listed = items.filter((i) => i.status !== "recording");
+    if (!smartFolder || smartFolder === "shared") return listed;
+    if (folderItems === null) return listed.filter((i) => inFolderHere(i, smartFolder) === true);
     const saved = new Map(items.map((i) => [i.id, i]));
     return folderItems.map((i) => saved.get(i.id) ?? i).filter((i) => !i.deleted);
   }, [items, smartFolder, folderItems, smartView]);
@@ -476,7 +480,7 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
     }
     try {
       await api.retranscribe(current.id, (retranscribeLanguage || null) as TranscriptionLanguage | null);
-      notify(`Re-transcribing in ${languageLabel(retranscribeLanguage || null)}. The current transcript stays until the new one is ready.`, false, { kind: "recording", id: current.id });
+      notify(`Re-transcribing in ${languageLabel(retranscribeLanguage || null, "en")}. The current transcript stays until the new one is ready.`, false, { kind: "recording", id: current.id });
     } catch (e) {
       notify(errorMessage(e), true);
     }
@@ -487,7 +491,7 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
     const language = (current.language ?? null) as TranscriptionLanguage | null;
     try {
       await api.retranscribe(current.id, language);
-      notify(`Re-transcribing in ${languageLabel(language)}. The current transcript stays until the new one is ready.`, false, { kind: "recording", id: current.id });
+      notify(`Re-transcribing in ${languageLabel(language, "en")}. The current transcript stays until the new one is ready.`, false, { kind: "recording", id: current.id });
     } catch (e) {
       notify(errorMessage(e), true);
     }
@@ -583,7 +587,7 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
     );
     return () => window.clearTimeout(timer);
   }, [transcribingFinalId, retryAt, recheck]);
-  const retrying = retryLine(waitingFinal);
+  const retrying = retryLine(waitingFinal, undefined, "en");
   // Find starts over for every recording.
   useEffect(() => {
     setFindOpen(false);
@@ -1160,20 +1164,30 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
   // Rename from the row menu (in the list) or by clicking the title of the open recording.
   const [renaming, setRenaming] = useState<{ id: string; where: "list" | "detail" } | null>(null);
   const replaceItem = (id: string, change: (item: LibraryItem) => LibraryItem) => setItems((list) => list.map((i) => (i.id === id ? change(i) : i)));
+  /**
+   * U19 (2.0.0-k), as in the new design: only a title the person chose is theirs to edit. "Call with …", an automatic
+   * title or the app's name start the box empty, with that title as its placeholder. From a server that doesn't say
+   * (no title_source), a title it wrote from what was said (title_auto) is not the person's either; any other is.
+   */
+  const ownTitle = (item: LibraryItem) => item.title_source === "own" || (item.title_source === undefined && !item.title_auto);
+  const titleBox = (item: LibraryItem) => ownTitle(item)
+    ? { initial: item.title ?? "", placeholder: "Leave it empty for the title EchoLedger gives it.", hint: "Leave it empty for the title EchoLedger gives it." }
+    : { initial: "", placeholder: item.title ?? undefined, hint: "Type a title of your own, or leave it empty to keep this one." };
   /** The new name shows at once; the server's answer (and the next sync on other devices) confirms it. */
   const rename = async (item: LibraryItem, text: string) => {
     setRenaming(null);
     const title = text.trim();
-    if (title === (item.title ?? "").trim()) return;
+    // Unchanged, or left empty over a title the person didn't choose: nothing to save.
+    if (title === (ownTitle(item) ? item.title ?? "" : "").trim()) return;
     // An empty title asks the server for its automatic one again (Phase 1C, `title: null`); a title the person types is
     // theirs, and the server never replaces it.
-    if (title) replaceItem(item.id, (i) => ({ ...i, title, title_auto: false }));
+    if (title) replaceItem(item.id, (i) => ({ ...i, title, title_auto: false, title_source: "own" }));
     try {
       const answer = await api.organiseSession(item.id, { title: title || null });
       if (answer?.data?.id === item.id) replaceItem(item.id, () => answer.data);
-      notify(title ? "Renamed" : "The automatic title will be used", false, { kind: "recording", id: item.id });
+      notify(title ? "Renamed" : "Back to the title EchoLedger gives it", false, { kind: "recording", id: item.id });
     } catch (e) {
-      replaceItem(item.id, (i) => ({ ...i, title: item.title, title_auto: item.title_auto }));
+      replaceItem(item.id, (i) => ({ ...i, title: item.title, title_auto: item.title_auto, title_source: item.title_source }));
       notify(errorMessage(e), true);
     }
   };
@@ -1412,7 +1426,7 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
                       <div className="row">
                         {avatar}
                         <div className="item-main">
-                          <TitleEditor className="item-rename" initial={item.title ?? ""} onSave={(t) => void rename(item, t)} onCancel={() => setRenaming(null)} />
+                          <TitleEditor className="item-rename" {...titleBox(item)} onSave={(t) => void rename(item, t)} onCancel={() => setRenaming(null)} />
                           <div className="item-sub">{sub}</div>
                         </div>
                       </div>
@@ -1444,10 +1458,10 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
                             <span className="item-time">{rowTime(item.started_at)}</span>
                           </div>
                           <div className="item-sub">
-                            {state === "ready" ? <RowSub sub={sub} line={rowViewsLine(rowViews.summaryFor(item))} /> : (
+                            {state === "ready" ? <RowSub sub={sub} line={rowViewsLine(rowViews.summaryFor(item), "en")} /> : (
                               <span className={`pill ${state}`}>
                                 {state === "processing" ? <span className="spinner" aria-hidden="true" /> : state === "failed" ? <AlertIcon size={14} /> : null}
-                                {state === "processing" ? stepOf(item).line ?? STATE_LABEL[state] : STATE_LABEL[state]}
+                                {state === "processing" ? stepOf(item, null, "en").line ?? STATE_LABEL[state] : STATE_LABEL[state]}
                               </span>
                             )}
                           </div>
@@ -1485,8 +1499,10 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
             <>
               <div className="detail-body">
                 {/* A narrow window shows the recording in place of the list (styles.css .app.narrow .library.has-open); Back returns to it. */}
-                {/* Keyed by the recording: another recording opens with its own bar, untitled until its header scrolls under. */}
-                {!tableView && <ItemBar key={current.id} title={recordingName(current.title)} onBack={backToList} />}
+                {/* Keyed by the recording: another recording opens with its own bar, untitled until its header scrolls under. Each
+                    part's key says which part it is too (D-236): the bar and the call notes share this body, and two
+                    children with one key ("r5" twice) are a React error. */}
+                {!tableView && <ItemBar key={`bar-${current.id}`} title={recordingName(current.title)} onBack={backToList} />}
                 {findOpen && transcript && (
                   <FindBar query={findQuery} onQuery={setFindQuery} count={matches.length} current={Math.max(0, currentMatch)} onStep={stepFind}
                     onClose={() => { setFindOpen(false); setFindQuery(""); }} />
@@ -1510,7 +1526,7 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
                   {readOnly ? (
                     <h2 className="detail-title" dir="auto" data-motion="title">{recordingName(current.title)}</h2>
                   ) : renaming?.id === current.id && renaming.where === "detail" ? (
-                    <TitleEditor className="detail-title-input" initial={current.title ?? ""} onSave={(t) => void rename(current, t)} onCancel={() => setRenaming(null)} />
+                    <TitleEditor className="detail-title-input" {...titleBox(current)} onSave={(t) => void rename(current, t)} onCancel={() => setRenaming(null)} />
                   ) : (
                     <h2 className="detail-title" dir="auto" data-motion="title">
                       <button type="button" className="title-button" title="Click to rename" onClick={() => setRenaming({ id: current.id, where: "detail" })}>{recordingName(current.title)}</button>
@@ -1525,10 +1541,10 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
                     {formatWhen(current.started_at)} · {formatDuration(current.duration_ms)}
                     {current.client ? <> · {onOpenClient && !readOnly ? <button type="button" className="btn text compact" style={{ height: 22, padding: "0 4px" }} onClick={() => onOpenClient(current.client!.id)}>{current.client.name}</button> : current.client.name}</> : null}
                   </div>
-                  {!readOnly && <RecordingSteps key={current.id} item={current} improving={barView !== null && transcript?.kind === "final"} notify={notify} />}
-                  {transcribedIn(current.transcript) && <div className="small muted" data-testid="engine-line">Transcribed in {transcribedIn(current.transcript)}</div>}
+                  {!readOnly && <RecordingSteps key={`steps-${current.id}`} item={current} improving={barView !== null && transcript?.kind === "final"} notify={notify} />}
+                  {transcribedIn(current.transcript, "en") && <div className="small muted" data-testid="engine-line">Transcribed in {transcribedIn(current.transcript, "en")}</div>}
                   {retrying && (
-                    <div className="small muted retry-line" role="status" data-testid="retry-line" title={retryReason(waitingFinal?.retry_reason) ?? undefined}>{retrying}</div>
+                    <div className="small muted retry-line" role="status" data-testid="retry-line" title={retryReason(waitingFinal?.retry_reason, "en") ?? undefined}>{retrying}</div>
                   )}
                   {transcript?.kind === "final" && transcript.status === "completed" && usedBackupEngine(transcript) && !isTranscribing(finalStatus) && !readOnly && (
                     <div className="backup-line" role="status" data-testid="backup-engine">
@@ -1546,20 +1562,20 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
                     {current.transcript?.final_error_code !== "no_audio" && current.transcript?.final_status && (
                       <span className="head-chip retranscribe-row">
                         <LanguageChipSelect value={retranscribeLanguage} onChange={setRetranscribeLanguage}>
-                          {MAIN_LANGUAGES.map((o) => <option dir="auto" key={o.chip} value={o.value ?? ""}>{menuLabel(o)}</option>)}
-                          <optgroup label="More languages">{MORE_LANGUAGES.map((o) => <option dir="auto" key={o.chip} value={o.value ?? ""}>{menuLabel(o)}</option>)}</optgroup>
+                          {MAIN_LANGUAGES.map((o) => <option dir="auto" key={o.chip} value={o.value ?? ""}>{menuLabel(o, "en")}</option>)}
+                          <optgroup label="More languages">{MORE_LANGUAGES.map((o) => <option dir="auto" key={o.chip} value={o.value ?? ""}>{menuLabel(o, "en")}</option>)}</optgroup>
                         </LanguageChipSelect>
                         <button type="button" className="btn ghost compact" onClick={() => void retranscribe()}>
                           {englishRisk && englishWarned ? "Re-transcribe anyway" : "Re-transcribe"}
                         </button>
                       </span>
                     )}
-                    {current.transcript?.final_status && <LockedChip feature="premium_engines" label="Premium engines" />}
+                    {current.transcript?.final_status && <LockedChip feature="premium_engines" label="Premium engines" lang="en" />}
                     {alternateId && (
                       <span className="segmented" role="group" aria-label="Version">
                         <button type="button" aria-pressed={version === "final"} onClick={() => setVersion("final")}>Current</button>
                         <button type="button" aria-pressed={version === "alternate"} onClick={() => setVersion("alternate")}>
-                          Previous{current.transcript?.alternate_language ? ` (${languageLabel(current.transcript.alternate_language)})` : ""}
+                          Previous{current.transcript?.alternate_language ? ` (${languageLabel(current.transcript.alternate_language, "en")})` : ""}
                         </button>
                       </span>
                     )}
@@ -1569,7 +1585,7 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
                       This recording has Urdu in it. English only makes the engine translate the Urdu into English. Choose Urdu (with English words) to keep every word, or click Re-transcribe anyway.
                     </div>
                   )}
-                  {scriptWarning(current.transcript?.script_warning) && <div className="notice" role="status">{scriptWarning(current.transcript?.script_warning)}</div>}
+                  {scriptWarning(current.transcript?.script_warning, "en") && <div className="notice" role="status">{scriptWarning(current.transcript?.script_warning, "en")}</div>}
                 </div>
                 {panel === "share" && !readOnly && (
                   <ShareDialog target={{ kind: "session", id: current.id, title: current.title ?? null, hasAudio: !!playbackUrl }} view={exportView} notify={notify} onClose={() => setPanel(null)} />
@@ -1590,7 +1606,7 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
                 {transcript ? (
                   transcript.status === "failed" ? (
                     <div className="notice error" style={{ marginTop: 12 }}>
-                      <strong>Transcription failed.</strong> {failureLine(transcript.error_code)}
+                      <strong>Transcription failed.</strong> {failureLine(transcript.error_code, "en")}
                       {/* What happened in the app's own words per `error_code` (D-130; the server's message can name a provider);
                           the desktop knows what to check (docs/API.md `error_code`). */}
                       {transcript.error_code === "no_audio" && <div className="notice-hint">{NO_AUDIO_HINT}</div>}
@@ -1611,11 +1627,11 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
                     </div>
                   ) : isTranscribing(transcript.status) ? (
                     // The library's progress is the fresher one: live status re-reads it every few seconds.
-                    <div className="empty-state"><span className="spinner" aria-hidden="true" /><p>{transcribingLine(current.transcript?.final_progress ?? transcript.progress)}</p></div>
+                    <div className="empty-state"><span className="spinner" aria-hidden="true" /><p>{transcribingLine(current.transcript?.final_progress ?? transcript.progress, "en")}</p></div>
                   ) : (
                     <>
                       <div className="transcript-bar">
-                        <span className="small muted engine">{transcript.kind === "final" ? `Final transcript${transcript.edited_at ? " · edited" : ""}` : `Live captions (final transcript pending${partsText(current.transcript?.final_progress) ? ` · ${partsText(current.transcript?.final_progress)}` : ""})`}</span>
+                        <span className="small muted engine">{transcript.kind === "final" ? `Final transcript${transcript.edited_at ? " · edited" : ""}` : `Live captions (final transcript pending${partsText(current.transcript?.final_progress, "en") ? ` · ${partsText(current.transcript?.final_progress, "en")}` : ""})`}</span>
                         {(transcript.views?.available.length ?? 0) > 0 && transcript.kind === "final" && transcript.status === "completed" && transcript.segments.length > 0
                           && (!readOnly || transcript.views?.status === "ready") && (
                           <span className="segmented view-switch" role="group" aria-label="Show as">
@@ -1628,8 +1644,8 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
                         {/* The views are a paid feature since v1.6: their badge where the switch would be. */}
                         {transcript.kind === "final" && transcript.status === "completed" && transcript.segments.length > 0 && !readOnly && (
                           <>
-                            <LockedChip feature="views" label="Roman Urdu · English · اردو" />
-                            <LockedChip feature="double_check" label="Double-check" />
+                            <LockedChip feature="views" label="Roman Urdu · English · اردو" lang="en" />
+                            <LockedChip feature="double_check" label="Double-check" lang="en" />
                           </>
                         )}
                       </div>
@@ -1647,8 +1663,8 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
                           </button>
                         )}
                         {/* Paid parts of a recording the plan leaves out (v1.6.2): in view with their badge. */}
-                        {!readOnly && !screens?.length && <LockedChip feature="screen_moments" label="Screens" />}
-                        {!readOnly && <LockedChip feature="connector" label="Ask an AI assistant" />}
+                        {!readOnly && !screens?.length && <LockedChip feature="screen_moments" label="Screens" lang="en" />}
+                        {!readOnly && <LockedChip feature="connector" label="Ask an AI assistant" lang="en" />}
                       </div>
                       {galleryOpen && !!screens?.length && <ScreenGallery screens={screens} onOpen={openScreen} onClose={() => setGalleryOpen(false)} />}
                       {/* The converting line says it while the view is written or could not be (U19): no second caption then. */}
@@ -1741,10 +1757,10 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
                   ) : readingTranscript ? (
                     <div className="empty" role="status" aria-busy="true" data-testid="transcript-loading"><span className="spinner" aria-hidden="true" /> Loading the transcript…</div>
                   ) : (
-                    <div className="empty">{isTranscribing(finalStatus) ? transcribingLine(current.transcript?.final_progress) : transcriptStatusLine(finalStatus)}</div>
+                    <div className="empty">{isTranscribing(finalStatus) ? transcribingLine(current.transcript?.final_progress, "en") : transcriptStatusLine(finalStatus, "en")}</div>
                   )
                 )}
-                {current.client && !readOnly && <CallNotesSection key={current.id} sessionId={current.id} clientName={current.client.name} onSeek={seek} notify={notify} />}
+                {current.client && !readOnly && <CallNotesSection key={`notes-${current.id}`} sessionId={current.id} clientName={current.client.name} onSeek={seek} notify={notify} />}
               </div>
               {playbackUrl && (
                 <PlayerDock playing={playing} nowMs={nowMs} durationMs={durationMs} onToggle={togglePlay} onSkip={skipBy}
@@ -1763,7 +1779,7 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
       {screenOpen !== null && screens?.[screenOpen] && (
         <ScreenViewer screens={screens} index={screenOpen} onIndex={setScreenOpen} onClose={() => setScreenOpen(null)} onExpired={reloadScreens}
           onPlay={playbackUrl ? (s) => { setScreenOpen(null); seek(s.at_ms); } : undefined}
-          onDelete={(s) => void deleteScreen(s)} />
+          onDelete={(s) => void deleteScreen(s)} lang="en" />
       )}
       {whatsFor && current?.id === whatsFor && !readOnly && (
         <WhatsAppSheet sessionId={current.id} title={current.title ?? null} hasAudio={!!playbackUrl} notify={notify} onClose={() => setWhatsFor(null)}

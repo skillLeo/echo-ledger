@@ -492,6 +492,20 @@ describe("Screen moments v2", () => {
     expect(screen.getByRole("heading", { level: 1, name: "Never capture these apps" })).toBeInTheDocument();
   });
 
+  it("UX-10: a one-line intro, each row its own line, and Learn more (closed) keeps what screen moments are and this platform's notes", async () => {
+    resetEntitlementsForTests(sampleEntitlements("pro"));
+    await show("screen");
+    const card = screen.getByTestId("screen-moments-card");
+    expect(within(card).getByText("Keeps what a meeting shows on screen, so the transcript knows what was there.")).toBeInTheDocument();
+    const more = screen.getByTestId("screen-learn-more");
+    expect(more.tagName).toBe("DETAILS");
+    expect(more).not.toHaveAttribute("open");
+    expect(within(more).getByText("Learn more").tagName).toBe("SUMMARY");
+    expect(more).toHaveTextContent("Screens are stored encrypted on this computer until they reach your server");
+    expect(more).toHaveTextContent(TARGET_HINT.meeting_window);
+    expect(more).toHaveTextContent("Windows 10 draws a yellow border around the meeting window while screens are on.");
+  });
+
   it("on a Mac: Allow Screen Recording, and after a refusal Open System Settings", async () => {
     respond("screens_status", { supported: true, platform: "macos", borderless: false, permission: false, inPlan: true, onServer: true });
     resetEntitlementsForTests(sampleEntitlements("pro"));
@@ -669,7 +683,10 @@ describe("Keyboard shortcuts v2", () => {
 
   it("warns when a shortcut is one browsers use", async () => {
     await show("shortcuts");
-    expect(screen.getByText(/This shortcut also opens the element picker \(DevTools\) in browsers; EchoLedger takes it over\./)).toBeInTheDocument();
+    // The D3a wording review: who else uses it, never what it does there, so the app's name is the only value.
+    // Start or stop saving (Ctrl+Shift+R) and Copy the last 2 minutes (Ctrl+Shift+C), both browsers' keys.
+    const notes = screen.getAllByText("This shortcut is also used by browsers; EchoLedger takes it over.");
+    expect(notes.map((note) => note.closest("[data-setting]")?.getAttribute("data-setting"))).toEqual(["shortcuts.global.toggle_saving", "shortcuts.global.copy_last2_min"]);
   });
 });
 
@@ -717,6 +734,7 @@ describe("Plan & usage v2", () => {
     expect(screen.getByTestId("plan-ultra")).toHaveTextContent("Everything in Pro, plus:");
     fireEvent.click(screen.getByRole("button", { name: /^See every feature/ }));
     expect(screen.getByRole("table", { name: "Every feature" })).toBeInTheDocument();
+    expect(within(screen.getByRole("table", { name: "Every feature" })).getAllByRole("columnheader").map((c) => c.textContent)).toEqual(["Feature", "Free (yours)", "Pro", "Ultra"]);
     expect(screen.getByRole("button", { name: /^See every feature/ })).toHaveAttribute("aria-expanded", "true");
     fireEvent.click(screen.getByRole("button", { name: "Promo code" }));
     expect(screen.getByTestId("sheet")).toHaveTextContent("pro|choose");
@@ -771,6 +789,19 @@ describe("Plan & usage v2", () => {
     cleanup();
     await show("key");
     expect(screen.getByText("Your server doesn't have plans yet.")).toBeInTheDocument();
+  });
+
+  it("D-230: near the uploads a day the meter says uploads, never team members; a team with no plan known says who manages it", async () => {
+    const e = sampleEntitlements("pro");
+    e.limits.uploads_per_day = { limit: 200, used: 170 };
+    await showPlan(e);
+    expect(screen.getByTestId("meter-uploads_per_day")).toHaveTextContent("You've used 85% of your daily uploads.");
+    expect(screen.getByTestId("meter-uploads_per_day")).not.toHaveTextContent("team members");
+    cleanup();
+    respond("account_get", { ...ACCOUNT, workspace: { id: 1, name: "Qureshi Textiles", role: "member" } });
+    await showPlan({ ...sampleEntitlements("pro"), plan: null });
+    expect(screen.getByText("Qureshi Textiles's plan is managed by its owner.")).toBeInTheDocument();
+    expect(screen.queryByText(/is on Your/)).toBeNull();
   });
 
   it("a team's member: the plan's facts, who manages it, and no button", async () => {
@@ -1148,7 +1179,7 @@ describe("parity with today's Settings pages, in every state", () => {
     // Since 2.0.0-l the account is changed in the app: the same rows and the same dialogs in both designs.
     { name: "Profile, changed in the app", section: "profile", account: NATIVE,
       today: () => <ProfilePage account={NATIVE} status={makeStatus()} run={run} />,
-      // UX-11 (lead decision 10): with the profile changed in the app, the new look has no way out to the website's.
+      // UX-11 (decision 10): with the profile changed in the app, the new look has no way out to the website's.
       otherSide: { "button: Edit profile, opens in browser": "UX-11: the profile is edited in the app; the website is only for billing" },
       steps: [{ name: "Change name", today: press("Change name") }, { name: "Change email", today: press("Change email") }, { name: "Remove picture", today: press("Remove picture") }],
       lines: ["Your teammates see your name and picture.", "This is the name your teammates see.", "Your initials show instead, everywhere."] },

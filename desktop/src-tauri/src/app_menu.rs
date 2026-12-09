@@ -92,6 +92,9 @@ pub enum BarEntry {
     Native {
         action: String,
         native: String,
+        /// Its words in the window's language (D-252: "&" written "&&"); none from an older page, the system's English.
+        #[serde(default)]
+        label: Option<String>,
     },
     Separator,
     Submenu {
@@ -482,7 +485,7 @@ mod mac {
             paused: recording && state.capture.is_paused(),
             captions: state.live.is_live(),
             pill_shown: recording && !state.pill_hidden.load(std::sync::atomic::Ordering::SeqCst),
-            auto_record: settings.auto_mode,
+            auto_record: crate::call_rules::records_by_themselves(&state, &settings),
             hiding: crate::privacy::share::main_hidden(settings.main_share_hide.as_ref(), crate::privacy::now_ms()),
             windows_hidden: app.try_state::<crate::privacy::Privacy>().is_some_and(|p| p.hidden_for(crate::privacy::HideReason::Person)),
             can_record: state.viewer_refusal().is_none(),
@@ -540,27 +543,29 @@ mod mac {
             for item in items {
                 match item {
                     BarEntry::Separator => out.push(Box::new(PredefinedMenuItem::separator(app)?)),
-                    BarEntry::Native { native, .. } => {
+                    BarEntry::Native { native, label, .. } => {
                         let info = app.package_info();
+                        // The system's action and key, in the window's words (D-252); none sent, the system's English.
+                        let text = label.as_deref().filter(|l| !l.trim().is_empty());
                         let made = match native.as_str() {
-                            "about" => PredefinedMenuItem::about(app, None, Some(AboutMetadata { name: Some(info.name.clone()), version: Some(info.version.to_string()), ..Default::default() })),
-                            "services" => PredefinedMenuItem::services(app, None),
-                            "hide" => PredefinedMenuItem::hide(app, None),
-                            "hideOthers" => PredefinedMenuItem::hide_others(app, None),
-                            "showAll" => PredefinedMenuItem::show_all(app, None),
-                            "undo" => PredefinedMenuItem::undo(app, None),
-                            "redo" => PredefinedMenuItem::redo(app, None),
-                            "cut" => PredefinedMenuItem::cut(app, None),
-                            "copy" => PredefinedMenuItem::copy(app, None),
-                            "paste" => PredefinedMenuItem::paste(app, None),
-                            "selectAll" => PredefinedMenuItem::select_all(app, None),
+                            "about" => PredefinedMenuItem::about(app, text, Some(AboutMetadata { name: Some(info.name.clone()), version: Some(info.version.to_string()), ..Default::default() })),
+                            "services" => PredefinedMenuItem::services(app, text),
+                            "hide" => PredefinedMenuItem::hide(app, text),
+                            "hideOthers" => PredefinedMenuItem::hide_others(app, text),
+                            "showAll" => PredefinedMenuItem::show_all(app, text),
+                            "undo" => PredefinedMenuItem::undo(app, text),
+                            "redo" => PredefinedMenuItem::redo(app, text),
+                            "cut" => PredefinedMenuItem::cut(app, text),
+                            "copy" => PredefinedMenuItem::copy(app, text),
+                            "paste" => PredefinedMenuItem::paste(app, text),
+                            "selectAll" => PredefinedMenuItem::select_all(app, text),
                             // The predefined Close sends the window its close, which `lifecycle::main_closing` turns
                             // into closing to the menu bar.
-                            "closeWindow" => PredefinedMenuItem::close_window(app, None),
-                            "minimize" => PredefinedMenuItem::minimize(app, None),
-                            "maximize" => PredefinedMenuItem::maximize(app, None),
-                            "fullscreen" => PredefinedMenuItem::fullscreen(app, None),
-                            "bringAllToFront" => PredefinedMenuItem::bring_all_to_front(app, None),
+                            "closeWindow" => PredefinedMenuItem::close_window(app, text),
+                            "minimize" => PredefinedMenuItem::minimize(app, text),
+                            "maximize" => PredefinedMenuItem::maximize(app, text),
+                            "fullscreen" => PredefinedMenuItem::fullscreen(app, text),
+                            "bringAllToFront" => PredefinedMenuItem::bring_all_to_front(app, text),
                             _ => continue,
                         };
                         out.push(Box::new(made?));
@@ -641,6 +646,23 @@ pub fn no_window_tabs() {
 mod tests {
     use super::*;
     use crate::shortcuts::label;
+
+    #[test]
+    fn macos_own_items_take_the_window_s_words_keeping_their_actions_and_keys() {
+        // D-252: menuBar.ts sends each of macOS's own items with its words; the core passes them on (Some(label)),
+        // keeping the system's action and key. A page from before sends none: the system's English, as before.
+        let with: BarEntry = serde_json::from_value(serde_json::json!({"kind": "native", "action": "edit.copy", "native": "copy", "label": "کاپی کریں"})).unwrap();
+        assert_eq!(with, BarEntry::Native { action: "edit.copy".into(), native: "copy".into(), label: Some("کاپی کریں".into()) });
+        let without: BarEntry = serde_json::from_value(serde_json::json!({"kind": "native", "action": "edit.copy", "native": "copy"})).unwrap();
+        assert_eq!(without, BarEntry::Native { action: "edit.copy".into(), native: "copy".into(), label: None });
+        let code = include_str!("app_menu.rs").split("#[cfg(test)]").next().unwrap();
+        for made in ["about(app, text,", "services(app, text)", "hide(app, text)", "undo(app, text)", "copy(app, text)", "paste(app, text)", "select_all(app, text)", "close_window(app, text)", "fullscreen(app, text)", "bring_all_to_front(app, text)"] {
+            assert!(code.contains(&format!("PredefinedMenuItem::{made}")), "{made}");
+        }
+        // Start Dictation, Emoji & Symbols and AutoFill are macOS's own, added to the menu with the edit items whatever
+        // its title (ترمیم too): the core draws no items of its own for them.
+        assert!(!code.contains("startDictation") && !code.contains("orderFrontCharacterPalette"));
+    }
 
     #[test]
     fn the_page_s_menu_bar_reads_in_and_its_picks_carry_their_action() {

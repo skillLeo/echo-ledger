@@ -12,7 +12,7 @@ import { entryOf, groupOf, type GoalGroup } from "../groups";
 import { STARTUP_IDS, StartupRowV2 } from "./StartupV2";
 import { HistoryPageV2, ReplacementsPageV2, SnippetsPageV2, VoicePageV2 } from "./VoiceV2";
 import { CaptionStylePageV2, CaptionsPageV2 } from "./CaptionsV2";
-import { CallSitesPageV2, CallsPageV2 } from "./CallsV2";
+import { CallRulesPageV2, CallSitesPageV2, CallsPageV2 } from "./CallsV2";
 import { KeyPageV2, LanguagePageV2, WordsPageV2 } from "./TranscriptionV2";
 import { useEntitlements } from "../../../lib/entitlements";
 import type { AppStatus, Settings } from "../../../lib/ipc";
@@ -29,28 +29,29 @@ import { SharePrivacyPageV2, ShareCheckPageV2 } from "./SharePrivacyV2";
 import { NotificationsPageV2 } from "./NotificationsV2";
 import { ExcludedAppsPageV2, MicrophonePageV2, ScreenMomentsPageV2 } from "./RecordingInputV2";
 import { StoragePageV2 } from "./StorageV2";
-import { AppearancePageV2, ShortcutsPageV2, useThemeChoice } from "./AppV2";
+import { AppearancePageV2, ShortcutsPageV2, useThemeChoice, type LanguageChoice } from "./AppV2";
 import type { ThemeChoice } from "../../../lib/theme";
+import { t } from "../../../i18n";
 
 /** Where a section asks the page to go: the setting (highlighted), else in a group's page its section (or its top). */
-function targetOf(t: { page: string; setting: string | null }, seq: number, grouped: boolean): PageTarget | null {
-  if (t.setting) return { id: t.setting, seq };
-  if (!grouped || setting(t.page).page !== null) return null;
-  const group = groupOf(t.page);
-  return { id: t.page, seq, how: group && entryOf(group) === t.page ? "top" : "part" };
+function targetOf(goal: { page: string; setting: string | null }, seq: number, grouped: boolean): PageTarget | null {
+  if (goal.setting) return { id: goal.setting, seq };
+  if (!grouped || setting(goal.page).page !== null) return null;
+  const group = groupOf(goal.page);
+  return { id: goal.page, seq, how: group && entryOf(group) === goal.page ? "top" : "part" };
 }
 
-/** The start-up switches with a title of their own on a group's page (Shortcuts & start-up). */
-const STARTUP_TITLE = "Start-up";
 /** The Mac's menu bar icon, its timer and the Dock's number, under their own title. */
 const ICON_IDS: readonly string[] = ["app.menu_bar_icon", "app.menu_bar_timer", "app.dock_badge"];
 
-export function SettingsPagesV2({ section, onHome, onSection, run, status, onUnpaired, theme, onTheme, threeLevels = false, zoom = false, grouped = false, available = () => true }: {
+export function SettingsPagesV2({ section, onHome, onSection, run, status, onUnpaired, theme, onTheme, threeLevels = false, zoom = false, language, grouped = false, available = () => true }: {
   section: { id: string; seq: number };
   /** The rail · panel · page layout (its keys on the shortcuts page). */
   threeLevels?: boolean;
   /** Zoom is on (UX-07, v21_zoom): Appearance has its slider. */
   zoom?: boolean;
+  /** The app speaks Urdu too (v21_urdu): Appearance has the account's Language. */
+  language?: LanguageChoice;
   /** Two levels (UX-11): a top page is drawn in its group's page; a sub-page's way back is to the group's page. */
   grouped?: boolean;
   /** What this computer, account and plan offer: a group's page draws only those pages and switches. */
@@ -78,10 +79,10 @@ export function SettingsPagesV2({ section, onHome, onSection, run, status, onUnp
   const [account, setAccount] = useAccount();
   const platform = status.platform;
   useEffect(() => {
-    const t = sectionTarget(section.id, grouped);
-    if (!t) return;
-    setPage(t.page);
-    setTarget(targetOf(t, section.seq, grouped));
+    const goal = sectionTarget(section.id, grouped);
+    if (!goal) return;
+    setPage(goal.page);
+    setTarget(targetOf(goal, section.seq, grouped));
   }, [section]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const open = (next: string) => {
@@ -100,7 +101,7 @@ export function SettingsPagesV2({ section, onHome, onSection, run, status, onUnp
       case "voice.history": return <HistoryPageV2 />;
       case "captions": return <CaptionsPageV2 settings={settings} patch={patch} onStyle={() => open("captions.style")} />;
       case "captions.style": return <CaptionStylePageV2 settings={settings} patch={patch} />;
-      case "calls": return <CallsPageV2 settings={settings} patch={patch} platform={platform} onSites={() => open("calls.sites")} onConsent={() => open("privacy.consent")} />;
+      case "calls": return <CallsPageV2 settings={settings} patch={patch} platform={platform} onSites={() => open("calls.sites")} onConsent={() => open("privacy.consent")} onRules={() => open("calls.rules")} />;
       case "transcription.language": return <LanguagePageV2 settings={settings} patch={patch} />;
       case "words": return <WordsPageV2 settings={settings} patch={patch} />;
       case "key": return entitlements === undefined ? <PageLoading /> : entitlements ? <KeyPageV2 e={entitlements} /> : <NoPlans />;
@@ -116,7 +117,7 @@ export function SettingsPagesV2({ section, onHome, onSection, run, status, onUnp
       case "screen": return <ScreenMomentsPageV2 settings={settings} patch={patch} onExcluded={() => open("screen.excluded")} />;
       case "screen.excluded": return <ExcludedAppsPageV2 settings={settings} patch={patch} platform={platform} />;
       case "storage": return <StoragePageV2 limitBytes={entitlements?.limits.storage_bytes?.limit ?? status.plan.storageBytes} />;
-      case "appearance": return <AppearancePageV2 theme={themeChoice} onTheme={chooseTheme} rail={threeLevels} zoom={zoom} />;
+      case "appearance": return <AppearancePageV2 theme={themeChoice} onTheme={chooseTheme} rail={threeLevels} zoom={zoom} language={language} />;
       case "shortcuts": return <ShortcutsPageV2 settings={settings} status={status} run={run} onSettings={setSettings} threeLevels={threeLevels} />;
       case "profile": return account === undefined ? <PageLoading /> : account ? <ProfilePageV2 account={account} status={status} run={run} /> : null;
       case "plan": return entitlements === undefined ? <PageLoading /> : entitlements
@@ -128,6 +129,7 @@ export function SettingsPagesV2({ section, onHome, onSection, run, status, onUnp
       // On a Mac only, as today (the registry asks for macOS).
       case "help.mac_check": return platform === "macos" ? <MacCheckPageV2 status={status} /> : null;
       case "calls.sites": return <CallSitesPageV2 rules={settings.siteRules} onSave={(siteRules) => patch({ siteRules })} />;
+      case "calls.rules": return <CallRulesPageV2 />;
       default: return null;
     }
   })();
@@ -148,18 +150,18 @@ export function SettingsPagesV2({ section, onHome, onSection, run, status, onUnp
       <>
         <div className="el-settings-kept" hidden={!!parent}>
           {kept && (
-            <SettingsPage key={kept.title} kind="group" title={kept.title} target={parent ? null : target}>
+            <SettingsPage key={kept.title} kind="group" title={t(kept.title)} target={parent ? null : target}>
               <GroupParts group={kept} available={available} body={bodyFor} settings={settings} onSettings={setSettings}
                 onHelp={onSection ? () => onSection("help") : undefined} />
             </SettingsPage>
           )}
         </div>
-        {parent && <SettingsPage key={page} title={setting(page).title} back={home ? home.title : setting(parent).title} target={target} onBack={back}>{bodyFor(page)}</SettingsPage>}
+        {parent && <SettingsPage key={page} title={setting(page).title} back={home ? t(home.title) : setting(parent).title} target={target} onBack={back}>{bodyFor(page)}</SettingsPage>}
       </>
     );
   }
   return (
-    <SettingsPage key={page} title={setting(page).title} back={parent ? setting(parent).title : "Settings"} target={target}
+    <SettingsPage key={page} title={setting(page).title} back={parent ? setting(parent).title : t("Settings")} target={target}
       onBack={() => (!parent ? onHome() : V2_SETTINGS_PAGES.has(parent) ? open(parent) : onSection ? onSection(parent) : onHome())}>
       {bodyFor(page)}
     </SettingsPage>
@@ -202,10 +204,11 @@ function GroupParts({ group, available, body, settings, onSettings, onHelp }: {
       const row = (rowId: string) => <StartupRowV2 key={rowId} id={rowId} settings={settings} onSettings={onSettings} />;
       const own = startup.filter((s) => !ICON_IDS.includes(s));
       const icons = startup.filter((s) => ICON_IDS.includes(s));
-      parts.push({ key: "startup", title: STARTUP_TITLE, body: (
+      // The start-up switches, with a title of their own on the group's page (Shortcuts & start-up).
+      parts.push({ key: "startup", title: t("Start-up"), body: (
         <>
           {own.length > 0 && <Group>{own.map(row)}</Group>}
-          {icons.length > 0 && <Group title="Menu bar & Dock">{icons.map(row)}</Group>}
+          {icons.length > 0 && <Group title={t("Menu bar & Dock")}>{icons.map(row)}</Group>}
         </>
       ) });
       continue;
@@ -218,7 +221,8 @@ function GroupParts({ group, available, body, settings, onSettings, onHelp }: {
   return (
     <>
       {parts.map((p) => {
-        const shown = titled && !p.untitled && p.title !== group.title;
+        // A page named as its group (Privacy & data) has no title of its own: compared in English, as the group's ids.
+        const shown = titled && !p.untitled && findSetting(p.key)?.title !== group.title;
         return (
           <section key={p.key} className="el-settings-part" id={partId(p.key)} aria-labelledby={shown ? `${partId(p.key)}-title` : undefined}>
             {shown && <h2 className="el-title-s el-settings-part__title" id={`${partId(p.key)}-title`} tabIndex={-1}>{p.title}</h2>}

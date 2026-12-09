@@ -1,11 +1,14 @@
 /* Echo DS v2: the base and every core component. Only --el-* values from tokens.css; logical properties only, so
    right-to-left works by setting dir on any ancestor. Hairlines, focus rings, icons and the scrim have their own tokens. */
 
+/* Nastaliq for Arabic-script letters only (the same range as styles.css): Latin words, digits and punctuation inside
+   Urdu keep the sans face, also once the whole window speaks Urdu (src/i18n). */
 @font-face {
   font-family: "Noto Nastaliq Urdu";
   src: url("../../assets/fonts/noto-nastaliq-urdu-arabic.woff2") format("woff2");
   font-weight: 400 700;
   font-display: swap;
+  unicode-range: U+0600-06FF, U+0750-077F, U+0870-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC;
 }
 
 .el-root {
@@ -86,6 +89,9 @@
   unicode-bidi: isolate;
   font-variant-numeric: tabular-nums;
 }
+/* In Urdu a date is one right-to-left run of two isolated parts (lib/format formatWhen: "23 نومبر", "2:00 PM"): it
+   keeps that order inside this box, and stays on one line. */
+:lang(ur) .el-ltr { white-space: nowrap; }
 .el-visually-hidden {
   position: absolute !important;
   inline-size: var(--el-border-hairline); block-size: var(--el-border-hairline);
@@ -236,12 +242,17 @@
 .el-menu--sub[data-flip] { inset-inline-start: auto; inset-inline-end: calc(100% - var(--el-space-4)); }
 .el-menu--inline { position: static; inset: auto; transform: none; min-inline-size: 0; border: 0; box-shadow: none; padding: 0; padding-inline-start: var(--el-space-16); background: transparent; }
 .el-menu[data-up] { inset-block-start: auto; inset-block-end: calc(100% + var(--el-space-4)); }
-.el-menu--context { position: fixed; inset: auto; min-inline-size: calc(var(--el-space-64) * 3.5); }
+/* As wide as its words (to the cap below) wherever it opens: by the window's far edge (Record's menu by a right-to-left
+   rail) it would otherwise shrink to the room left of its point and wrap every item before it is moved back in. */
+.el-menu--context { position: fixed; inset: auto; min-inline-size: calc(var(--el-space-64) * 3.5); inline-size: max-content; }
 /* A button's menu, a right-click's: in their own layer at the end of the page, above the app shell (the sidebar, a
    panel that clips) and its dialogs, placed from the button (Menu.tsx placeMenu). Never wider than the window. */
 .el-layer { position: fixed; inset-block-start: 0; inset-inline-start: 0; inline-size: 0; block-size: 0; z-index: var(--el-layer-overlay); background: transparent; }
 .el-menu--floating, .el-menu--floating[data-up] { position: fixed; inset: auto; }
 .el-menu--floating, .el-menu--context { max-inline-size: min(calc(var(--el-space-64) * 5), calc(100% - var(--el-space-16))); }
+/* A Select's list (D-235): as wide as its words, at least its control (set where it is placed), never the window's
+   width a fixed list's 100% would be. */
+.el-select__list.el-menu--floating { min-inline-size: 0; }
 
 /* ---- ListRow ------------------------------------------------------------------------------------------------ */
 .el-list { display: flex; flex-direction: column; }
@@ -291,11 +302,33 @@
 }
 .el-source__device > .el-icon > svg { inline-size: var(--el-space-12); block-size: var(--el-space-12); }
 .el-source--sm .el-source__device { display: none; }
+/* SourceMark (D12): the voice note in the app's calm accent, any other source on bg-subtle in secondary, and the device
+   chip 2 px outside the mark with a 2 px ring in the row's background (--row-bg, set by the row as it changes). */
+.el-source--mark.el-source--voice { background: var(--el-role-accent-soft); color: var(--el-role-accent-text); }
+.el-source--mark.el-source--neutral { background: var(--el-role-bg-subtle); color: var(--el-role-text-secondary); }
+.el-source--mark > .el-source__device {
+  box-shadow: inset 0 0 0 var(--el-border-hairline) var(--el-role-border-default), 0 0 0 var(--el-space-2) var(--row-bg, var(--el-role-bg-canvas));
+}
+.el-card { --row-bg: var(--el-role-bg-surface); }
 .el-row__main { flex: 1; min-inline-size: 0; display: flex; flex-direction: column; }
 .el-row__title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .el-row__title--strong { font-weight: var(--el-text-body-strong-weight); }
 .el-row__meta { display: flex; align-items: center; gap: var(--el-space-8); min-inline-size: 0; color: var(--el-role-text-secondary); }
 .el-row__meta-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-inline-size: 0; }
+/* Urdu (D-262): a row's title and meta clip their overflow, and Nastaliq's ink rises far above its line and falls below
+   it, and a first or last letter's stroke reaches past the line's ends, so in Urdu the clip box takes room on every side
+   (12 px above, 8 px at each end, 4 px below) that its margins give back: the row's layout is unchanged and the ink
+   stays inside the box (measured: scripts/urduD261.mjs). */
+:lang(ur) :is(.el-row__title, .el-row__meta-text) {
+  padding: var(--el-space-12) var(--el-space-8) var(--el-space-4);
+  margin: calc(-1 * var(--el-space-12)) calc(-1 * var(--el-space-8)) calc(-1 * var(--el-space-4));
+}
+/* A Select's chosen value clips the same way, so it takes the same room (D-264: "کوئی پروجیکٹ نہیں" lost its kāf's top on
+   the prep screen). */
+:lang(ur) .el-select__value {
+  padding: var(--el-space-12) var(--el-space-8) var(--el-space-4);
+  margin: calc(-1 * var(--el-space-12)) calc(-1 * var(--el-space-8)) calc(-1 * var(--el-space-4));
+}
 .el-row__end {
   flex: none;
   display: flex; flex-direction: column; align-items: flex-end; gap: var(--el-space-2);
@@ -325,6 +358,78 @@
   white-space: normal; overflow-wrap: break-word;
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2;
 }
+
+/* The indicator slot (any row, D12): unread, pinned, important, then up to 3 label dots, always in that order, in a
+   fixed place between the text and the end column. 16 px glyphs, 8 px dots, 4 px apart; an empty slot isn't drawn. */
+.el-row__slot { flex: none; display: inline-flex; align-items: center; gap: var(--el-space-4); color: var(--el-role-text-secondary); }
+.el-row__ind { display: inline-flex; }
+.el-row__ind--important { color: var(--el-role-warning-default); }
+.el-row__unread {
+  flex: none; inline-size: var(--el-component-status-dot-size); block-size: var(--el-component-status-dot-size);
+  border-radius: var(--el-radius-full); background: var(--el-role-accent-default);
+}
+.el-row__dots { display: inline-flex; align-items: center; gap: var(--el-space-4); }
+
+/* The Library's row (ListRow variant="library", D12): the mark centred on two lines, the title (title.s, strong) over
+   the snippet (body, secondary), the slot, then the date over the length, each line on the text's baseline. 72 high
+   (56 compact), 12 block padding; inset 8 from the list so the 8 radius of hover, focus and selection shows. Cells
+   that are empty take no room, so the gaps are margins, not grid gaps, and each sits on a cell in the row's own
+   direction (the title, the snippet and the times take their own). */
+.el-row--library {
+  --row-pad: var(--el-space-8);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto auto auto;
+  grid-template-rows: auto auto;
+  align-content: center; align-items: baseline;
+  gap: 0;
+  min-block-size: calc(var(--el-space-64) + var(--el-space-8));
+  padding-block: var(--el-space-12);
+  padding-inline: var(--row-pad);
+  margin-inline: var(--el-space-8);
+  border-radius: var(--el-radius-md);
+}
+.el-row--library.el-row--compact { min-block-size: calc(var(--el-space-48) + var(--el-space-8)); padding-block: var(--el-space-4); }
+.el-row--library > .el-row__main, .el-row--library > .el-row__end { display: contents; }
+.el-row--library > .el-row__lead { grid-column: 1; grid-row: 1 / span 2; align-self: center; display: flex; margin-inline-end: var(--el-space-16); }
+.el-row--library > .el-row__lead > .el-row__pick { align-self: center; margin-inline-end: var(--el-space-8); }
+.el-row--library .el-row__title {
+  grid-column: 2; grid-row: 1;
+  font-size: var(--el-text-title-s-size); line-height: var(--el-text-title-s-line); font-weight: var(--el-text-title-s-weight);
+  color: var(--el-role-text-primary);
+}
+.el-row--library .el-row__meta {
+  grid-column: 2; grid-row: 2;
+  font-size: var(--el-text-body-size); line-height: var(--el-text-body-line);
+}
+.el-row--library > .el-row__slot { grid-column: 3; grid-row: 1 / span 2; align-self: center; margin-inline-start: var(--el-space-12); }
+.el-row--library .el-row__end-top, .el-row--library .el-row__end-bottom {
+  justify-self: end; margin-inline-start: var(--el-space-12); white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.el-row--library .el-row__end-top { grid-column: 4; grid-row: 1; }
+.el-row--library .el-row__end-bottom { grid-column: 4; grid-row: 2; }
+/* One face for the date and the length: a caller's numeric face (.el-num) takes the row's face here. */
+.el-row--library .el-row__end .el-num { font: inherit; }
+.el-row--library > .el-row__actions { grid-column: 5; grid-row: 1 / span 2; align-self: center; margin-inline-start: var(--el-space-4); }
+.el-row--library > :is(.el-row__value, .el-row__control, .el-row__chevron) { grid-column: 6; grid-row: 1 / span 2; align-self: center; margin-inline-start: var(--el-space-8); }
+/* Urdu takes its taller line. */
+:lang(ur) .el-row--library .el-row__title { line-height: var(--el-text-urdu-body-line); }
+:lang(ur) .el-row--library .el-row__meta { font-size: var(--el-text-urdu-body-size); line-height: var(--el-text-urdu-body-line); }
+/* A hairline between rows, from where the text starts (8 + 40 + 16 inside the row, 72 from the list's edge); none after
+   a section's last row, and none next to a row that is hovered, focused or selected. */
+.el-row--library + .el-row--library::before {
+  content: ""; position: absolute; pointer-events: none;
+  inset-block-start: 0;
+  inset-inline-start: calc(var(--row-pad) + var(--el-space-40) + var(--el-space-16));
+  inset-inline-end: var(--row-pad);
+  border-block-start: var(--el-border-hairline) solid var(--el-role-border-default);
+}
+/* With a pick box before the mark, the hairline still starts where the text does. */
+.el-row--library.el-row--pick + .el-row--library.el-row--pick::before { inset-inline-start: calc(var(--row-pad) + var(--el-space-16) + var(--el-space-8) + var(--el-space-40) + var(--el-space-16)); }
+.el-row--library:is(.el-row--interactive:hover, .el-row--selected, :has(> .el-row__hit:focus-visible))::before,
+.el-row--library:is(.el-row--interactive:hover, .el-row--selected, :has(> .el-row__hit:focus-visible)) + .el-row--library::before { border-color: transparent; }
+.el-row--library.el-row--interactive:hover, .el-row--library:has(> .el-row__hit:focus-visible) { background: var(--el-role-bg-subtle); --row-bg: var(--el-role-bg-subtle); }
+.el-row--library.el-row--selected { background: var(--el-role-accent-soft); --row-bg: var(--el-role-accent-soft); }
 
 /* ---- Chip and FilterBar ------------------------------------------------------------------------------------- */
 .el-filterbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-8); }
@@ -425,11 +530,20 @@
 .el-dialog__head { display: flex; align-items: flex-start; gap: var(--el-space-12); padding: var(--el-space-24) var(--el-space-24) var(--el-space-8); }
 .el-dialog__titles { flex: 1; min-inline-size: 0; display: flex; flex-direction: column; gap: var(--el-space-4); }
 .el-dialog__head .el-button--icon { margin-block-start: calc(var(--el-space-4) * -1); margin-inline-end: calc(var(--el-space-8) * -1); }
+/* Right to left a Sheet opens from the window's left (its end side, mirrored). On a Mac the system's window buttons stay
+   there: the head keeps their 80 points clear (with the × button's own pull into the padding), so × sits beside them,
+   never under. Full screen has no buttons (no data-titlebar). */
+[data-platform="macos"][data-titlebar][dir="rtl"] .el-sheet .el-dialog__head {
+  padding-inline-end: calc(var(--el-desktop-titlerow-keep-clear) / var(--el-zoom, 1) + var(--el-space-8));
+}
 .el-dialog__body { padding: var(--el-space-8) var(--el-space-24) var(--el-space-16); overflow-y: auto; flex: 1; }
 .el-dialog__actions {
   display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--el-space-8);
   padding: var(--el-space-16) var(--el-space-24) var(--el-space-24);
 }
+/* A quiet way elsewhere in the footer (D-234: "See your request links"): a line of its own at the start edge, the
+   buttons together at the end under it, at any width and in any language. */
+.el-dialog__actions > .el-dialog__aside { flex-basis: 100%; display: flex; justify-content: flex-start; }
 
 /* ---- Banner ---------------------------------------------------------------------------------------------- */
 .el-banner {
@@ -593,6 +707,11 @@
   font-weight: var(--el-text-title-s-weight);
   user-select: none;
 }
+/* Initials drawn, not written, where the holder is named otherwise (the rail's Account: FIX-06, label in name). */
+.el-avatar[data-initials]::before { content: attr(data-initials); }
+/* No name (D-251): the person icon, at about half the circle whatever its size. */
+.el-avatar[data-person] > .el-icon { inline-size: 55%; block-size: 55%; }
+.el-avatar[data-person] > .el-icon > svg { inline-size: 100%; block-size: 100%; }
 .el-avatar > img { inline-size: 100%; block-size: 100%; object-fit: cover; }
 /* DES-08, in the three levels and the account menu: initials on one of 8 solid colours (role.avatar.*, the server's
    avatar_color) and a 1 px inner ring over the colour or the photo, so neither melts into the background. */
@@ -886,9 +1005,11 @@ button.el-step__head { cursor: pointer; }
 @media (prefers-reduced-motion: reduce) { .el-pill-banner { animation: none; } }
 
 /* ---- Live Assist card (a floating layer) ------------------------------------------------------------------- */
-.el-assist-root { display: flex; justify-content: center; padding: var(--el-space-8); }
+/* The card never grows past its window (D-264: Urdu's taller lines made it, and the captions strip fell below the window's
+   edge): it is as tall as its words up to the window, and past that its suggestion scrolls, the bar and the captions in sight. */
+.el-assist-root { position: fixed; inset: 0; display: flex; justify-content: center; align-items: flex-start; box-sizing: border-box; padding: var(--el-space-8); }
 .el-assist {
-  display: flex; flex-direction: column; gap: var(--el-space-8);
+  display: flex; flex-direction: column; gap: var(--el-space-8); box-sizing: border-box; max-block-size: 100%;
   inline-size: 100%; max-inline-size: calc(var(--el-space-64) * 8);
   padding: var(--el-space-8) var(--el-space-12) var(--el-space-12);
   background: var(--el-role-bg-overlay);
@@ -902,7 +1023,7 @@ button.el-step__head { cursor: pointer; }
 .el-assist__budget { flex: 1 1 var(--el-space-64); min-inline-size: var(--el-space-48); padding-inline: var(--el-space-8); }
 .el-assist__note { display: flex; align-items: center; gap: var(--el-space-8); padding: var(--el-space-8); border-radius: var(--el-radius-sm); background: var(--el-role-bg-subtle); border: var(--el-border-hairline) solid var(--el-role-border-default); }
 .el-assist__note > span { flex: 1; }
-.el-assist__body { display: flex; flex-direction: column; gap: var(--el-space-8); min-block-size: var(--el-space-48); }
+.el-assist__body { display: flex; flex-direction: column; gap: var(--el-space-8); flex: 1 1 auto; min-block-size: var(--el-space-48); overflow-y: auto; }
 .el-assist__question { margin: 0; }
 .el-assist__first {
   margin: 0;
@@ -983,6 +1104,23 @@ button.el-step__head { cursor: pointer; }
 .el-group__head { display: flex; align-items: center; justify-content: space-between; gap: var(--el-space-8); }
 .el-health-list { margin: 0; padding: 0; list-style: none; }
 .el-group__note { padding: 0 var(--el-space-12) var(--el-space-12); }
+/* The app's one details style (UX-10): "Learn more" under a group, "Text on the screen" in the screen viewer. A quiet
+   accent line with the app's end chevron (directional, so it flips in RTL), turned down when open, in place of the
+   browser's triangle. The paragraphs are spaced from tokens. */
+.el-more > summary {
+  display: inline-flex; align-items: center; gap: var(--el-space-4);
+  padding-inline-end: var(--el-space-4); list-style: none; cursor: pointer; color: var(--el-role-accent-text);
+  border-radius: var(--el-radius-sm);
+}
+.el-more > summary::-webkit-details-marker { display: none; }
+.el-more > summary > .el-icon { transition: transform var(--el-motion-fast); }
+.el-more[open] > summary > .el-icon { transform: rotate(90deg); }
+[dir="rtl"] .el-more[open] > summary > .el-icon { transform: rotate(-90deg); }
+.el-more > summary:hover { text-decoration: underline; }
+.el-more > summary:focus-visible { outline: var(--el-focus-width) solid var(--el-role-accent-focus); outline-offset: var(--el-focus-offset); }
+.el-more > p { margin: var(--el-space-8) 0 0; }
+.el-more[open] > summary + p { margin-block-start: var(--el-space-12); }
+@media (prefers-reduced-motion: reduce) { .el-more > summary > .el-icon { transition: none; } }
 .el-home-strip { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--el-space-12); padding: var(--el-space-16); }
 .el-home-check { flex-direction: column; gap: var(--el-space-2); }
 .el-home-empty { padding-block-start: var(--el-space-12); }
@@ -1101,6 +1239,20 @@ button.el-step__head { cursor: pointer; }
 .el-screen-thumb__wait { position: absolute; inset: 0; block-size: auto; }
 .el-screen-thumb:hover .el-screen-thumb__picture { border-color: var(--el-role-border-strong); }
 .el-screen-thumb__label { color: var(--el-role-text-secondary); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Urdu: the label clips for its ellipsis, so Nastaliq gets room above and below, given back by margins (D-267). Only
+   up and down: a thumbnail sits in a strip that scrolls sideways, where room past its ends would add a stray scroll. */
+:lang(ur) .el-screen-thumb__label {
+  padding-block: var(--el-space-12) var(--el-space-4);
+  margin-block: calc(-1 * var(--el-space-12)) calc(-1 * var(--el-space-4));
+}
+/* A project's screens (D-267): each recording's thumbnails under its title, wrapping; the keep switch is a settings row. */
+.el-project-screens { display: grid; gap: var(--el-space-16); min-inline-size: 0; }
+.el-project-screens__groups { display: grid; gap: var(--el-space-16); min-inline-size: 0; }
+.el-project-screens__group { display: grid; gap: var(--el-space-8); min-inline-size: 0; }
+.el-project-screens__title { margin: 0; font-size: var(--el-text-body-size); }
+.el-project-screens__grid { display: flex; flex-wrap: wrap; gap: var(--el-space-12); list-style: none; margin: 0; padding: 0; }
+.el-project-screens__more { display: flex; justify-content: center; }
+.el-screen-viewer__from { margin: 0; }
 .el-screens-strip { display: grid; gap: var(--el-space-4); margin-block-end: var(--el-space-16); min-inline-size: 0; }
 .el-screens-strip__title { margin: 0; font-size: var(--el-text-body-size); }
 .el-screens-strip__list {
@@ -1120,8 +1272,7 @@ button.el-step__head { cursor: pointer; }
 .el-screen-viewer__wait { inline-size: 100%; block-size: calc(var(--el-space-64) * 4); }
 .el-screen-viewer__said { display: grid; gap: var(--el-space-4); }
 .el-said { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--el-space-4); }
-.el-screen-viewer__text summary { cursor: pointer; color: var(--el-role-text-secondary); }
-.el-screen-viewer__text p { margin-block-start: var(--el-space-8); white-space: pre-wrap; overflow-wrap: anywhere; }
+.el-screen-viewer__text > p { white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* Help (v1.8 P6.4): the guides, a guide to read, what's new, contact support. */
 .el-help { display: grid; gap: var(--el-space-16); }
@@ -1279,7 +1430,17 @@ pre.el-code { padding: var(--el-space-12); overflow-x: auto; white-space: pre; }
    right one) still lines up with the column it sits in, at the window's start edge. */
 /* Chromium (WebView2) and WebKit read only the prefixed value; others read the standard one. */
 .el-row__title, .el-row__meta-text, .el-row__value-text, .el-group__note, .el-plan-card__body p, .el-health__title,
-.el-screens-strip__title, .el-nav-item__label {
+.el-filter__label, .el-import__file > span, .el-screens-strip__title, .el-nav-item__label {
+  text-align: match-parent;
+  text-align: -webkit-match-parent;
+}
+/* The account card's name (an English name in a right-to-left window) at the window's start edge, as its email. */
+.el-profile__who > .el-title-s {
+  text-align: match-parent;
+  text-align: -webkit-match-parent;
+}
+/* A page's title and the line under it (a project's name, an English subtitle) at the window's start edge too. */
+.el-page__titles > *, .el-page__head > h1 {
   text-align: match-parent;
   text-align: -webkit-match-parent;
 }
@@ -1646,16 +1807,18 @@ body.dragging-views, body.dragging-views * { cursor: grabbing !important; user-s
 .el-segment:has(+ .el-segment--cont) { border-block-end-color: transparent; }
 
 /* The Record page's recording section: the state with its controls and levels, captions and voice notes side by side,
-   the drop card and the uploads waiting to retry. */
+   the drop card and the uploads waiting to retry. Each card keeps its words off its border (16, as the status strip):
+   Nastaliq's first letter reaches past the start of its line. The state's card is el-record__current: el-record__now
+   is the rail's Record button (its padding and border are none). */
 .el-record { display: flex; flex-direction: column; gap: var(--el-space-12); }
-.el-record__now { display: flex; flex-direction: column; gap: var(--el-space-12); }
+.el-record__current { display: flex; flex-direction: column; gap: var(--el-space-12); padding: var(--el-space-16); }
 .el-record__controls, .el-record__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-8); }
 .el-record__meters { display: grid; gap: var(--el-space-8); }
 .el-rec-level { display: flex; align-items: center; gap: var(--el-space-12); }
 .el-rec-level__label { inline-size: var(--el-space-48); flex: none; color: var(--el-role-text-secondary); }
 .el-rec-level .el-meter { flex: 1; }
 .el-record__grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(calc(var(--el-space-64) * 4), 1fr)); gap: var(--el-space-12); }
-.el-record__card, .el-record__drop, .el-record__errors { display: flex; flex-direction: column; gap: var(--el-space-8); align-items: flex-start; }
+.el-record__card, .el-record__drop, .el-record__errors { display: flex; flex-direction: column; gap: var(--el-space-8); align-items: flex-start; padding: var(--el-space-16); }
 .el-record__drop { border-style: dashed; }
 .el-record__error-list { margin: 0; padding-inline-start: var(--el-space-16); display: grid; gap: var(--el-space-4); }
 
@@ -1712,6 +1875,11 @@ body.el-resizing { cursor: col-resize; user-select: none; }
 .el-crumbs__link:hover { text-decoration: underline; }
 .el-crumbs__here { color: var(--el-role-text-primary); }
 .el-tab__count { margin-inline-start: var(--el-space-4); color: var(--el-role-text-secondary); }
+/* Urdu: a word's last letter reaches past its end (ز's tail), so the count keeps a wider gap ("ریکارڈنگز 2", not "ریکارڈنگز2"). */
+:lang(ur) .el-tab__count { margin-inline-start: var(--el-space-8); }
+/* The count is a number (.el-num, its own fixed direction), which in an Urdu window put its start margin on the far side,
+   against nothing (D-267: "ریکارڈنگز2"); a lone number reads the same either way, so it takes the tab's direction. */
+.el-tab .el-tab__count { direction: inherit; }
 
 /* A Library group's header stays at the top while its group scrolls (classic's); while recordings are being picked
    the selection bar holds the top instead. */
@@ -1807,6 +1975,9 @@ span.el-projects__fold { cursor: default; }
 .el-nav-section__fold + .el-nav-section__link { margin-inline-start: var(--el-space-4); }
 .el-nav-section__link[aria-current="page"] { color: var(--el-role-text-primary); }
 .el-nav-section__head .el-button { min-block-size: var(--el-space-24); min-inline-size: var(--el-space-24); padding: 0; }
+/* Urdu (D-267): a section's heading in Nastaliq rises above its 24 px head, into the row above it (a selected project's
+   box over "پروجیکٹس"), so in Urdu a section after another keeps that much more room above its head. */
+:lang(ur) .el-nav-section + .el-nav-section { margin-block-start: var(--el-space-8); }
 .el-nav-list { display: flex; flex-direction: column; gap: var(--el-border-hairline); }
 .el-nav-list--sub .el-nav-item--row { padding-inline-start: calc(var(--el-space-8) + var(--el-space-24)); }
 .el-nav-item--row { inline-size: 100%; min-block-size: var(--el-space-32); gap: var(--el-space-8); font-size: var(--el-text-body-size); }
@@ -1992,7 +2163,12 @@ span.el-projects__fold { cursor: default; }
 .el-rec__unread { flex: none; inline-size: var(--el-space-8); block-size: var(--el-space-8); border-radius: var(--el-radius-full); background: var(--el-role-accent-default); }
 .el-rec__meta { flex: 1; min-inline-size: 0; overflow: hidden; display: flex; align-items: center; gap: var(--el-space-8); }
 .el-rec__end { flex: none; margin-inline-start: auto; color: var(--el-role-text-secondary); font-size: var(--el-text-caption-size); font-variant-numeric: tabular-nums; }
-.el-rec__label { position: relative; flex: none; display: inline-flex; border: 0; padding: 0; background: transparent; cursor: pointer; }
+/* A label's dot filters by it: an 8 px dot in a 24 px target (FIX-06, WCAG 2.2 target size), the line's height kept. */
+.el-rec__label {
+  position: relative; flex: none; display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box;
+  inline-size: var(--el-space-24); block-size: var(--el-space-24); margin: calc(var(--el-space-8) * -1) calc(var(--el-space-4) * -1);
+  border: 0; padding: 0; background: transparent; cursor: pointer;
+}
 /* The hover actions take when and how long's place; the row keeps its height. */
 .el-rec__actions { position: absolute; inset-block: 0; inset-inline-end: var(--el-space-12); display: none; align-items: center; gap: var(--el-space-2); }
 .el-rec--actions:hover .el-rec__actions, .el-rec--actions:focus-within .el-rec__actions, .el-rec__actions:has([aria-expanded="true"]) { display: flex; }
@@ -2023,6 +2199,12 @@ span.el-projects__fold { cursor: default; }
 .el-filter--drawer {
   position: absolute; inset-block: 0; inset-inline-end: 0; z-index: var(--el-layer-dialog); max-block-size: none;
   border-radius: 0; border-block: 0; border-inline-end: 0; box-shadow: var(--el-shadow-2);
+}
+/* D-244: right to left the drawer opens from the window's left (its end side, mirrored). On a Mac the system's window
+   buttons stay there: its head keeps their 80 points clear, so × sits beside them, never under, as a Sheet's does.
+   Full screen has no buttons (no data-titlebar). */
+[data-platform="macos"][data-titlebar][dir="rtl"] .el-filter--drawer .el-filter__head {
+  padding-inline-end: calc(var(--el-desktop-titlerow-keep-clear) / var(--el-zoom, 1) + var(--el-space-8));
 }
 .el-filter-scrim { position: absolute; inset: 0; z-index: var(--el-layer-dialog); background: var(--el-role-scrim-default); }
 .el-filter__head { display: flex; align-items: center; justify-content: space-between; gap: var(--el-space-8); padding: var(--el-space-8) var(--el-space-8) var(--el-space-8) var(--el-space-16); border-block-end: var(--el-border-hairline) solid var(--el-role-border-default); }
@@ -2184,6 +2366,8 @@ button.el-row__label:hover { color: var(--el-role-text-primary); }
 }
 /* Red only when something failed (UX-08, the server's tone): the same ring; its text on red is 4.5:1 or more in both themes. */
 .el-rail__count--danger { background: var(--el-role-danger-default); }
+/* FIX-06 (label in name): the number is drawn, not written; the item's name says it ("Activity, 3"). */
+.el-rail__count::before { content: attr(data-count); }
 .el-rail__dot {
   position: absolute; inset-block-start: calc(var(--el-desktop-badge-inset) - var(--el-desktop-badge-dot) / 2);
   inset-inline-start: calc(50% + var(--el-desktop-icon-rail) / 2 - var(--el-desktop-badge-inset) - var(--el-desktop-badge-dot) / 2);
@@ -2214,6 +2398,13 @@ button.el-row__label:hover { color: var(--el-role-text-primary); }
   padding: var(--el-space-4) var(--el-space-8); border-radius: var(--el-radius-sm);
   background: var(--el-role-text-primary); color: var(--el-role-bg-canvas); box-shadow: var(--el-shadow-1);
   font-size: var(--el-desktop-text-small-size); line-height: var(--el-desktop-text-small-line);
+}
+/* Urdu: Nastaliq rises far above and falls below a 16 px line (D-260: the rail's tooltips lost their tops), so a tooltip
+   in Urdu takes urdu.caption (14/28), never smaller, as the other small text does, and more room on top, where a
+   Nastaliq line beside Latin (a key: "Ctrl+2") reaches highest (measured: scripts/tipNastaliq.mjs). English keeps 12/16. */
+:lang(ur) .el-tip {
+  font-size: var(--el-text-urdu-caption-size); line-height: var(--el-text-urdu-caption-line);
+  padding-block: var(--el-space-8) var(--el-space-4);
 }
 
 /* ---- UX-20: the title row (TitleRow.tsx) ---------------------------------------------------------------------------
@@ -2246,7 +2437,7 @@ button.el-row__label:hover { color: var(--el-role-text-primary); }
   flex: 0 1 clamp(var(--el-desktop-search-min-width), var(--el-desktop-search-preferred-width), var(--el-desktop-search-max-width));
   min-inline-size: var(--el-desktop-search-min-width);
 }
-/* No room for the field beside the whole title (and lead decision 18's narrow case: under the least width, 720 CSS px,
+/* No room for the field beside the whole title (and decision 18's narrow case: under the least width, 720 CSS px,
    zoomed in a small window): a ⌕ button at the row's end, and the title keeps every word, wrapping to a second line when
    it must (the row grows for it); never an ellipsis. The ⌕ button opens the field across the row, the title stepping
    aside only while it is open. */
@@ -2274,6 +2465,8 @@ button.el-row__label:hover { color: var(--el-role-text-primary); }
   background: var(--el-role-bg-subtle); color: var(--el-role-text-secondary); font: inherit; font-size: var(--el-desktop-text-secondary-size); cursor: text;
 }
 .el-titlerow__search:hover { border-color: var(--el-role-border-strong); }
+/* The keys' hint is drawn, not written (FIX-06, label in name): the field's name is its words; its keys are aria-keyshortcuts. */
+.el-titlerow__keys::before { content: attr(data-keys); }
 .el-titlerow__search:focus-within { border-color: var(--el-role-accent-default); box-shadow: 0 0 0 var(--el-focus-width) var(--el-role-accent-focus); background: var(--el-role-bg-surface); }
 .el-titlerow__search--button { text-align: start; }
 .el-titlerow__placeholder { flex: 1; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -2489,3 +2682,10 @@ button.el-row__label:hover { color: var(--el-role-text-primary); }
 :dir(rtl) .el-zoom-bubble { translate: 50% 0; }
 .el-zoom-bubble .el-num { font-family: inherit; font-size: inherit; line-height: inherit; }
 .el-zoom-bubble__reset { padding: 0; border: 0; background: transparent; color: var(--el-role-accent-text); font: inherit; cursor: pointer; text-decoration: underline; }
+
+/* Call rules (contract 2.0.0-w): an add form's fields side by side, wrapping in a narrow window, its button at their foot. */
+/* A rule's second line (decision 25's "Stops and deletes the recording as soon as … is known") wraps, in the classic
+ * Settings too, never cut off. */
+.el-call-rules .el-row__meta-text { white-space: normal; overflow-wrap: break-word; }
+.el-call-rule-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--el-space-12); padding: var(--el-space-12) var(--el-space-16); }
+.el-call-rule-form > .el-field { flex: 1 1 calc(var(--el-space-64) * 3); min-inline-size: 0; }

@@ -3,16 +3,20 @@
 // and answers the badge counts), what is in progress, the quiet "Skipped 3 short calls" line with Restore, then the
 // notifications by day. A notification marks itself read and opens its recording. Built from v2 parts only.
 // UX-08 (2.0.0-r): the server keeps one item per recording and kind ("3 times" on a repeated one), and uploads that didn't
-// finish are one line, "3 recordings didn't finish uploading · Retry all", which opens to show each one.
+// finish are one line, "3 recordings didn't finish uploading · Retry all uploads" (the web's name: it asks every device
+// of the person, not only this line's), which opens to show each one.
 import { PanelToggle } from "../shell/NavRail";
 import { useEffect, useRef, useState } from "react";
 import { api, errorMessage, listenTo, type ActivityGroup, type ActivityItem, type AppStatus, type PendingItem, type RetryAllAnswer, type SkippedItem, type UploadItem } from "../../lib/ipc";
 import { dayGroup } from "../../lib/library";
+// Activity's lines are still English (not in the account's language yet): lib/pending's words are asked for in English.
 import { skippedLine, skippedMeta, waitingItems, waitingSummary } from "../../lib/pending";
 import { actionCount, isProblem, needsAction as asksForAction, repeatWords, SERVER_PROBLEM, uploadGroupTitle } from "../../lib/badge";
 import { RECOVERED_CHIP, useRecovered } from "../../lib/recovered";
 import { activitySubtitle, shortWhen, useInProgress } from "../../views/main/ActivityCentre";
 import { BackToTop, Badge, Banner, Button, Card, EmptyState, Icons, List, ListRow, Loading, SkeletonRow, type IconType } from "../components";
+import { ActorAvatar } from "./ActorAvatar";
+import { shownPerson } from "../../lib/activityPerson";
 import { ContextMenu, menuPointFor, type MenuItem } from "../components/Menu";
 import { contextItems } from "../actions/contextMenus";
 import { currentPlatform, popupNative } from "../actions/popup";
@@ -32,12 +36,14 @@ const retries = (i: Pick<ActivityItem, "kind" | "resolved">) => i.kind === "uplo
 /** The only group (2.0.0-r): uploads that didn't finish. */
 const UPLOADS = "upload_failed";
 
-/** What Retry all says it did: here and on the person's other devices; or only here, offline (a network error) or with
- * the server not answering as it should. */
+/** What Retry all uploads says it did: here and on the person's other devices; or only here, or nothing at all, when the
+ * server couldn't be asked (offline: a network error; or it didn't answer as it should). "On this computer" only when
+ * something here was tried again. */
 export function retryAllWords(answer: Pick<RetryAllAnswer, "retry_requested_at" | "here" | "others">): string {
   if (!answer.retry_requested_at) {
-    return answer.others === "offline" ? "Trying again on this computer. You're offline, so your other devices weren't asked."
-      : "Trying again on this computer. Couldn't reach your other devices. Try again.";
+    const here = answer.here > 0 ? "Trying again on this computer. " : "";
+    return answer.others === "offline" ? `${here}You're offline, so your other devices weren't asked.${here ? "" : " Try again when you're online."}`
+      : `${here}Couldn't reach your other devices. Try again.`;
   }
   return answer.here > 0 ? "Trying again. Your other devices try theirs too." : "Asked your other devices to try again.";
 }
@@ -151,6 +157,12 @@ export function ActivityV2({ status, show = "all", needsYou: badge, onOpenRecord
     }
     if (item.session_id) onOpenRecording(item.session_id);
   };
+  /** Marks one read (its Mark read, its menu's Mark as read): never by being shown, so a problem stays until it is seen to. */
+  const markRead = (item: ActivityItem) => {
+    if (item.read) return;
+    void api.markActivityRead([item.id]).catch(() => null);
+    setItems((list) => list?.map((x) => (x.id === item.id ? { ...x, read: true } : x)) ?? null);
+  };
   const readAll = async () => {
     await api.markActivityRead().catch(() => null);
     setItems((list) => list?.map((i) => ({ ...i, read: true })) ?? null);
@@ -216,14 +228,13 @@ export function ActivityV2({ status, show = "all", needsYou: badge, onOpenRecord
     "place.open": (c) => { const i = itemOf(c); if (i) void choose(i); },
     "activity.markRead": (c) => {
       const i = itemOf(c);
-      if (!i || i.read) return;
-      void api.markActivityRead([i.id]).catch(() => null);
-      setItems((list) => list?.map((x) => (x.id === i.id ? { ...x, read: true } : x)) ?? null);
+      if (i) markRead(i);
     },
     "activity.retry": () => onFailed(),
   });
+  // In English, as the page is (it isn't in the account's language yet): its menu too, in an Urdu window.
   const itemMenu = (i: ActivityItem): MenuItem[] =>
-    contextItems(ACTIVITY_ITEM, { platform: currentPlatform(), targets: [i.id], kind: "activity" })
+    contextItems(ACTIVITY_ITEM, { platform: currentPlatform(), targets: [i.id], kind: "activity", lang: "en" })
       .filter((m) => (m.action !== "place.open" || !!i.session_id) && (m.action !== "activity.markRead" || !i.read) && (m.action !== "activity.retry" || retries(i)));
   const openMenu = (i: ActivityItem, at: { x: number; y: number }) => {
     const shown = itemMenu(i);
@@ -232,13 +243,22 @@ export function ActivityV2({ status, show = "all", needsYou: badge, onOpenRecord
     void popupNative(shown, at).then((ok) => { if (!ok) setMenu({ at, label: i.title || "Activity", items: shown }); });
   };
 
-  const row = (i: ActivityItem) => (
-    <ListRow key={i.id} icon={iconOf(i)} title={i.title ?? ""} strong={!i.read}
-      meta={[i.session_id && recovered.has(i.session_id) ? RECOVERED_CHIP : null, i.body, repeatWords(i.repeat_count)].filter(Boolean).join(" · ")}
-      badge={!i.read ? <Badge tone="accent">Unread</Badge> : undefined}
-      endTop={i.at ? shortWhen(i.at) : undefined} onClick={() => void choose(i)}
-      onContextMenu={(e) => openMenu(i, "clientX" in e && (e.clientX || e.clientY) ? { x: e.clientX, y: e.clientY } : menuPointFor(e.currentTarget))} />
-  );
+  // D-233 (classic's D-066): only a notification about a recording opens something, so only it is a button. One with
+  // nowhere to go (a new device, the server's own problem, a failure with no recording) is a plain row, out of the Tab
+  // order; while unread it ends with a quiet Mark read, so a problem can be cleared on its own, never just by being seen.
+  // An item about a person (contract 2.0.0-aa) shows them in the icon's place, for the kinds that show a face.
+  const row = (i: ActivityItem) => {
+    const person = shownPerson(i);
+    return (
+      <ListRow key={i.id} icon={iconOf(i)} leading={person ? <ActorAvatar actor={person} /> : undefined} title={i.title ?? ""} strong={!i.read}
+        meta={[i.session_id && recovered.has(i.session_id) ? RECOVERED_CHIP : null, i.body, repeatWords(i.repeat_count)].filter(Boolean).join(" · ")}
+        badge={!i.read ? <Badge tone="accent">Unread</Badge> : undefined}
+        endTop={i.at ? shortWhen(i.at) : undefined} onClick={i.session_id ? () => void choose(i) : undefined}
+        control={!i.session_id && !i.read
+          ? <Button size="sm" variant="quiet" aria-label={`Mark read: ${i.title ?? "Activity"}`} onClick={() => markRead(i)}>Mark read</Button> : undefined}
+        onContextMenu={(e) => openMenu(i, "clientX" in e && (e.clientX || e.clientY) ? { x: e.clientX, y: e.clientY } : menuPointFor(e.currentTarget))} />
+    );
+  };
 
   return (
     <div className="el-page el-page--narrow el-back-top-room" data-v2="activity">
@@ -258,7 +278,7 @@ export function ActivityV2({ status, show = "all", needsYou: badge, onOpenRecord
             <List label="Needs action" className="el-group__rows">
               {waiting && (
                 <ListRow icon={Icons.ClockIcon} title="Transcribe or delete?"
-                  meta={pending.length > 0 ? waitingSummary(pending) : `${status.pendingDecisions} waiting for your decision`}
+                  meta={pending.length > 0 ? waitingSummary(pending, undefined, "en") : `${status.pendingDecisions} waiting for your decision`}
                   control={<Button size="sm" onClick={() => onReview(pending[0]?.id ?? null)}>Review</Button>} />
               )}
               {uploads ? (
@@ -266,7 +286,7 @@ export function ActivityV2({ status, show = "all", needsYou: badge, onOpenRecord
                   <ListRow icon={Icons.ErrorIcon} title={uploadGroupTitle(uploads.count)} strong={uploads.unread > 0}
                     endTop={uploads.at ? shortWhen(uploads.at) : undefined} expanded={groupOpen} chevron onClick={toggleGroup}
                     actionsShown="always" actions={(
-                      <Button size="sm" loading={retrying} loadingLabel="Retrying…" onClick={() => void retryAll()}>{uploads.count === 1 ? "Retry" : "Retry all"}</Button>
+                      <Button size="sm" loading={retrying} loadingLabel="Retrying…" onClick={() => void retryAll()}>Retry all uploads</Button>
                     )} />
                   {groupOpen && (
                     <li className="el-activity__group" data-testid="upload-group">
@@ -317,7 +337,7 @@ export function ActivityV2({ status, show = "all", needsYou: badge, onOpenRecord
       {show !== "needs" && skipped.length > 0 && (
         <section className="el-group" aria-label="Skipped calls" data-testid="skipped-calls">
           <div className="el-group__head">
-            <span className="el-secondary">{skippedLine(skipped.length)}</span>
+            <span className="el-secondary">{skippedLine(skipped.length, "en")}</span>
             <Button size="sm" variant="quiet" aria-expanded={showSkipped} aria-controls={showSkipped ? "skipped-list" : undefined}
               onClick={() => setShowSkipped((v) => !v)}>{showSkipped ? "Hide" : "Show"}</Button>
           </div>
@@ -326,7 +346,7 @@ export function ActivityV2({ status, show = "all", needsYou: badge, onOpenRecord
               <div id="skipped-list">
                 <List label="Skipped calls" className="el-group__rows">
                   {skipped.map((item) => {
-                    const meta = skippedMeta(item);
+                    const meta = skippedMeta(item, undefined, "en");
                     return (
                       <ListRow key={item.id} compact title={meta}
                         control={<Button size="sm" variant="quiet" disabled={restoring !== null} aria-label={`Restore ${meta}`} onClick={() => void restore(item)}>Restore</Button>} />

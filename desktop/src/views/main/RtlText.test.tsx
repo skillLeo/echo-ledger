@@ -54,7 +54,7 @@ describe("an English sentence in a right-to-left window", () => {
     expect(getComputedStyle(chip).textAlign).not.toBe("match-parent");
   });
 
-  it("leaves v2 screens to their own rules (D4 for v2 is EL-UX's)", () => {
+  it("leaves v2 screens to their own rules (v2 has its own D4 tests)", () => {
     const { container } = rtl(<div className="el-root" data-shell="v2"><span className="el-meta">Northwind · 42:10</span></div>);
     expect(getComputedStyle(container.querySelector(".el-meta")!).unicodeBidi).not.toBe("plaintext");
   });
@@ -110,8 +110,8 @@ describe("the account menu's Light / Dark / System switch", () => {
 describe("caption lines", () => {
   it("each preview line takes its own direction, as the overlay draws it", () => {
     const { container } = rtl(<CaptionPreview style={{ size: "medium", opacity: 80, compact: false, clientColor: null, meColor: null } as never} />);
-    const lines = container.querySelectorAll(".caption-sample > div");
-    expect(lines).toHaveLength(2);
+    const lines = container.querySelectorAll(".caption-sample-lines > div");
+    expect(lines).toHaveLength(3);
     lines.forEach((line) => expect(line).toHaveAttribute("dir", "auto"));
   });
 });

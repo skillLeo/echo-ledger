@@ -218,6 +218,52 @@ describe("the Library's right-click menus (UX-22)", () => {
     expect(callsOf("sessions_transcribe_estimate").at(-1)).toMatchObject({ ids: many.slice(0, 50).map((i) => i.id) });
   });
 
+  it("2.0.0-w: a call with a known caller offers Always for <name> while the account's call rules are on; Don't record asks first", async () => {
+    const rules = { after_call: "ask", ask_when: "after_call", short_calls: "dont_keep", short_call_seconds: 30, version: 3, updated_at: null, declined: [],
+      rules: [{ id: "c1", kind: "contact", name: "Bilal  Qureshi", number: null, action: "always_audio" }] };
+    // The window title's spaces as they come: the name is sent clean (the server checks 120 characters before cleaning).
+    const withCaller = ITEMS.map((i) => (i.id === "bilal" ? { ...i, caller: { name: "  Bilal   Qureshi ", number: null, source: "window_title" } } : i));
+    respond("library_list", withCaller);
+    respond("library_refresh", withCaller);
+    respond("call_rules_get", rules);
+    respondWith("call_rule_save", (args) => ({ ...rules, rules: [{ id: "c1", kind: "contact", number: null, ...(args as { rule: object }).rule }] }));
+    await show();
+    fireEvent.click(within(row("Bilal Qureshi").closest("li")!).getByRole("button", { name: /^More for / }));
+    const menu = screen.getByRole("menu");
+    fireEvent.click(within(menu).getByRole("menuitem", { name: /Always for Bilal Qureshi/ }));
+    const sub = screen.getAllByRole("menu").at(-1)!;
+    // Its rule now (matched as the server keys names): Save audio only.
+    expect(within(sub).getByRole("menuitemradio", { name: "Save audio only" })).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(within(sub).getByRole("menuitemradio", { name: "Transcribe every call" }));
+    await act(flushAsync);
+    expect(callsOf("call_rule_save")).toEqual([{ rule: { kind: "contact", name: "Bilal Qureshi", action: "always_transcribe" } }]);
+    // Don't record: asked first, in the honest words (decision 25); No sends nothing.
+    answerConfirmForTests((q) => {
+      expect(q.body).toBe("On this computer the recording stops and is deleted as soon as Bilal Qureshi is known, on every call from now on.");
+      return false;
+    });
+    fireEvent.click(within(row("Bilal Qureshi").closest("li")!).getByRole("button", { name: /^More for / }));
+    fireEvent.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: /Always for Bilal Qureshi/ }));
+    fireEvent.click(within(screen.getAllByRole("menu").at(-1)!).getByRole("menuitemradio", { name: "Don't record" }));
+    await act(flushAsync);
+    expect(callsOf("call_rule_save")).toHaveLength(1);
+    answerConfirmForTests(null);
+    // Another recording without a caller has no such item.
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    fireEvent.click(within(row("Usman Chaudhry").closest("li")!).getByRole("button", { name: /^More for / }));
+    expect(within(screen.getByRole("menu")).queryByRole("menuitem", { name: /Always for/ })).toBeNull();
+  });
+
+  it("2.0.0-w: with the account's call rules off, no Always for <name>", async () => {
+    const withCaller = ITEMS.map((i) => (i.id === "bilal" ? { ...i, caller: { name: "Bilal Qureshi" } } : i));
+    respond("library_list", withCaller);
+    respond("library_refresh", withCaller);
+    respond("call_rules_get", null);
+    await show();
+    fireEvent.click(within(row("Bilal Qureshi").closest("li")!).getByRole("button", { name: /^More for / }));
+    expect(within(screen.getByRole("menu")).queryByRole("menuitem", { name: /Always for/ })).toBeNull();
+  });
+
   it("Mark as important is in the selection bar's ⋮ and the recording page's menu too, not only a right-click", async () => {
     respond("session_detail", { playback_url: null });
     respond("transcript_detail", { id: "t1", kind: "final", provider: "x", status: "completed", language: "en", text: null, segments: [] });
@@ -234,6 +280,30 @@ describe("the Library's right-click menus (UX-22)", () => {
     fireEvent.click(within(screen.getByRole("menu", { name: "Recording actions" })).getByRole("menuitemcheckbox", { name: "Mark as important" }));
     await act(flushAsync);
     expect(callsOf("sessions_bulk").at(-1)).toEqual({ ids: ["usman"], action: "important", clientId: null, label: null });
+  });
+
+  it("Mark as read and Mark as unread are in the selection bar's ⋮ (contract 2.0.0-y): both for a mix, one request for the picked", async () => {
+    const mixed = ITEMS.map((i) => ({ ...i, opened: i.id !== "usman" }));
+    respond("library_list", mixed);
+    respond("library_refresh", mixed);
+    respondWith("sessions_opened", (args) => ({ done: (args as { ids: string[] }).ids, not_found: [] }));
+    await show();
+    fireEvent.click(row("Bilal Qureshi"), { metaKey: true });
+    fireEvent.click(row("Usman Chaudhry"));
+    const more = () => {
+      fireEvent.click(within(screen.getByRole("toolbar", { name: "Selected recordings" })).getByRole("button", { name: "More actions" }));
+      return screen.getByRole("menu", { name: "More actions" });
+    };
+    const read = (menu: HTMLElement) => words(menu).filter((w) => /^Mark as (un)?read$/.test(w ?? ""));
+    expect(read(more())).toEqual(["Mark as read", "Mark as unread"]);
+    // The key goes on the one it runs: Mark as unread, as one of them is read.
+    expect(within(screen.getByRole("menu", { name: "More actions" })).getByRole("menuitem", { name: /Mark as unread/ })).toHaveTextContent("Ctrl+Shift+U");
+    expect(within(screen.getByRole("menu", { name: "More actions" })).getByRole("menuitem", { name: /Mark as read/ })).not.toHaveTextContent("Ctrl+Shift+U");
+    fireEvent.click(within(screen.getByRole("menu", { name: "More actions" })).getByRole("menuitem", { name: /Mark as read/ }));
+    await act(flushAsync);
+    expect(callsOf("sessions_opened")).toEqual([{ ids: ["bilal", "usman"] }]);
+    // Every one read now: only Mark as unread.
+    expect(read(more())).toEqual(["Mark as unread"]);
   });
 
   it("Trash: a deleted recording's Restore | Delete immediately…; Trash's own Empty trash… asks, then erases every one", async () => {

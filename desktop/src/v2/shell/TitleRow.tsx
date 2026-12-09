@@ -5,19 +5,21 @@
 // empty space goes first, then the field shrinks to its least width, then it becomes a ⌕ button at the end, which opens
 // the field across the row (the title stepping aside only while it is open). Beside the ⌕ button the title wraps to two
 // lines, or takes a line of its own under the controls, rather than lose a word: it is never cut, at any width. Under
-// the app's least width (720 CSS px: zoomed in a small window, lead decision 18's narrow case) the button says "Search"
+// the app's least width (720 CSS px: zoomed in a small window, decision 18's narrow case) the button says "Search"
 // (⌘F). The count always shows. Every empty part of the row, and the title, moves the window
 // (data-tauri-drag-region="deep": anything in it that can't be clicked); a double click does what the Mac's setting says
 // (lib/titleClick.ts). Buttons and the field never drag. A hairline shows under it only once the page has scrolled. The
-// page's part (title, count, search) comes from pageTitle.tsx.
+// page's part (title, count, search) comes from pageTitle.tsx. Its own words are the window's language (D-255), the
+// keys left to right in every language.
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Button, Icon, Icons } from "../components";
 import type { PageTitle } from "../pageTitle";
 import type { Place } from "./NavRail";
+import { isolate, isRtl, lineDir, t } from "../../i18n";
 
 const MAC = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
 
-/** The field's placeholder names the place; elsewhere it searches everything. */
+/** The field's placeholder names the place; elsewhere it searches everything (English: the catalogue's keys). */
 export const SEARCH_WORDS: Partial<Record<Place, string>> = {
   library: "Search recordings", projects: "Search projects", settings: "Search settings",
 };
@@ -25,9 +27,13 @@ export const EVERYTHING = "Search everything";
 /** Below this width the field's placeholder is the short word: its full words (and the scope's chip) stay its name. */
 export const SHORT_FIELD = 220;
 export const SHORT_WORDS = "Search";
-/** Under this page width (CSS px: the window's least width) the row is narrow (lead decision 18's narrow case). */
+/** Under this page width (CSS px: the window's least width) the row is narrow (decision 18's narrow case). */
 export const NARROW_BELOW = 720;
 const FIND_KEYS = MAC ? "⌘F" : "Ctrl+F";
+/** A shortcut inside words: left to right in every language (⌘K, never K⌘ after Urdu). */
+const keysIn = (keys: string) => (isRtl() ? isolate(keys) : keys);
+/** "Search recordings (⌘K)": words and their keys. */
+const withKeys = (words: string, keys: string) => `${words} (${keysIn(keys)})`;
 const narrowNow = () => typeof window !== "undefined" && window.innerWidth < NARROW_BELOW;
 /** Between the narrow row's parts: the row's gaps (2 × 8), the title's group's (2 × 4), the title's margin (4) and the
  * gap before its count (8). */
@@ -57,6 +63,21 @@ function titleBelow(row: HTMLElement, name: HTMLElement, inner: number): boolean
  * The width ⊟, ← → and the title with its count take on one line, its words whole, whatever the row draws now (the title
  * wrapped, on a line of its own, or aside while the field is open across the row): laid out so for a moment.
  */
+let measurer: CanvasRenderingContext2D | null | undefined;
+/**
+ * Whether `words` in the field's own font are wider than the room inside it: beside the scope's chip that room is less
+ * than the box's (Urdu's "ریکارڈنگز میں تلاش کریں" was cut to "ریکارڈنگز میں ت"). Never without a layout (a test).
+ */
+function wordsCut(input: HTMLInputElement, words: string): boolean {
+  const room = input.clientWidth;
+  if (!room || !words) return false;
+  measurer ??= document.createElement("canvas").getContext("2d");
+  if (!measurer) return false;
+  const style = getComputedStyle(input);
+  measurer.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+  return measurer.measureText(words).width > room;
+}
+
 function oneLine(start: HTMLElement): number {
   const title = start.querySelector<HTMLElement>(".el-titlerow__title");
   const name = start.querySelector<HTMLElement>(".el-titlerow__name");
@@ -71,6 +92,9 @@ function oneLine(start: HTMLElement): number {
   });
   return width;
 }
+
+/** How long the title row's field takes the page's query, if it is one the field sent, for the page catching up. */
+const LATE_ANSWER_MS = 2000;
 
 /** The field's least width and the least drag room left between the title and the field (tokens desktop.search.*). */
 export const FIELD_LEAST = 180;
@@ -143,9 +167,36 @@ export function TitleRow({ place, title, toggle, back, forward, onEverything, fi
     return () => watch.disconnect();
   }, [title?.title, title?.count, !!toggle, end, narrow, open]);
   const search = title?.search ?? null;
+  // The field's own words: what is typed shows at once. The page's query comes back a moment later, through the title
+  // slot, and a key pressed meanwhile was lost ("invoice" typed fast read "invie"); an answer that is one of the field's
+  // own, late, is let go. A change from the page itself (the search cleared, another view) is taken.
+  const [draft, setDraft] = useState(search?.query ?? "");
+  /** What the field sent the page, and when: an answer that is one of these, lately, is the page catching up. */
+  const sent = useRef<{ value: string; at: number }[]>([]);
+  // Another place or view searches its own words: what the field sent before is no answer of its.
+  const owner = `${place ?? ""}|${search?.placeholder ?? ""}|${search?.scope ?? ""}`;
+  const ownerSeen = useRef(owner);
+  useEffect(() => {
+    const q = search?.query ?? "";
+    const now = Date.now();
+    if (ownerSeen.current !== owner) {
+      ownerSeen.current = owner;
+      sent.current = [];
+    }
+    sent.current = sent.current.filter((s) => now - s.at < LATE_ANSWER_MS);
+    if (q === draft || sent.current.some((s) => s.value === q)) return;
+    setDraft(q);
+    // Only the page's answer (or another page's) moves it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [search?.query, owner]);
+  const type = (value: string) => {
+    sent.current = [...sent.current.slice(-30), { value, at: Date.now() }];
+    setDraft(value);
+    search?.setQuery(value);
+  };
   // Searching this view: the scope chip shows while the field has focus or a query.
   const [scoped, setScoped] = useState(false);
-  const shownScope = !!search && (scoped || !!search.query);
+  const shownScope = !!search && (scoped || !!draft);
   useEffect(() => {
     const follow = () => setNarrow(narrowNow());
     window.addEventListener("resize", follow);
@@ -163,7 +214,20 @@ export function TitleRow({ place, title, toggle, back, forward, onEverything, fi
     findButton.current?.focus();
   }, [open]);
   // Words typed stay in sight: the field stays while it has them, even when the window narrows meanwhile.
-  const fieldShown = !tight || (!!search && (open || !!search.query));
+  const fieldShown = !tight || (!!search && (open || !!draft));
+  // With the chip beside it, the field's placeholder is the short word when its full words would be cut (its name keeps
+  // them), as a short field's is; measured again as the field's room changes.
+  const [crowded, setCrowded] = useState(false);
+  const fullWords = search?.placeholder ?? "";
+  useLayoutEffect(() => {
+    const input = field.current;
+    if (!input || !shownScope || typeof ResizeObserver === "undefined") return setCrowded(false);
+    const measure = () => setCrowded(wordsCut(input, fullWords));
+    const watch = new ResizeObserver(measure);
+    watch.observe(input);
+    measure();
+    return () => watch.disconnect();
+  }, [shownScope, fullWords, fieldShown]);
   useEffect(() => {
     if (!findSeq) return;
     if (search) {
@@ -175,10 +239,15 @@ export function TitleRow({ place, title, toggle, back, forward, onEverything, fi
     // Only a new ⌘F press opens it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [findSeq]);
-  const words = search?.placeholder ?? (place ? SEARCH_WORDS[place] : undefined) ?? EVERYTHING;
+  const placeWords = place ? SEARCH_WORDS[place] : undefined;
+  const words = search?.placeholder ?? (placeWords ? t(placeWords) : t(EVERYTHING));
+  const shortWords = t(SHORT_WORDS);
   const everyKeys = MAC ? "⌘K" : "Ctrl+K";
+  // "In: Clients": the scope the field searches, its name a value of the line (dir: Urdu's, or auto as before).
+  const scopeWords = search ? t("In: :scope", { scope: search.scope }) : "";
+  const scopeDir = lineDir(scopeWords);
   const everything = (typed: string) => {
-    if (search && typed) search.setQuery("");
+    if (search && typed) type("");
     setScoped(false);
     onEverything(typed);
   };
@@ -188,13 +257,13 @@ export function TitleRow({ place, title, toggle, back, forward, onEverything, fi
       <div ref={start} className="el-titlerow__start">
         {toggle && (
           <Button size="sm" variant="quiet" icon={Icons.SidebarIcon} className="el-titlerow__toggle" aria-label={toggle.label} aria-expanded={toggle.expanded}
-            title={`${toggle.label} (${MAC ? "⌃⌘S" : "Ctrl+\\"})`} aria-keyshortcuts={MAC ? "Control+Meta+S Meta+\\" : "Control+\\"}
+            title={withKeys(toggle.label, MAC ? "⌃⌘S" : "Ctrl+\\")} aria-keyshortcuts={MAC ? "Control+Meta+S Meta+\\" : "Control+\\"}
             onClick={(e) => toggle.onToggle(e.currentTarget)} />
         )}
-        <span className="el-titlerow__history" role="group" aria-label="History">
-          <Button size="sm" variant="quiet" icon={Icons.ChevronStartIcon} directional aria-label="Back" title={`Back (${MAC ? "⌘[" : "Alt+←"})`}
+        <span className="el-titlerow__history" role="group" aria-label={t("History")}>
+          <Button size="sm" variant="quiet" icon={Icons.ChevronStartIcon} directional aria-label={t("Back")} title={t("Back (:keys)", { keys: MAC ? "⌘[" : "Alt+←" })}
             aria-keyshortcuts={MAC ? "Meta+[" : "Alt+ArrowLeft Control+["} disabled={!back} onClick={() => back?.()} />
-          <Button size="sm" variant="quiet" icon={Icons.ChevronEndIcon} directional aria-label="Forward" title={`Forward (${MAC ? "⌘]" : "Alt+→"})`}
+          <Button size="sm" variant="quiet" icon={Icons.ChevronEndIcon} directional aria-label={t("Forward")} title={t("Forward (:keys)", { keys: MAC ? "⌘]" : "Alt+→" })}
             aria-keyshortcuts={MAC ? "Meta+]" : "Alt+ArrowRight Control+]"} disabled={!forward} onClick={() => forward?.()} />
         </span>
         {title && (
@@ -207,28 +276,31 @@ export function TitleRow({ place, title, toggle, back, forward, onEverything, fi
       <div className="el-titlerow__middle">
         {!fieldShown && narrow ? (
           // Narrow: "Search" (⌘F) opens the field across the row; without a search of the page's own, everything's (⌘K).
-          <Button ref={findButton} size="sm" variant="quiet" icon={Icons.SearchIcon} aria-label={SHORT_WORDS} title={`${SHORT_WORDS} (${FIND_KEYS})`}
+          <Button ref={findButton} size="sm" variant="quiet" icon={Icons.SearchIcon} aria-label={shortWords} title={withKeys(shortWords, FIND_KEYS)}
             aria-keyshortcuts="Meta+F Control+F" onClick={() => (search ? setOpen(true) : everything(""))} />
         ) : !fieldShown ? (
           // No room beside the whole title: the ⌕ button opens the page's search across the row (⌘F), else everything's (⌘K).
-          <Button ref={findButton} size="sm" variant="quiet" icon={Icons.SearchIcon} aria-label={words} title={`${words} (${search ? FIND_KEYS : everyKeys})`}
+          <Button ref={findButton} size="sm" variant="quiet" icon={Icons.SearchIcon} aria-label={words} title={withKeys(words, search ? FIND_KEYS : everyKeys)}
             aria-keyshortcuts={search ? "Meta+F Control+F" : "Meta+K Control+K"} onClick={() => (search ? setOpen(true) : everything(""))} />
         ) : search ? (
           <div className="el-titlerow__search" role="search" data-tauri-drag-region="false">
             <Icon icon={Icons.SearchIcon} />
             {shownScope && (
               <span className="el-titlerow__scope">
-                <span dir="auto">In: {search.scope}</span>
-                <button type="button" className="el-titlerow__unscope" aria-label="Search everything instead" title={`Search everything (${everyKeys})`}
-                  onMouseDown={(e) => e.preventDefault()} onClick={() => everything(search.query)}>
+                <span dir={scopeDir}>{scopeWords}</span>
+                <button type="button" className="el-titlerow__unscope" aria-label={t("Search everything instead")} title={t("Search everything (:keys)", { keys: everyKeys })}
+                  onMouseDown={(e) => e.preventDefault()} onClick={() => everything(draft)}>
                   <Icon icon={Icons.CloseIcon} />
                 </button>
               </span>
             )}
-            <input ref={field} type="search" className="el-titlerow__field" aria-label={search.placeholder} placeholder={short ? SHORT_WORDS : search.placeholder} value={search.query} dir="auto"
+            {/* Empty, the field reads as the window does, so its placeholder starts right after the chip (in Urdu too: on
+                its own an empty field's "auto" is left to right); typed, as what was typed. */}
+            <input ref={field} type="search" className="el-titlerow__field" aria-label={search.placeholder} placeholder={short || crowded ? shortWords : search.placeholder} value={draft}
+              dir={draft || !isRtl() ? "auto" : "rtl"}
               aria-keyshortcuts="Meta+F Control+F"
               onChange={(e) => {
-                search.setQuery(e.target.value);
+                type(e.target.value);
                 // Shown beside the ⌕ button for its words: being typed in, it stays open when they are deleted.
                 if (tight) setOpen(true);
               }}
@@ -239,14 +311,14 @@ export function TitleRow({ place, title, toggle, back, forward, onEverything, fi
               onBlur={() => {
                 setScoped(false);
                 // Opened from the ⌕ button and left empty: the field closes back to it (focus stays where it went).
-                if (tight && !search.query) setOpen(false);
+                if (tight && !draft) setOpen(false);
               }}
               onKeyDown={(e) => {
                 if (e.key !== "Escape") return;
                 e.preventDefault();
                 e.stopPropagation();
-                if (search.query) {
-                  search.setQuery("");
+                if (draft) {
+                  type("");
                   // Opened across the row: it stays open, empty, for the next Esc.
                   if (tight) setOpen(true);
                 } else if (tight) {
@@ -254,14 +326,14 @@ export function TitleRow({ place, title, toggle, back, forward, onEverything, fi
                   setOpen(false);
                 } else field.current?.blur();
               }} />
-            <kbd className="el-titlerow__keys" dir="ltr" aria-hidden="true">{everyKeys}</kbd>
+            <kbd className="el-titlerow__keys" dir="ltr" data-keys={everyKeys} aria-hidden="true" />
           </div>
         ) : (
           <button type="button" className="el-titlerow__search el-titlerow__search--button" data-tauri-drag-region="false" aria-keyshortcuts="Meta+K Control+K" aria-label={words}
-            title={`${words} (${everyKeys})`} onClick={() => everything("")}>
+            title={withKeys(words, everyKeys)} onClick={() => everything("")}>
             <Icon icon={Icons.SearchIcon} />
-            <span className="el-titlerow__placeholder">{short ? SHORT_WORDS : words}</span>
-            <kbd className="el-titlerow__keys" dir="ltr" aria-hidden="true">{everyKeys}</kbd>
+            <span className="el-titlerow__placeholder">{short ? shortWords : words}</span>
+            <kbd className="el-titlerow__keys" dir="ltr" data-keys={everyKeys} aria-hidden="true" />
           </button>
         )}
       </div>

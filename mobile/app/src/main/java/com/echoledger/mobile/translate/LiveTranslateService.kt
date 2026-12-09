@@ -385,8 +385,7 @@ class LiveTranslateService :
     /** Says what went wrong in the notification (never a toast or a popup over the game) and stops. */
     private fun problem(text: String) {
         main.post {
-            val nm = getSystemService(NotificationManager::class.java)
-            nm.notify(NOTIFICATION_PROBLEM_ID, simple(text))
+            if (notices()) getSystemService(NotificationManager::class.java).notify(NOTIFICATION_PROBLEM_ID, simple(text))
             finishAndStop()
         }
     }
@@ -408,22 +407,24 @@ class LiveTranslateService :
             )
             val text = "EchoLedger couldn't tell which app is playing, so Android asks to share the sound. " +
                 "Tap here if it didn't ask."
-            getSystemService(NotificationManager::class.java).notify(
-                NOTIFICATION_PROBLEM_ID,
-                NotificationCompat.Builder(this, CHANNEL)
-                    .setSmallIcon(R.drawable.ic_stat_rec)
-                    .setContentTitle(com.echoledger.mobile.notify.NoticeWords.say(this@LiveTranslateService, mode.label))
-                    .setContentText(com.echoledger.mobile.notify.NoticeWords.say(this@LiveTranslateService, text))
-                    .setStyle(
-                        NotificationCompat.BigTextStyle().bigText(
-                            com.echoledger.mobile.notify.NoticeWords.say(this@LiveTranslateService, text)
+            if (notices()) {
+                getSystemService(NotificationManager::class.java).notify(
+                    NOTIFICATION_PROBLEM_ID,
+                    NotificationCompat.Builder(this, CHANNEL)
+                        .setSmallIcon(R.drawable.ic_stat_rec)
+                        .setContentTitle(com.echoledger.mobile.notify.NoticeWords.say(this@LiveTranslateService, mode.label))
+                        .setContentText(com.echoledger.mobile.notify.NoticeWords.say(this@LiveTranslateService, text))
+                        .setStyle(
+                            NotificationCompat.BigTextStyle().bigText(
+                                com.echoledger.mobile.notify.NoticeWords.say(this@LiveTranslateService, text)
+                            )
                         )
-                    )
-                    .setSilent(true)
-                    .setAutoCancel(true)
-                    .setContentIntent(tap)
-                    .build()
-            )
+                        .setSilent(true)
+                        .setAutoCancel(true)
+                        .setContentIntent(tap)
+                        .build()
+                )
+            }
             finishAndStop()
             // Started a moment ago from the tile or the app, so Android usually lets its question open now.
             runCatching { startActivity(ask) }
@@ -456,7 +457,7 @@ class LiveTranslateService :
 
     private fun finishAndStop(note: String? = null) {
         finishSession()
-        note?.let { getSystemService(NotificationManager::class.java).notify(NOTIFICATION_PROBLEM_ID, simple(it)) }
+        note?.takeIf { notices() }?.let { getSystemService(NotificationManager::class.java).notify(NOTIFICATION_PROBLEM_ID, simple(it)) }
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -482,7 +483,10 @@ class LiveTranslateService :
             }
             val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: return
             contentResolver.openOutputStream(uri)?.use { it.write(body.toByteArray()) }
-            getSystemService(NotificationManager::class.java).notify(NOTIFICATION_PROBLEM_ID, simple("Saved to Downloads/EchoLedger/$name"))
+            if (notices()) {
+                val saved = simple("Saved to Downloads/EchoLedger/$name")
+                getSystemService(NotificationManager::class.java).notify(NOTIFICATION_PROBLEM_ID, saved)
+            }
         }
     }
 
@@ -694,6 +698,13 @@ class LiveTranslateService :
             .build()
     }
 
+    /**
+     * Whether Live Translate's notices (what went wrong, a saved file) may show: its switch in Settings → Notifications
+     * and quiet hours. The running notification is not one of them: Android requires it.
+     */
+    private fun notices(): Boolean =
+        com.echoledger.mobile.notify.Notifications.allows(this, com.echoledger.mobile.core.NotifyCategory.LIVE_TRANSLATE)
+
     private fun simple(text: String): Notification = NotificationCompat.Builder(this, CHANNEL)
         .setSmallIcon(R.drawable.ic_stat_rec)
         .setContentTitle(com.echoledger.mobile.notify.NoticeWords.say(this@LiveTranslateService, mode.label))
@@ -766,8 +777,15 @@ class LiveTranslateService :
         }
 
         fun createChannel(context: Context) {
-            context.getSystemService(NotificationManager::class.java).createNotificationChannel(
-                NotificationChannel(CHANNEL, context.getString(R.string.channel_live_translate), NotificationManager.IMPORTANCE_LOW).apply {
+            val manager = context.getSystemService(NotificationManager::class.java)
+            // Already made (Notifications.createChannels names it in the app's language): never renamed in the phone's.
+            if (manager.getNotificationChannel(CHANNEL) != null) return
+            val name = com.echoledger.mobile.notify.NoticeWords.channel(
+                com.echoledger.mobile.notify.AppWords.resources(context),
+                com.echoledger.mobile.core.NotifyCategory.LIVE_TRANSLATE
+            ).first
+            manager.createNotificationChannel(
+                NotificationChannel(CHANNEL, name, NotificationManager.IMPORTANCE_LOW).apply {
                     setShowBadge(false)
                     setSound(null, null)
                     enableVibration(false)

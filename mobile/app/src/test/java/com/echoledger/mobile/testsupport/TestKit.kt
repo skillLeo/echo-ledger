@@ -22,6 +22,7 @@ import javax.crypto.Cipher
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
@@ -173,6 +174,17 @@ fun pumpUntil(what: String = "condition", timeoutMs: Long = 20_000, condition: (
         if (System.nanoTime() > deadline) throw AssertionError("Timed out after ${timeoutMs}ms waiting for $what\n${busyThreads()}")
         Thread.sleep(5)
     }
+}
+
+/**
+ * Runs [block] off the main thread while the main looper keeps turning, and gives its answer: for a call that writes on
+ * the main thread (the view model's account-checked writes), which a runBlocking on the test's main thread would hold up.
+ */
+fun <T> settle(what: String = "the call", block: suspend () -> T): T {
+    val job = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).async { block() }
+    pumpUntil(what) { job.isCompleted }
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    return job.getCompleted()
 }
 
 /** Waits on a plain thread (not the main looper's) until [condition], at most [timeoutMs]; fails naming [what]. */

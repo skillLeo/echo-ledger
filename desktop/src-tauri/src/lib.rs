@@ -9,6 +9,8 @@ pub mod app_menu;
 pub mod assist;
 pub mod audio;
 pub mod call_guard;
+pub mod call_prefs;
+pub mod call_rules;
 mod commands;
 pub mod deep_link;
 pub mod detect;
@@ -58,6 +60,7 @@ pub mod title_click;
 pub mod translate;
 pub mod tray;
 pub mod ui_flags;
+pub mod words;
 pub mod updates;
 pub mod whatsapp;
 pub mod wintitle;
@@ -149,6 +152,14 @@ pub struct AppState {
     /// The account the running recording was made under, when another account signed in while it ran (its client
     /// reference and the account).
     pub recording_owner: Mutex<Option<(String, owner::Owner)>>,
+    /// The recording started from the "Record?" chip (its client_ref): the person's own act, so no call rule, Don't
+    /// record or short call deletes it (decisions 28 and 29); it still stops by itself.
+    pub chip_recording: Mutex<Option<String>>,
+    /// The offer of a rule on a confirmation now, for the sign-in it was made for, until it is answered, undone, no
+    /// longer on screen or its time is over (contract 2.0.0-x).
+    pub rule_offer: Mutex<crate::call_prefs::OfferSlot>,
+    /// The account's choices waiting to be sent: one run at a time, none before a 429's time is over (2.0.0-x).
+    pub prefs_drain: crate::call_prefs::Drain,
     /// The server said who this computer is signed in as (or that it has no accounts) this run.
     pub owner_checked: AtomicBool,
     /// Signed updates from the server (v1.5): the status, the one running job, the update ready to install.
@@ -235,6 +246,9 @@ impl AppState {
             browser_sign_in: Mutex::new(None),
             pending_sign_up: Mutex::new(None),
             recording_owner: Mutex::new(None),
+            chip_recording: Mutex::new(None),
+            rule_offer: Mutex::new(crate::call_prefs::OfferSlot::default()),
+            prefs_drain: crate::call_prefs::Drain::default(),
             owner_checked: AtomicBool::new(false),
             updates: updates::Updates::default(),
             recording_missing: Mutex::new(Vec::new()),
@@ -333,8 +347,11 @@ impl AppState {
             return Some(id);
         }
         let id = uuid::Uuid::new_v4().to_string();
-        match self.update_settings(|s| s.sign_in_id = Some(id.clone())) {
-            Ok(_) => Some(id),
+        // Only where none is set by now: an id a sign-in has just noted is never replaced.
+        match self.update_settings(|s| {
+            s.sign_in_id.get_or_insert(id);
+        }) {
+            Ok(settings) => settings.sign_in_id,
             // Not kept: none (the window keeps nothing for this sign-in rather than something for any).
             Err(e) => {
                 eprintln!("[echoledger] the sign-in id could not be kept: {e}");
@@ -512,6 +529,11 @@ pub fn run() {
             app.manage(AppState::load(data_dir, smoke_test));
             // Managed first, then the keychain (it may wait on its prompt): a second launch meanwhile finds the state.
             app.state::<AppState>().load_token();
+            // The core's own words in the window's language as last kept (D-252): the tray, the Dock and the Jump List
+            // speak it from the start, before the window sends it again.
+            if let Some(kept) = words::load(&app.state::<AppState>().data_dir) {
+                words::set(kept);
+            }
             let handle = app.handle().clone();
             // The smoke test opens the windows and quits (smoke.rs): nothing below this runs in it.
             if smoke_test {
@@ -819,6 +841,17 @@ pub fn run() {
             commands::client_create,
             commands::session_opened,
             commands::session_unopen,
+            commands::call_rules_get,
+            commands::auto_record_set,
+            commands::call_rules_settings_set,
+            commands::call_rule_save,
+            commands::call_rule_update,
+            commands::call_rule_delete,
+            commands::call_rule_offer,
+            commands::core_words_set,
+            commands::call_offers_reset,
+            commands::sessions_opened,
+            commands::sessions_unopened,
             commands::lists_get,
             commands::list_create,
             commands::list_update,

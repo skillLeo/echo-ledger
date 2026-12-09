@@ -1,6 +1,9 @@
 // UX-20: the title row's parts (TitleRow); the shell around it is in shellTitleRow.test.tsx.
 import { describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { useState } from "react";
 import { EVERYTHING, SHORT_FIELD, TitleRow, searchFits, type TitleRowProps } from "./TitleRow";
 
@@ -53,7 +56,9 @@ describe("the title row (UX-20)", () => {
     const { rerender } = render(<TitleRow {...base} place="projects" onEverything={onEverything} />);
     const field = within(row()).getByRole("button", { name: /Search projects/ });
     expect(field).toHaveAttribute("aria-keyshortcuts", "Meta+K Control+K");
-    expect(field.textContent).toMatch(/K$/);
+    // The keys' hint is drawn (FIX-06, label in name); they are the field's aria-keyshortcuts.
+    expect(field.querySelector(".el-titlerow__keys")).toHaveAttribute("data-keys", expect.stringMatching(/K$/));
+    expect(readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../styles/v2.css"), "utf8")).toContain(".el-titlerow__keys::before { content: attr(data-keys); }");
     fireEvent.click(field);
     expect(onEverything).toHaveBeenCalledWith("");
     rerender(<TitleRow {...base} place="activity" onEverything={onEverything} />);
@@ -178,6 +183,42 @@ describe("the title row (UX-20)", () => {
     }
   });
 
+  it("beside the scope's chip, a placeholder that would be cut says \"Search\"; with room, and without the chip, its full words", () => {
+    // The field's own room is less than its box's once the chip shows ("ریکارڈنگز میں تلاش کریں" was cut to
+    // "ریکارڈنگز میں ت"): its words are measured in its font against that room. Its name keeps the full words.
+    const Real = globalThis.ResizeObserver;
+    globalThis.ResizeObserver = class { observe() {} disconnect() {} } as unknown as typeof ResizeObserver;
+    const width = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientWidth");
+    const context = vi.spyOn(HTMLCanvasElement.prototype, "getContext")
+      .mockReturnValue({ font: "", measureText: (words: string) => ({ width: words.length * 8 }) } as unknown as CanvasRenderingContext2D);
+    let room = 100;
+    Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get() {
+      return this.classList?.contains("el-titlerow") ? 900 : this.classList?.contains("el-titlerow__middle") ? 400
+        : this.classList?.contains("el-titlerow__field") ? room : 0;
+    } });
+    try {
+      const props = { ...base, place: "library" as const, title: { title: "All recordings", count: 253, search: { query: "", setQuery: () => undefined, placeholder: "Search recordings", scope: "All recordings" } } };
+      const view = render(<TitleRow {...props} />);
+      const field = within(row()).getByRole("searchbox", { name: "Search recordings" });
+      expect(field).toHaveAttribute("placeholder", "Search recordings");
+      act(() => field.focus());
+      expect(row().querySelector(".el-titlerow__scope")).not.toBeNull();
+      expect(field).toHaveAttribute("placeholder", "Search");
+      act(() => field.blur());
+      expect(field).toHaveAttribute("placeholder", "Search recordings");
+      view.unmount();
+      room = 300;
+      render(<TitleRow {...props} />);
+      const roomy = within(row()).getByRole("searchbox", { name: "Search recordings" });
+      act(() => roomy.focus());
+      expect(roomy).toHaveAttribute("placeholder", "Search recordings");
+    } finally {
+      context.mockRestore();
+      globalThis.ResizeObserver = Real;
+      if (width) Object.defineProperty(HTMLElement.prototype, "clientWidth", width);
+    }
+  });
+
   it("the drag regions stay: the row drags (deep), the field never does", () => {
     render(<TitleRow {...base} place="library" title={{ title: "All recordings", count: 253, search: { query: "", setQuery: () => undefined, placeholder: "Search recordings", scope: "All recordings" } }} />);
     expect(row()).toHaveAttribute("data-tauri-drag-region", "deep");
@@ -197,7 +238,7 @@ describe("the title row (UX-20)", () => {
     expect(row()).toHaveClass("el-titlerow--scrolled");
   });
 
-  it("narrow (lead decision 18's narrow case, under 720 CSS px): Search (Ctrl+F) opens the field across the row, the title aside only while it is open; Esc or leaving it empty closes it", () => {
+  it("narrow (decision 18's narrow case, under 720 CSS px): Search (Ctrl+F) opens the field across the row, the title aside only while it is open; Esc or leaving it empty closes it", () => {
     const wide = window.innerWidth;
     Object.defineProperty(window, "innerWidth", { value: 360, configurable: true, writable: true });
     try {
@@ -315,6 +356,50 @@ describe("the title row (UX-20)", () => {
       expect(within(row()).getByRole("button", { name: "Search" })).toBeInTheDocument();
     } finally {
       Object.defineProperty(window, "innerWidth", { value: wide, configurable: true, writable: true });
+    }
+  });
+
+  it("typed fast, every key stays: the page's query comes back late (through the title slot) and never undoes one", async () => {
+    vi.useFakeTimers();
+    try {
+      // The page answers a moment later, as the shell's title slot does (a publish, then a render); each view keeps its
+      // own words (Needs you has "invo"), and the page can clear them itself (the no-match state's Clear search).
+      function Page({ view }: { view: string }) {
+        const [queries, setQueries] = useState<Record<string, string>>({ "Needs you": "invo" });
+        const late = (q: string) => window.setTimeout(() => setQueries((all) => ({ ...all, [view]: q })), 30);
+        return (
+          <>
+            <TitleRow {...base} title={{ title: view, count: 11, search: { placeholder: "Search recordings", scope: view, query: queries[view] ?? "", setQuery: late } }} />
+            <button type="button" onClick={() => setQueries((all) => ({ ...all, [view]: "" }))}>Clear search</button>
+          </>
+        );
+      }
+      const { rerender } = render(<Page view="All recordings" />);
+      const field = within(row()).getByRole("searchbox", { name: "Search recordings" });
+      let typed = "";
+      for (const letter of "invoice") {
+        typed += letter;
+        fireEvent.change(field, { target: { value: typed } });
+        // The page answers with an older word while the next key is pressed.
+        act(() => { vi.advanceTimersByTime(10); });
+      }
+      expect(field).toHaveValue("invoice");
+      act(() => { vi.advanceTimersByTime(200); });
+      expect(field).toHaveValue("invoice");
+      // A change from the page itself is taken at once: Clear search, and another view with its own words (even words
+      // the field sent a moment ago, "invo").
+      fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
+      expect(field).toHaveValue("");
+      fireEvent.change(field, { target: { value: "invoice" } });
+      act(() => { vi.advanceTimersByTime(200); });
+      rerender(<Page view="Needs you" />);
+      expect(within(row()).getByRole("searchbox", { name: "Search recordings" })).toHaveValue("invo");
+      // Esc empties it.
+      fireEvent.keyDown(within(row()).getByRole("searchbox"), { key: "Escape" });
+      act(() => { vi.advanceTimersByTime(200); });
+      expect(within(row()).getByRole("searchbox")).toHaveValue("");
+    } finally {
+      vi.useRealTimers();
     }
   });
 

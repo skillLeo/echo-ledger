@@ -490,6 +490,11 @@ data class LibraryItem(
     val title: String? = null,
     /** The server wrote this title from what was said (since v1.5); a title a person set is false and never replaced. */
     @SerialName("title_auto") val titleAuto: Boolean = false,
+    /**
+     * Where [title] came from (2.0.0-k): "own" (the person's rename), "person" ("Call with …"), "auto" (from what was
+     * said) or "app" (the app's name for an untitled recording); null from an older server.
+     */
+    @SerialName("title_source") val titleSource: String? = null,
     @SerialName("started_at") val startedAt: String? = null,
     @SerialName("duration_ms") val durationMs: Long? = null,
     val status: String? = null,
@@ -564,10 +569,17 @@ data class SavedViewDeleted(val id: String? = null, @SerialName("views_version")
 
 /**
  * A library item's `facets` (contract 2.0.0-p): the apps count with these instead of working them out again. [kind] (since
- * 2.0.0-q): `call`, `meeting`, `voice_note` or `other` ("The Library's kinds").
+ * 2.0.0-q): `call`, `meeting`, `voice_note` or `other` ("The Library's kinds"). [state] (since 2.0.0-r): its state in
+ * the glossary's words (`waiting`, `waiting_to_upload`…), which decides whether a call is waiting (2.0.0-z).
  */
 @Serializable
-data class ItemFacetsDto(val source: String? = null, val status: String? = null, val language: String? = null, val kind: String? = null)
+data class ItemFacetsDto(
+    val source: String? = null,
+    val status: String? = null,
+    val language: String? = null,
+    val kind: String? = null,
+    val state: String? = null
+)
 
 @Serializable
 data class NamedRef(val id: String, val name: String, val color: String? = null, val avatar: String? = null)
@@ -1089,6 +1101,13 @@ data class ClientResponse(val data: ClientDto)
 @Serializable
 data class BulkAnswer(val changed: Int = 0)
 
+/**
+ * The answer to marking many read or unread (contract 2.0.0-y): the ids it did and the ones it can't find. [done] null
+ * is an older server's answer (its route doesn't exist): the app asks one recording at a time then.
+ */
+@Serializable
+data class OpenedAnswer(val done: List<String>? = null, @SerialName("not_found") val notFound: List<String> = emptyList())
+
 /** A Library item's `transcribe_estimate` (2.0.0-j); [minutesLeft] null: no limit. */
 @Serializable
 data class TranscribeEstimateDto(val minutes: Long = 0, @SerialName("minutes_left") val minutesLeft: Long? = null)
@@ -1143,8 +1162,89 @@ data class ActivityItemDto(
      * value (the phone shows its own sentence for it; the server keeps no free text).
      */
     val reason: String? = null,
-    @SerialName("missed_recording_id") val missedRecordingId: String? = null
+    @SerialName("missed_recording_id") val missedRecordingId: String? = null,
+    /** Since 2.0.0-r (BE-02): how often the same thing happened to this recording (1 for most). */
+    @SerialName("repeat_count") val repeatCount: Int = 1,
+    /** Since 2.0.0-r: `upload_failed` for an upload that didn't finish, else null. */
+    val group: String? = null,
+    /** Since 2.0.0-r: what it asked for is done (an upload that has since reached the server reads "Uploaded"). */
+    val resolved: Boolean = false,
+    /**
+     * Since 2.0.0-aa: the person the item is about (a recording's sender, an upgrade asked for), whose picture or
+     * initials take the kind's icon's place for [com.echoledger.mobile.ui.v2.activity.ActivityPeople.KINDS]. Null for
+     * every other item, from an older server (no key) and for one that can't be read, which never costs the item.
+     */
+    @Serializable(with = LenientActor::class) val actor: ActorDto? = null
 )
+
+/** The person an Activity item is about (contract 2.0.0-aa), as the API shows people (2.0.0-l and 2.0.0-r §6). */
+@Serializable
+data class ActorDto(
+    val id: Long? = null,
+    val name: String? = null,
+    /** Their picture's signed address; null shows the initials. */
+    @SerialName("avatar_url") val avatarUrl: String? = null,
+    /** Changes only when the picture does: the phone keeps one copy per version. */
+    @SerialName("avatar_version") val avatarVersion: Long? = null,
+    /** The colour of their initials' circle, 0 to 7; null or out of range: [com.echoledger.mobile.ui.v2.activity.ActivityPeople.colourOf]. */
+    @SerialName("avatar_color") val avatarColor: Int? = null
+)
+
+/**
+ * `actor` read leniently, as the desktop's core does: an object whose `name` is text or null is a person; its id may be
+ * a number or digits, and a field of another type is left out. Anything else ("Ana", a list, a number for a name) is no
+ * person, so the item keeps its icon and the Activity list never fails to read.
+ */
+@OptIn(ExperimentalSerializationApi::class)
+object LenientActor : kotlinx.serialization.KSerializer<ActorDto?> {
+    override val descriptor = ActorDto.serializer().descriptor.nullable
+
+    override fun deserialize(decoder: kotlinx.serialization.encoding.Decoder): ActorDto? {
+        val json = decoder as? kotlinx.serialization.json.JsonDecoder ?: return ActorDto.serializer().deserialize(decoder)
+        val o = json.decodeJsonElement() as? kotlinx.serialization.json.JsonObject ?: return null
+        fun primitive(key: String) = o[key] as? kotlinx.serialization.json.JsonPrimitive
+        val name = o["name"]
+        if (name != null && name !is kotlinx.serialization.json.JsonNull && primitive("name")?.isString != true) return null
+        val number = { key: String -> primitive(key)?.takeUnless { it.isString || it is kotlinx.serialization.json.JsonNull }?.content }
+        return ActorDto(
+            id = primitive("id")?.takeUnless {
+                it is kotlinx.serialization.json.JsonNull
+            }?.content?.takeIf { id -> id.all(Char::isDigit) }?.toLongOrNull(),
+            name = primitive("name")?.takeIf { it.isString }?.content,
+            avatarUrl = primitive("avatar_url")?.takeIf { it.isString }?.content?.ifBlank { null },
+            avatarVersion = number("avatar_version")?.toLongOrNull(),
+            avatarColor = number("avatar_color")?.toIntOrNull()
+        )
+    }
+
+    override fun serialize(encoder: kotlinx.serialization.encoding.Encoder, value: ActorDto?) {
+        if (value == null) encoder.encodeNull() else encoder.encodeSerializableValue(ActorDto.serializer(), value)
+    }
+}
+
+/** `GET /api/activity/groups` (since 2.0.0-r): a group with at least one unresolved item, as one line. */
+@Serializable
+data class ActivityGroupDto(
+    val group: String,
+    val count: Int = 0,
+    val unread: Int = 0,
+    @SerialName("session_ids") val sessionIds: List<String> = emptyList(),
+    val at: String? = null
+)
+
+@Serializable
+data class ActivityGroupsResponse(
+    val data: List<ActivityGroupDto> = emptyList(),
+    @SerialName("retry_requested_at") val retryRequestedAt: String? = null
+)
+
+/** `GET /api/badge` (since 2.0.0-r, BE-04): Activity's one number, the same in every app and the web console. */
+@Serializable
+data class BadgeDto(val count: Int = 0, val label: String? = null, val tone: String? = null)
+
+/** `POST /api/activity/retry-all` (since 2.0.0-r, BE-03): when the person's Retry all was asked, and for how many. */
+@Serializable
+data class RetryAllAnswer(@SerialName("retry_requested_at") val retryRequestedAt: String? = null, val count: Int = 0)
 
 /** `POST /api/devices/missed-recordings` (since v1.8): the server's id for the report. */
 @Serializable
@@ -1154,7 +1254,12 @@ data class MissedRecordingAnswer(val data: MissedRecordingRef)
 data class MissedRecordingRef(val id: String)
 
 @Serializable
-data class ActivityResponse(val data: List<ActivityItemDto> = emptyList(), @SerialName("unread_count") val unreadCount: Int = 0)
+data class ActivityResponse(
+    val data: List<ActivityItemDto> = emptyList(),
+    @SerialName("unread_count") val unreadCount: Int = 0,
+    /** Since 2.0.0-r: the person's latest Retry all (any device or the console), or null; run once on each device. */
+    @SerialName("retry_requested_at") val retryRequestedAt: String? = null
+)
 
 @Serializable
 data class UnreadAnswer(@SerialName("unread_count") val unreadCount: Int = 0)
@@ -1278,7 +1383,11 @@ data class AccountDto(
     @SerialName("pending_email") val pendingEmail: String? = null,
     @SerialName("pending_email_expires_at") val pendingEmailExpiresAt: String? = null,
     /** False when this server is not set up for phone passkeys: they are managed on the website. */
-    @SerialName("passkeys_available") val passkeysAvailable: Boolean = false
+    @SerialName("passkeys_available") val passkeysAvailable: Boolean = false,
+    /** The account's language, the same on every device (BE-06): `en` or `ur`; the phone speaks it while signed in. */
+    val language: String? = null,
+    /** The initials circle's colour, 0-7 (role.avatar), picked once by the server (BE-06, DES-08). */
+    @SerialName("avatar_color") val avatarColor: Int? = null
 )
 
 @Serializable

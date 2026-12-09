@@ -36,9 +36,13 @@ import com.echoledger.mobile.update.UpdatePrefs
 import com.echoledger.mobile.update.UpdateStatus
 import com.echoledger.mobile.widget.WidgetStateStore
 import java.io.File
+import java.io.IOException
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.CompletableJob
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -47,9 +51,11 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -128,6 +134,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 _pending.value = withContext(Dispatchers.IO) { graph.recordings.all().filter { it.state != "uploaded" } }
             }
         }
+        // Work that changed what the server counts (a call's end, an upload, a delete) reads Activity's number again (UX-08).
+        viewModelScope.launch { com.echoledger.mobile.notify.BadgeRefresh.asks.drop(1).collect { refreshBadge() } }
         SelfUpdate.restore(app)
         // My views are the account's own (the server, the email and the workspace), as this sign-in's account read
         // says (confirmViews). Until it has, only this sign-in's remembered copy shows, and nothing is sent or read.
@@ -172,8 +180,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Another account from now on (a sign-out, or a sign-in's start): its projects and lists go. Main thread only. */
     private fun newAccount() {
         graph.accountEpoch.incrementAndGet()
+        confirmedLanguage = null
         _clients.value = emptyList()
         _lists.value = emptyList()
+        // One account's Activity number never shows for the next (UX-08): it is read again for it.
+        _badge.value = null
+        _activityItems.value = null
     }
 
     /**
@@ -291,6 +303,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 deviceId = response.device.id,
                 deviceName = response.device.name,
                 serverApiVersion = response.config.apiVersion,
+                // The last account's language and colour go: this one's are read below (no flash of the old one).
+                accountLanguage = null,
+                avatarColor = null,
                 markerTags = response.config.markers?.tags.orEmpty(),
                 unsureStyle = response.config.unsure?.style ?: "brackets",
                 unsureThreshold = response.config.unsure?.threshold ?: 0.5,
@@ -304,7 +319,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         graph.settings.update { it.copy(signIns = it.signIns + 1) }
         // Since v1.5: whose account this is (the typed email, else the server's answer; an older server has none), and
         // recordings made under another account wait for it instead of uploading into this one.
-        val known = email ?: withContext(Dispatchers.IO) { runCatching { graph.api()?.account()?.email }.getOrNull() }
+        val turn = languageTurn.get()
+        val epoch = graph.accountEpoch.get()
+        val read = withContext(Dispatchers.IO) { runCatching { graph.api()?.account() }.getOrNull() }
+        // Its language and colour at once (BE-06): the first screens speak the account's language.
+        read?.let { keepAccount(it, turn, epoch) }
+        val known = email ?: read?.email
         val next = Owner.of(serverUrl, known)
         withContext(Dispatchers.IO) {
             Owner.stamp(graph.recordings.all(), previous, next).forEach { graph.recordings.save(it) }
@@ -552,11 +572,110 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    suspend fun account(): com.echoledger.mobile.data.AccountDto? = workspaceCall("The account could not be loaded.") { it.account() }
+    suspend fun account(): com.echoledger.mobile.data.AccountDto? {
+        val turn = languageTurn.get()
+        val epoch = graph.accountEpoch.get()
+        return workspaceCall("The account could not be loaded.") { it.account() }?.also { keepAccount(it, turn, epoch) }
+    }
+
+    /**
+     * What the phone keeps of the account it read (BE-06): its avatar colour, and its language, spoken while signed in.
+     * A read made while a language change is on its way, or begun before the last one ended ([turn] is not the latest),
+     * keeps no language: the server may have answered before the change. A read begun for another account ([epoch])
+     * keeps nothing. A language the app doesn't speak keeps the last one known.
+     */
+    suspend fun keepAccount(account: com.echoledger.mobile.data.AccountDto, turn: Long, epoch: Int) {
+        if (!stillAccount(epoch)) return
+        var kept: String? = null
+        graph.settings.update {
+            if (!stillAccount(epoch)) return@update it
+            // Checked with the write: a choice tapped just before it is never overwritten by this older read.
+            val settled = languagePatches.get() == 0 && turn == languageTurn.get()
+            kept = account.language?.takeIf { l -> l in SPOKEN && settled }
+            it.copy(
+                accountLanguage = kept ?: it.accountLanguage,
+                avatarColor = account.avatarColor?.takeIf { c -> c in 0..7 } ?: it.avatarColor
+            )
+        }
+        kept?.let { confirmedLanguage = it }
+    }
+
+    /**
+     * Changes of the account's language: the latest call's number, those on their way (until their answer is applied),
+     * a turn that moves with each, and the number of the latest call whose answer the server confirmed.
+     */
+    private val languageCall = java.util.concurrent.atomic.AtomicLong()
+    private val languagePatches = java.util.concurrent.atomic.AtomicInteger()
+    private val languageTurn = java.util.concurrent.atomic.AtomicLong()
+    private var confirmedCall = 0L
+
+    /** The number of the latest call the server refused: its refusal shows only until an earlier call's answer lands. */
+    private var refusedCall = 0L
+
+    /** The changes of the account's language still on their way, their answer not applied yet (for the tests). */
+    @androidx.annotation.VisibleForTesting
+    internal fun languageChangesInFlight(): Int = languagePatches.get()
+
+    /** The languages the app speaks. */
+    private val SPOKEN = setOf("en", "ur")
+
+    /** The account's language as the server last said it (put back when a change is refused). */
+    @Volatile private var confirmedLanguage: String? = null
+
+    /**
+     * Settings › Appearance › App language while signed in: the account's language (`PATCH /api/account`), so it
+     * changes on every device. Shown at once. Only the latest choice applies its answer; when the server refuses it,
+     * the language the server last said comes back, with a message. An earlier choice still on its way may answer after
+     * that refusal: once the last of them has, the phone shows what the server confirmed last, so the two agree (P-128).
+     * The choice made while signed out is not touched.
+     */
+    fun setAccountLanguage(language: String) = viewModelScope.launch {
+        val call = languageCall.incrementAndGet()
+        val epoch = graph.accountEpoch.get()
+        val before = graph.settings.current().accountLanguage
+        if (confirmedLanguage == null) confirmedLanguage = before
+        languagePatches.incrementAndGet()
+        languageTurn.incrementAndGet()
+        try {
+            graph.settings.update { it.copy(accountLanguage = language) }
+            val saved = withContext(Dispatchers.IO) { runCatching { graph.api()?.updateLanguage(language) }.getOrNull() }
+            if (!stillAccount(epoch)) return@launch
+            val now = saved?.let { it.language?.takeIf { l -> l in SPOKEN } ?: language }
+            // Any answer the server gave is what it holds now, unless a later call's answer came first: a refusal of
+            // the latest call puts back the newest language the server confirmed.
+            if (now != null && call > confirmedCall) {
+                confirmedCall = call
+                confirmedLanguage = now
+            }
+            if (call != languageCall.get()) {
+                // The latest was refused and this was the last change on its way: the server holds what it confirmed last.
+                if (refusedCall == languageCall.get() && languagePatches.get() == 1) {
+                    graph.settings.update { it.copy(accountLanguage = confirmedLanguage) }
+                }
+                return@launch
+            }
+            if (saved != null) {
+                graph.settings.update {
+                    it.copy(accountLanguage = now, avatarColor = saved.avatarColor?.takeIf { c -> c in 0..7 } ?: it.avatarColor)
+                }
+            } else {
+                refusedCall = call
+                graph.settings.update { it.copy(accountLanguage = confirmedLanguage) }
+                _message.value = com.echoledger.mobile.notify.AppWords.resources(getApplication())
+                    .getString(com.echoledger.mobile.R.string.v2_set_language_not_saved)
+            }
+        } finally {
+            languagePatches.decrementAndGet()
+            languageTurn.incrementAndGet()
+        }
+    }
 
     /** The account for the Settings card (since v1.7): nothing is said when it can't be read; the card keeps what it had. */
-    suspend fun accountQuietly(): com.echoledger.mobile.data.AccountDto? =
-        runCatching { withContext(Dispatchers.IO) { graph.api()?.account() } }.getOrNull()
+    suspend fun accountQuietly(): com.echoledger.mobile.data.AccountDto? {
+        val turn = languageTurn.get()
+        val epoch = graph.accountEpoch.get()
+        return runCatching { withContext(Dispatchers.IO) { graph.api()?.account() } }.getOrNull()?.also { keepAccount(it, turn, epoch) }
+    }
 
     /** Signs out every device and console session of the account, this phone too (back to the sign-in screen). */
     suspend fun signOutEverywhere(): Boolean {
@@ -666,6 +785,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 runCatching { graph.api()?.entitlements() }.getOrNull()?.let { e ->
                     graph.settings.update { it.copy(plan = com.echoledger.mobile.core.PlanState.withEntitlements(it.plan, e)) }
                 }
+                // The account's language and avatar colour (BE-06): the phone speaks its language while signed in.
+                val turn = languageTurn.get()
+                val epoch = graph.accountEpoch.get()
+                runCatching { graph.api()?.account() }.getOrNull()?.let { keepAccount(it, turn, epoch) }
                 graph.library.refresh()
                 // The calls waiting for Keep or Discard on any device, which the sync leaves out (Needs you lists them).
                 waitingReadAt = android.os.SystemClock.elapsedRealtime()
@@ -1401,10 +1524,190 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         if (item.opened != false) return
         val gen = graph.library.generation()
+        val turn = OpenedTurn(listOf(item.id))
         viewModelScope.launch(Dispatchers.IO) {
-            graph.library.markOpenedLocally(item.id, gen)
-            runCatching { graph.api()?.markOpened(item.id) }
+            try {
+                graph.library.markOpenedLocally(item.id, gen, turn.change)
+                turn.waitForEarlier()
+                val told = runCatching { (graph.api() ?: throw NotPairedException()).markOpened(item.id) }.isSuccess
+                // The server has it read now: a change after this that it refuses goes back to read.
+                if (told) graph.library.confirmOpenedLocally(listOf(item.id), true, gen, turn.change)
+            } finally {
+                turn.done()
+            }
         }
+    }
+
+    /**
+     * The last read or unread request for each recording that is still on its way (opening it, Mark as read or unread,
+     * or a run for many): the next one for the same recording waits for it, so the server gets them in the order they
+     * were made. Opening a recording and quickly marking it unread leaves it unread there too.
+     */
+    private val openedRequests = java.util.concurrent.ConcurrentHashMap<String, Job>()
+
+    /**
+     * A place in that line for [ids], taken when the change is made, before anything waits, with the change's number
+     * ([change]). Both are taken under one lock, so a later number is always later in line, whichever thread makes it.
+     */
+    private inner class OpenedTurn(ids: Collection<String>) {
+        private val mine: Map<String, CompletableJob> = ids.associateWith { Job() }
+        private val earlier = HashMap<String, Job>()
+        val change: Long = synchronized(openedRequests) {
+            mine.forEach { (id, job) -> openedRequests.put(id, job)?.let { earlier[id] = it } }
+            graph.library.nextOpenedChange()
+        }
+
+        /** Waits until the requests made before this one for [ids] are answered. */
+        suspend fun waitForEarlier(ids: Collection<String> = mine.keys) = ids.mapNotNull { earlier[it] }.joinAll()
+
+        /** This one's requests for [ids] are answered (or won't be sent): the next ones for them may go. */
+        fun done(ids: Collection<String> = mine.keys) = ids.forEach { id ->
+            mine[id]?.let {
+                it.complete()
+                openedRequests.remove(id, it)
+            }
+        }
+    }
+
+    /** A sync of its own, so a result (and its words) doesn't wait for it: gone recordings leave the list when it ends. */
+    private fun syncSoon() {
+        viewModelScope.launch(Dispatchers.IO) { runCatching { graph.library.refresh() } }
+    }
+
+    /**
+     * Mark as read or Mark as unread for one recording (its menu, contract 2.0.0-t): the dot goes or comes back here at
+     * once, and the server is told. Unlike opening it, this is not an opening for Sort by Recently opened. When the
+     * server doesn't take it (no connection, a refusal, an older server's 405) the row goes back to what the server has
+     * and the failure is the result, for its words; a recording gone from the server brings a sync. It runs in the view
+     * model's scope, so leaving the page doesn't cut it short.
+     */
+    suspend fun markReadAs(item: LibraryItem, read: Boolean): Result<Unit> {
+        if ((item.opened != false) == read) return Result.success(Unit)
+        val gen = graph.library.generation()
+        val turn = OpenedTurn(listOf(item.id))
+        return viewModelScope.async(Dispatchers.IO) {
+            // All of it inside: whatever happens, even the local write failing, the next change to it may go.
+            try {
+                graph.library.setOpenedLocally(listOf(item.id), read, gen, turn.change)
+                turn.waitForEarlier()
+                val failure = try {
+                    val api = graph.api() ?: throw NotPairedException()
+                    if (read) api.markOpened(item.id) else api.markUnopened(item.id)
+                    null
+                } catch (e: ApiException) {
+                    e
+                } catch (e: IOException) {
+                    // No connection, or not signed in any more (a NotPairedException is one too).
+                    e
+                }
+                if (failure == null) {
+                    graph.library.confirmOpenedLocally(listOf(item.id), read, gen, turn.change)
+                    return@async Result.success(Unit)
+                }
+                // Back to what the server has, unless a newer change came to it meanwhile.
+                graph.library.undoOpenedLocally(item.id, turn.change, gen)
+                if ((failure as? ApiException)?.status == 404) syncSoon()
+                Result.failure(failure)
+            } finally {
+                turn.done()
+            }
+        }.await()
+    }
+
+    /**
+     * What marking many read or unread did (contract 2.0.0-y). [done] changed, here and on the server; [notFound] are gone
+     * from the server (a sync follows, and they leave the list); [left] were not done: the run stopped ([failure]: a
+     * refusal or no connection), or it reached [Organise.MAX_BULK] one at a time on an older server ([capped]).
+     */
+    data class OpenedRun(val done: Set<String>, val notFound: Set<String>, val left: List<String>, val failure: Throwable? = null) {
+        val total: Int get() = done.size + notFound.size + left.size
+        val capped: Boolean get() = left.isNotEmpty() && failure == null
+    }
+
+    /**
+     * Marks [ids] read ([opened]) or unread (contract 2.0.0-y), on the server and here: one request per [Organise.MAX_BULK].
+     * Only a server without the route (405, 404, 403 for the DELETE, or a 2xx with no `done`) is asked one recording at a
+     * time, and at most [Organise.MAX_BULK] of them in the whole run (the device's request limit); a server error, 429 or
+     * no connection stops the run instead, keeping what was done. Only the ones the server did change here; gone ones
+     * bring a sync. It runs in the view model's scope: leaving or turning the screen doesn't cut a run short, and what
+     * it did still changes here.
+     */
+    suspend fun setOpened(ids: List<String>, opened: Boolean): OpenedRun {
+        val all = ids.distinct()
+        val turn = OpenedTurn(all)
+        return viewModelScope.async(Dispatchers.IO) {
+            try {
+                runOpened(all, opened, turn)
+            } finally {
+                turn.done()
+            }
+        }.await()
+    }
+
+    /** [setOpened]'s run: each part waits for the requests made before it for the same recordings. */
+    private suspend fun runOpened(all: List<String>, opened: Boolean, turn: OpenedTurn): OpenedRun {
+        val api = graph.api() ?: return OpenedRun(emptySet(), emptySet(), all, NotPairedException())
+        val gen = graph.library.generation()
+        val done = LinkedHashSet<String>()
+        val gone = LinkedHashSet<String>()
+        // Done one at a time and not yet counted as the server's: counted before their part lets a later change go.
+        val unconfirmed = LinkedHashSet<String>()
+        var oneByOne = false
+        var asked = 0
+        var failure: Throwable? = null
+        fun olderServer(status: Int) = status == 405 || status == 404 || (!opened && status == 403)
+        run@ for (chunk in all.chunked(Organise.MAX_BULK)) {
+            turn.waitForEarlier(chunk)
+            if (!oneByOne) {
+                val answer = try {
+                    if (opened) api.markOpenedMany(chunk) else api.markUnopenedMany(chunk)
+                } catch (e: ApiException) {
+                    if (!olderServer(e.status)) {
+                        failure = e
+                        break@run
+                    }
+                    null
+                } catch (e: IOException) {
+                    failure = e
+                    break@run
+                }
+                val did = answer?.done?.filter { it in chunk }
+                if (did != null) {
+                    done += did
+                    gone += answer.notFound.filter { it in chunk }
+                    // Only the asked ones change here, whatever else the server's list holds.
+                    graph.library.confirmOpenedLocally(did, opened, gen, turn.change)
+                    turn.done(chunk)
+                    continue@run
+                }
+                oneByOne = true
+            }
+            for (id in chunk) {
+                if (asked >= Organise.MAX_BULK) break@run
+                asked++
+                try {
+                    if (opened) api.markOpened(id) else api.markUnopened(id)
+                    done += id
+                    unconfirmed += id
+                } catch (e: ApiException) {
+                    if (e.status != 404) {
+                        failure = e
+                        break@run
+                    }
+                    gone += id
+                } catch (e: IOException) {
+                    failure = e
+                    break@run
+                }
+            }
+            if (unconfirmed.isNotEmpty()) graph.library.confirmOpenedLocally(unconfirmed, opened, gen, turn.change)
+            unconfirmed.clear()
+            turn.done(chunk)
+        }
+        // A run that stopped partway: its last part, still held in line, did these.
+        if (unconfirmed.isNotEmpty()) graph.library.confirmOpenedLocally(unconfirmed, opened, gen, turn.change)
+        if (gone.isNotEmpty()) syncSoon()
+        return OpenedRun(done, gone, all.filter { it !in done && it !in gone }, failure)
     }
 
     /**
@@ -1442,12 +1745,98 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The activity list; null when offline. */
     suspend fun activity(): com.echoledger.mobile.data.ActivityResponse? = withContext(Dispatchers.IO) {
-        runCatching { graph.api()?.activity(30) }.getOrNull()
+        val asked = com.echoledger.mobile.notify.RetryAllRuns.owner(graph)
+        val epoch = graph.accountEpoch.get()
+        val answer = runCatching { graph.api()?.activity(30) }.getOrNull()
+        if (answer != null) {
+            var same = false
+            sameAccount(epoch) {
+                _activityItems.value = answer.data
+                same = true
+            }
+            if (same) {
+                // A Retry all pressed on another device (or the console) runs here once (UX-08, BE-03).
+                if (com.echoledger.mobile.notify.RetryAllRuns.follow(graph, answer.retryRequestedAt, asked) > 0) reloadLocal()
+                refreshBadge()
+            }
+        }
+        answer
     }
 
     /** Marks those ids (or all) read; the new unread count, or null when it failed. */
-    suspend fun markActivityRead(ids: List<String>? = null): Int? =
-        withContext(Dispatchers.IO) { runCatching { graph.api()?.markActivityRead(ids) }.getOrNull() }
+    suspend fun markActivityRead(ids: List<String>? = null): Int? = withContext(Dispatchers.IO) {
+        val epoch = graph.accountEpoch.get()
+        val unread = runCatching { graph.api()?.markActivityRead(ids) }.getOrNull() ?: return@withContext null
+        sameAccount(epoch) {
+            _activityItems.value = _activityItems.value?.map { i -> if (ids == null || i.id in ids) i.copy(read = true) else i }
+        }
+        refreshBadge()
+        unread
+    }
+
+    private val _badge = MutableStateFlow<com.echoledger.mobile.data.BadgeDto?>(null)
+
+    /**
+     * Activity's one number from the server (UX-08, `GET /api/badge`: the same on the desktop and the web console);
+     * null before its first read, from a server older than it, and for a new account until its own is read, when the
+     * phone counts by the server's rules ([ActivityBadge.bell]).
+     */
+    val badge: StateFlow<com.echoledger.mobile.data.BadgeDto?> = _badge.asStateFlow()
+
+    private val _activityItems = MutableStateFlow<List<com.echoledger.mobile.data.ActivityItemDto>?>(null)
+
+    /** The Activity list as last read (for the number counted here when the server's can't be had). */
+    val activityItems: StateFlow<List<com.echoledger.mobile.data.ActivityItemDto>?> = _activityItems.asStateFlow()
+
+    /**
+     * Reads Activity's number again: on start and resume, with the Activity list, and after acting on an item or a call.
+     * A read that fails (offline, the server busy) keeps the last number; a server without the badge (404) counts here.
+     */
+    fun refreshBadge() = viewModelScope.launch(Dispatchers.IO) {
+        val epoch = graph.accountEpoch.get()
+        val api = graph.api() ?: return@launch
+        val answer = runCatching { api.badge() }
+        withContext(Dispatchers.Main.immediate) {
+            if (epoch != graph.accountEpoch.get()) return@withContext
+            answer.onSuccess { _badge.value = it }
+                .onFailure { e -> if (e is com.echoledger.mobile.net.ApiException && e.status == 404) _badge.value = null }
+        }
+    }
+
+    /** Activity's groups (2.0.0-r: uploads that didn't finish); null when they can't be read (offline, an older server). */
+    suspend fun activityGroups(): List<com.echoledger.mobile.data.ActivityGroupDto>? = withContext(Dispatchers.IO) {
+        val asked = com.echoledger.mobile.notify.RetryAllRuns.owner(graph)
+        runCatching { graph.api()?.activityGroups() }.getOrNull()?.let { answer ->
+            com.echoledger.mobile.notify.RetryAllRuns.follow(graph, answer.retryRequestedAt, asked).takeIf { it > 0 }?.let { reloadLocal() }
+            answer.data
+        }
+    }
+
+    /** A group's items, newest first (its line opened); null when they can't be read. */
+    suspend fun activityGroup(group: String): List<com.echoledger.mobile.data.ActivityItemDto>? = withContext(Dispatchers.IO) {
+        runCatching { graph.api()?.activity(100, group)?.data }.getOrNull()
+    }
+
+    /**
+     * Retry all (UX-08, BE-03): this phone's failed uploads are sent again at once, and the person's other devices are
+     * asked through the server (`POST /api/activity/retry-all`); its time is this phone's run, so it never runs twice
+     * here. Offline only when the connection failed; a server that answered with an error (429, 5xx, 401) or an answer
+     * that can't be read is "couldn't reach your other devices".
+     */
+    suspend fun retryAll(): com.echoledger.mobile.ui.v2.activity.RetryAllOutcome = withContext(Dispatchers.IO) {
+        val owner = com.echoledger.mobile.notify.RetryAllRuns.owner(graph)
+        val here = owner?.let { com.echoledger.mobile.notify.RetryAllRuns.retryFailed(graph, it) } ?: 0
+        reloadLocal()
+        val asked = runCatching { graph.api()?.retryAll() }
+        val requested = asked.getOrNull()?.retryRequestedAt
+        if (owner != null && requested != null) com.echoledger.mobile.notify.RetryAllRuns.of(graph).ran(owner, requested)
+        refreshBadge()
+        com.echoledger.mobile.ui.v2.activity.RetryAllOutcome(
+            requestedAt = requested,
+            here = here,
+            offline = com.echoledger.mobile.core.Problems.isOffline(asked.exceptionOrNull())
+        )
+    }
     // ---- Undo bin and storage (B17) --------------------------------------------------------------------------------
 
     /** Recordings deleted in the last 48 hours; empty when offline. */
@@ -1701,6 +2090,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (keep && title != null) graph.recordings.update(id) { it.copy(title = title.trim().take(200).ifBlank { null }) }
         Decisions.apply(getApplication(), id, keep, transcribe)
         reloadLocal()
+        // A decided call the server counted (it had its session) leaves Activity's number.
+        refreshBadge()
     }
 
     /** Restore on Activity's "Skipped N short calls" (since v1.5): the call is kept and uploads now. */

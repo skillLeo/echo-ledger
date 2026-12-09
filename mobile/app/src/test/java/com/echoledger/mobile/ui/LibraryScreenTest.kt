@@ -1,5 +1,8 @@
 package com.echoledger.mobile.ui
 
+import android.content.res.Configuration
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -27,9 +30,11 @@ import com.echoledger.mobile.testsupport.ReadinessFixtures
 import com.echoledger.mobile.testsupport.ScreenTest
 import com.echoledger.mobile.testsupport.ServerFixtures
 import com.echoledger.mobile.testsupport.awaitAppIdle
+import com.echoledger.mobile.testsupport.bodyText
 import com.echoledger.mobile.testsupport.pairLocally
 import com.echoledger.mobile.testsupport.pumpUntil
 import com.echoledger.mobile.testsupport.storeRecording
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
 import mockwebserver3.MockResponse
@@ -107,6 +112,38 @@ class LibraryScreenTest : ScreenTest() {
         preview,
         client
     )
+
+    /** P-043: a failed transcription's row says what a tap does (it opens the recording, which says why and offers Retry). */
+    @Test
+    fun `a failed transcription's row says a tap shows why`() {
+        seed(item("f1", title = "Call f1", finalStatus = "failed"))
+        showLibrary()
+        compose.onNodeWithText("Transcription failed · Tap to see why", useUnmergedTree = true).assertExists()
+        compose.onAllNodesWithText("Transcription failed · Tap to retry", useUnmergedTree = true).assertCountEquals(0)
+        compose.onNodeWithText("Call f1").performClick()
+        assertEquals("f1", opened?.id)
+    }
+
+    /** The UX audit: Recently deleted that the server could not give says so, not "Nothing deleted", and Try again asks again. */
+    @Test
+    fun `Recently deleted that could not be loaded says so, and Try again loads it`() {
+        seed(item("a1"))
+        server.on("GET", "/api/bin", FakeServer.json(500, """{"message":"Server Error"}"""))
+        showLibrary()
+        compose.onNodeWithContentDescription("More").performClick()
+        compose.onNodeWithText("Recently deleted").performClick()
+
+        pumpUntil("the error") {
+            compose.onAllNodesWithText("Couldn't load Recently deleted. Check the internet connection.").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onAllNodesWithText("Nothing deleted in the last 48 hours.").assertCountEquals(0)
+
+        server.on("GET", "/api/bin", FakeServer.json(200, """{"data":[]}"""))
+        compose.onNodeWithText("Try again").performClick()
+        pumpUntil("an empty bin, now that it loaded") {
+            compose.onAllNodesWithText("Nothing deleted in the last 48 hours.").fetchSemanticsNodes().isNotEmpty()
+        }
+    }
 
     // ---- empty and loading ---------------------------------------------------------------------------------------------
 
@@ -641,4 +678,67 @@ class LibraryScreenTest : ScreenTest() {
     private fun exists(text: String) = compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
 
     private fun inDialog(text: String) = compose.onNode(hasText(text) and hasAnyAncestor(isDialog()))
+
+    /** Contract 2.0.0-y: the selection's More actions has Mark as read and Mark as unread, one request for them all. */
+    @Test
+    fun `Mark as read and Mark as unread for the selection go in one request`() {
+        seed(item("a", title = "First call"), item("b", title = "Second call"))
+        server.on("POST", "/api/sessions/opened", FakeServer.json(200, """{"done":["a","b"],"not_found":[]}"""))
+        server.on("DELETE", "/api/sessions/opened", FakeServer.json(200, """{"done":["a"],"not_found":[]}"""))
+        showLibrary()
+        compose.onNodeWithText("First call").performTouchInput { longClick() }
+        compose.onNodeWithText("Second call").performClick()
+        compose.onNodeWithText("2 selected").assertIsDisplayed()
+        compose.onNodeWithContentDescription("More actions").performClick()
+        compose.onNodeWithText("Mark as read").performClick()
+        pumpUntil("marked") { vm.message.value == "2 recordings marked as read" }
+        val asked = server.requestsTo("POST", "/api/sessions/opened").single().bodyText()
+        assertEquals("a,b", Regex("\"(a|b)\"").findAll(asked).joinToString(",") { it.groupValues[1] })
+        compose.onNodeWithText("First call").performTouchInput { longClick() }
+        compose.onNodeWithContentDescription("More actions").performClick()
+        compose.onNodeWithText("Mark as unread").performClick()
+        pumpUntil("unmarked") { vm.message.value == "1 recording marked as unread" }
+        assertEquals(1, server.requestsTo("DELETE", "/api/sessions/opened").size)
+    }
+
+    /** Review of 2.0.0-y: only what was done leaves the selection; a tick made while it ran stays. */
+    @Test
+    fun `a tick made while marking runs stays selected`() {
+        seed(item("a", title = "First call"), item("b", title = "Second call"), item("c", title = "Third call"))
+        val gate = server.hold()
+        server.on("POST", "/api/sessions/opened") {
+            gate.await(30)
+            FakeServer.json(200, """{"done":["a","b"],"not_found":[]}""")
+        }
+        showLibrary()
+        compose.onNodeWithText("First call").performTouchInput { longClick() }
+        compose.onNodeWithText("Second call").performClick()
+        compose.onNodeWithContentDescription("More actions").performClick()
+        compose.onNodeWithText("Mark as read").performClick()
+        pumpUntil("on its way") { server.requestsTo("POST", "/api/sessions/opened").isNotEmpty() }
+        compose.onNodeWithText("Third call").performClick()
+        compose.onNodeWithText("3 selected").assertIsDisplayed()
+        gate.open()
+        pumpUntil("marked") { vm.message.value == "2 recordings marked as read" }
+        compose.onNodeWithText("1 selected").assertIsDisplayed()
+    }
+
+    /** Follow-up review of 2.0.0-y (5): classic's words for marking many are in the app's language, as v2's. */
+    @Test
+    fun `marking many says so in Urdu when the app is in Urdu`() {
+        seed(item("a", title = "First call"), item("b", title = "Second call"))
+        server.on("POST", "/api/sessions/opened", FakeServer.json(200, """{"done":["a","b"],"not_found":[]}"""))
+        val urdu = app.createConfigurationContext(Configuration(app.resources.configuration).apply { setLocale(Locale("ur")) })
+        show {
+            CompositionLocalProvider(LocalContext provides urdu) {
+                LibraryScreen(vm, readiness = ReadinessFixtures.READY, onReady = {}, onOpen = {})
+            }
+        }
+        compose.onNodeWithText("First call").performTouchInput { longClick() }
+        compose.onNodeWithText("Second call").performClick()
+        compose.onNodeWithContentDescription("More actions").performClick()
+        compose.onNodeWithText("Mark as read").performClick()
+        pumpUntil("marked") { vm.message.value?.startsWith("2 ") == true }
+        assertEquals("2 ریکارڈنگز پڑھی ہوئی نشان زد ہو گئیں", vm.message.value)
+    }
 }

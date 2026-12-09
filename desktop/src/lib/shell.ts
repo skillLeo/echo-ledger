@@ -2,6 +2,7 @@
 // page", and the keys that move through a list. Kept in this computer's storage like the theme (never sent anywhere).
 // Pure apart from storage; unit-tested.
 import { setClock24 } from "./format";
+import { personInitials } from "./personInitials";
 
 export const SIDEBAR_MIN = 200;
 export const SIDEBAR_MAX = 320;
@@ -144,6 +145,8 @@ export interface PageEntry {
   /** The group it is in, shown after the name. */
   group?: string;
   keywords?: string;
+  /** The name it is ranked by when `label` is in the window's language (a Settings page's English title). */
+  name?: string;
 }
 
 /** What a key does in a list (J/K move, Enter opens, X selects, Esc closes), or null when it is not one of them. */
@@ -185,11 +188,9 @@ export function savedLine(at: number, now: number = Date.now()): string {
   return `Saved · ${Math.round(minutes / 60)} h ago`;
 }
 
-/** Initials for the avatar: the first letters of the first two words of a name ("Sara Ahmed" → "SA"), else "?". */
+/** Initials for the classic avatar, by the one rule (lib/personInitials.ts): "Sara Ahmed" → "SA"; "" for no name. */
 export function initials(name: string | null | undefined): string {
-  const words = (name ?? "").trim().split(/\s+/).filter(Boolean);
-  const letters = words.slice(0, 2).map((w) => [...w][0]?.toUpperCase() ?? "");
-  return letters.join("") || "?";
+  return personInitials(name);
 }
 
 /** "Ctrl+K" on Windows, "⌘K" on a Mac. */

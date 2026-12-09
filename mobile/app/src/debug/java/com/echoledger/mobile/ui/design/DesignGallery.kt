@@ -194,7 +194,13 @@ fun DesignGallery(part: Int = -1) {
                 tabs = listOf(
                     NavTab("library", "Library", Icons.Outlined.VideoLibrary, Icons.Rounded.VideoLibrary),
                     NavTab("clients", "Clients", Icons.Outlined.Folder, Icons.Rounded.Folder),
-                    NavTab("activity", "Activity", Icons.Outlined.Notifications, Icons.Rounded.Notifications, badge = 3),
+                    NavTab(
+                        "activity",
+                        "Activity",
+                        Icons.Outlined.Notifications,
+                        Icons.Rounded.Notifications,
+                        bell = com.echoledger.mobile.ui.ActivityBadge.Bell(count = 3, failed = true)
+                    ),
                     NavTab("you", "You", Icons.Outlined.Person, Icons.Rounded.Person)
                 ),
                 current = "library",

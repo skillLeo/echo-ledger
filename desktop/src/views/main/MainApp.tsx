@@ -13,10 +13,10 @@ import { LibraryColumn, ProjectsColumn } from "./SecondaryColumn";
 import { HomeView } from "./HomeView";
 import { SharedView } from "./SharedView";
 import { RequestLinksSheet } from "./RequestLinks";
-import { settingsAvailability, settingsPages, signOutBody } from "./SettingsView";
+import { settingsAvailability, signOutBody } from "./SettingsView";
 import { ConfirmHost } from "./ConfirmHost";
 import { roleOf } from "./AccountSettings";
-import { searchSettings } from "../../lib/settingsIndex";
+import { palettePages, paletteSettings } from "../../v2/settings/palette";
 import { OnboardingView } from "./OnboardingView";
 import { OtherSideBanner, PermissionLossNotice } from "./Permissions";
 import { AfterCallNotice } from "./AfterCallNotice";
@@ -26,12 +26,14 @@ import { applyTheme, getThemeChoice, saveThemeChoice, type ThemeChoice } from ".
 import { SignInView } from "./SignInView";
 import { RestartToUpdate, UpdateBanner } from "./UpdateSettings";
 import { MenuBar } from "../../v2/actions/useMenuBar";
+import { CoreWords } from "../../lib/coreWords";
 import { listenToMenuPicks, menuPicksReady, setPickedHandler, useMenuPart } from "../../v2/actions/menuState";
 import { runPicked } from "../../v2/actions/popup";
 import { registerAction } from "../../v2/actions/registry";
 import { ZOOM_DEFAULT, loadZoom, setZoom, useZoom, watchZoomWheel, zoomBy, zoomKey, zoomNow } from "../../lib/zoom";
 import { ZoomBubble, ZoomChip, zoomStepper } from "../../v2/shell/Zoom";
 import { useAvatar } from "./AccountFlows";
+import { forgetPersonPictures } from "../../v2/activity/ActorAvatar";
 import { minutesLine } from "../../v2/settings/AccountCard";
 import { SYNC_NOW_EVENT } from "../../lib/nativeFeel";
 import { LibraryView } from "./LibraryView";
@@ -47,6 +49,9 @@ import { isViewer, ROLE_LABEL, viewerSentence } from "../../lib/plan";
 import { enterView, isConfirmation, MotionGroup, viewDirection } from "../../lib/motion";
 import { SuccessCheck } from "../../components/SuccessCheck";
 import type { Account, OneSided } from "../../lib/ipc";
+import { call as accountCall, failureText, replyText } from "../../lib/account";
+import { t, useLanguage, wordsIn, type Lang } from "../../i18n";
+import { accountLanguage, useFollowLanguage } from "../../i18n/language";
 import { isLocked, lowestPlan, planName, OPEN_SECTION_EVENT, forgetEntitlements, openRequest as openUpgradeRequest, openUpgradeSheet, plansAbove, refreshEntitlements, useEntitlements } from "../../lib/entitlements";
 import { UpgradeSheet } from "./Upgrade";
 import { isHoldMessage, ServerBanners } from "./ServerBanners";
@@ -118,6 +123,13 @@ const HELP_GROUP = (() => {
   const group = groupOf("help")!;
   return { title: group.title, entry: entryOf(group) };
 })();
+/**
+ * The Library's places whose name is a page's in the palette and the sidebar but reads otherwise in the catalogue
+ * (ur.json's "Waiting" and "No project" are a state and an empty project field): a key of their own (context.ts), so a
+ * place has one name in both.
+ */
+const PLACE_KEYS: Readonly<Record<string, string>> = { waiting: "palette_context.waiting", inbox: "palette_context.no_project" };
+
 /** The pages in words, for a Back link that returns to one ("Library"). */
 const TAB_NAMES: Record<Tab, string> = { record: "Record page", library: "Library", projects: "Projects", activity: "Activity", shared: "Shared", settings: "Settings" };
 /** How long after the library changed the sidebar's project counts are read again (changes come in bursts). */
@@ -233,6 +245,33 @@ export default function MainApp() {
   // "+ New project" from the top bar or the Projects column: the Projects page opens its dialog.
   const [projectRequest, setProjectRequest] = useState<{ kind: "new"; seq: number } | null>(null);
   const [account, setAccount] = useState<Account | null | undefined>(undefined);
+  // Desktop Urdu (v21_urdu), in the new design only: the window speaks the account's language (the last one known on
+  // this computer while it loads or can't be read; the system's only when signed out); Settings › Appearance › Language
+  // changes it on the server, for the web and the phone too.
+  const urdu = ui.flags.v21_urdu && !ui.classic && ui.flags["ui_v2.shell"];
+  // Decided once the flags, the sign-in and the account (or what was kept) say (null before): the core's words wait for it.
+  const decidedLanguage = useFollowLanguage(urdu, flagsKnown, status ? status.paired : null, account);
+  const lang = useLanguage();
+  const [languageError, setLanguageError] = useState<string | null>(null);
+  // One change at a time (PATCH /api/account allows 10 an hour, with name changes): a click while one is on its way,
+  // or on the language the account has already, sends nothing.
+  const languagePending = useRef(false);
+  const changeLanguage = async (next: Lang) => {
+    if (languagePending.current || next === (accountLanguage(account) ?? lang)) return;
+    languagePending.current = true;
+    setLanguageError(null);
+    try {
+      const reply = await accountCall<Account>("language", { language: next });
+      if (!reply.ok) return setLanguageError(replyText(reply));
+      // The server's account as it answers (the same as GET), so the window says what the server has.
+      const data = reply.data && typeof reply.data === "object" ? reply.data : null;
+      setAccount((now) => (now ? { ...now, ...data, language: accountLanguage(data) ?? next } : now));
+    } catch (e) {
+      setLanguageError(failureText(e));
+    } finally {
+      languagePending.current = false;
+    }
+  };
   // The person's photo for the rail's avatar (DES-08), kept on this computer by its version; the initials without one.
   const avatarPhoto = useAvatar(account);
   // The Activity badge (v1.6, P6): only what needs the person (lib/badge.ts), never every unread notification.
@@ -285,6 +324,8 @@ export default function MainApp() {
   const signIn = status ? (status.paired ? status.signIn ?? null : null) : undefined;
   // The places' memory is one sign-in's: another sign-in (or none) starts every place afresh.
   useEffect(() => {
+    // The people's pictures asked for are the last sign-in's too (the core forgets its copies then).
+    forgetPersonPictures();
     libraryPlace.current = null;
     lastProject.current = null;
     lastSettings.current = null;
@@ -855,7 +896,8 @@ export default function MainApp() {
     return () => offs.forEach((off) => off());
   }, [inApp]);
   // The Mac menu bar's leaf (FIX-05), in every screen of the new design's window; classic keeps the core's own bar.
-  const menuBarView = status?.platform === "macos" && ui.flags["ui_v2.shell"] ? <MenuBar platform="macos" /> : null;
+  // The Mac menu bar, and the core's own words (the tray, the Dock, the Jump List) in the window's language (D-252).
+  const menuBarView = <>{status?.platform === "macos" && ui.flags["ui_v2.shell"] ? <MenuBar platform="macos" /> : null}<CoreWords decided={decidedLanguage} /></>;
   // In the new design's window the message is the new design's toast: Open goes where it is about, Esc or × closes it.
   // The new design's window keeps its message regions mounted; only the message in them changes.
   const toastV2 = inApp && ui.flags["ui_v2.shell"];
@@ -926,6 +968,10 @@ export default function MainApp() {
   const activityBadge = railBadge(serverBadge, activityItems, waitingAll, waitingHere);
   const needsYou = activityBadge.count;
   const canRecord = !isViewer(status);
+  /** Auto-record calls on or off: Record's menu and the Live page's switch (UX-15). */
+  // One way for every control (the tray's, the core's auto_record_set): while the account's call rules are kept, its
+  // After each call; status.autoMode says whether calls record by themselves either way.
+  const toggleAutoRecord = () => void run(() => api.autoRecordSet(!status.autoMode), status.autoMode ? "Call recording is off" : "Call recording is on");
   /** The Library on a smart folder (null: every recording). */
   const openFolder = (folder: SmartFolder | null) => {
     setTab("library");
@@ -1103,7 +1149,8 @@ export default function MainApp() {
   const libraryCounts = libraryFacts ? {
     ...libraryViewCounts(libraryFacts.facts),
     // From every item: the server's waiting recordings (session `recording`) are in no other view, so not in the facts.
-    needs: needsYouCount(libraryItems?.items ?? [], { waiting: status.pendingDecisions, failedUploads: status.failedUploads }, Date.now()),
+    // The calls waiting here add only those the server has no session for (the others are those items): never twice.
+    needs: needsYouCount(libraryItems?.items ?? [], { waiting: status.pendingDecisionsHere ?? status.pendingDecisions, failedUploads: status.failedUploads }, Date.now()),
   } : null;
   const labelCounts: Record<string, number> = {};
   for (const f of libraryFacts?.facts ?? []) for (const key of f.values.labels) labelCounts[key] = (labelCounts[key] ?? 0) + 1;
@@ -1116,42 +1163,50 @@ export default function MainApp() {
     pinned: 0,
   }, tab === "library" ? libraryFolder : null);
   // What Settings offers here (v1.7): the same availability for the window's search (the palette) and Settings' own.
-  const settingsAvailable = settingsAvailability({ platform: status.platform, account, entitlements, role: roleOf(account, status), rail: ui.flags["ui_v2.library"], zoom: ui.flags.v21_zoom });
-  const findSettings = (query: string) => searchSettings(query, settingsAvailable).settings.slice(0, 6)
-    .map((r) => ({ id: r.entry.id, title: r.entry.title, breadcrumb: r.breadcrumb, open: () => openAccount(r.entry.kind === "page" ? r.entry.id : `${r.entry.page ?? r.entry.id}#${r.entry.id}`) }));
+  const settingsAvailable = settingsAvailability({ platform: status.platform, account, entitlements, role: roleOf(account, status), rail: ui.flags["ui_v2.library"], zoom: ui.flags.v21_zoom, urdu, callRules: ui.flags.call_rules });
+  const findSettings = (query: string) => paletteSettings(query, settingsAvailable, openAccount);
   const upgradeOpen = !!openUpgradeRequest(entitlements);
-  // Every page, place, project and Settings page by name, for the window's search (the palette).
+  // Every page, place, project and Settings page by name, for the window's search (the palette), in the window's
+  // language with its English as its name (D-253: found by either); a project's name is its own, in both.
+  const named = (english: string, key: string = english) => ({ label: t(key), name: english });
   const pages: ShellPage[] = [
-    { id: "home", label: "Home", keywords: "record start ready check calls voice note captions", open: () => goTo("record") },
-    { id: "library", label: "Library", keywords: "recordings transcripts all", open: () => openFolder(null) },
+    { id: "home", ...named("Home"), keywords: "record start ready check calls voice note captions", open: () => goTo("record") },
+    { id: "library", ...named("Library"), keywords: "recordings transcripts all", open: () => openFolder(null) },
     // The new design says no "Inbox": recordings in no project are Project › No project.
-    ...places.filter((p) => p.key !== "all").map((p) => ({ id: `place-${p.key}`, label: placeWords(p), group: "Library", keywords: `smart folder recordings${p.key === "inbox" ? " inbox" : ""}`, open: () => openPlace(p) })),
-    { id: "projects", label: "Projects", keywords: "clients folders", open: () => openProject(null) },
-    ...(projects ?? []).map((p) => ({ id: `project-${p.id}`, label: p.name, group: "Projects", keywords: "project client", open: () => openProject(p.id) })),
-    { id: "activity", label: "Activity", keywords: "notifications bell", open: () => goTo("activity") },
-    ...SHARED_TABS.map(([id, label]) => ({ id: `shared-${id}`, label, group: "Shared", keywords: "share links shared", open: () => openShared(id) })),
-    ...(canRecord ? [{ id: "upload", label: "Upload", keywords: "import files audio video", open: () => void pickImport() }] : []),
-    ...settingsPages(settingsAvailable).map((p) => ({ id: p.id, label: p.label, group: p.group, keywords: p.keywords, open: () => openAccount(p.page) })),
-    { id: "help", label: "Help & shortcuts", keywords: "keys keyboard", open: () => openHelp() },
+    ...places.filter((p) => p.key !== "all").map((p) => ({ id: `place-${p.key}`, ...named(placeWords(p), PLACE_KEYS[p.key] ?? placeWords(p)), group: t("Library"), keywords: `smart folder recordings${p.key === "inbox" ? " inbox" : ""}`, open: () => openPlace(p) })),
+    { id: "projects", ...named("Projects"), keywords: "clients folders", open: () => openProject(null) },
+    ...(projects ?? []).map((p) => ({ id: `project-${p.id}`, label: p.name, name: p.name, group: t("Projects"), keywords: "project client", open: () => openProject(p.id) })),
+    { id: "activity", ...named("Activity"), keywords: "notifications bell", open: () => goTo("activity") },
+    ...SHARED_TABS.map(([id, label]) => ({ id: `shared-${id}`, ...named(label), group: t("Shared"), keywords: "share links shared", open: () => openShared(id) })),
+    ...(canRecord ? [{ id: "upload", ...named("Upload", "palette_context.upload"), keywords: "import files audio video", open: () => void pickImport() }] : []),
+    ...palettePages(settingsAvailable, openAccount),
+    { id: "help", ...named("Help & shortcuts"), keywords: "keys keyboard", open: () => openHelp() },
   ];
   const pageWidth = windowWidth - (collapsed ? SIDEBAR_RAIL : sidebarWidth);
   // While the server holds the queue (v1.6, P2.7) the recordings wait; they are not on their way.
   const waitingFor = status.server?.waiting === "maintenance" ? "the server is in maintenance" : status.server?.waiting === "update_required" ? "update EchoLedger" : null;
-  const uploading = status.pendingUploads === 0 ? null
-    : waitingFor ? `${status.pendingUploads === 1 ? "1 recording waits" : `${status.pendingUploads} recordings wait`}: ${waitingFor}`
-      : status.pendingUploads === 1 ? "Uploading 1 recording…" : `Uploading ${status.pendingUploads} recordings…`;
+  // The uploads' line at the sidebar's foot: the new design's in the window's language (D-255), classic's in English.
+  const uploadingIn = (lang?: Lang) => {
+    const { t: say, tc: count } = wordsIn(lang);
+    return status.pendingUploads === 0 ? null
+      : waitingFor ? count(":count recording waits: :why|:count recordings wait: :why", status.pendingUploads, { why: say(waitingFor) })
+        : count("Uploading :count recording…|Uploading :count recordings…", status.pendingUploads);
+  };
+  const uploading = uploadingIn("en");
   // The new sidebar's workspace menu (classic's top bar switcher): Invite people for an owner or admin, or with the
   // plan's name when the plan leaves teams out; the rest is in the browser.
   const workspaceList = workspacesOf(account, status);
   const workspaceHere = workspaceList.find((w) => w.current) ?? workspaceList[0];
   const teamLocked = isLocked(entitlements, "team");
   const openWorkspaces = () => void api.openServerPage("app/workspace").catch((e) => notify(errorMessage(e), true));
-  const roleWord = (role: string | null) => (role && role in ROLE_LABEL ? ROLE_LABEL[role as keyof typeof ROLE_LABEL] : null);
+  // The new shell's words (D-255): a role and a locked plan in the window's language, a plan's name as it is.
+  const roleWord = (role: string | null) => (role && role in ROLE_LABEL ? t(ROLE_LABEL[role as keyof typeof ROLE_LABEL]) : null);
+  const lockedPlan = planName(lowestPlan(entitlements, "team"));
   const shellWorkspace = account === undefined ? null : {
     name: workspaceHere.name,
     role: roleWord(workspaceHere.role),
     others: workspaceList.filter((w) => w !== workspaceHere).map((w) => ({ key: w.key, name: w.name, role: roleWord(w.role) })),
-    invite: teamLocked ? { locked: `in ${planName(lowestPlan(entitlements, "team")) || "a paid plan"}`, onPick: () => openUpgradeSheet("team") }
+    invite: teamLocked ? { locked: lockedPlan ? t("in :plan", { plan: lockedPlan }) : t("in a paid plan"), onPick: () => openUpgradeSheet("team") }
       : workspaceHere.role === "owner" || workspaceHere.role === "admin" ? { locked: null, onPick: openWorkspaces } : null,
     onManage: openWorkspaces,
   };
@@ -1223,7 +1278,7 @@ export default function MainApp() {
           renderPage={ui.flags["ui_v2.ask"] ? (ctx) => (
             <Suspense fallback={null}>
               <div className="el-root el-embedded">
-                <WorkspaceV2 key={ctx.project.id} project={{ id: ctx.project.id, name: ctx.project.name, ai_notes: ctx.project.ai_notes }} parent={ctx.parent} folders={ctx.folders}
+                <WorkspaceV2 key={ctx.project.id} project={{ id: ctx.project.id, name: ctx.project.name, ai_notes: ctx.project.ai_notes, screens: ctx.project.screens }} parent={ctx.parent} folders={ctx.folders}
                   menu={ctx.menu} onShare={ctx.onShare ?? undefined} onSend={ctx.onSend ?? undefined} onRequest={ctx.onRequest ?? undefined}
                   startTab={projectTab?.id === ctx.project.id ? projectTab : null}
                   rules={ctx.rules} projects={ctx.projects} aiNotesInPlan={ctx.aiNotesInPlan}
@@ -1307,16 +1362,17 @@ export default function MainApp() {
                     {...(helpStart?.from && settingsSection?.seq === helpStart.seq
                       ? { onBack: () => setTab(helpStart.from!), backLabel: TAB_NAMES[helpStart.from] }
                       // Two levels: back to its group's page (About & help), never to "Settings".
-                      : ui.flags["ui_v2.library"] ? { onBack: () => openAccount(HELP_GROUP.entry), backLabel: HELP_GROUP.title } : { onBack: onHome })} />
+                      : ui.flags["ui_v2.library"] ? { onBack: () => openAccount(HELP_GROUP.entry), backLabel: t(HELP_GROUP.title) } : { onBack: onHome })} />
                   : hasV2Page(section.id, ui.flags["ui_v2.library"])
                     ? <SettingsPagesV2 section={section} threeLevels={ui.flags["ui_v2.library"]} grouped={ui.flags["ui_v2.library"]} available={settingsAvailable} zoom={ui.flags.v21_zoom}
+                      language={urdu && account ? { value: accountLanguage(account) ?? lang, onChange: (l) => void changeLanguage(l), error: languageError } : undefined}
                       onHome={onHome} onSection={(id) => openAccount(id)} run={run} status={status} onUnpaired={setStatus} theme={theme} onTheme={chooseTheme} />
-                    : <SettingsView status={status} run={run} onUnpaired={setStatus} theme={theme} onTheme={chooseTheme} section={section} pageOnly={{ onHome }} />} />
+                    : <SettingsView status={status} run={run} onUnpaired={setStatus} theme={theme} onTheme={chooseTheme} section={section} pageOnly={{ onHome }} callRules={ui.flags.call_rules} />} />
           </div>
         </Suspense>
       )}
       {/* Classic Settings offers the new design from its own Appearance page (docs/PLAN_V2_PARITY.md 0). */}
-      {tab === "settings" && !ui.flags["ui_v2.settings"] && <SettingsView status={status} run={run} onUnpaired={setStatus} theme={theme} onTheme={chooseTheme} section={settingsSection} />}
+      {tab === "settings" && !ui.flags["ui_v2.settings"] && <SettingsView status={status} run={run} onUnpaired={setStatus} theme={theme} onTheme={chooseTheme} section={settingsSection} callRules={ui.flags.call_rules} />}
     </>
   );
   const overlays = (
@@ -1383,8 +1439,8 @@ export default function MainApp() {
         {!ui.flags["ui_v2.library"] && <div className="el-titlebar" data-tauri-drag-region aria-hidden="true" data-testid="titlebar-strip" />}
         {!ui.flags["ui_v2.library"] && <div className="titlebar-drag" data-tauri-drag-region aria-hidden="true" />}
         <Suspense fallback={null}>
-          <ShellV2 tab={tab} onGo={goTo} status={shellChip(status, sourceAppLabel)}
-            rail={collapsed} onRail={toggleSidebar} width={sidebarWidth} onWidth={resizeSidebar} uploading={uploading} uploadsWait={!!waitingFor}
+          <ShellV2 tab={tab} onGo={goTo} status={shellChip(status, (app) => sourceAppLabel(app))}
+            rail={collapsed} onRail={toggleSidebar} width={sidebarWidth} onWidth={resizeSidebar} uploading={uploadingIn()} uploadsWait={!!waitingFor}
             workspace={shellWorkspace} activity={needsYou} activityTone={activityBadge.tone} recording={!!status.recording} onRecord={canRecord ? () => run(status.recording ? api.stopRecording : api.recordNow) : undefined} onVoiceNote={canRecord ? voiceNote : undefined}
             onSetup={() => openAccount(ui.flags["ui_v2.settings"] && ui.flags["ui_v2.setup_health"] ? "setup_health" : "mic")}
             pinnedProjects={(projects ?? []).filter((p) => p.pinned).map((p) => ({ id: p.id, name: p.name }))} projectId={projectId} onProject={(id) => openProject(id)}
@@ -1413,23 +1469,24 @@ export default function MainApp() {
               onPlace: openNavPlace,
               libraryCount: libraryCounts?.needs || undefined,
               liveDot: !!status.recording || status.captionsLive || status.dictationActive,
-              liveDotWords: status.recording ? "recording" : status.captionsLive || status.dictationActive ? "on" : undefined,
-              setupAttention: shellChip(status, sourceAppLabel).kind === "setup",
-              callRecording: canRecord ? { on: status.autoMode, toggle: () => void run(() => api.updateSettings({ autoMode: !status.autoMode }), status.autoMode ? "Call recording is off" : "Call recording is on") } : undefined,
+              liveDotWords: status.recording ? t("shell_context.live_recording") : status.captionsLive || status.dictationActive ? t("shell_context.live_on") : undefined,
+              setupAttention: shellChip(status, (app) => sourceAppLabel(app)).kind === "setup",
+              callRecording: canRecord ? { on: status.autoMode, toggle: toggleAutoRecord } : undefined,
               account: account ? [
                 // Who it is: the menu's own header (DES-08: the avatar, the name, the email, the plan).
-                { label: "Account", icon: Icons.UserIcon, onPick: () => openAccount("profile") },
-                { label: "Plan & usage", icon: Icons.PlanIcon, onPick: () => openAccount("plan") },
-                { label: "Theme", icon: Icons.AppearanceIcon, items: ([["system", "System"], ["light", "Light"], ["dark", "Dark"]] as const).map(([value, label]) => ({ label, radio: true, checked: theme === value, onPick: () => chooseTheme(value) })) },
-                // UX-07: "Zoom  [−] 100% [+]", as Chrome's menu has it, next to Theme.
-                ...(zoomOn ? [{ label: "Zoom", icon: Icons.ZoomIcon, stepper: zoomStepper(zoomLevel) }] : []),
+                // The avatar's menu in the window's language (D-255).
+                { label: t("Account"), icon: Icons.UserIcon, onPick: () => openAccount("profile") },
+                { label: t("Plan & usage"), icon: Icons.PlanIcon, onPick: () => openAccount("plan") },
+                { label: t("Theme"), icon: Icons.AppearanceIcon, items: ([["system", "System"], ["light", "Light"], ["dark", "Dark"]] as const).map(([value, label]) => ({ label: t(label), radio: true, checked: theme === value, onPick: () => chooseTheme(value) })) },
+                // UX-07: "Zoom  [−] 100% [+]", as Chrome's menu has it, next to Theme (the size: not the meeting app's name).
+                ...(zoomOn ? [{ label: t("actions_context.zoom"), icon: Icons.ZoomIcon, stepper: zoomStepper(zoomLevel) }] : []),
                 ...(shellWorkspace ? [
-                  { label: shellWorkspace.role ? `${shellWorkspace.name} · ${shellWorkspace.role}` : shellWorkspace.name, group: "Workspace", disabled: true },
-                  ...(shellWorkspace.invite ? [{ label: shellWorkspace.invite.locked ? `Invite people (${shellWorkspace.invite.locked})` : "Invite people", icon: Icons.UsersIcon, group: "Workspace", onPick: shellWorkspace.invite.onPick }] : []),
-                  { label: "Switch or manage in the browser", icon: Icons.WebIcon, group: "Workspace", onPick: shellWorkspace.onManage },
+                  { label: shellWorkspace.role ? `${shellWorkspace.name} · ${shellWorkspace.role}` : shellWorkspace.name, group: t("Workspace"), disabled: true },
+                  ...(shellWorkspace.invite ? [{ label: shellWorkspace.invite.locked ? t("Invite people (:locked)", { locked: shellWorkspace.invite.locked }) : t("Invite people"), icon: Icons.UsersIcon, group: t("Workspace"), onPick: shellWorkspace.invite.onPick }] : []),
+                  { label: t("Switch or manage in the browser"), icon: Icons.WebIcon, group: t("Workspace"), onPick: shellWorkspace.onManage },
                 ] : []),
-                ...(account.super_admin === true ? [{ label: "Admin panel", icon: Icons.LinkIcon, onPick: () => void api.openServerPage("admin").catch((e) => notify(errorMessage(e), true)) }] : []),
-                { label: "Sign out", icon: Icons.SignOutIcon, separator: true, onPick: () => void signOut() },
+                ...(account.super_admin === true ? [{ label: t("Admin panel"), icon: Icons.LinkIcon, onPick: () => void api.openServerPage("admin").catch((e) => notify(errorMessage(e), true)) }] : []),
+                { label: t("Sign out"), icon: Icons.SignOutIcon, separator: true, onPick: () => void signOut() },
               ] : undefined,
               panels: {
                 live: <Suspense fallback={null}><LivePanelV2 callRecording={status.autoMode} onCalls={() => openAccount("calls")} onPart={showLivePart} /></Suspense>,
@@ -1448,7 +1505,7 @@ export default function MainApp() {
             places={{
               // Classic's sidebar form: no All, the places that hold something, the Inbox always (it takes drops). Shared
               // with me is Shared's own, under Library.
-              places: places.filter((p) => p.key !== "all" && p.folder !== "shared" && (p.count > 0 || p.drop || p.key === (libraryFolder ?? libraryView))).map((p) => ({ ...p, label: placeWords(p) }))
+              places: places.filter((p) => p.key !== "all" && p.folder !== "shared" && (p.count > 0 || p.drop || p.key === (libraryFolder ?? libraryView))).map((p) => ({ ...p, label: t(PLACE_KEYS[p.key] ?? placeWords(p)) }))
                 .map((p) => ({ key: p.key, label: p.label, count: p.count, drop: p.drop })),
               current: libraryFolder ?? libraryView ?? null,
               open: (key) => { const p = places.find((x) => x.key === key); if (p) openPlace(p); },
@@ -1470,7 +1527,7 @@ export default function MainApp() {
               <Suspense fallback={null}><div className="el-root el-embedded">
                 <LiveV2 status={status} assistOn={ui.flags.live_assist} projects={(projects ?? []).map((p) => ({ id: p.id, name: p.name }))}
                   onRecord={canRecord ? record : undefined} onVoiceNote={canRecord ? voiceNote : undefined}
-                  onCaptions={() => void run(api.toggleCaptions)} onSettings={openAccount} run={run} />
+                  onCaptions={() => void run(api.toggleCaptions)} onAutoRecord={canRecord ? toggleAutoRecord : undefined} onSettings={openAccount} run={run} />
               </div></Suspense>
             ) : undefined}
             banners={<NoticeLook.Provider value="v2"><div className="el-root el-embedded el-app-banners" role="status" aria-live="polite" aria-label="Notices" data-testid="app-banners">{banners}</div></NoticeLook.Provider>}>

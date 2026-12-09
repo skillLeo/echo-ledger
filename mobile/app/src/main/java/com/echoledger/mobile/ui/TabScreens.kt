@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.PhoneMissed
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Devices
@@ -28,7 +29,7 @@ import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.HourglassTop
 import androidx.compose.material.icons.rounded.NotificationsNone
-import androidx.compose.material.icons.rounded.PhoneMissed
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -136,6 +137,13 @@ fun ActivityScreen(
         }
     }
 
+    /**
+     * P-043: a problem with nowhere to go (no recording) isn't a button, so while unread it has a quiet Mark read; seeing
+     * it never clears it. An informational one was marked read once seen.
+     */
+    fun markable(item: ActivityItemDto): (() -> Unit)? =
+        { open(item) }.takeIf { item.sessionId == null && !item.read && item.id !in seenMarked }
+
     /** A missed recording looked at or swiped away: the server's copy of it is read too. */
     fun settleMissed(item: MissedItem, dismiss: Boolean) {
         if (dismiss) onMissedDismiss(item.ref) else onMissedRead(item.ref)
@@ -235,7 +243,7 @@ fun ActivityScreen(
             }
             itemsIndexed(needsAction, key = { _, it -> "a-${it.id}" }) { i, row ->
                 DismissibleRow(onDismiss = { dismiss(row) }) {
-                    ActivityRow(row, today, divider = i < needsAction.lastIndex) { open(row) }
+                    ActivityRow(row, today, divider = i < needsAction.lastIndex, onMarkRead = markable(row)) { open(row) }
                 }
             }
         }
@@ -263,7 +271,7 @@ fun ActivityScreen(
                     } else {
                         val item = row as ActivityItemDto
                         DismissibleRow(onDismiss = { dismiss(item) }) {
-                            ActivityRow(item, today, divider = i < rows.lastIndex) { open(item) }
+                            ActivityRow(item, today, divider = i < rows.lastIndex, onMarkRead = markable(item)) { open(item) }
                         }
                     }
                 }
@@ -292,7 +300,7 @@ internal fun MissedRecordingRow(item: MissedItem, today: LocalDate, divider: Boo
                 .padding(horizontal = Space.screen, vertical = Space.s3),
             verticalAlignment = Alignment.Top
         ) {
-            IconTile(Icons.Rounded.PhoneMissed, c.danger)
+            IconTile(Icons.AutoMirrored.Rounded.PhoneMissed, c.danger)
             Spacer(Modifier.size(Space.s3))
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -397,13 +405,56 @@ private fun DismissibleRow(onDismiss: () -> Unit, content: @Composable () -> Uni
 }
 
 /** What needs the person: failures and problems, and since v1.8 a missed recording (contract 1.8.0-b: every app). */
-internal fun ActivityItemDto.isProblem(): Boolean = kind.orEmpty().let {
+internal fun ActivityItemDto.isProblem(): Boolean = !resolved && kind.orEmpty().let {
     it.contains("fail") || it.contains("error") ||
         it.contains("problem") || it == "missed_recording"
 }
 
-/** The Activity tab's badge (since 1.3.2): only what needs me (unread problems, calls waiting), "9+" above 9. */
+/**
+ * The Activity tab's badge (since 1.3.2): only what needs me (unread problems, calls waiting). Since UX-08 the server's
+ * one number ([bell]), up to 99, then "99+".
+ */
 object ActivityBadge {
+    /** Activity's number, and whether something among it failed (only then red, UX-08). */
+    data class Bell(val count: Int, val failed: Boolean)
+
+    /** Answers to an upgrade request (the server's ActionBadge::UPGRADE_REPLIES). */
+    private val UPGRADE_REPLIES = setOf("upgrade_approved", "upgrade_declined", "upgrade_receipt_requested")
+
+    /**
+     * The server's rule for what the number counts (ActionBadge): unread and not over (resolved), a problem (a failed
+     * transcript or upload, the server's own problem, the monthly limit reached), an upgrade answer or a missed recording.
+     */
+    fun needsAction(item: ActivityItemDto): Boolean =
+        !item.read && !item.resolved && (item.isProblem() || item.kind == "budget_reached" || item.kind in UPGRADE_REPLIES)
+
+    /** A failure among what is counted (the server's `tone: danger`): a kind with "fail" or "error" in it. */
+    fun isFailure(kind: String?): Boolean = kind.orEmpty().lowercase().let { it.contains("fail") || it.contains("error") }
+
+    /**
+     * Activity's number (UX-08, BE-04): the server's ([server], `GET /api/badge`, the same on the desktop and the web
+     * console; it counts the waiting calls whose end it has and the missed recordings it was told of), plus what only
+     * this phone knows: calls waiting with no session on the server or whose end hasn't reached it yet (offline, held
+     * for another account, just after the call), missed recordings not reported yet. Without the server's number (never
+     * read, or an older server): counted here by the server's rules from the list [items].
+     */
+    fun bell(
+        server: com.echoledger.mobile.data.BadgeDto?,
+        items: List<ActivityItemDto>?,
+        missed: List<MissedItem>,
+        pending: List<LocalRecording>
+    ): Bell {
+        val waiting = pending.filter { it.state == "pending_decision" }
+        val missedHere = missed.filter { !it.read && !it.dismissed }
+        if (server != null) {
+            val onlyHere = waiting.count { it.serverSessionId == null || it.endPending } + missedHere.count { it.serverId == null }
+            return Bell(server.count.coerceAtLeast(0) + onlyHere, server.tone == "danger")
+        }
+        val mine = missed.mapNotNull { it.serverId }.toSet()
+        val counted = items.orEmpty().filter { needsAction(it) && it.missedRecordingId !in mine }
+        return Bell(counted.size + waiting.size + missedHere.size, counted.any { isFailure(it.kind) })
+    }
+
     /**
      * The unread problems from the server and this phone's unread missed recordings (since v1.8), a missed recording
      * counted once when the server has its copy too.
@@ -422,28 +473,51 @@ object ActivityBadge {
     /** Informational items not read yet: marked read once the Activity list has shown them. */
     fun seen(items: List<ActivityItemDto>?): List<String> = items.orEmpty().filter { !it.read && !it.isProblem() }.map { it.id }
 
-    fun label(count: Int): String = if (count > 9) "9+" else count.toString()
+    /** The number as the server's `label` writes it: up to 99, then "99+". */
+    fun label(count: Int): String = if (count > 99) "99+" else count.toString()
 }
 
 @Composable
-private fun ActivityRow(item: ActivityItemDto, today: LocalDate, divider: Boolean = true, onClick: () -> Unit) {
+private fun ActivityRow(
+    item: ActivityItemDto,
+    today: LocalDate,
+    divider: Boolean = true,
+    onMarkRead: (() -> Unit)? = null,
+    onClick: () -> Unit
+) {
     val c = LocalEchoColors.current
     val kind = item.kind.orEmpty()
     val (icon, tint) = when {
-        kind == "missed_recording" -> Icons.Rounded.PhoneMissed to c.danger
+        kind == "missed_recording" -> Icons.AutoMirrored.Rounded.PhoneMissed to c.danger
+
         item.isProblem() -> Icons.Rounded.ErrorOutline to c.danger
+
+        // A warning keeps its own sign (decision 27); the neutral bell, not a check, for what isn't done.
+        kind == "unusual_usage" -> Icons.Rounded.WarningAmber to c.warning
+
         kind.contains("device") -> Icons.Rounded.Devices to c.textMuted
-        else -> Icons.Rounded.CheckCircle to c.accentText
+
+        kind == "transcript_ready" -> Icons.Rounded.CheckCircle to c.accentText
+
+        else -> Icons.Rounded.NotificationsNone to c.textMuted
     }
     RecordingRow(
         title = item.title.ifBlank { "Update" },
         time = rowTime(item.at, today),
         meta = item.body,
-        tile = { IconTile(icon, tint) },
-        onClick = onClick,
+        // 2.0.0-aa: the person the item is about, for the kinds that show a face; else the kind's tile.
+        tile = {
+            com.echoledger.mobile.ui.v2.activity.ActivityPeople.shownPerson(item)?.let {
+                com.echoledger.mobile.ui.v2.activity.ActorAvatar(it, size = 44.dp, classic = true)
+            }
+                ?: IconTile(icon, tint)
+        },
+        // P-043: only an item with a recording opens something; one with nowhere to go (a new device) isn't a button.
+        onClick = onClick.takeIf { item.sessionId != null },
         onLongClick = onClick,
         unopened = !item.read,
-        divider = divider
+        divider = divider,
+        trailing = onMarkRead?.let { mark -> { EchoButton("Mark read", mark, kind = ButtonKind.Text) } }
     )
 }
 

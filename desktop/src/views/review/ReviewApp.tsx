@@ -3,7 +3,8 @@ import { announceReady, api, errorMessage, listenTo, type AfterCallState, type A
 import { useHitRegions } from "../../lib/hitRegions";
 import { useConcealed } from "../../lib/privacy";
 import { alwaysIgnoreLabel, askSeconds, askSubject } from "../../lib/controls";
-import { CALL_WORDS, alwaysOffer, cardMeta, cardName, doneText, groupHeadline, moreRows, progressStyle, useEscape, useSwipeAway, visibleRows } from "../../lib/callChoice";
+import { CALL_WORDS, alwaysOffer, cardMeta, cardName, doneText, groupHeadline, moreRows, progressStyle, ruleOfferText, useEscape, useSwipeAway, visibleRows } from "../../lib/callChoice";
+import { t } from "../../i18n";
 import { hasSourceLogo, SourceLogo } from "../../components/SourceLogos";
 import { CloseIcon, MicIcon, SourceAppIcon } from "../../components/Icons";
 import "../controls.css";
@@ -117,7 +118,8 @@ function CallChoiceStack({ state, onGone }: { state: AfterCallState; onGone: (pa
   }
   if (done) {
     return <CallDoneLine key={`${done.id}-${done.kind}`} done={done} busy={busy} error={error} onUndo={() => void act(() => api.callUndo(done.id))}
-      onTranscribe={() => void act(() => api.callDoneTranscribe(done.id))} onAlways={(value) => void act(() => api.callAlways(done.id, value))} />;
+      onTranscribe={() => void act(() => api.callDoneTranscribe(done.id))} onAlways={(value) => void act(() => api.callAlways(done.id, value))}
+      onRuleOffer={(yes) => void act(() => api.callRuleOffer(done.id, yes))} />;
   }
   return error ? <p className="call-error" role="alert">{error}</p> : null;
 }
@@ -204,15 +206,17 @@ function DoneRow({ done, busy, onUndo, onTranscribe, testId, named = false }: { 
 }
 
 /** One confirmation with Undo for 5 s; once, "Always do this? Transcribe every call" [Yes] under it. */
-function CallDoneLine({ done, busy, error, onUndo, onTranscribe, onAlways }: {
+function CallDoneLine({ done, busy, error, onUndo, onTranscribe, onAlways, onRuleOffer }: {
   done: CallDone;
   busy: boolean;
   error: string | null;
   onUndo: () => void;
   onTranscribe: () => void;
   onAlways: (value: AfterEachCall) => void;
+  onRuleOffer: (yes: boolean) => void;
 }) {
   const offer = done.offerAlways;
+  const rule = offer ? null : done.offerRule;
   return (
     <section className="call-card call-done" lang="en" data-hit role="status" aria-label={`${doneText(done)} ${cardName(done)}`} data-testid="call-done">
       <DoneRow done={done} busy={busy} onUndo={onUndo} onTranscribe={onTranscribe} />
@@ -220,6 +224,13 @@ function CallDoneLine({ done, busy, error, onUndo, onTranscribe, onAlways }: {
         <div className="call-done-row" data-testid="call-always">
           <span className="call-card-meta call-done-text" dir="auto">{alwaysOffer(offer)}</span>
           <button type="button" className="call-text-btn" disabled={busy} onClick={() => onAlways(offer)}>{CALL_WORDS.card_always_yes}</button>
+        </div>
+      )}
+      {rule && (
+        <div className="call-done-row" data-testid="call-rule-offer">
+          <span className="call-card-meta call-done-text call-offer-text" dir="auto">{ruleOfferText(rule)}</span>
+          <button type="button" className="call-text-btn" disabled={busy} onClick={() => onRuleOffer(true)}>{CALL_WORDS.card_always_yes}</button>
+          <button type="button" className="call-text-btn" disabled={busy} onClick={() => onRuleOffer(false)}>{t("No")}</button>
         </div>
       )}
       {error && <p className="call-error" role="alert">{error}</p>}

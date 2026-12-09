@@ -2,6 +2,7 @@ package com.echoledger.mobile.ui.v2.shell
 
 import android.content.res.Resources
 import com.echoledger.mobile.R
+import com.echoledger.mobile.account.AccountFormat
 import com.echoledger.mobile.core.SourceApp
 
 /** A recording's source in the screen's language, from the server's `source_app` key (never its English label). */
@@ -33,6 +34,10 @@ fun sourceName(res: Resources, wire: String?): String = res.getString(
 object VmMessages {
     private val exact = mapOf(
         "Can't reach the server. Try again." to R.string.v2_vm_cant_reach,
+        // core.Problems' sentences (the UX audit): they come from that mapper, not from a literal in the view model.
+        com.echoledger.mobile.core.Problems.OFFLINE to R.string.v2_vm_offline_check,
+        com.echoledger.mobile.core.Problems.SERVER to R.string.v2_vm_server_problem,
+        com.echoledger.mobile.core.Problems.CERTIFICATE to R.string.v2_vm_certificate,
         "The design could not be changed. Try again." to R.string.v2_vm_design_failed,
         "Could not sign in" to R.string.v2_vm_could_not_sign_in,
         "Could not start the capture helper through Shizuku." to R.string.v2_vm_shizuku_start_failed,
@@ -161,7 +166,8 @@ object VmMessages {
     fun localize(res: Resources, english: String): String {
         exact[english]?.let { return res.getString(it) }
         for (t in templates) {
-            t.pattern.matchEntire(english)?.let { m -> return res.getString(t.key, m.groupValues[1]) }
+            // The value sits between the sentence's own isolate marks: it can't close them early or leave one open.
+            t.pattern.matchEntire(english)?.let { m -> return res.getString(t.key, AccountFormat.balanced(m.groupValues[1])) }
         }
         return english
     }

@@ -2,6 +2,7 @@ package com.echoledger.mobile.ui.v2.components
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.DriveFileMove
 import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
@@ -9,6 +10,7 @@ import androidx.compose.material.icons.automirrored.outlined.Label
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.automirrored.outlined.Notes
 import androidx.compose.material.icons.automirrored.outlined.PhoneCallback
+import androidx.compose.material.icons.automirrored.outlined.PhoneMissed
 import androidx.compose.material.icons.automirrored.outlined.Sort
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Add
@@ -24,10 +26,11 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ClosedCaption
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.CreditCard
+import androidx.compose.material.icons.outlined.DataUsage
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Devices
-import androidx.compose.material.icons.outlined.DriveFileMove
+import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.FileDownload
@@ -64,7 +67,6 @@ import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.Person
-import androidx.compose.material.icons.outlined.PhoneMissed
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Policy
 import androidx.compose.material.icons.outlined.PushPin
@@ -80,6 +82,7 @@ import androidx.compose.material.icons.outlined.Sensors
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.Smartphone
 import androidx.compose.material.icons.outlined.Spellcheck
 import androidx.compose.material.icons.outlined.SportsEsports
 import androidx.compose.material.icons.outlined.Stop
@@ -92,6 +95,7 @@ import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material.icons.outlined.Tv
 import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material.icons.outlined.Wallpaper
+import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material.icons.outlined.WorkspacePremium
 import androidx.compose.ui.graphics.vector.ImageVector
 
@@ -130,8 +134,7 @@ object EchoIcons {
     val Ask: ImageVector get() = Icons.Outlined.QuestionAnswer
     val Moment: ImageVector get() = Icons.Outlined.BookmarkBorder
 
-    @Suppress("DEPRECATION")
-    val Move: ImageVector get() = Icons.Outlined.DriveFileMove
+    val Move: ImageVector get() = Icons.AutoMirrored.Outlined.DriveFileMove
     val Delete: ImageVector get() = Icons.Outlined.DeleteOutline
     val Folder: ImageVector get() = Icons.Outlined.FolderOpen
     val Label: ImageVector get() = Icons.AutoMirrored.Outlined.Label
@@ -163,6 +166,9 @@ object EchoIcons {
     val Empty: ImageVector get() = Icons.Outlined.Inbox
     val Projects: ImageVector get() = Icons.Outlined.FolderOpen
     val Bell: ImageVector get() = Icons.Outlined.Notifications
+
+    /** A warning (Activity's unusual use: the only sign of what it is). */
+    val Warning: ImageVector get() = Icons.Outlined.WarningAmber
     val Stop: ImageVector get() = Icons.Outlined.Stop
     val Mic: ImageVector get() = Icons.Outlined.Mic
     val MicOff: ImageVector get() = Icons.Outlined.MicOff
@@ -171,7 +177,7 @@ object EchoIcons {
     val Translate: ImageVector get() = Icons.Outlined.Translate
     val Assist: ImageVector get() = Icons.Outlined.AutoAwesome
     val Upload: ImageVector get() = Icons.Outlined.FileUpload
-    val Missed: ImageVector get() = Icons.Outlined.PhoneMissed
+    val Missed: ImageVector get() = Icons.AutoMirrored.Outlined.PhoneMissed
 
     // Settings groups
     val Palette: ImageVector get() = Icons.Outlined.Palette
@@ -186,7 +192,13 @@ object EchoIcons {
     val Health: ImageVector get() = Icons.Outlined.HealthAndSafety
     val Devices: ImageVector get() = Icons.Outlined.Devices
     val Storage: ImageVector get() = Icons.Outlined.Storage
+
+    /** The server's own problem (Activity's server_problem, UX-08). */
+    val Server: ImageVector get() = Icons.Outlined.Dns
     val Plan: ImageVector get() = Icons.Outlined.WorkspacePremium
+
+    /** This month's minutes (the usage meter, v2.1 UX-16). */
+    val Usage: ImageVector get() = Icons.Outlined.DataUsage
     val Words: ImageVector get() = Icons.Outlined.Spellcheck
     val Key: ImageVector get() = Icons.Outlined.Key
     val Games: ImageVector get() = Icons.Outlined.SportsEsports
@@ -219,6 +231,9 @@ object EchoIcons {
 
     /** A recording made on the web (the source mark's device badge). */
     val DeviceWeb: ImageVector get() = Icons.Outlined.Language
+
+    /** A recording made on a phone (the source mark's device badge): the phone itself, not a handset. */
+    val DevicePhone: ImageVector get() = Icons.Outlined.Smartphone
 
     /** The Inbox smart folder: recordings in no project. */
     val Inbox: ImageVector get() = Icons.Outlined.Inbox

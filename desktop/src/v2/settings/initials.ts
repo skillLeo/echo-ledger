@@ -1,6 +1,9 @@
-/** "AS" for Ayesha Siddiqui; the email's first letter without a name. */
+import { personInitials } from "../../lib/personInitials";
+
+/**
+ * A person's initials by the one rule (lib/personInitials.ts): "AS" for Ayesha Siddiqui; without a name, the email's
+ * first letter; neither, none (the avatar shows the person icon).
+ */
 export function initials(name: string | null | undefined, email: string | null | undefined): string {
-  const words = (name ?? "").trim().split(/\s+/).filter(Boolean);
-  if (words.length > 0) return words.slice(0, 2).map((w) => [...w][0]!.toLocaleUpperCase()).join("");
-  return ([...(email ?? "").trim()][0] ?? "?").toLocaleUpperCase();
+  return personInitials(name) || personInitials(email);
 }

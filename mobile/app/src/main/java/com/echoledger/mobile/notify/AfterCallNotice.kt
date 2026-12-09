@@ -71,7 +71,7 @@ object AfterCallNotice {
     /** The after-call flag is [on] or off: its channel is made, or removed so it never shows in Android's settings. */
     fun followFlag(context: Context, on: Boolean) {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
-        if (on) ensureChannel(context) else manager.deleteNotificationChannel(CHANNEL)
+        if (on) ensureChannel(context) else Notifications.removeChannel(manager, CHANNEL)
     }
 
     /** Whether the notification can show: allowed on Android 13+, and neither the app's notifications nor this channel off. */

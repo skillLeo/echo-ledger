@@ -3,6 +3,7 @@ package com.echoledger.mobile.ui.v2.activity
 import android.content.res.Resources
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,13 +31,21 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.collapse
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.expand
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import com.echoledger.mobile.R
 import com.echoledger.mobile.calls.MissedFix
@@ -74,6 +83,33 @@ import com.echoledger.mobile.ui.v2.theme.screenLocale
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
 import java.time.LocalDate
 import kotlinx.coroutines.launch
+
+/**
+ * What a Retry all did (UX-08): the server's time for it (null when the other devices couldn't be asked), how many of
+ * this phone's uploads were sent again, and whether that was because the phone is offline.
+ */
+data class RetryAllOutcome(val requestedAt: String?, val here: Int, val offline: Boolean)
+
+/**
+ * What Retry all says it did: here and on the person's other devices; only here, offline (the connection failed) or with
+ * the server not answering as it should; and never "trying again on this phone" when nothing here was sent again.
+ */
+fun retryAllWords(res: Resources, outcome: RetryAllOutcome): String = res.getString(
+    when {
+        outcome.requestedAt == null && outcome.offline ->
+            if (outcome.here > 0) R.string.v2_act_retry_all_offline else R.string.v2_act_retry_all_offline_none
+
+        outcome.requestedAt == null ->
+            if (outcome.here > 0) R.string.v2_act_retry_all_unreached else R.string.v2_act_retry_all_unreached_none
+
+        outcome.here > 0 -> R.string.v2_act_retry_all_done
+
+        else -> R.string.v2_act_retry_all_asked
+    }
+)
+
+/** The only group (2.0.0-r): uploads that didn't finish. */
+const val UPLOADS_GROUP = "upload_failed"
 
 /** Where Activity's rows and buttons lead; the shell decides the screens. */
 class ActivityActions(
@@ -128,8 +164,12 @@ fun V2ActivityScreen(vm: MainViewModel, actions: ActivityActions, modifier: Modi
         clients = clients,
         onRename = { rec, title -> vm.setPendingTitle(rec.id, title) },
         onProject = { rec, clientId -> vm.setPendingClient(rec.id, clientId) },
+        failedSessions = pending.filter { it.state == "failed" }.mapNotNull { it.serverSessionId }.toSet(),
         // Classic's Retry: each upload that failed, sent again (retryPending only nudges the queued ones).
         onRetryUploads = { pending.filter { it.state == "failed" }.forEach { vm.retryUpload(it.id) } },
+        loadGroups = { vm.activityGroups() },
+        loadGroup = { vm.activityGroup(it) },
+        onRetryAll = { vm.retryAll() },
         onRestore = { vm.restoreSkipped(it) },
         onMissedRead = { vm.readMissed(it) },
         onMissedDismiss = { vm.dismissMissed(it) },
@@ -167,7 +207,15 @@ fun V2ActivityContent(
     /** A waiting call's title, typed before Keep (blank: the server names it). */
     onRename: (LocalRecording, String) -> Unit = { _, _ -> },
     /** A waiting call's project before Keep (null: no project). */
-    onProject: (LocalRecording, String?) -> Unit = { _, _ -> }
+    onProject: (LocalRecording, String?) -> Unit = { _, _ -> },
+    /** The server sessions of this phone's failed uploads (to tell which are in the server's group). */
+    failedSessions: Set<String> = emptySet(),
+    /** The server's groups (2.0.0-r); null when they can't be read (offline, an older server): no group line then. */
+    loadGroups: suspend () -> List<com.echoledger.mobile.data.ActivityGroupDto>? = { null },
+    /** A group's items, read when its line opens; null: those of the list read here. */
+    loadGroup: suspend (String) -> List<com.echoledger.mobile.data.ActivityItemDto>? = { null },
+    /** Retry all (UX-08): here and on the person's other devices; null: only this phone's Retry. */
+    onRetryAll: (suspend () -> RetryAllOutcome)? = null
 ) {
     val c = EchoV2.colors
     val res = LocalContext.current.resources
@@ -180,7 +228,22 @@ fun V2ActivityContent(
     var dismissed by remember { mutableStateOf(setOf<String>()) }
     val scope = rememberCoroutineScope()
     val list = rememberLazyListState()
+    val toasts = LocalEchoToasts.current
+    var groups by remember { mutableStateOf<List<com.echoledger.mobile.data.ActivityGroupDto>?>(null) }
+    var groupOpen by rememberSaveable { mutableStateOf(false) }
+    var groupItems by remember { mutableStateOf<List<com.echoledger.mobile.data.ActivityItemDto>?>(null) }
+    var retrying by remember { mutableStateOf(false) }
+    // Retry all emptied the group: its line (and the button that had focus) went, so focus goes to the section's heading.
+    val needsHeading = remember { FocusRequester() }
+    var focusHeading by remember { mutableStateOf(false) }
+    LaunchedEffect(focusHeading) {
+        if (focusHeading) {
+            runCatching { needsHeading.requestFocus() }
+            focusHeading = false
+        }
+    }
     LaunchedEffect(scrollToTop) { if (scrollToTop > 0) list.animateScrollToItem(0) }
+    LaunchedEffect(attempt) { groups = loadGroups() }
     LaunchedEffect(attempt) {
         val answer = load()
         failed = answer == null
@@ -221,9 +284,43 @@ fun V2ActivityContent(
         items?.firstOrNull { it.missedRecordingId != null && it.missedRecordingId == item.serverId && !it.read }?.let { markOne(it.id) }
     }
     val mine = missed.mapNotNull { it.serverId }.toSet()
+    // Uploads that didn't finish, as one line (UX-08) while the server has one unresolved: its items are inside it.
+    val uploads = groups?.firstOrNull { it.group == UPLOADS_GROUP && it.count > 0 }
+    fun inGroup(i: com.echoledger.mobile.data.ActivityItemDto) = uploads != null && i.group == UPLOADS_GROUP && !i.resolved
     val loaded = items.orEmpty().filterNot { it.id in dismissed || it.missedRecordingId in mine }
-    val problems = loaded.filter { !it.read && it.isProblem() }
-    val rest = loaded - problems.toSet()
+    val problems = loaded.filter { !it.read && it.isProblem() && !inGroup(it) }
+    val rest = loaded.filterNot { it in problems || inGroup(it) }
+    // This phone's failed uploads the server lists in the group are retried by its Retry all; the others keep their line.
+    val localOutside = if (uploads == null) failedUploads.size else failedUploads.size - failedSessions.count { it in uploads.sessionIds }
+    val shownInGroup = groupItems ?: loaded.filter(::inGroup)
+    fun retryAll() {
+        val action = onRetryAll ?: return
+        if (retrying) return
+        retrying = true
+        scope.launch {
+            val words = try {
+                val outcome = try {
+                    action()
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // Never a spinner left turning or a crash: said as other devices not reached.
+                    RetryAllOutcome(requestedAt = null, here = 0, offline = false)
+                }
+                groupItems = null
+                groups = loadGroups()
+                if (groups?.none { it.group == UPLOADS_GROUP && it.count > 0 } != false) {
+                    groupOpen = false
+                    focusHeading = true
+                }
+                retryAllWords(res, outcome)
+            } finally {
+                retrying = false
+            }
+            // The toast waits until it goes: the button is back first.
+            toasts.show(words)
+        }
+    }
     val local = missed.filterNot { it.dismissed }
     val localNeeds = local.filter { !it.read }
     val later: List<Any> = (rest + local.filter { it.read }).sortedByDescending { row ->
@@ -235,7 +332,7 @@ fun V2ActivityContent(
             }.getOrDefault(0L)
         }
     }
-    val needs = waiting.isNotEmpty() || failedUploads.isNotEmpty() || problems.isNotEmpty() || localNeeds.isNotEmpty() ||
+    val needs = waiting.isNotEmpty() || uploads != null || localOutside > 0 || problems.isNotEmpty() || localNeeds.isNotEmpty() ||
         untranscribed > 0 || failedTranscripts > 0
     Column(modifier.fillMaxSize().background(c.bgCanvas)) {
         EchoTopBar(stringResource(R.string.v2_act_title), onBack = actions.onBack) {
@@ -280,7 +377,9 @@ fun V2ActivityContent(
                     }
                 }
                 if (needs) {
-                    item(key = "h-needs") { EchoSectionHeader(stringResource(R.string.v2_act_needs)) }
+                    item(key = "h-needs") {
+                        EchoSectionHeader(stringResource(R.string.v2_act_needs), Modifier.focusRequester(needsHeading).focusable())
+                    }
                     if (waiting.size > 1) {
                         item(key = "waiting-all") {
                             Row(
@@ -297,14 +396,77 @@ fun V2ActivityContent(
                         }
                     }
                     items(waiting, key = { "w-" + it.id }) { rec -> WaitingCall(rec, res, onKeep, onDiscard, clients, onRename, onProject) }
-                    if (failedUploads.isNotEmpty()) {
-                        item(key = "uploads") {
-                            EchoSettingRow(
-                                if (failedUploads.size == 1) {
-                                    stringResource(R.string.v2_home_failed_upload_one)
-                                } else {
-                                    stringResource(R.string.v2_home_failed_uploads, failedUploads.size)
+                    if (uploads != null) {
+                        item(key = "upload-group") {
+                            val title = pluralStringResource(R.plurals.v2_act_group_uploads, uploads.count, uploads.count)
+                            val toggle = {
+                                if (!groupOpen && groupItems == null) scope.launch { groupItems = loadGroup(UPLOADS_GROUP) }
+                                groupOpen = !groupOpen
+                            }
+                            val state = stringResource(if (groupOpen) R.string.v2_expanded else R.string.v2_collapsed)
+                            // As the desktop's: the newest one's time, bold with the dot while any is unread. At the
+                            // largest text the time goes under the words, which are never cut.
+                            val at = uploads.at?.let { time(it, today, locale) }
+                            val large = com.echoledger.mobile.ui.v2.theme.largeText()
+                            UnreadListRow(
+                                title = title,
+                                meta = at.takeIf { large },
+                                titleEnd = at.takeUnless { large }.orEmpty(),
+                                leading = { EchoAvatar(icon = EchoIcons.Error) },
+                                unread = uploads.unread > 0,
+                                bold = uploads.unread > 0,
+                                titleLines = if (large) Int.MAX_VALUE else 2,
+                                modifier = Modifier.semantics {
+                                    stateDescription = state
+                                    if (groupOpen) {
+                                        collapse {
+                                            toggle()
+                                            true
+                                        }
+                                    } else {
+                                        expand {
+                                            toggle()
+                                            true
+                                        }
+                                    }
                                 },
+                                // It opens to show each one: the arrow says so (turned up while open).
+                                trailing = {
+                                    androidx.compose.material3.Icon(
+                                        EchoIcons.Expand,
+                                        contentDescription = null,
+                                        tint = c.textSecondary,
+                                        modifier = Modifier.rotate(if (groupOpen) 180f else 0f)
+                                    )
+                                },
+                                onClick = { toggle() }
+                            )
+                        }
+                        // Retry all uploads on its own line under it, at the end (as a waiting call's buttons): a long
+                        // label ("تمام اپ لوڈ دوبارہ کریں" at the largest text) never squeezes the line beside it.
+                        item(key = "upload-group-retry") {
+                            Row(
+                                Modifier.fillMaxWidth().padding(horizontal = EchoTokens.Layout.pagePaddingMobile),
+                                horizontalArrangement = Arrangement.End
+                            ) {
+                                EchoButton(
+                                    stringResource(if (uploads.count == 1) R.string.v2_act_retry else R.string.v2_act_retry_all),
+                                    { if (onRetryAll != null) retryAll() else onRetryUploads() },
+                                    kind = EchoButtonKind.Secondary,
+                                    loading = retrying,
+                                    loadingText = stringResource(R.string.v2_act_retrying)
+                                )
+                            }
+                        }
+                        if (groupOpen) {
+                            items(shownInGroup, key = { "g-" + it.id }) { row -> ActivityRow(row, today, locale) { open(row) } }
+                        }
+                    }
+                    if (localOutside > 0) {
+                        item(key = "uploads") {
+                            // The group's words (one verb for both lines on this screen); "safe on this phone" says whose.
+                            EchoSettingRow(
+                                pluralStringResource(R.plurals.v2_act_group_uploads, localOutside, localOutside),
                                 subtitle = stringResource(R.string.v2_home_failed_uploads_detail),
                                 icon = EchoIcons.Error,
                                 trailing = {
@@ -410,9 +572,10 @@ private fun ActivityRow(item: com.echoledger.mobile.data.ActivityItemDto, today:
     val res = LocalContext.current.resources
     UnreadListRow(
         title = ActivityWords.title(res, item, locale),
-        meta = item.body.ifBlank { null },
+        meta = ActivityWords.meta(res, item),
         titleEnd = time(item.at, today, locale),
-        leading = { EchoAvatar(icon = ActivityWords.icon(item)) },
+        // 2.0.0-aa: the person the item is about, for the kinds that show a face (ActivityPeople.KINDS).
+        leading = { ActivityPeople.shownPerson(item)?.let { ActorAvatar(it) } ?: EchoAvatar(icon = ActivityWords.icon(item)) },
         unread = !item.read,
         onClick = onClick
     )
@@ -420,18 +583,41 @@ private fun ActivityRow(item: com.echoledger.mobile.data.ActivityItemDto, today:
 
 /** An Activity row's icon and title, as classic has them, the title in the screen's language for the kinds it knows. */
 object ActivityWords {
-    /** Classic's icons: the missed call, a problem, a device, else the check of something done. */
+    /**
+     * The kind's icon: the check of a problem that is over (UX-08), the missed call, the server's own problem
+     * (server_problem) as a server, a problem, a warning (unusual use: the only sign of what it is, as the web's
+     * triangle), a device, the check of a transcript done, else the neutral bell (as the web and the desktop; never a
+     * check for something that isn't done).
+     */
     fun icon(item: com.echoledger.mobile.data.ActivityItemDto): androidx.compose.ui.graphics.vector.ImageVector {
         val kind = item.kind.orEmpty()
         return when {
+            item.resolved -> EchoIcons.Check
             kind == "missed_recording" -> EchoIcons.Missed
+            kind == SERVER_PROBLEM -> EchoIcons.Server
             item.isProblem() -> EchoIcons.Error
+            kind == "unusual_usage" -> EchoIcons.Warning
             kind.contains("device") -> EchoIcons.Devices
-            else -> EchoIcons.Check
+            kind == "transcript_ready" -> EchoIcons.Check
+            else -> EchoIcons.Bell
         }
     }
 
-    private fun known(kind: String): Int? = when {
+    /** The server lacks what uploads need (2.0.0-v, super admins only). */
+    const val SERVER_PROBLEM = "server_problem"
+
+    /** The row's line under the title: the server's body, then how often it happened ("3 times", 2.0.0-r). */
+    fun meta(res: Resources, item: com.echoledger.mobile.data.ActivityItemDto): String? = listOfNotNull(
+        item.body.ifBlank { null },
+        item.repeatCount.takeIf { it > 1 }?.let { res.getQuantityString(R.plurals.v2_act_times, it, it) }
+    ).joinToString(" · ").ifBlank { null }
+
+    private fun known(item: com.echoledger.mobile.data.ActivityItemDto): Int? = known(item.kind.orEmpty(), item.resolved)
+
+    private fun known(kind: String, resolved: Boolean): Int? = when {
+        kind == "upload_failed" && resolved -> R.string.v2_act_k_uploaded
+        kind == SERVER_PROBLEM && resolved -> R.string.v2_act_k_server_fixed
+        kind == SERVER_PROBLEM -> R.string.v2_act_k_server_problem
         kind == "upload_failed" -> R.string.v2_act_k_upload_failed
         kind == "transcript_ready" -> R.string.v2_act_k_transcript_ready
         kind == "transcript_failed" -> R.string.v2_act_k_transcript_failed
@@ -446,7 +632,7 @@ object ActivityWords {
     fun title(res: Resources, item: com.echoledger.mobile.data.ActivityItemDto, locale: java.util.Locale): String {
         val server = item.title.ifBlank { res.getString(R.string.v2_act_update) }
         if (locale.language == "en") return server
-        return known(item.kind.orEmpty())?.let(res::getString) ?: server
+        return known(item)?.let(res::getString) ?: server
     }
 }
 
@@ -462,12 +648,17 @@ private fun UnreadListRow(
     titleEnd: String,
     leading: @Composable () -> Unit,
     unread: Boolean,
-    onClick: (() -> Unit)?
+    onClick: (() -> Unit)?,
+    bold: Boolean = true,
+    modifier: Modifier = Modifier,
+    /** The title's lines at the phone's text size (two at the largest either way). */
+    titleLines: Int = 1,
+    trailing: (@Composable () -> Unit)? = null
 ) {
     val c = EchoV2.colors
     val type = EchoV2.type
     Row(
-        Modifier
+        modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = EchoTokens.Component.listRowHeightMobileTall)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
@@ -482,14 +673,14 @@ private fun UnreadListRow(
                 if (unread) UnreadDot()
                 Text(
                     title,
-                    style = type.content(title, type.bodyStrong),
+                    style = type.content(title, if (bold) type.bodyStrong else type.body),
                     color = c.textPrimary,
-                    maxLines = if (com.echoledger.mobile.ui.v2.theme.largeText()) 2 else 1,
+                    maxLines = if (com.echoledger.mobile.ui.v2.theme.largeText()) maxOf(2, titleLines) else titleLines,
                     overflow = TextOverflow.Ellipsis,
                     textAlign = com.echoledger.mobile.ui.v2.components.startAlign(),
                     modifier = Modifier.weight(1f)
                 )
-                Text(titleEnd, style = type.mono, color = c.textSecondary, maxLines = 1)
+                if (titleEnd.isNotEmpty()) Text(titleEnd, style = type.mono, color = c.textSecondary, maxLines = 1)
             }
             meta?.let {
                 Text(
@@ -503,6 +694,7 @@ private fun UnreadListRow(
                 )
             }
         }
+        trailing?.invoke()
     }
 }
 
@@ -731,10 +923,3 @@ private fun WaitingCall(
         }
     }
 }
-
-/**
- * The bell's badge: the server's unread problems ([serverUnread], from the last Activity answer), this phone's missed
- * recordings not looked at and the calls waiting for Keep or Discard (as classic's Activity tab).
- */
-fun activityBadge(serverUnread: Int, missed: List<MissedItem>, pending: List<LocalRecording>): Int =
-    serverUnread + ActivityBadge.local(missed) + pending.count { it.state == "pending_decision" }

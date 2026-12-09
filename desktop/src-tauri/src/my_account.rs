@@ -19,10 +19,12 @@ pub struct Action {
 }
 
 /// Every action the window may ask for; anything else is refused before a request is made.
-pub const ACTIONS: [Action; 18] = [
+pub const ACTIONS: [Action; 19] = [
     Action { name: "security", method: "GET", path: "account/security" },
     Action { name: "proof_code", method: "POST", path: "account/proof-code" },
     Action { name: "name", method: "PATCH", path: "account" },
+    // The interface language (BE-06): the same PATCH, its own name so the window's refusal words fit.
+    Action { name: "language", method: "PATCH", path: "account" },
     Action { name: "avatar_remove", method: "DELETE", path: "account/avatar" },
     Action { name: "email", method: "POST", path: "account/email" },
     Action { name: "email_confirm", method: "POST", path: "account/email/confirm" },
@@ -49,6 +51,19 @@ pub fn route(name: &str, id: Option<&str>) -> AppResult<(&'static str, String)> 
     }
     let id = id.filter(|id| safe_id(id)).ok_or_else(|| AppError::msg("That is no longer on the server."))?;
     Ok((action.method, action.path.replace("{id}", id)))
+}
+
+/// The fields each `PATCH account` action may send: the same route changes the name and the language, so each action
+/// carries only its own field. Other actions' bodies are as the window writes them.
+const PATCH_FIELDS: [(&str, &[&str]); 2] = [("name", &["name"]), ("language", &["language"])];
+
+/// Whether `body` holds only the fields `action` may send (an action not listed may send any).
+pub fn body_ok(action: &str, body: &serde_json::Value) -> bool {
+    let Some((_, fields)) = PATCH_FIELDS.iter().find(|(name, _)| *name == action) else { return true };
+    match body {
+        serde_json::Value::Object(map) => map.keys().all(|k| fields.contains(&k.as_str())),
+        _ => false,
+    }
 }
 
 /// An id the server gave (ULIDs, opaque browser ids): letters, digits, `-` and `_`, at most 128.
@@ -346,6 +361,29 @@ pub fn avatars_dir(dir: &std::path::Path) -> std::path::PathBuf {
     dir.join("avatars")
 }
 
+/// A kept picture, when the file holds one: a file cut short or damaged is no picture, and it is downloaded again.
+pub async fn read_kept_avatar(path: &std::path::Path) -> Option<Vec<u8>> {
+    let bytes = tokio::fs::read(path).await.ok()?;
+    crate::receipts::sniff(&bytes).is_some().then_some(bytes)
+}
+
+/// Keeps a picture: written to a file of its own first, then moved into place, so the many rows that ask for the same
+/// person's picture at once never read half of it, and two writers never mix theirs.
+pub async fn keep_avatar(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    if let Some(dir) = path.parent() {
+        tokio::fs::create_dir_all(dir).await?;
+    }
+    let tmp = path.with_extension(format!("{}-{}.tmp", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+    tokio::fs::write(&tmp, bytes).await?;
+    if let Err(e) = tokio::fs::rename(&tmp, path).await {
+        let _ = tokio::fs::remove_file(&tmp).await;
+        return Err(e);
+    }
+    Ok(())
+}
+
 /// Removes every kept picture (sign-out, another account signing in).
 pub fn clear_avatars(dir: &std::path::Path) {
     let _ = std::fs::remove_dir_all(avatars_dir(dir));
@@ -366,9 +404,40 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    #[tokio::test]
+    async fn a_kept_picture_is_moved_into_place_whole_and_a_damaged_one_is_no_picture() {
+        let data = tempfile::tempdir().unwrap();
+        let path = avatars_dir(data.path()).join("person.img");
+        // The smallest WebP the sniffer takes: RIFF, a size, WEBP.
+        let webp = b"RIFF\x0c\x00\x00\x00WEBPVP8 ".to_vec();
+        assert!(crate::receipts::sniff(&webp).is_some(), "the sample is a picture");
+        let writers: Vec<_> = (0..8).map(|_| {
+            let (path, webp) = (path.clone(), webp.clone());
+            tokio::spawn(async move { keep_avatar(&path, &webp).await })
+        }).collect();
+        for w in writers {
+            w.await.unwrap().unwrap();
+        }
+        assert_eq!(read_kept_avatar(&path).await, Some(webp));
+        let left: Vec<_> = std::fs::read_dir(avatars_dir(data.path())).unwrap().map(|e| e.unwrap().file_name()).collect();
+        assert_eq!(left, ["person.img"], "no file of a writer's left behind");
+        // Cut short or damaged: downloaded again.
+        std::fs::write(&path, b"RIF").unwrap();
+        assert_eq!(read_kept_avatar(&path).await, None);
+        assert_eq!(read_kept_avatar(&avatars_dir(data.path()).join("none.img")).await, None);
+    }
+
     #[test]
     fn only_the_listed_actions_reach_the_server_and_ids_stay_in_their_segment() {
         assert_eq!(route("name", None).unwrap(), ("PATCH", "account".to_string()));
+        assert_eq!(route("language", None).unwrap(), ("PATCH", "account".to_string()));
+        // The same PATCH: each action sends only its own field.
+        assert!(body_ok("language", &serde_json::json!({"language": "ur"})));
+        assert!(!body_ok("language", &serde_json::json!({"language": "ur", "name": "X"})));
+        assert!(!body_ok("name", &serde_json::json!({"language": "ur"})));
+        assert!(body_ok("name", &serde_json::json!({"name": "Ayesha"})));
+        assert!(!body_ok("language", &serde_json::Value::Null));
+        assert!(body_ok("password", &serde_json::json!({"current": "a", "new": "b"})));
         assert_eq!(route("two_factor_off", None).unwrap(), ("DELETE", "account/two-factor".to_string()));
         assert_eq!(route("device_sign_out", Some("01m7zddc7v12m6cg01k9mbxa2h")).unwrap(), ("DELETE", "account/devices/01m7zddc7v12m6cg01k9mbxa2h".to_string()));
         assert_eq!(route("passkey_rename", Some("abc_DEF-1")).unwrap().1, "account/passkeys/abc_DEF-1");

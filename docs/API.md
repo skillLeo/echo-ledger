@@ -3,18 +3,24 @@
 Server: `web/` (Laravel). Clients: `desktop/` (Tauri, all HTTP in Rust) and `mobile/` (Kotlin, OkHttp).
 If implementation and this file disagree, fix one of them in the same change — never leave drift.
 
-**Contract revision: 2.0.0-v (2026-11-25, accepted 2026-11-25 by EL-Lead)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only the lead changes this file, always with a bump.
-2.0.0-v (accepted 2026-11-25 by EL-Lead; W-INC-1125): a new Activity kind, `server_problem`, for super admins only, when the server's PHP lacks what uploads need, with the fix in its body; one item per problem, `resolved` when the server's check passes again. See "Activity centre". An addition only: an app that does not know the kind shows its title and body.
-2.0.0-u (accepted 2026-11-24 by EL-Lead; v2.1 BE-06 "The profile inside the apps"): the names of the 8 `avatar_color` colours follow the design tokens (DES-08): 2 is cyan and 3 is olive, not indigo and purple (the design bans purple, indigo and violet). Names only: the numbers 0 to 7, their order and every field stay as they are, so older apps keep working (they read and send the same indexes).
-2.0.0-t (accepted 2026-11-24 by EL-Lead; v2.1 UX-22 "Mark as unread"): `DELETE /api/sessions/{id}/opened` takes back the asking person's open of a recording, so it reads as unread again (`opened: false`, in Unread and its count) on every device. Idempotent, the person's own read state only, nothing else of the recording changes. Additions only: older apps never send it.
-2.0.0-s (accepted 2026-11-24 by EL-Lead): a sixth v2.1 interface flag, `v21_win_titlebar` (the desktop on Windows: the custom title row), the same as the other five; see "v2.1: flags, Activity, upload retries, the badge, states and the profile (since 2.0.0-r)". An addition only.
-2.0.0-r (accepted 2026-11-24 by EL-Lead; v2.1 Polish, see "v2.1: flags, Activity, upload retries, the badge, states and the profile (since 2.0.0-r)"): five interface flags (`v21_aftercall_notify`, `v21_aftercall_card`, `v21_panel_flyout`, `v21_zoom`, `v21_preview_pane`, each `off` for all but the admin's lists at first); one Activity item per recording and kind with `repeat_count`, `group` and `resolved`, and `GET /api/activity/groups`; the upload retry schedule in `GET /api/config` (`upload_retry`) and `POST /api/activity/retry-all`; `GET /api/badge`, the one Activity number; the glossary's states as `facets.state` and the facets' `states`; and the profile inside the apps (`language`, `avatar_color` on `GET` and `PATCH /api/account`). Additions only: nothing is renamed or removed.
-2.0.0-q (accepted 2026-11-24 by EL-Lead; the Library's kinds, see "The Library's kinds (since 2.0.0-q)"): every recording has exactly one kind, `call`, `meeting`, `voice_note` or `other`, worked out from its Source, so the Library's tabs always add up to All. Imported files and any Source that is not a call, a meeting or a voice note are `other`, and the tabs gain **Other**, shown only when its count is above 0. A library item's `facets` carries `kind`; `GET /api/library/facets` answers `kinds`, the count of each kind for the filters and the search, which add up to `total`. The console's address takes `kind=other`. The shared test file gives every recording its kind and every filter set its kinds. Only additions, nothing stored: older apps ignore `kind` and `kinds` and keep their four tabs.
+**Contract revision: 2.0.0-aa (2026-11-25; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+2.0.0-aa (proposed 2026-11-25, accepted when merged; UX-18, avatars in Activity): each item of `GET /api/activity` gains `actor`, the person the item is about, or `null`: `{"id", "name", "avatar_url", "avatar_version", "avatar_color"}`, the same person fields the API gives everywhere else (2.0.0-l, 2.0.0-r §6). It is set only on items about one person (a recording sent to you: its sender; a receipt asked for by staff: that staff member; unusual use: the person), and only in the recipient's own list. The picture's URL is the usual signed, versioned one, given only here where the person is shown. Additions only. **Clients** (Mac, Windows and Android ship together): the desktop and the phone show the actor's picture in the item's icon place, or their initials in `avatar_color` without one, cached by `id` and `avatar_version` like every avatar; with `actor` `null`, the kind's icon as today.
+2.0.0-z (accepted 2026-11-25; decision 20, the badge's waiting calls): a call still being recorded is not waiting. `PATCH /api/sessions/{id}` takes `ended_at` (and `duration_ms`) while the session is still `recording`: the call is over and the person's choice is pending. A call is **waiting** when its session is `recording` and has `ended_at`, or started more than 4 hours ago (older apps that never send it). That one rule is used by the `waiting` view, the badge, Needs you and `facets.state`; a `recording` session that is not waiting has the state `waiting_to_upload`. Additions only. (Built on 2.0.0-w, -x and -y, which land just before it.) **Clients** (Mac, Windows and Android ship together): when a call with an open session ends, both apps send `PATCH /api/sessions/{id}` with `ended_at` and `duration_ms` before they show the choice (the after-call card or notification). It goes through their retry queue; `409 not_recording` and `422` drop it. Both read the waiting rule the same way: the desktop's `facets.ts` and the phone's `LibraryFacets.kt` make a `recording` session `waiting` only with `ended_at` or more than 4 hours after `started_at`, and `waiting_to_upload` otherwise, checked against the shared `web/tests/Fixtures/library-facets.json` (recording 41 has `ended_at`).
+2.0.0-y (accepted 2026-11-25; bulk Mark as read / unread): `POST /api/sessions/opened` and `DELETE /api/sessions/opened` take up to 200 ids and do for each what `POST` and `DELETE /api/sessions/{id}/opened` do for one, in one call: `200 {"done": [...], "not_found": [...]}`, a recording the person cannot read listed back, never an error for the whole batch. Additions only. (Built on 2.0.0-w and -x, which land just before it.) **Clients** (Mac, Windows and Android ship together): Mark as read and Mark as unread on a selection send one `POST` or `DELETE /api/sessions/opened` per 200 ids instead of one request each. Both apps set `opened` on the rows from `done` and drop the ids in `not_found` from the selection without an error. The phone also gains Mark as read and Mark as unread for one recording (2.0.0-t's `DELETE /api/sessions/{id}/opened`), which it lacks (decision 25).
+2.0.0-x (accepted 2026-11-25; CC5, docs/PLAN_CALL_CHOICE.md and docs/PLAN_CALL_RULES.md §3, see "Choices that follow the account (since 2.0.0-x)"): the rest of the call choice's state is kept for the account too, behind the same `call_rules` flag: the two privacy switches (`hide_live_words`, `block_screenshots`), the first-time hint, the "Always do this?" streak and whether it was offered, and the contacts and Sources whose "Always …?" offer the person turned down. `preferences` in `GET /api/call-rules` and in `call_rules` of `GET /api/config`, `PATCH /api/call-rules/preferences`, and `POST` / `DELETE /api/call-rules/declined`. Additions only, no migration. **Clients** (Mac, Windows and Android ship together): behind the same flag, both apps read `preferences` from `call_rules` in `GET /api/config` instead of their own copies, apply `hide_live_words` and `block_screenshots` as their system allows, and send each change with `PATCH /api/call-rules/preferences`, one key at a time (the first-time hint, "Always do this?" offered, the streak). An "Always … for Ahmed?" offer turned down or ignored is `POST /api/call-rules/declined`, and undoing it is `DELETE`; neither app offers it again for anything in `declined` of `GET /api/call-rules`.
+2.0.0-w (accepted 2026-11-24; B5, docs/PLAN_CALL_RULES.md, see "Call rules (since 2.0.0-w)"): the person's call rules, kept on the server for every device of the account: the "After each call" default (`ask` | `always_transcribe` | `always_audio` | `dont_record`) and "When to ask", the short-call setting, and rules per contact, per contact group and per Source, with one order (contact, then group, then Source, then the default). New routes under `/api/call-rules`, `call_rules` in `GET /api/config`, and the interface flag `call_rules` (off for everyone but the admin's lists at first). Additions only: an app that does not know them keeps its own per-device setting. **Clients** (Mac, Windows and Android ship together): only while `ui_flags.call_rules` is true, both apps read `call_rules` from `GET /api/config` and decide each call by "Which rule wins"; their call rules screens read `GET /api/call-rules` and save with `PUT /api/call-rules/settings` and `POST`, `PATCH` and `DELETE /api/call-rules/{id}`. A `dont_record` for a Source or the default stops capture before it starts on both. For a contact, Android (Full) reads the number at ringing and captures nothing; the desktop and the Play build stop and delete as soon as the contact is known, and say exactly that (decision 25). Groups are Android (Full) only, asking for the contacts permission when a group rule is first used; the desktop offers none. With the flag off or the key absent, each app keeps its own per-device setting.
+2.0.0-v (accepted 2026-11-25; W-INC-1125): a new Activity kind, `server_problem`, for super admins only, when the server's PHP lacks what uploads need, with the fix in its body; one item per problem, `resolved` when the server's check passes again. See "Activity centre". An addition only: an app that does not know the kind shows its title and body.
+2.0.0-v, an addition (accepted 2026-11-25; no new letter): a seventh v2.1 interface flag, `v21_urdu` (the desktop: the app's words in the account's language, Urdu), the same as the other six (`off` or `everyone`, no `opt_in`); see "v2.1: flags, Activity, upload retries, the badge, states and the profile (since 2.0.0-r)". An app that does not know it ignores it; it is `false` on an older server. **Clients** (Mac, Windows and Android ship together): the desktop shows its words in Urdu while the flag is on and the account's `language` is Urdu; the phone follows the account's `language` without this flag (its v2 is already in Urdu).
+2.0.0-u (accepted 2026-11-24; v2.1 BE-06 "The profile inside the apps"): the names of the 8 `avatar_color` colours follow the design tokens (DES-08): 2 is cyan and 3 is olive, not indigo and purple (the design bans purple, indigo and violet). Names only: the numbers 0 to 7, their order and every field stay as they are, so older apps keep working (they read and send the same indexes).
+2.0.0-t (accepted 2026-11-24; v2.1 UX-22 "Mark as unread"): `DELETE /api/sessions/{id}/opened` takes back the asking person's open of a recording, so it reads as unread again (`opened: false`, in Unread and its count) on every device. Idempotent, the person's own read state only, nothing else of the recording changes. Additions only: older apps never send it.
+2.0.0-s (accepted 2026-11-24): a sixth v2.1 interface flag, `v21_win_titlebar` (the desktop on Windows: the custom title row), the same as the other five; see "v2.1: flags, Activity, upload retries, the badge, states and the profile (since 2.0.0-r)". An addition only.
+2.0.0-r (accepted 2026-11-24; v2.1 Polish, see "v2.1: flags, Activity, upload retries, the badge, states and the profile (since 2.0.0-r)"): five interface flags (`v21_aftercall_notify`, `v21_aftercall_card`, `v21_panel_flyout`, `v21_zoom`, `v21_preview_pane`, each `off` for all but the admin's lists at first); one Activity item per recording and kind with `repeat_count`, `group` and `resolved`, and `GET /api/activity/groups`; the upload retry schedule in `GET /api/config` (`upload_retry`) and `POST /api/activity/retry-all`; `GET /api/badge`, the one Activity number; the glossary's states as `facets.state` and the facets' `states`; and the profile inside the apps (`language`, `avatar_color` on `GET` and `PATCH /api/account`). Additions only: nothing is renamed or removed.
+2.0.0-q (accepted 2026-11-24; the Library's kinds, see "The Library's kinds (since 2.0.0-q)"): every recording has exactly one kind, `call`, `meeting`, `voice_note` or `other`, worked out from its Source, so the Library's tabs always add up to All. Imported files and any Source that is not a call, a meeting or a voice note are `other`, and the tabs gain **Other**, shown only when its count is above 0. A library item's `facets` carries `kind`; `GET /api/library/facets` answers `kinds`, the count of each kind for the filters and the search, which add up to `total`. The console's address takes `kind=other`. The shared test file gives every recording its kind and every filter set its kinds. Only additions, nothing stored: older apps ignore `kind` and `kinds` and keep their four tabs.
 2.0.0-p (proposed 2026-11-23, accepted when merged; the Library's filters and views, see "Library filters (since 2.0.0-p)" and "Saved views (since 2.0.0-p)"): one definition of every Library filter (Date, Source, Device, Project, Language, Status, Labels, Marked, Bookmarks, each with "is" and "is not", and the search) and of "Needs you", the same on the server, the desktop and the phone, with a shared test file of recordings and their counts (`web/tests/Fixtures/library-facets.json`). `GET /api/library` takes `filters` and `q` (the search: every word somewhere among the title, the transcript and the project path), and `view=needs_you` / `view=unread`; its answer carries `views_version`. Every library item carries `facets` (its Source, Status and Language) and `processing_since` (when its current upload or transcript attempt began, for Needs you's "stuck"). New `GET /api/library/facets` (the filter panel's counts, Needs you and the sidebar's counts) and saved views: `GET`/`POST /api/views`, `PATCH`/`DELETE /api/views/{id}`, `PUT /api/views/order`, at most 30 a person. New codes `views_limit`, `view_not_found`. Only additions: older apps ignore them.
 2.0.0-o (proposed 2026-11-22, accepted when merged; B12, see "Ask about a recording and across recordings (since 2.0.0-o)"): Ask beyond one project. `POST /api/sessions/{id}/ask` asks about one recording of the person's (its transcript and its notes) and `POST /api/ask` across all of their own recordings in the workspace, with the request, answer, citations, throttle, plan feature and AI budget of `POST /api/clients/{id}/ask`. New code `409 no_transcript` (nothing transcribed to ask about). Every Segment carries `language` (the line's language when the engine knew it: `ur`, `en`, `ar`…; `null` otherwise and on every line before 2.0.0-o), so the apps can skip a language's lines; `POST /api/sessions/{id}/transcripts` takes it too. Only additions: older apps ignore them.
 2.0.0-n (proposed 2026-11-21, accepted when merged; U19 "Roman Urdu by default"): `views.status` (a transcript's `views`, `GET /api/transcripts/{id}/views` and a library item's `transcript.views`) is `making` from the moment a finished transcript's default view is on its way, also before its job has started (`progress` is `{}` until the job counts the lines), so apps show "Converting to Roman Urdu…" at once; a `making` that moved no line for 20 minutes, and a view that never started within 20 minutes of the transcript (until 24 hours after it, `none` then), is `failed` (`error` "Converting took too long. Try again."), never busy for ever, and `POST` starts it again. A library item's `transcript.views` counts only views made (or failed) after the transcript's last edit. A library item's `transcript.preview` is in the default view once it is `ready`, and the new `transcript.preview_view` (`"roman"` | `"urdu"` | `"english"` | `"original"`) says which, so rows need not fetch the views. A recording that opens in Roman Urdu gets its automatic title in Roman Urdu, and an automatic title in Urdu letters is written again in Roman Urdu when the view is made. No other field changes.
 2.0.0-m (proposed 2026-11-21, accepted when merged): lists (B11, see "Lists (since 2.0.0-m)"). A person's lists are their labels with a name, a colour and a place in the apps' row, kept by the server so every device shows the same ones: `GET /api/lists`, `POST /api/lists` (an empty list), `PATCH` and `DELETE /api/lists/{key}` (rename or delete changes every recording of the person in one transaction) and `PUT /api/lists/order`. Labelling a recording makes its list when it is new (never for a label spelt All, Unread or Important, which stays a plain label). `GET /api/library/views` gives the labels in list order. A label's colour is its list's (`PUT /api/labels/color` and `label_colors` answer as before). New codes `name_reserved`, `list_exists`, `list_not_found`. Only additions: older apps ignore them.
-2.0.0-l (proposed 2026-11-21, accepted by the lead and EL-UX 2026-11-21, served when merged, after 2.0.0-m): the person's account and security from the apps — name, profile picture (`avatar_url` and `avatar_version` beside every person shown), email change, password, sign-in methods, browsers and devices of every workspace, two-step setup, phone passkeys, Keep my account through sign-in (`403 deletion_scheduled`, then `"keep": true`), `error_codes` beside `errors`. Additions only, except that an app sign-in during a deletion's grace now answers `deletion_scheduled` instead of `not_allowed`. See "Account and security from the apps (since 2.0.0-l)".
+2.0.0-l (proposed 2026-11-21, accepted 2026-11-21, served when merged, after 2.0.0-m): the person's account and security from the apps — name, profile picture (`avatar_url` and `avatar_version` beside every person shown), email change, password, sign-in methods, browsers and devices of every workspace, two-step setup, phone passkeys, Keep my account through sign-in (`403 deletion_scheduled`, then `"keep": true`), `error_codes` beside `errors`. Additions only, except that an app sign-in during a deletion's grace now answers `deletion_scheduled` instead of `not_allowed`. See "Account and security from the apps (since 2.0.0-l)".
 2.0.0-k (proposed 2026-11-21, accepted when merged): a call's title comes from the person called (see "Title from the person"): a person's own title (any rename wins), then "Call with <name>" or the number, then the automatic title. `title` is that title; the new `title_source` (`own` | `person` | `auto` | `app`) says which, and `title_auto` stays `true` only for `auto`. Outside the account (share links, exports, WhatsApp, the audit log) the title never names the person called.
 2.0.0-j (accepted 2026-11-21): "Audio only and Transcribe later" (1.8.0-e) is served: the three endpoints, `audio_only`, `transcribe_estimate` and projects' `transcribe_calls`. Clarified where the server had to decide: minutes are plan minutes (0 on the person's own key or an on-device engine); the estimate lists only the person's audio-only recordings among the ids (what bulk would start); bulk on Free without an own key is `403 needs_transcription_key` and nothing starts; the open create takes `transcribe` too.
 2.0.0-i (accepted 2026-11-21): the parity plan's row indicators (docs/PLAN_V2_PARITY.md section 3). Library items carry
@@ -700,7 +706,7 @@ No sign-in, throttled (60/min/IP). The apps open these pages in the browser.
   index the landing and downloads pages (off until the public launch).
 
 ### `GET /api/config` — `config:read`
-Since 2.0.0-r the answer also carries `upload_retry`, and `ui_flags` the `v21_*` flags (six since 2.0.0-s): see "v2.1: flags, Activity,
+Since 2.0.0-r the answer also carries `upload_retry`, and `ui_flags` the `v21_*` flags (six since 2.0.0-s, seven since 2.0.0-v's `v21_urdu`): see "v2.1: flags, Activity,
 upload retries, the badge, states and the profile (since 2.0.0-r)".
 ```json
 {"api_version": "1.1",
@@ -927,6 +933,7 @@ live-caption token. With captions off nothing reaches the server until the user 
 |---|---|---|
 | Recording starts with captions on | `POST /api/sessions` without `artifacts` (open session) | `recording` |
 | Captions run | `POST /api/stt/token` with `session_id`; `POST /api/usage` per streaming period | `recording` |
+| The call ends (since 2.0.0-z) | `PATCH /api/sessions/{id}` with `ended_at` (and `duration_ms`): from then on the call is waiting for the person's choice | `recording` |
 | User keeps the recording | `POST /api/sessions/{id}/finish` with the artifacts → upload slots | `uploading` |
 | User keeps a recording made with captions off, a voice note, an import, or any v1 client | `POST /api/sessions` with `artifacts` (one-shot) | `uploading` |
 | Upload, assembly, final transcript | chunks → `complete` → poll `GET /api/recordings/{id}` | `uploading` → `processing` → `completed` / `failed` |
@@ -1128,7 +1135,8 @@ recording itself.
 
 Smart views (`view` on `GET /api/library`): `today` and `this_week` (calendar day or Monday-based week of `started_at`
 in `tz`, an IANA zone, default the console's display zone), `waiting` (still `recording`: the phone or computer has
-not decided Keep or Discard), `bookmarked`, `failed` (session `failed` or an upload that failed) and `pinned`.
+not decided Keep or Discard; since 2.0.0-z only once the call is over: `ended_at` set by `PATCH /api/sessions/{id}`,
+or started more than 4 hours ago), `bookmarked`, `failed` (session `failed` or an upload that failed) and `pinned`.
 Since 2.0.0-p also `needs_you` ("Needs you" as "Library filters" defines it, waiting calls included) and `unread` (the
 asking person has not opened it: `opened` false). `GET /api/library/views` is unchanged; the counts of these two are in
 `GET /api/library/facets` (`library`).
@@ -1276,8 +1284,9 @@ one transcript or screen moment).
 (those are only in Needs you); never a teammate's or another workspace's (Shared with me is its own list).
 
 **"Needs you"**, one recording at most once, the first that holds:
-1. `waiting`: a call waiting for Keep or Discard (session `recording`; on the phone and the desktop also the after-call
-   card still open, and "Choose again").
+1. `waiting`: a call waiting for Keep or Discard (session `recording`, and since 2.0.0-z the call over: `ended_at` set, or
+   started more than 4 hours ago; on the phone and the desktop also the after-call card still open, and "Choose again").
+   A call still being recorded is not in Needs you.
 2. `failed`: Status `failed` (an upload or a transcript that failed, or the recording failed).
 3. `stuck`: Status `processing` for more than 24 hours since the current attempt began: `processing_since` (the start
    of the current upload or transcript attempt, so a retry starts the clock again); only when none is stored, since
@@ -1422,6 +1431,17 @@ Body, every field optional: `title` (≤ 200; empty clears it), `client_id` (a c
 client), `pinned` (boolean), `keep` (boolean, since B17: never deleted by retention), `important` (boolean, since 2.0.0-i) and `labels` (the complete list: trimmed, single spaces, ≤ 40 characters, duplicates
 ignoring capitals and blanks dropped, at most 20 → else `422 too_many_labels`). Returns `200 {"data": <library item>}`.
 `404 session_not_found`; another owner's client is `404 client_not_found`.
+**The call is over (since 2.0.0-z):** while the session is still `recording` (an open session, `POST /api/sessions`
+without `artifacts`), `ended_at` (ISO 8601, not before `started_at` and at most 5 minutes after the server's now) and
+`duration_ms` (optional, whole milliseconds, 0 to 86 400 000) say the call has ended and the person's choice is
+pending; nothing is uploaded and the status stays `recording`. From then on the call is waiting (the `waiting` view,
+the badge, Needs you). The device that opened the session sends it when the call ends, before it shows the choice (the
+after-call card or notification). A failed request is retried by the device's queue. It is idempotent: an `ended_at`
+already stored is never moved by a later one, and `duration_ms` is kept the first time. A session that is no longer
+`recording` (finished, or deleted) answers `409 not_recording`, and nothing changes: the device drops the request, as
+the finish or the delete already said more. An `ended_at` that is not an instant, is before the start or is more than
+5 minutes ahead is `422 validation_failed` (`error_codes.ended_at`: `invalid`), and so is a `duration_ms` out of
+range; nothing changes. A teammate's session is `404 session_not_found`, like any other id that is not the person's.
 
 ### `POST /api/sessions/bulk` — `sessions:write` (since v1.1)
 `{"ids": ["01JB…"], "action": "move|label|unlabel|pin|unpin|keep|unkeep|important|unimportant|delete", "client_id": "01JB…" | null, "label": "Invoice"}`
@@ -1773,6 +1793,26 @@ library). From then on library items carry `"opened": false` for them, the recor
 and counted in `library.unread`, until it is opened again. The same recordings as `POST …/opened`: one the person
 cannot see (another workspace's, or another person's they were not given) → `404`.
 
+### `POST /api/sessions/opened` — `library:read` (since 2.0.0-y)
+Mark as read for many recordings in one call (the apps' selection: Mark as read): `{"ids": ["01JB…", …]}`, 1 to 200
+ids → `200 {"done": ["01JB…", …], "not_found": ["01JC…"]}`. For each id it does what `POST /api/sessions/{id}/opened`
+does for one, with the same rules:
+- `done` lists the recordings the asking person can read, whose open is now theirs (opening again only moves the time).
+- `not_found` lists every other id, as it was sent: another workspace's, another person's they were not given, one in
+  the bin, or none at all. Those are never an error for the whole batch, and nothing is said about why.
+- An id sent twice counts once, in the order of its first place.
+- It never changes a recording (no `updated_at`, no reorder, no re-sync of the library) and never anyone else's opens.
+- More than 200 ids, or an id that is not a string, is `422 validation_failed` with `errors` and `error_codes`
+  (`too_long` with `max: 200` on `ids`), and nothing is marked.
+
+### `DELETE /api/sessions/opened` — `library:read` (since 2.0.0-y)
+Mark as unread for many recordings in one call: `{"ids": [...]}`, 1 to 200 → `200 {"done": [...], "not_found":
+[...]}`. For each id it does what `DELETE /api/sessions/{id}/opened` does: it takes back only the asking person's own
+open. A recording they had not opened, or already marked unread, is in `done` too (idempotent). From then on those
+recordings carry `"opened": false` for them, are in Unread and are counted in `library.unread` (`GET
+/api/library/facets`). The same `not_found`, the same 200 at most, the same `422` as `POST`. It never moves a recording
+to the bin: that is `DELETE /api/sessions/{id}`.
+
 ### `GET /api/sessions/{id}/shares` — `library:read` (since v1.1)
 `200 {"data": [ShareLink]}`, newest first. The URL is not shown again.
 
@@ -1889,7 +1929,8 @@ after-call card: Transcribe · Save audio · Delete; no answer within 12 s = Sav
 - App rules, the same on every app (not server data): the "After a call" setting is `ask` (default) |
   `always_transcribe` | `always_audio`; v1.5's "Keep automatically" and "Ask me" both migrate to `ask` (the new rule
   is permission first), and a person who wants the old behaviour picks Always transcribe. "Always transcribe calls with
-  this contact" is kept on the phone only and never sent.
+  this contact" is kept on the phone only and never sent. Since 2.0.0-w, when the `call_rules` flag is on for the
+  person, both live on the server instead, for every device: see "Call rules (since 2.0.0-w)".
 
 ### `GET /api/transcripts/{id}/views` — `library:read` (since v1.2)
 "Show as": reading views of a finished transcript, made with the Claude API (text only, no audio) and kept with
@@ -2193,8 +2234,8 @@ show initials), `"has_password": true`, `"pending_email": "new@example.com" | nu
   - Shared with me `from`;
   - a sent item's `to[]`;
   - `GET /api/account` itself (the person's own).
-  `GET /api/account` `workspaces`, activity items and audit entries name no other person today, so they carry none; a
-  person added there later gets the two fields with it. A URL is only given where the person is already shown, and
+  `GET /api/account` `workspaces` and audit entries name no other person today, so they carry none; a person added
+  there later gets the two fields with it. Since 2.0.0-aa an activity item about a person carries them in `actor`. A URL is only given where the person is already shown, and
   erasing the account deletes the picture.
 
 #### 4. Email change
@@ -2401,7 +2442,7 @@ docs/PLAN_V2_1_POLISH.md, BE-02 to BE-06, and its five feature flags. Additions 
 and an app that does not know a new field ignores it.
 
 ### 1. The v2.1 interface flags
-`ui_flags` (`GET /api/config`, `GET /api/account/ui`) gains five flags, and since 2.0.0-s a sixth, each `false` on an
+`ui_flags` (`GET /api/config`, `GET /api/account/ui`) gains five flags, since 2.0.0-s a sixth and since 2.0.0-v a seventh, each `false` on an
 older server:
 
 | Flag | What it turns on |
@@ -2412,10 +2453,11 @@ older server:
 | `v21_zoom` | desktop and web: zoom in Settings › Appearance |
 | `v21_preview_pane` | desktop and web: the Library's preview pane |
 | `v21_win_titlebar` (since 2.0.0-s) | desktop on Windows: the custom title row |
+| `v21_urdu` (since 2.0.0-v, an addition) | desktop: the app's words in the account's language, Urdu (`language` of `GET /api/account`) |
 
 They work like `live_assist`: the admin sets each to `off` (only the admin's lists: people, workspaces, a share of
 accounts) or `everyone`. There is no `opt_in`, and the person's design choice (`design`, `ui_classic`) does not change
-them; an app applies a v21 flag only on the screens of the design it is showing. All six start `off` with empty
+them; an app applies a v21 flag only on the screens of the design it is showing. All seven start `off` with empty
 lists, so they answer `false` for everyone until the admin adds someone to a list.
 
 ### 2. Activity: one item per recording and event (BE-02)
@@ -2457,7 +2499,7 @@ lists, so they answer `false` for everyone until the admin adds someone to a lis
 `GET /api/badge` — `library:read`: `200 {"count": 4, "label": "4", "tone": "accent"}`. It is the one number on the
 Activity icon in every app and in the web console.
 - `count`: unread Activity items that need action, plus calls waiting for the person's choice after a call (Transcribe,
-  Save audio only or Delete). Items that need action are
+  Save audio only or Delete; since 2.0.0-z only once the call is over, never during it). Items that need action are
   a failed transcript or upload, the monthly limit reached, a missed recording, and an answer to an upgrade request. A
   merged item counts once, and a resolved one never counts.
 - `label`: `null` at 0, the number up to 99, then `"99+"`.
@@ -2475,19 +2517,21 @@ Each recording has one state, from its one Status (`facets.status`, "Library fil
 | `transcribing` | Transcribing… | a small spinner and the text |
 | `waiting_to_upload` | Waiting to upload | grey text |
 | `failed` | Failed · Retry | red text and a retry icon (the only red on rows) |
-| `waiting` | Waiting | a call waiting for the person's choice after a call (Transcribe, Save audio only or Delete), in Needs you only |
+| `waiting` | Waiting | a call waiting for the person's choice after a call (Transcribe, Save audio only or Delete), in Needs you only. Since 2.0.0-z only once the call is over (see `PATCH /api/sessions/{id}`); a call still being recorded is `waiting_to_upload` and is not in Needs you |
 
 - Every library item's `facets` gains `state`. `transcribed` comes from Status `transcribed`, `audio_only` from
-  `not_transcribed`, and `failed` from `failed`. Status `processing` gives `waiting` while the session is `recording`,
-  `waiting_to_upload` while it is `uploading`, and `transcribing` otherwise.
+  `not_transcribed`, and `failed` from `failed`. Status `processing` gives `waiting` while the session is `recording` and
+  the call is waiting (since 2.0.0-z: over, or started more than 4 hours ago), `waiting_to_upload` while it is
+  `uploading` or a call still being recorded, and `transcribing` otherwise.
 - `GET /api/library/facets` gains `states`, counted like `kinds`: of the recordings the filters and the search keep,
   how many are in each state. All six keys are always there, and they add up to `total` (a call still waiting is not
   in `total`, so `waiting` is 0 there).
 - "Not transcribed" is not a name any more: the view is **Audio only**. It is Status `not_transcribed`, so its count is
   `library.not_transcribed`. `library.audio_only` and `status=audio_only` keep their 2.0.0-j meaning (recordings saved
   as audio only by choice), which is a part of it. Failed recordings are in **Needs you**.
-- `waiting_to_upload` covers only what reached the server as a session still `uploading`. A recording that has not
-  reached the server at all is the app's own, and the app shows it with the same name.
+- `waiting_to_upload` covers only what reached the server as a session still `uploading`, or (since 2.0.0-z) a call
+  still being recorded (`recording`, not waiting yet). A recording that has not reached the server at all is the app's
+  own, and the app shows it with the same name.
 - The Status filter keeps its four values: no state is a filter value, so saved views stay readable by older apps.
   `processing` is shown as "In progress", and the apps show its parts from `states`, for example "2 transcribing ·
   1 waiting to upload". The parts are `transcribing` and `waiting_to_upload`, and they are given while the Status
@@ -2510,6 +2554,164 @@ Each recording has one state, from its one Status (`facets.status`, "Library fil
 - The profile picture is unchanged: `POST` and `DELETE /api/account/avatar` (2.0.0-l). The website is only for billing.
 
 ---
+
+## Call rules (since 2.0.0-w)
+
+docs/PLAN_CALL_RULES.md and docs/PLAN_CALL_CHOICE.md: which calls are recorded, transcribed or kept as audio only,
+decided by the person's rules so that most calls need no question. The server keeps the rules for the person's whole
+account (every device, every workspace) and checks them. The apps apply them (decision 25):
+- A `dont_record` for a Source, a contact group or the default is decided on the device before capture starts, so
+  nothing is written for that call.
+- A `dont_record` for a contact: Android (the Full build) reads the number while the phone rings, so nothing is
+  captured either. The desktop and the Play build know the contact only once the call is under way (a name from the
+  call's window, the call log after the call), so they stop capture and delete what was written as soon as the
+  contact is known, and nothing is uploaded. The apps and the console describe such a rule in exactly those words,
+  never as "nothing is recorded".
+
+**Behind the interface flag `call_rules`.** It is like the v2.1 flags: `off` for everyone but the admin's lists at
+first, no `opt_in`. While it is `false` for the person, `ui_flags.call_rules` is `false`, `GET /api/config` has no
+`call_rules`, every `/api/call-rules` route answers `404 not_found` as a route that is not there, and the apps keep
+their per-device "After each call" setting as before. An app that does not know the flag never sees any of it.
+
+### The choices
+The same four words everywhere (the card, the pill menu, Settings, the console, the website):
+
+| Value | Words | What happens to the call |
+|---|---|---|
+| `ask` | Ask me | Recorded; the after-call card asks (Transcribe, Delete; doing nothing saves audio only) |
+| `always_transcribe` | Transcribe every call | Recorded and transcribed, no question (the upload sends `"transcribe": true`) |
+| `always_audio` | Save audio only | Recorded, kept as audio, no question (`"transcribe": false`); it can be transcribed later |
+| `dont_record` | Don't record | Never recorded: capture does not start for that call |
+
+Transcribing still follows the plan: on Free without an own key, and when the month's minutes cannot cover it, the
+recording is kept as audio only and the usual `needs_transcription_key` or `budget_exceeded` answers apply. A rule
+never spends minutes the plan does not have.
+
+### Which rule wins
+Rules, the default's `dont_record` and short calls apply only to calls an app records automatically. A recording the
+person starts by hand (decision 28: the Record button, a widget, the menu bar) is their own act: it ends with the
+Ask me card, and nothing skips or deletes it.
+
+For a call, an app takes the first of these that has a rule, and uses its action:
+1. **The contact**: a rule for the other person's number (or, without a number, their name).
+2. **The contact's group**: `favourites`, then `saved_contacts`, then `unknown_numbers` (a number not in the phone's
+   contacts). Only Android (the Full build) knows these: it looks the number up in the contacts and their favourites,
+   and asks for the contacts permission only once a group rule exists. The desktop offers no group rules, and an app
+   that cannot look the number up skips this step.
+3. **The Source**: a rule for the app the call is in (`whatsapp`, `zoom`, `google_meet`, `microsoft_teams`, …: any
+   `source_app` value).
+4. **The default**: the person's `after_call`.
+
+A rule whose action is `ask` means "follow the default" for that step's contact, group or Source and stops the
+search there: the person called is asked about as the default says, even if a later step has a rule, **except that a
+`dont_record` at a later step (the group, the Source, or the default itself) still applies**: privacy first. "Ask me"
+for Ahmed and "Don't record" for Zoom: a Zoom call with Ahmed is not recorded. A rule with any other action at an
+earlier step wins as before: "Transcribe every call" for Ahmed records him even on Zoom.
+After the call, a project with "Always transcribe calls in this project" (`transcribe_calls: "always"`) still turns
+an `ask` or `always_audio` result into a transcript when the call is filed into it, as before; it never undoes a
+`dont_record`, since there is no recording.
+**Short calls**: with `short_calls: "dont_keep"` (the default), a call shorter than `short_call_seconds` (30) and a
+missed call are not kept, whatever the rules say: the app deletes the audio when the call ends, and nothing is
+uploaded. With `"keep"` they follow the rules like any call.
+
+### `GET /api/config`
+Gains, only while the flag is on:
+```json
+"call_rules": {"after_call": "ask", "ask_when": "after_call", "short_calls": "dont_keep", "short_call_seconds": 30,
+               "version": 12}
+```
+`after_call` is `null` when the person never chose on any device (see the first sync below). `version` goes up by one
+with every change to the settings or the rules: an app that holds an older `version` reads `GET /api/call-rules`.
+
+### `GET /api/call-rules` — `config:read`
+```json
+{"after_call": "always_audio", "ask_when": "after_call", "short_calls": "dont_keep", "short_call_seconds": 30,
+ "version": 12, "updated_at": "…",
+ "rules": [{"id": "01JC…", "kind": "contact", "number": "+923001234567", "name": "Ahmed Khan", "action": "always_transcribe",
+            "created_at": "…", "updated_at": "…"},
+           {"id": "01JC…", "kind": "group", "group": "favourites", "action": "dont_record", …},
+           {"id": "01JC…", "kind": "source", "source_app": "zoom", "action": "always_transcribe", …}]}
+```
+Rules come in the order above (contact, group, Source), then by name. The person's own only.
+
+### `PUT /api/call-rules/settings` — `sessions:write`
+`{"after_call": "always_audio", "ask_when": "at_start", "short_calls": "keep"}`, any of them → `200` with the whole
+answer of `GET /api/call-rules`. `ask_when` is `after_call` (default) or `at_start` (a short banner when the call
+connects; see PLAN_CALL_CHOICE). `after_call` cannot be set back to `null`.
+**First sync:** when the flag turns on, an app reads `GET /api/call-rules`. If `after_call` is `null`, it sends its own
+device's choice once with this route, and the account takes it. If it is set, the app takes the account's choice and
+drops its own. After that, a change on any device is a `PUT`, and the last one wins.
+
+### `POST /api/call-rules` — `sessions:write`
+One rule: `{"kind": "contact", "number": "+92 300 1234567", "name": "Ahmed Khan", "action": "always_audio"}`,
+`{"kind": "group", "group": "unknown_numbers", "action": "ask"}` or `{"kind": "source", "source_app": "zoom",
+"action": "always_transcribe"}` → `201` with the rule. There is one rule per contact, group or Source: a second one
+for the same replaces its action (and name) and answers `200`.
+- `number` is stored as the phone sends it, normalised: a leading `00` becomes `+`, a trunk `(0)` right after the
+  country code is dropped ("+44 (0)20 7946 0958" is `+442079460958`), then spaces, dashes, dots and brackets are
+  removed. Matching takes the exact number first; else the one rule with the same last 10 digits when one side has no
+  country code. When two or more rules share those 10 digits (the same local number in two countries), none of them
+  matches and the call goes on to the next step. A contact without a number (a desktop call known by name only) is matched by `name`, ignoring case and extra spaces.
+  A contact rule needs `number` or `name`.
+- `name` is for showing only ("For Ahmed Khan: Transcribe every call"), 1 to 120 characters.
+- `group` is `favourites` | `saved_contacts` | `unknown_numbers`. `source_app` is any Source but `voice_note` and
+  `other`.
+- At most 500 rules a person: the 501st is `409 too_many_rules`. Errors are `422 validation_failed` with `errors` and
+  `error_codes` (as in "Account and security from the apps").
+
+### `PATCH /api/call-rules/{id}` — `sessions:write`
+`{"action": "dont_record"}` and/or `{"name": "…"}` → `200` with the rule. Another person's rule, or one that is gone,
+is `404 rule_not_found`.
+
+### `DELETE /api/call-rules/{id}` — `sessions:write`
+Removes one rule → `204`; the next call follows the next step of the order. `404 rule_not_found` as above.
+
+### Notes
+- Rules are the person's, not a workspace's: the same on every device of the account, whichever workspace the device
+  is in. A teammate never sees them, and an admin sees only counts.
+- Numbers and names in rules are never written to logs. Erasing the account erases its rules, and "Export my data"
+  includes them.
+- Limits: 60 changes a minute per person.
+
+### Choices that follow the account (since 2.0.0-x)
+CC5 (docs/PLAN_CALL_CHOICE.md): the rest of what the after-call card and Settings › Privacy & data remember, kept for
+the account like the rules, so a hint seen or an offer turned down on the phone is not shown again on the Mac. Behind
+the same `call_rules` flag; while it is off, each app keeps these on the device as before.
+
+`GET /api/call-rules` gains, and `call_rules` in `GET /api/config` gains the same object:
+```json
+"preferences": {"hide_live_words": true, "block_screenshots": false, "hint_seen": false,
+                "always_offered": false, "streak": {"choice": "always_audio", "count": 2}}
+```
+
+| Key | Default | What it is |
+|---|---|---|
+| `hide_live_words` | `true` | "Hide EchoLedger's live words from screenshots and screen shares" (captions, Live Assist, Live Translate). Each app hides them in the way its system allows. |
+| `block_screenshots` | `false` | "Block screenshots of EchoLedger" (the app's screens). |
+| `hint_seen` | `false` | The card's first-time line "You can change this in Settings › After each call" has been shown. |
+| `always_offered` | `false` | The card has offered "Always do this?" once; it never offers it again. |
+| `streak` | `null` | The last choice made on the card (`always_transcribe`, `always_audio` or `delete`) and how many times in a row (1 to 99). |
+
+`GET /api/call-rules` also gains `"declined": [{"kind": "contact", "number": "+923001234567", "name": "Ahmed Khan"},
+{"kind": "source", "source_app": "zoom"}]`: the contacts and Sources whose "Always … for Ahmed?" offer (PLAN_CALL_RULES
+§3) the person turned down or ignored, newest first. Apps never offer it again for those. It is not in `/api/config`.
+
+### `PATCH /api/call-rules/preferences` — `sessions:write`
+Any of the keys above, each on its own: `{"hint_seen": true}`, `{"streak": {"choice": "always_audio", "count": 3}}`,
+`{"streak": null}` → `200` with the whole answer of `GET /api/call-rules`. Keys not sent keep their value, so two
+devices that change different keys never undo each other; for one key, the last change wins. `version` goes up by
+one. A key or a value that is not one of the above is `422 validation_failed` with `error_codes`.
+
+### `POST /api/call-rules/declined` — `sessions:write`
+One contact or Source, the same fields as a rule without `action`: `{"kind": "contact", "number": "+92 300 1234567",
+"name": "Ahmed Khan"}` or `{"kind": "source", "source_app": "zoom"}` → `201`, or `200` when it is already there (a
+number with or without its country code, and a name, match as in a rule). At most 500; past that the oldest goes.
+Making a rule for that contact or Source does not remove it.
+
+### `DELETE /api/call-rules/declined` — `sessions:write`
+Forgets every turned-down offer ("Show these offers again" in Settings) → `204`.
+
+Numbers and names in `declined` are kept, logged and erased like those in rules. Limits: as for rules.
 
 ## Activity centre (since v1.1)
 
@@ -2534,9 +2736,16 @@ carries `retry_requested_at`: see "v2.1: flags, Activity, upload retries, the ba
 `limit` 1-100 (default 30), newest first:
 ```json
 {"data": [{"id": "9b1c…", "kind": "transcript_ready", "title": "Transcript ready", "body": "Zoom call",
-           "session_id": "01JB…", "read": false, "at": "…"}],
+           "session_id": "01JB…", "read": false, "at": "…", "actor": null},
+          {"id": "4f0a…", "kind": "shared_with_you", "title": "Ana sent you Call with Omar", "body": "for tomorrow",
+           "session_id": "01JC…", "read": false, "at": "…",
+           "actor": {"id": 12, "name": "Ana", "avatar_url": "https://…", "avatar_version": 1763700000, "avatar_color": 3}}],
  "unread_count": 3}
 ```
+Since 2.0.0-aa every item carries `actor`: the person it is about, or `null`. The server takes the person the item
+was written about. For a recording sent to you before then, it takes the sender, as your Shared with me keeps them,
+and never anyone else the recording went to. Someone who is no longer on the server gives `null`. The apps show the
+picture, or the initials in `avatar_color`, where the item's icon is.
 
 ### `POST /api/activity/read` — `library:read` (since v1.1)
 `{"ids": ["9b1c…"]}` marks those as read; without `ids`, everything. `200 {"unread_count": 0}`.

@@ -122,6 +122,57 @@ describe("selection mode", () => {
     expect(row("Voice note")).toHaveAttribute("aria-pressed", "true");
   });
 
+  it("↓ and ↑ on a row move between rows as J and K do (FIX-06), and stop at the ends; off a row they are left alone", async () => {
+    await show();
+    act(() => rows()[0].focus());
+    fireEvent.keyDown(rows()[0], { key: "ArrowDown" });
+    expect(row("Voice note")).toHaveFocus();
+    fireEvent.keyDown(row("Voice note"), { key: "ArrowDown" });
+    expect(row("Usman Chaudhry")).toHaveFocus();
+    fireEvent.keyDown(row("Usman Chaudhry"), { key: "ArrowUp" });
+    expect(row("Voice note")).toHaveFocus();
+    act(() => rows()[3].focus());
+    fireEvent.keyDown(rows()[3], { key: "ArrowDown" });
+    expect(row("Habib & Co.")).toHaveFocus();
+    act(() => rows()[0].focus());
+    fireEvent.keyDown(rows()[0], { key: "ArrowUp" });
+    expect(row("Bilal Qureshi")).toHaveFocus();
+    // Shift+↓ isn't a step; in the search field ↓ stays the field's.
+    const shifted = new KeyboardEvent("keydown", { key: "ArrowDown", shiftKey: true, bubbles: true, cancelable: true });
+    rows()[0].dispatchEvent(shifted);
+    expect(row("Bilal Qureshi")).toHaveFocus();
+    expect(shifted.defaultPrevented).toBe(false);
+    const search = screen.getByRole("searchbox", { name: "Search recordings" });
+    act(() => search.focus());
+    fireEvent.keyDown(search, { key: "ArrowDown" });
+    expect(search).toHaveFocus();
+  });
+
+  it("on an Urdu keyboard layout J, K, X, F, / and ⌘A answer by the key's place (D-221)", async () => {
+    await show();
+    act(() => rows()[0].focus());
+    fireEvent.keyDown(rows()[0], { key: "ج", code: "KeyJ" });
+    expect(row("Voice note")).toHaveFocus();
+    fireEvent.keyDown(row("Voice note"), { key: "ج", code: "KeyJ" });
+    fireEvent.keyDown(row("Usman Chaudhry"), { key: "ک", code: "KeyK" });
+    expect(row("Voice note")).toHaveFocus();
+    fireEvent.keyDown(row("Voice note"), { key: "ش", code: "KeyX" });
+    expect(within(bar()).getByRole("heading")).toHaveTextContent("1 selected");
+    fireEvent.keyDown(row("Voice note"), { key: "ا", code: "KeyA", metaKey: true });
+    expect(within(bar()).getByRole("heading")).toHaveTextContent("4 selected");
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    fireEvent.keyDown(row("Voice note"), { key: "ف", code: "KeyF" });
+    expect(screen.getByTestId("filter-panel")).toBeInTheDocument();
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    act(() => row("Voice note").focus());
+    fireEvent.keyDown(row("Voice note"), { key: "ظ", code: "Slash" });
+    expect(screen.getByRole("searchbox", { name: "Search recordings" })).toHaveFocus();
+    // Typed into the search, an Urdu letter is a letter.
+    const typed = new KeyboardEvent("keydown", { key: "ج", code: "KeyJ", bubbles: true, cancelable: true });
+    screen.getByRole("searchbox", { name: "Search recordings" }).dispatchEvent(typed);
+    expect(typed.defaultPrevented).toBe(false);
+  });
+
   it("Delete, from the bar or the Delete key, sends the picked ones to Trash at once, and one Undo brings them all back", async () => {
     respondWith("session_restore", () => ({ data: ITEMS[0] }));
     await show();
@@ -163,7 +214,8 @@ describe("selection mode", () => {
     // Transcribe and Export are on the bar, so its ⋮ doesn't repeat them.
     fireEvent.click(within(bar()).getByRole("button", { name: "More actions" }));
     const menu = screen.getByRole("menu", { name: "More actions" });
-    expect(within(menu).getAllByRole("menuitem").map((m) => m.textContent)).toEqual(["Pin", "Unpin", "Keep forever"]);
+    // …and Mark as unread, both picked being read (contract 2.0.0-y), with the key it answers.
+    expect(within(menu).getAllByRole("menuitem").map((m) => m.textContent)).toEqual(["Pin", "Unpin", "Keep forever", "Mark as unreadCtrl+Shift+U"]);
     expect(within(menu).getByText("Organise")).toBeInTheDocument();
     fireEvent.click(menuItem("Pin"));
     await act(flushAsync);
@@ -411,6 +463,18 @@ describe("the row ⋮ and the right-click menu", () => {
       expect(callsOf("session_organise")).toEqual([{ id: "bilal", patch: { title: "March shipment" } }]);
     });
   }
+
+  it("Rename on an automatic title from a server that doesn't say where titles come from starts empty too", async () => {
+    const auto = ITEMS.map((i) => (i.id === "bilal" ? { ...i, title: "Payment terms call", title_auto: true, title_source: undefined } : i));
+    respond("library_list", auto);
+    respond("library_refresh", auto);
+    await show();
+    fireEvent.click(screen.getByRole("button", { name: "More for Payment terms call" }));
+    fireEvent.click(menuItem("Rename…"));
+    const field = within(screen.getByRole("dialog", { name: "Rename" })).getByRole("textbox", { name: "Title" });
+    expect(field).toHaveValue("");
+    expect(field).toHaveAttribute("placeholder", "Payment terms call");
+  });
 
   it("Rename on the person's own title keeps it in the box; clearing it goes back to the title EchoLedger gives it", async () => {
     const own = ITEMS.map((i) => (i.id === "bilal" ? { ...i, title: "Bilal · March shipment", title_source: "own" as const } : i));
@@ -828,8 +892,9 @@ describe("menus stay inside the window", () => {
     document.documentElement.dir = "rtl";
     render(<LibraryV2 />);
     await act(flushAsync);
-    fireEvent.contextMenu(row("Habib & Co."), { clientX: 1270, clientY: 790 });
-    expect(screen.getByRole("menu", { name: "Recording actions" })).toHaveStyle({ left: "1040px", top: "400px" });
+    // Right to left it opens to the pointer's left (D-256), so the corner it can run off is the bottom-left one.
+    fireEvent.contextMenu(row("Habib & Co."), { clientX: 10, clientY: 790 });
+    expect(screen.getByRole("menu", { name: "Recording actions" })).toHaveStyle({ left: "0px", top: "400px" });
     document.documentElement.dir = "ltr";
     spy.mockRestore();
   });
@@ -959,7 +1024,8 @@ describe("Trash, Undo and the limits", () => {
     respond("library_refresh", many);
     await show();
     fireEvent.keyDown(document.body, { key: "a", metaKey: true });
-    expect(bar()).toHaveTextContent("Up to 200 at a time: unselect 1");
+    // Mark as read or unread takes any number (contract 2.0.0-y), so the line says what waits.
+    expect(bar()).toHaveTextContent("Over 200: only Mark as read or unread. Unselect 1 for the rest");
     expect(within(bar()).getByRole("button", { name: "Delete" })).toBeDisabled();
     expect(within(bar()).getByRole("button", { name: "Move to project" })).toBeDisabled();
     fireEvent.click(within(bar()).getByRole("checkbox", { name: "Unselect all" }));
@@ -979,8 +1045,9 @@ describe("Trash, Undo and the limits", () => {
     expect(screen.getByRole("status", { name: "Notifications" })).toHaveTextContent("Up to 200 at a time: unselect 1");
     fireEvent.contextMenu(rows()[0], { clientX: 10, clientY: 10 });
     const menu = screen.getByRole("menu", { name: "Actions for 201 recordings" });
-    expect(within(menu).getAllByRole("menuitem").map((m) => m.textContent)).toEqual(["Up to 200 at a time: unselect 1"]);
-    expect(within(menu).getByRole("menuitem")).toHaveAttribute("aria-disabled", "true");
+    // Mark as unread first (any number, contract 2.0.0-y), then the limit for the rest.
+    expect(within(menu).getAllByRole("menuitem").map((m) => m.textContent)).toEqual(["Mark as unreadCtrl+Shift+U", "Over 200: only Mark as read or unread. Unselect 1 for the rest"]);
+    expect(within(menu).getAllByRole("menuitem")[1]).toHaveAttribute("aria-disabled", "true");
   }, 30_000);
 });
 

@@ -6,7 +6,7 @@
 // Anything the server is still writing or reading is asked for again every few seconds until it is done.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, errorMessage, type AnswerCitation, type AnswerLanguage, type BriefSections, type ClientAnswer, type ClientFile, type ClientFolder, type ClientWorkspace as Workspace, type LibraryItem, type MemoryKind, type MemoryLine, type ProjectScreensPage, type SearchResult } from "../../lib/ipc";
-import { formatDuration, formatWhen, timestamp } from "../../lib/format";
+import { formatDuration, formatWhen, timestamp, whenPart, whenParts } from "../../lib/format";
 import { usePoll } from "../../lib/usePoll";
 import { notifyWhenAway } from "../../lib/notify";
 import { claimFileDrops } from "../../lib/dropTarget";
@@ -26,6 +26,7 @@ import { featureWords, lowestPlan, openUpgradeSheet, useEntitlements } from "../
 import { ProjectScreens } from "./ScreenMoments";
 import { NO_TARGET, type Notify } from "../../lib/notice";
 import { confirmAction } from "../../lib/confirm";
+import { wordsIn, type Lang } from "../../i18n";
 
 type Tab = "recordings" | "files" | "notes" | "screens" | "ai_notes";
 const TABS: readonly [Tab, string][] = [["recordings", "Recordings"], ["files", "Files"], ["notes", "Notes"], ["screens", "Screens"], ["ai_notes", "AI notes"]];
@@ -43,9 +44,9 @@ export const MEMORY_GROUPS: readonly [MemoryKind, string][] = [["decision", "Dec
 export const CLIENT_FILE_TYPES = ["pdf", "docx", "txt", "md"] as const;
 
 const money = (usd: number) => `$${(Number.isFinite(usd) ? usd : 0).toFixed(2)}`;
-/** "AI this month: $0.42 of $5.00 · this project $0.12" */
-export function budgetLine(ai: Workspace["ai"]): string {
-  return `AI this month: ${money(ai.spent_usd)} of ${money(ai.budget_usd)} · this project ${money(ai.client_spent_usd)}`;
+/** "AI this month: $0.42 of $5.00 · this project $0.12", in the window's language or `lang` (this page passes "en"). */
+export function budgetLine(ai: Workspace["ai"], lang?: Lang): string {
+  return wordsIn(lang).t("AI this month: :spent of :budget · this project :project", { spent: money(ai.spent_usd), budget: money(ai.budget_usd), project: money(ai.client_spent_usd) });
 }
 
 /** Whether anything in the workspace is still being written or read on the server. */
@@ -217,9 +218,9 @@ export function ClientWorkspace({ client, projects = [client], items, notify, on
           const feature = lockedTab[id];
           return feature ? (
             <button key={id} type="button" role="tab" id={`ws-tab-${id}`} className="tab locked" aria-selected={false} aria-disabled="true"
-              aria-label={`${label}, ${featureWords(entitlements, feature).name} is in the ${lowestPlan(entitlements, feature)?.name ?? "paid"} plan`}
+              aria-label={`${label}, ${featureWords(entitlements, feature, "en").name} is in the ${lowestPlan(entitlements, feature)?.name ?? "paid"} plan`}
               data-testid={`locked-tab-${id}`} onClick={() => openUpgradeSheet(feature)}>
-              {label}<BadgeMark feature={feature} />
+              {label}<BadgeMark feature={feature} lang="en" />
             </button>
           ) : (
             <button key={id} type="button" role="tab" id={`ws-tab-${id}`} className="tab" aria-selected={tab === id} aria-controls={`ws-panel-${id}`} onClick={() => setTab(id)}>
@@ -249,7 +250,7 @@ export function ClientWorkspace({ client, projects = [client], items, notify, on
         {tab === "files" && ws && <Files ws={ws} clientId={client.id} notify={notify} onChange={setWs} />}
         {tab === "notes" && ws && <Notes ws={ws} client={client} notify={notify} onChange={setWs} onReload={load} onOpenRecording={onOpenRecording} onClientChanged={onClientChanged} inPlan={aiNotesInPlan && !aiLocked} />}
         {tab === "screens" && (screensRead?.page ? (
-          <ProjectScreens client={client} first={screensRead.page} notify={notify} onOpenRecording={onOpenRecording} onClientChanged={onClientChanged} />
+          <ProjectScreens client={client} first={screensRead.page} notify={notify} onOpenRecording={onOpenRecording} onClientChanged={onClientChanged} lang="en" />
         ) : screensRead?.error ? (
           <div className="notice error sync-error" role="alert">
             <span>Couldn't load {client.name}'s screens. {screensRead.error}</span>
@@ -303,12 +304,12 @@ function Notes({ ws, client, notify, onChange, onReload, onOpenRecording, onClie
     return (
       <>
         <section className="ws-section" aria-label="AI">
-          <div className="card small muted row" data-testid="ai-not-in-plan"><span>{NO_AI_NOTES}</span><span className="spacer" /><PlanBadge feature="ai_notes" /></div>
+          <div className="card small muted row" data-testid="ai-not-in-plan"><span>{NO_AI_NOTES}</span><span className="spacer" /><PlanBadge feature="ai_notes" lang="en" /></div>
         </section>
         {/* Ask stays in view with its badge (v1.6.2): the badge opens the upgrade sheet, never a question. */}
         {askLocked && (
           <section className="ws-section" aria-label="Ask">
-            <LockedChip feature="ai_notes" label="Ask: answers about this project, from its recordings and files" />
+            <LockedChip feature="ai_notes" label="Ask: answers about this project, from its recordings and files" lang="en" />
           </section>
         )}
         <Brief ws={ws} clientId={client.id} notify={notify} onChange={onChange} onReload={onReload} canMake={false} />
@@ -329,7 +330,7 @@ function Notes({ ws, client, notify, onChange, onReload, onOpenRecording, onClie
               className={`switch ${ws.client.ai_notes ? "on" : ""}`} disabled={busy} onClick={() => void toggleNotes()} />
           </div>
           <div className="budget-line" data-testid="ai-budget" style={{ paddingTop: 10 }}>
-            {ws.ai.configured ? budgetLine(ws.ai) : "AI isn't set up on the server yet: notes, the brief and Ask wait for it. Ask the person who runs the console."}
+            {ws.ai.configured ? budgetLine(ws.ai, "en") : "AI isn't set up on the server yet: notes, the brief and Ask wait for it. Ask the person who runs the console."}
           </div>
         </div>
       </section>
@@ -366,7 +367,7 @@ function AiNotes({ ws, clientName, onOpenRecording }: { ws: Workspace; clientNam
           </div>
           {note.status === "pending" && <div className="row small muted" role="status"><span className="spinner" aria-hidden="true" />Writing the notes…</div>}
           {(note.status === "failed" || note.status === "skipped") && <p className="small muted">{note.error ?? "No notes were written for this call."}</p>}
-          {note.status === "ready" && <NotesSections notes={note} onOpen={(ms) => onOpenRecording(note.session_id, ms)} />}
+          {note.status === "ready" && <NotesSections notes={note} onOpen={(ms) => onOpenRecording(note.session_id, ms)} lang="en" />}
         </div>
       ))}
     </section>
@@ -537,7 +538,7 @@ function Memory({ ws, clientId, notify, onChange, onOpenRecording }: {
                       <PlayIcon size={12} />{line.source.at_ms !== null && line.source.at_ms !== undefined ? timestamp(line.source.at_ms) : "Call"}
                     </button>
                   )}
-                  {line.happened_on && <span className="memory-date">{formatWhen(`${line.happened_on}T12:00:00`).split(" · ")[0]}</span>}
+                  {line.happened_on && <span className="memory-date">{whenPart(whenParts(`${line.happened_on}T12:00:00`)?.day ?? "")}</span>}
                   <button type="button" className="btn ghost compact icon-only" aria-pressed={line.pinned} aria-label={`${line.pinned ? "Unpin" : "Pin"} “${line.text}”`}
                     disabled={busy === line.id} onClick={() => void pin(line)}><PinIcon size={15} /></button>
                   <button type="button" className="btn ghost compact icon-only" aria-label={`Remove “${line.text}”`} disabled={busy === line.id} onClick={() => void remove(line)}><TrashIcon size={15} /></button>
@@ -600,7 +601,7 @@ function Recordings({ client, projects, items, hasFolders, onOpen, onMove, rules
   }, [query, client.id]);
   const startDrag = (e: React.PointerEvent, item: LibraryItem) => {
     if (!onMove) return;
-    beginRecordingDrag(e, () => ({ ids: [item.id], label: dragLabel([item.title]) }), onMove);
+    beginRecordingDrag(e, () => ({ ids: [item.id], label: dragLabel([item.title], "en") }), onMove);
   };
   return (
     <>
@@ -649,7 +650,7 @@ function Recordings({ client, projects, items, hasFolders, onOpen, onMove, rules
                 <div className="row">
                   <span className={`avatar app-${appKind(item.source_app)}`}><AppTileIcon app={item.source_app} /></span>
                   <div className="item-main">
-                    <div className="item-line"><span className="item-title" dir="auto">{recordingName(item.title)}</span><span className="item-time">{formatWhen(item.started_at).split(" · ")[0]}</span></div>
+                    <div className="item-line"><span className="item-title" dir="auto">{recordingName(item.title)}</span><span className="item-time">{whenPart(whenParts(item.started_at)?.day ?? "")}</span></div>
                     <div className="item-sub">{[formatDuration(item.duration_ms), item.language_chip && item.language_chip !== "Auto" ? item.language_chip : null, folderName(item) ? `in ${folderName(item)}` : null].filter(Boolean).join(" · ")}</div>
                   </div>
                 </div>

@@ -9,6 +9,7 @@ use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 use crate::AppState;
 use crate::error::{AppError, AppResult};
 use crate::net::api::ApiClient;
+use crate::net::models::OpenedMany;
 use crate::net::sync::{LibraryCache, paths};
 pub use crate::net::models::BudgetState;
 use crate::net::uploader::{UploadItem, UploadQueue};
@@ -95,7 +96,10 @@ pub fn status(app: &AppHandle) -> AppStatus {
     });
     let hidden = app.try_state::<crate::privacy::Privacy>().and_then(|p| crate::tray::hidden_line(&p));
     let held_back = app.try_state::<crate::privacy::Privacy>().and_then(|p| p.held_back().first().map(|l| crate::privacy::held_back_line(l)));
-    let switches = crate::tray::Switches { captions: state.live.is_live(), auto: settings.auto_mode, calls_ready: calls_ready.filter(|_| state.is_paired()), main_share, held_back, hidden, translate: crate::translate::is_running() };
+    // While the account's call rules decide (2.0.0-w), calls record by themselves unless its After each call is Don't record.
+    let auto_mode = crate::call_rules::records_by_themselves(&state, &settings);
+    let auto_locked = crate::call_rules::kept(&state).is_some() && state.lock.is_locked();
+    let switches = crate::tray::Switches { captions: state.live.is_live(), auto: auto_mode, auto_locked, calls_ready: calls_ready.filter(|_| state.is_paired()), main_share, held_back, hidden, translate: crate::translate::is_running() };
     // Calls that will not be recorded show on the icon itself, not only in its menu (Phase 1C).
     let tray_state = crate::tray::with_readiness(tray_state, switches.calls_ready == Some(false) && state.viewer_refusal().is_none());
     crate::tray::update(app, generation, tray_state, paused, mic_note, pending_decisions, switches.clone(), state.viewer_refusal());
@@ -113,7 +117,7 @@ pub fn status(app: &AppHandle) -> AppStatus {
         recording,
         captions_live: state.live.is_live(),
         dictation_active: crate::dictation::is_active(app),
-        auto_mode: settings.auto_mode,
+        auto_mode,
         pending_uploads: active,
         upload_errors: queue.items.iter().filter(|i| !i.is_failed()).filter_map(|i| i.last_error.clone()).collect(),
         shortcut_errors: state.shortcut_errors.lock().unwrap().clone(),
@@ -140,14 +144,28 @@ pub fn status(app: &AppHandle) -> AppStatus {
 
 /// The answer to the After a call notice: Always transcribe (one tap), or closed (Ask me stays). Said once either way.
 #[tauri::command]
-pub fn after_call_notice_answer(app: AppHandle, always_transcribe: bool) -> AppResult<AppStatus> {
-    let settings = app.state::<AppState>().update_settings(|s| {
+pub async fn after_call_notice_answer(app: AppHandle, always_transcribe: bool) -> AppResult<AppStatus> {
+    let state = app.state::<AppState>();
+    // While the account's rules decide (2.0.0-w), Always transcribe is the account's After each call.
+    let account = always_transcribe && crate::call_rules::kept(&state).is_some();
+    if account {
+        crate::call_rules::set_after_call(&app, crate::call_rules::ALWAYS_TRANSCRIBE).await?;
+    }
+    let settings = state.update_settings(|s| {
         s.after_call_notice = false;
-        if always_transcribe {
+        if always_transcribe && !account {
             s.after_call = crate::settings::AfterCall::AlwaysTranscribe;
         }
     })?;
     let _ = app.emit("settings:changed", &settings);
+    Ok(status(&app))
+}
+
+/// "Auto-record calls & meetings" from the window (the Record and Live menus, Home): one way for every control, the
+/// tray's (the account's After each call while its rules are kept, this computer's own switch otherwise).
+#[tauri::command]
+pub async fn auto_record_set(app: AppHandle, on: bool) -> AppResult<AppStatus> {
+    crate::call_rules::set_auto_record(&app, on).await?;
     Ok(status(&app))
 }
 
@@ -202,7 +220,12 @@ async fn adopt_registration(app: &AppHandle, api: &ApiClient, registered: crate:
     let account = ApiClient::new(api.base_url(), &final_pins, Some(registered.token.clone()))?.account().await;
     state.owner_checked.store(account.is_ok(), std::sync::atomic::Ordering::SeqCst);
     let incoming = crate::owner::Owner::new(api.base_url(), account.ok().flatten().as_ref().map(|a| a.email.as_str()));
+    // The keychain first, outside the queue's lock (it may be slow, or ask the person): the token the app uses is the one
+    // in memory, set under the lock below. A keychain that refuses leaves everything as it was.
+    state.token_store.save(&registered.token).map_err(AppError::Keychain)?;
     {
+        // Held until the new sign-in's id is noted: whatever reads the sign-in id and the token under this lock
+        // (call_prefs) finds both of the last sign-in or both of this one, never one of each.
         let _guard = state.queue_lock.lock().unwrap_or_else(|p| p.into_inner());
         let outgoing = state.owner();
         if crate::owner::hand_over(&state.data_dir, outgoing.as_ref(), &incoming)?
@@ -210,14 +233,16 @@ async fn adopt_registration(app: &AppHandle, api: &ApiClient, registered: crate:
         {
             *state.recording_owner.lock().unwrap_or_else(|p| p.into_inner()) = Some((recording.client_ref, outgoing));
         }
+        // The last sign-in's call choices waiting to be sent (2.0.0-x), the offers counted and the one waiting for it
+        // go, and its id with them, before the new token is in place.
+        crate::call_prefs::retire_sign_in(&state);
+        *state.token.lock().unwrap() = Some(registered.token);
+        // A new sign-in: what the window kept for the last one is not this one's (a fresh sign-in id).
+        state.note_sign_in(api.base_url(), &final_pins, &registered.device.id, &registered.device.name)?;
     }
-    state.token_store.save(&registered.token).map_err(AppError::Keychain)?;
-    *state.token.lock().unwrap() = Some(registered.token);
     // Another account may be signing in: the last one's WhatsApp share copies and kept pictures go.
     forget_whatsapp_shares(app);
     forget_avatars(app);
-    // A new sign-in: what the window kept for the last one is not this one's (a fresh sign-in id).
-    state.note_sign_in(api.base_url(), &final_pins, &registered.device.id, &registered.device.name)?;
     state.apply_config(registered.config);
     state.upload_notify.notify_one();
     let _ = refresh_library_inner(app).await;
@@ -463,6 +488,10 @@ pub async fn unpair(app: AppHandle) -> AppResult<AppStatus> {
     state.api_cache.clear();
     state.note_sign_out()?;
     let _ = std::fs::remove_file(paths::library(&state.data_dir));
+    crate::call_rules::clear(&state.data_dir);
+    // The account's choices waiting to be sent, the offers counted and the one waiting (under queue_lock, so nothing
+    // queued at this moment writes them back): never sent with another account's token.
+    crate::call_prefs::forget(&state);
     *state.library.lock().await = LibraryCache::default();
     Ok(status(&app))
 }
@@ -538,11 +567,12 @@ pub async fn account_call(app: AppHandle, action: String, id: Option<String>, bo
     ensure_unlocked(&state)?;
     let (method, path) = crate::my_account::route(&action, id.as_deref())?;
     let body = body.unwrap_or(serde_json::Value::Null);
-    if !body.is_null() && !body.is_object() {
+    if (!body.is_null() && !body.is_object()) || !crate::my_account::body_ok(&action, &body) {
         return Err(AppError::msg("That is not something this app can change."));
     }
     let reply = state.api()?.account_request(method, &path, &body).await?;
-    // The name, the picture or the email changed: the shell's avatar and name follow.
+    // The name, the picture or the email changed: announced as `account:changed`. No window listens yet; the main window
+    // takes each change (the language's too) from the reply it gets back.
     if reply.ok && matches!(action.as_str(), "name" | "avatar_remove" | "email_confirm") {
         let _ = app.emit("account:changed", ());
     }
@@ -596,20 +626,19 @@ pub async fn account_avatar_image(app: AppHandle, url: Option<String>, version: 
         let mime = crate::receipts::sniff(bytes).map(|k| k.mime()).unwrap_or("image/webp");
         format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes))
     };
-    if let Ok(bytes) = tokio::fs::read(&cached).await {
+    if let Some(bytes) = crate::my_account::read_kept_avatar(&cached).await {
         return Ok(Some(to_url(&bytes)));
     }
     if !crate::account::on_server(&url, &server) {
         return Ok(None);
     }
-    let Ok(Some(bytes)) = state.api()?.avatar_bytes(&url).await else { return Ok(None) };
+    // No picture to have (403, 404, 410): the initials. Offline, a timeout or the server busy: an error, so the window
+    // asks again later rather than keeping the initials.
+    let Some(bytes) = state.api()?.avatar_bytes(&url).await? else { return Ok(None) };
     if crate::receipts::sniff(&bytes).is_none() {
         return Ok(None);
     }
-    if let Some(dir) = cached.parent() {
-        let _ = tokio::fs::create_dir_all(dir).await;
-        let _ = tokio::fs::write(&cached, &bytes).await;
-    }
+    let _ = crate::my_account::keep_avatar(&cached, &bytes).await;
     Ok(Some(to_url(&bytes)))
 }
 
@@ -1065,7 +1094,12 @@ pub fn update_settings(app: AppHandle, patch: SettingsPatch) -> AppResult<Settin
         return Err(AppError::msg(problem));
     }
     let state = app.state::<AppState>();
+    let hiding_before = state.settings().hide_from_sharing;
     let updated = state.update_settings(|s| patch.apply(s))?;
+    // Hide EchoLedger's live words follows the account while its choices are kept (2.0.0-x): a change here goes.
+    if let Some(hide) = crate::call_prefs::hide_live_words_changed(hiding_before, updated.hide_from_sharing) {
+        crate::call_prefs::queue(&app, crate::call_prefs::HIDE_LIVE_WORDS, serde_json::Value::Bool(hide));
+    }
     let _ = app.emit("settings:changed", &updated);
     // FIX-11: the menu bar icon shown or not, its timer, the Dock's number.
     if patch.menu_bar_icon.is_some() || patch.menu_bar_timer.is_some() || patch.dock_badge.is_some() {
@@ -2362,6 +2396,203 @@ pub async fn session_unopen(app: AppHandle, id: String) -> AppResult<()> {
         cache.save(&paths::library(&state.data_dir))?;
     }
     Ok(())
+}
+
+/// Mark as read for many (`POST /api/sessions/opened`, contract 2.0.0-y): one request per 200 ids. The saved Library
+/// follows the server's `done` only. `null` only for an older server's own answer to the first request (`405`, `404`,
+/// `403` for `DELETE`, or a success without `done`): the page then marks them one by one, 200 at most. Any other
+/// failure (a 5xx, 408, 429, the network) is an error, never `null`.
+#[tauri::command]
+pub async fn sessions_opened(app: AppHandle, ids: Vec<String>) -> AppResult<Option<OpenedMany>> {
+    opened_many(&app, ids, true).await
+}
+
+/// Mark as unread for many (`DELETE /api/sessions/opened`, contract 2.0.0-y), as [`sessions_opened`].
+#[tauri::command]
+pub async fn sessions_unopened(app: AppHandle, ids: Vec<String>) -> AppResult<Option<OpenedMany>> {
+    opened_many(&app, ids, false).await
+}
+
+async fn opened_many(app: &AppHandle, ids: Vec<String>, opened: bool) -> AppResult<Option<OpenedMany>> {
+    let state = app.state::<AppState>();
+    ensure_unlocked(&state)?;
+    let api = state.api()?;
+    let answer = if opened { api.sessions_opened(&ids).await? } else { api.sessions_unopened(&ids).await? };
+    let Some(answer) = answer else { return Ok(None) };
+    let mut cache = state.library.lock().await;
+    // The server took them: a saved copy that can't be written now is caught up by the next sync, never sent again.
+    if cache.mark_opened_many(&answer, opened)
+        && let Err(e) = cache.save(&paths::library(&state.data_dir))
+    {
+        eprintln!("[echoledger] saving the Library after Mark as read or unread: {e}");
+    }
+    Ok(Some(answer))
+}
+
+/// Call rules (contract 2.0.0-w): the account's answer kept for this sign-in, read now when none is kept yet; `null`
+/// while the person's `call_rules` flag is off (this computer's own settings apply).
+#[tauri::command]
+pub async fn call_rules_get(app: AppHandle) -> AppResult<Option<crate::net::models::CallRules>> {
+    let state = app.state::<AppState>();
+    ensure_unlocked(&state)?;
+    if !crate::call_rules::flag_on(&state) {
+        return Ok(None);
+    }
+    if let Some(kept) = crate::call_rules::kept(&state) {
+        return Ok(Some(kept));
+    }
+    crate::call_rules::sync(&app).await;
+    Ok(crate::call_rules::kept(&state))
+}
+
+/// The account's After each call, When to ask and Short calls (`PUT /api/call-rules/settings`); the answer is kept.
+#[tauri::command]
+pub async fn call_rules_settings_set(app: AppHandle, settings: serde_json::Value) -> AppResult<crate::net::models::CallRules> {
+    let state = app.state::<AppState>();
+    ensure_unlocked(&state)?;
+    let answer = state.api()?.put_call_rule_settings(&settings).await;
+    let rules = call_rule_answer(&app, answer).await?;
+    crate::call_rules::keep(&app, &rules)?;
+    Ok(rules)
+}
+
+/// One rule for a contact or a Source (`POST /api/call-rules`, `201` new or `200` replaced): the kept answer with it.
+#[tauri::command]
+pub async fn call_rule_save(app: AppHandle, rule: serde_json::Value) -> AppResult<crate::net::models::CallRules> {
+    let state = app.state::<AppState>();
+    ensure_unlocked(&state)?;
+    let api = state.api()?;
+    call_rule_save_with(&app, &api, rule).await
+}
+
+/// [`call_rule_save`] with the client given: the after-call offer's Yes sends it with the client of the sign-in the offer
+/// was made for, read together with its id (call_prefs::signed_in).
+pub(crate) async fn call_rule_save_with(app: &AppHandle, api: &ApiClient, rule: serde_json::Value) -> AppResult<crate::net::models::CallRules> {
+    ensure_unlocked(&app.state::<AppState>())?;
+    let answer = api.create_call_rule(&rule).await;
+    let saved = call_rule_answer(app, answer).await?;
+    with_kept_rules(app, |rules| crate::call_rules::with_rule(rules, saved)).await
+}
+
+/// A rule's choice or name (`PATCH /api/call-rules/{id}`). One another device removed: the rules are read again and
+/// it says so.
+#[tauri::command]
+pub async fn call_rule_update(app: AppHandle, id: String, patch: serde_json::Value) -> AppResult<crate::net::models::CallRules> {
+    let state = app.state::<AppState>();
+    ensure_unlocked(&state)?;
+    use crate::call_rules::RuleChanged;
+    match call_rule_answer(&app, crate::call_rules::update_rule(&state.api()?, &id, &patch).await).await? {
+        RuleChanged::Gone(reread) => {
+            crate::call_rules::apply_reread(&app, reread);
+            Err(AppError::msg(crate::call_rules::RULE_GONE_TEXT))
+        }
+        RuleChanged::Saved(saved) => with_kept_rules(&app, |rules| crate::call_rules::with_rule(rules, saved)).await,
+        RuleChanged::Removed { .. } => Err(AppError::msg(crate::call_rules::RULE_GONE_TEXT)),
+    }
+}
+
+/// The core's own words in the window's language (D-252, `words`): the window sends them whenever its language changes
+/// (none in English). Kept for the next start; the tray's menu is drawn again, the Dock's is made from them when it
+/// opens, and Windows' Jump List is set again.
+#[tauri::command]
+pub fn core_words_set(app: AppHandle, language: String, lines: std::collections::HashMap<String, String>) -> AppResult<()> {
+    let words = crate::words::accept(&language, lines);
+    if !crate::words::set(words.clone()) {
+        return Ok(());
+    }
+    if let Err(e) = crate::words::save(&app.state::<AppState>().data_dir, &words) {
+        eprintln!("[echoledger] keeping the core's words: {e}");
+    }
+    crate::tray::words_changed(&app);
+    crate::actions::emit_status(&app);
+    crate::taskbar::jump_list_again(&app);
+    Ok(())
+}
+
+/// The offer of a rule on a confirmation (contract 2.0.0-x): Yes makes it, No turns it down for every device.
+#[tauri::command]
+pub async fn call_rule_offer(app: AppHandle, id: String, yes: bool) -> AppResult<()> {
+    crate::actions::call_rule_offer(&app, &id, yes).await
+}
+
+/// "Show these offers again" (contract 2.0.0-x, `DELETE /api/call-rules/declined`): every offer turned down, on any
+/// device, can be made again, here too; the account's answer read again.
+#[tauri::command]
+pub async fn call_offers_reset(app: AppHandle) -> AppResult<crate::net::models::CallRules> {
+    let state = app.state::<AppState>();
+    ensure_unlocked(&state)?;
+    let answer = state.api()?.clear_declined().await;
+    call_rule_answer(&app, answer).await?;
+    let guard = state.queue_lock.lock().unwrap_or_else(|p| p.into_inner());
+    if let Some(sign_in) = state.sign_in_id() {
+        let mut offers = crate::call_prefs::Offers::load(&state.data_dir, &sign_in);
+        offers.offered.clear();
+        if let Err(e) = offers.save(&state.data_dir) {
+            eprintln!("[echoledger] forgetting the offers made here: {e}");
+        }
+        let mut waiting = crate::call_prefs::Outbox::load(&state.data_dir, &sign_in);
+        if !waiting.declined.is_empty() {
+            waiting.declined.clear();
+            let _ = waiting.save(&state.data_dir);
+        }
+    }
+    drop(guard);
+    // The reset is done. The account's answer read again has it; not read now, the kept answer without its turned-down
+    // offers stands for it, and the next sync reads it again (the DELETE moved its version).
+    let fresh = match state.api()?.call_rules().await {
+        Ok(fresh) => fresh,
+        Err(e) => match crate::call_rules::kept(&state) {
+            Some(kept) => crate::net::models::CallRules { declined: Vec::new(), ..kept },
+            None => return Err(crate::call_rules::change_error(e)),
+        },
+    };
+    crate::call_rules::keep(&app, &fresh)?;
+    Ok(fresh)
+}
+
+/// Removes a rule (`DELETE /api/call-rules/{id}`); one already gone counts as removed.
+#[tauri::command]
+pub async fn call_rule_delete(app: AppHandle, id: String) -> AppResult<crate::net::models::CallRules> {
+    let state = app.state::<AppState>();
+    ensure_unlocked(&state)?;
+    if let crate::call_rules::RuleChanged::Removed { reread: Some(reread) } = call_rule_answer(&app, crate::call_rules::delete_rule(&state.api()?, &id).await).await? {
+        crate::call_rules::apply_reread(&app, reread);
+    }
+    with_kept_rules(&app, |rules| crate::call_rules::without_rule(rules, &id)).await
+}
+
+/// A change's answer: in the app's words when it failed; a `404 not_found` (the flag turned off) forgets the kept rules
+/// and reads the config again, so this computer's own settings apply.
+async fn call_rule_answer<T>(app: &AppHandle, answer: AppResult<T>) -> AppResult<T> {
+    match answer {
+        Err(e) if crate::call_rules::flag_is_off(&e) => {
+            crate::call_rules::forget(app);
+            crate::actions::refresh_config_now(app).await;
+            Err(crate::call_rules::change_error(e))
+        }
+        other => other.map_err(crate::call_rules::change_error),
+    }
+}
+
+/// The kept rules changed by `change`, kept and returned (read first when none is kept yet). With none to change, the
+/// flag off says so; otherwise the answer is read afresh (it has the change), never one rule alone.
+async fn with_kept_rules(app: &AppHandle, change: impl FnOnce(crate::net::models::CallRules) -> crate::net::models::CallRules) -> AppResult<crate::net::models::CallRules> {
+    let state = app.state::<AppState>();
+    if crate::call_rules::kept(&state).is_none() {
+        crate::call_rules::sync(app).await;
+    }
+    let Some(kept) = crate::call_rules::kept(&state) else {
+        if !crate::call_rules::flag_on(&state) {
+            return Err(AppError::msg(crate::call_rules::FLAG_OFF_TEXT));
+        }
+        // The change is on the server: a fresh read has it, with everything else.
+        let fresh = state.api()?.call_rules().await.map_err(crate::call_rules::change_error)?;
+        crate::call_rules::keep(app, &fresh)?;
+        return Ok(fresh);
+    };
+    let rules = change(kept);
+    crate::call_rules::keep(app, &rules)?;
+    Ok(rules)
 }
 
 /// My views (contract 2.0.0-p "Saved views"): the person's saved filter sets, the same on every device. The page keeps

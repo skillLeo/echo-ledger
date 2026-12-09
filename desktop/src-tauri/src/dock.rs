@@ -84,52 +84,56 @@ pub fn opened(app: &AppHandle, files: Vec<std::path::PathBuf>) {
 }
 
 /// What an Open With says (pure).
+/// In the window's language (D-252, `words`).
 pub fn import_words(queued: usize, duplicates: usize, not_imported: usize) -> String {
+    use crate::words::{tr, tr_with};
     let mut parts = Vec::new();
     match queued {
         0 => {}
-        1 => parts.push("1 recording imported".to_string()),
-        n => parts.push(format!("{n} recordings imported")),
+        1 => parts.push(tr("1 recording imported")),
+        n => parts.push(tr_with(":count recordings imported", &[("count", &n.to_string())])),
     }
     if duplicates > 0 {
-        parts.push(format!("{duplicates} already in the Library"));
+        parts.push(tr_with(":count already in the Library", &[("count", &duplicates.to_string())]));
     }
     if not_imported > 0 {
-        parts.push(format!("{not_imported} couldn't be imported"));
+        parts.push(tr_with(":count couldn't be imported", &[("count", &not_imported.to_string())]));
     }
-    if parts.is_empty() { "Nothing was imported".into() } else { parts.join(" · ") }
+    if parts.is_empty() { tr("Nothing was imported") } else { parts.join(" · ") }
 }
 
 /// One line of the Dock's menu (pure): an item (its menu bar id, its words), a line, or a sub-menu.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DockLine {
-    Item { id: &'static str, label: &'static str },
+    Item { id: &'static str, label: String },
     Separator,
-    Submenu { label: &'static str, items: Vec<DockLine> },
+    Submenu { label: String, items: Vec<DockLine> },
 }
 
 /// The Dock's menu for the moment (pure): New Recording or Stop Recording, New Voice Note (Stop Voice Note while one
 /// runs), Start Live Assist…, Hide from Screen Shares › (the set every menu has, native_menu::hide_from_shares). A
 /// viewer's computer has only the last two.
 pub fn dock_lines(recording: bool, mic_note: bool, can_record: bool, hiding: bool) -> Vec<DockLine> {
+    // Each line in the window's language (D-252, `words`).
+    use crate::words::tr;
     let mut lines = Vec::new();
     if can_record || recording {
         lines.push(if recording {
-            DockLine::Item { id: "action:live.stopRecording", label: "Stop Recording" }
+            DockLine::Item { id: "action:live.stopRecording", label: tr("Stop Recording") }
         } else {
-            DockLine::Item { id: "action:file.newRecording", label: "New Recording" }
+            DockLine::Item { id: "action:file.newRecording", label: tr("New Recording") }
         });
         if !recording || mic_note {
-            lines.push(DockLine::Item { id: "action:file.newVoiceNote", label: if mic_note { "Stop Voice Note" } else { "New Voice Note" } });
+            lines.push(DockLine::Item { id: "action:file.newVoiceNote", label: if mic_note { tr("Stop Voice Note") } else { tr("New Voice Note") } });
         }
     }
-    lines.push(DockLine::Item { id: "action:live.startAssist", label: "Start Live Assist…" });
+    lines.push(DockLine::Item { id: "action:live.startAssist", label: tr("Start Live Assist…") });
     lines.push(DockLine::Submenu {
-        label: crate::native_menu::HIDE_FROM_SHARES_TITLE.1,
+        label: tr(crate::native_menu::HIDE_FROM_SHARES_TITLE.1),
         items: crate::native_menu::hide_from_shares(hiding, true)
             .into_iter()
             .map(|line| match line {
-                crate::native_menu::HideLine::Item { id, label } => DockLine::Item { id, label },
+                crate::native_menu::HideLine::Item { id, label } => DockLine::Item { id, label: tr(label) },
                 crate::native_menu::HideLine::Separator => DockLine::Separator,
             })
             .collect(),
@@ -208,7 +212,7 @@ pub mod mac {
                 DockLine::Item { id, label } => menu.append(&item(id, label))?,
                 DockLine::Separator => menu.append(&muda::PredefinedMenuItem::separator())?,
                 DockLine::Submenu { label, items } => {
-                    let sub = muda::Submenu::new(*label, true);
+                    let sub = muda::Submenu::new(label, true);
                     for line in items {
                         match line {
                             DockLine::Item { id, label } => sub.append(&item(id, label))?,
@@ -251,14 +255,38 @@ mod tests {
         assert!(page.contains(r#"return count > 9 ? "9+" : String(Math.floor(count));"#));
     }
 
-    fn words(lines: &[DockLine]) -> Vec<&'static str> {
+    fn words(lines: &[DockLine]) -> Vec<&str> {
         lines
             .iter()
             .map(|l| match l {
-                DockLine::Item { label, .. } | DockLine::Submenu { label, .. } => *label,
+                DockLine::Item { label, .. } | DockLine::Submenu { label, .. } => label.as_str(),
                 DockLine::Separator => "---",
             })
             .collect()
+    }
+
+    #[test]
+    fn every_line_of_the_dock_and_open_with_is_one_the_window_translates() {
+        // D-252: the Dock's words come through words::tr, from lines the window sends in its language.
+        let known = crate::words::known();
+        let all = |lines: &[DockLine]| -> Vec<String> {
+            lines
+                .iter()
+                .flat_map(|l| match l {
+                    DockLine::Item { label, .. } => vec![label.clone()],
+                    DockLine::Submenu { label, items } => std::iter::once(label.clone()).chain(items.iter().filter_map(|i| match i { DockLine::Item { label, .. } => Some(label.clone()), _ => None })).collect(),
+                    DockLine::Separator => vec![],
+                })
+                .collect()
+        };
+        for (recording, mic_note, can_record, hiding) in [(false, false, true, false), (true, true, true, true), (true, false, true, false), (false, false, false, true)] {
+            for line in all(&dock_lines(recording, mic_note, can_record, hiding)) {
+                assert!(known.contains(&line), "{line:?}");
+            }
+        }
+        for line in ["1 recording imported", ":count recordings imported", ":count already in the Library", ":count couldn't be imported", "Nothing was imported"] {
+            assert!(known.contains(&line.to_string()), "{line:?}");
+        }
     }
 
     #[test]

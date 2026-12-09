@@ -90,10 +90,13 @@ class DiscardWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         val api = (applicationContext as EchoLedgerApp).graph.api() ?: return Result.success()
         return try {
             api.deleteSession(sessionId)
+            // A discarded call no longer waits on the server: Activity's number is read again (UX-08).
+            com.echoledger.mobile.notify.BadgeRefresh.ask()
             Result.success()
         } catch (e: NotPairedException) {
             Result.success()
         } catch (e: ApiException) {
+            if (e.status == 404) com.echoledger.mobile.notify.BadgeRefresh.ask()
             if (e.status == 404 || UploadWorker.isPermanent(e.status)) Result.success() else Result.retry()
         } catch (e: IOException) {
             Result.retry()

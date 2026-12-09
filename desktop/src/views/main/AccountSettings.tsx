@@ -9,8 +9,10 @@ import { ConsentNotice } from "./ConsentNotice";
 import { AccountFlow, choosePicture, offers, ROWS, useAvatar, useFlows, useSecurityInfo } from "./AccountFlows";
 import { CLASSIC_KIT } from "./accountKit";
 import { initials } from "../../v2/settings/initials";
+import { LucideUserIcon } from "../../components/Icons";
 import { Sheet } from "./ProjectDialogs";
 import { ActionRow, DestructiveRow, InfoRow, LinkRow, Section } from "./SettingsControls";
+import { t } from "../../i18n";
 
 /** How often a data export that is being made is asked about. */
 export const EXPORT_POLL_MS = 5000;
@@ -49,7 +51,7 @@ export function workspaceLine(account: Account | null | undefined, status: Pick<
   const role = roleOf(account, status);
   const team = (account?.workspaces?.length ?? 0) > 1 || (role !== null && role !== "owner") || (status.plan.seats ?? 1) > 1;
   if (!workspace || !team) return null;
-  return role ? `${workspace}, ${ROLE_LABEL[role]}` : workspace;
+  return role ? t(":workspace, :role", { workspace, role: t(ROLE_LABEL[role]) }) : workspace;
 }
 
 /** The server serves the account routes of 2.0.0-l: the name, email, password and two-step are changed here. */
@@ -107,7 +109,7 @@ export function ProfilePage({ account: given, status, run }: { account: Account;
   return (
     <div className="account-card">
       <Section footer={account.pending_email ? <p>Waiting for the code sent to {account.pending_email}.</p> : <p>Your teammates see your name and picture.</p>}>
-        <ActionRow id="profile.picture" label={ROWS.picture} value={avatar ? <img className="account-avatar" src={avatar} alt="" /> : <span className="account-initials" aria-hidden="true">{initials(account.name, account.email)}</span>}
+        <ActionRow id="profile.picture" label={ROWS.picture} value={avatar ? <img className="account-avatar" src={avatar} alt="" /> : <span className="account-initials" aria-hidden="true">{initials(account.name, account.email) || <LucideUserIcon size={18} />}</span>}
           onClick={() => void picture()} />
         {account.avatar_version != null && <SubRow label={ROWS.removePicture} title={ROWS.removePicture} danger onClick={() => flows.open({ kind: "remove_picture" })} />}
         <ActionRow id="profile.name" label={ROWS.name} value={<span dir="auto">{name}</span>} onClick={() => flows.open({ kind: "name" })} />

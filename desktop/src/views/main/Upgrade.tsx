@@ -14,23 +14,35 @@ import { fillWidth } from "../../lib/motion";
 import { CheckIcon } from "../../components/ControlIcons";
 import { ActionRow, ConfirmDialog, InfoRow, LinkRow, Section, Tag, rowAttrs } from "./SettingsControls";
 import { confirmAction } from "../../lib/confirm";
+import { t, tc, useLanguage, wordsIn, type Lang } from "../../i18n";
 
 export { UpgradeSheet } from "./UpgradeFlow";
 
-/** The neutral tag for a paid feature the plan leaves out ("Pro"); a click opens the upgrade flow (or the open request). */
-export function PlanBadge({ feature, onOpen }: { feature: string; onOpen?: (feature: string) => void }) {
+/** The tag's word: the plan's name as it is ("Pro", Latin in every language), or "Paid" in `lang` when the answer names none. */
+const tagWord = (plan: OfferedPlan | null, lang?: Lang): string => (plan ? planName(plan) : wordsIn(lang).t("plan_context.paid"));
+
+/**
+ * The neutral tag for a paid feature the plan leaves out ("Pro"); a click opens the upgrade flow (or the open request).
+ * Its words (the feature's name, "Live Translate, in Pro", "Paid") are in `lang`, the window's by default (the new
+ * design: Live, a project's page, Settings); classic's screens pass "en". The plan's name stays as it is.
+ */
+export function PlanBadge({ feature, onOpen, lang }: { feature: string; onOpen?: (feature: string) => void; lang?: Lang }) {
+  useLanguage();
   const e = useEntitlements();
   if (!isLocked(e, feature)) return null;
+  const { t } = wordsIn(lang);
   const plan = lowestPlan(e, feature);
-  const { name } = featureWords(e, feature);
+  const { name } = featureWords(e, feature, lang);
   const open = (ev: React.MouseEvent) => {
     ev.preventDefault();
     ev.stopPropagation();
     (onOpen ?? openForFeature)(feature);
   };
+  const label = plan ? t(":title, in :plan", { title: name, plan: planName(plan) }) : t(":title, in a paid plan", { title: name });
+  const title = plan ? t(":feature is in :plan", { feature: name, plan: planName(plan) }) : t(":feature is in a paid plan", { feature: name });
   return (
-    <button type="button" className="plan-badge" onClick={open} aria-label={`${name}, in ${plan ? planName(plan) : "a paid plan"}`} title={`${name} is in ${plan ? planName(plan) : "a paid plan"}`}>
-      {plan ? planName(plan) : "Paid"}
+    <button type="button" className="plan-badge" onClick={open} aria-label={label} title={title}>
+      {tagWord(plan, lang)}
     </button>
   );
 }
@@ -40,20 +52,23 @@ export function openForFeature(feature: string): void {
   openUpgradeSheet(feature);
 }
 
-/** The same tag as words only, inside something that is itself the button (a locked tab, a menu item, a palette row). */
-export function BadgeMark({ feature }: { feature: string }) {
+/**
+ * The same tag as words only, inside something that is itself the button (a locked tab, a menu item, a palette row), in
+ * `lang` as PlanBadge (classic's pass "en").
+ */
+export function BadgeMark({ feature, lang }: { feature: string; lang?: Lang }) {
+  useLanguage();
   const e = useEntitlements();
   if (!isLocked(e, feature)) return null;
-  const plan = lowestPlan(e, feature);
-  return <span className="plan-badge static mark" aria-hidden="true">{plan ? planName(plan) : "Paid"}</span>;
+  return <span className="plan-badge static mark" aria-hidden="true">{tagWord(lowestPlan(e, feature), lang)}</span>;
 }
 
-/** The tag a locked row shows instead of its switch, and what a click on it does; none when the plan has it. */
-export function useLockedTag(feature: string): { tag: string; onOpen: () => void } | null {
+/** The tag a locked row shows instead of its switch, and what a click on it does; none when the plan has it. In `lang` as PlanBadge. */
+export function useLockedTag(feature: string, lang?: Lang): { tag: string; onOpen: () => void } | null {
+  useLanguage();
   const e = useEntitlements();
   if (!isLocked(e, feature)) return null;
-  const plan = lowestPlan(e, feature);
-  return { tag: plan ? planName(plan) : "Paid", onOpen: () => openForFeature(feature) };
+  return { tag: tagWord(lowestPlan(e, feature), lang), onOpen: () => openForFeature(feature) };
 }
 
 /** Whether the plan leaves `feature` out (an older server: never). */
@@ -61,45 +76,49 @@ export function useLocked(feature: string): boolean {
   return isLocked(useEntitlements(), feature);
 }
 
-/** A paid feature's place when the plan leaves it out: its name, what it does, and the tag. */
+/** A paid feature's place when the plan leaves it out: its name, what it does, and the tag (classic's Record page: English). */
 export function LockedFeatureCard({ feature }: { feature: string }) {
   const e = useEntitlements();
   if (!isLocked(e, feature)) return null;
-  const words = featureWords(e, feature);
+  const words = featureWords(e, feature, "en");
   return (
     <div className="card locked-feature" style={{ marginTop: 14 }} data-testid={`locked-${feature}`}>
-      <div className="row"><b>{words.name}</b><span className="spacer" /><PlanBadge feature={feature} /></div>
+      <div className="row"><b>{words.name}</b><span className="spacer" /><PlanBadge feature={feature} lang="en" /></div>
       {words.description && <p className="small muted">{words.description}</p>}
     </div>
   );
 }
 
-/** A locked feature's name with its tag, where the feature would be (the transcript's Show as views, say). */
-export function LockedChip({ feature, label }: { feature: string; label: string }) {
+/**
+ * A locked feature's name with its tag, where the feature would be (the transcript's Show as views, say). The caller
+ * gives the name in its words; the tag is in `lang` as PlanBadge (classic's pass "en").
+ */
+export function LockedChip({ feature, label, lang }: { feature: string; label: string; lang?: Lang }) {
   const e = useEntitlements();
   if (!isLocked(e, feature)) return null;
-  return <span className="locked-chip small muted" data-testid={`locked-${feature}`}><span>{label}</span><PlanBadge feature={feature} /></span>;
+  return <span className="locked-chip small muted" data-testid={`locked-${feature}`}><span>{label}</span><PlanBadge feature={feature} lang={lang} /></span>;
 }
 
 // ---- Words and numbers of Plan & usage -------------------------------------------------------------------------------
 
 /** "3 hours", "30 days", "1 year", "Up to 50": a plan's limits as people read them. */
 export function limitText(key: string, value: number | null | undefined): string {
-  if (value === null) return "No limit";
+  if (value === null) return t("No limit");
   if (value === undefined) return "";
+  // Counts through tc() (the window's language; English as it always was, "1 minutes" included).
   switch (key) {
     case "storage_bytes":
       return fileSize(value);
     case "monthly_minutes":
-      return `${count(value)} minutes`;
+      return tc(":count minutes", value, { count: count(value) });
     case "max_file_minutes":
-      return value >= 60 && value % 60 === 0 ? (value === 60 ? "1 hour" : `${value / 60} hours`) : `${count(value)} minutes`;
+      return value >= 60 && value % 60 === 0 ? tc(":count hour|:count hours", value / 60) : tc(":count minutes", value, { count: count(value) });
     case "retention_days":
-      return value >= 365 && value % 365 === 0 ? (value === 365 ? "1 year" : `${value / 365} years`) : value === 1 ? "1 day" : `${count(value)} days`;
+      return value >= 365 && value % 365 === 0 ? tc(":count year|:count years", value / 365) : tc(":count day|:count days", value, { count: count(value) });
     case "uploads_per_day":
-      return `Up to ${count(value)}`;
+      return tc("Up to :count", value, { count: count(value) });
     case "seats":
-      return value <= 1 ? "Just you" : `Up to ${count(value)} people`;
+      return value <= 1 ? t("Just you") : tc("Up to :count people", value, { count: count(value) });
     default:
       return count(value);
   }
@@ -108,9 +127,11 @@ export function limitText(key: string, value: number | null | undefined): string
 /** "230 of 600 min": used and limit in the same unit. */
 export function usageText(key: string, limit: LimitEntitlement): string {
   const used = limit.used ?? 0;
-  if (key === "storage_bytes") return limit.limit ? `${fileSize(used)} of ${fileSize(limit.limit)}` : fileSize(used);
-  if (key === "monthly_minutes") return limit.limit ? `${count(used)} of ${count(limit.limit)} min` : `${count(used)} min`;
-  return limit.limit ? `${count(used)} of ${count(limit.limit)}` : count(used);
+  if (key === "storage_bytes") return limit.limit ? t(":used of :limit", { used: fileSize(used), limit: fileSize(limit.limit) }) : fileSize(used);
+  if (key === "monthly_minutes") {
+    return limit.limit ? tc(":used of :limit min", limit.limit, { used: count(used), limit: count(limit.limit) }) : tc(":used min", used, { used: count(used) });
+  }
+  return limit.limit ? tc(":used of :limit", limit.limit, { used: count(used), limit: count(limit.limit) }) : count(used);
 }
 
 /** How full a limit is (0–100), none without a limit. */
@@ -155,7 +176,9 @@ export function Meter({ id, label, limitKey, limit, quiet, onUpgrade }: {
   const tone = percent >= 100 && blocks ? "full" : percent >= 80 ? "warn" : "";
   const text = usageText(limitKey, limit);
   const resets = limitKey === "monthly_minutes" && limit.resets_at ? limit.resets_at : null;
-  const words = limitKey === "monthly_minutes" ? "minutes" : limitKey === "storage_bytes" ? "storage" : limitKey === "devices" ? "devices" : "team members";
+  // D-230: what the 80 % line calls each limit (the uploads were "team members"; a team's seats never block, so never warn).
+  const words = limitKey === "monthly_minutes" ? "minutes" : limitKey === "storage_bytes" ? "storage" : limitKey === "devices" ? "devices"
+    : limitKey === "uploads_per_day" ? "daily uploads" : "team members";
   let line: ReactNode = share === null ? (limitKey === "monthly_minutes" ? "No monthly limit" : null) : resets ? `Resets ${rowDate(resets)}` : null;
   if (percent >= 100 && blocks) {
     line = limitKey === "monthly_minutes" ? `Transcription is paused${resets ? ` until ${rowDate(resets)}` : ""}.`
@@ -208,9 +231,12 @@ export function planHighlights(e: Entitlements, plan: OfferedPlan, below: Offere
   if (own.length > 0) return own.slice(0, 5);
   const lines: string[] = [];
   const minutes = plan.limits.monthly_minutes;
-  if (typeof minutes === "number" && minutes > 0) lines.push(`${count(minutes)} transcription minutes a month${below ? "" : ", no key needed"}`);
+  if (typeof minutes === "number" && minutes > 0) {
+    lines.push(below ? tc(":count transcription minutes a month", minutes, { count: count(minutes) })
+      : tc(":count transcription minutes a month, no key needed", minutes, { count: count(minutes) }));
+  }
   const seats = plan.limits.seats;
-  if (typeof seats === "number" && seats > 1) lines.push(`A team of up to ${count(seats)} people`);
+  if (typeof seats === "number" && seats > 1) lines.push(tc("A team of up to :count people", seats, { count: count(seats) }));
   const before = new Set(below?.features ?? Object.keys(e.features).filter((k) => e.features[k].cost !== "paid" || e.features[k].enabled));
   for (const key of plan.features) {
     if (lines.length >= 5) break;
@@ -237,7 +263,7 @@ export function RequestCard({ e, request, onOpen, onPay, onReceipt, onCancel, on
   const name = planName(e.plans.find((p) => p.key === request.plan) ?? { key: request.plan, name: "" });
   const amount = request.amount_due_pkr ? rupees(request.amount_due_pkr) : request.amount_due ?? null;
   const until = request.approved_until ?? e.plan?.expires_at ?? null;
-  const paidAt = request.payment?.paid_at ?? request.timeline?.find((t) => t.step === "receipt_sent")?.at ?? null;
+  const paidAt = request.payment?.paid_at ?? request.timeline?.find((step) => step.step === "receipt_sent")?.at ?? null;
   type Card = { title: string; tag: string; tone?: "warning" | "success"; body: ReactNode; primary?: [string, (() => void) | undefined]; secondary?: [string, (() => void) | undefined, boolean?] };
   const cards: Record<string, Card> = {
     awaiting_payment: {
@@ -247,7 +273,7 @@ export function RequestCard({ e, request, onOpen, onPay, onReceipt, onCancel, on
     },
     in_review: {
       title: "Checking your payment", tag: "In review",
-      body: <p>{paidAt ? `We got your receipt on ${rowDate(paidAt)} at ${formatTime(new Date(paidAt))}. ` : ""}{request.payment?.review_hours ?? "We check receipts every day."}</p>,
+      body: <p>{paidAt ? `We got your receipt on ${rowDate(paidAt)} at ${formatTime(new Date(paidAt), "en")}. ` : ""}{request.payment?.review_hours ?? "We check receipts every day."}</p>,
       primary: inFlow ? undefined : ["View request", onOpen],
     },
     needs_receipt: {
@@ -337,7 +363,7 @@ function FeatureMatrix({ e }: { e: Entitlements }) {
           <tbody>
             {features.map((f) => (
               <tr key={f} data-testid={`feature-${f}`}>
-                <th scope="row">{featureWords(e, f).name}</th>
+                <th scope="row">{featureWords(e, f, "en").name}</th>
                 {columns.map((c) => <td key={c.key}>{c.has(f) ? <span role="img" aria-label="Included"><CheckIcon size={15} /></span> : <span className="sr-only">Not included</span>}</td>)}
               </tr>
             ))}
@@ -403,7 +429,7 @@ export function PlanUsagePage({ e, role, workspace, onKey }: { e: Entitlements; 
       <div className="set-section" {...rowAttrs("plan.current")}>
         <div className="set-group set-card plan-current">
           <div className="plan-name">{isFree ? "Free plan" : `${name} plan`}</div>
-          {!allowed && workspace && <p className="muted">{workspace} is on {name}. Its owner manages the plan.</p>}
+          {!allowed && workspace && <p className="muted">{plan ? `${workspace} is on ${name}. Its owner manages the plan.` : `${workspace}'s plan is managed by its owner.`}</p>}
           {isFree && allowed && <p className="muted">Transcripts use your own free Groq key.</p>}
           {!isFree && price && <p className="muted tabular">{price}</p>}
           {!isFree && <p className="muted">{plan?.expires_at ? `Paid until ${rowDateWithYear(plan.expires_at)}` : "No end date"}</p>}
@@ -567,5 +593,10 @@ export function TranscriptionKeyPage({ e }: { e: Entitlements }) {
   );
 }
 
-/** A recording whose transcript failed because there is no key yet (`needs_transcription_key`). */
-export const NEEDS_KEY_TEXT = "This recording wasn't transcribed. Add your Groq key in Settings › Transcription key.";
+/** A recording whose transcript failed because there is no key yet (`needs_transcription_key`), in the window's language
+ * (or English with `lang` "en"). */
+export function needsKeyText(lang?: Lang): string {
+  return wordsIn(lang).t("This recording wasn't transcribed. Add your Groq key in Settings › Transcription key.");
+}
+/** The same in English, for classic's recording view. */
+export const NEEDS_KEY_TEXT = needsKeyText("en");

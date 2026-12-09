@@ -50,6 +50,26 @@ describe("the avatar (DES-08)", () => {
     expect(css.match(/[^\n]*\.el-avatar\[data-colour[^\n]*/g)!.every((line) => line.startsWith(where))).toBe(true);
   });
 
+  it("no name (D-251): the person icon on the colour, drawn or written, at about half the circle", () => {
+    const { container, rerender } = render(<Avatar initials="" seed="someone" />);
+    const circle = () => container.querySelector(".el-avatar")!;
+    expect(circle()).toHaveAttribute("data-person");
+    expect(circle().querySelector(".el-icon svg")).not.toBeNull();
+    expect(circle().textContent).toBe("");
+    expect(circle().getAttribute("data-colour")).toMatch(/^[0-7]$/);
+    // The rail's drawn initials: the icon, never an empty drawing.
+    rerender(<Avatar initials="" size="rail" drawn />);
+    expect(circle()).not.toHaveAttribute("data-initials");
+    expect(circle().querySelector(".el-icon svg")).not.toBeNull();
+    // A photo still wins; initials, no icon.
+    rerender(<Avatar initials="" photo="data:image/png;base64,AA==" />);
+    expect(circle().querySelector("img")).not.toBeNull();
+    expect(circle()).not.toHaveAttribute("data-person");
+    rerender(<Avatar initials="SH" />);
+    expect(circle().querySelector(".el-icon")).toBeNull();
+    expect(css).toContain(".el-avatar[data-person] > .el-icon { inline-size: 55%; block-size: 55%; }");
+  });
+
   it("a photo fills the circle; one that fails to load shows the initials, never a broken image", () => {
     const { container } = render(<Avatar initials="SH" photo="data:image/png;base64,AAAA" color={1} />);
     const img = container.querySelector(".el-avatar img")!;

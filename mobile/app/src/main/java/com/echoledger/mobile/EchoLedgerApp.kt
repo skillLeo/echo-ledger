@@ -31,6 +31,8 @@ class EchoLedgerApp : Application() {
         ShareGuard.restore(ShareGuardMemory(this))
         // The person's design (classic or the new one), before any screen, overlay or notice asks the flags.
         com.echoledger.mobile.ui.v2.shell.DesignChoice.load(this)
+        // The language of the last settings seen, for the first words before the settings store answers.
+        com.echoledger.mobile.ui.v2.shell.AppLook.load(this)
         // The capture journal (since v1.8): a call the last process left open was lost with it.
         com.echoledger.mobile.recording.CallJournal.processStarted(this)
         graph = AppGraph(this)
@@ -46,7 +48,13 @@ class EchoLedgerApp : Application() {
             graph.scope.launch(Dispatchers.IO) {
                 runCatching {
                     // The channels were named in the phone's language a moment ago: in the app's, when it has its own.
-                    if (graph.settings.current().appLanguage != "system") Notifications.createChannels(this@EchoLedgerApp)
+                    // A kind switched off in the app has no channel (P-133): they follow the switches as read.
+                    val read = graph.settings.current()
+                    if (com.echoledger.mobile.ui.v2.shell.AppLook.choice(read) != "system") {
+                        Notifications.createChannels(this@EchoLedgerApp)
+                    } else {
+                        Notifications.followSwitches(this@EchoLedgerApp, read)
+                    }
                 }
             }
         }
@@ -77,12 +85,17 @@ class AppGraph(val context: Context) {
     /** Whether the after-call channel was last made (true) or removed (false) in this process; null before the first save. */
     @Volatile private var shownNotify: Boolean? = null
 
+    /** The kinds of notification switched off in the app as last saved in this process; null before the first save. */
+    @Volatile private var shownOff: Set<String>? = null
+
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     private val lookRefresh = Dispatchers.Default.limitedParallelism(1)
 
     val settings: SettingsStore by lazy {
         // Every saved change of Hide EchoLedger's live words reaches the floating windows and ShareGuard's memory at once.
         SettingsStore(context, secretCipher, latestSettings) { saved ->
+            // The language spoken now, kept for the next cold start (AppLook.lastKnown).
+            com.echoledger.mobile.ui.v2.shell.AppLook.keep(context, com.echoledger.mobile.ui.v2.shell.AppLook.choice(saved))
             ShareGuard.setHideLive(saved.hideLiveWords)
             // The capture journal keeps the choices that decide whether a call should be recorded, as they change.
             com.echoledger.mobile.recording.CallJournal.choices(context, com.echoledger.mobile.recording.CallJournal.choicesOf(saved))
@@ -94,7 +107,14 @@ class AppGraph(val context: Context) {
                 shownNotify = notify
                 scope.launch(lookRefresh) { runCatching { com.echoledger.mobile.notify.AfterCallNotice.followFlag(context, notify) } }
             }
-            val look = saved.appLanguage to saved.textSize
+            // A kind of notification switched off or on (P-133): its channel goes or comes back, whatever page is open.
+            val off = saved.notifyOff.toSet()
+            val offChanged = shownOff != off
+            shownOff = off
+            val look = com.echoledger.mobile.ui.v2.shell.AppLook.choice(saved) to saved.textSize
+            if (offChanged && shownLook == look) {
+                scope.launch(lookRefresh) { runCatching { com.echoledger.mobile.notify.Notifications.followSwitches(context, saved) } }
+            }
             if (shownLook != look) {
                 // One after another, each with the latest language: a slow one never names them after an older choice.
                 scope.launch(lookRefresh) {

@@ -30,8 +30,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import com.echoledger.mobile.R
 import com.echoledger.mobile.calls.MissedFix
 import com.echoledger.mobile.core.Readiness
@@ -42,7 +41,6 @@ import com.echoledger.mobile.ui.ActivityBadge
 import com.echoledger.mobile.ui.MainViewModel
 import com.echoledger.mobile.ui.v2.activity.ActivityActions
 import com.echoledger.mobile.ui.v2.activity.V2ActivityScreen
-import com.echoledger.mobile.ui.v2.activity.activityBadge
 import com.echoledger.mobile.ui.v2.ask.V2AskScreen
 import com.echoledger.mobile.ui.v2.components.EchoBottomBar
 import com.echoledger.mobile.ui.v2.components.EchoDestination
@@ -169,7 +167,7 @@ fun EchoV2Shell(
     openLibrary: Int = 0
 ) {
     val settings by vm.settings.collectAsState()
-    val shown = AppLook.language(settings.appLanguage, language)
+    val shown = AppLook.language(AppLook.choice(settings), language)
     EchoV2Theme(darkTheme = darkTheme, language = shown, phoneFont = settings.phoneFont, wallpaperColours = settings.dynamicColour) {
         AppLook.TextSize(settings.textSize) {
             val toasts = remember { EchoToastState(clock) }
@@ -196,7 +194,7 @@ fun EchoV2Frame(vm: MainViewModel, darkTheme: Boolean, language: EchoLanguage = 
     val settings by vm.settings.collectAsState()
     EchoV2Theme(
         darkTheme = darkTheme,
-        language = AppLook.language(settings.appLanguage, language),
+        language = AppLook.language(AppLook.choice(settings), language),
         phoneFont = settings.phoneFont,
         wallpaperColours = settings.dynamicColour
     ) {
@@ -263,7 +261,6 @@ private fun ShellBody(
     val tabState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     var reselected by remember { mutableIntStateOf(0) }
     var recordSheet by remember { mutableStateOf(false) }
-    var serverUnread by remember { mutableIntStateOf(0) }
     val library by vm.library.collectAsState()
     val settings by vm.settings.collectAsState()
     val pending by vm.pending.collectAsState()
@@ -298,8 +295,13 @@ private fun ShellBody(
     val translating by com.echoledger.mobile.translate.LiveTranslateService.state.collectAsState()
     val setup = rememberSetupFacts(vm, 0)
     val readiness = remember(setup) { Readiness.evaluate(setup.ready) }
-    // The bell's server part: unread problems as the last Activity answer had them.
-    LaunchedEffect(Unit) { vm.activity()?.let { serverUnread = ActivityBadge.server(it.data, vm.missed.value) } }
+    // The bell (UX-08): the server's one number plus the calls only this phone knows; read with the Activity list here,
+    // again on every return, and after acting on an item.
+    LaunchedEffect(Unit) { vm.activity() }
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) { vm.refreshBadge() }
+    val badgeFromServer by vm.badge.collectAsState()
+    val activityItems by vm.activityItems.collectAsState()
+    val bell = ActivityBadge.bell(badgeFromServer, activityItems, missed, pending)
     // A project, Shared with me or request link opened in the app lands on the new pages while Projects is v2.
     val projectsTarget by vm.projectsTarget.collectAsState()
     LaunchedEffect(projectsTarget) {
@@ -372,7 +374,10 @@ private fun ShellBody(
     }
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            CompositionLocalProvider(LocalAccountEntry provides AccountEntry(initials) { route = V2Route.Settings }) {
+            CompositionLocalProvider(
+                LocalAccountEntry provides AccountEntry(initials) { route = V2Route.Settings },
+                LocalAvatarColour provides (settings.avatarColor ?: settings.account?.email?.let(::personColour))
+            ) {
                 when (val r = route) {
                     V2Route.Settings, is V2Route.SettingsPage -> {
                         val page = (r as? V2Route.SettingsPage)?.page
@@ -423,7 +428,7 @@ private fun ShellBody(
                                 tab = V2Tab.Library
                                 route = V2Route.Tabs
                             },
-                            onUnread = { serverUnread = it },
+                            onUnread = { vm.refreshBadge() },
                             onBack = { route = V2Route.Tabs }
                         )
                     )
@@ -525,7 +530,7 @@ private fun ShellBody(
                                     )
                                 )
                             }
-                            val badge = activityBadge(serverUnread, missed, pending)
+                            val badge = bell
                             val failedIds = remember(pending) { pending.filter { it.state == "failed" }.map { it.id } }
                             val extras = remember(
                                 home,
@@ -598,7 +603,7 @@ private fun ShellBody(
                                     horizontalArrangement = androidx.compose.foundation.layout.Arrangement.End,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    ActivityBell(activityBadge(serverUnread, missed, pending)) { route = V2Route.Activity }
+                                    ActivityBell(bell) { route = V2Route.Activity }
                                     AccountButton()
                                 }
                                 Box(Modifier.weight(1f).fillMaxWidth()) { classic.library() }
@@ -734,10 +739,21 @@ internal object RecordHint {
 @Composable
 private fun RecordHintBubble(onClose: () -> Unit) {
     val c = EchoV2.colors
+    // With TalkBack on, a tap is a double tap and a long press a double tap and hold: the hint says so in its words.
+    val context = LocalContext.current
+    val talkBack = remember {
+        context.getSystemService(android.view.accessibility.AccessibilityManager::class.java)?.isTouchExplorationEnabled == true
+    }
+    val words = stringResource(if (talkBack) R.string.v2_rs_hint_talkback else R.string.v2_rs_hint)
+    // Said once, never a place for TalkBack's focus: a double tap then always lands on Record, not on the hint.
+    val view = androidx.compose.ui.platform.LocalView.current
+    LaunchedEffect(words) { if (talkBack) view.announceForAccessibility(words) }
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         androidx.compose.material3.Surface(
             onClick = onClose,
-            modifier = Modifier.padding(bottom = com.echoledger.mobile.ui.v2.tokens.EchoTokens.Space.s8),
+            modifier = Modifier
+                .padding(bottom = com.echoledger.mobile.ui.v2.tokens.EchoTokens.Space.s8)
+                .clearAndSetSemantics { this[RecordHintText] = words },
             shape = androidx.compose.foundation.shape.RoundedCornerShape(
                 com.echoledger.mobile.ui.v2.tokens.EchoTokens.Component.menuRadius
             ),
@@ -746,18 +762,19 @@ private fun RecordHintBubble(onClose: () -> Unit) {
             shadowElevation = com.echoledger.mobile.ui.v2.tokens.EchoTokens.Elevation.floating
         ) {
             androidx.compose.material3.Text(
-                stringResource(R.string.v2_rs_hint),
+                words,
                 style = EchoV2.type.meta,
-                modifier = Modifier
-                    .padding(
-                        horizontal = com.echoledger.mobile.ui.v2.tokens.EchoTokens.Space.s12,
-                        vertical = com.echoledger.mobile.ui.v2.tokens.EchoTokens.Space.s8
-                    )
-                    .semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite }
+                modifier = Modifier.padding(
+                    horizontal = com.echoledger.mobile.ui.v2.tokens.EchoTokens.Space.s12,
+                    vertical = com.echoledger.mobile.ui.v2.tokens.EchoTokens.Space.s8
+                )
             )
         }
     }
 }
+
+/** The Record hint's words (tests read them here; TalkBack hears them once, announced, and never focuses the hint). */
+internal val RecordHintText = androidx.compose.ui.semantics.SemanticsPropertyKey<String>("RecordHintText")
 
 /** What the Live tab says of the calls and Live Translate (they left the New sheet, v2.1 UX-15). */
 @Composable

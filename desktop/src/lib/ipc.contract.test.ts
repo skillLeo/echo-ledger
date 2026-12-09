@@ -26,6 +26,7 @@ import detectRs from "../../src-tauri/src/detect/mod.rs?raw";
 import geometryRs from "../../src-tauri/src/overlay/geometry.rs?raw";
 import shortcutsRs from "../../src-tauri/src/shortcuts.rs?raw";
 import { SHORTCUT_ACTIONS } from "./settingsRegistry";
+import { UI_FLAG_NAMES } from "../v2/flags";
 import modelsRs from "../../src-tauri/src/net/models.rs?raw";
 import captionsRs from "../../src-tauri/src/stt/captions.rs?raw";
 
@@ -428,6 +429,27 @@ describe("wire types", () => {
     expect(rustFields(rustSourceDeclaring("struct", "DataList"), "DataList", false)).toEqual(["data"]);
   });
 
+  it("D-250: the flags the window reads are exactly the ones the core passes on (ui_flags::KNOWN): none is always off", () => {
+    const source = Object.values(allRustSources).find((text) => text.includes("pub const KNOWN: [&str;"));
+    if (!source) throw new Error("no Rust source declares pub const KNOWN");
+    const list = balanced(source, source.indexOf("pub const KNOWN: [&str;") + "pub const KNOWN: [&str;".length, "[", "]");
+    const known = [...list.replace(/\/\/.*$/gm, "").matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+    expect(sorted(known)).toEqual(sorted([...UI_FLAG_NAMES]));
+    expect(known).toContain("v21_urdu");
+  });
+
+  it("call rules carry the fields the Rust models send (2.0.0-w)", () => {
+    for (const name of ["CallRules", "CallRule"]) {
+      expect(sorted(tsInterfaceKeys(name)), name).toEqual(sorted(rustFields(rustSourceDeclaring("struct", name), name, false)));
+    }
+  });
+
+  it("an Activity item's person has the fields the Rust model reads (2.0.0-aa)", () => {
+    expect(sorted(tsInterfaceKeys("ActivityActor"))).toEqual(sorted(rustFields(rustSourceDeclaring("struct", "ActivityActor"), "ActivityActor", false)));
+    expect(rustFields(rustSourceDeclaring("struct", "ActivityItem"), "ActivityItem", false)).toContain("actor");
+    expect(tsInterfaceKeys("ActivityItem")).toContain("actor");
+  });
+
   it("a screen has the fields the Rust model reads, file_name and said included (2.0.0-e)", () => {
     expect(sorted(tsInterfaceKeys("ScreenMoment"))).toEqual(sorted(rustFields(rustSourceDeclaring("struct", "ScreenMoment"), "ScreenMoment", false)));
   });
@@ -464,7 +486,7 @@ describe("wire types", () => {
     expect(sorted(tsUnionValues("ScreenTarget"))).toEqual(sorted(consts));
   });
 
-  it.each(["SiteRule", "PillPosition", "PendingItem", "UploadItem", "RecordingState", "CallDone", "CallGroup", "CardStreak", "AfterCallState", "SkippedItem", "InputDevice", "AskPayload", "NavigatePayload", "ShareOptions", "RequestLinkOptions", "ScreensPill", "ScreensStatus", "PlanInfo", "SignInOutcome", "UpdateStatus"])(
+  it.each(["SiteRule", "PillPosition", "PendingItem", "UploadItem", "RecordingState", "CallDone", "CallGroup", "CardStreak", "RuleOffer", "AfterCallState", "SkippedItem", "InputDevice", "AskPayload", "NavigatePayload", "ShareOptions", "RequestLinkOptions", "ScreensPill", "ScreensStatus", "PlanInfo", "SignInOutcome", "UpdateStatus"])(
     "%s fields match the Rust struct",
     (name) => {
       expect(sorted(tsInterfaceKeys(name))).toEqual(sorted(rustFields(rustSourceDeclaring("struct", name), name)));

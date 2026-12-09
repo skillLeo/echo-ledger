@@ -71,12 +71,12 @@ export function TopBar({ status, account, needsYou, theme, onTheme, onPalette, o
   const plan = entitlements?.plan ? planName(entitlements.plan) : null;
   const upgradeOffered = !!entitlements && canUpgrade(here.role) && !openRequest(entitlements) && !!nextPlan(entitlements);
   const recording = status.recording;
-  const what = recording ? (recording.mode === "mic_note" ? "Voice note" : sourceAppLabel(recording.sourceApp)) : "";
+  const what = recording ? (recording.mode === "mic_note" ? "Voice note" : sourceAppLabel(recording.sourceApp, "en")) : "";
   return (
     <header className="topbar" data-tauri-drag-region>
       <Menu label={`Workspace: ${here.name}`} title="Workspace" className="workspace-switch" buttonClass="workspace-btn" align="left"
         button={<>
-          <span className="workspace-avatar" aria-hidden="true">{initials(here.name)}</span>
+          <span className="workspace-avatar" aria-hidden="true">{initials(here.name) || "?"}</span>
           <span className="workspace-text"><span className="workspace-name">{here.name}</span>{roleText(here.role) && <span className="workspace-role">{roleText(here.role)}</span>}</span>
           <ChevronDownIcon size={14} />
         </>}
@@ -100,8 +100,8 @@ export function TopBar({ status, account, needsYou, theme, onTheme, onPalette, o
         items={[
           // Team workspaces (v1.6.2): a plan without them still shows Invite, with its badge, and opens the upgrade sheet.
           (teamLocked || here.role === "owner" || here.role === "admin") && {
-            id: "ws-invite", label: <>Invite people<BadgeMark feature="team" /></>, icon: <LucideUserPlusIcon size={16} />,
-            name: teamLocked ? `Invite people, ${featureWords(entitlements, "team").name} is in ${lowestPlan(entitlements, "team")?.name ?? "a paid plan"}` : "Invite people",
+            id: "ws-invite", label: <>Invite people<BadgeMark feature="team" lang="en" /></>, icon: <LucideUserPlusIcon size={16} />,
+            name: teamLocked ? `Invite people, ${featureWords(entitlements, "team", "en").name} is in ${lowestPlan(entitlements, "team")?.name ?? "a paid plan"}` : "Invite people",
             onPick: teamLocked ? () => openUpgradeSheet("team") : onWorkspaces,
           },
           // The header says where this computer works and the other workspaces; screen readers hear it with this row.
@@ -137,7 +137,7 @@ export function TopBar({ status, account, needsYou, theme, onTheme, onPalette, o
       </button>
       <button type="button" className="btn icon-only topbar-icon" onClick={onHelp} aria-label="Help & shortcuts" title="Help & shortcuts (?)"><HelpIcon size={18} /></button>
       <Menu label={`Account menu: ${name}`} title={name} buttonClass="avatar-btn"
-        button={<span className="avatar-initials" aria-hidden="true">{accountName ? initials(accountName) : <LucideUserIcon size={16} />}</span>}
+        button={<span className="avatar-initials" aria-hidden="true">{initials(accountName) || <LucideUserIcon size={16} />}</span>}
         header={
           <button type="button" className="menu-who as-button" data-menu-close onClick={onAccount} aria-label={`${name}${account?.email ? `, ${account.email}` : ""}${plan ? `, ${plan} plan` : ""}. Opens Settings`}>
             <Avatar name={accountName} size={36} />

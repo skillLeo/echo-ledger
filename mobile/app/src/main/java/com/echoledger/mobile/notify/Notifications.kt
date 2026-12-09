@@ -50,13 +50,16 @@ object Notifications {
     /**
      * One channel per kind of notification ([NotifyCategory], since v1.5), plus the question after a call, which is part
      * of Recording but pops up. The old "Transcripts ready" channel is gone: what it carried has a channel of its own.
+     * A kind switched off in the app's Settings → Notifications has no channel (since v2.1, P-133), so Android's own
+     * settings never offer it as on; switched on again it comes back with the same id, and Android gives it back the
+     * settings it had. Recording and Live Translate keep theirs ([channelFollowsSwitch]).
      */
     fun createChannels(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java)
         val oldActivityBlocked = manager.getNotificationChannel(CHANNEL_ACTIVITY)?.importance == NotificationManager.IMPORTANCE_NONE
-        manager.deleteNotificationChannel(OLD_CHANNEL_DECISIONS)
-        manager.deleteNotificationChannel(OLD_CHANNEL_STATUS)
-        manager.deleteNotificationChannel(CHANNEL_ACTIVITY)
+        removeChannel(manager, OLD_CHANNEL_DECISIONS)
+        removeChannel(manager, OLD_CHANNEL_STATUS)
+        removeChannel(manager, CHANNEL_ACTIVITY)
         val serverKinds = setOf(
             NotifyCategory.TRANSCRIPTION,
             NotifyCategory.ENHANCEMENT,
@@ -68,24 +71,15 @@ object Notifications {
         )
         // In the app language (re-made when it changes: Android keeps each channel's settings, only its name changes).
         val words = com.echoledger.mobile.notify.AppWords.resources(context)
-        val channels = NotifyCategory.entries.map { category ->
-            val (name, line) = com.echoledger.mobile.notify.NoticeWords.channel(words, category)
-            val importance = when (category.level) {
-                NotifyCategory.Level.LOW -> NotificationManager.IMPORTANCE_LOW
-                NotifyCategory.Level.DEFAULT -> NotificationManager.IMPORTANCE_DEFAULT
-                NotifyCategory.Level.HIGH -> NotificationManager.IMPORTANCE_HIGH
-            }
+        val settings = liveSettings(context)
+        settings?.let { rememberOff(context, it.notifyOff.toSet()) }
+        val goes = channelsOff(settings?.notifyOff?.toSet() ?: rememberedOff(context))
+        // A channel Android refuses to delete (a foreground service still uses it) stays, and is tried again next time.
+        val gone = NotifyCategory.entries.filter { it.key in goes && removeChannel(manager, it.channelId) }
+        rememberDeleted(context, gone.map { it.key }.toSet())
+        val channels = (NotifyCategory.entries - gone.toSet()).map { category ->
             // Someone who had switched off the old channel in Android's settings keeps those kinds off.
-            val blocked = oldActivityBlocked && category in serverKinds
-            NotificationChannel(
-                category.channelId,
-                name,
-                if (blocked) NotificationManager.IMPORTANCE_NONE else importance
-            ).apply {
-                description = line
-                lockscreenVisibility = Notification.VISIBILITY_PRIVATE
-                if (category == NotifyCategory.RECORDING || category == NotifyCategory.LIVE_TRANSLATE) setShowBadge(false)
-            }
+            channel(words, category, blocked = oldActivityBlocked && category in serverKinds)
         } + NotificationChannel(
             CHANNEL_DECISIONS,
             words.getString(R.string.c_decisions),
@@ -103,8 +97,141 @@ object Notifications {
         when {
             flags == null -> Unit
             com.echoledger.mobile.calls.CallChoice.notifies(flags) -> manager.createNotificationChannel(AfterCallNotice.channel(words))
-            else -> manager.deleteNotificationChannel(AfterCallNotice.CHANNEL)
+            else -> removeChannel(manager, AfterCallNotice.CHANNEL)
         }
+    }
+
+    /**
+     * Deletes channel [id]; false when Android refused (a SecurityException while a foreground service's notification
+     * is on it). Every channel the app deletes goes through here.
+     */
+    internal fun removeChannel(manager: NotificationManager, id: String): Boolean =
+        runCatching { manager.deleteNotificationChannel(id) }.isSuccess
+
+    /** [category]'s Android channel, named in [words]' language. */
+    private fun channel(words: android.content.res.Resources, category: NotifyCategory, blocked: Boolean = false): NotificationChannel {
+        val (name, line) = com.echoledger.mobile.notify.NoticeWords.channel(words, category)
+        val importance = when (category.level) {
+            NotifyCategory.Level.LOW -> NotificationManager.IMPORTANCE_LOW
+            NotifyCategory.Level.DEFAULT -> NotificationManager.IMPORTANCE_DEFAULT
+            NotifyCategory.Level.HIGH -> NotificationManager.IMPORTANCE_HIGH
+        }
+        return NotificationChannel(category.channelId, name, if (blocked) NotificationManager.IMPORTANCE_NONE else importance).apply {
+            description = line
+            lockscreenVisibility = Notification.VISIBILITY_PRIVATE
+            if (category == NotifyCategory.RECORDING || category == NotifyCategory.LIVE_TRANSLATE) setShowBadge(false)
+        }
+    }
+
+    /**
+     * Whether the app's switch for [category] takes its Android channel away when off. Not Recording (it has no switch,
+     * and the recording notification Android requires is on it) nor Live Translate (its running notification, which
+     * Android requires too, is on its channel): their notices are still held back by [allows].
+     */
+    fun channelFollowsSwitch(category: NotifyCategory): Boolean =
+        category != NotifyCategory.RECORDING && category != NotifyCategory.LIVE_TRANSLATE
+
+    private const val CHANNEL_PREFS = "notify_channels"
+    private const val OFF_KEYS = "off"
+    private const val DELETED_KEYS = "deleted"
+
+    private fun prefs(context: Context) = context.getSharedPreferences(CHANNEL_PREFS, Context.MODE_PRIVATE)
+
+    /**
+     * Every kind switched off in the app as last seen (Live Translate's too, whose channel stays): what [allows] holds
+     * back before the settings have been read in this process.
+     */
+    private fun rememberedOff(context: Context): Set<String> = runCatching { prefs(context).getStringSet(OFF_KEYS, null)?.toSet() }
+        .getOrNull().orEmpty()
+
+    private fun rememberOff(context: Context, off: Set<String>) {
+        runCatching { prefs(context).edit().putStringSet(OFF_KEYS, off).apply() }
+    }
+
+    /** The kinds whose channels the app has deleted, and Android let it. */
+    private fun deletedChannels(context: Context): Set<String> = runCatching { prefs(context).getStringSet(DELETED_KEYS, null)?.toSet() }
+        .getOrNull().orEmpty()
+
+    private fun rememberDeleted(context: Context, kinds: Set<String>) {
+        runCatching { prefs(context).edit().putStringSet(DELETED_KEYS, kinds).apply() }
+    }
+
+    /** Of the kinds switched off ([off]), those whose channels go. */
+    private fun channelsOff(off: Set<String>): Set<String> =
+        NotifyCategory.entries.filter { it.key in off && channelFollowsSwitch(it) }.map { it.key }.toSet()
+
+    /**
+     * The switches as read or saved ([settings]): every kind switched off is remembered for the next start, and the
+     * channels are put in step with them when they are not (a delete Android refused is tried again here).
+     */
+    fun followSwitches(context: Context, settings: com.echoledger.mobile.data.AppSettings) {
+        val off = settings.notifyOff.toSet()
+        rememberOff(context, off)
+        if (deletedChannels(context) != channelsOff(off)) createChannels(context)
+    }
+
+    /**
+     * The person flipped [category]'s switch in the app to [on]: its channel goes or comes back at once (the settings are
+     * saved after). Returns Android's page of the channel when it is to be on but Android still blocks it there: an app
+     * can't unblock its own channel, the person can.
+     */
+    fun switchKind(context: Context, category: NotifyCategory, on: Boolean): Intent? {
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return null
+        val off = (liveSettings(context)?.notifyOff?.toSet() ?: rememberedOff(context)).let {
+            if (on) {
+                it - category.key
+            } else {
+                it +
+                    category.key
+            }
+        }
+        rememberOff(context, off)
+        if (channelFollowsSwitch(category)) {
+            val deleted = deletedChannels(context)
+            if (!on) {
+                if (removeChannel(manager, category.channelId)) rememberDeleted(context, deleted + category.key)
+            } else {
+                // Android gives a channel made again with its id the settings it had, blocked ones too.
+                if (manager.getNotificationChannel(category.channelId) == null) {
+                    manager.createNotificationChannel(channel(com.echoledger.mobile.notify.AppWords.resources(context), category))
+                }
+                rememberDeleted(context, deleted - category.key)
+            }
+        }
+        return if (on && !channelOn(context, category)) channelSettings(context, category) else null
+    }
+
+    /** The settings this process already holds (null before the first read, or with no app graph yet); never waits. */
+    private fun liveSettings(context: Context): com.echoledger.mobile.data.AppSettings? {
+        val app = context.applicationContext as? com.echoledger.mobile.EchoLedgerApp ?: return null
+        val graph = runCatching { app.graph }.getOrNull() ?: return null
+        // Never reads the store itself: the app reads the settings once, a moment after it starts (EchoLedgerApp).
+        return graph.liveSettings.value
+    }
+
+    /**
+     * Whether a notice of [category] may be posted now: [NotifyGate]'s rule (the kind's switch in Settings →
+     * Notifications, and quiet hours unless it is critical) on the settings this process already holds, so it never
+     * waits on the store and is safe on the main thread. Before they were ever read, only a kind remembered as switched
+     * off is held back. Every notice of a kind with a switch is posted through here ([postAs]); Recording's are not
+     * (it has no switch).
+     */
+    fun allows(context: Context, category: NotifyCategory, now: java.time.LocalTime = java.time.LocalTime.now()): Boolean {
+        val settings = liveSettings(context) ?: return category.key !in rememberedOff(context)
+        return NotifyGate.allowed(settings, category, now)
+    }
+
+    /** Whether [category]'s channel is gone, or is going (switched off a moment ago, its delete not run yet). */
+    private fun channelGoing(context: Context, category: NotifyCategory): Boolean {
+        val gone = context.getSystemService(NotificationManager::class.java)?.getNotificationChannel(category.channelId) == null
+        return gone || category.key in channelsOff(liveSettings(context)?.notifyOff?.toSet() ?: rememberedOff(context))
+    }
+
+    /** Posts notice [id] of [category] when Android lets the app post and [allows] says so; false when it was not. */
+    @SuppressLint("MissingPermission") // checked by canPost() first
+    fun postAs(context: Context, category: NotifyCategory, id: Int, notification: () -> Notification): Boolean {
+        if (!canPost(context) || !allows(context, category)) return false
+        return runCatching { NotificationManagerCompat.from(context).notify(id, notification()) }.isSuccess
     }
 
     /** Whether Android shows [category] (the person may have switched its channel off in Android's own settings). */
@@ -163,9 +290,7 @@ object Notifications {
      * The critical alert (since v1.5, Phase 1C A3): recording calls just stopped working. It pops up with sound, comes
      * through in quiet hours, says what broke, and its button is the one-tap fix (it opens the Ready check).
      */
-    @SuppressLint("MissingPermission") // checked by canPost() first
     fun readinessAlert(context: Context, problem: ReadyProblem) {
-        if (!canPost(context)) return
         // In the app language: Setup & health's words for the problem (English: the Ready check's own).
         val (title, text, fix) = com.echoledger.mobile.notify.NoticeWords.readiness(context, problem)
         val builder = NotificationCompat.Builder(context, CHANNEL_READINESS)
@@ -179,13 +304,11 @@ object Notifications {
             .setAutoCancel(true)
             .setContentIntent(openReady(context))
         problem.fix?.let { builder.addAction(0, fix ?: it.label, openReady(context, it.name)) }
-        runCatching { NotificationManagerCompat.from(context).notify(READINESS_ID, builder.build()) }
+        postAs(context, NotifyCategory.READINESS, READINESS_ID) { builder.build() }
     }
 
     /** A5: a kept call recorded only your voice; says why, and opens the Ready check. */
-    @SuppressLint("MissingPermission") // checked by canPost() first
     fun onlyYourVoice(context: Context, why: String) {
-        if (!canPost(context)) return
         val builder = NotificationCompat.Builder(context, CHANNEL_READINESS)
             .setSmallIcon(R.drawable.ic_stat_rec)
             .setContentTitle(com.echoledger.mobile.notify.NoticeWords.say(context, "Only your voice was recorded"))
@@ -193,7 +316,7 @@ object Notifications {
             .setStyle(NotificationCompat.BigTextStyle().bigText(com.echoledger.mobile.notify.NoticeWords.say(context, why)))
             .setAutoCancel(true)
             .setContentIntent(openReady(context))
-        runCatching { NotificationManagerCompat.from(context).notify(ONE_SIDED_ID, builder.build()) }
+        postAs(context, NotifyCategory.READINESS, ONE_SIDED_ID) { builder.build() }
     }
 
     private const val ONE_SIDED_ID = 7_441
@@ -680,11 +803,6 @@ object Notifications {
 
     /** A call started while the capture helper is not running: say so during the call, with the way to fix it. */
     fun captureNotReady(context: Context) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) {
-            return
-        }
         val text = "This call is not being recorded because the capture helper is not running. Tap to open Setup and start it."
         val builder = NotificationCompat.Builder(context, CHANNEL_READINESS)
             .setSmallIcon(R.drawable.ic_stat_rec)
@@ -694,7 +812,7 @@ object Notifications {
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
             .setContentIntent(openSetup(context))
-        runCatching { NotificationManagerCompat.from(context).notify(NOT_READY_ID, builder.build()) }
+        postAs(context, NotifyCategory.READINESS, NOT_READY_ID) { builder.build() }
     }
 
     /**
@@ -702,11 +820,6 @@ object Notifications {
      * helper reported, when it said anything (shown so the cause can be fixed).
      */
     fun noAudio(context: Context, reason: String? = null, callNotRecorded: Boolean = false) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) {
-            return
-        }
         // Each sentence in the app language (they are joined by a space, not said as one line).
         val first = if (callNotRecorded) "This call could not be recorded." else "The recording had no sound, so it was not kept."
         val text = listOfNotNull(first, reason?.let { "Reason: $it" }, "Open Setup, Call capture and restart the helper, then test a call.")
@@ -721,7 +834,7 @@ object Notifications {
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
             .setContentIntent(openSetup(context))
-        runCatching { NotificationManagerCompat.from(context).notify(NO_AUDIO_ID, builder.build()) }
+        postAs(context, NotifyCategory.READINESS, NO_AUDIO_ID) { builder.build() }
     }
 
     private const val NO_AUDIO_ID = 7_431
@@ -731,11 +844,6 @@ object Notifications {
      * the person in Settings, where they import it or not. Quiet; a tap opens that page.
      */
     fun phoneAppRecordingToCheck(context: Context, callAtMs: Long) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) {
-            return
-        }
         val time = java.time.format.DateTimeFormatter.ofPattern("HH:mm").withZone(java.time.ZoneId.systemDefault())
             .format(java.time.Instant.ofEpochMilli(callAtMs))
         val text = "Your call at $time: the phone doesn't say which app made its recording file. " +
@@ -755,7 +863,7 @@ object Notifications {
             .setStyle(NotificationCompat.BigTextStyle().bigText(com.echoledger.mobile.notify.NoticeWords.say(context, text)))
             .setAutoCancel(true)
             .setContentIntent(open)
-        runCatching { NotificationManagerCompat.from(context).notify(TO_CHECK_ID, builder.build()) }
+        postAs(context, NotifyCategory.READINESS, TO_CHECK_ID) { builder.build() }
     }
 
     private const val TO_CHECK_ID = 7_437
@@ -820,12 +928,11 @@ object Notifications {
     /**
      * A SIM call EchoLedger could not record (the phone line gave no sound, or would not open), when the Phone app's own
      * recording is not on its way (since v1.8 0.3): said once, quietly, with what to do; never the helper advice, which
-     * cannot help with a line the phone keeps for its own Phone app.
+     * cannot help with a line the phone keeps for its own Phone app. A call that was not recorded is Call capture &
+     * readiness's (since v2.1, P-133: its switch holds it back, as the missed-recording notice).
      */
-    @SuppressLint("MissingPermission") // checked by canPost() first
     fun phoneLineNotRecorded(context: Context, text: String) {
-        if (!canPost(context)) return
-        val builder = NotificationCompat.Builder(context, NotifyCategory.RECORDING.channelId)
+        val builder = NotificationCompat.Builder(context, CHANNEL_READINESS)
             .setSmallIcon(R.drawable.ic_stat_rec)
             .setContentTitle(com.echoledger.mobile.notify.NoticeWords.say(context, "Phone call not recorded"))
             .setContentText(com.echoledger.mobile.notify.NoticeWords.say(context, text))
@@ -843,7 +950,7 @@ object Notifications {
                     PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
                 )
             )
-        runCatching { NotificationManagerCompat.from(context).notify(NO_AUDIO_ID, builder.build()) }
+        postAs(context, NotifyCategory.READINESS, NO_AUDIO_ID) { builder.build() }
     }
     private const val ASK_PHONE_CALL_ID = 7_433
 
@@ -921,7 +1028,7 @@ object Notifications {
         return if (line.length <= 140) line else line.take(139) + "…"
     }
 
-    private const val NOT_READY_ID = 7_432
+    internal const val NOT_READY_ID = 7_432
     private const val AUTO_RECORD_OFF_ID = 7_434
 
     /**
@@ -929,11 +1036,6 @@ object Notifications {
      * quiet notification whose tap turns it back on. The tap starts the service, never a screen.
      */
     fun autoRecordOff(context: Context) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) {
-            return
-        }
         val text = "Android stopped auto-record, so calls are not being recorded. Tap to turn it back on."
         val builder = NotificationCompat.Builder(context, CHANNEL_READINESS)
             .setSmallIcon(R.drawable.ic_stat_rec)
@@ -944,7 +1046,7 @@ object Notifications {
             .setOnlyAlertOnce(true)
             .setAutoCancel(true)
             .setContentIntent(serviceAction(context, RecordingService.ACTION_ARM, 30))
-        runCatching { NotificationManagerCompat.from(context).notify(AUTO_RECORD_OFF_ID, builder.build()) }
+        postAs(context, NotifyCategory.READINESS, AUTO_RECORD_OFF_ID) { builder.build() }
     }
 
     fun cancelAutoRecordOff(context: Context) {
@@ -971,7 +1073,11 @@ object Notifications {
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
     )
 
-    /** One activity notification; tapping it opens [sessionId] (or the app). Hidden content on the lock screen. */
+    /**
+     * One activity notification; tapping it opens [sessionId] (or the app). Hidden content on the lock screen. Held back
+     * when [category]'s switch or quiet hours say so ([allows]), except one the person [asked] for on that recording
+     * ("Notify me when ready"): that one comes through, on Recording's channel when its own was switched off in the app.
+     */
     @SuppressLint("MissingPermission") // checked by the caller (POST_NOTIFICATIONS)
     fun activity(
         context: Context,
@@ -980,8 +1086,15 @@ object Notifications {
         body: String,
         sessionId: String?,
         silent: Boolean = false,
-        category: NotifyCategory = NotifyCategory.OTHER
+        category: NotifyCategory = NotifyCategory.OTHER,
+        asked: Boolean = false
     ) {
+        val channel = when {
+            allows(context, category) -> category.channelId
+            !asked -> return
+            channelGoing(context, category) -> CHANNEL_RECORDING
+            else -> category.channelId
+        }
         val open = PendingIntent.getActivity(
             context,
             key.hashCode(),
@@ -990,7 +1103,7 @@ object Notifications {
                 .apply { sessionId?.let { putExtra(MainActivity.EXTRA_OPEN, MainActivity.OPEN_SESSION_PREFIX + it) } },
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
-        val notification = NotificationCompat.Builder(context, category.channelId)
+        val notification = NotificationCompat.Builder(context, channel)
             .setSmallIcon(R.drawable.ic_stat_rec)
             .setContentTitle(com.echoledger.mobile.notify.NoticeWords.say(context, title))
             .setContentText(com.echoledger.mobile.notify.NoticeWords.say(context, body))
@@ -1007,9 +1120,8 @@ object Notifications {
      * A shared voice note on its way (since v1.6, P5.4): "Transcribing · part 2 of 3", silent, with a bar when the
      * percent is known; a tap opens the note. The "ready" notice (key `shared:<id>`) replaces it.
      */
-    @SuppressLint("MissingPermission") // checked by canPost() first
     fun sharedProgress(context: Context, localId: String, text: String, percent: Int?) {
-        if (!canPost(context)) return
+        if (!canPost(context) || !allows(context, NotifyCategory.UPLOADS)) return
         val open = PendingIntent.getActivity(
             context,
             ("shared:$localId").hashCode(),
@@ -1026,7 +1138,7 @@ object Notifications {
             .setOnlyAlertOnce(true)
             .setContentIntent(open)
             .setProgress(100, percent ?: 0, percent == null)
-        runCatching { NotificationManagerCompat.from(context).notify(("shared:$localId").hashCode(), builder.build()) }
+        postAs(context, NotifyCategory.UPLOADS, ("shared:$localId").hashCode()) { builder.build() }
     }
 
     fun cancelDecision(context: Context, recordingId: String) {

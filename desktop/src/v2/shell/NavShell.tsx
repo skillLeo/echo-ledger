@@ -11,12 +11,15 @@ import { useTip } from "../components/Tip";
 import { initials } from "../settings/initials";
 import { useMenuPart } from "../actions/menuState";
 import { PageTitleSlot, usePageTitleSlot } from "../pageTitle";
-import { accountTip, PageHistoryContext, PANEL_MAX, PANEL_MIN, PLACE_NAMES, PanelToggleContext, PlacePanel, placeList, RAIL_PLACES, RailItem, panelDefault, placeMenuItems, railFit, railItemProps, RailMore, SHOW_PANEL_EVENT, type FlyoutClose, type PageHistory, type Place } from "./NavRail";
+import { accountTip, PageHistoryContext, PANEL_MAX, PANEL_MIN, PanelToggleContext, PlacePanel, placeList, placeName, RAIL_PLACES, RailItem, panelDefault, placeMenuItems, railFit, railItemProps, RailMore, SHOW_PANEL_EVENT, spokenParts, type FlyoutClose, type PageHistory, type Place } from "./NavRail";
 import { TitleRow } from "./TitleRow";
 import { readKept, writeKept } from "./kept";
 import { FAILED_WORDS, railBadgeLabel } from "../../lib/badge";
+import { t } from "../../i18n";
 import { RecordSplit } from "./RecordSplit";
+import { useRailKeys } from "./railKeys";
 import { matchesShortcut, menuItems, registerAction, runAction, shortcutOf, type ActionContext } from "../actions/registry";
+import { latinKey } from "../actions/latinKey";
 import type { ShellStatus } from "./status";
 import { WindowButtons } from "./WindowButtons";
 import { BrandMark } from "../../components/BrandMark";
@@ -297,14 +300,16 @@ export function NavShell({ place, onPlace, onHome, status, panels, feet, activit
       return;
     }
     const mod = e.metaKey || e.ctrlKey;
-    if (mod && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "f" && !document.querySelector('[role="alertdialog"], [aria-modal="true"]')) {
+    // With a non-Latin layout on, the Latin key at the same place (D-221: ⌘F, ⌘[ and ⌘1 on an Urdu keyboard).
+    const key = latinKey(e);
+    if (mod && !e.altKey && !e.shiftKey && key.toLowerCase() === "f" && !document.querySelector('[role="alertdialog"], [aria-modal="true"]')) {
       e.preventDefault();
       if (title?.search) setFindSeq((n) => n + 1);
       else onSearch?.();
       return;
     }
     // ⌘[ ⌘] (Ctrl+[ ] and Alt+← → on Windows): Back and Forward, never while typing.
-    const way = (mod && !e.altKey && !e.shiftKey && (e.key === "[" || e.key === "]")) ? (e.key === "[" ? "back" : "forward")
+    const way = (mod && !e.altKey && !e.shiftKey && (key === "[" || key === "]")) ? (key === "[" ? "back" : "forward")
       : (e.altKey && !mod && !e.shiftKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) ? (e.key === "ArrowLeft" ? "back" : "forward") : null;
     if (way && !typing(e.target) && !document.querySelector('[role="alertdialog"], [aria-modal="true"]')) {
       e.preventDefault();
@@ -314,17 +319,17 @@ export function NavShell({ place, onPlace, onHome, status, panels, feet, activit
     if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || typing(e.target)) return;
     if (document.querySelector('[role="alertdialog"], [aria-modal="true"]')) return;
     // ⌃⌘S: the Mac's own Show/Hide Sidebar (v21_panel_flyout); ⌘\ (Ctrl+\) as before.
-    if (panelFlyout && e.metaKey && e.ctrlKey && e.key.toLowerCase() === "s") {
+    if (panelFlyout && e.metaKey && e.ctrlKey && key.toLowerCase() === "s") {
       e.preventDefault();
       togglePanel();
       return;
     }
-    if (e.key === "\\") {
+    if (key === "\\") {
       e.preventDefault();
       togglePanel();
       return;
     }
-    const at = /^[1-6]$/.test(e.key) ? Number(e.key) - 1 : -1;
+    const at = /^[1-6]$/.test(key) ? Number(key) - 1 : -1;
     if (at < 0) return;
     e.preventDefault();
     press(RAIL_PLACES[at]);
@@ -446,7 +451,7 @@ export function NavShell({ place, onPlace, onHome, status, panels, feet, activit
   // ⊟ in the title row (UX-20, right after the window's buttons) while the panel is off the screen, and in a small window
   // while its flyout is open (expanded: focus goes back to it); in a small window, the pin (UX-02).
   const rowToggle = hasPanel && (narrow || !shown) ? {
-    label: `Show the ${PLACE_NAMES[place!]} panel`,
+    label: t("Show the :place panel", { place: placeName(place!) }),
     expanded: narrow ? shown : undefined,
     onToggle: (button: HTMLElement) => {
       if (narrow) {
@@ -514,7 +519,7 @@ export function NavShell({ place, onPlace, onHome, status, panels, feet, activit
   // The avatar's menu (DES-08): in a short window Setup and Help come first in it; when not even More fits (UX-07), the
   // places before them, set apart by a hairline.
   const rest: MenuItem[] = [
-    ...(short ? [{ label: "Setup & health", icon: Icons.ReadyIcon, onPick: onSetupHealth }, ...(onHelp ? [{ label: "Help", icon: Icons.HelpIcon, onPick: onHelp }] : [])] : []),
+    ...(short ? [{ label: t("Setup & health"), icon: Icons.ReadyIcon, onPick: onSetupHealth }, ...(onHelp ? [{ label: t("Help"), icon: Icons.HelpIcon, onPick: onHelp }] : [])] : []),
     ...(account ?? []),
   ];
   const accountItems: MenuItem[] = inAccount.length
@@ -526,16 +531,18 @@ export function NavShell({ place, onPlace, onHome, status, panels, feet, activit
   const meFailed = !!meCount && activityTone === "danger";
   const meLive = !meCount && inAccount.includes("live") && !!liveDot;
   const meHere = !!place && inAccount.includes(place);
-  const meName = [`Account, ${me?.name ?? ""}`, inAccount.length ? `with ${placeList(inAccount)}` : null, meCount ? `${PLACE_NAMES.activity} ${meCount}` : null,
-    meFailed ? FAILED_WORDS : null,
-    inAccount.includes("live") && liveDot && liveDotWords ? `${PLACE_NAMES.live} ${liveDotWords}` : null, short && setupAttention ? "needs setup" : null]
-    .filter(Boolean).join(", ");
+  const meName = spokenParts([t("Account, :name", { name: me?.name ?? "" }), inAccount.length ? t("with :places", { places: placeList(inAccount) }) : null,
+    meCount ? `${placeName("activity")} ${meCount}` : null, meFailed ? t(FAILED_WORDS) : null,
+    inAccount.includes("live") && liveDot && liveDotWords ? `${placeName("live")} ${liveDotWords}` : null, short && setupAttention ? t("needs setup") : null]);
   const [meTip, meTipShown] = useTip(accountTip(inAccount, meFailed));
+  // FIX-06: the rail is one Tab stop, ↑ ↓ Home End go through it.
+  const railRef = useRef<HTMLElement>(null);
+  const railKeys = useRailKeys(railRef, place);
   // The flyout over its scrim (v21_panel_flyout): the page behind it can't be reached; the rail can.
   const scrim = shown && narrow && panelFlyout;
   return (
     <div ref={box} className={`el-root el-shell el-shell--nav${shown ? " el-shell--panel" : ""}${narrow ? " el-shell--narrow" : ""}${short ? " el-shell--short" : ""}${panelFlyout ? " el-shell--flyouts" : ""}`} data-shell="v2">
-      <nav className={`el-rail${compactRail ? " el-rail--compact" : ""}`} aria-label="Main">
+      <nav ref={railRef} className={`el-rail${compactRail ? " el-rail--compact" : ""}`} aria-label={t("Main")} data-nav="main" onFocus={railKeys.onFocus} onKeyDownCapture={railKeys.onKeyDownCapture}>
         {/* The rail's top cell of the title row: the Mac's window buttons sit here (tauri.conf.json trafficLightPosition);
             it moves the window. 8 px in full screen; none on Windows under its system title bar, and with Windows' own
             title row (v21_win_titlebar) 48 px with the app's mark. */}
@@ -553,12 +560,12 @@ export function NavShell({ place, onPlace, onHome, status, panels, feet, activit
           )}
         </div>
         <div className="el-rail__foot">
-          {!short && <RailItem icon={Icons.ReadyIcon} label="Setup" current={false} onClick={onSetupHealth} dot={setupAttention} dotLabel="needs setup" />}
-          {!short && onHelp && <RailItem icon={Icons.HelpIcon} label="Help" current={false} onClick={onHelp} />}
+          {!short && <RailItem icon={Icons.ReadyIcon} label={t("Setup")} current={false} onClick={onSetupHealth} dot={setupAttention} dotLabel={t("needs setup")} />}
+          {!short && onHelp && <RailItem icon={Icons.HelpIcon} label={t("Help")} current={false} onClick={onHelp} />}
           {railPlace("settings")}
           {me && account && (
             <div className="el-rail__me">
-              <Menu label={`Account, ${me.name}`} items={accountItems} align="start"
+              <Menu label={t("Account, :name", { name: me.name })} items={accountItems} align="start"
                 header={(
                   <div className="el-account-head">
                     <Avatar initials={initials(me.name, me.email)} size="menu" color={me.color} seed={me.email} photo={me.photo} />
@@ -571,11 +578,11 @@ export function NavShell({ place, onPlace, onHome, status, panels, feet, activit
                   </div>
                 )}
                 button={{ variant: "quiet", className: "el-rail__item el-rail__avatar", "aria-label": meName, "aria-current": meHere ? "page" : undefined, ...meTip,
-                  text: <><span className="el-rail__icon"><Avatar initials={initials(me.name, me.email)} size="rail" color={me.color} seed={me.email} photo={me.photo} />
-                    {meCount ? <span className={`el-rail__count el-num${meFailed ? " el-rail__count--danger" : ""}`} aria-hidden="true">{railBadgeLabel(meCount)}</span>
+                  text: <><span className="el-rail__icon"><Avatar initials={initials(me.name, me.email)} size="rail" color={me.color} seed={me.email} photo={me.photo} drawn />
+                    {meCount ? <span className={`el-rail__count el-num${meFailed ? " el-rail__count--danger" : ""}`} data-count={railBadgeLabel(meCount) ?? undefined} aria-hidden="true" />
                       : meLive ? <span className="el-rail__dot el-rail__dot--live" aria-hidden="true" />
                         : short && setupAttention && <span className="el-rail__dot" aria-hidden="true" />}</span>
-                    <span className="el-rail__label" aria-hidden="true">Account</span></> }} />
+                    <span className="el-rail__label" aria-hidden="true">{t("Account")}</span></> }} />
               {meTipShown}
             </div>
           )}

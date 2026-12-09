@@ -47,6 +47,7 @@ import com.echoledger.mobile.data.LocalRecording
 import com.echoledger.mobile.data.OpenSessionRequest
 import com.echoledger.mobile.data.SegmentDto
 import com.echoledger.mobile.data.UsageReport
+import com.echoledger.mobile.net.CallEndWorker
 import com.echoledger.mobile.net.CaptionTokens
 import com.echoledger.mobile.net.DiscardWorker
 import com.echoledger.mobile.net.SttEvent
@@ -110,6 +111,34 @@ class RecordingService : LifecycleService() {
         /** An "incoming call" notice this recent means the call that just started is that call, answered. */
         private const val INCOMING_LOOKBACK_MS = 60_000L
         private const val WATCHDOG_MS = 5_000L
+
+        /**
+         * The call to say "Call capture isn't ready" about, while the helper is missing, or null (P-133). Only a call
+         * EchoLedger would record: a SIM call ([AudioManager.MODE_IN_CALL]) when Record phone calls is not off, or an
+         * app call ([AudioManager.MODE_IN_COMMUNICATION]) whose call notice named the app ([noticeApp]) and whose
+         * auto-record switch is on. Any other app in that mode (a game's voice chat) is not a call, and a call whose
+         * app can't be told is not warned about. Nothing is when After each call is Don't record calls.
+         *
+         * [noticeApp] comes from a call notification still showing and posted since the last call ended, so a call that
+         * ended a minute ago never names a game's voice chat of now.
+         *
+         * Limits: an app call is named only by its call notification while it is showing ([CallNotices.callOn]), so
+         * without notification access there is no app-call warning here, and none for a helper lost more than
+         * [CallNotices.KEEP_MS] (3 minutes) into a call, whose notice is gone by then. The readiness alert
+         * ([ReadinessWatch]) still says the helper stopped in both cases.
+         */
+        internal fun callToWarn(mode: Int, noticeApp: SourceApp?, settings: AppSettings): SourceApp? {
+            if (!com.echoledger.mobile.calls.CallChoice.recordsCallsAutomatically(settings)) return null
+            return when (mode) {
+                AudioManager.MODE_IN_CALL -> SourceApp.PHONE_CALL.takeIf { PhoneCalls.mode(settings.phoneCalls) != PhoneCalls.OFF }
+
+                AudioManager.MODE_IN_COMMUNICATION -> noticeApp?.takeIf {
+                    it != SourceApp.PHONE_CALL && it != SourceApp.VOICE_NOTE && AutoRecordRules.records(it, settings.autoRecordApps)
+                }
+
+                else -> null
+            }
+        }
 
         /** How long a refused start waits for the helper's words, which come from its process a moment after its answer. */
         private const val PROBLEM_WAIT_MS = 500L
@@ -284,6 +313,8 @@ class RecordingService : LifecycleService() {
             ),
             android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT
         )
+        // Live Translate's notice: its switch in Settings → Notifications and quiet hours hold it back.
+        if (!Notifications.allows(this, com.echoledger.mobile.core.NotifyCategory.LIVE_TRANSLATE)) return@getOrElse false
         getSystemService(android.app.NotificationManager::class.java).notify(
             com.echoledger.mobile.translate.LiveTranslateService.NOTIFICATION_PROBLEM_ID,
             androidx.core.app.NotificationCompat.Builder(this, com.echoledger.mobile.translate.LiveTranslateService.CHANNEL)
@@ -488,6 +519,9 @@ class RecordingService : LifecycleService() {
     private var lastReady: Boolean? = null
     private var warnedThisCall = false
 
+    /** Whether the watchdog's last look found the phone in a call's audio mode. */
+    private var wasInCall = false
+
     /** The journal's entry for the call the helper has reported, until it ends. */
     private var journalCallId: String? = null
 
@@ -499,17 +533,23 @@ class RecordingService : LifecycleService() {
      * missed-recording detector knows why. Only a call it can name: a SIM call, or an app call whose call notification
      * just showed (another app's voice chat in that mode is not a call).
      */
-    private fun journalUnseenCall(mode: Int) {
-        val app = if (mode == AudioManager.MODE_IN_CALL) {
-            SourceApp.PHONE_CALL
-        } else {
-            // The newest call notice that says a call is on (answered or ringing out), whichever app it came from.
-            CallNotices.callOn(System.currentTimeMillis() - CallNotices.KEEP_MS)?.let { SourceApp.fromPackage(it.pkg) } ?: return
-        }
+    private fun journalUnseenCall(app: SourceApp) {
         val id = UUID.randomUUID().toString()
         audioCallId = id
         CallJournal.seen(this, id, app.wire, CallJournal.Seen.AUDIO)
         CallJournal.fail(this, id, MissedReason.HELPER_NOT_ARMED.wire, MissedReason.HELPER_NOT_ARMED.detail)
+    }
+
+    /** When the watchdog last saw a call end (the audio mode back to normal); 0 before any. */
+    private var callEndedAtMs = 0L
+
+    /**
+     * The app whose call notice says a call is on (answered or ringing out) just now, whichever it is; null for none. A
+     * notice from before the last call ended belongs to that call, even if its notification's removal was never seen.
+     */
+    private fun noticedCallApp(): SourceApp? {
+        val since = maxOf(System.currentTimeMillis() - CallNotices.KEEP_MS, callEndedAtMs + 1)
+        return CallNotices.callOn(since)?.let { SourceApp.fromPackage(it.pkg) }
     }
 
     /**
@@ -531,15 +571,17 @@ class RecordingService : LifecycleService() {
                 if (capture == null) goForeground(mic = false, title = "", detail = "")
             }
             val mode = (getSystemService(AUDIO_SERVICE) as AudioManager).mode
-            val inCall = mode == AudioManager.MODE_IN_COMMUNICATION ||
-                (mode == AudioManager.MODE_IN_CALL && PhoneCalls.mode(settings.phoneCalls) != PhoneCalls.OFF)
-            if (inCall && !ready && !warnedThisCall) {
+            val inCall = PhoneCalls.inCall(mode)
+            // Only a call EchoLedger would record (P-133): another app's voice chat in that mode (a game's) says nothing.
+            val call = if (inCall && !ready && !warnedThisCall) callToWarn(mode, noticedCallApp(), settings) else null
+            if (call != null) {
                 warnedThisCall = true
-                CaptureLog.add(this@RecordingService, "call seen without the helper")
-                journalUnseenCall(mode)
+                CaptureLog.add(this@RecordingService, "call seen without the helper", call.wire)
+                journalUnseenCall(call)
                 Notifications.captureNotReady(this@RecordingService)
             }
             if (!inCall) {
+                if (wasInCall) callEndedAtMs = System.currentTimeMillis()
                 warnedThisCall = false
                 audioCallId?.let {
                     CallJournal.ended(this@RecordingService, it)
@@ -547,6 +589,7 @@ class RecordingService : LifecycleService() {
                 }
                 audioCallId = null
             }
+            wasInCall = inCall
             backupIfMissed(ready)
             main.postDelayed(this, WATCHDOG_MS)
         }
@@ -1539,6 +1582,16 @@ class RecordingService : LifecycleService() {
                 stored.serverSessionId?.let { sessionId ->
                     DiscardWorker.enqueue(this, stored.id, sessionId)
                     graph.recordings.update(stored.id) { it.copy(serverSessionId = null) }
+                }
+            }
+            // Contract 2.0.0-z: the end of a call whose choice now waits (its card, or held for the Phone app's copy)
+            // reaches the session the captions opened at once, before the card shows, so every device sees it waiting.
+            // Not for one being deleted (no sound, skipped, Stop and delete), nor one kept at once or not a call: its
+            // upload's finish carries the end. Best-effort: it never stops the card or the rest.
+            if (stored != null && !silent && skip == null && deleteAtMs == null) {
+                val waiting = graph.recordings.get(stored.id)?.state == "pending_decision"
+                stored.serverSessionId?.takeIf { waiting }?.let { sessionId ->
+                    runCatching { CallEndWorker.enqueue(this, stored.id, sessionId, endedMs, stored.durationMs) }
                 }
             }
             val themeMode = settings.themeMode

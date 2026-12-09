@@ -985,6 +985,64 @@ impl DiscardQueue {
     }
 }
 
+/// The end of a call to tell the server (contract 2.0.0-z): its open session, when the call ended (ISO 8601, UTC) and
+/// how long it lasted.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CallEnd {
+    pub session_id: String,
+    pub ended_at: String,
+    pub duration_ms: u64,
+}
+
+/// Ends of calls to send (`ends.json`), one per session: the server keeps the first, so the first queued stays.
+#[derive(Default, Serialize, Deserialize)]
+pub struct EndQueue {
+    #[serde(default)]
+    pub items: Vec<CallEnd>,
+}
+
+impl EndQueue {
+    pub fn load(path: &Path) -> Self {
+        load_json(path)
+    }
+
+    pub fn save(&self, path: &Path) -> AppResult<()> {
+        save_json(path, self)
+    }
+
+    pub fn push(&mut self, end: CallEnd) {
+        if !end.session_id.is_empty() && !self.items.iter().any(|e| e.session_id == end.session_id) {
+            self.items.push(end);
+        }
+    }
+}
+
+/// Result of sending queued ends of calls.
+#[derive(Debug, Default)]
+pub struct EndDrain {
+    /// Session ids to remove from the queue (stored, or refused for good).
+    pub done: Vec<String>,
+    pub stopped: Option<AppError>,
+}
+
+/// `PATCH /api/sessions/{id}` with each queued end, oldest first: `200` is done; a refusal for good (`404` gone, `409`
+/// `not_recording` already decided, `422`, a `403` after a role change…) drops it, as `drain_usage` does, so it never
+/// blocks the ends behind it; anything transient (or `NotPaired`) stops the drain so the rest waits for the next cycle.
+pub async fn drain_ends(api: &ApiClient, ends: &[CallEnd]) -> EndDrain {
+    let mut out = EndDrain::default();
+    for end in ends {
+        match api.end_call(&end.session_id, &end.ended_at, end.duration_ms).await {
+            Ok(()) => out.done.push(end.session_id.clone()),
+            Err(e) if e.is_permanent() && !matches!(e, AppError::NotPaired) => out.done.push(end.session_id.clone()),
+            Err(e) => {
+                out.stopped = Some(e);
+                break;
+            }
+        }
+    }
+    out
+}
+
 /// Result of sending queued usage reports.
 #[derive(Debug, Default)]
 pub struct UsageDrain {
@@ -1029,26 +1087,83 @@ pub async fn drain_usage(api: &ApiClient, reports: &[UsageReport]) -> UsageDrain
 #[derive(Debug, Default)]
 pub struct DiscardDrain {
     pub done: Vec<String>,
+    /// Those also erased from the Trash (a call rule's "Don't record").
+    pub erased: Vec<String>,
     pub stopped: Option<AppError>,
 }
 
 /// `DELETE /api/sessions/{id}` for each queued id: `204` and `404` (already gone) are done; a transient failure
 /// stops the drain.
 pub async fn drain_discards(api: &ApiClient, ids: &[String]) -> DiscardDrain {
+    drain_discards_erasing(api, ids, &PurgeSet::default()).await
+}
+
+/// The same, and a session in `purge` (a call rule's "Don't record") is then erased from the Trash too (`DELETE
+/// /api/bin/{id}`): gone (`404`) or refused for good counts as done; a failure that may pass keeps the session queued,
+/// so the next cycle deletes it again (already in the Trash: `404`) and erases it.
+pub async fn drain_discards_erasing(api: &ApiClient, ids: &[String], purge: &PurgeSet) -> DiscardDrain {
     let mut out = DiscardDrain::default();
     for id in ids {
         match api.delete_session(id).await {
-            Ok(()) => out.done.push(id.clone()),
-            Err(e) if e.status() == Some(404) => out.done.push(id.clone()),
+            Ok(()) => {}
+            Err(e) if e.status() == Some(404) => {}
             Err(e) if e.is_permanent() && !matches!(e, AppError::NotPaired) => {
                 eprintln!("[echoledger] deleting session {id} refused: {e}");
-                out.done.push(id.clone());
             }
             Err(e) => {
                 out.stopped = Some(e);
                 break;
             }
         }
+        if purge.contains(id) {
+            match api.erase_from_bin(id).await {
+                Ok(()) => {}
+                Err(e) if e.status() == Some(404) || e.is_permanent() && !matches!(e, AppError::NotPaired) => {}
+                Err(e) => {
+                    out.stopped = Some(e);
+                    break;
+                }
+            }
+            out.erased.push(id.clone());
+        }
+        out.done.push(id.clone());
     }
     out
+}
+
+/// The sessions to delete: those queued, then any to erase from the Trash that a crash kept out of the queue.
+pub fn with_purges(mut discards: Vec<String>, purges: &PurgeSet) -> Vec<String> {
+    for id in &purges.items {
+        if !discards.contains(id) {
+            discards.push(id.clone());
+        }
+    }
+    discards
+}
+
+/// Sessions to erase from the Trash once deleted (`purges.json`).
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct PurgeSet {
+    #[serde(default)]
+    pub items: Vec<String>,
+}
+
+impl PurgeSet {
+    pub fn load(path: &Path) -> Self {
+        load_json(path)
+    }
+
+    pub fn save(&self, path: &Path) -> AppResult<()> {
+        save_json(path, self)
+    }
+
+    pub fn add(&mut self, id: &str) {
+        if !id.is_empty() && !self.contains(id) {
+            self.items.push(id.to_string());
+        }
+    }
+
+    pub fn contains(&self, id: &str) -> bool {
+        self.items.iter().any(|i| i == id)
+    }
 }

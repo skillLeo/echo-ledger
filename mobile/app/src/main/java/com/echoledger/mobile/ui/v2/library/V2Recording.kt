@@ -223,6 +223,17 @@ private fun V2RecordingPage(
             }
         }
 
+        override fun read(on: Boolean) {
+            scope.launch {
+                // "Marked as …" only once the server took it; otherwise the row is back as it was and the words say why.
+                val failure = vm.markReadAs(item, on).exceptionOrNull()
+                say(
+                    failure?.let { openedProblem(res, it, on) }
+                        ?: res.getString(if (on) R.string.v2_lib_marked_read_one else R.string.v2_lib_marked_unread_one)
+                )
+            }
+        }
+
         override fun keep(on: Boolean) {
             scope.launch {
                 if (vm.organise(item.id, keep = on)) say(res.getString(if (on) R.string.v2_rec_kept else R.string.v2_rec_not_kept))
@@ -722,6 +733,16 @@ fun V2RecordingContent(
                             RowStatus.Untranscribed -> EchoStatus(text.untranscribed, EchoStatusKind.Neutral)
                             RowStatus.Transcribing -> EchoStatus(text.transcribing, EchoStatusKind.Accent)
                             RowStatus.Failed -> EchoStatus(text.failed, EchoStatusKind.Danger)
+                        }
+                    }
+                    // Audio kept without a transcript: how long it stays ("Audio · 18 days left"; it left the row, v2.1 UX-16).
+                    if (row.status == RowStatus.Untranscribed) {
+                        LibraryModel.daysLeft(item.expiresAt)?.let { days ->
+                            Text(
+                                androidx.compose.ui.res.pluralStringResource(R.plurals.v2_lib_audio_days_left, days, days),
+                                style = EchoV2.type.meta,
+                                color = c.textSecondary
+                            )
                         }
                     }
                     if (head.bookmarks.isNotEmpty()) {

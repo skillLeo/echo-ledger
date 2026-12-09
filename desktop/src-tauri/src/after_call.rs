@@ -55,7 +55,7 @@ pub enum CallChoice {
 
 impl CallChoice {
     /// The "After each call" value that makes this choice every time ("Always do this?"). Delete has none: Don't record
-    /// calls from one tap is too much (lead decision); per-contact rules will cover it.
+    /// calls from one tap is too much (a product decision); per-contact rules will cover it.
     pub fn always(self) -> Option<AfterEachCall> {
         match self {
             CallChoice::Transcribe => Some(AfterEachCall::AlwaysTranscribe),
@@ -104,6 +104,9 @@ pub struct CallDone {
     pub until: String,
     /// "Always do this?" [Yes]: the After each call value Yes sets; offered once.
     pub offer_always: Option<AfterEachCall>,
+    /// "Always transcribe calls with Ahmed?" [Yes] (contract 2.0.0-x, decision 25): the rule Yes makes for this contact
+    /// or app, offered once; ignored, it is never offered again on any device.
+    pub offer_rule: Option<crate::call_prefs::RuleOffer>,
 }
 
 impl CallDone {
@@ -118,7 +121,7 @@ impl CallDone {
             mode: decision.mode,
             duration_ms: decision.duration_ms,
             until: (now + chrono::Duration::seconds(CONFIRM_SECONDS as i64)).to_rfc3339(),
-            offer_always: None,
+            offer_always: None, offer_rule: None,
         }
     }
 }
@@ -255,6 +258,18 @@ pub fn grouped(before: Before, card_as_audio: impl Fn(&str) -> Option<CallDone>,
 
 /// The rows the grouped card lists before "+N more".
 pub const GROUP_ROWS: usize = 3;
+
+/// The end of a call to tell the server (contract 2.0.0-z), when the recording has an open server session (captions or
+/// Live Assist opened it): its id, when the call ended (ISO 8601, UTC, milliseconds) and how long it lasted. None
+/// without a session: nothing is sent.
+pub fn call_end(finished: &crate::audio::FinishedRecording, session: Option<&str>) -> Option<crate::net::uploader::CallEnd> {
+    let session_id = session.filter(|s| !s.is_empty())?;
+    Some(crate::net::uploader::CallEnd {
+        session_id: session_id.to_string(),
+        ended_at: finished.ended_at.to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+        duration_ms: finished.output.duration_ms,
+    })
+}
 
 /// The rows a list of grouped calls shows (pure): every Delete, always, and the newest Transcribe and Save audio only rows
 /// up to [`GROUP_ROWS`] rows in all; the other rows fold into "+N more" (their choices keep the audio, so nothing is lost
@@ -432,6 +447,15 @@ impl Surfaces {
         }
     }
 
+    /// The offer of a rule was answered, or its time is over: it leaves the confirmation of `id`.
+    pub fn drop_rule_offer(&mut self, id: &str) {
+        if let Some(Shown::Done { done, .. }) = &mut self.shown
+            && done.id == id
+        {
+            done.offer_rule = None;
+        }
+    }
+
     /// The grouped card goes (its ×, or Review with nothing left to keep on screen): its rows, for the caller to apply.
     pub fn take_group(&mut self, now: Instant) -> Vec<CallDone> {
         match self.shown.take() {
@@ -497,7 +521,7 @@ mod tests {
             mode: RecordingMode::Call,
             duration_ms: 44_000,
             until: "2026-11-22T10:00:05+00:00".into(),
-            offer_always: None,
+            offer_always: None, offer_rule: None,
         }
     }
 

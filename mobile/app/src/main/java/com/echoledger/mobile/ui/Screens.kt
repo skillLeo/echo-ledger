@@ -89,6 +89,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalClipboard
@@ -97,6 +98,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.toClipEntry
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -166,11 +168,24 @@ fun SessionScreen(
     var pendingSeek by remember { mutableStateOf(startAtMs) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     var shownTitle by remember(item.id) { mutableStateOf(item.title) }
+    // U19: whether the title shown is one the person chose, and so theirs to edit in Rename.
+    var shownIsOwn by remember(item.id) { mutableStateOf(ownTitle(item)) }
     var renamingTitle by remember { mutableStateOf(false) }
     if (renamingTitle) {
-        RenameDialog(shownTitle.orEmpty(), onRename = { title ->
+        RenameDialog(shownTitle.orEmpty(), own = shownIsOwn, onRename = { title ->
             renamingTitle = false
-            scope.launch { if (vm.organise(item.id, title = title)) shownTitle = title.ifEmpty { null } }
+            scope.launch {
+                if (vm.organise(item.id, title = title)) {
+                    shownTitle = title.ifEmpty { null }
+                    shownIsOwn = title.isNotEmpty()
+                    // The server's own title after a clear, and where it came from, as the view-ready reading below.
+                    vm.refreshQuietly().join()
+                    vm.library.value.firstOrNull { it.id == item.id }?.let { fresh ->
+                        if (fresh.title != null) shownTitle = fresh.title
+                        shownIsOwn = ownTitle(fresh)
+                    }
+                }
+            }
         }, onDismiss = { renamingTitle = false })
     }
     val clipboard = LocalClipboard.current
@@ -251,8 +266,12 @@ fun SessionScreen(
                 waitedForView = false
                 val before = shownTitle
                 vm.refreshQuietly().join()
-                val now = vm.library.value.firstOrNull { it.id == item.id }?.title
-                if (now != null && shownTitle == before) shownTitle = now
+                val fresh = vm.library.value.firstOrNull { it.id == item.id }
+                val now = fresh?.title
+                if (now != null && shownTitle == before) {
+                    shownTitle = now
+                    shownIsOwn = ownTitle(fresh)
+                }
             }
         }
     }
@@ -347,7 +366,7 @@ fun SessionScreen(
     val scrolled by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 } }
     Column(Modifier.fillMaxSize()) {
         EchoTopBar(
-            if (scrolled) item.title ?: "Untitled" else "",
+            if (scrolled) shownTitle ?: "Untitled" else "",
             large = false,
             navigation = { BarIcon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", onBack, tint = c.text) },
             actions = {
@@ -470,7 +489,11 @@ fun SessionScreen(
                             style = type.bodyM,
                             color = c.textMuted
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(Space.s2)) {
+                        // P-115: when both don't fit, Delete goes under Run capture test, never cut.
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(Space.s2),
+                            verticalArrangement = Arrangement.spacedBy(Space.s2)
+                        ) {
                             EchoButton("Run capture test", onCaptureTest)
                             // Since v1.8.1 (bug P-007): the same question as the ⋮ menu's Delete.
                             EchoButton("Delete", { confirmDelete = true }, kind = ButtonKind.Secondary)
@@ -1284,8 +1307,17 @@ private fun CaptureTestCard(vm: MainViewModel, farSide: Boolean = true) {
         }
     }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Button(onClick = { vm.runCaptureTest() }, enabled = !testing) { Text(if (testing) "Testing… $left s" else "Test call capture") }
+        // P-116: when both don't fit, Copy diagnostics goes under Test call capture, never broken inside a word.
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+            Button(onClick = { vm.runCaptureTest() }, enabled = !testing) {
+                // As wide as its widest label, so Copy diagnostics never moves when a test starts or ends (P-116).
+                Box(contentAlignment = Alignment.Center) {
+                    listOf("Test call capture", "Testing… ${com.echoledger.mobile.recording.CaptureTest.SECONDS} s").forEach { widest ->
+                        Text(widest, Modifier.alpha(0f).clearAndSetSemantics {})
+                    }
+                    Text(if (testing) "Testing… $left s" else "Test call capture")
+                }
+            }
             TextButton(onClick = {
                 scope.launch { clipboard.setClipEntry(ClipData.newPlainText("diagnostics", vm.captureDiagnostics()).toClipEntry()) }
             }) { Text("Copy diagnostics") }

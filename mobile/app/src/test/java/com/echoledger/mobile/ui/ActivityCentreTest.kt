@@ -7,6 +7,8 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -20,12 +22,14 @@ import androidx.compose.ui.test.swipeLeft
 import com.echoledger.mobile.core.Activity
 import com.echoledger.mobile.data.ActivityItemDto
 import com.echoledger.mobile.data.ActivityResponse
+import com.echoledger.mobile.data.ActorDto
 import com.echoledger.mobile.notify.ActivityWorker
 import com.echoledger.mobile.testsupport.FakeServer
 import com.echoledger.mobile.testsupport.ScreenTest
 import com.echoledger.mobile.testsupport.bodyText
 import com.echoledger.mobile.testsupport.pairLocally
 import com.echoledger.mobile.testsupport.pumpUntil
+import com.echoledger.mobile.testsupport.settle
 import com.echoledger.mobile.testsupport.storeRecording
 import java.io.File
 import kotlinx.coroutines.runBlocking
@@ -78,11 +82,11 @@ class ActivityCentreTest : ScreenTest() {
         )
         server.on("POST", "/api/activity/read", FakeServer.json(200, """{"unread_count":0}"""))
 
-        assertEquals(1, runBlocking { vm.activity() }!!.unreadCount)
+        assertEquals(1, settle { vm.activity() }!!.unreadCount)
         assertTrue(server.requestsTo("GET", "/api/activity").single().url.query!!.contains("limit=30"))
-        assertEquals(0, runBlocking { vm.markActivityRead(listOf("n1")) })
+        assertEquals(0, settle { vm.markActivityRead(listOf("n1")) })
         assertEquals("""{"ids":["n1"]}""", server.requestsTo("POST", "/api/activity/read").single().bodyText())
-        assertEquals(0, runBlocking { vm.markActivityRead() })
+        assertEquals(0, settle { vm.markActivityRead() })
         assertEquals("{}", server.requestsTo("POST", "/api/activity/read").last().bodyText())
         ActivityWorker.schedule(app) // enqueues without crashing
     }
@@ -114,6 +118,59 @@ class ActivityCentreTest : ScreenTest() {
         compose.onNodeWithText("Mark all as read").assertDoesNotExist()
     }
 
+    /** P-043: a row with nowhere to go (a new device: no recording) isn't a button; a recording's row is. */
+    @Test
+    fun `a row with nowhere to go is not a button, a recording's row is`() {
+        show {
+            ActivityScreen(
+                load = {
+                    val device = ActivityItemDto("dev", "device_added", "New device", "Pixel 9 was paired", null)
+                    ActivityResponse(listOf(item("rec"), device), 0)
+                },
+                markRead = { 0 },
+                onOpen = {},
+                onUnread = {}
+            )
+        }
+        pumpUntil("the list to load") { runCatching { compose.onNodeWithText("Pixel 9 was paired").assertExists() }.isSuccess }
+        compose.onNode(hasText("Pixel 9 was paired") and hasClickAction()).assertDoesNotExist()
+        compose.onNode(hasText("Call rec") and hasClickAction()).assertExists()
+    }
+
+    /**
+     * P-043, as D-066 on the desktop and the web's rows: a problem with nowhere to go (no recording) isn't a button either,
+     * so while unread it ends with a quiet Mark read; seeing it never clears it. An informational one is read once seen.
+     */
+    @Test
+    fun `a problem with nowhere to go has Mark read until it is read, and seeing it never clears it`() {
+        val marked = mutableListOf<List<String>?>()
+        var unread = -1
+        show {
+            ActivityScreen(
+                load = {
+                    val server = ActivityItemDto("srv", "server_problem", "Uploads are failing", "The server needs a fix", null)
+                    val device = ActivityItemDto("dev", "device_added", "New device", "Pixel 9 was paired", null)
+                    ActivityResponse(listOf(server, device), 2)
+                },
+                markRead = {
+                    marked += it
+                    1
+                },
+                onOpen = {},
+                onUnread = { unread = it }
+            )
+        }
+        pumpUntil("the list to load") { runCatching { compose.onNodeWithText("The server needs a fix").assertExists() }.isSuccess }
+        pumpUntil("the seen item to be marked read") { marked == listOf(listOf("dev")) }
+        compose.onNode(hasText("The server needs a fix") and hasClickAction()).assertDoesNotExist()
+        compose.onAllNodesWithText("Mark read").assertCountEquals(1)
+        assertEquals(1, unread)
+        compose.onNodeWithText("Mark read").performClick()
+        pumpUntil("the problem to be marked read") { marked == listOf(listOf("dev"), listOf("srv")) }
+        pumpUntil("Mark read to go") { runCatching { compose.onNodeWithText("Mark read").assertDoesNotExist() }.isSuccess }
+        assertEquals(0, unread)
+    }
+
     @Test
     fun `a problem raises the badge until it is opened`() {
         val opened = mutableListOf<String>()
@@ -142,9 +199,11 @@ class ActivityCentreTest : ScreenTest() {
     }
 
     @Test
-    fun `the badge shows 9+ above nine`() {
+    fun `the badge says the number up to 99, then 99+, as the server's label (UX-08)`() {
         assertEquals("9", ActivityBadge.label(9))
-        assertEquals("9+", ActivityBadge.label(10))
+        assertEquals("10", ActivityBadge.label(10))
+        assertEquals("99", ActivityBadge.label(99))
+        assertEquals("99+", ActivityBadge.label(100))
         assertEquals(2, ActivityBadge.needs(listOf(problem("a"), problem("b"), item("c"), problem("d").copy(read = true))))
     }
 
@@ -281,5 +340,45 @@ class ActivityCentreTest : ScreenTest() {
         compose.onNodeWithText("Not answered", substring = true).assertExists()
         compose.onAllNodesWithText("Restore")[0].performClick()
         assertEquals(1, restored.size)
+    }
+
+    @Test
+    fun `a shared recording shows its sender in the tile's place, a warning keeps its tile (2_0_0-aa)`() {
+        show {
+            ActivityScreen(
+                load = {
+                    ActivityResponse(
+                        listOf(
+                            ActivityItemDto(
+                                "a1",
+                                "shared_with_you",
+                                "Ayesha Khan sent you a call",
+                                "Payment terms",
+                                "s-a1",
+                                actor = ActorDto(id = 7, name = "Ayesha Khan", avatarColor = 3)
+                            ),
+                            ActivityItemDto(
+                                "a2",
+                                "unusual_usage",
+                                "Unusual use",
+                                "Farah Malik recorded 9 hours",
+                                null,
+                                actor = ActorDto(id = 8, name = "Farah Malik")
+                            )
+                        ),
+                        0
+                    )
+                },
+                markRead = { 0 },
+                onOpen = {},
+                onUnread = {}
+            )
+        }
+        pumpUntil("the list to load") { runCatching { compose.onNodeWithText("Payment terms").assertExists() }.isSuccess }
+        val looks = compose.onAllNodes(
+            androidx.compose.ui.test.hasTestTag(com.echoledger.mobile.ui.v2.activity.ACTOR_AVATAR_TAG),
+            useUnmergedTree = true
+        ).fetchSemanticsNodes().map { it.config[com.echoledger.mobile.ui.v2.activity.ActorLookKey] }
+        assertEquals(listOf(com.echoledger.mobile.ui.v2.activity.ActorLook(picture = false, initials = "AK", colour = 3)), looks)
     }
 }
