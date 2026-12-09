@@ -223,6 +223,19 @@ export function lockedWords(name: string, plan: string | null | undefined): stri
   return `${t("shell_context.separator")}${placed}`;
 }
 
+/**
+ * Where the results drop from the title row's search (UX-20): `wide` px wide (less in a narrow window), centred on the
+ * field `box`, kept 8 px inside the window, and on a Mac with its title bar `keepClear` px clear of the window's left,
+ * where the system's buttons are in either direction (D-254: in Urdu the field is at the left, and the box with its
+ * clear × slid under them). Its `left` is the box's centre (the stylesheet moves it back by half its width).
+ */
+export function rowPlacement(box: Pick<DOMRect, "left" | "width" | "top" | "height">, windowWidth: number, wide: number, keepClear = 0): CSSProperties {
+  const start = Math.max(8, keepClear + 8);
+  const half = Math.max(0, Math.min(wide, windowWidth - start - 8)) / 2;
+  const centre = Math.min(Math.max(box.left + box.width / 2, start + half), windowWidth - half - 8);
+  return { position: "fixed", top: Math.max(4, box.top + box.height / 2 - 18), left: centre, ...(half * 2 < wide ? { inlineSize: half * 2 } : {}) };
+}
+
 export function CommandPalette({ status, onClose, onGo, run, onOpenRecording, folders, onFolder, pages = [], extra, settings, look = "classic", initialQuery = "", inRow = false, onShowAll, onAsk, actionState }: {
   status: AppStatus;
   onClose: () => void;
@@ -283,10 +296,13 @@ export function CommandPalette({ status, onClose, onGo, run, onOpenRecording, fo
     const cell = document.querySelector<HTMLElement>(".el-titlerow__middle");
     const box = cell?.getBoundingClientRect();
     if (!box || !box.width) return;
-    const wide = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--el-desktop-search-results-width")) || 560;
-    const half = Math.min(wide, window.innerWidth - 16) / 2;
-    const centre = Math.min(Math.max(box.left + box.width / 2, half + 8), window.innerWidth - half - 8);
-    setFromRow({ position: "fixed", top: Math.max(4, box.top + box.height / 2 - 18), left: centre });
+    const root = document.documentElement;
+    const css = getComputedStyle(root);
+    const wide = parseFloat(css.getPropertyValue("--el-desktop-search-results-width")) || 560;
+    // A Mac window with its title bar (not full screen) has the system's buttons at its left, in either direction.
+    const lights = root.dataset.platform === "macos" && root.hasAttribute("data-titlebar");
+    const keepClear = lights ? (parseFloat(css.getPropertyValue("--el-desktop-titlerow-keep-clear")) || 80) / (parseFloat(css.getPropertyValue("--el-zoom")) || 1) : 0;
+    setFromRow(rowPlacement(box, window.innerWidth, wide, keepClear));
   }, [look, inRow]);
   // Where the pointer last was over the list: only its own movement chooses a row (see `pointed`).
   const pointer = useRef<{ x: number; y: number } | null>(null);
