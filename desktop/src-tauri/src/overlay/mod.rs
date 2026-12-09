@@ -812,7 +812,7 @@ mod tests {
         // The after-call window: its old size for a confirmation, the grouped card or nothing; taller only for the card.
         let done = CallDone {
             kind: CallChoice::Audio, id: "a".into(), title: None, caller_name: None, source_app: "whatsapp".into(),
-            mode: crate::audio::RecordingMode::Call, duration_ms: 1_000, until: String::new(), offer_always: None,
+            mode: crate::audio::RecordingMode::Call, duration_ms: 1_000, until: String::new(), offer_always: None, offer_rule: None,
         };
         let group = CallGroup { count: 2, until: String::new(), calls: vec![done.clone(), CallDone { id: "b".into(), ..done.clone() }] };
         let three = CallGroup { count: 3, until: String::new(), calls: vec![done.clone(); 3] };

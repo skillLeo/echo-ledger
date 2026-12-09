@@ -756,8 +756,9 @@ fn decide_finished(app: &AppHandle, finished: FinishedRecording, session: Option
         }
         Outcome::Ask if card => {
             // The first card says where to change it, once.
-            if !settings.card_hint_seen {
-                let _ = state.update_settings(|s| s.card_hint_seen = true);
+            if !settings.card_hint_seen && state.update_settings(|s| s.card_hint_seen = true).is_ok() {
+                // While the account's choices are kept (2.0.0-x), seen here is seen on every device.
+                crate::call_prefs::queue(app, crate::call_prefs::HINT_SEEN, serde_json::Value::Bool(true));
             }
             if let Some(at) = keep_at {
                 schedule_keep(app, at);
@@ -980,19 +981,33 @@ pub fn card_answer(app: &AppHandle, id: &str, choice: CallChoice) -> AppResult<(
     let policy = crate::call_rules::Policy::of(&state);
     let counts = !policy.follows_account() || decision.auto;
     let now_after = policy.after_each_call(&state.settings(), Some(&decision.source_app));
-    if counts
-        && let Err(e) = state.update_settings(|s| {
+    if counts {
+        match state.update_settings(|s| {
             let streak = crate::after_call::next_streak(s.card_streak, choice);
             s.card_streak = Some(streak);
             offer = crate::after_call::offers_always(streak, s.always_offered, now_after);
             s.always_offered |= offer.is_some();
-        })
-    {
-        eprintln!("[echoledger] counting the card's answers: {e}");
+        }) {
+            // While the account's choices are kept (2.0.0-x), each one that changed goes, on its own.
+            Ok(settings) => {
+                crate::call_prefs::queue(app, crate::call_prefs::STREAK, crate::call_prefs::streak_to_wire(settings.card_streak));
+                if offer.is_some() {
+                    crate::call_prefs::queue(app, crate::call_prefs::ALWAYS_OFFERED, serde_json::Value::Bool(true));
+                }
+            }
+            Err(e) => eprintln!("[echoledger] counting the card's answers: {e}"),
+        }
     }
+    // The offer of a rule for this contact or app (2.0.0-x): only while the account's rules decide, only for a call
+    // recorded by itself (never one started by hand or from the "Record?" chip, decision 28), and not beside "Always do
+    // this?".
+    let rule_offer = if policy.follows_account() && decision.auto && offer.is_none() { offer_rule_for(&state, &decision, choice) } else { None };
     let held = surfaces(&state).clear_card(id).unwrap_or_default();
     if choice == CallChoice::Delete { schedule_discard(app, at) } else { schedule_keep(app, at) }
-    after_card(app, held, Some(CallDone { offer_always: offer, ..CallDone::of(&decision, choice, now) }));
+    after_card(app, held, Some(CallDone { offer_always: offer, offer_rule: rule_offer.clone(), ..CallDone::of(&decision, choice, now) }));
+    if let Some(rule) = rule_offer {
+        wait_for_rule_offer(app, id, rule);
+    }
     emit_pending(app);
     refresh_after_call(app);
     Ok(())
@@ -1044,6 +1059,10 @@ pub fn done_transcribe(app: &AppHandle, id: &str) -> AppResult<()> {
 /// error when its time was already over.
 pub fn call_undo(app: &AppHandle, id: &str) -> AppResult<()> {
     let state = app.state::<crate::AppState>();
+    // The choice is taken back, and with it any offer it made: not turned down, and not spent.
+    if let Some(offer) = take_rule_offer(&state, id) {
+        unoffer(&state, &offer);
+    }
     let now = Utc::now();
     let at = now + chrono::Duration::seconds(pending::CHIP_SECONDS);
     let store = {
@@ -1066,6 +1085,81 @@ pub fn call_undo(app: &AppHandle, id: &str) -> AppResult<()> {
     emit_pending(app);
     refresh_after_call(app);
     Ok(())
+}
+
+/// The offer of a rule a card's answer makes now, counted for this sign-in (2.0.0-x): only while the account's rules are
+/// kept.
+fn offer_rule_for(state: &crate::AppState, decision: &PendingDecision, choice: CallChoice) -> Option<crate::call_prefs::RuleOffer> {
+    let rules = crate::call_rules::kept(state)?;
+    let sign_in = state.sign_in_id()?;
+    let _guard = state.queue_lock.lock().unwrap_or_else(|p| p.into_inner());
+    let mut offers = crate::call_prefs::Offers::load(&state.data_dir, &sign_in);
+    let offer = offers.count(&rules, decision.caller_name(), &decision.source_app, choice);
+    if let Err(e) = offers.save(&state.data_dir) {
+        eprintln!("[echoledger] counting the choices for an offer: {e}");
+    }
+    offer
+}
+
+/// The offer of a rule on the confirmation of `id`: when it shows (not grouped with other calls), it waits for Yes;
+/// still there once the confirmation's time is over, it was ignored, and it is never made again on any device.
+fn wait_for_rule_offer(app: &AppHandle, id: &str, offer: crate::call_prefs::RuleOffer) {
+    let state = app.state::<crate::AppState>();
+    let shown = surfaces(&state).done(Instant::now()).is_some_and(|d| d.id == id && d.offer_rule.is_some());
+    if !shown {
+        // Grouped with other calls, it was never seen: not spent, the next same choice offers it.
+        unoffer(&state, &offer);
+        return;
+    }
+    *state.rule_offer.lock().unwrap_or_else(|p| p.into_inner()) = Some((id.to_string(), offer));
+    let (app, id) = (app.clone(), id.to_string());
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(crate::after_call::CONFIRM_SECONDS + 1)).await;
+        if let Some(offer) = take_rule_offer(&app.state::<crate::AppState>(), &id) {
+            crate::call_prefs::queue_declined(&app, offer.declined());
+        }
+    });
+}
+
+/// An offer of a rule that was never answered (not seen, or its choice undone): this sign-in may be offered it again.
+fn unoffer(state: &crate::AppState, offer: &crate::call_prefs::RuleOffer) {
+    let Some(sign_in) = state.sign_in_id() else { return };
+    let _guard = state.queue_lock.lock().unwrap_or_else(|p| p.into_inner());
+    let mut offers = crate::call_prefs::Offers::load(&state.data_dir, &sign_in);
+    if offers.unoffer(offer)
+        && let Err(e) = offers.save(&state.data_dir)
+    {
+        eprintln!("[echoledger] counting the choices for an offer: {e}");
+    }
+}
+
+/// The offer of a rule waiting on the confirmation of `id`, taken (answered once).
+fn take_rule_offer(state: &crate::AppState, id: &str) -> Option<crate::call_prefs::RuleOffer> {
+    let mut waiting = state.rule_offer.lock().unwrap_or_else(|p| p.into_inner());
+    match waiting.take() {
+        Some((at, offer)) if at == id => Some(offer),
+        other => {
+            *waiting = other;
+            None
+        }
+    }
+}
+
+/// The offer of a rule answered on the confirmation of `id`: Yes makes the rule (as Call rules does, checked for the
+/// lock); No turns it down, never made again on any device.
+pub async fn call_rule_offer(app: &AppHandle, id: &str, yes: bool) -> AppResult<()> {
+    let state = app.state::<crate::AppState>();
+    if yes {
+        crate::commands::ensure_unlocked(&state)?;
+    }
+    let Some(offer) = take_rule_offer(&state, id) else { return Ok(()) };
+    surfaces(&state).drop_rule_offer(id);
+    refresh_after_call(app);
+    if !yes {
+        crate::call_prefs::queue_declined(app, offer.declined());
+        return Ok(());
+    }
+    crate::commands::call_rule_save(app.clone(), offer.rule()).await.map(|_| ())
 }
 
 /// "Always do this?" › Yes on a confirmation: After each call becomes that choice (Don't record calls for Delete).
@@ -2768,6 +2862,36 @@ mod call_rules_tests {
         let recovery = body(code, "pub fn after_recovery(");
         assert!(recovery.contains("let policy = crate::call_rules::Policy::of(&state);") && recovery.contains("policy.after(&state.settings(), None, \"\", true)"));
         assert!(recovery.contains("recovered_to_keep(cut_short, policy.follows_account(),"), "one the person started waits");
+    }
+
+    #[test]
+    fn the_card_s_memory_sends_its_own_key_and_the_offer_is_only_for_a_call_recorded_by_itself() {
+        // Contract 2.0.0-x: each write sends its one key (call_prefs::queue does nothing while the flag is off): the hint
+        // where it is first shown, the streak and "Always do this?" where the card is answered.
+        let code = code();
+        let decide = body(code, "fn decide_finished(");
+        assert!(decide.contains("if !settings.card_hint_seen && state.update_settings(|s| s.card_hint_seen = true).is_ok() {"));
+        assert!(decide.contains("crate::call_prefs::queue(app, crate::call_prefs::HINT_SEEN, serde_json::Value::Bool(true));"));
+        let answer = body(code, "pub fn card_answer(");
+        assert!(answer.contains("crate::call_prefs::queue(app, crate::call_prefs::STREAK, crate::call_prefs::streak_to_wire(settings.card_streak));"));
+        assert!(answer.contains("if offer.is_some() {\n                    crate::call_prefs::queue(app, crate::call_prefs::ALWAYS_OFFERED, serde_json::Value::Bool(true));"));
+        // The offer of a rule (decision 28): never for a recording started by hand or from the chip (decision.auto is
+        // false for those while the account's rules decide), never beside "Always do this?", and it never sets
+        // always_offered.
+        assert!(answer.contains("let rule_offer = if policy.follows_account() && decision.auto && offer.is_none() { offer_rule_for(&state, &decision, choice) } else { None };"));
+        let offer_for = body(code, "fn offer_rule_for(");
+        assert!(!offer_for.contains("always_offered") && !offer_for.contains("ALWAYS_OFFERED"));
+        // Yes saves through Call rules (offline: an error, nothing saved and nothing turned down); No turns it down,
+        // queued for when the server answers; Undo and an offer never seen are not spent.
+        let answered = body(code, "pub async fn call_rule_offer(");
+        let no = answered.find("crate::call_prefs::queue_declined(app, offer.declined());").expect("No turns it down");
+        let yes = answered.find("crate::commands::call_rule_save(app.clone(), offer.rule()).await").expect("Yes saves the rule");
+        assert!(answered.find("if !yes {").unwrap() < no && no < yes);
+        assert_eq!(answered.matches("queue_declined").count(), 1, "a Yes that fails turns nothing down");
+        let waits = body(code, "fn wait_for_rule_offer(");
+        assert!(waits.contains("crate::call_prefs::queue_declined(&app, offer.declined());"), "ignored is turned down");
+        assert!(waits.contains("unoffer(&state, &offer);"), "grouped, never seen");
+        assert!(body(code, "pub fn call_undo(").contains("if let Some(offer) = take_rule_offer(&state, id) {\n        unoffer(&state, &offer);"));
     }
 }
 

@@ -228,6 +228,9 @@ async fn adopt_registration(app: &AppHandle, api: &ApiClient, registered: crate:
         {
             *state.recording_owner.lock().unwrap_or_else(|p| p.into_inner()) = Some((recording.client_ref, outgoing));
         }
+        // The last sign-in's call choices waiting to be sent (2.0.0-x) and the offers counted for it go, and its id with
+        // them, before the new token is in place: nothing of theirs is ever sent with another account's token.
+        crate::call_prefs::retire_sign_in(&state);
     }
     state.token_store.save(&registered.token).map_err(AppError::Keychain)?;
     *state.token.lock().unwrap() = Some(registered.token);
@@ -482,6 +485,8 @@ pub async fn unpair(app: AppHandle) -> AppResult<AppStatus> {
     state.note_sign_out()?;
     let _ = std::fs::remove_file(paths::library(&state.data_dir));
     crate::call_rules::clear(&state.data_dir);
+    // The account's choices waiting to be sent, and the offers counted: never sent with another account's token.
+    crate::call_prefs::clear(&state.data_dir);
     *state.library.lock().await = LibraryCache::default();
     Ok(status(&app))
 }
@@ -1084,7 +1089,12 @@ pub fn update_settings(app: AppHandle, patch: SettingsPatch) -> AppResult<Settin
         return Err(AppError::msg(problem));
     }
     let state = app.state::<AppState>();
+    let hiding_before = state.settings().hide_from_sharing;
     let updated = state.update_settings(|s| patch.apply(s))?;
+    // Hide EchoLedger's live words follows the account while its choices are kept (2.0.0-x): a change here goes.
+    if let Some(hide) = crate::call_prefs::hide_live_words_changed(hiding_before, updated.hide_from_sharing) {
+        crate::call_prefs::queue(&app, crate::call_prefs::HIDE_LIVE_WORDS, serde_json::Value::Bool(hide));
+    }
     let _ = app.emit("settings:changed", &updated);
     // FIX-11: the menu bar icon shown or not, its timer, the Dock's number.
     if patch.menu_bar_icon.is_some() || patch.menu_bar_timer.is_some() || patch.dock_badge.is_some() {
@@ -2466,6 +2476,38 @@ pub async fn call_rule_update(app: AppHandle, id: String, patch: serde_json::Val
         RuleChanged::Saved(saved) => with_kept_rules(&app, |rules| crate::call_rules::with_rule(rules, saved)).await,
         RuleChanged::Removed { .. } => Err(AppError::msg(crate::call_rules::RULE_GONE_TEXT)),
     }
+}
+
+/// The offer of a rule on a confirmation (contract 2.0.0-x): Yes makes it, No turns it down for every device.
+#[tauri::command]
+pub async fn call_rule_offer(app: AppHandle, id: String, yes: bool) -> AppResult<()> {
+    crate::actions::call_rule_offer(&app, &id, yes).await
+}
+
+/// "Show these offers again" (contract 2.0.0-x, `DELETE /api/call-rules/declined`): every offer turned down, on any
+/// device, can be made again, here too; the account's answer read again.
+#[tauri::command]
+pub async fn call_offers_reset(app: AppHandle) -> AppResult<crate::net::models::CallRules> {
+    let state = app.state::<AppState>();
+    ensure_unlocked(&state)?;
+    let answer = state.api()?.clear_declined().await;
+    call_rule_answer(&app, answer).await?;
+    if let Some(sign_in) = state.sign_in_id() {
+        let _guard = state.queue_lock.lock().unwrap_or_else(|p| p.into_inner());
+        let mut offers = crate::call_prefs::Offers::load(&state.data_dir, &sign_in);
+        offers.offered.clear();
+        if let Err(e) = offers.save(&state.data_dir) {
+            eprintln!("[echoledger] forgetting the offers made here: {e}");
+        }
+        let mut waiting = crate::call_prefs::Outbox::load(&state.data_dir, &sign_in);
+        if !waiting.declined.is_empty() {
+            waiting.declined.clear();
+            let _ = waiting.save(&state.data_dir);
+        }
+    }
+    let fresh = state.api()?.call_rules().await.map_err(crate::call_rules::change_error)?;
+    crate::call_rules::keep(&app, &fresh)?;
+    Ok(fresh)
 }
 
 /// Removes a rule (`DELETE /api/call-rules/{id}`); one already gone counts as removed.

@@ -122,3 +122,22 @@ export function contactRuleOf(rules: CallRules, name: string): CallRule | undefi
 
 /** A change's failure in the core's words (offline, 500 rules, too many changes), for the page's line. */
 export const ruleProblem = (e: unknown) => errorMessage(e);
+
+/**
+ * "Show these offers again" in Settings › Calls (contract 2.0.0-x, `DELETE /api/call-rules/declined`): every "Always …
+ * for <name>?" turned down or ignored, on any device, may be offered again. `done` once the account has taken it;
+ * offline it says so and nothing changes.
+ */
+export function useOffersReset(set: (rules: CallRules) => void): { busy: boolean; done: boolean; problem: string | null; reset: () => Promise<void> } {
+  const [state, setState] = useState<{ busy: boolean; done: boolean; problem: string | null }>({ busy: false, done: false, problem: null });
+  const reset = async () => {
+    setState({ busy: true, done: false, problem: null });
+    try {
+      set(await api.callOffersReset());
+      setState({ busy: false, done: true, problem: null });
+    } catch (e) {
+      setState({ busy: false, done: false, problem: ruleProblem(e) });
+    }
+  };
+  return { ...state, reset };
+}
