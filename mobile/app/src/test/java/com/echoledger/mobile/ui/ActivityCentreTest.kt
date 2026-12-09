@@ -198,9 +198,11 @@ class ActivityCentreTest : ScreenTest() {
     }
 
     @Test
-    fun `the badge shows 9+ above nine`() {
+    fun `the badge says the number up to 99, then 99+, as the server's label (UX-08)`() {
         assertEquals("9", ActivityBadge.label(9))
-        assertEquals("9+", ActivityBadge.label(10))
+        assertEquals("10", ActivityBadge.label(10))
+        assertEquals("99", ActivityBadge.label(99))
+        assertEquals("99+", ActivityBadge.label(100))
         assertEquals(2, ActivityBadge.needs(listOf(problem("a"), problem("b"), item("c"), problem("d").copy(read = true))))
     }
 

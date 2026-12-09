@@ -226,7 +226,6 @@ class MainActivity : FragmentActivity() {
         // The centre button opens the Record sheet; its choice decides what the Record screen shows.
         var recordMode by rememberSaveable { mutableStateOf(RecordMode.VOICE) }
         var recordSheet by remember { mutableStateOf(false) }
-        var activityUnread by rememberSaveable { mutableIntStateOf(0) }
         val live by RecordingService.live.collectAsState()
         val pending by vm.pending.collectAsState()
         val missed by vm.missed.collectAsState()
@@ -349,6 +348,8 @@ class MainActivity : FragmentActivity() {
         LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
             recheck++
             resumed = true
+            // Activity's one number again on every return (UX-08).
+            if (currentSettings.paired) vm.refreshBadge()
         }
         LaunchedEffect(loaded, resumed) {
             if (loaded && resumed) {
@@ -511,10 +512,13 @@ class MainActivity : FragmentActivity() {
             }
         }
         val unlocked = loaded && lockState == LockState.Unlocked
-        // The Activity badge: only what needs me, unread problems (once unlocked and paired) plus calls waiting for a decision.
+        // The Activity badge (UX-08): the server's one number plus the calls only this phone knows (once unlocked and
+        // paired); counted here from the list by the server's rules when the server has none.
         LaunchedEffect(unlocked, settings.paired) {
-            if (unlocked && settings.paired) vm.activity()?.let { activityUnread = ActivityBadge.server(it.data, missed) }
+            if (unlocked && settings.paired) vm.activity()
         }
+        val badgeFromServer by vm.badge.collectAsState()
+        val activityItems by vm.activityItems.collectAsState()
         // System Back closes what is open over a tab (since v1.8.1, bug P-026: Waiting for you and the Record pages
         // opened from the New sheet too), and only then leaves the app.
         BackHandler(
@@ -542,7 +546,7 @@ class MainActivity : FragmentActivity() {
                 load = { vm.activity() },
                 markRead = { vm.markActivityRead(it) },
                 onOpen = { id -> openSession = id },
-                onUnread = { activityUnread = it },
+                onUnread = { vm.refreshBadge() },
                 waiting = pending.filter { it.state == "pending_decision" },
                 onOpenWaiting = { showWaiting = true },
                 scrollToTop = reselected,
@@ -706,8 +710,7 @@ class MainActivity : FragmentActivity() {
                                         TAB_ACTIVITY
                                     ) {
                                         it.copy(
-                                            badge = activityUnread + ActivityBadge.local(missed) +
-                                                pending.count { p -> p.state == "pending_decision" }
+                                            badge = ActivityBadge.bell(badgeFromServer, activityItems, missed, pending).count
                                         )
                                     } else {
                                         it

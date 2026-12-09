@@ -1240,8 +1240,15 @@ All work stopped cleanly. In short:
   30-second turn (which also covers a network change) and at app start. Only permanent failures become "failed": a 4xx,
   the audio file gone, or a file the server couldn't verify twice. Those wait for Retry, Retry all, or a Retry all from
   another app (`retry_requested_at`, run once per account on this computer).
-- So the desktop doesn't read `GET /api/config` `upload_retry` (1, 5 and 30 minutes). The phone and the web console
-  follow it.
+- So the desktop doesn't read `GET /api/config` `upload_retry` (1, 5 and 30 minutes). The web console follows it.
+
+## 2026-11-26 — UX-08 phone: how uploads retry (decided)
+- The phone matches the desktop and keeps its own upload queue's retry. A temporary failure (a network error, a 5xx, a
+  408 or 429) stays queued and is sent again with WorkManager's back-off (from 30 seconds, while online) and when the
+  app opens. Only permanent failures become "failed": a 4xx, the audio file gone, or an answer it can't read. Those
+  wait for Retry, Retry all, or a Retry all from another app (`retry_requested_at`, run once per account on this phone).
+- So neither the desktop nor the phone reads `GET /api/config` `upload_retry`; both follow this rule. The web console
+  follows `upload_retry`.
 
 ## 2026-11-26 00:05 PKT — production web deploy of v1.1 0d6c1d09 (BE-06 profile, W-INC-1125 alert)
 - **What went out:** 923e7c4e → 0d6c1d09 (61 files, `public/build` whole, bundle sha256 399e2ff7…): contract 2.0.0-u

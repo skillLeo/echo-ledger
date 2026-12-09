@@ -180,6 +180,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         confirmedLanguage = null
         _clients.value = emptyList()
         _lists.value = emptyList()
+        // One account's Activity number never shows for the next (UX-08): it is read again for it.
+        _badge.value = null
+        _activityItems.value = null
     }
 
     /**
@@ -1739,12 +1742,88 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The activity list; null when offline. */
     suspend fun activity(): com.echoledger.mobile.data.ActivityResponse? = withContext(Dispatchers.IO) {
-        runCatching { graph.api()?.activity(30) }.getOrNull()
+        val asked = com.echoledger.mobile.notify.RetryAllRuns.owner(graph)
+        val epoch = graph.accountEpoch.get()
+        val answer = runCatching { graph.api()?.activity(30) }.getOrNull()
+        if (answer != null && epoch == graph.accountEpoch.get()) {
+            _activityItems.value = answer.data
+            // A Retry all pressed on another device (or the console) runs here once (UX-08, BE-03).
+            com.echoledger.mobile.notify.RetryAllRuns.follow(graph, answer.retryRequestedAt, asked).takeIf { it > 0 }?.let { reloadLocal() }
+            refreshBadge()
+        }
+        answer
     }
 
     /** Marks those ids (or all) read; the new unread count, or null when it failed. */
-    suspend fun markActivityRead(ids: List<String>? = null): Int? =
-        withContext(Dispatchers.IO) { runCatching { graph.api()?.markActivityRead(ids) }.getOrNull() }
+    suspend fun markActivityRead(ids: List<String>? = null): Int? = withContext(Dispatchers.IO) {
+        runCatching { graph.api()?.markActivityRead(ids) }.getOrNull()?.also {
+            _activityItems.value = _activityItems.value?.map { i -> if (ids == null || i.id in ids) i.copy(read = true) else i }
+            refreshBadge()
+        }
+    }
+
+    private val _badge = MutableStateFlow<com.echoledger.mobile.data.BadgeDto?>(null)
+
+    /**
+     * Activity's one number from the server (UX-08, `GET /api/badge`: the same on the desktop and the web console);
+     * null before its first read, from a server older than it, and for a new account until its own is read, when the
+     * phone counts by the server's rules ([ActivityBadge.bell]).
+     */
+    val badge: StateFlow<com.echoledger.mobile.data.BadgeDto?> = _badge.asStateFlow()
+
+    private val _activityItems = MutableStateFlow<List<com.echoledger.mobile.data.ActivityItemDto>?>(null)
+
+    /** The Activity list as last read (for the number counted here when the server's can't be had). */
+    val activityItems: StateFlow<List<com.echoledger.mobile.data.ActivityItemDto>?> = _activityItems.asStateFlow()
+
+    /**
+     * Reads Activity's number again: on start and resume, with the Activity list, and after acting on an item or a call.
+     * A read that fails (offline, the server busy) keeps the last number; a server without the badge (404) counts here.
+     */
+    fun refreshBadge() = viewModelScope.launch(Dispatchers.IO) {
+        val epoch = graph.accountEpoch.get()
+        val api = graph.api() ?: return@launch
+        val answer = runCatching { api.badge() }
+        withContext(Dispatchers.Main.immediate) {
+            if (epoch != graph.accountEpoch.get()) return@withContext
+            answer.onSuccess { _badge.value = it }
+                .onFailure { e -> if (e is com.echoledger.mobile.net.ApiException && e.status == 404) _badge.value = null }
+        }
+    }
+
+    /** Activity's groups (2.0.0-r: uploads that didn't finish); null when they can't be read (offline, an older server). */
+    suspend fun activityGroups(): List<com.echoledger.mobile.data.ActivityGroupDto>? = withContext(Dispatchers.IO) {
+        val asked = com.echoledger.mobile.notify.RetryAllRuns.owner(graph)
+        runCatching { graph.api()?.activityGroups() }.getOrNull()?.let { answer ->
+            com.echoledger.mobile.notify.RetryAllRuns.follow(graph, answer.retryRequestedAt, asked).takeIf { it > 0 }?.let { reloadLocal() }
+            answer.data
+        }
+    }
+
+    /** A group's items, newest first (its line opened); null when they can't be read. */
+    suspend fun activityGroup(group: String): List<com.echoledger.mobile.data.ActivityItemDto>? = withContext(Dispatchers.IO) {
+        runCatching { graph.api()?.activity(100, group)?.data }.getOrNull()
+    }
+
+    /**
+     * Retry all (UX-08, BE-03): this phone's failed uploads are sent again at once, and the person's other devices are
+     * asked through the server (`POST /api/activity/retry-all`); its time is this phone's run, so it never runs twice
+     * here. Offline only for a network error.
+     */
+    suspend fun retryAll(): com.echoledger.mobile.ui.v2.activity.RetryAllOutcome = withContext(Dispatchers.IO) {
+        val owner = com.echoledger.mobile.notify.RetryAllRuns.owner(graph)
+        val here = owner?.let { com.echoledger.mobile.notify.RetryAllRuns.retryFailed(graph, it) } ?: 0
+        reloadLocal()
+        val asked = runCatching { graph.api()?.retryAll() }
+        val requested = asked.getOrNull()?.retryRequestedAt
+        if (owner != null && requested != null) com.echoledger.mobile.notify.RetryAllRuns.of(graph).ran(owner, requested)
+        refreshBadge()
+        com.echoledger.mobile.ui.v2.activity.RetryAllOutcome(
+            requestedAt = requested,
+            here = here,
+            offline = asked.exceptionOrNull() is java.io.IOException
+        )
+    }
     // ---- Undo bin and storage (B17) --------------------------------------------------------------------------------
 
     /** Recordings deleted in the last 48 hours; empty when offline. */
@@ -1998,6 +2077,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (keep && title != null) graph.recordings.update(id) { it.copy(title = title.trim().take(200).ifBlank { null }) }
         Decisions.apply(getApplication(), id, keep, transcribe)
         reloadLocal()
+        // A decided call the server counted (it had its session) leaves Activity's number.
+        refreshBadge()
     }
 
     /** Restore on Activity's "Skipped N short calls" (since v1.5): the call is kept and uploads now. */

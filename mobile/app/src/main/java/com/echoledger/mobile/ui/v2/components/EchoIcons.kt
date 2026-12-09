@@ -30,6 +30,7 @@ import androidx.compose.material.icons.outlined.DataUsage
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Devices
+import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.FileDownload
@@ -191,6 +192,9 @@ object EchoIcons {
     val Health: ImageVector get() = Icons.Outlined.HealthAndSafety
     val Devices: ImageVector get() = Icons.Outlined.Devices
     val Storage: ImageVector get() = Icons.Outlined.Storage
+
+    /** The server's own problem (Activity's server_problem, UX-08). */
+    val Server: ImageVector get() = Icons.Outlined.Dns
     val Plan: ImageVector get() = Icons.Outlined.WorkspacePremium
 
     /** This month's minutes (the usage meter, v2.1 UX-16). */

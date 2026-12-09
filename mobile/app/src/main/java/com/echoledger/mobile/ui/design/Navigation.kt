@@ -129,7 +129,7 @@ private fun androidx.compose.foundation.layout.RowScope.TabSlot(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        if (tab.badge > 9) "9+" else tab.badge.toString(),
+                        com.echoledger.mobile.ui.ActivityBadge.label(tab.badge),
                         style = LocalEchoType.current.micro.tabular(),
                         color = Color.White
                     )

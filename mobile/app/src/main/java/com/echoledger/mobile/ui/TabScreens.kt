@@ -405,13 +405,55 @@ private fun DismissibleRow(onDismiss: () -> Unit, content: @Composable () -> Uni
 }
 
 /** What needs the person: failures and problems, and since v1.8 a missed recording (contract 1.8.0-b: every app). */
-internal fun ActivityItemDto.isProblem(): Boolean = kind.orEmpty().let {
+internal fun ActivityItemDto.isProblem(): Boolean = !resolved && kind.orEmpty().let {
     it.contains("fail") || it.contains("error") ||
         it.contains("problem") || it == "missed_recording"
 }
 
-/** The Activity tab's badge (since 1.3.2): only what needs me (unread problems, calls waiting), "9+" above 9. */
+/**
+ * The Activity tab's badge (since 1.3.2): only what needs me (unread problems, calls waiting). Since UX-08 the server's
+ * one number ([bell]), up to 99, then "99+".
+ */
 object ActivityBadge {
+    /** Activity's number, and whether something among it failed (only then red, UX-08). */
+    data class Bell(val count: Int, val failed: Boolean)
+
+    /** Answers to an upgrade request (the server's ActionBadge::UPGRADE_REPLIES). */
+    private val UPGRADE_REPLIES = setOf("upgrade_approved", "upgrade_declined", "upgrade_receipt_requested")
+
+    /**
+     * The server's rule for what the number counts (ActionBadge): unread and not over (resolved), a problem (a failed
+     * transcript or upload, the server's own problem, the monthly limit reached), an upgrade answer or a missed recording.
+     */
+    fun needsAction(item: ActivityItemDto): Boolean =
+        !item.read && !item.resolved && (item.isProblem() || item.kind == "budget_reached" || item.kind in UPGRADE_REPLIES)
+
+    /** A failure among what is counted (the server's `tone: danger`): a kind with "fail" or "error" in it. */
+    fun isFailure(kind: String?): Boolean = kind.orEmpty().lowercase().let { it.contains("fail") || it.contains("error") }
+
+    /**
+     * Activity's number (UX-08, BE-04): the server's ([server], `GET /api/badge`, the same on the desktop and the web
+     * console; it counts the waiting calls it has a session for and the missed recordings it was told of), plus what
+     * only this phone knows: calls waiting with no session on the server, missed recordings not reported yet. Without
+     * the server's number (never read, or an older server): counted here by the server's rules from the list [items].
+     */
+    fun bell(
+        server: com.echoledger.mobile.data.BadgeDto?,
+        items: List<ActivityItemDto>?,
+        missed: List<MissedItem>,
+        pending: List<LocalRecording>
+    ): Bell {
+        val waiting = pending.filter { it.state == "pending_decision" }
+        val missedHere = missed.filter { !it.read && !it.dismissed }
+        if (server != null) {
+            val onlyHere = waiting.count { it.serverSessionId == null } + missedHere.count { it.serverId == null }
+            return Bell(server.count.coerceAtLeast(0) + onlyHere, server.tone == "danger")
+        }
+        val mine = missed.mapNotNull { it.serverId }.toSet()
+        val counted = items.orEmpty().filter { needsAction(it) && it.missedRecordingId !in mine }
+        return Bell(counted.size + waiting.size + missedHere.size, counted.any { isFailure(it.kind) })
+    }
+
     /**
      * The unread problems from the server and this phone's unread missed recordings (since v1.8), a missed recording
      * counted once when the server has its copy too.
@@ -430,7 +472,8 @@ object ActivityBadge {
     /** Informational items not read yet: marked read once the Activity list has shown them. */
     fun seen(items: List<ActivityItemDto>?): List<String> = items.orEmpty().filter { !it.read && !it.isProblem() }.map { it.id }
 
-    fun label(count: Int): String = if (count > 9) "9+" else count.toString()
+    /** The number as the server's `label` writes it: up to 99, then "99+". */
+    fun label(count: Int): String = if (count > 99) "99+" else count.toString()
 }
 
 @Composable

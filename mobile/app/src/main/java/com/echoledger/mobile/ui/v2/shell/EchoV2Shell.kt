@@ -41,7 +41,6 @@ import com.echoledger.mobile.ui.ActivityBadge
 import com.echoledger.mobile.ui.MainViewModel
 import com.echoledger.mobile.ui.v2.activity.ActivityActions
 import com.echoledger.mobile.ui.v2.activity.V2ActivityScreen
-import com.echoledger.mobile.ui.v2.activity.activityBadge
 import com.echoledger.mobile.ui.v2.ask.V2AskScreen
 import com.echoledger.mobile.ui.v2.components.EchoBottomBar
 import com.echoledger.mobile.ui.v2.components.EchoDestination
@@ -262,7 +261,6 @@ private fun ShellBody(
     val tabState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     var reselected by remember { mutableIntStateOf(0) }
     var recordSheet by remember { mutableStateOf(false) }
-    var serverUnread by remember { mutableIntStateOf(0) }
     val library by vm.library.collectAsState()
     val settings by vm.settings.collectAsState()
     val pending by vm.pending.collectAsState()
@@ -297,8 +295,13 @@ private fun ShellBody(
     val translating by com.echoledger.mobile.translate.LiveTranslateService.state.collectAsState()
     val setup = rememberSetupFacts(vm, 0)
     val readiness = remember(setup) { Readiness.evaluate(setup.ready) }
-    // The bell's server part: unread problems as the last Activity answer had them.
-    LaunchedEffect(Unit) { vm.activity()?.let { serverUnread = ActivityBadge.server(it.data, vm.missed.value) } }
+    // The bell (UX-08): the server's one number plus the calls only this phone knows; read with the Activity list here,
+    // again on every return, and after acting on an item.
+    LaunchedEffect(Unit) { vm.activity() }
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) { vm.refreshBadge() }
+    val badgeFromServer by vm.badge.collectAsState()
+    val activityItems by vm.activityItems.collectAsState()
+    val bell = ActivityBadge.bell(badgeFromServer, activityItems, missed, pending)
     // A project, Shared with me or request link opened in the app lands on the new pages while Projects is v2.
     val projectsTarget by vm.projectsTarget.collectAsState()
     LaunchedEffect(projectsTarget) {
@@ -425,7 +428,7 @@ private fun ShellBody(
                                 tab = V2Tab.Library
                                 route = V2Route.Tabs
                             },
-                            onUnread = { serverUnread = it },
+                            onUnread = { vm.refreshBadge() },
                             onBack = { route = V2Route.Tabs }
                         )
                     )
@@ -527,7 +530,7 @@ private fun ShellBody(
                                     )
                                 )
                             }
-                            val badge = activityBadge(serverUnread, missed, pending)
+                            val badge = bell
                             val failedIds = remember(pending) { pending.filter { it.state == "failed" }.map { it.id } }
                             val extras = remember(
                                 home,
@@ -600,7 +603,7 @@ private fun ShellBody(
                                     horizontalArrangement = androidx.compose.foundation.layout.Arrangement.End,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    ActivityBell(activityBadge(serverUnread, missed, pending)) { route = V2Route.Activity }
+                                    ActivityBell(bell) { route = V2Route.Activity }
                                     AccountButton()
                                 }
                                 Box(Modifier.weight(1f).fillMaxWidth()) { classic.library() }

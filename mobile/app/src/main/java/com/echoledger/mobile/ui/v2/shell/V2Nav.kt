@@ -131,21 +131,31 @@ fun CallsChip(chip: ReadyChip, onClick: () -> Unit, modifier: Modifier = Modifie
     }
 }
 
-/** Activity as a bell in Library's header, with what needs the person as its badge ("9+" above 9). */
+/**
+ * Activity as a bell in Library's header, with Activity's one number as its badge (UX-08: the server's, up to 99, then
+ * "99+"), red only when something failed, its name saying so ("Activity, 6 need you, something failed").
+ */
 @Composable
-fun ActivityBell(count: Int, onClick: () -> Unit) {
-    val name = if (count >
-        0
-    ) {
+fun ActivityBell(bell: com.echoledger.mobile.ui.ActivityBadge.Bell, onClick: () -> Unit) {
+    val count = bell.count
+    val counted = if (count > 0) {
         androidx.compose.ui.res.pluralStringResource(R.plurals.v2_nav_activity_n, count, count)
     } else {
         stringResource(R.string.v2_nav_activity)
     }
-    Box(contentAlignment = Alignment.TopEnd) {
+    val name = if (count > 0 && bell.failed) stringResource(R.string.v2_nav_activity_failed, counted) else counted
+    Box(contentAlignment = Alignment.TopStart) {
         EchoIconButton(EchoIcons.Bell, name, onClick)
         if (count > 0) {
-            Box(Modifier.padding(top = EchoTokens.Space.s4, end = EchoTokens.Space.s4)) {
-                EchoCountBadge(count, name, Modifier.clearAndSetSemantics { }, color = EchoV2.colors.record, cap = 9)
+            // Its start is fixed just past the bell's middle, so a wider number ("99+") grows outwards, never over the bell.
+            Box(Modifier.padding(start = EchoTokens.Space.s24 + EchoTokens.Space.s2, top = EchoTokens.Space.s4)) {
+                EchoCountBadge(
+                    count,
+                    name,
+                    Modifier.clearAndSetSemantics { },
+                    color = if (bell.failed) EchoV2.colors.danger else EchoV2.colors.accent,
+                    cap = 99
+                )
             }
         }
     }
