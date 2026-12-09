@@ -1,0 +1,78 @@
+// D-252: the core's own words (the tray, the Dock, the Jump List, its notifications) follow the window's language. The
+// window sends each English line the core says (i18n/coreWords.json, which the core reads too) through its catalogue,
+// whenever its language changes; none in English. The after-call notice's sentence, the core's, is said in it too.
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { act, render, screen } from "@testing-library/react";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { callsOf, flushAsync, resetTauriMock, respond } from "../test/tauri";
+import { makeStatus } from "../test/fixtures";
+import { resetLanguageForTests, setLanguage } from "../i18n";
+import { CORE_LINES, CoreWords, coreWordLines } from "./coreWords";
+import { AfterCallNoticeV2 } from "../v2/shell/AfterCallNotice";
+
+vi.mock("@tauri-apps/api/core", async () => (await import("../test/tauri")).coreModule);
+vi.mock("@tauri-apps/api/event", async () => (await import("../test/tauri")).eventModule);
+
+const UR = JSON.parse(readFileSync(join(__dirname, "../i18n/ur.json"), "utf8")) as Record<string, string>;
+const NOTICE = "After each call now asks before transcribing. To transcribe every call as before, choose Transcribe every call";
+
+afterEach(() => {
+  resetLanguageForTests();
+  resetTauriMock();
+});
+
+describe("the core's own words in the window's language (D-252)", () => {
+  it("every line the core says has its Urdu, and none is listed twice", () => {
+    expect(CORE_LINES.length).toBeGreaterThan(30);
+    expect(new Set(CORE_LINES).size).toBe(CORE_LINES.length);
+    expect(CORE_LINES.filter((line) => !UR[line])).toEqual([]);
+    // The core's own Rust reads the same list (words.rs KNOWN).
+    expect(readFileSync(join(__dirname, "../../src-tauri/src/words.rs"), "utf8")).toContain('include_str!("../../src/i18n/coreWords.json")');
+  });
+
+  it("English sends none (the core's own English); Urdu sends each line through the catalogue, its placeholders kept", async () => {
+    expect(coreWordLines("en")).toEqual({});
+    resetLanguageForTests(UR);
+    await act(() => setLanguage("ur"));
+    const lines = coreWordLines("ur");
+    expect(Object.keys(lines)).toEqual([...CORE_LINES]);
+    expect(lines["Open EchoLedger"]).toBe("EchoLedger کھولیں");
+    expect(lines["Recording · :time"]).toBe("ریکارڈنگ · :time");
+    expect(lines["Review Recordings (:count)"]).toBe("ریکارڈنگز دیکھیں (:count)");
+  });
+
+  it("the main window sends them at once and again whenever its language changes", async () => {
+    respond("core_words_set", null);
+    resetLanguageForTests(UR);
+    render(<CoreWords />);
+    await act(flushAsync);
+    expect(callsOf("core_words_set")).toEqual([{ language: "en", lines: {} }]);
+    await act(() => setLanguage("ur"));
+    await act(flushAsync);
+    const sent = callsOf("core_words_set") as { language: string; lines: Record<string, string> }[];
+    expect(sent).toHaveLength(2);
+    expect(sent[1].language).toBe("ur");
+    expect(sent[1].lines["Quit EchoLedger"]).toBe("EchoLedger بند کریں");
+    await act(() => setLanguage("en"));
+    await act(flushAsync);
+    expect(callsOf("core_words_set").at(-1)).toEqual({ language: "en", lines: {} });
+  });
+
+  it("the after-call notice: the core's sentence, its button and its answer in the window's language", async () => {
+    respond("after_call_notice_answer", makeStatus());
+    resetLanguageForTests(UR);
+    await act(() => setLanguage("ur"));
+    render(<AfterCallNoticeV2 text={NOTICE} onStatus={vi.fn()} />);
+    expect(screen.getByTestId("after-call-notice-v2")).toHaveTextContent(UR[NOTICE]);
+    act(() => screen.getByRole("button", { name: "ہر کال ٹرانسکرائب کریں" }).click());
+    await act(flushAsync);
+    expect(screen.getByText("اب ہر کال ٹرانسکرائب ہوتی ہے۔")).toBeInTheDocument();
+  });
+
+  it("the core's notice sentence is the one the catalogue translates", () => {
+    const settings = readFileSync(join(__dirname, "../../src-tauri/src/settings.rs"), "utf8");
+    expect(settings).toContain(`pub const AFTER_CALL_NOTICE: &str = "${NOTICE}";`);
+    expect(UR[NOTICE]).toBeTruthy();
+  });
+});

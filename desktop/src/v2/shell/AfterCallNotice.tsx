@@ -4,6 +4,7 @@
 import { useState } from "react";
 import { api, errorMessage, type AppStatus } from "../../lib/ipc";
 import { Banner, Button, Icons } from "../components";
+import { t } from "../../i18n";
 
 export function AfterCallNoticeV2({ text, onStatus }: { text: string | null | undefined; onStatus: (status: AppStatus) => void }) {
   const [busy, setBusy] = useState(false);
@@ -17,7 +18,7 @@ export function AfterCallNoticeV2({ text, onStatus }: { text: string | null | un
     setError(null);
     try {
       onStatus(await api.afterCallNoticeAnswer(alwaysTranscribe));
-      if (alwaysTranscribe) setDone("Every call is now transcribed.");
+      if (alwaysTranscribe) setDone(t("Every call is now transcribed."));
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -26,8 +27,9 @@ export function AfterCallNoticeV2({ text, onStatus }: { text: string | null | un
   };
   return (
     <Banner icon={Icons.BellIcon} testId="after-call-notice-v2" onClose={() => void answer(false)}
-      action={<Button size="sm" loading={busy} loadingLabel="Saving…" onClick={() => void answer(true)}>Transcribe every call</Button>}>
-      <strong>{text}</strong>
+      action={<Button size="sm" loading={busy} loadingLabel={t("Saving…")} onClick={() => void answer(true)}>{t("Transcribe every call")}</Button>}>
+      {/* The core's sentence (settings.rs AFTER_CALL_NOTICE) in the window's language (D-252). */}
+      <strong>{t(text)}</strong>
       {error && <span className="el-field__error" role="alert">{error}</span>}
     </Banner>
   );

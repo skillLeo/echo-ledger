@@ -286,12 +286,29 @@ describe("the Mac menu bar in Urdu", () => {
       about: "EchoLedger کی معلومات", services: "سروسز", hide: "EchoLedger چھپائیں", hideOthers: "باقی ایپس چھپائیں", showAll: "سب دکھائیں",
       closeWindow: "ونڈو بند کریں", undo: "واپس کریں", redo: "دوبارہ کریں", cut: "کاٹیں", copy: "کاپی", paste: "پیسٹ کریں", selectAll: "سب منتخب کریں",
       fullscreen: "پوری اسکرین پر دکھائیں", minimize: "کم سے کم کریں", maximize: "زوم", bringAllToFront: "سب سامنے لائیں",
+      // D-252: macOS adds these only to a menu titled "Edit"; ترمیم has them from the page.
+      startDictation: "ڈکٹیشن شروع کریں…", emojiAndSymbols: "ایموجی اور علامات",
     });
+    const edit = bar.menus[2].items;
+    expect(edit.slice(-3)).toEqual([
+      { kind: "separator" },
+      { kind: "native", action: "edit.startDictation", native: "startDictation", label: "ڈکٹیشن شروع کریں…" },
+      { kind: "native", action: "edit.emojiAndSymbols", native: "emojiAndSymbols", label: "ایموجی اور علامات" },
+    ]);
+    expect(bar.menus.filter((m) => m.items.some((e) => e.kind === "native" && e.native === "startDictation"))).toHaveLength(1);
     const words = all.flatMap((e) => (e.kind === "item" || e.kind === "submenu" || e.kind === "native" ? [e.label] : []));
     expect(words.filter(latinIn)).toEqual([]);
     // A command the core runs keeps both its words in Urdu for when there is no page.
     const pause = all.find((e) => e.kind === "item" && e.action === "live.pauseRecording") as { core: { off: string; on: string } };
     expect(pause.core).toMatchObject({ off: "ریکارڈنگ روکیں", on: "ریکارڈنگ جاری رکھیں" });
+  });
+
+  it("D-252: in English the Edit menu leaves Start Dictation and Emoji & Symbols to macOS (it adds them to a menu titled Edit)", () => {
+    const bar = menuBarModel({ platform: "macos", state: {} });
+    expect(bar.menus[2].title).toBe("Edit");
+    const natives = bar.menus.flatMap((m) => m.items).filter((e) => e.kind === "native").map((e) => (e as { native: string }).native);
+    expect(natives).not.toContain("startDictation");
+    expect(natives).not.toContain("emojiAndSymbols");
   });
 
   it("in English macOS's own items carry the Mac's Title Case; what the core draws has its & written && (one & drawn), the page's menus keep one", () => {

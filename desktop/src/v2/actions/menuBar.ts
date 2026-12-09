@@ -173,7 +173,21 @@ export function menuBarModel(ctx: ActionContext, choices: MenuChoices = {}, kind
     }
     return { kind: "submenu", action: layout.action, label, enabled: true, items: (layout.items ?? []).map(entry) };
   };
-  return { menus: MENU_BAR.map((m) => ({ title: menuTitle(m.title), ...(m.role ? { role: m.role } : {}), items: m.items.map(entry) })) };
+  return { menus: MENU_BAR.map((m) => ({ title: menuTitle(m.title), ...(m.role ? { role: m.role } : {}), items: [...m.items.map(entry), ...systemEdit(m.title)] })) };
+}
+
+/**
+ * Start Dictation… and Emoji & Symbols (D-252): macOS adds them itself, but only to a menu titled "Edit" (checked on
+ * macOS 27: a menu titled ترمیم gets neither). In another language the Edit menu has them from here, after a line;
+ * the core draws them as its own items that send the system's actions (app_menu.rs SYSTEM_ACTIONS).
+ */
+function systemEdit(title: string): NativeEntry[] {
+  if (title !== "Edit" || menuTitle("Edit") === "Edit") return [];
+  return [
+    { kind: "separator" },
+    { kind: "native", action: "edit.startDictation", native: "startDictation", label: nativeWords(t("Start Dictation…")) },
+    { kind: "native", action: "edit.emojiAndSymbols", native: "emojiAndSymbols", label: nativeWords(t("Emoji & Symbols")) },
+  ];
 }
 
 /** Every action id the layout names (for its own checks). */

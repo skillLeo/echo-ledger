@@ -92,6 +92,9 @@ pub enum BarEntry {
     Native {
         action: String,
         native: String,
+        /// Its words in the window's language (D-252: "&" written "&&"); none from an older page, the system's English.
+        #[serde(default)]
+        label: Option<String>,
     },
     Separator,
     Submenu {
@@ -125,6 +128,45 @@ pub fn bar_item_id(action: &str, value: Option<&str>) -> Option<String> {
         "app.quit" => Some(QUIT.to_string()),
         _ => crate::native_menu::item_id(&crate::native_menu::Pick { value, ..crate::native_menu::Pick::of(action) }),
     }
+}
+
+/// The Edit menu's system items macOS adds only to a menu titled "Edit" (checked on macOS: a menu titled ترمیم gets
+/// neither): the page sends them while its Edit menu has another title, and the core draws them as its own items.
+pub const SYSTEM_ACTIONS: [(&str, &str, &str); 2] = [
+    ("startDictation", "system:startDictation", "startDictation:"),
+    ("emojiAndSymbols", "system:emojiAndSymbols", "orderFrontCharacterPalette:"),
+];
+
+/// The item id for one of [`SYSTEM_ACTIONS`] (pure).
+pub fn system_action_id(native: &str) -> Option<&'static str> {
+    SYSTEM_ACTIONS.iter().find(|(n, _, _)| *n == native).map(|(_, id, _)| *id)
+}
+
+/// The action an item of [`SYSTEM_ACTIONS`] sends (pure).
+pub fn system_selector(id: &str) -> Option<&'static str> {
+    SYSTEM_ACTIONS.iter().find(|(_, i, _)| *i == id).map(|(_, _, sel)| *sel)
+}
+
+/// One of [`SYSTEM_ACTIONS`] picked: its action goes to whatever answers it first (the focused field, else the app),
+/// exactly as the item macOS adds to an "Edit" menu sends it. Nothing off a Mac.
+pub fn send_system_action(app: &AppHandle, id: &str) {
+    #[cfg(target_os = "macos")]
+    if let Some(selector) = system_selector(id) {
+        let _ = app.run_on_main_thread(move || {
+            use objc2::MainThreadMarker;
+            use objc2::runtime::Sel;
+            use objc2_app_kit::NSApplication;
+            let Some(mtm) = MainThreadMarker::new() else { return };
+            let ns_app = NSApplication::sharedApplication(mtm);
+            let Ok(name) = std::ffi::CString::new(selector) else { return };
+            let action = Sel::register(&name);
+            // SAFETY: a nil-targeted action on the main thread, as AppKit's own menu item sends it; NSApplication
+            // answers both (startDictation:, orderFrontCharacterPalette:) when nothing before it in the chain does.
+            unsafe { ns_app.sendAction_to_from(action, None, None) };
+        });
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = (app, id);
 }
 
 /// After a pick from the menu bar: a ticked item keeps the tick the app drew (macOS flips it on the click).
@@ -540,27 +582,35 @@ mod mac {
             for item in items {
                 match item {
                     BarEntry::Separator => out.push(Box::new(PredefinedMenuItem::separator(app)?)),
-                    BarEntry::Native { native, .. } => {
+                    BarEntry::Native { native, label, .. } => {
                         let info = app.package_info();
+                        // The system's action and key, in the window's words (D-252); none sent, the system's English.
+                        let text = label.as_deref().filter(|l| !l.trim().is_empty());
+                        if let Some(id) = super::system_action_id(native) {
+                            // Start Dictation and Emoji & Symbols, which macOS adds only to a menu titled "Edit": our own
+                            // items in another language, sending the same actions (send_system_action).
+                            out.push(Box::new(MenuItem::with_id(app, id, text.unwrap_or(native), true, None::<&str>)?));
+                            continue;
+                        }
                         let made = match native.as_str() {
-                            "about" => PredefinedMenuItem::about(app, None, Some(AboutMetadata { name: Some(info.name.clone()), version: Some(info.version.to_string()), ..Default::default() })),
-                            "services" => PredefinedMenuItem::services(app, None),
-                            "hide" => PredefinedMenuItem::hide(app, None),
-                            "hideOthers" => PredefinedMenuItem::hide_others(app, None),
-                            "showAll" => PredefinedMenuItem::show_all(app, None),
-                            "undo" => PredefinedMenuItem::undo(app, None),
-                            "redo" => PredefinedMenuItem::redo(app, None),
-                            "cut" => PredefinedMenuItem::cut(app, None),
-                            "copy" => PredefinedMenuItem::copy(app, None),
-                            "paste" => PredefinedMenuItem::paste(app, None),
-                            "selectAll" => PredefinedMenuItem::select_all(app, None),
+                            "about" => PredefinedMenuItem::about(app, text, Some(AboutMetadata { name: Some(info.name.clone()), version: Some(info.version.to_string()), ..Default::default() })),
+                            "services" => PredefinedMenuItem::services(app, text),
+                            "hide" => PredefinedMenuItem::hide(app, text),
+                            "hideOthers" => PredefinedMenuItem::hide_others(app, text),
+                            "showAll" => PredefinedMenuItem::show_all(app, text),
+                            "undo" => PredefinedMenuItem::undo(app, text),
+                            "redo" => PredefinedMenuItem::redo(app, text),
+                            "cut" => PredefinedMenuItem::cut(app, text),
+                            "copy" => PredefinedMenuItem::copy(app, text),
+                            "paste" => PredefinedMenuItem::paste(app, text),
+                            "selectAll" => PredefinedMenuItem::select_all(app, text),
                             // The predefined Close sends the window its close, which `lifecycle::main_closing` turns
                             // into closing to the menu bar.
-                            "closeWindow" => PredefinedMenuItem::close_window(app, None),
-                            "minimize" => PredefinedMenuItem::minimize(app, None),
-                            "maximize" => PredefinedMenuItem::maximize(app, None),
-                            "fullscreen" => PredefinedMenuItem::fullscreen(app, None),
-                            "bringAllToFront" => PredefinedMenuItem::bring_all_to_front(app, None),
+                            "closeWindow" => PredefinedMenuItem::close_window(app, text),
+                            "minimize" => PredefinedMenuItem::minimize(app, text),
+                            "maximize" => PredefinedMenuItem::maximize(app, text),
+                            "fullscreen" => PredefinedMenuItem::fullscreen(app, text),
+                            "bringAllToFront" => PredefinedMenuItem::bring_all_to_front(app, text),
                             _ => continue,
                         };
                         out.push(Box::new(made?));
@@ -641,6 +691,30 @@ pub fn no_window_tabs() {
 mod tests {
     use super::*;
     use crate::shortcuts::label;
+
+    #[test]
+    fn macos_own_items_take_the_window_s_words_and_the_edit_menu_s_system_items_send_their_actions() {
+        // D-252: menuBar.ts sends each of macOS's own items with its words; the core passes them on (Some(label)),
+        // keeping the system's action and key. A page from before sends none: the system's English, as before.
+        let with: BarEntry = serde_json::from_value(serde_json::json!({"kind": "native", "action": "edit.copy", "native": "copy", "label": "کاپی کریں"})).unwrap();
+        assert_eq!(with, BarEntry::Native { action: "edit.copy".into(), native: "copy".into(), label: Some("کاپی کریں".into()) });
+        let without: BarEntry = serde_json::from_value(serde_json::json!({"kind": "native", "action": "edit.copy", "native": "copy"})).unwrap();
+        assert_eq!(without, BarEntry::Native { action: "edit.copy".into(), native: "copy".into(), label: None });
+        let code = include_str!("app_menu.rs").split("#[cfg(test)]").next().unwrap();
+        for made in ["about(app, text,", "services(app, text)", "hide(app, text)", "undo(app, text)", "copy(app, text)", "paste(app, text)", "select_all(app, text)", "close_window(app, text)", "fullscreen(app, text)", "bring_all_to_front(app, text)"] {
+            assert!(code.contains(&format!("PredefinedMenuItem::{made}")), "{made}");
+        }
+        // Start Dictation and Emoji & Symbols: macOS adds them only to a menu titled "Edit", so in another language the
+        // page sends them and their picks send AppKit's own actions.
+        assert_eq!(system_action_id("startDictation"), Some("system:startDictation"));
+        assert_eq!(system_action_id("emojiAndSymbols"), Some("system:emojiAndSymbols"));
+        assert_eq!(system_selector("system:startDictation"), Some("startDictation:"));
+        assert_eq!(system_selector("system:emojiAndSymbols"), Some("orderFrontCharacterPalette:"));
+        assert_eq!(system_action_id("copy"), None);
+        assert_eq!(system_selector("action:edit.copy"), None);
+        let tray = include_str!("tray.rs");
+        assert!(tray.contains("id if crate::app_menu::system_selector(id).is_some() => {\n                        crate::app_menu::send_system_action(&app, id);"));
+    }
 
     #[test]
     fn the_page_s_menu_bar_reads_in_and_its_picks_carry_their_action() {

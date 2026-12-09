@@ -26,6 +26,7 @@ import { applyTheme, getThemeChoice, saveThemeChoice, type ThemeChoice } from ".
 import { SignInView } from "./SignInView";
 import { RestartToUpdate, UpdateBanner } from "./UpdateSettings";
 import { MenuBar } from "../../v2/actions/useMenuBar";
+import { CoreWords } from "../../lib/coreWords";
 import { listenToMenuPicks, menuPicksReady, setPickedHandler, useMenuPart } from "../../v2/actions/menuState";
 import { runPicked } from "../../v2/actions/popup";
 import { registerAction } from "../../v2/actions/registry";
@@ -894,7 +895,8 @@ export default function MainApp() {
     return () => offs.forEach((off) => off());
   }, [inApp]);
   // The Mac menu bar's leaf (FIX-05), in every screen of the new design's window; classic keeps the core's own bar.
-  const menuBarView = status?.platform === "macos" && ui.flags["ui_v2.shell"] ? <MenuBar platform="macos" /> : null;
+  // The Mac menu bar, and the core's own words (the tray, the Dock, the Jump List) in the window's language (D-252).
+  const menuBarView = <>{status?.platform === "macos" && ui.flags["ui_v2.shell"] ? <MenuBar platform="macos" /> : null}<CoreWords /></>;
   // In the new design's window the message is the new design's toast: Open goes where it is about, Esc or × closes it.
   // The new design's window keeps its message regions mounted; only the message in them changes.
   const toastV2 = inApp && ui.flags["ui_v2.shell"];

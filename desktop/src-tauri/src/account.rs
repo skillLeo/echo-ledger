@@ -238,9 +238,12 @@ pub fn wrong_code_text(attempts_left: Option<u64>) -> String {
 pub const SIGN_UP_EXPIRED: &str = "This sign-up took too long. Start again with your email: a new code is sent.";
 
 /// The sentence a viewer's app shows instead of recording (docs/API.md "Workspaces, roles and privacy").
+/// In the window's language (D-252, `words`), the workspace's name as it is.
 pub fn viewer_sentence(workspace: Option<&str>) -> String {
-    let workspace = workspace.map(str::trim).filter(|w| !w.is_empty()).unwrap_or("this workspace");
-    format!("You are a viewer in {workspace}: you can open what is shared with you, not record.")
+    match workspace.map(str::trim).filter(|w| !w.is_empty()) {
+        Some(name) => crate::words::tr_with("You are a viewer in :name: you can open what is shared with you, not record.", &[("name", name)]),
+        None => crate::words::tr("You are a viewer in this workspace: you can open what is shared with you, not record."),
+    }
 }
 
 /// A data export's link may be opened in the browser only when it is an https page of the signed-in server.

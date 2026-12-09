@@ -2406,6 +2406,8 @@ export const api = {
   callRuleDelete: (id: string) => invoke<CallRules>("call_rule_delete", { id }),
   /** The offer of a rule on a confirmation: Yes makes it, No turns it down for every device (2.0.0-x). */
   callRuleOffer: (id: string, yes: boolean) => invoke<void>("call_rule_offer", { id, yes }),
+  /** The core's own words (the tray, the Dock, the Jump List, its notifications) in the window's language (D-252). */
+  coreWordsSet: (language: string, lines: Record<string, string>) => invoke<void>("core_words_set", { language, lines }),
   /** "Show these offers again" (2.0.0-x): the account's answer, with nothing turned down. */
   callOffersReset: () => invoke<CallRules>("call_offers_reset"),
   /** One group's items (2.0.0-r: "upload_failed"), newest first. */

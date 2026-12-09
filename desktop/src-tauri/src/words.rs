@@ -1,0 +1,235 @@
+//! The core's own words in the window's language (D-252): the menu bar icon's menu, the Dock's, Windows' Jump List and
+//! the notifications the core sends are written here in English, and the window, whenever its language changes, sends
+//! their lines in its language (src/i18n/coreWords.json lists the English lines, each put through the window's
+//! catalogue). They are kept (`core_words.json`), so the next start speaks the language before the window has loaded.
+//! An English window sends none; a line without one stays English. A line with values (":time", ":count") is filled in
+//! here, each value isolated in a right-to-left language, as the window's t() does.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::RwLock;
+
+use serde::{Deserialize, Serialize};
+
+/// The English lines the core says in the window's language: the same file the window reads.
+pub const KNOWN: &str = include_str!("../../src/i18n/coreWords.json");
+
+/// The longest line taken (a sentence of the tray is far shorter).
+const LONGEST: usize = 400;
+
+/// The window's language and its lines for the core's English ones.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Words {
+    pub language: String,
+    pub lines: HashMap<String, String>,
+}
+
+static WORDS: RwLock<Option<Words>> = RwLock::new(None);
+
+/// The English lines the window may send lines for.
+pub fn known() -> Vec<String> {
+    serde_json::from_str(KNOWN).unwrap_or_default()
+}
+
+/// What the window sent, as kept (pure): only the known lines, each trimmed, not empty and not too long; English, none.
+pub fn accept(language: &str, lines: HashMap<String, String>) -> Words {
+    let language = language.trim().to_ascii_lowercase();
+    if language.is_empty() || language == "en" {
+        return Words { language: "en".into(), lines: HashMap::new() };
+    }
+    let known = known();
+    let lines = lines
+        .into_iter()
+        .filter(|(english, _)| known.iter().any(|k| k == english))
+        .filter_map(|(english, line)| {
+            let line = line.trim().to_string();
+            (!line.is_empty() && line.chars().count() <= LONGEST).then_some((english, line))
+        })
+        .collect();
+    Words { language, lines }
+}
+
+/// Whether `language` is written right to left.
+fn rtl(language: &str) -> bool {
+    matches!(language, "ur" | "ar" | "fa" | "he")
+}
+
+/// `english` in `words` (pure): its line, or the English.
+pub fn tr_in(words: &Words, english: &str) -> String {
+    words.lines.get(english).cloned().unwrap_or_else(|| english.to_string())
+}
+
+/// `english` in `words` with its values in place (pure): `:name` for each (name, value), the longest names first so
+/// `:count` never eats `:counted`; in a right-to-left language each value is isolated (FSI … PDI), so a Latin name or a
+/// time keeps its own order inside the sentence.
+pub fn tr_with_in(words: &Words, english: &str, values: &[(&str, &str)]) -> String {
+    let mut line = tr_in(words, english);
+    let mut values: Vec<&(&str, &str)> = values.iter().collect();
+    values.sort_by_key(|(name, _)| std::cmp::Reverse(name.len()));
+    let isolate = rtl(&words.language);
+    for (name, value) in values {
+        let value = if isolate { format!("\u{2068}{value}\u{2069}") } else { (*value).to_string() };
+        line = line.replace(&format!(":{name}"), &value);
+    }
+    line
+}
+
+/// `english` in the window's language now.
+pub fn tr(english: &str) -> String {
+    match WORDS.read().unwrap_or_else(|p| p.into_inner()).as_ref() {
+        Some(words) => tr_in(words, english),
+        None => english.to_string(),
+    }
+}
+
+/// `english` in the window's language now, with its values in place.
+pub fn tr_with(english: &str, values: &[(&str, &str)]) -> String {
+    match WORDS.read().unwrap_or_else(|p| p.into_inner()).as_ref() {
+        Some(words) => tr_with_in(words, english, values),
+        None => tr_with_in(&Words::default(), english, values),
+    }
+}
+
+/// The window's language now ("en" before any was sent).
+pub fn language() -> String {
+    WORDS.read().unwrap_or_else(|p| p.into_inner()).as_ref().map_or_else(|| "en".to_string(), |w| w.language.clone())
+}
+
+/// Takes `words` as the ones spoken now; whether they changed.
+pub fn set(words: Words) -> bool {
+    let mut now = WORDS.write().unwrap_or_else(|p| p.into_inner());
+    if now.as_ref() == Some(&words) {
+        return false;
+    }
+    *now = Some(words);
+    true
+}
+
+pub fn path(data_dir: &Path) -> PathBuf {
+    data_dir.join("core_words.json")
+}
+
+/// The words kept by the last window (none on a first start, or a file that can't be read).
+pub fn load(data_dir: &Path) -> Option<Words> {
+    let bytes = std::fs::read(path(data_dir)).ok()?;
+    let kept: Words = serde_json::from_slice(&bytes).ok()?;
+    // Read again through the same rules, so a file from another build never brings in more than this one takes.
+    Some(accept(&kept.language, kept.lines))
+}
+
+pub fn save(data_dir: &Path, words: &Words) -> std::io::Result<()> {
+    let file = path(data_dir);
+    let tmp = file.with_extension("json.tmp");
+    std::fs::write(&tmp, serde_json::to_vec_pretty(words)?)?;
+    std::fs::rename(tmp, file)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn urdu(pairs: &[(&str, &str)]) -> Words {
+        accept("ur", pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect())
+    }
+
+    #[test]
+    fn the_known_lines_are_a_list_of_english_lines_once_each() {
+        let known = known();
+        assert!(known.len() > 30, "the tray, the Dock, the Jump List and the notifications");
+        let mut seen = std::collections::HashSet::new();
+        for line in &known {
+            assert!(!line.trim().is_empty() && line.trim() == line, "{line:?}");
+            assert!(seen.insert(line), "{line} twice");
+        }
+    }
+
+    #[test]
+    fn only_known_lines_are_taken_and_english_takes_none() {
+        let words = urdu(&[("Open EchoLedger", " EchoLedger کھولیں "), ("Not a line of ours", "x"), ("Quit EchoLedger", "  ")]);
+        assert_eq!(words.language, "ur");
+        assert_eq!(words.lines.len(), 1, "unknown lines and empty ones are dropped");
+        assert_eq!(tr_in(&words, "Open EchoLedger"), "EchoLedger کھولیں", "trimmed");
+        assert_eq!(tr_in(&words, "Quit EchoLedger"), "Quit EchoLedger", "none: English");
+        let english = accept("EN", HashMap::from([("Open EchoLedger".to_string(), "x".to_string())]));
+        assert_eq!(english, Words { language: "en".into(), lines: HashMap::new() });
+        let long = accept("ur", HashMap::from([("Open EchoLedger".to_string(), "x".repeat(LONGEST + 1))]));
+        assert!(long.lines.is_empty());
+    }
+
+    #[test]
+    fn values_go_in_place_isolated_right_to_left() {
+        let words = urdu(&[("Recording · :time", "ریکارڈنگ · :time")]);
+        assert_eq!(tr_with_in(&words, "Recording · :time", &[("time", "12:04")]), "ریکارڈنگ · \u{2068}12:04\u{2069}");
+        assert_eq!(tr_with_in(&Words::default(), "Recording · :time", &[("time", "12:04")]), "Recording · 12:04", "English: as written");
+        // The longest name first: :count never takes the start of :counted.
+        let both = Words { language: "en".into(), lines: HashMap::new() };
+        assert_eq!(tr_with_in(&both, ":count of :counted", &[("count", "1"), ("counted", "2")]), "1 of 2");
+    }
+
+    #[test]
+    fn what_was_kept_comes_back_through_the_same_rules() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(load(dir.path()), None);
+        let words = urdu(&[("Open EchoLedger", "EchoLedger کھولیں")]);
+        save(dir.path(), &words).unwrap();
+        assert_eq!(load(dir.path()), Some(words.clone()));
+        let mut more = words.clone();
+        more.lines.insert("Not a line of ours".into(), "x".into());
+        save(dir.path(), &more).unwrap();
+        assert_eq!(load(dir.path()), Some(words), "a line this build doesn't know is never brought in");
+    }
+
+    #[test]
+    fn every_line_the_core_says_through_tr_is_known() {
+        // The English the core puts through tr() and tr_with() is in the list the window translates.
+        let known = known();
+        let sources = [
+            ("tray.rs", include_str!("tray.rs")),
+            ("dock.rs", include_str!("dock.rs")),
+            ("taskbar.rs", include_str!("taskbar.rs")),
+            ("native_menu.rs", include_str!("native_menu.rs")),
+            ("account.rs", include_str!("account.rs")),
+            ("privacy/mod.rs", include_str!("privacy/mod.rs")),
+            ("privacy/share.rs", include_str!("privacy/share.rs")),
+        ];
+        // tr("…") and tr_with("…", …), and the tray's w("Mac", "Windows") pairs.
+        let called = regex::Regex::new(r#"\btr(?:_with)?\("((?:[^"\\]|\\.)*)""#).unwrap();
+        let pair = regex::Regex::new(r#"\bw\("((?:[^"\\]|\\.)*)", "((?:[^"\\]|\\.)*)"\)"#).unwrap();
+        let mut found = 0;
+        for (file, source) in sources {
+            let code = source.split("#[cfg(test)]").next().unwrap_or(source);
+            let lines = called
+                .captures_iter(code)
+                .map(|hit| hit[1].to_string())
+                .chain(pair.captures_iter(code).flat_map(|hit| [hit[1].to_string(), hit[2].to_string()]));
+            for line in lines {
+                let line = line.replace("\\\"", "\"");
+                assert!(known.contains(&line), "{file}: {line:?} is not in src/i18n/coreWords.json");
+                found += 1;
+            }
+        }
+        assert!(found > 30, "the core's lines are found ({found})");
+        // The lines passed by name or chosen by platform, not written in the call.
+        let named = [
+            crate::tray::TRANSLATE_LISTENING,
+            crate::tray::HIDDEN_WHILE_SHARING,
+            crate::native_menu::HIDE_FROM_SHARES_TITLE.0,
+            crate::native_menu::HIDE_FROM_SHARES_TITLE.1,
+            crate::native_menu::STOP_HIDING.2,
+            crate::native_menu::STOP_HIDING.3,
+            crate::taskbar::STILL_RUNNING.0,
+            crate::taskbar::STILL_RUNNING.1,
+            crate::taskbar::TRAY_TIP.0,
+            crate::taskbar::TRAY_TIP.1,
+            "Review Recordings (:count)",
+            "Review recordings (:count)",
+            "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun",
+        ]
+        .into_iter()
+        .chain(crate::native_menu::HIDE_FROM_SHARES.iter().flat_map(|(_, _, win, mac)| [*win, *mac]))
+        .chain(crate::taskbar::JUMP_TASKS.iter().map(|(_, title, _)| *title));
+        for line in named {
+            assert!(known.iter().any(|k| k == line), "{line:?} is not in src/i18n/coreWords.json");
+        }
+    }
+}

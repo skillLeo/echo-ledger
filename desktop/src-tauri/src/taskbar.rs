@@ -112,7 +112,7 @@ pub fn main_close_requested(app: &AppHandle) -> bool {
         OnClose::Keep { first_time } => {
             if first_time {
                 let (title, body) = STILL_RUNNING;
-                crate::notifications::send(app, crate::notifications::Category::Other, title, body);
+                crate::notifications::send(app, crate::notifications::Category::Other, &crate::words::tr(title), &crate::words::tr(body));
                 let _ = state.update_settings(|s| s.close_tip_shown = true);
             }
             true
@@ -127,7 +127,7 @@ pub fn tray_tip_once(app: &AppHandle) {
         return;
     }
     let (title, body) = TRAY_TIP;
-    crate::notifications::send(app, crate::notifications::Category::Other, title, body);
+    crate::notifications::send(app, crate::notifications::Category::Other, &crate::words::tr(title), &crate::words::tr(body));
     let _ = state.update_settings(|s| s.tray_tip_shown = true);
 }
 
@@ -217,6 +217,25 @@ pub fn register(app: &AppHandle) {
     let _ = app;
 }
 
+/// Windows: the Jump List's Tasks again in the window's language now (D-252), when it changes; the installed app only,
+/// as at start.
+pub fn jump_list_again(app: &AppHandle) {
+    #[cfg(windows)]
+    {
+        if !std::env::current_exe().is_ok_and(|exe| installed_release(cfg!(debug_assertions), &exe)) {
+            return;
+        }
+        let app_id = app.config().identifier.clone();
+        std::thread::spawn(move || {
+            if let Err(e) = win::set_jump_list(&app_id) {
+                eprintln!("[echoledger] the taskbar's Jump List was not set: {e}");
+            }
+        });
+    }
+    #[cfg(not(windows))]
+    let _ = app;
+}
+
 #[cfg(windows)]
 mod win {
     use windows::Win32::Foundation::PROPERTYKEY;
@@ -251,6 +270,9 @@ mod win {
                 let _removed: IObjectArray = list.BeginList(&mut slots)?;
                 let tasks: IObjectCollection = CoCreateInstance(&EnumerableObjectCollection, None, CLSCTX_INPROC_SERVER)?;
                 for (arg, title, _) in JUMP_TASKS {
+                    // In the window's language (D-252, `words`), as last kept.
+                    let title = crate::words::tr(title);
+                    let title = title.as_str();
                     let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
                     link.SetPath(&HSTRING::from(exe.as_str()))?;
                     link.SetArguments(&HSTRING::from(format!("--action={arg}").as_str()))?;

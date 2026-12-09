@@ -178,8 +178,41 @@ impl MainHideTimer {
 
 /// The menus' line while the main window is hidden (pure, greyed above Hide from Screen Shares › and its Stop Hiding):
 /// "Hidden from screen shares until 14:30", "… until you show it", "… until this call ends"; another day says which.
+/// In the window's language (D-252, `words`): each case its own line, so a language can put "until" where it goes.
 pub fn menu_line(hide: &MainHide, now: DateTime<Local>) -> String {
-    format!("Hidden from screen shares {}", until_words(hide, now))
+    use crate::words::{tr, tr_with};
+    match hide.until {
+        HideUntil::UntilOff => tr("Hidden from screen shares until you show it"),
+        HideUntil::UntilQuit => tr("Hidden from screen shares until you quit EchoLedger"),
+        HideUntil::CallEnds => tr("Hidden from screen shares until this call ends"),
+        HideUntil::At { at_ms } => {
+            let Some(at) = Local.timestamp_millis_opt(at_ms).single() else { return tr("Hidden from screen shares for a while") };
+            let days = (at.date_naive() - now.date_naive()).num_days();
+            let time = at.format("%H:%M").to_string();
+            match days {
+                ..=0 => tr_with("Hidden from screen shares until :time", &[("time", &time)]),
+                1 => tr_with("Hidden from screen shares until tomorrow :time", &[("time", &time)]),
+                _ => {
+                    let day = format!("{} {}", weekday(at.weekday()), at.day());
+                    tr_with("Hidden from screen shares until :day :time", &[("day", &day), ("time", &time)])
+                }
+            }
+        }
+    }
+}
+
+/// A day's short name ("Fri") in the window's language.
+fn weekday(day: chrono::Weekday) -> String {
+    use chrono::Weekday::*;
+    crate::words::tr(match day {
+        Mon => "Mon",
+        Tue => "Tue",
+        Wed => "Wed",
+        Thu => "Thu",
+        Fri => "Fri",
+        Sat => "Sat",
+        Sun => "Sun",
+    })
 }
 
 /// "until 14:30", "until tomorrow 08:00", "until Fri 21 Nov 14:30", "until you show it", "until this call ends" (pure).
