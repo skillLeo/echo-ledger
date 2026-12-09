@@ -1499,8 +1499,10 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
             <>
               <div className="detail-body">
                 {/* A narrow window shows the recording in place of the list (styles.css .app.narrow .library.has-open); Back returns to it. */}
-                {/* Keyed by the recording: another recording opens with its own bar, untitled until its header scrolls under. */}
-                {!tableView && <ItemBar key={current.id} title={recordingName(current.title)} onBack={backToList} />}
+                {/* Keyed by the recording: another recording opens with its own bar, untitled until its header scrolls under. Each
+                    part's key says which part it is too (D-236): the bar and the call notes share this body, and two
+                    children with one key ("r5" twice) are a React error. */}
+                {!tableView && <ItemBar key={`bar-${current.id}`} title={recordingName(current.title)} onBack={backToList} />}
                 {findOpen && transcript && (
                   <FindBar query={findQuery} onQuery={setFindQuery} count={matches.length} current={Math.max(0, currentMatch)} onStep={stepFind}
                     onClose={() => { setFindOpen(false); setFindQuery(""); }} />
@@ -1539,7 +1541,7 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
                     {formatWhen(current.started_at)} · {formatDuration(current.duration_ms)}
                     {current.client ? <> · {onOpenClient && !readOnly ? <button type="button" className="btn text compact" style={{ height: 22, padding: "0 4px" }} onClick={() => onOpenClient(current.client!.id)}>{current.client.name}</button> : current.client.name}</> : null}
                   </div>
-                  {!readOnly && <RecordingSteps key={current.id} item={current} improving={barView !== null && transcript?.kind === "final"} notify={notify} />}
+                  {!readOnly && <RecordingSteps key={`steps-${current.id}`} item={current} improving={barView !== null && transcript?.kind === "final"} notify={notify} />}
                   {transcribedIn(current.transcript, "en") && <div className="small muted" data-testid="engine-line">Transcribed in {transcribedIn(current.transcript, "en")}</div>}
                   {retrying && (
                     <div className="small muted retry-line" role="status" data-testid="retry-line" title={retryReason(waitingFinal?.retry_reason, "en") ?? undefined}>{retrying}</div>
@@ -1758,7 +1760,7 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
                     <div className="empty">{isTranscribing(finalStatus) ? transcribingLine(current.transcript?.final_progress, "en") : transcriptStatusLine(finalStatus, "en")}</div>
                   )
                 )}
-                {current.client && !readOnly && <CallNotesSection key={current.id} sessionId={current.id} clientName={current.client.name} onSeek={seek} notify={notify} />}
+                {current.client && !readOnly && <CallNotesSection key={`notes-${current.id}`} sessionId={current.id} clientName={current.client.name} onSeek={seek} notify={notify} />}
               </div>
               {playbackUrl && (
                 <PlayerDock playing={playing} nowMs={nowMs} durationMs={durationMs} onToggle={togglePlay} onSkip={skipBy}

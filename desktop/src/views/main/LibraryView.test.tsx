@@ -128,6 +128,23 @@ afterEach(async () => {
 });
 
 describe("LibraryView list", () => {
+  it("D-236: a recording with a project opens with no two parts sharing a key (its bar and its call notes)", async () => {
+    const errors = vi.spyOn(console, "error");
+    try {
+      respond("call_notes_get", null);
+      await renderLibrary();
+      fireEvent.click(itemButton("Zoom with Acme"));
+      await act(flushAsync);
+      await act(flushAsync);
+      // The recording is open, with the parts keyed by it: its bar and its call notes (it has a project).
+      expect(screen.getAllByText("Zoom with Acme").length).toBeGreaterThan(1);
+      const sameKey = errors.mock.calls.filter((call) => String(call[0]).includes("same key"));
+      expect(sameKey).toEqual([]);
+    } finally {
+      errors.mockRestore();
+    }
+  });
+
   it("shows an empty state with guidance", async () => {
     await renderLibrary([]);
     expect(await screen.findByText("No recordings yet.")).toBeInTheDocument();
