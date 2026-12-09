@@ -112,7 +112,7 @@ pub fn main_close_requested(app: &AppHandle) -> bool {
         OnClose::Keep { first_time } => {
             if first_time {
                 let (title, body) = STILL_RUNNING;
-                crate::notifications::send(app, crate::notifications::Category::Other, title, body);
+                crate::notifications::send(app, crate::notifications::Category::Other, &crate::words::tr(title), &crate::words::tr(body));
                 let _ = state.update_settings(|s| s.close_tip_shown = true);
             }
             true
@@ -127,7 +127,7 @@ pub fn tray_tip_once(app: &AppHandle) {
         return;
     }
     let (title, body) = TRAY_TIP;
-    crate::notifications::send(app, crate::notifications::Category::Other, title, body);
+    crate::notifications::send(app, crate::notifications::Category::Other, &crate::words::tr(title), &crate::words::tr(body));
     let _ = state.update_settings(|s| s.tray_tip_shown = true);
 }
 
@@ -205,9 +205,7 @@ pub fn register(app: &AppHandle) {
         }
         let app_id = app.config().identifier.clone();
         std::thread::spawn(move || {
-            if let Err(e) = win::set_jump_list(&app_id) {
-                eprintln!("[echoledger] the taskbar's Jump List was not set: {e}");
-            }
+            write_jump_list(&app_id);
             if let Err(e) = win::add_open_with() {
                 eprintln!("[echoledger] Open with was not registered: {e}");
             }
@@ -215,6 +213,34 @@ pub fn register(app: &AppHandle) {
     }
     #[cfg(not(windows))]
     let _ = app;
+}
+
+/// Windows: the Jump List's Tasks again in the window's language now (D-252), when it changes; the installed app only,
+/// as at start.
+pub fn jump_list_again(app: &AppHandle) {
+    #[cfg(windows)]
+    {
+        if !std::env::current_exe().is_ok_and(|exe| installed_release(cfg!(debug_assertions), &exe)) {
+            return;
+        }
+        let app_id = app.config().identifier.clone();
+        std::thread::spawn(move || write_jump_list(&app_id));
+    }
+    #[cfg(not(windows))]
+    let _ = app;
+}
+
+/// One Jump List write at a time (the start's and a language change's), each reading the words as it writes
+/// (`win::set_jump_list` puts each title through words::tr): whichever writes last writes the language now.
+#[cfg(windows)]
+static JUMP_LIST: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+#[cfg(windows)]
+fn write_jump_list(app_id: &str) {
+    let _one = JUMP_LIST.lock().unwrap_or_else(|p| p.into_inner());
+    if let Err(e) = win::set_jump_list(app_id) {
+        eprintln!("[echoledger] the taskbar's Jump List was not set: {e}");
+    }
 }
 
 #[cfg(windows)]
@@ -251,6 +277,9 @@ mod win {
                 let _removed: IObjectArray = list.BeginList(&mut slots)?;
                 let tasks: IObjectCollection = CoCreateInstance(&EnumerableObjectCollection, None, CLSCTX_INPROC_SERVER)?;
                 for (arg, title, _) in JUMP_TASKS {
+                    // In the window's language (D-252, `words`), as last kept.
+                    let title = crate::words::tr(title);
+                    let title = title.as_str();
                     let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
                     link.SetPath(&HSTRING::from(exe.as_str()))?;
                     link.SetArguments(&HSTRING::from(format!("--action={arg}").as_str()))?;
@@ -289,6 +318,23 @@ mod win {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_jump_list_write_takes_one_lock_and_reads_the_words_as_it_writes() {
+        // D-252: the start's write and a language change's never interleave, and the last one writes the words now.
+        let code = include_str!("taskbar.rs").split("#[cfg(test)]\nmod tests").next().unwrap();
+        assert_eq!(code.matches("win::set_jump_list(").count(), 1, "only write_jump_list calls it");
+        let write = &code[code.find("fn write_jump_list(app_id: &str) {").unwrap()..];
+        let lock = write.find("JUMP_LIST.lock()").expect("the lock");
+        assert!(lock < write.find("win::set_jump_list(app_id)").unwrap());
+        for caller in ["pub fn register(app: &AppHandle) {", "pub fn jump_list_again(app: &AppHandle) {"] {
+            let body = &code[code.find(caller).unwrap()..];
+            assert!(body[..body.find("\n}\n").unwrap()].contains("write_jump_list(&app_id)"), "{caller}");
+        }
+        let set = &code[code.find("pub fn set_jump_list(app_id: &str)").unwrap()..];
+        let lines = set.find("for (arg, title, _) in JUMP_TASKS {").unwrap();
+        assert!(set[lines..].find("crate::words::tr(title)").is_some_and(|at| at < 200), "each title read as it is written");
+    }
 
     #[test]
     fn the_jump_list_s_tasks_run_the_menu_bar_s_commands() {
@@ -370,7 +416,7 @@ mod tests {
         let register = &code[code.find("pub fn register(app: &AppHandle)").unwrap()..];
         let register = &register[..register.find("\n}\n").unwrap()];
         let gate = register.find("installed_release(cfg!(debug_assertions), &exe)").expect("gated");
-        assert!(gate < register.find("win::set_jump_list(").unwrap() && gate < register.find("win::add_open_with()").unwrap());
+        assert!(gate < register.find("write_jump_list(&app_id)").unwrap() && gate < register.find("win::add_open_with()").unwrap());
         assert!(register.contains("app.config().identifier"), "the Jump List for the app's id");
         assert!(code.contains("list.SetAppID(&HSTRING::from(app_id))?;"));
         assert!(code.contains("CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()?;"), "uninitialised only once initialised");

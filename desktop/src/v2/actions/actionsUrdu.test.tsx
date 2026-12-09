@@ -294,6 +294,16 @@ describe("the Mac menu bar in Urdu", () => {
     expect(pause.core).toMatchObject({ off: "ریکارڈنگ روکیں", on: "ریکارڈنگ جاری رکھیں" });
   });
 
+  it("D-252: Start Dictation, Emoji & Symbols and AutoFill are left to macOS in both languages (it adds them to the menu with the edit items, ترمیم too)", async () => {
+    const natives = () => menuBarModel({ platform: "macos", state: {} }).menus.flatMap((m) => m.items).filter((e) => e.kind === "native").map((e) => (e as { native: string }).native);
+    expect(natives()).not.toEqual(expect.arrayContaining(["startDictation"]));
+    await urdu();
+    expect(menuBarModel({ platform: "macos", state: {} }).menus[2].title).toBe("ترمیم");
+    expect(natives().filter((n) => /dictation|emoji|autofill/i.test(n))).toEqual([]);
+    // The Edit menu keeps macOS's own edit items, by which macOS finds it.
+    expect(natives()).toEqual(expect.arrayContaining(["undo", "redo", "cut", "copy", "paste", "selectAll"]));
+  });
+
   it("in English macOS's own items carry the Mac's Title Case; what the core draws has its & written && (one & drawn), the page's menus keep one", () => {
     const bar = menuBarModel({ platform: "macos", state: { fullScreen: true } }, { "recording.labels": [{ value: "rd", label: "R&D" }] });
     const all: NativeEntry[] = [];

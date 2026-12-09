@@ -26,6 +26,7 @@ import { applyTheme, getThemeChoice, saveThemeChoice, type ThemeChoice } from ".
 import { SignInView } from "./SignInView";
 import { RestartToUpdate, UpdateBanner } from "./UpdateSettings";
 import { MenuBar } from "../../v2/actions/useMenuBar";
+import { CoreWords } from "../../lib/coreWords";
 import { listenToMenuPicks, menuPicksReady, setPickedHandler, useMenuPart } from "../../v2/actions/menuState";
 import { runPicked } from "../../v2/actions/popup";
 import { registerAction } from "../../v2/actions/registry";
@@ -248,7 +249,8 @@ export default function MainApp() {
   // this computer while it loads or can't be read; the system's only when signed out); Settings › Appearance › Language
   // changes it on the server, for the web and the phone too.
   const urdu = ui.flags.v21_urdu && !ui.classic && ui.flags["ui_v2.shell"];
-  useFollowLanguage(urdu, flagsKnown, status ? status.paired : null, account);
+  // Decided once the flags, the sign-in and the account (or what was kept) say (null before): the core's words wait for it.
+  const decidedLanguage = useFollowLanguage(urdu, flagsKnown, status ? status.paired : null, account);
   const lang = useLanguage();
   const [languageError, setLanguageError] = useState<string | null>(null);
   // One change at a time (PATCH /api/account allows 10 an hour, with name changes): a click while one is on its way,
@@ -894,7 +896,8 @@ export default function MainApp() {
     return () => offs.forEach((off) => off());
   }, [inApp]);
   // The Mac menu bar's leaf (FIX-05), in every screen of the new design's window; classic keeps the core's own bar.
-  const menuBarView = status?.platform === "macos" && ui.flags["ui_v2.shell"] ? <MenuBar platform="macos" /> : null;
+  // The Mac menu bar, and the core's own words (the tray, the Dock, the Jump List) in the window's language (D-252).
+  const menuBarView = <>{status?.platform === "macos" && ui.flags["ui_v2.shell"] ? <MenuBar platform="macos" /> : null}<CoreWords decided={decidedLanguage} /></>;
   // In the new design's window the message is the new design's toast: Open goes where it is about, Esc or × closes it.
   // The new design's window keeps its message regions mounted; only the message in them changes.
   const toastV2 = inApp && ui.flags["ui_v2.shell"];

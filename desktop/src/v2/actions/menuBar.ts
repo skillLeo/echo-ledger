@@ -173,6 +173,8 @@ export function menuBarModel(ctx: ActionContext, choices: MenuChoices = {}, kind
     }
     return { kind: "submenu", action: layout.action, label, enabled: true, items: (layout.items ?? []).map(entry) };
   };
+  // Start Dictation, Emoji & Symbols and AutoFill are macOS's own: it adds them to the menu with the edit items,
+  // whatever its title (checked on macOS 27 with the Urdu bar: ترمیم gets them), so none are sent from here (D-252).
   return { menus: MENU_BAR.map((m) => ({ title: menuTitle(m.title), ...(m.role ? { role: m.role } : {}), items: m.items.map(entry) })) };
 }
 

@@ -2491,6 +2491,24 @@ pub async fn call_rule_update(app: AppHandle, id: String, patch: serde_json::Val
     }
 }
 
+/// The core's own words in the window's language (D-252, `words`): the window sends them whenever its language changes
+/// (none in English). Kept for the next start; the tray's menu is drawn again, the Dock's is made from them when it
+/// opens, and Windows' Jump List is set again.
+#[tauri::command]
+pub fn core_words_set(app: AppHandle, language: String, lines: std::collections::HashMap<String, String>) -> AppResult<()> {
+    let words = crate::words::accept(&language, lines);
+    if !crate::words::set(words.clone()) {
+        return Ok(());
+    }
+    if let Err(e) = crate::words::save(&app.state::<AppState>().data_dir, &words) {
+        eprintln!("[echoledger] keeping the core's words: {e}");
+    }
+    crate::tray::words_changed(&app);
+    crate::actions::emit_status(&app);
+    crate::taskbar::jump_list_again(&app);
+    Ok(())
+}
+
 /// The offer of a rule on a confirmation (contract 2.0.0-x): Yes makes it, No turns it down for every device.
 #[tauri::command]
 pub async fn call_rule_offer(app: AppHandle, id: String, yes: bool) -> AppResult<()> {
