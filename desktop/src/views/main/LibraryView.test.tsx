@@ -218,7 +218,9 @@ describe("LibraryView list", () => {
   });
 
   it("starts Rename empty over an automatic title from a server that doesn't say where titles come from (U19)", async () => {
-    await renderLibrary([...ITEMS, makeItem("a", { title: "Payment terms call", title_auto: true })]);
+    // Its own id: "a" is ITEMS' Zoom with Acme already, and which of two recordings with one id the page shows depended
+    // on their start times in the computer's time zone (it failed under UTC, as on CI's Mac runners).
+    await renderLibrary([...ITEMS, makeItem("auto", { title: "Payment terms call", title_auto: true })]);
     await selectItem("Payment terms call");
     fireEvent.click(within(detail()).getByRole("button", { name: "Payment terms call" }));
     const box = within(detail()).getByRole("textbox", { name: "Title" });
