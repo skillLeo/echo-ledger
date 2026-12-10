@@ -1,6 +1,6 @@
 [package]
 name = "echoledger-desktop"
-version = "2.0.19"
+version = "2.0.20"
 description = "EchoLedger desktop: live captions, dictation and dual-channel call capture"
 authors = ["EchoLedger"]
 edition = "2024"
