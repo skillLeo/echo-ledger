@@ -1004,7 +1004,7 @@ button.el-step__head { cursor: pointer; }
 .el-pill-menu__back { color: var(--el-role-text-secondary); }
 /* Hide from screen shares' heading: the way back to More's list, in the secondary colour. */
 .el-pill-menu__heading { color: var(--el-role-text-secondary); }
-.el-pill-menu__note { display: block; padding: 0 var(--el-space-8) var(--el-space-4); color: var(--el-role-text-secondary); font-size: var(--el-text-caption-size, 12px); }
+.el-pill-menu__note { display: block; padding: 0 var(--el-space-8) var(--el-space-4); color: var(--el-role-text-secondary); font-size: var(--el-text-caption-size); line-height: var(--el-text-caption-line); }
 /* The call's choice: ◉ / ○, which one will happen, never by colour alone. */
 .el-pill-menu__radio {
   display: inline-grid; place-items: center; box-sizing: border-box;
