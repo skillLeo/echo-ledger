@@ -45,6 +45,9 @@ final class SttRefusalBanner
                 .'. The last one at '.$alert['last_at']->format('Y-m-d H:i T').' ('.$alert['last_at']->diffForHumans().').',
             $noCredit > 0 ? 'Live captions, dictation and Live Assist can\'t start until credit is added: in AssemblyAI, Workspace › Settings › Billing.' : null,
             $badKey > 0 ? 'AssemblyAI does not accept the server\'s key: check it on API Credentials.' : null,
+            // Reports from the apps are believed only after a streaming token (SttRefusalController), yet a refusal the
+            // server saw itself is the firmer sign, so the admin is told which it is.
+            $alert['server'] ? 'The server\'s own request to AssemblyAI was refused too.' : 'Only the apps reported it so far; the server\'s own requests to AssemblyAI have not been refused.',
         ];
 
         return [

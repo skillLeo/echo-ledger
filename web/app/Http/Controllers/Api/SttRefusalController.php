@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\Device;
+use App\Services\Usage\StreamingGrants;
 use App\Stt\SttRefusals;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -17,13 +19,19 @@ use Illuminate\Validation\Rule;
  */
 final class SttRefusalController extends Controller
 {
-    public function __invoke(Request $request, SttRefusals $refusals): Response
+    public function __invoke(Request $request, SttRefusals $refusals, StreamingGrants $grants): Response
     {
         $data = $request->validate([
             'kind' => ['required', 'string', Rule::in(SttRefusals::KINDS)],
             'source' => ['required', 'string', Rule::in(SttRefusals::SOURCES)],
         ]);
-        $refusals->record($data['kind'], $data['source']);
+        /** @var Device $device */
+        $device = $request->user();
+        // The alert reaches every admin, so a report counts only from a device the server gave a streaming token in
+        // the last hour or two (a refusal follows the token at once); any other is answered the same and dropped.
+        if ($grants->recent($device)) {
+            $refusals->record($data['kind'], $data['source']);
+        }
 
         return response()->noContent();
     }

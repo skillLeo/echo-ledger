@@ -35,7 +35,7 @@ final class SttRefusalAlert extends Command
         User::query()->where('is_super_admin', true)->whereNull('suspended_at')->get()->each(function (User $admin) use ($alert, $format, &$sent): void {
             try {
                 Mail::to($admin->email)->send(new SttRefusalMail($alert['kinds'], $alert['since']->format($format), $alert['last_at']->format($format),
-                    SttRefusals::BILLING_URL, url('/admin')));
+                    SttRefusals::BILLING_URL, url('/admin'), $alert['server']));
                 $sent = true;
             } catch (Throwable $e) {
                 report($e);

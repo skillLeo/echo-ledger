@@ -3,12 +3,17 @@
 declare(strict_types=1);
 
 use App\Enums\SttUseCase;
+use App\Enums\WorkspaceRole;
 use App\Filament\Admin\Pages\Dashboard;
 use App\Filament\Admin\Pages\Settings;
 use App\Mail\SttRefusalMail;
+use App\Models\Device;
 use App\Models\StaffRole;
 use App\Models\SttRefusal;
+use App\Models\Workspace;
 use App\Services\CredentialVault;
+use App\Services\Usage\StreamingGrants;
+use App\Services\Workspaces\Workspaces;
 use App\Stt\Data\StreamingRequest;
 use App\Stt\Drivers\AssemblyAiDriver;
 use App\Stt\SttRefusals;
@@ -42,6 +47,14 @@ function refused(int $n = 1, string $kind = 'no_credit', string $source = 'capti
     }
 }
 
+/** [$device], given a streaming token just now: only such a device's reports count. */
+function streamed(Device $device): Device
+{
+    app(StreamingGrants::class)->note($device);
+
+    return $device;
+}
+
 function adminHome(object $test): string
 {
     return (string) $test->actingAs(Fx::superAdmin(), 'web')->get('/admin')->assertOk()->getContent();
@@ -49,7 +62,7 @@ function adminHome(object $test): string
 
 describe('the report', function () {
     it('counts a refusal per day, kind and source, with nothing about the person or the provider\'s words', function () {
-        $token = Fx::token(Fx::device());
+        $token = Fx::token(streamed(Fx::device()));
         $this->api($token)->postJson('/api/v1/stt/refusals', ['kind' => 'no_credit', 'source' => 'captions'])->assertNoContent();
         $this->api($token)->postJson('/api/v1/stt/refusals', ['kind' => 'no_credit', 'source' => 'captions'])->assertNoContent();
         $this->api($token)->postJson('/api/v1/stt/refusals', ['kind' => 'too_many', 'source' => 'phone'])->assertNoContent();
@@ -64,7 +77,7 @@ describe('the report', function () {
     });
 
     it('takes only the documented kinds and sources', function () {
-        $token = Fx::token(Fx::device());
+        $token = Fx::token(streamed(Fx::device()));
         foreach ([
             [],
             ['kind' => 'no_credit'],
@@ -77,7 +90,7 @@ describe('the report', function () {
         }
         foreach (SttRefusals::KINDS as $kind) {
             // A device of its own for each kind: one device may send 12 a minute.
-            $device = Fx::token(Fx::device());
+            $device = Fx::token(streamed(Fx::device()));
             foreach (SttRefusals::SOURCES as $source) {
                 $this->api($device)->postJson('/api/v1/stt/refusals', ['kind' => $kind, 'source' => $source])->assertNoContent();
             }
@@ -87,7 +100,7 @@ describe('the report', function () {
 
     // Without a token: 401, as every device route (Security/ApiAuthenticationTest).
     it('needs a device token with stt:token, and stops a device past 12 a minute', function () {
-        $device = Fx::device();
+        $device = streamed(Fx::device());
         $this->api(Fx::token(Fx::device(), ['config:read', 'library:read']))->postJson('/api/v1/stt/refusals', ['kind' => 'no_credit', 'source' => 'captions'])->assertForbidden();
 
         $token = Fx::token($device);
@@ -96,13 +109,13 @@ describe('the report', function () {
         }
         $this->api($token)->postJson('/api/v1/stt/refusals', ['kind' => 'bad_key', 'source' => 'dictation'])->assertTooManyRequests();
         // Another device has its own count.
-        $this->api(Fx::token(Fx::device()))->postJson('/api/v1/stt/refusals', ['kind' => 'bad_key', 'source' => 'dictation'])->assertNoContent();
+        $this->api(Fx::token(streamed(Fx::device())))->postJson('/api/v1/stt/refusals', ['kind' => 'bad_key', 'source' => 'dictation'])->assertNoContent();
         expect((int) SttRefusal::query()->sum('total'))->toBe(13);
     });
 
     it('answers every workspace alike and tells no device anything about another', function () {
-        $a = Fx::token(Fx::device(Fx::user()));
-        $b = Fx::token(Fx::device(Fx::user()));
+        $a = Fx::token(streamed(Fx::device(Fx::user())));
+        $b = Fx::token(streamed(Fx::device(Fx::user())));
         $first = $this->api($a)->postJson('/api/v1/stt/refusals', ['kind' => 'no_credit', 'source' => 'assist']);
         $second = $this->api($b)->postJson('/api/v1/stt/refusals', ['kind' => 'no_credit', 'source' => 'assist']);
 
@@ -110,6 +123,38 @@ describe('the report', function () {
         expect($first->status())->toBe(204)->and($first->getContent())->toBe('')
             ->and($second->status())->toBe(204)->and($second->getContent())->toBe('')
             ->and(SttRefusal::query()->sole()->total)->toBe(2);
+    });
+
+    it('counts a report only from a device the server gave a streaming token in this hour or the one before', function () {
+        $report = fn (Device $device) => $this->api(Fx::token($device))->postJson('/api/v1/stt/refusals', ['kind' => 'no_credit', 'source' => 'captions']);
+
+        // Never given a token: the same 204, nothing counted, so no device can raise the admin's alert on its own.
+        $report(Fx::device())->assertNoContent();
+        expect(SttRefusal::query()->count())->toBe(0)->and(app(SttRefusals::class)->alert())->toBeNull();
+
+        $device = streamed(Fx::device());
+        $report($device)->assertNoContent();
+        $this->travel(61)->minutes();
+        $report($device)->assertNoContent();
+        expect((int) SttRefusal::query()->sum('total'))->toBe(2);
+
+        // Two hours on, the token is long gone.
+        $this->travel(2)->hours();
+        $report($device)->assertNoContent();
+        expect((int) SttRefusal::query()->sum('total'))->toBe(2);
+    });
+
+    it('refuses a viewer, who gets no streaming token either', function () {
+        $owner = Fx::device();
+        $viewer = Fx::user();
+        $team = Workspace::query()->findOrFail($owner->workspace_id);
+        app(Workspaces::class)->addMember($team, $viewer, WorkspaceRole::Viewer);
+        app(Workspaces::class)->switchTo($viewer, $team);
+        $device = streamed(Fx::device($viewer->fresh()));
+
+        $this->api(Fx::token($device))->postJson('/api/v1/stt/refusals', ['kind' => 'no_credit', 'source' => 'captions'])
+            ->assertForbidden()->assertJsonPath('code', 'not_allowed');
+        expect(SttRefusal::query()->count())->toBe(0);
     });
 });
 
@@ -170,6 +215,11 @@ describe('the admin\'s banner', function () {
         expect($html)->toContain('data-stt-refusals')->toContain('Live sessions refused: no AssemblyAI credit')
             ->toContain('2 live sessions refused since')->toContain(SttRefusals::BILLING_URL)->toContain('I&#039;ve added credit');
         expect((string) $this->get(Settings::getUrl(panel: 'admin'))->assertOk()->getContent())->toContain('data-stt-refusals');
+
+        // Reported by the apps only, and said so; once the server is refused too, the banner says that instead.
+        expect($html)->toContain('Only the apps reported it so far')->not->toContain('was refused too');
+        app(SttRefusals::class)->record('no_credit', 'dictation', SttRefusals::REPORTER_SERVER);
+        expect(adminHome($this))->toContain('The server&#039;s own request to AssemblyAI was refused too')->not->toContain('Only the apps reported it');
 
         // A day after the last one it goes by itself.
         $this->travel(25)->hours();
@@ -252,7 +302,10 @@ describe('the email', function () {
         expect($mail->envelope()->subject)->toEndWith('live sessions refused, no AssemblyAI credit')
             ->and($html)->toContain('refused 2 live sessions')->toContain('no credit left')
             ->toContain('refused 1 live session')->toContain('does not accept the server')
-            ->toContain('Workspace › Settings › Billing')->toContain(SttRefusals::BILLING_URL);
+            ->toContain('Workspace › Settings › Billing')->toContain(SttRefusals::BILLING_URL)
+            ->toContain('Only the apps reported it so far');
+        $confirmed = new SttRefusalMail($alert['kinds'], 'then', 'now', SttRefusals::BILLING_URL, url('/admin'), true);
+        expect($confirmed->render())->toContain('own request to AssemblyAI was refused too')->not->toContain('Only the apps reported it');
     });
 
     it('sends nothing after the admin said the credit was added, until a new refusal', function () {

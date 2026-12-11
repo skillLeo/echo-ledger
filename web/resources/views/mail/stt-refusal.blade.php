@@ -11,6 +11,12 @@ AssemblyAI refused {{ $badKey }} live {{ $badKey === 1 ? 'session' : 'sessions' 
 Check the key on API Credentials in the admin console.
 @endif
 
+@if ($confirmed)
+The server's own request to AssemblyAI was refused too.
+@else
+Only the apps reported it so far; the server's own requests to AssemblyAI have not been refused.
+@endif
+
 The last one was at {{ $lastAt }}. You get this email at most once a day while it goes on. Once it is fixed, press
 "I've added credit" on the admin dashboard.
 

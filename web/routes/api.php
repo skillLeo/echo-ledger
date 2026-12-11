@@ -149,7 +149,7 @@ Route::middleware(['auth:sanctum', EnsureNotSuspended::class, TouchDevice::class
 
         Route::post('stt/token', SttTokenController::class)->middleware(['abilities:stt:token', 'throttle:stt-token', EnsureCanRecord::class])->name('api.stt.token');
         // Since 2.0.0-ad (ADM-01): a live session AssemblyAI refused (no credit, a bad key…), counted for the admin's alert.
-        Route::post('v1/stt/refusals', SttRefusalController::class)->middleware(['abilities:stt:token', 'throttle:stt-refusals'])->name('api.stt.refusals');
+        Route::post('v1/stt/refusals', SttRefusalController::class)->middleware(['abilities:stt:token', 'throttle:stt-refusals', EnsureCanRecord::class])->name('api.stt.refusals');
         Route::post('live-translate/token', LiveTranslateTokenController::class)->middleware(['abilities:stt:token', 'throttle:stt-token', EnsureCanRecord::class])->name('api.live-translate.token');
         Route::post('usage', [UsageController::class, 'store'])->middleware(['abilities:stt:token', EnsureCanRecord::class])->name('api.usage.store');
 

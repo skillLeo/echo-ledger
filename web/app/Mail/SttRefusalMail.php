@@ -15,13 +15,17 @@ use Illuminate\Mail\Mailables\Envelope;
  */
 final class SttRefusalMail extends Mailable
 {
-    /** @param  array<string, int>  $kinds  refusals per kind (no_credit, bad_key) since [$since] */
+    /**
+     * @param  array<string, int>  $kinds  refusals per kind (no_credit, bad_key) since [$since]
+     * @param  bool  $confirmed  the server's own request to AssemblyAI was refused too, not only the apps' reports
+     */
     public function __construct(
         public readonly array $kinds,
         public readonly string $since,
         public readonly string $lastAt,
         public readonly string $billingUrl,
         public readonly string $adminUrl,
+        public readonly bool $confirmed = false,
     ) {}
 
     public function envelope(): Envelope
@@ -40,6 +44,7 @@ final class SttRefusalMail extends Mailable
             'lastAt' => $this->lastAt,
             'billingUrl' => $this->billingUrl,
             'adminUrl' => $this->adminUrl,
+            'confirmed' => $this->confirmed,
         ]);
     }
 }

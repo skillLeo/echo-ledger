@@ -295,7 +295,9 @@ complain:
 
 - **The red banner** on **Overview** and on **Settings** (staff who manage settings): "Live sessions refused: no
   AssemblyAI credit" (or "AssemblyAI does not accept the key"), with how many were refused since when and the last one.
-  It stays while there was such a refusal in the last 24 hours.
+  It stays while there was such a refusal in the last 24 hours. It also says whether the server's own request to
+  AssemblyAI was refused too, or only the apps reported it so far (an app's report counts only right after the server
+  gave it a live session).
 - **Open AssemblyAI billing** opens AssemblyAI's dashboard: add credit under **Workspace › Settings › Billing**. For a
   key it does not accept, **API Credentials** is where the server's key goes.
 - **I've added credit** (or **I've fixed the key**) hides the banner once it is fixed. It comes back with the next
