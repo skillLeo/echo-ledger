@@ -296,6 +296,9 @@ function isoApiCases(array $b): array
         'api.bin.destroy' => ['DELETE', "/api/bin/{$b['binned']->id}", [], 404],
         'api.sessions.markers.store' => ['POST', "/api/sessions/{$s}/markers", ['at_ms' => 10], 404],
         'api.sessions.retranscribe' => ['POST', "/api/sessions/{$s}/retranscribe", ['language' => 'ur'], 404],
+        'api.sessions.improve.store' => ['POST', "/api/sessions/{$s}/improve", [], 404],
+        'api.sessions.improve.destroy' => ['DELETE', "/api/sessions/{$s}/improve", [], 404],
+        'api.sessions.versions.use' => ['POST', "/api/sessions/{$s}/versions/{$s}/use", [], 404],
         'api.sessions.markers.destroy' => ['DELETE', "/api/sessions/{$s}/markers/{$b['marker']->id}", [], 404],
         'api.sessions.speakers' => ['PUT', "/api/sessions/{$s}/speakers", ['names' => ['A' => 'X']], 404],
         'api.sessions.shares.store' => ['POST', "/api/sessions/{$s}/shares", ['expires_in' => 3600], 404],
@@ -350,6 +353,8 @@ function isoApiCases(array $b): array
             fn (TestResponse $r): bool => $r->status() === 409 && $r->json('code') === 'nothing_to_export'],
         'api.search' => ['GET', '/api/search?q=BOBSECRETTRANSCRIPT', [], 'list'],
         'api.sessions.show' => ['GET', "/api/sessions/{$s}", [], 404],
+        'api.sessions.improve.show' => ['GET', "/api/sessions/{$s}/improve", [], 404],
+        'api.sessions.versions' => ['GET', "/api/sessions/{$s}/versions", [], 404],
         'api.sessions.opened' => ['POST', "/api/sessions/{$s}/opened", [], 404],
         'api.sessions.unopened' => ['DELETE', "/api/sessions/{$s}/opened", [], 404],
         // Since 2.0.0-y: B's recording among many is listed back as not found, never marked, never an error.
@@ -359,6 +364,9 @@ function isoApiCases(array $b): array
         'api.sessions.unopened.many' => ['DELETE', '/api/sessions/opened', ['ids' => [$s]],
             fn (TestResponse $r): bool => $r->status() === 200 && $r->json('done') === [] && $r->json('not_found') === [$s],
             ['"not_found":["'.$s.'"]']],
+        // Since 2.0.0-ad (ADM-01): a refusal is counted server-wide, with nothing of anyone; the answer has no body.
+        'api.stt.refusals' => ['POST', '/api/v1/stt/refusals', ['kind' => 'no_credit', 'source' => 'captions'],
+            fn (TestResponse $r): bool => $r->status() === 204 && $r->getContent() === ''],
         // Live Translate holds no workspace data; without a Soniox key it says so and leaks nothing of the other one.
         'api.live-translate.token' => ['POST', '/api/live-translate/token', ['mode' => 'game', 'target_language' => 'en'],
             fn (TestResponse $r): bool => $r->status() === 503 && $r->json('code') === 'provider_not_configured'],

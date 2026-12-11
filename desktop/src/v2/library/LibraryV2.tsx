@@ -473,7 +473,8 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
   const sync = async () => {
     setSyncing(true);
     try {
-      setItems(await syncLibrary());
+      // The banner's Retry is a Sync now the person asked for (the panel's status line says it too).
+      setItems(await syncLibrary({ asked: true }));
       setError(null);
       setSyncError(null);
     } catch (e) {

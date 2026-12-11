@@ -273,6 +273,16 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('assist-relay', fn (Request $request) => Limit::perMinute(3000)->by('assist-relay:'.$request->ip()));
         RateLimiter::for('uploads', fn (Request $request) => Limit::perMinute(600)->by('upload:'.($request->user()?->getAuthIdentifier() ?? $request->ip())));
         RateLimiter::for('stt-token', fn (Request $request) => Limit::perMinute(30)->by('stt:'.($request->user()?->getAuthIdentifier() ?? $request->ip())));
+        // ADM-01: a device reports a refused live session once per attempt; past 12 a minute for one device, or 24 for one
+        // account however many devices it signs in, its reports are dropped (429).
+        RateLimiter::for('stt-refusals', function (Request $request): array {
+            $device = $request->user();
+
+            return [
+                Limit::perMinute(12)->by('stt-refusals:'.($device?->getAuthIdentifier() ?? $request->ip())),
+                Limit::perMinute(24)->by('stt-refusals-account:'.($device instanceof Device ? $device->user_id : $request->ip())),
+            ];
+        });
         // Since v1.8 (contract 1.8.0-e): "Transcribe" on one audio-only recording, 30 a minute per device.
         RateLimiter::for('transcribe', fn (Request $request) => Limit::perMinute(30)->by('transcribe:'.($request->user()?->getAuthIdentifier() ?? $request->ip())));
         // A device check is sent by hand; ten an hour is plenty for one device.

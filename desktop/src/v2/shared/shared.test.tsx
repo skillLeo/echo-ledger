@@ -91,18 +91,19 @@ const menuOf = async (title: string) => {
 };
 
 describe("the v2 Shared page", () => {
-  it("has its title, the three tabs With me / My links / Request links with their counts, and switches between them", async () => {
+  it("UX-05: has its title, two places With me / By me with their counts (By me: your links and your request links), and switches between them", async () => {
     const { onTab } = await show();
     expect(screen.getByRole("heading", { level: 1, name: "Shared" })).toBeInTheDocument();
     // The description finds its own direction, so in Urdu its full stop stays at its end.
     expect(screen.getByText("What teammates sent you, the links you made, and links people use to send you files.")).toHaveAttribute("dir", "auto");
     const tabs = within(screen.getByRole("tablist", { name: "Shared" })).getAllByRole("tab").map((t) => t.textContent);
-    expect(tabs).toEqual(["With me · 3", "My links · 2", "Request links · 1"]);
+    expect(tabs).toEqual(["With me · 3", "By me · 3"]);
     expect(screen.getByRole("tab", { name: "With me · 3" })).toHaveAttribute("aria-selected", "true");
-    fireEvent.click(screen.getByRole("tab", { name: "My links · 2" }));
-    expect(onTab).toHaveBeenCalledWith("links");
+    fireEvent.click(screen.getByRole("tab", { name: "By me · 3" }));
+    expect(onTab).toHaveBeenCalledWith("by-me");
+    // By me: two titled sections, each with its list.
+    expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(["My links", "Request links"]);
     expect(screen.getByRole("list", { name: "My links" })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("tab", { name: "Request links · 1" }));
     expect(screen.getByRole("list", { name: "Request links" })).toBeInTheDocument();
   });
 
@@ -143,11 +144,10 @@ describe("the v2 Shared page", () => {
     expect(within(screen.getByRole("menu")).getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Save to my library", "Remove"]);
     fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
 
-    fireEvent.click(screen.getByRole("tab", { name: "My links · 2" }));
+    fireEvent.click(screen.getByRole("tab", { name: "By me · 3" }));
     expect(within(row("Acme kickoff")).getByRole("button", { name: "More for Acme kickoff" })).toBeInTheDocument();
     fireEvent.click(rowButton("Acme kickoff"));
     expect(onOpenRecording).toHaveBeenCalledWith("rec-1");
-    fireEvent.click(screen.getByRole("tab", { name: "Request links · 1" }));
     expect(within(screen.getAllByText("Send me your voice notes")[0].closest("li") as HTMLElement).getByRole("button", { name: "More for Send me your voice notes" })).toBeInTheDocument();
   });
 
@@ -375,7 +375,8 @@ describe("the v2 Shared page", () => {
     fireEvent.click(within(sheet).getByRole("button", { name: "See your request links" }));
     await act(flushAsync);
     expect(screen.queryByRole("dialog", { name: "Request files" })).toBeNull();
-    expect(screen.getByRole("tab", { name: /^Request links/ })).toHaveAttribute("aria-selected", "true");
+    // Its links are in By me.
+    expect(screen.getByRole("tab", { name: /^By me/ })).toHaveAttribute("aria-selected", "true");
 
     const asked = answerConfirm();
     asked.mockReturnValue(true);
@@ -422,8 +423,9 @@ describe("the v2 Shared page", () => {
     respond("shares_of", { data: [] });
     respond("request_links", null);
     await show("links");
+    // An old place (My links) opens By me, where both are.
+    expect(screen.getByRole("tab", { name: "By me · 0" })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByText("Share a recording or a project from its page; the link shows here with its views.")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("tab", { name: "Request links · 0" }));
     expect(screen.getByText("No request links yet")).toBeInTheDocument();
   });
 });

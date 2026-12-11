@@ -209,19 +209,20 @@ describe("ending the running session from the prep", () => {
 });
 
 describe("the Live tab", () => {
-  const props = () => ({ onRecord: vi.fn(), onVoiceNote: vi.fn(), onCaptions: vi.fn(), onSettings: vi.fn(), run: <T,>(fn: () => Promise<T>) => fn() });
+  const props = () => ({ onCaptions: vi.fn(), onSettings: vi.fn(), onSetup: vi.fn(), run: <T,>(fn: () => Promise<T>) => fn() });
 
-  it("has Record, Live Assist (when on), Live Translate, Dictation and Captions", async () => {
+  it("UX-10: the live tools, Live Assist (when on), Live Translate, Dictation and Captions; no Record or Voice note of its own", async () => {
     respond("assist_preps_list", [PREP]);
     const p = props();
     respond("translate_apps", [{ pid: 4242, name: "Valorant" }]);
     respond("translate_status", null);
     render(<LiveV2 status={makeStatus({ plan: { ...makeStatus().plan, liveTranslate: true } })} assistOn projects={[]} {...p} />);
     await act(flushAsync);
-    fireEvent.click(screen.getByRole("button", { name: "Record" }));
-    fireEvent.click(screen.getByRole("button", { name: "Voice note" }));
-    expect(p.onRecord).toHaveBeenCalled();
-    expect(p.onVoiceNote).toHaveBeenCalled();
+    // Record is the rail's (and Record's menu has the voice note): the page has none of its own.
+    expect(screen.queryByRole("region", { name: "Record" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Record" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Voice note" })).toBeNull();
+    expect(document.body.textContent).not.toMatch(/by (it|them)sel(f|ves)/);
     expect(callsOf("assist_preps_list")).toEqual([{ status: "scheduled" }]);
     const upcoming = screen.getByRole("list", { name: "Upcoming sessions" });
     fireEvent.click(within(upcoming).getByRole("button", { name: "March order with Qureshi Textiles" }));
@@ -238,28 +239,46 @@ describe("the Live tab", () => {
     expect(p.onSettings).toHaveBeenCalledWith("captions");
   });
 
-  it("Auto-record calls is a switch on the Live tab, as on the phone (UX-15), with how calls stand; Calls & meetings opens its settings", async () => {
+  it("UX-10: Auto-record calls & meetings is one line, On or Off with Change (Calls & meetings), or Needs setup with Fix (the setup)", async () => {
     const p = props();
-    const onAutoRecord = vi.fn();
-    const { rerender } = render(<LiveV2 status={makeStatus({ autoMode: true, callsReady: true })} assistOn={false} projects={[]} {...p} onAutoRecord={onAutoRecord} />);
+    const line = () => screen.getByTestId("live-auto-record");
+    const dot = () => line().querySelector(".el-status");
+    const { rerender } = render(<LiveV2 status={makeStatus({ autoMode: true, callsReady: true })} assistOn={false} projects={[]} {...p} />);
     await act(flushAsync);
-    const recording = screen.getByRole("list", { name: "Recording" });
-    const sw = within(recording).getByRole("switch", { name: "Auto-record calls" });
-    expect(sw).toBeChecked();
-    expect(within(recording).getByText("Calls: auto-record on")).toBeInTheDocument();
-    fireEvent.click(sw);
-    expect(onAutoRecord).toHaveBeenCalledTimes(1);
-    rerender(<LiveV2 status={makeStatus({ autoMode: false, callsReady: true })} assistOn={false} projects={[]} {...p} onAutoRecord={onAutoRecord} />);
-    expect(within(recording).getByRole("switch", { name: "Auto-record calls" })).not.toBeChecked();
-    expect(within(recording).getByText("Calls: ready")).toBeInTheDocument();
-    // The Ready check found a problem: set up first (the switch still says what it is).
-    rerender(<LiveV2 status={makeStatus({ autoMode: true, callsReady: false })} assistOn={false} projects={[]} {...p} onAutoRecord={onAutoRecord} />);
-    expect(within(recording).getByText("Calls: set up first")).toBeInTheDocument();
-    fireEvent.click(within(recording).getByRole("button", { name: "Calls & meetings" }));
+    expect(line()).toHaveTextContent("Auto-record calls & meetings: On · Change");
+    expect(dot()).toHaveClass("el-status--ready");
+    // One line, no switch: the switch is Record's menu's, and Calls & meetings has it with the call rules.
+    expect(screen.queryByRole("switch")).toBeNull();
+    // The button says what it changes: the line is its description.
+    expect(within(line()).getByRole("button", { name: "Change" })).toHaveAccessibleDescription("Auto-record calls & meetings: On");
+    fireEvent.click(within(line()).getByRole("button", { name: "Change" }));
     expect(p.onSettings).toHaveBeenCalledWith("calls");
-    // A role that can't record: the switch shows the setting, greyed.
-    rerender(<LiveV2 status={makeStatus({ autoMode: true, callsReady: true })} assistOn={false} projects={[]} {...p} onAutoRecord={undefined} />);
-    expect(within(recording).getByRole("switch", { name: "Auto-record calls" })).toBeDisabled();
+    rerender(<LiveV2 status={makeStatus({ autoMode: false, callsReady: true })} assistOn={false} projects={[]} {...p} />);
+    expect(line()).toHaveTextContent("Auto-record calls & meetings: Off · Change");
+    expect(dot()).toHaveClass("el-status--idle");
+    // The Ready check found a problem while it is on: Needs setup (the panel footer's words and dot), and Fix opens the setup.
+    rerender(<LiveV2 status={makeStatus({ autoMode: true, callsReady: false })} assistOn={false} projects={[]} {...p} />);
+    expect(line()).toHaveTextContent("Auto-record calls & meetings: Needs setup · Fix");
+    expect(dot()).toHaveClass("el-status--setup");
+    expect(within(line()).getByRole("button", { name: "Fix" })).toHaveAccessibleDescription("Auto-record calls & meetings: Needs setup");
+    fireEvent.click(within(line()).getByRole("button", { name: "Fix" }));
+    expect(p.onSetup).toHaveBeenCalledTimes(1);
+    // Off is Off, whatever the setup: nothing records, so nothing needs fixing here.
+    rerender(<LiveV2 status={makeStatus({ autoMode: false, callsReady: false })} assistOn={false} projects={[]} {...p} />);
+    expect(line()).toHaveTextContent("Auto-record calls & meetings: Off · Change");
+  });
+
+  it("UX-10: a role that can't record sees that recording is off for viewers, with no Change or Fix", async () => {
+    const p = props();
+    const viewer = { ...makeStatus().plan, role: "viewer" as const };
+    const { rerender } = render(<LiveV2 status={makeStatus({ autoMode: true, callsReady: true, plan: viewer })} assistOn={false} projects={[]} {...p} canRecord={false} />);
+    await act(flushAsync);
+    const line = screen.getByTestId("live-auto-record");
+    expect(line).toHaveTextContent(/^Recording is off for viewers$/);
+    expect(within(line).queryByRole("button")).toBeNull();
+    rerender(<LiveV2 status={makeStatus({ autoMode: true, callsReady: false, plan: viewer })} assistOn={false} projects={[]} {...p} canRecord={false} />);
+    expect(screen.getByTestId("live-auto-record")).toHaveTextContent(/^Recording is off for viewers$/);
+    expect(within(screen.getByTestId("live-auto-record")).queryByRole("button")).toBeNull();
   });
 
   it("without live_assist there is no Live Assist; while recording, captions turn on in place", async () => {
@@ -270,12 +289,13 @@ describe("the Live tab", () => {
     expect(callsOf("assist_preps_list")).toHaveLength(0);
     fireEvent.click(screen.getByRole("button", { name: "Turn on" }));
     expect(p.onCaptions).toHaveBeenCalled();
-    expect(screen.getByRole("button", { name: "Stop and save" })).toBeInTheDocument();
+    // Stop is Record's, in the rail (UX-10: no second Record).
+    expect(screen.queryByRole("button", { name: "Stop and save" })).toBeNull();
   });
 });
 
 describe("the Live tab's and the prep's states", () => {
-  const props = () => ({ onRecord: vi.fn(), onVoiceNote: vi.fn(), onCaptions: vi.fn(), onSettings: vi.fn(), run: <T,>(fn: () => Promise<T>) => fn() });
+  const props = () => ({ onCaptions: vi.fn(), onSettings: vi.fn(), run: <T,>(fn: () => Promise<T>) => fn() });
 
   it("sessions: loading, then an error with Try again, never a false 'none scheduled'", async () => {
     let answer: (v: unknown) => void = () => undefined;
@@ -326,7 +346,24 @@ describe("the app with ui_v2.live", () => {
     expect(screen.queryByRole("region", { name: "Live Assist" })).toBeNull();
   });
 
-  it("the Live tab's Auto-record calls turns call recording off and on, as Record's menu does (UX-15)", async () => {
+  it("UX-10: in the app, a viewer's Live says recording is off for viewers, with no Change", async () => {
+    respond("app_status", makeStatus({ autoMode: true, plan: { ...makeStatus().plan, role: "viewer" } }));
+    respond("library_list", [makeItem("a")]);
+    respond("library_refresh", [makeItem("a")]);
+    respond("list_clients", { data: [] });
+    respond("mic_users", []);
+    respond("ui_flags", { ui_flags: { "ui_v2.shell": true, "ui_v2.live": true } });
+    render(<MainApp />);
+    await act(flushAsync);
+    await act(flushAsync);
+    fireEvent.click(within(await screen.findByRole("navigation", { name: "Main" })).getByRole("button", { name: "Live" }));
+    await act(flushAsync);
+    const line = await screen.findByTestId("live-auto-record");
+    expect(line).toHaveTextContent(/^Recording is off for viewers$/);
+    expect(within(line).queryByRole("button")).toBeNull();
+  });
+
+  it("UX-10: in the app, Live's line says Auto-record is on; Record's menu turns it off and the line follows", async () => {
     respond("app_status", makeStatus({ autoMode: true }));
     respond("library_list", [makeItem("a")]);
     respond("library_refresh", [makeItem("a")]);
@@ -336,15 +373,24 @@ describe("the app with ui_v2.live", () => {
     // Every Auto-record control goes through one core command (decision 29: the account's After each call while its
     // call rules are kept, this computer's own switch otherwise), as the tray does.
     respondWith("auto_record_set", (args) => makeStatus({ autoMode: (args as { on: boolean }).on }));
-    respond("ui_flags", { ui_flags: { "ui_v2.shell": true, "ui_v2.live": true } });
+    // The rail's Record (the Library's sections on), whose menu has the Auto-record tick.
+    respond("ui_flags", { ui_flags: { "ui_v2.shell": true, "ui_v2.library": true, "ui_v2.live": true } });
     render(<MainApp />);
     await act(flushAsync);
     await act(flushAsync);
-    fireEvent.click(within(await screen.findByRole("navigation", { name: "Main" })).getByRole("button", { name: "Live" }));
+    const rail = within(await screen.findByRole("navigation", { name: "Main" }));
+    fireEvent.click(rail.getByRole("button", { name: "Live" }));
     await act(flushAsync);
-    fireEvent.click(await screen.findByRole("switch", { name: "Auto-record calls" }));
+    expect(await screen.findByTestId("live-auto-record")).toHaveTextContent("Auto-record calls & meetings: On · Change");
+    // Record's menu (its arrow now; the one button after REC-01).
+    fireEvent.click(document.querySelector(".el-rail__record button:last-of-type")!);
+    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: /^Auto-record calls & meetings/ }));
     await act(flushAsync);
     expect(callsOf("auto_record_set").at(-1)).toEqual({ on: false });
-    expect(await screen.findByText("Call recording is off")).toBeInTheDocument();
+    // Its message has the line's name (one name for the setting).
+    expect(await screen.findByText("Auto-record calls & meetings: Off")).toBeInTheDocument();
+    // The core says its new status, as it does after every change.
+    await act(async () => emitEvent("app:status", makeStatus({ autoMode: false })));
+    expect(screen.getByTestId("live-auto-record")).toHaveTextContent("Auto-record calls & meetings: Off · Change");
   });
 });

@@ -6,6 +6,7 @@ namespace App\Stt\Drivers;
 
 use App\Enums\CompletionMode;
 use App\Enums\SttProviderKey;
+use App\Enums\SttUseCase;
 use App\Models\Transcript;
 use App\Services\CredentialVault;
 use App\Services\SettingsRepository;
@@ -21,14 +22,18 @@ use App\Stt\Data\WebhookEnvelope;
 use App\Stt\Data\Word;
 use App\Stt\Exceptions\InvalidWebhookSignature;
 use App\Stt\Exceptions\ProviderJobFailed;
+use App\Stt\Exceptions\ProviderRefused;
 use App\Stt\KeytermPolicy;
 use App\Stt\LanguageChoice;
+use App\Stt\SttRefusals;
 use App\Stt\TranscriptNormalizer;
 use GuzzleHttp\Psr7\Utils;
 use Illuminate\Http\Client\PendingRequest;
+use Illuminate\Http\Client\Response;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
+use Throwable;
 
 /**
  * AssemblyAI: Universal-Streaming v3 temp tokens + async multichannel transcripts with webhooks.
@@ -39,6 +44,12 @@ final class AssemblyAiDriver implements SttProvider
     public const WEBHOOK_HEADER = 'X-EchoLedger-Webhook-Token';
 
     private const STREAM_HOST = 'streaming.assemblyai.com';
+
+    /** A streaming token is redeemed within this many seconds of the grant, */
+    public const REDEEM_SECONDS = 60;
+
+    /** and the live session it opens lasts at most this long (3 hours). */
+    public const MAX_SESSION_SECONDS = 10800;
 
     /**
      * Caption speed (Admin › Settings › AssemblyAI): the provider's turn presets, with their turn silences in ms
@@ -109,11 +120,25 @@ final class AssemblyAiDriver implements SttProvider
 
     public function streamingGrant(StreamingRequest $request): StreamingGrant
     {
-        $token = (string) $this->http()->timeout(10)
+        $response = $this->http()->timeout(10)
             ->get('https://'.self::STREAM_HOST.'/v3/token', [
-                'expires_in_seconds' => 60,
-                'max_session_duration_seconds' => 10800,
-            ])->throw()->json('token');
+                'expires_in_seconds' => self::REDEEM_SECONDS,
+                'max_session_duration_seconds' => self::MAX_SESSION_SECONDS,
+            ]);
+        // ADM-01: no credit or a key AssemblyAI does not accept is the admin's to fix: counted for the console's alert
+        // (the kind only, never AssemblyAI's words), and answered as any refused request.
+        $refusal = $response->failed() ? self::refusalKind($response) : null;
+        if ($refusal !== null) {
+            try {
+                app(SttRefusals::class)->record($refusal, $request->useCase === SttUseCase::Dictation ? 'dictation' : 'captions', SttRefusals::REPORTER_SERVER);
+            } catch (Throwable $e) {
+                // A count that cannot be written does not change the answer: the app still gets 502 provider_error.
+                report($e);
+            }
+
+            throw new ProviderRefused($response, $refusal);
+        }
+        $token = (string) $response->throw()->json('token');
         if ($token === '') {
             throw new RuntimeException('AssemblyAI returned no streaming token.');
         }
@@ -142,7 +167,7 @@ final class AssemblyAiDriver implements SttProvider
             }
         }
         $init = $update === [] ? [] : [['type' => 'UpdateConfiguration', ...$update]];
-        $expires = now()->addSeconds(60);
+        $expires = now()->addSeconds(self::REDEEM_SECONDS);
 
         // Tokens are multi-use and not config-bound: one token serves every channel session.
         $grants = array_map(fn (string $channel): array => [
@@ -151,12 +176,29 @@ final class AssemblyAiDriver implements SttProvider
             'protocol' => 'assemblyai_v3',
             'ws_url' => $wsUrl,
             'redeem_by' => $expires->toAtomString(),
-            'max_session_seconds' => 10800,
+            'max_session_seconds' => self::MAX_SESSION_SECONDS,
             'audio' => ['encoding' => 'pcm_s16le', 'sample_rate' => $request->sampleRate, 'channels' => 1, 'frame_ms' => 50],
             'init_messages' => $init,
         ], $request->channels);
 
         return new StreamingGrant('assemblyai', 'cloud', $expires, $keyterms, $grants);
+    }
+
+    /**
+     * `no_credit` or `bad_key` when AssemblyAI refused a request for one of those (docs/research/stt-assemblyai.md §5:
+     * 401 for a missing or invalid key, a negative balance or insufficient funds in the error), else null.
+     */
+    public static function refusalKind(Response $response): ?string
+    {
+        $error = mb_strtolower((string) (is_array($response->json()) ? ($response->json()['error'] ?? '') : $response->body()));
+        if ($response->status() === 402 || preg_match('/balance|insufficient|top up|credit|funds/', $error) === 1) {
+            return 'no_credit';
+        }
+        if ($response->status() === 401 || preg_match('/api key is disabled|invalid api key|authentication error/', $error) === 1) {
+            return 'bad_key';
+        }
+
+        return null;
     }
 
     public function submitFinal(FinalJobRequest $request): SubmitResult
@@ -185,6 +227,17 @@ final class AssemblyAiDriver implements SttProvider
             'punctuate' => true,
             'format_text' => true,
         ];
+        // Since 2.1 (RTX-01): Improve's Speakers (2, or 3 for "3 or more") on one channel; a call's two channels already
+        // tell its sides apart, so they are never asked for there.
+        $speakers = ($request->transcript->meta ?? [])['speakers'] ?? null;
+        if (! $request->isStereo() && in_array($speakers, [2, 3], true)) {
+            $body['speaker_labels'] = true;
+            if ($speakers === 2) {
+                $body['speakers_expected'] = 2;
+            } else {
+                $body['speaker_options'] = ['min_speakers_expected' => 3];
+            }
+        }
         // Urdu and Arabic come with English words: Universal-2 code switching (two codes, one English; Universal-3.5 Pro
         // does not list Urdu). Another language: its code. Auto: detection limited to the languages Auto may pick
         // (`expected_languages` is a hint, so the result is checked again when it arrives). These three options are

@@ -122,7 +122,8 @@ describe('the filter panel', function () {
             ->and(collect($sections['source']['options'])->pluck('count', 'value')->all())->toBe(['whatsapp' => 2, 'zoom' => 1, 'phone_call' => 1])
             ->and(collect($sections['status']['options'])->pluck('count', 'value')->all())->toBe(['transcribed' => 3, 'not_transcribed' => 0, 'processing' => 0, 'failed' => 1]);
         $css = (string) file_get_contents(resource_path('css/v2/console.css'));
-        expect($css)->toContain('inline-size: calc(var(--el-space-40) * 8);')->toContain('.v2-lib-shell.is-drawer .v2-lib-panel')
+        // 320 usually; UX-03: the width its edge set (PanelResizeTest).
+        expect($css)->toContain('inline-size: var(--el-filters-width, calc(var(--el-space-40) * 8));')->toContain('.v2-lib-shell.is-drawer .v2-lib-panel')
             ->toContain(".v2-lib-shell.is-right.is-drawer .v2-lib-panel {\n    inset-inline-start: auto;\n    inset-inline-end: 0;");
         // Custom dates: the two days show as soon as Custom is ticked, and nothing is sent until a day is set.
         expect($html)->toContain('x-show="custom"')->toContain('data-from')->toContain('data-to')->toContain('return waiting ? null : out;');

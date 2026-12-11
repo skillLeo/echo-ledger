@@ -125,6 +125,76 @@ pub fn pill_origin(saved: Option<PillPosition>, areas: &[WorkArea], primary: Wor
         .unwrap_or_else(|| top_center(primary, size, margin))
 }
 
+/// How close to a display's edge (logical px) a dropped pill glides onto it.
+pub const SNAP_LOGICAL: f64 = 24.0;
+/// How long the glide onto an edge takes.
+pub const GLIDE_MS: u64 = 150;
+
+/// Where a dropped pill goes (pure). `visible` is the pill itself (x, y, w, h) inside its window at `window`, in the
+/// units of `area`. Within `threshold` of an edge it glides to `margin` from that edge (near a corner, onto both); any
+/// part off the display comes back on it; the window moves by as much. None: it stays where it was dropped.
+pub fn snap_pill(area: WorkArea, window: (i32, i32), visible: (i32, i32, u32, u32), threshold: i32, margin: i32) -> Option<(i32, i32)> {
+    let axis = |start: i32, len: u32, lo: i32, hi: i32| -> i32 {
+        let len = len as i32;
+        let wanted = if start - lo < threshold {
+            lo + margin
+        } else if hi - (start + len) < threshold {
+            hi - margin - len
+        } else {
+            start
+        };
+        // Never off the display; one narrower than the pill keeps the pill's start on it.
+        wanted.min(hi - len).max(lo)
+    };
+    let (x, y, w, h) = visible;
+    let to = (axis(x, w, area.x, area.x + area.w as i32), axis(y, h, area.y, area.y + area.h as i32));
+    let (dx, dy) = (to.0 - x, to.1 - y);
+    (dx != 0 || dy != 0).then_some((window.0 + dx, window.1 + dy))
+}
+
+/// The window's positions for a glide from `from` to `to` in `steps` steps (pure): eased out (most of the way early,
+/// the last steps short), ending exactly at `to`; one step when it is there already.
+pub fn glide_path(from: (i32, i32), to: (i32, i32), steps: usize) -> Vec<(i32, i32)> {
+    if from == to || steps <= 1 {
+        return vec![to];
+    }
+    (1..=steps)
+        .map(|i| {
+            let t = i as f64 / steps as f64;
+            let eased = 1.0 - (1.0 - t).powi(3);
+            let at = |a: i32, b: i32| (f64::from(a) + f64::from(b - a) * eased).round() as i32;
+            if i == steps { to } else { (at(from.0, to.0), at(from.1, to.1)) }
+        })
+        .collect()
+}
+
+/// How many displays the pill's place is remembered for.
+pub const DISPLAYS_REMEMBERED: usize = 8;
+
+/// The pill's place on one display, known by the display's usable area (x, y, w, h).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DisplaySpot {
+    pub display: [i64; 4],
+    pub at: PillPosition,
+}
+
+fn display_key(area: WorkArea) -> [i64; 4] {
+    [i64::from(area.x), i64::from(area.y), i64::from(area.w), i64::from(area.h)]
+}
+
+/// The list with the pill's place on `area` now `at` (pure): one place per display, the newest first, at most
+/// [`DISPLAYS_REMEMBERED`].
+pub fn remember_spot(list: &[DisplaySpot], area: WorkArea, at: PillPosition) -> Vec<DisplaySpot> {
+    let key = display_key(area);
+    std::iter::once(DisplaySpot { display: key, at }).chain(list.iter().copied().filter(|s| s.display != key)).take(DISPLAYS_REMEMBERED).collect()
+}
+
+/// Where the pill was last left on `area` (pure); none for a display it never was on.
+pub fn spot_on_display(list: &[DisplaySpot], area: WorkArea) -> Option<PillPosition> {
+    let key = display_key(area);
+    list.iter().find(|s| s.display == key).map(|s| s.at)
+}
+
 /// Where the after-call window goes (the call choice, "next to the pill"): centred under the recording pill's visible
 /// part (`pill_visible` of its window's height) with `gap`, or above the pill when there is no room below, and kept
 /// inside the work area. `pill` and `pill_size` are the pill window's frame, `size` the after-call window's.
@@ -307,6 +377,109 @@ pub fn mac_on_screen(window: &MacRect, screens: &[MacScreen]) -> bool {
         let h = (window.y + window.h).min(s.frame.y + s.frame.h) - window.y.max(s.frame.y);
         w > 0.0 && h > 0.0 && w * h * 2.0 >= window.w * window.h
     })
+}
+
+/// Which way the pill's controls grow when it opens: away from a near side of its display, or both ways in the middle.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PillSide {
+    Left,
+    Centre,
+    Right,
+}
+
+/// Where the pill opens towards: its menu over it when it is low on its display, its controls growing towards the middle.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct PillAnchor {
+    pub up: bool,
+    pub side: PillSide,
+}
+
+/// Where a pill (`visible`: x, y, w, h) on a display with the usable `area` opens towards (pure): up when its centre is
+/// under the display's middle; it grows to the left from the right third, to the right from the left third.
+pub fn pill_anchor(area: WorkArea, visible: (i32, i32, u32, u32)) -> PillAnchor {
+    let centre = (i64::from(visible.0) + i64::from(visible.2) / 2, i64::from(visible.1) + i64::from(visible.3) / 2);
+    let (x, w) = (i64::from(area.x), i64::from(area.w));
+    let third = w / 3;
+    let side = if centre.0 < x + third {
+        PillSide::Left
+    } else if centre.0 > x + w - third {
+        PillSide::Right
+    } else {
+        PillSide::Centre
+    };
+    PillAnchor { up: centre.1 > i64::from(area.y) + i64::from(area.h) / 2, side }
+}
+
+/// Every place the pill can be drawn against in its window: up or down, then left, middle or right.
+pub const PILL_ANCHORS: [PillAnchor; 6] = [
+    PillAnchor { up: false, side: PillSide::Left },
+    PillAnchor { up: false, side: PillSide::Centre },
+    PillAnchor { up: false, side: PillSide::Right },
+    PillAnchor { up: true, side: PillSide::Left },
+    PillAnchor { up: true, side: PillSide::Centre },
+    PillAnchor { up: true, side: PillSide::Right },
+];
+
+/// Where the pill (`pill`: w, h) sits in its window of `window` (w, h) (pure), as the page draws it for `anchor`:
+/// against the window's left or right edge or in its middle, against its bottom when it opens upwards (its menu over
+/// it) and its top otherwise, `inset` in from those edges (the page's padding). Its top-left inside the window.
+pub fn pill_offset(window: (u32, u32), pill: (u32, u32), anchor: PillAnchor, inset: i32) -> (i32, i32) {
+    let (window_w, window_h) = (window.0 as i32, window.1 as i32);
+    let (w, h) = (pill.0 as i32, pill.1 as i32);
+    let x = match anchor.side {
+        PillSide::Left => inset,
+        PillSide::Centre => (window_w - w) / 2,
+        PillSide::Right => window_w - inset - w,
+    };
+    (x, if anchor.up { window_h - inset - h } else { inset })
+}
+
+/// The window's top-left that shows the pill with its top-left at `at`, drawn for `anchor` (pure).
+pub fn window_for_pill(at: (i32, i32), window: (u32, u32), pill: (u32, u32), anchor: PillAnchor, inset: i32) -> (i32, i32) {
+    let offset = pill_offset(window, pill, anchor, inset);
+    (at.0 - offset.0, at.1 - offset.1)
+}
+
+/// Where the pill opens towards for its window at `at` (`window`: w, h) (pure): read from the window, as the next start
+/// reads it from the saved place, so a pill is drawn the same way after a drop and after a restart.
+pub fn window_anchor(area: WorkArea, at: (i32, i32), window: (u32, u32)) -> PillAnchor {
+    pill_anchor(area, (at.0, at.1, window.0, window.1))
+}
+
+/// Where a dropped pill settles.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Settled {
+    /// The window's top-left that brings the pill onto its edge as it is drawn now (the glide's end).
+    pub glide_to: (i32, i32),
+    /// The window's top-left once the pill is drawn for `anchor`: the window is on the display.
+    pub at: (i32, i32),
+    /// Where the pill is drawn in its window from now on (against the side it is near), and which way it opens.
+    pub anchor: PillAnchor,
+}
+
+/// Where a dropped pill settles (pure). The pill is `visible` (x, y, w, h) inside its window at `window` (`size`),
+/// with `inset` around it. Near an edge (within `threshold`) it glides to `margin` from it and any
+/// part off the display comes back, as [`snap_pill`]. Then it is drawn against the side it is near: the window is
+/// placed for that and kept on the display, and the side read back from the window ([`window_anchor`], as at the next
+/// start) is that side, so the pill reopens where it was left, whole.
+pub fn settle_pill(area: WorkArea, window: (i32, i32), size: (u32, u32), visible: (i32, i32, u32, u32), inset: i32, threshold: i32, margin: i32) -> Settled {
+    let (x, y, w, h) = visible;
+    let glide_to = snap_pill(area, window, visible, threshold, margin).unwrap_or(window);
+    let to = (x + glide_to.0 - window.0, y + glide_to.1 - window.1);
+    let place = |a: PillAnchor| clamp_into(area, window_for_pill(to, size, (w, h), a, inset), size);
+    let near = pill_anchor(area, (to.0, to.1, w, h));
+    let chosen = std::iter::once(near)
+        .chain(PILL_ANCHORS)
+        .find(|a| window_anchor(area, place(*a), size) == *a)
+        .unwrap_or(near);
+    Settled { glide_to, at: place(chosen), anchor: chosen }
+}
+
+/// The window's top-left when it changes from `old_h` to `new_h` tall (pure): growing downwards its top stays; growing
+/// upwards (the menu over the pill) its bottom stays, so the pill itself never moves; shrinking back undoes it.
+pub fn grown_origin(pos: (i32, i32), old_h: u32, new_h: u32, up: bool) -> (i32, i32) {
+    if up { (pos.0, pos.1 - (new_h as i32 - old_h as i32)) } else { pos }
 }
 
 /// Caption overlay size (logical px) for the "visible lines" setting: 2 → 118, 3 → 146, 5 → 202 high, 460 wide.

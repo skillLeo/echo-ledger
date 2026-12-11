@@ -14,6 +14,26 @@ use crate::error::{AppError, AppResult};
 /// Ids per `POST` / `DELETE /api/sessions/opened` request (contract 2.0.0-y: 1 to 200).
 pub const OPENED_IDS_PER_REQUEST: usize = 200;
 
+/// The language an Improve runs in (contract 2.0.0-ab): the recording's own (no `language` sent, so never English by
+/// itself), Auto, or one the person picked.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ImproveLanguage {
+    Own,
+    Auto,
+    Picked(String),
+}
+
+impl ImproveLanguage {
+    /// From the app's choice: `None` is the recording's own language, `"auto"` (or empty) Auto, else a language code.
+    pub fn from_choice(choice: Option<&str>) -> Self {
+        match choice.map(str::trim) {
+            None => Self::Own,
+            Some("" | "auto") => Self::Auto,
+            Some(code) => Self::Picked(code.to_string()),
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct ApiClient {
     base: String,
@@ -1020,6 +1040,45 @@ impl ApiClient {
     /// `POST /api/sessions/{id}/retranscribe` (since v1.2): "Re-transcribe as <language>" (none = Auto); 202 with the run.
     pub async fn retranscribe(&self, id: &str, language: Option<&str>) -> AppResult<serde_json::Value> {
         let resp = self.authed(self.http.post(self.url(&format!("sessions/{id}/retranscribe"))))?.json(&json!({ "language": language })).send().await?;
+        Self::parse(resp).await
+    }
+
+    /// `POST /api/sessions/{id}/improve` (contract 2.0.0-ab, RTX-01): transcribe the recording again for a better
+    /// transcript; the current one stays until the new one is done. `202` with the job, or `200` with the one already
+    /// waiting or running. `speakers`: `None` is Auto, else 2 or 3 ("3 or more").
+    pub async fn improve(&self, id: &str, language: ImproveLanguage, speakers: Option<u8>) -> AppResult<serde_json::Value> {
+        let mut body = json!({ "speakers": speakers.map_or(json!("auto"), |n| json!(n)) });
+        match language {
+            ImproveLanguage::Own => {}
+            ImproveLanguage::Auto => body["language"] = json!("auto"),
+            ImproveLanguage::Picked(code) => body["language"] = json!(code),
+        }
+        let resp = self.authed(self.http.post(self.url(&format!("sessions/{id}/improve"))))?.json(&body).send().await?;
+        Self::parse(resp).await
+    }
+
+    /// `GET /api/sessions/{id}/improve` (2.0.0-ab): `{"job": …}`, the one waiting or running, else the newest, else null;
+    /// since 2.0.0-ac with `estimate_minutes` (null when it bills nothing) and `speakers_supported` for the sheet.
+    pub async fn improve_job(&self, id: &str) -> AppResult<serde_json::Value> {
+        let resp = self.authed(self.http.get(self.url(&format!("sessions/{id}/improve"))))?.send().await?;
+        Self::parse(resp).await
+    }
+
+    /// `DELETE /api/sessions/{id}/improve` (2.0.0-ab): stops the job; the transcript stays as it was.
+    pub async fn cancel_improve(&self, id: &str) -> AppResult<serde_json::Value> {
+        let resp = self.authed(self.http.delete(self.url(&format!("sessions/{id}/improve"))))?.send().await?;
+        Self::parse(resp).await
+    }
+
+    /// `GET /api/sessions/{id}/versions` (2.0.0-ab): the transcript first, then the earlier versions newest first.
+    pub async fn transcript_versions(&self, id: &str) -> AppResult<serde_json::Value> {
+        let resp = self.authed(self.http.get(self.url(&format!("sessions/{id}/versions"))))?.send().await?;
+        Self::parse(resp).await
+    }
+
+    /// `POST /api/sessions/{id}/versions/{transcript}/use` (2.0.0-ab): that version becomes the transcript again.
+    pub async fn use_transcript_version(&self, id: &str, transcript_id: &str) -> AppResult<serde_json::Value> {
+        let resp = self.authed(self.http.post(self.url(&format!("sessions/{id}/versions/{transcript_id}/use"))))?.json(&json!({})).send().await?;
         Self::parse(resp).await
     }
 
