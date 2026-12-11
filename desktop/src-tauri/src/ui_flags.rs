@@ -17,7 +17,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
 /// The flags this app knows, as the contract names them.
-pub const KNOWN: [&str; 17] = [
+pub const KNOWN: [&str; 18] = [
     "ui_v2.shell",
     "ui_v2.home",
     "ui_v2.library",
@@ -40,6 +40,9 @@ pub const KNOWN: [&str; 17] = [
     "v21_urdu",
     // Call rules (contract 2.0.0-w and -x): the account's After each call, its rules and its remembered choices.
     "call_rules",
+    // UX-12 (PLAN_V2_1_POLISH): the small after-call card next to the pill, a notification when it can't show
+    // (after_call_card.rs).
+    "v21_aftercall_card",
 ];
 
 /// The event the window hears when the cached flags change.
