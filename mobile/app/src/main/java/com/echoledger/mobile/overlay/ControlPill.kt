@@ -62,8 +62,16 @@ import kotlinx.coroutines.flow.StateFlow
 /** One caption line: who spoke ("Me", "Client", "Speaker") and what was said. */
 data class CaptionLine(val speaker: String, val text: String)
 
-/** The live captions of the recording in progress: final lines and the line still being heard. */
-data class CaptionFeed(val lines: List<CaptionLine> = emptyList(), val partial: CaptionLine? = null, val notice: String? = null)
+/**
+ * The live captions of the recording in progress: final lines and the line still being heard, and a notice in their
+ * place; [calm] draws it muted ("Connecting…", captions unavailable right now), not as a warning.
+ */
+data class CaptionFeed(
+    val lines: List<CaptionLine> = emptyList(),
+    val partial: CaptionLine? = null,
+    val notice: String? = null,
+    val calm: Boolean = false
+)
 
 private val GLASS = Color(0xFF1E1F23)
 
@@ -306,99 +314,120 @@ class CaptionPanel(
             val f by feed.collectAsState()
             val s by language.collectAsState()
             val hideLive by ShareGuard.hideLive.collectAsState()
-            val maxHeight = (screenHeight() * 0.30f / density).dp
-            val list = rememberLazyListState()
-            val atEnd by remember { derivedStateOf { !list.canScrollForward } }
-            val follow = remember { mutableStateOf(true) }
-            val count = f.lines.size + (if (f.partial != null) 1 else 0)
-            LaunchedEffect(count, f.partial?.text) { if (follow.value && count > 0) list.scrollToItem(count - 1) }
-            LaunchedEffect(atEnd) { follow.value = atEnd }
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = maxHeight)
-                    .background(GLASS.copy(alpha = 0.95f), RoundedCornerShape(Radius.lg))
-                    .border(1.dp, DarkColors.border, RoundedCornerShape(Radius.lg))
-            ) {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .pointerInput(Unit) {
-                            detectDragGestures { change, amount ->
-                                change.consume()
-                                dragBy(amount.x, amount.y)
-                            }
-                        }
-                        .padding(start = 14.dp, end = 4.dp, top = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        androidx.compose.ui.res.stringResource(com.echoledger.mobile.R.string.v2_cap_panel_title),
-                        color = DarkColors.textMuted,
-                        fontSize = 12.sp,
-                        modifier = Modifier.weight(1f)
-                    )
-                    val changeLanguage = androidx.compose.ui.res.stringResource(com.echoledger.mobile.R.string.v2_cap_panel_language)
-                    Text(
-                        s.language,
-                        color = DarkColors.text,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier
-                            .border(1.dp, DarkColors.border, RoundedCornerShape(12.dp))
-                            .clickable(role = Role.Button, onClickLabel = changeLanguage) { onNextLanguage() }
-                            .padding(horizontal = 10.dp, vertical = 4.dp)
-                    )
-                    val closeCaptions = androidx.compose.ui.res.stringResource(com.echoledger.mobile.R.string.v2_cap_panel_close)
-                    Text(
-                        "×",
-                        color = DarkColors.text,
-                        fontSize = 22.sp,
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clickable(role = Role.Button, onClickLabel = closeCaptions) { onClose() }
-                            .padding(top = 6.dp),
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                    )
-                }
-                // Android 14 and older with Hide live words on: this window blocks screenshots while it is open (MOM-02).
-                if (ShareGuard.blocksScreenshots(hideLive, ShareGuard.detectsShares())) {
-                    Text(
-                        androidx.compose.ui.res.stringResource(com.echoledger.mobile.R.string.cc_captions_no_screenshots),
-                        color = DarkColors.textMuted,
-                        fontSize = 12.sp,
-                        modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 4.dp)
-                    )
-                }
-                val waitingWords = androidx.compose.ui.res.stringResource(com.echoledger.mobile.R.string.v2_cap_panel_empty)
-                Box {
-                    LazyColumn(state = list, modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 10.dp)) {
-                        f.notice?.let { notice -> item { Text(notice, color = DarkColors.warning, fontSize = 13.sp) } }
-                        if (f.lines.isEmpty() && f.partial == null && f.notice == null) {
-                            item { Text(waitingWords, color = DarkColors.textMuted, fontSize = 13.sp) }
-                        }
-                        val shown =
-                            bubbleLines(f.lines.map { it.speaker to it.text }, f.partial?.let { it.speaker to it.text }, style.compact)
-                        items(shown) { CaptionText(it, style) }
-                    }
-                    if (!atEnd && count > 0) {
-                        Text(
-                            androidx.compose.ui.res.stringResource(com.echoledger.mobile.R.string.v2_cap_panel_latest),
-                            color = DarkColors.text,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier
-                                .align(Alignment.BottomEnd)
-                                .padding(10.dp)
-                                .background(GLASS, RoundedCornerShape(12.dp))
-                                .border(1.dp, DarkColors.border, RoundedCornerShape(12.dp))
-                                .clickable(role = Role.Button) { follow.value = true }
-                                .padding(horizontal = 10.dp, vertical = 6.dp)
-                        )
-                        LaunchedEffect(follow.value) { if (follow.value && count > 0) list.animateScrollToItem(count - 1) }
+            val noScreenshots = ShareGuard.blocksScreenshots(hideLive, ShareGuard.detectsShares())
+            CaptionPanelBody(f, s.language, style, (screenHeight() * 0.30f / density).dp, noScreenshots, ::dragBy, onNextLanguage, onClose)
+        }
+    }
+}
+
+/**
+ * The caption bubble's content: its title row (drag, language, close), the screenshots line when [noScreenshots], then the
+ * notice or a hint, then the lines, at most [maxHeight] tall, following the newest line until the person scrolls back.
+ */
+@Composable
+internal fun CaptionPanelBody(
+    f: CaptionFeed,
+    language: String,
+    style: CaptionStyle,
+    maxHeight: androidx.compose.ui.unit.Dp,
+    noScreenshots: Boolean,
+    dragBy: (Float, Float) -> Unit,
+    onNextLanguage: () -> Unit,
+    onClose: () -> Unit
+) {
+    val list = rememberLazyListState()
+    val atEnd by remember { derivedStateOf { !list.canScrollForward } }
+    val follow = remember { mutableStateOf(true) }
+    val count = f.lines.size + (if (f.partial != null) 1 else 0)
+    LaunchedEffect(count, f.partial?.text) { if (follow.value && count > 0) list.scrollToItem(count - 1) }
+    LaunchedEffect(atEnd) { follow.value = atEnd }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(max = maxHeight)
+            .background(GLASS.copy(alpha = 0.95f), RoundedCornerShape(Radius.lg))
+            .border(1.dp, DarkColors.border, RoundedCornerShape(Radius.lg))
+    ) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .pointerInput(Unit) {
+                    detectDragGestures { change, amount ->
+                        change.consume()
+                        dragBy(amount.x, amount.y)
                     }
                 }
+                .padding(start = 14.dp, end = 4.dp, top = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                androidx.compose.ui.res.stringResource(com.echoledger.mobile.R.string.v2_cap_panel_title),
+                color = DarkColors.textMuted,
+                fontSize = 12.sp,
+                modifier = Modifier.weight(1f)
+            )
+            val changeLanguage = androidx.compose.ui.res.stringResource(com.echoledger.mobile.R.string.v2_cap_panel_language)
+            Text(
+                language,
+                color = DarkColors.text,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier
+                    .border(1.dp, DarkColors.border, RoundedCornerShape(12.dp))
+                    .clickable(role = Role.Button, onClickLabel = changeLanguage) { onNextLanguage() }
+                    .padding(horizontal = 10.dp, vertical = 4.dp)
+            )
+            val closeCaptions = androidx.compose.ui.res.stringResource(com.echoledger.mobile.R.string.v2_cap_panel_close)
+            Text(
+                "×",
+                color = DarkColors.text,
+                fontSize = 22.sp,
+                modifier = Modifier
+                    .size(44.dp)
+                    .clickable(role = Role.Button, onClickLabel = closeCaptions) { onClose() }
+                    .padding(top = 6.dp),
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+            )
+        }
+        // Android 14 and older with Hide live words on: this window blocks screenshots while it is open (MOM-02).
+        if (noScreenshots) {
+            Text(
+                androidx.compose.ui.res.stringResource(com.echoledger.mobile.R.string.cc_captions_no_screenshots),
+                color = DarkColors.textMuted,
+                fontSize = 12.sp,
+                modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 4.dp)
+            )
+        }
+        val waitingWords = androidx.compose.ui.res.stringResource(com.echoledger.mobile.R.string.v2_cap_panel_empty)
+        Box {
+            LazyColumn(state = list, modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 10.dp)) {
+                f.notice?.let { notice ->
+                    // A calm notice ("Connecting…", unavailable for now) is muted; one the person must act on, a warning.
+                    item { Text(notice, color = if (f.calm) DarkColors.textMuted else DarkColors.warning, fontSize = 13.sp) }
+                }
+                if (f.lines.isEmpty() && f.partial == null && f.notice == null) {
+                    item { Text(waitingWords, color = DarkColors.textMuted, fontSize = 13.sp) }
+                }
+                val shown =
+                    bubbleLines(f.lines.map { it.speaker to it.text }, f.partial?.let { it.speaker to it.text }, style.compact)
+                items(shown) { CaptionText(it, style) }
+            }
+            if (!atEnd && count > 0) {
+                Text(
+                    androidx.compose.ui.res.stringResource(com.echoledger.mobile.R.string.v2_cap_panel_latest),
+                    color = DarkColors.text,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(10.dp)
+                        .background(GLASS, RoundedCornerShape(12.dp))
+                        .border(1.dp, DarkColors.border, RoundedCornerShape(12.dp))
+                        .clickable(role = Role.Button) { follow.value = true }
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                )
+                LaunchedEffect(follow.value) { if (follow.value && count > 0) list.animateScrollToItem(count - 1) }
             }
         }
     }

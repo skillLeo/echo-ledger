@@ -66,6 +66,8 @@ fun formatClock(ms: Long): String {
 /**
  * The recording player: the seek bar with the position and the length (and its [markers]), then back 10 s, play or
  * pause, forward 10 s and the speed. Media controls never mirror: the timeline runs left to right in every language.
+ * Gallery only since S7: the recording page uses [EchoMiniPlayer]; this one stays for the component gallery and the
+ * scrubber's own tests.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

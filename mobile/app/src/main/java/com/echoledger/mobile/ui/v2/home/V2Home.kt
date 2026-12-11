@@ -31,6 +31,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import com.echoledger.mobile.R
 import com.echoledger.mobile.calls.Decisions
+import com.echoledger.mobile.core.CallUndo
 import com.echoledger.mobile.core.Readiness
 import com.echoledger.mobile.data.LocalRecording
 import com.echoledger.mobile.recording.PillMachine
@@ -167,7 +168,10 @@ class DiscardBatch(
     fun discard(id: String) {
         scope.launch {
             val discarding =
-                withContext(Dispatchers.IO) { Decisions.discardLater(context, id, toasts.clock(), undoHere = true) } ?: return@launch
+                withContext(Dispatchers.IO) {
+                    // The phone's one Undo time for a call, and the margin the toast ends before the file goes.
+                    Decisions.discardLater(context, id, toasts.clock(), afterMs = CallUndo.MS + DISCARD_MARGIN_MS, undoHere = true)
+                } ?: return@launch
             vm.reloadLocal()
             val endsAt = runCatching { Instant.parse(discarding.discardAt).toEpochMilli() }.getOrNull() ?: return@launch
             calls += id to endsAt

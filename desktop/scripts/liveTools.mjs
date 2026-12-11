@@ -5,7 +5,8 @@
 // fixture (every v2 flag on, 1280 × 800, and 1024 wide), on a Mac (its keys) and on Windows, light and dark, in English
 // and right to left (Urdu). Saved under docs/design/screens/desktop/ux-10-live/<platform>-<theme>-<lang>[-<width>]
 // [-setup|-viewer].png; the run fails when the line says other words, Change or Fix is missing or not reached by Tab, the
-// page has a Record of its own, the panel says Call recording, or a Mac shows Windows' keys.
+// page has a Record of its own, the panel says Call recording, a Mac shows Windows' keys, or Windows a Mac's (⌘). The
+// browser says which computer it is on (navigator.platform: the title row's ⌘K or Ctrl+K), so each shot sets it.
 //   node scripts/liveTools.mjs
 import { createServer } from "vite";
 import { chromium } from "playwright";
@@ -48,6 +49,9 @@ try {
     const words = WANT[c.lang];
     const page = await browser.newPage({ viewport: { width: c.width ?? 1280, height: 800 }, colorScheme: c.theme, reducedMotion: "reduce" });
     page.setDefaultTimeout(120_000);
+    // The computer the browser says it runs on, as the shot's platform: the title row reads it for its keys.
+    await page.addInitScript((name) => Object.defineProperty(Navigator.prototype, "platform", { get: () => name, configurable: true }),
+      c.platform === "windows" ? "Win32" : "MacIntel");
     // A Mac's look and its keys (⌘, not Ctrl): the computer is a Mac too.
     const where = c.platform === "windows" ? "&platform=windows" : "&platform=macos&lights=1&computer=macos";
     const urdu = c.lang === "ur" ? ",v21_urdu&applang=ur&lang=ur" : "";
@@ -70,7 +74,9 @@ try {
       const line = document.querySelector('[data-testid="live-auto-record"]');
       const main = document.querySelector('[data-v2="live"]');
       const buttons = [...(main?.querySelectorAll("button") ?? [])].map((b) => b.getAttribute("aria-label") ?? b.textContent?.trim());
-      return { line: line?.textContent ?? null, action: line?.querySelector("button")?.textContent ?? null, buttons, text: document.body.innerText };
+      // Keys drawn by CSS from data-keys (the title row's ⌘K) are not in the text: read with it.
+      const keys = [...document.querySelectorAll("[data-keys]")].map((k) => k.getAttribute("data-keys")).join(" ");
+      return { line: line?.textContent ?? null, action: line?.querySelector("button")?.textContent ?? null, buttons, text: `${document.body.innerText} ${keys}` };
     });
     const want = c.setup ? words.setup : c.viewer ? words.viewer : words.on;
     const action = c.setup ? words.fix : c.viewer ? null : words.change;
@@ -85,7 +91,8 @@ try {
     console.log(`${label}: "${strip(m.line)}"; ${m.action} ${reached ? "reached by Tab" : "NOT REACHED"}; own Record buttons: ${own.length}`);
     const bad = [strip(m.line) !== want && `its line says "${strip(m.line)}", not "${want}"`, m.action !== action && `its action is ${m.action}`, !reached && "Tab doesn't reach its action",
       own.length && `a Record of its own (${own.join(", ")})`, /Call recording|کال ریکارڈنگ/.test(m.text) && "Live's panel says Call recording",
-      c.platform === "macos" && /Ctrl \+/.test(m.text) && "a Mac shows Windows' keys (Ctrl +)"].filter(Boolean);
+      c.platform === "macos" && /Ctrl \+/.test(m.text) && "a Mac shows Windows' keys (Ctrl +)",
+      c.platform === "windows" && /[⌘⌥⇧⌃]/.test(m.text) && "Windows shows a Mac's keys (⌘)"].filter(Boolean);
     if (bad.length) problems.push(`${label}: ${bad.join("; ")}`);
     await page.close();
   }

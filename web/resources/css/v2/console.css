@@ -3228,8 +3228,10 @@ button.v2-row-tile:focus-visible,
    sidebar is both: open, its width is the rail and the panel; folded, the rail. Under the flyout width the panel opens
    over the page from a rail icon; on a phone the whole frame is the menu's drawer. Right to left it all mirrors. */
 /* UX-03: the panel is 260 wide usually, or the width its edge was given for the place (--el-panel-width, put on the root
-   by filament.v2.frame-script before the first paint); the sidebar is the rail and that width. */
+   by filament.v2.frame-script before the first paint); the sidebar is the rail and that width. A panel or the filters
+   dragged below their closing width fade as the desktop's do (--el-edge-closing-opacity, the web's name for its token). */
 :root:has(.v2-frame) {
+    --el-edge-closing-opacity: var(--el-desktop-resize-closing-opacity);
     --el-panel-usual: calc(var(--el-space-20) * 13);
     --sidebar-width: calc(var(--el-space-24) * 3 + var(--el-panel-width, var(--el-panel-usual)));
     --collapsed-sidebar-width: calc(var(--el-space-24) * 3);
@@ -3722,7 +3724,7 @@ button.v2-row-tile:focus-visible,
 }
 
 .v2-panels[data-closing] {
-    opacity: var(--el-desktop-resize-closing-opacity);
+    opacity: var(--el-edge-closing-opacity);
 }
 
 @media (min-width: 1024px) {
@@ -3730,6 +3732,100 @@ button.v2-row-tile:focus-visible,
     .v2-frame .v2-frame-inner.is-flyout .v2-panel-edge {
         display: block;
     }
+}
+
+/* UX-02 (v21_panel_flyout): the frame's script marks the root with how the panel shows at this width (data-el-panel,
+   before the first paint): 'dock' from 1200 px (or pinned in a small window), 'flyout' from 760 to 1199 px, 'drawer'
+   below. The panel is 240 wide usually; it opens over the page from the rail sliding in over a light scrim, and folded
+   it leaves the rail alone (0 px). */
+:root[data-el-panel]:has(.v2-frame) {
+    --el-panel-usual: calc(var(--el-space-24) * 10);
+}
+
+/* From 760 to 1023 px the rail stays beside the page, as from 1024 (Filament makes the sidebar the menu's drawer there). */
+@media not all and (min-width: 1024px) {
+    :root:is([data-el-panel='dock'], [data-el-panel='flyout']) .fi-sidebar.v2-frame {
+        position: sticky;
+        inset-block-start: 0;
+        width: var(--collapsed-sidebar-width);
+        translate: none;
+        box-shadow: none;
+        transition: none;
+    }
+
+    :root:is([data-el-panel='dock'], [data-el-panel='flyout']) .fi-sidebar.v2-frame.fi-sidebar-open {
+        width: var(--sidebar-width);
+    }
+
+    :root:is([data-el-panel='dock'], [data-el-panel='flyout']) .fi-sidebar-close-overlay,
+    :root:is([data-el-panel='dock'], [data-el-panel='flyout']) .v2-tb .v2-tb-menu {
+        display: none;
+    }
+
+    :root:is([data-el-panel='dock'], [data-el-panel='flyout']) .v2-frame:not(.fi-sidebar-open) .v2-panels {
+        display: none;
+    }
+
+    :root:is([data-el-panel='dock'], [data-el-panel='flyout']) .v2-frame .v2-frame-inner.is-flyout .v2-panels {
+        position: absolute;
+        inset-block: 0;
+        inset-inline-start: calc(var(--el-space-24) * 3);
+        z-index: var(--el-layer-overlay);
+        display: block;
+        box-shadow: var(--el-shadow-3);
+    }
+
+    :root:is([data-el-panel='dock'], [data-el-panel='flyout']) .v2-frame.fi-sidebar-open:not([data-place='home']) .v2-panel-edge,
+    :root:is([data-el-panel='dock'], [data-el-panel='flyout']) .v2-frame .v2-frame-inner.is-flyout .v2-panel-edge {
+        display: block;
+    }
+}
+
+/* The flyout slides in from the rail over 200 ms (none when motion is reduced), over a light scrim on the page. */
+:root[data-el-panel] .v2-frame .v2-frame-inner.is-flyout .v2-panels {
+    animation: v2-panel-in var(--el-motion-base) var(--el-motion-ease-out);
+}
+
+@keyframes v2-panel-in {
+    from {
+        opacity: 0;
+        translate: calc(-1 * var(--el-space-12)) 0;
+    }
+}
+
+[dir='rtl'][data-el-panel] .v2-frame .v2-frame-inner.is-flyout .v2-panels {
+    animation-name: v2-panel-in-rtl;
+}
+
+@keyframes v2-panel-in-rtl {
+    from {
+        opacity: 0;
+        translate: var(--el-space-12) 0;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    :root[data-el-panel] .v2-frame .v2-frame-inner.is-flyout .v2-panels {
+        animation: none;
+    }
+}
+
+.v2-panel-scrim {
+    position: fixed;
+    inset-block: 0;
+    inset-inline-start: calc(var(--el-space-24) * 3);
+    inset-inline-end: 0;
+    z-index: calc(var(--el-layer-overlay) - 1);
+    background-color: color-mix(in srgb, var(--el-role-scrim-default) 30%, transparent);
+}
+
+/* The panel's pin (a small window only) and the top bar's ⊟ (while the panel is off the screen). */
+.v2-panel-pin[aria-pressed='true'] {
+    color: var(--el-role-accent-text);
+}
+
+.v2-tb .v2-tb-panel {
+    flex: none;
 }
 
 /* A page's inner list (Settings' groups of several pages): the group's pages, the open one as a card. */
@@ -3852,7 +3948,7 @@ button.v2-row-tile:focus-visible,
 }
 
 .v2-lib-panel[data-closing] {
-    opacity: var(--el-desktop-resize-closing-opacity);
+    opacity: var(--el-edge-closing-opacity);
 }
 
 .v2-lib-shell.is-right.is-drawer .v2-lib-panel {
