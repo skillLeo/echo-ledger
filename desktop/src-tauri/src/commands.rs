@@ -32,6 +32,8 @@ pub struct AppStatus {
     pub pinned: bool,
     pub recording: Option<crate::audio::RecordingInfo>,
     pub captions_live: bool,
+    /// The running recording captures screens (a call with screen moments on): Capture screen now is offered.
+    pub screens_on: bool,
     pub dictation_active: bool,
     pub auto_mode: bool,
     pub pending_uploads: usize,
@@ -116,6 +118,8 @@ pub fn status(app: &AppHandle) -> AppStatus {
         pinned: !settings.pins.is_empty(),
         recording,
         captions_live: state.live.is_live(),
+        // The pill's screens chip is there exactly while the running recording captures screens (none while they're off).
+        screens_on: state.capture.is_recording() && state.screens.pill().is_some(),
         dictation_active: crate::dictation::is_active(app),
         auto_mode,
         pending_uploads: active,

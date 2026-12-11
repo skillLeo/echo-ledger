@@ -1197,7 +1197,7 @@ class RecordingService : LifecycleService() {
         pill?.avoid(null)
     }
 
-    /** Discard now, once its 5-second undo has run out: deleted at once, nothing uploaded, the open server session removed. */
+    /** Discard now, once its 8-second undo has run out: deleted at once, nothing uploaded, the open server session removed. */
     private fun discardNow(session: Capture) {
         if (capture !== session) return
         CaptureLog.add(this, "discarded", "by you during the recording")
@@ -1510,6 +1510,8 @@ class RecordingService : LifecycleService() {
                     liveSegments = synchronized(session.segments) { session.segments.sortedBy { it.startMs } },
                     liveProvider = session.provider,
                     serverSessionId = session.serverSessionId,
+                    // What captions sent as the session's start (startCaptions' OpenSessionRequest), kept for its 4 hours.
+                    serverStartedAt = session.serverSessionId?.let { session.startedAt.toString() },
                     markers = markers,
                     pauses = pauses,
                     language = session.language,
