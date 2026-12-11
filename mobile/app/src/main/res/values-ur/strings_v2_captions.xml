@@ -34,7 +34,7 @@
     <string name="v2_cap_hide_name">جب کوئی نہ بولے تو کیپشن چھپائیں</string>
     <!-- The caption bubble and the Live view during a recording, in place of captions (never the server's words). -->
     <string name="v2_cap_notice_connecting">رابطہ ہو رہا ہے…</string>
-    <string name="v2_cap_notice_unavailable">لائیو کیپشنز ابھی دستیاب نہیں۔ ریکارڈنگ جاری ہے۔</string>
+    <string name="v2_cap_notice_unavailable">کیپشنز ابھی دستیاب نہیں۔ آپ کی ریکارڈنگ محفوظ ہے۔</string>
     <string name="v2_cap_notice_budget">اس مہینے کی حد پوری ہو گئی۔ اسے ترتیبات میں بڑھائیں</string>
     <string name="v2_cap_notice_ended">لائیو کیپشنز رک گئے۔ ریکارڈنگ جاری ہے۔</string>
     <string name="v2_cap_notice_off">لائیو کیپشنز ترتیبات، کیپشنز میں بند ہیں۔ ریکارڈنگ جاری ہے۔</string>

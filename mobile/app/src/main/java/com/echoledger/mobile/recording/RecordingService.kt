@@ -1205,6 +1205,19 @@ class RecordingService : LifecycleService() {
         discardCapture(session.id, "by you")
     }
 
+    /**
+     * A caption session the server opened after its recording ended (captions waited in the server's queue): after a
+     * Discard it is deleted on the server, as one opened during the recording is; after a stop the saved recording keeps
+     * it when it has none, so Keep finishes it.
+     */
+    internal fun lateCaptionSession(recordingId: String, sessionId: String, discarded: Boolean) {
+        if (discarded) {
+            DiscardWorker.enqueue(this, recordingId, sessionId)
+            return
+        }
+        graph.recordings.update(recordingId) { if (it.serverSessionId == null) it.copy(serverSessionId = sessionId) else it }
+    }
+
     private suspend fun startCaptions(session: Capture, clientId: String?) {
         val api = graph.api() ?: return
         val channels = if (session.channels == 2) listOf("me", "client") else listOf("me")
@@ -1223,15 +1236,19 @@ class RecordingService : LifecycleService() {
             stillWanted = stillWanted,
             // The chip may change while the server queues the start: each request asks in the language chosen now.
             language = { session.language },
-            // Kept at once: a stop during the wait saves it, and a Discard deletes it on the server.
-            onSession = { session.serverSessionId = it },
+            // Kept at once: a stop during the wait saves it, and a Discard deletes it on the server. One that opens
+            // after the recording ended is deleted after a Discard, else kept on the saved recording.
+            onSession = { id ->
+                session.serverSessionId = id
+                if (!stillWanted()) thread(name = "el-late-session") { lateCaptionSession(session.id, id, session.discarded) }
+            },
             // The server queuing new live sessions (429 streaming_busy): "Connecting…" until it lets this one start.
             onBusy = { notice(captionWords(R.string.v2_cap_notice_connecting), true) }
         ) {
             graph.settings.update { it.copy(clientId = null) }
         }
         session.serverSessionId = outcome.sessionId
-        if (!session.active) return
+        if (!stillWanted()) return
         if (capture === session) AssistHub.recordingSession(outcome.sessionId, bothSides = session.channels == 2)
         val token = when (outcome) {
             is CaptionTokens.Outcome.Token -> {
@@ -1671,6 +1688,7 @@ class RecordingService : LifecycleService() {
         CallNotices.onNotice = null
         val session = capture
         if (session?.id == recordingId) {
+            session.discarded = true
             capture = null
             isRecording = false
             AssistHub.recordingSession(null)
@@ -1765,6 +1783,9 @@ class RecordingService : LifecycleService() {
 
         /** The open server session captions used on a v1.1 server (Keep finishes it, Discard deletes it). */
         @Volatile var serverSessionId: String? = null
+
+        /** Discarded (by you, or a call shorter than 3 s): a caption session that opens after this is deleted. */
+        @Volatile var discarded = false
         var readerThread: Thread? = null
         var helperStop: (() -> Unit)? = null
 

@@ -284,12 +284,15 @@ class UsageAndCaptionsTest : AppTest() {
             assertTrue("${en.getString(id)} has its Urdu", ur.getString(id) != en.getString(id))
         }
         assertEquals("Connecting…", en.getString(com.echoledger.mobile.R.string.v2_cap_notice_connecting))
+        // The plan's words, the same as the desktop's caption window (EN and UR).
         assertEquals(
-            "Live captions are unavailable right now. Recording continues.",
+            "Captions aren't available right now. Your recording is safe.",
             en.getString(CaptionTokens.words(CaptionTokens.Why.UNAVAILABLE))
         )
+        assertEquals("کیپشنز ابھی دستیاب نہیں۔ آپ کی ریکارڈنگ محفوظ ہے۔", ur.getString(CaptionTokens.words(CaptionTokens.Why.UNAVAILABLE)))
         // Calm is the feed's own field, whatever the words say.
-        assertTrue(com.echoledger.mobile.overlay.CaptionFeed(notice = ur.getString(com.echoledger.mobile.R.string.v2_cap_notice_connecting), calm = true).calm)
+        val urduConnecting = ur.getString(com.echoledger.mobile.R.string.v2_cap_notice_connecting)
+        assertTrue(com.echoledger.mobile.overlay.CaptionFeed(notice = urduConnecting, calm = true).calm)
         assertTrue(!com.echoledger.mobile.overlay.CaptionFeed(notice = "Connecting…").calm)
         assertTrue(!com.echoledger.mobile.overlay.CaptionFeed().calm)
     }

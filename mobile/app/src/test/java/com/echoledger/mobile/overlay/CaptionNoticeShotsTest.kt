@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.echoledger.mobile.R
@@ -30,7 +31,8 @@ import org.robolectric.annotation.GraphicsMode
 /**
  * The server queuing a caption start (429 streaming_busy) and captions unavailable for now are calm: "Connecting…" and
  * the unavailable line are drawn muted in the caption bubble and in the Live view, light and dark, never in the warning
- * colour. Recorded to docs/design/screens/phone/pill-05/ (`-Proborazzi.test.record=true`); a plain run renders them.
+ * colour, in English and in Urdu (right to left). Recorded to docs/design/screens/phone/pill-05/
+ * (`-Proborazzi.test.record=true`); a plain run renders them.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -47,6 +49,17 @@ class CaptionNoticeShotsTest {
 
     @Test
     fun `Connecting and unavailable for now are muted in the caption bubble and the Live view, light and dark`() {
+        shots(suffix = "")
+    }
+
+    @Test
+    @Config(qualifiers = "ur-ldrtl-w393dp-h852dp-hdpi")
+    fun `the same lines in Urdu, right to left`() {
+        shots(suffix = "-ur")
+        compose.onNodeWithText("کیپشنز ابھی دستیاب نہیں۔ آپ کی ریکارڈنگ محفوظ ہے۔", substring = true).assertExists()
+    }
+
+    private fun shots(suffix: String) {
         val words = ApplicationProvider.getApplicationContext<Application>().resources
         val feeds = listOf(
             "connecting" to CaptionFeed(notice = words.getString(R.string.v2_cap_notice_connecting), calm = true),
@@ -72,7 +85,7 @@ class CaptionNoticeShotsTest {
                     feed = f
                     where = w
                     compose.waitForIdle()
-                    val file = if (w == "panel") "caption-panel-$name-$t.png" else "live-view-$name-$t.png"
+                    val file = if (w == "panel") "caption-panel-$name-$t$suffix.png" else "live-view-$name-$t$suffix.png"
                     compose.onNodeWithTag("shot").captureRoboImage(File(outDir, file))
                 }
             }
