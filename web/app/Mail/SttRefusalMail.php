@@ -11,25 +11,24 @@ use Illuminate\Mail\Mailables\Content;
 use Illuminate\Mail\Mailables\Envelope;
 
 /**
- * To the super admins, at most once a day, while AssemblyAI refuses live sessions for no credit or a key it does not
- * accept (ADM-01, stt:refusal-alert). Counts, times and how many accounts reported it; never who. The words and the
- * button names are the admin console's banner's (SttRefusalBanner). Sent at once, not queued, like ServerHealthMail.
+ * To the super admins, at most once a calendar day, while AssemblyAI refuses live sessions for no credit or a key it
+ * does not accept (ADM-01, stt:refusal-alert). Counts, times and how many accounts reported it; never who. The words
+ * and the button names are the admin console's banner's (SttRefusalBanner). Sent at once, not queued, like
+ * ServerHealthMail.
  */
 final class SttRefusalMail extends Mailable
 {
     /**
-     * @param  array<string, int>  $kinds  refusals per kind (no_credit, bad_key) since [$since]
+     * @param  array<string, int>  $kinds  refusals per kind (no_credit, bad_key)
      * @param  list<string>  $server  the kinds the server's own request to AssemblyAI was refused for too
      * @param  int  $accounts  how many accounts reported it
-     * @param  string  $since  when the count starts, as the console shows times
-     * @param  string  $lastAt  the last refusal, likewise
+     * @param  string  $when  the first and the last of them, as SttRefusals::when says it in the console's times
      */
     public function __construct(
         public readonly array $kinds,
         public readonly array $server,
         public readonly int $accounts,
-        public readonly string $since,
-        public readonly string $lastAt,
+        public readonly string $when,
         public readonly string $dashboardUrl,
         public readonly string $credentialsUrl,
         public readonly string $adminUrl,
@@ -44,7 +43,6 @@ final class SttRefusalMail extends Mailable
     {
         $noCredit = $this->kinds['no_credit'] ?? 0;
         $badKey = $this->kinds['bad_key'] ?? 0;
-        $count = $noCredit + $badKey;
         $dashboard = ['label' => SttRefusalBanner::DASHBOARD, 'url' => $this->dashboardUrl];
         $credentials = ['label' => SttRefusalBanner::CREDENTIALS, 'url' => $this->credentialsUrl];
         // The same main button as the banner's: credit first, the key when only the key is refused.
@@ -54,9 +52,7 @@ final class SttRefusalMail extends Mailable
 
         return new Content(markdown: 'mail.stt-refusal', with: [
             'heading' => SttRefusalBanner::heading($this->kinds),
-            'summary' => $count.' live '.($count === 1 ? 'session' : 'sessions').' refused'
-                .($noCredit > 0 && $badKey > 0 ? ' ('.$noCredit.' for no credit, '.$badKey.' for the key)' : '')
-                .' since '.$this->since.'. The last one at '.$this->lastAt.'.'
+            'summary' => SttRefusalBanner::refused($this->kinds, $this->when)
                 .($reportedBy !== null ? ' '.$reportedBy.' The alert in the admin console lists them.' : ''),
             'lines' => SttRefusalBanner::kindLines($this->kinds, $this->server),
             'fixed' => SttRefusalBanner::fixedLabel($this->kinds),

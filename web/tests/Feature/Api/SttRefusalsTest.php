@@ -180,21 +180,25 @@ describe('the report', function () {
             ->and(SttRefusal::query()->sole()->total)->toBe(2);
     });
 
-    it('counts a report only from a device the server gave an AssemblyAI streaming token in the last two hours', function () {
+    it('counts a report only from a device the server gave an AssemblyAI streaming token, for as long as its session can last', function () {
         $report = fn (Device $device) => $this->api(Fx::token($device))->postJson('/api/v1/stt/refusals', ['kind' => 'no_credit', 'source' => 'captions']);
 
         // Never given a token: the same 204, nothing counted, so no device can raise the admin's alert on its own.
         $report(Fx::device())->assertNoContent();
         expect(SttRefusal::query()->count())->toBe(0)->and(app(SttRefusals::class)->alert())->toBeNull();
 
+        // A refusal near the end of the longest session one token opens (3 hours) still counts.
+        $this->travelTo(Carbon::parse('2026-12-10 10:00:00'));
         $device = streamed(Fx::device());
+        $this->travelTo(Carbon::parse('2026-12-10 12:59:00'));
         $report($device)->assertNoContent();
-        $this->travel(61)->minutes();
+        $this->travelTo(Carbon::parse('2026-12-10 13:01:00'));
         $report($device)->assertNoContent();
-        expect((int) SttRefusal::query()->sum('total'))->toBe(2);
+        expect((int) SttRefusal::query()->sum('total'))->toBe(2)
+            ->and(SttRefusals::GRANT_SECONDS)->toBeGreaterThan(AssemblyAiDriver::MAX_SESSION_SECONDS + AssemblyAiDriver::REDEEM_SECONDS);
 
-        // Two hours after the token, it is long gone.
-        $this->travel(2)->hours();
+        // More than four hours and a minute after the token, it is gone.
+        $this->travelTo(Carbon::parse('2026-12-10 14:01:01'));
         $report($device)->assertNoContent();
         expect((int) SttRefusal::query()->sum('total'))->toBe(2);
     });
@@ -327,12 +331,56 @@ describe('the alert', function () {
         refused(1);
 
         $html = adminHome($this);
-        expect($html)->toContain('1 live session refused since Dec 10, 2026, 2:00 PM PKT')
-            ->toContain('The last one at Dec 10, 2026, 2:05 PM PKT')
-            ->not->toContain('+00:00')->not->toContain(' UTC');
+        expect($html)->toContain('1 live session refused at Dec 10, 2:05 PM PKT (')
+            ->not->toContain('+00:00')->not->toContain(' UTC')->not->toContain('refused since');
 
         app(SettingsRepository::class)->set('display.timezone', 'Asia/Dubai');
-        expect(app(SttRefusals::class)->shown(now()))->toBe('Dec 10, 2026, 1:05 PM Asia/Dubai');
+        expect(app(SttRefusals::class)->shown(now()))->toBe('Dec 10, 1:05 PM Asia/Dubai');
+    });
+
+    it('says when the first and the last refusal were, not when the count starts', function () {
+        app(SettingsRepository::class)->set('display.timezone', 'Asia/Karachi');
+        $this->travelTo(Carbon::parse('2026-12-10 10:12:00'));
+        refused(2);
+        $this->travelTo(Carbon::parse('2026-12-10 15:46:00'));
+        refused(3);
+
+        $alert = app(SttRefusals::class)->alert();
+        expect($alert['first_at']->toIso8601String())->toBe('2026-12-10T10:12:00+00:00')
+            ->and(adminHome($this))->toContain('5 live sessions refused, the first at Dec 10, 3:12 PM and the last at 8:46 PM PKT (')
+            ->not->toContain('refused since');
+    });
+
+    it('counts from the first refusal after it was hidden, though the day\'s count has older ones', function () {
+        app(SettingsRepository::class)->set('display.timezone', 'Asia/Karachi');
+        $this->travelTo(Carbon::parse('2026-12-10 09:00:00'));
+        refused(2);
+        $this->travelTo(Carbon::parse('2026-12-10 09:30:00'));
+        app(SttRefusals::class)->clear();
+        $this->travelTo(Carbon::parse('2026-12-10 10:00:00'));
+        refused(1);
+        $this->travelTo(Carbon::parse('2026-12-10 11:00:00'));
+        refused(1);
+
+        $refusals = app(SttRefusals::class);
+        $alert = $refusals->alert();
+        expect($alert['count'])->toBe(2)->and($alert['first_at']->toIso8601String())->toBe('2026-12-10T10:00:00+00:00')
+            ->and($refusals->when($alert['first_at'], $alert['last_at'], $alert['count']))
+            ->toBe(', the first at Dec 10, 3:00 PM and the last at 4:00 PM PKT');
+    });
+
+    it('names the year only when it is not this year, and the last one\'s date only on another day', function () {
+        app(SettingsRepository::class)->set('display.timezone', 'Asia/Karachi');
+        $this->travelTo(Carbon::parse('2026-12-31 18:00:00'));
+        refused(1);
+        $this->travelTo(Carbon::parse('2027-01-01 06:00:00'));
+        refused(1, 'bad_key');
+
+        $refusals = app(SttRefusals::class);
+        $alert = $refusals->alert();
+        expect($refusals->when($alert['first_at'], $alert['last_at'], $alert['count']))
+            ->toBe(', the first at Dec 31, 2026, 11:00 PM and the last at Jan 1, 11:00 AM PKT')
+            ->and($refusals->shown($alert['last_at']))->toBe('Jan 1, 11:00 AM PKT');
     });
 });
 
@@ -346,7 +394,7 @@ describe('the admin\'s banner', function () {
         refused(2);
         $html = adminHome($this);
         expect($html)->toContain('data-stt-refusals')->toContain('Live sessions refused: no AssemblyAI credit')
-            ->toContain('2 live sessions refused since')->toContain(SttRefusals::DASHBOARD_URL)->toContain('Open AssemblyAI dashboard')
+            ->toContain('2 live sessions refused, the first at')->toContain(SttRefusals::DASHBOARD_URL)->toContain('Open AssemblyAI dashboard')
             ->toContain('I&#039;ve added credit')->toContain('Workspace › Settings › Billing');
         expect((string) $this->get(Settings::getUrl(panel: 'admin'))->assertOk()->getContent())->toContain('data-stt-refusals');
 
@@ -364,7 +412,7 @@ describe('the admin\'s banner', function () {
     it('names a bad key, with API Credentials as its main button', function () {
         refused(1, 'bad_key', 'dictation');
         $html = bannerOf(adminHome($this));
-        expect($html)->toContain('AssemblyAI does not accept the key')->toContain('1 live session refused since')
+        expect($html)->toContain('AssemblyAI does not accept the key')->toContain('1 live session refused at')
             ->toContain('I&#039;ve fixed the key')->not->toContain('I&#039;ve added credit')
             ->toContain('Only the apps reported it so far')
             ->toContain(ApiCredentials::getUrl(panel: 'admin'))
@@ -380,7 +428,7 @@ describe('the admin\'s banner', function () {
         refused(1, 'bad_key', 'dictation');
         $html = bannerOf(adminHome($this));
         expect($html)->toContain('Live sessions refused: no AssemblyAI credit, and the key is not accepted')
-            ->toContain('3 live sessions refused (2 for no credit, 1 for the key) since')
+            ->toContain('3 live sessions refused (2 for no credit, 1 for the key), the first at')
             ->toContain('I&#039;ve added credit and fixed the key')
             ->and(strpos($html, SttRefusals::DASHBOARD_URL))->toBeLessThan(strpos($html, ApiCredentials::getUrl(panel: 'admin')));
     });
@@ -439,7 +487,7 @@ describe('the admin\'s banner', function () {
 
         $this->travel(5)->minutes();
         refused(1);
-        expect(adminHome($this))->toContain('data-stt-refusals')->toContain('1 live session refused since');
+        expect(adminHome($this))->toContain('data-stt-refusals')->toContain('1 live session refused at');
     });
 
     it('is only for the staff who manage settings', function () {
@@ -498,14 +546,14 @@ describe('the email', function () {
         $this->travelTo(Carbon::parse('2026-12-10 18:00:00'));
         refused(1);
         Artisan::call('stt:refusal-alert');
-        Mail::assertSent(SttRefusalMail::class, fn (SttRefusalMail $mail): bool => $mail->lastAt === 'Dec 10, 2026, 11:00 PM PKT');
+        Mail::assertSent(SttRefusalMail::class, fn (SttRefusalMail $mail): bool => $mail->when === ' at Dec 10, 11:00 PM PKT');
 
         // 00:30 the next day there (still the 10th in UTC), with a new refusal: that day's email.
         $this->travelTo(Carbon::parse('2026-12-10 19:30:00'));
         refused(1);
         Artisan::call('stt:refusal-alert');
         Mail::assertSent(SttRefusalMail::class, 2);
-        Mail::assertSent(SttRefusalMail::class, fn (SttRefusalMail $mail): bool => $mail->lastAt === 'Dec 11, 2026, 12:30 AM PKT'
+        Mail::assertSent(SttRefusalMail::class, fn (SttRefusalMail $mail): bool => $mail->when === ', the first at Dec 10, 11:00 PM and the last at Dec 11, 12:30 AM PKT'
             && ! str_contains($mail->render(), '+00:00'));
     });
 
@@ -555,6 +603,45 @@ describe('the email', function () {
             ->and(DatabaseNotification::query()->sole()->getAttribute('resolved_at'))->not->toBeNull();
     });
 
+    it('resolves the Activity item about an email that could not be sent once the alert is over', function () {
+        $this->travelTo(Carbon::parse('2026-12-10 09:00:00'));
+        Fx::superAdmin();
+        Event::listen(MessageSending::class, function (): void {
+            throw new TransportException('Connection could not be established with host "smtp.example.test:587"');
+        });
+        refused(1);
+        Artisan::call('stt:refusal-alert');
+        expect(DatabaseNotification::query()->sole()->getAttribute('resolved_at'))->toBeNull();
+
+        // A day with no refusal: the alert is over, and so is the item, though no email ever went out.
+        $this->travel(25)->hours();
+        Artisan::call('stt:refusal-alert');
+        expect(app(SttRefusals::class)->alert())->toBeNull()->and(sentEmails())->toBe(0)
+            ->and(DatabaseNotification::query()->sole()->getAttribute('resolved_at'))->not->toBeNull();
+    });
+
+    it('sends no second email the same day after a deploy empties the cache', function () {
+        app(SettingsRepository::class)->set('display.timezone', 'Asia/Karachi');
+        Fx::superAdmin();
+        $this->travelTo(Carbon::parse('2026-12-10 09:00:00'));
+        refused(1);
+        Artisan::call('stt:refusal-alert');
+        expect(sentEmails())->toBe(1);
+
+        // optimize:clear, then a new refusal two hours later, the same day in Karachi: no email.
+        Cache::flush();
+        $this->travel(2)->hours();
+        refused(1);
+        Artisan::call('stt:refusal-alert');
+        expect(sentEmails())->toBe(1);
+
+        // The next day there, with a new refusal: that day's email.
+        $this->travelTo(Carbon::parse('2026-12-10 19:30:00'));
+        refused(1);
+        Artisan::call('stt:refusal-alert');
+        expect(sentEmails())->toBe(2);
+    });
+
     it('sends one email when two runs go at the same moment', function () {
         Fx::superAdmin();
         refused(1);
@@ -575,12 +662,12 @@ describe('the email', function () {
         refused(2);
         refused(1, 'bad_key', 'phone');
         $alert = app(SttRefusals::class)->alert();
-        $mail = new SttRefusalMail($alert['kinds'], $alert['server'], 2, 'then', 'now', SttRefusals::DASHBOARD_URL, ApiCredentials::getUrl(panel: 'admin'), url('/admin'));
+        $mail = new SttRefusalMail($alert['kinds'], $alert['server'], 2, ', the first at then and the last at now', SttRefusals::DASHBOARD_URL, ApiCredentials::getUrl(panel: 'admin'), url('/admin'));
 
         $html = html_entity_decode($mail->render(), ENT_QUOTES);
         expect($mail->envelope()->subject)->toEndWith('live sessions refused, no AssemblyAI credit, and the key is not accepted')
             ->and($html)->toContain('Live sessions refused: no AssemblyAI credit, and the key is not accepted')
-            ->toContain('3 live sessions refused (2 for no credit, 1 for the key) since then')
+            ->toContain('3 live sessions refused (2 for no credit, 1 for the key), the first at then and the last at now.')
             ->toContain('Reported by 2 accounts.')
             ->toContain('Workspace › Settings › Billing')->toContain(SttRefusals::DASHBOARD_URL)
             ->toContain(SttRefusalBanner::DASHBOARD)->toContain(SttRefusalBanner::CREDENTIALS)
@@ -588,7 +675,7 @@ describe('the email', function () {
             ->toContain('code 1008')->toContain('Only the apps reported it so far');
 
         // A bad key only: API Credentials is the main button, as on the banner.
-        $key = new SttRefusalMail(['bad_key' => 1], ['bad_key'], 0, 'then', 'now', SttRefusals::DASHBOARD_URL, ApiCredentials::getUrl(panel: 'admin'), url('/admin'));
+        $key = new SttRefusalMail(['bad_key' => 1], ['bad_key'], 0, ' at now', SttRefusals::DASHBOARD_URL, ApiCredentials::getUrl(panel: 'admin'), url('/admin'));
         $html = html_entity_decode($key->render(), ENT_QUOTES);
         preg_match('/<a href="([^"]+)" class="button button-error"/', $html, $main);
         expect($main[1] ?? null)->toBe(ApiCredentials::getUrl(panel: 'admin'))

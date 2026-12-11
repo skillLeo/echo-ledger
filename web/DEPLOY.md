@@ -170,6 +170,10 @@ whose access log you cannot change, turn the raw access log off in the hosting p
   emails are now encrypted in the queue; those already waiting are still sent.
 - **Usage reports count only after a token.** The record of which device was given a token is in the cache: clearing the
   cache (`cache:clear`) makes the reports of streams open at that moment count as 0, until the device's next token.
+- **Refused live sessions (since 2.1).** Which device was given an AssemblyAI token, and which accounts reported a
+  refusal ("Reported by N accounts"), are kept in the cache only. A deploy's `optimize:clear` empties it: reports from
+  streams open at that moment are dropped until the device's next token, and the banner's account list starts again.
+  The day's email is not sent twice: the server also keeps when it last went out.
 
 ## Claude and ChatGPT connector (since v1.5)
 People add `https://YOUR_DOMAIN/mcp` in Claude or ChatGPT and read their recordings there (`docs/CONNECTOR.md`).

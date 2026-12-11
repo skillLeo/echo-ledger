@@ -89,6 +89,23 @@ final class SttRefusalBanner
         return $lines;
     }
 
+    /**
+     * "5 live sessions refused (3 for no credit, 2 for the key), the first at … and the last at … (… ago).": [$when] as
+     * SttRefusals::when says it, [$ago] only on the banner.
+     *
+     * @param  array<string, int>  $kinds
+     */
+    public static function refused(array $kinds, string $when, ?string $ago = null): string
+    {
+        $noCredit = $kinds['no_credit'] ?? 0;
+        $badKey = $kinds['bad_key'] ?? 0;
+        $count = $noCredit + $badKey;
+
+        return $count.' live '.($count === 1 ? 'session' : 'sessions').' refused'
+            .($noCredit > 0 && $badKey > 0 ? ' ('.$noCredit.' for no credit, '.$badKey.' for the key)' : '')
+            .$when.($ago !== null ? ' ('.$ago.')' : '').'.';
+    }
+
     /** "Reported by 2 accounts.", or null when no account reported it (the server's own refusals only). */
     public static function reportedBy(int $accounts): ?string
     {
@@ -109,11 +126,8 @@ final class SttRefusalBanner
         $kinds = $alert['kinds'];
         $noCredit = $kinds['no_credit'] ?? 0;
         $badKey = $kinds['bad_key'] ?? 0;
-        $count = $alert['count'];
-        $split = $noCredit > 0 && $badKey > 0 ? ' ('.$noCredit.' for no credit, '.$badKey.' for the key)' : '';
         $summary = implode(' ', array_filter([
-            $count.' live '.($count === 1 ? 'session' : 'sessions').' refused'.$split.' since '.$refusals->shown($alert['since']).'.',
-            'The last one at '.$refusals->shown($alert['last_at']).' ('.$alert['last_at']->diffForHumans().').',
+            self::refused($kinds, $refusals->when($alert['first_at'], $alert['last_at'], $alert['count']), $alert['last_at']->diffForHumans()),
             self::reportedBy(count($alert['accounts'])),
         ]));
         $lines = array_map(fn (string $line): string => e($line), [$summary, ...self::kindLines($kinds, $alert['server'])]);

@@ -45,6 +45,12 @@ final class AssemblyAiDriver implements SttProvider
 
     private const STREAM_HOST = 'streaming.assemblyai.com';
 
+    /** A streaming token is redeemed within this many seconds of the grant, */
+    public const REDEEM_SECONDS = 60;
+
+    /** and the live session it opens lasts at most this long (3 hours). */
+    public const MAX_SESSION_SECONDS = 10800;
+
     /**
      * Caption speed (Admin › Settings › AssemblyAI): the provider's turn presets, with their turn silences in ms
      * (docs: streaming/turn-detection). min_latency ends a turn after 640 ms of silence instead of balanced's 1280 ms
@@ -116,8 +122,8 @@ final class AssemblyAiDriver implements SttProvider
     {
         $response = $this->http()->timeout(10)
             ->get('https://'.self::STREAM_HOST.'/v3/token', [
-                'expires_in_seconds' => 60,
-                'max_session_duration_seconds' => 10800,
+                'expires_in_seconds' => self::REDEEM_SECONDS,
+                'max_session_duration_seconds' => self::MAX_SESSION_SECONDS,
             ]);
         // ADM-01: no credit or a key AssemblyAI does not accept is the admin's to fix: counted for the console's alert
         // (the kind only, never AssemblyAI's words), and answered as any refused request.
@@ -161,7 +167,7 @@ final class AssemblyAiDriver implements SttProvider
             }
         }
         $init = $update === [] ? [] : [['type' => 'UpdateConfiguration', ...$update]];
-        $expires = now()->addSeconds(60);
+        $expires = now()->addSeconds(self::REDEEM_SECONDS);
 
         // Tokens are multi-use and not config-bound: one token serves every channel session.
         $grants = array_map(fn (string $channel): array => [
@@ -170,7 +176,7 @@ final class AssemblyAiDriver implements SttProvider
             'protocol' => 'assemblyai_v3',
             'ws_url' => $wsUrl,
             'redeem_by' => $expires->toAtomString(),
-            'max_session_seconds' => 10800,
+            'max_session_seconds' => self::MAX_SESSION_SECONDS,
             'audio' => ['encoding' => 'pcm_s16le', 'sample_rate' => $request->sampleRate, 'channels' => 1, 'frame_ms' => 50],
             'init_messages' => $init,
         ], $request->channels);

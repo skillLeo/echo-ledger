@@ -294,12 +294,13 @@ credit left, or does not accept the server's key, every new live session is refu
 complain:
 
 - **The red banner** on **Overview** and on **Settings** (staff who manage settings): "Live sessions refused: no
-  AssemblyAI credit" (or "AssemblyAI does not accept the key", or both), with how many were refused since when and the
-  last one, in the console's time zone (Settings → Time zone). It stays while there was such a refusal in the last 24
-  hours.
-- **Who reported it:** "Reported by N accounts". Super admins also see the accounts, each a link to its page: one report
-  is enough to raise the alert, so if one account keeps it up without a real outage, open it and suspend it. The list is
-  kept two days and never in the database.
+  AssemblyAI credit" (or "AssemblyAI does not accept the key", or both), with how many were refused and when the first
+  and the last one were, in the console's time zone (Settings → Time zone). It stays while there was such a refusal
+  in the last 24 hours.
+- **Who reported it:** "Reported by N accounts". Super admins also see the accounts (the first 10, then "and N more"),
+  each a link to its page: one report is enough to raise the alert, so if one account keeps it up without a real outage,
+  open it and suspend it. The list is kept two days and never in the database. An app's report counts for 4 hours after
+  the server gave it a live-session token, as long as one live session can last.
 - **No credit** reaches only the apps: AssemblyAI gives the server a token and then closes the app's live session with
   code 1008, so the banner says the server can't see it itself. For a **bad key** the server's own request is refused
   too, and the banner says whether it was or only the apps reported it so far.
@@ -313,7 +314,7 @@ complain:
   most once a calendar day in the console's time zone, and only while new refusals come after the last email, with the
   banner's words and buttons. It goes to the super admins' own addresses, so it needs mail set up (Settings → Email).
   When it can't be sent, it is tried again an hour later, and meanwhile each super admin finds it in their Activity
-  (the bell), as a server problem.
+  (the bell), as a server problem, until it is sent or the alert ends.
 - Where the counts come from: the apps report each refused live session (no credit, a bad key, too many at once,
   other), and the server counts its own refused token requests. Only a count per day, kind and source is kept, for 90
   days: never the device or AssemblyAI's words. Live Translate runs on another engine and is not part of this alert.

@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace App\Stt;
 
+use App\Http\Controllers\Api\SttTokenController;
 use App\Models\Device;
 use App\Models\SttRefusal;
 use App\Services\SettingsRepository;
+use App\Stt\Drivers\AssemblyAiDriver;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
@@ -50,17 +52,27 @@ final class SttRefusals
     /** Cache: an email was tried in the last hour; a mailer that fails is tried again an hour later. */
     public const MAIL_TRIED = 'stt-refusals:mail-tried';
 
-    /** How long a device's reports count after the server gave it an AssemblyAI streaming token. */
-    public const GRANT_HOURS = 2;
+    /**
+     * How long a device's reports count after the server gave it an AssemblyAI streaming token: as long as a recording
+     * may still get one (SttTokenController::MAX_SESSION_HOURS, 4 hours, more than the 3 hours one token's live session
+     * lasts) and the minute to redeem it, so a refusal at the end of the longest session still counts.
+     */
+    public const GRANT_SECONDS = SttTokenController::MAX_SESSION_HOURS * 3600 + AssemblyAiDriver::REDEEM_SECONDS;
 
     /** How long the accounts that reported on one day are kept. */
     public const REPORTERS_HOURS = 48;
 
-    /** Cache, with the device's id: it was given an AssemblyAI streaming token in the last GRANT_HOURS. */
+    /** Cache, with the device's id: it was given an AssemblyAI streaming token in the last GRANT_SECONDS. */
     private const GRANTED = 'stt-refusals:granted:';
 
     /** Cache, with the day: the accounts that reported a no-credit or bad-key refusal that day, and when last. */
     private const REPORTERS = 'stt-refusals:reporters:';
+
+    /**
+     * Cache, with the moment the alert was hidden: the first no-credit or bad-key refusal after it. A day's row adds up
+     * refusals from both sides of that moment, so its own first time is not the first one that counts.
+     */
+    private const FIRST_AFTER = 'stt-refusals:first-after:';
 
     public function __construct(private readonly SettingsRepository $settings) {}
 
@@ -70,10 +82,10 @@ final class SttRefusals
      */
     public function noteGrant(Device $device): void
     {
-        Cache::put(self::GRANTED.$device->id, true, now()->addHours(self::GRANT_HOURS));
+        Cache::put(self::GRANTED.$device->id, true, now()->addSeconds(self::GRANT_SECONDS));
     }
 
-    /** Whether [$device] was given an AssemblyAI streaming token in the last GRANT_HOURS. */
+    /** Whether [$device] was given an AssemblyAI streaming token in the last GRANT_SECONDS. */
     public function hadGrant(Device $device): bool
     {
         return Cache::has(self::GRANTED.$device->id);
@@ -92,7 +104,14 @@ final class SttRefusals
             ['day', 'kind', 'source', 'reporter'],
             ['total' => DB::raw('stt_refusals.total + 1'), 'last_at' => $now, 'updated_at' => $now],
         );
-        if ($userId !== null && in_array($kind, self::ALERT_KINDS, true)) {
+        if (! in_array($kind, self::ALERT_KINDS, true)) {
+            return;
+        }
+        $cleared = $this->cleared();
+        if ($cleared !== null) {
+            Cache::add(self::FIRST_AFTER.$cleared['at']->getTimestamp(), $now->toIso8601String(), $now->copy()->addDays(3));
+        }
+        if ($userId !== null) {
             $this->noteReporter($userId, $now);
         }
     }
@@ -101,10 +120,10 @@ final class SttRefusals
      * The open alert, or null: a no-credit or bad-key refusal in the last 24 hours that came after the admin last said
      * it was fixed. Only those refusals' rows say which kinds are open and whether the server's own request was refused
      * (`server`, the kinds it saw itself); `count` and `kinds` count each such row's refusals since `since` (the start of
-     * the earliest day shown, or the moment it was cleared), `last_at` is the newest, `accounts` the ids of the accounts
-     * that reported one since `since`, the latest first.
+     * the earliest day shown, or the moment it was cleared), `first_at` is the first of those refusals and `last_at` the
+     * newest, `accounts` the ids of the accounts that reported one since `since`, the latest first.
      *
-     * @return array{count: int, kinds: array<string, int>, since: Carbon, last_at: Carbon, server: list<string>, accounts: list<int>}|null
+     * @return array{count: int, kinds: array<string, int>, since: Carbon, first_at: Carbon, last_at: Carbon, server: list<string>, accounts: list<int>}|null
      */
     public function alert(): ?array
     {
@@ -122,11 +141,14 @@ final class SttRefusals
         if ($cleared !== null && $cleared['at']->greaterThan($since)) {
             $since = $cleared['at'];
         }
+        $firstAfter = $cleared !== null ? Cache::get(self::FIRST_AFTER.$cleared['at']->getTimestamp()) : null;
         $kinds = [];
         $server = [];
+        $first = null;
         foreach ($recent as $row) {
             // Refusals before it was cleared do not count; the rest of the day's do.
-            $after = $row->total - ($cleared['base'][self::key($row)] ?? 0);
+            $before = $cleared['base'][self::key($row)] ?? 0;
+            $after = $row->total - $before;
             if ($after <= 0) {
                 continue;
             }
@@ -134,14 +156,21 @@ final class SttRefusals
             if ($row->reporter === self::REPORTER_SERVER) {
                 $server[] = $row->kind;
             }
+            // When the row's counted refusals began: its own first, or the first after it was cleared.
+            $began = match (true) {
+                $before === 0 => $row->created_at,
+                $after === 1 => $row->last_at,
+                default => is_string($firstAfter) ? Carbon::parse($firstAfter) : $cleared['at'],
+            };
+            $first = $first === null || $began->lessThan($first) ? Carbon::instance($began) : $first;
         }
-        if ($kinds === []) {
+        if ($kinds === [] || $first === null) {
             return null;
         }
         /** @var Carbon $last */
         $last = $recent->max('last_at');
 
-        return ['count' => array_sum($kinds), 'kinds' => $kinds, 'since' => $since, 'last_at' => $last,
+        return ['count' => array_sum($kinds), 'kinds' => $kinds, 'since' => $since, 'first_at' => $first, 'last_at' => $last,
             'server' => array_values(array_unique($server)), 'accounts' => $this->accounts($since)];
     }
 
@@ -175,17 +204,22 @@ final class SttRefusals
 
     /**
      * The alert an email should go out for now, or null: none yet today (in the console's time zone), and a refusal
-     * came after the last one.
+     * came after the last one. Today's email is known by its cache key and by when it went out (kept in the settings),
+     * so a deploy that empties the cache does not send a second one the same day.
      *
-     * @return array{count: int, kinds: array<string, int>, since: Carbon, last_at: Carbon, server: list<string>, accounts: list<int>}|null
+     * @return array{count: int, kinds: array<string, int>, since: Carbon, first_at: Carbon, last_at: Carbon, server: list<string>, accounts: list<int>}|null
      */
     public function mailDue(): ?array
     {
         if (Cache::has($this->mailDayKey())) {
             return null;
         }
-        $alert = $this->alert();
         $mailed = $this->mailedAt();
+        $zone = $this->settings->displayTimezone();
+        if ($mailed !== null && $mailed->copy()->setTimezone($zone)->isSameDay(now($zone))) {
+            return null;
+        }
+        $alert = $this->alert();
         if ($alert === null || ($mailed !== null && ! $alert['last_at']->greaterThan($mailed))) {
             return null;
         }
@@ -194,16 +228,41 @@ final class SttRefusals
     }
 
     /**
-     * [$at] as the admin console shows times: in its time zone and 12-hour format (Settings › Time zone), the zone named by
-     * its abbreviation or else its name, never an offset such as +00:00.
+     * [$at] as the admin console shows times: in its time zone and 12-hour format (Settings › Time zone), the year only
+     * when it is not this year, the zone named by its abbreviation or else its name, never an offset such as +00:00.
+     * [$date] and [$zone] false leave those out.
      */
-    public function shown(Carbon $at): string
+    public function shown(Carbon $at, bool $date = true, bool $zone = true): string
     {
+        $local = $at->copy()->setTimezone($this->settings->displayTimezone());
+        $format = ($date ? 'M j'.($local->year === now($local->getTimezone())->year ? '' : ', Y').', ' : '').'g:i A';
+
+        return $local->format($format).($zone ? ' '.$this->zoneName($local) : '');
+    }
+
+    /**
+     * When [$count] refusals were, as the banner and the email say it after "refused": " at …" for one, else ", the first
+     * at … and the last at …", the last one's date left out on the first one's day and the zone said once.
+     */
+    public function when(Carbon $first, Carbon $last, int $count): string
+    {
+        if ($count === 1) {
+            return ' at '.$this->shown($last);
+        }
         $zone = $this->settings->displayTimezone();
-        $local = $at->copy()->setTimezone($zone);
+        $from = $first->copy()->setTimezone($zone);
+        $to = $last->copy()->setTimezone($zone);
+
+        return ', the first at '.$this->shown($first, zone: $this->zoneName($from) !== $this->zoneName($to))
+            .' and the last at '.$this->shown($last, date: ! $from->isSameDay($to));
+    }
+
+    /** The zone of [$local] by its abbreviation (PKT), or else its name (Asia/Dubai), never an offset. */
+    private function zoneName(Carbon $local): string
+    {
         $abbreviation = $local->format('T');
 
-        return $local->format('M j, Y, g:i A').' '.(preg_match('/^[A-Za-z]+$/', $abbreviation) === 1 ? $abbreviation : $zone);
+        return preg_match('/^[A-Za-z]+$/', $abbreviation) === 1 ? $abbreviation : $local->getTimezone()->getName();
     }
 
     /** Notes that [$userId] reported a refusal at [$now]; one change at a time, so reports at once all stay. */
