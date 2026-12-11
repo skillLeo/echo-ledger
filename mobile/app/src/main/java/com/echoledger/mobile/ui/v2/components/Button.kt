@@ -165,9 +165,19 @@ fun EchoIconButton(
     }
 }
 
-/** A labelled action with its icon above (an action bar under a recording). The label is the name. */
+/**
+ * A labelled action with its icon above (an action bar under a recording). The label is the name, or [description] when
+ * the word on it is short for something longer (Copy: "Copy text without timestamps"), read alone.
+ */
 @Composable
-fun EchoActionItem(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier, danger: Boolean = false) {
+fun EchoActionItem(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    danger: Boolean = false,
+    description: String? = null
+) {
     val color = if (danger) EchoV2.colors.danger else EchoV2.colors.textPrimary
     Surface(
         onClick = onClick,
@@ -177,7 +187,9 @@ fun EchoActionItem(icon: ImageVector, label: String, onClick: () -> Unit, modifi
         contentColor = color
     ) {
         Column(
-            Modifier.padding(PaddingValues(horizontal = EchoTokens.Space.s8, vertical = EchoTokens.Space.s8)),
+            Modifier
+                .then(if (description != null) Modifier.clearAndSetSemantics { contentDescription = description } else Modifier)
+                .padding(PaddingValues(horizontal = EchoTokens.Space.s8, vertical = EchoTokens.Space.s8)),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4)
         ) {

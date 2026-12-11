@@ -26,7 +26,7 @@ const EMPTY: AfterCallState = { ask: null, hint: false, held: [], done: null, gr
  *   Transcribe as the one filled button; an 8 s line, then "Close to keep audio only". The ×, Esc, a sideways drag or 8 s
  *   with no choice save the audio only. The first card ever adds where to change it. The name opens the recording to
  *   rename it or pick a project.
- * - one confirmation with Undo for 5 s: "Transcribing…", "Saved as audio · Transcribe", "Deleted"; the core applies the
+ * - one confirmation with Undo for 8 s: "Transcribing…", "Saved as audio · Transcribe", "Deleted"; the core applies the
  *   choice only then, so Undo brings the card back with nothing lost. Once, "Always do this?" [Yes].
  * - back-to-back calls: "3 calls saved as audio · Review", each call with what happens to it and its Undo.
  * A solid surface with radius 16 in the app's font, light and dark; it slides in over 200 ms, the line is its only
@@ -205,7 +205,7 @@ function DoneRow({ done, busy, onUndo, onTranscribe, testId, named = false }: { 
   );
 }
 
-/** One confirmation with Undo for 5 s; once, "Always do this? Transcribe every call" [Yes] under it. */
+/** One confirmation with Undo for 8 s; once, "Always do this? Transcribe every call" [Yes] under it. */
 function CallDoneLine({ done, busy, error, onUndo, onTranscribe, onAlways, onRuleOffer }: {
   done: CallDone;
   busy: boolean;

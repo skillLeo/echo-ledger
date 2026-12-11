@@ -10,15 +10,18 @@ import androidx.compose.material3.Snackbar
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -75,6 +78,12 @@ class EchoToastData internal constructor(
 class EchoToastState(val clock: () -> Long = System::currentTimeMillis) {
     var current by mutableStateOf<EchoToastData?>(null)
         private set
+
+    /**
+     * How far above the host's bottom toasts sit, in pixels: the height of a page's own row along the bottom (the
+     * recording page's player, [Modifier.liftsToasts]), so a toast never covers it; 0 without one.
+     */
+    var lift by mutableIntStateOf(0)
 
     // One toast at a time; a toast with a deadline is first in line.
     private val lock = Any()
@@ -188,7 +197,11 @@ fun EchoToastHost(state: EchoToastState, modifier: Modifier = Modifier) {
         delay(time)
         data.dismiss()
     }
-    Box(modifier.fillMaxWidth().padding(EchoTokens.Layout.pagePaddingMobile), contentAlignment = Alignment.BottomCenter) {
+    val lift = with(LocalDensity.current) { state.lift.toDp() }
+    Box(
+        modifier.fillMaxWidth().padding(bottom = lift).padding(EchoTokens.Layout.pagePaddingMobile),
+        contentAlignment = Alignment.BottomCenter
+    ) {
         // Its own swipe state per toast: the next one starts in place.
         key(data) {
             SwipeAway(onGone = data::dismiss) { EchoToast(data.message, data.actionLabel, onAction = data::performAction) }
@@ -229,3 +242,14 @@ fun EchoToast(message: String, actionLabel: String?, onAction: () -> Unit, modif
 
 /** From this font scale on (the largest text sizes) a toast's action goes under its message. */
 private const val LARGE_TEXT = 1.5f
+
+/**
+ * A row along a page's bottom (the recording page's player): its height lifts [toasts] above it while it is on screen,
+ * and they come back down when it goes. Without [toasts] (a page drawn on its own) it does nothing.
+ */
+@Composable
+fun Modifier.liftsToasts(toasts: EchoToastState?): Modifier {
+    if (toasts == null) return this
+    DisposableEffect(toasts) { onDispose { toasts.lift = 0 } }
+    return onSizeChanged { toasts.lift = it.height }
+}

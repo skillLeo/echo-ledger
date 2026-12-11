@@ -886,9 +886,30 @@ button.el-step__head { cursor: pointer; }
 }
 .el-pill__summary:hover { background: var(--el-role-bg-subtle); }
 .el-pill__sep { color: var(--el-role-text-secondary); }
-.el-pill__name { max-inline-size: calc(var(--el-space-64) * 2); overflow: hidden; text-overflow: ellipsis; }
-.el-pill__name--error { color: var(--el-role-danger-default); }
-.el-pill__controls { display: inline-flex; align-items: center; gap: var(--el-space-2); padding-inline-start: var(--el-space-4); border-inline-start: var(--el-border-hairline) solid var(--el-role-border-default); }
+.el-pill__name { max-inline-size: calc(var(--el-space-64) * 2); min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; }
+/* Never wider than its window: with the controls open, a long name or a problem line with Retry gives way (an
+   ellipsis) before the controls do. */
+.el-pill-stack > .el-pill { max-inline-size: 100%; }
+.el-pill__summary { min-inline-size: 0; }
+.el-pill__time { flex: none; }
+/* A problem in place of the name: one calm line in amber (the recording goes on), and Retry beside a failed control. */
+.el-pill__name--problem { color: var(--el-role-warning-default); }
+.el-pill__retry { flex: none; border: 0; padding: 0; padding-inline-end: var(--el-space-4); background: transparent; color: var(--el-role-accent-text); font: inherit; cursor: pointer; white-space: nowrap; }
+.el-pill__retry:hover { text-decoration: underline; }
+.el-pill__retry:focus-visible { outline: var(--el-focus-width) solid var(--el-role-accent-focus); outline-offset: var(--el-space-2); border-radius: var(--el-radius-sm); }
+.el-pill__retry > span { color: var(--el-role-text-secondary); }
+/* "✓ Voice note saved": said alone for a moment (no dot, no time), its tick in the success colour. */
+.el-pill__notice { display: inline-flex; align-items: center; gap: var(--el-space-4); }
+.el-pill__notice > svg { flex: none; inline-size: var(--el-space-12); block-size: var(--el-space-12); color: var(--el-role-success-default); }
+/* "Recording stopped · saved 0:12": the pill's one line for a few seconds, whole. */
+.el-pill__line { padding-inline: var(--el-space-8); white-space: nowrap; }
+/* The pill's dot: red while it records (a gentle pulse), amber with "Paused"; the time in the app's font, even figures. */
+.el-pill__dot { inline-size: var(--el-space-8); block-size: var(--el-space-8); border-radius: var(--el-radius-full); background: var(--el-role-record-default); flex: none; animation: el-pulse var(--el-component-recording-dot-pulse) ease-in-out infinite; }
+.el-pill__dot--paused { background: var(--el-role-warning-default); animation: none; }
+.el-pill__paused { color: var(--el-role-warning-default); }
+.el-pill__time { font-variant-numeric: tabular-nums; direction: ltr; unicode-bidi: isolate; }
+@media (prefers-reduced-motion: reduce) { .el-pill__dot { animation: none; } }
+.el-pill__controls { flex: none; display: inline-flex; align-items: center; gap: var(--el-space-2); padding-inline-start: var(--el-space-4); border-inline-start: var(--el-border-hairline) solid var(--el-role-border-default); animation: el-pill-open var(--el-motion-fast) var(--el-motion-ease-out) both; }
 .el-pill__controls .el-button[aria-pressed="true"] { background: var(--el-role-accent-soft); color: var(--el-role-accent-text); }
 .el-pill__ask { padding-inline: var(--el-space-8); }
 /* The call choice: the card, a confirmation or the grouped card, next to the pill. A solid surface, radius 16, the
@@ -953,7 +974,16 @@ button.el-step__head { cursor: pointer; }
 /* The pill's menu (Transcribe this call, Save audio only, Stop and delete) and the start banner, under the pill. */
 .el-pill-stack { display: flex; flex-direction: column; align-items: center; gap: var(--el-space-4); max-inline-size: 100%; min-inline-size: 0; flex-shrink: 0; }
 .el-pill-stack > * { flex-shrink: 0; }
+/* Towards the middle of the screen: the menu over a pill low on the screen; the controls grow away from a near edge. */
+.el-pill-stack--up { flex-direction: column-reverse; }
+.el-pill-stack--left { align-items: flex-start; }
+.el-pill-stack--right { align-items: flex-end; }
+:root[dir="rtl"] .el-pill-stack--left { align-items: flex-end; }
+:root[dir="rtl"] .el-pill-stack--right { align-items: flex-start; }
+@keyframes el-pill-open { from { opacity: 0; transform: scale(0.96); } }
+@keyframes el-pill-close { to { opacity: 0; transform: scale(0.96); } }
 .el-pill-menu {
+  animation: el-pill-open var(--el-motion-fast) var(--el-motion-ease-out) both;
   display: flex; flex-direction: column; gap: var(--el-space-2); min-inline-size: calc(var(--el-space-64) * 3);
   padding: var(--el-space-4);
   background: var(--el-role-bg-overlay);
@@ -972,6 +1002,26 @@ button.el-step__head { cursor: pointer; }
 .el-pill-menu__item[aria-checked="true"] { color: var(--el-role-accent-text); font-weight: var(--el-text-body-strong-weight); }
 .el-pill-menu__item--danger { color: var(--el-role-danger-default); }
 .el-pill-menu__mark { display: inline-flex; inline-size: var(--el-space-16); }
+.el-pill-menu--closing { animation: el-pill-close var(--el-motion-fast) var(--el-motion-ease-out) both; pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .el-pill__controls, .el-pill-menu { animation: none; } }
+.el-pill-menu__sep { display: block; block-size: var(--el-border-hairline); margin-block: var(--el-space-2); background: var(--el-role-border-default); }
+.el-pill-menu__key { margin-inline-start: auto; padding-inline-start: var(--el-space-8); color: var(--el-role-text-secondary); font: inherit; }
+.el-pill-menu__more { margin-inline-start: auto; color: var(--el-role-text-secondary); }
+.el-pill-menu__sub { display: flex; flex-direction: column; gap: var(--el-space-2); }
+.el-pill-menu__back { color: var(--el-role-text-secondary); }
+/* Hide from screen shares' heading: the way back to More's list, in the secondary colour. */
+.el-pill-menu__heading { color: var(--el-role-text-secondary); }
+.el-pill-menu__note { display: block; padding: 0 var(--el-space-8) var(--el-space-4); color: var(--el-role-text-secondary); font-size: var(--el-text-caption-size); line-height: var(--el-text-caption-line); }
+/* The call's choice: ◉ / ○, which one will happen, never by colour alone. */
+.el-pill-menu__radio {
+  display: inline-grid; place-items: center; box-sizing: border-box;
+  inline-size: var(--el-space-12); block-size: var(--el-space-12);
+  border: var(--el-border-strong) solid currentColor; border-radius: var(--el-radius-full);
+}
+.el-pill-menu__radio--on::after { content: ""; inline-size: 50%; block-size: 50%; border-radius: var(--el-radius-full); background: currentColor; }
+/* The pill's own tooltip (its window never takes focus, so a title may never show): the app's tooltip look. */
+.el-pill-tip { position: fixed; }
+:root[dir="rtl"] .el-pill-menu__back, :root[dir="rtl"] .el-pill-menu__more { transform: scaleX(-1); }
 /* A waiting recording put back after a Delete that was still waiting when EchoLedger closed: its own line. */
 .el-queue-restored { display: block; color: var(--el-role-warning-default); }
 

@@ -639,6 +639,17 @@ mod tests {
     }
 
     #[test]
+    fn the_pill_offers_the_menus_times_through_a_command_it_may_call() {
+        let commands = include_str!("commands.rs");
+        let body = &commands[commands.find("pub fn pill_hide_from_shares(").expect("the pill's own command")..];
+        let body = &body[..body.find("\n}\n").unwrap()];
+        assert!(body.contains("crate::privacy::hide_main(&app, choice)"), "for one of the menus' times");
+        assert!(body.contains("crate::privacy::show_main_in_shares(&app, None)"), "and Stop hiding");
+        assert!(body.contains("crate::overlay::PILL"), "the pill may call it");
+        assert!(include_str!("lib.rs").contains("commands::pill_hide_from_shares,"), "registered");
+    }
+
+    #[test]
     fn a_native_items_id_carries_its_action_and_only_ours_are_answered() {
         assert_eq!(item_id(&Pick::of("file.newRecording")).as_deref(), Some("action:file.newRecording"));
         assert_eq!(picked_action("action:file.newRecording"), Some("file.newRecording"));
