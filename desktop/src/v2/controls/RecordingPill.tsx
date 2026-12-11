@@ -28,8 +28,10 @@ export type PillModel = {
   language: string;
   /** Screen moments: null while they are off for this recording. */
   screens: { on: boolean; count: number } | null;
-  /** A failed action's sentence, shown in place of the name for a moment. */
-  error?: string | null;
+  /** A problem, as one calm line in place of the name and never the system's own words: a control that failed
+   * ("Couldn't pause", Retry beside it), or what the recording is missing right now, which the app deals with on its
+   * own (a lost device it keeps reopening, the other side not heard). */
+  problem?: { text: string; retry: boolean } | null;
   /** A word from the core in place of the name for a moment ("Voice note saved"). */
   notice?: string | null;
   /** A call (the menu offers Transcribe this call and Save audio only); false for a voice note. */
@@ -62,6 +64,8 @@ export type PillActions = {
   onChoice: (choice: CallChoice) => void;
   /** Hide from screen shares ›: one of the menus' times; null: Stop hiding. */
   onHideFromShares?: (choice: HideFor | null) => void;
+  /** Retry, beside a failed control's line: that control again. */
+  onRetry?: () => void;
   /** The warning row's actions. */
   onOpenSettings?: () => void;
   onRetrySystem?: () => void;
@@ -385,8 +389,8 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
           {captured ? `Screen kept. ${captured.count} ${captured.count === 1 ? "screen" : "screens"} in this recording.` : model.notice ?? ""}
         </span>
         <button type="button" className="el-pill__summary" data-drag aria-expanded={open} aria-controls="el-pill-controls"
-          aria-label={model.saving ? "Saving…" : `${status}, ${model.name}. ${clickSays}`} onClick={press}>
-          {model.notice && !model.error && !model.saving ? (
+          aria-label={model.saving ? "Saving…" : `${status}, ${model.problem?.text ?? model.name}. ${clickSays}`} onClick={press}>
+          {model.notice && !model.problem && !model.saving ? (
             // Said alone, for a moment: the time and the dot come back with the recording's name.
             <span className="el-pill__name el-pill__notice" dir="auto" data-testid="pill-notice"><Icons.CheckIcon aria-hidden="true" />{model.notice}</span>
           ) : (
@@ -394,10 +398,14 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
               <span className={`el-pill__dot${model.paused ? " el-pill__dot--paused" : ""}`} aria-hidden="true" />
               {model.paused && <span className="el-pill__paused">Paused</span>}
               <span className="el-pill__time">{model.elapsed}</span>
-              <span className={`el-pill__name${model.error ? " el-pill__name--error" : ""}`} dir="auto">{model.saving ? "Saving…" : model.error ?? model.name}</span>
+              <span className={`el-pill__name${model.problem && !model.saving ? " el-pill__name--problem" : ""}`} dir="auto">{model.saving ? "Saving…" : model.problem?.text ?? model.name}</span>
             </>
           )}
         </button>
+        {model.problem?.retry && !model.saving && (
+          // Beside the line, never inside the pill's own button: "Couldn't pause · Retry".
+          <button type="button" className="el-pill__retry" onClick={actions.onRetry}><span aria-hidden="true">· </span>Retry</button>
+        )}
         {open && !model.saving && (
           <div className="el-pill__controls" id="el-pill-controls">
             <Button size="sm" variant="quiet" icon={model.paused ? PlayIcon : PauseIcon} aria-label={model.paused ? "Resume recording" : "Pause recording"}

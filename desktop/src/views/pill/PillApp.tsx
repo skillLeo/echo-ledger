@@ -83,6 +83,15 @@ export function screensChipText(screens: ScreensPill): string {
 
 type Action = "pause" | "stop" | "cancel" | "choice" | "captions" | "hide" | "mark" | "language" | "screens" | "shares";
 
+/** A control that failed, as the new look says it: one calm line with Retry, never the core's own words. */
+const FAILED: Record<Action, string> = {
+  pause: "Couldn't pause", stop: "Couldn't stop", cancel: "Couldn't delete", choice: "Couldn't keep your choice",
+  captions: "Captions didn't change", hide: "Couldn't hide the pill", mark: "Couldn't bookmark", language: "Couldn't change the language",
+  screens: "Couldn't capture the screen", shares: "Couldn't hide from screen shares",
+};
+/** How long a failed control's line stays when Retry isn't pressed. */
+const FAILED_MS = 8000;
+
 /**
  * Loom-style recording controls in the 352 x 148 `pill` window: REC + timer, source, Me/Client levels, Pause/Resume,
  * Stop ("After each call" decides what follows), Mark, the language chip, Captions on/off and Hide. A press on REC and
@@ -114,6 +123,8 @@ export default function PillApp() {
   /** The new look's menu is open (the pill owns it). */
   const [menuV2, setMenuV2] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** The new look's failed control: its line, and Retry. */
+  const [failed, setFailed] = useState<{ line: string; again: () => void } | null>(null);
   const [mark, setMark] = useState<MarkPayload | null>(null);
   const [markAt, setMarkAt] = useState(0);
   const [tags, setTags] = useState<string[]>([]);
@@ -303,6 +314,11 @@ export default function PillApp() {
   }, [notice]);
 
   useEffect(() => {
+    if (!failed) return;
+    const timer = window.setTimeout(() => setFailed(null), FAILED_MS);
+    return () => window.clearTimeout(timer);
+  }, [failed]);
+  useEffect(() => {
     if (!error) return;
     const timer = window.setTimeout(() => setError(null), ERROR_MS);
     return () => window.clearTimeout(timer);
@@ -397,14 +413,17 @@ export default function PillApp() {
   const warningWithOpen = (menu || banner) && !!missing;
   useHitRegions([shown, menu, tray, warningWithOpen, concealed]);
 
-  /** Runs one command at a time; on failure shows the message and resyncs with the core. */
-  const run = async (action: Action, command: () => Promise<unknown>) => {
+  /** Runs one command at a time; on failure shows the message (the new look: its own line, and Retry runs `again`, else
+   * the command once more) and resyncs with the core. */
+  const run = async (action: Action, command: () => Promise<unknown>, line = FAILED[action], again?: () => void) => {
     if (busy.current) return;
     busy.current = action;
+    setFailed(null);
     try {
       await command();
     } catch (e) {
       setError(errorMessage(e));
+      setFailed({ line, again: again ?? (() => void run(action, command, line)) });
     } finally {
       busy.current = null;
       closing.current = false;
@@ -422,7 +441,7 @@ export default function PillApp() {
     if (!rec || busy.current) return;
     const paused = rec.paused;
     patch({ paused: !paused });
-    void run("pause", paused ? api.resumeRecording : api.pauseRecording);
+    void run("pause", paused ? api.resumeRecording : api.pauseRecording, paused ? "Couldn't resume" : "Couldn't pause");
   };
 
   /** The new look says "Saving…" while Stop and save keeps the recording; classic's pill goes at once. */
@@ -432,7 +451,7 @@ export default function PillApp() {
     closing.current = true;
     if (ui.flags["ui_v2.recording_controls"]) setSaving(true);
     else setVisible(false);
-    void run("stop", api.stopRecording).finally(() => setSaving(false));
+    void run("stop", api.stopRecording, FAILED.stop, stop).finally(() => setSaving(false));
   };
 
   /** The menu's choice (and the banner's Don't record): Stop and delete ends the recording now, with Undo after it;
@@ -570,13 +589,16 @@ export default function PillApp() {
             onPrepare={prepare}
             anchor={opensTo}
             model={{
-              elapsed, name: pillLabel(live), shortcuts: keys, saving, paused, captions: live.captions, language: languageChip(live.language, "en"), error, notice,
+              elapsed, name: pillLabel(live), shortcuts: keys, saving, paused, captions: live.captions, language: languageChip(live.language, "en"), notice,
+              // One calm line: a failed control first (Retry), then what the recording is missing right now.
+              problem: failed ? { text: failed.line, retry: true } : deviceNote?.warning ? { text: deviceNote.text, retry: false }
+                : farSide && running ? { text: "Not hearing the other side", retry: false } : null,
               screens: live.screens ? { on: live.screens.on, count: live.screens.count } : null,
               call: live.mode === "call", choice: live.callChoice ?? null, defaultChoice: live.defaultChoice ?? null, banner, shareHide,
               warning: missing ? { text: missing, sentence: notRecorded?.sentence ?? live.missing?.[0]?.sentence ?? missing, notRecorded: !!notRecorded } : null,
             }}
             actions={{
-              onCaptions: toggleCaptions, onPause: togglePause, onStop: stop, onScreens: toggleScreens,
+              onCaptions: toggleCaptions, onPause: togglePause, onStop: stop, onScreens: toggleScreens, onRetry: () => failed?.again(),
               onCapture: () => void run("screens", captureNowV2), onLanguage: cycleLanguage, onChoice: choose,
               onHideFromShares: (choice) => void run("shares", () => api.pillHideFromShares(choice)),
               onOpenSettings: () => void api.openPrivacySettings("system_audio").catch(() => undefined),

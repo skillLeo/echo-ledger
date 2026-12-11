@@ -885,7 +885,12 @@ button.el-step__head { cursor: pointer; }
 .el-pill__summary:hover { background: var(--el-role-bg-subtle); }
 .el-pill__sep { color: var(--el-role-text-secondary); }
 .el-pill__name { max-inline-size: calc(var(--el-space-64) * 2); overflow: hidden; text-overflow: ellipsis; }
-.el-pill__name--error { color: var(--el-role-danger-default); }
+/* A problem in place of the name: one calm line in amber (the recording goes on), and Retry beside a failed control. */
+.el-pill__name--problem { color: var(--el-role-warning-default); }
+.el-pill__retry { flex: none; border: 0; padding: 0 var(--el-space-4) 0 0; background: transparent; color: var(--el-role-accent-text); font: inherit; cursor: pointer; white-space: nowrap; }
+.el-pill__retry:hover { text-decoration: underline; }
+.el-pill__retry:focus-visible { outline: var(--el-focus-width) solid var(--el-role-accent-focus); outline-offset: var(--el-space-2); border-radius: var(--el-radius-sm); }
+.el-pill__retry > span { color: var(--el-role-text-secondary); }
 /* "✓ Voice note saved": said alone for a moment (no dot, no time), its tick in the success colour. */
 .el-pill__notice { display: inline-flex; align-items: center; gap: var(--el-space-4); }
 .el-pill__notice > svg { flex: none; inline-size: var(--el-space-12); block-size: var(--el-space-12); color: var(--el-role-success-default); }

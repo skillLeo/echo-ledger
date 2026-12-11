@@ -177,11 +177,14 @@ describe("the recording pill", () => {
     expect((a.onChoice as ReturnType<typeof vi.fn>).mock.calls).toEqual([["delete"]]);
   });
 
-  it("paused says so; without screens there is no automatic slide capture; an error replaces the name", () => {
-    render(<RecordingPill model={{ ...MODEL, paused: true, screens: null, error: "The microphone is busy" }} actions={actions()} defaultOpen />);
-    expect(screen.getByRole("button", { name: /^Paused 02:14/ })).toHaveTextContent("The microphone is busy");
+  it("paused says so; without screens there is no automatic slide capture; a problem replaces the name, with Retry", () => {
+    const a = { ...actions(), onRetry: vi.fn() };
+    render(<RecordingPill model={{ ...MODEL, paused: true, screens: null, problem: { text: "Couldn't resume", retry: true } }} actions={a} defaultOpen />);
+    expect(screen.getByRole("button", { name: /^Paused 02:14/ })).toHaveTextContent("Couldn't resume");
     expect(screen.getByRole("button", { name: "Resume recording" })).toBeInTheDocument();
     expect(screen.queryByRole("menuitemcheckbox", { name: "Capture slides automatically" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(a.onRetry).toHaveBeenCalledTimes(1);
   });
 });
 

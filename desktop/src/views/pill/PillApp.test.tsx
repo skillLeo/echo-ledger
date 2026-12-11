@@ -1143,7 +1143,54 @@ describe("one layout for every recording (the new look)", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: "Hide from screen shares" }));
     fireEvent.click(screen.getByRole("menuitemradio", { name: "Until I quit" }));
     await flushAsync();
-    expect(screen.getByTestId("recording-pill-v2")).toHaveTextContent("Could not hide the window.");
+    expect(screen.getByTestId("recording-pill-v2")).toHaveTextContent("Couldn't hide from screen shares");
+    expect(screen.getByTestId("recording-pill-v2")).not.toHaveTextContent("Could not hide the window.");
+  });
+
+  it("a failed control is one calm line on the pill with Retry, never the core's own words", async () => {
+    fail("pause_recording", "Os { code: 5, kind: PermissionDenied }");
+    await renderPill(makeRecordingState({ sourceApp: "whatsapp" }));
+    await emitEvent("pill:visibility", true);
+    await flushAsync();
+    fireEvent.click(await screen.findByRole("button", { name: /Show the controls$/ }));
+    await flushAsync();
+    fireEvent.click(screen.getByRole("button", { name: "Pause recording" }));
+    await flushAsync();
+    const pill = screen.getByTestId("recording-pill-v2");
+    expect(pill).toHaveTextContent("Couldn't pause");
+    expect(pill).not.toHaveTextContent("PermissionDenied");
+    respond("pause_recording", undefined);
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await flushAsync();
+    expect(callsOf("pause_recording")).toHaveLength(2);
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    expect(pill).not.toHaveTextContent("Couldn't pause");
+  });
+
+  it("a lost device is said on the pill in the core's calm words, with no button (it is reopened on its own)", async () => {
+    await renderPill(makeRecordingState({ sourceApp: "whatsapp", deviceNote: { text: "No microphone: recording the other side only.", warning: true } }));
+    await emitEvent("pill:visibility", true);
+    await flushAsync();
+    const summary = await screen.findByRole("button", { name: /Show the controls$/ });
+    expect(summary).toHaveTextContent("No microphone: recording the other side only.");
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    await emitEvent("recording:state", makeRecordingState({ sourceApp: "whatsapp", deviceNote: null }));
+    await flushAsync();
+    expect(summary).not.toHaveTextContent("No microphone");
+    expect(summary).toHaveTextContent("WhatsApp");
+  });
+
+  it("not hearing the other side is one calm line on the pill until it is heard again", async () => {
+    await renderPill(makeRecordingState({ sourceApp: "whatsapp" }));
+    await emitEvent("pill:visibility", true);
+    await flushAsync();
+    await emitEvent("capture:far_side", { silent: true, seconds: 30 });
+    await flushAsync();
+    const summary = await screen.findByRole("button", { name: /Show the controls$/ });
+    expect(summary).toHaveTextContent("Not hearing the other side");
+    await emitEvent("capture:far_side", { silent: false, seconds: 0 });
+    await flushAsync();
+    expect(summary).not.toHaveTextContent("Not hearing the other side");
   });
 
   it("the one-line start banner fits the closed pill window: it never asks for the open size", async () => {

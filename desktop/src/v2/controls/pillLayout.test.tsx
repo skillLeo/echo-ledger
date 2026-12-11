@@ -125,6 +125,24 @@ describe("one layout for every recording", () => {
     expect(dots(screen.getByRole("menu")), "the person's choice").toEqual([["true", true, true], ["false", false, true]]);
   });
 
+  it("a problem is one calm line in place of the name, and Retry sits beside it while the pill is closed too", () => {
+    const a = { ...actions(), onRetry: vi.fn() };
+    render(<RecordingPill model={{ ...CALL, problem: { text: "Couldn't pause", retry: true } }} actions={a} />);
+    const summary = screen.getByRole("button", { name: /Show the controls$/ });
+    expect(summary).toHaveTextContent("1:40Couldn't pause");
+    expect(summary).not.toHaveTextContent("Muneeb");
+    expect(summary.querySelector(".el-pill__name")).toHaveClass("el-pill__name--problem");
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(a.onRetry).toHaveBeenCalledTimes(1);
+    expect(summary, "Retry is not a press on the pill").toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("a problem the app deals with on its own is said with no button", () => {
+    render(<RecordingPill model={{ ...CALL, problem: { text: "No microphone: recording the other side only.", retry: false } }} actions={actions()} />);
+    expect(screen.getByRole("button", { name: /Show the controls$/ })).toHaveTextContent("No microphone: recording the other side only.");
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+  });
+
   it("a voice note opens to Pause, Stop and More only", () => {
     render(<RecordingPill model={NOTE} actions={actions()} />);
     open();
