@@ -119,7 +119,7 @@ object SettingsIndex {
             "privacy.share",
             "privacy",
             "screen-share",
-            "Hide EchoLedger's live words from screenshots and screen shares",
+            "Hide EchoLedger's live words in screen shares",
             "screen share sharing recording cast meeting floating windows captions live assist translate black box private"
         ),
         item("storage.space", "storage", "storage", "Space used", "storage disk space full free up delete"),
