@@ -283,7 +283,7 @@ describe("recording pill", () => {
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
   });
 
-  it("closed, the window grows to 124 only for not recorded; a one-row warning that can be dismissed stays at 84", async () => {
+  it("closed, the window grows to 132 only for not recorded; a one-row warning that can be dismissed stays at 84", async () => {
     const noSystemAudio = [{ kind: "system_audio" as const, sentence: "System audio is off for EchoLedger: a recording will have your voice, not the other side of the call." }];
     await renderPill(makeRecordingState({ missing: noSystemAudio }));
     expect(screen.getByTestId("missing-permission")).toHaveTextContent("No system audio: recording your voice only");
@@ -1084,6 +1084,15 @@ describe("one layout for every recording (the new look)", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     delete document.documentElement.dataset.platform;
+  });
+
+  it("gives any warning row the warning's room, so the Urdu pill and the shadows fit (PILL-07)", async () => {
+    const noSystemAudio = [{ kind: "system_audio" as const, sentence: "System audio is off for EchoLedger: a recording will have your voice, not the other side of the call." }];
+    await renderPill(makeRecordingState({ missing: noSystemAudio }));
+    await emitEvent("pill:visibility", true);
+    await flushAsync();
+    expect(screen.getByTestId("missing-permission")).toBeInTheDocument();
+    await waitFor(() => expect(callsOf("pill_expanded").at(-1)).toEqual({ expanded: false, warning: true }));
   });
 
   it("names the person and the app, and every control says its key from Settings", async () => {
