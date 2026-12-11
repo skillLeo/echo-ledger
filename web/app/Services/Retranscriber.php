@@ -55,9 +55,12 @@ final class Retranscriber
      * "Re-transcribe as <language>" (since v1.2, apps and console): the recording's language becomes [$language] and
      * the engine for it runs again. The current transcript stays until the new one is ready; then the new one becomes
      * the transcript (newest is the default) and the old one stays as the other version. Without a finished
-     * transcript (failed or never made) the final one simply runs again in the new language.
+     * transcript (failed or never made) the final one simply runs again in the new language. [$meta] is kept on the run
+     * (since 2.1: `speakers`, the Improve sheet's choice).
+     *
+     * @param  array<string, mixed>  $meta
      */
-    public function startAs(CaptureSession $session, ?string $language, ?User $actor = null): Transcript
+    public function startAs(CaptureSession $session, ?string $language, ?User $actor = null, array $meta = []): Transcript
     {
         $language = LanguageChoice::normalize($language);
         if ($session->recordings()->where('role', 'primary')->first()?->isReady() !== true) {
@@ -72,7 +75,9 @@ final class Retranscriber
             try {
                 $later = app(TranscribeLater::class);
 
-                return $actor !== null ? $later->startFor($actor, (int) $session->workspace_id, $session->id) : $later->start($session->refresh());
+                $run = $actor !== null ? $later->startFor($actor, (int) $session->workspace_id, $session->id) : $later->start($session->refresh());
+
+                return self::withMeta($run, $meta);
             } catch (Throwable $e) {
                 CaptureSession::query()->whereKey($session->id)->update(['language' => $before]);
 
@@ -82,14 +87,28 @@ final class Retranscriber
         $session->update(['language' => $language]);
         $final = $session->finalTranscript;
         if (! $final instanceof Transcript || $final->status !== TranscriptStatus::Completed) {
-            return app(FinalTranscriptCoordinator::class)->start($session->refresh(), $final);
+            return self::withMeta(app(FinalTranscriptCoordinator::class)->start($session->refresh(), $final), $meta);
         }
         $route = app(LanguageRouter::class)->final($language ?? LanguageChoice::normalize($session->client?->language), FinalTranscriptCoordinator::useCaseFor($session), $session);
         // The run's choices are kept before its job starts (a job that runs at once would otherwise lose them; since
         // v1.6 it adds whether the person's own key made it).
-        $alternate = $this->start($session, $route->provider, $language, ['promote_when_done' => true, 'route' => $route->toArray()]);
+        $alternate = $this->start($session, $route->provider, $language, [...$meta, 'promote_when_done' => true, 'route' => $route->toArray()]);
 
         return $alternate->refresh();
+    }
+
+    /**
+     * [$meta] added to a run that has not started yet (one that already started keeps what it had).
+     *
+     * @param  array<string, mixed>  $meta
+     */
+    private static function withMeta(Transcript $run, array $meta): Transcript
+    {
+        if ($meta !== [] && $run->status === TranscriptStatus::Pending && $run->provider_job_id === null) {
+            $run->forceFill(['meta' => [...($run->meta ?? []), ...$meta]])->save();
+        }
+
+        return $run->refresh();
     }
 
     /** Makes the second version the final one (the old final becomes the second version). */
@@ -114,10 +133,10 @@ final class Retranscriber
         });
     }
 
-    /** Removes a second version (and asks the provider to delete its copy). */
+    /** Removes a second version or an earlier version (and asks the provider to delete its copy). */
     public function discard(Transcript $alternate): void
     {
-        if ($alternate->kind !== TranscriptKind::Alternate) {
+        if ($alternate->kind !== TranscriptKind::Alternate && $alternate->kind !== TranscriptKind::Previous) {
             return;
         }
         $provider = $alternate->providerKey();

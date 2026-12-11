@@ -1,0 +1,265 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Enums\TranscriptErrorCode;
+use App\Enums\TranscriptKind;
+use App\Enums\TranscriptStatus;
+use App\Jobs\TranscribeFinalJob;
+use App\Models\CaptureSession;
+use App\Models\Transcript;
+use App\Services\CredentialVault;
+use App\Services\TranscriptStore;
+use App\Stt\Data\NormalizedTranscript;
+use App\Stt\Data\Segment;
+use Illuminate\Log\Events\MessageLogged;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Queue;
+use Tests\Feature\Api\Support\Fixtures;
+use Tests\Feature\Api\Support\InteractsWithDeviceApi;
+
+uses(InteractsWithDeviceApi::class);
+
+/*
+ * Improve a transcript (2.1, RTX-01; docs/API.md "Improve a transcript"): one job per recording, its state and progress
+ * for the apps, the recording's own language unless the person picks one (never English by itself), the transcript it
+ * replaces kept 30 days as a version to switch back to, and no transcript text in the logs.
+ */
+
+beforeEach(function () {
+    [$this->device, $this->token] = $this->enroll(platform: 'android');
+    foreach (['assemblyai', 'elevenlabs'] as $p) {
+        app(CredentialVault::class)->put($p, 'api_key', $p.'_test_key_1234567890');
+    }
+});
+
+const URDU_LINE = 'میں کل invoice بھیج دوں گا';
+
+/** A recording with a finished transcript; [$language] is the recording's own (null = Auto). */
+function improvable(object $test, ?string $language, string $transcriptLanguage = 'ur', int $durationMs = 150_000): CaptureSession
+{
+    $session = $test->makeReadySession($test->device, Fixtures::audio(4000), ['language' => $language, 'status' => 'completed', 'duration_ms' => $durationMs]);
+    $session->transcripts()->create(['kind' => TranscriptKind::Final, 'provider' => 'groq', 'status' => TranscriptStatus::Completed,
+        'language' => $transcriptLanguage, 'text' => 'Me: '.URDU_LINE, 'completed_at' => now()->subHour(),
+        'segments' => [['channel' => 1, 'speaker' => 'Me', 'start_ms' => 0, 'end_ms' => 1000, 'text' => URDU_LINE]]]);
+
+    return $session;
+}
+
+/** The run of the job finishes with [$text]. */
+function finishRun(string $runId, string $text = 'Me: میں کل انوائس بھیج دوں گا', string $language = 'ur'): void
+{
+    $run = Transcript::query()->findOrFail($runId);
+    $run->update(['status' => TranscriptStatus::Processing]);
+    app(TranscriptStore::class)->complete($run, new NormalizedTranscript($text, [new Segment(1, 'Me', 0, 1000, trim(substr($text, 4)))], $language));
+}
+
+it('improves in the recording\'s own language, never English by itself', function () {
+    Queue::fake();
+    $this->asToken($this->token);
+    // An Urdu call whose quick transcript an engine labelled English: the recording's own language (Urdu) is used.
+    $urdu = improvable($this, 'ur', transcriptLanguage: 'en');
+    $job = $this->postJson("/api/sessions/{$urdu->id}/improve", [])->assertStatus(202)->json('job');
+    expect($job['language'])->toBe('ur')
+        ->and($job['status'])->toBe('waiting')
+        ->and($job['progress'])->toBe(0)
+        ->and($job['minutes'])->toBe(3)
+        ->and(Transcript::query()->find($job['transcript_id'])->language)->toBe('ur')
+        ->and($urdu->fresh()->language)->toBe('ur');
+
+    // A recording on Auto stays on Auto, whatever its transcript says.
+    $auto = improvable($this, null, transcriptLanguage: 'en');
+    $job = $this->postJson("/api/sessions/{$auto->id}/improve", [])->assertStatus(202)->json('job');
+    expect($job['language'])->toBeNull()
+        ->and(Transcript::query()->find($job['transcript_id'])->language)->toBeNull()
+        ->and($auto->fresh()->language)->toBeNull();
+});
+
+it('uses the language the person picks, and Auto when they pick it', function () {
+    Queue::fake();
+    $this->asToken($this->token);
+    $session = improvable($this, 'ur');
+    $job = $this->postJson("/api/sessions/{$session->id}/improve", ['language' => 'auto', 'speakers' => 2])->assertStatus(202)->json('job');
+    expect($job['language'])->toBeNull()->and($job['speakers'])->toBe(2)
+        ->and(Transcript::query()->find($job['transcript_id'])->meta['speakers'])->toBe(2);
+
+    $other = improvable($this, null);
+    $job = $this->postJson("/api/sessions/{$other->id}/improve", ['language' => 'en', 'speakers' => 'auto'])->assertStatus(202)->json('job');
+    expect($job['language'])->toBe('en')->and($job['speakers'])->toBeNull();
+    $this->postJson("/api/sessions/{$other->id}/improve", ['speakers' => 7])->assertStatus(422);
+});
+
+it('runs one job per recording: a second tap returns the running job', function () {
+    Queue::fake();
+    $this->asToken($this->token);
+    $session = improvable($this, 'ur');
+
+    $first = $this->postJson("/api/sessions/{$session->id}/improve", [])->assertStatus(202)->json('job');
+    $second = $this->postJson("/api/sessions/{$session->id}/improve", ['language' => 'en'])->assertStatus(200)->json('job');
+    // The older Re-transcribe as answers with the same run too.
+    $legacy = $this->postJson("/api/sessions/{$session->id}/retranscribe", ['language' => 'ur'])->assertStatus(202);
+
+    expect($second['id'])->toBe($first['id'])
+        ->and($second['language'])->toBe('ur')
+        ->and($legacy->json('job.id'))->toBe($first['id'])
+        ->and($legacy->json('transcript.id'))->toBe($first['transcript_id'])
+        ->and($session->transcripts()->where('kind', 'alternate')->count())->toBe(1);
+    Queue::assertPushed(TranscribeFinalJob::class, 1);
+});
+
+it('says waiting, running with a percent, then done, and the better transcript replaces the quick one', function () {
+    Queue::fake();
+    $this->asToken($this->token);
+    $session = improvable($this, 'ur', durationMs: 600_000);
+    $quickId = $session->finalTranscript->id;
+    $job = $this->postJson("/api/sessions/{$session->id}/improve", [])->assertStatus(202)->json('job');
+    expect($this->getJson("/api/sessions/{$session->id}/improve")->assertOk()->json('job.status'))->toBe('waiting');
+
+    // The engine took it: running, and the percent moves with the time it usually takes.
+    Transcript::query()->whereKey($job['transcript_id'])->update(['status' => TranscriptStatus::Processing->value, 'attempt_started_at' => now()->subSeconds(30)]);
+    $running = $this->getJson("/api/sessions/{$session->id}/improve")->assertOk()->json('job');
+    expect($running['status'])->toBe('running')->and($running['progress'])->toBeGreaterThanOrEqual(5)->toBeLessThanOrEqual(95);
+    $this->travel(60)->seconds();
+    $later = $this->getJson("/api/sessions/{$session->id}/improve")->json('job.progress');
+    expect($later)->toBeGreaterThan($running['progress'])->toBeLessThanOrEqual(95);
+    // The current transcript is still the quick one while it runs.
+    expect($session->fresh()->finalTranscript->id)->toBe($quickId);
+
+    finishRun($job['transcript_id']);
+
+    $done = $this->getJson("/api/sessions/{$session->id}")->assertOk()->json('improve');
+    expect($done['status'])->toBe('done')->and($done['progress'])->toBe(100)->and($done['finished_at'])->not->toBeNull()
+        ->and($session->fresh()->finalTranscript->id)->toBe($job['transcript_id']);
+});
+
+it('fails loudly and keeps the current transcript, and Try again starts a new job', function () {
+    Queue::fake();
+    $this->asToken($this->token);
+    $session = improvable($this, 'ur');
+    $quickId = $session->finalTranscript->id;
+    $job = $this->postJson("/api/sessions/{$session->id}/improve", [])->json('job');
+
+    app(TranscriptStore::class)->failWith(Transcript::query()->findOrFail($job['transcript_id']), TranscriptErrorCode::ProviderUnreachable);
+
+    $failed = $this->getJson("/api/sessions/{$session->id}/improve")->assertOk()->json('job');
+    expect($failed['status'])->toBe('failed')->and($failed['error_code'])->toBe('provider_unreachable')
+        ->and($session->fresh()->finalTranscript->id)->toBe($quickId)
+        ->and($session->fresh()->finalTranscript->text)->toBe('Me: '.URDU_LINE);
+
+    $again = $this->postJson("/api/sessions/{$session->id}/improve", [])->assertStatus(202)->json('job');
+    expect($again['id'])->not->toBe($failed['id'])->and($again['status'])->toBe('waiting');
+});
+
+it('says failed when the run is gone or crashed, instead of running for ever', function () {
+    Queue::fake();
+    $this->asToken($this->token);
+    $session = improvable($this, 'ur');
+    $job = $this->postJson("/api/sessions/{$session->id}/improve", [])->json('job');
+
+    (new TranscribeFinalJob($job['transcript_id']))->failed(new RuntimeException('worker lost'));
+
+    expect($this->getJson("/api/sessions/{$session->id}/improve")->json('job'))
+        ->status->toBe('failed')->error_code->toBe('interrupted');
+});
+
+it('keeps the replaced transcript 30 days as a version to switch back to, then removes it', function () {
+    Queue::fake();
+    $this->asToken($this->token);
+    $session = improvable($this, 'ur');
+    $quickId = $session->finalTranscript->id;
+    $job = $this->postJson("/api/sessions/{$session->id}/improve", [])->json('job');
+    finishRun($job['transcript_id']);
+
+    $versions = $this->getJson("/api/sessions/{$session->id}/versions")->assertOk()->json('versions');
+    expect(collect($versions)->pluck('transcript_id')->all())->toBe([$job['transcript_id'], $quickId])
+        ->and($versions[0]['current'])->toBeTrue()->and($versions[0]['kept_until'])->toBeNull()
+        ->and($versions[1]['current'])->toBeFalse()
+        ->and(abs(now()->addDays(30)->diffInMinutes($versions[1]['kept_until'])))->toBeLessThan(2)
+        ->and(Transcript::query()->find($quickId)->kind)->toBe(TranscriptKind::Previous);
+    // Older apps still see it as the other version.
+    expect($this->getJson("/api/sessions/{$session->id}")->json('transcript.alternate_transcript_id'))->toBe($quickId);
+
+    // Switch back: the quick one is the transcript again, the better one is kept as a version.
+    $after = $this->postJson("/api/sessions/{$session->id}/versions/{$quickId}/use")->assertOk()->json('versions');
+    expect($after[0]['transcript_id'])->toBe($quickId)->and($after[0]['current'])->toBeTrue()
+        ->and($after[1]['transcript_id'])->toBe($job['transcript_id'])
+        ->and($session->fresh()->finalTranscript->id)->toBe($quickId);
+
+    // 29 days on it is still there; after 30 it goes.
+    $this->travel(29)->days();
+    $this->artisan('transcripts:prune-versions')->assertSuccessful();
+    expect(Transcript::query()->find($job['transcript_id']))->not->toBeNull();
+    $this->travel(2)->days();
+    $this->artisan('transcripts:prune-versions')->assertSuccessful();
+    expect(Transcript::query()->find($job['transcript_id']))->toBeNull()
+        ->and($session->fresh()->finalTranscript->id)->toBe($quickId);
+    $this->postJson("/api/sessions/{$session->id}/versions/{$job['transcript_id']}/use")->assertStatus(404);
+});
+
+it('keeps the earlier version through the next Improve, and switches versions only when nothing runs', function () {
+    Queue::fake();
+    $this->asToken($this->token);
+    $session = improvable($this, 'ur');
+    $quickId = $session->finalTranscript->id;
+    $first = $this->postJson("/api/sessions/{$session->id}/improve", [])->json('job');
+    finishRun($first['transcript_id']);
+
+    $second = $this->postJson("/api/sessions/{$session->id}/improve", ['language' => 'auto'])->assertStatus(202)->json('job');
+    expect(Transcript::query()->find($quickId))->not->toBeNull();
+    $this->postJson("/api/sessions/{$session->id}/versions/{$quickId}/use")->assertStatus(409)->assertJsonPath('code', 'busy');
+    // A version list while it runs leaves the run out.
+    expect(collect($this->getJson("/api/sessions/{$session->id}/versions")->json('versions'))->pluck('transcript_id'))
+        ->not->toContain($second['transcript_id']);
+});
+
+it('stops a job: the run goes, the transcript stays as it was', function () {
+    Queue::fake();
+    $this->asToken($this->token);
+    $session = improvable($this, 'ur');
+    $quickId = $session->finalTranscript->id;
+    $job = $this->postJson("/api/sessions/{$session->id}/improve", [])->json('job');
+
+    $cancelled = $this->deleteJson("/api/sessions/{$session->id}/improve")->assertOk()->json('job');
+
+    expect($cancelled['status'])->toBe('cancelled')
+        ->and(Transcript::query()->find($job['transcript_id']))->toBeNull()
+        ->and($session->fresh()->finalTranscript->id)->toBe($quickId);
+    $this->deleteJson("/api/sessions/{$session->id}/improve")->assertStatus(409)->assertJsonPath('code', 'not_running');
+    expect($this->getJson("/api/sessions/{$session->id}/improve")->json('job.status'))->toBe('cancelled');
+});
+
+it('answers only for the person\'s own recording', function () {
+    Queue::fake();
+    $session = improvable($this, 'ur');
+    [, $stranger] = $this->enroll(platform: 'android');
+    $this->asToken($stranger);
+
+    $this->postJson("/api/sessions/{$session->id}/improve", [])->assertStatus(404);
+    $this->getJson("/api/sessions/{$session->id}/improve")->assertStatus(404);
+    $this->getJson("/api/sessions/{$session->id}/versions")->assertStatus(404);
+    Queue::assertNothingPushed();
+});
+
+it('runs the engine for real and finishes, with no transcript text in the logs', function () {
+    $logged = [];
+    Event::listen(MessageLogged::class, function (MessageLogged $e) use (&$logged): void {
+        $logged[] = $e->message.' '.json_encode($e->context, JSON_UNESCAPED_UNICODE);
+    });
+    $this->asToken($this->token);
+    $session = improvable($this, 'ur');
+    // The engine for Urdu here (ElevenLabs, Groq has no key) answers at once.
+    Http::fake(['api.elevenlabs.io/*' => Http::response([
+        'language_code' => 'urd', 'text' => 'میں کل انوائس بھیج دوں گا',
+        'words' => [['text' => 'میں', 'start' => 0.0, 'end' => 0.4, 'type' => 'word'], ['text' => 'کل', 'start' => 0.5, 'end' => 0.8, 'type' => 'word']],
+        'transcription_id' => 'tr_1',
+    ]), '*' => Http::response([], 200)]);
+
+    $job = $this->postJson("/api/sessions/{$session->id}/improve", [])->assertStatus(202)->json('job');
+
+    $now = $this->getJson("/api/sessions/{$session->id}/improve")->json('job');
+    expect($now['status'])->toBe('done')
+        ->and($session->fresh()->finalTranscript->id)->toBe($job['transcript_id']);
+    foreach ($logged as $line) {
+        expect($line)->not->toContain('میں')->not->toContain('invoice');
+    }
+});

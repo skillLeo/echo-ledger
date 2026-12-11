@@ -91,7 +91,11 @@ final class TranscriptStore
         // "Re-transcribe as …": the new version becomes the transcript as soon as it is ready (the old one is kept).
         if ($transcript->kind === TranscriptKind::Alternate && ($transcript->meta['promote_when_done'] ?? false) === true) {
             app(Retranscriber::class)->choose($transcript);
+            // Since 2.1 (RTX-01): the transcript it replaced is kept as an earlier version for 30 days.
+            app(TranscriptImprover::class)->keepReplaced($transcript->captureSession);
         }
+        // Since 2.1: an Improve waiting for this run says it is done.
+        app(TranscriptImprover::class)->settle($transcript);
         // Accuracy Lab: a comparison run of a recording with a reference is scored against it, on the queue.
         if ($transcript->kind === TranscriptKind::Trial && $transcript->captureSession->hasReference()) {
             ScoreAccuracyJob::dispatch($transcript->capture_session_id);
@@ -343,6 +347,8 @@ final class TranscriptStore
         if ($code?->retryable() === true && $transcript->kind === TranscriptKind::Final) {
             EngineFallbackJob::dispatch($transcript->id)->afterCommit();
         }
+        // Since 2.1 (RTX-01): an Improve waiting for this run says it failed; the recording's transcript is unchanged.
+        app(TranscriptImprover::class)->settle($transcript);
     }
 
     /** Fails with the documented message of $code. */
