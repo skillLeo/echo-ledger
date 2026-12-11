@@ -36,6 +36,7 @@ import { useAvatar } from "./AccountFlows";
 import { forgetPersonPictures } from "../../v2/activity/ActorAvatar";
 import { minutesLine } from "../../v2/settings/AccountCard";
 import { SYNC_NOW_EVENT } from "../../lib/nativeFeel";
+import { SPEAK_EVENT } from "../../lib/speak";
 import { LibraryView } from "./LibraryView";
 import type { PendingFocus } from "./LibraryQueue";
 import { SettingsView } from "./SettingsView";
@@ -370,6 +371,12 @@ export default function MainApp() {
     const id = window.setTimeout(() => setSpoken(""), MESSAGE_MS);
     return () => window.clearTimeout(id);
   }, [spoken]);
+  // What the page has said for a screen reader only (lib/speak: a first-run tip, UX-19).
+  useEffect(() => {
+    const said = (e: Event) => setSpoken((e as CustomEvent<string>).detail);
+    window.addEventListener(SPEAK_EVENT, said);
+    return () => window.removeEventListener(SPEAK_EVENT, said);
+  }, []);
   const toastSeq = useRef(0);
   // The server holding the work (maintenance, a refused version) is news, never a failure (v1.6, P2.7).
   const showToast = useCallback((text: string, error = false, target?: NoticeTarget) => {
