@@ -834,8 +834,9 @@ private fun ColumnScope.MemoryRow(item: MemoryItemDto, onOpenAt: (String, Long) 
                     )
                 })
             }
+            // A pinned line offers Unpin with the crossed-out pin (PIN-01).
             EchoIconButton(
-                EchoIcons.Pin,
+                if (item.pinned) EchoIcons.Unpin else EchoIcons.Pin,
                 stringResource(if (item.pinned) R.string.v2_ws_unpin else R.string.v2_ws_pin, item.text),
                 onPin,
                 tint = if (item.pinned) c.accentText else c.textSecondary

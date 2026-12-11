@@ -167,13 +167,13 @@ class RecordingPageTest : ScreenTest() {
     }
 
     @Test
-    fun aPinnedAndKeptRecordingOffersUnpinAndStopKeeping() {
+    fun aPinnedAndKeptRecordingOffersUnpinAndDeleteWithPlan() {
         open(item(pinned = true, keep = true))
         openMenu()
         press("Unpin")
         pumpUntil("unpinned") { patches().any { it["pinned"]?.jsonPrimitive?.content == "false" } }
         openMenu()
-        press("Stop keeping")
+        press("Delete with plan")
         pumpUntil("not kept") { patches().any { it["keep"]?.jsonPrimitive?.content == "false" } }
     }
 
