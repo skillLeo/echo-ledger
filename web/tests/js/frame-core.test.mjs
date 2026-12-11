@@ -169,3 +169,166 @@ test('⌘\\ hides or shows the panel, also from a field; nothing over a dialog, 
     assert.equal(core.frameKey(key('1', { code: 'Digit1' }), frame()), null);
     assert.equal(core.frameKey(key('\\', { code: 'Backslash' }), frame()), null);
 });
+
+test('⌘, opens Settings (Ctrl+, off a Mac), as the apps\' Settings… does; in Settings already it does nothing', () => {
+    assert.deepEqual(core.frameKey(key(',', { metaKey: true, code: 'Comma' }), frame()), { do: 'settings' });
+    assert.deepEqual(core.frameKey(key(',', { ctrlKey: true, code: 'Comma' }), frame({ mac: false })), { do: 'settings' });
+    // Not from a field or an editor: it leaves the page, and what was typed would be lost.
+    for (const field of [{ tagName: 'INPUT' }, { tagName: 'TEXTAREA' }, { tagName: 'SELECT' }, { field: true }, { editable: true }, { tagName: 'DIV', isContentEditable: true }]) {
+        assert.equal(core.frameKey(key(',', { metaKey: true, code: 'Comma', target: field }), frame()), null, JSON.stringify(field));
+        assert.equal(core.frameKey(key(',', { ctrlKey: true, code: 'Comma', target: field }), frame({ mac: false })), null, JSON.stringify(field));
+    }
+    // Not over a dialog, not with Shift or Alt held, not once taken.
+    assert.equal(core.frameKey(key(',', { metaKey: true, code: 'Comma' }), frame({ modal: true })), null);
+    assert.equal(core.frameKey(key('<', { metaKey: true, shiftKey: true, code: 'Comma' }), frame()), null);
+    assert.equal(core.frameKey(key('≤', { metaKey: true, altKey: true, code: 'Comma' }), frame()), null);
+    assert.equal(core.frameKey(key(',', { metaKey: true, code: 'Comma', defaultPrevented: true }), frame()), null);
+    // The other platform's modifier is the browser's: Ctrl+, on a Mac, ⌘ (the Windows key) off one.
+    assert.equal(core.frameKey(key(',', { ctrlKey: true, code: 'Comma' }), frame()), null);
+    assert.equal(core.frameKey(key(',', { metaKey: true, code: 'Comma' }), frame({ mac: false })), null);
+    // In Settings already: taken, and nothing happens, so the open group and what was typed stay.
+    assert.deepEqual(core.frameKey(key(',', { metaKey: true, code: 'Comma' }), frame({ place: 'settings' })), { do: 'none' });
+    assert.deepEqual(core.frameKey(key(',', { metaKey: true, code: 'Comma' }), frame({ place: 'library' })), { do: 'settings' });
+    // A plain comma is the page's.
+    assert.equal(core.frameKey(key(',', { code: 'Comma' }), frame()), null);
+});
+
+test('UX-03: a panel\'s width stays in its range, and a drag let go below 160 px closes it', () => {
+    // The place's panel: 200 to 360 px.
+    assert.equal(core.clampWidth(150, 200, 360), 200);
+    assert.equal(core.clampWidth(400, 200, 360), 360);
+    assert.equal(core.clampWidth(287.6, 200, 360), 288);
+    assert.deepEqual(core.dragEnd(300, 200, 360, 160), { width: 300 });
+    assert.deepEqual(core.dragEnd(180, 200, 360, 160), { width: 200 });
+    assert.deepEqual(core.dragEnd(160, 200, 360, 160), { width: 200 });
+    assert.deepEqual(core.dragEnd(159, 200, 360, 160), { close: true });
+    assert.deepEqual(core.dragEnd(-40, 200, 360, 160), { close: true });
+    assert.deepEqual(core.dragEnd(900, 200, 360, 160), { width: 360 });
+    // The filters: 280 to 420 px, closing below 160 too; with no closing width a drag only ever clamps.
+    assert.deepEqual(core.dragEnd(250, 280, 420, 160), { width: 280 });
+    assert.deepEqual(core.dragEnd(120, 280, 420, 160), { close: true });
+    assert.deepEqual(core.dragEnd(120, 280, 420), { width: 280 });
+});
+
+test('UX-03: dragging widens the panel the way its edge faces, mirrored right to left', () => {
+    // The place's panel (its end edge): to the right widens it left to right, to the left right to left.
+    assert.equal(core.outward(false, 'end'), 1);
+    assert.equal(core.outward(true, 'end'), -1);
+    assert.equal(core.dragWidth(240, 500, 540, false, 'end'), 280);
+    assert.equal(core.dragWidth(240, 500, 540, true, 'end'), 200);
+    // The filters, at the page's end (their start edge): to the left widens them left to right, to the right in Urdu.
+    assert.equal(core.outward(false, 'start'), -1);
+    assert.equal(core.outward(true, 'start'), 1);
+    assert.equal(core.dragWidth(320, 900, 860, false, 'start'), 360);
+    assert.equal(core.dragWidth(320, 300, 340, true, 'start'), 360);
+});
+
+test('UX-03: the edge\'s keys move it 8 px, 32 px with Shift, mirrored right to left; Home, End and Enter', () => {
+    const edge = (k, more = {}) => ({ key: k, shiftKey: false, ctrlKey: false, metaKey: false, altKey: false, ...more });
+    const panel = (more = {}) => ({ width: 240, min: 200, max: 360, rtl: false, side: 'end', ...more });
+    assert.equal(core.stepOf(false), 8);
+    assert.equal(core.stepOf(true), 32);
+    // Left to right: → widens the place's panel, ← narrows it.
+    assert.deepEqual(core.edgeKey(edge('ArrowRight'), panel()), { width: 248 });
+    assert.deepEqual(core.edgeKey(edge('ArrowLeft'), panel()), { width: 232 });
+    assert.deepEqual(core.edgeKey(edge('ArrowRight', { shiftKey: true }), panel()), { width: 272 });
+    assert.deepEqual(core.edgeKey(edge('ArrowLeft', { shiftKey: true }), panel()), { width: 208 });
+    // Right to left (Urdu) the panel is on the right: ← widens it, → narrows it.
+    assert.deepEqual(core.edgeKey(edge('ArrowLeft'), panel({ rtl: true })), { width: 248 });
+    assert.deepEqual(core.edgeKey(edge('ArrowRight'), panel({ rtl: true })), { width: 232 });
+    assert.deepEqual(core.edgeKey(edge('ArrowLeft', { shiftKey: true }), panel({ rtl: true })), { width: 272 });
+    // Never past the ends: a step stops at 200 or 360 (the keys never close the panel).
+    assert.deepEqual(core.edgeKey(edge('ArrowLeft', { shiftKey: true }), panel({ width: 210 })), { width: 200 });
+    assert.deepEqual(core.edgeKey(edge('ArrowRight', { shiftKey: true }), panel({ width: 350 })), { width: 360 });
+    assert.deepEqual(core.edgeKey(edge('Home'), panel()), { width: 200 });
+    assert.deepEqual(core.edgeKey(edge('End'), panel()), { width: 360 });
+    assert.deepEqual(core.edgeKey(edge('Enter'), panel()), { reset: true });
+    // The filters' start edge: ← widens them left to right, → in Urdu.
+    const filters = (more = {}) => ({ width: 320, min: 280, max: 420, rtl: false, side: 'start', ...more });
+    assert.deepEqual(core.edgeKey(edge('ArrowLeft'), filters()), { width: 328 });
+    assert.deepEqual(core.edgeKey(edge('ArrowRight'), filters()), { width: 312 });
+    assert.deepEqual(core.edgeKey(edge('ArrowRight'), filters({ rtl: true })), { width: 328 });
+    // With ⌘, Ctrl or Alt, and any other key, they are someone else's.
+    for (const more of [{ metaKey: true }, { ctrlKey: true }, { altKey: true }]) {
+        assert.equal(core.edgeKey(edge('ArrowRight', more), panel()), null, JSON.stringify(more));
+    }
+    for (const other of ['ArrowUp', 'ArrowDown', ' ', 'Escape', 'Tab', 'a']) {
+        assert.equal(core.edgeKey(edge(other), panel()), null, other);
+    }
+});
+
+test('UX-03: a kept width counts only when it is a whole number in range, else the usual width', () => {
+    assert.equal(core.keptWidth('300', 200, 360), 300);
+    assert.equal(core.keptWidth('200', 200, 360), 200);
+    assert.equal(core.keptWidth('360', 200, 360), 360);
+    for (const bad of [null, undefined, '', '199', '361', '300.5', '-240', ' 240', '240px', 'NaN', 300]) {
+        assert.equal(core.keptWidth(bad, 200, 360), null, String(bad));
+    }
+    // Each place's width is kept with the rest of that place's memory (one person, one workspace), and forgotten with it.
+    const mine = 'aaaaaaaaaaaa.11111111';
+    assert.equal(core.memoryKey(mine, 'width', 'library'), 'el-nav:aaaaaaaaaaaa.11111111:width:library');
+    assert.deepEqual(core.staleMemory(['el-nav:bbbbbbbbbbbb.11111111:width:library', core.memoryKey(mine, 'width', 'ask')], mine), ['el-nav:bbbbbbbbbbbb.11111111:width:library']);
+    // The Library's filters keep theirs the same way (the place 'filters'); the one width kept for everyone before goes.
+    const filters = core.memoryKey(mine, 'width', 'filters');
+    assert.equal(filters, 'el-nav:aaaaaaaaaaaa.11111111:width:filters');
+    assert.deepEqual(core.staleMemory([filters, 'el-nav:aaaaaaaaaaaa.22222222:width:filters', 'el-nav:bbbbbbbbbbbb.11111111:width:filters', 'el-lib-filters-width', 'el-lib-filters'], mine),
+        ['el-nav:bbbbbbbbbbbb.11111111:width:filters', 'el-lib-filters-width']);
+    assert.deepEqual(core.allMemory([core.memoryKey(mine, 'width', 'ask'), filters, 'el-lib-filters-width', 'el-lib-filters']),
+        [core.memoryKey(mine, 'width', 'ask'), filters, 'el-lib-filters-width']);
+});
+
+test('UX-02: docked from 1200 px, a flyout from 760 to 1199 px unless pinned there, the drawer below 760 px', () => {
+    assert.equal(core.DOCK_FROM, 1200);
+    assert.equal(core.RAIL_FROM, 760);
+    for (const width of [1200, 1280, 1440, 2560]) {
+        assert.equal(core.panelMode(width, { pinned: false }), 'dock', String(width));
+        assert.equal(core.panelMode(width, { pinned: true }), 'dock', String(width));
+        assert.equal(core.smallWindow(width), false, String(width));
+    }
+    for (const width of [760, 900, 1023, 1024, 1100, 1199]) {
+        assert.equal(core.panelMode(width, { pinned: false }), 'flyout', String(width));
+        // Pinned in a small window: beside the page.
+        assert.equal(core.panelMode(width, { pinned: true }), 'dock', String(width));
+        assert.equal(core.smallWindow(width), true, String(width));
+    }
+    for (const width of [390, 720, 759]) {
+        assert.equal(core.panelMode(width, { pinned: false }), 'drawer', String(width));
+        assert.equal(core.panelMode(width, { pinned: true }), 'drawer', String(width));
+        assert.equal(core.smallWindow(width), false, String(width));
+    }
+});
+
+test('UX-02: the top bar\'s ⊟ shows while the panel is off the screen, and in a small window says whether its flyout is open', () => {
+    const at = (more) => core.rowToggle({ mode: 'dock', hasPanel: true, open: true, flyout: null, place: 'library', ...more });
+    // Docked: only while hidden; it says nothing of being expanded (it shows the panel beside the page).
+    assert.deepEqual(at({}), { show: false, expanded: null });
+    assert.deepEqual(at({ open: false }), { show: true, expanded: null });
+    // A flyout: always, expanded while the place's own flyout is open.
+    assert.deepEqual(at({ mode: 'flyout', open: false }), { show: true, expanded: false });
+    assert.deepEqual(at({ mode: 'flyout', open: false, flyout: 'library' }), { show: true, expanded: true });
+    assert.deepEqual(at({ mode: 'flyout', open: false, flyout: 'projects' }), { show: true, expanded: false });
+    // The phone's drawer has the menu button; Home and Setup & health have no panel.
+    assert.deepEqual(at({ mode: 'drawer', open: false }), { show: false, expanded: null });
+    assert.deepEqual(at({ hasPanel: false, open: false }), { show: false, expanded: null });
+    assert.deepEqual(at({ hasPanel: false, mode: 'flyout' }), { show: false, expanded: null });
+});
+
+test('UX-02: ⌃⌘S hides or shows the panel on a Mac with the flyouts on, from a field too; never elsewhere', () => {
+    const on = frame({ flyouts: true });
+    assert.deepEqual(core.frameKey(key('s', { metaKey: true, ctrlKey: true, code: 'KeyS' }), on), { do: 'panel' });
+    assert.deepEqual(core.frameKey(key('s', { metaKey: true, ctrlKey: true, code: 'KeyS', target: { tagName: 'INPUT' } }), on), { do: 'panel' });
+    // Another layout's letter at the S key.
+    assert.deepEqual(core.frameKey(key('س', { metaKey: true, ctrlKey: true, code: 'KeyS' }), on), { do: 'panel' });
+    // Without the flyouts, off a Mac, with Alt or Shift, over a dialog, or taken already: not the frame's.
+    assert.equal(core.frameKey(key('s', { metaKey: true, ctrlKey: true, code: 'KeyS' }), frame()), null);
+    assert.equal(core.frameKey(key('s', { metaKey: true, ctrlKey: true, code: 'KeyS' }), frame({ flyouts: true, mac: false })), null);
+    assert.equal(core.frameKey(key('s', { metaKey: true, ctrlKey: true, altKey: true, code: 'KeyS' }), on), null);
+    assert.equal(core.frameKey(key('S', { metaKey: true, ctrlKey: true, shiftKey: true, code: 'KeyS' }), on), null);
+    assert.equal(core.frameKey(key('s', { metaKey: true, ctrlKey: true, code: 'KeyS' }), frame({ flyouts: true, modal: true })), null);
+    assert.equal(core.frameKey(key('s', { metaKey: true, ctrlKey: true, code: 'KeyS', defaultPrevented: true }), on), null);
+    // ⌘S alone and Ctrl+S alone stay the browser's (Save).
+    assert.equal(core.frameKey(key('s', { metaKey: true, code: 'KeyS' }), on), null);
+    assert.equal(core.frameKey(key('s', { ctrlKey: true, code: 'KeyS' }), on), null);
+    // ⌘\ still works with them on.
+    assert.deepEqual(core.frameKey(key('\\', { metaKey: true, code: 'Backslash' }), on), { do: 'panel' });
+});

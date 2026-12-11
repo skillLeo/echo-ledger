@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import ReviewApp from "../../views/review/ReviewApp";
 import { AfterCallMini, heldAt } from "./AfterCallMini";
-import { callsOf, flushAsync, resetTauriMock, respond, respondAll, setWindowLabel } from "../../test/tauri";
+import { callsOf, emitEvent, flushAsync, resetTauriMock, respond, respondAll, setWindowLabel } from "../../test/tauri";
 import { makeAfterCallState, makeCallDone, makeCallGroup, makeChipItem } from "../../test/fixtures";
 import { resetLanguageForTests } from "../../i18n";
 import { KEPT_LANGUAGE_KEY } from "../../i18n/language";
@@ -66,8 +66,9 @@ describe("the small after-call card", () => {
     const buttons = [...card.querySelectorAll(".el-mini__actions button")].map((b) => b.textContent);
     expect(buttons).toEqual(["Transcribe", "Delete"]);
     expect(card.querySelector(".el-mini__actions")).toHaveClass("el-mini__actions--choice");
-    // A status read whole when it comes, "saved" included.
-    expect(screen.getByRole("status", { name: "Ali · 2:38 saved" })).toBe(card);
+    // A region named by its whole line, "saved" included; it is no status of its own (the window's one region says it).
+    expect(screen.getByRole("region", { name: "Ali · 2:38 saved" })).toBe(card);
+    expect(screen.queryAllByRole("status")).toEqual([]);
   });
 
   it("times as the window writes them: 0:02, 1:40, 1:02:33", () => {
@@ -76,6 +77,16 @@ describe("the small after-call card", () => {
       expect(mini()).toHaveTextContent(`Ali · ${text} saved`);
       unmount();
     }
+  });
+
+  it("Record now's recording in the room (REC-02) is a Recording, never a Call, asking and once deleted", () => {
+    const room = { callerName: null, title: null, mode: "mic_note" as const, sourceApp: "other" };
+    const { unmount } = draw(small({ ask: ali(room) }));
+    expect(mini()).toHaveTextContent("Recording · 2:38 saved");
+    expect(screen.getByRole("region", { name: "Recording · 2:38 saved" })).toBeInTheDocument();
+    unmount();
+    draw(small({ done: makeCallDone({ ...room, kind: "delete", durationMs: 158_000 }, NOW) }));
+    expect(screen.getByTestId("after-call-mini-done")).toHaveTextContent("Recording · 2:38");
   });
 
   it("Transcribe and Delete send the card's answer, Esc saves the audio only, the name opens the recording", async () => {
@@ -133,7 +144,7 @@ describe("the small after-call card", () => {
     const card = screen.getByTestId("after-call-mini-done");
     expect(card).toHaveTextContent("Ali · 2:38");
     expect(card).toHaveTextContent("Deleted");
-    expect(screen.getByRole("status", { name: "Deleted · Ali" })).toBe(card);
+    expect(screen.getByRole("region", { name: "Deleted · Ali" })).toBe(card);
     fireEvent.click(screen.getByRole("button", { name: "Undo" }));
     await flushAsync();
     expect(callsOf("call_undo")).toEqual([{ id: "p1" }]);
@@ -263,6 +274,29 @@ describe("the after-call window picks the small card only when the core says so"
     await waitFor(() => expect(mini()).toBeInTheDocument());
     expect(container.querySelector(".review-root")).toHaveClass("el-mini-root");
     expect(screen.queryByTestId("keep-chip")).toBeNull();
+  });
+
+  it("one status region at the window's root, there before any card, says each card as it comes", async () => {
+    await open(small());
+    const region = screen.getByRole("status");
+    expect(region).toHaveClass("sr-only");
+    expect(region).toHaveAttribute("aria-live", "polite");
+    expect(region).toBeEmptyDOMElement();
+    expect(region.parentElement).toHaveClass("review-root");
+    expect(region).not.toHaveAttribute("data-hit");
+    await emitEvent("aftercall:state", small({ ask: ali({ deadlineAt: new Date(Date.now() + 8_000).toISOString() }) }));
+    await waitFor(() => expect(mini()).toBeInTheDocument());
+    expect(screen.getByRole("status")).toBe(region);
+    expect(region).toHaveTextContent(/^Ali · 2:38 saved$/);
+    await emitEvent("aftercall:state", small({ done: makeCallDone({ id: "p1", kind: "delete", callerName: "Ali", durationMs: 158_000 }) }));
+    await waitFor(() => expect(region).toHaveTextContent(/^Deleted · Ali$/));
+    expect(screen.getAllByRole("status")).toEqual([region]);
+    await emitEvent("aftercall:state", small({ group: makeCallGroup([makeCallDone({ id: "a", kind: "audio" }), makeCallDone({ id: "b", kind: "delete" })]) }));
+    await waitFor(() => expect(region).toHaveTextContent(/^2 calls$/));
+    expect(screen.getAllByRole("status"), "the grouped card is no second status").toEqual([region]);
+    await emitEvent("aftercall:state", small());
+    await waitFor(() => expect(region).toBeEmptyDOMElement());
+    expect(screen.getByRole("status")).toBe(region);
   });
 
   it("flag off (no compact): the card as before", async () => {

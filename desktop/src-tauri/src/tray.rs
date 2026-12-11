@@ -405,7 +405,7 @@ pub fn status_line(shape_recording: bool, paused: bool, calls_ready: Option<bool
 pub const STATUS_ID: &str = "status";
 
 /// The menu bar icon's menu (FIX-11; Windows' tray shows the same, FIX-12), Apple's way: a click shows a menu. In
-/// groups: what EchoLedger is doing (greyed, with Fix… when calls won't record); recording (New Recording or Stop
+/// groups: what EchoLedger is doing (greyed, with Fix… when calls won't record); recording (Record Now or Stop
 /// Recording, Pause or Resume while recording, New Voice Note, Start Live Assist…); Auto-record Calls & Meetings and
 /// hiding (Hide from Screen Shares ›, Hide or Show EchoLedger Windows and what took them off); Open EchoLedger and
 /// Settings…; Quit. A Mac's words are in Title Case, Windows' in sentence case. A viewer's menu has the viewer sentence
@@ -436,8 +436,8 @@ fn menu_entries_for(shape: &MenuShape, macos: bool) -> Vec<Entry> {
     }
     entries.push(Entry::Separator);
     if viewer.is_none() {
-        // Record now (Phase 1C): a meeting or call on screen is recorded with both sides, anything else as a voice note.
-        entries.push(item("record", if shape.recording { w("Stop Recording", "Stop recording") } else { w("New Recording", "New recording") }));
+        // Record now (Phase 1C): a meeting or call on screen is recorded with both sides, anything else in person (REC-02).
+        entries.push(item("record", if shape.recording { w("Stop Recording", "Stop recording") } else { w("Record Now", "Record now") }));
         if shape.recording {
             entries.push(item("pause", if shape.paused { w("Resume Recording", "Resume recording") } else { w("Pause Recording", "Pause recording") }));
         }
@@ -493,11 +493,24 @@ fn menu_entries_for(shape: &MenuShape, macos: bool) -> Vec<Entry> {
     entries
 }
 
+/// The lines as the system is given them (pure): every label's "&" written "&&" (`native_menu::menu_words`), so
+/// "Auto-record Calls & Meetings" shows its "&".
+fn drawn(entries: Vec<Entry>) -> Vec<Entry> {
+    entries
+        .into_iter()
+        .map(|entry| match entry {
+            Entry::Item { id, label, enabled, checked } => Entry::Item { id, label: crate::native_menu::menu_words(&label), enabled, checked },
+            Entry::Submenu { label, items } => Entry::Submenu { label: crate::native_menu::menu_words(&label), items: drawn(items) },
+            Entry::Separator => Entry::Separator,
+        })
+        .collect()
+}
+
 /// The menu, and its status line's item (its time changes in place).
 fn build_menu(app: &AppHandle, shape: &MenuShape) -> tauri::Result<(Menu<tauri::Wry>, Option<MenuItem<tauri::Wry>>)> {
     let menu = Menu::new(app)?;
     let mut status = None;
-    for entry in menu_entries(shape) {
+    for entry in drawn(menu_entries(shape)) {
         match entry {
             Entry::Separator => menu.append(&PredefinedMenuItem::separator(app)?)?,
             Entry::Item { id, label, enabled, checked: Some(checked) } => {
@@ -786,7 +799,7 @@ pub fn tick(app: &AppHandle) {
         let Some(tray) = handle.tray_by_id(TRAY_ID) else { return };
         let status = handle.try_state::<TrayStatus>().and_then(|s| s.0.lock().unwrap_or_else(|p| p.into_inner()).clone());
         if let Some(status) = status {
-            let _ = status.set_text(status_line(true, paused, None, false, Some(&time)));
+            let _ = status.set_text(crate::native_menu::menu_words(&status_line(true, paused, None, false, Some(&time))));
         }
         if cfg!(target_os = "macos") {
             let _ = tray.set_title(timer.then_some(time.as_str()));
@@ -875,15 +888,90 @@ mod tests {
             .collect()
     }
 
+    /// Every label of the lines, a sub-menu's after its title.
+    fn all_labels(entries: &[Entry]) -> Vec<String> {
+        entries
+            .iter()
+            .flat_map(|e| match e {
+                Entry::Item { label, .. } => vec![label.clone()],
+                Entry::Submenu { label, items } => std::iter::once(label.clone()).chain(all_labels(items)).collect(),
+                Entry::Separator => vec![],
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_tray_the_dock_and_the_jump_list_record_with_record_s_own_words() {
+        // REC-01: Record's menu, the menu bar and ⌘K say Record now; the core's menus said New recording.
+        let actions: serde_json::Value = serde_json::from_str(include_str!("../../src/v2/actions/actions.json")).unwrap();
+        let record = actions["actions"].as_array().unwrap().iter().find(|a| a["id"] == "file.newRecording").unwrap()["label"].as_str().unwrap();
+        assert_eq!(record, "Record now");
+        let line = |macos: bool| {
+            menu_entries_for(&MenuShape::default(), macos)
+                .into_iter()
+                .find_map(|e| match e {
+                    Entry::Item { id: "record", label, .. } => Some(label),
+                    _ => None,
+                })
+                .unwrap()
+        };
+        assert_eq!(line(false), record);
+        assert_eq!(line(true), "Record Now");
+        let dock = crate::dock::dock_lines(false, false, true, false);
+        assert!(matches!(&dock[0], crate::dock::DockLine::Item { id: "action:file.newRecording", label } if label == "Record Now"));
+        let jump = crate::taskbar::JUMP_TASKS.iter().find(|(_, _, action)| *action == "file.newRecording").unwrap();
+        assert_eq!(jump.1, record);
+    }
+
+    #[test]
+    fn every_line_shows_its_words_and_auto_record_shows_actions_json_s() {
+        // REC-04: the system takes a lone "&" for a mnemonic marker, so "Auto-record Calls & Meetings" showed
+        // "Auto-record Calls  Meetings". The menu is given every line's "&" as "&&" (`drawn`) and shows the words as written.
+        let actions: serde_json::Value = serde_json::from_str(include_str!("../../src/v2/actions/actions.json")).unwrap();
+        let auto = actions["actions"].as_array().unwrap().iter().find(|a| a["id"] == "live.autoRecord").unwrap()["label"].as_str().unwrap();
+        assert_eq!(auto, "Auto-record calls & meetings");
+        let shapes = [
+            MenuShape::default(),
+            MenuShape { auto: true, calls_ready: Some(false), review: 2, ..MenuShape::default() },
+            MenuShape { recording: true, paused: true, mic_note: true, translate: true, hidden: Some(Hidden::Share), ..MenuShape::default() },
+            MenuShape { main_share: Some(MainShare::Hidden("Hidden from screen shares for 15 minutes".into())), hidden: Some(Hidden::Person), ..MenuShape::default() },
+            MenuShape { viewer: Some("You are a viewer.".into()), ..MenuShape::default() },
+        ];
+        for macos in [false, true] {
+            for shape in &shapes {
+                let entries = menu_entries_for(shape, macos);
+                let shows: Vec<String> = all_labels(&drawn(entries.clone())).iter().map(|l| crate::native_menu::shown(l)).collect();
+                assert_eq!(shows, all_labels(&entries), "macos: {macos}");
+            }
+            let drawn_auto = drawn(menu_entries_for(&MenuShape::default(), macos))
+                .into_iter()
+                .find_map(|e| match e {
+                    Entry::Item { id: "auto", label, .. } => Some(crate::native_menu::shown(&label)),
+                    _ => None,
+                })
+                .unwrap();
+            // Windows: actions.json's words as they are; a Mac: the same in Title Case.
+            if macos {
+                assert_eq!(drawn_auto, "Auto-record Calls & Meetings");
+                assert_eq!(drawn_auto.to_lowercase(), auto.to_lowercase());
+            } else {
+                assert_eq!(drawn_auto, auto);
+            }
+        }
+        // The menu is built from them; the status line's time changes in place the same way.
+        let code = include_str!("tray.rs").split("#[cfg(test)]").next().unwrap();
+        assert!(code.contains("for entry in drawn(menu_entries(shape))"));
+    }
+
     #[test]
     fn the_menu_is_the_plan_s_in_groups_title_case_on_a_mac() {
         let shape = MenuShape { auto: true, ..MenuShape::default() };
         assert_eq!(
             labels(&shape),
-            ["Ready · Auto-record on", "---", "New recording", "New voice note", "Start Live Assist…", "---", "[x] Auto-record calls & meetings", "Hide EchoLedger windows", "---", "Open EchoLedger", "Settings…", "---", "Quit EchoLedger"]
+            ["Ready · Auto-record on", "---", "Record now", "New voice note", "Start Live Assist…", "---", "[x] Auto-record calls & meetings", "Hide EchoLedger windows", "---", "Open EchoLedger", "Settings…", "---", "Quit EchoLedger"]
         );
         let mac: Vec<String> = menu_entries_for(&shape, true).into_iter().map(|e| match e { Entry::Item { label, checked: Some(true), .. } => format!("[x] {label}"), Entry::Item { label, .. } => label, Entry::Separator => "---".into(), Entry::Submenu { label, .. } => label }).collect();
-        assert_eq!(mac, ["Ready · Auto-record on", "---", "New Recording", "New Voice Note", "Start Live Assist…", "---", "[x] Auto-record Calls & Meetings", "Hide EchoLedger Windows", "---", "Open EchoLedger", "Settings…", "---", "Quit EchoLedger"]);
+        assert_eq!(mac, ["Ready · Auto-record on", "---", "Record Now", "New Voice Note", "Start Live Assist…", "---", "[x] Auto-record Calls & Meetings", "Hide EchoLedger Windows", "---", "Open EchoLedger", "Settings…", "---", "Quit EchoLedger"]);
         // The first line says what EchoLedger is doing; it is not an action. Pause only while recording.
         let first = menu_entries(&shape).into_iter().next().unwrap();
         assert!(matches!(first, Entry::Item { id: STATUS_ID, enabled: false, .. }));
@@ -922,7 +1010,7 @@ mod tests {
         let code = include_str!("tray.rs").split("#[cfg(test)]").next().unwrap();
         let tick = &code[code.find("pub fn tick(app: &AppHandle)").unwrap()..];
         let tick = &tick[..tick.find("\n}\n").unwrap()];
-        assert!(tick.contains("run_on_main_thread") && tick.contains("set_text(status_line(true, paused, None, false, Some(&time)))"));
+        assert!(tick.contains("run_on_main_thread") && tick.contains("set_text(crate::native_menu::menu_words(&status_line(true, paused, None, false, Some(&time))))"));
         assert!(tick.contains("tray.set_title(timer.then_some(time.as_str()))"), "Show timer in the menu bar");
         assert!(include_str!("actions.rs").contains("crate::tray::tick(&app);"), "the recording's ticker");
         assert!(code.contains("let _ = tray.set_title(None::<&str>);"), "no time once the recording ends");
@@ -973,7 +1061,7 @@ mod tests {
     #[test]
     fn the_first_line_says_when_calls_won_t_record_with_fix_under_it() {
         let ready = labels(&MenuShape { calls_ready: Some(true), auto: true, ..MenuShape::default() });
-        assert_eq!(&ready[..3], ["Ready · Auto-record on", "---", "New recording"]);
+        assert_eq!(&ready[..3], ["Ready · Auto-record on", "---", "Record now"]);
         let broken = MenuShape { calls_ready: Some(false), ..MenuShape::default() };
         assert_eq!(&labels(&broken)[..3], ["⚠ Calls won't record", "Fix…", "---"]);
         let ids: Vec<&str> = menu_entries(&broken).into_iter().filter_map(|e| match e { Entry::Item { id, .. } => Some(id), _ => None }).collect();

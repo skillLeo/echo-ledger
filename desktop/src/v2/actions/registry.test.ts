@@ -27,9 +27,17 @@ describe("the action list (actions.json)", () => {
     }
   });
 
+  it("Pause recording has the pause glyph, and Resume (its paused state) the play glyph, as Stop has its square", () => {
+    const glyph = (paused: boolean) => menuItems(["live.pauseRecording"], { platform: "windows", state: { recording: true, paused } })[0].icon;
+    expect(glyph(false)).toBe(Icons.PauseIcon);
+    expect(glyph(true)).toBe(Icons.PlayIcon);
+    expect(menuItems(["live.stopRecording"], { platform: "windows", state: { recording: true } })[0].icon).toBe(Icons.StopIcon);
+  });
+
   it("uses only known icons, conditions and kinds", () => {
     for (const a of ACTIONS) {
       if (a.icon) expect(Object.keys(Icons), `${a.id}: ${a.icon}`).toContain(a.icon);
+      if (a.state?.icon) expect(Object.keys(Icons), `${a.id}: ${a.state.icon}`).toContain(a.state.icon);
       for (const c of a.when) expect(Object.keys(CONDITIONS), `${a.id}: ${c}`).toContain(c);
       expect(["none", "one", "many", "oneOrMany"], a.id).toContain(a.appliesTo);
       // "…" means it asks for more before it acts; a destructive one that asks says what.
@@ -127,7 +135,7 @@ describe("one code path: a menu sends the id, the registry runs it", () => {
   it("makes a menu from ids: the label, icon and shortcut from the file; Mac right-click menus show no shortcuts", () => {
     const items = menuItems(["file.newRecording", "file.newVoiceNote", "file.importAudio", "-", "live.autoRecord"], { ...mac, state: { autoRecord: true, canRecord: true } });
     expect(items.map((i) => [i.label, i.shortcut, i.checked, i.separator ?? false])).toEqual([
-      ["New Recording", "⌘N", undefined, false], ["New Voice Note", "⇧⌘N", undefined, false], ["Import Audio Files…", "⌘O", undefined, false],
+      ["Record Now", "⌘N", undefined, false], ["New Voice Note", "⇧⌘N", undefined, false], ["Import Audio Files…", "⌘O", undefined, false],
       ["Auto-record Calls & Meetings", undefined, true, true],
     ]);
     expect(items[0].action).toBe("file.newRecording");
@@ -144,8 +152,8 @@ describe("one code path: a menu sends the id, the registry runs it", () => {
     const good = menuItems(["file.newRecording", "file.importAudio"], mac);
     expect(checkMenu(good, "macos")).toEqual([]);
     expect(checkMenu([{ label: "Record now", onPick: () => undefined }], "macos")).toEqual(['"Record now": no action in actions.json']);
-    expect(checkMenu([{ ...good[0], shortcut: "⇧⌘R" }], "macos")).toEqual(['"New Recording": shortcut ⇧⌘R, actions.json says ⌘N']);
-    expect(checkMenu([{ ...good[0], label: "New Thing" }], "macos")).toEqual(['"New Thing": file.newRecording is "New Recording"']);
+    expect(checkMenu([{ ...good[0], shortcut: "⇧⌘R" }], "macos")).toEqual(['"Record Now": shortcut ⇧⌘R, actions.json says ⌘N']);
+    expect(checkMenu([{ ...good[0], label: "New Thing" }], "macos")).toEqual(['"New Thing": file.newRecording is "Record Now"']);
     expect(checkMenu([{ label: "x", action: "file.nope" }], "macos")).toEqual(['"x": file.nope is not in actions.json']);
   });
 
@@ -157,11 +165,33 @@ describe("one code path: a menu sends the id, the registry runs it", () => {
     expect(accelerator("Ctrl+Shift+N")).toBe("CmdOrCtrl+Shift+N");
     const items = menuItems(["file.newRecording", "-", "live.autoRecord"], { ...mac, state: { autoRecord: false } });
     expect(nativeItems(items)).toEqual([
-      { action: "file.newRecording", label: "New Recording", accelerator: "CmdOrCtrl+N", enabled: true, checked: null },
+      { action: "file.newRecording", label: "Record Now", accelerator: "CmdOrCtrl+N", enabled: true, checked: null },
       { action: null },
       // The core's menus take a single "&" for a mnemonic marker: "&&" draws one.
       { action: "live.autoRecord", label: "Auto-record Calls && Meetings", accelerator: null, enabled: true, checked: false },
     ]);
+  });
+
+  it("every label a system menu is given shows exactly as actions.json says it, its \"&\" too (REC-04)", () => {
+    // The system takes a lone "&" for a mnemonic marker and drops it ("Auto-record Calls  Meetings"); "&&" shows one.
+    const shown = (label: string) => label.replace(/&(&?)/g, "$1");
+    expect(shown("Auto-record Calls & Meetings")).toBe("Auto-record Calls  Meetings");
+    const withAmp = ACTIONS.filter((a) => a.label.includes("&"));
+    expect(withAmp.map((a) => a.id)).toEqual(expect.arrayContaining(["live.autoRecord", "app.accountPlan", "help.setupHealth"]));
+    for (const ctx of [mac, win]) {
+      for (const a of ACTIONS) {
+        for (const on of [false, true]) {
+          const at: ActionContext = { ...ctx, state: a.state?.key ? { [a.state.key]: on } : a.state?.check ? { [a.state.check]: on } : {} };
+          const [line] = nativeItems(menuItems([a.id], at));
+          expect(shown(line.label!), a.id).toBe(actionLabel(a.id, at));
+        }
+      }
+    }
+    // Windows says actions.json's own words; a Mac the same in Title Case.
+    for (const a of withAmp) {
+      expect(shown(nativeItems(menuItems([a.id], win))[0].label!)).toBe(a.label);
+      expect(shown(nativeItems(menuItems([a.id], mac))[0].label!).toLocaleLowerCase()).toBe(a.label.toLocaleLowerCase());
+    }
   });
 
   it("a key press matches a command's shortcut on its platform", () => {

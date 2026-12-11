@@ -8,6 +8,7 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { api, type AppStatus, type SearchResult, type SmartFolder } from "../../lib/ipc";
 import { timestamp } from "../../lib/format";
+import { isMicNote } from "../../lib/controls";
 import { recordingName } from "../../lib/library";
 import { snippetParts } from "../../lib/player";
 import type { MainTab } from "../../lib/mainView";
@@ -17,6 +18,7 @@ import { featureWords, isLocked, lowestPlan, openUpgradeSheet, useEntitlements }
 import { BadgeMark } from "./Upgrade";
 import { LucideSearchIcon, LucideXIcon } from "../../components/Icons";
 import { ACTIONS, actionLabel, available, canRun, runAction, type ActionContext } from "../../v2/actions/registry";
+import { syncLibrary } from "../../v2/library/syncClock";
 import { t, withParts } from "../../i18n";
 
 export interface PaletteCommand {
@@ -180,8 +182,9 @@ export function paletteCommands(status: AppStatus, actions: {
   list.push(
     { id: "captions", ...said(status.captionsLive ? "Turn captions off" : "Turn captions on"), keywords: "live subtitles", run: () => actions.run(api.toggleCaptions) },
     { id: "voice", ...said("Capture voice note playing now"), keywords: "whatsapp audio", run: () => actions.run(api.toggleVoiceNote) },
-    ...(recording && status.recording?.mode !== "mic_note" ? [] : [{
-      id: "mic_note", ...said(status.recording?.mode === "mic_note" ? "Stop and save voice note" : "Record a voice note"), keywords: "microphone new dictate n",
+    // Over a call or Record now's recording in the room (REC-02) there is no voice note to start or stop.
+    ...(recording && !isMicNote(status.recording) ? [] : [{
+      id: "mic_note", ...said(isMicNote(status.recording) ? "Stop and save voice note" : "Record a voice note"), keywords: "microphone new dictate n",
       run: () => actions.run(api.toggleMicNote),
     }]),
     { id: "live-translate", ...said("Live Translate"), keywords: "translate subtitles captions game video language", feature: "live_translate", run: () => actions.go("record") },
@@ -190,7 +193,8 @@ export function paletteCommands(status: AppStatus, actions: {
     ...(extra.newProject ? [{ id: "new-project", ...said("New project"), keywords: "create client folder add", run: extra.newProject }] : []),
     ...(extra.requestLink ? [{ id: "request-link", ...said("Request link"), keywords: "request files send me voice notes upload link", run: extra.requestLink }] : []),
     ...(extra.invite ? [{ id: "invite", ...said("Invite people to the workspace"), keywords: "invite team teammate member add person", feature: "team", run: extra.invite }] : []),
-    { id: "sync", ...said("Sync the library"), keywords: "refresh download", run: () => actions.run(api.refreshLibrary, t("Library synced"), { kind: "library", view: null }) },
+    // Sync now, as the panel's (UX-05): one sync for the window, asked for, so the panel's status line says it too.
+    { id: "sync", ...said("Sync the library"), keywords: "refresh download", run: () => actions.run(() => syncLibrary({ asked: true }), t("Library synced"), { kind: "library", view: null }) },
     { id: "library", ...goTo("Library"), keywords: "recordings transcripts", run: () => actions.go("library") },
     ...(openFolder ? (actions.folders ?? []).map(({ folder, label }) => (
       actions.v2 && V2_FOLDER_WORDS[folder]

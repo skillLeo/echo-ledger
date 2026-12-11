@@ -7,8 +7,9 @@
 // this draws it and sends the answers. It speaks the main window's language (Urdu: Nastaliq, right to left), as the Live
 // Translate window does; the rest of the after-call window stays as it was.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { api, errorMessage, type AfterCallState, type AfterEachCall, type CallChoice, type CallDone, type PendingItem } from "../../lib/ipc";
-import { CALL_WORDS, CARD_SECONDS, alwaysOffer, cardName, doneText, progressStyle, ruleOfferText, useEscape, useSwipeAway } from "../../lib/callChoice";
+import { CALL_WORDS, CARD_SECONDS, alwaysOffer, cardName, doneText, groupHeadline, progressStyle, ruleOfferText, useEscape, useSwipeAway } from "../../lib/callChoice";
 import { reviewDuration } from "../../lib/controls";
 import { setLanguage, t, withParts } from "../../i18n";
 import { keptWindowLanguage, useKeptLanguage } from "../../i18n/language";
@@ -41,8 +42,8 @@ function SavedLine({ item, onOpen, busy }: { item: PendingItem; onOpen: () => vo
   );
 }
 
-/** The small card's frame: its two lines, the swipe, Esc and the mouse over it. A status the screen reader reads whole
- * when it comes ("Ali · 2:38 saved"). */
+/** The small card's frame: its two lines, the swipe, Esc and the mouse over it. A region named by its whole line ("Ali ·
+ * 2:38 saved"); the window's one status region says it when it comes (miniStatus). */
 function Frame({ label, testId, className = "", children, line, swipe, onHover }: {
   label: string;
   testId: string;
@@ -53,7 +54,7 @@ function Frame({ label, testId, className = "", children, line, swipe, onHover }
   onHover?: (over: boolean) => void;
 }) {
   return (
-    <section className={`el-mini ${className}`.trim()} data-hit data-testid={testId} role="status" aria-label={label}
+    <section className={`el-mini ${className}`.trim()} data-hit data-testid={testId} aria-label={label}
       style={swipe?.style} {...swipe?.handlers}
       onPointerEnter={onHover ? () => onHover(true) : undefined} onPointerLeave={onHover ? () => onHover(false) : undefined}>
       {children}
@@ -100,9 +101,8 @@ function AskMini({ item, busy, error, onAnswer, onOpen, now }: {
     if (over.current) void api.callCardHover(item.id, false).catch(() => undefined);
   }, [item.id]);
   const paused = hovered || held;
-  const label = t(":name · :duration saved", { name: cardName(item), duration: reviewDuration(item.durationMs) });
   return (
-    <Frame label={label} testId="after-call-mini" className={paused ? "el-mini--held" : ""} swipe={swipe} onHover={hover}
+    <Frame label={askLine(item)} testId="after-call-mini" className={paused ? "el-mini--held" : ""} swipe={swipe} onHover={hover}
       line={<span className="el-mini__line" aria-hidden="true"><span key={line.key} style={line.style} /></span>}>
       <div className="el-mini__row">
         <Logo app={item.sourceApp} />
@@ -204,14 +204,31 @@ function useWholeCardInWindow(stack: HTMLElement | null) {
   }, [stack]);
 }
 
+/** The asking card's whole line: "Ali · 2:38 saved". */
+function askLine(item: PendingItem): string {
+  return t(":name · :duration saved", { name: cardName(item), duration: reviewDuration(item.durationMs) });
+}
+
+/** What the window's one status region says for the card on screen, in the order the window draws them: "Ali · 2:38
+ * saved", the grouped card's "2 calls", "Deleted · Ali"; nothing without a card. */
+export function miniStatus(state: AfterCallState): string {
+  if (state.ask) return askLine(state.ask);
+  if (state.group) return groupHeadline(state.group.calls ?? []);
+  if (state.done) return `${doneText(state.done)} · ${cardName(state.done)}`;
+  return "";
+}
+
 /** The after-call window with the small card: the card, what was done on it, or the grouped card. Nothing when the
  * core has nothing for it (the card went: its 8 s, Esc, or a notification shows instead). */
-export function AfterCallMini({ state, onGone, now }: {
+export function AfterCallMini({ state, onGone, now, status }: {
   state: AfterCallState;
   /** A part the person answered: the window drops it before the core's next state. */
   onGone: (part: "ask" | "done" | "group") => void;
   /** For tests and screenshots: a fixed clock. */
   now?: number;
+  /** The window's one status region, at its root and there before any card (ReviewApp): each card says itself in it
+   * as it comes, in the card's language. */
+  status?: HTMLElement | null;
 }) {
   // The main window's language, drawn only once it is in place (never a moment of English first); the window is
   // English again when the card goes, as it was before it.
@@ -238,8 +255,10 @@ export function AfterCallMini({ state, onGone, now }: {
   const done = state.done;
   const held = state.held ?? [];
   if (lang !== keptWindowLanguage()) return null;
+  const said = miniStatus(state);
   return (
     <div className="el-root el-embedded el-mini-stack" ref={setStack}>
+      {status && said ? createPortal(said, status) : null}
       {item ? (
         <>
           <AskMini key={item.id} item={item} busy={busy} error={error} now={now}
@@ -252,7 +271,7 @@ export function AfterCallMini({ state, onGone, now }: {
           )}
         </>
       ) : state.group ? (
-        <CallGroupCard group={state.group} busy={busy} error={error} lang={lang} onReview={() => void act(() => api.callGroupClose(true), "group")}
+        <CallGroupCard group={state.group} busy={busy} error={error} lang={lang} announce={false} onReview={() => void act(() => api.callGroupClose(true), "group")}
           onClose={() => void act(() => api.callGroupClose(false), "group")} onUndo={(id) => void act(() => api.callUndo(id))}
           onTranscribe={(id) => void act(() => api.callDoneTranscribe(id))} />
       ) : done ? (

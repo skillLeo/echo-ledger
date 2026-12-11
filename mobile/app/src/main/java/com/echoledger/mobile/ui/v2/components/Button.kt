@@ -165,7 +165,7 @@ fun EchoIconButton(
     }
 }
 
-/** A labelled action with its icon above (an action bar under a recording). The label is the name. */
+/** A labelled action with its icon above (an action bar under a recording); the label is its name. */
 @Composable
 fun EchoActionItem(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier, danger: Boolean = false) {
     val color = if (danger) EchoV2.colors.danger else EchoV2.colors.textPrimary

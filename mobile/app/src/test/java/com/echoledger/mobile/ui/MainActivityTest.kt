@@ -230,7 +230,10 @@ class MainActivityTest : AppTest() {
         awaitText("Weekly sync")
 
         compose.onNodeWithText("Weekly sync").performClick()
-        awaitText("Final transcript")
+        pumpUntil("the transcript") {
+            compose.waitForIdle()
+            compose.onAllNodesWithTag(TRANSCRIPT_TAG).fetchSemanticsNodes().isNotEmpty()
+        }
         compose.onAllNodesWithContentDescription("Record").assertCountEquals(0)
 
         controller.get().onBackPressedDispatcher.onBackPressed()

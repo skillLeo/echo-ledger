@@ -42,9 +42,29 @@ describe("the Mac menu bar (FIX-05)", () => {
     expect(find(menu("EchoLedger").items, "app.settings")).toMatchObject({ accelerator: "CmdOrCtrl+,", enabled: true });
   });
 
+  it("every word the core draws shows exactly as actions.json says it, its \"&\" too (REC-04)", () => {
+    // The system takes a lone "&" for a mnemonic marker and drops it; "&&" shows one.
+    const shown = (label: string) => label.replace(/&(&?)/g, "$1");
+    let seen = 0;
+    const walk = (entries: readonly NativeEntry[]) => {
+      for (const e of entries) {
+        if (e.kind === "separator") continue;
+        if (e.kind === "submenu") walk(e.items);
+        const action = e.kind === "submenu" ? e.action : e.kind === "item" && e.value === undefined ? e.action : e.kind === "native" ? e.action : undefined;
+        if (!action || !e.label) continue;
+        expect(shown(e.label), action).toBe(actionLabel(action, mac));
+        seen += 1;
+      }
+    };
+    for (const m of menuBarModel({ ...mac, state: { autoRecord: true } }).menus) walk(m.items);
+    expect(seen).toBeGreaterThan(80);
+    expect(shown((find(menu("Live").items, "live.autoRecord") as { label: string }).label)).toBe("Auto-record Calls & Meetings");
+    expect(shown((find(menu("Help").items, "help.setupHealth") as { label: string }).label)).toBe("Setup & Health…");
+  });
+
   it("File, Edit and View as the plan lists them, Title Case, with their keys", () => {
     expect(labels(menu("File").items)).toEqual([
-      "New Recording", "New Voice Note", "New Project…", "—", "Import Audio Files…", "Open Recent", "Sync Now", "—", "[closeWindow]", "—",
+      "Record Now", "New Voice Note", "New Project…", "—", "Import Audio Files…", "Open Recent", "Sync Now", "—", "[closeWindow]", "—",
       "Rename…", "Share", "Export…", "—", "Print Transcript…",
     ]);
     expect(labels(menu("Edit").items)).toEqual([

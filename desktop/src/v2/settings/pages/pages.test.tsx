@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import type { ReactElement } from "react";
 import type { AppStatus, PermissionsStatus, ScreensStatus, Settings, SettingsPatch } from "../../../lib/ipc";
@@ -17,7 +17,7 @@ import { useUpgradeSheet } from "../../../lib/entitlements";
 import { DevicesPage, LockPage, NotificationsPage, StoragePage } from "../../../views/main/SecuritySettings";
 import { resetTrashKeepHoursForTests } from "../../../lib/trash";
 import type { Account } from "../../../lib/ipc";
-import MainApp from "../../../views/main/MainApp";
+import MainApp, { loadV2 } from "../../../views/main/MainApp";
 import { CallSitesPage, CallsPage, CaptionStylePage, CaptionsPage, MicrophonePage } from "../../../views/main/CaptureSettings";
 import { MacCheckCard } from "../../../views/main/MacCheck";
 import type { CheckItem, CheckReport } from "../../../lib/ipc";
@@ -1251,6 +1251,18 @@ describe("parity with today's Settings pages, in every state", () => {
 });
 
 describe("the app with ui_v2.settings", () => {
+  // The app loads the new design's screens the first time it needs them. In a test that first load is also where they are
+  // compiled, which takes a slow computer more than a second: it happens here, through the app's own load, so the waits
+  // below measure only the app. Importing the module here is not enough: each import() asks Vitest's main process for
+  // the module again, even one already run, and on a busy runner (macOS Intel) that answer alone took over 3 s.
+  beforeAll(async () => { await loadV2(); }, 60_000);
+
+  it("waits on the app's own load of the new design's screens: one load for all of them", async () => {
+    const load = loadV2();
+    expect(loadV2(), "every screen waits on the same load").toBe(load);
+    await expect(load).resolves.toHaveProperty("Shell");
+  });
+
   it("Settings › Voice notes & dictation opens the v2 page, and its way back returns to Settings", async () => {
     respond("app_status", makeStatus({ platform: "windows" }));
     respond("library_list", [makeItem("a")]);

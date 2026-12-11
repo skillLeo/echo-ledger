@@ -28,7 +28,7 @@ const EMPTY: AfterCallState = { ask: null, hint: false, held: [], done: null, gr
  *   Transcribe as the one filled button; an 8 s line, then "Close to keep audio only". The ×, Esc, a sideways drag or 8 s
  *   with no choice save the audio only. The first card ever adds where to change it. The name opens the recording to
  *   rename it or pick a project.
- * - one confirmation with Undo for 5 s: "Transcribing…", "Saved as audio · Transcribe", "Deleted"; the core applies the
+ * - one confirmation with Undo for 8 s: "Transcribing…", "Saved as audio · Transcribe", "Deleted"; the core applies the
  *   choice only then, so Undo brings the card back with nothing lost. Once, "Always do this?" [Yes].
  * - back-to-back calls: "3 calls saved as audio · Review", each call with what happens to it and its Undo.
  * A solid surface with radius 16 in the app's font, light and dark; it slides in over 200 ms, the line is its only
@@ -70,18 +70,24 @@ export default function ReviewApp() {
   const showKey = `show-${useRisingCount(windowShown && !!(ask || state.ask || state.done || state.group))}`;
   const [ui, , flagsFor] = useUiFlags(true, showKey, false, { atOnce: false });
 
+  // One status region at the window's root, there before any card and kept while cards come and go, so a screen reader
+  // reads each new one; the small card says itself in it ("Ali · 2:38 saved", "Deleted · Ali"). Empty while hidden.
+  const [status, setStatus] = useState<HTMLParagraphElement | null>(null);
+  const region = <p className="sr-only" role="status" aria-live="polite" ref={setStatus} data-testid="card-status" />;
+
   const concealed = useConcealed();
   useHitRegions([ask?.id ?? null, state.ask?.id ?? null, state.ask?.deadlineAt ?? null, state.done?.id ?? null, state.done?.kind ?? null, !!state.done?.offerAlways, state.group?.count ?? null, concealed]);
 
-  if (concealed || flagsFor !== showKey) return <div className="review-root" />;
+  if (concealed || flagsFor !== showKey) return <div className="review-root">{region}</div>;
   const mini = !ask && state.compact === true;
   return (
     <div className={mini ? "review-root el-mini-root" : "review-root"}>
+      {region}
       {ask ? (
         <AskChip key={ask.id} ask={ask} onClose={closeAsk} />
       ) : mini ? (
         <Suspense fallback={null}>
-          <AfterCallMini state={state} onGone={drop} />
+          <AfterCallMini state={state} onGone={drop} status={status} />
         </Suspense>
       ) : ui.flags["ui_v2.after_call"] ? (
         <Suspense fallback={null}>
@@ -212,7 +218,7 @@ function DoneRow({ done, busy, onUndo, onTranscribe, testId, named = false }: { 
   );
 }
 
-/** One confirmation with Undo for 5 s; once, "Always do this? Transcribe every call" [Yes] under it. */
+/** One confirmation with Undo for 8 s; once, "Always do this? Transcribe every call" [Yes] under it. */
 function CallDoneLine({ done, busy, error, onUndo, onTranscribe, onAlways, onRuleOffer }: {
   done: CallDone;
   busy: boolean;

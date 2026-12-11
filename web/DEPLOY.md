@@ -171,6 +171,14 @@ whose access log you cannot change, turn the raw access log off in the hosting p
 - **Usage reports count only after a token.** The record of which device was given a token is in the cache: clearing the
   cache (`cache:clear`) makes the reports of streams open at that moment count as 0, until the device's next token.
 
+## Refused live sessions (since v2.1)
+- **What the cache holds.** Which device was given an AssemblyAI token, and which accounts reported a refusal
+  ("Reported by N accounts"), are kept in the cache only. A deploy's `optimize:clear` empties it: reports from streams
+  open at that moment are dropped until the device's next token, and the banner's account list starts again.
+- **What a deploy keeps.** The counts, when the alert was hidden, the first refusal after that (the banner's "the first
+  at …") and when the last email went out are in the database, so the times stay right and the day's email is not sent
+  twice.
+
 ## Claude and ChatGPT connector (since v1.5)
 People add `https://YOUR_DOMAIN/mcp` in Claude or ChatGPT and read their recordings there (`docs/CONNECTOR.md`).
 - **Migrations `2026_11_23_000001` to `000005`:** Passport's four tables (clients, codes, access and refresh tokens) and

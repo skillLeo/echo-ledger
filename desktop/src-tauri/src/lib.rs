@@ -96,6 +96,8 @@ pub struct AppState {
     pub assist_auto_saved: Mutex<Option<String>>,
     pub capture: audio::CaptureController,
     pub live: stt::LiveCaptions,
+    /// The recording's one live stream (PILL-05): captions and Live Assist subscribe; `live` carries its sockets.
+    pub stream: stt::shared::SharedStream,
     pub dictation_live: stt::LiveCaptions,
     pub captions: Mutex<stt::captions::CaptionBuffer>,
     pub dictation_text: Mutex<Vec<String>>,
@@ -131,6 +133,14 @@ pub struct AppState {
     pub bluetooth_mic: AtomicBool,
     /// The once-a-second `recording:state` task is running.
     pub ticker_running: AtomicBool,
+    /// A voice note is being saved for a call that starts (one recording at a time): the pill stays up for the call and
+    /// hears nothing in between.
+    pub recording_switch: AtomicBool,
+    /// The call (its client_ref) whose captions start once the voice note it took over is kept; cleared when the
+    /// person turns captions on or off meanwhile.
+    pub captions_for_call: Mutex<Option<String>>,
+    /// A voice note a call took over, still being kept while the call records: Quit waits for it.
+    pub note_finishing: Mutex<Option<tauri::async_runtime::JoinHandle<()>>>,
     /// A test recording (B5) is running.
     pub capture_test: AtomicBool,
     /// App lock (B16): locked at start when the lock is on.
@@ -214,6 +224,7 @@ impl AppState {
             assist_auto_saved: Mutex::new(None),
             capture: audio::CaptureController::default(),
             live: stt::LiveCaptions::default(),
+            stream: stt::shared::SharedStream::default(),
             dictation_live: stt::LiveCaptions::default(),
             captions: Mutex::new(stt::captions::CaptionBuffer::default()),
             dictation_text: Mutex::new(Vec::new()),
@@ -237,6 +248,9 @@ impl AppState {
             start_banner: Mutex::new(None),
             bluetooth_mic: AtomicBool::new(false),
             ticker_running: AtomicBool::new(false),
+            recording_switch: AtomicBool::new(false),
+            captions_for_call: Mutex::new(None),
+            note_finishing: Mutex::new(None),
             capture_test: AtomicBool::new(false),
             lock: lock::Lock::new(settings_locked),
             notified: Mutex::new(None),
@@ -577,6 +591,8 @@ pub fn run() {
             // (lifecycle.rs), so an idle app (in the Dock and the menu bar, or the notification area) runs no web view.
             audio::platform::set_preferred_mic(settings.input_device.clone());
             overlay::spawn_clickthrough_poll(handle.clone());
+            // No pill is left from before with nothing recording.
+            actions::close_orphan_pill(&handle);
             let errors = shortcuts::register_all(&handle, &settings.shortcuts);
             *app.state::<AppState>().shortcut_errors.lock().unwrap() = errors;
             detect::spawn_auto_mode(handle.clone());
@@ -744,6 +760,7 @@ pub fn run() {
             commands::notification_send,
             commands::notify_when_ready,
             commands::hide_captions,
+            commands::retry_captions,
             commands::mic_users,
             commands::mic_last_not_recorded,
             commands::quit_and_reopen,
@@ -917,6 +934,9 @@ pub fn run() {
             commands::dictation_history_clear,
             commands::cancel_recording,
             commands::set_pill_hidden,
+            commands::pill_check,
+            commands::pill_drag,
+            commands::pill_hide_from_shares,
             commands::pill_moved,
             commands::recording_state,
             commands::pending_list,
@@ -927,6 +947,11 @@ pub fn run() {
             commands::pending_assign_client,
             commands::pending_set_language,
             commands::session_retranscribe,
+            commands::session_improve,
+            commands::session_improve_job,
+            commands::session_improve_cancel,
+            commands::session_versions,
+            commands::session_use_version,
             commands::transcript_views,
             commands::transcript_views_make,
             commands::set_recording_language,
@@ -944,6 +969,9 @@ pub fn run() {
             commands::call_group_close,
             commands::call_choice,
             commands::pill_expanded,
+            commands::pill_material,
+            commands::pill_controls,
+            commands::pill_anchor,
             commands::pending_delete,
             commands::pending_delete_undo,
             commands::skipped_list,

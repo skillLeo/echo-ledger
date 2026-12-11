@@ -31,9 +31,10 @@ const CARD = "[data-testid=after-call-mini]";
 const WINDOW_HEIGHT = { "controls-card": 96, "controls-discarded": 96, "controls-group": 168 };
 
 /**
- * The pill near the left or the right edge of a screen 1100 x 240 (the canvas), the card's window where the core puts
- * it (after_call_card::card_spot for a pill in an outer third, beside the pill as drawn: its hit region, the [data-hit]
- * parts padded as hitRegions.ts pads them, not its 352 px window), so the picture shows the card next to the pill.
+ * The pill near the left or the right edge of a screen 1100 x 240 (the canvas), drawn against that side of its window
+ * (`&anchor=`, as the core tells it), the card's window where the core puts it (after_call_card::card_spot for a pill in
+ * an outer third, beside the pill as drawn: after_call_card::pill_shape, the top one of its [data-hit] parts padded as
+ * hitRegions.ts pads them, not its 352 px window), so the picture shows the card next to the pill.
  */
 function atEdge(side) {
   return (page) => page.evaluate((side) => {
@@ -48,10 +49,12 @@ function atEdge(side) {
     const base = pill.getBoundingClientRect();
     const rects = [...pill.querySelectorAll("[data-hit]")].map((e) => e.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0);
     if (!rects.length) throw new Error("the pill draws nothing to stand next to");
-    const left = Math.min(...rects.map((r) => r.left)) - base.left - PAD;
-    const top = Math.min(...rects.map((r) => r.top)) - base.top - PAD;
-    const right = Math.max(...rects.map((r) => r.right)) - base.left + PAD;
-    const bottom = Math.max(...rects.map((r) => r.bottom)) - base.top + PAD;
+    // The pill opens downwards here (high on the screen): its own shape is the one against its window's top.
+    const own = rects.reduce((a, b) => (b.top < a.top ? b : a));
+    const left = own.left - base.left - PAD;
+    const top = own.top - base.top - PAD;
+    const right = own.right - base.left + PAD;
+    const bottom = own.bottom - base.top + PAD;
     const drawn = { x: px + left, y: py + top, w: right - left, h: bottom - top };
     const [w, h] = [review.offsetWidth, review.offsetHeight];
     const x = side === "left" ? drawn.x + drawn.w + GAP - ROOM : drawn.x - w - GAP + ROOM;
@@ -72,8 +75,8 @@ const SCENES = [
   ["after-card-long", "controls-card&ux12=1&long=1", CARD],
   ["after-deleted", "controls-discarded&ux12=1", "[data-testid=after-call-mini-done]"],
   ["after-group", "controls-group&ux12=1", "[data-testid=call-group]"],
-  ["after-card-edge-left", "controls-card&ux12=1", CARD, atEdge("left"), true],
-  ["after-card-edge-right", "controls-card&ux12=1", CARD, atEdge("right"), true],
+  ["after-card-edge-left", "controls-card&ux12=1&anchor=left", CARD, atEdge("left"), true],
+  ["after-card-edge-right", "controls-card&ux12=1&anchor=right", CARD, atEdge("right"), true],
 ];
 
 const server = await createServer({ root: desktop, logLevel: "error", server: { port: 5212, strictPort: false } });

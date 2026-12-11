@@ -43,7 +43,9 @@ describe("the core's own words in the window's language (D-252)", () => {
     expect(lines["Review Recordings (:count)"]).toBe("ریکارڈنگز دیکھیں (:count)");
     // The small after-call card's notifications (UX-12): the app's own Undo, as the card says it.
     expect(lines["Undo"]).toBe("واپس کریں");
-    expect(lines[":count calls saved"]).toBe(":count کالز محفوظ");
+    // The grouped notification's headline, the grouped card's own: both forms go, the core picks one as tc() does.
+    expect(lines[":count calls"]).toBe(":count کال|:count کالز");
+    expect(lines[":count calls saved as audio"]).toBe(":count کال کی آڈیو محفوظ ہو گئی|:count کالز کی آڈیو محفوظ ہو گئی");
   });
 
   /** The main window's part that decides its language and sends the core's words (MainApp). */

@@ -8,7 +8,7 @@
 //!   only the same notification without a sound ([`surface`], [`render`]); never the window then;
 //! - with EchoLedger's windows hidden (Hide EchoLedger windows, a screen share) or a presentation in front, nothing at
 //!   all: no card and no notification, since either would put the call's name on the shared screen;
-//! - Delete shows "Deleted · Undo" on the same card for 8 s ([`DELETED_SECONDS`]) where the larger card has 5 s;
+//! - Delete shows "Deleted · Undo" on the same card for 8 s ([`DELETED_SECONDS`]), as every confirmation now lasts;
 //! - the mouse over the card holds its 8 s ([`Hover`], followed by the click-through poll: [`pointer`]); Esc or doing
 //!   nothing saves the audio only and the card goes.
 //!
@@ -29,6 +29,7 @@ use chrono::{DateTime, Utc};
 use tauri::{AppHandle, Manager};
 
 use crate::after_call::{AfterCallState, CallChoice, CallDone};
+use crate::audio::RecordingMode;
 use crate::overlay::geometry::{RectPx, WorkArea, clamp_into};
 
 /// The interface flag that turns the small card on (web/app/Services/InterfaceFlags.php).
@@ -139,7 +140,7 @@ pub enum Notice {
     Card(String),
     /// "Deleted" with Undo for the call `id`.
     Deleted(String),
-    /// Back-to-back calls ("2 calls saved"), `newest` the last of them: Review.
+    /// Back-to-back calls ("2 calls saved as audio", "2 calls"), `newest` the last of them: Review.
     Group { newest: String, count: usize },
 }
 
@@ -191,7 +192,8 @@ pub fn render(surface: Surface, state: &AfterCallState, asked: Option<&str>) -> 
     if notices.is_empty() { Render::Nothing } else { Render::Notices(notices) }
 }
 
-/// How long a confirmation of `kind` stays (pure): Deleted on the small card 8 s, everything else as before (5 s).
+/// How long a confirmation of `kind` stays (pure): Deleted on the small card 8 s, everything else
+/// [`crate::after_call::CONFIRM_SECONDS`] (8 s too since every call's Undo lasts 8 s).
 pub fn confirm_for(compact: bool, kind: CallChoice) -> Duration {
     if compact && kind == CallChoice::Delete { Duration::from_secs(DELETED_SECONDS) } else { Duration::from_secs(crate::after_call::CONFIRM_SECONDS) }
 }
@@ -235,21 +237,53 @@ pub fn front_from_windows(front_pid: Option<i64>, own_pid: i64, windows: &[Liste
     found
 }
 
-/// The pill as it is drawn (pure): the frame `(x, y, width, height)` of what its page marks interactive (`regions`,
-/// CSS px from the window's corner, `unit` window units each: 1 on a Mac, the scale on Windows) in a pill window at
-/// `origin` of `size`; without any, the top `visible` of the window, as the pill sits at its top.
-pub fn drawn_pill(origin: (i32, i32), size: (u32, u32), regions: &[RectPx], unit: f64, visible: u32) -> (i32, i32, u32, u32) {
-    let unit = if unit.is_finite() && unit > 0.0 { unit } else { 1.0 };
+/// The recording pill's own shape as it was last drawn (PILL-01…04: one pill, drawn against one edge of its window, the
+/// top, or the bottom when it opens upwards): CSS px across from the window's left and in from that edge. Kept while the
+/// pill shows, so the card still finds it once the pill has closed with its recording (its page then marks nothing).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PillShape {
+    pub x: f64,
+    pub from_edge: f64,
+    pub w: f64,
+    pub h: f64,
+    pub up: bool,
+}
+
+static PILL_SHAPE: Mutex<Option<PillShape>> = Mutex::new(None);
+
+/// The pill among what its page marks interactive (pure): the region against the edge it is drawn at, the window's
+/// top, or its bottom (`height` CSS px down) when it opens upwards (`up`); its menu, notices and warnings lie beyond it.
+pub fn pill_shape(regions: &[RectPx], height: f64, up: bool) -> Option<PillShape> {
     let drawn = regions.iter().filter(|r| r.w > 0.0 && r.h > 0.0 && r.x.is_finite() && r.y.is_finite());
-    let (mut left, mut top, mut right, mut bottom) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
-    for r in drawn {
-        (left, top, right, bottom) = (left.min(r.x), top.min(r.y), right.max(r.x + r.w), bottom.max(r.y + r.h));
+    let pill = if up { drawn.max_by(|a, b| (a.y + a.h).total_cmp(&(b.y + b.h))) } else { drawn.min_by(|a, b| a.y.total_cmp(&b.y)) }?;
+    let from_edge = if up { height - (pill.y + pill.h) } else { pill.y };
+    from_edge.is_finite().then_some(PillShape { x: pill.x, from_edge, w: pill.w, h: pill.h, up })
+}
+
+/// What the click-through poll saw the pill drawn as: its page's regions, its window's height in CSS px, which way it
+/// opens.
+pub fn pill_drawn(regions: &[RectPx], height: f64, up: bool) {
+    if let Some(shape) = pill_shape(regions, height, up) {
+        *PILL_SHAPE.lock().unwrap_or_else(|p| p.into_inner()) = Some(shape);
     }
-    if left >= right || top >= bottom {
+}
+
+/// The pill as it was last drawn, if it was.
+pub fn last_pill() -> Option<PillShape> {
+    *PILL_SHAPE.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+/// The pill as it is drawn (pure): the frame `(x, y, width, height)` of its `shape` (see [`PillShape`]; `unit` window
+/// units for each CSS px: 1 on a Mac, the scale on Windows) in the pill window at `origin` of `size` now; without one,
+/// the top `visible` of the window.
+pub fn drawn_pill(origin: (i32, i32), size: (u32, u32), shape: Option<PillShape>, unit: f64, visible: u32) -> (i32, i32, u32, u32) {
+    let unit = if unit.is_finite() && unit > 0.0 { unit } else { 1.0 };
+    let Some(s) = shape.filter(|s| s.w > 0.0 && s.h > 0.0 && s.x.is_finite() && s.from_edge.is_finite()) else {
         return (origin.0, origin.1, size.0, visible.min(size.1));
-    }
+    };
     let at = |v: f64| (v * unit).round() as i32;
-    (origin.0 + at(left), origin.1 + at(top), at(right - left).max(1) as u32, at(bottom - top).max(1) as u32)
+    let top = if s.up { origin.1 + size.1 as i32 - at(s.from_edge + s.h) } else { origin.1 + at(s.from_edge) };
+    (origin.0 + at(s.x), top, at(s.w).max(1) as u32, at(s.h).max(1) as u32)
 }
 
 /// Where the small card's window goes (pure): next to the drawn pill (`pill`: x, y, width, height, see [`drawn_pill`]),
@@ -609,9 +643,23 @@ fn saved_line(name: &str, duration_ms: u64) -> String {
     crate::words::tr_with(":name · :duration saved", &[("name", name), ("duration", &duration_text(duration_ms))])
 }
 
-/// The call's name as the card writes it: its title, else who it was with, else "Call".
-fn call_name(title: Option<&str>, caller: Option<&str>) -> String {
-    title.or(caller).map(str::trim).filter(|s| !s.is_empty()).map_or_else(|| crate::words::tr("Call"), str::to_string)
+/// The call's name as the card writes it: its title, else who it was with, else "Call"; Record now's recording in the
+/// room is a "Recording" (REC-02, `call_guard::recording_mode`).
+fn call_name(title: Option<&str>, caller: Option<&str>, mode: RecordingMode, source_app: &str) -> String {
+    let in_room = crate::call_guard::recording_mode(mode, source_app).is_some();
+    let unnamed = || if in_room { crate::words::tr("Recording") } else { crate::words::tr("Call") };
+    title.or(caller).map(str::trim).filter(|s| !s.is_empty()).map_or_else(unnamed, str::to_string)
+}
+
+/// The grouped notification's headline, the grouped card's own (callChoice.ts groupHeadline), its number's form as the
+/// window's tc() picks it: "3 calls saved as audio" when every call in it is kept as audio, else "3 calls" (never
+/// "saved" with a Delete among them).
+fn group_headline(calls: &[CallDone]) -> String {
+    if !calls.is_empty() && calls.iter().all(|c| c.kind == CallChoice::Audio) {
+        crate::words::tr_count(":count calls saved as audio", calls.len())
+    } else {
+        crate::words::tr_count(":count calls", calls.len())
+    }
 }
 
 /// The app's name under the first line (Latin, as the app writes it); EchoLedger for an app the core does not name.
@@ -642,18 +690,18 @@ pub fn outgoing(notice: &Notice, state: &AfterCallState, mac: bool) -> Option<Ou
     let (stamp, title, body) = match notice {
         Notice::Card(id) => {
             let ask = state.ask.as_ref().filter(|a| &a.id == id)?;
-            let name = call_name(ask.title.as_deref(), ask.caller_name.as_deref());
+            let name = call_name(ask.title.as_deref(), ask.caller_name.as_deref(), ask.mode, &ask.source_app);
             (format!("card:{}", ask.deadline_at.as_deref().unwrap_or_default()), saved_line(&name, ask.duration_ms), app_line(&ask.source_app))
         }
         Notice::Deleted(id) => {
             let grouped = state.group.iter().flat_map(|g| g.calls.iter());
             let done = state.done.iter().chain(state.held.iter()).chain(grouped).find(|d| &d.id == id && d.kind == CallChoice::Delete)?;
-            ("deleted".to_string(), crate::words::tr("Deleted"), call_name(done.title.as_deref(), done.caller_name.as_deref()))
+            ("deleted".to_string(), crate::words::tr("Deleted"), call_name(done.title.as_deref(), done.caller_name.as_deref(), done.mode, &done.source_app))
         }
         Notice::Group { newest, count } => {
             let calls = state.group.as_ref().map(|g| g.calls.as_slice()).unwrap_or_default();
-            let names: Vec<String> = calls.iter().rev().take(3).map(|c| call_name(c.title.as_deref(), c.caller_name.as_deref())).collect();
-            (format!("group:{newest}:{count}"), crate::words::tr_with(":count calls saved", &[("count", &count.to_string())]), names.join(" · "))
+            let names: Vec<String> = calls.iter().rev().take(3).map(|c| call_name(c.title.as_deref(), c.caller_name.as_deref(), c.mode, &c.source_app)).collect();
+            (format!("group:{newest}:{count}"), group_headline(calls), names.join(" · "))
         }
     };
     let actions = notice_actions(notice, mac).into_iter().map(|a| (a, action_title(a))).collect();
@@ -915,6 +963,24 @@ pub fn front_now() -> Front {
     }
 }
 
+/// Which delivered notifications a withdraw takes back (pure): for each one gone (its title and text), the oldest
+/// delivered with the same words that is not taken already (`delivered`: title, text, when it was delivered in seconds;
+/// an unknown time counts as the newest), never a newer one that says the same (another call's "Deleted · Ali").
+pub fn oldest_matches(delivered: &[(String, String, f64)], gone: &[(String, String)]) -> Vec<usize> {
+    let mut taken = Vec::new();
+    for (title, text) in gone {
+        let oldest = delivered
+            .iter()
+            .enumerate()
+            .filter(|(i, (t, b, _))| t == title && b == text && !taken.contains(i))
+            .min_by(|a, b| a.1.2.total_cmp(&b.1.2));
+        if let Some((i, _)) = oldest {
+            taken.push(i);
+        }
+    }
+    taken
+}
+
 #[cfg(target_os = "macos")]
 mod mac {
     use super::{Front, Listed, front_from_windows};
@@ -987,16 +1053,23 @@ mod mac {
             let Some(center) = center else { return };
             let delivered: Option<Retained<NSArray<AnyObject>>> = unsafe { msg_send![&*center, deliveredNotifications] };
             let Some(delivered) = delivered else { return };
-            for i in 0..delivered.count() {
-                let item = delivered.objectAtIndex(i);
-                // SAFETY: an NSUserNotification's title and informativeText, both NSString or nil.
-                let title: Option<Retained<NSString>> = unsafe { msg_send![&*item, title] };
-                let text: Option<Retained<NSString>> = unsafe { msg_send![&*item, informativeText] };
-                let (title, text) = (title.map(|t| t.to_string()).unwrap_or_default(), text.map(|t| t.to_string()).unwrap_or_default());
-                if gone.iter().any(|(t, b)| *t == title && *b == text) {
-                    // SAFETY: removes one of this app's delivered notifications from the centre.
-                    let _: () = unsafe { msg_send![&*center, removeDeliveredNotification: &*item] };
-                }
+            let items: Vec<Retained<AnyObject>> = (0..delivered.count()).map(|i| delivered.objectAtIndex(i)).collect();
+            let words: Vec<(String, String, f64)> = items
+                .iter()
+                .map(|item| {
+                    // SAFETY: an NSUserNotification's title and informativeText, both NSString or nil, and when it was
+                    // delivered, an NSDate or nil.
+                    let title: Option<Retained<NSString>> = unsafe { msg_send![&**item, title] };
+                    let text: Option<Retained<NSString>> = unsafe { msg_send![&**item, informativeText] };
+                    let date: Option<Retained<AnyObject>> = unsafe { msg_send![&**item, actualDeliveryDate] };
+                    // SAFETY: NSDate's seconds since 1970, a double.
+                    let at = date.map_or(f64::MAX, |d| unsafe { msg_send![&*d, timeIntervalSince1970] });
+                    (title.map(|t| t.to_string()).unwrap_or_default(), text.map(|t| t.to_string()).unwrap_or_default(), at)
+                })
+                .collect();
+            for i in super::oldest_matches(&words, &gone) {
+                // SAFETY: removes one of this app's delivered notifications from the centre.
+                let _: () = unsafe { msg_send![&*center, removeDeliveredNotification: &*items[i]] };
             }
         });
     }
@@ -1055,6 +1128,7 @@ mod tests {
             caller_name: Some("Ali".into()),
             screens: 0,
             restored_delete: false,
+            recovered: false,
         };
         AfterCallState { ask: Some(item), ..Default::default() }
     }
@@ -1079,8 +1153,9 @@ mod tests {
         for state in [asking("a"), AfterCallState { done: Some(done("a", CallChoice::Audio)), ..Default::default() }, AfterCallState::default()] {
             assert_eq!(render(Surface::Classic, &state, Some("a")), Render::Window);
         }
-        assert_eq!(confirm_for(false, CallChoice::Delete), Duration::from_secs(5), "Deleted keeps its 5 s");
-        assert_eq!(confirm_for(false, CallChoice::Transcribe), Duration::from_secs(5));
+        let confirm = Duration::from_secs(crate::after_call::CONFIRM_SECONDS);
+        assert_eq!(confirm_for(false, CallChoice::Delete), confirm, "the larger card's Deleted keeps its own time");
+        assert_eq!(confirm_for(false, CallChoice::Transcribe), confirm);
     }
 
     #[test]
@@ -1182,12 +1257,47 @@ mod tests {
                 assert!(window.is_empty() && window.compact, "{surface:?}: no window");
             }
         }
-        // Back-to-back calls with no Delete, the pill hidden or full screen: one notification for them ("2 calls saved").
+        // Back-to-back calls with no Delete, the pill hidden or full screen: one notification for them ("2 calls").
         let calls = group(vec![done("a", CallChoice::Audio), done("b", CallChoice::Transcribe)]);
         assert_eq!(render(Surface::Notification, &calls, None), Render::Notices(vec![Notice::Group { newest: "b".into(), count: 2 }]));
         assert_eq!(render(Surface::QuietNotification, &calls, None), Render::Notices(vec![Notice::Group { newest: "b".into(), count: 2 }]));
         assert_eq!(render(Surface::Muted, &calls, None), Render::Nothing);
         assert_eq!(render(Surface::Card, &calls, None), Render::Window, "the card's own grouped card");
+    }
+
+    #[test]
+    fn one_delete_never_shows_two_undos() {
+        // A Delete's Undo is on the card or in one notification, never both (the pill has none of its own: it closes
+        // with its recording): the pill's Stop and delete (nothing was asked), the card's own Delete, a Delete held
+        // under the next call's card, and one among back-to-back calls. Nothing at all while the windows are hidden.
+        let undos = |surface: Surface, state: &AfterCallState, asked: Option<&str>| {
+            let (window, notices) = drawn(surface, state.clone(), asked);
+            let mine = |c: &CallDone| c.id == "b" && c.kind == CallChoice::Delete;
+            let on_card = if window.ask.is_some() {
+                window.held.iter().filter(|c| mine(c)).count()
+            } else if let Some(group) = &window.group {
+                group.calls.iter().filter(|c| mine(c)).count()
+            } else {
+                window.done.iter().filter(|c| mine(c)).count()
+            };
+            on_card + notices.iter().filter(|n| **n == Notice::Deleted("b".into())).count()
+        };
+        let deleted = AfterCallState { done: Some(done("b", CallChoice::Delete)), ..Default::default() };
+        let held = AfterCallState { held: vec![done("b", CallChoice::Delete)], ..asking("a") };
+        let grouped = group(vec![done("c", CallChoice::Audio), done("b", CallChoice::Delete)]);
+        for (state, asked) in [(&deleted, None), (&deleted, Some("b")), (&held, Some("a")), (&grouped, None)] {
+            for surface in [Surface::Classic, Surface::Card, Surface::Notification, Surface::QuietNotification, Surface::Muted] {
+                assert_eq!(undos(surface, state, asked), 1, "{surface:?}, {state:?}");
+            }
+            assert_eq!(undos(Surface::Silent, state, asked), 0);
+        }
+        // Sent again as the state changes (the next call's card comes, then the grouped card): the same notification,
+        // so it is not sent twice.
+        let mut sent = Vec::new();
+        for state in [&deleted, &held, &grouped] {
+            let n = outgoing(&Notice::Deleted("b".into()), state, false).unwrap();
+            assert_eq!(fresh(&mut sent, "b", &n.stamp), std::ptr::eq(state, &deleted), "{state:?}");
+        }
     }
 
     #[test]
@@ -1204,8 +1314,23 @@ mod tests {
         assert_eq!(deleted.actions, vec![("undo", "Undo".to_string())]);
         let calls = group(vec![CallDone { caller_name: Some("Sara".into()), ..done("a", CallChoice::Audio) }, done("b", CallChoice::Transcribe)]);
         let both = outgoing(&Notice::Group { newest: "b".into(), count: 2 }, &calls, true).unwrap();
-        assert_eq!((both.title.as_str(), both.body.as_str()), ("2 calls saved", "Ali · Sara"));
+        assert_eq!((both.title.as_str(), both.body.as_str()), ("2 calls", "Ali · Sara"), "the grouped card's headline: different choices");
+        let audio = group(vec![done("a", CallChoice::Audio), done("b", CallChoice::Audio)]);
+        assert_eq!(outgoing(&Notice::Group { newest: "b".into(), count: 2 }, &audio, true).unwrap().title, "2 calls saved as audio");
+        let with_delete = group(vec![done("a", CallChoice::Audio), done("b", CallChoice::Delete)]);
+        assert_eq!(outgoing(&Notice::Group { newest: "b".into(), count: 2 }, &with_delete, true).unwrap().title, "2 calls", "never \"saved\" with a Delete");
         assert_eq!(both.actions, vec![("review", "Review".to_string())]);
+        // Record now's recording in the room (REC-02) is a "Recording", never a "Call"; a voice note keeps its "Call".
+        let room = |c: CallDone| CallDone { caller_name: None, mode: RecordingMode::MicNote, source_app: crate::call_guard::IN_PERSON_SOURCE.into(), ..c };
+        let in_room = AfterCallState { held: vec![room(done("b", CallChoice::Delete))], ..asking("a") };
+        assert_eq!(outgoing(&Notice::Deleted("b".into()), &in_room, true).unwrap().body, "Recording");
+        let unnamed = AfterCallState { held: vec![CallDone { caller_name: None, ..done("b", CallChoice::Delete) }], ..asking("a") };
+        assert_eq!(outgoing(&Notice::Deleted("b".into()), &unnamed, true).unwrap().body, "Call");
+        let asked = asking("a");
+        let asked = AfterCallState { ask: asked.ask.map(|a| crate::pending::PendingItem { caller_name: None, mode: RecordingMode::MicNote, source_app: crate::call_guard::IN_PERSON_SOURCE.into(), ..a }), ..asked };
+        assert_eq!(outgoing(&Notice::Card("a".into()), &asked, false).unwrap().title, "Recording · 2:38 saved");
+        let grouped = group(vec![room(done("a", CallChoice::Audio)), done("b", CallChoice::Transcribe)]);
+        assert_eq!(outgoing(&Notice::Group { newest: "b".into(), count: 2 }, &grouped, true).unwrap().body, "Ali · Recording");
         // Sent once each: the same again sends nothing, a new card for the same call (after Undo) does.
         let mut sent = Vec::new();
         assert!(fresh(&mut sent, "a", &card.stamp));
@@ -1219,8 +1344,9 @@ mod tests {
     #[test]
     fn deleted_stays_eight_seconds_on_the_small_card() {
         assert_eq!(confirm_for(true, CallChoice::Delete), Duration::from_secs(8));
-        assert_eq!(confirm_for(true, CallChoice::Transcribe), Duration::from_secs(5), "Transcribing… keeps its 5 s");
-        assert_eq!(confirm_for(true, CallChoice::Audio), Duration::from_secs(5));
+        let confirm = Duration::from_secs(crate::after_call::CONFIRM_SECONDS);
+        assert_eq!(confirm_for(true, CallChoice::Transcribe), confirm, "Transcribing… keeps every confirmation's time");
+        assert_eq!(confirm_for(true, CallChoice::Audio), confirm);
     }
 
     #[test]
@@ -1369,6 +1495,24 @@ mod tests {
     }
 
     #[test]
+    fn a_withdraw_takes_back_only_the_oldest_that_says_the_same() {
+        let w = |t: &str, b: &str, at: f64| (t.to_string(), t.to_string() + b, at);
+        // Two calls with Ali both deleted: the older notification goes, the newer one stays with its Undo.
+        let delivered = [w("Deleted", "", 200.0), w("Ali · 2:38 saved", "", 50.0), w("Deleted", "", 100.0)];
+        let gone = |t: &str| (t.to_string(), t.to_string());
+        assert_eq!(oldest_matches(&delivered, &[gone("Deleted")]), vec![2]);
+        assert_eq!(oldest_matches(&delivered, &[gone("Deleted"), gone("Deleted")]), vec![2, 0], "two gone: two taken, oldest first");
+        assert_eq!(oldest_matches(&delivered, &[gone("Deleted"), gone("Deleted"), gone("Deleted")]), vec![2, 0], "never more than there are");
+        assert_eq!(oldest_matches(&delivered, &[gone("Saved")]), Vec::<usize>::new(), "nothing that says it");
+        // An unknown delivery time counts as the newest.
+        let unknown = [w("Deleted", "", f64::MAX), w("Deleted", "", 300.0)];
+        assert_eq!(oldest_matches(&unknown, &[gone("Deleted")]), vec![1]);
+        let mac = include_str!("after_call_card.rs");
+        let mac = &mac[mac.find("pub(super) fn withdraw(").unwrap()..];
+        assert!(mac[..mac.find("\n    }\n").unwrap()].contains("for i in super::oldest_matches(&words, &gone)"), "the Mac takes back only those");
+    }
+
+    #[test]
     fn only_the_call_choice_s_notifications_are_followed() {
         // The notification plugin follows every notification once anything listens for actions (an `on_action` handler
         // or a page's `onAction`): nothing here does, so the app's other notifications are shown and forgotten.
@@ -1422,13 +1566,14 @@ mod tests {
         let size = (344, 96);
         // The pill window is 352 wide; the pill drawn in it, 148 wide, centred, 40 tall under 4 px at its top.
         let regions = [RectPx { x: 102.0, y: 4.0, w: 148.0, h: 40.0 }];
-        let drawn = |at: (i32, i32)| drawn_pill(at, (352, 84), &regions, 1.0, 48);
+        let shape = pill_shape(&regions, 84.0, false);
+        let drawn = |at: (i32, i32)| drawn_pill(at, (352, 84), shape, 1.0, 48);
         assert_eq!(drawn((8, 400)), (110, 404, 148, 40));
-        // Its regions at twice the scale (Windows at 200 %): physical pixels.
-        assert_eq!(drawn_pill((16, 800), (704, 168), &regions, 2.0, 96), (220, 808, 296, 80));
-        // No regions (not drawn yet): the window's top, as before.
-        assert_eq!(drawn_pill((8, 400), (352, 84), &[], 1.0, 48), (8, 400, 352, 48));
-        assert_eq!(drawn_pill((8, 400), (352, 84), &[RectPx { x: 5.0, y: 5.0, w: 0.0, h: 9.0 }], 1.0, 48), (8, 400, 352, 48));
+        // Its shape at twice the scale (Windows at 200 %): physical pixels.
+        assert_eq!(drawn_pill((16, 800), (704, 168), shape, 2.0, 96), (220, 808, 296, 80));
+        // Never drawn (no shape kept): the window's top, as before.
+        assert_eq!(drawn_pill((8, 400), (352, 84), None, 1.0, 48), (8, 400, 352, 48));
+        assert_eq!(pill_shape(&[RectPx { x: 5.0, y: 5.0, w: 0.0, h: 9.0 }], 84.0, false), None, "nothing drawn");
         // The card (12 px inside its window) 4 px from the drawn pill.
         let (gap, room) = (4, 12);
         // The pill at the top centre: under it, centred.
@@ -1457,11 +1602,46 @@ mod tests {
         let right = WorkArea { x: 1500, y: 0, w: 1920, h: 1080 };
         let (x, _) = card_spot(right, drawn((1500 + 784, 8)), size, gap, room);
         assert!(x >= right.x);
-        // The window's place takes the pill's hit region, as the click-through poll reads it.
+        // The window's place takes the pill's shape as the click-through poll last saw it drawn.
         let place = include_str!("overlay/mod.rs");
         let place = &place[place.find("pub fn place_beside_pill<").unwrap()..];
         let place = &place[..place.find("\n}\n").unwrap()];
-        assert!(place.contains("map.get(PILL).cloned()") && place.contains("crate::after_call_card::drawn_pill(pill.0, pill.1, &regions, unit, visible)"), "{place}");
+        assert!(place.contains("crate::after_call_card::last_pill()") && place.contains("crate::after_call_card::drawn_pill(pill.0, pill.1, shape, unit, visible)"), "{place}");
+    }
+
+    #[test]
+    fn the_pill_is_the_shape_against_its_edge_and_is_kept_once_it_closes() {
+        // PILL-01…04: one pill, drawn against the top of its window, or its bottom when it opens upwards; its menu,
+        // notices and warnings lie beyond it, in the same window.
+        let pill = RectPx { x: 96.0, y: 6.0, w: 160.0, h: 44.0 };
+        let menu = RectPx { x: 60.0, y: 52.0, w: 232.0, h: 240.0 };
+        let banner = RectPx { x: 20.0, y: 52.0, w: 312.0, h: 36.0 };
+        assert_eq!(pill_shape(&[menu, pill, banner], 300.0, false), Some(PillShape { x: 96.0, from_edge: 6.0, w: 160.0, h: 44.0, up: false }));
+        // Opening upwards (a pill low on the screen): the pill at the window's bottom, its menu above it.
+        let pill_up = RectPx { x: 96.0, y: 250.0, w: 160.0, h: 44.0 };
+        let menu_up = RectPx { x: 60.0, y: 8.0, w: 232.0, h: 240.0 };
+        let up = pill_shape(&[menu_up, pill_up], 300.0, true).unwrap();
+        assert_eq!(up, PillShape { x: 96.0, from_edge: 6.0, w: 160.0, h: 44.0, up: true });
+        // Kept from the window's bottom: the window that grew for the menu has shrunk back (84) by the time the card
+        // shows, and keeps its bottom, so the pill is where it was drawn.
+        let grown = drawn_pill((8, 600), (352, 300), Some(up), 1.0, 48);
+        let shrunk = drawn_pill((8, 600 + 300 - 84), (352, 84), Some(up), 1.0, 48);
+        assert_eq!(grown, (104, 850, 160, 44));
+        assert_eq!(shrunk, grown);
+        // The poll keeps it whenever the pill's regions change, while the pill shows; a closed pill marks nothing, so
+        // what was kept stays for the card.
+        pill_drawn(&[pill], 84.0, false);
+        pill_drawn(&[], 84.0, false);
+        assert_eq!(last_pill(), Some(PillShape { x: 96.0, from_edge: 6.0, w: 160.0, h: 44.0, up: false }));
+        let poll = include_str!("overlay/mod.rs");
+        let poll = &poll[poll.find("pub fn spawn_clickthrough_poll<").unwrap()..];
+        let poll = &poll[..poll.find("\n}\n").unwrap()];
+        assert!(poll.contains("crate::after_call_card::pill_drawn(rects, height, latched_anchor().is_some_and(|a| a.up))"), "{poll}");
+        assert!(poll.contains("regions.get(PILL).filter(|r| pill_kept.as_ref() != Some(*r))"), "read only when they change");
+        // Stop and delete closes the pill with its recording; a pill the person hid reports no regions either, and its
+        // calls go in notifications, but with notifications off the card shows: both beside the pill as last drawn.
+        assert_eq!(surface(SurfaceInput { pill_hidden: true, ..input() }), Surface::Notification);
+        assert_eq!(surface(SurfaceInput { pill_hidden: true, notifications_on: false, ..input() }), Surface::Card);
     }
 
     #[test]
@@ -1550,7 +1730,7 @@ mod tests {
     fn its_words_are_the_window_s_lines_in_urdu() {
         let catalogue: std::collections::HashMap<String, String> = serde_json::from_str(include_str!("../../src/i18n/ur.json")).unwrap();
         let known = crate::words::known();
-        for line in [":name · :duration saved", ":count calls saved", "Transcribe", "Delete", "Undo", "Deleted", "Call", "Review"] {
+        for line in [":name · :duration saved", ":count calls saved as audio", ":count calls", "Transcribe", "Delete", "Undo", "Deleted", "Call", "Recording", "Review"] {
             assert!(known.iter().any(|k| k == line), "{line:?} is a core line");
             assert!(catalogue.contains_key(line), "{line:?} has Urdu");
         }
@@ -1559,5 +1739,9 @@ mod tests {
         assert!(!catalogue.contains_key("call_choice_context.undo"));
         let urdu = crate::words::Words { language: "ur".into(), lines: std::collections::HashMap::from([(":name · :duration saved".to_string(), catalogue[":name · :duration saved"].clone())]) };
         assert_eq!(crate::words::tr_with_in(&urdu, ":name · :duration saved", &[("name", "Ali"), ("duration", "2:38")]), "\u{2068}Ali\u{2069} · \u{2068}2:38\u{2069} محفوظ");
+        // The grouped headline in Urdu: the plural form, as the card's tc() picks it.
+        let urdu = crate::words::accept("ur", [":count calls", ":count calls saved as audio"].into_iter().map(|k| (k.to_string(), catalogue[k].clone())).collect());
+        assert_eq!(crate::words::tr_count_in(&urdu, ":count calls", 2), "\u{2068}2\u{2069} کالز");
+        assert_eq!(crate::words::tr_count_in(&urdu, ":count calls saved as audio", 3), "\u{2068}3\u{2069} کالز کی آڈیو محفوظ ہو گئی");
     }
 }

@@ -5,7 +5,7 @@
 //! - A choice made from the pill during the call (Transcribe this call, Save audio only, Stop and delete) means no card.
 //! - The card (Ask me, after the call, no choice made during it) waits 8 s ([`CARD_SECONDS`]); with no choice, its ×,
 //!   Esc or a swipe the call is saved as audio only.
-//! - After any choice, one confirmation with Undo for 5 s ([`CONFIRM_SECONDS`]): "Transcribing…", "Saved as audio ·
+//! - After any choice, one confirmation with Undo for 8 s ([`CONFIRM_SECONDS`]): "Transcribing…", "Saved as audio ·
 //!   Transcribe" or "Deleted". The choice itself is applied only once that time is over (`pending::DecisionFiles::choose`,
 //!   `discard_later`), so Undo really undoes all three: the card comes back and nothing was uploaded or deleted.
 //! - Back-to-back calls: one grouped card ("2 calls saved as audio · Review"), never a stack. Whatever was on screen
@@ -31,7 +31,7 @@ use crate::settings::{AfterCall, AfterEachCall, AskWhen};
 /// How long the card waits for a choice before it saves the audio only (it was 12 s before the call choice).
 pub const CARD_SECONDS: i64 = 8;
 /// How long a confirmation and its Undo stay; the choice is applied when this time is over.
-pub const CONFIRM_SECONDS: u64 = 5;
+pub const CONFIRM_SECONDS: u64 = 8;
 /// How long the grouped card stays.
 pub const GROUP_SECONDS: u64 = 8;
 /// How long the "Recording this call · Don't record" banner stays beside the pill ("At the start of the call").
@@ -170,7 +170,7 @@ pub enum Outcome {
     KeepNow { transcribe: bool },
     /// Waits in the Library for the person (Ask me, while the app quits).
     Wait,
-    /// Chosen already (the pill, the setting, a voice note, "At the start"): the confirmation with Undo for 5 s, then
+    /// Chosen already (the pill, the setting, a voice note, "At the start"): the confirmation with Undo for 8 s, then
     /// applied.
     Confirm(CallChoice),
     /// The card asks (Ask me, after the call).
@@ -239,7 +239,7 @@ pub enum Before {
     /// A card was counting (with the rows held under it): its call joins the group, saved as audio unless the person
     /// says otherwise there.
     Card(String, Vec<CallDone>),
-    /// A confirmation within its 5 s.
+    /// A confirmation within its 8 s.
     Done(CallDone),
     /// The grouped card, still up.
     Group(Vec<CallDone>),
@@ -516,9 +516,39 @@ impl Surfaces {
     }
 }
 
+/// Which of the pill's two choices happens when none is made (pure): a voice note is transcribed; a call follows
+/// "After a call" ("Ask me": the card's answer when there is none, audio only); none when it is not kept at all.
+pub fn by_default(mode: crate::audio::RecordingMode, after: Option<crate::settings::AfterCall>) -> Option<CallChoice> {
+    use crate::settings::AfterCall;
+    if mode != crate::audio::RecordingMode::Call {
+        return Some(CallChoice::Transcribe);
+    }
+    match after? {
+        AfterCall::AlwaysTranscribe => Some(CallChoice::Transcribe),
+        AfterCall::AlwaysAudio | AfterCall::Ask => Some(CallChoice::Audio),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_pill_marks_what_happens_when_nothing_is_chosen() {
+        use crate::audio::RecordingMode::{Call, MicNote, VoiceNote};
+        use crate::settings::AfterCall::{AlwaysAudio, AlwaysTranscribe, Ask};
+        assert_eq!(by_default(VoiceNote, Some(AlwaysAudio)), Some(CallChoice::Transcribe), "a voice note is transcribed");
+        assert_eq!(by_default(MicNote, None), Some(CallChoice::Transcribe));
+        assert_eq!(by_default(Call, Some(AlwaysTranscribe)), Some(CallChoice::Transcribe));
+        assert_eq!(by_default(Call, Some(AlwaysAudio)), Some(CallChoice::Audio));
+        assert_eq!(by_default(Call, Some(Ask)), Some(CallChoice::Audio), "the card's answer when there is none");
+        assert_eq!(by_default(Call, None), None, "a contact's Don't record");
+    }
+
+    #[test]
+    fn undo_lasts_8_seconds() {
+        assert_eq!(CONFIRM_SECONDS, 8);
+    }
 
     fn done(id: &str, kind: CallChoice) -> CallDone {
         CallDone {
@@ -625,7 +655,7 @@ mod tests {
         assert!(s.update_listed(done("b", CallChoice::Transcribe)));
         assert!(!s.update_listed(done("z", CallChoice::Transcribe)), "not in the group");
         assert_eq!(s.group_calls(t0).unwrap().0[1].kind, CallChoice::Transcribe);
-        // After the 5 s of a confirmation, the window is free again.
+        // After the 8 s of a confirmation, the window is free again.
         let mut free = Surfaces::default();
         free.show_done(done("a", CallChoice::Audio), t0);
         assert_eq!(free.arrive("b", false, t0 + Duration::from_secs(CONFIRM_SECONDS)), Before::Nothing);
@@ -649,7 +679,7 @@ mod tests {
         assert_eq!(one.show_done(done("c", CallChoice::Audio), t0), Before::Nothing);
         assert_eq!(one.show_done(done("c", CallChoice::Transcribe), t0), Before::Nothing, "the same call: in place");
         assert_eq!(one.done(t0).map(|d| d.kind), Some(CallChoice::Transcribe));
-        assert_eq!(one.done(t0 + Duration::from_secs(CONFIRM_SECONDS)), None, "gone after 5 s");
+        assert_eq!(one.done(t0 + Duration::from_secs(CONFIRM_SECONDS)), None, "gone after 8 s");
     }
 
     #[test]
@@ -796,9 +826,11 @@ mod tests {
         assert_eq!(s.show_done_for(done("a", CallChoice::Delete), t0, Duration::from_secs(8)), Before::Nothing);
         assert!(s.done(t0 + Duration::from_millis(7_900)).is_some(), "Deleted · Undo for 8 s");
         assert!(s.done(t0 + Duration::from_secs(8)).is_none());
-        s.show_done(done("b", CallChoice::Delete), t0 + Duration::from_secs(9));
-        assert!(s.done(t0 + Duration::from_secs(9) + Duration::from_millis(4_900)).is_some());
-        assert!(s.done(t0 + Duration::from_secs(14)).is_none(), "the larger card's stays 5 s");
+        // The larger card's confirmation: its own CONFIRM_SECONDS (8 s too since every Undo lasts 8 s).
+        let shown = t0 + Duration::from_secs(9);
+        s.show_done(done("b", CallChoice::Delete), shown);
+        assert!(s.done(shown + Duration::from_secs(CONFIRM_SECONDS) - Duration::from_millis(100)).is_some());
+        assert!(s.done(shown + Duration::from_secs(CONFIRM_SECONDS)).is_none(), "the larger card's stays CONFIRM_SECONDS");
         // With the flag off the window gets exactly the fields it always had.
         let sent = serde_json::to_value(AfterCallState::default()).unwrap();
         assert_eq!(sent.as_object().map(|o| o.len()), Some(5));
