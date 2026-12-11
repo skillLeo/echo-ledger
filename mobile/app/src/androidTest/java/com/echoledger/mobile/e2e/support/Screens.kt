@@ -51,10 +51,17 @@ object SessionPage {
     private val TOTAL = By.text(Pattern.compile("\\s*/\\s*\\d+:\\d{2}.*"))
     private val CLOCK = Pattern.compile("\\d+:\\d{2}")
 
-    /** The transcript is on screen: its stable tag, so a change of words never breaks the tests (RTX-01). */
+    /**
+     * The final transcript is on screen: its stable tag, so a change of words never breaks the tests (RTX-01), and no
+     * longer the live captions that stand in until the final one is ready.
+     */
     fun awaitTranscript() {
         Ui.awaitTag(TRANSCRIPT_TAG, Ui.LONG)
+        Ui.awaitTextGone(LIVE_CAPTIONS, Ui.LONG)
     }
+
+    /** The label over live captions while the final transcript is pending (classic page). */
+    const val LIVE_CAPTIONS = "Live captions (final pending)"
 
     /** The play button is enabled while the player is still buffering; wait until the recording length is known too. */
     fun awaitPlayable() {

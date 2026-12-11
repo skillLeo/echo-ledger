@@ -375,9 +375,9 @@ class RecordingPageTest : ScreenTest() {
             FakeServer.json(
                 200,
                 """{"versions":[{"transcript_id":"01JRUN0000000000000000000A","current":true,"language":"ur","kept_until":null,
-                "completed_at":"2026-12-11T10:05:00+00:00","improved":true,"quick":false},
+                "provider":"elevenlabs","provider_label":"ElevenLabs","completed_at":"2026-12-11T10:05:00+00:00"},
                 {"transcript_id":"${ServerFixtures.TRANSCRIPT_ID}","current":false,"language":"en","kept_until":"2027-01-10T10:00:00+00:00",
-                "completed_at":"2026-12-10T09:00:00+00:00","improved":false,"quick":true}]}"""
+                "provider":"deepgram","provider_label":"Deepgram","completed_at":"2026-12-10T09:00:00+00:00"}]}"""
             )
         )
         server.on("POST", "/api/sessions/.+/versions/.+/use", FakeServer.json(200, """{"versions":[]}"""))
@@ -397,7 +397,8 @@ class RecordingPageTest : ScreenTest() {
         pumpUntil("the page reads the better transcript") { server.requestsTo("GET", "/api/library").isNotEmpty() }
         press("More")
         press("Versions")
-        // Each row says what it is and when it was made; the earlier one how long it is kept.
+        // Each row says what it is, as the phone knows it (the finished Improve's run; the transcript a backup engine
+        // wrote), and when it was made; the earlier one how long it is kept.
         awaitText("Improved · 11 Dec")
         awaitText("Quick · 10 Dec")
         awaitText("Kept until 10 Jan")
@@ -466,6 +467,28 @@ class RecordingPageTest : ScreenTest() {
     }
 
     @Test
+    fun thePlansLimitReadsAsTheMonthlyLimit() {
+        quick()
+        server.on(
+            "POST",
+            "/api/sessions/.+/improve",
+            FakeServer.json(402, """{"message":"Your plan's minutes are used up","code":"limit_reached"}""")
+        )
+        server.on(
+            "GET",
+            "/api/sessions/.+/improve",
+            FakeServer.json(200, """{"job":null,"estimate_minutes":43,"speakers_supported":true}""")
+        )
+        openWithCallbacks()
+        awaitText("This is a quick transcript.")
+        press("Improve")
+        pressLast("Improve")
+        awaitText("Couldn't improve the transcript. Your current transcript is safe.")
+        awaitText("This month's transcription limit is reached.")
+        compose.onAllNodesWithText("minutes are used up", substring = true).assertCountEquals(0)
+    }
+
+    @Test
     fun aBusyRecordingSaysAnotherChangeIsBeingMade() {
         quick()
         server.on("POST", "/api/sessions/.+/improve", FakeServer.json(409, """{"message":"Busy","code":"busy"}"""))
@@ -520,18 +543,20 @@ class RecordingPageTest : ScreenTest() {
         val said = androidx.compose.ui.semantics.SemanticsProperties
         val live = androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(said.LiveRegion)
 
-        // What every live region on the page would say: its description, else its words.
-        fun announced() = compose.onAllNodes(live).fetchSemanticsNodes().map { node ->
-            val words = node.config.getOrElse(said.Text) { emptyList() }.map { it.text }
-            (node.config.getOrElse(said.ContentDescription) { emptyList() } + words).joinToString()
-        }.filter { it.isNotBlank() }
-        assertTrue(announced().contains("Improving transcript…"))
-        assertTrue(announced().none { "%" in it })
+        // What TalkBack reads of each live region on the page: its description and words, and those of everything inside.
+        fun words(node: androidx.compose.ui.semantics.SemanticsNode): List<String> =
+            node.config.getOrElse(said.ContentDescription) { emptyList() } +
+                node.config.getOrElse(said.Text) { emptyList() }.map { it.text } +
+                node.children.flatMap { words(it) }
+
+        fun announced() = compose.onAllNodes(live, useUnmergedTree = true).fetchSemanticsNodes()
+            .map { words(it).joinToString() }
+            .filter { it.isNotBlank() }
+        assertEquals(listOf("Improving transcript…"), announced())
         nextPoll()
         awaitText("Improving transcript… 60%")
         // The percent changed; what TalkBack is told did not.
-        assertTrue(announced().contains("Improving transcript…"))
-        assertTrue(announced().none { "%" in it })
+        assertEquals(listOf("Improving transcript…"), announced())
         nextPoll()
         awaitText("Better transcript ready")
         assertTrue(announced().contains("Better transcript ready"))
@@ -558,7 +583,15 @@ class RecordingPageTest : ScreenTest() {
                 )
             }
         }
-        server.on("POST", "/api/sessions/.+/versions/.+/use", FakeServer.json(409, """{"message":"Busy","code":"busy"}"""))
+        var used = 0
+        server.on("POST", "/api/sessions/.+/versions/.+/use") {
+            used++
+            if (used == 1) {
+                FakeServer.json(409, """{"message":"Busy","code":"busy"}""")
+            } else {
+                FakeServer.json(404, """{"message":"Not found.","code":"not_found"}""")
+            }
+        }
         openWithCallbacks(
             item().let {
                 it.copy(
@@ -571,10 +604,18 @@ class RecordingPageTest : ScreenTest() {
         awaitText("Couldn't load the versions.")
         press("Try again")
         awaitText("Use this version")
-        // No date from the server: no "Kept until" with nothing after it.
+        // Neither row is one the phone knows (no Improve, not a quick transcript): each reads its language only, and with
+        // no date from the server, no "Kept until" with nothing after it.
+        compose.onAllNodesWithText("Urdu (with English words)").assertCountEquals(2)
+        compose.onAllNodesWithText("Improved", substring = true).assertCountEquals(0)
+        compose.onAllNodesWithText("Quick", substring = true).assertCountEquals(0)
         compose.onAllNodesWithText("Kept until", substring = true).assertCountEquals(0)
         press("Use this version")
         awaitText("Couldn't switch to this version. Wait until the transcript is improved, then try again.")
+        // A version the server no longer keeps: it says so and reads the list again.
+        press("Use this version")
+        awaitText("Couldn't switch to this version. That version is no longer kept.")
+        pumpUntil("the list read again") { asked == 3 }
     }
 
     @Test
@@ -944,10 +985,14 @@ class RecordingPageTest : ScreenTest() {
     @Test
     fun aFailedTranscriptSaysWhyAndRetries() {
         serveTranscript(transcriptJson(status = "failed", errorCode = "provider_timeout", segments = "[]"))
+        server.on("POST", "/api/sessions/.+/retranscribe", FakeServer.empty(202))
         openWithCallbacks()
         awaitText("Transcription took too long and was stopped.")
         press("Retry")
         pumpUntil("retried") { server.requestsTo("POST", "/api/sessions/.+/retranscribe").isNotEmpty() }
+        compose.waitForIdle()
+        // The page's own steps say it started: no floating message.
+        assertEquals(null, vm.message.value)
     }
 
     @Test

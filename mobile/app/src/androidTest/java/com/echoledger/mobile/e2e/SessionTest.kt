@@ -49,6 +49,7 @@ class SessionTest : E2eTest() {
         assertTrue(Ui.has(SeedData.GOOD_ONE))
         assertTrue(Ui.hasTag(TRANSCRIPT_TAG))
         assertFalse("a finished transcript needs no label (RTX-01)", Ui.has("Final transcript"))
+        assertFalse("the final transcript, not the live captions", Ui.has(SessionPage.LIVE_CAPTIONS))
         assertFalse("never the engine's name", Ui.hasContaining("AssemblyAI"))
         assertTrue(Ui.has("Desktop") && Ui.has("Zoom"))
         conversation.forEach { (stamp, speaker, text) ->

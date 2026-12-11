@@ -137,7 +137,9 @@ internal fun ClassicImproveLine(line: ImproveLines.Line, improver: ImproveTracke
             is ImproveLines.Line.Running -> InlineBanner(
                 improvingWords(line.progress, improver.cancelProblem),
                 action = stringResource(R.string.v2_rec_improve_cancel).takeIf { line.cancellable },
-                onAction = { once { improver.cancel() } }
+                onAction = { once { improver.cancel() } },
+                // Only Cancel stops it: a tap on the line by the way does not.
+                onClick = null
             )
 
             ImproveLines.Line.Done -> InlineBanner(stringResource(R.string.v2_rec_improved))

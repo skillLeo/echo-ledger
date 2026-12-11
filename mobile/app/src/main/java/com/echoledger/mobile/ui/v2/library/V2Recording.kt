@@ -359,7 +359,11 @@ private fun V2RecordingPage(
                     page.retry()
                 }
             },
-            onDismiss = { sheet = null }
+            onDismiss = { sheet = null },
+            // The server does not say which version is which: the finished Improve's run, and a transcript the page knows
+            // a backup engine wrote.
+            improvedId = page.improver.job?.takeIf { it.status == "done" }?.transcriptId,
+            quickId = page.transcript?.takeIf { it.backupEngine && it.kind == "final" && it.status == "completed" }?.id
         )
 
         RecordingSheet.Delete -> DeleteRecordingDialog(onDelete = {

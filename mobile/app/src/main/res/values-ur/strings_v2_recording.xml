@@ -111,7 +111,6 @@
     <string name="v2_rec_version_current">موجودہ</string>
     <string name="v2_rec_version_previous">پچھلا</string>
     <string name="v2_rec_version_previous_in">پچھلا (%1$s)</string>
-    <string name="v2_rec_final">حتمی ٹرانسکرپٹ</string>
     <string name="v2_rec_live">لائیو کیپشنز (حتمی ابھی باقی)</string>
     <string name="v2_rec_skip_silence">خاموشی چھوڑ دیں</string>
     <string name="v2_rec_bookmark_at">%1$s پر بک مارک</string>
@@ -205,7 +204,7 @@
     <string name="v2_rec_versions_use_busy">ٹرانسکرپٹ بہتر ہونے تک انتظار کریں، پھر دوبارہ کوشش کریں۔</string>
     <string name="v2_rec_versions_quick">فوری</string>
     <string name="v2_rec_versions_improved">بہتر</string>
-    <string name="v2_rec_versions_earlier">پچھلا ورژن</string>
+    <string name="v2_rec_versions_gone">یہ ورژن اب محفوظ نہیں رہا۔</string>
     <string name="v2_rec_fixes">تجویز کردہ درستیاں</string>
     <string name="v2_rec_fixes_body">وہ الفاظ جو اس پروجیکٹ کے ناموں اور اصطلاحات جیسے لگتے ہیں۔ جب تک آپ قبول نہ کریں کچھ نہیں بدلے گا۔</string>
     <string name="v2_rec_accept">قبول کریں</string>

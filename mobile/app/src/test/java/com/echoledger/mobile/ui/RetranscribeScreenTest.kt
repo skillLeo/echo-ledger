@@ -106,6 +106,12 @@ class RetranscribeScreenTest : ScreenTest() {
         assertNull(vm.message.value)
         assertTrue(server.requestsTo("POST", retranscribePath).isEmpty())
         compose.onNodeWithText("Newest text").assertExists()
+        // Only Cancel stops it: a tap on the line by the way does not.
+        compose.onNodeWithText("Improving transcript… 0%", substring = true).performClick()
+        compose.waitForIdle()
+        // A stop would go out on the network thread: give it the time it would take.
+        Thread.sleep(500)
+        assertTrue(server.requestsTo("DELETE", improvePath).isEmpty())
     }
 
     @Test
@@ -143,6 +149,8 @@ class RetranscribeScreenTest : ScreenTest() {
         assertEquals("""{"language":"auto","speakers":"auto"}""", improveBody())
         // The refusal reads as the new page's failure line, with Try again; the transcript stays.
         awaitText("Couldn't improve the transcript. Your current transcript is safe.")
+        // And why, in the phone's words for the server's code (cannot_retranscribe).
+        awaitText("This recording can't be improved yet.")
         compose.onNodeWithText("Try again").assertExists()
         compose.onNodeWithText("Newest text").assertExists()
     }

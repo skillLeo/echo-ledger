@@ -92,21 +92,26 @@ class ImproveShotsTest : ScreenTest() {
             "/api/sessions/.+/versions",
             FakeServer.json(
                 200,
-                """{"versions":[{"transcript_id":"${ServerFixtures.TRANSCRIPT_ID}","current":true,"language":"ur","kept_until":null,
-                "completed_at":"2026-12-11T10:05:00+00:00","improved":true,"quick":false},
-                {"transcript_id":"01JRUN0000000000000000000B","current":false,"language":"ur",
-                "kept_until":"2027-01-10T10:05:00+00:00","completed_at":"2026-12-10T09:00:00+00:00","improved":false,"quick":true}]}"""
+                """{"versions":[{"transcript_id":"${ServerFixtures.TRANSCRIPT_ID}","current":true,"language":"ur","provider":"elevenlabs",
+                "provider_label":"ElevenLabs","completed_at":"2026-12-11T10:05:00+00:00","kept_until":null},
+                {"transcript_id":"01JRUN0000000000000000000B","current":false,"language":"ur","provider":"deepgram",
+                "provider_label":"Deepgram","completed_at":"2026-12-10T09:00:00+00:00","kept_until":"2027-01-10T10:05:00+00:00"}]}"""
             )
         )
     }
 
-    /** GET improve answers with [status] (null: no job yet), its estimate and Speakers. */
-    private fun serveJob(status: String?, progress: Int = 0) {
+    /** GET improve answers with [status] (null: no job yet), its estimate and Speakers; [run] and [previous] its transcripts. */
+    private fun serveJob(
+        status: String?,
+        progress: Int = 0,
+        run: String = "01JRUN0000000000000000000A",
+        previous: String = ServerFixtures.TRANSCRIPT_ID
+    ) {
         val ended = if (status == "done" || status == "failed") "\"${Instant.now()}\"" else "null"
         val job = status?.let {
             """{"id":"01JIMPROVE000000000000000A","session_id":"${ServerFixtures.SESSION_ID}","status":"$it","progress":$progress,
-            "language":"ur","speakers":null,"minutes":43,"transcript_id":"01JRUN0000000000000000000A",
-            "previous_transcript_id":"${ServerFixtures.TRANSCRIPT_ID}","error_code":null,
+            "language":"ur","speakers":null,"minutes":43,"transcript_id":"$run",
+            "previous_transcript_id":"$previous","error_code":null,
             "started_at":"2026-12-11T10:00:00+00:00","finished_at":$ended}"""
         } ?: "null"
         server.on(
@@ -188,11 +193,13 @@ class ImproveShotsTest : ScreenTest() {
 
     @Test
     fun theVersions() {
-        serveJob(null)
+        // After an Improve: the transcript is its run (no longer a quick one); the quick one is kept 30 days.
+        serveJob("done", 100, run = ServerFixtures.TRANSCRIPT_ID, previous = "01JRUN0000000000000000000B")
+        server.on("GET", "/api/transcripts/.+", FakeServer.json(200, ServerFixtures.transcript()))
         page()
-        awaitText("This is a quick transcript.")
+        awaitText("Better transcript ready")
         press("More")
         press("Versions")
-        shoot("versions", "Kept until 10 Jan", "ورژن استعمال کریں")
+        shoot("versions", "Improved · 11 Dec", "ورژن استعمال کریں")
     }
 }

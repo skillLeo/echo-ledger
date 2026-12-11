@@ -1545,11 +1545,7 @@ data class TranscriptVersionDto(
     val provider: String? = null,
     @SerialName("provider_label") val providerLabel: String? = null,
     @SerialName("completed_at") val completedAt: String? = null,
-    @SerialName("kept_until") val keptUntil: String? = null,
-    /** A quick transcript (a backup engine wrote it); null from a server that does not say. */
-    val quick: Boolean? = null,
-    /** Made by an Improve; null from a server that does not say. */
-    val improved: Boolean? = null
+    @SerialName("kept_until") val keptUntil: String? = null
 )
 
 @Serializable

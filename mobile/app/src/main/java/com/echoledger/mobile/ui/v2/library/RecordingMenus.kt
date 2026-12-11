@@ -483,14 +483,18 @@ fun ImproveSheet(
 
 /**
  * ⋯ › Versions (RTX-01): the transcript and its earlier versions (kept 30 days after an Improve replaced them); "Use this
- * version" makes one the transcript again. Each row says what it is (Quick, Improved) and when it was made; while the list
- * loads, when it cannot, and when a switch fails, the sheet says so.
+ * version" makes one the transcript again. The server does not say what each one is, so the phone does where it knows:
+ * [improvedId] (the run of the Improve that finished) reads "Improved", [quickId] (a transcript the page knows a backup
+ * engine wrote) "Quick", each with the day it was made; any other its language and day. While the list loads, when it
+ * cannot, and when a switch fails, the sheet says so; a version no longer kept (404) reloads the list.
  */
 @Composable
 fun VersionsSheet(
     load: suspend () -> List<com.echoledger.mobile.data.TranscriptVersionDto>?,
     onUse: suspend (String) -> Result<Unit>,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    improvedId: String? = null,
+    quickId: String? = null
 ) {
     val c = EchoV2.colors
     val scope = rememberCoroutineScope()
@@ -511,6 +515,7 @@ fun VersionsSheet(
             verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s12)
         ) {
             val list = versions
+            if (!loading) useProblem?.let { Text(versionUseWords(it), style = EchoV2.type.meta, color = c.danger) }
             when {
                 loading -> Text(stringResource(R.string.v2_rec_versions_loading), style = EchoV2.type.body, color = c.textSecondary)
 
@@ -523,20 +528,24 @@ fun VersionsSheet(
                     !it.current
                 } -> Text(stringResource(R.string.v2_rec_versions_none), style = EchoV2.type.body, color = c.textSecondary)
 
-                else -> {
-                    useProblem?.let { Text(versionUseWords(it), style = EchoV2.type.meta, color = c.danger) }
-                    list.forEach { v ->
-                        VersionRow(v) {
-                            if (!busy) {
-                                busy = true
-                                useProblem = null
-                                scope.launch {
-                                    onUse(v.transcriptId).fold(
-                                        onSuccess = { onDismiss() },
-                                        onFailure = { useProblem = ImproveTracker.codeOf(it) }
-                                    )
-                                    busy = false
-                                }
+                else -> list.forEach { v ->
+                    val kind = when (v.transcriptId) {
+                        improvedId -> stringResource(R.string.v2_rec_versions_improved)
+                        quickId -> stringResource(R.string.v2_rec_versions_quick)
+                        else -> null
+                    }
+                    VersionRow(v, kind) {
+                        if (!busy) {
+                            busy = true
+                            useProblem = null
+                            scope.launch {
+                                onUse(v.transcriptId).onFailure { problem ->
+                                    val gone = (problem as? com.echoledger.mobile.net.ApiException)?.status == 404
+                                    useProblem = if (gone) VERSION_GONE else ImproveTracker.codeOf(problem)
+                                    // No longer kept: the list as the server has it now.
+                                    if (gone) attempt++
+                                }.onSuccess { onDismiss() }
+                                busy = false
                             }
                         }
                     }
@@ -546,15 +555,13 @@ fun VersionsSheet(
     }
 }
 
-/** One version: "Improved · 11 Dec" (or its language when the server does not say what it is), then the language, Current or how long it is kept. */
+/** "Use this version" of a version the server no longer keeps (404). */
+private const val VERSION_GONE = "gone"
+
+/** One version: "Improved · 11 Dec" ([kind]; else its language), then the language, Current or how long it is kept. */
 @Composable
-private fun VersionRow(v: com.echoledger.mobile.data.TranscriptVersionDto, onUse: () -> Unit) {
+private fun VersionRow(v: com.echoledger.mobile.data.TranscriptVersionDto, kind: String?, onUse: () -> Unit) {
     val c = EchoV2.colors
-    val kind = when {
-        v.improved == true -> stringResource(R.string.v2_rec_versions_improved)
-        v.quick == true -> stringResource(R.string.v2_rec_versions_quick)
-        else -> null
-    }
     val made = shortDate(v.completedAt).takeIf { it.isNotEmpty() }
     val title = listOfNotNull(kind ?: languageWords(v.language), made).joinToString(" · ")
     val about = listOfNotNull(
@@ -578,11 +585,12 @@ private fun VersionRow(v: com.echoledger.mobile.data.TranscriptVersionDto, onUse
     }
 }
 
-/** Why "Use this version" did not switch: an Improve is running, no connection, or try again later. */
+/** Why "Use this version" did not switch: an Improve is running, the version is no longer kept, no connection, or later. */
 @Composable
 private fun versionUseWords(code: String): String = stringResource(R.string.v2_rec_versions_use_failed) + " " + stringResource(
     when (code) {
         "busy" -> R.string.v2_rec_versions_use_busy
+        VERSION_GONE -> R.string.v2_rec_versions_gone
         ImproveTracker.OFFLINE -> R.string.v2_rec_improve_offline
         else -> R.string.v2_rec_improve_later
     }

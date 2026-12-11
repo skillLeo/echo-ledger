@@ -824,14 +824,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * "Re-transcribe as <language>" (null = Auto, since v1.2): the current transcript stays until the new one is
-     * ready, then the new one is shown and the old one is kept as the previous version.
+     * Retry of a failed transcript (since RTX-01 the only caller; Re-transcribe as is an Improve): the page's own steps say
+     * it started, so only a request that fails says so here.
      */
     suspend fun retranscribe(sessionId: String, language: String?): Boolean = withContext(Dispatchers.IO) {
         runCatching { graph.api()?.retranscribe(sessionId, language) ?: error("This phone is not paired.") }
-            .onSuccess {
-                _message.value = "Re-transcribing in ${Languages.label(language)}. The current transcript stays until the new one is ready."
-            }
             .onFailure { _message.value = com.echoledger.mobile.core.Problems.text(it, "The recording could not be re-transcribed.") }
             .isSuccess
     }

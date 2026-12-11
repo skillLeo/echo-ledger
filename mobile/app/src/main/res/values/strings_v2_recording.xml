@@ -111,7 +111,6 @@
     <string name="v2_rec_version_current">Current</string>
     <string name="v2_rec_version_previous">Previous</string>
     <string name="v2_rec_version_previous_in">Previous (%1$s)</string>
-    <string name="v2_rec_final">Final transcript</string>
     <string name="v2_rec_live">Live captions (final pending)</string>
     <string name="v2_rec_skip_silence">Skip silence</string>
     <string name="v2_rec_bookmark_at">Bookmark at %1$s</string>
@@ -206,7 +205,7 @@
     <string name="v2_rec_versions_use_busy">Wait until the transcript is improved, then try again.</string>
     <string name="v2_rec_versions_quick">Quick</string>
     <string name="v2_rec_versions_improved">Improved</string>
-    <string name="v2_rec_versions_earlier">Earlier version</string>
+    <string name="v2_rec_versions_gone">That version is no longer kept.</string>
     <string name="v2_rec_fixes">Suggested fixes</string>
     <string name="v2_rec_fixes_body">Words that sound like this project\'s names and terms. Nothing changes until you accept.</string>
     <string name="v2_rec_accept">Accept</string>

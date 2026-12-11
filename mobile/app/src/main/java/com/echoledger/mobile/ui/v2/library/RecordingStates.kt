@@ -373,7 +373,7 @@ fun FailedBanner(t: TranscriptDto, checkKey: Boolean, onRetry: suspend () -> Uni
  * offers Improve (it opens the sheet); while it runs, how far it is with Cancel (not when the run is the recording's only
  * transcript, which the server cannot stop; a Cancel that fails says why); then "Better transcript ready" (⋯ › Versions
  * switches back), or that it failed, why, and Try again. Never a floating message; one press at a time. TalkBack hears
- * the start and the end, not each step of the percent.
+ * the start and the end, not each step of the percent: [ImproveAnnouncer] is the line's only live region.
  */
 @Composable
 fun ImproveBanner(
@@ -400,17 +400,19 @@ fun ImproveBanner(
                 stringResource(R.string.v2_rec_quick),
                 EchoBannerKind.Info,
                 actionLabel = stringResource(R.string.v2_rec_improve),
-                onAction = onImprove
+                onAction = onImprove,
+                live = false
             )
 
             is ImproveLines.Line.Running -> EchoBanner(
                 improvingWords(line.progress, cancelProblem),
                 EchoBannerKind.Info,
                 actionLabel = stringResource(R.string.v2_rec_improve_cancel).takeIf { line.cancellable },
-                onAction = { once(onCancel) }
+                onAction = { once(onCancel) },
+                live = false
             )
 
-            ImproveLines.Line.Done -> EchoBanner(stringResource(R.string.v2_rec_improved), EchoBannerKind.Info)
+            ImproveLines.Line.Done -> EchoBanner(stringResource(R.string.v2_rec_improved), EchoBannerKind.Info, live = false)
 
             is ImproveLines.Line.Failed -> EchoBanner(
                 improveFailedWords(line.reason),
@@ -420,7 +422,8 @@ fun ImproveBanner(
                     busy -> stringResource(R.string.v2_rec_starting)
                     else -> stringResource(R.string.v2_rec_improve_again)
                 },
-                onAction = { once(onTryAgain) }
+                onAction = { once(onTryAgain) },
+                live = false
             )
         }
     }
@@ -455,7 +458,7 @@ fun improveFailedWords(reason: String?): String {
 
         "no_audio" -> R.string.v2_rec_fail_no_audio
 
-        "budget_exceeded" -> R.string.v2_rec_fail_budget
+        "budget_exceeded", "limit_reached" -> R.string.v2_rec_fail_budget
 
         "provider_not_configured" -> R.string.v2_rec_fail_not_configured
 
