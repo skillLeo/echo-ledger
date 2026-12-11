@@ -32,9 +32,9 @@ import { runPicked } from "../../v2/actions/popup";
 import { registerAction } from "../../v2/actions/registry";
 import { ZOOM_DEFAULT, loadZoom, setZoom, useZoom, watchZoomWheel, zoomBy, zoomKey, zoomNow } from "../../lib/zoom";
 import { ZoomBubble, ZoomChip, zoomStepper } from "../../v2/shell/Zoom";
+import { accountMenuItems, planMinutes } from "../../v2/shell/accountMenu";
 import { useAvatar } from "./AccountFlows";
 import { forgetPersonPictures } from "../../v2/activity/ActorAvatar";
-import { minutesLine } from "../../v2/settings/AccountCard";
 import { SYNC_NOW_EVENT } from "../../lib/nativeFeel";
 import { LibraryView } from "./LibraryView";
 import type { PendingFocus } from "./LibraryQueue";
@@ -1103,13 +1103,15 @@ export default function MainApp() {
     }
   };
   const helpInV2 = ui.flags["ui_v2.shell"] && ui.flags["ui_v2.settings"] && helpV2Reachable(ui.flags);
-  const openHelp = () => {
+  // Help at a tab of its own (the avatar's Help: the guides; Keyboard shortcuts: the keys); elsewhere at the keys, as before.
+  const openHelpAt = (start: "guides" | "shortcuts") => {
     if (!helpInV2) return setHelp(true);
     const seq = ++navigations.current;
-    setHelpStart({ tab: "shortcuts", seq, from: tab === "settings" ? null : tab });
+    setHelpStart({ tab: start, seq, from: tab === "settings" ? null : tab });
     setTab("settings");
     setSettingsSection({ id: "help", seq });
   };
+  const openHelp = () => openHelpAt("shortcuts");
   openHelpRef.current = openHelp;
   const newProject = () => {
     setTab("projects");
@@ -1487,22 +1489,33 @@ export default function MainApp() {
               liveDotWords: status.recording ? t("shell_context.live_recording") : status.captionsLive || status.dictationActive ? t("shell_context.live_on") : undefined,
               setupAttention: shellChip(status, (app) => sourceAppLabel(app)).kind === "setup",
               callRecording: canRecord ? { on: status.autoMode, toggle: toggleAutoRecord } : undefined,
-              account: account ? [
-                // Who it is: the menu's own header (DES-08: the avatar, the name, the email, the plan).
-                // The avatar's menu in the window's language (D-255).
-                { label: t("Account"), icon: Icons.UserIcon, onPick: () => openAccount("profile") },
-                { label: t("Plan & usage"), icon: Icons.PlanIcon, onPick: () => openAccount("plan") },
-                { label: t("Theme"), icon: Icons.AppearanceIcon, items: ([["system", "System"], ["light", "Light"], ["dark", "Dark"]] as const).map(([value, label]) => ({ label: t(label), radio: true, checked: theme === value, onPick: () => chooseTheme(value) })) },
+              // The avatar's menu (DES-08 + UX-18): its header is NavShell's (the avatar, the name, the email, the plan); the
+              // items in the plan's order, in the window's language (D-255), the admin panel and the workspace before Sign out.
+              account: account ? accountMenuItems({
+                platform: status.platform === "macos" ? "macos" : "windows",
+                photo: account.avatar_version != null,
+                theme,
                 // UX-07: "Zoom  [−] 100% [+]", as Chrome's menu has it, next to Theme (the size: not the meeting app's name).
-                ...(zoomOn ? [{ label: t("actions_context.zoom"), icon: Icons.ZoomIcon, stepper: zoomStepper(zoomLevel) }] : []),
-                ...(shellWorkspace ? [
-                  { label: shellWorkspace.role ? `${shellWorkspace.name} · ${shellWorkspace.role}` : shellWorkspace.name, group: t("Workspace"), disabled: true },
-                  ...(shellWorkspace.invite ? [{ label: shellWorkspace.invite.locked ? t("Invite people (:locked)", { locked: shellWorkspace.invite.locked }) : t("Invite people"), icon: Icons.UsersIcon, group: t("Workspace"), onPick: shellWorkspace.invite.onPick }] : []),
-                  { label: t("Switch or manage in the browser"), icon: Icons.WebIcon, group: t("Workspace"), onPick: shellWorkspace.onManage },
-                ] : []),
-                ...(account.super_admin === true ? [{ label: t("Admin panel"), icon: Icons.LinkIcon, onPick: () => void api.openServerPage("admin").catch((e) => notify(errorMessage(e), true)) }] : []),
-                { label: t("Sign out"), icon: Icons.SignOutIcon, separator: true, onPick: () => void signOut() },
-              ] : undefined,
+                zoom: zoomOn ? zoomStepper(zoomLevel) : null,
+                more: [
+                  ...(account.super_admin === true ? [{ label: t("Admin panel"), icon: Icons.LinkIcon, onPick: () => void api.openServerPage("admin").catch((e) => notify(errorMessage(e), true)) }] : []),
+                  ...(shellWorkspace ? [
+                    { label: shellWorkspace.role ? `${shellWorkspace.name} · ${shellWorkspace.role}` : shellWorkspace.name, group: t("Workspace"), disabled: true },
+                    ...(shellWorkspace.invite ? [{ label: shellWorkspace.invite.locked ? t("Invite people (:locked)", { locked: shellWorkspace.invite.locked }) : t("Invite people"), icon: Icons.UsersIcon, group: t("Workspace"), onPick: shellWorkspace.invite.onPick }] : []),
+                    { label: t("Switch or manage in the browser"), icon: Icons.WebIcon, group: t("Workspace"), onPick: shellWorkspace.onManage },
+                  ] : []),
+                ],
+                on: {
+                  addPhoto: () => openAccount("profile.picture"),
+                  editProfile: () => openAccount("profile"),
+                  theme: chooseTheme,
+                  plan: () => openAccount("plan"),
+                  settings: () => openNavPlace("settings", false),
+                  shortcuts: () => openHelpAt("shortcuts"),
+                  help: () => openHelpAt("guides"),
+                  signOut: () => void signOut(),
+                },
+              }) : undefined,
               panels: {
                 live: <Suspense fallback={null}><LivePanelV2 callRecording={status.autoMode} onCalls={() => openAccount("calls")} onPart={showLivePart} /></Suspense>,
                 ask: <Suspense fallback={null}><AskPanelV2 projects={(projects ?? []).map((p) => ({ id: p.id, name: p.name }))} current={askProject.id}
@@ -1527,7 +1540,7 @@ export default function MainApp() {
             }}
             onAdmin={account?.super_admin === true ? () => void api.openServerPage("admin").catch((e) => notify(errorMessage(e), true)) : undefined}
             me={account ? { name: account.name || account.email, email: account.email, plan: entitlements?.plan?.name ?? null,
-              usage: minutesLine(entitlements?.limits.monthly_minutes?.used, entitlements?.limits.monthly_minutes?.limit), color: account.avatar_color ?? null, photo: avatarPhoto } : null}
+              usage: planMinutes(entitlements?.limits.monthly_minutes?.used, entitlements?.limits.monthly_minutes?.limit), color: account.avatar_color ?? null, photo: avatarPhoto } : null}
             notices={<Suspense fallback={null}><div className="el-root el-embedded">
               <AfterCallNoticeV2 text={status.afterCallNotice} onStatus={setStatus} />
               <ShareDefaultNotice text={status.shareNotice} />

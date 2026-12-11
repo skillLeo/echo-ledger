@@ -344,9 +344,13 @@ const commands: Record<string, (args: Args) => unknown> = {
   // "&applang=ur" (with v21_urdu in uiflags): the account's language is Urdu, so the app speaks it (src/i18n); the
   // Language setting's PATCH is answered as the server would.
   // `&email=…`: the account's email (D-229: a long one on the profile card).
+  // `&photo=1`: the account has a photo (account_avatar_image answers it); `&photo=broken`: it has one that cannot be
+  // read (the initials stand in, UX-18).
   account_get: () => ({
     ...(params.get("deleting") === "1" ? { ...ACCOUNT, deletes_at: "2026-12-09T10:00:00Z" } : ACCOUNT),
     ...(params.get("email") ? { email: params.get("email") } : {}),
+    ...(params.get("photo") === "1" ? { avatar_url: "https://ledger.example.com/api/avatars/1/1763700000?signature=fixture", avatar_version: 1763700000 }
+      : params.get("photo") === "broken" ? { avatar_url: "https://ledger.example.com/api/avatars/1/1?signature=fixture", avatar_version: 1 } : {}),
     language: accountLanguage,
   }),
   // Only the language is answered; every other account action (the Security page's "security"…) gets nothing, as before.

@@ -330,7 +330,10 @@ describe("what MainApp gives the shell, in Urdu", () => {
     fireEvent.click(within(rail).getByRole("button", { name: /^اکاؤنٹ، / }));
     const menu = screen.getByRole("menu");
     const items = [...menu.querySelectorAll('[role^="menuitem"]')].map((m) => m.querySelector(".el-menu__label")?.textContent);
-    expect(items).toEqual(expect.arrayContaining(["اکاؤنٹ", "پلان اور استعمال", "تھیم", "سائن آؤٹ"]));
+    // The avatar's menu (UX-18): no photo yet, so Add photo; Plan & billing; Sign out last.
+    expect(items).toEqual(expect.arrayContaining(["تصویر لگائیں", "تھیم", "پلان اور بلنگ", "سائن آؤٹ"]));
+    expect(items[0]).toBe("تصویر لگائیں");
+    expect(items[items.length - 1]).toBe("سائن آؤٹ");
   }, 30_000);
 
   it("the sidebar's places by the names ⌘K gives them (one place, one name): منتظر ریکارڈنگز, بغیر پروجیکٹ کی ریکارڈنگز", async () => {

@@ -518,8 +518,10 @@ export function NavShell({ place, onPlace, onHome, status, panels, feet, activit
   );
   // The avatar's menu (DES-08): in a short window Setup and Help come first in it; when not even More fits (UX-07), the
   // places before them, set apart by a hairline.
+  // Help only once: the account's own menu has it (UX-18).
+  const helpInAccount = (account ?? []).some((item) => item.action === "help.help");
   const rest: MenuItem[] = [
-    ...(short ? [{ label: t("Setup & health"), icon: Icons.ReadyIcon, onPick: onSetupHealth }, ...(onHelp ? [{ label: t("Help"), icon: Icons.HelpIcon, onPick: onHelp }] : [])] : []),
+    ...(short ? [{ label: t("Setup & health"), icon: Icons.ReadyIcon, onPick: onSetupHealth }, ...(onHelp && !helpInAccount ? [{ label: t("Help"), icon: Icons.HelpIcon, onPick: onHelp }] : [])] : []),
     ...(account ?? []),
   ];
   const accountItems: MenuItem[] = inAccount.length
@@ -565,15 +567,18 @@ export function NavShell({ place, onPlace, onHome, status, panels, feet, activit
           {railPlace("settings")}
           {me && account && (
             <div className="el-rail__me">
-              <Menu label={t("Account, :name", { name: me.name })} items={accountItems} align="start"
+              <Menu label={t("Account, :name", { name: me.name })} items={accountItems} align="start" up
                 header={(
                   <div className="el-account-head">
                     <Avatar initials={initials(me.name, me.email)} size="menu" color={me.color} seed={me.email} photo={me.photo} />
                     <div className="el-account-head__who">
                       {/* The spaces between the lines are for assistive tools (the menu's description); a column draws none. */}
-                      <span className="el-account-head__name" dir="auto">{me.name}</span>
-                      {me.name !== me.email && <>{" "}<span className="el-account-head__line" dir="auto">{me.email}</span></>}
-                      {(me.plan || me.usage) && <>{" "}<span className="el-account-head__line" dir="auto">{[me.plan, me.usage].filter(Boolean).join(" · ")}</span></>}
+                      {/* Each line at the menu's start in the window's direction; the name, the email and the plan's name (as
+                          written) isolated in it, so an Urdu line reads right to left around them. */}
+                      <span className="el-account-head__name"><bdi>{me.name}</bdi></span>
+                      {me.name !== me.email && <>{" "}<span className="el-account-head__line"><bdi dir="ltr">{me.email}</bdi></span></>}
+                      {(me.plan || me.usage) && <>{" "}<span className="el-account-head__line" data-testid="account-plan">
+                        {me.plan && <bdi>{me.plan}</bdi>}{me.plan && me.usage ? " · " : null}{me.usage}</span></>}
                     </div>
                   </div>
                 )}

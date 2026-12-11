@@ -2527,5 +2527,6 @@
   "Keep EchoLedger's icon in view": "EchoLedger کا آئیکن سامنے رکھیں",
   "Windows hides new icons: drag EchoLedger's icon from ^ onto the taskbar to always see when it records.": "Windows نئے آئیکن چھپا دیتا ہے: EchoLedger کا آئیکن ^ سے ٹاسک بار پر گھسیٹیں تاکہ ہمیشہ نظر آئے کہ یہ کب ریکارڈ کر رہا ہے۔",
   "After each call now asks before transcribing. To transcribe every call as before, choose Transcribe every call": "اب ہر کال کے بعد ٹرانسکرائب کرنے سے پہلے پوچھا جاتا ہے۔ پہلے کی طرح ہر کال ٹرانسکرائب کرنے کے لیے “ہر کال ٹرانسکرائب کریں” چنیں",
-  "Every call is now transcribed.": "اب ہر کال ٹرانسکرائب ہوتی ہے۔"
+  "Every call is now transcribed.": "اب ہر کال ٹرانسکرائب ہوتی ہے۔",
+  ":used of :limit min used this month": "اس مہینے :limit میں سے :used منٹ استعمال ہوئے"
 }

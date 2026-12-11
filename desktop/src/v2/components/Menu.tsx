@@ -66,6 +66,8 @@ type ListProps = {
   title?: string;
   /** Shown above the items, not one of them (the account menu's avatar, name, email and plan). */
   header?: ReactNode;
+  /** A button's menu that opens over its button when it fits there (placeMenu's `up`). */
+  up?: boolean;
 };
 
 /** The gap a menu keeps from the window's edges. */
@@ -85,8 +87,10 @@ export type MenuPlace = { left: number; top: number; up: boolean; room?: number 
  * enough to stay inside. A menu wider than the region stays inside the window instead (it floats above the rest).
  * Always EDGE from the window's edges.
  */
-export function placeMenu({ anchor, size, region, view, align, rtl: rightToLeft }: {
+export function placeMenu({ anchor, size, region, view, align, rtl: rightToLeft, up: upward = false }: {
   anchor: Box; size: { width: number; height: number }; region: Box; view: { width: number; height: number }; align: "start" | "end"; rtl: boolean;
+  /** Over its button whenever it fits there, or there is more room there than below (the rail's avatar, UX-18). */
+  up?: boolean;
 }): MenuPlace {
   const win = { left: EDGE, right: view.width - EDGE };
   const inside = { left: Math.max(region.left, win.left), right: Math.min(region.right, win.right) };
@@ -98,7 +102,7 @@ export function placeMenu({ anchor, size, region, view, align, rtl: rightToLeft 
   const left = fits(first) ? first : fits(second) ? second : Math.max(room.left, Math.min(first, room.right - size.width));
   const below = view.height - EDGE - (anchor.bottom + GAP);
   const above = anchor.top - GAP - EDGE;
-  const up = size.height > below && above > below;
+  const up = upward ? size.height <= above || above > below : size.height > below && above > below;
   const space = Math.floor(up ? above : below);
   const height = Math.min(size.height, space);
   return {
@@ -132,7 +136,7 @@ export function Layer({ from, children }: { from: Element | null; children: Reac
  * The list itself: arrow keys, Home and End move; Enter, Space or ArrowRight opens a sub-menu; Esc closes a level.
  * Exported for openers of their own (SplitButton); a page uses Menu or ContextMenu.
  */
-export function MenuList({ label, items, id, className, initial, onBack, onLeave, onPick, style, listRef, inline = false, anchor, align = "end", title, header }: ListProps) {
+export function MenuList({ label, items, id, className, initial, onBack, onLeave, onPick, style, listRef, inline = false, anchor, align = "end", title, header, up: upward }: ListProps) {
   const [active, setActive] = useState(initial);
   const [sub, setSub] = useState<number | null>(null);
   const headerId = useId();
@@ -158,7 +162,7 @@ export function MenuList({ label, items, id, className, initial, onBack, onLeave
     const put = () => {
       const box = el.getBoundingClientRect();
       const size = { width: box.width, height: Math.max(box.height, el.scrollHeight) };
-      const next = placeMenu({ anchor: anchor.getBoundingClientRect(), size, region: regionOf(anchor), view: { width: window.innerWidth, height: window.innerHeight }, align, rtl: rtl(anchor) });
+      const next = placeMenu({ anchor: anchor.getBoundingClientRect(), size, region: regionOf(anchor), view: { width: window.innerWidth, height: window.innerHeight }, align, rtl: rtl(anchor), up: upward });
       setPlace((now) => (now && now.left === next.left && now.top === next.top && now.up === next.up && now.room === next.room ? now : next));
     };
     put();
@@ -351,7 +355,7 @@ function keyNames(shortcut: string): string {
  * A button that opens a list of actions (a project's menu, a recording's ⋮). The list is a menu: arrow keys, Home and
  * End move, Enter picks, Esc closes and gives focus back to the button; a press outside closes it.
  */
-export function Menu({ label, items: given, button, chip, header, align }: {
+export function Menu({ label, items: given, button, chip, header, align, up }: {
   label: string;
   /** The items, or a function that makes them when the menu opens (a row's ⋮ in a long list). */
   items: readonly MenuItem[] | (() => readonly MenuItem[]);
@@ -363,6 +367,8 @@ export function Menu({ label, items: given, button, chip, header, align }: {
   header?: ReactNode;
   /** Which edge of the button the list lines up with (default: a chip's start, a button's end). */
   align?: "start" | "end";
+  /** Opens over the button whenever it fits there (the rail's avatar at the window's foot, UX-18). */
+  up?: boolean;
 }) {
   const id = useId();
   // The items are made when the menu opens and kept while it is open.
@@ -415,7 +421,7 @@ export function Menu({ label, items: given, button, chip, header, align }: {
       )}
       {open && (
         <MenuList label={label} items={typeof given === "function" ? open.items : given} id={`${id}-menu`} className={chip ? "el-menu el-menu--start" : "el-menu el-menu--end"} initial={open.at}
-          anchor={root.current} align={align ?? (chip ? "start" : "end")} listRef={list} header={header}
+          anchor={root.current} align={align ?? (chip ? "start" : "end")} listRef={list} header={header} up={up}
           onBack={close} onLeave={close} onPick={pick} />
       )}
     </div>
