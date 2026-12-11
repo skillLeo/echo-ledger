@@ -28,6 +28,7 @@ export {
   LucideCreditCardIcon as PlanIcon,
   LucideMonitorIcon as ScreenIcon,
   LucideCameraIcon as CameraIcon,
+  LucideCameraWarningIcon as CameraWarningIcon,
   LucideAudioLinesIcon as WaveIcon,
   LucideFileTextIcon as TranscriptIcon,
   LucideUploadIcon as ShareIcon,

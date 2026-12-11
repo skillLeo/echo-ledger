@@ -929,8 +929,10 @@ the transcript) know what "this page" or "click here" meant.
   hour.
 - **Privacy:** the monitor button on the recording controls shows whether screens are on and pauses them with one
   tap. Screens pause by themselves while the meeting window is minimised or hidden, and whenever an app on your excluded
-  list is on the screen (password managers are on it from the start). EchoLedger's own window is never in a screen. A
-  project can turn screens off for its meetings. Screens are encrypted on your computer until they are sent, and on your
+  list is on the screen (password managers are on it from the start). EchoLedger's own window is never in a screen. On
+  Windows, choosing **Capture → The whole screen** leaves EchoLedger out by hiding its windows (the pill, captions and
+  Live Assist too) from your own screen shares as well, for the whole recording. A project can turn screens off for its
+  meetings. Screens are encrypted on your computer until they are sent, and on your
   server after that; they are deleted with their recording.
 - **In the transcript:** each screen sits under the line it was shown at ("Screen 7 · 14:32"). Click it to see it
   large, read the text on it, and play from that moment. A project's **Screens** tab collects all of them.

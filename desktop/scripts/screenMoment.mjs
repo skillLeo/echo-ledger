@@ -1,8 +1,10 @@
 // MOM-01a: Capture screen now on the new design's recording pill, in the screens fixture's pill window only, light and
 // dark, saved under docs/design/screens/desktop/mom-01a/:
 //   pill-captured-<theme>.png   the camera and the recording's count beside the name, after a kept screen
-//   pill-allow-<theme>.png      the controls open, held for the macOS permission: "Allow screen capture"
-//   pill-controls-<theme>.png   the controls open with screens on: Capture screen now beside the screens switch
+//   pill-allow-<theme>.png      the controls open, held for the macOS permission: "Allow screen capture", a camera
+//                               with a warning mark
+//   pill-controls-<theme>.png   the controls open with screens on: Capture screen now (a camera, its keys in its tip)
+//                               beside the screens switch
 // It also prints the pill's width with and without the count and with its controls open, and fails when the pill is
 // wider than its window or a button is missing.
 //   node scripts/screenMoment.mjs
@@ -56,8 +58,10 @@ for (const theme of ["light", "dark"]) {
   for (const [screens, name, wanted] of [["permission", "allow", "Allow screen capture"], ["on", "controls", "Capture screen now"]]) {
     page = await open(theme, screens);
     await page.locator(".el-pill__summary").first().click();
-    const button = page.locator("#el-pill-controls").getByTitle(wanted, { exact: true });
+    const button = page.locator("#el-pill-controls").getByRole("button", { name: wanted, exact: true });
     if (!(await button.count())) problems.push(`${theme}: no "${wanted}" in the controls`);
+    const tip = await button.getAttribute("title").catch(() => null);
+    console.log(`${theme}: "${wanted}" tip: ${tip}`);
     const sized = await widths(page);
     if (sized.pill > sized.window) problems.push(`${theme}: the open pill (${name}) is ${sized.pill}px, wider than its ${sized.window}px window`);
     console.log(`${theme}: the open pill (${name}) ${sized.pill}px`);

@@ -10,7 +10,7 @@ import type { CallChoice, ScreenHoldReason } from "../../lib/ipc";
 import { CALL_WORDS, PILL_MENU } from "../../lib/callChoice";
 import { Button, Icons, Status } from "../components";
 import { PauseIcon, PlayIcon } from "../components/icons";
-import { RecordDotIcon, StopIcon } from "../../components/ControlIcons";
+import { StopIcon } from "../../components/ControlIcons";
 
 export type PillModel = {
   /** "02:14" */
@@ -23,6 +23,8 @@ export type PillModel = {
   language: string;
   /** Screen moments: null while they are off for this recording; `reason` says why they wait. */
   screens: { on: boolean; count: number; reason?: ScreenHoldReason | null } | null;
+  /** Capture screen now's keys as this computer writes them ("⌃⌥⌘M"), for its tip; null when none is set. */
+  captureKeys?: string | null;
   /** A failed action's sentence, shown in place of the name for a moment. */
   error?: string | null;
   /** A call (the menu offers Transcribe this call and Save audio only); false for a voice note. */
@@ -142,11 +144,13 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
                   aria-pressed={model.screens.on} title={model.screens.on ? "Pause screens" : "Turn screens on"} onClick={actions.onScreens} />
                 {/* Waiting for the meeting window, a press still takes the meeting's screen; held for another reason, it
                     says why. Without the macOS permission the button asks for it instead, as small as the button it
-                    stands for (the words would push the open pill past its window), its tip saying so. */}
+                    stands for (the words would push the open pill past its window): the camera with a warning mark,
+                    its tip saying so. The camera's tip gives its keys. */}
                 {model.screens.reason === "permission" ? (
-                  <Button size="sm" variant="quiet" icon={Icons.LockIcon} aria-label="Allow screen capture" title="Allow screen capture" onClick={actions.onAllowScreens} />
+                  <Button size="sm" variant="quiet" icon={Icons.CameraWarningIcon} aria-label="Allow screen capture" title="Allow screen capture" onClick={actions.onAllowScreens} />
                 ) : (
-                  <Button size="sm" variant="quiet" icon={RecordDotIcon} aria-label="Capture screen now" title="Capture screen now" onClick={actions.onCapture} />
+                  <Button size="sm" variant="quiet" icon={Icons.CameraIcon} aria-label="Capture screen now"
+                    title={model.captureKeys ? `Capture screen now (${model.captureKeys})` : "Capture screen now"} onClick={actions.onCapture} />
                 )}
               </>
             )}

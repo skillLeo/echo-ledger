@@ -108,9 +108,10 @@ pub fn parse(accelerator: &str) -> Result<Shortcut, String> {
     accelerator.parse::<Shortcut>().map_err(|e| format!("Invalid shortcut \"{accelerator}\": {e:?}"))
 }
 
-/// An accelerator as a person reads it (pure): "⌘⌥⇧R" on a Mac, "Ctrl + Alt + Shift + R" elsewhere.
+/// An accelerator as a person reads it (pure): "⌥⇧⌘R" on a Mac (its modifiers in the Mac's order, ⌃⌥⇧⌘), "Ctrl + Alt +
+/// Shift + R" elsewhere (as written).
 pub fn label(accelerator: &str, macos: bool) -> String {
-    let keys: Vec<String> = accelerator
+    let mut keys: Vec<String> = accelerator
         .split('+')
         .map(str::trim)
         .filter(|key| !key.is_empty())
@@ -124,7 +125,12 @@ pub fn label(accelerator: &str, macos: bool) -> String {
             _ => key.strip_prefix("Key").filter(|k| !k.is_empty()).unwrap_or(key).to_string(),
         })
         .collect();
-    keys.join(if macos { "" } else { " + " })
+    if !macos {
+        return keys.join(" + ");
+    }
+    let rank = |key: &String| ["⌃", "⌥", "⇧", "⌘"].iter().position(|m| m == key).unwrap_or(4);
+    keys.sort_by_key(rank);
+    keys.concat()
 }
 
 /// Actions whose accelerators collide with another action (pure).
@@ -246,7 +252,7 @@ mod tests {
         for live_only in [Action::TranslateLock, Action::TranslateHide] {
             assert_ne!(parse(live_only.default_accelerator().unwrap()).unwrap(), parse(&map[&Action::RecordNow]).unwrap());
         }
-        assert_eq!(label(&map[&Action::RecordNow], true), "⌘⌥R");
+        assert_eq!(label(&map[&Action::RecordNow], true), "⌥⌘R");
         assert_eq!(label(&map[&Action::RecordNow], false), "Ctrl + Alt + R");
     }
 
@@ -281,11 +287,22 @@ mod tests {
             assert_ne!(hide, parse(live_only.default_accelerator().unwrap()).unwrap());
         }
         assert!(ADDED_LATER.contains(&Action::HideAll), "a settings file from before gets it");
-        assert_eq!(label(&map[&Action::HideAll], true), "⌘⌥⇧P");
+        assert_eq!(label(&map[&Action::HideAll], true), "⌥⇧⌘P");
         // The conflict check: the same keys as another action are a duplicate.
         let mut clash = map.clone();
         clash.insert(Action::HideAll, map[&Action::Mark].clone());
         assert_eq!(duplicates(&clash), vec![Action::HideAll]);
+    }
+
+    #[test]
+    fn a_mac_label_gives_its_modifiers_in_the_mac_s_order_whatever_the_accelerator_s() {
+        // ⌃⌥⇧⌘ then the key, as the Mac's own menus and Settings (`prettyShortcut`) write them.
+        assert_eq!(label("CommandOrControl+Control+Alt+M", true), "⌃⌥⌘M");
+        assert_eq!(label("Super+Shift+Alt+Control+K", true), "⌃⌥⇧⌘K");
+        assert_eq!(label("CommandOrControl+Shift+Space", true), "⇧⌘Space");
+        assert_eq!(label("Shift+Control+K", true), "⌃⇧K");
+        // Elsewhere the accelerator's own order, in words.
+        assert_eq!(label("CommandOrControl+Alt+Shift+M", false), "Ctrl + Alt + Shift + M");
     }
 
     #[test]
@@ -301,7 +318,7 @@ mod tests {
                 assert_ne!(parse(live_only.default_accelerator().unwrap()).unwrap(), parse(keys).unwrap());
             }
         }
-        assert_eq!(label(CAPTURE_SCREEN_MAC, true), "⌘⌃⌥M");
+        assert_eq!(label(CAPTURE_SCREEN_MAC, true), "⌃⌥⌘M");
         assert_eq!(label(CAPTURE_SCREEN_WIN, false), "Ctrl + Alt + Shift + M");
         assert_ne!(parse(CAPTURE_SCREEN_BEFORE).unwrap(), parse(CAPTURE_SCREEN_KEYS).unwrap());
         assert_eq!(serde_json::to_value(Action::CaptureScreen).unwrap(), "capture_screen");

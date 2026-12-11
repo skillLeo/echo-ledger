@@ -227,10 +227,13 @@ export function copiedTranscript(
   return forAi || (markers.note && style !== "off" && hasUnsureMarks(body)) ? `${note}\n\n${body}` : body;
 }
 
-/** Display form of an accelerator for the current platform. */
+/** The order a Mac's own menus give modifiers in (⌃⌥⇧⌘M), whatever order the accelerator lists them. */
+const MAC_MODIFIERS = ["⌃", "⌥", "⇧", "⌘"];
+
+/** Display form of an accelerator for the current platform: on a Mac its modifiers in the Mac's order, then the key. */
 export function prettyShortcut(accelerator: string | undefined, platform: string, lang?: Lang): string {
   if (!accelerator) return wordsIn(lang).t("Not set");
-  return accelerator
+  const keys = accelerator
     .split("+")
     .map((k) => {
       const key = k.trim();
@@ -243,8 +246,10 @@ export function prettyShortcut(accelerator: string | undefined, platform: string
       if (/^(Alt|Option)$/i.test(key)) return platform === "macos" ? "⌥" : "Alt";
       if (/^Space$/i.test(key)) return "Space";
       return key.replace(/^Key/i, "");
-    })
-    .join(platform === "macos" ? "" : " + ");
+    });
+  if (platform !== "macos") return keys.join(" + ");
+  const rank = (k: string) => (MAC_MODIFIERS.includes(k) ? MAC_MODIFIERS.indexOf(k) : MAC_MODIFIERS.length);
+  return keys.sort((a, b) => rank(a) - rank(b)).join("");
 }
 
 /** Builds a Tauri accelerator from a keyboard event (used by the shortcut recorder). */

@@ -7,6 +7,8 @@ import { AfterCallCard } from "./AfterCallCard";
 import { AfterCallStack } from "./AfterCallStack";
 import PillApp from "../../views/pill/PillApp";
 import ReviewApp from "../../views/review/ReviewApp";
+import { Icons } from "../components";
+import { makeSettings, makeStatus } from "../../test/fixtures";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
@@ -193,6 +195,30 @@ describe("the recording pill", () => {
     expect(allow).toHaveTextContent(/^$/);
     fireEvent.click(allow);
     expect(a.onAllowScreens).toHaveBeenCalledTimes(1);
+  });
+
+  it("Capture screen now is a camera whose tip gives its keys; Allow screen capture a camera with a warning mark", () => {
+    // The glyph a button draws, to tell icons apart.
+    const glyph = (el: Element) => el.querySelector("svg")?.innerHTML;
+    const drawn = (Icon: typeof Icons.CameraIcon) => {
+      const { container, unmount } = render(<Icon />);
+      const inner = glyph(container);
+      unmount();
+      return inner;
+    };
+    const [camera, warned, lock] = [drawn(Icons.CameraIcon), drawn(Icons.CameraWarningIcon), drawn(Icons.LockIcon)];
+    expect(new Set([camera, warned, lock]).size, "three different glyphs").toBe(3);
+    const a = actions();
+    const { rerender } = render(<RecordingPill model={{ ...MODEL, captureKeys: "⌃⌥⌘M" }} actions={a} defaultOpen />);
+    const capture = screen.getByRole("button", { name: "Capture screen now" });
+    expect(glyph(capture), "a camera, not the record dot").toBe(camera);
+    expect(capture).toHaveAttribute("title", "Capture screen now (⌃⌥⌘M)");
+    // No keys set: the tip is the name alone.
+    rerender(<RecordingPill model={{ ...MODEL, captureKeys: null }} actions={a} defaultOpen />);
+    expect(screen.getByRole("button", { name: "Capture screen now" })).toHaveAttribute("title", "Capture screen now");
+    rerender(<RecordingPill model={{ ...MODEL, captureKeys: "⌃⌥⌘M", screens: { on: false, count: 0, reason: "permission" } }} actions={a} defaultOpen />);
+    const allow = screen.getByRole("button", { name: "Allow screen capture" });
+    expect(glyph(allow), "a camera with a warning mark, not a padlock").toBe(warned);
   });
 
   it("the open pill never grows past its window: the name gives way, the buttons keep their size", async () => {
@@ -429,6 +455,23 @@ describe("the windows with the flags", () => {
     await act(flushAsync);
     expect(await screen.findByTestId("recording-pill-v2")).toBeInTheDocument();
     expect(screen.queryByTestId("recording-pill")).toBeNull();
+  });
+
+  it("ui_v2.recording_controls: Capture screen now's tip gives this computer's keys for it, as Settings writes them", async () => {
+    respond("ui_flags", { ui_flags: { "ui_v2.recording_controls": true } });
+    respond("recording_state", { ...REC, screens: { on: true, reason: null, count: 0 } });
+    respond("set_hit_regions", null);
+    respond("window_ready", null);
+    respond("pill_expanded", null);
+    respond("get_settings", makeSettings({ shortcuts: { ...makeSettings().shortcuts, capture_screen: "CommandOrControl+Control+Alt+M" } }));
+    respond("app_status", makeStatus({ platform: "macos" }));
+    render(<PillApp />);
+    await act(flushAsync);
+    await act(() => emitEvent("pill:visibility", true));
+    await act(flushAsync);
+    fireEvent.click(await screen.findByRole("button", { name: /Show the controls$/ }));
+    await act(flushAsync);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Capture screen now" })).toHaveAttribute("title", "Capture screen now (⌃⌥⌘M)"));
   });
 
   it("ui_v2.recording_controls: the new pill shows the core's not-recorded warning and grows for it with the menu", async () => {

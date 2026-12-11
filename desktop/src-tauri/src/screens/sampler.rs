@@ -85,9 +85,14 @@ impl<'a> Sampler<'a> {
         }
         self.press_tries += 1;
         if self.press_tries >= PRESS_TRIES {
-            manual.store(false, Ordering::SeqCst);
-            self.press_tries = 0;
+            self.drop_press(manual);
         }
+    }
+
+    /// Drops the waiting press, if any, with its failed tries: the next press gets all of its own.
+    fn drop_press(&mut self, manual: &AtomicBool) {
+        manual.store(false, Ordering::SeqCst);
+        self.press_tries = 0;
     }
 
     /// Closes the capture, then gives EchoLedger's windows back to other captures.
@@ -110,7 +115,7 @@ impl<'a> Sampler<'a> {
         let target = match gate(&facts) {
             Gate::Off(reason) => {
                 self.close();
-                manual.store(false, Ordering::SeqCst);
+                self.drop_press(manual);
                 return Sample::Off(reason);
             }
             Gate::Hold(reason) => Err(reason),
@@ -126,7 +131,7 @@ impl<'a> Sampler<'a> {
             Err(reason) => {
                 self.close();
                 words.store(false, Ordering::SeqCst);
-                manual.store(false, Ordering::SeqCst);
+                self.drop_press(manual);
                 return Sample::Held(reason);
             }
         };
@@ -476,6 +481,29 @@ mod tests {
         manual.store(true, Ordering::SeqCst);
         assert_eq!(ask(&mut sampler, facts(), &wanted, 4, &manual), "watch");
         assert!(manual.load(Ordering::SeqCst));
+    }
+
+    #[test]
+    fn a_dropped_press_takes_its_failed_tries_with_it() {
+        let system = system();
+        let mut sampler = Sampler::new(&system);
+        let meeting = zoom();
+        let wanted = Wanted { mode: MEETING_WINDOW, meeting: Some(&meeting), excluded: &[], site_rules: &[] };
+        for (at_s, drop) in [(0, Facts { user_paused: true, ..facts() }), (2, Facts { enabled: false, ..facts() })] {
+            // A press fails once, then is dropped by a hold or by screens turned off.
+            *system.failing.lock().unwrap() = 1;
+            let manual = AtomicBool::new(true);
+            assert_eq!(ask(&mut sampler, facts(), &wanted, at_s, &manual), "watch");
+            assert!(manual.load(Ordering::SeqCst));
+            assert_ne!(ask(&mut sampler, drop, &wanted, at_s, &manual), "manual");
+            assert!(!manual.load(Ordering::SeqCst), "dropped");
+            // The next press still gets both of its own tries.
+            *system.failing.lock().unwrap() = 1;
+            manual.store(true, Ordering::SeqCst);
+            assert_eq!(ask(&mut sampler, facts(), &wanted, at_s + 1, &manual), "watch");
+            assert!(manual.load(Ordering::SeqCst), "a fresh press is tried again, not given up after one failure");
+            assert_eq!(ask(&mut sampler, facts(), &wanted, at_s + 1, &manual), "manual");
+        }
     }
 
     #[test]

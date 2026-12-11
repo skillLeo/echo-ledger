@@ -321,10 +321,12 @@ export const LucideCaptionsIcon = (p: IconProps) => (
 export const LucideMonitorIcon = (p: IconProps) => (
   <Svg {...p}><rect width="20" height="14" x="2" y="3" rx="2" /><path d="M8 21h8" /><path d="M12 17v4" /></Svg>
 );
-/** A kept screen on the recording pill (MOM-01). */
+/** A kept screen on the recording pill, and its Capture screen now (MOM-01). */
 export const LucideCameraIcon = (p: IconProps) => (
   <Svg {...p}><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z" /><circle cx="12" cy="13" r="3" /></Svg>
 );
+/** The camera with a warning mark where its lens is: screen capture needs the system's permission (MOM-01). */
+export const LucideCameraWarningIcon = L(["M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z", "M12 10v3.5", "M12 16.5h.01"]);
 export const LucideAudioLinesIcon = L(["M2 10v3", "M6 6v11", "M10 3v18", "M14 8v7", "M18 5v13", "M22 10v3"]);
 export const LucideLanguagesIcon = L(["m5 8 6 6", "m4 14 6-6 2-3", "M2 5h12", "M7 2h1", "m22 22-5-10-5 10", "M14 18h6"]);
 export const LucideBookAIcon = L(["M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20", "m8 13 4-7 4 7", "M9.1 11h5.7"]);

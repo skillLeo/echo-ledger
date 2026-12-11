@@ -9,6 +9,7 @@ import { fillHeight } from "../../lib/motion";
 import { languageChip, languageLabel, nextLanguage } from "../../lib/languages";
 import { elapsedAt, formatTimer, isTwoChannel, meterLevel, missingShort, nextAnchor, otherSideNotRecorded, sourceLabel, type TimerAnchor } from "../../lib/controls";
 import { BLUETOOTH_NOTE } from "../../lib/microphone";
+import { prettyShortcut } from "../../lib/format";
 import { CaptionsIcon, MicIcon, MonitorIcon, SourceAppIcon, TrashIcon } from "../../components/Icons";
 import { BookmarkIcon, CheckIcon, MinimizeIcon, PauseIcon, PlayIcon, StopIcon, WarningIcon } from "../../components/ControlIcons";
 import "../controls.css";
@@ -100,6 +101,21 @@ export default function PillApp() {
   /** Set while Stop, Cancel or Hide runs, so a late once-a-second event cannot bring the pill back. */
   const closing = useRef(false);
   const dragStartedAt = useRef(0);
+  /** Capture screen now's keys as this computer writes them, for its tip: read at each recording's start, so keys
+   * changed in Settings show from the next recording, like the flags. */
+  const [captureKeys, setCaptureKeys] = useState<string | null>(null);
+  const recording = !!rec?.active;
+  useEffect(() => {
+    if (!recording) return;
+    let live = true;
+    Promise.all([api.settings(), api.status()]).then(([settings, status]) => {
+      const keys = settings.shortcuts.capture_screen;
+      if (live) setCaptureKeys(keys ? prettyShortcut(keys, status.platform) : null);
+    }, () => undefined);
+    return () => {
+      live = false;
+    };
+  }, [runKey, recording]);
 
   const apply = useCallback((state: RecordingState) => {
     const t = Date.now();
@@ -388,7 +404,7 @@ export default function PillApp() {
             beforeOpen={growFirst}
             model={{
               elapsed, name: caller || label, paused, captions: live.captions, language: languageChip(live.language, "en"), error,
-              screens: live.screens ? { on: live.screens.on, count: live.screens.count, reason: live.screens.reason } : null,
+              screens: live.screens ? { on: live.screens.on, count: live.screens.count, reason: live.screens.reason } : null, captureKeys,
               call: live.mode === "call", choice: live.callChoice ?? null, banner,
               warning: missing ? { text: missing, sentence: notRecorded?.sentence ?? live.missing?.[0]?.sentence ?? missing, notRecorded: !!notRecorded } : null,
             }}
