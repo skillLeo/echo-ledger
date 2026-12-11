@@ -93,7 +93,7 @@ class AppPanelProvider extends PanelProvider
         // its heading, with the three levels.
         FilamentView::registerRenderHook(PanelsRenderHook::PAGE_HEADER_WIDGETS_BEFORE, fn (): View|string => ConsoleV2::frame() ? view('filament.v2.page-tabs', ['tabs' => NavFrame::liveAssistTabs(Livewire::current())]) : '',
             scopes: [AssistSessions::class, AssistPreps::class]);
-        // Setup & health's tabs (Devices · Get the apps), the rail's own place, on Get the apps.
+        // Setup & health's tabs (Devices · Get the apps; one of Settings' groups since DES-07), on Get the apps.
         FilamentView::registerRenderHook(PanelsRenderHook::PAGE_HEADER_WIDGETS_BEFORE, fn (): View|string => ConsoleV2::frame() ? view('filament.v2.page-tabs', ['tabs' => NavFrame::setupTabs()]) : '',
             scopes: [GetTheApps::class]);
         // Signing out (any way: the menu, Settings, an ended session) lands here: this browser forgets where each place

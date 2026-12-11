@@ -33,6 +33,8 @@
         'mic' => '<rect x="9" y="2.5" width="6" height="12" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/>',
         'phone' => '<path d="M5 4h3.2l1.6 4-2 1.3a10.5 10.5 0 0 0 4.9 4.9l1.3-2 4 1.6V17a2 2 0 0 1-2.2 2A15 15 0 0 1 3 6.2 2 2 0 0 1 5 4z"/>',
         'device' => '<rect x="7" y="2.5" width="10" height="19" rx="2.2"/><path d="M11 18.5h2"/>',
+        // Setup & health (DES-07, the desktop's HealthIcon): this computer, checked; apart from the ticked "ready" status.
+        'health' => '<rect x="2" y="3" width="20" height="14" rx="2"/><path d="m9 10 2 2 4-4M12 17v4M8 21h8"/>',
         'globe' => '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9S9.5 5.7 12 3z"/>',
         'dots' => '<circle cx="12" cy="12" r="9"/>'.$dot(8, 12, 1.1).$dot(12, 12, 1.1).$dot(16, 12, 1.1),
         'more' => $dot(6, 12, 1.6).$dot(12, 12, 1.6).$dot(18, 12, 1.6),

@@ -18,8 +18,8 @@
     $frameClass = $framed ? ' is-framed' : '';
     $openPart = $framed && $mode === 'page' ? $this->openPart() : null;
     $partAttribute = $openPart !== null ? ' data-open-part="'.e($openPart).'"' : '';
-    // Setup & health (Devices here) is the rail's own place: its pages are its tabs, not a Settings group.
-    $setupTabs = $framed && $mode === 'page' && \App\Filament\Support\NavFrame::place() === 'setup'
+    // Setup & health (Devices here, a group of Settings since DES-07): its pages are its tabs, not sections of one page.
+    $setupTabs = $framed && $mode === 'page' && in_array($this->subpage, \App\Filament\Support\NavFrame::SETUP_PAGES, true)
         ? view('filament.v2.page-tabs', ['tabs' => \App\Filament\Support\NavFrame::setupTabs()])->render() : '';
     // Settings' home lists no groups of its own (the panel does): when the panel is folded away, a way to it.
     $showGroups = $framed && $mode === 'overview'

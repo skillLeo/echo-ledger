@@ -381,6 +381,16 @@ html[lang='ur'] .fi-wi-stats-overview-stat-value {
     font-variant-numeric: tabular-nums;
 }
 
+/* A panel row's dot at its end (Settings' Setup & health while something needs setting up, DES-07): the rail's amber
+   dot (the warning colour), in the row. */
+.v2-sb-mark {
+    flex: none;
+    width: var(--el-space-8);
+    height: var(--el-space-8);
+    border-radius: var(--el-radius-full);
+    background-color: var(--el-role-warning-default);
+}
+
 .v2-sb-foot {
     display: flex;
     flex-direction: column;
@@ -3967,11 +3977,6 @@ button.v2-row-tile:focus-visible,
 
 :root[data-theme='light'] .v2-frame[data-style='dark'] .v2-panel-foot {
     border-block-start-color: var(--el-role-text-secondary);
-}
-
-/* Setup & health is the rail's own place, with no panel: the rail alone, as on Home. */
-:root:has(.v2-frame[data-place='setup']) {
-    --sidebar-width: calc(var(--el-space-24) * 3);
 }
 
 /* The Library's count in its header under the wide width, where the table's own count folds away with its narrower

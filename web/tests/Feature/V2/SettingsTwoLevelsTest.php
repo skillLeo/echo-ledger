@@ -76,7 +76,11 @@ function twoLevelsLevel(string $html, int $level): array
 it('opens every group of the panel as one page that holds each of its pages as a section', function () {
     twoLevelsAs($this);
     $context = SettingsContext::current();
-    $groups = array_filter(NavFrame::settingsGroups(), fn (array $g): bool => $g['key'] !== 'live');
+    // Live Assist's settings are a page of their own, and Setup & health's pages are its tabs (DES-07, below), after
+    // Account & plan as on the desktop.
+    expect(array_values(array_diff(array_column(NavFrame::settingsGroups(), 'key'), ['live'])))
+        ->toBe(['transcription', 'privacy', 'notifications', 'appearance', 'account', 'setup', 'shortcuts', 'about']);
+    $groups = array_filter(NavFrame::settingsGroups(), fn (array $g): bool => ! in_array($g['key'], ['live', 'setup'], true));
     expect(array_column($groups, 'key'))->toBe(['transcription', 'privacy', 'notifications', 'appearance', 'account', 'shortcuts', 'about']);
     foreach ($groups as $group) {
         $html = twoLevelsHtml($this, $group['url']);
@@ -132,10 +136,12 @@ it('doesn\'t title a group of one page, or the page named as its group, twice', 
     // A group's own title in the panel's words: Keyboard shortcuts is Shortcuts, Help is About & help.
     expect(twoLevelsLevel(twoLevelsHtml($this, '/app/settings/shortcuts'), 1))->toBe(['Shortcuts'])
         ->and(twoLevelsLevel(twoLevelsHtml($this, '/app/settings/help'), 1))->toBe(['About & help']);
-    // Devices is Setup & health's, in no group: its page as it was, with its tabs, and no way back either.
+    // Devices is Setup & health's (a group whose pages are its tabs, DES-07): its page as it was, with its tabs, and no
+    // way back either; the panel marks Setup & health.
     $devices = twoLevelsHtml($this, '/app/settings/devices');
     expect(twoLevelsLevel($devices, 1))->toBe(['Devices'])->and($devices)->toContain('data-page-tab="devices"')
-        ->not->toContain('el-set-back')->not->toContain('class="el-set-part"');
+        ->not->toContain('el-set-back')->not->toContain('class="el-set-part"')
+        ->toMatch('~is-on"\s+aria-current="page"\s+data-settings-group="setup"~');
 });
 
 it('opens an older page address on its group\'s page, at that page\'s section', function () {

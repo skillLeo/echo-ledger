@@ -150,6 +150,23 @@ test('⌘1…⌘6 (Ctrl off a Mac) do nothing while a field or an editor has the
     assert.deepEqual(core.frameKey(key('2', { ctrlKey: true, code: 'Digit2' }), frame({ mac: false })), { do: 'rail', at: 1 });
 });
 
+test('DES-07: Setup & health is a group of Settings, no item of the rail: its pages are Settings\', with its keys, its icon and its panel', () => {
+    // ⌘1…⌘6 are the rail's six places, Settings the sixth; there is no seventh (no Setup of its own).
+    assert.deepEqual(core.frameKey(key('6', { metaKey: true, code: 'Digit6' }), frame({ place: 'settings' })), { do: 'rail', at: 5 });
+    assert.equal(core.frameKey(key('7', { metaKey: true, code: 'Digit7' }), frame({ place: 'settings' })), null);
+    // On Devices or Get the apps the place is Settings: ⌘, is taken there and does nothing.
+    assert.deepEqual(core.frameKey(key(',', { metaKey: true, code: 'Comma' }), frame({ place: 'settings' })), { do: 'none' });
+    // Settings' icon brings you back to Devices when you left Settings there, and starts Settings over from it.
+    assert.deepEqual(core.railTarget({ key: 'settings', current: 'library', home: '/app/settings', last: '/app/settings/devices', origin }),
+        { go: '/app/settings/devices', reset: false });
+    assert.deepEqual(core.railTarget({ key: 'settings', current: 'settings', home: '/app/settings', last: '/app/get-the-apps', origin }),
+        { go: '/app/settings', reset: true });
+    // Settings' panel stays beside them as it was left (no place without a panel any more), and folds as any other.
+    assert.equal(core.panelOpen(null, true), true);
+    assert.deepEqual(core.rowToggle({ mode: 'dock', hasPanel: true, open: false, flyout: null, place: 'settings' }), { show: true, expanded: null });
+    assert.equal(core.railFlyout({ narrow: true, hasPanel: true, flyout: null, key: 'settings', current: 'settings' }), 'restart');
+});
+
 test('Alt+1…9 open the panel\'s first nine (saved views keep these), never in a field, where Alt types letters', () => {
     assert.deepEqual(core.frameKey(key('¡', { altKey: true, code: 'Digit1' }), frame()), { do: 'item', at: 0 });
     assert.deepEqual(core.frameKey(key('ª', { altKey: true, code: 'Digit9' }), frame()), { do: 'item', at: 8 });
@@ -307,7 +324,7 @@ test('UX-02: the top bar\'s ⊟ shows while the panel is off the screen, and in 
     assert.deepEqual(at({ mode: 'flyout', open: false }), { show: true, expanded: false });
     assert.deepEqual(at({ mode: 'flyout', open: false, flyout: 'library' }), { show: true, expanded: true });
     assert.deepEqual(at({ mode: 'flyout', open: false, flyout: 'projects' }), { show: true, expanded: false });
-    // The phone's drawer has the menu button; Home and Setup & health have no panel.
+    // The phone's drawer has the menu button; Home has no panel.
     assert.deepEqual(at({ mode: 'drawer', open: false }), { show: false, expanded: null });
     assert.deepEqual(at({ hasPanel: false, open: false }), { show: false, expanded: null });
     assert.deepEqual(at({ hasPanel: false, mode: 'flyout' }), { show: false, expanded: null });

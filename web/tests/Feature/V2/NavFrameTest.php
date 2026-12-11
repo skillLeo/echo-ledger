@@ -24,6 +24,7 @@ use App\Services\ActivityFeed;
 use App\Services\InterfaceFlags;
 use App\Services\Library\LibraryFilters;
 use App\Services\Library\SavedViews;
+use App\Services\OnboardingChecklist;
 use App\Services\Workspaces\CurrentWorkspace;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\Select;
@@ -161,12 +162,12 @@ describe('the rail', function () {
             ->and($home)->toContain('data-place="home"')->not->toMatch('~<section class="v2-panel" data-panel="[a-z]+" aria-label="[^"]+"\s+x-bind:hidden~');
     });
 
-    it('carries the needs-you count on Library, Activity\'s badge, ● Record and Setup & health, with ⌘1…⌘6 in their tooltips', function () {
+    it('carries the needs-you count on Library, Activity\'s badge and ● Record, with ⌘1…⌘6 in their tooltips; no Setup of its own (DES-07)', function () {
         $rail = navRailOf(($this->page)('/app/sessions'));
         expect($rail)->toMatch('~data-module="library".*?<span class="v2-rail-badge"><span class="v2-sr">, needs you: </span>1</span>~s')
             ->toMatch('~data-module="activity".*?<span class="v2-rail-badge">~s')
             ->toContain('href="https://echoledger.test/app/upload?record=1"')->toContain('data-record-menu')
-            ->toContain('data-module="setup"')->toContain('aria-label="Setup &amp; health')
+            ->not->toContain('data-module="setup"')->not->toContain('Setup')
             ->toContain('title="Library (Ctrl 1)"')->toContain('title="Projects (Ctrl 2)"')->toContain('title="Live (Ctrl 3)"')
             ->toContain('title="Ask (Ctrl 4)"')->toContain('title="Activity (Ctrl 5)"')->toContain('title="Settings (Ctrl 6)"');
         expect(NavFrame::rail()['places'])->toHaveCount(6);
@@ -212,8 +213,8 @@ describe('the panels', function () {
         expect(array_values(navPanelLinks(($this->page)('/app/activity'), 'activity')))->toBe(['All', 'Needs you 2', 'Done']);
         $settings = navPanelLinks(($this->page)('/app/settings'), 'settings');
         // (A transcription key is for a plan that brings its own: one page here.)
-        // (Setup & health is the rail's own, not one of these.) Two levels (UX-11): a group is one page, so no count of pages.
-        expect(array_values($settings))->toBe(['Settings', 'Transcription & language', 'Privacy & data', 'Notifications', 'Appearance', 'Account & plan', 'Shortcuts', 'About & help']);
+        // Setup & health is one of them since DES-07. Two levels (UX-11): a group is one page, so no count of pages.
+        expect(array_values($settings))->toBe(['Settings', 'Transcription & language', 'Privacy & data', 'Notifications', 'Appearance', 'Account & plan', 'Setup & health', 'Shortcuts', 'About & help']);
     });
 
     it('shows Projects\' Pinned and Recent, every level of the tree', function () {
@@ -371,22 +372,77 @@ describe('nothing twice, nothing called the Inbox', function () {
 });
 
 describe('after the desktop\'s review', function () {
-    it('keeps Setup & health on the rail only: its own place with no panel, Devices and Get the apps as its tabs', function () {
+    it('keeps Setup & health in Settings (DES-07): a group of its panel opening Devices, Settings the place on its pages, Devices and Get the apps its tabs', function () {
         $settings = ($this->page)('/app/settings');
-        expect(implode(' | ', navPanelLinks($settings, 'settings')))->not->toContain('Setup')->not->toContain('Devices')->not->toContain('Get the apps');
         $tabs = NavFrame::setupTabs();
-        expect(array_column($tabs, 'label'))->toBe(['Devices', 'Get the apps']);
+        expect(array_column($tabs, 'label'))->toBe(['Devices', 'Get the apps'])
+            ->and(navPanelLinks($settings, 'settings'))->toHaveKey($tabs[0]['url'])
+            ->and(navPanelLinks($settings, 'settings')[$tabs[0]['url']])->toBe('Setup & health')
+            ->and(navRailOf($settings))->not->toContain('data-module="setup"')->not->toContain(e($tabs[0]['url']));
         foreach ($tabs as $tab) {
             $html = ($this->page)(str_replace('https://echoledger.test', '', $tab['url']));
             $rail = navRailOf($html);
-            expect($rail)->toMatch('~class="v2-rail-item is-on"\s+aria-current="page"[^>]*data-module="setup"~', $tab['label'])
-                ->and(substr_count($rail, 'aria-current="page"'))->toBe(1, $tab['label'].': Settings not chosen')
-                ->and($html)->toContain('data-place="setup"')
-                ->not->toMatch('~<section class="v2-panel" data-panel="[a-z]+" aria-label="[^"]+"\s+x-bind:hidden~', $tab['label'].': no panel')
-                ->toMatch('~class="v2-tab is-on"\s+aria-current="page"\s+data-page-tab="'.$tab['key'].'"~', $tab['label'].' is its tab')
+            expect($rail)->toMatch('~class="v2-rail-item is-on"\s+aria-current="page"[^>]*data-module="settings"~', $tab['label'])
+                // The rail's one Tab stop (FIX-06) is Settings there.
+                ->toMatch('~data-module="settings"[^>]*tabindex="0"~', $tab['label'].': Settings takes Tab')
+                ->and(substr_count($rail, 'aria-current="page"'))->toBe(1, $tab['label'].': one place chosen')
+                ->and(substr_count($rail, 'tabindex="0"'))->toBe(1, $tab['label'].': one Tab stop')
+                ->and($html)->toContain('data-place="settings"')
+                ->toMatch('~<section class="v2-panel" data-panel="settings" aria-label="[^"]+"\s+x-bind:hidden~', $tab['label'].': Settings\' panel shown')
+                ->toMatch('~class="v2-sb-subitem is-on"\s+aria-current="page"\s+data-settings-group="setup"~', $tab['label'].': Setup & health is the open group')
+                ->and(array_keys(array_filter(navPanelActive($html, 'settings'))))->toBe([$tabs[0]['url']], $tab['label'].': only Setup & health is open')
+                ->and($html)->toMatch('~class="v2-tab is-on"\s+aria-current="page"\s+data-page-tab="'.$tab['key'].'"~', $tab['label'].' is its tab')
                 ->toContain('data-page-tab="devices"')->toContain('data-page-tab="get-the-apps"');
         }
-        expect(navRailOf($settings))->toMatch('~<a href="'.preg_quote(e($tabs[0]['url']), '~').'" class="v2-rail-item"~');
+    });
+
+    it('puts the amber dot on Settings, said "Settings, needs setup", and on its Setup & health row exactly while setting up has a step open', function () {
+        $admin = Fx::superAdmin(['name' => 'Server Owner'], twoFactor: false);
+        $as = function (object $who, string $url): string {
+            app('auth')->forgetGuards();
+            SettingsContext::forget();
+
+            return (string) $this->actingAs($who->fresh(), 'web')->get($url)->assertOk()->getContent();
+        };
+        $settingsItem = fn (string $html): string => (string) preg_replace('~^.*?(<a href="[^"]*" class="v2-rail-item[^"]*"[^>]*data-module="settings".*?</a>).*$~s', '$1', navRailOf($html));
+        $setupRow = fn (string $html): string => (string) preg_replace('~^.*?(<a href="[^"]*" class="v2-sb-subitem[^"]*"[^>]*data-settings-group="setup".*?</a>).*$~s', '$1', $html);
+        // A step open (the server's owner, two-step sign-in off): the dot on Settings and the mark on its row, said with their names.
+        foreach (['/app/sessions', '/app/settings', '/app/settings/devices'] as $url) {
+            $html = $as($admin, $url);
+            expect(app(OnboardingChecklist::class)->visibleTo($admin->fresh()))->toBeTrue()
+                ->and($settingsItem($html))->toContain('aria-label="Settings, needs setup"')->toContain('<span class="v2-rail-dot" aria-hidden="true"></span>')
+                ->and(substr_count(navRailOf($html), 'v2-rail-dot'))->toBe(1, $url.': the dot is Settings\' only')
+                ->and($setupRow($html))->toContain('aria-label="Setup &amp; health, needs setup"')->toContain('<span class="v2-sb-mark" aria-hidden="true"></span>')
+                ->and(substr_count($html, 'v2-sb-mark'))->toBe(1, $url.': the mark is Setup & health\'s only');
+        }
+        // Nothing to set up (this person, as everyone but the server's owner): no dot, no mark, the names alone.
+        $html = $as($this->owner, '/app/settings');
+        expect($settingsItem($html))->not->toContain('aria-label=')->not->toContain('v2-rail-dot')
+            ->and($setupRow($html))->not->toContain('aria-label=')->not->toContain('v2-sb-mark');
+        // Done with setting up (the checklist dismissed): gone again.
+        app(OnboardingChecklist::class)->dismiss();
+        $html = $as($admin, '/app/settings');
+        expect($settingsItem($html))->not->toContain('v2-rail-dot')->not->toContain('needs setup')
+            ->and($html)->not->toContain('v2-sb-mark');
+        // The mark is the rail's amber dot (the warning colour), not a colour of its own.
+        expect((string) file_get_contents(resource_path('css/v2/console.css')))
+            ->toContain(".v2-sb-mark {\n    flex: none;\n    width: var(--el-space-8);\n    height: var(--el-space-8);\n    border-radius: var(--el-radius-full);\n    background-color: var(--el-role-warning-default);\n}")
+            ->toMatch('~\.v2-rail-dot \{[^}]*background-color: var\(--el-role-warning-default\);~');
+    });
+
+    it('says Settings\' dot and Setup & health\'s mark in Urdu', function () {
+        $admin = Fx::superAdmin(['name' => 'Server Owner'], twoFactor: false);
+        $prefs = is_array($admin->console_preferences) ? $admin->console_preferences : [];
+        $admin->forceFill(['console_preferences' => [...$prefs, 'shell' => ['app_language' => 'ur']]])->save();
+        app('auth')->forgetGuards();
+        SettingsContext::forget();
+        $html = (string) $this->actingAs($admin->fresh(), 'web')->get('/app/settings')->assertOk()->getContent();
+        $read = fn (string $part): string => html_entity_decode(preg_replace('/[\x{2066}-\x{2069}]/u', '', $part) ?? $part, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        $rail = $read(navRailOf($html));
+        $panel = $read((string) preg_replace('~^.*?(<section class="v2-panel" data-panel="settings".*?</section>).*$~s', '$1', $html));
+        expect($rail)->toContain('aria-label="ترتیبات، سیٹ اپ باقی ہے"')->not->toContain('needs setup')
+            ->and($panel)->toContain('aria-label="سیٹ اپ اور صحت، سیٹ اپ باقی ہے"')->toContain('<span class="v2-sb-label">سیٹ اپ اور صحت</span>')
+            ->not->toContain('needs setup')->not->toContain('Setup &');
     });
 
     it('gives Settings\' home a Show groups button, for when the panel is folded away', function () {

@@ -1,18 +1,21 @@
 {{--
-    One place in the rail: its icon over its short name, the badge (the Library's needs-you count, Activity's), and the
-    shortcut in the tooltip (⌘1…⌘6, Ctrl off a Mac). The selected one is a soft accent tint. A click on a place you are
-    not in opens where you left it; on the one you are in it starts that place over (elV2Frame.railClick). A place
-    this console can't open shows with its reason, never hidden. The rail is one Tab stop (FIX-06): the place you are on
-    takes Tab, the others -1, and the arrows move through them (resources/js/a11y-core.cjs).
+    One place in the rail: its icon over its short name, the badge (the Library's needs-you count, Activity's) or the
+    amber dot (Settings' while something needs setting up, DES-07: Setup & health is in Settings; said with its name,
+    "Settings, needs setup"; in plain PHP, so no item carries block markers for it), and the shortcut in the tooltip
+    (⌘1…⌘6, Ctrl off a Mac). The selected one is a soft accent tint. A click on a place you are not in opens where you
+    left it; on the one you are in it starts that place over (elV2Frame.railClick). A place this console can't open
+    shows with its reason, never hidden. The rail is one Tab stop (FIX-06): the place you are on takes Tab, the others
+    -1, and the arrows move through them (resources/js/a11y-core.cjs).
 --}}
 @php
     $tip = $place['label'].' ('.($mac ? '⌘' : 'Ctrl ').$place['shortcut'].')';
+    $dot = (bool) ($place['dot'] ?? false);
 @endphp
 @if ($place['url'] !== null)
     <a href="{{ $place['url'] }}" @class(['v2-rail-item', 'is-on' => $place['active']]) @if ($place['active']) aria-current="page" @endif
-        title="{{ $tip }}" data-module="{{ $place['key'] }}" data-rail="{{ $place['key'] }}" data-rail-shortcut="{{ $place['shortcut'] }}" tabindex="{{ $place['active'] ? '0' : '-1' }}"
+        title="{{ $tip }}"@if ($dot) aria-label="{{ __(':name, needs setup', ['name' => $place['label']]) }}"@endif data-module="{{ $place['key'] }}" data-rail="{{ $place['key'] }}" data-rail-shortcut="{{ $place['shortcut'] }}" tabindex="{{ $place['active'] ? '0' : '-1' }}"
         x-on:click="railClick($event, @js($place['key']))" x-effect="expanded($el, @js($place['key']))">
-        <span class="v2-rail-icon"><x-el.v2.icon :name="$place['icon']" :filled="$place['active']" /></span>
+        <span class="v2-rail-icon"><x-el.v2.icon :name="$place['icon']" :filled="$place['active']" /><?php if ($dot): ?><span class="v2-rail-dot" aria-hidden="true"></span><?php endif; ?></span>
         <span class="v2-rail-label">{{ $place['label'] }}</span>
         @if ($place['badge'] !== null)
             {{-- After the name, so it reads "Activity, needs you: 4"; drawn on the icon's corner. --}}
