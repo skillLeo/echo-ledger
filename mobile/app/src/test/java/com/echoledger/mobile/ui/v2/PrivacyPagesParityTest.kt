@@ -247,8 +247,8 @@ class PrivacyPagesParityTest : ScreenTest() {
                 }
 
                 PrivacyStep.Shown -> {
-                    toggle("Hide EchoLedger's live words from screenshots and screen shares")
-                    pumpUntil("live words shown") { !vm.settings.value.hideLiveWords }
+                    toggle("Hide EchoLedger's live words in screen shares")
+                    pumpUntil("live words switched") { vm.settings.value.hideLiveWords != AppSettings().hideLiveWords }
                 }
             }
             compose.waitForIdle()
@@ -258,7 +258,7 @@ class PrivacyPagesParityTest : ScreenTest() {
         vm.updateSettings {
             it.copy(consentAcknowledged = d.consentAcknowledged, hideLiveWords = d.hideLiveWords, blockScreens = d.blockScreens)
         }
-        pumpUntil("defaults") { vm.settings.value.hideLiveWords && !vm.settings.value.blockScreens }
+        pumpUntil("defaults") { vm.settings.value.hideLiveWords == d.hideLiveWords && !vm.settings.value.blockScreens }
         page = 1
         compose.waitForIdle()
         val v2 = ParityKit.shownIn(compose, PrivacyStep.entries, run)
@@ -266,8 +266,8 @@ class PrivacyPagesParityTest : ScreenTest() {
             "button: Back" to "button: Back",
             "switch: I understand" to "switch: I understand",
             "switch: Block screenshots of EchoLedger" to "switch: Block screenshots of EchoLedger",
-            "switch: Hide EchoLedger's live words from screenshots and screen shares" to
-                "switch: Hide EchoLedger's live words from screenshots and screen shares",
+            "switch: Hide EchoLedger's live words in screen shares" to
+                "switch: Hide EchoLedger's live words in screen shares",
             "button: Export or delete my data" to "button: Export or delete my data"
         )
         val first = { m: Map<String, List<PrivacyStep>> -> m.mapValues { it.value.first() } }

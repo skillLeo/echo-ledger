@@ -14,6 +14,11 @@ enum TranscriptKind: string implements HasLabel
     case Alternate = 'alternate';
     /** One engine's run in a comparison (Compare engines, since v1.1.2): never shown as the recording's transcript. */
     case Trial = 'trial';
+    /**
+     * The transcript a finished Improve replaced (since 2.1, RTX-01): kept for 30 days (`meta.kept_until`) as a version
+     * the person can switch back to, then removed (transcripts:prune-versions).
+     */
+    case Previous = 'previous';
 
     public function getLabel(): string
     {
@@ -22,6 +27,7 @@ enum TranscriptKind: string implements HasLabel
             self::Final => 'Final transcript',
             self::Alternate => 'Second version',
             self::Trial => 'Comparison run',
+            self::Previous => 'Earlier version',
         };
     }
 }
