@@ -1,7 +1,7 @@
 {{--
     Projects' panel (docs/PLAN_NAV_3_LEVELS.md section 3): All projects, Pinned, Recent and + New project, then the
     projects (each folder before its subfolders) with how many recordings each holds; a search over them past ten.
-    The web keeps no archive of projects, so there is no Archived.
+    Archived (UX-09), folded and last, as on the desktop: right-click › Unarchive brings one back.
 --}}
 @php $panel = \App\Filament\Support\NavFrame::projectsPanel(); @endphp
 <ul class="v2-sb-sub" aria-label="{{ __('Views') }}">
@@ -33,7 +33,7 @@
                 <li x-bind:hidden="find !== '' && ! @js(mb_strtolower($project['name'])).includes(find.toLowerCase())">
                     <a href="{{ $project['url'] }}" @class(['v2-sb-subitem', 'is-child' => $project['depth'] > 0, 'is-on' => $project['active']])
                         @if ($project['active']) aria-current="page" @endif
-                        data-v2-object="project" data-v2-object-id="{{ $project['id'] }}" data-v2-object-pinned="{{ ! empty($project['pinned']) ? '1' : '0' }}" data-project="{{ $project['id'] }}">
+                        data-v2-object="project" data-v2-object-id="{{ $project['id'] }}" data-v2-object-pinned="{{ ! empty($project['pinned']) ? '1' : '0' }}" data-v2-object-archived="0" data-project="{{ $project['id'] }}">
                         <span class="v2-sb-label" dir="auto"><bdi>{{ $project['name'] }}</bdi></span>
                         @if ($project['count'] > 0)
                             <span class="v2-sb-subcount">{{ \Illuminate\Support\Number::format($project['count']) }}</span>
@@ -42,5 +42,26 @@
                 </li>
             @endforeach
         </ul>
+    </div>
+@endif
+@if ($panel['archived'] !== [])
+    <div class="v2-sb-group" data-projects-archived>
+        <details class="v2-sb-fold">
+            <summary class="v2-sb-group-title">{{ __('Archived') }}&nbsp;<span class="v2-sb-subcount">{{ \Illuminate\Support\Number::format(count($panel['archived'])) }}</span></summary>
+            <ul class="v2-sb-sub" aria-label="{{ __('Archived') }}">
+                @foreach ($panel['archived'] as $project)
+                    <li>
+                        <a href="{{ $project['url'] }}" @class(['v2-sb-subitem', 'is-child' => $project['depth'] > 0, 'is-on' => $project['active']])
+                            @if ($project['active']) aria-current="page" @endif
+                            data-v2-object="project" data-v2-object-id="{{ $project['id'] }}" data-v2-object-pinned="{{ ! empty($project['pinned']) ? '1' : '0' }}" data-v2-object-archived="1" data-project="{{ $project['id'] }}">
+                            <span class="v2-sb-label" dir="auto"><bdi>{{ $project['name'] }}</bdi></span>
+                            @if ($project['count'] > 0)
+                                <span class="v2-sb-subcount">{{ \Illuminate\Support\Number::format($project['count']) }}</span>
+                            @endif
+                        </a>
+                    </li>
+                @endforeach
+            </ul>
+        </details>
     </div>
 @endif

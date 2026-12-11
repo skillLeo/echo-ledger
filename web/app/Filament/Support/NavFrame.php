@@ -249,7 +249,7 @@ final class NavFrame
     public static function projectsPanel(): array
     {
         if (! ClientResource::canAccess()) {
-            return ['views' => [], 'create' => null, 'projects' => []];
+            return ['views' => [], 'create' => null, 'projects' => [], 'archived' => []];
         }
         $routes = request()->route()?->getName() !== null;
         $onList = $routes && request()->routeIs('filament.app.resources.clients.index');
@@ -261,7 +261,9 @@ final class NavFrame
         }
         $readOnly = ConsoleAccess::readOnly();
 
-        return ['views' => $views, 'create' => ! $readOnly && ClientResource::canCreate() ? ClientResource::getUrl('create') : null, 'projects' => ConsoleV2Nav::projects(500)];
+        // UX-09: the archived projects, folded last (as on the desktop).
+        return ['views' => $views, 'create' => ! $readOnly && ClientResource::canCreate() ? ClientResource::getUrl('create') : null, 'projects' => ConsoleV2Nav::projects(500),
+            'archived' => ConsoleV2Nav::projects(500, archived: true)];
     }
 
     /**

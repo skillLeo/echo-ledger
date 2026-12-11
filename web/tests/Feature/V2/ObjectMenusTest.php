@@ -86,7 +86,7 @@ it('marks the panel\'s views, labels, projects and Trash for their menus, with w
         ->and(collect($data['actions'])->pluck('id')->sort()->values()->all())->toBe(collect(Sidebar::OBJECT_ACTIONS)->flatten()->unique()->sort()->values()->all())
         ->and(collect($data['colours'])->pluck('value')->all())->toBe(['grey', 'red', 'orange', 'amber', 'green', 'teal', 'blue', 'pink']);
     $projects = (string) $this->get('/app/clients')->assertOk()->getContent();
-    expect($projects)->toContain('data-v2-object="project" data-v2-object-id="'.$project->id.'" data-v2-object-pinned="1" data-project="'.$project->id.'"');
+    expect($projects)->toContain('data-v2-object="project" data-v2-object-id="'.$project->id.'" data-v2-object-pinned="1" data-v2-object-archived="0" data-project="'.$project->id.'"');
 });
 
 it('duplicates, moves and renames a view from its menu, and opens it with its filters to edit; never another person\'s', function () {

@@ -268,7 +268,7 @@
             if (! data || ! window.Livewire) return false;
             const d = el.dataset;
             const kind = d.v2Object;
-            const made = core.objectMenu(data, kind, { id: d.v2ObjectId, not: (d.v2ObjectNot || '').split(' ').filter(Boolean), state: { pinned: d.v2ObjectPinned === '1' },
+            const made = core.objectMenu(data, kind, { id: d.v2ObjectId, not: (d.v2ObjectNot || '').split(' ').filter(Boolean), state: { pinned: d.v2ObjectPinned === '1', archived: d.v2ObjectArchived === '1' },
                 colour: d.v2ObjectColour || null });
             const wire = window.Livewire.find(host.getAttribute('wire:id'));
             const link = el.matches('a[href]') ? el : el.querySelector('a[href]');

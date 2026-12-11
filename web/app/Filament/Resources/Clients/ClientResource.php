@@ -180,6 +180,9 @@ class ClientResource extends Resource
      */
     public static function shown(Builder $query, string $show): Builder
     {
+        // Archived projects only in the panel's Archived (UX-09).
+        $query->whereNull($query->qualifyColumn('archived_at'));
+
         return match ($show) {
             'pinned' => $query->where($query->qualifyColumn('pinned'), true),
             'recent' => $query->whereHas('captureSessions', fn (Builder $s): Builder => $s->where('started_at', '>=', now()->subDays(30)))

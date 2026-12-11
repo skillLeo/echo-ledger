@@ -2072,5 +2072,11 @@
     "Change photo": "تصویر بدلیں",
     "Edit profile": "پروفائل میں ترمیم کریں",
     "Plan & billing": "پلان اور بلنگ",
-    "A payment needs your attention": "ایک ادائیگی پر توجہ درکار ہے"
+    "A payment needs your attention": "ایک ادائیگی پر توجہ درکار ہے",
+    "Archive": "آرکائیو کریں",
+    "Unarchive": "آرکائیو سے نکالیں",
+    "Archived": "آرکائیو شدہ",
+    "Project archived": "پروجیکٹ آرکائیو ہو گیا",
+    "Project unarchived": "پروجیکٹ آرکائیو سے نکل آیا",
+    "“:name” and its subfolders are under Archived, at the end of Projects.": "“:name” اور اس کے ذیلی فولڈر اب پروجیکٹس کے آخر میں آرکائیو شدہ میں ہیں۔"
 }

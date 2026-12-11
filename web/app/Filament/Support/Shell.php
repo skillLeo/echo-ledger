@@ -212,16 +212,17 @@ final class Shell
 
     /**
      * The person's projects in the current workspace, top level first with their sub-projects under them, each with
-     * how many recordings it holds.
+     * how many recordings it holds. Archived projects (UX-09) only with [$archived], and then only they: every list
+     * leaves them out but the Projects panel's Archived, folded last.
      *
      * @return list<array{id: string, name: string, pinned: bool, depth: int, count: int, url: string}>
      */
-    public static function projects(): array
+    public static function projects(bool $archived = false): array
     {
         if (! ClientResource::canAccess()) {
             return [];
         }
-        $key = 'el.shell.projects';
+        $key = 'el.shell.projects'.($archived ? '.archived' : '');
         $cached = request()->attributes->get($key);
         if (is_array($cached)) {
             /** @var list<array{id: string, name: string, pinned: bool, depth: int, count: int, url: string}> $cached */
@@ -229,6 +230,7 @@ final class Shell
         }
         $workspace = (int) CurrentWorkspace::id();
         $clients = Client::query()->where('workspace_id', $workspace)->where('user_id', CurrentWorkspace::userId())
+            ->when($archived, fn ($q) => $q->whereNotNull('archived_at'), fn ($q) => $q->whereNull('archived_at'))
             ->orderByDesc('pinned')->orderBy('name')->limit(200)->get(['id', 'name', 'pinned', 'parent_id']);
         $counts = CaptureSession::query()->where('workspace_id', $workspace)->ofPerson()->whereNotNull('client_id')
             ->select('client_id', DB::raw('COUNT(*) as n'))->groupBy('client_id')->pluck('n', 'client_id');
