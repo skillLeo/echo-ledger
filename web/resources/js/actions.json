@@ -80,7 +80,7 @@
     { "id": "go.shared", "label": "Shared", "menu": "Go" },
     { "id": "go.trash", "label": "Trash", "menu": "Go", "icon": "TrashIcon" },
     { "id": "go.myViews", "label": "My views", "menu": "Go", "submenu": true },
-    { "id": "go.recordPage", "label": "Record page", "icon": "HomeIcon" },
+    { "id": "go.recordPage", "label": "Home", "icon": "HomeIcon" },
 
     { "id": "recording.open", "label": "Open", "menu": "Recording", "icon": "TranscriptIcon", "appliesTo": "one", "mac": "↩", "win": "Enter" },
     { "id": "recording.details", "label": "Recording details", "menu": "Recording", "icon": "InfoIcon", "appliesTo": "one", "mac": "⌘I", "win": "Alt+Enter" },
