@@ -15,7 +15,8 @@
             ...($framed ? [
                 [$mac ? '⌘ 1…6' : 'Ctrl 1…6', __('Library, Projects, Live, Ask, Activity, Settings')],
                 [$mac ? '⌥ 1…9' : 'Alt 1…9', __('The panel\'s first nine (the Library\'s views, then My views)')],
-                [$mac ? '⌘ \\  [' : 'Ctrl \\  [', __('Hide or show the panel')],
+                // UX-02 (v21_panel_flyout): ⌃⌘S too, the Mac's own Show/Hide Sidebar.
+                [$mac ? (\App\Filament\Support\ConsoleV2::panelFlyout() ? '⌘ \\  ⌃⌘ S  [' : '⌘ \\  [') : 'Ctrl \\  [', __('Hide or show the panel')],
                 [$mac ? '⌘ [  ⌘ ]' : 'Ctrl [  Ctrl ]', __('Back and forward')],
             ] : [['[', __('Fold the sidebar to icons, and back')]]),
             ['?', __('This list')],

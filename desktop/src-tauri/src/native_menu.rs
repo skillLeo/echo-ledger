@@ -33,8 +33,8 @@ pub fn menu_words(words: &str) -> String {
 }
 
 /// What the system shows for a label it is given (muda's own reading, its macOS `strip_mnemonic`; Windows hides the
-/// marker the same way): "&&" one "&", a lone "&" nothing.
-#[cfg(test)]
+/// marker the same way): "&&" one "&", a lone "&" nothing. A Mac's popup measures its lines with it (`mac::width`).
+#[cfg(any(target_os = "macos", test))]
 pub fn shown(label: &str) -> String {
     let mut out = String::with_capacity(label.len());
     let mut chars = label.chars().peekable();
@@ -446,9 +446,11 @@ fn native_line(app: &AppHandle, item: &NativeItem, depth: usize, menu: Option<u6
 
 /// Opens the page's menu at `x`, `y` (CSS pixels from the window's top left), drawn by the system. Nothing of it stays
 /// on the page's side: a pick comes back as `menu:action` with its id after the prefix, and with `menu` (a right-click
-/// menu's number) its every pick carries `~<menu>`.
+/// menu's number) its every pick carries `~<menu>`. With `first` it opens with its first item highlighted, as a menu
+/// opened from the keyboard does, so Enter starts it (Record's menu, REC-01). With `end` it ends at `x` (its right edge
+/// there), as a right-to-left page's own menu does.
 #[tauri::command]
-pub async fn native_menu_popup(window: Window, items: Vec<NativeItem>, x: f64, y: f64, menu: Option<u64>) -> Result<(), String> {
+pub async fn native_menu_popup(window: Window, items: Vec<NativeItem>, x: f64, y: f64, menu: Option<u64>, first: Option<bool>, end: Option<bool>) -> Result<(), String> {
     let app = window.app_handle().clone();
     let lines = Menu::new(&app).map_err(|e| e.to_string())?;
     for item in &items {
@@ -456,12 +458,185 @@ pub async fn native_menu_popup(window: Window, items: Vec<NativeItem>, x: f64, y
             lines.append(line.as_ref()).map_err(|e| e.to_string())?;
         }
     }
-    window.popup_menu_at(&lines, LogicalPosition::new(x, y)).map_err(|e| e.to_string())
+    #[cfg(target_os = "macos")]
+    {
+        // On the main thread, where the menu is measured and `popup_menu_at` runs at once (until the menu closes).
+        let (tx, rx) = std::sync::mpsc::channel();
+        let shown = window.clone();
+        app.run_on_main_thread(move || {
+            let x = if end == Some(true) { x - mac::width(&items) } else { x };
+            // A ↓ once the menu tracks, never before (it would reach the page): the first item it can pick is highlighted.
+            let _arrow = (first == Some(true)).then(mac::arrow_down_once_open);
+            let _ = tx.send(shown.popup_menu_at(&lines, LogicalPosition::new(x, y)).map_err(|e| e.to_string()));
+        })
+        .map_err(|e| e.to_string())?;
+        rx.recv().map_err(|e| e.to_string())?
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        // Windows' menu opens from the point by the system's own rules (right to left included); none is highlighted.
+        let _ = (first, end);
+        window.popup_menu_at(&lines, LogicalPosition::new(x, y)).map_err(|e| e.to_string())
+    }
+}
+
+/// A Tauri accelerator as a Mac menu's key and modifiers (pure): "CmdOrCtrl+Shift+N" is "n" with ⌘ and ⇧; the key
+/// as AppKit takes it ("." for Period, ↓ for Down), in lower case.
+#[cfg(any(target_os = "macos", test))]
+fn key_equivalent(accelerator: &str) -> (String, Modifiers) {
+    let mut parts: Vec<&str> = accelerator.split('+').collect();
+    let key = parts.pop().unwrap_or_default();
+    let mut mods = Modifiers::default();
+    for part in parts {
+        match part.to_ascii_lowercase().as_str() {
+            "cmdorctrl" | "commandorcontrol" | "cmd" | "command" | "super" | "meta" => mods.command = true,
+            "ctrl" | "control" => mods.control = true,
+            "alt" | "option" => mods.option = true,
+            "shift" => mods.shift = true,
+            _ => {}
+        }
+    }
+    let key = match key.to_ascii_lowercase().as_str() {
+        "period" => ".".into(),
+        "comma" => ",".into(),
+        "slash" => "/".into(),
+        "backslash" => "\\".into(),
+        "bracketleft" => "[".into(),
+        "bracketright" => "]".into(),
+        "minus" => "-".into(),
+        "equal" => "=".into(),
+        "space" => " ".into(),
+        "enter" | "return" => "\r".into(),
+        "escape" => "\u{1b}".into(),
+        "backspace" => "\u{8}".into(),
+        "delete" => "\u{7f}".into(),
+        "up" | "arrowup" => "\u{F700}".into(),
+        "down" | "arrowdown" => "\u{F701}".into(),
+        "left" | "arrowleft" => "\u{F702}".into(),
+        "right" | "arrowright" => "\u{F703}".into(),
+        other => other.into(),
+    };
+    (key, mods)
+}
+
+/// The modifier keys of a Mac menu's key equivalent.
+#[cfg(any(target_os = "macos", test))]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+struct Modifiers {
+    command: bool,
+    control: bool,
+    option: bool,
+    shift: bool,
+}
+
+#[cfg(target_os = "macos")]
+mod mac {
+    use std::ptr::NonNull;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    use objc2::rc::Retained;
+    use objc2::runtime::{AnyObject, ProtocolObject};
+    use objc2::{MainThreadMarker, MainThreadOnly};
+    use objc2_app_kit::{NSApplication, NSEvent, NSEventModifierFlags, NSEventType, NSMenu, NSMenuDidBeginTrackingNotification, NSMenuItem};
+    use objc2_foundation::{NSNotification, NSNotificationCenter, NSObjectProtocol, NSPoint, NSString};
+
+    /// How wide the system draws a menu of these lines (points), measured on a twin of it: the same words, keys, ticks
+    /// and sub-menu arrows. None off the main thread.
+    pub fn width(items: &[super::NativeItem]) -> f64 {
+        let Some(mtm) = MainThreadMarker::new() else { return 0.0 };
+        let twin = NSMenu::new(mtm);
+        for item in items {
+            if item.action.is_none() && item.label.is_empty() {
+                twin.addItem(&NSMenuItem::separatorItem(mtm));
+                continue;
+            }
+            let (key, mods) = item.accelerator.as_deref().map(super::key_equivalent).unwrap_or_default();
+            // SAFETY: no action (a line that is only measured, never shown).
+            let line = unsafe { NSMenuItem::initWithTitle_action_keyEquivalent(NSMenuItem::alloc(mtm), &NSString::from_str(&super::shown(&item.label)), None, &NSString::from_str(&key)) };
+            let mut flags = NSEventModifierFlags::empty();
+            for (on, flag) in [(mods.command, NSEventModifierFlags::Command), (mods.control, NSEventModifierFlags::Control), (mods.option, NSEventModifierFlags::Option), (mods.shift, NSEventModifierFlags::Shift)] {
+                if on {
+                    flags |= flag;
+                }
+            }
+            line.setKeyEquivalentModifierMask(flags);
+            if item.items.as_ref().is_some_and(|items| !items.is_empty()) {
+                line.setSubmenu(Some(&NSMenu::new(mtm)));
+            }
+            twin.addItem(&line);
+        }
+        twin.size().width
+    }
+
+    /// Posts one ↓ as the next menu begins tracking (this thread's next popup); stops watching when dropped.
+    pub struct ArrowOnOpen(Option<Retained<ProtocolObject<dyn NSObjectProtocol>>>);
+
+    pub fn arrow_down_once_open() -> ArrowOnOpen {
+        let posted = Arc::new(AtomicBool::new(false));
+        let block = block2::RcBlock::new(move |_: NonNull<NSNotification>| {
+            if !posted.swap(true, Ordering::SeqCst) {
+                post_arrow_down();
+            }
+        });
+        // SAFETY: AppKit's own name; no object filter; no queue, so the block runs on the main thread as the menu starts
+        // tracking (the popup runs there); it is removed when the guard drops, right after the menu closes.
+        let observer = unsafe { NSNotificationCenter::defaultCenter().addObserverForName_object_queue_usingBlock(Some(NSMenuDidBeginTrackingNotification), None, None, &block) };
+        ArrowOnOpen(Some(observer))
+    }
+
+    impl Drop for ArrowOnOpen {
+        fn drop(&mut self) {
+            if let Some(observer) = self.0.take() {
+                let object: &AnyObject = (*observer).as_ref();
+                // SAFETY: the observer addObserverForName gave.
+                unsafe { NSNotificationCenter::defaultCenter().removeObserver(object) };
+            }
+        }
+    }
+
+    /// The key code of ↓ on every Mac keyboard, and the character AppKit gives it (NSDownArrowFunctionKey).
+    const DOWN_KEY_CODE: u16 = 125;
+    const DOWN_ARROW: &str = "\u{F701}";
+
+    /// Puts a press of ↓ at the end of the application's event queue (on the main thread; nothing when not on it).
+    pub fn post_arrow_down() {
+        let Some(mtm) = MainThreadMarker::new() else { return };
+        let ns_app = NSApplication::sharedApplication(mtm);
+        let characters = NSString::from_str(DOWN_ARROW);
+        let event = NSEvent::keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode(
+            NSEventType::KeyDown,
+            NSPoint::new(0.0, 0.0),
+            NSEventModifierFlags::NumericPad | NSEventModifierFlags::Function,
+            0.0,
+            0,
+            None,
+            &characters,
+            &characters,
+            false,
+            DOWN_KEY_CODE,
+        );
+        if let Some(event) = event {
+            ns_app.postEvent_atStart(&event, false);
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_menu_s_keys_are_read_as_a_mac_menu_draws_them_so_it_is_measured_with_them() {
+        let all = |command, control, option, shift| Modifiers { command, control, option, shift };
+        assert_eq!(key_equivalent("CmdOrCtrl+N"), ("n".into(), all(true, false, false, false)));
+        assert_eq!(key_equivalent("CmdOrCtrl+Shift+N"), ("n".into(), all(true, false, false, true)));
+        assert_eq!(key_equivalent("Alt+CmdOrCtrl+."), (".".into(), all(true, false, true, false)));
+        // Capture screen now on a Mac, ⌃⌥⌘M (MOM-01).
+        assert_eq!(key_equivalent("Ctrl+Alt+CmdOrCtrl+M"), ("m".into(), all(true, true, true, false)));
+        assert_eq!(key_equivalent("CmdOrCtrl+Period"), (".".into(), all(true, false, false, false)));
+        assert_eq!(key_equivalent("Shift+Down"), ("\u{F701}".into(), all(false, false, false, true)));
+    }
 
     #[test]
     fn the_pill_offers_the_menus_times_through_a_command_it_may_call() {
@@ -690,6 +865,6 @@ mod tests {
         let tray = include_str!("tray.rs");
         assert!(tray.contains("id if crate::native_menu::picked_action(id).is_some() => crate::native_menu::picked(&app, id).await,"));
         assert!(include_str!("lib.rs").contains("native_menu::native_menu_popup,"));
-        assert!(include_str!("../../src/lib/ipc.ts").contains(r#"invoke<void>("native_menu_popup", { items, x, y, menu: menu ?? null })"#));
+        assert!(include_str!("../../src/lib/ipc.ts").contains(r#"invoke<void>("native_menu_popup", { items, x, y, menu: menu ?? null, first: first ?? false, end: end ?? false })"#));
     }
 }

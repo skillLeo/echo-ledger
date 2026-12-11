@@ -245,5 +245,67 @@ test('UX-03: a kept width counts only when it is a whole number in range, else t
     const mine = 'aaaaaaaaaaaa.11111111';
     assert.equal(core.memoryKey(mine, 'width', 'library'), 'el-nav:aaaaaaaaaaaa.11111111:width:library');
     assert.deepEqual(core.staleMemory(['el-nav:bbbbbbbbbbbb.11111111:width:library', core.memoryKey(mine, 'width', 'ask')], mine), ['el-nav:bbbbbbbbbbbb.11111111:width:library']);
-    assert.deepEqual(core.allMemory([core.memoryKey(mine, 'width', 'ask'), 'el-lib-filters-width']), [core.memoryKey(mine, 'width', 'ask')]);
+    // The Library's filters keep theirs the same way (the place 'filters'); the one width kept for everyone before goes.
+    const filters = core.memoryKey(mine, 'width', 'filters');
+    assert.equal(filters, 'el-nav:aaaaaaaaaaaa.11111111:width:filters');
+    assert.deepEqual(core.staleMemory([filters, 'el-nav:aaaaaaaaaaaa.22222222:width:filters', 'el-nav:bbbbbbbbbbbb.11111111:width:filters', 'el-lib-filters-width', 'el-lib-filters'], mine),
+        ['el-nav:bbbbbbbbbbbb.11111111:width:filters', 'el-lib-filters-width']);
+    assert.deepEqual(core.allMemory([core.memoryKey(mine, 'width', 'ask'), filters, 'el-lib-filters-width', 'el-lib-filters']),
+        [core.memoryKey(mine, 'width', 'ask'), filters, 'el-lib-filters-width']);
+});
+
+test('UX-02: docked from 1200 px, a flyout from 760 to 1199 px unless pinned there, the drawer below 760 px', () => {
+    assert.equal(core.DOCK_FROM, 1200);
+    assert.equal(core.RAIL_FROM, 760);
+    for (const width of [1200, 1280, 1440, 2560]) {
+        assert.equal(core.panelMode(width, { pinned: false }), 'dock', String(width));
+        assert.equal(core.panelMode(width, { pinned: true }), 'dock', String(width));
+        assert.equal(core.smallWindow(width), false, String(width));
+    }
+    for (const width of [760, 900, 1023, 1024, 1100, 1199]) {
+        assert.equal(core.panelMode(width, { pinned: false }), 'flyout', String(width));
+        // Pinned in a small window: beside the page.
+        assert.equal(core.panelMode(width, { pinned: true }), 'dock', String(width));
+        assert.equal(core.smallWindow(width), true, String(width));
+    }
+    for (const width of [390, 720, 759]) {
+        assert.equal(core.panelMode(width, { pinned: false }), 'drawer', String(width));
+        assert.equal(core.panelMode(width, { pinned: true }), 'drawer', String(width));
+        assert.equal(core.smallWindow(width), false, String(width));
+    }
+});
+
+test('UX-02: the top bar\'s ⊟ shows while the panel is off the screen, and in a small window says whether its flyout is open', () => {
+    const at = (more) => core.rowToggle({ mode: 'dock', hasPanel: true, open: true, flyout: null, place: 'library', ...more });
+    // Docked: only while hidden; it says nothing of being expanded (it shows the panel beside the page).
+    assert.deepEqual(at({}), { show: false, expanded: null });
+    assert.deepEqual(at({ open: false }), { show: true, expanded: null });
+    // A flyout: always, expanded while the place's own flyout is open.
+    assert.deepEqual(at({ mode: 'flyout', open: false }), { show: true, expanded: false });
+    assert.deepEqual(at({ mode: 'flyout', open: false, flyout: 'library' }), { show: true, expanded: true });
+    assert.deepEqual(at({ mode: 'flyout', open: false, flyout: 'projects' }), { show: true, expanded: false });
+    // The phone's drawer has the menu button; Home and Setup & health have no panel.
+    assert.deepEqual(at({ mode: 'drawer', open: false }), { show: false, expanded: null });
+    assert.deepEqual(at({ hasPanel: false, open: false }), { show: false, expanded: null });
+    assert.deepEqual(at({ hasPanel: false, mode: 'flyout' }), { show: false, expanded: null });
+});
+
+test('UX-02: ⌃⌘S hides or shows the panel on a Mac with the flyouts on, from a field too; never elsewhere', () => {
+    const on = frame({ flyouts: true });
+    assert.deepEqual(core.frameKey(key('s', { metaKey: true, ctrlKey: true, code: 'KeyS' }), on), { do: 'panel' });
+    assert.deepEqual(core.frameKey(key('s', { metaKey: true, ctrlKey: true, code: 'KeyS', target: { tagName: 'INPUT' } }), on), { do: 'panel' });
+    // Another layout's letter at the S key.
+    assert.deepEqual(core.frameKey(key('س', { metaKey: true, ctrlKey: true, code: 'KeyS' }), on), { do: 'panel' });
+    // Without the flyouts, off a Mac, with Alt or Shift, over a dialog, or taken already: not the frame's.
+    assert.equal(core.frameKey(key('s', { metaKey: true, ctrlKey: true, code: 'KeyS' }), frame()), null);
+    assert.equal(core.frameKey(key('s', { metaKey: true, ctrlKey: true, code: 'KeyS' }), frame({ flyouts: true, mac: false })), null);
+    assert.equal(core.frameKey(key('s', { metaKey: true, ctrlKey: true, altKey: true, code: 'KeyS' }), on), null);
+    assert.equal(core.frameKey(key('S', { metaKey: true, ctrlKey: true, shiftKey: true, code: 'KeyS' }), on), null);
+    assert.equal(core.frameKey(key('s', { metaKey: true, ctrlKey: true, code: 'KeyS' }), frame({ flyouts: true, modal: true })), null);
+    assert.equal(core.frameKey(key('s', { metaKey: true, ctrlKey: true, code: 'KeyS', defaultPrevented: true }), on), null);
+    // ⌘S alone and Ctrl+S alone stay the browser's (Save).
+    assert.equal(core.frameKey(key('s', { metaKey: true, code: 'KeyS' }), on), null);
+    assert.equal(core.frameKey(key('s', { ctrlKey: true, code: 'KeyS' }), on), null);
+    // ⌘\ still works with them on.
+    assert.deepEqual(core.frameKey(key('\\', { metaKey: true, code: 'Backslash' }), on), { do: 'panel' });
 });

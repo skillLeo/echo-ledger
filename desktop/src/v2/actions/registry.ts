@@ -7,7 +7,7 @@
 // right-click menus no shortcuts. checkMenu() is the test's: a menu with a label, a shortcut or an action that isn't in
 // the file fails.
 import list from "./actions.json";
-import { latinKey } from "./latinKey";
+import { latinKey, punctuationPlace } from "./latinKey";
 import { language, wordsIn, type Lang } from "../../i18n";
 import * as Icons from "../components/icons";
 import type { IconType } from "../components/Button";
@@ -41,8 +41,8 @@ export type Action = {
   submenu: boolean;
   /** A shortcut that works in any app (Settings › Shortcuts). */
   global: boolean;
-  /** key + on: the label while the state is on; check: ticked while it is on; named: "Undo <what>". */
-  state: { key?: string; on?: string; check?: string; named?: string } | null;
+  /** key + on: the label while the state is on (and icon, its glyph then); check: ticked while it is on; named: "Undo <what>". */
+  state: { key?: string; on?: string; icon?: string; check?: string; named?: string } | null;
 };
 
 type Raw = { id: string; label: string } & Partial<Omit<Action, "id" | "label">>;
@@ -254,7 +254,9 @@ export function menuItems(ids: readonly string[], ctx: ActionContext): (MenuItem
     const a = need(id);
     const can = available(id, ctx);
     if (!can && ctx.context) continue;
-    const icon = a.icon ? (Icons as unknown as Record<string, IconType>)[a.icon] : undefined;
+    // Its state's glyph while the state is on (Resume recording's play), else its own.
+    const glyph = a.state?.key && a.state.icon && ctx.state?.[a.state.key] ? a.state.icon : a.icon;
+    const icon = glyph ? (Icons as unknown as Record<string, IconType>)[glyph] : undefined;
     out.push({
       action: id, label: actionLabel(id, ctx), icon,
       shortcut: ctx.context && ctx.platform === "macos" ? undefined : shortcutOf(id, ctx.platform) ?? undefined,
@@ -365,6 +367,10 @@ export function matchesShortcut(e: KeyboardEvent, shortcut: string): boolean {
     shift: mac ? mods.includes("⇧") : mods.includes("Shift"),
   };
   if (e.metaKey !== want.meta || e.ctrlKey !== want.ctrl || e.altKey !== want.alt || e.shiftKey !== want.shift) return false;
+  const name = (KEY_NAMES[key] ?? key).toLowerCase();
+  // Punctuation by its place too: with Shift the key says what Shift types (Ctrl+Shift+. is ">" on Windows).
+  const place = punctuationPlace(name);
+  if (place && e.code === place) return true;
   // A non-Latin layout's letter stands for the Latin key at its place (D-221).
-  return latinKey(e).toLowerCase() === (KEY_NAMES[key] ?? key).toLowerCase();
+  return latinKey(e).toLowerCase() === name;
 }

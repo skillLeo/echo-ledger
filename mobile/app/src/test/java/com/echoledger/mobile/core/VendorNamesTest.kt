@@ -36,6 +36,8 @@ class VendorNamesTest {
         "Groq did not accept that key. Copy it again from console.groq.com.",
         // The same line in Urdu is allowed by its key, below (groqKeyStepKeys).
         "The Free plan transcribes with your own free Groq key. Add it in Settings › Transcription key, then tap Retry.",
+        // The Free plan's Groq key step (Improve): v2_rec_improve_needs_key, its Urdu allowed by its key below.
+        "The Free plan transcribes with your own free Groq key. Add it in Settings › Transcription key, then tap Try again.",
         "Groq did not accept your key. Check it in Transcription key, then try again.",
         // The settings search finds the key step by its vendor's name too (search words, never shown).
         "groq key free own transcription",
@@ -192,6 +194,8 @@ class VendorNamesTest {
         // The v2 recording page's failure lines for the same step (classic's two sentences above, in Urdu too).
         "v2_rec_fail_needs_key",
         "v2_rec_fail_own_key",
+        // The Free plan's Groq key step (Improve).
+        "v2_rec_improve_needs_key",
         // Settings v2's Plan & usage: the Free plan's line and its key row (classic's "Your Groq key", above).
         "v2_pl_free_key",
         "v2_pl_your_key"

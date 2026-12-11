@@ -118,6 +118,7 @@ pub fn status(app: &AppHandle) -> AppStatus {
         pinned: !settings.pins.is_empty(),
         recording,
         captions_live: state.live.is_live(),
+        // Capture screen now is offered exactly while the running recording captures screens (none while they're off).
         screens_on: state.capture.is_recording() && state.screens.on(),
         dictation_active: crate::dictation::is_active(app),
         auto_mode,

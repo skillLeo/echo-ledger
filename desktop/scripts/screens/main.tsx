@@ -306,6 +306,7 @@ const SERVER_NOTICES: Record<string, unknown> = {
 };
 
 let accountLanguage = params.get("applang") === "ur" ? "ur" : "en";
+let recordingStarted = false;
 const commands: Record<string, (args: Args) => unknown> = {
   ready_last: () => READY_REPORT,
   ready_check: () => READY_REPORT,
@@ -322,8 +323,11 @@ const commands: Record<string, (args: Args) => unknown> = {
   // v1.6.2: a promo code for Pro, at half price.
   promo_code_check: () => ({ result: "valid", check: { code: "SAVE50", plan: "pro", plan_name: "Pro", percent: 50, price: "Rs 2,999 / month", final_price: "Rs 1,500 / month", free: false, months: 1 } }),
   app_status: () => makeStatus({
-    // "record-recording": Home while a Zoom call records (no capture method, no list of apps; D-013, D-014).
-    recording: screen === "record-recording" ? makeRecording({ sourceApp: "zoom", backend: "core_audio_tap" }) : null,
+    // "record-recording": Home while a Zoom call records (no capture method, no list of apps; D-013, D-014). `&rec=1` (or
+    // `&rec=paused`): any screen while a Zoom call records, 1:40 in (REC-01, Record in the rail); it starts once the
+    // window is drawn, as the design is never switched while a recording runs.
+    recording: screen === "record-recording" || recordingStarted ? makeRecording({ sourceApp: "zoom", backend: "core_audio_tap" }) : null,
+    ...(recordingStarted ? { elapsedMs: 100_000, paused: params.get("rec") === "paused", screensOn: true } : {}),
     levels: screen === "record-recording" ? [0.42, 0.31] : [0, 0],
     callsReady: !notReady,
     readyProblems: notReady ? 2 : 0,
@@ -626,6 +630,13 @@ async function render() {
   if (!controls) {
     const { default: MainApp } = await import("../../src/views/main/MainApp");
     root.render(<React.StrictMode><MainApp /></React.StrictMode>);
+    if (params.get("rec")) {
+      const { emit } = await import("@tauri-apps/api/event");
+      window.setTimeout(() => {
+        recordingStarted = true;
+        void emit("app:status", commands.app_status({}));
+      }, 1500);
+    }
     return;
   }
   if (screen.startsWith("controls-translate")) {
