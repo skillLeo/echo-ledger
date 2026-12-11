@@ -237,6 +237,11 @@ pub fn show(app: &AppHandle, label: &'static str, reason: &'static str) {
     }
 }
 
+/// Whether something still asks for `label` to be on screen (the pill: its recording).
+pub fn in_use(app: &AppHandle, label: &str) -> bool {
+    slots(app).in_use(label)
+}
+
 /// The main window's phase now, or none while the lifecycle's lock is held (by this thread too): never waits for it.
 pub fn main_phase_now(app: &AppHandle) -> Option<Phase> {
     let slots = app.state::<WindowLifecycle>().inner().slots.try_lock().ok()?;
@@ -391,10 +396,13 @@ pub fn bring_forward_quietly(app: &AppHandle) {
     }
 }
 
-/// `WindowEvent::Destroyed`: forgets the window's hit regions and caption channel; builds it again when it was asked
-/// for while closing.
+/// `WindowEvent::Destroyed`: forgets the window's hit regions, caption channel and the pill's material; builds it again
+/// when it was asked for while closing.
 pub fn on_destroyed(app: &AppHandle, label: &str) {
     let Some(label) = known(label) else { return };
+    if label == PILL {
+        overlay::hud::forget(app, label);
+    }
     if let Ok(mut regions) = app.state::<overlay::HitRegions>().0.lock() {
         regions.remove(label);
     }

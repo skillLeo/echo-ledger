@@ -287,6 +287,40 @@ server-wide budget stops transcription for everyone once it is reached, and stre
 A report can no longer claim more than the time since the server granted that device a stream, but a device with a real
 grant can still report up to that time on two channels, so one account can use up a small server-wide budget.
 
+### When AssemblyAI refuses live sessions (since 2.1)
+
+Live captions, dictation, Live Assist and the phone's live sessions all run on the AssemblyAI account. When it has no
+credit left, or does not accept the server's key, every new live session is refused. So you hear of it before people
+complain:
+
+- **The red banner** on **Overview** and on **Settings** (staff who manage settings): "Live sessions refused: no
+  AssemblyAI credit" (or "AssemblyAI does not accept the key", or both), with how many were refused and when the first
+  and the last one were, in the console's time zone (Settings → Time zone). It stays while there was such a refusal
+  in the last 24 hours.
+- **Who reported it:** "Reported by N accounts". Super admins also see the accounts (the first 10, then "and N more"),
+  each a link to its page: one report is enough to raise the alert, so if one account keeps it up without a real outage,
+  open it and suspend it. The list is kept two days and never in the database. An app's report counts for 4 hours and
+  a minute after the server gave it a live-session token: one live session lasts at most 3 hours, and a recording can
+  still get a token for 4 hours.
+- **No credit** reaches only the apps: AssemblyAI gives the server a token and then closes the app's live session with
+  code 1008, so the banner says the server can't see it itself. For a **bad key** the server's own request is refused
+  too, and the banner says whether it was or only the apps reported it so far.
+- **Open AssemblyAI dashboard** opens AssemblyAI's dashboard: add credit under **Workspace › Settings › Billing**.
+  **API Credentials** (for staff who manage the credentials) is where the server's key goes; it is the main button when
+  only the key is refused.
+- **I've added credit** (or **I've fixed the key**, or **I've added credit and fixed the key**) hides the banner once it
+  is fixed. It comes back with the next refused session, counting from then. The activity log keeps who pressed it
+  ("Refused live sessions alert hidden").
+- **The email:** the super admins (not suspended ones) get "EchoLedger: live sessions refused, no AssemblyAI credit" at
+  most once a calendar day in the console's time zone, and only while new refusals come after the last email, with the
+  banner's words and buttons. It goes to the super admins' own addresses, so it needs mail set up (Settings → Email).
+  When it can't be sent, it is tried again an hour later, and meanwhile each super admin finds it in their Activity
+  (the bell), as a server problem, until it is sent or the alert ends.
+- Where the counts come from: the apps report each refused live session (no credit, a bad key, too many at once,
+  other), and the server counts its own refused token requests. Only a count per day, kind and source is kept, for 90
+  days: never the device or AssemblyAI's words. Live Translate runs on another engine and is not part of this alert.
+  "Too many at once" is counted only: on the Free plan AssemblyAI allows about 5 new live sessions a minute.
+
 ### System pages (since v1.6)
 
 - **Sign-up:** who may sign up (on, off, invite only), the allowed email domains, new accounts a day from one network,
@@ -322,6 +356,8 @@ Next to the ones in [web/DEPLOY.md](../web/DEPLOY.md):
 - `php artisan echoledger:prune-exports` hourly: removes export ZIPs after 24 hours.
 - `php artisan recordings:check-storage`, by hand, only when recordings are moved to a bucket
   ([DEPLOY_VPS.md](DEPLOY_VPS.md)): it tries a write, a read and a delete on the bucket and warns if it keeps old versions.
+- `php artisan stt:refusal-alert` every 15 minutes (since 2.1): emails the super admins, at most once a calendar day,
+  while AssemblyAI refuses live sessions for no credit or a bad key (see "When AssemblyAI refuses live sessions").
 - `php artisan echoledger:health --report` every 5 minutes (since W-INC-1124): checks that PHP has every extension the
   server needs and that recordings can still be encrypted. When it fails, the admin panel's Overview shows a red
   banner naming what is missing (for the web PHP and for the PHP of the scheduled tasks), the log gets one critical

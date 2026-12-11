@@ -189,6 +189,29 @@
   --el-component-sheet-handle-width: 32px;
   --el-component-sheet-handle-height: 4px;
   --el-component-tabs-indicator: 2px;
+  --el-component-pill-height: 32px;
+  --el-component-pill-height-urdu: 40px;
+  --el-component-pill-button: 28px;
+  --el-component-pill-icon: 20px;
+  --el-component-pill-dot: 8px;
+  --el-component-pill-inset-start: 12px;
+  --el-component-pill-inset-end: 2px;
+  --el-component-pill-gap: 8px;
+  --el-component-pill-button-gap: 2px;
+  --el-component-pill-window-margin: 8px;
+  --el-component-pill-menu-radius: 8px;
+  --el-component-pill-menu-item-height: 28px;
+  --el-component-pill-menu-width-min: 200px;
+  --el-component-pill-text-font: system-ui, -apple-system, "Segoe UI Variable", "Segoe UI", Roboto, sans-serif;
+  --el-component-pill-text-size: 13px;
+  --el-component-pill-text-line: 18px;
+  --el-component-pill-text-weight: 500;
+  --el-component-pill-text-urdu-font: "Noto Nastaliq Urdu", system-ui, -apple-system, "Segoe UI Variable", "Segoe UI", Roboto, sans-serif;
+  --el-component-pill-text-urdu-size: 14px;
+  --el-component-pill-text-urdu-line: 28px;
+  --el-component-pill-text-urdu-weight: 400;
+  --el-component-pill-shadow: 0px 2px 8px 0px #00000052;
+  --el-component-pill-open: 200ms;
   --el-desktop-text-body-font: system-ui, -apple-system, "Segoe UI Variable", "Segoe UI", Roboto, sans-serif;
   --el-desktop-text-body-size: 14px;
   --el-desktop-text-body-line: 20px;
@@ -329,6 +352,19 @@
   --el-role-avatar-7: #475569;
   --el-role-avatar-text: #FFFFFF;
   --el-role-avatar-ring: #00000014;
+  --el-role-hud-surface: #2C2C31;
+  --el-role-hud-veil: #0000001F;
+  --el-role-hud-text: #FFFFFFEB;
+  --el-role-hud-text-secondary: #FFFFFFA6;
+  --el-role-hud-border: #FFFFFF1A;
+  --el-role-hud-separator: #FFFFFF26;
+  --el-role-hud-hover: #FFFFFF14;
+  --el-role-hud-pressed: #FFFFFF24;
+  --el-role-hud-selected: #3FB8AF3D;
+  --el-role-hud-accent: #3FB8AF;
+  --el-role-hud-record: #F97066;
+  --el-role-hud-warning: #FDB022;
+  --el-role-hud-danger: #FF8A80;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -391,6 +427,19 @@
     --el-role-avatar-7: #475569;
     --el-role-avatar-text: #FFFFFF;
     --el-role-avatar-ring: #FFFFFF1F;
+    --el-role-hud-surface: #2C2C31;
+    --el-role-hud-veil: #0000001F;
+    --el-role-hud-text: #FFFFFFEB;
+    --el-role-hud-text-secondary: #FFFFFFA6;
+    --el-role-hud-border: #FFFFFF1A;
+    --el-role-hud-separator: #FFFFFF26;
+    --el-role-hud-hover: #FFFFFF14;
+    --el-role-hud-pressed: #FFFFFF24;
+    --el-role-hud-selected: #3FB8AF3D;
+    --el-role-hud-accent: #3FB8AF;
+    --el-role-hud-record: #F97066;
+    --el-role-hud-warning: #FDB022;
+    --el-role-hud-danger: #FF8A80;
   }
 }
 
@@ -453,6 +502,19 @@
   --el-role-avatar-7: #475569;
   --el-role-avatar-text: #FFFFFF;
   --el-role-avatar-ring: #FFFFFF1F;
+  --el-role-hud-surface: #2C2C31;
+  --el-role-hud-veil: #0000001F;
+  --el-role-hud-text: #FFFFFFEB;
+  --el-role-hud-text-secondary: #FFFFFFA6;
+  --el-role-hud-border: #FFFFFF1A;
+  --el-role-hud-separator: #FFFFFF26;
+  --el-role-hud-hover: #FFFFFF14;
+  --el-role-hud-pressed: #FFFFFF24;
+  --el-role-hud-selected: #3FB8AF3D;
+  --el-role-hud-accent: #3FB8AF;
+  --el-role-hud-record: #F97066;
+  --el-role-hud-warning: #FDB022;
+  --el-role-hud-danger: #FF8A80;
 }
 
 @theme inline {
@@ -514,6 +576,19 @@
   --color-el-avatar-7: var(--el-role-avatar-7);
   --color-el-avatar-text: var(--el-role-avatar-text);
   --color-el-avatar-ring: var(--el-role-avatar-ring);
+  --color-el-hud-surface: var(--el-role-hud-surface);
+  --color-el-hud-veil: var(--el-role-hud-veil);
+  --color-el-hud-text: var(--el-role-hud-text);
+  --color-el-hud-text-secondary: var(--el-role-hud-text-secondary);
+  --color-el-hud-border: var(--el-role-hud-border);
+  --color-el-hud-separator: var(--el-role-hud-separator);
+  --color-el-hud-hover: var(--el-role-hud-hover);
+  --color-el-hud-pressed: var(--el-role-hud-pressed);
+  --color-el-hud-selected: var(--el-role-hud-selected);
+  --color-el-hud-accent: var(--el-role-hud-accent);
+  --color-el-hud-record: var(--el-role-hud-record);
+  --color-el-hud-warning: var(--el-role-hud-warning);
+  --color-el-hud-danger: var(--el-role-hud-danger);
   --radius-el-sm: var(--el-radius-sm);
   --radius-el-md: var(--el-radius-md);
   --radius-el-lg: var(--el-radius-lg);

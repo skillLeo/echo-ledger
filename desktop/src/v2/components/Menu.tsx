@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MutableRefObject, type ReactNode, type Ref } from "react";
+import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MutableRefObject, type ReactNode, type Ref, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { Button, Icon, type ButtonProps, type IconType } from "./Button";
 import { CheckIcon, ChevronDownIcon, ChevronEndIcon, MinusIcon, PlusIcon } from "./icons";
@@ -136,6 +136,7 @@ export function MenuList({ label, items, id, className, initial, onBack, onLeave
   const [active, setActive] = useState(initial);
   const [sub, setSub] = useState<number | null>(null);
   const headerId = useId();
+  const titleId = useId();
   // A stepping row's description for assistive tools (its − and + buttons are the pointer's).
   const stepHintId = useId();
   const own = useRef<HTMLUListElement | null>(null);
@@ -308,9 +309,10 @@ export function MenuList({ label, items, id, className, initial, onBack, onLeave
 
   const list = (
     <ul className={`${className}${floating ? " el-menu--floating" : ""}${items.some((i) => i.items) ? " el-menu--has-sub" : ""}`} role="menu" id={id} aria-label={label} ref={setRef}
-      aria-describedby={header ? headerId : undefined}
+      aria-describedby={header ? headerId : title ? titleId : undefined}
       onKeyDown={keyDown} style={fitted} data-flip={fit.flip || undefined} data-up={(floating ? place?.up : fit.up) || undefined}>
-      {title && <li role="presentation" className="el-menu__title el-caption el-body-strong">{title}</li>}
+      {/* The title is no item: the menu is described by it, so a screen reader hears it on opening. */}
+      {title && <li role="presentation" id={titleId} className="el-menu__title el-caption el-body-strong">{title}</li>}
       {header && <li role="none" id={headerId} className="el-menu__header">{header}</li>}
       {runs(items).map(({ group, from, to }) => {
         const rows = items.slice(from, to).map((item, k) => row(item, from + k));
@@ -427,13 +429,15 @@ export function Menu({ label, items: given, button, chip, header, align }: {
  * pointer's end side (right in English, left in right to left, D-256), and its sub-menus keep opening on that same side.
  * Moved just far enough to stay inside the window; the left is returned either way, since the list is placed by it.
  */
-export function placeContextMenu({ at, size, view, rtl: rightToLeft }: {
+export function placeContextMenu({ at, size, view, rtl: rightToLeft, above = false }: {
   at: { x: number; y: number }; size: { width: number; height: number }; view: { width: number; height: number }; rtl: boolean;
+  /** Its bottom at the point, so it opens upwards (the panel's status line at the window's foot, UX-05). */
+  above?: boolean;
 }): { x: number; y: number } {
   const left = rightToLeft ? at.x - size.width : at.x;
   return {
     x: Math.max(0, Math.min(left, view.width - size.width)),
-    y: Math.max(0, Math.min(at.y, view.height - size.height)),
+    y: Math.max(0, Math.min(above ? at.y - size.height : at.y, view.height - size.height)),
   };
 }
 
@@ -441,10 +445,14 @@ export function placeContextMenu({ at, size, view, rtl: rightToLeft }: {
  * The same menu at the pointer (a right-click on a row) or under a focused row (Shift+F10, the context-menu key).
  * It stays inside the window; Esc, a press outside or a pick closes it, and focus goes back to where it was.
  */
-export function ContextMenu({ label, items, at, onClose, title }: {
+export function ContextMenu({ label, items, at, onClose, title, above = false, opener }: {
   label: string; items: readonly MenuItem[]; at: { x: number; y: number }; onClose: () => void;
   /** A title line on top, when several things are chosen ("3 recordings", UX-22). */
   title?: string;
+  /** Opens upwards from the point (`placeContextMenu`). */
+  above?: boolean;
+  /** The button that opens and closes it (the panel's status line): a press there is its own, not a press outside. */
+  opener?: RefObject<HTMLElement | null>;
 }) {
   const list = useRef<HTMLUListElement | null>(null);
   const back = useRef<HTMLElement | null>(document.activeElement as HTMLElement | null);
@@ -453,15 +461,15 @@ export function ContextMenu({ label, items, at, onClose, title }: {
     const el = list.current;
     if (!el) return;
     const box = el.getBoundingClientRect();
-    setPlace(placeContextMenu({ at, size: box, view: { width: window.innerWidth, height: window.innerHeight }, rtl: rtl(el) }));
-  }, [at]);
+    setPlace(placeContextMenu({ at, size: box, view: { width: window.innerWidth, height: window.innerHeight }, rtl: rtl(el), above }));
+  }, [at, above]);
   useEffect(() => {
     const away = (e: PointerEvent) => {
-      if (!list.current?.contains(e.target as Node)) onClose();
+      if (!list.current?.contains(e.target as Node) && !opener?.current?.contains(e.target as Node)) onClose();
     };
     document.addEventListener("pointerdown", away);
     return () => document.removeEventListener("pointerdown", away);
-  }, [onClose]);
+  }, [onClose, opener]);
   const close = () => {
     onClose();
     back.current?.focus();

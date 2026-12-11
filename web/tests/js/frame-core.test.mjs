@@ -169,3 +169,81 @@ test('⌘\\ hides or shows the panel, also from a field; nothing over a dialog, 
     assert.equal(core.frameKey(key('1', { code: 'Digit1' }), frame()), null);
     assert.equal(core.frameKey(key('\\', { code: 'Backslash' }), frame()), null);
 });
+
+test('UX-03: a panel\'s width stays in its range, and a drag let go below 160 px closes it', () => {
+    // The place's panel: 200 to 360 px.
+    assert.equal(core.clampWidth(150, 200, 360), 200);
+    assert.equal(core.clampWidth(400, 200, 360), 360);
+    assert.equal(core.clampWidth(287.6, 200, 360), 288);
+    assert.deepEqual(core.dragEnd(300, 200, 360, 160), { width: 300 });
+    assert.deepEqual(core.dragEnd(180, 200, 360, 160), { width: 200 });
+    assert.deepEqual(core.dragEnd(160, 200, 360, 160), { width: 200 });
+    assert.deepEqual(core.dragEnd(159, 200, 360, 160), { close: true });
+    assert.deepEqual(core.dragEnd(-40, 200, 360, 160), { close: true });
+    assert.deepEqual(core.dragEnd(900, 200, 360, 160), { width: 360 });
+    // The filters: 280 to 420 px, closing below 160 too; with no closing width a drag only ever clamps.
+    assert.deepEqual(core.dragEnd(250, 280, 420, 160), { width: 280 });
+    assert.deepEqual(core.dragEnd(120, 280, 420, 160), { close: true });
+    assert.deepEqual(core.dragEnd(120, 280, 420), { width: 280 });
+});
+
+test('UX-03: dragging widens the panel the way its edge faces, mirrored right to left', () => {
+    // The place's panel (its end edge): to the right widens it left to right, to the left right to left.
+    assert.equal(core.outward(false, 'end'), 1);
+    assert.equal(core.outward(true, 'end'), -1);
+    assert.equal(core.dragWidth(240, 500, 540, false, 'end'), 280);
+    assert.equal(core.dragWidth(240, 500, 540, true, 'end'), 200);
+    // The filters, at the page's end (their start edge): to the left widens them left to right, to the right in Urdu.
+    assert.equal(core.outward(false, 'start'), -1);
+    assert.equal(core.outward(true, 'start'), 1);
+    assert.equal(core.dragWidth(320, 900, 860, false, 'start'), 360);
+    assert.equal(core.dragWidth(320, 300, 340, true, 'start'), 360);
+});
+
+test('UX-03: the edge\'s keys move it 8 px, 32 px with Shift, mirrored right to left; Home, End and Enter', () => {
+    const edge = (k, more = {}) => ({ key: k, shiftKey: false, ctrlKey: false, metaKey: false, altKey: false, ...more });
+    const panel = (more = {}) => ({ width: 240, min: 200, max: 360, rtl: false, side: 'end', ...more });
+    assert.equal(core.stepOf(false), 8);
+    assert.equal(core.stepOf(true), 32);
+    // Left to right: → widens the place's panel, ← narrows it.
+    assert.deepEqual(core.edgeKey(edge('ArrowRight'), panel()), { width: 248 });
+    assert.deepEqual(core.edgeKey(edge('ArrowLeft'), panel()), { width: 232 });
+    assert.deepEqual(core.edgeKey(edge('ArrowRight', { shiftKey: true }), panel()), { width: 272 });
+    assert.deepEqual(core.edgeKey(edge('ArrowLeft', { shiftKey: true }), panel()), { width: 208 });
+    // Right to left (Urdu) the panel is on the right: ← widens it, → narrows it.
+    assert.deepEqual(core.edgeKey(edge('ArrowLeft'), panel({ rtl: true })), { width: 248 });
+    assert.deepEqual(core.edgeKey(edge('ArrowRight'), panel({ rtl: true })), { width: 232 });
+    assert.deepEqual(core.edgeKey(edge('ArrowLeft', { shiftKey: true }), panel({ rtl: true })), { width: 272 });
+    // Never past the ends: a step stops at 200 or 360 (the keys never close the panel).
+    assert.deepEqual(core.edgeKey(edge('ArrowLeft', { shiftKey: true }), panel({ width: 210 })), { width: 200 });
+    assert.deepEqual(core.edgeKey(edge('ArrowRight', { shiftKey: true }), panel({ width: 350 })), { width: 360 });
+    assert.deepEqual(core.edgeKey(edge('Home'), panel()), { width: 200 });
+    assert.deepEqual(core.edgeKey(edge('End'), panel()), { width: 360 });
+    assert.deepEqual(core.edgeKey(edge('Enter'), panel()), { reset: true });
+    // The filters' start edge: ← widens them left to right, → in Urdu.
+    const filters = (more = {}) => ({ width: 320, min: 280, max: 420, rtl: false, side: 'start', ...more });
+    assert.deepEqual(core.edgeKey(edge('ArrowLeft'), filters()), { width: 328 });
+    assert.deepEqual(core.edgeKey(edge('ArrowRight'), filters()), { width: 312 });
+    assert.deepEqual(core.edgeKey(edge('ArrowRight'), filters({ rtl: true })), { width: 328 });
+    // With ⌘, Ctrl or Alt, and any other key, they are someone else's.
+    for (const more of [{ metaKey: true }, { ctrlKey: true }, { altKey: true }]) {
+        assert.equal(core.edgeKey(edge('ArrowRight', more), panel()), null, JSON.stringify(more));
+    }
+    for (const other of ['ArrowUp', 'ArrowDown', ' ', 'Escape', 'Tab', 'a']) {
+        assert.equal(core.edgeKey(edge(other), panel()), null, other);
+    }
+});
+
+test('UX-03: a kept width counts only when it is a whole number in range, else the usual width', () => {
+    assert.equal(core.keptWidth('300', 200, 360), 300);
+    assert.equal(core.keptWidth('200', 200, 360), 200);
+    assert.equal(core.keptWidth('360', 200, 360), 360);
+    for (const bad of [null, undefined, '', '199', '361', '300.5', '-240', ' 240', '240px', 'NaN', 300]) {
+        assert.equal(core.keptWidth(bad, 200, 360), null, String(bad));
+    }
+    // Each place's width is kept with the rest of that place's memory (one person, one workspace), and forgotten with it.
+    const mine = 'aaaaaaaaaaaa.11111111';
+    assert.equal(core.memoryKey(mine, 'width', 'library'), 'el-nav:aaaaaaaaaaaa.11111111:width:library');
+    assert.deepEqual(core.staleMemory(['el-nav:bbbbbbbbbbbb.11111111:width:library', core.memoryKey(mine, 'width', 'ask')], mine), ['el-nav:bbbbbbbbbbbb.11111111:width:library']);
+    assert.deepEqual(core.allMemory([core.memoryKey(mine, 'width', 'ask'), 'el-lib-filters-width']), [core.memoryKey(mine, 'width', 'ask')]);
+});

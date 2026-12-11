@@ -5,6 +5,7 @@ If implementation and this file disagree, fix one of them in the same change —
 
 **Contract revision: 2.0.0-ah (2026-12-11; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
 2.0.0-ah (proposed 2026-12-11, accepted when merged; LIST-07, imported files and the row's snippet): an imported file (`skip_duplicate`, the console's Upload, or a file sent through a request link) gets the automatic title like any recording, as its file's name is not a title anybody chose; the name is kept in the new `file_name` of Library items and `GET /api/sessions/{id}` (null when the recording was not imported), for Details. The apps send the name as the `title`, as before. A rename still always wins. A Library item's `transcript.preview` names no speaker when one person spoke ("Remember to send the invoice.", not "Speaker: Remember…"), and the speakers by their names where the person named them when more did ("Me: Hello.\nOmar Khan: Hi."). Only an addition and a change of words: older apps show the new title and snippet as they are, and ignore `file_name`.
+2.0.0-ad (proposed 2026-12-11, accepted when merged; ADM-01, the no-credit alert): `POST /api/v1/stt/refusals` `{"kind": "no_credit" | "bad_key" | "too_many" | "other", "source": "captions" | "assist" | "dictation" | "phone"}` → `204`, with `stt:token`, 12 a minute per device and 24 a minute per person, counted only from a device the server gave an AssemblyAI streaming token (`stt/token`) in the last 4 hours and a minute, as long as a recording may still get one and longer than the 3 hours one token's live session lasts (`403 not_allowed` for a role that cannot record). The server counts refusals per day, kind and source (nothing about the device or the provider's words), and its own AssemblyAI token requests refused for no credit or a bad key count too; for `no_credit` and `bad_key` it also keeps, for two days, which accounts reported one. One report can raise the alert: the admin console shows a red banner while there was a `no_credit` or `bad_key` refusal in the last 24 hours, with how many accounts reported it (and which, for super admins), and the super admins get at most one email a calendar day while new ones come; while it cannot be sent, a `server_problem` Activity item instead. See "Refused live sessions (since 2.0.0-ad)". Additions only. **Clients** (Mac, Windows and Android ship together): when AssemblyAI closes or refuses a live session for no credit (insufficient funds, a negative balance), a key it does not accept, or too many sessions at once, send one report per refused session (not per retry) through the usual queue, and drop it on `403`, `404` (a server before this one), `422` and `429`. Live Translate's refusals are not reported: it runs on another engine.
 2.0.0-ac (proposed 2026-12-11, accepted when merged; RTX-01 review, ships with -ab): `GET /api/sessions/{id}/improve` answers `{"job": {…} | null, "estimate_minutes": int | null, "speakers_supported": bool}`, and the session's `improve` is that same object. `estimate_minutes` is what an Improve would use of the plan, as the usage ledger bills it (the length in minutes times the channels its engine bills); `null` when nothing is billed (the person's own key on the Free plan), and the apps then hide "Uses about N min". `speakers_supported` is false when the Speakers choice is not used (Urdu and Arabic, and calls, whose two channels already tell the sides apart), and the apps then hide Speakers. The job's `minutes` follows the same rule and is `null` when nothing is billed. `DELETE /improve` and `POST /versions/{transcript}/use` answer `409 busy` while another start, stop or switch of the same recording is under way; a run that finished before the stop is not stopped (the job is `done`). A job that ends `done` or `failed` posts `transcript_ready` or `transcript_failed` to the person's Activity, as any transcript does. **Clients** (Mac, Windows and Android ship together): show `estimate_minutes` and hide its line when it is `null`; hide Speakers when `speakers_supported` is false; read `improve.job` from the session instead of `improve`.
 2.0.0-ab (proposed 2026-12-11, accepted when merged; RTX-01, Improve a transcript, see "Improve a transcript (since 2.0.0-ab)"): `POST`, `GET` and `DELETE /api/sessions/{id}/improve` (one job per recording, its state `waiting` · `running` · `done` · `failed` · `cancelled` and `progress` 0–100; the recording's own language unless one is picked, never English by itself; `speakers`), `GET /api/sessions/{id}/versions` and `POST /api/sessions/{id}/versions/{transcript}/use` (the transcript an Improve replaced is kept 30 days as kind `previous` and can become the transcript again); `GET /api/sessions/{id}` gains `improve`. `POST /api/sessions/{id}/retranscribe` is an Improve with the language it names: a second request while one waits or runs answers with that run and `job`. A library item's `alternate_*` fields fall back to the newest `previous`, so older apps still show it as the previous version. Additions only.
 2.0.0-aa (proposed 2026-11-25, accepted when merged; UX-18, avatars in Activity): each item of `GET /api/activity` gains `actor`, the person the item is about, or `null`: `{"id", "name", "avatar_url", "avatar_version", "avatar_color"}`, the same person fields the API gives everywhere else (2.0.0-l, 2.0.0-r §6). It is set only on items about one person (a recording sent to you: its sender; a receipt asked for by staff: that staff member; unusual use: the person), and only in the recipient's own list. The picture's URL is the usual signed, versioned one, given only here where the person is shown. Additions only. **Clients** (Mac, Windows and Android ship together): the desktop and the phone show the actor's picture in the item's icon place, or their initials in `avatar_color` without one, cached by `id` and `avatar_version` like every avatar; with `actor` `null`, the kind's icon as today.
@@ -924,6 +925,49 @@ device answers `403 not_allowed`.
   35 days in the past or 5 minutes in the future are clamped. It decides the month the usage counts in.
 - Reports are accepted even when the monthly limit is reached. `billed_ms = streamed_ms × channels`;
   `cost_usd = billed_ms / 3 600 000 × price(provider, use_case)` from the price table at the time of the report.
+
+### `POST /api/v1/stt/refusals` — `stt:token`, throttled (12/min/device) (24/min/person) (since 2.0.0-ad)
+Refused live sessions (ADM-01): an app tells the server that AssemblyAI refused one of its live sessions, so the admin
+knows before people complain. The path carries `v1/` (the only one that does); the token and ability are those of
+`stt/token`.
+```json
+// request
+{"kind": "no_credit", "source": "captions"}
+// 204, no body
+```
+- `kind`: `no_credit` (the account has no credit: "Insufficient funds", a negative balance), `bad_key` (AssemblyAI does
+  not accept the server's key: "Invalid API key", "API key is disabled"), `too_many` (too many sessions at once,
+  1008 "Too many concurrent sessions"), `other`. Map AssemblyAI's close code and reason to one of them on the device;
+  never send its words.
+- `source`: `captions` (live captions on the desktop), `assist` (Live Assist), `dictation`, `phone` (any live session of
+  the phone app). Not Live Translate: it runs on another engine, whose refusals are not this alert's.
+- `422` for any other kind or source; `429` past 12 a minute for one device, or past 24 a minute for one person (all
+  their devices); `403 not_allowed` for a role that cannot record (a viewer), as on `stt/token`. Send one report per
+  refused session, not per retry; drop it on `403`, `404` (a server before 2.0.0-ad), `422` and `429`.
+- A report counts only from a device the server gave an AssemblyAI streaming token (`stt/token`) in the last 4 hours and
+  a minute: as long as a recording may still get a token, longer than the 3 hours one token's live session lasts (redeemed
+  within a minute), so a refusal at the end of the longest session still counts. A Live Translate token or another
+  engine's does not count. Any other report gets the same `204` and is dropped.
+- One report can raise the alert and its email: the server cannot see no credit itself (AssemblyAI gives it a token and
+  says "Insufficient funds" only to the app, closing the live session with 1008), and in a real outage there may be one
+  device recording. So that a report that was not true can be traced, the server keeps, for two days and in its cache
+  only, which accounts reported `no_credit` or `bad_key`: the banner says "Reported by N accounts" and, for super admins,
+  lists them (the first 10, then "and N more"), each a link to its page, where the account can be suspended. The email
+  says how many, not who, and goes out at most once a calendar day however many reports come, also after a deploy empties
+  the cache (the server keeps when it last went out).
+- The server keeps counts per day, kind and source only (90 days), never the device, the workspace or the provider's
+  text. It also counts its own refused AssemblyAI token requests (`stt/token`) for no credit or a bad key; those still
+  answer `502 provider_error`.
+- While there was a `no_credit` or `bad_key` refusal in the last 24 hours, the admin console shows a red banner on the
+  dashboard and on Settings: how many, since when and the last one (in the console's time zone), how many accounts
+  reported it, "Open AssemblyAI dashboard", "API Credentials" (for staff who manage the credentials; the main button when
+  only the key is refused) and "I've added credit" or "I've fixed the key" (both: "I've added credit and fixed the
+  key"), which hides it until the next refusal and is written to the activity log. For a bad key it says whether the
+  server's own request to AssemblyAI was refused too or only the apps reported it; for no credit, that the server cannot
+  see it itself, unless its own request was refused too. The super admins are emailed at most once a calendar day in the
+  console's time zone while new ones come (`stt:refusal-alert`, every 15 minutes), with the banner's words and button
+  names. A send that fails is tried again an hour later, and meanwhile each super admin gets a `server_problem` Activity
+  item (see "Activity centre"). `too_many` and `other` are counted only.
 
 ---
 
@@ -2766,7 +2810,7 @@ the same `call_rules` flag; while it is off, each app keeps these on the device 
 
 | Key | Default | What it is |
 |---|---|---|
-| `hide_live_words` | `true` | "Hide EchoLedger's live words from screenshots and screen shares" (captions, Live Assist, Live Translate). Each app hides them in the way its system allows. |
+| `hide_live_words` | `true` | "Hide EchoLedger's live words in screen shares" (captions, Live Assist, Live Translate). Each app hides them in the way its system allows; on Android 14 and older the phone starts with it off (2.1, MOM-02). |
 | `block_screenshots` | `false` | "Block screenshots of EchoLedger" (the app's screens). |
 | `hint_seen` | `false` | The card's first-time line "You can change this in Settings › After each call" has been shown. |
 | `always_offered` | `false` | The card has offered "Always do this?" once; it never offers it again. |
@@ -2805,7 +2849,10 @@ title says what breaks and what is missing ("Uploads are failing: the server's P
 command that fixes it, as plain text; `session_id` is `null`. There is one item per problem: while it lasts the item only
 takes the newest words, and once the server's check passes it reads "Fixed: uploads work again" and is `resolved`. It
 counts as a problem on the badge (its kind contains `problem`). An app that does not know the kind shows its title
-and body as they are.
+and body as they are. Since 2.0.0-ad a `server_problem` also says that AssemblyAI refuses live sessions for no credit or
+a bad key while the super admins' email about it cannot be sent, its title naming what is refused, as the banner's does
+("Live sessions refused: no AssemblyAI credit", "…: AssemblyAI does not accept the key", or both): one item per super
+admin, `resolved` once the email goes out, the alert is hidden or it ends (see "Refused live sessions").
 Recordings in the undo bin make none. Read notifications are kept 90 days, unread ones 180. Device apps poll and show
 new ones as OS notifications that open `session_id`, outside the quiet hours the person chose on that device.
 

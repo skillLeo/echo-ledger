@@ -130,7 +130,7 @@ export function RecordSection({ status, run, onImport }: { status: AppStatus; ru
           <h2 className="el-body-strong">{t("Voice notes")}</h2>
           <p className="el-caption el-secondary">{t("Never recorded automatically. Speak into your microphone, or capture audio playing on this computer.")}</p>
           <div className="el-record__actions">
-            <Button size="sm" variant="primary" icon={Icons.MicIcon} disabled={!!recording && !voiceNote} onClick={() => void run(api.toggleMicNote)}>
+            <Button size="sm" variant="primary" icon={Icons.VoiceNoteIcon} disabled={!!recording && !voiceNote} onClick={() => void run(api.toggleMicNote)}>
               {voiceNote ? t("Stop and save voice note") : t("Record a voice note")}
             </Button>
             <Button size="sm" icon={Icons.WaveIcon} disabled={!!recording && !capture} onClick={() => void run(api.toggleVoiceNote)}>
