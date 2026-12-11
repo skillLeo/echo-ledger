@@ -32,4 +32,10 @@
     <string name="v2_cap_lines_name">Caption lines</string>
     <string name="v2_cap_position_name">Caption position</string>
     <string name="v2_cap_hide_name">Hide captions when nobody speaks</string>
+    <!-- The captions panel floating over the call (overlay/ControlPill.kt's CaptionPanel). -->
+    <string name="v2_cap_panel_title">Captions</string>
+    <string name="v2_cap_panel_language">Change the language</string>
+    <string name="v2_cap_panel_close">Close captions (the recording continues)</string>
+    <string name="v2_cap_panel_empty">Captions appear here as people speak.</string>
+    <string name="v2_cap_panel_latest">Jump to latest</string>
 </resources>

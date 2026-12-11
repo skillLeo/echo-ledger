@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Api;
 
 use App\Enums\SessionStatus;
+use App\Enums\SttProviderKey;
 use App\Enums\SttUseCase;
 use App\Exceptions\ApiError;
 use App\Http\Controllers\Controller;
@@ -21,6 +22,7 @@ use App\Stt\Exceptions\ProviderNotConfigured;
 use App\Stt\LanguageChoice;
 use App\Stt\LanguageRouter;
 use App\Stt\SttManager;
+use App\Stt\SttRefusals;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Http\JsonResponse;
@@ -43,7 +45,7 @@ final class SttTokenController extends Controller
     /** The same for dictation. */
     public const DICTATION_NOT_SET_UP = 'Dictation is not set up on the server yet. Ask your admin.';
 
-    public function __invoke(Request $request, SttManager $stt, SettingsRepository $settings, BudgetGuard $budget, PlanLimits $limits, LanguageRouter $router, StreamingGrants $grants): JsonResponse
+    public function __invoke(Request $request, SttManager $stt, SettingsRepository $settings, BudgetGuard $budget, PlanLimits $limits, LanguageRouter $router, StreamingGrants $grants, SttRefusals $refusals): JsonResponse
     {
         /** @var Device $device */
         $device = $request->user();
@@ -117,6 +119,10 @@ final class SttTokenController extends Controller
 
         // What this device reports with POST /api/usage counts from here on.
         $grants->note($device);
+        // ADM-01: only an AssemblyAI token lets the device report a refused live session for the admin's alert.
+        if ($grant->provider === SttProviderKey::AssemblyAi->value) {
+            $refusals->noteGrant($device);
+        }
         // The model this recording's captions run on (Fast English can differ from the stored one), for the usage ledger.
         if (is_string($data['session_id'] ?? null) && $data['session_id'] !== '') {
             UsageLedger::rememberStreamingModel($grant->provider, (string) $data['session_id'], $grant->grants[0]['ws_url'] ?? null);

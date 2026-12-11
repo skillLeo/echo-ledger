@@ -324,8 +324,8 @@ describe("what MainApp gives the shell, in Urdu", () => {
     await waitFor(() => expect(document.querySelector('nav[data-nav="main"]')).not.toBeNull(), { timeout: 15_000 });
     for (let i = 0; i < 4; i++) await act(flushAsync);
     const rail = screen.getByRole("navigation", { name: "مرکزی" });
-    expect(document.querySelector(".el-shell__status")).toHaveTextContent("ریکارڈ کے لیے تیار");
-    expect(stripIsolates(screen.getByTestId("sidebar-uploads").textContent ?? "")).toBe("2 ریکارڈنگز اپ لوڈ ہو رہی ہیں…");
+    // UX-05: the panel's one status line says the uploads under way.
+    expect(stripIsolates(screen.getByTestId("panel-status").textContent ?? "")).toBe("2 ریکارڈنگز اپ لوڈ ہو رہی ہیں…");
     fireEvent.click(within(rail).getByRole("button", { name: /^اکاؤنٹ، / }));
     const menu = screen.getByRole("menu");
     const items = [...menu.querySelectorAll('[role^="menuitem"]')].map((m) => m.querySelector(".el-menu__label")?.textContent);
