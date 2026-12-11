@@ -110,3 +110,18 @@ it('keeps Sent to people in Library, as the other Shared pages are: the rail, th
     expect(Shell::crumbs(SentByMe::class, 'Sent to people'))->toBe([SharedWithMe::getUrl(panel: 'app') => 'Shared', 'Sent to people'])
         ->and(collect(Shell::pages())->firstWhere('id', 'sent-by-me')['url'] ?? null)->toBe(SentByMe::getUrl(panel: 'app'));
 });
+
+it('With me: the title opens it, Save is the one action on the row, Remove is in its menu, the note two lines', function () {
+    $item = SentItem::query()->create(['workspace_id' => (int) $this->me->current_workspace_id, 'from_user_id' => $this->farah->id,
+        'to_user_id' => $this->me->id, 'kind' => 'session', 'capture_session_id' => $this->call->id, 'title' => 'Pricing call',
+        'note' => trim(str_repeat('A long note about the discounts. ', 8)), 'sent_at' => now()]);
+    sharedTabsAs($this->me);
+    $html = sharedTabsPage($this, '/app/shared-with-me');
+    expect($html)->toContain('title="'.e($item->note).'"')
+        ->not->toMatch('~<button[^>]*>\s*<svg[^>]*>.*?</svg>\s*<span[^>]*>\s*Open\s*</span>~s');
+
+    Livewire::test(SharedWithMe::class)->mountAction(TestAction::make('open')->table($item))->assertMountedActionModalSee('Pricing call');
+    Livewire::test(SharedWithMe::class)->assertActionVisible(TestAction::make('save')->table($item));
+    Livewire::test(SharedWithMe::class)->mountAction(TestAction::make('remove')->table($item))->callMountedAction()->assertNotified('Removed from Shared with me');
+    expect(SentItem::query()->find($item->id))->toBeNull();
+});
