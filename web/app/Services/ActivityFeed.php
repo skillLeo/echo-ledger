@@ -483,11 +483,14 @@ final class ActivityFeed
         }
     }
 
-    /** The refused live sessions alert was hidden, or its email went out after all: each open item is read and resolved. */
+    /** The refused live sessions alert was hidden or is over, or its email went out after all: each open item is resolved. */
     public function sttRefusalsResolved(): void
     {
         try {
-            DatabaseNotification::query()->where('dedupe_key', self::STT_REFUSALS_KEY)->whereNull('resolved_at')->get()
+            // The super admins' own items only (sttRefusals makes them), so the (type, id, dedupe_key) index is used.
+            $admins = User::query()->where('is_super_admin', true)->pluck('id');
+            DatabaseNotification::query()->where('notifiable_type', (new User)->getMorphClass())->whereIn('notifiable_id', $admins)
+                ->where('dedupe_key', self::STT_REFUSALS_KEY)->whereNull('resolved_at')->get()
                 ->each(fn (DatabaseNotification $item) => $item->forceFill(['read_at' => $item->read_at ?? now(), 'resolved_at' => now()])->save());
         } catch (Throwable $e) {
             self::reportSafely($e, 'Refused live sessions were not resolved in Activity');

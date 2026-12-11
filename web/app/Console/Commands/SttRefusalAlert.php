@@ -31,14 +31,14 @@ final class SttRefusalAlert extends Command
     public function handle(SttRefusals $refusals, ActivityFeed $activity): int
     {
         // Over (hidden, or no refusal in the last day): an Activity item about an email that could not be sent goes too.
-        if ($refusals->alert() === null) {
+        $alert = $refusals->alert();
+        if ($alert === null) {
             $activity->sttRefusalsResolved();
             $this->line('No refused live session to tell.');
 
             return self::SUCCESS;
         }
-        $alert = $refusals->mailDue();
-        if ($alert === null) {
+        if ($refusals->mailDue($alert) === null) {
             $this->line('No new refusal to tell.');
 
             return self::SUCCESS;

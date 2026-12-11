@@ -299,8 +299,9 @@ complain:
   in the last 24 hours.
 - **Who reported it:** "Reported by N accounts". Super admins also see the accounts (the first 10, then "and N more"),
   each a link to its page: one report is enough to raise the alert, so if one account keeps it up without a real outage,
-  open it and suspend it. The list is kept two days and never in the database. An app's report counts for 4 hours after
-  the server gave it a live-session token, as long as one live session can last.
+  open it and suspend it. The list is kept two days and never in the database. An app's report counts for 4 hours and
+  a minute after the server gave it a live-session token: one live session lasts at most 3 hours, and a recording can
+  still get a token for 4 hours.
 - **No credit** reaches only the apps: AssemblyAI gives the server a token and then closes the app's live session with
   code 1008, so the banner says the server can't see it itself. For a **bad key** the server's own request is refused
   too, and the banner says whether it was or only the apps reported it so far.

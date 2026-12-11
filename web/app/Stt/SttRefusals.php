@@ -6,6 +6,7 @@ namespace App\Stt;
 
 use App\Http\Controllers\Api\SttTokenController;
 use App\Models\Device;
+use App\Models\Setting;
 use App\Models\SttRefusal;
 use App\Services\SettingsRepository;
 use App\Stt\Drivers\AssemblyAiDriver;
@@ -69,10 +70,11 @@ final class SttRefusals
     private const REPORTERS = 'stt-refusals:reporters:';
 
     /**
-     * Cache, with the moment the alert was hidden: the first no-credit or bad-key refusal after it. A day's row adds up
-     * refusals from both sides of that moment, so its own first time is not the first one that counts.
+     * Settings: the first no-credit or bad-key refusal after the alert was last hidden, {cleared_at, first_at}. A day's
+     * row adds up refusals from both sides of that moment, so its own first time is not the first one that counts. In the
+     * database, so a deploy that empties the cache keeps it; written once per hide, by the first refusal after it.
      */
-    private const FIRST_AFTER = 'stt-refusals:first-after:';
+    public const FIRST_AFTER = 'stt_refusals.first_after';
 
     public function __construct(private readonly SettingsRepository $settings) {}
 
@@ -109,7 +111,7 @@ final class SttRefusals
         }
         $cleared = $this->cleared();
         if ($cleared !== null) {
-            Cache::add(self::FIRST_AFTER.$cleared['at']->getTimestamp(), $now->toIso8601String(), $now->copy()->addDays(3));
+            $this->noteFirstAfter($cleared['at'], $now);
         }
         if ($userId !== null) {
             $this->noteReporter($userId, $now);
@@ -141,7 +143,7 @@ final class SttRefusals
         if ($cleared !== null && $cleared['at']->greaterThan($since)) {
             $since = $cleared['at'];
         }
-        $firstAfter = $cleared !== null ? Cache::get(self::FIRST_AFTER.$cleared['at']->getTimestamp()) : null;
+        $firstAfter = $cleared !== null ? $this->firstAfter($cleared['at']) : null;
         $kinds = [];
         $server = [];
         $first = null;
@@ -160,7 +162,7 @@ final class SttRefusals
             $began = match (true) {
                 $before === 0 => $row->created_at,
                 $after === 1 => $row->last_at,
-                default => is_string($firstAfter) ? Carbon::parse($firstAfter) : $cleared['at'],
+                default => $firstAfter ?? $cleared['at'],
             };
             $first = $first === null || $began->lessThan($first) ? Carbon::instance($began) : $first;
         }
@@ -203,13 +205,14 @@ final class SttRefusals
     }
 
     /**
-     * The alert an email should go out for now, or null: none yet today (in the console's time zone), and a refusal
-     * came after the last one. Today's email is known by its cache key and by when it went out (kept in the settings),
+     * [$alert] (SttRefusals::alert) if an email should go out for it now, or null: none yet today (in the console's time
+     * zone), and a refusal came after the last one. Today's email is known by its cache key and by when it went out (kept in the settings),
      * so a deploy that empties the cache does not send a second one the same day.
      *
+     * @param  array{count: int, kinds: array<string, int>, since: Carbon, first_at: Carbon, last_at: Carbon, server: list<string>, accounts: list<int>}  $alert
      * @return array{count: int, kinds: array<string, int>, since: Carbon, first_at: Carbon, last_at: Carbon, server: list<string>, accounts: list<int>}|null
      */
-    public function mailDue(): ?array
+    public function mailDue(array $alert): ?array
     {
         if (Cache::has($this->mailDayKey())) {
             return null;
@@ -219,8 +222,7 @@ final class SttRefusals
         if ($mailed !== null && $mailed->copy()->setTimezone($zone)->isSameDay(now($zone))) {
             return null;
         }
-        $alert = $this->alert();
-        if ($alert === null || ($mailed !== null && ! $alert['last_at']->greaterThan($mailed))) {
+        if ($mailed !== null && ! $alert['last_at']->greaterThan($mailed)) {
             return null;
         }
 
@@ -241,12 +243,13 @@ final class SttRefusals
     }
 
     /**
-     * When [$count] refusals were, as the banner and the email say it after "refused": " at …" for one, else ", the first
-     * at … and the last at …", the last one's date left out on the first one's day and the zone said once.
+     * When [$count] refusals were, as the banner and the email say it after "refused": " at …" for one (or for several in
+     * the same minute), else ", the first at … and the last at …", the last one's date left out on the first one's day
+     * and the zone said once.
      */
     public function when(Carbon $first, Carbon $last, int $count): string
     {
-        if ($count === 1) {
+        if ($count === 1 || $this->shown($first) === $this->shown($last)) {
             return ' at '.$this->shown($last);
         }
         $zone = $this->settings->displayTimezone();
@@ -263,6 +266,39 @@ final class SttRefusals
         $abbreviation = $local->format('T');
 
         return preg_match('/^[A-Za-z]+$/', $abbreviation) === 1 ? $abbreviation : $local->getTimezone()->getName();
+    }
+
+    /**
+     * [$now] is the first refusal after the hide at [$clearedAt], unless one came before it. One writer at a time, and
+     * never the hide's own setting, which clear() writes.
+     */
+    private function noteFirstAfter(Carbon $clearedAt, Carbon $now): void
+    {
+        if ($this->firstAfter($clearedAt) !== null) {
+            return;
+        }
+        try {
+            Cache::lock(self::FIRST_AFTER.':lock', 10)->block(3, function () use ($clearedAt, $now): void {
+                if ($this->firstAfter($clearedAt) === null) {
+                    $this->settings->set(self::FIRST_AFTER, ['cleared_at' => $clearedAt->toIso8601String(), 'first_at' => $now->toIso8601String()]);
+                }
+            });
+        } catch (LockTimeoutException $e) {
+            // The count is kept; the alert names the hide's moment as the first until the next refusal notes one.
+            report($e);
+        }
+    }
+
+    /** The first refusal after the hide at [$clearedAt], as stored (read afresh, not from the settings' memory), or null. */
+    private function firstAfter(Carbon $clearedAt): ?Carbon
+    {
+        $raw = Setting::query()->where('key', self::FIRST_AFTER)->value('value');
+        if (! is_array($raw) || ! is_string($raw['cleared_at'] ?? null) || ! is_string($raw['first_at'] ?? null)
+            || ! Carbon::parse($raw['cleared_at'])->equalTo($clearedAt)) {
+            return null;
+        }
+
+        return Carbon::parse($raw['first_at']);
     }
 
     /** Notes that [$userId] reported a refusal at [$now]; one change at a time, so reports at once all stay. */

@@ -367,6 +367,32 @@ describe('the alert', function () {
         expect($alert['count'])->toBe(2)->and($alert['first_at']->toIso8601String())->toBe('2026-12-10T10:00:00+00:00')
             ->and($refusals->when($alert['first_at'], $alert['last_at'], $alert['count']))
             ->toBe(', the first at Dec 10, 3:00 PM and the last at 4:00 PM PKT');
+
+        // A deploy empties the cache; the first refusal after the hide is kept, and the next one does not take its place.
+        Cache::flush();
+        $this->travelTo(Carbon::parse('2026-12-10 13:00:00'));
+        refused(1);
+        $alert = app(SttRefusals::class)->alert();
+        expect($alert['count'])->toBe(3)->and($alert['first_at']->toIso8601String())->toBe('2026-12-10T10:00:00+00:00')
+            ->and(app(SttRefusals::class)->when($alert['first_at'], $alert['last_at'], $alert['count']))
+            ->toBe(', the first at Dec 10, 3:00 PM and the last at 6:00 PM PKT');
+
+        // The next hide starts again from its own first refusal.
+        app(SttRefusals::class)->clear();
+        $this->travel(10)->minutes();
+        refused(2);
+        $alert = app(SttRefusals::class)->alert();
+        expect($alert['count'])->toBe(2)->and($alert['first_at']->toIso8601String())->toBe('2026-12-10T13:10:00+00:00');
+    });
+
+    it('says one time when the first and the last refusal fall in the same minute', function () {
+        app(SettingsRepository::class)->set('display.timezone', 'Asia/Karachi');
+        $this->travelTo(Carbon::parse('2026-12-10 10:12:05'));
+        refused(1);
+        $this->travelTo(Carbon::parse('2026-12-10 10:12:40'));
+        refused(1, 'bad_key');
+
+        expect(adminHome($this))->toContain('2 live sessions refused (1 for no credit, 1 for the key) at Dec 10, 3:12 PM PKT (');
     });
 
     it('names the year only when it is not this year, and the last one\'s date only on another day', function () {
@@ -394,7 +420,7 @@ describe('the admin\'s banner', function () {
         refused(2);
         $html = adminHome($this);
         expect($html)->toContain('data-stt-refusals')->toContain('Live sessions refused: no AssemblyAI credit')
-            ->toContain('2 live sessions refused, the first at')->toContain(SttRefusals::DASHBOARD_URL)->toContain('Open AssemblyAI dashboard')
+            ->toContain('2 live sessions refused at')->toContain(SttRefusals::DASHBOARD_URL)->toContain('Open AssemblyAI dashboard')
             ->toContain('I&#039;ve added credit')->toContain('Workspace › Settings › Billing');
         expect((string) $this->get(Settings::getUrl(panel: 'admin'))->assertOk()->getContent())->toContain('data-stt-refusals');
 
@@ -428,7 +454,7 @@ describe('the admin\'s banner', function () {
         refused(1, 'bad_key', 'dictation');
         $html = bannerOf(adminHome($this));
         expect($html)->toContain('Live sessions refused: no AssemblyAI credit, and the key is not accepted')
-            ->toContain('3 live sessions refused (2 for no credit, 1 for the key), the first at')
+            ->toContain('3 live sessions refused (2 for no credit, 1 for the key) at')
             ->toContain('I&#039;ve added credit and fixed the key')
             ->and(strpos($html, SttRefusals::DASHBOARD_URL))->toBeLessThan(strpos($html, ApiCredentials::getUrl(panel: 'admin')));
     });
