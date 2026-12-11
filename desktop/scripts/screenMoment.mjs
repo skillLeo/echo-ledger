@@ -4,7 +4,6 @@
 //   pill-allow-<theme>.png      the controls open, held for the macOS permission: "Allow screen capture", a camera
 //                               with a warning mark
 //   pill-controls-<theme>.png   the controls open with screens on: Capture screen now (a camera, its keys in its tip)
-//                               beside the screens switch
 // It also prints the pill's width with and without the count and with its controls open, and fails when the pill is
 // wider than its window or a button is missing.
 //   node scripts/screenMoment.mjs
@@ -60,12 +59,13 @@ for (const theme of ["light", "dark"]) {
     await page.locator(".el-pill__summary").first().click();
     const button = page.locator("#el-pill-controls").getByRole("button", { name: wanted, exact: true });
     if (!(await button.count())) problems.push(`${theme}: no "${wanted}" in the controls`);
-    const tip = await button.getAttribute("title").catch(() => null);
+    const tip = await button.getAttribute("data-tip").catch(() => null);
     console.log(`${theme}: "${wanted}" tip: ${tip}`);
     const sized = await widths(page);
     if (sized.pill > sized.window) problems.push(`${theme}: the open pill (${name}) is ${sized.pill}px, wider than its ${sized.window}px window`);
     console.log(`${theme}: the open pill (${name}) ${sized.pill}px`);
-    await page.mouse.move(0, 0);
+    // The pointer rests on the pill's time (no tooltip), so the controls stay open for the picture.
+    await page.locator(".el-pill__time").first().hover();
     await page.waitForTimeout(300);
     await pillWindow(page).screenshot({ path: join(out, `pill-${name}-${theme}.png`) });
     await page.close();
