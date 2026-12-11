@@ -61,8 +61,9 @@ export function RailItem({ icon, label, current, onClick, count, countTone, dot,
   icon: IconType; label: string; current: boolean; onClick: (e: React.MouseEvent<HTMLButtonElement>) => void; count?: number; dot?: boolean; dotLabel?: string;
   /** The number's colour: red only when something failed (UX-08); the accent otherwise. */
   countTone?: "accent" | "danger";
-  /** Live's dot is red (a call is recorded); the others are the accent. */
-  dotKind?: "live";
+  /** Live's dot is red (a call is recorded); Settings' is amber when something needs setting up, as "Needs setup" is
+   * (DES-07); the others are the accent. */
+  dotKind?: "live" | "attention";
   /** Its flyout is open (a narrow window); left out where there is none. */
   expanded?: boolean;
   place?: Place;

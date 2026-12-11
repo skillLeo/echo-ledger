@@ -1102,6 +1102,8 @@ export default function MainApp() {
     setProjectRequest({ kind: "new", seq: ++navigations.current });
   };
   const setupPage = ui.flags["ui_v2.settings"] && ui.flags["ui_v2.setup_health"] ? "setup_health" : "mic";
+  // Something to set up (the status line's "Needs setup"): the dot on Settings and on its Setup & health row (DES-07).
+  const setupNeeded = !!status && shellChip(status, (app) => sourceAppLabel(app)).kind === "setup";
   projectCommands.current = {
     open: (id) => openProject(id),
     requestFiles: (id) => setRequestSheet({ projectId: id }),
@@ -1354,7 +1356,7 @@ export default function MainApp() {
               inPanel={ui.flags["ui_v2.library"]}
               footer={<ClassicSwitchV2 state={ui} onState={setUi} />}
               renderPage={(section, onHome) => section.id === "setup_health" && ui.flags["ui_v2.setup_health"]
-                // Two levels (UX-11): Setup & health is the rail's own place, with no "‹ Settings".
+                // Two levels (UX-11): Setup & health is a Settings group of its own page (DES-07), with no "‹ Settings".
                 ? <SetupHealthV2 platform={status.platform} onBack={ui.flags["ui_v2.library"] ? undefined : onHome} />
                 : section.id === "help" && helpV2Reachable(ui.flags)
                   ? <HelpV2 platform={status.platform} threeLevels={ui.flags["ui_v2.library"]} zoom={ui.flags.v21_zoom} onMacCheck={() => setSettingsSection({ id: "help.mac_check", seq: ++navigations.current })}
@@ -1470,7 +1472,7 @@ export default function MainApp() {
               libraryCount: libraryCounts?.needs || undefined,
               liveDot: !!status.recording || status.captionsLive || status.dictationActive,
               liveDotWords: status.recording ? t("shell_context.live_recording") : status.captionsLive || status.dictationActive ? t("shell_context.live_on") : undefined,
-              setupAttention: shellChip(status, (app) => sourceAppLabel(app)).kind === "setup",
+              setupAttention: setupNeeded,
               callRecording: canRecord ? { on: status.autoMode, toggle: toggleAutoRecord } : undefined,
               account: account ? [
                 // Who it is: the menu's own header (DES-08: the avatar, the name, the email, the plan).
@@ -1494,7 +1496,7 @@ export default function MainApp() {
                   onAsk={(id) => setAskProject((a) => ({ id, seq: a.seq + 1 }))} /></Suspense>,
                 activity: <Suspense fallback={null}><ActivityPanelV2 show={activityShow} needs={needsYou} onShow={(next) => { setActivityShow(next); setTab("activity"); }} /></Suspense>,
                 settings: <Suspense fallback={null}><SettingsPanelV2 current={tab === "settings" ? settingsSection?.id ?? null : null} onOpen={openAccount} available={settingsAvailable}
-                  setup={ui.flags["ui_v2.setup_health"] ? { attention: shellChip(status, (app) => sourceAppLabel(app)).kind === "setup" } : undefined} /></Suspense>,
+                  setup={setupPage === "setup_health" ? { attention: setupNeeded } : undefined} /></Suspense>,
               },
             }}
             footStart={ui.flags["ui_v2.library"] ? (

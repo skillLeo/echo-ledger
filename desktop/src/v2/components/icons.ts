@@ -77,6 +77,8 @@ export {
   LucideMessageCircleQuestionIcon as AskIcon,
   // DES-07: Setup & health is this computer checked, apart from ReadyIcon, the "ready" status.
   LucideMonitorCheckIcon as HealthIcon,
+  // DES-07: a voice note is the hand-held microphone, apart from the microphone setting's and Dictation's (MicIcon).
+  LucideMicVocalIcon as VoiceNoteIcon,
   StoreIcon,
   VideoIcon,
   SkipIcon,

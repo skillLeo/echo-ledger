@@ -16,6 +16,7 @@ import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AllInclusive
 import androidx.compose.material.icons.outlined.ArrowUpward
+import androidx.compose.material.icons.outlined.AudioFile
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.AutoDelete
 import androidx.compose.material.icons.outlined.BookmarkBorder
@@ -61,8 +62,8 @@ import androidx.compose.material.icons.outlined.ManageAccounts
 import androidx.compose.material.icons.outlined.MarkChatUnread
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.MicExternalOn
-import androidx.compose.material.icons.outlined.MobileFriendly
 import androidx.compose.material.icons.outlined.MicOff
+import androidx.compose.material.icons.outlined.MobileFriendly
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Palette
@@ -122,6 +123,9 @@ object EchoIcons {
     val WhatsApp: ImageVector get() = Icons.Outlined.Forum
     val WhatsAppBusiness: ImageVector get() = Icons.Outlined.Storefront
     val Meeting: ImageVector get() = Icons.Outlined.Videocam
+    /** Audio only (a recording kept as sound, no transcript): the audio file, apart from the voice note's microphone (DES-07). */
+    val AudioOnly: ImageVector get() = Icons.Outlined.AudioFile
+
     // DES-07: a voice note is the hand-held microphone, apart from the microphone setting's (Mic).
     val VoiceNote: ImageVector get() = Icons.Outlined.MicExternalOn
 

@@ -519,7 +519,7 @@ export function NavShell({ place, onPlace, onHome, status, panels, feet, activit
       onClick={() => press(p)}
       expanded={narrow && panels[p] ? flyout && place === p : undefined}
       dot={p === "live" ? liveDot : p === "settings" && setupDot ? true : undefined}
-      dotLabel={p === "live" ? liveDotWords : p === "settings" && setupDot ? t("needs setup") : undefined} dotKind={p === "live" ? "live" : undefined} />
+      dotLabel={p === "live" ? liveDotWords : p === "settings" && setupDot ? t("needs setup") : undefined} dotKind={p === "live" ? "live" : p === "settings" && setupDot ? "attention" : undefined} />
   );
   // The avatar's menu (DES-08): in a short window Help comes first in it; when not even More fits (UX-07), the
   // places before them, set apart by a hairline.

@@ -756,10 +756,11 @@
   display: none; position: absolute; inset-block-start: var(--el-space-4); inset-inline-end: var(--el-space-8);
   box-shadow: 0 0 0 var(--el-border-strong) var(--el-role-bg-subtle);
 }
-/* A panel row's dot at its end (Setup & health's "needs setup", DES-07): the rail's dot, in the row. */
+/* A panel row's dot at its end (Setup & health's "needs setup", DES-07): the rail's dot, in the row; amber, as the
+   status line's "Needs setup". */
 .el-nav-item__mark {
   flex: none; margin-inline-start: auto; inline-size: var(--el-desktop-badge-dot); block-size: var(--el-desktop-badge-dot);
-  border-radius: var(--el-radius-full); background: var(--el-role-accent-default);
+  border-radius: var(--el-radius-full); background: var(--el-role-warning-default);
 }
 .el-nav-item:hover .el-nav-item__dot { box-shadow: 0 0 0 var(--el-border-strong) var(--el-role-border-default); }
 .el-nav-item[aria-current="page"] .el-nav-item__dot { box-shadow: 0 0 0 var(--el-border-strong) var(--el-role-bg-surface); }
@@ -2380,6 +2381,8 @@ button.el-row__label:hover { color: var(--el-role-text-primary); }
   background: var(--el-role-accent-default); box-shadow: 0 0 0 var(--el-desktop-badge-ring) var(--el-role-bg-subtle);
 }
 .el-rail__dot--live { background: var(--el-role-danger-default); }
+/* Something to set up (DES-07): amber, as the status line's "Needs setup". */
+.el-rail__dot--attention { background: var(--el-role-warning-default); }
 /* The avatar (DES-08): 28 px in a 40 px click area, labelled Account like every item. */
 .el-rail__me, .el-rail__more { inline-size: 100%; }
 .el-rail__me .el-menu-anchor, .el-rail__more .el-menu-anchor { inline-size: 100%; }
