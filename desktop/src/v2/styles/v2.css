@@ -2691,7 +2691,7 @@ button.el-row__label:hover { color: var(--el-role-text-primary); }
 .el-call-rule-form > .el-field { flex: 1 1 calc(var(--el-space-64) * 3); min-inline-size: 0; }
 
 /* UX-05: the panel's foot is one 32 px status line ("✓ Synced · Auto-record on"); a problem has its action on the line. */
-.el-panel-status { display: flex; align-items: center; min-block-size: calc(var(--el-space-32, 32px)); padding-inline: var(--el-space-4); gap: 0; min-inline-size: 0; color: var(--el-role-text-secondary); }
+.el-panel-status { display: flex; align-items: center; min-block-size: var(--el-space-32); padding-inline: var(--el-space-4); gap: 0; min-inline-size: 0; color: var(--el-role-text-secondary); }
 .el-panel-status__line {
   display: flex; align-items: center; gap: var(--el-space-8); min-inline-size: 0; flex: 0 1 auto;
   border: 0; padding: var(--el-space-4); border-radius: var(--el-radius-sm); background: transparent; color: inherit; font: inherit; cursor: pointer; text-align: start;

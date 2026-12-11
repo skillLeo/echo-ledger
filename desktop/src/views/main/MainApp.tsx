@@ -1495,7 +1495,7 @@ export default function MainApp() {
                 auto: canRecord ? status.autoMode : null, pending: status.pendingUploads, waiting: !!waitingFor, failed: status.failedUploads,
                 onSync: () => void syncLibrary().catch((e) => notify(errorMessage(e), true)),
                 onRetry: () => (status.failedUploads > 0
-                  ? void run(() => api.activityRetryAll("upload_failed")).then((answer) => { if (answer) notify(retryAllWords(answer)); })
+                  ? void run(() => api.activityRetryAll("upload_failed")).then((answer) => { if (answer) notify(retryAllWords(answer), false, { kind: "page", page: "activity" }); })
                   : void syncLibrary().catch((e) => notify(errorMessage(e), true))),
               },
               account: account ? [
