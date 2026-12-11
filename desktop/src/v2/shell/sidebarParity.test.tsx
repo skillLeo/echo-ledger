@@ -42,6 +42,13 @@ async function app() {
   await act(flushAsync);
   await screen.findByRole("navigation", { name: "Main" });
 }
+/** Home (the Record page), from ⌘K's Go to Record page: Record's menu has no Home (REC-01). */
+async function goHome() {
+  fireEvent.keyDown(window, { key: "k", metaKey: true });
+  await act(flushAsync);
+  fireEvent.mouseDown(within(screen.getByRole("dialog", { name: "Command palette" })).getByRole("option", { name: "Go to Record page" }));
+  await act(flushAsync);
+}
 
 beforeEach(() => {
   // A wide window: the place's panel shows beside the page (under 1100 px it is a flyout from the rail).
@@ -191,6 +198,8 @@ describe("the sidebar", () => {
   it("DT-NAV-025: while recording, the status chip says what, paused or not, and for how long; a press opens the Record page", () => {
     expect(shellChip(makeStatus({ recording: CALL, elapsedMs: 134_000 }), sourceAppLabel)).toEqual({ kind: "recording", text: "Recording · Zoom", time: "2:14" });
     expect(shellChip(makeStatus({ recording: { ...CALL, mode: "mic_note" }, paused: true, elapsedMs: 5_000 }), sourceAppLabel)).toMatchObject({ text: "Paused · voice note", time: "0:05" });
+    // REC-02: Record now with no meeting on records the room, not a voice note.
+    expect(shellChip(makeStatus({ recording: { ...CALL, mode: "mic_note", sourceApp: "other" }, elapsedMs: 5_000 }), sourceAppLabel)).toMatchObject({ text: "Recording · in person" });
     // REC-03: one time format everywhere, as the pill and the tray: "0:02", "1:40", "1:02:33", never "00:02".
     expect([2_000, 100_000, 3_753_000, 999].map((elapsedMs) => shellChip(makeStatus({ recording: CALL, elapsedMs }), sourceAppLabel).time)).toEqual(["0:02", "1:40", "1:02:33", "0:00"]);
     expect(shellStatus(makeStatus({ recording: CALL, elapsedMs: 3_753_000 }), "en").text).toBe("Recording 1:02:33");
@@ -331,8 +340,7 @@ describe("Home's needs you", () => {
     backend({ "ui_v2.shell": true, "ui_v2.home": true, "ui_v2.library": true }, makeStatus({ platform: "macos", failedUploads: 2 }));
     respond("pending_list", []);
     await app();
-    fireEvent.click(within(nav()).getByRole("button", { name: "More ways to record" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Home" }));
+    await goHome();
     await act(flushAsync);
     await act(flushAsync);
     fireEvent.click(await screen.findByRole("button", { name: "2 recordings didn't upload" }));
@@ -347,8 +355,7 @@ describe("Home's needs you", () => {
     respond("activity_list", { data: [{ id: "n1", kind: "transcript_failed", read: false, title: "A transcript failed", body: null, created_at: "2026-11-17T10:00:00Z", session_id: null }] });
     respond("pending_list", []);
     await app();
-    fireEvent.click(within(nav()).getByRole("button", { name: "More ways to record" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Home" }));
+    await goHome();
     await act(flushAsync);
     await act(flushAsync);
     fireEvent.click(await screen.findByRole("button", { name: "1 call waits for your decision" }));
@@ -356,8 +363,7 @@ describe("Home's needs you", () => {
     await act(flushAsync);
     expect(screen.getByRole("heading", { level: 1, name: /^Needs you/ })).toBeInTheDocument();
     expect(within(screen.getByTestId("nav-panel")).getByRole("button", { name: /^Needs you/ })).toHaveAttribute("aria-current", "page");
-    fireEvent.click(within(nav()).getByRole("button", { name: "More ways to record" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Home" }));
+    await goHome();
     await act(flushAsync);
     await act(flushAsync);
     fireEvent.click(await screen.findByRole("button", { name: "1 notification needs you" }));

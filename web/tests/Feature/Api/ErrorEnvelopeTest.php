@@ -15,6 +15,7 @@ use App\Services\CredentialVault;
 use App\Services\PairingService;
 use App\Services\Screens\ScreenStore;
 use App\Services\SettingsRepository;
+use App\Services\Usage\StreamingStarts;
 use App\Services\Workspaces\PlanLimits;
 use App\Services\Workspaces\Workspaces;
 use Illuminate\Http\UploadedFile;
@@ -307,6 +308,13 @@ function produceError(object $test, string $code): TestResponse
             app('auth')->forgetGuards();
 
             return $test->flushHeaders()->postJson('/api/auth/device/token', ['code' => 'not-a-code', 'code_verifier' => str_repeat('v', 43), 'name' => 'Laptop', 'platform' => 'windows']);
+        case 'streaming_busy':
+            $test->configureAssemblyAi();
+            Http::fake(['streaming.assemblyai.com/*' => Http::response(['token' => 'tmp_tok'], 200)]);
+            app(SettingsRepository::class)->set(StreamingStarts::SETTING, 2);
+            $test->postJson('/api/stt/token', ['use_case' => 'live_captions', 'session_id' => $test->openSession()])->assertOk();
+
+            return $test->postJson('/api/stt/token', ['use_case' => 'live_captions', 'session_id' => $test->openSession()]);
         case 'provider_not_configured':
             return $test->postJson('/api/stt/token', ['use_case' => 'live_captions', 'session_id' => $test->openSession()]);
         default:
@@ -336,7 +344,7 @@ it('produces each documented code with its status, a message and nothing interna
 
 it('reads every row of the documented table', function () {
     expect(array_keys(documentedErrorCodes()))->toContain('unauthenticated', 'rate_limited', 'session_required', ...ENVELOPE_PENDING_CODES)
-        ->and(count(documentedErrorCodes()))->toBe(60);
+        ->and(count(documentedErrorCodes()))->toBe(61);
 });
 
 it('answers 403 budget_exceeded when the monthly limit is reached', function () {

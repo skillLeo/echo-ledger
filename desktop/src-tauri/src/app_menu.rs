@@ -486,7 +486,7 @@ mod mac {
         CoreState {
             recording,
             paused: recording && state.capture.is_paused(),
-            captions: state.live.is_live(),
+            captions: state.stream.captions_on(),
             pill_shown: recording && !state.pill_hidden.load(std::sync::atomic::Ordering::SeqCst),
             auto_record: crate::call_rules::records_by_themselves(&state, &settings),
             hiding: crate::privacy::share::main_hidden(settings.main_share_hide.as_ref(), crate::privacy::now_ms()),

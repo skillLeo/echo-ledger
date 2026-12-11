@@ -271,7 +271,7 @@ describe("Find in the Library", () => {
     expect(options("Source")).toEqual(["WhatsApp2", "Voice notes1", "Zoom1"]);
   });
 
-  it("row 2: Other (an imported file, an app no kind names) shows only while it has recordings, and the tabs add up to All", async () => {
+  it("row 2: Recordings (the other kind: an imported file, an app no kind names, Record now in the room, REC-02) shows only while it has recordings, and the tabs add up to All", async () => {
     const facetime = makeItem("e", { title: "Eman", source_app: "facetime", source_app_label: "FaceTime", source_device: "desktop", started_at: at(18, 8), duration_ms: 90_000, transcript: done("three") });
     respond("library_list", [...ITEMS, facetime]);
     respond("library_refresh", [...ITEMS, facetime]);
@@ -279,16 +279,16 @@ describe("Find in the Library", () => {
     const tabs = () => within(screen.getByRole("tablist", { name: "Kinds of recording" }));
     // In row 2 (40 px), on its start side; Filters and Sort & display on its end.
     expect(screen.getByRole("tablist", { name: "Kinds of recording" }).closest(".el-lib-row2")).toContainElement(filtersButton());
-    expect(tabs().getAllByRole("tab").map((t) => t.textContent)).toEqual(["All5", "Calls2", "Meetings1", "Voice notes1", "Other1"]);
-    fireEvent.click(tabs().getByRole("tab", { name: /^Other/ }));
+    expect(tabs().getAllByRole("tab").map((t) => t.textContent)).toEqual(["All5", "Calls2", "Meetings1", "Voice notes1", "Recordings1"]);
+    fireEvent.click(tabs().getByRole("tab", { name: /^Recordings/ }));
     expect(rows()).toEqual(["e"]);
-    expect(tabs().getByRole("tab", { name: /^Other/ })).toHaveAttribute("aria-selected", "true");
-    // A search that leaves Other empty keeps its tab while it is open, at 0.
+    expect(tabs().getByRole("tab", { name: /^Recordings/ })).toHaveAttribute("aria-selected", "true");
+    // A search that leaves Recordings empty keeps its tab while it is open, at 0.
     fireEvent.change(screen.getByRole("searchbox", { name: "Search recordings" }), { target: { value: "Ali" } });
     await followed();
-    expect(tabs().getByRole("tab", { name: /^Other/ })).toHaveTextContent("Other0");
+    expect(tabs().getByRole("tab", { name: /^Recordings/ })).toHaveTextContent("Recordings0");
     fireEvent.click(tabs().getByRole("tab", { name: /^All/ }));
-    expect(tabs().queryByRole("tab", { name: /^Other/ })).toBeNull();
+    expect(tabs().queryByRole("tab", { name: /^Recordings/ })).toBeNull();
   });
 
   it("an option at 0 is dimmed but can be ticked; each section's Clear; nothing matching says so with Clear filters", async () => {
