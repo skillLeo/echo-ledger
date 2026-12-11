@@ -3,8 +3,9 @@
 Server: `web/` (Laravel). Clients: `desktop/` (Tauri, all HTTP in Rust) and `mobile/` (Kotlin, OkHttp).
 If implementation and this file disagree, fix one of them in the same change — never leave drift.
 
-**Contract revision: 2.0.0-ae (2026-12-11; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
-2.0.0-ae (proposed 2026-12-11, accepted when merged; UX-09, archived projects): every project object gains `archived_at` (ISO-8601 or `null`). `POST /api/clients/{id}/archive` archives a project with every subproject in it; `POST /api/clients/{id}/unarchive` brings it back with its subprojects and any archived project above it. Both answer `200 {"data": <client>}`, are idempotent and are for the person who made the project only, like `PATCH`. `GET /api/clients` leaves archived projects out, and `?archived=1` lists them with the rest. Making or moving a project into an archived one is `409 project_archived`. See "Archived projects (since 2.0.0-ae)". Additions only: an older app does not show archived projects in its list. **Clients** (Mac, Windows and Android ship together): the desktop's Projects panel asks `GET /api/clients?archived=1` and folds the archived ones last; the project menu's Archive and Unarchive send the two routes. The phone shows the default list, with Archived (`?archived=1`, the rows with `archived_at`) at its end.
+**Contract revision: 2.0.0-ai (2026-12-12; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+2.0.0-ai (proposed 2026-12-12, accepted when merged; UX-09, archived projects, built on 2.0.0-ae): every project object gains `archived_at` (ISO-8601 or `null`). `POST /api/clients/{id}/archive` archives a project with every subproject in it; `POST /api/clients/{id}/unarchive` brings it back with its subprojects and any archived project above it. Both answer `200 {"data": <client>}`, are idempotent and are for the person who made the project only, like `PATCH`. `GET /api/clients` leaves archived projects out, and `?archived=1` lists them with the rest. Making or moving a project into an archived one is `409 project_archived`, and a name taken by an archived project in the same folder is the usual `422 validation_failed` with its own message. `nested_session_count` counts every recording below a project, archived subfolders' included (what `include_subfolders=1` lists); `children_count` counts only the subfolders listed under it. See "Archived projects (since 2.0.0-ai)". Additions only: an older app does not show archived projects in its list. **Clients** (Mac, Windows and Android ship together): the desktop's Projects panel asks `GET /api/clients?archived=1` and folds the archived ones last; the project menu's Archive and Unarchive send the two routes. The phone shows the default list, with Archived (`?archived=1`, the rows with `archived_at`) at its end.
+2.0.0-ae (proposed 2026-12-11, accepted when merged; PILL-05, built on 2.0.0-ad, which lands just before it): `POST /api/stt/token` for AssemblyAI live captions answers `429 streaming_busy` (with `Retry-After`) when a new live session would take more than this device's or this person's share of the account's new sessions this minute (half the limit, at least 2) or more than the account allows (Admin › Settings › AssemblyAI › New live sessions per minute: 200 by default, 5 for a free account); one session is counted per channel and a grant that fails is given back. Also answered, with `Retry-After: 2`, when the server is too busy to count within 3 s. Nothing was started. **Clients** (Mac, Windows and Android ship together): show a calm "Connecting…" (never an error, never stopping the recording) and ask again after `Retry-After`; the desktop keeps one live stream per recording for captions and Live Assist. The refusal reports of 2.0.0-ad come from AssemblyAI sessions only, each kind once a recording; Live Translate (Soniox) sends none.
 2.0.0-ad (proposed 2026-12-11, accepted when merged; ADM-01, the no-credit alert): `POST /api/v1/stt/refusals` `{"kind": "no_credit" | "bad_key" | "too_many" | "other", "source": "captions" | "assist" | "dictation" | "phone"}` → `204`, with `stt:token`, 12 a minute per device and 24 a minute per person, counted only from a device the server gave an AssemblyAI streaming token (`stt/token`) in the last 4 hours and a minute, as long as a recording may still get one and longer than the 3 hours one token's live session lasts (`403 not_allowed` for a role that cannot record). The server counts refusals per day, kind and source (nothing about the device or the provider's words), and its own AssemblyAI token requests refused for no credit or a bad key count too; for `no_credit` and `bad_key` it also keeps, for two days, which accounts reported one. One report can raise the alert: the admin console shows a red banner while there was a `no_credit` or `bad_key` refusal in the last 24 hours, with how many accounts reported it (and which, for super admins), and the super admins get at most one email a calendar day while new ones come; while it cannot be sent, a `server_problem` Activity item instead. See "Refused live sessions (since 2.0.0-ad)". Additions only. **Clients** (Mac, Windows and Android ship together): when AssemblyAI closes or refuses a live session for no credit (insufficient funds, a negative balance), a key it does not accept, or too many sessions at once, send one report per refused session (not per retry) through the usual queue, and drop it on `403`, `404` (a server before this one), `422` and `429`. Live Translate's refusals are not reported: it runs on another engine.
 2.0.0-ac (proposed 2026-12-11, accepted when merged; RTX-01 review, ships with -ab): `GET /api/sessions/{id}/improve` answers `{"job": {…} | null, "estimate_minutes": int | null, "speakers_supported": bool}`, and the session's `improve` is that same object. `estimate_minutes` is what an Improve would use of the plan, as the usage ledger bills it (the length in minutes times the channels its engine bills); `null` when nothing is billed (the person's own key on the Free plan), and the apps then hide "Uses about N min". `speakers_supported` is false when the Speakers choice is not used (Urdu and Arabic, and calls, whose two channels already tell the sides apart), and the apps then hide Speakers. The job's `minutes` follows the same rule and is `null` when nothing is billed. `DELETE /improve` and `POST /versions/{transcript}/use` answer `409 busy` while another start, stop or switch of the same recording is under way; a run that finished before the stop is not stopped (the job is `done`). A job that ends `done` or `failed` posts `transcript_ready` or `transcript_failed` to the person's Activity, as any transcript does. **Clients** (Mac, Windows and Android ship together): show `estimate_minutes` and hide its line when it is `null`; hide Speakers when `speakers_supported` is false; read `improve.job` from the session instead of `improve`.
 2.0.0-ab (proposed 2026-12-11, accepted when merged; RTX-01, Improve a transcript, see "Improve a transcript (since 2.0.0-ab)"): `POST`, `GET` and `DELETE /api/sessions/{id}/improve` (one job per recording, its state `waiting` · `running` · `done` · `failed` · `cancelled` and `progress` 0–100; the recording's own language unless one is picked, never English by itself; `speakers`), `GET /api/sessions/{id}/versions` and `POST /api/sessions/{id}/versions/{transcript}/use` (the transcript an Improve replaced is kept 30 days as kind `previous` and can become the transcript again); `GET /api/sessions/{id}` gains `improve`. `POST /api/sessions/{id}/retranscribe` is an Improve with the language it names: a second request while one waits or runs answers with that run and `job`. A library item's `alternate_*` fields fall back to the newest `previous`, so older apps still show it as the previous version. Additions only.
@@ -127,7 +128,7 @@ Every addition below is marked **(since v1.1)**.
 | 429 | `too_many_attempts` | Since v1.5: sign-in locked for a while after failures | Wait for `Retry-After` |
 | 422 | `invalid_parent` | Since v1.5: a project cannot go under itself or one of its own subfolders | Pick another folder |
 | 422 | `too_deep` | Since v1.5: projects nest at most 4 levels | Pick a higher folder |
-| 409 | `project_archived` | Since 2.0.0-ae: a project cannot be made in or moved into an archived project | Unarchive it first |
+| 409 | `project_archived` | Since 2.0.0-ai: a project cannot be made in or moved into an archived project | Unarchive it first |
 | 405 | `method_not_allowed` | Wrong HTTP method | Permanent |
 | 409 | `upload_complete` | Chunk sent after the recording started assembling | Stop sending chunks; poll `GET /api/recordings/{id}` |
 | 409 | `session_not_recording` | `stt/token`: the session is not in status `recording`, or is 4 hours old or older | Captions are unavailable for this recording; keep recording |
@@ -155,6 +156,7 @@ Every addition below is marked **(since v1.1)**.
 | 422 | `views_limit` | Since 2.0.0-p: the person already keeps 30 saved views in this workspace (`limit`: 30); nothing was saved | Say "You can keep up to 30 views. Delete one to save another." |
 | 404 | `view_not_found` | Since 2.0.0-p: no saved view of the person's has this id (another person's view answers the same) | Read `GET /api/views` again |
 | 429 | `rate_limited` | Throttled; `Retry-After` is always set | Wait `Retry-After` seconds |
+| 429 | `streaming_busy` | Since 2.0.0-ae (PILL-05): `stt/token` for AssemblyAI would start more new live sessions this minute than this device's or this person's share (half the account's limit, at least 2) or than the account allows (Admin › Settings › AssemblyAI › New live sessions per minute: 200 by default, AssemblyAI's paid starting limit; 5 for a free account); one session is counted per channel, and a grant that fails is not counted. `Retry-After` is the seconds to the next minute; also answered, with `Retry-After: 2`, when the server is too busy to count within 3 s | Nothing was started: show "Connecting…" and ask again after `Retry-After`; never shown as an error, never stops the recording |
 | 502 | `provider_error` | `stt/token`: the provider refused or could not be reached | Retry later |
 | 503 | `provider_not_configured` | `stt/token`: provider key or region missing. Since 1.8.1-b the `message` is "Live captions are not set up on the server yet. Ask your admin." (or "Dictation …" for dictation); it never names an engine | Show the message; retry later |
 
@@ -826,7 +828,7 @@ so nothing changes for anyone who does not choose.
 ### `GET /api/clients` — `library:read`
 `200 {"data": [{"id": "01JB…", "name": "Acme Holdings", "color": "#8B5CF6", "avatar": "AH", "pinned": true, "retention_days": null, "keyterm_count": 12, "session_count": 40, "updated_at": "…"}]}`
 
-Pinned folders come first, then by name. Archived projects only with `?archived=1` (since 2.0.0-ae; see "Archived
+Pinned folders come first, then by name. Archived projects only with `?archived=1` (since 2.0.0-ai; see "Archived
 projects"). `avatar` (one emoji or up to two letters), `pinned` and `session_count` are since v1.1; client folders are created and changed with `POST /api/clients` and `PATCH /api/clients/{id}`
 (see "Organising the library").
 
@@ -1519,7 +1521,7 @@ project can sit inside another one (subfolders, at most 4 levels), and recording
 - Client objects (in `GET /api/clients`, `POST`/`PATCH /api/clients…` answers) gain `parent_id` (string or `null` =
   top level), `path` (the ancestors from the top: `[{"id": "01JB…", "name": "Acme"}]`, empty at the top),
   `children_count` and `nested_session_count` (recordings in it and its subfolders; `session_count` stays the
-  recordings directly in it).
+  recordings directly in it). Since 2.0.0-ai see "Archived projects" for what each counts.
 - `POST /api/clients` and `PATCH /api/clients/{id}` accept `parent_id` (a project of the same workspace, or `null`).
   A move under itself or one of its own subfolders is `422 invalid_parent`; deeper than 4 levels is `422 too_deep`.
 - `DELETE /api/clients/{id}` — `sessions:write`: deletes the project. Its recordings go to the Inbox (nothing is
@@ -1534,24 +1536,32 @@ project can sit inside another one (subfolders, at most 4 levels), and recording
 - Library items gain `filed_by`: `user` (moved by hand or chosen when recording), `contact` (the caller is one of the
   project's contacts), `rule` (a filing rule) or `null` (Inbox).
 
-### Archived projects (since 2.0.0-ae)
+### Archived projects (since 2.0.0-ai)
 A person archives a project they are done with (UX-09): it leaves the default list with every subproject in it, and
 nothing in it changes. Its recordings stay in the Library, in search and in their place; its files, brief, notes,
 memory, filing rules and links stay as they are; `PATCH` (rename, pin, colour) still works on it.
 
 - Every project object (`GET /api/clients`, the `POST` / `PATCH /api/clients…` answers and the two below) carries
   `archived_at`: when it was archived (ISO-8601), or `null`.
-- `GET /api/clients` leaves archived projects out, and with them their subprojects; its counts and paths are those of
-  what it lists. `GET /api/clients?archived=1` lists every project, the archived ones included.
+- `GET /api/clients` leaves archived projects out, and with them their subprojects. `GET /api/clients?archived=1`
+  lists every project, the archived ones included.
+- `nested_session_count` counts the recordings in the project and in every subfolder below it, archived subfolders
+  included: the same recordings `GET /api/library?client_id=…&include_subfolders=1` lists. `children_count` counts only
+  the subfolders listed under it, those in the same state as it: a project that is not archived leaves its archived
+  subfolders out (they are under Archived), and an archived one counts all of its own (they are all archived). The
+  same holds in `GET /api/clients`, with or without `?archived=1`, and in the `POST` / `PATCH` answers.
 - Making a project inside an archived one, or moving one into it, is `409 project_archived` ("That project is
   archived. Unarchive it first."). A project already in it keeps its place through a rename.
+- A name is unique in its folder whether or not the project with it is archived. When only an archived project has
+  it, the `422 validation_failed` on `name` says "An archived project has this name. Unarchive it or pick another
+  name." instead of "A project with this name is already in this folder."
 
-### `POST /api/clients/{id}/archive` — `sessions:write` (since 2.0.0-ae)
+### `POST /api/clients/{id}/archive` — `sessions:write` (since 2.0.0-ai)
 No body → `200 {"data": <client>}`. Archives the project and every subproject in it, at one time. Already archived:
 `200`, and nothing changes (each keeps its `archived_at`). Like `PATCH`: `404 client_not_found` for a project the
 person did not make (another person's or another workspace's), `403 not_allowed` for a viewer.
 
-### `POST /api/clients/{id}/unarchive` — `sessions:write` (since 2.0.0-ae)
+### `POST /api/clients/{id}/unarchive` — `sessions:write` (since 2.0.0-ai)
 No body → `200 {"data": <client>}`. Brings the project back with every subproject in it and every archived project
 above it, so a project in the default list never sits inside an archived one. Not archived: `200`, and nothing
 changes. The same `404` and `403` as archive.

@@ -7,6 +7,7 @@
 import { useRef } from "react";
 import { api, type AppStatus } from "../../lib/ipc";
 import { sourceAppLabel } from "../../lib/format";
+import { isInPerson, isMicNote } from "../../lib/controls";
 import { BLUETOOTH_NOTE } from "../../lib/microphone";
 import { confirmAction } from "../../lib/confirm";
 import { fillWidth } from "../../lib/motion";
@@ -30,7 +31,7 @@ export type Run = <T>(fn: () => Promise<T>, ok?: string) => Promise<T | undefine
 export function recordingLine(status: Pick<AppStatus, "recording" | "paused">): string {
   const r = status.recording;
   if (!r) return t("Not recording");
-  const what = r.mode === "mic_note" ? t("voice note") : sourceAppLabel(r.sourceApp);
+  const what = isInPerson(r) ? t("in person") : isMicNote(r) ? t("voice note") : sourceAppLabel(r.sourceApp);
   return status.paused ? t("Paused · :what", { what }) : t("Recording · :what", { what });
 }
 
@@ -88,7 +89,8 @@ export function RecordSection({ status, run, onImport }: { status: AppStatus; ru
     if (recordingNow.current === asked) await run(api.cancelRecording);
   };
   const [mic, sys] = status.levels ?? [0, 0];
-  const voiceNote = recording?.mode === "mic_note";
+  // Record now's recording in the room takes the microphone too, but it is no voice note (REC-02).
+  const voiceNote = isMicNote(recording);
   const capture = recording?.mode === "voice_note";
   const bluetoothNote = t(BLUETOOTH_NOTE);
   return (

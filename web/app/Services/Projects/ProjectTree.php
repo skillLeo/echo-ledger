@@ -29,6 +29,9 @@ final class ProjectTree
 {
     public const NAME_TAKEN = 'A project with this name is already in this folder.';
 
+    /** The same clash with an archived project, which the default list leaves out (since 2.0.0-ai). */
+    public const NAME_TAKEN_ARCHIVED = 'An archived project has this name. Unarchive it or pick another name.';
+
     public function __construct(private readonly Workspaces $workspaces) {}
 
     /**
@@ -259,18 +262,36 @@ final class ProjectTree
      */
     public function nameTaken(int $workspaceId, ?string $parentId, string $name, ?string $ignoreId = null, ?int $userId = null): bool
     {
-        return Client::query()->withoutGlobalScope(WorkspaceScope::class)->where('workspace_id', $workspaceId)->ofPerson($userId)
+        return $this->nameClash($workspaceId, $parentId, $name, $ignoreId, $userId) !== null;
+    }
+
+    /**
+     * Why the name is not free in the folder, in the words a person reads: NAME_TAKEN, or NAME_TAKEN_ARCHIVED when the
+     * project with that name is archived (out of the default list, so the person may not see it); null when it is free.
+     */
+    public function nameClash(int $workspaceId, ?string $parentId, string $name, ?string $ignoreId = null, ?int $userId = null): ?string
+    {
+        $taken = Client::query()->withoutGlobalScope(WorkspaceScope::class)->where('workspace_id', $workspaceId)->ofPerson($userId)
             ->where(fn ($q) => $parentId === null ? $q->whereNull('parent_id') : $q->where('parent_id', $parentId))
             ->whereRaw('LOWER(name) = ?', [mb_strtolower(trim($name))])
             ->when($ignoreId !== null, fn ($q) => $q->whereKeyNot($ignoreId))
-            ->exists();
+            ->get(['id', 'archived_at']);
+        if ($taken->isEmpty()) {
+            return null;
+        }
+
+        return $taken->every(fn (Client $c): bool => $c->archived_at !== null) ? self::NAME_TAKEN_ARCHIVED : self::NAME_TAKEN;
     }
 
-    /** `422 validation_failed` on `name` when the folder already has a project of that name. */
+    /**
+     * `422 validation_failed` on `name` when the folder already has a project of that name; the message says so when
+     * that project is archived (since 2.0.0-ai).
+     */
     public function assertNameFree(int $workspaceId, ?string $parentId, string $name, ?string $ignoreId = null, ?int $userId = null): void
     {
-        if ($this->nameTaken($workspaceId, $parentId, $name, $ignoreId, $userId)) {
-            throw new ApiError(422, 'validation_failed', self::NAME_TAKEN, ['errors' => ['name' => [self::NAME_TAKEN]]]);
+        $clash = $this->nameClash($workspaceId, $parentId, $name, $ignoreId, $userId);
+        if ($clash !== null) {
+            throw new ApiError(422, 'validation_failed', $clash, ['errors' => ['name' => [$clash]]]);
         }
     }
 
@@ -380,17 +401,17 @@ final class ProjectTree
     /**
      * Every project of one person in the workspace (the request's person when none is named) as devices see it,
      * pinned first, then by name. Archived ones only with [$archived] (UX-09): the default list leaves them out, and
-     * with them every subproject in them, so the counts and paths are those of what it lists.
+     * with them every subproject in them. The counts still see the whole tree (payloadIn).
      *
      * @return list<array<string, mixed>>
      */
     public function payloads(int $workspaceId, ?int $userId = null, bool $archived = false): array
     {
         $clients = Client::query()->withoutGlobalScope(WorkspaceScope::class)->where('workspace_id', $workspaceId)->ofPerson($userId)
-            ->when(! $archived, fn ($q) => $q->whereNull('archived_at'))
             ->withCount(['keyterms', 'captureSessions'])->orderByDesc('pinned')->orderBy('name')->get();
+        $listed = $archived ? $clients : $clients->filter(fn (Client $c): bool => $c->archived_at === null);
 
-        return array_values(array_map(fn (Client $c): array => self::payloadIn($c, $clients), $clients->all()));
+        return array_values(array_map(fn (Client $c): array => self::payloadIn($c, $clients), $listed->all()));
     }
 
     /**
@@ -408,7 +429,8 @@ final class ProjectTree
     }
 
     /**
-     * @param  Collection<int, Client>  $all  every project of the workspace, with `withCount` counts
+     * @param  Collection<int, Client>  $all  every project of the person in the workspace, archived ones included,
+     *                                        with `withCount` counts
      * @return array<string, mixed>
      */
     private static function payloadIn(Client $client, Collection $all): array
@@ -416,22 +438,28 @@ final class ProjectTree
         $nodes = [];
         $parents = [];
         $counts = [];
+        $archived = [];
         foreach ($all as $c) {
             $nodes[$c->id] = ['parent_id' => $c->parent_id, 'name' => $c->name];
             $parents[$c->id] = $c->parent_id;
             $counts[$c->id] = (int) $c->getAttribute('capture_sessions_count');
+            $archived[$c->id] = $c->archived_at !== null;
         }
+        // Every recording below it, archived subfolders' too: what include_subfolders=1 lists for it.
         $nested = (int) $client->getAttribute('capture_sessions_count');
         foreach (self::below($client->id, $parents) as $descendant) {
             $nested += $counts[$descendant] ?? 0;
         }
+        // Only the subfolders listed under it (UX-09): an archived one sits under Archived, not under a live project.
+        $isArchived = $client->archived_at !== null;
+        $children = array_filter($parents, fn (?string $p, int|string $id): bool => $p === $client->id && ($archived[$id] ?? false) === $isArchived, ARRAY_FILTER_USE_BOTH);
 
         return [
             ...ConfigController::clientPayload($client),
             // Since v1.5: its place in the tree, its subfolders and the recordings in it and below it.
             'parent_id' => $client->parent_id,
             'path' => self::pathOf($client->id, $nodes),
-            'children_count' => count(array_filter($parents, fn (?string $p): bool => $p === $client->id)),
+            'children_count' => count($children),
             'nested_session_count' => $nested,
         ];
     }

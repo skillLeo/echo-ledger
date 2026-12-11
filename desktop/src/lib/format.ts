@@ -42,6 +42,14 @@ export function sourceAppLabel(app: string, lang?: Lang): string {
   }
 }
 
+/**
+ * A recording's Source in words: `other` is a Recording (REC-02: the Library's Recordings, Record now's recordings in
+ * the room), whatever the server calls it; anything else as [`sourceAppLabel`]. A site rule's app `other` stays Other.
+ */
+export function recordingSourceLabel(app: string, lang?: Lang): string {
+  return app === "other" ? wordsIn(lang).t("Recording") : sourceAppLabel(app, lang);
+}
+
 export function formatDuration(ms?: number | null): string {
   if (ms == null || ms <= 0) return "";
   const total = Math.round(ms / 1000);

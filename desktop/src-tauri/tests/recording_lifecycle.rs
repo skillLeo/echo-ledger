@@ -425,6 +425,39 @@ fn decision(
     )
 }
 
+/// REC-02: Keep's upload creates Record now's recording in the room with `recording_mode` "in_person" (the server then
+/// separates its speakers), and the upload queue's row says so (the waiting list's and Activity's "Recording"); a voice
+/// note or a call is created with none.
+#[test]
+fn keep_creates_only_the_recording_in_the_room_in_person() {
+    let root = tempfile::tempdir().unwrap();
+    let upload = |name: &str, mode: RecordingMode, source_app: &str| {
+        let mut finished = finished_recording(root.path(), name);
+        finished.info.mode = mode;
+        finished.info.source_app = source_app.into();
+        let input = DecisionInput {
+            auto: false,
+            client_name: None,
+            live_segments: vec![],
+            live_provider: None,
+            server_session_id: None,
+            created_at: Utc::now(),
+            language: None,
+            language_marks: vec![],
+            caller: None,
+        };
+        PendingDecision::from_recording(&finished, input).to_upload()
+    };
+    let room = upload("room", RecordingMode::MicNote, "other");
+    assert_eq!(room.recording_mode.as_deref(), Some("in_person"));
+    assert_eq!(desktop_lib::net::uploader::UploadItem::from(&room).recording_mode.as_deref(), Some("in_person"));
+    for (name, mode, source_app) in [("note", RecordingMode::MicNote, "voice_note"), ("sound", RecordingMode::VoiceNote, "voice_note"), ("call", RecordingMode::Call, "other"), ("zoom", RecordingMode::Call, "zoom")] {
+        let kept = upload(name, mode, source_app);
+        assert_eq!(kept.recording_mode, None, "{name}");
+        assert_eq!(desktop_lib::net::uploader::UploadItem::from(&kept).recording_mode, None, "{name}");
+    }
+}
+
 #[test]
 fn bookmarks_and_pauses_survive_a_restart_and_go_with_the_upload() {
     let root = tempfile::tempdir().unwrap();

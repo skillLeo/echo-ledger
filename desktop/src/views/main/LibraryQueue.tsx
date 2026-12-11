@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, errorMessage, listenTo, type PendingItem, type TranscriptionLanguage, type UploadItem } from "../../lib/ipc";
 import { MAIN_LANGUAGES, MORE_LANGUAGES, languageLabel, learnPrompt, menuLabel, type LanguageChoice } from "../../lib/languages";
-import { formatDuration, formatWhen, sourceAppLabel } from "../../lib/format";
+import { formatDuration, formatWhen, recordingSourceLabel } from "../../lib/format";
 import { fillWidth } from "../../lib/motion";
 import {
   bulkNotice,
@@ -48,7 +48,7 @@ const HIGHLIGHT_MS = 4000;
 const asList = <T,>(value: unknown): T[] => (Array.isArray(value) ? (value as T[]) : []);
 
 const meta = (sourceApp: string, startedAt: string, durationMs: number, extra?: string | null) =>
-  [sourceAppLabel(sourceApp, "en"), formatWhen(startedAt), formatDuration(durationMs) || "0:00", extra].filter(Boolean).join(" · ");
+  [recordingSourceLabel(sourceApp, "en"), formatWhen(startedAt), formatDuration(durationMs) || "0:00", extra].filter(Boolean).join(" · ");
 
 /**
  * The top of the Library list: recordings waiting for Keep / Discard (A2.5), imported files on their way up (with
