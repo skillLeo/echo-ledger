@@ -448,6 +448,7 @@ export interface Settings {
   installId: string | null; // since v1.6: sent with every sign-in, never exported
   signInId: string | null; // since 2.0.0-p: made at each sign-in, forgotten at sign-out (AppStatus.signIn)
   shortcuts: Partial<Record<ShortcutAction, string>>;
+  shortcutsVersion: number; // the default keys moved so far (the core moves each once)
   captionsOnRecord: boolean;
   autoMode: boolean;
   hideFromSharing: ShareHiding; // since v1.8.1, replaces contentProtection; since v2.0 the other floating windows only
@@ -478,6 +479,7 @@ export interface Settings {
   siteRules: SiteRule[];
   captionLines: number;
   pillPosition: PillPosition | null;
+  pillDisplays: { display: [number, number, number, number]; at: PillPosition }[]; // the pill's last place per display (its usable area x, y, w, h), newest first
   assistCardPosition: PillPosition | null;
   browserAutomation: boolean;
   autoRecordApps: Record<string, boolean>;
@@ -1533,6 +1535,8 @@ export interface PendingItem {
   screens?: number;
   /** Back in the waiting list because its Delete was still waiting when EchoLedger closed (restored_delete). */
   restoredDelete?: boolean;
+  /** Recovered after a restart or a problem: its row says so (it has no first line yet). */
+  recovered?: boolean;
 }
 
 /** A kept recording in the upload queue. */
@@ -1564,8 +1568,17 @@ export interface ImportSummary {
 }
 
 /** What the recording pill shows; sent on every change and once a second while recording. */
+/** Where the recording pill opens towards (`overlay::geometry::PillAnchor`): its menu over it when it is low on its
+ * display, and its controls growing away from a near side (a pill at the right edge grows to the left). */
+export interface PillAnchor {
+  up: boolean;
+  side: "left" | "centre" | "right";
+}
+
 export interface RecordingState {
   active: boolean;
+  /** The recording the pill belongs to; null when nothing records (absent from an older core). */
+  recordingId?: string | null;
   paused: boolean;
   elapsedMs: number;
   sourceApp: string | null;
@@ -1590,6 +1603,10 @@ export interface RecordingState {
   callChoice?: CallChoice | null;
   /** "Recording this call · Don't record" beside the pill (its first 5 s, "At the start of the call"). */
   startBanner?: boolean;
+  /** A call is taking over from a voice note: nothing records for this moment, and the call comes next in the same pill. */
+  switching?: boolean;
+  /** What happens when it ends if nothing is chosen on the pill: "After a call", or transcribed for a voice note. */
+  defaultChoice?: CallChoice | null;
 }
 
 /** Why screen moments are paused (since v1.5): by the person, the recording paused, the meeting window minimised or
@@ -1918,6 +1935,14 @@ export interface EventPayloads {
   "settings:changed": Settings;
   "recording:state": RecordingState;
   "pill:visibility": boolean;
+  /** Said on the pill for a moment ("Voice note saved": a call that started during a voice note took its pill). */
+  "pill:notice": string;
+  /** Where the pill is drawn in its window and which way it opens (the core decides it where it places the window). */
+  "pill:anchor": PillAnchor;
+  /** Esc was pressed while the pill was open (read by the core: the pill's window never has the keyboard). */
+  "pill:escape": null;
+  /** The recording's writer stopped by itself: the pill says "Recording stopped · saved 0:12" before it closes. */
+  "pill:stopped": { elapsedMs: number };
   "pending:changed": PendingItem[];
   "skipped:changed": SkippedItem[];
   /** Another recovered recording reached the server (`recovered_sessions` has it). */
@@ -2226,10 +2251,15 @@ export const api = {
   cancelRecording: () => invoke<AppStatus>("cancel_recording"),
   setPillHidden: (hidden: boolean) => invoke<AppStatus>("set_pill_hidden", { hidden }),
   pillMoved: () => invoke<void>("pill_moved"),
+  /** A press on the pill's body moved 4 px: the core starts the system's drag while the press is held, and glides the
+   * dropped pill onto a near edge and keeps its place for that display. */
+  pillDrag: () => invoke<void>("pill_drag"),
   recordingState: () => invoke<RecordingState>("recording_state"),
+  /** The pill's watchdog: the recording as it stands; the core closes the pill when nothing records. */
+  pillCheck: () => invoke<RecordingState>("pill_check"),
   pendingList: () => invoke<PendingItem[]>("pending_list"),
   pendingKeep: (id: string) => invoke<void>("pending_keep", { id }),
-  /** The waiting list's Delete / Delete all: gone from the list now, the files only after "Deleted · Undo" (5 s). */
+  /** The waiting list's Delete / Delete all: gone from the list now, the files only after "Deleted · Undo" (8 s). */
   pendingDelete: (ids: string[]) => invoke<number>("pending_delete", { ids }),
   /** Undo on the waiting list's "Deleted · Undo": the recordings are back in the list. */
   pendingDeleteUndo: (ids: string[]) => invoke<number>("pending_delete_undo", { ids }),
@@ -2247,7 +2277,7 @@ export const api = {
   pendingOpen: (id: string, rename: boolean) => invoke<void>("pending_open", { id, rename }),
   /** What the after-call window shows now (the card, a confirmation or the grouped card). */
   afterCallState: () => invoke<AfterCallState>("after_call_state"),
-  /** The card's answer: Transcribe, Save audio only (its ×, Esc or a swipe) or Delete; applied after its 5 s Undo. */
+  /** The card's answer: Transcribe, Save audio only (its ×, Esc or a swipe) or Delete; applied after its 8 s Undo. */
   callCardAnswer: (id: string, choice: CallChoice) => invoke<void>("call_card_answer", { id, choice }),
   /** Undo on a confirmation: the call is back on its card. */
   callUndo: (id: string) => invoke<void>("call_undo", { id }),
@@ -2258,7 +2288,13 @@ export const api = {
   /** The grouped card: Review (opens the Library) or its ×. */
   callGroupClose: (review: boolean) => invoke<void>("call_group_close", { review }),
   /** The pill's menu or the start banner opened or closed: its window grows for it and gives the screen back after. */
-  pillExpanded: (expanded: boolean, warning = false) => invoke<void>("pill_expanded", { expanded, warning }),
+  /** The pill's Hide from screen shares ›: the main window hidden for one of the menus' times; null: Stop hiding. */
+  pillHideFromShares: (choice: HideFor | null) => invoke<void>("pill_hide_from_shares", { choice }),
+  pillExpanded: (expanded: boolean, warning = false) => invoke<PillAnchor | null>("pill_expanded", { expanded, warning }),
+  /** The pill's controls show or hide, however they opened: the core reads Esc only while they show. */
+  pillControls: (open: boolean) => invoke<void>("pill_controls", { open }),
+  /** Where the pill opens towards (asked when the pointer comes onto it, before it opens). */
+  pillAnchor: () => invoke<PillAnchor | null>("pill_anchor"),
   /** The pill's menu during a call: Transcribe this call, Save audio only, or Stop and delete. */
   callChoice: (choice: CallChoice) => invoke<AppStatus>("call_choice", { choice }),
   /** Undo on the Saved toast: the recording goes (to Recently deleted once it is uploaded). */

@@ -458,6 +458,10 @@ export const LucideCalendarIcon = (p: IconProps) => (
 export const LucideCircleCheckIcon = (p: IconProps) => (
   <Svg {...p}><circle cx="12" cy="12" r="10" /><path d="m9 12 2 2 4-4" /></Svg>
 );
+/** Capture screen now on the recording pill (Lucide camera). */
+export const LucideCameraIcon = (p: IconProps) => (
+  <Svg {...p}><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z" /><circle cx="12" cy="13" r="3" /></Svg>
+);
 export const LucideImageIcon = (p: IconProps) => (
   <Svg {...p}><rect width="18" height="18" x="3" y="3" rx="2" ry="2" /><circle cx="9" cy="9" r="2" /><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" /></Svg>
 );

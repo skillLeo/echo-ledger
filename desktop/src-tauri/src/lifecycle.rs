@@ -237,6 +237,11 @@ pub fn show(app: &AppHandle, label: &'static str, reason: &'static str) {
     }
 }
 
+/// Whether something still asks for `label` to be on screen (the pill: its recording).
+pub fn in_use(app: &AppHandle, label: &str) -> bool {
+    slots(app).in_use(label)
+}
+
 /// The main window's phase now, or none while the lifecycle's lock is held (by this thread too): never waits for it.
 pub fn main_phase_now(app: &AppHandle) -> Option<Phase> {
     let slots = app.state::<WindowLifecycle>().inner().slots.try_lock().ok()?;
