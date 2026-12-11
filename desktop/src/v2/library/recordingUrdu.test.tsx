@@ -190,7 +190,7 @@ describe("the recording page in Urdu", () => {
     expect(screen.getByText("تیار ہونے پر آپ کو اطلاع ملے گی۔")).toHaveAttribute("role", "status");
   });
 
-  it("failed: why, in the app's words, and Try again with its message", async () => {
+  it("failed: why, in the app's words, and Try again with no floating message (RTX-01)", async () => {
     respond("session_retranscribe", null);
     await open(call({ status: "failed" }, { final_status: "failed", final_error_code: "provider_timeout" }),
       makeTranscript({ id: "tr-bilal", status: "failed", error_code: "provider_timeout", segments: [] }));
@@ -200,7 +200,8 @@ describe("the recording page in Urdu", () => {
     fireEvent.click(screen.getByRole("button", { name: "دوبارہ کوشش کریں" }));
     await act(flushAsync);
     expect(callsOf("session_retranscribe")).toEqual([{ id: "bilal", language: "ur" }]);
-    expect(toast()).toHaveTextContent(`${iso("اردو")} میں دوبارہ ٹرانسکرائب ہو رہی ہے۔ نیا ٹرانسکرپٹ تیار ہونے تک موجودہ ٹرانسکرپٹ رہتا ہے۔`);
+    // The page shows how it goes (the Library read again), not a floating message.
+    expect(toast()?.textContent ?? "").toBe("");
   });
 
   it("the key's lines: no key yet (Add my Groq key), the key refused (Check my Groq key)", async () => {
@@ -389,7 +390,7 @@ describe("the organise dialogs in Urdu, with their messages", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "بہتر بنائیں" }));
     expect(within(dialog).getByRole("alert").textContent).toMatch(/^“صرف انگریزی” پر اس ریکارڈنگ کی اردو/);
     expect(onImprove).not.toHaveBeenCalled();
-    fireEvent.click(within(dialog).getByRole("button", { name: "پھر بھی دوبارہ ٹرانسکرائب کریں" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "پھر بھی بہتر بنائیں" }));
     expect(onImprove).toHaveBeenCalledWith("en", null);
   });
 
