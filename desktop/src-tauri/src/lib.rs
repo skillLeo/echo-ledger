@@ -924,6 +924,7 @@ pub fn run() {
             commands::set_pill_hidden,
             commands::pill_check,
             commands::pill_drag,
+            commands::pill_hide_from_shares,
             commands::pill_moved,
             commands::recording_state,
             commands::pending_list,

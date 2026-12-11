@@ -277,6 +277,10 @@ pub struct Settings {
     /// This install's id (v1.6, P3, `identity`): made once, sent with every sign-in; never exported.
     pub install_id: Option<String>,
     pub shortcuts: HashMap<Action, String>,
+    /// The default keys moved so far (`shortcuts::MOVED_KEYS`): each moves once, so keys the person sets back stay. A file
+    /// written before it says none (0), so its keys are moved; a new install starts with the new keys (the latest).
+    #[serde(default)]
+    pub shortcuts_version: u32,
     /// Show live captions automatically when a recording starts.
     pub captions_on_record: bool,
     /// Detect WhatsApp / Zoom / Meet mic use and record automatically.
@@ -404,6 +408,7 @@ impl Default for Settings {
             sign_in_id: None,
             install_id: None,
             shortcuts: default_map(),
+            shortcuts_version: crate::shortcuts::SHORTCUTS_VERSION,
             captions_on_record: true,
             auto_mode: true, // recording calls is the core feature; the recording indicator and tray state stay visible
             auto_record_apps: HashMap::new(),
@@ -571,6 +576,11 @@ impl Settings {
             if let Some(accelerator) = action.default_accelerator() {
                 settings.shortcuts.entry(action).or_insert_with(|| accelerator.to_string());
             }
+        }
+        // Default keys that moved (Stop and save: ⌃⌥⌘R on a Mac): an old default follows, once; a chosen key stays.
+        if settings.shortcuts_version < crate::shortcuts::SHORTCUTS_VERSION {
+            crate::shortcuts::move_defaults(&mut settings.shortcuts, settings.shortcuts_version);
+            settings.shortcuts_version = crate::shortcuts::SHORTCUTS_VERSION;
         }
         settings
     }

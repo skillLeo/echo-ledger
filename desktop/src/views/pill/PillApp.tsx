@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
-import { announceReady, api, errorMessage, listenTo, type CallChoice, type FarSidePayload, type MarkPayload, type PillAnchor, type RecordingState, type ScreenHoldReason, type ScreensPill, type Settings } from "../../lib/ipc";
+import { announceReady, api, errorMessage, listenTo, type CallChoice, type FarSidePayload, type MarkPayload, type MainShareHide, type PillAnchor, type RecordingState, type ScreenHoldReason, type ScreensPill, type Settings } from "../../lib/ipc";
 import { prettyShortcut } from "../../lib/format";
 import { pillLabel, type PillModel } from "../../v2/controls/RecordingPill";
 import { CALL_WORDS, PILL_MENU } from "../../lib/callChoice";
@@ -51,6 +51,17 @@ export const STOPPED_MS = 5000;
 export const NOTICE_MS = 2000;
 
 /** "Recording stopped · saved 0:12": a recording that stopped by itself, and how much of it was kept. */
+/** Which of the share menu's times is in force (pure): the one the main window's hide was chosen with, "other" for a
+ * time only Settings offers; null while it is not hidden. */
+export function shareHideOf(hide: MainShareHide | null | undefined): PillModel["shareHide"] {
+  if (!hide) return null;
+  const until = hide.until;
+  if (until.kind === "until_off" || until.kind === "until_quit") return until.kind;
+  if (until.kind !== "at") return "other";
+  const minutes = Math.round((until.at_ms - hide.sinceMs) / 60_000);
+  return minutes === 15 ? "minutes15" : minutes === 60 ? "hour1" : "other";
+}
+
 export function stoppedLine(elapsedMs: number): string {
   return `Recording stopped · saved ${formatTimer(elapsedMs)}`;
 }
@@ -70,7 +81,7 @@ export function screensChipText(screens: ScreensPill): string {
   return `Screens ${SCREEN_HOLD_TEXT[screens.reason ?? "starting"]} · ${kept}. Click to pause screens`;
 }
 
-type Action = "pause" | "stop" | "cancel" | "choice" | "captions" | "hide" | "mark" | "language" | "screens";
+type Action = "pause" | "stop" | "cancel" | "choice" | "captions" | "hide" | "mark" | "language" | "screens" | "shares";
 
 /**
  * Loom-style recording controls in the 352 x 148 `pill` window: REC + timer, source, Me/Client levels, Pause/Resume,
@@ -120,16 +131,27 @@ export default function PillApp() {
   const [missingDismissed, setMissingDismissed] = useState(false);
   /** The keys of Stop and save, Capture screen now and Captions, as this computer writes them, for the tooltips. */
   const [keys, setKeys] = useState<PillModel["shortcuts"]>({});
+  /** How long the main window is hidden from screen shares (the share menu ticks it); null while it is not. */
+  const [shareHide, setShareHide] = useState<PillModel["shareHide"]>(null);
   useEffect(() => {
-    const platform = document.documentElement.dataset.platform ?? "windows";
-    const learn = (settings: Pick<Settings, "shortcuts"> | null | undefined) => {
+    let alive = true;
+    // The platform from the core itself: the page's own mark may come after this window opened.
+    const platform = api.windowAppearance().then((a) => a.platform).catch(() => document.documentElement.dataset.platform ?? "windows");
+    const learn = (settings: Pick<Settings, "shortcuts" | "mainShareHide"> | null | undefined) => {
       const bound = settings?.shortcuts ?? {};
-      const label = (key?: string) => (key ? prettyShortcut(key, platform, "en") : undefined);
-      setKeys({ stop: label(bound.toggle_saving), capture: label(bound.capture_screen), captions: label(bound.toggle_captions) });
+      setShareHide(shareHideOf(settings?.mainShareHide));
+      void platform.then((on) => {
+        if (!alive) return;
+        const label = (key?: string) => (key ? prettyShortcut(key, on, "en") : undefined);
+        setKeys({ stop: label(bound.toggle_saving), capture: label(bound.capture_screen), captions: label(bound.toggle_captions) });
+      });
     };
     api.settings().then(learn).catch(() => undefined);
     const un = listenTo("settings:changed", learn);
-    return () => void un.then((f) => f()).catch(() => undefined);
+    return () => {
+      alive = false;
+      void un.then((f) => f()).catch(() => undefined);
+    };
   }, []);
   const busy = useRef<Action | null>(null);
   /** Set while Stop, Cancel or Hide runs, so a late once-a-second event cannot bring the pill back. */
@@ -333,7 +355,8 @@ export default function PillApp() {
   // the screen back when they close. Said only when it changes (the first state is the closed one).
   // A warning (the other side not being recorded) stays under the pill with the menu or the banner open: the window
   // grows for whichever shows, or both, so neither is clipped.
-  const expanded = shown && (menu || menuV2 || banner);
+  // The start banner's one line fits the closed window (with a warning, its row is made too, below).
+  const expanded = shown && (menu || menuV2 || (banner && !!missing));
   // Closed, only "not recorded" needs more room (its sentence on a line and its two buttons under it: 124 px); a one-row
   // line that can be dismissed fits the closed pill's 84 px. With the menu or banner open, any warning keeps its row
   // above them, so the window makes room for it too.
@@ -549,12 +572,13 @@ export default function PillApp() {
             model={{
               elapsed, name: pillLabel(live), shortcuts: keys, saving, paused, captions: live.captions, language: languageChip(live.language, "en"), error, notice,
               screens: live.screens ? { on: live.screens.on, count: live.screens.count } : null,
-              call: live.mode === "call", choice: live.callChoice ?? null, banner,
+              call: live.mode === "call", choice: live.callChoice ?? null, defaultChoice: live.defaultChoice ?? null, banner, shareHide,
               warning: missing ? { text: missing, sentence: notRecorded?.sentence ?? live.missing?.[0]?.sentence ?? missing, notRecorded: !!notRecorded } : null,
             }}
             actions={{
               onCaptions: toggleCaptions, onPause: togglePause, onStop: stop, onScreens: toggleScreens,
               onCapture: () => void run("screens", captureNowV2), onLanguage: cycleLanguage, onChoice: choose,
+              onHideFromShares: (choice) => void run("shares", () => api.pillHideFromShares(choice)),
               onOpenSettings: () => void api.openPrivacySettings("system_audio").catch(() => undefined),
               onRetrySystem: () => void api.captureRetrySystem().catch(() => undefined),
               onDismissWarning: () => setMissingDismissed(true),

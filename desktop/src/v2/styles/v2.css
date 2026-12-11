@@ -997,6 +997,17 @@ button.el-step__head { cursor: pointer; }
 .el-pill-menu__more { margin-inline-start: auto; color: var(--el-role-text-secondary); }
 .el-pill-menu__sub { display: flex; flex-direction: column; gap: var(--el-space-2); }
 .el-pill-menu__back { color: var(--el-role-text-secondary); }
+/* Hide from screen shares' heading: the way back to More's list, in the secondary colour. */
+.el-pill-menu__heading { color: var(--el-role-text-secondary); }
+/* The call's choice: ◉ / ○, which one will happen, never by colour alone. */
+.el-pill-menu__radio {
+  display: inline-grid; place-items: center; box-sizing: border-box;
+  inline-size: var(--el-space-12); block-size: var(--el-space-12);
+  border: var(--el-border-strong) solid currentColor; border-radius: var(--el-radius-full);
+}
+.el-pill-menu__radio--on::after { content: ""; inline-size: 50%; block-size: 50%; border-radius: var(--el-radius-full); background: currentColor; }
+/* The pill's own tooltip (its window never takes focus, so a title may never show): the app's tooltip look. */
+.el-pill-tip { position: fixed; }
 :root[dir="rtl"] .el-pill-menu__back, :root[dir="rtl"] .el-pill-menu__more { transform: scaleX(-1); }
 /* A waiting recording put back after a Delete that was still waiting when EchoLedger closed: its own line. */
 .el-queue-restored { display: block; color: var(--el-role-warning-default); }

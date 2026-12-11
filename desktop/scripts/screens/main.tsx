@@ -555,6 +555,7 @@ const commands: Record<string, (args: Args) => unknown> = {
     // "At the start of the call": the banner beside the pill. No choice is made yet: nothing on the menu is ticked.
     startBanner: screen === "controls-banner",
     callChoice: null,
+    defaultChoice: "transcribe",
   }),
   // The after-call window (the call choice), one thing at a time: the card (with its first-time line on
   // "controls-card"), a confirmation, the grouped card, or "Always do this?". Each stays for the picture.

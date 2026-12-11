@@ -50,11 +50,11 @@ describe("a kept screen on the pill (screens:captured)", () => {
 });
 
 describe("the recording pill", () => {
-  it("reads '● 02:14 · Omar' and opens its controls on a press, the call's choice under More", () => {
+  it("reads '● 02:14 Omar' and opens its controls on a press, the call's choice under More", () => {
     render(<RecordingPill model={MODEL} actions={actions()} />);
     const summary = screen.getByRole("button", { name: "Recording 02:14, Omar. Show the controls" });
     expect(summary).toHaveAttribute("aria-expanded", "false");
-    expect(summary).toHaveTextContent("02:14·Omar");
+    expect(summary).toHaveTextContent("02:14Omar");
     expect(screen.queryByRole("button", { name: "Turn captions on" })).toBeNull();
     expect(screen.queryByRole("menu")).toBeNull();
     fireEvent.click(summary);

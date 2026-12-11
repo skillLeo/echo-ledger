@@ -38,10 +38,10 @@ pub const ASSIST: &str = crate::privacy::ASSIST;
 
 const DICTATION_SIZE: (f64, f64) = (420.0, 110.0);
 /// The pill window: the pill, and under it the bookmark tray or a warning. It never takes more of the screen than
-/// that; only while the call choice's menu or the start banner shows does it grow to [`PILL_OPEN_SIZE`].
+/// that (the start banner's one line too); only while its menu shows does it grow to [`PILL_OPEN_SIZE`].
 pub const PILL_SIZE: (f64, f64) = (352.0, 84.0);
 /// The pill window while its menu (More: the call's choice, Show captions, Capture screen now, Capture slides
-/// automatically, Hide from screen shares ›, Stop and delete) or the start banner shows. (Room for a pill a little
+/// automatically, Hide from screen shares ›, Stop and delete) shows. (Room for a pill a little
 /// taller with a right-to-left name in Urdu metrics too.)
 pub const PILL_OPEN_SIZE: (f64, f64) = (352.0, 300.0);
 /// The warning under the pill (the other side not being recorded, 2.0.6): its sentence on a line of its own and its two
@@ -176,10 +176,6 @@ pub fn pill_anchor_now<R: Runtime>(app: &AppHandle<R>) -> Option<geometry::PillA
     Some(anchor)
 }
 
-/// A recording starts with the start banner: the pill window is built at its open size, never clipped.
-pub fn preset_pill_open(open: bool) {
-    PILL_OPEN.store(open, std::sync::atomic::Ordering::SeqCst);
-}
 /// The pill and the after-call card grow with the system's text size (D-141), up to twice their size.
 pub const TEXT_SCALE_MAX: f64 = 2.0;
 
@@ -830,8 +826,7 @@ fn make_click_through(app: &AppHandle, label: &str) {
 
 /// The recording pill on or off.
 pub fn set_pill_visible(app: &AppHandle, visible: bool) {
-    // A recording's pill ends closed; the next starts at its old size unless it opens with the start banner
-    // (`preset_pill_open`, set just before).
+    // A recording's pill ends closed, and the next starts closed (its one-line start banner fits the closed window).
     if !visible {
         PILL_OPEN.store(false, std::sync::atomic::Ordering::SeqCst);
         PILL_WARNING.store(false, std::sync::atomic::Ordering::SeqCst);

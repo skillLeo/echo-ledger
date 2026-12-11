@@ -299,8 +299,6 @@ pub async fn start_call_recording_with(app: &AppHandle, source_app: &str, auto: 
     let policy = crate::call_rules::Policy::of(&state);
     let banner = crate::after_call::start_banner(policy.after_each_call(&settings, Some(source_app)), policy.ask_when(&settings), auto, RecordingMode::Call);
     *state.start_banner.lock().unwrap_or_else(|p| p.into_inner()) = banner.then(|| (info.client_ref.clone(), Instant::now()));
-    // The pill opens with the banner under it: its window is built with the room for it.
-    crate::overlay::preset_pill_open(banner);
     state.recording_switch.store(false, Ordering::SeqCst);
     on_recording_started(app, &info);
     match note {
@@ -661,7 +659,7 @@ pub async fn stop_recording_for_quit(app: &AppHandle) -> AppResult<()> {
 }
 
 /// "Stop and delete" on the pill's menu, and "Don't record" on the start banner: the recording ends and goes as the
-/// card's Delete does, "Deleted · Undo" for 5 s and its files only once that time is over; Undo brings its card back.
+/// card's Delete does, "Deleted · Undo" for 8 s and its files only once that time is over; Undo brings its card back.
 pub async fn stop_and_delete(app: &AppHandle) -> AppResult<()> {
     let state = app.state::<crate::AppState>();
     if !state.capture.is_recording() {
@@ -689,6 +687,18 @@ pub async fn call_choice_now(app: &AppHandle, choice: CallChoice) -> AppResult<(
     *state.start_banner.lock().unwrap_or_else(|p| p.into_inner()) = None;
     emit_recording_state(app);
     Ok(())
+}
+
+/// Which of the pill's two choices happens to the running recording `info` when none is made: the account's rules while
+/// they apply, else this computer's "After a call" (`after_call::by_default`).
+pub fn default_choice(state: &crate::AppState, info: &crate::audio::RecordingInfo) -> Option<CallChoice> {
+    let auto = state.auto_started.load(Ordering::SeqCst);
+    let caller = crate::pending::running_caller_name(state.recording_caller.lock().unwrap_or_else(|p| p.into_inner()).as_ref(), &info.client_ref);
+    let after = match crate::call_rules::Policy::of(state).after(&state.settings(), caller.as_deref(), &info.source_app, rules_apply(state, &info.client_ref, auto)) {
+        crate::call_rules::CallAfter::Choose(after) => Some(after),
+        crate::call_rules::CallAfter::DontRecord => None,
+    };
+    crate::after_call::by_default(info.mode, after)
 }
 
 /// The choice made on the pill for the running recording `client_ref`.
@@ -1163,7 +1173,7 @@ fn show_or_group(app: &AppHandle, done: CallDone) {
     }
 }
 
-/// Transcribe on "Saved as audio": it is transcribed instead, with "Transcribing… · Undo" for 5 s.
+/// Transcribe on "Saved as audio": it is transcribed instead, with "Transcribing… · Undo" for 8 s.
 pub fn done_transcribe(app: &AppHandle, id: &str) -> AppResult<()> {
     let state = app.state::<crate::AppState>();
     let now = Utc::now();
@@ -1597,7 +1607,7 @@ pub fn keep_due(app: &AppHandle) {
     }
 }
 
-/// The card on screen whose 8 s are over with no choice: "Saved as audio · Transcribe · Undo" for 5 s, saved as audio
+/// The card on screen whose 8 s are over with no choice: "Saved as audio · Transcribe · Undo" for 8 s, saved as audio
 /// only once that is over. (A card whose time ran out while the app was closed is saved at the next start, quietly.)
 fn time_out_card(app: &AppHandle, now: chrono::DateTime<Utc>) {
     let state = app.state::<crate::AppState>();
@@ -3269,6 +3279,23 @@ mod pill_tests {
             assert!(keep.contains(step), "{step}");
         }
         assert!(body(code(), "async fn end_after_problem(").contains("keep_unfinished(app, &info.client_ref)"), "the writer that stopped by itself");
+    }
+
+    #[test]
+    fn the_one_line_start_banner_keeps_the_pill_window_at_its_closed_size() {
+        assert!(!body(code(), "pub async fn start_call_recording_with(").contains("preset_pill_open"), "no 300 px window for one line");
+        assert!(!include_str!("overlay/mod.rs").contains("pub fn preset_pill_open("));
+    }
+
+    #[test]
+    fn the_pill_always_marks_which_of_the_two_happens_when_nothing_is_chosen() {
+        let commands = include_str!("commands.rs");
+        let now = &commands[commands.find("pub fn recording_state_now(").unwrap()..];
+        let now = &now[..now.find("\n}\n").unwrap()];
+        assert!(now.contains("default_choice: info.as_ref().and_then(|i| crate::actions::default_choice(&state, i))"));
+        let pick = body(code(), "pub fn default_choice(");
+        assert!(pick.contains("crate::call_rules::Policy::of(state).after("), "the account's rules, else this computer's setting");
+        assert!(pick.contains("crate::after_call::by_default("));
     }
 
     #[test]

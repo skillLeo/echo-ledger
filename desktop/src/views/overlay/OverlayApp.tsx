@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useReducer, useRef, useState, type CSSProperties } from "react";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
-import { announceReady, api, listenTo, subscribeCaptions, type CaptionEvent, type CaptionSize, type CaptionStyle } from "../../lib/ipc";
+import { announceReady, api, errorMessage, listenTo, subscribeCaptions, type CaptionEvent, type CaptionSize, type CaptionStyle, type TranscriptionLanguage } from "../../lib/ipc";
+import { LANGUAGE_OPTIONS, languageLabel, menuLabel, normalizeLanguage } from "../../lib/languages";
 import { useHitRegions } from "../../lib/hitRegions";
 import { useConcealed } from "../../lib/privacy";
 import { WindowShareBadge } from "../../components/ShareVisibility";
@@ -114,6 +115,11 @@ export default function OverlayApp() {
   const [scrollBucket, setScrollBucket] = useState(0);
   /** What the running recording misses because the system does not allow it (one short line). */
   const [missing, setMissing] = useState<string | null>(null);
+  /** The running recording's language (null: automatic), while one runs; undefined while nothing records. */
+  const [language, setLanguage] = useState<TranscriptionLanguage | null | undefined>(undefined);
+  /** "Captions language ›" opened: its choices in place of the lines. */
+  const [choosing, setChoosing] = useState(false);
+  const [languageError, setLanguageError] = useState<string | null>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const followingRef = useRef(true);
 
@@ -158,7 +164,11 @@ export default function OverlayApp() {
 
   // Captions of one side alone would look like the other side said nothing: the line says why.
   useEffect(() => {
-    const un = listenTo("recording:state", (state) => setMissing(state.active ? missingShort(state.missing, state.mode) : null));
+    const un = listenTo("recording:state", (state) => {
+      setMissing(state.active ? missingShort(state.missing, state.mode) : null);
+      setLanguage(state.active ? normalizeLanguage(state.language) : undefined);
+      if (!state.active) setChoosing(false);
+    });
     return () => {
       un.then((f) => f()).catch(() => undefined);
     };
@@ -225,7 +235,16 @@ export default function OverlayApp() {
   };
 
   const concealed = useConcealed();
-  useHitRegions([visible, idle, state.lines.length, lines, scrollBucket, following, concealed]);
+  useHitRegions([visible, idle, state.lines.length, lines, scrollBucket, following, concealed, choosing, language === undefined]);
+
+  /** The recording's language, chosen here: its captions and its transcript follow it. */
+  const chooseLanguage = (value: TranscriptionLanguage | null) => {
+    setChoosing(false);
+    api.setRecordingLanguage(value).then(() => {
+      setLanguageError(null);
+      setLanguage(value);
+    }).catch((e) => setLanguageError(errorMessage(e)));
+  };
 
   const startDrag = async () => {
     await getCurrentWebviewWindow().startDragging().catch(() => undefined);
@@ -244,6 +263,12 @@ export default function OverlayApp() {
           {/* Next to "Live", at full strength: whether people watching a screen share see these captions, as the system
               reads it back, with the captions' own switch. */}
           <WindowShareBadge />
+          {language !== undefined && (
+            <button type="button" className="overlay-lang" data-hit={(!idle && !concealed) || undefined} aria-label={`Captions language: ${languageLabel(language, "en")}`}
+              aria-haspopup="menu" aria-expanded={choosing} onClick={() => setChoosing((open) => !open)}>
+              Captions language: {languageLabel(language, "en")}<span aria-hidden="true"> ›</span>
+            </button>
+          )}
           <div className="overlay-tools" data-hit={(!idle && !concealed) || undefined}>
             <button className="icon-btn grip" title="Drag" onMouseDown={startDrag}><GripIcon size={14} /></button>
             <button className="icon-btn" title="Copy last 2 minutes" onClick={() => api.copyLastMinutes(2).catch(() => undefined)}><CopyIcon size={13} /></button>
@@ -258,6 +283,16 @@ export default function OverlayApp() {
           onScroll={onScroll}
           style={{ maxHeight: `calc(${lines} * var(--caption-line-height))` }}
         >
+          {choosing && language !== undefined && (
+            <div className="overlay-languages" role="menu" aria-label="Captions language">
+              {LANGUAGE_OPTIONS.map((o) => (
+                <button key={o.value ?? "auto"} type="button" role="menuitemradio" aria-checked={o.value === language} className="overlay-language" onClick={() => chooseLanguage(o.value)}>
+                  {menuLabel(o, "en")}
+                </button>
+              ))}
+            </div>
+          )}
+          {languageError && <div className="caption-line small caption-message">{languageError}</div>}
           {missing && <div className="caption-line small caption-message" data-testid="caption-missing">{missing}</div>}
           {state.message && <div className="caption-line small caption-message">{state.message}</div>}
           {state.lines.length === 0 && partials.length === 0 && !state.message && <div className="caption-line partial">Listening…</div>}

@@ -70,7 +70,7 @@ impl Action {
     pub fn default_accelerator(self) -> Option<&'static str> {
         match self {
             Action::ToggleCaptions => Some("CommandOrControl+Shift+Space"),
-            Action::ToggleSaving => Some("CommandOrControl+Alt+Shift+R"),
+            Action::ToggleSaving => Some(STOP_KEYS),
             Action::CopyLast2Min => Some("CommandOrControl+Alt+Shift+C"),
             Action::Dictation => Some("CommandOrControl+Shift+D"),
             Action::VoiceNote => None,
@@ -81,6 +81,30 @@ impl Action {
             Action::TranslateLock => Some("CommandOrControl+Shift+T"),
             Action::TranslateHide => Some("CommandOrControl+Shift+H"),
         }
+    }
+}
+
+/// Stop and save from anywhere: ⌃⌥⌘R on a Mac, Ctrl + Alt + Shift + R elsewhere (as before there).
+pub const STOP_KEYS: &str = if cfg!(target_os = "macos") { "Control+Alt+Super+R" } else { "CommandOrControl+Alt+Shift+R" };
+
+/// The shortcuts' version this build writes (`Settings::shortcuts_version`): the default keys that moved up to it have
+/// been moved, once.
+pub const SHORTCUTS_VERSION: u32 = 1;
+
+/// Default keys that moved: from which version, the action, its default before and now.
+pub const MOVED_KEYS: [(u32, Action, &str, &str); 1] = [(1, Action::ToggleSaving, "CommandOrControl+Alt+Shift+R", STOP_KEYS)];
+
+/// Moves the default keys that moved after version `from` (pure): an action still on its old default takes the new
+/// one; a key the person chose stays, and so does one whose new keys another action already has (both would fire).
+pub fn move_defaults(keys: &mut HashMap<Action, String>, from: u32) {
+    for (version, action, before, now) in MOVED_KEYS {
+        if version <= from || before == now || keys.get(&action).map(String::as_str) != Some(before) {
+            continue;
+        }
+        if keys.iter().any(|(other, k)| *other != action && k == now) {
+            continue;
+        }
+        keys.insert(action, now.to_string());
     }
 }
 

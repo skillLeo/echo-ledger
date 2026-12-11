@@ -29,6 +29,7 @@ fn customised() -> Settings {
         sign_in_id: Some("6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b".into()),
         install_id: Some("3f1c5e0b7a9d2c4e6f8a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e".into()),
         shortcuts,
+        shortcuts_version: crate::shortcuts::SHORTCUTS_VERSION,
         captions_on_record: false,
         auto_mode: false,
         hide_from_sharing: ShareHiding::Floating,
@@ -226,6 +227,7 @@ fn keys_are_camel_case_and_shortcut_names_snake_case() {
             "shareNotice",
             "shareOneWindow",
             "shortcuts",
+            "shortcutsVersion",
             "signInId",
             "siteRules",
             "skipCallsShorterThanS",
@@ -233,7 +235,7 @@ fn keys_are_camel_case_and_shortcut_names_snake_case() {
             "trayTipShown"
         ]
     );
-    assert_eq!(keys.len(), 62, "section 4.7 of the IPC contract, with the call choice's four keys, the sign-in id, FIX-11's three (the menu bar icon, its timer, the Dock's number), FIX-12's three (closing, its tip, the tray tip) and the pill's place per display");
+    assert_eq!(keys.len(), 63, "section 4.7 of the IPC contract, with the call choice's four keys, the sign-in id, FIX-11's three (the menu bar icon, its timer, the Dock's number), FIX-12's three (closing, its tip, the tray tip), the pill's place per display and the shortcuts' version");
     assert_eq!(v["mainShareHide"], json!({"until": {"kind": "at", "at_ms": 1_795_000_000_000_i64}, "sinceMs": 1_794_999_100_000_i64}));
     assert_eq!(v["dictationMode"], "push_to_talk");
     assert_eq!(v["dictationReplacements"][0]["to"], "as soon as possible");
@@ -913,4 +915,28 @@ fn the_pill_s_place_on_each_display_survives_a_save_and_load() {
     s.save(&path).unwrap();
     assert_eq!(Settings::load(&path).pill_displays, spots);
     assert!(Settings::default().pill_displays.is_empty(), "none until the pill is moved");
+}
+
+#[test]
+fn stop_and_save_moves_to_its_new_keys_once_and_a_key_the_person_chose_stays() {
+    // The plan's keys for Stop and save from anywhere: ⌃⌥⌘R on a Mac; Ctrl + Alt + Shift + R elsewhere, as before.
+    let new = if cfg!(target_os = "macos") { "Control+Alt+Super+R" } else { "CommandOrControl+Alt+Shift+R" };
+    assert_eq!(Action::ToggleSaving.default_accelerator(), Some(new));
+    // The old default follows, once: the settings remember the move was made.
+    let moved = Settings::from_value(json!({ "shortcuts": { "toggle_saving": "CommandOrControl+Alt+Shift+R" } }));
+    assert_eq!(moved.shortcuts[&Action::ToggleSaving], new);
+    let saved = serde_json::to_value(&moved).unwrap();
+    let version = saved["shortcutsVersion"].clone();
+    assert!(version.as_u64().is_some_and(|v| v >= 1), "{saved}");
+    // A key the person chose stays.
+    let chosen = Settings::from_value(json!({ "shortcuts": { "toggle_saving": "Control+Alt+Q" } }));
+    assert_eq!(chosen.shortcuts[&Action::ToggleSaving], "Control+Alt+Q");
+    // After the move, the old keys are the person's own choice: never moved again.
+    let back = Settings::from_value(json!({ "shortcutsVersion": version, "shortcuts": { "toggle_saving": "CommandOrControl+Alt+Shift+R" } }));
+    assert_eq!(back.shortcuts[&Action::ToggleSaving], "CommandOrControl+Alt+Shift+R");
+    // Never onto keys another action already has (both would fire): left as it was.
+    if cfg!(target_os = "macos") {
+        let clash = Settings::from_value(json!({ "shortcuts": { "toggle_saving": "CommandOrControl+Alt+Shift+R", "mark": "Control+Alt+Super+R" } }));
+        assert_eq!(clash.shortcuts[&Action::ToggleSaving], "CommandOrControl+Alt+Shift+R");
+    }
 }

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { callsOf, resetTauriMock, respondAll } from "../../test/tauri";
 import { RecordingPill, pillLabel, type PillActions, type PillModel } from "./RecordingPill";
 
@@ -33,7 +33,7 @@ describe("one layout for every recording", () => {
   it("collapsed: the dot, the time in the app's font with even figures, and the name", () => {
     render(<RecordingPill model={CALL} actions={actions()} />);
     const summary = screen.getByRole("button", { name: /Show the controls$/ });
-    expect(summary).toHaveTextContent("1:40·Muneeb · WhatsApp");
+    expect(summary).toHaveTextContent("1:40Muneeb · WhatsApp");
     const time = summary.querySelector(".el-pill__time")!;
     expect(time).toHaveTextContent("1:40");
     expect(time.classList.contains("el-num"), "not the monospace number style").toBe(false);
@@ -44,14 +44,85 @@ describe("one layout for every recording", () => {
     render(<RecordingPill model={CALL} actions={actions()} />);
     open();
     expect(buttonNames()).toEqual(["Pause recording", "Stop and save", "Turn captions on", "Capture screen now", "More"]);
-    expect(screen.getByRole("button", { name: "Stop and save" })).toHaveAttribute("title", "Stop and save (⌘⌥⇧R)");
-    expect(screen.getByRole("button", { name: "Capture screen now" })).toHaveAttribute("title", "Capture screen now (⌘⌥S)");
-    expect(screen.getByRole("button", { name: "Turn captions on" })).toHaveAttribute("title", "Turn captions on (⌘⇧Space)");
-    expect(screen.getByRole("button", { name: "Pause recording" })).toHaveAttribute("title", "Pause recording");
-    expect(screen.getByRole("button", { name: "More" })).toHaveAttribute("title", "More");
+    expect(screen.getByRole("button", { name: "Stop and save" })).toHaveAttribute("data-tip", "Stop and save (⌘⌥⇧R)");
+    expect(screen.getByRole("button", { name: "Capture screen now" })).toHaveAttribute("data-tip", "Capture screen now (⌘⌥S)");
+    expect(screen.getByRole("button", { name: "Turn captions on" })).toHaveAttribute("data-tip", "Turn captions on (⌘⇧Space)");
+    expect(screen.getByRole("button", { name: "Pause recording" })).toHaveAttribute("data-tip", "Pause recording");
+    expect(screen.getByRole("button", { name: "More" })).toHaveAttribute("data-tip", "More");
+    // Our own tooltip: a window that never takes focus may never show a title.
+    expect(document.querySelectorAll("#el-pill-controls [title]")).toHaveLength(0);
     expect(screen.queryByRole("button", { name: /^Language/ }), "no Auto chip").toBeNull();
     expect(screen.queryByRole("button", { name: /Screens on|Turn screens on/ }), "no screens switch").toBeNull();
     expect(document.querySelectorAll("#el-pill-controls button[disabled]"), "no greyed button").toHaveLength(0);
+  });
+
+  it("a control's name and key show in the pill's own tooltip while the pointer or the keyboard is on it", () => {
+    render(<RecordingPill model={CALL} actions={actions()} />);
+    open();
+    const stop = screen.getByRole("button", { name: "Stop and save" });
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      fireEvent.pointerEnter(stop);
+      expect(screen.queryByRole("tooltip"), "after the app's tooltip delay").toBeNull();
+      act(() => {
+        vi.advanceTimersByTime(500);
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(screen.getByRole("tooltip")).toHaveTextContent("Stop and save (⌘⌥⇧R)");
+    expect(stop).toHaveAttribute("aria-describedby", screen.getByRole("tooltip").id);
+    fireEvent.pointerLeave(stop);
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    fireEvent.focus(screen.getByRole("button", { name: "Capture screen now" }));
+    expect(screen.getByRole("tooltip")).toHaveTextContent("Capture screen now (⌘⌥S)");
+  });
+
+  it("a click shows no tooltip, and Stop's goes with its button when the pill says Saving…", () => {
+    const { rerender } = render(<RecordingPill model={CALL} actions={actions()} />);
+    open();
+    const stop = screen.getByRole("button", { name: "Stop and save" });
+    fireEvent.pointerDown(stop);
+    fireEvent.focus(stop);
+    fireEvent.click(stop);
+    expect(screen.queryByRole("tooltip"), "a press focuses the button too: no tooltip for it").toBeNull();
+    fireEvent.blur(stop);
+    fireEvent.focus(stop);
+    expect(screen.getByRole("tooltip"), "the keyboard's focus").toHaveTextContent("Stop and save");
+    rerender(<RecordingPill model={{ ...CALL, saving: true }} actions={actions()} />);
+    expect(screen.queryByRole("button", { name: "Stop and save" })).toBeNull();
+    expect(screen.queryByRole("tooltip"), "gone with its button").toBeNull();
+    rerender(<RecordingPill model={CALL} actions={actions()} />);
+    expect(screen.queryByRole("tooltip"), "never back on its own").toBeNull();
+  });
+
+  it("collapsed it reads the dot, the time and the name, with no dot between the time and the name", () => {
+    render(<RecordingPill model={CALL} actions={actions()} />);
+    const summary = document.querySelector(".el-pill__summary")!;
+    expect(summary.querySelector(".el-pill__sep")).toBeNull();
+    expect(summary).toHaveTextContent(/^1:40\s*Muneeb · WhatsApp$/);
+  });
+
+  it("while it saves, the pill's face says Saving… to a screen reader too", () => {
+    render(<RecordingPill model={{ ...CALL, saving: true }} actions={actions()} />);
+    expect(screen.getByRole("button", { name: /^Saving…/ })).toBeInTheDocument();
+  });
+
+  it("the call's choice: a radio dot marks the one that will happen, the person's own setting until they choose", () => {
+    const dots = (menu: HTMLElement) => ["Transcribe this call", "Save audio only"].map((name) => {
+      const item = within(menu).getByRole("menuitemradio", { name });
+      return [item.getAttribute("aria-checked"), !!item.querySelector(".el-pill-menu__radio--on"), !!item.querySelector(".el-pill-menu__radio")];
+    });
+    const { unmount } = render(<RecordingPill model={{ ...CALL, choice: null, defaultChoice: "audio" }} actions={actions()} />);
+    open();
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    expect(dots(screen.getByRole("menu")), "Save audio only, from the setting").toEqual([["false", false, true], ["true", true, true]]);
+    unmount();
+    render(<RecordingPill model={{ ...CALL, choice: "transcribe", defaultChoice: "audio" }} actions={actions()} />);
+    open();
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    expect(dots(screen.getByRole("menu")), "the person's choice").toEqual([["true", true, true], ["false", false, true]]);
   });
 
   it("a voice note opens to Pause, Stop and More only", () => {
@@ -95,16 +166,48 @@ describe("one layout for every recording", () => {
     expect(a.onScreens).toHaveBeenCalledTimes(1);
   });
 
-  it("Hide from screen shares opens its own choices, each doing what it says", () => {
-    respondAll({ privacy_hide_all: undefined, privacy_move_to_other_display: undefined, privacy_open_check: undefined });
+  it("Hide from screen shares offers the menus' times in place of its list, the one in force ticked, and the way back", () => {
+    respondAll({ privacy_open_check: undefined });
+    const a = { ...actions(), onHideFromShares: vi.fn() };
+    render(<RecordingPill model={CALL} actions={a} />);
+    open();
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Hide from screen shares" }));
+    const menu = screen.getByRole("menu", { name: "Hide from screen shares" });
+    expect(within(menu).queryAllByRole("menu"), "no menu inside a menu").toHaveLength(0);
+    expect(items(menu)).toEqual(["‹Hide from screen shares", "For 15 minutes", "For 1 hour", "Until I quit", "Until I turn it off", "Check what a share shows…"]);
+    const back = within(menu).getByRole("menuitem", { name: "Hide from screen shares: back to More" });
+    expect(back, "the sub-menu's heading, in the secondary colour").toHaveClass("el-pill-menu__heading");
+    expect(within(menu).getAllByRole("menuitemradio").map((i) => i.getAttribute("aria-checked"))).toEqual(["false", "false", "false", "false"]);
+    fireEvent.click(within(menu).getByRole("menuitemradio", { name: "For 1 hour" }));
+    expect(a.onHideFromShares.mock.calls).toEqual([[{ kind: "hour1" }]]);
+    expect(callsOf("privacy_hide_all"), "never the main window's own commands").toHaveLength(0);
+  });
+
+  it("More always opens on its own list, even when it opens again while it is still closing", () => {
     render(<RecordingPill model={CALL} actions={actions()} />);
     open();
     fireEvent.click(screen.getByRole("button", { name: "More" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Hide from screen shares" }));
-    const sub = screen.getByRole("menu", { name: "Hide from screen shares" });
-    expect(items(sub)).toEqual(["Hide EchoLedger windows", "Move to the other display", "Check what a share shows…"]);
-    fireEvent.click(within(sub).getByRole("menuitem", { name: "Hide EchoLedger windows" }));
-    expect(callsOf("privacy_hide_all")).toHaveLength(1);
+    expect(screen.getByRole("menu", { name: "Hide from screen shares" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    expect(screen.getByRole("menu", { name: "More" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Hide from screen shares" })).toBeInTheDocument();
+  });
+
+  it("while the main window is hidden from screen shares its time is ticked, with Stop hiding", () => {
+    const a = { ...actions(), onHideFromShares: vi.fn() };
+    render(<RecordingPill model={{ ...CALL, shareHide: "until_off" }} actions={a} />);
+    open();
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Hide from screen shares" }));
+    const menu = screen.getByRole("menu", { name: "Hide from screen shares" });
+    const on = within(menu).getByRole("menuitemradio", { name: "Until I turn it off" });
+    expect(on).toHaveAttribute("aria-checked", "true");
+    expect(on.querySelector(".el-pill-menu__mark svg"), "a ✓, not colour alone").not.toBeNull();
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "Stop hiding" }));
+    expect(a.onHideFromShares.mock.calls).toEqual([[null]]);
   });
 
   it("a voice note's More: Transcribe or Save audio only, and Stop and delete", () => {
