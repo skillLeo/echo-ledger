@@ -1098,7 +1098,7 @@ describe("one layout for every recording (the new look)", () => {
     respondAll({
       overlay_set_hit_regions: undefined, pill_expanded: undefined, window_ready: null,
       ui_flags: { ui_flags: { "ui_v2.recording_controls": true } },
-      get_settings: { shortcuts: { toggle_saving: "CommandOrControl+Alt+Shift+R", capture_screen: "CommandOrControl+Alt+S", toggle_captions: "CommandOrControl+Shift+Space" } },
+      get_settings: { shortcuts: { toggle_saving: "CommandOrControl+Alt+Shift+R", capture_screen: "CommandOrControl+Alt+Shift+M", toggle_captions: "CommandOrControl+Shift+Space" } },
     });
   });
   afterEach(() => {
@@ -1124,7 +1124,7 @@ describe("one layout for every recording (the new look)", () => {
     fireEvent.click(summary);
     await flushAsync();
     expect(screen.getByRole("button", { name: "Stop and save" })).toHaveAttribute("data-tip", "Stop and save (⌘⌥⇧R)");
-    expect(screen.getByRole("button", { name: "Capture screen now" })).toHaveAttribute("data-tip", "Capture screen now (⌘⌥S)");
+    expect(screen.getByRole("button", { name: "Capture screen now" })).toHaveAttribute("data-tip", "Capture screen now (⌘⌥⇧M)");
     expect(screen.getByRole("button", { name: "Turn captions on" })).toHaveAttribute("data-tip", "Turn captions on (⌘⇧Space)");
   });
 

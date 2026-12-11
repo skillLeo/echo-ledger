@@ -14,7 +14,6 @@
 use std::future::Future;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
-#[cfg(any(target_os = "macos", test))]
 use std::time::Duration;
 
 use tokio::sync::watch;
@@ -194,8 +193,7 @@ pub fn terminate_reply(recording: bool, saving: bool) -> TerminateReply {
 }
 
 /// How long a quit from outside waits for the recording to be kept before the Mac quits anyway (what was written by then
-/// comes back as a recovered recording at the next start).
-#[cfg(any(target_os = "macos", test))]
+/// comes back as a recovered recording at the next start). Every quit keeps a voice note a call took over within it.
 pub const SAVE_LIMIT: Duration = Duration::from_secs(20);
 
 /// The main queue's own timer answers this much later, should the async runtime be stuck.

@@ -1099,7 +1099,9 @@ mod tests {
         assert!(poll.contains("let escape = watching && pointer::escape_held();"), "no keyboard read while closed");
         assert!(poll.contains("escape_news(pill_escape, escape, watching)") && poll.contains("\"pill:escape\""));
         // The page says when its controls show; a pill ends closed.
-        assert!(include_str!("../commands.rs").contains("pub async fn pill_controls(open: bool)"));
+        // A plain command: it only stores a flag, nothing to wait for (an async one would run on another thread for
+        // nothing).
+        assert!(include_str!("../commands.rs").contains("#[tauri::command]\npub fn pill_controls(open: bool) {"));
         assert!(include_str!("../lib.rs").contains("commands::pill_controls,"));
         let pill = &code[code.find("pub fn set_pill_visible(").unwrap()..];
         assert!(pill[..pill.find("\n}\n").unwrap()].contains("PILL_CONTROLS.store(false"), "a pill ends closed");

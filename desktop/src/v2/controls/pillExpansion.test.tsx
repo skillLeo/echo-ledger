@@ -99,6 +99,7 @@ describe("the pill opens and closes calmly", () => {
     respond("pill_controls", undefined);
     render(<RecordingPill model={MODEL} actions={actions()} />);
     const said = () => callsOf("pill_controls").map((c) => c.open);
+    expect(said(), "its state on mount: closed, so the core never keeps an earlier page's open controls").toEqual([false]);
     expect(said().filter(Boolean), "closed: no keyboard read").toEqual([]);
     // Opened by a hover: no menu, yet Esc reaches it.
     await emitEvent("pill:pointer", true);

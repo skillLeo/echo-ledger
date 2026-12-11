@@ -293,10 +293,10 @@ export default function OverlayApp() {
           </div>
         </div>
         {/* The language choices take the captions' place (never inside them, where new lines would scroll them away);
-            the captions wait meanwhile. */}
+            the captions wait meanwhile. As tall as the lines at most, so they fit a 2-line window; past that they scroll. */}
         {picking && (
           <div className="overlay-languages" role="menu" aria-label="Captions language" data-hit={(!idle && !concealed) || undefined}
-            style={{ maxHeight: `calc(${Math.max(lines, 3)} * var(--caption-line-height))` }}>
+            style={{ maxHeight: `calc(${lines} * var(--caption-line-height))` }}>
             {LANGUAGE_OPTIONS.map((o) => (
               <button key={o.value ?? "auto"} type="button" role="menuitemradio" aria-checked={o.value === language} className="overlay-language" onClick={() => chooseLanguage(o.value)}>
                 {menuLabel(o, "en")}

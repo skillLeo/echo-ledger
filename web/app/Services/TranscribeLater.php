@@ -46,9 +46,18 @@ final class TranscribeLater
     /** The plan minutes a transcript of [$session] would use if it started now. */
     public function minutes(CaptureSession $session): int
     {
+        return $this->billedMinutes($session) ?? 0;
+    }
+
+    /**
+     * The same as the ledger will count it (length × the channels its engine bills), or null when it bills nothing: the
+     * person's own key (the Free plan) or an engine on the device. Since 2.1 Improve's "Uses about N min" (RTX-01).
+     */
+    public function billedMinutes(CaptureSession $session): ?int
+    {
         ['provider' => $provider, 'own_key' => $ownKey] = $this->coordinator->plan($session, $this->platformTranscription((int) $session->workspace_id, (int) $session->user_id));
         if ($ownKey || ! UsageLedger::isBillable($provider)) {
-            return 0;
+            return null;
         }
         $primary = $session->relationLoaded('recordings')
             ? $session->recordings->first(fn ($r) => $r->role === RecordingRole::Primary)

@@ -191,7 +191,8 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
     return () => window.clearTimeout(timer);
   }, [ex]);
   // Esc is read by the core while the controls show, however they opened (a hover, a click, the menu); never while closed.
-  const toldOpen = useRef(false);
+  // Said on mount too: a page opened again starts closed, whatever an earlier one last said.
+  const toldOpen = useRef<boolean | null>(null);
   useEffect(() => {
     if (open === toldOpen.current) return;
     toldOpen.current = open;
@@ -335,7 +336,7 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
             <span className="el-pill-menu__mark el-pill-menu__back" aria-hidden="true">‹</span>Hide from screen shares
           </button>
           {/* What it hides: the pill itself always shows in a share (it is the recording's own controls). */}
-          <span className="el-pill-menu__note" role="none">The main window. These controls always show.</span>
+          <span className="el-pill-menu__note" id="el-pill-share-note" role="none">The main window. These controls always show.</span>
           {HIDE_TIMES.map((time) => (
             <button key={time.kind} type="button" role="menuitemradio" aria-checked={hiding === time.kind} className="el-pill-menu__item" onClick={hideFor({ kind: time.kind })}>
               <span className="el-pill-menu__mark" aria-hidden="true">{hiding === time.kind ? <Icons.CheckIcon /> : null}</span>{time.label}
@@ -455,7 +456,8 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
         </div>
       )}
       {more && !model.saving ? (
-        <div className="el-pill-menu" id="el-pill-more" lang="en" role="menu" aria-label={shares ? "Hide from screen shares" : "More"} data-hit data-material data-testid="pill-menu">{menuBody}</div>
+        <div className="el-pill-menu" id="el-pill-more" lang="en" role="menu" aria-label={shares ? "Hide from screen shares" : "More"}
+          aria-describedby={shares ? "el-pill-share-note" : undefined} data-hit data-material data-testid="pill-menu">{menuBody}</div>
       ) : closingMenu ? (
         // On its way out: drawn for the collapse animation only, never clickable.
         <div className="el-pill-menu el-pill-menu--closing" lang="en" aria-hidden="true" inert>{menuBody}</div>

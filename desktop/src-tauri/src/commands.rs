@@ -3897,9 +3897,9 @@ pub async fn pill_expanded(app: AppHandle, expanded: bool, warning: Option<bool>
     crate::overlay::set_pill_expanded(&app, expanded, warning.unwrap_or(false))
 }
 
-/// The pill's controls show or hide, however they opened: Esc closes them while they show.
+/// The pill's controls show or hide, however they opened: Esc closes them while they show. Plain: it only stores a flag.
 #[tauri::command]
-pub async fn pill_controls(open: bool) {
+pub fn pill_controls(open: bool) {
     crate::overlay::set_pill_controls(open);
 }
 

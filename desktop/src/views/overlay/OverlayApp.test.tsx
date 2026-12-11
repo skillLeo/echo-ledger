@@ -288,6 +288,21 @@ describe("caption overlay layout", () => {
     expect(scroller.overflowWrap).toBe("anywhere");
   });
 
+  it("at 2 lines the language choices fit the window: as tall as the lines at most, then they shrink and scroll", async () => {
+    respond("get_settings", makeSettings({ captionLines: 2 }));
+    await renderOverlay();
+    await emitEvent("overlay:visibility", true);
+    await emitEvent("recording:state", { active: true, mode: "call", language: null });
+    await waitFor(() => expect(body().style.maxHeight).toBe("calc(2 * var(--caption-line-height))"));
+    fireEvent.click(screen.getByRole("button", { name: "Captions language: Auto" }));
+    const menu = screen.getByRole("menu", { name: "Captions language" });
+    expect(menu.style.maxHeight, "the lines' height, never 3 lines in a 2-line window").toBe("calc(2 * var(--caption-line-height))");
+    const css = getComputedStyle(menu);
+    expect([css.flexGrow, css.flexShrink, css.flexBasis]).toEqual(["0", "1", "auto"]);
+    expect(css.minHeight).toMatch(/^0(px)?$/);
+    expect(css.overflowY).toBe("auto");
+  });
+
   it("sizes one caption row from the caption font so N rows show N lines", async () => {
     const { container } = await renderOverlay();
     const rowHeight = getComputedStyle(root(container)).getPropertyValue("--caption-line-height");

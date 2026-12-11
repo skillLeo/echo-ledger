@@ -24,6 +24,33 @@ pub const VALUE: char = '=';
 /// Before the number of the context menu an item is in ("action:recording.pin~4"): its picks are that menu's only.
 pub const MENU: char = '~';
 
+/// Words for a menu the system draws (muda): its "&" written "&&". The system takes a lone "&" for a mnemonic marker
+/// (a Mac drops it, Windows underlines the next letter), so "Calls & Meetings" would show "Calls  Meetings"; "&&" draws
+/// one "&". The page writes its menus' words so itself (v2/actions/registry.ts nativeWords: Record's menu, right-click
+/// menus, the menu bar); the core's own menus (the menu bar icon's and the tray's, the Dock's) go through this.
+pub fn menu_words(words: &str) -> String {
+    words.replace('&', "&&")
+}
+
+/// What the system shows for a label it is given (muda's own reading, its macOS `strip_mnemonic`; Windows hides the
+/// marker the same way): "&&" one "&", a lone "&" nothing.
+#[cfg(test)]
+pub fn shown(label: &str) -> String {
+    let mut out = String::with_capacity(label.len());
+    let mut chars = label.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '&' if chars.peek() == Some(&'&') => {
+                chars.next();
+                out.push('&');
+            }
+            '&' => {}
+            c => out.push(c),
+        }
+    }
+    out
+}
+
 /// One line of the menu, as the page sends it.
 #[derive(Debug, Clone, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -641,6 +668,16 @@ mod tests {
         assert_eq!(sub[1].value.as_deref(), Some("c1"));
         let pick = Pick { value: sub[1].value.as_deref(), menu: Some(3), ..Pick::of(sub[1].action.as_deref().unwrap()) };
         assert_eq!(item_id(&pick).as_deref(), Some("action:recording.moveToProject=c1~3"));
+    }
+
+    #[test]
+    fn a_label_s_ampersand_is_drawn_as_written() {
+        // REC-04: the system's menus take a lone "&" for a mnemonic marker (a Mac drops it, Windows underlines the next
+        // letter): "Auto-record Calls & Meetings" showed "Auto-record Calls  Meetings". "&&" draws one "&".
+        assert_eq!(shown("Auto-record Calls & Meetings"), "Auto-record Calls  Meetings", "muda's own reading of a lone \"&\"");
+        for words in ["Auto-record calls & meetings", "Account & Plan…", "R&&D", "&", "&&&", "New Recording", ""] {
+            assert_eq!(shown(&menu_words(words)), words);
+        }
     }
 
     #[test]
