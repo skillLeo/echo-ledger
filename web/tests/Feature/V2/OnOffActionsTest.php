@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 use App\Filament\Resources\CaptureSessions\Pages\ListCaptureSessions;
 use App\Filament\Resources\CaptureSessions\Pages\ViewCaptureSession;
+use App\Filament\Resources\CaptureSessions\Tables\CaptureSessionsTable;
+use App\Filament\Support\LibraryFilterBar;
 use App\Services\InterfaceFlags;
 use Filament\Actions\Action;
 use Filament\Facades\Filament;
@@ -15,13 +17,17 @@ use Tests\Feature\Security\Support\SecurityFixtures as Fx;
  * PIN-01 (docs/PLAN_BUGS_PILL.md 6) on the new console: an on/off action says and draws what a press does. A pinned
  * recording offers Unpin with the pin slashed (the row's button and its tooltip, the right-click menu, the selection's
  * ⋮, the recording page); one not pinned Pin with the plain pin. The same for Mark as important ↔ Not important (the
- * star slashed) and Keep forever ↔ Delete with plan (the infinity slashed). Classic stays as it was (ClassicGoldenTest).
+ * star slashed) and Keep forever ↔ Delete with plan (the infinity slashed). Plan 6's glyphs on all three platforms:
+ * important is the star (never the flag it used to borrow), pin the pin (never the star), the classic console included.
  */
 
 /** The slash an "off" glyph is drawn with, corner to corner (resources/views/components/el/v2/icon.blade.php). */
 const ON_OFF_SLASH = '<path d="M3 3l18 18"/>';
 /** The console's pin (the row's button and the menus' Pin), never the star it used to borrow. */
 const ON_OFF_PIN = '<path d="M9 4h6M10 4v5.5L7 13v1.5h10V13l-3-3.5V4M12 14.5V20"/>';
+/** The console's star, important's glyph, and the flag it used to be. */
+const ON_OFF_STAR = '<path d="m12 3.8 2.5 5.1 5.6.8-4 3.9.9 5.6-5-2.6-5 2.6.9-5.6-4-3.9 5.6-.8z"';
+const ON_OFF_FLAG = '<path d="M5.5 20.5V4.5';
 
 beforeEach(function () {
     $this->owner = Fx::user();
@@ -128,5 +134,34 @@ it('says Unpin, Not important and Delete with plan in Urdu when the console is',
     $page = Livewire::test(ViewCaptureSession::class, ['record' => $this->pinned->id]);
     expect(onOffButton($page->html(), 'wire:click="togglePin"'))->toContain('پن ہٹائیں')
         ->and(onOffButton($page->html(), 'wire:click="toggleKeep"'))->toContain('پلان کے مطابق حذف ہونے دیں');
-    $page->assertActionExists('important', fn (Action $a): bool => $a->getLabel() === 'اہم کا نشان ہٹائیں');
+    $page->assertActionExists('important', fn (Action $a): bool => $a->getLabel() === 'اب اہم نہیں');
+});
+
+it('draws important as the star on the row, under the recording\'s title and in the Library\'s Important view, never the flag', function () {
+    $mark = function (string $html): string {
+        preg_match('~<span[^>]*data-important-flag[^>]*>.*?</span>~s', $html, $m);
+
+        return $m[0] ?? '';
+    };
+    expect($mark(Livewire::test(ListCaptureSessions::class)->html()))->toContain(ON_OFF_STAR)->not->toContain(ON_OFF_FLAG)
+        ->and($mark((string) $this->get('/app/sessions/'.$this->pinned->id)->assertOk()->getContent()))->toContain(ON_OFF_STAR)->not->toContain(ON_OFF_FLAG);
+    expect(collect(LibraryFilterBar::sidebar('/app/sessions')['places'])->pluck('icon', 'key')->all())->toMatchArray(['important' => 'star']);
+});
+
+it('draws the classic console\'s Pin with the pin and Mark important with the star, Unmark important slashed', function () {
+    $actions = collect(CaptureSessionsTable::bulkActions())->keyBy(fn ($a): string => (string) $a->getName());
+    expect(onOffIcon($actions['pin']->getIcon()))->toContain(ON_OFF_PIN)->not->toContain(ON_OFF_SLASH)
+        ->and(onOffIcon($actions['important']->getIcon()))->toContain(ON_OFF_STAR)->not->toContain(ON_OFF_SLASH)
+        ->and(onOffIcon($actions['unimportant']->getIcon()))->toContain(ON_OFF_STAR)->toContain(ON_OFF_SLASH);
+
+    foreach (InterfaceFlags::UI_V2 as $flag) {
+        app(InterfaceFlags::class)->set($flag, false, 0, [], [], 'off');
+    }
+    $html = Livewire::test(ListCaptureSessions::class)->html();
+    // The row's Pinned toggle (classic: an icon column, at rest only while pinned).
+    preg_match_all('~<div class="el-pin[^"]*"[^>]*>.*?</div>~s', $html, $cells);
+    expect($cells[0])->not->toBeEmpty();
+    foreach ($cells[0] as $cell) {
+        expect($cell)->toContain(ON_OFF_PIN)->not->toContain('heroicon');
+    }
 });

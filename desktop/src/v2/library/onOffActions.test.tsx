@@ -8,6 +8,7 @@ import type { LibraryItem } from "../../lib/ipc";
 import { callsOf, flushAsync, resetTauriMock, respond, respondWith } from "../../test/tauri";
 import { makeItem } from "../../test/fixtures";
 import { LibraryV2 } from "./LibraryV2";
+import { resetLanguageForTests, setLanguage, t } from "../../i18n";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
@@ -50,6 +51,7 @@ describe("PIN-01: on/off actions say and draw what they will do", () => {
   });
   afterEach(() => {
     vi.useRealTimers();
+    resetLanguageForTests();
     Object.defineProperty(navigator, "platform", { value: "", configurable: true });
   });
 
@@ -115,5 +117,25 @@ describe("PIN-01: on/off actions say and draw what they will do", () => {
     expect(slashed(item(menu, keep))).toBe(off);
     expect(labels(menu)).not.toContain(off ? "Pin" : "Unpin");
     expect(labels(menu)).not.toContain(off ? "Keep forever" : "Delete with plan");
+  });
+
+  it("in Urdu: Not important is اب اہم نہیں, Mark as important اہم نشان لگائیں, Delete with plan as the phone says it", async () => {
+    resetLanguageForTests();
+    await setLanguage("ur", { root: false });
+    await show();
+    const row = (title: string) => within(document.querySelector(".el-lib-list") as HTMLElement).getByRole("button", { name: title });
+    fireEvent.contextMenu(row("Usman Chaudhry"), { clientX: 40, clientY: 60 });
+    let menu = screen.getByRole("menu");
+    expect(labels(menu)).toEqual(expect.arrayContaining(["پن ہٹائیں", "اب اہم نہیں"]));
+    expect(slashed(item(menu, "اب اہم نہیں"))).toBe(true);
+    fireEvent.keyDown(menu, { key: "Escape" });
+    fireEvent.contextMenu(row("Bilal Qureshi"), { clientX: 40, clientY: 60 });
+    menu = screen.getByRole("menu");
+    expect(labels(menu)).toContain("اہم نشان لگائیں");
+    fireEvent.keyDown(menu, { key: "Escape" });
+    fireEvent.click(row("Usman Chaudhry"), { metaKey: true });
+    fireEvent.click(within(screen.getByRole("toolbar", { name: t("Selected recordings") })).getByRole("button", { name: t("More actions") }));
+    const more = screen.getByRole("menu", { name: t("More actions") });
+    expect(labels(more)).toEqual(expect.arrayContaining(["اب اہم نہیں", "پلان کے مطابق حذف ہونے دیں"]));
   });
 });

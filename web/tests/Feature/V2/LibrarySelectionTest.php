@@ -82,7 +82,7 @@ it('keeps each format\'s extension left to right and reads the menu in Urdu', fu
     $organise = collect(collect(collect($page->instance()->getTable()->getToolbarActions())->last()->getActions())[0]->getActions());
     expect($organise->map(fn ($a): string => (string) $a->getLabel())->all())
         // PIN-01: Not important and Delete with plan, as the apps say them.
-        ->toBe(['منظم کریں', 'پن کریں', 'پن ہٹائیں', 'اہم نشان لگائیں', 'اہم کا نشان ہٹائیں', 'ہمیشہ رکھیں', 'پلان کے مطابق حذف ہونے دیں', 'پروجیکٹ میں منتقل کریں', 'لیبل لگائیں', 'لیبل ہٹائیں', 'ٹرانسکرائب کریں…']);
+        ->toBe(['منظم کریں', 'پن کریں', 'پن ہٹائیں', 'اہم نشان لگائیں', 'اب اہم نہیں', 'ہمیشہ رکھیں', 'پلان کے مطابق حذف ہونے دیں', 'پروجیکٹ میں منتقل کریں', 'لیبل لگائیں', 'لیبل ہٹائیں', 'ٹرانسکرائب کریں…']);
 });
 
 /** The notices sent so far, as JSON (read the way assertNotified reads them, so they are taken). */

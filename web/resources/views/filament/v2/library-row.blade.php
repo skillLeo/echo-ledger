@@ -1,7 +1,7 @@
 {{--
     One v2.0 Library row: the source's own mark with the device it came from, the unread dot and the title, then one status (only
     what needs you), the second line (the source, the device, the project or caller) and its labels' colour dots, then
-    "Audio · N days left" and a snippet of what was said; the flag when it is important; the pin pins it to the top (PIN-01:
+    "Audio · N days left" and a snippet of what was said; the star when it is important; the pin pins it to the top (PIN-01:
     a pinned row shows the pin at rest, and on hover or focus Unpin with the pin slashed, what a press does);
     at the end the time above the length. From 1024 px a plain click opens the recording beside the list, as in the
     classic Library (Ctrl, Cmd, Shift and middle clicks open its page). data-important, data-pinned and data-kept feed
@@ -62,7 +62,7 @@
     </span>
     @if ($row['important'])
         <span class="v2-status is-warning" role="img" aria-label="{{ __('Important') }}" title="{{ __('Important') }}" data-important-flag>
-            <x-el.v2.icon name="flag" :filled="true" />
+            <x-el.v2.icon name="star" :filled="true" />
         </span>
     @endif
     @unless (\App\Services\Workspaces\ConsoleAccess::readOnly())
