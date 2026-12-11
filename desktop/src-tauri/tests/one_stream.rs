@@ -401,7 +401,10 @@ fn refusals_are_counted_by_kind_and_dictation_says_plain_words() {
     assert_eq!(refusal_kind(&closed("Unauthorized Connection: Insufficient account balance")), Some("no_credit"));
     assert_eq!(refusal_kind(&closed("Unauthorized: Insufficient funds")), Some("no_credit"));
     assert_eq!(refusal_kind(&closed("Unauthorized Connection: Invalid API key")), Some("bad_key"));
-    assert_eq!(refusal_kind("connect: HTTP error: 401 Unauthorized"), Some("bad_key"));
+    assert_eq!(refusal_kind(&closed("Unauthorized Connection: API key is disabled")), Some("bad_key"));
+    // A bare 401 or authorization failure is most often the token's own trouble: no admin email about the key.
+    assert_eq!(refusal_kind("connect: HTTP error: 401 Unauthorized"), Some("other"));
+    assert_eq!(refusal_kind(&closed("Unauthorized Connection: Authorization failed")), Some("other"));
     assert_eq!(refusal_kind(&closed("Unauthorized Connection: account temporarily disabled")), Some("other"));
     assert_eq!(refusal_kind(&closed("Unauthorized Connection: Invalid token")), Some("other"), "the token's own trouble is no bad key");
     assert_eq!(refusal_kind("websocket: IO error: connection reset by peer"), None, "a dropped connection is no refusal");
@@ -681,4 +684,34 @@ fn live_assist_hears_when_the_server_refuses_the_streams_token() {
     stream.want(&app, Feature::Captions);
     stream.open_failed(&app, app.last_open(), server(403, "budget_exceeded"));
     assert!(app.assist.lock().unwrap().is_empty());
+}
+
+const KEY_REFUSED: &str = "provider closed the session (1008): Unauthorized Connection: Invalid API key";
+
+#[test]
+fn the_next_recordings_live_assist_is_told_again_when_the_last_recording_ended_on_the_warning() {
+    let app = Recorder::recording("rec-1");
+    let stream = SharedStream::default();
+    stream.want(&app, Feature::Assist);
+    stream.session_ended(&app, app.last_open(), AAI, Err(KEY_REFUSED.into()));
+    assert_eq!(*app.assist.lock().unwrap(), vec!["captions_unavailable"]);
+    // The recording ends while the card still says it can't hear the call.
+    stream.end(&app);
+    *app.recording.lock().unwrap() = Some("rec-2".into());
+    stream.want(&app, Feature::Assist);
+    stream.session_ended(&app, app.last_open(), AAI, Err(KEY_REFUSED.into()));
+    assert_eq!(*app.assist.lock().unwrap(), vec!["captions_unavailable", "captions_unavailable"], "the new card is told too");
+}
+
+#[test]
+fn live_assist_turned_off_on_the_warning_and_on_again_is_told_of_the_next_refusal() {
+    let app = Recorder::recording("rec-1");
+    let stream = SharedStream::default();
+    stream.want(&app, Feature::Assist);
+    stream.session_ended(&app, app.last_open(), AAI, Err(KEY_REFUSED.into()));
+    stream.release(&app, Feature::Assist);
+    stream.want(&app, Feature::Assist);
+    assert_eq!(*app.assist.lock().unwrap(), vec!["captions_unavailable"], "nothing said while it connects again");
+    stream.session_ended(&app, app.last_open(), AAI, Err(KEY_REFUSED.into()));
+    assert_eq!(*app.assist.lock().unwrap(), vec!["captions_unavailable", "captions_unavailable"]);
 }

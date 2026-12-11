@@ -391,7 +391,9 @@ pub fn refusal_kind(error: &str) -> Option<&'static str> {
         Ended::Dropped => None,
         Ended::TooManySessions => Some("too_many"),
         Ended::Refused if ["insufficient", "balance", "funds", "credit", "payment"].iter().any(|w| lower.contains(w)) => Some("no_credit"),
-        Ended::Refused if ["api key", "invalid key", "authorization", "authenticat", "http error: 401"].iter().any(|w| lower.contains(w)) => Some("bad_key"),
+        // The key itself, in the provider's words (as the phone reads them); a bare 401 or authorization failure is
+        // most often the token's own trouble, so it is "other" and sends no email about the key.
+        Ended::Refused if ["invalid api key", "api key is disabled"].iter().any(|w| lower.contains(w)) => Some("bad_key"),
         Ended::Refused => Some("other"),
     }
 }

@@ -74,7 +74,7 @@ pub struct SharedStream {
     note: Mutex<Option<String>>,
     trouble: Mutex<Option<&'static str>>,
     /// The Live Assist card has been told the stream is unavailable (once, until it is live again, when the card is
-    /// told it hears the call).
+    /// told it hears the call, or until Live Assist or the recording ends).
     assist_told: AtomicBool,
     /// The kinds of refusal told to the server for a recording: each once a recording, however often its tries meet it.
     reported: Mutex<(Option<String>, Vec<&'static str>)>,
@@ -291,6 +291,8 @@ impl SharedStream {
         match self.plan().shown(Feature::Assist) {
             Shown::Unavailable if !self.assist_told.swap(true, Ordering::SeqCst) => app.assist_trouble(lock(&self.trouble).unwrap_or(ASSIST_UNAVAILABLE)),
             Shown::Live if self.assist_told.swap(false, Ordering::SeqCst) => app.assist_hearing(),
+            // Live Assist or the recording ended on the warning: the next refusal is told again.
+            Shown::Off => self.assist_told.store(false, Ordering::SeqCst),
             _ => {}
         }
         if !self.ticking.swap(true, Ordering::SeqCst) {

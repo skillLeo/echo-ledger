@@ -7,6 +7,8 @@ import { WindowShareBadge } from "../../components/ShareVisibility";
 import { CloseIcon, CopyIcon, GripIcon } from "../../components/Icons";
 import { devanagariToUrdu } from "../../lib/devanagari";
 import { missingShort } from "../../lib/controls";
+import { useT } from "../../i18n";
+import { useKeptLanguage } from "../../i18n/language";
 
 /** Final lines kept for scrolling back; older ones are dropped. */
 export const MAX_CAPTION_LINES = 200;
@@ -106,6 +108,9 @@ export function isAtEnd(el: Pick<HTMLElement, "scrollTop" | "scrollHeight" | "cl
  * shows 2, 3 or 5 lines and scrolls. Click-through except the toolbar, the scroll area and "Jump to live".
  */
 export default function OverlayApp() {
+  // Where the stream stands, in the main window's language; the window keeps its own layout for the captions.
+  useKeptLanguage({ root: false });
+  const { t } = useT();
   const [state, dispatch] = useReducer(captionsReducer, initialCaptions);
   const [visible, setVisible] = useState(false);
   const [lines, setLines] = useState<2 | 3 | 5>(3);
@@ -270,9 +275,9 @@ export default function OverlayApp() {
           ))}
           {/* Where the live stream stands, below the newest words: the window follows them, so it is always in view. */}
           {state.message && (
-            <div className="caption-line small caption-message caption-calm" data-testid="caption-stream">
-              {state.message}
-              {state.retry && <button type="button" className="caption-retry" onClick={() => api.retryCaptions().catch(() => undefined)}>Retry</button>}
+            <div className="caption-line small caption-message caption-calm" data-testid="caption-stream" dir="auto">
+              {t(state.message)}
+              {state.retry && <button type="button" className="caption-retry" onClick={() => api.retryCaptions().catch(() => undefined)}>{t("Retry")}</button>}
             </div>
           )}
         </div>
