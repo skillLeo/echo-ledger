@@ -250,6 +250,8 @@
 .el-layer { position: fixed; inset-block-start: 0; inset-inline-start: 0; inline-size: 0; block-size: 0; z-index: var(--el-layer-overlay); background: transparent; }
 .el-menu--floating, .el-menu--floating[data-up] { position: fixed; inset: auto; }
 .el-menu--floating, .el-menu--context { max-inline-size: min(calc(var(--el-space-64) * 5), calc(100% - var(--el-space-16))); }
+/* Record's menu (REC-01): Capture screen now and its Ctrl+Alt+Shift+M on one line. */
+.el-menu--context.el-menu--wide { max-inline-size: min(calc(var(--el-space-64) * 6), calc(100% - var(--el-space-16))); }
 /* A Select's list (D-235): as wide as its words, at least its control (set where it is placed), never the window's
    width a fixed list's 100% would be. */
 .el-select__list.el-menu--floating { min-inline-size: 0; }
@@ -1025,7 +1027,7 @@ button.el-step__head { cursor: pointer; }
 .el-pill-menu__radio--on::after { content: ""; inline-size: 50%; block-size: 50%; border-radius: var(--el-radius-full); background: currentColor; }
 /* The pill's own tooltip (its window never takes focus, so a title may never show): the app's tooltip look. */
 .el-pill-tip { position: fixed; }
-:root[dir="rtl"] .el-pill-menu__back, :root[dir="rtl"] .el-pill-menu__more { transform: scaleX(-1); }
+/* Right to left, ‹ and › turn round by themselves (the bidi algorithm mirrors them): a transform would turn them back. */
 /* A waiting recording put back after a Delete that was still waiting when EchoLedger closed: its own line. */
 .el-queue-restored { display: block; color: var(--el-role-warning-default); }
 
@@ -1059,6 +1061,101 @@ button.el-step__head { cursor: pointer; }
   animation: el-aftercall-in var(--el-motion-base) var(--el-motion-ease-out) both;
 }
 @media (prefers-reduced-motion: reduce) { .el-pill-banner { animation: none; } }
+
+/* ---- PILL-07: the pill's look (docs/v2/pill.md) ------------------------------------------------------------------
+   Always dark, in both themes, like the system's own recording controls. The solid surface first (Windows, Reduce
+   transparency, or until the core answers); on a Mac, once the core says the HUD material is under a shape where it
+   is now (data-material-on, per shape), only a light veil over it. 32 px, fully round; Urdu 40 px. */
+.el-pill, .el-pill-menu, .el-pill-warning, .el-pill-banner {
+  background: var(--el-role-hud-surface);
+  color: var(--el-role-hud-text);
+  border-color: var(--el-role-hud-border);
+  box-shadow: var(--el-component-pill-shadow);
+  font-family: var(--el-component-pill-text-font);
+  font-size: var(--el-component-pill-text-size); line-height: var(--el-component-pill-text-line);
+}
+:root[data-material="hud"] :is(.el-pill, .el-pill-menu, .el-pill-warning, .el-pill-banner)[data-material-on] { background: var(--el-role-hud-veil); }
+/* On a Mac the menu and the banner appear at once, as the system's own menus do: the material is under them at full
+   size from the start, so a fade or a scale would show it before them. Keyed on the platform, which never changes
+   during a recording, not on the material's answer. They still fade out when they close. */
+:root[data-platform="macos"] :is(.el-pill-menu:not(.el-pill-menu--closing), .el-pill-banner) { animation: none; }
+.el-pill {
+  block-size: var(--el-component-pill-height); min-block-size: 0;
+  padding: 0; gap: 0;
+  font-weight: var(--el-component-pill-text-weight);
+}
+.el-pill__summary {
+  block-size: 100%; min-block-size: 0;
+  gap: var(--el-component-pill-gap);
+  padding-inline: var(--el-component-pill-inset-start);
+  color: inherit; font: inherit;
+}
+.el-pill__summary:hover { background: var(--el-role-hud-hover); }
+.el-pill__summary:active { background: var(--el-role-hud-pressed); }
+.el-pill__sep { color: var(--el-role-hud-text-secondary); }
+.el-pill__dot { inline-size: var(--el-component-pill-dot); block-size: var(--el-component-pill-dot); background: var(--el-role-hud-record); }
+.el-pill__dot--paused { background: var(--el-role-hud-warning); }
+.el-pill__paused { color: var(--el-role-hud-warning); }
+.el-pill__name--error { color: var(--el-role-hud-danger); }
+/* The calm problem line, Retry and the saved tick, in the dark pill's own colours (the light ones fall under 3:1 on it). */
+.el-pill__name--problem { color: var(--el-role-hud-warning); }
+.el-pill__retry { color: var(--el-role-hud-accent); }
+.el-pill__retry > span { color: var(--el-role-hud-text-secondary); }
+.el-pill__notice > svg { color: var(--el-role-hud-accent); }
+.el-pill__controls {
+  position: relative;
+  animation-duration: var(--el-component-pill-open);
+  gap: var(--el-component-pill-button-gap);
+  padding-inline: var(--el-space-4) var(--el-component-pill-inset-end);
+  border-inline-start: 0;
+}
+/* The separator: a 1 px hairline, 16 px tall, where the buttons start. */
+.el-pill__controls::before {
+  content: ""; position: absolute; inset-inline-start: 0; inset-block-start: 50%;
+  inline-size: var(--el-border-hairline); block-size: var(--el-space-16); transform: translateY(-50%);
+  background: var(--el-role-hud-separator);
+}
+.el-pill__controls .el-button {
+  inline-size: var(--el-component-pill-button); block-size: var(--el-component-pill-button); min-block-size: 0;
+  padding: 0; border-radius: var(--el-radius-full);
+  background: transparent; color: var(--el-role-hud-text);
+}
+.el-pill__controls .el-button:hover { background: var(--el-role-hud-hover); }
+.el-pill__controls .el-button:active { background: var(--el-role-hud-pressed); }
+.el-pill__controls .el-button[aria-pressed="true"] { background: var(--el-role-hud-selected); color: var(--el-role-hud-accent); }
+.el-pill__controls .el-button .el-icon, .el-pill__controls .el-button svg { inline-size: var(--el-component-pill-icon); block-size: var(--el-component-pill-icon); }
+.el-pill :focus-visible, .el-pill-menu :focus-visible { outline: var(--el-focus-width) solid var(--el-role-hud-accent); outline-offset: var(--el-space-2); }
+.el-pill-menu {
+  min-inline-size: var(--el-component-pill-menu-width-min);
+  border-radius: var(--el-component-pill-menu-radius);
+}
+.el-pill-menu__item { min-block-size: var(--el-component-pill-menu-item-height); color: var(--el-role-hud-text); }
+.el-pill-menu__item:hover { background: var(--el-role-hud-hover); }
+.el-pill-menu__item:active { background: var(--el-role-hud-pressed); }
+.el-pill-menu__item[aria-checked="true"] { color: var(--el-role-hud-text); font-weight: inherit; }
+.el-pill-menu__item[aria-checked="true"] .el-pill-menu__mark { color: var(--el-role-hud-accent); }
+.el-pill-menu__item--danger { color: var(--el-role-hud-danger); }
+.el-pill-menu__sep { background: var(--el-role-hud-separator); }
+.el-pill-menu__key, .el-pill-menu__more, .el-pill-menu__back, .el-pill-menu__heading, .el-pill-menu__note { color: var(--el-role-hud-text-secondary); }
+.el-pill-warning__line > svg { color: var(--el-role-hud-warning); }
+/* Urdu: 40 px, so Nastaliq fits on one line; the radius follows (always half the height). */
+.el-pill:lang(ur) { block-size: var(--el-component-pill-height-urdu); }
+.el-pill__name:lang(ur), .el-pill__paused:lang(ur) {
+  font-family: var(--el-component-pill-text-urdu-font);
+  font-size: var(--el-component-pill-text-urdu-size); line-height: var(--el-component-pill-text-urdu-line);
+  font-weight: var(--el-component-pill-text-urdu-weight);
+}
+/* A kept screen's ring on the dark pill: the accent, flashed twice (still under Reduce motion). */
+.el-pill.el-pill--captured { box-shadow: var(--el-component-pill-shadow), 0 0 0 var(--el-focus-width) var(--el-role-hud-accent); animation-name: el-pill-captured; }
+@keyframes el-pill-captured { 50% { box-shadow: var(--el-component-pill-shadow), 0 0 0 var(--el-focus-width) transparent; } }
+@media (prefers-reduced-motion: reduce) { .el-pill.el-pill--captured { animation: none; } }
+.el-pill-warning { border-color: var(--el-role-hud-warning); }
+:is(.el-pill-warning, .el-pill-banner) .el-button { color: var(--el-role-hud-text); }
+:is(.el-pill-warning, .el-pill-banner) .el-button:hover:not(:disabled) { background: var(--el-role-hud-hover); }
+:is(.el-pill-warning, .el-pill-banner) .el-button:active:not(:disabled) { background: var(--el-role-hud-pressed); }
+/* Right to left too: the words' side keeps the wider inset, and a key reads left to right. */
+.el-pill-banner, .el-pill-warning:not(.el-pill-warning--stacked) { padding: var(--el-space-2) var(--el-space-4); padding-inline-start: var(--el-space-12); }
+.el-pill-menu__key { direction: ltr; unicode-bidi: isolate; }
 
 /* ---- Live Assist card (a floating layer) ------------------------------------------------------------------- */
 /* The card never grows past its window (D-264: Urdu's taller lines made it, and the captions strip fell below the window's
@@ -1178,6 +1275,11 @@ button.el-step__head { cursor: pointer; }
 .el-more[open] > summary + p { margin-block-start: var(--el-space-12); }
 @media (prefers-reduced-motion: reduce) { .el-more > summary > .el-icon { transition: none; } }
 .el-home-strip { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--el-space-12); padding: var(--el-space-16); }
+/* UX-10: Live's one line for Auto-record calls & meetings, under the title: On or Off · Change; set up first · Fix. */
+.el-live-auto { margin: 0 0 var(--el-space-16); }
+.el-live-auto--problem { color: var(--el-role-text-primary); }
+.el-live-auto__action { border: 0; padding: 0; background: transparent; color: var(--el-role-accent-default); font: inherit; font-weight: 600; cursor: pointer; }
+.el-live-auto__action:hover { text-decoration: underline; text-underline-offset: var(--el-space-2); }
 .el-home-check { flex-direction: column; gap: var(--el-space-2); }
 .el-home-empty { padding-block-start: var(--el-space-12); }
 .el-home-usage { display: flex; flex-direction: column; align-items: flex-start; gap: var(--el-space-8); padding: var(--el-space-16); }
@@ -1853,8 +1955,14 @@ body.dragging-views, body.dragging-views * { cursor: grabbing !important; user-s
   .el-rec-step--active .el-rec-step__dot { animation: el-pulse var(--el-motion-pulse) ease-in-out infinite; }
 }
 
-/* The backup engine's line, and the offers after an edit (always write it this way, add to the vocabulary). */
-.el-recording__note { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-8); }
+/* The Improve line (RTX-01): the page's full width, the player card's edges (a banner's own inset is for the app's banners). */
+.el-recording__improve > .el-banner { margin: 0; }
+/* ⋯ › Versions (RTX-01): one row per version, its language and how long it is kept, Use this version at the end. */
+.el-versions { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--el-space-12); }
+.el-versions__row { display: flex; align-items: center; justify-content: space-between; gap: var(--el-space-12); }
+.el-versions__text { display: grid; gap: var(--el-space-2); min-width: 0; }
+.el-versions__error { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--el-space-12); }
+/* The offers after an edit (always write it this way, add to the vocabulary). */
 .el-recording__offer { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-8); margin-block-end: var(--el-space-8); padding: var(--el-space-8) var(--el-space-12); border-radius: var(--el-radius-sm); background: var(--el-role-accent-soft); }
 
 /* A speaker's turn: the avatar and name once at its start; the lines after it sit close under it. */
@@ -2359,27 +2467,22 @@ button.el-row__label:hover { color: var(--el-role-text-primary); }
 }
 [data-platform="macos"]:not([data-titlebar]) .el-rail__lights { display: none; }
 [data-platform="macos"]:not([data-titlebar]) .el-rail__top { block-size: var(--el-desktop-titlerow-rail-top-fullscreen); }
-/* DES-02: Record, a joined 56×40 pill: the 40 px circle with its red dot records now; the 16 px chevron behind a hairline
-   opens its menu; "Record" under it. Red with ■ and the time while recording. */
+/* REC-01: Record, one 56×40 pill with no arrow: a press anywhere opens its menu; "Record" under it. A red dot; while
+   recording a red square with the time under it, in red; paused, the square and the time amber. */
 .el-rail__record { display: flex; flex-direction: column; align-items: center; gap: var(--el-space-4); flex: none; margin-block: var(--el-space-4) var(--el-space-8); }
-.el-record__pill {
-  display: flex; box-sizing: border-box; inline-size: var(--el-desktop-record-width); block-size: var(--el-desktop-record-height);
+.el-record__button {
+  display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; padding: 0; cursor: pointer;
+  inline-size: var(--el-desktop-record-width); block-size: var(--el-desktop-record-height);
   border: var(--el-border-hairline) solid var(--el-role-border-default); border-radius: var(--el-radius-full); background: var(--el-role-bg-surface);
 }
-.el-record__now, .el-record__more { display: inline-flex; align-items: center; justify-content: center; padding: 0; border: 0; background: transparent; cursor: pointer; color: var(--el-role-text-secondary); }
-.el-record__now { flex: 1 1 auto; border-radius: var(--el-radius-full); }
-.el-record__more { flex: none; inline-size: var(--el-desktop-record-chevron); border-inline-start: var(--el-border-hairline) solid var(--el-role-border-default); border-start-end-radius: var(--el-radius-full); border-end-end-radius: var(--el-radius-full); }
-.el-record__now:hover, .el-record__more:hover, .el-record__more[aria-expanded="true"] { background: color-mix(in srgb, var(--el-role-text-primary) 8%, transparent); color: var(--el-role-text-primary); }
-.el-record__now:focus-visible, .el-record__more:focus-visible { outline: var(--el-focus-width) solid var(--el-role-accent-focus); outline-offset: calc(-1 * var(--el-focus-width)); }
-.el-record__now[aria-disabled="true"] { cursor: progress; }
+.el-record__button:hover, .el-record__button[aria-expanded="true"] { background: color-mix(in srgb, var(--el-role-text-primary) 8%, var(--el-role-bg-surface)); }
+.el-record__button:focus-visible { outline: var(--el-focus-width) solid var(--el-role-accent-focus); outline-offset: var(--el-focus-offset); }
 .el-record__dot { inline-size: var(--el-space-12); block-size: var(--el-space-12); border-radius: var(--el-radius-full); background: var(--el-role-record-default); }
-.el-record__stop { inline-size: var(--el-space-12); block-size: var(--el-space-12); border-radius: var(--el-radius-sm); background: var(--el-role-text-on-accent); }
-.el-rail__record--on .el-record__pill { background: var(--el-role-record-default); border-color: var(--el-role-record-default); }
-.el-rail__record--on .el-record__now, .el-rail__record--on .el-record__more { color: var(--el-role-text-on-accent); }
-.el-rail__record--on .el-record__more { border-inline-start-color: color-mix(in srgb, var(--el-role-text-on-accent) 40%, transparent); }
-.el-rail__record--on .el-record__now:hover, .el-rail__record--on .el-record__more:hover { background: color-mix(in srgb, var(--el-role-text-on-accent) 16%, transparent); }
+.el-record__stop { inline-size: var(--el-space-12); block-size: var(--el-space-12); border-radius: var(--el-radius-sm); background: var(--el-role-record-default); }
+.el-rail__record--paused .el-record__stop { background: var(--el-role-warning-default); }
 .el-rail__record .el-rail__label { color: var(--el-role-text-secondary); }
 .el-rail__record--on .el-rail__label { color: var(--el-role-record-default); font-weight: var(--el-text-body-strong-weight); font-variant-numeric: tabular-nums; }
+.el-rail__record--paused .el-rail__label { color: var(--el-role-warning-default); }
 .el-rail__places, .el-rail__foot { display: flex; flex-direction: column; align-items: center; gap: 0; inline-size: 100%; }
 .el-rail__foot { margin-block-start: auto; padding-block-start: var(--el-space-4); }
 /* The places take what the rail has left above its foot. When even the short rail is taller than the window (a high

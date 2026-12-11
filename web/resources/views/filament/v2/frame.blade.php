@@ -24,6 +24,12 @@
     $edges = collect($panels)->mapWithKeys(fn (string $key): array => [$key => __('Resize the :place panel', ['place' => $places[$key]['label']])])->all();
     $config = ['place' => $here, 'panels' => $panels, 'homes' => $places->map(fn (array $p): ?string => $p['url'])->all(), 'scope' => NavFrame::memoryScope(),
         'edge' => $edge, 'edges' => $edges];
+    // UX-02 (v21_panel_flyout): the flyouts, the pin and the top bar's ⊟ (its name for the place you are in).
+    $flyouts = \App\Filament\Support\ConsoleV2::panelFlyout();
+    if ($flyouts) {
+        $config['flyouts'] = true;
+        $config['show'] = in_array($here, $panels, true) ? __('Show the :place panel', ['place' => $places[$here]['label']]) : null;
+    }
     // FIX-06: the rail is one Tab stop before any script runs: the place you are on (aria-current), else the logo; the
     // arrows move it (resources/js/a11y-core.cjs, which keeps the same stop after each redraw).
     $railStop = match (true) {
@@ -50,7 +56,7 @@
             x-on:click.outside="if (! inDialog($event.target)) closeFlyout('outside')"
             x-on:focusin.window="if (flyout !== null && ! $el.contains($event.target) && ! inDialog($event.target)) closeFlyout('outside')"
             x-on:blur.window="if (flyout !== null && document.activeElement?.tagName === 'IFRAME') closeFlyout('outside')"
-            x-on:el-nav-show-panel.window="showPanel($event)">
+            x-on:el-nav-show-panel.window="showPanel($event)"@if ($flyouts) data-flyouts="on" x-effect="syncRowToggle()" x-on:el-nav-row-toggle.window="rowToggle($event)"@endif>
             <nav class="v2-rail" aria-label="{{ __('Places') }}">
                 <a href="{{ NavFrame::homeUrl() }}" @class(['v2-rail-logo', 'is-on' => $here === null && request()->routeIs('filament.app.pages.dashboard')])
                     title="{{ __('Home') }}" data-module="home" data-initial="{{ mb_substr(\App\Support\Brand::name(), 0, 1) }}" tabindex="{{ $railStop === 'home' ? '0' : '-1' }}">
@@ -125,6 +131,11 @@
             </nav>
 
             @if ($panels !== [])
+                @if ($flyouts)
+                    {{-- UX-02: the light scrim under the flyout, over the page (not the rail); a click on it closes the flyout, and
+                         the page behind it is inert meanwhile. --}}
+                    <div class="v2-panel-scrim" x-show="flyout !== null && mode === 'flyout'" x-cloak x-on:click="closeFlyout('outside')" aria-hidden="true" data-panel-scrim></div>
+                @endif
                 <div class="v2-panels" id="v2-panels">
                     @foreach ($panels as $key)
                         @php $place = $places[$key]; @endphp
@@ -133,6 +144,16 @@
                             x-bind:hidden="shown() !== @js($key)" id="v2-panel-{{ $key }}">
                             <header class="v2-panel-head">
                                 <h2 class="v2-panel-title"><a href="{{ $place['url'] }}" data-panel-home="{{ $key }}">{{ $place['label'] }}</a></h2>
+                                @if ($flyouts)
+                                    {{-- UX-02: in a small window (760 to 1199 px) the pin keeps the panel beside the page there; unpinned it is
+                                         a flyout again. Kept in this browser for small windows. --}}
+                                    <button type="button" class="v2-icon-btn v2-panel-pin" x-show="small" x-cloak x-on:click="togglePin()" data-panel-pin
+                                        aria-pressed="false" x-bind:aria-pressed="pinned ? 'true' : 'false'"
+                                        aria-label="{{ __('Pin the panel') }}" x-bind:aria-label="pinned ? @js(__('Unpin the panel')) : @js(__('Pin the panel'))"
+                                        x-bind:title="pinned ? @js(__('Unpin: the panel opens over the page in a small window')) : @js(__('Pin: keep the panel beside the page in a small window'))">
+                                        <x-el.v2.icon name="pin" />
+                                    </button>
+                                @endif
                                 {{-- As a flyout it closes (focus back on what opened it); beside the page it hides. --}}
                                 <button type="button" class="v2-icon-btn v2-panel-hide" x-on:click="togglePanel()" data-panel-toggle
                                     aria-label="{{ __('Hide the panel') }}" title="{{ __('Hide the panel') }} ({{ $mac ? '⌘\\' : 'Ctrl \\' }})"

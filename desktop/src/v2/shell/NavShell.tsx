@@ -16,9 +16,9 @@ import { TitleRow } from "./TitleRow";
 import { readKept, writeKept } from "./kept";
 import { FAILED_WORDS, railBadgeLabel } from "../../lib/badge";
 import { t } from "../../i18n";
-import { RecordSplit } from "./RecordSplit";
+import { RecordButton } from "./RecordButton";
 import { useRailKeys } from "./railKeys";
-import { matchesShortcut, menuItems, registerAction, runAction, shortcutOf, type ActionContext } from "../actions/registry";
+import { available, matchesShortcut, menuItems, registerAction, runAction, shortcutOf, type ActionContext } from "../actions/registry";
 import { latinKey } from "../actions/latinKey";
 import type { ShellStatus } from "./status";
 import { WindowButtons } from "./WindowButtons";
@@ -55,7 +55,7 @@ export const RAIL_FULL_FROM = 624;
 export const RAIL_FULL_FROM_COMPACT = 510;
 const PRESS_HOLD_MS = 3000;
 /** The actions whose keys the window answers here (the menu bar's, once FIX-05 draws it, take them first on a Mac). */
-const RECORD_KEYS = ["file.newRecording", "file.newVoiceNote", "file.importAudio", "live.stopRecording"] as const;
+const RECORD_KEYS = ["file.newRecording", "file.newVoiceNote", "file.importAudio", "live.stopRecording", "live.pauseRecording"] as const;
 
 /** Which places' panels are hidden, each account's own on this computer (shown unless hidden). */
 function loadHidden(account: string | null | undefined): Set<Place> {
@@ -113,10 +113,20 @@ export type NavShellProps = {
   onSetupHealth: () => void;
   onHelp?: () => void;
   recording?: boolean;
+  /** The recording is paused (Record turns amber, its menu says Resume recording). */
+  paused?: boolean;
   onRecord?: () => unknown;
+  /** Pause or resume the running recording (Record's menu, ⌥⌘.). */
+  onPause?: () => void;
+  /** The running recording captures screens (a call with screen moments on): Record's menu offers Capture screen now. */
+  screensOn?: boolean;
+  /** Capture the screen now (Record's menu, while `screensOn`). */
+  onCapture?: () => void;
+  /** Stop and delete the running recording, as the pill's menu does (Deleted · Undo). */
+  onDiscard?: () => void;
   onUpload?: () => void;
   onVoiceNote?: () => void;
-  /** Call recording on or off (Settings › Recording's switch), from Record's menu. */
+  /** Auto-record calls & meetings on or off (Settings › Recording's switch), from Record's menu. */
   callRecording?: { on: boolean; toggle: () => void };
   /** Search everything (⌘K), starting from what was typed in the title row. */
   onSearch?: (typed?: string) => void;
@@ -143,7 +153,7 @@ export type NavShellProps = {
 };
 
 export function NavShell({ place, onPlace, onHome, status, panels, feet, activityCount, activityTone, liveDot, liveDotWords, setupAttention, onSetupHealth,
-  onHelp, recording, onRecord, onUpload, onVoiceNote, callRecording, onSearch, searchKeys, me, account, upkeep, notices, banners, panelFlyout = false, layoutFor = null, titleEnd, children }: NavShellProps) {
+  onHelp, recording, paused = false, onRecord, onPause, screensOn = false, onCapture, onDiscard, onUpload, onVoiceNote, callRecording, onSearch, searchKeys, me, account, upkeep, notices, banners, panelFlyout = false, layoutFor = null, titleEnd, children }: NavShellProps) {
   const [width, setWidth] = useState(() => (typeof window === "undefined" ? 1440 : window.innerWidth));
   const [height, setHeight] = useState(() => (typeof window === "undefined" ? 900 : window.innerHeight));
   useEffect(() => {
@@ -407,21 +417,31 @@ export function NavShell({ place, onPlace, onHome, status, panels, feet, activit
     void Promise.resolve(onRecord()).catch(() => setPressing(null));
   };
   const mac = searchKeys?.startsWith("⌘") ?? false;
-  // Record's menu (DES-02), every item an action of actions.json (UX-21): New recording, New voice note, Import audio
-  // files…, the Auto-record tick, and Home (the page; now that the logo has left the rail, REC-04: it records nothing).
-  const recordCtx: ActionContext = { platform: mac ? "macos" : "windows", state: { canRecord: !!onRecord, recording: stops, autoRecord: !!callRecording?.on } };
+  // Record's menu (REC-01), every item an action of actions.json (UX-21). Not recording: Record now, New voice note,
+  // Import audio files…, the Auto-record tick. While recording: Stop recording, Pause (or Resume) recording, Capture
+  // screen now (while the recording captures screens: actions.json's screensOn), Stop and delete, then Record now greyed
+  // and Import. Home is not in it (it records
+  // nothing): ⌘K and the title row's search have it.
+  const recordState = !stops ? "idle" : paused ? "paused" : "recording";
+  const recordCtx: ActionContext = { platform: mac ? "macos" : "windows", state: { canRecord: !!onRecord, recording: stops, paused: stops && paused, autoRecord: !!callRecording?.on, screensOn: stops && screensOn } };
   const recordMenu = menuItems([
-    ...(onRecord ? ["file.newRecording"] : []), ...(onVoiceNote ? ["file.newVoiceNote"] : []), ...(onUpload ? ["file.importAudio"] : []),
-    "-", ...(callRecording ? ["live.autoRecord"] : []), "-", "go.recordPage",
+    ...(stops
+      ? ["live.stopRecording", ...(onPause ? ["live.pauseRecording"] : []), ...(onCapture && available("live.captureScreen", recordCtx) ? ["live.captureScreen"] : []), ...(onDiscard ? ["live.stopAndDelete"] : []),
+        "-", "file.newRecording", ...(onUpload ? ["file.importAudio"] : [])]
+      : [...(onRecord ? ["file.newRecording"] : []), ...(onVoiceNote ? ["file.newVoiceNote"] : []), ...(onUpload ? ["file.importAudio"] : [])]),
+    "-", ...(callRecording ? ["live.autoRecord"] : []),
   ], recordCtx);
-  const recordLive = useRef({ pressRecord, onVoiceNote, onUpload, callRecording, onHome, stops, ctx: recordCtx });
-  recordLive.current = { pressRecord, onVoiceNote, onUpload, callRecording, onHome, stops, ctx: recordCtx };
+  const recordLive = useRef({ pressRecord, onVoiceNote, onUpload, onPause, onCapture, onDiscard, callRecording, onHome, stops, ctx: recordCtx });
+  recordLive.current = { pressRecord, onVoiceNote, onUpload, onPause, onCapture, onDiscard, callRecording, onHome, stops, ctx: recordCtx };
   // What Record's actions do here, wherever they are asked for (this menu, the system's, the keys, later the menu bar).
   useEffect(() => {
     const r = recordLive;
     const offs = [
       registerAction("file.newRecording", () => { if (!r.current.stops) r.current.pressRecord(); }),
       registerAction("live.stopRecording", () => { if (r.current.stops) r.current.pressRecord(); }),
+      registerAction("live.pauseRecording", () => { if (r.current.stops) r.current.onPause?.(); }),
+      registerAction("live.captureScreen", () => { if (r.current.stops) r.current.onCapture?.(); }),
+      registerAction("live.stopAndDelete", () => { if (r.current.stops) r.current.onDiscard?.(); }),
       registerAction("file.newVoiceNote", () => r.current.onVoiceNote?.()),
       registerAction("file.importAudio", () => r.current.onUpload?.()),
       registerAction("live.autoRecord", () => r.current.callRecording?.toggle()),
@@ -563,7 +583,7 @@ export function NavShell({ place, onPlace, onHome, status, panels, feet, activit
           {/* Windows' own title row (v21_win_titlebar): the app's mark, where Windows puts a window's icon. */}
           {winRow && <BrandMark size={20} className="el-rail__mark" />}
         </div>
-        <RecordSplit stops={stops} time={status.kind === "recording" ? status.time : undefined} busy={!!pressing} onPress={pressRecord} menu={recordMenu} ctx={recordCtx} />
+        <RecordButton state={recordState} time={status.kind === "recording" ? status.time : undefined} menu={recordMenu} ctx={recordCtx} onEmpty={onHome} />
         <div ref={placesBox} className="el-rail__places">
           {places.slice(0, keeps).map(railPlace)}
           {inMore.length > 0 && (

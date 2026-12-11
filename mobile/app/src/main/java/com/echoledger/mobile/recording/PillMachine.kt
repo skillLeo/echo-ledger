@@ -4,8 +4,8 @@ package com.echoledger.mobile.recording
  * The recording control pill (since v1.3, like the desktop's): what it shows and what each tap asks the recorder to
  * do. Pure and unit-tested; the overlay draws [PillState] and the service runs the [PillEffect]s.
  *
- * Discard now pauses at once (nothing more is recorded or uploaded) and deletes the recording when the 5-second undo
- * has run out; Undo puts things back as they were. Hiding the controls or closing captions never stops the recording.
+ * Discard now pauses at once (nothing more is recorded or uploaded) and deletes the recording when the 8-second undo
+ * (as on the desktop) has run out; Undo puts things back as they were. Hiding the controls or closing captions never stops the recording.
  *
  * The menu lies over the call app's own buttons, so a stray touch must not end a call recording (since v1.3.1): it
  * closes by itself after [MENU_IDLE_TICKS] seconds without a touch, and Stop takes a second tap within
@@ -82,7 +82,8 @@ sealed interface PillEffect {
 }
 
 object PillMachine {
-    const val UNDO_MS = 5_000L
+    /** Discard now's Undo: the phone's one time for a call's Undo ([com.echoledger.mobile.core.CallUndo]). */
+    const val UNDO_MS = com.echoledger.mobile.core.CallUndo.MS
 
     /** The open menu closes after this many seconds without a touch. */
     const val MENU_IDLE_TICKS = 6

@@ -1516,6 +1516,7 @@ describe("LibraryView Re-transcribe as", () => {
     await flushAsync();
 
     expect(callsOf("session_retranscribe")).toEqual([{ id: "a", language: "ur" }]);
+    // Classic keeps its message (RTX-01 lead decision: only the new look drops it), as it has no Improve line.
     expect(notify).toHaveBeenCalledWith("Re-transcribing in Urdu. The current transcript stays until the new one is ready.", false, anyTarget);
     expect(within(detail()).getByText("Hello, this is Sam.")).toBeInTheDocument();
   });
@@ -2052,16 +2053,19 @@ describe("LibraryView backup engine and waiting for the engine (v1.5)", () => {
   const urduCall = (transcript: Partial<NonNullable<LibraryItem["transcript"]>> = {}, language: string | null = "ur") =>
     makeItem("u", { title: "Urdu call", language: language as LibraryItem["language"], transcript: { final_status: "completed", final_transcript_id: "tr-u", live_available: false, preview: null, ...transcript } });
 
-  it("says a backup engine made the transcript and re-transcribes in the same language", async () => {
+  it("RTX-01: offers a better transcript over a quick one (never \"backup\") and re-transcribes in the same language", async () => {
     respond("session_retranscribe", {});
     TRANSCRIPTS["tr-u"] = makeTranscript({ id: "tr-u", language: "ur", provider: "assemblyai", segments: segments("invoice bhej dein"), backup_engine: true, backup_reason: "waited" });
     const { notify } = await renderLibrary([urduCall(), ...ITEMS]);
     await selectItem("Urdu call", "invoice bhej dein");
     const line = within(detail()).getByTestId("backup-engine");
-    expect(line).toHaveTextContent("Backup engine — Re-transcribe?");
-    fireEvent.click(within(line).getByRole("button", { name: "Re-transcribe" }));
+    // RTX-01: never "backup"; the offer is a better transcript.
+    expect(line).toHaveTextContent("This is a quick transcript. Make a better one?");
+    expect(line.textContent).not.toMatch(/backup/i);
+    fireEvent.click(within(line).getByRole("button", { name: "Improve" }));
     await flushAsync();
     expect(callsOf("session_retranscribe")).toEqual([{ id: "u", language: "ur" }]);
+    // Classic says it started (it has no Improve line to show it).
     expect(notify).toHaveBeenCalledWith("Re-transcribing in Urdu. The current transcript stays until the new one is ready.", false, anyTarget);
   });
 
@@ -2070,7 +2074,7 @@ describe("LibraryView backup engine and waiting for the engine (v1.5)", () => {
     TRANSCRIPTS["tr-u"] = makeTranscript({ id: "tr-u", segments: segments("salaam"), backup_engine: true, backup_reason: "rejected" });
     await renderLibrary([urduCall({}, null), ...ITEMS]);
     await selectItem("Urdu call", "salaam");
-    fireEvent.click(within(within(detail()).getByTestId("backup-engine")).getByRole("button", { name: "Re-transcribe" }));
+    fireEvent.click(within(within(detail()).getByTestId("backup-engine")).getByRole("button", { name: "Improve" }));
     await flushAsync();
     expect(callsOf("session_retranscribe")).toEqual([{ id: "u", language: null }]);
   });

@@ -195,5 +195,4 @@
     <string name="v2_vm_signed_in_to">Signed in to %1$s</string>
     <string name="v2_vm_sent_many">Sent to %1$s people</string>
     <string name="v2_vm_term_added">Added “%1$s” to the vocabulary</string>
-    <string name="v2_vm_retranscribing">Re-transcribing in %1$s. The current transcript stays until the new one is ready.</string>
 </resources>

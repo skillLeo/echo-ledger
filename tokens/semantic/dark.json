@@ -282,6 +282,71 @@
         "$value": "#FFFFFF1F",
         "$description": "The 1 px inner ring: black at 8% in light, white at 12% in dark"
       }
+    },
+    "hud": {
+      "$description": "PILL-07: the recording pill and its menus. Always dark, in both themes, like the system's own recording controls: on a Mac over the HUD material, on Windows (and with Reduce transparency) on the solid surface.",
+      "surface": {
+        "$type": "color",
+        "$value": "{color.ink.700}",
+        "$description": "Solid: Windows, Reduce transparency, or when the Mac material is missing"
+      },
+      "veil": {
+        "$type": "color",
+        "$value": "#0000001F",
+        "$description": "Over the Mac HUD material, so white text keeps 4.5:1 over bright windows"
+      },
+      "text": {
+        "$type": "color",
+        "$value": "#FFFFFFEB"
+      },
+      "text-secondary": {
+        "$type": "color",
+        "$value": "#FFFFFFA6",
+        "$description": "The separator dot, shortcuts in menus, the back row"
+      },
+      "border": {
+        "$type": "color",
+        "$value": "#FFFFFF1A",
+        "$description": "The 1 px inner edge of the pill and its menus"
+      },
+      "separator": {
+        "$type": "color",
+        "$value": "#FFFFFF26",
+        "$description": "The hairline between the label and the buttons, and between menu groups"
+      },
+      "hover": {
+        "$type": "color",
+        "$value": "#FFFFFF14"
+      },
+      "pressed": {
+        "$type": "color",
+        "$value": "#FFFFFF24"
+      },
+      "selected": {
+        "$type": "color",
+        "$value": "#3FB8AF3D",
+        "$description": "A switched-on button (captions on): the accent at 24%"
+      },
+      "accent": {
+        "$type": "color",
+        "$value": "{color.teal.500}",
+        "$description": "Focus ring, a switched-on button's icon, the menu's check and radio marks"
+      },
+      "record": {
+        "$type": "color",
+        "$value": "{color.red.400}",
+        "$description": "The recording dot"
+      },
+      "warning": {
+        "$type": "color",
+        "$value": "{color.amber.400}",
+        "$description": "Paused: the dot and the word"
+      },
+      "danger": {
+        "$type": "color",
+        "$value": "#FF8A80",
+        "$description": "Stop and delete, a problem line"
+      }
     }
   }
 }

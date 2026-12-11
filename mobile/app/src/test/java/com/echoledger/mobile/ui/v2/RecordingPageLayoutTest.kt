@@ -21,7 +21,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToIndexAction
@@ -51,6 +53,7 @@ import com.echoledger.mobile.ui.v2.library.TranscriptTools
 import com.echoledger.mobile.ui.v2.library.V2RecordingContent
 import com.echoledger.mobile.ui.v2.theme.EchoLanguage
 import com.echoledger.mobile.ui.v2.theme.EchoV2Theme
+import com.echoledger.mobile.ui.v2.tokens.EchoTokens
 import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -297,6 +300,46 @@ class RecordingPageLayoutTest {
     fun inUrduCopysMenuFollowsTheWordOnItsLeft() {
         language = EchoLanguage.Urdu
         copyIsOneEvenlySpacedItem(listOf("شیئر", "متن وقت کے بغیر کاپی کریں", "مزید", "کاپی کے مزید طریقے"), rtl = true)
+    }
+
+    /** At the largest text the word is wider and the ⌄ further along: the ⌄'s part still stays a finger wide (48 dp). */
+    private fun copysMenuIsAFingerWide(menuName: String) {
+        scale = 2f
+        page()
+        compose.onNode(hasContentDescription(menuName) and hasClickAction())
+            .assertWidthIsAtLeast(EchoTokens.Layout.controlTouchMin)
+            .assertHeightIsAtLeast(EchoTokens.Layout.controlTouchMin)
+    }
+
+    @Test
+    fun atTheLargestTextCopysMenuIsAFingerWide() = copysMenuIsAFingerWide("More ways to copy")
+
+    @Test
+    fun inUrduAtTheLargestTextCopysMenuIsAFingerWide() {
+        language = EchoLanguage.Urdu
+        copysMenuIsAFingerWide("کاپی کے مزید طریقے")
+    }
+
+    /** Where Copy's two parts meet is worked out on every layout: after a text size change and back, it is where it was. */
+    @Test
+    fun copysPartsMeetWhereTheyDidAfterTheTextSizeChangesAndBack() {
+        page()
+        val copy = { action(hasContentDescription("Copy text without timestamps")) }
+        val before = copy()
+        scale = 2f
+        compose.waitForIdle()
+        scale = 1f
+        compose.waitForIdle()
+        assertEquals("$before then ${copy()}", before.width, copy().width, 1f)
+    }
+
+    /** The 1× chip and Copy's ⌄ open a list: screen readers hear a drop-down, not a plain button. */
+    @Test
+    fun the1xChipAndCopysMenuAreDropDowns() {
+        page()
+        val dropDown = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.DropdownList)
+        compose.onNode(hasContentDescription("Playback speed 1×") and hasClickAction()).assert(dropDown)
+        compose.onNode(hasContentDescription("More ways to copy") and hasClickAction()).assert(dropDown)
     }
 
     private val tab = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)

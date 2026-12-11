@@ -405,7 +405,7 @@ pub fn status_line(shape_recording: bool, paused: bool, calls_ready: Option<bool
 pub const STATUS_ID: &str = "status";
 
 /// The menu bar icon's menu (FIX-11; Windows' tray shows the same, FIX-12), Apple's way: a click shows a menu. In
-/// groups: what EchoLedger is doing (greyed, with Fix… when calls won't record); recording (New Recording or Stop
+/// groups: what EchoLedger is doing (greyed, with Fix… when calls won't record); recording (Record Now or Stop
 /// Recording, Pause or Resume while recording, New Voice Note, Start Live Assist…); Auto-record Calls & Meetings and
 /// hiding (Hide from Screen Shares ›, Hide or Show EchoLedger Windows and what took them off); Open EchoLedger and
 /// Settings…; Quit. A Mac's words are in Title Case, Windows' in sentence case. A viewer's menu has the viewer sentence
@@ -437,7 +437,7 @@ fn menu_entries_for(shape: &MenuShape, macos: bool) -> Vec<Entry> {
     entries.push(Entry::Separator);
     if viewer.is_none() {
         // Record now (Phase 1C): a meeting or call on screen is recorded with both sides, anything else in person (REC-02).
-        entries.push(item("record", if shape.recording { w("Stop Recording", "Stop recording") } else { w("New Recording", "New recording") }));
+        entries.push(item("record", if shape.recording { w("Stop Recording", "Stop recording") } else { w("Record Now", "Record now") }));
         if shape.recording {
             entries.push(item("pause", if shape.paused { w("Resume Recording", "Resume recording") } else { w("Pause Recording", "Pause recording") }));
         }
@@ -901,6 +901,29 @@ mod tests {
     }
 
     #[test]
+    fn the_tray_the_dock_and_the_jump_list_record_with_record_s_own_words() {
+        // REC-01: Record's menu, the menu bar and ⌘K say Record now; the core's menus said New recording.
+        let actions: serde_json::Value = serde_json::from_str(include_str!("../../src/v2/actions/actions.json")).unwrap();
+        let record = actions["actions"].as_array().unwrap().iter().find(|a| a["id"] == "file.newRecording").unwrap()["label"].as_str().unwrap();
+        assert_eq!(record, "Record now");
+        let line = |macos: bool| {
+            menu_entries_for(&MenuShape::default(), macos)
+                .into_iter()
+                .find_map(|e| match e {
+                    Entry::Item { id: "record", label, .. } => Some(label),
+                    _ => None,
+                })
+                .unwrap()
+        };
+        assert_eq!(line(false), record);
+        assert_eq!(line(true), "Record Now");
+        let dock = crate::dock::dock_lines(false, false, true, false);
+        assert!(matches!(&dock[0], crate::dock::DockLine::Item { id: "action:file.newRecording", label } if label == "Record Now"));
+        let jump = crate::taskbar::JUMP_TASKS.iter().find(|(_, _, action)| *action == "file.newRecording").unwrap();
+        assert_eq!(jump.1, record);
+    }
+
+    #[test]
     fn every_line_shows_its_words_and_auto_record_shows_actions_json_s() {
         // REC-04: the system takes a lone "&" for a mnemonic marker, so "Auto-record Calls & Meetings" showed
         // "Auto-record Calls  Meetings". The menu is given every line's "&" as "&&" (`drawn`) and shows the words as written.
@@ -945,10 +968,10 @@ mod tests {
         let shape = MenuShape { auto: true, ..MenuShape::default() };
         assert_eq!(
             labels(&shape),
-            ["Ready · Auto-record on", "---", "New recording", "New voice note", "Start Live Assist…", "---", "[x] Auto-record calls & meetings", "Hide EchoLedger windows", "---", "Open EchoLedger", "Settings…", "---", "Quit EchoLedger"]
+            ["Ready · Auto-record on", "---", "Record now", "New voice note", "Start Live Assist…", "---", "[x] Auto-record calls & meetings", "Hide EchoLedger windows", "---", "Open EchoLedger", "Settings…", "---", "Quit EchoLedger"]
         );
         let mac: Vec<String> = menu_entries_for(&shape, true).into_iter().map(|e| match e { Entry::Item { label, checked: Some(true), .. } => format!("[x] {label}"), Entry::Item { label, .. } => label, Entry::Separator => "---".into(), Entry::Submenu { label, .. } => label }).collect();
-        assert_eq!(mac, ["Ready · Auto-record on", "---", "New Recording", "New Voice Note", "Start Live Assist…", "---", "[x] Auto-record Calls & Meetings", "Hide EchoLedger Windows", "---", "Open EchoLedger", "Settings…", "---", "Quit EchoLedger"]);
+        assert_eq!(mac, ["Ready · Auto-record on", "---", "Record Now", "New Voice Note", "Start Live Assist…", "---", "[x] Auto-record Calls & Meetings", "Hide EchoLedger Windows", "---", "Open EchoLedger", "Settings…", "---", "Quit EchoLedger"]);
         // The first line says what EchoLedger is doing; it is not an action. Pause only while recording.
         let first = menu_entries(&shape).into_iter().next().unwrap();
         assert!(matches!(first, Entry::Item { id: STATUS_ID, enabled: false, .. }));
@@ -1038,7 +1061,7 @@ mod tests {
     #[test]
     fn the_first_line_says_when_calls_won_t_record_with_fix_under_it() {
         let ready = labels(&MenuShape { calls_ready: Some(true), auto: true, ..MenuShape::default() });
-        assert_eq!(&ready[..3], ["Ready · Auto-record on", "---", "New recording"]);
+        assert_eq!(&ready[..3], ["Ready · Auto-record on", "---", "Record now"]);
         let broken = MenuShape { calls_ready: Some(false), ..MenuShape::default() };
         assert_eq!(&labels(&broken)[..3], ["⚠ Calls won't record", "Fix…", "---"]);
         let ids: Vec<&str> = menu_entries(&broken).into_iter().filter_map(|e| match e { Entry::Item { id, .. } => Some(id), _ => None }).collect();

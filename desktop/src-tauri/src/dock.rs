@@ -1,6 +1,6 @@
 //! FIX-11 (PLAN_V2_1_POLISH): EchoLedger's icon in the Dock.
 //!
-//! - Its menu (a right click on the Dock icon): New Recording or Stop Recording, New Voice Note, Start Live Assist…,
+//! - Its menu (a right click on the Dock icon): Record Now or Stop Recording, New Voice Note, Start Live Assist…,
 //!   Hide from Screen Shares › (15 Minutes, 1 Hour, Until I Quit, or Stop Hiding while hidden). Tauri has no Dock menu,
 //!   so the application delegate is taught `applicationDockMenu:` (as `app_life` teaches it `applicationShouldTerminate:`),
 //!   which builds the menu afresh each time it opens. Its items carry the menu bar's ids (`native_menu::item_id`), so a
@@ -110,7 +110,7 @@ pub enum DockLine {
     Submenu { label: String, items: Vec<DockLine> },
 }
 
-/// The Dock's menu for the moment (pure): New Recording or Stop Recording, New Voice Note (Stop Voice Note while one
+/// The Dock's menu for the moment (pure): Record Now or Stop Recording, New Voice Note (Stop Voice Note while one
 /// runs), Start Live Assist…, Hide from Screen Shares › (the set every menu has, native_menu::hide_from_shares). A
 /// viewer's computer has only the last two.
 pub fn dock_lines(recording: bool, mic_note: bool, can_record: bool, hiding: bool) -> Vec<DockLine> {
@@ -121,7 +121,7 @@ pub fn dock_lines(recording: bool, mic_note: bool, can_record: bool, hiding: boo
         lines.push(if recording {
             DockLine::Item { id: "action:live.stopRecording", label: tr("Stop Recording") }
         } else {
-            DockLine::Item { id: "action:file.newRecording", label: tr("New Recording") }
+            DockLine::Item { id: "action:file.newRecording", label: tr("Record Now") }
         });
         if !recording || mic_note {
             lines.push(DockLine::Item { id: "action:file.newVoiceNote", label: if mic_note { tr("Stop Voice Note") } else { tr("New Voice Note") } });
@@ -323,13 +323,13 @@ mod tests {
         ];
         assert_eq!(shows(&lines), ["Auto-record Calls & Meetings", "Q&A", "Now & Later"]);
         let menu = dock_lines(false, false, true, true);
-        assert_eq!(shows(&menu), ["New Recording", "New Voice Note", "Start Live Assist…", "Hide from Screen Shares", "For 15 Minutes", "For 1 Hour", "Until I Quit", "Until I Turn It Off", "Stop Hiding"]);
+        assert_eq!(shows(&menu), ["Record Now", "New Voice Note", "Start Live Assist…", "Hide from Screen Shares", "For 15 Minutes", "For 1 Hour", "Until I Quit", "Until I Turn It Off", "Stop Hiding"]);
         assert!(include_str!("dock.rs").contains("let Ok(menu) = build(&super::drawn(&lines))"));
     }
 
     #[test]
     fn the_dock_menu_is_the_plan_s_and_its_picks_go_through_the_menu_bar_s_routing() {
-        assert_eq!(words(&dock_lines(false, false, true, false)), ["New Recording", "New Voice Note", "Start Live Assist…", "Hide from Screen Shares"]);
+        assert_eq!(words(&dock_lines(false, false, true, false)), ["Record Now", "New Voice Note", "Start Live Assist…", "Hide from Screen Shares"]);
         assert_eq!(words(&dock_lines(true, false, true, false)), ["Stop Recording", "Start Live Assist…", "Hide from Screen Shares"]);
         assert_eq!(words(&dock_lines(true, true, true, false)), ["Stop Recording", "Stop Voice Note", "Start Live Assist…", "Hide from Screen Shares"]);
         assert_eq!(words(&dock_lines(false, false, false, false)), ["Start Live Assist…", "Hide from Screen Shares"], "a viewer records nothing");
