@@ -7,13 +7,30 @@ import type { AskPayload, MissingPermission, PendingItem, PermissionsStatus, Rec
 /** The button that opens the system's privacy settings, in the platform's words (none where there is no such page). */
 export const SETTINGS_LABEL: Record<PermissionsStatus["platform"], string> = { macos: "Open System Settings", windows: "Open Windows Settings", other: "" };
 
-/** Display label of a `source_app` value; unknown values read as words instead of a raw id. */
+/**
+ * Display label of a `source_app` value; unknown values read as words instead of a raw id. `other` (or none) is a
+ * Recording: Record now's recording in the room is one (REC-02), so the pill says so.
+ */
 export function sourceLabel(app: string | null | undefined): string {
   const key = app || "other";
+  if (key === "other") return "Recording";
   const known = SOURCE_APP_LABELS[key];
   if (known) return known;
   const words = key.split("_").filter(Boolean).join(" ");
   return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/**
+ * Record now with no meeting on (REC-02): the people in the room, through the microphone, Source `other` (the core's
+ * `call_guard::IN_PERSON_SOURCE`). A recording, not a voice note, though it takes the microphone alone as one does.
+ */
+export function isInPerson(r: { mode: string | null; sourceApp: string } | null | undefined): boolean {
+  return r?.mode === "mic_note" && r.sourceApp === "other";
+}
+
+/** A voice note spoken into the microphone (New voice note, N): mic_note, but not Record now's recording in the room. */
+export function isMicNote(r: { mode: string | null; sourceApp: string } | null | undefined): boolean {
+  return r?.mode === "mic_note" && !isInPerson(r);
 }
 
 /** Voice notes capture one side only (the microphone or the audio playing), so they get no Me/Client meters. */

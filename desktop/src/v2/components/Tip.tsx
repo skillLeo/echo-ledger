@@ -24,11 +24,19 @@ const keyboardFocus = (el: HTMLElement) => {
   }
 };
 
+/** What a first-run tip points at (UX-19): its controls' tooltips wait while the tip is beside it, so the two never overlap. */
+let held: Element | null = null;
+export function holdTips(el: Element | null) {
+  held = el;
+}
+
 /** The props for the control, and the tooltip to render beside it (null while hidden). */
 export function useTip(text: string): [TipProps, ReactNode] {
   const [at, setAt] = useState<{ el: HTMLElement; box: DOMRect } | null>(null);
   const timer = useRef(0);
-  const show = (el: HTMLElement) => setAt({ el, box: el.getBoundingClientRect() });
+  const show = (el: HTMLElement) => {
+    if (!held?.contains(el)) setAt({ el, box: el.getBoundingClientRect() });
+  };
   const hide = () => {
     window.clearTimeout(timer.current);
     setAt(null);

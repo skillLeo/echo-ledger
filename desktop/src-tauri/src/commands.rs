@@ -87,7 +87,7 @@ pub fn status(app: &AppHandle) -> AppStatus {
     let decisions = DecisionFiles::in_dir(&state.data_dir).load();
     let (pending_decisions, pending_decisions_here) = (decisions.waiting(), decisions.waiting_here());
     let tray_state = crate::tray::tray_state(recording.is_some(), paused, pending_decisions, queue.failed(), budget == BudgetState::Reached, active > 0);
-    let mic_note = recording.as_ref().is_some_and(|r| r.mode == crate::audio::RecordingMode::MicNote);
+    let mic_note = recording.as_ref().is_some_and(|r| crate::call_guard::is_mic_note(r.mode, &r.source_app));
     let (calls_ready, ready_problems) = {
         let ready = state.ready.lock().unwrap_or_else(|p| p.into_inner());
         (ready.as_ref().map(|r| r.ready), ready.as_ref().map_or(0, |r| r.problems().count()))
@@ -1228,7 +1228,7 @@ pub async fn toggle_voice_note(app: AppHandle) -> AppResult<AppStatus> {
     Ok(status(&app))
 }
 
-/// Record now (Phase 1C): the meeting on screen with both sides, else a voice note; again to stop.
+/// Record now (Phase 1C): the meeting on screen with both sides, else the people in the room (REC-02); again to stop.
 #[tauri::command]
 pub async fn record_now(app: AppHandle) -> AppResult<AppStatus> {
     crate::actions::record_now(&app).await?;
