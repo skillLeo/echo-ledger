@@ -6,6 +6,8 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
@@ -185,13 +187,13 @@ class RecordingPageTest : ScreenTest() {
     }
 
     @Test
-    fun aPinnedAndKeptRecordingOffersUnpinAndStopKeeping() {
+    fun aPinnedAndKeptRecordingOffersUnpinAndDeleteWithPlan() {
         open(item(pinned = true, keep = true))
         openMenu()
         press("Unpin")
         pumpUntil("unpinned") { patches().any { it["pinned"]?.jsonPrimitive?.content == "false" } }
         openMenu()
-        press("Stop keeping")
+        press("Delete with plan")
         pumpUntil("not kept") { patches().any { it["keep"]?.jsonPrimitive?.content == "false" } }
     }
 
@@ -980,17 +982,21 @@ class RecordingPageTest : ScreenTest() {
     }
 
     @Test
-    fun theViewSwitchShowsRomanUrduAtOnceAndCopyFollowsIt() {
+    fun theScriptMenuShowsRomanUrduAtOnceAndCopyFollowsIt() {
         withViews()
         open()
         awaitText("Hi, thanks for calling.")
+        // One line, "Script: Original ▾"; its menu has Original and the views made for this transcript.
+        press("Script: Original")
         compose.onNodeWithText("Original").assertExists()
         compose.onNodeWithText("English").assertExists()
         press("Roman Urdu")
         awaitText("Shukriya call karne ka.")
+        compose.onNodeWithText("Script: Roman Urdu").assertExists()
         compose.onNodeWithText("Roman Urdu view. The transcript itself is unchanged.").assertExists()
         press("Copy text without timestamps")
         pumpUntil("copied in the view") { clipboard()?.contains("Shukriya call karne ka.") == true }
+        press("Script: Roman Urdu")
         press("Original")
         awaitText("Hi, thanks for calling.")
     }
@@ -1086,7 +1092,7 @@ class RecordingPageTest : ScreenTest() {
     private fun content(
         head: com.echoledger.mobile.ui.v2.library.RecordingHead = com.echoledger.mobile.ui.v2.library.RecordingHead(),
         speed: Float = 1f,
-        onSpeed: () -> Unit = {}
+        onSpeed: (Float) -> Unit = {}
     ) = show {
         val segments = Json { ignoreUnknownKeys = true }
             .decodeFromString(com.echoledger.mobile.data.TranscriptDto.serializer(), ServerFixtures.transcript()).segments
@@ -1111,14 +1117,27 @@ class RecordingPageTest : ScreenTest() {
     }
 
     @Test
-    fun theSpeedStepsThroughClassicsSpeeds() {
-        val seen = generateSequence(0.75f) { com.echoledger.mobile.ui.v2.library.nextSpeed(it) }.take(6).toList()
-        assertEquals(listOf(0.75f, 1f, 1.25f, 1.5f, 2f, 0.75f), seen)
+    fun thePlayersSpeedMenuOffersClassicsSpeedsWithTheOnePlayingTicked() {
+        val speeds = mutableListOf<Float>()
+        content(speed = 1.25f, onSpeed = { speeds += it })
+        compose.onNode(androidx.compose.ui.test.hasContentDescription("Playback speed 1.25×")).performClick()
+        compose.waitForIdle()
+        val inMenu = androidx.compose.ui.test.hasAnyAncestor(androidx.compose.ui.test.isPopup())
+        val shown = listOf("0.75×", "1×", "1.25×", "1.5×", "2×")
+        // Classic's speeds, slowest first, and only the one playing is ticked.
+        val tops = shown.map { compose.onNode(hasText(it) and hasClickAction() and inMenu).fetchSemanticsNode().boundsInRoot.top }
+        assertEquals(tops.sorted(), tops)
+        for (s in shown) {
+            val node = compose.onNode(hasText(s) and hasClickAction() and inMenu)
+            if (s == "1.25×") node.assertIsSelected() else node.assertIsNotSelected()
+        }
+        compose.onNode(hasText("1.5×") and hasClickAction() and inMenu).performClick()
+        assertEquals(listOf(1.5f), speeds)
         assertEquals("0.75×", com.echoledger.mobile.ui.v2.library.speedLabel(0.75f))
     }
 
     @Test
-    fun skipSilenceAndTheBookmarksAreUnderThePlayer() {
+    fun skipSilenceIsInThePlayersSpeedMenuAndTheBookmarksUnderTheTitle() {
         val skips = mutableListOf<Boolean>()
         val bookmarks = mutableListOf<Long>()
         content(
@@ -1129,6 +1148,8 @@ class RecordingPageTest : ScreenTest() {
                 onSkipSilence = { skips += it }
             )
         )
+        // Skip silence is in the player's 1× menu, with the speeds.
+        press("Playback speed 1×")
         press("Skip silence")
         assertEquals(listOf(true), skips)
         press("Bookmark at 1:23")
