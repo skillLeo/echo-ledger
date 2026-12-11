@@ -1,6 +1,7 @@
 package com.echoledger.mobile.ui.v2
 
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -31,7 +32,9 @@ import com.echoledger.mobile.testsupport.ServerFixtures
 import com.echoledger.mobile.testsupport.bodyText
 import com.echoledger.mobile.testsupport.pairLocally
 import com.echoledger.mobile.testsupport.pumpUntil
+import com.echoledger.mobile.ui.v2.components.EchoIcons
 import com.echoledger.mobile.ui.v2.components.rememberEchoToastState
+import com.echoledger.mobile.ui.v2.library.ActionIconKey
 import com.echoledger.mobile.ui.v2.library.KIND_ROW_TAG
 import com.echoledger.mobile.ui.v2.library.V2LibraryScreen
 import com.echoledger.mobile.ui.v2.shell.LocalEchoToasts
@@ -52,7 +55,7 @@ import org.junit.Test
 class V2LibraryActionsTest : ScreenTest() {
     private var openedAt: Pair<String, Long>? = null
 
-    private fun seed(rows: List<String>? = null) {
+    private fun seed(rows: List<String>? = null, first: String = if (rows == null) "Bilal Traders" else "Caller 001") {
         runBlocking { app.pairLocally(server) }
         server.on("*", ".*", FakeServer.json(404, """{"message":"Not found","code":"not_found"}"""))
         server.on(
@@ -93,7 +96,6 @@ class V2LibraryActionsTest : ScreenTest() {
                 }
             }
         }
-        val first = if (rows == null) "Bilal Traders" else "Caller 001"
         pumpUntil("the library") { compose.onAllNodesWithText(first, substring = true).fetchSemanticsNodes().isNotEmpty() }
     }
 
@@ -220,6 +222,34 @@ class V2LibraryActionsTest : ScreenTest() {
         pumpUntil("restored") { server.requestsTo("POST", "/api/sessions/01JB/restore").isNotEmpty() }
         compose.onNodeWithText("Bilal Traders", substring = true).performTouchInput { swipeRight() }
         bulk("pin")
+    }
+
+    /**
+     * PIN-01 on the Library itself: a pinned row dragged part way shows what the swipe does, Unpin with the crossed-out
+     * pin; carried on to the end it unpins (bulk "unpin", never "pin").
+     */
+    @Test
+    fun aPinnedRowsSwipeOffersUnpinAndUnpinsIt() {
+        val pinned = ServerFixtures.libraryItem("01JA", title = "Bilal Traders").replace("\"updated_at\"", "\"pinned\":true,\"updated_at\"")
+        seed(listOf(pinned, ServerFixtures.libraryItem("01JB", title = "Rehman and Sons Textiles")), first = "Bilal Traders")
+        val row = compose.onNodeWithText("Bilal Traders", substring = true)
+        row.performTouchInput {
+            down(centerLeft + Offset(width * 0.1f, 0f))
+            moveBy(Offset(width * 0.25f, 0f))
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText("Unpin").assertExists()
+        compose.onNode(SemanticsMatcher.expectValue(ActionIconKey, EchoIcons.Unpin.name)).assertExists()
+        compose.onNodeWithText("Pin").assertDoesNotExist()
+        row.performTouchInput {
+            moveBy(Offset(width * 0.6f, 0f))
+            up()
+        }
+        assertTrue(bulk("unpin").contains("01JA"))
+        assertTrue(
+            "a pinned row's swipe never pins it again",
+            server.requestsTo("POST", "/api/sessions/bulk").none { it.bodyText().contains("\"pin\"") }
+        )
     }
 
     @Test

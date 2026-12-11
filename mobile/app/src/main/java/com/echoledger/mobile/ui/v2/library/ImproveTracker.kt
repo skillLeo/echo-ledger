@@ -44,6 +44,9 @@ class ImproveTracker(private val vm: MainViewModel, val sessionId: String, priva
     /** The page's own changes of [job] (Start, Try again, Cancel), so an answer asked for before one does not undo it. */
     private var changes = 0
 
+    /** The starts asked for here, so each refusal is a job of its own (TalkBack hears a second one too). */
+    private var starts = 0
+
     /**
      * Starts an Improve (or takes the one already running). A refusal or a request that does not arrive reads as a failed
      * job with the reason's code ([OFFLINE] when the server could not be asked).
@@ -53,9 +56,10 @@ class ImproveTracker(private val vm: MainViewModel, val sessionId: String, priva
         stopped = false
         acted = true
         changes++
+        starts++
         job = vm.improve(sessionId, language, speakers).getOrElse { problem ->
             ImproveJobDto(
-                id = "",
+                id = "$REFUSED$starts",
                 sessionId = sessionId,
                 status = "failed",
                 language = language,
@@ -121,12 +125,17 @@ class ImproveTracker(private val vm: MainViewModel, val sessionId: String, priva
         /** The reason of a server answer with no error code, or a failure that is not the connection's. */
         const val UNKNOWN = "unknown"
 
+        /** The id's start of a refusal the page made up (the server never saw it): "start-1", "start-2"… */
+        const val REFUSED = "start-"
+
         /**
-         * [job] started after [than] (job ids are ULIDs, which sort by time); a refusal the page made up (no id) is
-         * newer than anything the server said before it.
+         * [job] started after [than]: both are the server's jobs (their ids are ULIDs, which sort by time), not a refusal
+         * the page made up.
          */
         fun newer(job: ImproveJobDto, than: ImproveJobDto?): Boolean =
-            than == null || (job.id.isNotEmpty() && than.id.isNotEmpty() && job.id.compareTo(than.id, ignoreCase = true) > 0)
+            than == null || (fromServer(job) && fromServer(than) && job.id.compareTo(than.id, ignoreCase = true) > 0)
+
+        private fun fromServer(job: ImproveJobDto) = job.id.isNotEmpty() && !job.id.startsWith(REFUSED)
 
         /** The server's error code of a refusal; [OFFLINE] when the server was not reached; else [UNKNOWN]. */
         fun codeOf(problem: Throwable): String = when {

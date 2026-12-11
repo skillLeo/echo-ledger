@@ -18,7 +18,7 @@
             </span>
         </span>
     </div>
-@includeWhen(! empty($appLanguages), 'filament.settings.pages.app-language')    @foreach ($rows as $key => [$id, $options])
+    @foreach ($rows as $key => [$id, $options])
         @php($entry = \App\Services\Accounts\SettingsRegistry::byId()[$id])
         <div class="el-set-row is-stacked" id="setting-{{ $id }}" tabindex="-1" data-setting="{{ $id }}" x-data="{ value: @js($prefs[$key]), saved: false,
                 pick(v) { this.value = v; this.saved = false; $wire.setPreference('{{ $key }}', v).then((ok) => { this.saved = ok; setTimeout(() => this.saved = false, 2000) }) } }">
@@ -53,4 +53,4 @@
     </x-el.section>
 @endif
 <p class="el-set-foot">{{ __('The theme is kept in this browser. The others follow your account.') }}</p>
-<div class="el-btn-row"><button type="button" class="el-btn el-btn-text" wire:click="mountAction('resetPage')">{{ __('Reset to defaults') }}</button></div>
+<div class="el-btn-row"><button type="button" class="el-btn el-btn-text" wire:click="mountAction('resetPage'{!! $resetArguments !!})">{{ $resetLabel }}</button></div>
