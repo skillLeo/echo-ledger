@@ -319,7 +319,8 @@ private fun ShellBody(
     // Not now and closing it all answer it.
     var tileOffer by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(settings.recordedOnce, settings.recordTileAnswered, recording) {
-        if (RecordTileOffer.due(settings, recording)) tileOffer = true
+        // A recording that starts closes it, unanswered: it comes back once that one is over.
+        tileOffer = RecordTileOffer.due(settings, recording)
     }
     if (tileOffer) {
         fun answered() {
@@ -371,13 +372,20 @@ private fun ShellBody(
     val accountName by produceState<String?>(null) { value = vm.accountQuietly()?.name }
     val initials = initialsOf(accountName ?: settings.plan.workspace)
     fun open(entry: LiveEntry) {
-        // The icon's Voice note and Assist shortcuts are ranked by the same pages opened here (v2.1 UX-24).
+        route = V2Route.Live(entry)
+    }
+
+    /**
+     * A Live page the person picked (the New sheet, the Live tab): the icon's Voice note and Assist shortcuts are ranked
+     * by these (v2.1 UX-24); not by the recording strip, nor the voice page opened when the microphone isn't allowed.
+     */
+    fun choose(entry: LiveEntry) {
         when (entry) {
             LiveEntry.VoiceNote -> AppShortcuts.reportUsed(context, AppShortcuts.VOICE_NOTE)
             LiveEntry.LiveAssist -> AppShortcuts.reportUsed(context, AppShortcuts.ASSIST)
             else -> Unit
         }
-        route = V2Route.Live(entry)
+        open(entry)
     }
     // An app shortcut's page (v2.1 UX-24); Search opens over the Library.
     var searchAsked by remember { mutableIntStateOf(0) }
@@ -385,7 +393,13 @@ private fun ShellBody(
         when (openShortcut.target.takeIf { openShortcut.serial > 0 }) {
             AppShortcuts.OPEN_VOICE_NOTE -> route = V2Route.Live(LiveEntry.VoiceNote)
 
-            AppShortcuts.OPEN_ASSIST -> route = V2Route.Live(LiveEntry.LiveAssist)
+            // A pinned Assist outlives Live Assist being on for the person: then the Live tab.
+            AppShortcuts.OPEN_ASSIST -> if (flags.isOn(UiFlags.LIVE_ASSIST)) {
+                route = V2Route.Live(LiveEntry.LiveAssist)
+            } else {
+                route = V2Route.Tabs
+                tab = V2Tab.Live
+            }
 
             AppShortcuts.OPEN_SEARCH -> {
                 route = V2Route.Tabs
@@ -422,9 +436,9 @@ private fun ShellBody(
             ),
             RecordSheetActions(
                 onRecordNow = ::recordNow,
-                onVoiceNote = { open(LiveEntry.VoiceNote) },
+                onVoiceNote = { choose(LiveEntry.VoiceNote) },
                 onImport = { open(LiveEntry.ImportAudio) },
-                onLiveAssist = { open(LiveEntry.LiveAssist) },
+                onLiveAssist = { choose(LiveEntry.LiveAssist) },
                 onDictation = { open(LiveEntry.Dictation) },
                 // Game and video translate, with their state: the Live tab.
                 onTranslate = {
@@ -604,7 +618,8 @@ private fun ShellBody(
                                 failedIds,
                                 reselected,
                                 settings.serverNotices,
-                                settings.closedAnnouncements
+                                settings.closedAnnouncements,
+                                searchAsked
                             ) {
                                 LibraryExtras(
                                     actions = { ActivityBell(badge) { route = V2Route.Activity } },
@@ -692,7 +707,7 @@ private fun ShellBody(
                             V2LiveTab(
                                 liveAssist = flags.isOn(UiFlags.LIVE_ASSIST),
                                 liveTranslate = true,
-                                onOpen = ::open,
+                                onOpen = ::choose,
                                 status = liveStatus(setup.ready.capabilities, settings.autoRecordArmed, translating, ::arm)
                             )
                         } else {

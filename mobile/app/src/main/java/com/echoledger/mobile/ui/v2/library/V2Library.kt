@@ -20,6 +20,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -1014,8 +1015,13 @@ fun V2LibraryContent(
         searchOpen = true
         com.echoledger.mobile.shortcuts.AppShortcuts.reportUsed(context, com.echoledger.mobile.shortcuts.AppShortcuts.SEARCH)
     }
+    // Each ask once: the Library coming back (from a recording, another tab) does not open search again.
     val searchAsked = extras?.openSearch ?: 0
-    LaunchedEffect(searchAsked) { if (searchAsked > 0 && compactHeader) searchOpen = true }
+    var searchAnswered by rememberSaveable { mutableIntStateOf(0) }
+    LaunchedEffect(searchAsked) {
+        if (searchAsked > searchAnswered && compactHeader) searchOpen = true
+        searchAnswered = searchAsked
+    }
 
     // The full Library's avatar opens its menu (Select, Sync now, Settings); the simple page's opens Settings.
     val onAvatar: () -> Unit = if (compactHeader) ({ menu = true }) else onAccount

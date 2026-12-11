@@ -51,6 +51,9 @@ class AppShortcutsShellTest : ScreenTest() {
     )
 
     private val v2 = UiFlags(mapOf("ui_v2.shell" to true, "ui_v2.library" to true, "ui_v2.live" to true, "ui_v2.ask" to true))
+    private val withAssist = UiFlags(v2.flags + (UiFlags.LIVE_ASSIST to true))
+    private var flags = withAssist
+    private var back: androidx.activity.OnBackPressedDispatcher? = null
 
     private val reporter = AppShortcuts.reporter
 
@@ -62,6 +65,7 @@ class AppShortcutsShellTest : ScreenTest() {
     @After
     fun restore() {
         AppShortcuts.reporter = reporter
+        com.echoledger.mobile.recording.RecordingService.live.value = com.echoledger.mobile.recording.LiveRecording()
     }
 
     private fun seed() {
@@ -73,9 +77,10 @@ class AppShortcutsShellTest : ScreenTest() {
     }
 
     private fun shell() = show {
+        back = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current!!.onBackPressedDispatcher
         EchoV2Shell(
             vm,
-            v2,
+            flags,
             darkTheme = false,
             classic = classic,
             onSwitchToClassic = {},
@@ -144,5 +149,71 @@ class AppShortcutsShellTest : ScreenTest() {
         awaitText("All recordings")
         compose.waitForIdle()
         assertTrue(compose.onAllNodesWithText("Add the Record tile?").fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
+    fun aPinnedAssistWithLiveAssistOffOpensTheLiveTab() {
+        flags = v2
+        seed()
+        shell()
+        awaitText("All recordings")
+        ask(AppShortcuts.OPEN_ASSIST)
+        awaitText("Record calls and meetings")
+        assertTrue(opened.isEmpty())
+    }
+
+    @Test
+    fun pagesPickedInTheAppAreReportedButNotTheStripNorAStop() {
+        seed()
+        shell()
+        awaitText("All recordings")
+        compose.onNodeWithText("Live").performClick()
+        compose.onNodeWithText("Voice note").performClick()
+        awaitText("Classic VoiceNote")
+        assertEquals(listOf(AppShortcuts.VOICE_NOTE), reported)
+        reported.clear()
+        compose.runOnIdle { back!!.onBackPressed() }
+        // A recording under way: its strip opens the voice page, which is not the person picking Voice note.
+        com.echoledger.mobile.recording.RecordingService.live.value = com.echoledger.mobile.recording.LiveRecording(active = true)
+        val strip = androidx.compose.ui.test.SemanticsMatcher("opens the recording") {
+            it.config.getOrElseNullable(androidx.compose.ui.semantics.SemanticsActions.OnClick) { null }?.label == "Open recording"
+        }
+        pumpUntil("the strip") { compose.onAllNodes(strip).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(strip).performClick()
+        awaitText("Classic VoiceNote")
+        assertTrue(reported.isEmpty())
+    }
+
+    @Test
+    fun theShortcutsSearchOpensOnceAndNotEachTimeTheLibraryComesBack() {
+        seed()
+        shell()
+        awaitText("All recordings")
+        ask(AppShortcuts.OPEN_SEARCH)
+        awaitText("Search in All recordings")
+        compose.runOnIdle { back!!.onBackPressed() }
+        pumpUntil("search closed") {
+            compose.onAllNodesWithText("Search in All recordings", useUnmergedTree = true).fetchSemanticsNodes().isEmpty()
+        }
+        compose.onNodeWithText("Live").performClick()
+        awaitText("Record calls and meetings")
+        compose.onNodeWithText("Library").performClick()
+        awaitText("All recordings")
+        compose.waitForIdle()
+        assertTrue(compose.onAllNodesWithText("Search in All recordings", useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
+    fun aRecordingThatStartsClosesTheTileOfferWithoutAnsweringIt() {
+        seed()
+        shell()
+        awaitText("All recordings")
+        vm.updateSettings { it.copy(recordedOnce = true) }
+        awaitText("Add the Record tile?")
+        com.echoledger.mobile.recording.RecordingService.live.value = com.echoledger.mobile.recording.LiveRecording(active = true)
+        pumpUntil("closed") { compose.onAllNodesWithText("Add the Record tile?").fetchSemanticsNodes().isEmpty() }
+        assertEquals(false, vm.settings.value.recordTileAnswered)
+        com.echoledger.mobile.recording.RecordingService.live.value = com.echoledger.mobile.recording.LiveRecording()
+        awaitText("Add the Record tile?")
     }
 }

@@ -14,7 +14,7 @@ object Sharing {
     const val FIXTURE_DIR = "/data/local/tmp/e2e"
     const val SHORT_NOTE = "speech-8s.wav"
     const val LONG_NOTE = "speech-40s.wav"
-    const val SHARE_LABEL = "Transcribe with EchoLedger"
+    const val SHARE_LABEL = "Save to EchoLedger"
     private const val IMPORT_ACTIVITY = "com.echoledger.mobile.share.ShareImportActivity"
 
     private val inserted = mutableListOf<Uri>()

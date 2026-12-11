@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- The share sheet's name for EchoLedger (it asks Transcribe or Audio only next). -->
+    <string name="share_label">EchoLedger میں محفوظ کریں</string>
     <string name="shortcut_record">ریکارڈ</string>
     <string name="shortcut_record_long">نئی ریکارڈنگ شروع کریں</string>
     <string name="shortcut_voice_note">وائس نوٹ</string>
@@ -8,22 +10,35 @@
     <string name="shortcut_assist_long">لائیو اسسٹ شروع کریں</string>
     <string name="shortcut_search">تلاش</string>
     <string name="shortcut_search_long">ریکارڈنگز تلاش کریں</string>
+    <string name="shortcut_assist_off">لائیو اسسٹ آپ کے لیے آن نہیں ہے</string>
 
     <string name="v2_tile_offer_title">ریکارڈ ٹائل شامل کریں؟</string>
     <string name="v2_tile_offer_body">EchoLedger کھولے بغیر فوری ترتیبات سے ریکارڈنگ شروع اور بند کریں۔</string>
     <string name="v2_tile_offer_add">ٹائل شامل کریں</string>
     <string name="v2_tile_offer_later">ابھی نہیں</string>
     <string name="v2_tile_name">ریکارڈ</string>
+    <string name="v2_tile_recording">ریکارڈنگ %1$s</string>
+    <string name="v2_tile_tap_to_stop">بند کرنے کے لیے ٹیپ کریں</string>
 
     <plurals name="v2_share_in_title">
         <item quantity="one">یہ آڈیو محفوظ کریں</item>
         <item quantity="other">یہ %1$d آڈیو فائلیں محفوظ کریں</item>
     </plurals>
-    <string name="v2_share_in_body">ابھی ٹرانسکرائب کریں، یا صرف آڈیو رکھیں اور بعد میں ٹرانسکرائب کریں۔</string>
+    <plurals name="v2_share_in_body">
+        <item quantity="one">اسے ابھی ٹرانسکرائب کریں، یا صرف آڈیو رکھیں اور بعد میں ٹرانسکرائب کریں۔</item>
+        <item quantity="other">انہیں ابھی ٹرانسکرائب کریں، یا صرف آڈیو رکھیں اور بعد میں ٹرانسکرائب کریں۔</item>
+    </plurals>
     <string name="v2_share_in_transcribe">ٹرانسکرائب کریں</string>
     <string name="v2_share_in_audio_only">صرف آڈیو</string>
     <plurals name="v2_share_in_saved_audio">
         <item quantity="one">وائس نوٹ آڈیو کے طور پر محفوظ ہو گیا۔</item>
         <item quantity="other">%1$d وائس نوٹ آڈیو کے طور پر محفوظ ہو گئے۔</item>
     </plurals>
+    <plurals name="v2_share_in_sent">
+        <item quantity="one">وائس نوٹ ٹرانسکرپشن کے لیے بھیج دیا گیا۔ تیار ہونے پر آپ کو بتایا جائے گا۔</item>
+        <item quantity="other">%1$d وائس نوٹ ٹرانسکرپشن کے لیے بھیج دیے گئے۔ تیار ہونے پر آپ کو بتایا جائے گا۔</item>
+    </plurals>
+    <string name="v2_share_in_none">ٹرانسکرائب کرنے کے لیے کوئی آڈیو نہیں ملا</string>
+    <string name="v2_share_in_sign_in">پہلے EchoLedger کھولیں اور اس فون پر سائن اِن کریں</string>
+    <string name="v2_share_in_unreadable">شیئر کیا گیا آڈیو پڑھا نہیں جا سکا</string>
 </resources>

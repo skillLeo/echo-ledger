@@ -117,7 +117,7 @@ class AppShortcutsShotsTest : ScreenTest() {
             EchoSheetContent(
                 androidx.compose.ui.res.pluralStringResource(R.plurals.v2_share_in_title, 1, 1),
                 onClose = {}
-            ) { ShareChoiceBody { chosen += it } }
+            ) { ShareChoiceBody(1) { chosen += it } }
         }
         shoot("share-in", "Save this audio", "یہ آڈیو محفوظ کریں")
         language = EchoLanguage.English

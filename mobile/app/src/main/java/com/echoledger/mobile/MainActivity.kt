@@ -512,8 +512,10 @@ class MainActivity : FragmentActivity() {
         // Live Assist changes.
         val shortcutWords = com.echoledger.mobile.ui.v2.shell.AppLook.choice(settings)
         val assistOn = flags.isOn(UiFlags.LIVE_ASSIST)
-        LaunchedEffect(shortcutWords, assistOn) {
-            withContext(Dispatchers.IO) { AppShortcuts.publish(this@MainActivity, shortcutWords, assistOn) }
+        // Signed in and set up: the icon's shortcuts; signed out, none (v2.1 UX-24).
+        val shortcutsReady = settings.paired && settings.onboardingDone
+        LaunchedEffect(shortcutWords, assistOn, shortcutsReady) {
+            withContext(Dispatchers.IO) { AppShortcuts.publish(this@MainActivity, shortcutWords, assistOn, shortcutsReady) }
         }
         var shellPlans by rememberSaveable { mutableStateOf(false) }
         LaunchedEffect(showWaiting, shellOn) {
@@ -1057,13 +1059,17 @@ class MainActivity : FragmentActivity() {
      */
     private fun toggleRecording(from: String): Boolean {
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return false
-        // Record now started in the app: the icon's Record shortcut is ranked by it (v2.1 UX-24).
-        if (!RecordingService.isRecording) AppShortcuts.reportUsed(this, AppShortcuts.RECORD)
+        // Record now started from the record button or the New sheet: the icon's Record shortcut is ranked by it (v2.1
+        // UX-24); not a stop, nor Live Assist's own record button.
+        if (!RecordingService.isRecording && from in RECORD_NOW_FROM) AppShortcuts.reportUsed(this, AppShortcuts.RECORD)
         runCatching { startForegroundService(RecordingService.intent(this, RecordingService.ACTION_TOGGLE, from = from)) }
         return true
     }
 
     companion object {
+        /** The record button's and the New sheet's Record now ([toggleRecording]'s from), which the Record shortcut ranks by. */
+        private val RECORD_NOW_FROM = setOf("record button", "record button (hold)", "record sheet")
+
         /** Intent extra naming the screen to open; see [OPEN_PENDING]. */
         const val EXTRA_OPEN = "open"
         const val OPEN_LIVE = "live"

@@ -30,17 +30,17 @@ const val SHARE_AUDIO_ONLY_TAG = "share-audio-only"
 @Composable
 fun ShareChoiceSheet(count: Int, onChoose: (Boolean) -> Unit, onDismiss: () -> Unit) {
     EchoBottomSheet(onDismiss = onDismiss, title = pluralStringResource(R.plurals.v2_share_in_title, count, count)) {
-        ShareChoiceBody(onChoose)
+        ShareChoiceBody(count, onChoose)
     }
 }
 
 /** The sheet's words and its two choices (also drawn on their own for the screenshots). */
 @Composable
-fun ColumnScope.ShareChoiceBody(onChoose: (Boolean) -> Unit) {
+fun ColumnScope.ShareChoiceBody(count: Int, onChoose: (Boolean) -> Unit) {
     val c = EchoV2.colors
     val pad = Modifier.fillMaxWidth().padding(horizontal = EchoTokens.Layout.pagePaddingMobile)
     Text(
-        stringResource(R.string.v2_share_in_body),
+        pluralStringResource(R.plurals.v2_share_in_body, count),
         style = EchoV2.type.body,
         color = c.textSecondary,
         modifier = pad.padding(bottom = EchoTokens.Space.s16)
@@ -56,6 +56,6 @@ fun ColumnScope.ShareChoiceBody(onChoose: (Boolean) -> Unit) {
         { onChoose(false) },
         pad.padding(top = EchoTokens.Space.s8).semantics { testTagsAsResourceId = true }.testTag(SHARE_AUDIO_ONLY_TAG),
         kind = EchoButtonKind.Secondary,
-        icon = EchoIcons.VoiceNote
+        icon = EchoIcons.AudioOnly
     )
 }

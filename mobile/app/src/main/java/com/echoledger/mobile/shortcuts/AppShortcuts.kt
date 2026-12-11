@@ -13,10 +13,11 @@ import com.echoledger.mobile.tile.TileTrampolineActivity
 
 /**
  * v2.1 UX-24: what a long press on the EchoLedger icon offers, at most four (Google's advice), in this order: Record
- * (starts or stops Record now, as the tile), Voice note, Assist (Live Assist's start, only while Live Assist is on for
- * the person) and Search (the Library's search). Dynamic shortcuts, published again at each start of the app and when
- * its language changes, so their words are the app's own (English or Urdu, as chosen in the app, not the phone's).
- * The icons are the desktop's for the same actions (actions.json): RecordIcon, MicIcon, SparkleIcon and SearchIcon.
+ * (starts Record now; never stops one, it opens the recording under way), Voice note, Assist (Live Assist's start, only
+ * while Live Assist is on for the person) and Search (the Library's search). Dynamic shortcuts, published again at each
+ * start of the app and when its language changes, so their words are the app's own (English or Urdu, as chosen in the
+ * app, not the phone's); only once the person is signed in and set up, and all taken away at sign-out. A pinned Assist
+ * shortcut is turned off while Live Assist is off. The icons are the app's own for the same actions.
  *
  * The same action done inside the app is reported ([reportUsed]), so the launcher ranks what the person really uses.
  */
@@ -59,6 +60,7 @@ object AppShortcuts {
         Intent(context, TileTrampolineActivity::class.java)
             .setAction(Intent.ACTION_VIEW)
             .putExtra(TileTrampolineActivity.EXTRA_FROM, FROM)
+            .putExtra(TileTrampolineActivity.EXTRA_START_ONLY, true)
     } else {
         Intent(context, MainActivity::class.java)
             .setAction(Intent.ACTION_VIEW)
@@ -77,9 +79,22 @@ object AppShortcuts {
                 .build()
         }
 
-    /** Publishes them in the app language [choice] (`en`, `ur`, `system`): each start, and when either changes. Best effort. */
-    fun publish(context: Context, choice: String, assist: Boolean) {
-        runCatching { ShortcutManagerCompat.setDynamicShortcuts(context, build(context, AppWords.resources(context, choice), assist)) }
+    /**
+     * Publishes them in the app language [choice] (`en`, `ur`, `system`) when the person is [ready] (signed in and set
+     * up): each start, and when any of these changes. Not ready: none, at all. A pinned Assist follows [assist]. Best effort.
+     */
+    fun publish(context: Context, choice: String, assist: Boolean, ready: Boolean) {
+        runCatching {
+            if (!ready) {
+                ShortcutManagerCompat.removeAllDynamicShortcuts(context)
+                return@runCatching
+            }
+            val res = AppWords.resources(context, choice)
+            // A disabled shortcut can't be published: a pinned Assist is turned on again first.
+            if (assist) ShortcutManagerCompat.enableShortcuts(context, build(context, res, true).filter { it.id == ASSIST })
+            ShortcutManagerCompat.setDynamicShortcuts(context, build(context, res, assist))
+            if (!assist) ShortcutManagerCompat.disableShortcuts(context, listOf(ASSIST), res.getString(R.string.shortcut_assist_off))
+        }
     }
 
     /** The person did [id]'s action inside the app (a launch from the shortcut itself is counted by Android). */

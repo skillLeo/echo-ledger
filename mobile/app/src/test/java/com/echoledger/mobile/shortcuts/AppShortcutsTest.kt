@@ -6,7 +6,12 @@ import com.echoledger.mobile.MainActivity
 import com.echoledger.mobile.data.AppSettings
 import com.echoledger.mobile.notify.AppWords
 import com.echoledger.mobile.testsupport.AppTest
+import com.echoledger.mobile.testsupport.pumpUntil
+import com.echoledger.mobile.tile.RecordTileService
 import com.echoledger.mobile.tile.TileTrampolineActivity
+import com.echoledger.mobile.tile.TileWords
+import com.echoledger.mobile.tile.TrampolineStep
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -64,6 +69,8 @@ class AppShortcutsTest : AppTest() {
         val record = shortcuts.getValue(AppShortcuts.RECORD).intent
         assertEquals(TileTrampolineActivity::class.java.name, record.component?.className)
         assertEquals(AppShortcuts.FROM, record.getStringExtra(TileTrampolineActivity.EXTRA_FROM))
+        // It only starts: a recording already running is opened, never stopped.
+        assertTrue(record.getBooleanExtra(TileTrampolineActivity.EXTRA_START_ONLY, false))
         assertEquals(Intent.ACTION_VIEW, record.action)
         mapOf(
             AppShortcuts.VOICE_NOTE to AppShortcuts.OPEN_VOICE_NOTE,
@@ -88,9 +95,9 @@ class AppShortcutsTest : AppTest() {
 
     @Test
     fun `publishing replaces the shortcuts, again in the language chosen now`() {
-        AppShortcuts.publish(app, "en", assist = true)
+        AppShortcuts.publish(app, "en", assist = true, ready = true)
         assertEquals(4, ShortcutManagerCompat.getDynamicShortcuts(app).size)
-        AppShortcuts.publish(app, "ur", assist = false)
+        AppShortcuts.publish(app, "ur", assist = false, ready = true)
         val now = ShortcutManagerCompat.getDynamicShortcuts(app)
         assertEquals(listOf(AppShortcuts.RECORD, AppShortcuts.VOICE_NOTE, AppShortcuts.SEARCH), now.sortedBy { it.rank }.map { it.id })
         assertEquals("ریکارڈ", now.first { it.id == AppShortcuts.RECORD }.shortLabel.toString())
@@ -106,5 +113,71 @@ class AppShortcutsTest : AppTest() {
         assertFalse("not over a recording", RecordTileOffer.due(after, recording = true, sdk = 34))
         assertFalse("answered", RecordTileOffer.due(after.copy(recordTileAnswered = true), recording = false, sdk = 34))
         assertFalse("signed out", RecordTileOffer.due(after.copy(deviceId = null), recording = false, sdk = 34))
+    }
+
+    @Test
+    fun `none before sign-in and set-up, and all taken away at sign-out`() {
+        AppShortcuts.publish(app, "en", assist = true, ready = false)
+        assertTrue(ShortcutManagerCompat.getDynamicShortcuts(app).isEmpty())
+        AppShortcuts.publish(app, "en", assist = true, ready = true)
+        assertEquals(4, ShortcutManagerCompat.getDynamicShortcuts(app).size)
+        AppShortcuts.publish(app, "en", assist = true, ready = false)
+        assertTrue(ShortcutManagerCompat.getDynamicShortcuts(app).isEmpty())
+    }
+
+    @Test
+    fun `a pinned Assist is turned off while Live Assist is off, and on again with it`() {
+        AppShortcuts.publish(app, "en", assist = true, ready = true)
+        val assist = AppShortcuts.build(app, app.resources, assist = true).first { it.id == AppShortcuts.ASSIST }
+        ShortcutManagerCompat.requestPinShortcut(app, assist, null)
+
+        // Robolectric keeps a turned-off pinned shortcut in a list of its own (its enabled flag is left as it was).
+        fun pinnedOn(): Boolean {
+            val off = org.robolectric.shadows.ShadowShortcutManager::class.java.getDeclaredField("disabledPinnedShortcuts")
+                .apply { isAccessible = true }.get(null) as Map<*, *>
+            val pinned = app.getSystemService(android.content.pm.ShortcutManager::class.java).pinnedShortcuts
+            return pinned.any { it.id == AppShortcuts.ASSIST } && AppShortcuts.ASSIST !in off.keys
+        }
+        assertTrue(pinnedOn())
+        AppShortcuts.publish(app, "en", assist = false, ready = true)
+        assertFalse(pinnedOn())
+        AppShortcuts.publish(app, "en", assist = true, ready = true)
+        assertTrue(pinnedOn())
+    }
+
+    @Test
+    fun `the tile reads Record, or Recording with the time while one runs, in the app's language`() {
+        val en = AppWords.resources(app, "en")
+        assertEquals(TileWords("Record", null, false), TileWords.of(en, recording = false, elapsedMs = 0))
+        assertEquals(TileWords("Recording 12:04", "Tap to stop", true), TileWords.of(en, recording = true, elapsedMs = 724_000))
+        val ur = AppWords.resources(app, "ur")
+        assertEquals("ریکارڈ", TileWords.of(ur, recording = false, elapsedMs = 0).label)
+        assertEquals("ریکارڈنگ 1:02:03", TileWords.of(ur, recording = true, elapsedMs = 3_723_000).label)
+    }
+
+    @Test
+    fun `the shortcut and the tile record only when the app could, else the app opens on the voice note page`() {
+        fun step(mic: Boolean = true, signedIn: Boolean = true, setUp: Boolean = true, recording: Boolean = false, startOnly: Boolean) =
+            TrampolineStep.of(mic, signedIn, setUp, recording, startOnly)
+        for (startOnly in listOf(true, false)) {
+            assertEquals(TrampolineStep.START, step(startOnly = startOnly))
+            assertEquals("no microphone", TrampolineStep.OPEN_APP, step(mic = false, startOnly = startOnly))
+            assertEquals("signed out", TrampolineStep.OPEN_APP, step(signedIn = false, startOnly = startOnly))
+            assertEquals("first steps not done", TrampolineStep.OPEN_APP, step(setUp = false, startOnly = startOnly))
+        }
+        // A recording running: the shortcut opens it, the tile (Stop recording) stops it.
+        assertEquals(TrampolineStep.OPEN_RECORDING, step(recording = true, startOnly = true))
+        assertEquals(TrampolineStep.START, step(recording = true, startOnly = false))
+    }
+
+    @Test
+    fun `adding the tile, or Quick Settings showing it, answers the offer`() {
+        val service = org.robolectric.Robolectric.buildService(RecordTileService::class.java).create().get()
+        service.onTileAdded()
+        pumpUntil("answered") { runBlocking { app.graph.settings.current().recordTileAnswered } }
+        runBlocking { app.graph.settings.update { it.copy(recordTileAnswered = false) } }
+        service.onStartListening()
+        pumpUntil("answered again") { runBlocking { app.graph.settings.current().recordTileAnswered } }
+        service.onStopListening()
     }
 }
