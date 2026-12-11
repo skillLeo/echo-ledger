@@ -4,6 +4,7 @@ import { prettyShortcut } from "../../lib/format";
 import { pillLabel, type PillModel } from "../../v2/controls/RecordingPill";
 import { CALL_WORDS, PILL_MENU } from "../../lib/callChoice";
 import { useHitRegions } from "../../lib/hitRegions";
+import { usePillMaterial } from "./material";
 import { useConcealed } from "../../lib/privacy";
 import { PrivacyBadge } from "../../components/PrivacyBadge";
 import { fillHeight } from "../../lib/motion";
@@ -21,6 +22,8 @@ const captureNowV2 = () => import("../../v2/controls/commands").then((m) => m.ca
 
 /** How long a failed action's message replaces the source label. */
 const ERROR_MS = 4000;
+/** The core says Reduce transparency changed: the pill sends its material's shapes again (PILL-07). */
+const materialChanged = (cb: () => void) => listenTo("pill:material", () => cb());
 /** A press on the pill's body becomes the system's drag once it has moved this far (CSS px); less is a click. */
 export const DRAG_THRESHOLD_PX = 4;
 /** How long the bookmark tray stays after the last bookmark or tag. */
@@ -139,6 +142,8 @@ export default function PillApp() {
   // left alone, even the core's first answer, so the pill never changes its look during a recording.
   const runKey = `run-${useRisingCount(!!rec?.active)}`;
   const [ui, , flagsFor] = useUiFlags(true, runKey, false, { atOnce: false });
+  // PILL-07: the Mac's HUD material under the new look's shapes (data-material); the classic pill marks none.
+  usePillMaterial(api.pillMaterial, materialChanged);
   const [visible, setVisible] = useState(false);
   const [anchor, setAnchor] = useState<TimerAnchor | null>(null);
   const [now, setNow] = useState(() => Date.now());
@@ -403,10 +408,12 @@ export default function PillApp() {
   // grows for whichever shows, or both, so neither is clipped.
   // The start banner's one line fits the closed window (with a warning, its row is made too, below).
   const expanded = shown && (menu || menuV2 || (banner && !!missing));
-  // Closed, only "not recorded" needs more room (its sentence on a line and its two buttons under it: 124 px); a one-row
-  // line that can be dismissed fits the closed pill's 84 px. With the menu or banner open, any warning keeps its row
-  // above them, so the window makes room for it too.
-  const warning = shown && !!missing && (!!notRecorded || expanded);
+  // Closed, "not recorded" needs more room (its sentence on a line and its two buttons under it: 132 px); in the classic
+  // look a one-row line that can be dismissed fits the closed pill's 84 px. The new look's pill is 40 px in Urdu and has
+  // a shadow, so any row under it, a warning or the start banner, gets the warning's room (PILL-07). With the menu
+  // open, any warning keeps its row above it, so the window makes room for it too.
+  const newLook = !!ui.flags["ui_v2.recording_controls"];
+  const warning = shown && ((!!missing && (!!notRecorded || expanded || newLook)) || (newLook && banner && !expanded));
   const sent = useRef("false:false");
   /** Where the pill is drawn in its window and opens towards (the core says, from where it placed the window): against
    * the side of the display it is near, at the window's bottom when it is low on the display. */
@@ -597,7 +604,7 @@ export default function PillApp() {
     return v2 ? (
       <div className="pill-root el-root el-embedded">
         <div className="el-pill-stack">
-          <div className="el-pill el-pill--stopped" role="status" data-testid="pill-stopped"><span className="el-pill__line" dir="auto">{stoppedLine(stopped)}</span></div>
+          <div className="el-pill el-pill--stopped" data-material role="status" data-testid="pill-stopped"><span className="el-pill__line" dir="auto">{stoppedLine(stopped)}</span></div>
         </div>
       </div>
     ) : (

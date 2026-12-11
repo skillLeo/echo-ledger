@@ -400,7 +400,7 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
       onBlur={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) dispatch({ type: "focus", inside: false });
       }}>
-      <div className={`el-pill${marked ? " el-pill--captured" : ""}`} data-hit role="toolbar" aria-label="Recording controls" data-testid="recording-pill-v2">
+      <div className={`el-pill${marked ? " el-pill--captured" : ""}`} data-hit data-material role="toolbar" aria-label="Recording controls" data-testid="recording-pill-v2">
         <span className="el-visually-hidden" role="status">
           {captured ? `Screen kept. ${captured.count} ${captured.count === 1 ? "screen" : "screens"} in this recording.` : model.notice ?? ""}
         </span>
@@ -451,7 +451,7 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
         )}
       </div>
       {model.warning && (
-        <div className={`el-pill-warning${model.warning.notRecorded ? " el-pill-warning--stacked" : ""}`} lang="en" data-hit role="alert" data-testid="missing-permission">
+        <div className={`el-pill-warning${model.warning.notRecorded ? " el-pill-warning--stacked" : ""}`} lang="en" data-hit data-material role="alert" data-testid="missing-permission">
           <span className="el-pill-warning__line">
             <Icons.WarningIcon />
             <span className="el-pill-warning__text" dir="auto" {...tipFor(model.warning.sentence)}>{model.warning.text}</span>
@@ -469,12 +469,12 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
       )}
       {more && !model.saving ? (
         <div className="el-pill-menu" id="el-pill-more" lang="en" role="menu" aria-label={shares ? "Hide from screen shares" : "More"}
-          aria-describedby={shares ? "el-pill-share-note" : undefined} data-hit data-testid="pill-menu">{menuBody}</div>
+          aria-describedby={shares ? "el-pill-share-note" : undefined} data-hit data-material data-testid="pill-menu">{menuBody}</div>
       ) : closingMenu ? (
         // On its way out: drawn for the collapse animation only, never clickable.
         <div className="el-pill-menu el-pill-menu--closing" lang="en" aria-hidden="true" inert>{menuBody}</div>
       ) : model.banner ? (
-        <div className="el-pill-banner" lang="en" data-hit role="status" data-testid="start-banner">
+        <div className="el-pill-banner" lang="en" data-hit data-material role="status" data-testid="start-banner">
           <span dir="auto">{CALL_WORDS.start_banner}</span>
           <Button size="sm" variant="quiet" onClick={() => actions.onChoice("delete")}>{CALL_WORDS.dont_record}</Button>
         </div>
