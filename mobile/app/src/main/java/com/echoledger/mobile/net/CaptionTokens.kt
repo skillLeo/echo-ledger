@@ -1,5 +1,6 @@
 package com.echoledger.mobile.net
 
+import com.echoledger.mobile.R
 import com.echoledger.mobile.data.OpenSessionRequest
 import com.echoledger.mobile.data.SttTokenResponse
 import java.io.IOException
@@ -8,30 +9,42 @@ import kotlinx.coroutines.delay
 /**
  * Gets a live-caption token for a running recording (A5.1). A v1.1 server hands out caption tokens only for an open
  * session of the recording, so that session is opened first; a v1 server gets the old token request. Captions never
- * stop the recording: every refusal comes back as a message for the caption bubble. A server that queues new live
- * sessions (429 `streaming_busy`) is asked again after its Retry-After, while the bubble says "Connecting…"; [wait]
- * is the pause (a test's clock).
+ * stop the recording: every refusal comes back as a reason for the caption bubble ([Why]). A server that queues new live
+ * sessions (429 `streaming_busy`) is asked again after its Retry-After, while the bubble says "Connecting…"; [wait] is
+ * the pause (a test's clock).
  */
 class CaptionTokens(private val api: ApiClient, private val wait: suspend (Long) -> Unit = { delay(it) }) {
+    /** Why captions are missing: the caption bubble says it in the screen's language (strings_v2_captions.xml). */
+    enum class Why { BUDGET, SESSION_ENDED, UNAVAILABLE }
+
     sealed interface Outcome {
         /** The server session of the recording (when one was opened), to finish on Keep or delete on Discard. */
         val sessionId: String?
 
         data class Token(val token: SttTokenResponse, override val sessionId: String?) : Outcome
 
-        data class Refused(val message: String, override val sessionId: String?) : Outcome
+        data class Refused(val why: Why, override val sessionId: String?) : Outcome
+
+        /** The recording stopped, was discarded or its call ended while the server queued it: nothing more was asked. */
+        data class Abandoned(override val sessionId: String?) : Outcome
     }
 
     /**
-     * [existingSession] is a session already opened for this recording; [onBusy] runs each time the server asks to
-     * wait (the caller shows [CONNECTING]); [onClientGone] runs when the server no longer knows the selected client (the
-     * caller clears it in the settings) before the request is repeated without it.
+     * [existingSession] is a session already opened for this recording. [stillWanted] is checked before each request
+     * and each wait (the recording still running); [language] is read before each request (the chip may change during
+     * a wait); [onSession] gets the server session as soon as it opens, so a stop keeps it and a Discard deletes it;
+     * [onBusy] runs each time the server asks to wait (the caller shows "Connecting…"); [onClientGone] runs when the
+     * server no longer knows the selected client (the caller clears it in the settings) before the request is
+     * repeated without it.
      */
     suspend fun fetch(
         serverIsV1_1: Boolean,
         open: OpenSessionRequest,
         channels: List<String>,
         existingSession: String?,
+        stillWanted: () -> Boolean = { true },
+        language: () -> String? = { open.language },
+        onSession: (String) -> Unit = {},
         onBusy: () -> Unit = {},
         onClientGone: suspend () -> Unit
     ): Outcome {
@@ -39,18 +52,23 @@ class CaptionTokens(private val api: ApiClient, private val wait: suspend (Long)
         var sessionId = existingSession
         var retried = false
         var busy = 0
+        suspend fun openSession(): String =
+            api.openSession(open.copy(clientId = clientId, language = language())).session.id.also(onSession)
         while (true) {
+            if (!stillWanted()) return Outcome.Abandoned(sessionId)
             try {
-                if (sessionId == null && serverIsV1_1) sessionId = api.openSession(open.copy(clientId = clientId)).session.id
-                return Outcome.Token(api.sttToken("live_captions", channels, clientId, sessionId, open.language), sessionId)
+                if (sessionId == null && serverIsV1_1) sessionId = openSession()
+                if (!stillWanted()) return Outcome.Abandoned(sessionId)
+                return Outcome.Token(api.sttToken("live_captions", channels, clientId, sessionId, language()), sessionId)
             } catch (e: ApiException) {
                 when {
-                    e.code == "budget_exceeded" -> return Outcome.Refused(BUDGET, sessionId)
+                    e.code == "budget_exceeded" -> return Outcome.Refused(Why.BUDGET, sessionId)
 
-                    e.code == "session_not_recording" -> return Outcome.Refused(SESSION_ENDED, sessionId)
+                    e.code == "session_not_recording" -> return Outcome.Refused(Why.SESSION_ENDED, sessionId)
 
                     // The server's queue of new live sessions: nothing was started, so wait as it says and ask again.
                     e.code == "streaming_busy" && busy < BUSY_TRIES -> {
+                        if (!stillWanted()) return Outcome.Abandoned(sessionId)
                         busy++
                         onBusy()
                         wait(busyWaitMs(e.retryAfterSeconds))
@@ -64,27 +82,27 @@ class CaptionTokens(private val api: ApiClient, private val wait: suspend (Long)
 
                     // The server was upgraded since the last config: open the session now and ask again once.
                     e.code == "session_required" && sessionId == null && !retried -> {
-                        sessionId = api.openSession(open.copy(clientId = clientId)).session.id
+                        sessionId = openSession()
                         retried = true
                     }
 
-                    else -> return Outcome.Refused(UNAVAILABLE, sessionId)
+                    else -> return Outcome.Refused(Why.UNAVAILABLE, sessionId)
                 }
             } catch (e: NotPairedException) {
-                return Outcome.Refused(UNAVAILABLE, sessionId)
+                return Outcome.Refused(Why.UNAVAILABLE, sessionId)
             } catch (e: IOException) {
-                return Outcome.Refused(UNAVAILABLE, sessionId)
+                return Outcome.Refused(Why.UNAVAILABLE, sessionId)
             }
         }
     }
 
     companion object {
-        const val BUDGET = "Monthly limit reached — raise it in Settings"
-        const val SESSION_ENDED = "Live captions stopped. Recording continues."
-        const val UNAVAILABLE = "Live captions are unavailable right now. Recording continues."
-
-        /** While the server queues new live sessions: calm, never an error. */
-        const val CONNECTING = "Connecting…"
+        /** The caption bubble's words for [why] (strings_v2_captions.xml), in the app's language. */
+        fun words(why: Why): Int = when (why) {
+            Why.BUDGET -> R.string.v2_cap_notice_budget
+            Why.SESSION_ENDED -> R.string.v2_cap_notice_ended
+            Why.UNAVAILABLE -> R.string.v2_cap_notice_unavailable
+        }
 
         /** How often a queued start is asked again before captions say they are unavailable. */
         const val BUSY_TRIES = 5

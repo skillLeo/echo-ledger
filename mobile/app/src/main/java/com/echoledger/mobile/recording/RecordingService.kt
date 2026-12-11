@@ -22,6 +22,7 @@ import androidx.lifecycle.LifecycleService
 import androidx.lifecycle.lifecycleScope
 import com.echoledger.mobile.BuildConfig
 import com.echoledger.mobile.EchoLedgerApp
+import com.echoledger.mobile.R
 import com.echoledger.mobile.assist.AssistHub
 import com.echoledger.mobile.calls.CallEffect
 import com.echoledger.mobile.calls.CallEvent
@@ -54,6 +55,7 @@ import com.echoledger.mobile.net.SttEvent
 import com.echoledger.mobile.net.SttStreamer
 import com.echoledger.mobile.net.UploadWorker
 import com.echoledger.mobile.net.UsageWorker
+import com.echoledger.mobile.notify.AppWords
 import com.echoledger.mobile.notify.Notifications
 import com.echoledger.mobile.overlay.CaptionFeed
 import com.echoledger.mobile.overlay.CaptionLine
@@ -1180,7 +1182,7 @@ class RecordingService : LifecycleService() {
         }
         session ?: return
         if (!settings.captionsEnabled) {
-            captionFeed.value = captionFeed.value.copy(notice = "Live captions are off in Settings, Captions. The recording continues.")
+            captionFeed.value = captionFeed.value.copy(notice = captionWords(R.string.v2_cap_notice_off), calm = false)
             return
         }
         if (session.captionsStarted) return
@@ -1207,9 +1209,25 @@ class RecordingService : LifecycleService() {
         val api = graph.api() ?: return
         val channels = if (session.channels == 2) listOf("me", "client") else listOf("me")
         val open = OpenSessionRequest(session.id, session.sourceApp, clientId, session.startedAt.toString(), session.language)
-        // The server queuing new live sessions (429 streaming_busy): "Connecting…" until it lets this one start.
-        val busy = { main.post { captionFeed.value = captionFeed.value.copy(notice = CaptionTokens.CONNECTING) } }
-        val outcome = CaptionTokens(api).fetch(settings.serverIsV1_1, open, channels, session.serverSessionId, onBusy = { busy() }) {
+        // Only while this recording runs: a stop, Discard or the call's end during the server's queue asks for nothing
+        // more and leaves no "Connecting…" for the next recording.
+        val stillWanted = { session.active && capture === session }
+        val notice = { words: String, calm: Boolean ->
+            main.post { if (stillWanted()) captionFeed.value = captionFeed.value.copy(notice = words, calm = calm) }
+        }
+        val outcome = CaptionTokens(api).fetch(
+            settings.serverIsV1_1,
+            open,
+            channels,
+            session.serverSessionId,
+            stillWanted = stillWanted,
+            // The chip may change while the server queues the start: each request asks in the language chosen now.
+            language = { session.language },
+            // Kept at once: a stop during the wait saves it, and a Discard deletes it on the server.
+            onSession = { session.serverSessionId = it },
+            // The server queuing new live sessions (429 streaming_busy): "Connecting…" until it lets this one start.
+            onBusy = { notice(captionWords(R.string.v2_cap_notice_connecting), true) }
+        ) {
             graph.settings.update { it.copy(clientId = null) }
         }
         session.serverSessionId = outcome.sessionId
@@ -1217,15 +1235,18 @@ class RecordingService : LifecycleService() {
         if (capture === session) AssistHub.recordingSession(outcome.sessionId, bothSides = session.channels == 2)
         val token = when (outcome) {
             is CaptionTokens.Outcome.Token -> {
-                main.post { if (captionFeed.value.calm) captionFeed.value = captionFeed.value.copy(notice = null) }
+                main.post { if (captionFeed.value.calm) captionFeed.value = captionFeed.value.copy(notice = null, calm = false) }
                 outcome.token
             }
 
             is CaptionTokens.Outcome.Refused -> {
-                // Captions never stop the recording; the caption panel says why they are missing.
-                main.post { captionFeed.value = captionFeed.value.copy(notice = outcome.message) }
+                // Captions never stop the recording; the caption panel says why they are missing, as calmly as the
+                // desktop when they are only unavailable for now.
+                notice(captionWords(CaptionTokens.words(outcome.why)), outcome.why == CaptionTokens.Why.UNAVAILABLE)
                 return
             }
+
+            is CaptionTokens.Outcome.Abandoned -> return
         }
         if (token.mode != "cloud") return
         session.provider = token.provider
@@ -1237,6 +1258,9 @@ class RecordingService : LifecycleService() {
             session.streamers[channel] = streamer
         }
     }
+
+    /** A caption notice in the app's language (Settings › Appearance), as the caption bubble and the Live view show it. */
+    private fun captionWords(id: Int): String = AppWords.resources(this).getString(id)
 
     // ---- Pause, bookmarks and capture health (B2, B3, B5) ---------------------------------------------------------
 

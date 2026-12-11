@@ -150,7 +150,7 @@ class UsageAndCaptionsTest : AppTest() {
 
         val outcome = fetch(v11 = true)
 
-        assertEquals(CaptionTokens.Outcome.Refused(CaptionTokens.BUDGET, ServerFixtures.SESSION_ID), outcome)
+        assertEquals(CaptionTokens.Outcome.Refused(CaptionTokens.Why.BUDGET, ServerFixtures.SESSION_ID), outcome)
     }
 
     @Test
@@ -201,16 +201,35 @@ class UsageAndCaptionsTest : AppTest() {
     fun `any other failure leaves captions off with a calm message`() {
         server.on("POST", "/api/stt/token", FakeServer.json(502, """{"message":"Bad gateway","code":"provider_error"}"""))
 
-        assertEquals(CaptionTokens.Outcome.Refused(CaptionTokens.UNAVAILABLE, null), fetch(v11 = false))
+        assertEquals(CaptionTokens.Outcome.Refused(CaptionTokens.Why.UNAVAILABLE, null), fetch(v11 = false))
     }
 
     // ---- the server's queue of new live sessions (429 streaming_busy) ---------------------------------------------
 
     private val busyAnswer = """{"message":"Live captions are starting. Please wait a moment.","code":"streaming_busy"}"""
 
-    private fun fetchQueued(waited: MutableList<Long>, busy: MutableList<Unit>) = runBlocking {
-        CaptionTokens(app.graph.api()!!, wait = { waited += it })
-            .fetch(true, open, listOf("me", "client"), existingSession = null, onBusy = { busy += Unit }, onClientGone = {})
+    private fun fetchQueued(
+        waited: MutableList<Long>,
+        busy: MutableList<Unit>,
+        sessions: MutableList<String> = mutableListOf(),
+        stillWanted: () -> Boolean = { true },
+        language: () -> String? = { open.language },
+        duringWait: () -> Unit = {}
+    ) = runBlocking {
+        CaptionTokens(app.graph.api()!!, wait = {
+            waited += it
+            duringWait()
+        }).fetch(
+            true,
+            open,
+            listOf("me", "client"),
+            existingSession = null,
+            stillWanted = stillWanted,
+            language = language,
+            onSession = { sessions += it },
+            onBusy = { busy += Unit },
+            onClientGone = {}
+        )
     }
 
     @Test
@@ -247,21 +266,96 @@ class UsageAndCaptionsTest : AppTest() {
 
         val outcome = fetchQueued(waited, busy)
 
-        assertEquals(CaptionTokens.Outcome.Refused(CaptionTokens.UNAVAILABLE, ServerFixtures.SESSION_ID), outcome)
+        assertEquals(CaptionTokens.Outcome.Refused(CaptionTokens.Why.UNAVAILABLE, ServerFixtures.SESSION_ID), outcome)
         assertEquals("2 s each without a Retry-After", List(CaptionTokens.BUSY_TRIES) { 2_000L }, waited)
         assertEquals(CaptionTokens.BUSY_TRIES, busy.size)
         assertEquals(CaptionTokens.BUSY_TRIES + 1, server.requestsTo("POST", "/api/stt/token").size)
     }
 
     @Test
-    fun `the wait stays between a second and a minute, and Connecting is calm, never a warning`() {
+    fun `the caption notices are words of the app in English and Urdu, and only the waits are calm`() {
+        val en = com.echoledger.mobile.ui.v2.V2Testing.resources(com.echoledger.mobile.ui.v2.theme.EchoLanguage.English)
+        val ur = com.echoledger.mobile.ui.v2.V2Testing.resources(com.echoledger.mobile.ui.v2.theme.EchoLanguage.Urdu)
+        val ids = CaptionTokens.Why.entries.map(CaptionTokens::words) +
+            listOf(com.echoledger.mobile.R.string.v2_cap_notice_connecting, com.echoledger.mobile.R.string.v2_cap_notice_off)
+        assertEquals("one sentence each", ids.size, ids.toSet().size)
+        for (id in ids) {
+            assertTrue(en.getString(id).isNotBlank())
+            assertTrue("${en.getString(id)} has its Urdu", ur.getString(id) != en.getString(id))
+        }
+        assertEquals("Connecting…", en.getString(com.echoledger.mobile.R.string.v2_cap_notice_connecting))
+        assertEquals(
+            "Live captions are unavailable right now. Recording continues.",
+            en.getString(CaptionTokens.words(CaptionTokens.Why.UNAVAILABLE))
+        )
+        // Calm is the feed's own field, whatever the words say.
+        assertTrue(com.echoledger.mobile.overlay.CaptionFeed(notice = ur.getString(com.echoledger.mobile.R.string.v2_cap_notice_connecting), calm = true).calm)
+        assertTrue(!com.echoledger.mobile.overlay.CaptionFeed(notice = "Connecting…").calm)
+        assertTrue(!com.echoledger.mobile.overlay.CaptionFeed().calm)
+    }
+
+    @Test
+    fun `the wait stays between a second and a minute`() {
         assertEquals(2_000L, CaptionTokens.busyWaitMs(null))
         assertEquals(1_000L, CaptionTokens.busyWaitMs(0))
         assertEquals(42_000L, CaptionTokens.busyWaitMs(42))
         assertEquals(60_000L, CaptionTokens.busyWaitMs(600))
-        assertEquals("Connecting…", CaptionTokens.CONNECTING)
-        assertTrue(com.echoledger.mobile.overlay.CaptionFeed(notice = CaptionTokens.CONNECTING).calm)
-        assertTrue(!com.echoledger.mobile.overlay.CaptionFeed(notice = CaptionTokens.UNAVAILABLE).calm)
-        assertTrue(!com.echoledger.mobile.overlay.CaptionFeed().calm)
+    }
+
+    @Test
+    fun `a stop, discard or call end during the wait asks for nothing more and says nothing more`() {
+        server.on("POST", "/api/sessions", FakeServer.json(201, openAnswer))
+        server.on("POST", "/api/stt/token", FakeServer.json(429, busyAnswer))
+        var wanted = true
+        val waited = mutableListOf<Long>()
+        val busy = mutableListOf<Unit>()
+
+        val outcome = fetchQueued(waited, busy, stillWanted = { wanted }, duringWait = { wanted = false })
+
+        assertEquals(CaptionTokens.Outcome.Abandoned(ServerFixtures.SESSION_ID), outcome)
+        assertEquals("one wait, then nothing", 1, waited.size)
+        assertEquals(1, busy.size)
+        assertEquals("no token asked for after the stop", 1, server.requestsTo("POST", "/api/stt/token").size)
+
+        // Stopped before anything was asked: nothing is.
+        val none = runBlocking {
+            CaptionTokens(app.graph.api()!!).fetch(true, open, listOf("me"), null, stillWanted = { false }, onClientGone = {})
+        }
+        assertEquals(CaptionTokens.Outcome.Abandoned(null), none)
+        assertEquals(1, server.requestsTo("POST", "/api/sessions").size)
+    }
+
+    @Test
+    fun `the server session is handed out as soon as it opens, before any wait`() {
+        server.on("POST", "/api/sessions", FakeServer.json(201, openAnswer))
+        server.on("POST", "/api/stt/token", FakeServer.json(429, busyAnswer))
+        val sessions = mutableListOf<String>()
+        val seenAtWait = mutableListOf<List<String>>()
+        var wanted = true
+
+        fetchQueued(mutableListOf(), mutableListOf(), sessions, stillWanted = { wanted }, duringWait = {
+            seenAtWait += sessions.toList()
+            wanted = false
+        })
+
+        assertEquals("the stop saves it, and Discard deletes it", listOf(listOf(ServerFixtures.SESSION_ID)), seenAtWait)
+        assertEquals(listOf(ServerFixtures.SESSION_ID), sessions)
+    }
+
+    @Test
+    fun `a language chosen during the wait is the one the next token asks for`() {
+        server.on("POST", "/api/sessions", FakeServer.json(201, openAnswer))
+        var asked = 0
+        server.on("POST", "/api/stt/token") { _ ->
+            if (++asked == 1) FakeServer.json(429, busyAnswer) else FakeServer.json(200, ServerFixtures.assemblyAiGrants())
+        }
+        var language: String? = "en"
+
+        val outcome = fetchQueued(mutableListOf(), mutableListOf(), language = { language }, duringWait = { language = "ur" })
+
+        assertTrue(outcome is CaptionTokens.Outcome.Token)
+        val tokens = server.requestsTo("POST", "/api/stt/token").map { it.bodyText() }
+        assertTrue(tokens[0], tokens[0].contains("\"language\":\"en\""))
+        assertTrue(tokens[1], tokens[1].contains("\"language\":\"ur\""))
     }
 }

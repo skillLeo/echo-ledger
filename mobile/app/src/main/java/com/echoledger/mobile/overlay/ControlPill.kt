@@ -62,11 +62,16 @@ import kotlinx.coroutines.flow.StateFlow
 /** One caption line: who spoke ("Me", "Client", "Speaker") and what was said. */
 data class CaptionLine(val speaker: String, val text: String)
 
-/** The live captions of the recording in progress: final lines and the line still being heard. */
-data class CaptionFeed(val lines: List<CaptionLine> = emptyList(), val partial: CaptionLine? = null, val notice: String? = null) {
-    /** The notice is a calm wait ("Connecting…"), drawn muted, not as a warning. */
-    val calm: Boolean get() = notice == com.echoledger.mobile.net.CaptionTokens.CONNECTING
-}
+/**
+ * The live captions of the recording in progress: final lines and the line still being heard, and a notice in their
+ * place; [calm] draws it muted ("Connecting…", captions unavailable right now), not as a warning.
+ */
+data class CaptionFeed(
+    val lines: List<CaptionLine> = emptyList(),
+    val partial: CaptionLine? = null,
+    val notice: String? = null,
+    val calm: Boolean = false
+)
 
 private val GLASS = Color(0xFF1E1F23)
 
@@ -308,84 +313,101 @@ class CaptionPanel(
             if (!ShareGuard.textVisible.collectAsState().value) return
             val f by feed.collectAsState()
             val s by language.collectAsState()
-            val maxHeight = (screenHeight() * 0.30f / density).dp
-            val list = rememberLazyListState()
-            val atEnd by remember { derivedStateOf { !list.canScrollForward } }
-            val follow = remember { mutableStateOf(true) }
-            val count = f.lines.size + (if (f.partial != null) 1 else 0)
-            LaunchedEffect(count, f.partial?.text) { if (follow.value && count > 0) list.scrollToItem(count - 1) }
-            LaunchedEffect(atEnd) { follow.value = atEnd }
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = maxHeight)
-                    .background(GLASS.copy(alpha = 0.95f), RoundedCornerShape(Radius.lg))
-                    .border(1.dp, DarkColors.border, RoundedCornerShape(Radius.lg))
-            ) {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .pointerInput(Unit) {
-                            detectDragGestures { change, amount ->
-                                change.consume()
-                                dragBy(amount.x, amount.y)
-                            }
-                        }
-                        .padding(start = 14.dp, end = 4.dp, top = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text("Captions", color = DarkColors.textMuted, fontSize = 12.sp, modifier = Modifier.weight(1f))
-                    Text(
-                        s.language,
-                        color = DarkColors.text,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier
-                            .border(1.dp, DarkColors.border, RoundedCornerShape(12.dp))
-                            .clickable(role = Role.Button, onClickLabel = "Change the language") { onNextLanguage() }
-                            .padding(horizontal = 10.dp, vertical = 4.dp)
-                    )
-                    Text(
-                        "×",
-                        color = DarkColors.text,
-                        fontSize = 22.sp,
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clickable(role = Role.Button, onClickLabel = "Close captions (the recording continues)") { onClose() }
-                            .padding(top = 6.dp),
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                    )
-                }
-                Box {
-                    LazyColumn(state = list, modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 10.dp)) {
-                        f.notice?.let { notice ->
-                            item { Text(notice, color = if (f.calm) DarkColors.textMuted else DarkColors.warning, fontSize = 13.sp) }
-                        }
-                        if (f.lines.isEmpty() && f.partial == null && f.notice == null) {
-                            item { Text("Captions appear here as people speak.", color = DarkColors.textMuted, fontSize = 13.sp) }
-                        }
-                        val shown =
-                            bubbleLines(f.lines.map { it.speaker to it.text }, f.partial?.let { it.speaker to it.text }, style.compact)
-                        items(shown) { CaptionText(it, style) }
-                    }
-                    if (!atEnd && count > 0) {
-                        Text(
-                            "Jump to latest",
-                            color = DarkColors.text,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier
-                                .align(Alignment.BottomEnd)
-                                .padding(10.dp)
-                                .background(GLASS, RoundedCornerShape(12.dp))
-                                .border(1.dp, DarkColors.border, RoundedCornerShape(12.dp))
-                                .clickable(role = Role.Button) { follow.value = true }
-                                .padding(horizontal = 10.dp, vertical = 6.dp)
-                        )
-                        LaunchedEffect(follow.value) { if (follow.value && count > 0) list.animateScrollToItem(count - 1) }
+            CaptionPanelBody(f, s.language, style, (screenHeight() * 0.30f / density).dp, ::dragBy, onNextLanguage, onClose)
+        }
+    }
+}
+
+/**
+ * The caption bubble's content: its title row (drag, language, close), then the notice or a hint, then the lines, at most
+ * [maxHeight] tall, following the newest line until the person scrolls back.
+ */
+@Composable
+internal fun CaptionPanelBody(
+    f: CaptionFeed,
+    language: String,
+    style: CaptionStyle,
+    maxHeight: androidx.compose.ui.unit.Dp,
+    dragBy: (Float, Float) -> Unit,
+    onNextLanguage: () -> Unit,
+    onClose: () -> Unit
+) {
+    val list = rememberLazyListState()
+    val atEnd by remember { derivedStateOf { !list.canScrollForward } }
+    val follow = remember { mutableStateOf(true) }
+    val count = f.lines.size + (if (f.partial != null) 1 else 0)
+    LaunchedEffect(count, f.partial?.text) { if (follow.value && count > 0) list.scrollToItem(count - 1) }
+    LaunchedEffect(atEnd) { follow.value = atEnd }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(max = maxHeight)
+            .background(GLASS.copy(alpha = 0.95f), RoundedCornerShape(Radius.lg))
+            .border(1.dp, DarkColors.border, RoundedCornerShape(Radius.lg))
+    ) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .pointerInput(Unit) {
+                    detectDragGestures { change, amount ->
+                        change.consume()
+                        dragBy(amount.x, amount.y)
                     }
                 }
+                .padding(start = 14.dp, end = 4.dp, top = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text("Captions", color = DarkColors.textMuted, fontSize = 12.sp, modifier = Modifier.weight(1f))
+            Text(
+                language,
+                color = DarkColors.text,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier
+                    .border(1.dp, DarkColors.border, RoundedCornerShape(12.dp))
+                    .clickable(role = Role.Button, onClickLabel = "Change the language") { onNextLanguage() }
+                    .padding(horizontal = 10.dp, vertical = 4.dp)
+            )
+            Text(
+                "×",
+                color = DarkColors.text,
+                fontSize = 22.sp,
+                modifier = Modifier
+                    .size(44.dp)
+                    .clickable(role = Role.Button, onClickLabel = "Close captions (the recording continues)") { onClose() }
+                    .padding(top = 6.dp),
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+            )
+        }
+        Box {
+            LazyColumn(state = list, modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 10.dp)) {
+                f.notice?.let { notice ->
+                    // A calm notice ("Connecting…", unavailable for now) is muted; one the person must act on, a warning.
+                    item { Text(notice, color = if (f.calm) DarkColors.textMuted else DarkColors.warning, fontSize = 13.sp) }
+                }
+                if (f.lines.isEmpty() && f.partial == null && f.notice == null) {
+                    item { Text("Captions appear here as people speak.", color = DarkColors.textMuted, fontSize = 13.sp) }
+                }
+                val shown =
+                    bubbleLines(f.lines.map { it.speaker to it.text }, f.partial?.let { it.speaker to it.text }, style.compact)
+                items(shown) { CaptionText(it, style) }
+            }
+            if (!atEnd && count > 0) {
+                Text(
+                    "Jump to latest",
+                    color = DarkColors.text,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(10.dp)
+                        .background(GLASS, RoundedCornerShape(12.dp))
+                        .border(1.dp, DarkColors.border, RoundedCornerShape(12.dp))
+                        .clickable(role = Role.Button) { follow.value = true }
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                )
+                LaunchedEffect(follow.value) { if (follow.value && count > 0) list.animateScrollToItem(count - 1) }
             }
         }
     }

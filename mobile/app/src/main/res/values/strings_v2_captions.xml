@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The v2 Captions settings page. values/ is English, values-ur/ Urdu: keep the keys the same. -->
+<!-- The v2 Captions settings page and the caption notices. values/ is English, values-ur/ Urdu: keep the keys the same. -->
 <resources>
     <string name="v2_cap_on">Live captions while recording</string>
     <string name="v2_cap_on_help">A floating window over the call; needs Display over other apps</string>
@@ -32,4 +32,10 @@
     <string name="v2_cap_lines_name">Caption lines</string>
     <string name="v2_cap_position_name">Caption position</string>
     <string name="v2_cap_hide_name">Hide captions when nobody speaks</string>
+    <!-- The caption bubble and the Live view during a recording, in place of captions (never the server's words). -->
+    <string name="v2_cap_notice_connecting">Connecting…</string>
+    <string name="v2_cap_notice_unavailable">Live captions are unavailable right now. Recording continues.</string>
+    <string name="v2_cap_notice_budget">Monthly limit reached — raise it in Settings</string>
+    <string name="v2_cap_notice_ended">Live captions stopped. Recording continues.</string>
+    <string name="v2_cap_notice_off">Live captions are off in Settings, Captions. The recording continues.</string>
 </resources>
