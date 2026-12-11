@@ -69,6 +69,8 @@ trait ManagesAppPages
         }
         $this->account()->refresh();
         SettingsContext::forget();
+        // The control already shows the choice: the group's page is not drawn again for it.
+        $this->skipRender();
         if ($key === 'style') {
             $this->js('document.getElementById("fi-main-sidebar")?.setAttribute("data-style", '.json_encode($value).')');
         }
@@ -300,6 +302,7 @@ trait ManagesAppPages
                     [$mac ? '⌘ 1…6' : 'Ctrl 1…6', __('Library, Projects, Live, Ask, Activity, Settings')],
                     [$mac ? '⌥ 1…9' : 'Alt 1…9', __('The panel\'s first nine (the Library\'s views, then My views)')],
                     [$mac ? '⌘ \\  [' : 'Ctrl \\  [', __('Hide or show the panel')],
+                    [$mac ? '⌘ ,' : 'Ctrl ,', __('Settings')],
                 ] : []),
             ],
             __('In the Library') => [

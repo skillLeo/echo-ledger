@@ -17,6 +17,7 @@
                 [$mac ? '⌥ 1…9' : 'Alt 1…9', __('The panel\'s first nine (the Library\'s views, then My views)')],
                 [$mac ? '⌘ \\  [' : 'Ctrl \\  [', __('Hide or show the panel')],
                 [$mac ? '⌘ [  ⌘ ]' : 'Ctrl [  Ctrl ]', __('Back and forward')],
+                [$mac ? '⌘ ,' : 'Ctrl ,', __('Settings')],
             ] : [['[', __('Fold the sidebar to icons, and back')]]),
             ['?', __('This list')],
             ['Esc', __('Close a panel, a menu or this list')],

@@ -2132,6 +2132,14 @@
                 .sort((a, b) => Number(a.dataset.shortcut) - Number(b.dataset.shortcut));
             const where = (t) => ! (t instanceof Element) ? t
                 : (t.closest('[contenteditable]:not([contenteditable="false"])') !== null ? { editable: true } : (t.closest('input, textarea, select') !== null ? { field: true } : t));
+            // ⌘, (Ctrl+, off a Mac) opens Settings, as the apps' Settings… does; not from a field (it leaves the page) or
+            // over a dialog. A browser that keeps the key for its own settings never passes it to the page.
+            if ((e.code === 'Comma' || e.key === ',') && (mac ? e.metaKey && ! e.ctrlKey : e.ctrlKey && ! e.metaKey) && ! e.altKey && ! e.shiftKey
+                && ! e.defaultPrevented && ! dialogOpen() && ! core.isField(where(e.target))) {
+                e.preventDefault();
+                window.location.href = 'https:\/\/echoledger.test\/app\/settings';
+                return;
+            }
             const act = core.frameKey({ key: e.key, code: e.code, ctrlKey: e.ctrlKey, metaKey: e.metaKey, altKey: e.altKey, shiftKey: e.shiftKey,
                 defaultPrevented: e.defaultPrevented, target: where(e.target) }, {
                 mac, modal: dialogOpen(), rail: rail.length, items: Math.min(9, items.length),
@@ -4738,6 +4746,7 @@ Request link</span>
                                                             <div class="el-help-row"><dt><kbd class="el-kbd">Alt 1…9</kbd></dt><dd>The panel&#039;s first nine (the Library&#039;s views, then My views)</dd></div>
                                                             <div class="el-help-row"><dt><kbd class="el-kbd">Ctrl \  [</kbd></dt><dd>Hide or show the panel</dd></div>
                                                             <div class="el-help-row"><dt><kbd class="el-kbd">Ctrl [  Ctrl ]</kbd></dt><dd>Back and forward</dd></div>
+                                                            <div class="el-help-row"><dt><kbd class="el-kbd">Ctrl ,</kbd></dt><dd>Settings</dd></div>
                                                             <div class="el-help-row"><dt><kbd class="el-kbd">?</kbd></dt><dd>This list</dd></div>
                                                             <div class="el-help-row"><dt><kbd class="el-kbd">Esc</kbd></dt><dd>Close a panel, a menu or this list</dd></div>
                                                     </dl>

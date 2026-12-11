@@ -180,6 +180,14 @@
                 .sort((a, b) => Number(a.dataset.shortcut) - Number(b.dataset.shortcut));
             const where = (t) => ! (t instanceof Element) ? t
                 : (t.closest('[contenteditable]:not([contenteditable="false"])') !== null ? { editable: true } : (t.closest('input, textarea, select') !== null ? { field: true } : t));
+            // ⌘, (Ctrl+, off a Mac) opens Settings, as the apps' Settings… does; not from a field (it leaves the page) or
+            // over a dialog. A browser that keeps the key for its own settings never passes it to the page.
+            if ((e.code === 'Comma' || e.key === ',') && (mac ? e.metaKey && ! e.ctrlKey : e.ctrlKey && ! e.metaKey) && ! e.altKey && ! e.shiftKey
+                && ! e.defaultPrevented && ! dialogOpen() && ! core.isField(where(e.target))) {
+                e.preventDefault();
+                window.location.href = @js(\App\Filament\Support\NavFrame::settingsUrl());
+                return;
+            }
             const act = core.frameKey({ key: e.key, code: e.code, ctrlKey: e.ctrlKey, metaKey: e.metaKey, altKey: e.altKey, shiftKey: e.shiftKey,
                 defaultPrevented: e.defaultPrevented, target: where(e.target) }, {
                 mac, modal: dialogOpen(), rail: rail.length, items: Math.min(9, items.length),

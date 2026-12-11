@@ -2,14 +2,19 @@
 
 declare(strict_types=1);
 
+use App\Enums\WorkspaceRole;
 use App\Filament\Auth\EditProfile;
 use App\Filament\Support\NavFrame;
 use App\Filament\Support\SettingsContext;
 use App\Filament\Support\Shell;
 use App\Models\Plan;
+use App\Models\UpgradeRequest;
+use App\Models\User;
 use App\Models\Workspace;
 use App\Services\Accounts\SettingsRegistry;
+use App\Services\Workspaces\Workspaces;
 use Filament\Actions\Testing\TestAction;
+use Illuminate\Support\Facades\DB;
 use Livewire\Livewire;
 
 /*
@@ -166,7 +171,7 @@ it('lands every search result on its row, on its group\'s page', function () {
         $checked++;
     }
     expect($checked)->toBeGreaterThan(30);
-    // As the brief's own example: Appearance's theme.
+    // For example: Appearance's theme.
     expect(twoLevelsHtml($this, '/app/settings/appearance?highlight=appearance.theme'))->toContain('id="setting-appearance.theme"')
         ->toContain("classList.add('is-highlighted')");
     // A result found from the panel's search box opens Settings with its words, each result a link to its row.
@@ -184,6 +189,23 @@ it('edits the profile in place on Account & plan: the name, the photo and the la
     expect($this->owner->fresh()->name)->toBe('Bilal A. Qureshi');
     Livewire::test(EditProfile::class, ['subpage' => 'plan'])->call('setPreference', 'app_language', 'ur');
     expect(Shell::preferences($this->owner->fresh())['app_language'])->toBe('ur');
+});
+
+it('words the Profile section in Urdu: the name, the email, the role and Save changes', function () {
+    twoLevelsAs($this, true, 'ur');
+    $html = twoLevelsHtml($this, '/app/settings/profile');
+    $profile = (string) preg_replace('~^.*?(<section class="el-set-part" id="settings-part-profile".*?)<section class="el-set-part" id="settings-part-plan".*$~s', '$1', $html);
+    expect($profile)->toMatch('~fi-fo-field-label-content">\s*نام\s*</span>~u')->toMatch('~fi-fo-field-label-content">\s*ای میل\s*</span>~u')
+        ->toContain('تبدیلیاں محفوظ کریں')->toContain('Personal، مالک')
+        ->not->toMatch('~>\s*(Name|Email|Save changes)\s*<~')->not->toContain('Owner');
+    $form = Livewire::test(EditProfile::class, ['subpage' => 'profile'])->instance();
+    expect($form->form->getComponent('name')?->getLabel())->toBe('نام')
+        ->and($form->form->getComponent('email')?->getLabel())->toBe('ای میل');
+    // In English, as before.
+    twoLevelsAs($this);
+    $form = Livewire::test(EditProfile::class, ['subpage' => 'profile'])->instance();
+    expect($form->form->getComponent('name')?->getLabel())->toBe('Name')
+        ->and($form->form->getComponent('email')?->getLabel())->toBe('Email');
 });
 
 it('names its page on each Reset of a group of several, and resets only that page', function () {
@@ -216,6 +238,54 @@ it('reads the group\'s page in Urdu: its title, each page\'s and the sections\' 
         ->and($html)->toContain('data-open-part="plan"')->not->toContain('el-set-back')->not->toContain('data-inner-list');
     $privacy = twoLevelsHtml($this, '/app/settings/storage');
     expect(twoLevelsHeadings($privacy))->toBe([[1, 'پرائیویسی اور ڈیٹا'], [2, 'اسٹوریج']]);
+});
+
+it('gives a member or a viewer Account & plan without the workspace\'s row or plans to buy, and resets no other group\'s page from it', function (string $role) {
+    $workspace = Workspace::query()->findOrFail($this->owner->current_workspace_id);
+    $mate = User::query()->where('email', 'sana@qureshi-textiles.example')->firstOrFail();
+    if ($role === 'viewer') {
+        app(Workspaces::class)->setRole($workspace, $mate, WorkspaceRole::Viewer);
+    }
+    $mate->forceFill(['current_workspace_id' => $workspace->id])->save();
+    // Signed in as the teammate, in the owner's workspace.
+    $this->owner = $mate->fresh();
+    twoLevelsAs($this);
+    $html = twoLevelsHtml($this, '/app/settings/profile');
+    expect(twoLevelsLevel($html, 1))->toBe(['Account & plan'])
+        ->and(twoLevelsLevel($html, 2))->toBe(['Profile', 'Plan & billing', 'Sign-in & security'])
+        ->and($html)->not->toContain('id="settings-part-workspace"')->not->toContain('data-setting="workspace"')->not->toContain('data-plan-card=');
+    // A Reset sent by hand for a page of another group (Appearance) from this page changes nothing there.
+    Shell::remember($this->owner, 'density', 'compact');
+    Shell::remember($this->owner->fresh(), 'clock', '24h');
+    Livewire::test(EditProfile::class, ['subpage' => 'profile'])->callAction(TestAction::make('resetPage')->arguments(['page' => 'appearance']));
+    $prefs = Shell::preferences($this->owner->fresh());
+    expect($prefs['density'])->toBe('compact')->and($prefs['clock'])->toBe('24h');
+})->with(['member', 'viewer']);
+
+it('reads the payment history\'s plan names in one query, however many requests it lists', function () {
+    twoLevelsAs($this);
+    $request = fn (string $plan) => UpgradeRequest::query()->create(['user_id' => $this->owner->id, 'workspace_id' => $this->owner->current_workspace_id,
+        'plan' => $plan, 'status' => UpgradeRequest::DECLINED]);
+    $planQueries = function (): int {
+        SettingsContext::forget();
+        $page = Livewire::test(EditProfile::class, ['subpage' => 'plan'])->instance();
+        SettingsContext::forget();
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        $history = $page->pageData('plan')['history'];
+        $count = collect(DB::getQueryLog())->filter(fn (array $q): bool => str_starts_with($q['query'], 'select "name"') && str_contains($q['query'], 'from "plans" where "key"'))->count();
+        DB::disableQueryLog();
+        expect($history)->not->toBeEmpty();
+
+        return $count;
+    };
+    $request('pro');
+    $one = $planQueries();
+    foreach (['business', 'pro', 'business'] as $plan) {
+        $request($plan);
+    }
+    // One for the history's names (and the latest request's card its own), not one a row.
+    expect($planQueries())->toBe($one);
 });
 
 it('keeps the classic console\'s Settings as it was: its list, its way back and its own page titles', function () {

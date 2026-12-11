@@ -1605,6 +1605,16 @@ html[lang='ur'] .el-set-part-head {
     line-height: var(--el-text-urdu-title-s-line, 30px);
 }
 
+/* The plan's name is a level under its page's title (Plan & billing, 16 px), so it never reads larger than it. */
+.el-set-part .el-plan-name {
+    font-size: 14px;
+    line-height: 20px;
+}
+
+html[lang='ur'] .el-set-part .el-plan-name {
+    line-height: var(--el-text-urdu-caption-line, 28px);
+}
+
 /* Focused only when an older address lands on the section, so a screen reader reads where you are; Tab never reaches
    it, so it draws no ring. */
 .el-set-part-head:focus,

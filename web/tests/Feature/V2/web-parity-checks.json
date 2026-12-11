@@ -830,6 +830,9 @@
   "keys": [
    "select|language",
    "button|reset to defaults"
+  ],
+  "contains": [
+   "aria-current=\"page\"  data-settings-group=\"transcription\""
   ]
  },
  "WEB-SET-004": {
@@ -846,6 +849,9 @@
    "button|list",
    "button|table",
    "button|reset to defaults"
+  ],
+  "contains": [
+   "aria-current=\"page\"  data-settings-group=\"appearance\""
   ]
  },
  "WEB-SET-005": {
@@ -860,6 +866,9 @@
    "switch|app updates",
    "switch|other",
    "button|reset to defaults"
+  ],
+  "contains": [
+   "aria-current=\"page\"  data-settings-group=\"notifications\""
   ]
  },
  "WEB-SET-006": {
@@ -868,14 +877,18 @@
   "scope": "main",
   "keys": [
    "a|bin hours"
+  ],
+  "contains": [
+   "aria-current=\"page\"  data-settings-group=\"privacy\""
   ]
  },
  "WEB-SET-007": {
   "type": "html",
   "page": "settings-shortcuts",
   "contains": [
+   "aria-current=\"page\"  data-settings-group=\"shortcuts\"",
    "data-settings-part=\"shortcuts\"",
-   "class=\"el-kbd"
+   "<h2 class=\"el-set-head\">Everywhere</h2>"
   ]
  },
  "WEB-SET-008": {
@@ -885,6 +898,9 @@
   "keys": [
    "input|name",
    "input|email"
+  ],
+  "contains": [
+   "aria-current=\"page\"  data-settings-group=\"account\""
   ]
  },
  "WEB-SET-009": {
@@ -897,6 +913,9 @@
    "a|choose pro",
    "a|choose business",
    "button|promo code add"
+  ],
+  "contains": [
+   "aria-current=\"page\"  data-settings-group=\"account\""
   ]
  },
  "WEB-SET-010": {
@@ -908,6 +927,9 @@
    "button|two-step sign-in off",
    "a|sign-in activity",
    "button|sign out everywhere"
+  ],
+  "contains": [
+   "aria-current=\"page\"  data-settings-group=\"account\""
   ]
  },
  "WEB-SET-011": {
@@ -917,6 +939,9 @@
   "keys": [
    "button|galaxy s active s ago",
    "button|sign in a device"
+  ],
+  "contains": [
+   "aria-current=\"page\"  data-page-tab=\"devices\""
   ]
  },
  "WEB-SET-012": {
@@ -928,6 +953,9 @@
    "button|export my data",
    "button|support access off",
    "a|delete my account"
+  ],
+  "contains": [
+   "aria-current=\"page\"  data-settings-group=\"privacy\""
   ]
  },
  "WEB-SET-013": {
@@ -943,6 +971,9 @@
    "a|open delete my account",
    "a|get the apps",
    "a|keyboard shortcuts"
+  ],
+  "contains": [
+   "aria-current=\"page\"  data-settings-group=\"about\""
   ]
  },
  "WEB-LIB-025": {

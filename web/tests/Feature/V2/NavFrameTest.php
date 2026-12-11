@@ -458,18 +458,25 @@ describe('after the desktop\'s review', function () {
     });
 
     it('lists the frame\'s keys in Help & shortcuts and Settings › Shortcuts, and [ hides or shows the place\'s panel', function () {
-        $help = (string) preg_replace('~^.*?(<div x-data="\{ open: false \}" x-on:el-help\.window.*?</template>).*$~s', '$1', ($this->page)('/app/sessions'));
+        $library = ($this->page)('/app/sessions');
+        $help = (string) preg_replace('~^.*?(<div x-data="\{ open: false \}" x-on:el-help\.window.*?</template>).*$~s', '$1', $library);
         expect($help)->toContain('Ctrl 1…6')->toContain('Library, Projects, Live, Ask, Activity, Settings')
             ->toContain('Alt 1…9')->toContain('The panel&#039;s first nine (the Library&#039;s views, then My views)')
             ->toContain('Ctrl \\  [')->toContain('Hide or show the panel')->toContain('Ctrl [  Ctrl ]')->toContain('Back and forward')
+            ->toContain('<kbd class="el-kbd">Ctrl ,</kbd></dt><dd>Settings</dd>')
             ->not->toContain('Fold the sidebar to icons, and back');
+        // Ctrl+, (⌘, on a Mac) opens Settings, as the apps' Settings… does: not from a field or over a dialog.
+        expect($library)->toContain("if ((e.code === 'Comma' || e.key === ',') && (mac ? e.metaKey && ! e.ctrlKey : e.ctrlKey && ! e.metaKey)")
+            ->toContain('&& ! e.defaultPrevented && ! dialogOpen() && ! core.isField(where(e.target))) {')
+            ->toContain("window.location.href = '".str_replace('/', '\\/', url('/app/settings'))."';");
         $shortcuts = ($this->page)('/app/settings/shortcuts');
-        expect($shortcuts)->toContain('Hide or show the panel')->not->toContain('Fold the sidebar to icons, and back');
+        expect($shortcuts)->toContain('Hide or show the panel')->toContain('<kbd class="el-kbd">Ctrl ,</kbd>')->not->toContain('Fold the sidebar to icons, and back');
         // The [ key goes to the frame's panel (remembered for the place), not the sidebar store.
         expect(($this->page)('/app/sessions'))->toContain('if (data && typeof data.togglePanel === \'function\') {');
         // Without the three levels Help keeps the sidebar's [ line.
         app(InterfaceFlags::class)->set('ui_v2.library', false, 0, [], [], 'off');
-        expect(($this->page)('/app/sessions'))->toContain('Fold the sidebar to icons, and back')->not->toContain('Library, Projects, Live, Ask, Activity, Settings');
+        expect(($this->page)('/app/sessions'))->toContain('Fold the sidebar to icons, and back')->not->toContain('Library, Projects, Live, Ask, Activity, Settings')
+            ->not->toContain("e.code === 'Comma'");
     });
 
     it('keeps Ask\'s panel to + New question while the web has no question history (the project is the page\'s own picker)', function () {

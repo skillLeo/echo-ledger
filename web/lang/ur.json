@@ -1405,6 +1405,7 @@
     "Reset to defaults": "ڈیفالٹ پر واپس لائیں",
     "Reset :page to defaults?": ":page کو ڈیفالٹ پر واپس لائیں؟",
     "Reset :page to defaults": ":page کو ڈیفالٹ پر واپس لائیں",
+    ":workspace, :role": ":workspace، :role",
     ":page reset to defaults": ":page ڈیفالٹ پر واپس آ گیا",
     ":hours hours": ":hours گھنٹے",
     "Paste the whole key. It starts with gsk_.": "پوری کلید پیسٹ کریں۔ یہ gsk_ سے شروع ہوتی ہے۔",
