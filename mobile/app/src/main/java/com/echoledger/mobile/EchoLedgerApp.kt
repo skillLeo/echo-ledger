@@ -36,6 +36,8 @@ class EchoLedgerApp : Application() {
         // The capture journal (since v1.8): a call the last process left open was lost with it.
         com.echoledger.mobile.recording.CallJournal.processStarted(this)
         graph = AppGraph(this)
+        // The screenshots taken on the pill during recordings are read without a context (MOM-03).
+        com.echoledger.mobile.recording.RecordingShots.attach(this)
         Notifications.createChannels(this)
         graph.helper.autoConnect()
         // This phone's Live Assist card comes and goes with its session.

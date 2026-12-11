@@ -1,0 +1,132 @@
+package com.echoledger.mobile.screenshot
+
+import android.app.Activity
+import android.content.Intent
+import android.graphics.Bitmap
+import android.net.Uri
+import android.provider.MediaStore
+import com.echoledger.mobile.recording.RecordingService
+import com.echoledger.mobile.recording.RecordingShots
+import com.echoledger.mobile.testsupport.AppTest
+import com.echoledger.mobile.testsupport.pumpUntil
+import java.io.ByteArrayOutputStream
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.robolectric.Shadows.shadowOf
+
+/**
+ * The service that takes the picture Android's dialog allowed. Android's screen capture cannot run here, so the picture
+ * comes from a stand-in ([ScreenshotService.grab]); saving, the note for the recording and the answer are the real ones.
+ */
+class ScreenshotServiceTest : AppTest() {
+    @After
+    fun realScreen() {
+        ScreenshotService.grab = ProjectionGrab
+    }
+
+    private val request = Screenshots.Request("rec-call-1", offsetMs = 40_000, askedAtMs = System.currentTimeMillis())
+
+    /** The recording service is running (it hears the answer); its starts are read from the app. */
+    private fun recordingServiceRunning() {
+        buildService(RecordingService::class.java, Intent(app, RecordingService::class.java)).create()
+        assertTrue(RecordingService.running)
+    }
+
+    private fun take(): ScreenshotService {
+        val controller = buildService(
+            ScreenshotService::class.java,
+            ScreenshotService.intent(app, Activity.RESULT_OK, Intent("consent"), request)
+        ).create()
+        controller.startCommand(0, 1)
+        pumpUntil("the service to stop") { shadowOf(controller.get()).isStoppedBySelf }
+        return controller.get()
+    }
+
+    private fun answer(): Intent {
+        val told = shadowOf(app).nextStartedService
+        assertEquals(RecordingService.ACTION_SCREENSHOT, told.action)
+        assertEquals(request.recordingId, told.getStringExtra(RecordingService.EXTRA_SHOT_RECORDING))
+        return told
+    }
+
+    @Test
+    fun `the picture is saved like the phone's screenshots, noted for its recording, and the recording service is told`() {
+        recordingServiceRunning()
+        ScreenshotService.grab = ScreenGrab { _, code, _ ->
+            Bitmap.createBitmap(6, 4, Bitmap.Config.ARGB_8888).takeIf { code == Activity.RESULT_OK }
+        }
+        val resolver = shadowOf(app.contentResolver)
+        resolver.setNextDatabaseIdForInserts(7)
+        val png = ByteArrayOutputStream()
+        resolver.registerOutputStream(Uri.parse("content://media/external_primary/images/media/7"), png)
+
+        val service = take()
+
+        val insert = resolver.insertStatements.single().contentValues
+        assertEquals("Pictures/Screenshots", insert.getAsString(MediaStore.Images.Media.RELATIVE_PATH))
+        assertEquals("image/png", insert.getAsString(MediaStore.Images.Media.MIME_TYPE))
+        assertTrue(
+            insert.getAsString(MediaStore.Images.Media.DISPLAY_NAME),
+            insert.getAsString(MediaStore.Images.Media.DISPLAY_NAME).matches(Regex("Screenshot_\\d{8}-\\d{6}_EchoLedger\\.png"))
+        )
+        assertEquals("hidden from the gallery until it is whole", 1, insert.getAsInteger(MediaStore.Images.Media.IS_PENDING))
+        assertEquals(0, resolver.updateStatements.single().contentValues.getAsInteger(MediaStore.Images.Media.IS_PENDING))
+        assertTrue("the PNG was written", png.size() > 0)
+        val shot = RecordingShots.forRecording(request.recordingId).single()
+        assertEquals(Uri.parse("content://media/external_primary/images/media/7"), shot.uri)
+        assertTrue("where it sits in the call: ${shot.offsetMs}", shot.offsetMs in 40_000L..60_000L)
+        assertEquals(Screenshots.Outcome.SAVED.wire, answer().getStringExtra(RecordingService.EXTRA_SHOT_OUTCOME))
+        assertTrue("it was a foreground service, and its notification is gone", shadowOf(service).notificationShouldRemoved)
+    }
+
+    @Test
+    fun `the manifest declares the screenshot service as mediaProjection and its activity out of Recents`() {
+        val manifest = java.io.File("src/main/AndroidManifest.xml").readText()
+        val service = Regex("""<service\s+android:name="\.screenshot\.ScreenshotService"[^>]*>""").find(manifest)?.value.orEmpty()
+        assertTrue(service, service.contains("""android:foregroundServiceType="mediaProjection""""))
+        assertTrue(service, service.contains("""android:exported="false""""))
+        val activity = Regex("""<activity\s+android:name="\.screenshot\.ScreenshotActivity"[^>]*>""").find(manifest)?.value.orEmpty()
+        assertTrue(activity, activity.contains("""android:excludeFromRecents="true""""))
+        assertTrue(activity, activity.contains("Theme.EchoLedger.Translucent"))
+        assertTrue(manifest.contains("android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION"))
+    }
+
+    @Test
+    fun `no picture from the screen is a failure, said to the recording service, and nothing is saved or noted`() {
+        recordingServiceRunning()
+        ScreenshotService.grab = ScreenGrab { _, _, _ -> null }
+
+        take()
+
+        assertTrue(shadowOf(app.contentResolver).insertStatements.isEmpty())
+        assertTrue(RecordingShots.forRecording(request.recordingId).isEmpty())
+        assertEquals(Screenshots.Outcome.FAILED.wire, answer().getStringExtra(RecordingService.EXTRA_SHOT_OUTCOME))
+    }
+
+    @Test
+    fun `a picture that cannot be written is removed again and is a failure`() {
+        recordingServiceRunning()
+        ScreenshotService.grab = ScreenGrab { _, _, _ -> Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888) }
+
+        // No stream for the new picture: the system's media store refused it.
+        take()
+
+        val resolver = shadowOf(app.contentResolver)
+        assertEquals(1, resolver.insertStatements.size)
+        assertEquals("the half-made entry is deleted", 1, resolver.deleteStatements.size)
+        assertTrue(RecordingShots.forRecording(request.recordingId).isEmpty())
+        assertEquals(Screenshots.Outcome.FAILED.wire, answer().getStringExtra(RecordingService.EXTRA_SHOT_OUTCOME))
+    }
+
+    @Test
+    fun `with no recording service running nobody is told, and nothing breaks`() {
+        assertTrue(!RecordingService.running)
+        ScreenshotService.grab = ScreenGrab { _, _, _ -> null }
+
+        take()
+
+        assertEquals(null, shadowOf(app).nextStartedService)
+    }
+}

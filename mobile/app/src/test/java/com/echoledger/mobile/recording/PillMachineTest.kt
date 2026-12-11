@@ -139,7 +139,7 @@ class PillMachineTest {
     private fun ticks(n: Int) = Array<PillEvent>(n) { PillEvent.Tick(0, 0) }
 
     @Test
-    fun `More opens and closes the open pill's menu; closing the pill closes it too`() {
+    fun `More opens and closes the open pill's menu, and closing the pill closes it too`() {
         val open = run(PillState(), PillEvent.Tap).first
         assertFalse(open.more)
         val more = run(open, PillEvent.More).first
@@ -177,7 +177,7 @@ class PillMachineTest {
     }
 
     @Test
-    fun `a saved screenshot counts and says so for 3 s; a failed one only says so`() {
+    fun `a saved screenshot counts and says so for 3 s, a failed one only says so`() {
         val saved = run(PillState(inCall = true), PillEvent.Captured(true), PillEvent.Captured(true)).first
         assertEquals(2, saved.shots)
         assertEquals(PillState.Notice.SHOT_SAVED, saved.notice)
@@ -197,7 +197,7 @@ class PillMachineTest {
     }
 
     @Test
-    fun `a voice note chooses Transcribe or Save audio only too; a plain recording does not`() {
+    fun `a voice note chooses Transcribe or Save audio only too, a plain recording does not`() {
         val note = PillState(mode = PillState.Mode.MENU, source = "voice_note")
         assertTrue(note.voiceNote)
         val (chosen, effects) = run(note, PillEvent.Choose(com.echoledger.mobile.calls.CallChoice.Pick.AUDIO))

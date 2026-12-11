@@ -82,7 +82,7 @@ class UploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                     if (broughtBack && !confirmedOnServer(api, id)) return Result.retry()
                     // The server now holds the (encrypted) copy, so the phone's goes, in one step with the check that
                     // it was not discarded meanwhile; if it was, the server's copy goes too (the phone's with the Discard).
-                    if (graph.recordings.deleteIf(id) { it.state != Decisions.DISCARDING } == null) {
+                    if (graph.recordings.deleteIf(id, uploaded = true) { it.state != Decisions.DISCARDING } == null) {
                         discardedMeanwhile(id)
                         return Result.success()
                     }

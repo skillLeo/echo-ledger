@@ -181,6 +181,39 @@ class RecordingService : LifecycleService() {
         /** Where a Stop or Record tap came from (notification, widget, tile, app), for the capture log. */
         const val EXTRA_FROM = "from"
 
+        /**
+         * What came of Take a screenshot on the pill ([com.echoledger.mobile.screenshot.Screenshots.tell]):
+         * [EXTRA_SHOT_OUTCOME] saved, failed or cancelled, for the recording [EXTRA_SHOT_RECORDING].
+         */
+        const val ACTION_SCREENSHOT = "com.echoledger.mobile.SCREENSHOT"
+        const val EXTRA_SHOT_OUTCOME = "shot_outcome"
+        const val EXTRA_SHOT_RECORDING = "shot_recording"
+
+        /** The floating windows come back by then even when no answer came (the dialog left open, the activity lost). */
+        internal const val SHOT_TIMEOUT_MS = 60_000L
+
+        /** The service exists in this process (a screenshot's answer is sent only then: nothing else waits for it). */
+        @Volatile var running = false
+            private set
+
+        /**
+         * One recording at a time (PILL-01): a call the capture helper can record takes over from a voice note recorded by hand,
+         * which is saved first. Anything else (a recording of a call, no capture helper) goes on as it is.
+         */
+        internal fun givesWayToCall(sourceApp: String, fromCall: Boolean, helperReady: Boolean): Boolean =
+            helperReady && !fromCall && sourceApp == SourceApp.VOICE_NOTE.wire
+
+        /**
+         * A voice note's choice on the pill as its stored transcribe flag: Transcribe true, Save audio only false; null
+         * (as before: transcribed) with no choice or for anything but a voice note. Calls keep their own path.
+         */
+        internal fun voiceNoteTranscribe(sourceApp: String, pick: com.echoledger.mobile.calls.CallChoice.Pick?): Boolean? = when {
+            sourceApp != SourceApp.VOICE_NOTE.wire -> null
+            pick == com.echoledger.mobile.calls.CallChoice.Pick.TRANSCRIBE -> true
+            pick == com.echoledger.mobile.calls.CallChoice.Pick.AUDIO -> false
+            else -> null
+        }
+
         fun intent(context: Context, action: String, from: String? = null) =
             Intent(context, RecordingService::class.java).setAction(action).apply { from?.let { putExtra(EXTRA_FROM, it) } }
     }
@@ -234,6 +267,7 @@ class RecordingService : LifecycleService() {
 
     override fun onCreate() {
         super.onCreate()
+        running = true
         lifecycleScope.launch {
             graph.settings.settings.collect {
                 // The capture journal keeps what the person chose, so a call found later is judged by the choices of then.
@@ -393,6 +427,11 @@ class RecordingService : LifecycleService() {
                 settle()
             }
 
+            ACTION_SCREENSHOT -> screenshotAnswered(
+                com.echoledger.mobile.screenshot.Screenshots.Outcome.of(intent.getStringExtra(EXTRA_SHOT_OUTCOME)),
+                intent.getStringExtra(EXTRA_SHOT_RECORDING)
+            )
+
             else -> settle()
         }
         return START_NOT_STICKY
@@ -441,9 +480,16 @@ class RecordingService : LifecycleService() {
     /** "Recording call with Omar" once the call app's notification named the caller (since v1.3), else [title]. */
     private fun callTitle(title: String): String {
         val session = capture ?: return title
-        val name = CallerNames.forCall(session.sourceApp, session.startedAt.toEpochMilli(), System.currentTimeMillis())
+        val name = whoNow(session)
         return if (name != null && session.channels == 2) "Recording call with $name" else title
     }
+
+    /**
+     * Who [session] is with, as far as is known during it: the name a WhatsApp call's notification shows. A SIM call's
+     * number and contact come from the call log, which is written only when the call ends, so there is none yet.
+     */
+    private fun whoNow(session: Capture): String? =
+        CallerNames.forCall(session.sourceApp, session.startedAt.toEpochMilli(), System.currentTimeMillis())
 
     /** Leaves the service in the right state once nothing is recording or being saved. */
     private fun settle() {
@@ -749,11 +795,34 @@ class RecordingService : LifecycleService() {
         callState = next
         for (effect in effects) {
             when (effect) {
-                is CallEffect.StartCapture -> startHelperCapture(effect.app.wire, effect.recordingId, fromCall = true)
+                is CallEffect.StartCapture -> startCallCapture(effect)
                 is CallEffect.StopCaptureAndAsk -> stopCapture(fromCall = true, reason = "call ended")
                 is CallEffect.Discard -> discardCapture(effect.recordingId, "shorter than 3 s")
                 is CallEffect.Keep -> UploadWorker.enqueue(this, effect.recordingId)
             }
+        }
+    }
+
+    /**
+     * One recording at a time (PILL-01): a call that begins during a voice note recorded by hand saves the voice note
+     * ("a call began") and records the call, in the same pill, which says "Voice note saved" for a moment. Without the
+     * capture helper the call can't be recorded, so the voice note goes on as before.
+     */
+    private fun startCallCapture(effect: CallEffect.StartCapture) {
+        val current = capture
+        val switching = current != null && givesWayToCall(current.sourceApp, current.fromCall, graph.helper.helper != null)
+        if (switching) {
+            CaptureLog.add(this, "voice note saved", "a call began (${effect.app.label})")
+            stopCapture(fromCall = false, reason = "a call began", keepPill = true)
+        }
+        startHelperCapture(effect.app.wire, effect.recordingId, fromCall = true)
+        if (!switching) return
+        if (capture != null) {
+            onPillEvent(PillEvent.Note(PillState.Notice.VOICE_NOTE_SAVED))
+        } else {
+            // The call could not be recorded after all: the voice note is saved, and its pill goes.
+            CaptureLog.add(this, "voice note saved", "the call that began could not be recorded")
+            hideControls()
         }
     }
 
@@ -922,6 +991,7 @@ class RecordingService : LifecycleService() {
             }
         }
         session.helperStop = { runCatching { helper.stopCapture() } }
+        session.viaHelper = true
         afterStart(session)
     }
 
@@ -1079,17 +1149,25 @@ class RecordingService : LifecycleService() {
         if (BluetoothMic.inUse(this)) session.bluetoothMic = true
         if (session.bluetoothMic) CaptureLog.add(this, "bluetooth mic", BluetoothMic.NOTE)
         isRecording = true
-        // The pill's look is decided here, at the recording's start, and never changes during it (2.0.0-a).
-        pillV2 =
-            com.echoledger.mobile.ui.v2.shell.UiFlags(
-                settings.uiFlags,
-                settings.uiClassic
-            ).isOn(com.echoledger.mobile.ui.v2.shell.UiFlags.RECORDING_CONTROLS)
+        // The pill's look is decided here, at the recording's start, and never changes during it (2.0.0-a); a pill kept
+        // from a voice note a call took over stays the pill it was.
+        if (pill == null) {
+            pillV2 =
+                com.echoledger.mobile.ui.v2.shell.UiFlags(
+                    settings.uiFlags,
+                    settings.uiClassic
+                ).isOn(com.echoledger.mobile.ui.v2.shell.UiFlags.RECORDING_CONTROLS)
+        }
+        // What the pill shows: who (when known), where from, and whether both sides of a call are recorded (Take a screenshot).
+        session.who = whoNow(session)
         pillState.value =
             PillState(
                 mode = if (settings.pillDot) PillState.Mode.DOT else PillState.Mode.PILL,
                 language = Languages.chip(session.language),
-                call = session.fromCall
+                call = session.fromCall,
+                who = session.who,
+                source = session.sourceApp,
+                inCall = session.inCall
             )
         captionFeed.value = CaptionFeed()
         publish(session)
@@ -1116,18 +1194,31 @@ class RecordingService : LifecycleService() {
         current.show()
     }
 
-    private fun hideControls() {
+    /**
+     * Takes the recording's floating windows away. [keepPill]: the pill window stays on screen, as it is, for the
+     * recording that follows at once (a call taking over from a voice note), so it is never closed and opened again.
+     */
+    private fun hideControls(keepPill: Boolean = false) {
         com.echoledger.mobile.overlay.StartBanner.hide()
-        pill?.hide()
-        pill = null
+        if (!keepPill) {
+            pill?.hide()
+            pill = null
+        }
         panel?.hide()
         panel = null
-        pillState.value = PillState(mode = PillState.Mode.HIDDEN)
+        if (keepPill) {
+            pill?.avoid(null)
+        } else {
+            pillState.value = PillState(mode = PillState.Mode.HIDDEN)
+        }
         captionFeed.value = CaptionFeed()
     }
 
-    /** A tap on the pill, the caption panel, the notification or the Live view; the machine decides, the effects run here. */
-    private fun onPillEvent(event: PillEvent) {
+    /**
+     * A tap on the pill, the caption panel, the notification or the Live view; the machine decides, the effects run here.
+     * Internal for tests, which tap the pill through it.
+     */
+    internal fun onPillEvent(event: PillEvent) {
         val before = pillState.value
         val (next, effects) = PillMachine.reduce(before, event)
         pillState.value = next
@@ -1153,7 +1244,8 @@ class RecordingService : LifecycleService() {
 
                 is PillEffect.Chose -> session?.let {
                     it.pick = effect.pick
-                    CaptureLog.add(this, "call choice", "${effect.pick.wire} (on the pill)")
+                    val what = if (it.sourceApp == SourceApp.VOICE_NOTE.wire && !it.fromCall) "voice note choice" else "call choice"
+                    CaptureLog.add(this, what, "${effect.pick.wire} (on the pill)")
                 }
 
                 PillEffect.CaptureScreen -> session?.let { captureScreen(it) }
@@ -1163,9 +1255,99 @@ class RecordingService : LifecycleService() {
         capture?.let { refresh(it) }
     }
 
-    /** Take a screenshot on the pill: one picture of the screen without EchoLedger's windows. */
+    /** The floating windows a Take a screenshot took off the screen, for [recordingId]; they come back with its answer. */
+    private class HiddenForShot(
+        val recordingId: String,
+        val pill: Boolean,
+        val panel: Boolean,
+        val assist: com.echoledger.mobile.ui.v2.assist.AssistAdapter?
+    )
+
+    /** A Take a screenshot waiting for its answer (one at a time). */
+    private var shot: HiddenForShot? = null
+
+    /** No answer in time (the dialog left open, the activity closed by Android): the windows come back anyway. */
+    private val shotTimeout = Runnable {
+        shot?.let {
+            CaptureLog.add(this@RecordingService, "screenshot", "no answer in time; the windows are back")
+            endShot(it)
+        }
+    }
+
+    /**
+     * Take a screenshot on the pill (a call only): Android asks the person in its own dialog ([ScreenshotActivity]), and
+     * every EchoLedger floating window is off the screen until the answer comes, so none is in the picture. The
+     * activity starts while the pill still shows: Android 15 lets an app that draws over other apps start an activity
+     * from the background only while one of its windows is on screen. Never touches the recording.
+     */
     private fun captureScreen(session: Capture) {
+        if (shot != null) return
+        val request = com.echoledger.mobile.screenshot.Screenshots.Request(session.id, session.recordedMs(), System.currentTimeMillis())
+        val asked = runCatching {
+            startActivity(com.echoledger.mobile.screenshot.ScreenshotActivity.intent(this, request))
+        }
+        if (asked.isFailure) {
+            CaptureLog.add(this, "screenshot", "could not ask Android: ${asked.exceptionOrNull()?.javaClass?.simpleName}")
+            main.post { if (capture === session) onPillEvent(PillEvent.Captured(false)) }
+            return
+        }
         CaptureLog.add(this, "screenshot", "asked on the pill at ${session.ageMs()} ms")
+        shot = hideForShot(session.id)
+        main.removeCallbacks(shotTimeout)
+        main.postDelayed(shotTimeout, SHOT_TIMEOUT_MS)
+    }
+
+    /** Every EchoLedger floating window off the screen: the pill, captions, the Live Assist card and the start banner. */
+    private fun hideForShot(recordingId: String): HiddenForShot {
+        val hidden = HiddenForShot(
+            recordingId,
+            pill = pill != null,
+            panel = panel != null,
+            assist = com.echoledger.mobile.overlay.AssistCardWindow.showing
+        )
+        // The pill and the panel keep their objects, so they come back where they were.
+        pill?.hide()
+        panel?.hide()
+        com.echoledger.mobile.overlay.AssistCardWindow.hide()
+        // "Recording this call" lasts 5 s and recording is what it says happens anyway: it is not brought back.
+        com.echoledger.mobile.overlay.StartBanner.hide()
+        return hidden
+    }
+
+    /**
+     * The windows [hidden] took away come back: the pill and captions while their recording runs, the Live Assist card
+     * while its session does.
+     */
+    private fun endShot(hidden: HiddenForShot) {
+        main.removeCallbacks(shotTimeout)
+        if (shot === hidden) shot = null
+        if (capture != null) {
+            if (hidden.pill) pill?.show()
+            if (hidden.panel && pillState.value.captions) panel?.show()
+        }
+        hidden.assist?.takeIf { AssistHub.active.value === it }?.let { com.echoledger.mobile.overlay.AssistCardWindow.show(this, it) }
+    }
+
+    /**
+     * The answer to Take a screenshot: the pill says "Screenshot saved" (and counts it) or that it was not taken;
+     * Cancel in Android's dialog says nothing. The windows come back in every case.
+     */
+    private fun screenshotAnswered(outcome: com.echoledger.mobile.screenshot.Screenshots.Outcome?, recordingId: String?) {
+        val hidden = shot
+        try {
+            CaptureLog.add(this, "screenshot", outcome?.wire ?: "answer not understood")
+            val session = capture
+            if (session != null && session.id == recordingId) {
+                when (outcome) {
+                    com.echoledger.mobile.screenshot.Screenshots.Outcome.SAVED -> onPillEvent(PillEvent.Captured(true))
+                    com.echoledger.mobile.screenshot.Screenshots.Outcome.FAILED -> onPillEvent(PillEvent.Captured(false))
+                    com.echoledger.mobile.screenshot.Screenshots.Outcome.CANCELLED, null -> Unit
+                }
+            }
+        } finally {
+            hidden?.let { endShot(it) }
+            if (capture == null) settle()
+        }
     }
 
     /** Opens the caption panel and, the first time, the live caption streams (captions cost money, so only on request). */
@@ -1355,6 +1537,11 @@ class RecordingService : LifecycleService() {
             } else {
                 publish(session)
             }
+            // Who the call is with, once its notification names them (or a new name, as the call app changes it).
+            whoNow(session)?.takeIf { it != session.who }?.let { name ->
+                session.who = name
+                onPillEvent(PillEvent.Who(name))
+            }
             // The pill's clock, and a discard whose undo time has run out.
             onPillEvent(PillEvent.Tick(session.recordedMs(), System.currentTimeMillis()))
             if (capture === session) main.postDelayed(this, TICK_MS)
@@ -1408,8 +1595,9 @@ class RecordingService : LifecycleService() {
     /**
      * Stops capture, encrypts the file; calls wait for the user's Keep/Discard, manual recordings upload directly.
      * [reason] (what stopped it) goes to the capture log, so a recording that ends before its call says why.
+     * [keepPill]: the pill window stays for the recording that starts next ([hideControls]).
      */
-    private fun stopCapture(fromCall: Boolean, reason: String) {
+    private fun stopCapture(fromCall: Boolean, reason: String, keepPill: Boolean = false) {
         val session = capture ?: return
         // A Stop and delete (or the banner's Don't record) still counting down: the recording is stored only to be
         // deleted once that Undo time is over, never kept or sent.
@@ -1421,7 +1609,7 @@ class RecordingService : LifecycleService() {
         main.removeCallbacks(ticker)
         publish(null)
         // The pill and captions go at once; saving the file takes a moment more.
-        hideControls()
+        hideControls(keepPill)
         finalizing++
         val endedMs = System.currentTimeMillis()
         CallNotices.onNotice = null
@@ -1465,7 +1653,14 @@ class RecordingService : LifecycleService() {
                         isCall -> callState
                         else -> "queued"
                     },
-                    transcribe = if (isCall && skip == null && deleteAtMs == null) callTranscribe else null,
+                    transcribe = when {
+                        skip != null || deleteAtMs != null -> null
+
+                        isCall -> callTranscribe
+
+                        // A voice note's Transcribe / Save audio only on the pill (PILL-08).
+                        else -> voiceNoteTranscribe(session.sourceApp, session.pick)
+                    },
                     skippedReason = skip?.wire,
                     skippedAt = skip?.let { Instant.now().toString() },
                     liveSegments = synchronized(session.segments) { session.segments.sortedBy { it.startMs } },
@@ -1669,6 +1864,7 @@ class RecordingService : LifecycleService() {
     }
 
     override fun onDestroy() {
+        running = false
         if (armed) CallJournal.mark(this, CallJournal.State.DISARMED, "service stopped")
         armed = false
         isArmed = false
@@ -1676,6 +1872,8 @@ class RecordingService : LifecycleService() {
         destroyed = true
         graph.helper.setCallListener(null)
         hideControls()
+        // A screenshot still being answered: the Live Assist card it took away comes back.
+        shot?.let { endShot(it) }
         super.onDestroy()
     }
 
@@ -1707,8 +1905,20 @@ class RecordingService : LifecycleService() {
         /** Since v1.5: holds a ringing call's audio until it is answered; null when everything is kept (recorded by hand). */
         @Volatile var gate: ConnectGate? = null
 
-        /** Chosen on the pill during the call (since 2.0.5): no question after it. */
+        /** Chosen on the pill during the call (since 2.0.5) or the voice note (PILL-08): no question after it. */
         @Volatile var pick: com.echoledger.mobile.calls.CallChoice.Pick? = null
+
+        /** Recorded through the capture helper ([startHelperCapture]), not this process's microphone. */
+        var viaHelper = false
+
+        /**
+         * Both sides of a call are recorded (the capture helper's two channels, or a phone line's one track): the pill
+         * offers Take a screenshot.
+         */
+        val inCall: Boolean get() = viaHelper && (channels == 2 || sourceApp == SourceApp.PHONE_CALL.wire)
+
+        /** Who the pill says the recording is with (the last name it was told). */
+        var who: String? = null
 
         /** "Recording this call" was tried once for this call, and was shown (At the start of the call). */
         var bannerTried = false
