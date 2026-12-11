@@ -24,7 +24,7 @@
     <string name="v2_rec_pinned">پن ہو گئی</string>
     <string name="v2_rec_unpinned">پن ہٹ گیا</string>
     <string name="v2_rec_kept">ہمیشہ کے لیے رکھ لی گئی</string>
-    <string name="v2_rec_marked_important">اہم نشان زد ہو گئی</string>
+    <string name="v2_rec_marked_important">اہم کا نشان لگ گیا</string>
     <string name="v2_rec_unmarked_important">اب اہم نہیں</string>
     <string name="v2_rec_not_kept">اب ہمیشہ کے لیے نہیں رکھی جائے گی</string>
     <string name="v2_rec_retranscribe">دوبارہ ٹرانسکرائب کریں…</string>

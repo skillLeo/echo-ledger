@@ -122,8 +122,8 @@ fun transcriptState(item: LibraryItem, loaded: TranscriptDto?, tried: Boolean): 
  * A recording on the v2 components (behind `ui_v2.library`): the title (tap to rename), source and time, the action row
  * Share · Copy · ⋮, the tabs, then the transcript with speakers, or its designed empty, loading and error states, and the
  * player as one row at the bottom of the page. The
- * ⋮ menu has Rename, Move to project, Labels, Pin, Keep forever, Change language & re-transcribe, Skip silences,
- * Export ▸ and Delete (asked, then Undo). Its logic is classic's recording page's ([RecordingPage]).
+ * ⋮ menu has Rename, Move to project, Labels, Pin, Keep forever, Change language & re-transcribe, Skip silence (also
+ * in the player's 1× menu), Export ▸ and Delete (asked, then Undo). Its logic is classic's recording page's ([RecordingPage]).
  * [startAtMs]: opened from a search match, it plays from there once ready; [backToSource]: a voice note shared from
  * another app goes back there.
  */
