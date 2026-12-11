@@ -421,12 +421,11 @@ export function NavShell({ place, onPlace, onHome, status, panels, feet, activit
   const mac = searchKeys?.startsWith("⌘") ?? false;
   // Record's menu (REC-01), every item an action of actions.json (UX-21). Not recording: Record now, New voice note,
   // Import audio files…, the Auto-record tick. While recording: Stop recording, Pause (or Resume) recording, Capture
-  // screen now (while the recording captures screens: actions.json's screensOn), Stop and delete, then Record now greyed
-  // and Import. Home is not in it (it records
-  // nothing): ⌘K and the title row's search have it.
+  // screen now (while the recording captures screens; greyed while paused, with the keys the person set), Stop and
+  // delete, then Record now greyed and Import. Home is not in it (it records nothing): ⌘K and the title row's search
+  // have it (Go to Home).
   const recordState = !stops ? "idle" : paused ? "paused" : "recording";
   const recordCtx: ActionContext = { platform: mac ? "macos" : "windows", state: { canRecord: !!onRecord, recording: stops, paused: stops && paused, autoRecord: !!callRecording?.on, screensOn: stops && screensOn, captureShortcut: captureKeys } };
-  // Capture screen now while the recording captures screens; greyed while it is paused (as Record now is while recording).
   const recordMenu = menuItems([
     ...(stops
       ? ["live.stopRecording", ...(onPause ? ["live.pauseRecording"] : []), ...(onCapture && screensOn ? ["live.captureScreen"] : []), ...(onDiscard ? ["live.stopAndDelete"] : []),
