@@ -280,6 +280,9 @@ describe("the shell", () => {
     expect(shellStatus({ recording: {}, elapsedMs: 134_000 })).toEqual({ kind: "recording", text: "Recording 2:14" });
     expect(shellStatus({ recording: null, elapsedMs: 0, callsReady: false })).toEqual({ kind: "setup", text: "Needs setup" });
     expect(shellStatus({ recording: null, elapsedMs: 0, callsReady: true })).toEqual({ kind: "ready", text: "Ready to record" });
+    // A viewer records nothing (UX-10): no setup to fix, whatever the Ready check says.
+    expect(shellStatus({ recording: null, elapsedMs: 0, callsReady: false, canRecord: false })).toEqual({ kind: "idle", text: "Recording is off for viewers" });
+    expect(shellStatus({ recording: null, elapsedMs: 0, callsReady: false, canRecord: true })).toEqual({ kind: "setup", text: "Needs setup" });
   });
 });
 

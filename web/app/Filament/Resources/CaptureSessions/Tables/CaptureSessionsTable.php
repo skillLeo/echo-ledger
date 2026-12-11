@@ -22,6 +22,7 @@ use App\Filament\Support\Notice as Notification;
 use App\Filament\Support\NoticeTargets;
 use App\Filament\Support\Shell;
 use App\Filament\Support\V2CopyForAi;
+use App\Filament\Support\V2Glyph;
 use App\Filament\Support\WhatsAppActions;
 use App\Http\Resources\LibraryItemResource;
 use App\Models\CaptureSession;
@@ -109,7 +110,8 @@ final class CaptureSessionsTable
                 Split::make([
                     ViewColumn::make('title')->label('Title')->view('filament.library.row')
                         ->searchable(query: fn (Builder $query, string $search): Builder => self::searchTitleOrClient($query, $search)),
-                    IconColumn::make('pinned')->label('Pinned')->boolean()->trueIcon(Heroicon::Star)->falseIcon(Heroicon::OutlinedStar)
+                    // Plan 6: the pin (the console's own glyph; Heroicons has none), never the star important uses.
+                    IconColumn::make('pinned')->label('Pinned')->boolean()->trueIcon(V2Glyph::html('pin'))->falseIcon(V2Glyph::html('pin'))
                         ->trueColor('warning')->falseColor('gray')->grow(false)
                         ->tooltip(fn (CaptureSession $record): string => $record->pinned ? __('Unpin') : __('Pin to the top'))
                         ->extraAttributes(fn (CaptureSession $record): array => ['class' => $record->pinned ? 'el-pin el-on' : 'el-pin'])
@@ -348,7 +350,7 @@ final class CaptureSessionsTable
                 'waiting' => ['icon' => 'heroicon-o-clock', 'heading' => __('No calls waiting for a decision'), 'description' => __('When the phone or computer asks whether to keep a call, it waits here until you decide.')],
                 'bookmarked' => ['icon' => 'heroicon-o-bookmark', 'heading' => __('No bookmarks yet'), 'description' => __('Add a bookmark while recording, or on a recording\'s page, to find a moment again.')],
                 'failed' => ['icon' => 'heroicon-o-check-circle', 'heading' => __('No failed uploads'), 'description' => __('Every recording reached the server and was transcribed.')],
-                'pinned' => ['icon' => 'heroicon-o-star', 'heading' => __('Nothing pinned'), 'description' => __('Pin a recording with its star to keep it here and at the top of the list.')],
+                'pinned' => ['icon' => 'el-pin', 'heading' => __('Nothing pinned'), 'description' => __('Pin a recording to keep it here and at the top of the list.')],
                 default => ['icon' => 'heroicon-o-funnel', 'heading' => __('Nothing to show here'), 'description' => __('Choose All recordings to see everything.')],
             }];
         }
@@ -407,6 +409,10 @@ final class CaptureSessionsTable
         $icon = fn (BulkAction|BulkActionGroup $action, string $label): BulkAction|BulkActionGroup => $action->label(__($label))->tooltip(__($label))->iconButton()->color('gray')
             ->extraAttributes($inBar, merge: true);
         $heading = fn (string $name, string $label): BulkAction => BulkAction::make($name)->label(__($label))->view('filament.v2.menu-heading');
+        // PIN-01: an on/off pair says and draws what a press does (Unpin with the pin slashed…), each shown only where it
+        // fits by the apps' rule: on unless every selected one is, off unless none is, both when mixed.
+        $toggle = fn (BulkAction $action, string $label, string $glyph): BulkAction => $action->label(__($label))->icon(V2Glyph::html($glyph))
+            ->extraAttributes(['x-show' => "window.elV2Selection && window.elV2Selection.shows('".str_replace('InMenu', '', (string) $action->getName())."', selectedRecords, isTrackingDeselectedRecords)"]);
 
         return [
             $icon($actions['move'], 'Move to project'),
@@ -415,11 +421,11 @@ final class CaptureSessionsTable
             $icon(self::trashBulkAction('trash'), 'Delete')->color('danger')->extraAttributes(['data-selection-delete' => true], merge: true),
             // ⋮ as the desktop and the phone: Organise, Export (one Export ▸ sub-menu, then Copy for AI), and Delete last, red.
             BulkActionGroup::make([
-                BulkActionGroup::make([$heading('organiseHeading', 'Organise'), $menu['pin'], $menu['unpin'],
-                    // Mark unless every selected one is important, Unmark unless none is, both when mixed (the apps' rule).
-                    $menu['important']->extraAttributes(['x-show' => "window.elV2Selection && window.elV2Selection.shows('important', selectedRecords, isTrackingDeselectedRecords)"]),
-                    $menu['unimportant']->extraAttributes(['x-show' => "window.elV2Selection && window.elV2Selection.shows('unimportant', selectedRecords, isTrackingDeselectedRecords)"]),
-                    $menu['keep'], $menu['unkeep'], $menu['move'], $menu['label'], $menu['unlabel'], self::transcribeBulkAction('transcribeInMenu')])
+                BulkActionGroup::make([$heading('organiseHeading', 'Organise'),
+                    $toggle($menu['pin'], 'Pin', 'pin'), $toggle($menu['unpin'], 'Unpin', 'pin-off'),
+                    $toggle($menu['important'], 'Mark as important', 'star'), $toggle($menu['unimportant'], 'Not important', 'star-off'),
+                    $toggle($menu['keep'], 'Keep forever', 'infinity'), $toggle($menu['unkeep'], 'Delete with plan', 'infinity-off'),
+                    $menu['move'], $menu['label'], $menu['unlabel'], self::transcribeBulkAction('transcribeInMenu')])
                     ->dropdown(false),
                 BulkActionGroup::make([$heading('exportHeading', 'Export'),
                     BulkActionGroup::make(self::exportFormatActions('exportInMenu'))->label(__('Export'))->icon(Heroicon::OutlinedArrowDownTray)
@@ -845,16 +851,18 @@ final class CaptureSessionsTable
                     ->options(fn (): array => collect(app(LibraryOrganiser::class)->labels((int) CurrentWorkspace::id()))->pluck('label', 'label')->all())])
                 ->action(fn (Collection $records, array $data) => $run($records, 'unlabel', null, $data['label']))
                 ->deselectRecordsAfterCompletion(),
-            BulkAction::make('pin')->label(__('Pin'))->icon(Heroicon::OutlinedStar)
+            // Plan 6, as the apps draw them: Pin the pin, Unpin the pin slashed, Mark important the star, Unmark important the
+            // star slashed.
+            BulkAction::make('pin')->label(__('Pin'))->icon(V2Glyph::html('pin'))
                 ->action(fn (Collection $records) => $run($records, 'pin'))->deselectRecordsAfterCompletion(),
-            BulkAction::make('unpin')->label(__('Unpin'))->icon(Heroicon::OutlinedMinusCircle)
+            BulkAction::make('unpin')->label(__('Unpin'))->icon(V2Glyph::html('pin-off'))
                 ->action(fn (Collection $records) => $run($records, 'unpin'))->deselectRecordsAfterCompletion(),
-            // Since U9 (contract 2.0.0-i): the flag the apps show, through the same bulk path as POST /api/sessions/bulk.
+            // Since U9 (contract 2.0.0-i): important as the apps show it, through the same bulk path as POST /api/sessions/bulk.
             // Only the person's own recordings change (the bulk path's scope); never from a read-only console.
-            BulkAction::make('important')->label(__('Mark important'))->icon(Heroicon::OutlinedFlag)
+            BulkAction::make('important')->label(__('Mark important'))->icon(V2Glyph::html('star'))
                 ->visible(fn (): bool => ! ConsoleAccess::readOnly())
                 ->action(fn (Collection $records) => $run(self::changeable($records), 'important'))->deselectRecordsAfterCompletion(),
-            BulkAction::make('unimportant')->label(__('Unmark important'))->icon(Heroicon::OutlinedFlag)
+            BulkAction::make('unimportant')->label(__('Unmark important'))->icon(V2Glyph::html('star-off'))
                 ->visible(fn (): bool => ! ConsoleAccess::readOnly())
                 ->action(fn (Collection $records) => $run(self::changeable($records), 'unimportant'))->deselectRecordsAfterCompletion(),
             BulkAction::make('keep')->label(__('Keep forever'))->icon(Heroicon::OutlinedLockClosed)

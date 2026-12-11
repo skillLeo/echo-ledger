@@ -66,11 +66,12 @@ dataset('settings pages', [
     'security' => ['/app/settings/security', [
         '#security.two_step' => ['دو مرحلوں والا سائن اِن', 'Two-step sign-in'],
         '#security.signout_all' => ['ہر جگہ سے سائن آؤٹ کریں', 'Sign out everywhere'],
-        '<h2 class="el-set-head">پاس کیز</h2>', '<h2 class="el-set-head">Passkeys</h2>',
+        // Two levels (UX-11): a section of the Account & plan page, so its own titles are a level under the page's.
+        '<h3 class="el-set-head">پاس کیز</h3>', '<h3 class="el-set-head">Passkeys</h3>',
     ]],
     'plan' => ['/app/settings/plan', [
-        '<h2 class="el-plan-name">Personal پلان</h2>', '<h2 class="el-plan-name">Personal plan</h2>',
-        '<h2 class="el-set-head">آپ کے پلان میں شامل</h2>', '<h2 class="el-set-head">Included in your plan</h2>',
+        '<h3 class="el-plan-name">Personal پلان</h3>', '<h3 class="el-plan-name">Personal plan</h3>',
+        '<h3 class="el-set-head">آپ کے پلان میں شامل</h3>', '<h3 class="el-set-head">Included in your plan</h3>',
         '<td>ماہانہ ٹرانسکرپشن منٹ</td>', '<td>Transcription minutes a month</td>',
         '<p class="el-set-foot">ادائیگی بینک ٹرانسفر سے ہوتی ہے۔ رقم ہمارے اکاؤنٹ میں نظر آنے کے بعد ہم آپ کا پلان آن کر دیتے ہیں۔</p>',
         '<p class="el-set-foot">Payments are by bank transfer. We switch your plan on after we see the money in our account.</p>',

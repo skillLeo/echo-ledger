@@ -4,7 +4,9 @@
 
 pub mod captions;
 pub mod latency;
+pub mod one_stream;
 pub mod protocol;
+pub mod shared;
 pub mod stream;
 
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -31,6 +33,8 @@ pub fn now_ms() -> u64 {
 pub const BUDGET_REACHED: &str = "Monthly limit reached — raise it in Settings";
 /// `409 session_not_recording`: the open session is no longer recording or older than 4 hours.
 pub const CAPTIONS_TOO_LONG: &str = "Live captions stopped: this recording is too long for captions. Recording continues.";
+/// The server's caption engine is off (its token's mode `off`).
+pub const CAPTIONS_OFF_IN_ADMIN: &str = "Live captions are turned off in admin Settings.";
 /// Network trouble or a provider outage while starting captions.
 pub const CAPTIONS_UNAVAILABLE: &str = "Live captions are unavailable right now. Recording continues.";
 
@@ -99,6 +103,66 @@ impl RunUsage {
 struct Live {
     stops: Vec<watch::Sender<bool>>,
     provider: Option<String>,
+    /// The one stream's run this is (`shared::SharedStream`); 0 for dictation.
+    generation: u64,
+    /// Its sockets still open, to wait for its own last turns ([`Closing`]).
+    open: Arc<RunOpen>,
+}
+
+/// The PCM senders of a run's sockets, one per channel, to attach to the capture.
+pub type Senders = Vec<(Channel, UnboundedSender<Vec<u8>>)>;
+
+/// What a run of the one stream (PILL-05) adds to its sockets: its number, so a late end or Begin of an older run is
+/// ignored, and its audio gate.
+#[derive(Clone)]
+pub struct RunHooks {
+    pub generation: u64,
+    pub audio: Arc<std::sync::atomic::AtomicBool>,
+}
+
+/// A token's grants for the channels asked for, and the provider (the part of a start before any socket opens).
+struct Granted {
+    provider: Option<String>,
+    grants: Vec<(Channel, crate::net::models::Grant)>,
+}
+
+/// One run's provider sockets still open (also after `stop`, until they have closed).
+#[derive(Default)]
+struct RunOpen {
+    sockets: AtomicUsize,
+    closed: Notify,
+}
+
+impl RunOpen {
+    fn opened(&self) {
+        self.sockets.fetch_add(1, Ordering::SeqCst);
+    }
+
+    fn closed_one(&self) {
+        if self.sockets.fetch_sub(1, Ordering::SeqCst) == 1 {
+            self.closed.notify_waiters();
+        }
+    }
+}
+
+/// A stopped run of captions while its sockets close ([`LiveCaptions::stop_run`]): its own last turns are waited for,
+/// never another run's (a call's captions may start meanwhile).
+pub struct Closing(Arc<RunOpen>);
+
+impl Closing {
+    /// Waits until this run's sockets have closed (their final turns are in), at most `limit`.
+    pub async fn wait(&self, limit: Duration) {
+        let deadline = tokio::time::Instant::now() + limit;
+        loop {
+            let notified = self.0.closed.notified();
+            if self.0.sockets.load(Ordering::SeqCst) == 0 {
+                return;
+            }
+            if tokio::time::timeout_at(deadline, notified).await.is_err() {
+                return;
+            }
+        }
+    }
 }
 
 #[derive(Default)]
@@ -119,8 +183,8 @@ impl LiveCaptions {
     }
 
     /// Starts provider sessions for `channels` and returns PCM senders to attach to the capture.
-    /// `targets` are the window labels that receive caption events; `record_turns` stores finals for the
-    /// live transcript + copy-last-2-minutes; `base_offset_ms` is the recording time at stream start (paused time
+    /// `targets` are the window labels that receive caption events; `record_turns` is the recording (its client_ref)
+    /// whose live transcript and copy-last-2-minutes the finals are kept for (none: they are dictation's); `base_offset_ms` is the recording time at stream start (paused time
     /// excluded), so caption times sit on the recording timeline; `session_id` is the open server session of the
     /// recording (live captions on a v1.1 server), sent with the token request and the usage report; `language` is
     /// the recording's language chip (none: the server decides).
@@ -131,91 +195,135 @@ impl LiveCaptions {
         use_case: &str,
         channels: &[Channel],
         targets: &'static [&'static str],
-        record_turns: bool,
+        record_turns: Option<String>,
         base_offset_ms: u64,
         session_id: Option<String>,
         language: Option<String>,
     ) -> AppResult<Vec<(Channel, UnboundedSender<Vec<u8>>)>> {
         self.stop();
-        let state = app.state::<crate::AppState>();
-        let api = state.api()?;
-        let names: Vec<&'static str> = channels.iter().map(|c| c.grant_name()).collect();
-        let client_id = state.settings().client_id.clone();
-        let fetched = crate::net::api::with_client_fallback(client_id, |client| {
-            let (api, names, session, language) = (api.clone(), names.clone(), session_id.clone(), language.clone());
-            let use_case = use_case.to_string();
-            async move { api.stt_token(&use_case, &names, client.as_deref(), session.as_deref(), language.as_deref()).await }
-        })
-        .await;
-        let token = match fetched {
-            Ok((token, cleared)) => {
-                if let Some(client) = cleared {
-                    crate::actions::forget_client(app, &client);
+        let granted = grants_for(app, use_case, channels, session_id.as_deref(), language).await.map_err(|e| token_error(use_case, e))?;
+        let provider = granted.provider.clone();
+        let senders = {
+            let mut live = self.live.lock().unwrap_or_else(|p| p.into_inner());
+            let (senders, stops, open) = self.spawn_sockets(app, use_case, granted, targets, record_turns, base_offset_ms, session_id, None);
+            // Never two runs at once: one that started meanwhile (two starts close together) is stopped; the latest runs.
+            if let Some(earlier) = live.replace(Live { stops, provider: provider.clone(), generation: 0, open }) {
+                for stop in earlier.stops {
+                    let _ = stop.send(true);
                 }
-                token
             }
-            Err(e) => {
-                if e.code() == Some("budget_exceeded") {
-                    state.budget_blocked.store(true, Ordering::SeqCst);
-                    crate::actions::emit_status(app);
-                }
-                return Err(token_error(use_case, e));
-            }
+            senders
         };
-        if token.mode != "cloud" || token.grants.is_empty() {
-            let message = match token.mode.as_str() {
-                "off" => "Live captions are turned off in admin Settings.",
-                "on_device" => "The selected engine runs on-device; live captions need a cloud engine.",
-                _ => "No live caption credentials were returned.",
-            };
-            return Err(AppError::msg(message));
-        }
+        let state = app.state::<crate::AppState>();
+        app.state::<CaptionHub>().send(targets, CaptionEvent::Status { live: true, recording: state.capture.is_recording(), provider, message: None, retry: false });
+        Ok(senders)
+    }
 
-        let grants: Vec<_> = token
-            .grants
-            .into_iter()
-            .filter_map(|grant| {
-                let channel = match grant.channel.as_str() {
-                    "client" => Channel::System,
-                    _ => Channel::Mic,
-                };
-                channels.contains(&channel).then_some((channel, grant))
-            })
-            .collect();
-        if grants.iter().any(|(_, grant)| stream::Protocol::from_grant(grant).is_none()) {
-            return Err(AppError::msg("This live-caption engine is not supported on desktop yet. Choose AssemblyAI or ElevenLabs for live captions."));
+    /// A run of the one stream (`shared::SharedStream`) for the recording `recording` (its client_ref, whose turns the
+    /// finals are): live captions' token and sockets, the audio behind `hooks`' gate. The provider's Begin and every socket's end go to the stream, never to a window; errors come back as they
+    /// are, for the stream to tell a busy minute from a refusal. A run whose number is no longer the stream's opens
+    /// nothing.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn start_shared(
+        &self,
+        app: &AppHandle,
+        channels: &[Channel],
+        targets: &'static [&'static str],
+        base_offset_ms: u64,
+        session_id: Option<String>,
+        language: Option<String>,
+        hooks: RunHooks,
+        recording: String,
+    ) -> AppResult<Senders> {
+        let use_case = "live_captions";
+        let granted = grants_for(app, use_case, channels, session_id.as_deref(), language).await?;
+        let stream = &app.state::<crate::AppState>().stream;
+        let mut live = self.live.lock().unwrap_or_else(|p| p.into_inner());
+        // Checked under the lock the stream's Terminate also takes: a run ended meanwhile never registers.
+        if !stream.is_current(hooks.generation) {
+            return Err(AppError::msg(shared::STALE_RUN));
         }
+        if let Some(old) = live.take() {
+            for stop in old.stops {
+                let _ = stop.send(true);
+            }
+        }
+        let provider = granted.provider.clone();
+        let generation = hooks.generation;
+        let (senders, stops, open) = self.spawn_sockets(app, use_case, granted, targets, Some(recording), base_offset_ms, session_id, Some(hooks));
+        *live = Some(Live { stops, provider, generation, open });
+        Ok(senders)
+    }
 
+    /// Opens one socket per grant and returns their PCM senders, stop switches and open count. `record_turns` is the
+    /// recording whose finals are kept (none: dictation's).
+    #[allow(clippy::too_many_arguments)]
+    fn spawn_sockets(
+        &self,
+        app: &AppHandle,
+        use_case: &str,
+        granted: Granted,
+        targets: &'static [&'static str],
+        record_turns: Option<String>,
+        base_offset_ms: u64,
+        session_id: Option<String>,
+        hooks: Option<RunHooks>,
+    ) -> (Senders, Vec<watch::Sender<bool>>, Arc<RunOpen>) {
         let run = Arc::new(Mutex::new(RunUsage {
             use_case: use_case.to_string(),
-            provider: token.provider.clone().unwrap_or_default(),
+            provider: granted.provider.clone().unwrap_or_default(),
             session_id,
-            expected: grants.len(),
+            expected: granted.grants.len(),
             done: Vec::new(),
         }));
-        let options = stream::SessionOptions::for_use_case(use_case);
+        let provider = granted.provider.clone();
+        let mut options = stream::SessionOptions::for_use_case(use_case);
+        if let Some(hooks) = &hooks {
+            options = options.with_audio_gate(hooks.audio.clone());
+        }
         // Development only (`ECHOLEDGER_LATENCY_PROBE=1` in a debug build): timings of speech to word on screen.
         let probing = latency::enabled() && use_case == "live_captions";
         let mut senders = Vec::new();
         let mut stops = Vec::new();
-        for (channel, grant) in grants {
+        let open = Arc::new(RunOpen::default());
+        for (channel, grant) in granted.grants {
             let (pcm_tx, pcm_rx) = unbounded_channel::<Vec<u8>>();
             let (stop_tx, stop_rx) = watch::channel(false);
             let handle = app.clone();
             let stream_start = Instant::now();
-            let (run, running, idle) = (run.clone(), self.running.clone(), self.idle.clone());
+            let (run, running, idle, open) = (run.clone(), self.running.clone(), self.idle.clone(), open.clone());
+            let recording = record_turns.clone();
             let probe = probing.then(latency::Probe::new_registered);
             let options = options.clone().with_probe(probe.clone());
+            let hooks = hooks.clone();
+            let (use_case, use_case_name, provider) = (use_case.to_string(), use_case.to_string(), provider.clone());
             running.fetch_add(1, Ordering::SeqCst);
+            open.opened();
             tauri::async_runtime::spawn(async move {
                 let hub_app = handle.clone();
                 let mut usage = SessionUsage::default();
                 let event_probe = probe.clone();
+                let begun = hooks.as_ref().map(|h| h.generation);
+                let use_case = use_case.clone();
                 let result = stream::run_session_into(
                     grant,
                     pcm_rx,
                     stop_rx,
-                    move |event| on_stt_event(&hub_app, channel, targets, record_turns, (base_offset_ms, stream_start), event, event_probe.as_deref()),
+                    move |event| {
+                        if let (Some(generation), SttEvent::Started) = (begun, &event) {
+                            hub_app.state::<crate::AppState>().stream.started(&hub_app, generation);
+                        }
+                        // The provider's words never reach a window: the one stream says what went wrong in its own
+                        // words, and a run of its own (dictation) in plain ones.
+                        if let SttEvent::Error(error) = &event {
+                            if begun.is_none() {
+                                let line = one_stream::plain_end(&use_case, error).to_string();
+                                hub_app.state::<CaptionHub>().send(targets, CaptionEvent::Status { live: false, recording: false, provider: None, message: Some(line), retry: false });
+                            }
+                            return;
+                        }
+                        on_stt_event(&hub_app, channel, targets, recording.as_deref(), (base_offset_ms, stream_start), event, event_probe.as_deref())
+                    },
                     options,
                     &mut usage,
                 )
@@ -223,8 +331,18 @@ impl LiveCaptions {
                 if let Some(probe) = probe {
                     eprintln!("[echoledger] {} (channel {})", probe.summary().line(), channel.grant_name());
                 }
-                if let Err(e) = result {
-                    handle.state::<CaptionHub>().send(targets, CaptionEvent::Status { live: false, recording: false, provider: None, message: Some(e) });
+                match (&hooks, result) {
+                    (Some(hooks), result) => handle.state::<crate::AppState>().stream.session_ended(&handle, hooks.generation, provider.as_deref(), result),
+                    (None, Err(e)) => {
+                        if reports_refusals(provider.as_deref())
+                            && let (Some(kind), Some(source)) = (one_stream::refusal_kind(&e), refusal_source(&use_case_name))
+                        {
+                            report_refusal(&handle, kind, source);
+                        }
+                        let line = one_stream::plain_end(&use_case_name, &e).to_string();
+                        handle.state::<CaptionHub>().send(targets, CaptionEvent::Status { live: false, recording: false, provider: None, message: Some(line), retry: false });
+                    }
+                    (None, Ok(())) => {}
                 }
                 let report = run.lock().unwrap_or_else(|p| p.into_inner()).finish_one(usage);
                 if let Some(report) = report
@@ -232,6 +350,7 @@ impl LiveCaptions {
                 {
                     eprintln!("[echoledger] usage report not queued: {e}");
                 }
+                open.closed_one();
                 if running.fetch_sub(1, Ordering::SeqCst) == 1 {
                     idle.notify_waiters();
                 }
@@ -239,14 +358,31 @@ impl LiveCaptions {
             senders.push((channel, pcm_tx));
             stops.push(stop_tx);
         }
-        *self.live.lock().unwrap_or_else(|p| p.into_inner()) = Some(Live { stops, provider: token.provider.clone() });
-        app.state::<CaptionHub>().send(targets, CaptionEvent::Status { live: true, recording: state.capture.is_recording(), provider: token.provider, message: None });
-        Ok(senders)
+        (senders, stops, open)
     }
 
     /// Asks every session to terminate (they flush their final turn first).
     pub fn stop(&self) {
-        if let Some(live) = self.live.lock().unwrap_or_else(|p| p.into_inner()).take() {
+        let _ = self.stop_run();
+    }
+
+    /// [`Self::stop`], returning the run that was live, to wait for its own last turns ([`Closing::wait`]).
+    pub fn stop_run(&self) -> Option<Closing> {
+        let live = self.live.lock().unwrap_or_else(|p| p.into_inner()).take()?;
+        for stop in live.stops {
+            let _ = stop.send(true);
+        }
+        Some(Closing(live.open))
+    }
+
+    /// The one stream's Terminate: `end` moves the stream's number on (under this lock) and returns the run it ends;
+    /// the run registered here is stopped if it is that one or older, never a newer one.
+    pub fn stop_through(&self, end: impl FnOnce() -> u64) {
+        let mut live = self.live.lock().unwrap_or_else(|p| p.into_inner());
+        let generation = end();
+        if live.as_ref().is_some_and(|l| l.generation <= generation)
+            && let Some(live) = live.take()
+        {
             for stop in live.stops {
                 let _ = stop.send(true);
             }
@@ -268,9 +404,110 @@ impl LiveCaptions {
     }
 }
 
+/// A token from the server for `use_case` and the grants of `channels` (no socket opened yet). A refused token comes
+/// back as the server's error (`budget_exceeded` also blocks captions until the next config read).
+async fn grants_for(app: &AppHandle, use_case: &str, channels: &[Channel], session_id: Option<&str>, language: Option<String>) -> AppResult<Granted> {
+    let state = app.state::<crate::AppState>();
+    let api = state.api()?;
+    let names: Vec<&'static str> = channels.iter().map(|c| c.grant_name()).collect();
+    let client_id = state.settings().client_id.clone();
+    let session_id = session_id.map(str::to_string);
+    let fetched = crate::net::api::with_client_fallback(client_id, |client| {
+        let (api, names, session, language) = (api.clone(), names.clone(), session_id.clone(), language.clone());
+        let use_case = use_case.to_string();
+        async move { api.stt_token(&use_case, &names, client.as_deref(), session.as_deref(), language.as_deref()).await }
+    })
+    .await;
+    let token = match fetched {
+        Ok((token, cleared)) => {
+            if let Some(client) = cleared {
+                crate::actions::forget_client(app, &client);
+            }
+            token
+        }
+        Err(e) => {
+            if e.code() == Some("budget_exceeded") {
+                state.budget_blocked.store(true, Ordering::SeqCst);
+                crate::actions::emit_status(app);
+            }
+            return Err(e);
+        }
+    };
+    if token.mode != "cloud" || token.grants.is_empty() {
+        let message = match token.mode.as_str() {
+            "off" => CAPTIONS_OFF_IN_ADMIN,
+            "on_device" => "The selected engine runs on-device; live captions need a cloud engine.",
+            _ => "No live caption credentials were returned.",
+        };
+        return Err(AppError::msg(message));
+    }
+    let grants: Vec<_> = token
+        .grants
+        .into_iter()
+        .filter_map(|grant| {
+            let channel = match grant.channel.as_str() {
+                "client" => Channel::System,
+                _ => Channel::Mic,
+            };
+            channels.contains(&channel).then_some((channel, grant))
+        })
+        .collect();
+    if grants.iter().any(|(_, grant)| stream::Protocol::from_grant(grant).is_none()) {
+        return Err(AppError::msg("This live-caption engine is not supported on desktop yet. Choose AssemblyAI or ElevenLabs for live captions."));
+    }
+    Ok(Granted { provider: token.provider, grants })
+}
+
+/// The feature a provider refused, as `POST /api/v1/stt/refusals` names it. Live Translate is never one: it runs on
+/// Soniox, and the server takes no refusals for it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RefusalSource {
+    Captions,
+    Assist,
+    Dictation,
+}
+
+impl RefusalSource {
+    pub const ALL: [Self; 3] = [Self::Captions, Self::Assist, Self::Dictation];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Captions => "captions",
+            Self::Assist => "assist",
+            Self::Dictation => "dictation",
+        }
+    }
+}
+
+/// Whether a run's refusals are told to the server: AssemblyAI's only, whose close reasons [`one_stream::refusal_kind`]
+/// reads (another engine's ends read differently, and the server counts AssemblyAI's).
+pub fn reports_refusals(provider: Option<&str>) -> bool {
+    provider == Some("assemblyai")
+}
+
+/// The feature a run's use case reports a refusal for (`POST /api/v1/stt/refusals`); none for one that reports none.
+pub fn refusal_source(use_case: &str) -> Option<RefusalSource> {
+    match use_case {
+        "dictation" => Some(RefusalSource::Dictation),
+        "live_captions" => Some(RefusalSource::Captions),
+        _ => None,
+    }
+}
+
+/// Tells the server, in the background, that the provider refused a session: its kind and the feature, never the
+/// provider's words. A server without the route yet is fine.
+pub fn report_refusal(app: &AppHandle, kind: &'static str, source: RefusalSource) {
+    let Ok(api) = app.state::<crate::AppState>().api() else { return };
+    tauri::async_runtime::spawn(async move {
+        if let Err(e) = api.stt_refusal(kind, source.as_str()).await {
+            eprintln!("[echoledger] provider refusal not reported ({})", e.code().unwrap_or("error"));
+        }
+    });
+}
+
 /// `stream`: the stream's offset into the recording (ms) and the instant the stream started; `probe`: the latency probe
 /// (development only), whose word id follows its caption to the window.
-fn on_stt_event(app: &AppHandle, channel: Channel, targets: &[&str], record_turns: bool, stream: (u64, Instant), event: SttEvent, probe: Option<&latency::Probe>) {
+fn on_stt_event(app: &AppHandle, channel: Channel, targets: &[&str], record_turns: Option<&str>, stream: (u64, Instant), event: SttEvent, probe: Option<&latency::Probe>) {
     on_caption(app, channel, targets, record_turns, stream, event);
     if let Some(probe) = probe
         && let Some(id) = probe.take_unreported()
@@ -296,14 +533,15 @@ pub fn caption_event(channel: Channel, stream: (u64, Instant), event: &SttEvent)
             let (start, end) = captions::turn_times(stream.0, *start_ms, *end_ms, arrived_ms);
             Some(CaptionEvent::Final { speaker, channel: index, text: text.clone(), start_ms: start, end_ms: end })
         }
-        SttEvent::Error(message) => Some(CaptionEvent::Status { live: false, recording: false, provider: None, message: Some(message.clone()) }),
-        SttEvent::Started | SttEvent::Terminated => None,
+        // The provider's words are never shown: the run that hears an error says it in its own (`one_stream`).
+        SttEvent::Error(_) | SttEvent::Started | SttEvent::Terminated => None,
     }
 }
 
-fn on_caption(app: &AppHandle, channel: Channel, targets: &[&str], record_turns: bool, stream: (u64, Instant), event: SttEvent) {
+fn on_caption(app: &AppHandle, channel: Channel, targets: &[&str], recording: Option<&str>, stream: (u64, Instant), event: SttEvent) {
     let hub = app.state::<CaptionHub>();
     let caption = caption_event(channel, stream, &event);
+    let record_turns = recording.is_some();
     // Screen moments: "look at this page" in a recording's captions takes a screen (since v1.5).
     if record_turns && let SttEvent::Partial { text } | SttEvent::Final { text, .. } = &event {
         app.state::<crate::AppState>().screens.heard(text);
@@ -323,7 +561,7 @@ fn on_caption(app: &AppHandle, channel: Channel, targets: &[&str], record_turns:
                 let line = app.state::<crate::AppState>().assist.heard_final(channel, &text, start, end);
                 crate::assist::live::emit_line(app, line);
                 let state = app.state::<crate::AppState>();
-                state.captions.lock().unwrap().push(FinalTurn { wall_ms: now_ms(), channel, text: text.clone(), start_ms: start, end_ms: end });
+                state.captions.lock().unwrap().push_for(recording.unwrap_or_default(), FinalTurn { wall_ms: now_ms(), channel, text: text.clone(), start_ms: start, end_ms: end });
             } else {
                 let state = app.state::<crate::AppState>();
                 state.dictation_text.lock().unwrap().push(text);
@@ -331,7 +569,63 @@ fn on_caption(app: &AppHandle, channel: Channel, targets: &[&str], record_turns:
         }
         _ => {}
     }
-    if let Some(caption) = caption {
+    // A recording's last turns once another records (a call that took over from a voice note) are kept with it, never
+    // shown under the other's captions.
+    let state = app.state::<crate::AppState>();
+    let running = state.capture.info().map(|i| i.client_ref);
+    if let Some(caption) = caption
+        && shows_turn(recording, running.as_deref(), state.recording_switch.load(Ordering::SeqCst))
+    {
         hub.send(targets, caption);
+    }
+}
+
+/// Whether a turn heard in `recording` shows in the caption windows (pure): one of no recording (dictation's), or of
+/// the recording `running` now, or the last ones after a recording stopped. Never another's, and never in the moment a
+/// call takes over from a voice note (`switching`: nothing records yet, and the note's late turns are not the call's).
+fn shows_turn(recording: Option<&str>, running: Option<&str>, switching: bool) -> bool {
+    match (recording, running) {
+        (None, _) => true,
+        (Some(heard), Some(now)) => heard == now,
+        (Some(_), None) => !switching,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_recording_s_turn_shows_only_while_it_records_and_never_in_a_call_s_takeover_gap() {
+        assert!(shows_turn(None, None, false), "dictation's own");
+        assert!(shows_turn(None, Some("call"), true));
+        assert!(shows_turn(Some("call"), Some("call"), false), "the recording now");
+        assert!(!shows_turn(Some("note"), Some("call"), false), "a note's last turns under the call's captions");
+        assert!(shows_turn(Some("note"), None, false), "its last turns after Stop");
+        // A call takes over from a voice note: nothing records for a moment, and the note's late turns are still not
+        // the call's to show.
+        assert!(!shows_turn(Some("note"), None, true));
+        let on_caption = &include_str!("mod.rs")[include_str!("mod.rs").find("fn on_caption(").unwrap()..];
+        assert!(on_caption.contains("state.recording_switch.load(Ordering::SeqCst)"), "the gap is read in on_caption");
+    }
+
+    #[tokio::test]
+    async fn a_stopped_run_waits_for_its_own_last_turns_not_for_the_next_run_s() {
+        // A voice note's captions close while a call's already run: the note waits for its own sockets only.
+        let note = Arc::new(RunOpen::default());
+        note.opened();
+        let call = Arc::new(RunOpen::default());
+        call.opened(); // never closes here
+        let closing = Closing(note.clone());
+        let started = Instant::now();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(30)).await;
+            note.closed_one();
+        });
+        closing.wait(Duration::from_secs(3)).await;
+        assert!(started.elapsed() < Duration::from_secs(1), "its own sockets closed: {:?}", started.elapsed());
+        assert_eq!(call.sockets.load(Ordering::SeqCst), 1, "the call's still runs");
+        // One with nothing open returns at once.
+        Closing(Arc::new(RunOpen::default())).wait(Duration::from_secs(3)).await;
     }
 }

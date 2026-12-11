@@ -133,6 +133,102 @@
         "$type": "dimension",
         "$value": "{border.strong}"
       }
+    },
+    "pill": {
+      "$description": "PILL-07 (docs/v2/pill.md): the recording pill on the desktop (and the phone pill, PILL-08). Fully round: the radius is always half the height.",
+      "height": {
+        "$type": "dimension",
+        "$value": "32px",
+        "$description": "Collapsed and open: opening only makes it wider"
+      },
+      "height-urdu": {
+        "$type": "dimension",
+        "$value": "40px",
+        "$description": "Urdu: room for Nastaliq on one line"
+      },
+      "button": {
+        "$type": "dimension",
+        "$value": "28px",
+        "$description": "Round buttons, 2 px inside the pill, so their curve follows the pill's"
+      },
+      "icon": {
+        "$type": "dimension",
+        "$value": "20px"
+      },
+      "dot": {
+        "$type": "dimension",
+        "$value": "8px"
+      },
+      "inset-start": {
+        "$type": "dimension",
+        "$value": "12px",
+        "$description": "From the pill's start to the dot"
+      },
+      "inset-end": {
+        "$type": "dimension",
+        "$value": "2px",
+        "$description": "From the last button to the pill's end (collapsed: 12 px, the label's end)"
+      },
+      "gap": {
+        "$type": "dimension",
+        "$value": "8px",
+        "$description": "Between the dot, the time and the label"
+      },
+      "button-gap": {
+        "$type": "dimension",
+        "$value": "2px"
+      },
+      "window-margin": {
+        "$type": "dimension",
+        "$value": "8px",
+        "$description": "The transparent room round the pill in its window, for its shadow; clicks there pass through"
+      },
+      "menu-radius": {
+        "$type": "dimension",
+        "$value": "8px"
+      },
+      "menu-item-height": {
+        "$type": "dimension",
+        "$value": "28px"
+      },
+      "menu-width-min": {
+        "$type": "dimension",
+        "$value": "200px"
+      },
+      "text": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "{font.family.sans}",
+          "fontSize": "13px",
+          "lineHeight": "18px",
+          "fontWeight": 500
+        }
+      },
+      "text-urdu": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "{font.family.urdu}",
+          "fontSize": "14px",
+          "lineHeight": "28px",
+          "fontWeight": 400
+        }
+      },
+      "shadow": {
+        "$type": "shadow",
+        "$value": {
+          "color": "#00000052",
+          "offsetX": "0px",
+          "offsetY": "2px",
+          "blur": "8px",
+          "spread": "0px"
+        },
+        "$description": "Fits inside the window margin (offset + blur ≤ 8 px below, ≤ 6 px elsewhere)"
+      },
+      "open": {
+        "$type": "duration",
+        "$value": "{motion.base}",
+        "$description": "The controls fade and slide in after the pill has grown; none under Reduce motion"
+      }
     }
   }
 }

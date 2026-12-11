@@ -1,12 +1,15 @@
 import { useEffect, useLayoutEffect, useReducer, useRef, useState, type CSSProperties } from "react";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
-import { announceReady, api, listenTo, subscribeCaptions, type CaptionEvent, type CaptionSize, type CaptionStyle } from "../../lib/ipc";
+import { announceReady, api, errorMessage, listenTo, subscribeCaptions, type CaptionEvent, type CaptionSize, type CaptionStyle, type TranscriptionLanguage } from "../../lib/ipc";
+import { LANGUAGE_OPTIONS, languageLabel, menuLabel, normalizeLanguage } from "../../lib/languages";
 import { useHitRegions } from "../../lib/hitRegions";
 import { useConcealed } from "../../lib/privacy";
 import { WindowShareBadge } from "../../components/ShareVisibility";
 import { CloseIcon, CopyIcon, GripIcon } from "../../components/Icons";
 import { devanagariToUrdu } from "../../lib/devanagari";
 import { missingShort } from "../../lib/controls";
+import { useT } from "../../i18n";
+import { useKeptLanguage } from "../../i18n/language";
 
 /** Final lines kept for scrolling back; older ones are dropped. */
 export const MAX_CAPTION_LINES = 200;
@@ -27,11 +30,13 @@ export interface CaptionState {
   partial: Record<number, string>;
   live: boolean;
   message: string | null;
+  /** Captions are reconnecting or unavailable: the window offers Retry (the recording goes on either way). */
+  retry: boolean;
   /** Id for the next final line (stable React keys while old lines are dropped). */
   nextId: number;
 }
 
-export const initialCaptions: CaptionState = { lines: [], partial: {}, live: false, message: null, nextId: 0 };
+export const initialCaptions: CaptionState = { lines: [], partial: {}, live: false, message: null, retry: false, nextId: 0 };
 
 /** Pure reducer (unit-tested): keeps the last MAX_CAPTION_LINES final lines plus the current partial per speaker. */
 export function captionsReducer(state: CaptionState, event: CaptionEvent): CaptionState {
@@ -53,7 +58,7 @@ export function captionsReducer(state: CaptionState, event: CaptionEvent): Capti
       return { ...state, lines, partial, nextId: state.nextId + 1 };
     }
     case "status":
-      return { ...state, live: event.live, message: event.message };
+      return { ...state, live: event.live, message: event.message, retry: !!event.retry };
     case "clear":
       return initialCaptions;
     case "probe":
@@ -103,7 +108,13 @@ export function isAtEnd(el: Pick<HTMLElement, "scrollTop" | "scrollHeight" | "cl
  * Translucent caption overlay: never focused. The header (drag, copy, close) never scrolls away; the caption body
  * shows 2, 3 or 5 lines and scrolls. Click-through except the toolbar, the scroll area and "Jump to live".
  */
+/** How long "the language could not be set" stays in the captions window. */
+export const LANGUAGE_ERROR_MS = 6000;
+
 export default function OverlayApp() {
+  // Where the stream stands, in the main window's language; the window keeps its own layout for the captions.
+  useKeptLanguage({ root: false });
+  const { t } = useT();
   const [state, dispatch] = useReducer(captionsReducer, initialCaptions);
   const [visible, setVisible] = useState(false);
   const [lines, setLines] = useState<2 | 3 | 5>(3);
@@ -114,8 +125,15 @@ export default function OverlayApp() {
   const [scrollBucket, setScrollBucket] = useState(0);
   /** What the running recording misses because the system does not allow it (one short line). */
   const [missing, setMissing] = useState<string | null>(null);
+  /** The running recording's language (null: automatic), while one runs; undefined while nothing records. */
+  const [language, setLanguage] = useState<TranscriptionLanguage | null | undefined>(undefined);
+  /** "Captions language ›" opened: its choices in place of the lines. */
+  const [choosing, setChoosing] = useState(false);
+  const [languageError, setLanguageError] = useState<string | null>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const followingRef = useRef(true);
+  const choosingRef = useRef(false);
+  choosingRef.current = choosing;
 
   useEffect(() => {
     let alive = true;
@@ -158,11 +176,25 @@ export default function OverlayApp() {
 
   // Captions of one side alone would look like the other side said nothing: the line says why.
   useEffect(() => {
-    const un = listenTo("recording:state", (state) => setMissing(state.active ? missingShort(state.missing, state.mode) : null));
+    const un = listenTo("recording:state", (state) => {
+      setMissing(state.active ? missingShort(state.missing, state.mode) : null);
+      setLanguage(state.active ? normalizeLanguage(state.language) : undefined);
+      if (!state.active) {
+        setChoosing(false);
+        setLanguageError(null);
+      }
+    });
     return () => {
       un.then((f) => f()).catch(() => undefined);
     };
   }, []);
+
+  // A language that could not be set is said for a few seconds, not for the rest of the recording.
+  useEffect(() => {
+    if (!languageError) return;
+    const timer = window.setTimeout(() => setLanguageError(null), LANGUAGE_ERROR_MS);
+    return () => window.clearTimeout(timer);
+  }, [languageError]);
 
   // Auto-hide: the card fades after the chosen quiet time and comes back with the next caption.
   const autoHide = style?.autoHideSeconds ?? 0;
@@ -183,10 +215,11 @@ export default function OverlayApp() {
     setFollowing(value);
   };
 
-  // New text, a different line count or showing the card: stay on the live end unless the user scrolled up.
+  // New text, a different line count or showing the card: stay on the live end unless the user scrolled up. While the
+  // language choices show in their place the captions wait, and come back at the live end.
   useLayoutEffect(() => {
-    if (followingRef.current) scrollToEnd();
-  }, [state, lines, visible]);
+    if (followingRef.current && !choosing) scrollToEnd();
+  }, [state, lines, visible, choosing]);
 
   // Showing the captions again always starts at the live end.
   useLayoutEffect(() => {
@@ -200,7 +233,7 @@ export default function OverlayApp() {
     const body = bodyRef.current;
     if (!body) return;
     const keepEnd = () => {
-      if (followingRef.current) scrollToEnd();
+      if (followingRef.current && !choosingRef.current) scrollToEnd();
     };
     const resize = new ResizeObserver(keepEnd);
     resize.observe(body);
@@ -225,7 +258,16 @@ export default function OverlayApp() {
   };
 
   const concealed = useConcealed();
-  useHitRegions([visible, idle, state.lines.length, lines, scrollBucket, following, concealed]);
+  useHitRegions([visible, idle, state.lines.length, lines, scrollBucket, following, concealed, choosing, language === undefined]);
+
+  /** The recording's language, chosen here: its captions and its transcript follow it. */
+  const chooseLanguage = (value: TranscriptionLanguage | null) => {
+    setChoosing(false);
+    api.setRecordingLanguage(value).then(() => {
+      setLanguageError(null);
+      setLanguage(value);
+    }).catch((e) => setLanguageError(errorMessage(e)));
+  };
 
   const startDrag = async () => {
     await getCurrentWebviewWindow().startDragging().catch(() => undefined);
@@ -233,6 +275,7 @@ export default function OverlayApp() {
   };
 
   const partials = Object.entries(state.partial);
+  const picking = choosing && language !== undefined;
   const compact = !!style?.compact;
   const shown = visible && !idle && !concealed;
   return (
@@ -244,22 +287,41 @@ export default function OverlayApp() {
           {/* Next to "Live", at full strength: whether people watching a screen share see these captions, as the system
               reads it back, with the captions' own switch. */}
           <WindowShareBadge />
+          {language !== undefined && (
+            <button type="button" className="overlay-lang" data-hit={(!idle && !concealed) || undefined} aria-label={`Captions language: ${languageLabel(language, "en")}`}
+              aria-haspopup="menu" aria-expanded={choosing} onClick={() => setChoosing((open) => !open)}>
+              Captions language: {languageLabel(language, "en")}<span aria-hidden="true"> ›</span>
+            </button>
+          )}
           <div className="overlay-tools" data-hit={(!idle && !concealed) || undefined}>
             <button className="icon-btn grip" title="Drag" onMouseDown={startDrag}><GripIcon size={14} /></button>
             <button className="icon-btn" title="Copy last 2 minutes" onClick={() => api.copyLastMinutes(2).catch(() => undefined)}><CopyIcon size={13} /></button>
             <button className="icon-btn" title="Hide captions" aria-label="Hide captions" onClick={() => api.hideCaptions().catch(() => undefined)}><CloseIcon size={14} /></button>
           </div>
         </div>
+        {/* The language choices take the captions' place (never inside them, where new lines would scroll them away);
+            the captions wait meanwhile. As tall as the lines at most, so they fit a 2-line window; past that they scroll. */}
+        {picking && (
+          <div className="overlay-languages" role="menu" aria-label="Captions language" data-hit={(!idle && !concealed) || undefined}
+            style={{ maxHeight: `calc(${lines} * var(--caption-line-height))` }}>
+            {LANGUAGE_OPTIONS.map((o) => (
+              <button key={o.value ?? "auto"} type="button" role="menuitemradio" aria-checked={o.value === language} className="overlay-language" onClick={() => chooseLanguage(o.value)}>
+                {menuLabel(o, "en")}
+              </button>
+            ))}
+          </div>
+        )}
         <div
           className="overlay-body"
           data-testid="caption-body"
-          data-hit={shown || undefined}
+          data-hit={(shown && !picking) || undefined}
+          hidden={picking}
           ref={bodyRef}
           onScroll={onScroll}
           style={{ maxHeight: `calc(${lines} * var(--caption-line-height))` }}
         >
+          {languageError && <div className="caption-line small caption-message">{languageError}</div>}
           {missing && <div className="caption-line small caption-message" data-testid="caption-missing">{missing}</div>}
-          {state.message && <div className="caption-line small caption-message">{state.message}</div>}
           {state.lines.length === 0 && partials.length === 0 && !state.message && <div className="caption-line partial">Listening…</div>}
           {state.lines.map((line) => (
             <div className={`caption-line ch-${line.channel === 2 ? 2 : 1}`} key={line.id}><span className={`who spk-${line.channel === 2 ? 2 : 1}`}>{line.speaker}</span>{line.text}</div>
@@ -267,8 +329,15 @@ export default function OverlayApp() {
           {partials.map(([channel, text]) => (
             <div className={`caption-line partial ch-${channel === "2" ? 2 : 1}`} key={`p${channel}`}><span className={`who spk-${channel === "2" ? 2 : 1}`}>{channel === "2" ? "Client" : "Me"}</span>{text}</div>
           ))}
+          {/* Where the live stream stands, below the newest words: the window follows them, so it is always in view. */}
+          {state.message && (
+            <div className="caption-line small caption-message caption-calm" data-testid="caption-stream" dir="auto">
+              {t(state.message)}
+              {state.retry && <button type="button" className="caption-retry" onClick={() => api.retryCaptions().catch(() => undefined)}>{t("Retry")}</button>}
+            </div>
+          )}
         </div>
-        {shown && !following && (
+        {shown && !following && !picking && (
           <button className="overlay-jump" data-hit onClick={jumpToLive}>Jump to live</button>
         )}
       </div>

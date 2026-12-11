@@ -54,15 +54,16 @@ const placeShortcut = (place: Place) => [`⌘${RAIL_PLACES.indexOf(place) + 1}`,
 
 /**
  * One place in the rail: its icon (with the selected place's pill behind it), its short name under it, and a number
- * badge (Activity's, the only one) or a dot (Live's red while recording, Setup's when something needs doing). Its
+ * badge (Activity's, the only one) or a dot (Live's red while recording, Settings' when setup needs something). Its
  * tooltip, after 500 ms or on keyboard focus, gives the name and the shortcut ("Library ⌘1").
  */
 export function RailItem({ icon, label, current, onClick, count, countTone, dot, dotLabel, dotKind, shortcut, keys, expanded, place }: {
   icon: IconType; label: string; current: boolean; onClick: (e: React.MouseEvent<HTMLButtonElement>) => void; count?: number; dot?: boolean; dotLabel?: string;
   /** The number's colour: red only when something failed (UX-08); the accent otherwise. */
   countTone?: "accent" | "danger";
-  /** Live's dot is red (a call is recorded); the others are the accent. */
-  dotKind?: "live";
+  /** Live's dot is red (a call is recorded); Settings' is amber when something needs setting up, as "Needs setup" is
+   * (DES-07); the others are the accent. */
+  dotKind?: "live" | "attention";
   /** Its flyout is open (a narrow window); left out where there is none. */
   expanded?: boolean;
   place?: Place;
@@ -266,7 +267,7 @@ export function PlacePanel({ place, menu, onHide, flyout, onClose, children, foo
       <div className="el-panel__head" data-tauri-drag-region="deep">
         <h2 className="el-panel__title">{placeName(place)}</h2>
         {menu && menu.length > 0 && <Menu label={t("More for :name", { name: placeName(place) })} items={menu} button={{ variant: "quiet", size: "sm", icon: Icons.MoreIcon }} />}
-        {pin && <Button size="sm" variant="quiet" icon={Icons.PinIcon} aria-label={pin.pinned ? t("Unpin the panel") : t("Pin the panel")} aria-pressed={pin.pinned}
+        {pin && <Button size="sm" variant="quiet" icon={pin.pinned ? Icons.PinOffIcon : Icons.PinIcon} aria-label={pin.pinned ? t("Unpin the panel") : t("Pin the panel")}
           title={pin.pinned ? t("Unpin: the panel opens over the page in a small window") : t("Pin: keep the panel beside the page in a small window")} onClick={pin.onPin} />}
         <Button size="sm" variant="quiet" icon={Icons.SidebarIcon} aria-label={flyout ? t("Close panel") : t("Hide panel")}
           title={flyout ? t("Close panel (:keys)", { keys: PANEL_KEYS }) : t("Hide panel (:keys)", { keys: PANEL_KEYS })}

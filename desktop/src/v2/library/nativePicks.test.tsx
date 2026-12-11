@@ -28,10 +28,10 @@ const pickOf = (label: string) => {
   return `${item.action}${item.value !== undefined ? `=${item.value}` : ""}${call.menu !== null ? `~${call.menu}` : ""}`;
 };
 
-function inTheApp(flags: Record<string, boolean>, lists: unknown[] = []) {
+function inTheApp(flags: Record<string, boolean>, lists: unknown[] = [], items: LibraryItem[] = ITEMS) {
   respond("app_status", makeStatus({ platform: "macos" }));
-  respond("library_list", ITEMS);
-  respond("library_refresh", ITEMS);
+  respond("library_list", items);
+  respond("library_refresh", items);
   respond("get_settings", makeSettings());
   respond("list_clients", { data: [] });
   respond("mic_users", []);
@@ -124,6 +124,27 @@ describe("the system menus' picks in the app (UX-22)", () => {
     await emitEvent("menu:action", "recording.pin");
     await settle();
     expect(callsOf("sessions_bulk")).toEqual([{ ids: ["wa"], action: "pin", clientId: null, label: null }]);
+  });
+
+  it.each([
+    // The Mac menu bar's own title case.
+    ["kept", true, "Delete with Plan", "unkeep", "Will be deleted with your plan"],
+    ["not kept", false, "Keep Forever", "keep", "Kept forever"],
+  ])("the menu bar's Keep forever, for an open recording %s, reads %s, sends %s and says %s (PIN-01)", async (_, keep, words, action, toast) => {
+    respond("app_menu_set", null);
+    inTheApp({ "ui_v2.library": true, "ui_v2.shell": true }, [], ITEMS.map((i) => (i.id === "wa" ? { ...i, keep } : i)));
+    await settle();
+    await screen.findByRole("list", { name: "Recordings" });
+    fireEvent.click(row("Bilal on WhatsApp"));
+    await settle();
+    await act(() => new Promise((done) => setTimeout(done, 80)));
+    const bar = callsOf("app_menu_set").at(-1)?.bar as { menus: { title: string; items: { kind: string; action?: string; enabled?: boolean; label?: string }[] }[] };
+    const item = bar.menus.find((m) => m.title === "Recording")!.items.find((i) => i.kind === "item" && i.action === "recording.keepForever")!;
+    expect(item).toMatchObject({ enabled: true, label: words });
+    await emitEvent("menu:action", "recording.keepForever");
+    await settle();
+    expect(callsOf("sessions_bulk")).toEqual([{ ids: ["wa"], action, clientId: null, label: null }]);
+    expect(screen.getByRole("status", { name: "Notifications" })).toHaveTextContent(toast);
   });
 
   it("a pick of a menu let go is dropped: a stale \"~n\" runs nothing, never its bare id through the registry", async () => {

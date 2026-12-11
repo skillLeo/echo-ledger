@@ -56,7 +56,7 @@ describe("RecordView main control", () => {
     expect(screen.getByTestId("record-wrap")).not.toHaveClass("live");
   });
 
-  it("offers REC when idle and records now on click: the meeting on screen, else a voice note", async () => {
+  it("offers REC when idle and records now on click: the meeting on screen, else the people in the room", async () => {
     const { run } = await setup();
     expect(screen.getByRole("heading", { name: "Record" })).toBeInTheDocument();
     const button = screen.getByRole("button", { name: "Record now" });
@@ -69,6 +69,9 @@ describe("RecordView main control", () => {
     await waitFor(() => expect(callsOf("record_now")).toHaveLength(1));
     expect(callsOf("stop_recording")).toHaveLength(0);
     expect(screen.getByTestId("record-now-hint")).toHaveTextContent("both sides");
+    // REC-02: with no meeting on it records the people in the room, not a voice note.
+    expect(screen.getByTestId("record-now-hint")).toHaveTextContent("otherwise everyone in the room, with your microphone");
+    expect(screen.getByTestId("record-now-hint")).not.toHaveTextContent("voice note");
   });
 
   it("offers STOP while recording and stops on click", async () => {

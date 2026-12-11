@@ -1,8 +1,10 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
-import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
-import { announceReady, api, errorMessage, listenTo, type CallChoice, type FarSidePayload, type MarkPayload, type RecordingState, type ScreenHoldReason, type ScreensPill } from "../../lib/ipc";
+import { announceReady, api, errorMessage, listenTo, type CallChoice, type FarSidePayload, type MarkPayload, type MainShareHide, type PillAnchor, type RecordingState, type ScreenHoldReason, type ScreensPill, type Settings } from "../../lib/ipc";
+import { prettyShortcut } from "../../lib/format";
+import { pillLabel, type PillModel } from "../../v2/controls/RecordingPill";
 import { CALL_WORDS, PILL_MENU } from "../../lib/callChoice";
 import { useHitRegions } from "../../lib/hitRegions";
+import { usePillMaterial } from "./material";
 import { useConcealed } from "../../lib/privacy";
 import { PrivacyBadge } from "../../components/PrivacyBadge";
 import { fillHeight } from "../../lib/motion";
@@ -20,8 +22,10 @@ const captureNowV2 = () => import("../../v2/controls/commands").then((m) => m.ca
 
 /** How long a failed action's message replaces the source label. */
 const ERROR_MS = 4000;
-/** The drag runs in the OS move loop; the position is read this long after it started (contract 4.8). */
-const DRAG_SAVE_MS = 400;
+/** The core says Reduce transparency changed: the pill sends its material's shapes again (PILL-07). */
+const materialChanged = (cb: () => void) => listenTo("pill:material", () => cb());
+/** A press on the pill's body becomes the system's drag once it has moved this far (CSS px); less is a click. */
+export const DRAG_THRESHOLD_PX = 4;
 /** How long the bookmark tray stays after the last bookmark or tag. */
 export const MARK_TRAY_MS = 6000;
 /** How long "Accuracy is lower with Bluetooth mics" stays under the pill when a recording starts (v1.5). */
@@ -42,6 +46,33 @@ export const SCREEN_HOLD_TEXT: Record<ScreenHoldReason, string> = {
   limit: "paused: this recording has reached its limit",
 };
 
+/** With no word from the recorder for this long while the pill shows it running, the pill asks the core (watchdog). */
+export const WATCHDOG_MS = 3000;
+/** How long "Recording stopped · saved 0:12" stays before the pill closes. */
+export const STOPPED_MS = 5000;
+/** How long a word from the core stays on the pill ("Voice note saved"). */
+export const NOTICE_MS = 2000;
+
+/** Which of the share menu's times is in force (pure): the one the main window's hide was chosen with, "other" for a
+ * time only Settings offers; null while it is not hidden. */
+export function shareHideOf(hide: MainShareHide | null | undefined): PillModel["shareHide"] {
+  if (!hide) return null;
+  const until = hide.until;
+  if (until.kind === "until_off" || until.kind === "until_quit") return until.kind;
+  if (until.kind !== "at") return "other";
+  const minutes = Math.round((until.at_ms - hide.sinceMs) / 60_000);
+  return minutes === 15 ? "minutes15" : minutes === 60 ? "hour1" : "other";
+}
+
+/** "Recording stopped · saved 0:12": a recording that stopped by itself, and how much of it was kept. */
+export function stoppedLine(elapsedMs: number): string {
+  return `Recording stopped · saved ${formatTimer(elapsedMs)}`;
+}
+
+/** What the pill last heard of the recorder: which recording, its time, and when that time last moved. */
+type Heard = { id: string | null | undefined; elapsedMs: number; at: number };
+const NOT_HEARD: Heard = { id: undefined, elapsedMs: -1, at: 0 };
+
 /** Said once under the pill when the server keeps no more screens of the recording (`409 too_many_screens`). */
 export const SCREENS_LIMIT_NOTE = "Screens paused: this recording has reached its limit";
 
@@ -53,7 +84,39 @@ export function screensChipText(screens: ScreensPill): string {
   return `Screens ${SCREEN_HOLD_TEXT[screens.reason ?? "starting"]} · ${kept}. Click to pause screens`;
 }
 
-type Action = "pause" | "stop" | "cancel" | "choice" | "captions" | "hide" | "mark" | "language" | "screens";
+type Action = "pause" | "stop" | "cancel" | "choice" | "captions" | "hide" | "mark" | "language" | "screens" | "shares";
+
+/** A control that failed, as the new look says it: one calm line with Retry, never the core's own words. */
+const FAILED: Record<Action, string> = {
+  pause: "Couldn't pause", stop: "Couldn't stop", cancel: "Couldn't delete", choice: "Couldn't keep your choice",
+  captions: "Captions didn't change", hide: "Couldn't hide the pill", mark: "Couldn't bookmark", language: "Couldn't change the language",
+  screens: "Couldn't capture the screen", shares: "Couldn't hide from screen shares",
+};
+/**
+ * Why a press of Capture screen now kept nothing, in the core's own words (actions.rs, screens/mod.rs): the new look says
+ * these as they are, since each tells the person what to do; any other failure is FAILED.screens.
+ */
+export const SCREEN_PRESS_WORDS = [
+  "Start a recording to capture its screen.",
+  "Screen moments are off for this recording.",
+  "Allow screen capture for EchoLedger in System Settings.",
+  "Screens are paused. Turn them on to capture this screen.",
+  "Resume the recording to capture the screen.",
+  "An app you keep out of screens is showing, so nothing was captured.",
+  "Screens are still starting. Try again in a moment.",
+  "Enough screens for this hour. Try again in a few minutes.",
+  "This recording has kept all the screens it can.",
+  "Couldn't capture the screen. Try again.",
+];
+/** The new look's line for a failed press of Capture screen now: the core's sentence when it is one of its own. */
+const screenLine = (e: unknown) => {
+  const said = errorMessage(e);
+  return SCREEN_PRESS_WORDS.includes(said) ? said : FAILED.screens;
+};
+/** Stop hiding (from the share menu) that failed: the main window is still hidden. */
+const FAILED_SHOW = "Couldn't show in screen shares";
+/** How long a failed control's line stays when Retry isn't pressed. */
+const FAILED_MS = 8000;
 
 /**
  * Loom-style recording controls in the 352 x 148 `pill` window: REC + timer, source, Me/Client levels, Pause/Resume,
@@ -66,6 +129,11 @@ type Action = "pause" | "stop" | "cancel" | "choice" | "captions" | "hide" | "ma
  * with it. While screen moments can be kept (v1.5) the Screens chip says whether they are on and pauses them in one
  * click; the first time they are on in a recording, "Screens on" shows under the pill for a few seconds. The window
  * never takes focus: every control works on click, and only the pill itself is reported as a hit region.
+ *
+ * One pill, one recording: it belongs to the recording that runs (`recordingId`). A call that starts during a voice
+ * note takes the same pill, which says "Voice note saved" for a moment. With no word from the recorder for 3 s while
+ * it shows a running recording, the pill asks the core (`pill_check`); a recording that stopped by itself, or that the
+ * core ended because its writer stopped (`pill:stopped`), leaves "Recording stopped · saved 0:12" for 5 s, then nothing.
  */
 export default function PillApp() {
   const [rec, setRec] = useState<RecordingState | null>(null);
@@ -74,6 +142,8 @@ export default function PillApp() {
   // left alone, even the core's first answer, so the pill never changes its look during a recording.
   const runKey = `run-${useRisingCount(!!rec?.active)}`;
   const [ui, , flagsFor] = useUiFlags(true, runKey, false, { atOnce: false });
+  // PILL-07: the Mac's HUD material under the new look's shapes (data-material); the classic pill marks none.
+  usePillMaterial(api.pillMaterial, materialChanged);
   const [visible, setVisible] = useState(false);
   const [anchor, setAnchor] = useState<TimerAnchor | null>(null);
   const [now, setNow] = useState(() => Date.now());
@@ -81,6 +151,8 @@ export default function PillApp() {
   /** The new look's menu is open (the pill owns it). */
   const [menuV2, setMenuV2] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** The new look's failed control: its line, and Retry (none when the line says what to do instead). */
+  const [failed, setFailed] = useState<{ line: string; again: () => void; retry?: boolean } | null>(null);
   const [mark, setMark] = useState<MarkPayload | null>(null);
   const [markAt, setMarkAt] = useState(0);
   const [tags, setTags] = useState<string[]>([]);
@@ -96,20 +168,60 @@ export default function PillApp() {
   const limitShown = useRef(false);
   /** The person dismissed what a missing permission means for this recording. */
   const [missingDismissed, setMissingDismissed] = useState(false);
+  /** The keys of Stop and save, Capture screen now and Captions, as this computer writes them, for the tooltips. */
+  const [keys, setKeys] = useState<PillModel["shortcuts"]>({});
+  /** How long the main window is hidden from screen shares (the share menu ticks it); null while it is not. */
+  const [shareHide, setShareHide] = useState<PillModel["shareHide"]>(null);
+  useEffect(() => {
+    let alive = true;
+    // The platform from the core itself: the page's own mark may come after this window opened.
+    const platform = api.windowAppearance().then((a) => a.platform).catch(() => document.documentElement.dataset.platform ?? "windows");
+    const learn = (settings: Pick<Settings, "shortcuts" | "mainShareHide"> | null | undefined) => {
+      const bound = settings?.shortcuts ?? {};
+      setShareHide(shareHideOf(settings?.mainShareHide));
+      void platform.then((on) => {
+        if (!alive) return;
+        const label = (key?: string) => (key ? prettyShortcut(key, on, "en") : undefined);
+        setKeys({ stop: label(bound.toggle_saving), capture: label(bound.capture_screen), captions: label(bound.toggle_captions) });
+      });
+    };
+    api.settings().then(learn).catch(() => undefined);
+    const un = listenTo("settings:changed", learn);
+    return () => {
+      alive = false;
+      void un.then((f) => f()).catch(() => undefined);
+    };
+  }, []);
   const busy = useRef<Action | null>(null);
   /** Set while Stop, Cancel or Hide runs, so a late once-a-second event cannot bring the pill back. */
   const closing = useRef(false);
-  const dragStartedAt = useRef(0);
+  /** A word from the core on the pill for a moment ("Voice note saved"). */
+  const [notice, setNotice] = useState<string | null>(null);
+  /** The recording stopped by itself: what was saved (ms), said for a few seconds before the pill closes. */
+  const [stopped, setStopped] = useState<number | null>(null);
+  const heard = useRef<Heard>(NOT_HEARD);
+  const checking = useRef(false);
+  /** Where a press on the pill's body began, and whether it has become the system's drag. */
+  const press = useRef<{ x: number; y: number; dragging: boolean } | null>(null);
+  /** The last press became a drag: the click it ends in is not a click on what it started on. */
+  const dragged = useRef(false);
 
   const apply = useCallback((state: RecordingState) => {
+    // A call taking over from a voice note: nothing records for this moment, and the call comes next in this pill.
+    if (!state.active && state.switching) return;
     const t = Date.now();
+    const id = state.recordingId ?? null;
+    const before = heard.current;
     setRec(state);
     setAnchor((prev) => nextAnchor(prev, state, t));
     setNow(t);
     const show = state.active && !state.hidden;
     const keep = closing.current;
     setVisible((was) => (show && keep ? was : show));
-    if (!state.active) {
+    // What is said once per recording is said again for the next: when nothing records any more, and when another
+    // recording takes the pill (a call that started during a voice note).
+    const forget = !state.active || (!!id && !!before.id && id !== before.id);
+    if (forget) {
       setMenu(false);
       setMark(null);
       setFarSide(null);
@@ -120,8 +232,14 @@ export default function PillApp() {
       limitShown.current = false;
       setLimitNotice(false);
       setMissingDismissed(false);
+    }
+    if (!state.active) {
+      heard.current = NOT_HEARD;
       return;
     }
+    // The recorder is heard: a new recording, a time that moved, or a pause (whose time stands still).
+    if (before.id !== id || state.paused || state.elapsedMs > before.elapsedMs) heard.current = { id, elapsedMs: state.elapsedMs, at: t };
+    setStopped(null);
     if (state.bluetoothMic && !bluetoothShown.current) {
       // The core checks the microphone just after the start; said once per recording.
       bluetoothShown.current = true;
@@ -156,11 +274,20 @@ export default function PillApp() {
         api.markerTags().then(setTags).catch(() => undefined);
       }),
       listenTo("capture:far_side", (payload) => setFarSide(payload.silent ? payload : null)),
+      // A press of Capture screen now that came to nothing after all (the screen could not be read): said, never silent.
+      listenTo("screens:missed", (payload) => {
+        setError(payload.text);
+        setFailed({ line: payload.text, again: () => void run("screens", captureNowV2, screenLine) });
+      }),
       listenTo("pill:visibility", (show) => {
         setVisible(show);
         if (show) void refresh();
         else setMenu(false);
       }),
+      listenTo("pill:notice", (text) => setNotice(text)),
+      listenTo("pill:stopped", (payload) => setStopped(payload.elapsedMs)),
+      // Esc, read by the core while the pill is open (its window never has the keyboard): the menu closes.
+      listenTo("pill:escape", () => setMenu(false)),
     ];
     announceReady(subscriptions, () => alive);
     return () => {
@@ -180,6 +307,45 @@ export default function PillApp() {
     return () => window.clearInterval(timer);
   }, [running]);
 
+  // The watchdog: no word from the recorder for 3 s while the pill shows it running, so the pill asks the core. A
+  // recording that stopped says what was saved for a few seconds and the core closes the pill; one still running
+  // carries on (asked again only after another quiet 3 s).
+  useEffect(() => {
+    if (!running) return;
+    const timer = window.setInterval(() => {
+      const last = heard.current;
+      if (checking.current || Date.now() - last.at < WATCHDOG_MS) return;
+      checking.current = true;
+      const quiet = () => {
+        if (heard.current === last) heard.current = { ...last, at: Date.now() };
+      };
+      api.pillCheck()
+        .then((state) => {
+          if (!state.active && state.switching) return quiet();
+          if (!state.active && !closing.current) setStopped(last.elapsedMs);
+          if (state.active) quiet();
+          apply(state);
+        })
+        .catch(quiet)
+        .finally(() => {
+          checking.current = false;
+        });
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [running, apply]);
+
+  useEffect(() => {
+    if (stopped === null) return;
+    const timer = window.setTimeout(() => setStopped(null), STOPPED_MS);
+    return () => window.clearTimeout(timer);
+  }, [stopped]);
+
+
+  useEffect(() => {
+    if (!failed) return;
+    const timer = window.setTimeout(() => setFailed(null), FAILED_MS);
+    return () => window.clearTimeout(timer);
+  }, [failed]);
   useEffect(() => {
     if (!error) return;
     const timer = window.setTimeout(() => setError(null), ERROR_MS);
@@ -229,42 +395,75 @@ export default function PillApp() {
   const missing = shown && (!missingDismissed || notRecorded) ? missingShort(live?.missing, live?.mode) : null;
   const deviceNote = shown ? live?.deviceNote ?? null : null;
   const banner = shown && !!live?.startBanner;
+  // A word from the core ("Voice note saved") waits for the start banner's 5 s, so "Don't record" is never hidden for
+  // it; then it shows for its own 2 s.
+  useEffect(() => {
+    if (!notice || banner) return;
+    const timer = window.setTimeout(() => setNotice(null), NOTICE_MS);
+    return () => window.clearTimeout(timer);
+  }, [notice, banner]);
   // The window takes no more of the screen than it shows: it grows while the menu or the start banner shows, and gives
   // the screen back when they close. Said only when it changes (the first state is the closed one).
   // A warning (the other side not being recorded) stays under the pill with the menu or the banner open: the window
   // grows for whichever shows, or both, so neither is clipped.
-  const expanded = shown && (menu || menuV2 || banner);
-  // Closed, only "not recorded" needs more room (its sentence on a line and its two buttons under it: 124 px); a one-row
-  // line that can be dismissed fits the closed pill's 84 px. With the menu or banner open, any warning keeps its row
-  // above them, so the window makes room for it too.
-  const warning = shown && !!missing && (!!notRecorded || expanded);
+  // The start banner's one line fits the closed window (with a warning, its row is made too, below).
+  const expanded = shown && (menu || menuV2 || (banner && !!missing));
+  // Closed, "not recorded" needs more room (its sentence on a line and its two buttons under it: 132 px); in the classic
+  // look a one-row line that can be dismissed fits the closed pill's 84 px. The new look's pill is 40 px in Urdu and has
+  // a shadow, so any row under it, a warning or the start banner, gets the warning's room (PILL-07). With the menu
+  // open, any warning keeps its row above it, so the window makes room for it too.
+  const newLook = !!ui.flags["ui_v2.recording_controls"];
+  const warning = shown && ((!!missing && (!!notRecorded || expanded || newLook)) || (newLook && banner && !expanded));
   const sent = useRef("false:false");
-  /** Grows the window first and then lets the menu be drawn, so it is never clipped for a frame. */
+  /** Where the pill is drawn in its window and opens towards (the core says, from where it placed the window): against
+   * the side of the display it is near, at the window's bottom when it is low on the display. */
+  const [opensTo, setOpensTo] = useState<PillAnchor | null>(null);
+  const learnAnchor = useCallback((answer: PillAnchor | null | undefined) => {
+    if (answer) setOpensTo((was) => (was && was.up === answer.up && was.side === answer.side ? was : answer));
+  }, []);
+  useEffect(() => {
+    if (!shown) return;
+    void api.pillAnchor().then(learnAnchor).catch(() => undefined);
+    const un = listenTo("pill:anchor", learnAnchor);
+    return () => void un.then((f) => f()).catch(() => undefined);
+  }, [shown, learnAnchor]);
+  const prepare = useCallback(() => api.pillAnchor().then(learnAnchor).catch(() => undefined), [learnAnchor]);
+  /** Grows the window first (towards the middle of the screen) and then lets the menu be drawn, never clipped. */
   const growFirst = useCallback(async () => {
     const withWarning = shown && !!missing;
     sent.current = `true:${withWarning}`;
-    await api.pillExpanded(true, withWarning).catch(() => undefined);
-  }, [shown, missing]);
+    learnAnchor(await api.pillExpanded(true, withWarning).catch(() => null));
+  }, [shown, missing, learnAnchor]);
   useEffect(() => {
     const key = `${expanded}:${warning}`;
     if (sent.current === key) return;
     sent.current = key;
-    api.pillExpanded(expanded, warning).catch(() => undefined);
-  }, [expanded, warning]);
-  const tray = menu && shown ? "menu" : banner ? "start" : mark ? "mark" : deviceNote?.warning ? "device" : missing ? "missing" : farSide && running ? "warn" : deviceNote ? "device" : bluetooth && shown ? "bluetooth" : limitNotice && shown ? "limit" : screensNotice && shown && live?.screens?.on ? "screens" : null;
+    api.pillExpanded(expanded, warning).then(learnAnchor).catch(() => undefined);
+  }, [expanded, warning, learnAnchor]);
+  // A pill low on the screen sits at its window's bottom and what it opens goes over it, so the window grows upwards
+  // around it and it never moves; near a side it is drawn against that side and opens towards the middle.
+  const up = !!opensTo?.up;
+  const placed = `${up ? " pill-root--up" : ""}${opensTo && opensTo.side !== "centre" ? ` pill-root--${opensTo.side}` : ""}`;
+  const tray = menu && shown ? "menu" : banner ? "start" : notice && shown ? "notice" : mark ? "mark" : deviceNote?.warning ? "device" : missing ? "missing" : farSide && running ? "warn" : deviceNote ? "device" : bluetooth && shown ? "bluetooth" : limitNotice && shown ? "limit" : screensNotice && shown && live?.screens?.on ? "screens" : null;
   const concealed = useConcealed();
   // With the menu or the banner open, the warning keeps its row above them.
   const warningWithOpen = (menu || banner) && !!missing;
   useHitRegions([shown, menu, tray, warningWithOpen, concealed]);
 
-  /** Runs one command at a time; on failure shows the message and resyncs with the core. */
-  const run = async (action: Action, command: () => Promise<unknown>) => {
+  /** Runs one command at a time; on failure shows the message (the new look: its own line, and Retry runs `again`, else
+   * the command once more) and resyncs with the core. */
+  const run = async (action: Action, command: () => Promise<unknown>, line: string | ((e: unknown) => string) = FAILED[action], again?: () => void) => {
     if (busy.current) return;
     busy.current = action;
+    setFailed(null);
     try {
       await command();
     } catch (e) {
       setError(errorMessage(e));
+      const said = typeof line === "string" ? line : line(e);
+      // A sentence that says what to do (resume, turn screens on, allow capture) has no Retry: a press again won't help.
+      const retry = action !== "screens" || said === FAILED.screens || said === SCREEN_PRESS_WORDS[SCREEN_PRESS_WORDS.length - 1];
+      setFailed({ line: said, retry, again: again ?? (() => void run(action, command, line)) });
     } finally {
       busy.current = null;
       closing.current = false;
@@ -282,14 +481,17 @@ export default function PillApp() {
     if (!rec || busy.current) return;
     const paused = rec.paused;
     patch({ paused: !paused });
-    void run("pause", paused ? api.resumeRecording : api.pauseRecording);
+    void run("pause", paused ? api.resumeRecording : api.pauseRecording, paused ? "Couldn't resume" : "Couldn't pause");
   };
 
+  /** The new look says "Saving…" while Stop and save keeps the recording; classic's pill goes at once. */
+  const [saving, setSaving] = useState(false);
   const stop = () => {
     if (busy.current) return;
     closing.current = true;
-    setVisible(false);
-    void run("stop", api.stopRecording);
+    if (ui.flags["ui_v2.recording_controls"]) setSaving(true);
+    else setVisible(false);
+    void run("stop", api.stopRecording, FAILED.stop, stop).finally(() => setSaving(false));
   };
 
   /** The menu's choice (and the banner's Don't record): Stop and delete ends the recording now, with Undo after it;
@@ -352,47 +554,94 @@ export default function PillApp() {
     void run("hide", () => api.setPillHidden(true));
   };
 
-  const saveDrag = () => api.pillMoved().catch(() => undefined);
-
-  const startDrag = async (e: MouseEvent<HTMLDivElement>) => {
-    if (e.button !== 0 || (e.target as Element).closest("button")) return;
+  // A press on the body or on the pill's face (its summary, `data-drag`; other buttons stay buttons) that moves 4 px asks
+  // the core for the system's drag, once: the system moves the window from there and the core keeps where it is
+  // dropped. The window's position is never set from here. A press that did not move is the face's click.
+  const pressBody = (e: MouseEvent<HTMLDivElement>) => {
+    const target = e.target as Element;
+    if (e.button !== 0 || (target.closest("button") && !target.closest("[data-drag]"))) return;
     e.preventDefault();
-    dragStartedAt.current = Date.now();
-    await getCurrentWebviewWindow().startDragging().catch(() => undefined);
-    window.setTimeout(saveDrag, DRAG_SAVE_MS);
+    dragged.current = false;
+    press.current = { x: e.screenX, y: e.screenY, dragging: false };
+  };
+  /** The click a drag ends in (if the system lets one through) does not open or close anything. */
+  const swallowDragClick = (e: MouseEvent<HTMLDivElement>) => {
+    if (!dragged.current) return;
+    dragged.current = false;
+    e.preventDefault();
+    e.stopPropagation();
   };
 
-  // A drag that outlasts the timer is saved again on the first pointer movement after the OS move loop ends.
-  const afterDrag = () => {
-    if (!dragStartedAt.current || Date.now() - dragStartedAt.current < DRAG_SAVE_MS) return;
-    dragStartedAt.current = 0;
-    void saveDrag();
-  };
+  useEffect(() => {
+    const move = (e: globalThis.MouseEvent) => {
+      const held = press.current;
+      if (!held || held.dragging) return;
+      // The button came up outside the window: that press is over.
+      if (!(e.buttons & 1)) {
+        press.current = null;
+        return;
+      }
+      if (Math.hypot(e.screenX - held.x, e.screenY - held.y) < DRAG_THRESHOLD_PX) return;
+      held.dragging = true;
+      dragged.current = true;
+      void api.pillDrag().catch(() => undefined);
+    };
+    const release = () => {
+      press.current = null;
+    };
+    window.addEventListener("mousemove", move);
+    window.addEventListener("mouseup", release);
+    return () => {
+      window.removeEventListener("mousemove", move);
+      window.removeEventListener("mouseup", release);
+    };
+  }, []);
 
-  if (!shown || !live || concealed || flagsFor !== runKey) return <div className="pill-root" />;
+  const v2 = !!ui.flags["ui_v2.recording_controls"];
+  if (!shown || !live || concealed || flagsFor !== runKey) {
+    if (stopped === null || concealed) return <div className="pill-root" />;
+    // What was kept of a recording that stopped by itself, for a few seconds; nothing to click.
+    return v2 ? (
+      <div className="pill-root el-root el-embedded">
+        <div className="el-pill-stack">
+          <div className="el-pill el-pill--stopped" data-material role="status" data-testid="pill-stopped"><span className="el-pill__line" dir="auto">{stoppedLine(stopped)}</span></div>
+        </div>
+      </div>
+    ) : (
+      <div className="pill-root">
+        <div className="rec-pill stopped" role="status" data-testid="pill-stopped"><span className="rec-source rec-notice"><span className="rec-label">{stoppedLine(stopped)}</span></span></div>
+      </div>
+    );
+  }
 
   const paused = live.paused;
   const label = sourceLabel(live.sourceApp);
   const elapsed = formatTimer(elapsedAt(anchor, now));
   const [me, client] = live.levels;
 
-  if (ui.flags["ui_v2.recording_controls"]) {
-    const caller = (live as RecordingState & { callerName?: string | null }).callerName?.trim();
+  if (v2) {
     return (
-      <div className="pill-root el-root el-embedded" onMouseDown={startDrag} onMouseMove={afterDrag}>
+      <div className={`pill-root el-root el-embedded${placed}`} onMouseDown={pressBody} onClickCapture={swallowDragClick}>
         <Suspense fallback={null}>
           <RecordingPillV2
             onMenu={setMenuV2}
             beforeOpen={growFirst}
+            onPrepare={prepare}
+            anchor={opensTo}
             model={{
-              elapsed, name: caller || label, paused, captions: live.captions, language: languageChip(live.language, "en"), error,
-              screens: live.screens ? { on: live.screens.on, count: live.screens.count } : null,
-              call: live.mode === "call", choice: live.callChoice ?? null, banner,
+              elapsed, name: pillLabel(live), shortcuts: keys, saving, paused, captions: live.captions, language: languageChip(live.language, "en"), notice: banner ? null : notice,
+              // One calm line: a failed control first (Retry), then what the recording is missing right now.
+              problem: failed ? { text: failed.line, retry: failed.retry ?? true } : deviceNote?.warning ? { text: deviceNote.text, retry: false }
+                : farSide && running ? { text: "Not hearing the other side", retry: false } : null,
+              screens: live.screens ? { on: live.screens.on, count: live.screens.count, reason: live.screens.reason } : null,
+              call: live.mode === "call", choice: live.callChoice ?? null, defaultChoice: live.defaultChoice ?? null, banner, shareHide,
               warning: missing ? { text: missing, sentence: notRecorded?.sentence ?? live.missing?.[0]?.sentence ?? missing, notRecorded: !!notRecorded } : null,
             }}
             actions={{
-              onCaptions: toggleCaptions, onPause: togglePause, onStop: stop, onScreens: toggleScreens,
-              onCapture: () => void run("screens", captureNowV2), onLanguage: cycleLanguage, onChoice: choose,
+              onCaptions: toggleCaptions, onPause: togglePause, onStop: stop, onScreens: toggleScreens, onRetry: () => failed?.again(),
+              onCapture: () => void run("screens", captureNowV2, screenLine), onLanguage: cycleLanguage, onChoice: choose,
+              onAllowScreens: () => void api.screensPermission().catch(() => undefined),
+              onHideFromShares: (choice) => void run("shares", () => api.pillHideFromShares(choice), choice ? FAILED.shares : FAILED_SHOW),
               onOpenSettings: () => void api.openPrivacySettings("system_audio").catch(() => undefined),
               onRetrySystem: () => void api.captureRetrySystem().catch(() => undefined),
               onDismissWarning: () => setMissingDismissed(true),
@@ -420,10 +669,10 @@ export default function PillApp() {
   ));
 
   return (
-    <div className="pill-root">
+    <div className={`pill-root${placed}`} onClickCapture={swallowDragClick}>
       <div className={`rec-pill${paused ? " paused" : ""}`} data-hit data-testid="recording-pill" role="toolbar"
-        aria-label="Recording controls" onMouseDown={startDrag} onMouseMove={afterDrag}>
-        <button type="button" className="rec-choice" data-testid="pill-choice" aria-haspopup="menu" aria-expanded={menu} aria-controls="rec-menu"
+        aria-label="Recording controls" onMouseDown={pressBody}>
+        <button type="button" className="rec-choice" data-testid="pill-choice" data-drag aria-haspopup="menu" aria-expanded={menu} aria-controls="rec-menu"
           aria-label={`${paused ? "Paused" : "Recording"} ${elapsed}. ${menu ? "Hide" : "Show"} what happens to this recording`}
           onClick={() => { if (menu) setMenu(false); else void growFirst().then(() => setMenu(true)); }}>
           <span className="rec-status">
@@ -487,6 +736,12 @@ export default function PillApp() {
           <span className="rec-dot" aria-hidden="true" />
           <span className="mark-text" dir="auto">{CALL_WORDS.start_banner}</span>
           <button type="button" className="rec-text-btn" onClick={() => choose("delete")}>{CALL_WORDS.dont_record}</button>
+        </div>
+      )}
+      {tray === "notice" && (
+        <div className="mark-tray note" lang="en" data-testid="pill-notice" role="status">
+          <CheckIcon size={14} />
+          <span className="mark-text">{notice}</span>
         </div>
       )}
       {tray === "mark" && mark && (

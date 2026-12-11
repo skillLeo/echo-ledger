@@ -11,6 +11,7 @@ use App\Filament\Auth\Settings\ManagesSecurityPages;
 use App\Filament\Concerns\WatchesPairing;
 use App\Filament\Pages\WorkspaceSettings;
 use App\Filament\Support\ConsoleV2;
+use App\Filament\Support\NavFrame;
 use App\Filament\Support\Notice as Notification;
 use App\Filament\Support\SettingsContext;
 use App\Models\User;
@@ -32,6 +33,10 @@ use Livewire\Attributes\Locked;
  * than 760 px it is a list and then the page, as on the phone. Every row comes from SettingsRegistry, so search finds
  * each one and opens the page on it (?highlight=). The route keeps its name (filament.app.auth.profile); /app/profile
  * and /app/security redirect here.
+ *
+ * With the three-level frame Settings has two levels (UX-11, DES-05): the panel holds the search and the groups, and
+ * a page's address opens its group's page, each of the group's pages a titled section of it. An address of a page
+ * that isn't the group's first opens the same page at that page's section, so older links still land.
  */
 class EditProfile extends BaseEditProfile
 {
@@ -87,8 +92,44 @@ class EditProfile extends BaseEditProfile
 
     public function getTitle(): string
     {
+        // A group's page is titled by its group, as the panel names it.
+        $group = $this->settingsGroup();
+        if ($group !== null) {
+            return $group['label'];
+        }
+
         // In the console's language under the new frame (English reads exactly as before).
         return __($this->subpage === '' ? 'Settings' : SettingsRegistry::pageTitle($this->subpage));
+    }
+
+    /**
+     * The open page's settings group under the three-level frame, with the pages it shows as sections; null on the
+     * classic console, on the Overview and on a page in no group (Devices).
+     *
+     * @return array{key: string, name: string, label: string, pages: list<string>}|null
+     */
+    public function settingsGroup(): ?array
+    {
+        if ($this->subpage === '' || ! ConsoleV2::frame()) {
+            return null;
+        }
+        $key = 'el.settings.group.'.$this->subpage;
+        if (! request()->attributes->has($key)) {
+            $group = NavFrame::settingsGroupOf($this->subpage);
+            request()->attributes->set($key, $group !== null && in_array($this->subpage, $group['pages'], true) ? $group : null);
+        }
+        /** @var array{key: string, name: string, label: string, pages: list<string>}|null $group */
+        $group = request()->attributes->get($key);
+
+        return $group;
+    }
+
+    /** The section a group's page opens at: the page asked for, unless it is the group's first (the page's top). */
+    public function openPart(): ?string
+    {
+        $group = $this->settingsGroup();
+
+        return $group !== null && count($group['pages']) > 1 && $group['pages'][0] !== $this->subpage ? $this->subpage : null;
     }
 
     /** The page draws its own title in the content column. */
@@ -110,17 +151,57 @@ class EditProfile extends BaseEditProfile
     /** @return list<Component> */
     private function pageComponents(): array
     {
-        if ($this->subpage === 'profile') {
-            return $this->profileComponents();
+        $group = $this->settingsGroup();
+        if ($group === null) {
+            return $this->partComponents($this->subpage, false);
         }
+        // Each of the group's pages a section, titled by its page when there are several (DES-05). The page named as its
+        // group (Privacy & data) isn't titled twice, nor Workspace, whose one row says its name.
+        $several = count($group['pages']) > 1;
 
-        return [View::make('filament.settings.pages.'.$this->subpage)->viewData(fn (): array => $this->pageData())];
+        return array_map(function (string $page) use ($group, $several): Component {
+            $titled = $several && $page !== 'workspace' && SettingsRegistry::pageTitle($page) !== $group['name'];
+
+            return View::make('filament.settings.part')
+                ->viewData(['page' => $page, 'title' => __(SettingsRegistry::pageTitle($page)), 'titled' => $titled])
+                ->schema($this->partComponents($page, $titled));
+        }, $group['pages']);
     }
 
-    /** @return array<string, mixed> what the open page's view shows */
-    public function pageData(): array
+    /**
+     * One page's content: its own page, or a titled section of its group's page (its Reset then names it).
+     *
+     * @return list<Component>
+     */
+    private function partComponents(string $page, bool $titled): array
     {
-        return match ($this->subpage) {
+        if ($page === 'profile') {
+            return $this->profileComponents();
+        }
+        if ($page === 'workspace') {
+            // The workspace's members and roles are a page of their own: one row that opens it.
+            return [View::make('filament.settings.workspace-row')->viewData(fn (): array => $this->workspaceRow())];
+        }
+        $reset = $titled
+            ? ['resetArguments' => ", { page: '".$page."' }", 'resetLabel' => __('Reset :page to defaults', ['page' => __(SettingsRegistry::pageTitle($page))])]
+            : ['resetArguments' => '', 'resetLabel' => __('Reset to defaults')];
+
+        return [View::make('filament.settings.pages.'.$page)->viewData(fn (): array => [...$this->pageData($page), ...$reset])];
+    }
+
+    /** @return array{url: string, value: string|null} the Workspace row of a group's page */
+    private function workspaceRow(): array
+    {
+        $context = $this->context();
+        $entry = SettingsRegistry::byId()['workspace'];
+
+        return ['url' => $context->url($entry), 'value' => $context->value($entry)];
+    }
+
+    /** @return array<string, mixed> what a page's view shows (the open page's by default) */
+    public function pageData(?string $page = null): array
+    {
+        return match ($page ?? $this->subpage) {
             'plan' => $this->planData(),
             'security' => $this->securityData(),
             'devices' => $this->devicesData(),
