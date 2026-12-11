@@ -89,6 +89,8 @@ windows = { version = "0.62.2", features = [
   "Win32_Storage_FileSystem",
   "Win32_Storage_Packaging_Appx",
   "Win32_UI_WindowsAndMessaging",
+  # Whether the primary button is held (`overlay::pointer::button_held`): the pill's drag and a press outside it.
+  "Win32_UI_Input_KeyboardAndMouse",
   "Win32_System_WinRT",
   # An endpoint's property store (the Bluetooth check reads its device instance id); wasapi enables these as well.
   "Win32_Media_Audio",
@@ -142,7 +144,7 @@ objc2-local-authentication = { version = "0.3.2", features = ["LAContext", "LAEr
 # own windows in this process (NSApplication's window list, left out of screen share with EchoLedger's), the Dock icon
 # while another app is full screen (spaces.rs; already in the tree through tao and wry); WhatsApp's share and the
 # pasteboard for Send to WhatsApp → Text and voice (share_sheet).
-objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "objc2-core-foundation", "NSAlert", "NSApplication", "NSButton", "NSControl", "NSDockTile", "NSEvent", "NSView", "NSResponder", "NSRunningApplication", "NSScreen", "NSWindow", "NSWorkspace", "NSGraphics", "block2", "NSSharingService", "NSPasteboard"] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "objc2-core-foundation", "NSAlert", "NSApplication", "NSButton", "NSControl", "NSDockTile", "NSEvent", "NSView", "NSResponder", "NSRunningApplication", "NSScreen", "NSWindow", "NSWorkspace", "NSGraphics", "block2", "NSSharingService", "NSPasteboard", "NSVisualEffectView", "NSImage", "NSBezierPath", "NSColor", "NSAccessibility"] }
 # Screen moments (v1.5): screenshots of the meeting window or display, and the Screen Recording permission.
 objc2-screen-capture-kit = { version = "0.3.2", default-features = false, features = ["std", "block2", "libc", "objc2-core-foundation", "objc2-core-graphics", "SCShareableContent", "SCStream", "SCScreenshotManager"] }
 objc2-core-graphics = { version = "0.3.2", default-features = false, features = ["std", "CGImage", "CGDataProvider", "CGDirectDisplay", "CGWindow", "CGColorSpace"] }

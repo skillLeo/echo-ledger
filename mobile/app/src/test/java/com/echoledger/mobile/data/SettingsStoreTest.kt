@@ -387,6 +387,39 @@ class SettingsStoreTest : AppTest() {
     }
 
     @Test
+    fun `on Android 14 a switch the update turned off is said once, and nothing is said where it was off`() = runBlocking {
+        plantRaw("settings_json", "$before205,\"hideLiveWords\":true}")
+        assertEquals(true, store.current().liveWordsTurnedOff)
+        plantRaw("settings_json", "$before205,\"screenShareMode\":\"hide\"}")
+        assertEquals("Private before 2.0.5 was on too", true, store.current().liveWordsTurnedOff)
+        plantRaw("settings_json", "$before205,\"hideLiveWords\":false}")
+        assertEquals("it was off: nothing changed", false, store.current().liveWordsTurnedOff)
+
+        plantRaw("settings_json", "$before205,\"hideLiveWords\":true}")
+        store.update { it.copy(liveWordsTurnedOff = false) }
+        store.update { it.copy(micSource = "mic") }
+        assertEquals("put away: it stays away", false, store.current().liveWordsTurnedOff)
+    }
+
+    /** Review of MOM-02: the line stays through saves of anything else, until it is put away or the switch changes. */
+    @Test
+    fun `on Android 14 the line about the update survives an unrelated save`() = runBlocking {
+        plantRaw("settings_json", "$before205,\"hideLiveWords\":true}")
+        assertEquals(true, store.current().liveWordsTurnedOff)
+        store.update { it.copy(micSource = "mic") }
+        store.update { it.copy(widgetHideTitles = true) }
+        assertEquals("still said", true, store.current().liveWordsTurnedOff)
+        assertEquals("and still off", false, store.current().hideLiveWords)
+    }
+
+    @Test
+    @Config(sdk = [35])
+    fun `from Android 15 nothing is turned off, so nothing is said`() = runBlocking {
+        plantRaw("settings_json", "$before205,\"hideLiveWords\":true}")
+        assertEquals(false, store.current().liveWordsTurnedOff)
+    }
+
+    @Test
     @Config(sdk = [35])
     fun `from Android 15 a switch stored before 2_1 stays as it was`() = runBlocking {
         plantRaw("settings_json", "$before205,\"hideLiveWords\":true}")
