@@ -183,7 +183,8 @@ async fn a_repeat_of_a_screen_the_server_refused_goes_and_the_confirmation_outla
     assert_eq!((first.sent, first.busy_for), (1, Some(5)));
     assert_eq!(store.load("rec").unwrap().last_confirmed.as_deref(), Some(f[0].as_str()), "remembered for the next round");
 
-    let second = drain(&client(&server), &store, &key(), None, now + chrono::Duration::seconds(6)).await;
+    // Past the server's 5 s, counted from when the first round ended: reading each screen's words takes its time.
+    let second = drain(&client(&server), &store, &key(), None, Utc::now() + chrono::Duration::seconds(6)).await;
     assert_eq!((second.dropped, second.repeats, second.sent), (1, 1, 1), "the third not sent; the fourth sent, as the server never took the second");
     let posts = server.requests_to("POST", &screens_path());
     assert_eq!(posts.len(), 4);
