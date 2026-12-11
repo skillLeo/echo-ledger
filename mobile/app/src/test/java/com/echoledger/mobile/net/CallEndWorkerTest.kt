@@ -79,6 +79,18 @@ class CallEndWorkerTest : AppTest() {
         }
     }
 
+    /** Review of UX-08: a 404 says the server lost the session, so the phone counts the call itself from then on. */
+    @Test
+    fun `a session the server no longer has is marked gone, and only a 404 says so`() {
+        val rec = stored()
+        server.on("PATCH", path, FakeServer.json(422, """{"message":"No.","code":"x"}"""))
+        run(rec)
+        assertEquals(false, app.graph.recordings.get(rec.id)?.sessionGone)
+        server.on("PATCH", path, FakeServer.json(404, """{"message":"Not found","code":"not_found"}"""))
+        run(rec)
+        assertEquals(true, app.graph.recordings.get(rec.id)?.sessionGone)
+    }
+
     @Test
     fun `nothing is sent for a recording deleted here, one whose session went, or one made under another account`() {
         server.on("PATCH", path, FakeServer.json(200, ServerFixtures.libraryItem(sid)))

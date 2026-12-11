@@ -199,7 +199,8 @@ try {
     const commands = page.getByRole("group", { name: "کمانڈز" });
     await commands.locator(".palette-group-head").evaluate((head) => head.scrollIntoView({ block: "start" }));
     await shot("palette", "کمانڈز");
-    if (!(await commands.getByRole("option", { name: "نئی ریکارڈنگ" }).count()) || !(await onScreen(page, "نئی ریکارڈنگ"))) problems.push(`${label}: the palette doesn't show نئی ریکارڈنگ`);
+    // The command is "Record" since REC-01 ("New recording" before it): ریکارڈ کریں.
+    if (!(await commands.getByRole("option", { name: "ریکارڈ کریں" }).count()) || !(await onScreen(page, "ریکارڈ کریں"))) problems.push(`${label}: the palette doesn't show ریکارڈ کریں`);
     await escape();
     await page.close();
   }
