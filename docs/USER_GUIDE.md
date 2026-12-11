@@ -396,8 +396,10 @@ bar and the tray menu say it in two
 words: **Calls: Ready** or **Not ready — Fix** (click it to open the check). The moment it breaks by itself (a permission
 taken away, the microphone unplugged, detection stopped), a notification says so, even in quiet hours.
 
-**Record now.** One button records the right thing: a meeting or call on screen is recorded with both sides, anything
-else as a voice note. It is **REC** on the Record page, **Record now** in the tray menu, and **Ctrl+Alt+R** on Windows or
+**Record now.** One button records the right thing: a meeting or call on screen is recorded with both sides; with none
+on, the computer records everyone in the room with its microphone (it shows under **Recordings** in the Library, not as
+a voice note; **New voice note** is still there for one). It is **REC** on the Record page, **Record now** in the tray
+menu, and **Ctrl+Alt+R** on Windows or
 **⌘⌥R** on a Mac; press it again to stop. On a Mac, Safari uses the same keys to reload a page from the server, so while
 EchoLedger runs they record instead; change or clear the shortcut in **Account → Preferences → Global shortcuts**. **Ctrl+Alt+Shift+R**
 (start or stop a call recording) stays as before. On the phone, tap **REC**, or use **Record now** from the
@@ -925,12 +927,17 @@ the transcript) know what "this page" or "click here" meant.
   says when this happened.
 - **What is kept:** only during a meeting EchoLedger detected, or a recording you started, and by default only the
   meeting's window (Zoom, Teams, Google Meet in a browser, WhatsApp). A screen is kept when the picture changes and
-  settles, or at once when someone says "this page", "click here", "yeh dekhein" and the like. At most about 120 an
-  hour.
+  settles, or at once when someone says "this page", "click here", "yeh dekhein" and the like: at most one every
+  5 seconds and 200 a meeting, sharp at the window's own size where it fits. **Capture screen now** on the recording
+  pill keeps the screen whenever you press it, past that too. To keep only the screens you ask for, untick **Screens →
+  Capture slides automatically** in the pill's menu; it is remembered for that meeting app. A recording keeps at most
+  400 screens.
 - **Privacy:** the monitor button on the recording controls shows whether screens are on and pauses them with one
   tap. Screens pause by themselves while the meeting window is minimised or hidden, and whenever an app on your excluded
-  list is on the screen (password managers are on it from the start). EchoLedger's own window is never in a screen. A
-  project can turn screens off for its meetings. Screens are encrypted on your computer until they are sent, and on your
+  list is on the screen (password managers are on it from the start). EchoLedger's own window is never in a screen. On
+  Windows, choosing **Capture → The whole screen** leaves EchoLedger out by hiding its windows (the pill, captions and
+  Live Assist too) from your own screen shares as well, for the whole recording. A project can turn screens off for its
+  meetings. Screens are encrypted on your computer until they are sent, and on your
   server after that; they are deleted with their recording.
 - **In the transcript:** each screen sits under the line it was shown at ("Screen 7 · 14:32"). Click it to see it
   large, read the text on it, and play from that moment. A project's **Screens** tab collects all of them.

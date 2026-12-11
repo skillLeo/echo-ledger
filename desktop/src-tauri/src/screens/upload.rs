@@ -22,13 +22,11 @@ use crate::owner::Owner;
 pub enum Next {
     /// The server holds the screen: delete it here.
     Sent,
-    /// The server will never take this screen (too large, not an image): delete it.
+    /// The server will never take this screen (too large, not an image, over the recording's limit): delete it, and
+    /// send the others.
     DropScreen,
     /// No screen of this recording can go any more (the recording deleted, not allowed, no storage left).
     DropRecording,
-    /// The server keeps no more screens of this recording (`409 too_many_screens`): its stored ones go, and the
-    /// capture keeps none for the rest of it.
-    LimitReached,
     /// The server has no screen moments: nothing can go.
     ServerMissing,
     /// The plan leaves screen moments out: nothing can go.
@@ -54,7 +52,9 @@ pub fn next_after<T>(result: &AppResult<T>) -> Next {
         Err(e) => e,
     };
     match e.code() {
-        Some("too_many_screens") => return Next::LimitReached,
+        // Over the recording's limit (MOM-01b): this screen only, never the rest of the call. An older server's code
+        // also counted 120 an hour, after which screens fit again.
+        Some("screen_limit_reached" | "too_many_screens") => return Next::DropScreen,
         Some("session_not_found" | "not_allowed" | "storage_limit_reached") => return Next::DropRecording,
         Some("feature_not_in_plan") => return Next::NotInPlan,
         Some("server_busy") => return Next::Busy(e.retry_after_secs().unwrap_or(BUSY_WAIT_SECS).clamp(1, BUSY_WAIT_MAX_SECS)),
@@ -83,8 +83,6 @@ pub struct Drain {
     pub dropped: usize,
     /// The round stopped early for everything (an older server, the plan, unpaired).
     pub stopped: Option<Next>,
-    /// Recordings the server keeps no more screens of (`409 too_many_screens`).
-    pub limited: Vec<String>,
     /// The server was busy decoding pictures: the round stopped, and the screens go again after these seconds.
     pub busy_for: Option<u64>,
     /// Repeats not sent: the server holds the screen they repeat (`repeat`).
@@ -169,7 +167,7 @@ pub async fn drain(api: &ApiClient, store: &ScreenStore, key: &ScreenKey, curren
                     continue;
                 }
                 Err(e) => match next_after::<()>(&Err(e)) {
-                    Next::DropRecording | Next::LimitReached | Next::DropScreen | Next::ServerMissing => {
+                    Next::DropRecording | Next::DropScreen | Next::ServerMissing => {
                         // The recording is gone (or unreadable): its screens have nowhere to go.
                         drain.dropped += manifest.items.len();
                         store.forget(&manifest.recording);
@@ -241,13 +239,10 @@ async fn send_recording(api: &ApiClient, store: &ScreenStore, key: &ScreenKey, m
                 READ_TEXTS.forget(&manifest.recording, &screen.file);
                 drain.dropped += 1;
             }
-            next @ (Next::DropRecording | Next::LimitReached) => {
+            Next::DropRecording => {
                 drain.dropped += store.count(&manifest.recording);
                 store.forget(&manifest.recording);
                 READ_TEXTS.forget_recording(&manifest.recording);
-                if next == Next::LimitReached {
-                    drain.limited.push(manifest.recording.clone());
-                }
                 return None;
             }
             Next::Later(after) => {
@@ -293,7 +288,9 @@ mod tests {
     #[test]
     fn every_answer_has_its_next_step() {
         assert_eq!(next_after(&AppResult::Ok(())), Next::Sent);
-        assert_eq!(next_after(&server(409, Some("too_many_screens"))), Next::LimitReached);
+        // Over the recording's limit: that screen only (an older server's code too, which also counted an hour).
+        assert_eq!(next_after(&server(409, Some("screen_limit_reached"))), Next::DropScreen);
+        assert_eq!(next_after(&server(409, Some("too_many_screens"))), Next::DropScreen);
         assert_eq!(next_after(&server(404, Some("session_not_found"))), Next::DropRecording);
         assert_eq!(next_after(&server(403, Some("not_allowed"))), Next::DropRecording);
         assert_eq!(next_after(&server(404, Some("not_found"))), Next::ServerMissing);

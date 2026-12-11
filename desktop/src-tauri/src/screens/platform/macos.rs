@@ -26,8 +26,11 @@ use crate::screens::privacy::{HoldReason, WindowFacts, is_excluded};
 
 /// How long ScreenCaptureKit may take to answer.
 const WAIT: Duration = Duration::from_secs(3);
-/// Screenshots are taken at most this large on the long side (the stored screen is 1920 px at most).
+/// The Share Check's picture is taken at most this large on the long side.
 const MAX_LONG_SIDE: f64 = crate::screens::encode::MAX_LONG_SIDE as f64;
+/// The window is looked at once a second this large on the long side at most (enough to tell a new slide); a screen
+/// being kept is taken again at its real size (MOM-01).
+const SAMPLE_LONG_SIDE: f64 = 960.0;
 /// `kCVPixelFormatType_32BGRA`: the layout the detector and the encoder read.
 const BGRA: u32 = u32::from_be_bytes(*b"BGRA");
 
@@ -41,6 +44,20 @@ static LAST: Mutex<Option<Sendable<Retained<SCShareableContent>>>> = Mutex::new(
 
 fn last() -> MutexGuard<'static, Option<Sendable<Retained<SCShareableContent>>>> {
     LAST.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+/// The apps the person keeps out of screens, as `find_target` read them last: a screen's picture leaves their windows
+/// out too, as it leaves out EchoLedger's own.
+static EXCLUDED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+fn excluded_now() -> MutexGuard<'static, Vec<String>> {
+    EXCLUDED.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+/// A window a screen's picture leaves out (pure): EchoLedger's own (`own_pid`) and those of an app the person keeps out
+/// of screens, by its name or its bundle id.
+fn left_out(w: &MacWindow, own_pid: i32, excluded: &[String]) -> bool {
+    w.pid == own_pid || is_excluded(&w.app_name, excluded) || is_excluded(&w.bundle, excluded)
 }
 
 /// macOS 14.4 is the app's minimum, which has everything used here.
@@ -144,6 +161,7 @@ pub fn find_target(wanted: &Wanted<'_>) -> Result<Target, HoldReason> {
         let snapshot = snapshot_of(windows, &displays, CGMainDisplayID() as isize, std::process::id() as i32, wanted.meeting.map(|m| m.name.as_str()));
         let target = choose(wanted, &snapshot)?;
         *last() = Some(Sendable(content));
+        *excluded_now() = wanted.excluded.to_vec();
         Ok(target)
     })
 }
@@ -152,17 +170,30 @@ pub fn open(target: Target) -> Result<Box<dyn Grab>, String> {
     Ok(Box::new(Screenshots { target }))
 }
 
-/// The screenshot's size in pixels: the content's size in points at its scale, brought down to [`MAX_LONG_SIDE`] on
-/// the long side, 1 px at least.
-fn capture_size(width_pt: f64, height_pt: f64, scale: f64) -> (usize, usize) {
+/// The screenshot's size in pixels: the content's size in points at its scale, brought down to `max_long` on the long
+/// side, 1 px at least.
+fn capture_size(width_pt: f64, height_pt: f64, scale: f64, max_long: f64) -> (usize, usize) {
     let scale = if scale.is_finite() { scale.max(1.0) } else { 1.0 };
     let (mut w, mut h) = (width_pt.max(0.0) * scale, height_pt.max(0.0) * scale);
     let long = w.max(h);
-    if long > MAX_LONG_SIDE {
-        w *= MAX_LONG_SIDE / long;
-        h *= MAX_LONG_SIDE / long;
+    if long > max_long {
+        w *= max_long / long;
+        h *= max_long / long;
     }
     (w.round().max(1.0) as usize, h.round().max(1.0) as usize)
+}
+
+/// A kept screen's size: the window's real pixel size (points × backing scale), within what is kept without loss
+/// (about 12 megapixels, 16384 px a side; `encode::LOSSLESS_MAX_PIXELS`), brought down evenly when it is more.
+fn full_size(width_pt: f64, height_pt: f64, scale: f64) -> (usize, usize) {
+    let (w, h) = capture_size(width_pt, height_pt, scale, crate::screens::encode::MAX_SIDE as f64);
+    let pixels = (w * h) as f64;
+    let most = crate::screens::encode::LOSSLESS_MAX_PIXELS as f64;
+    if pixels <= most {
+        return (w, h);
+    }
+    let shrink = (most / pixels).sqrt();
+    (((w as f64) * shrink).floor().max(1.0) as usize, ((h as f64) * shrink).floor().max(1.0) as usize)
 }
 
 /// Screenshots of one window or display, one per `grab`.
@@ -179,9 +210,10 @@ impl Screenshots {
             }
             Target::Display(id) => {
                 let display = unsafe { content.displays() }.iter().find(|d| unsafe { d.displayID() } as isize == id).ok_or("The screen is gone.")?;
-                let own = std::process::id() as i32;
+                // EchoLedger's own windows and those of the apps kept out of screens are left out of the picture.
+                let (own, kept_out) = (std::process::id() as i32, excluded_now().clone());
                 let ours: Vec<Retained<SCWindow>> =
-                    unsafe { content.windows() }.iter().filter(|w| unsafe { w.owningApplication() }.is_some_and(|a| unsafe { a.processID() } == own)).collect();
+                    unsafe { content.windows() }.iter().filter(|w| mac_window(w).is_some_and(|m| left_out(&m, own, &kept_out))).collect();
                 let excluded = NSArray::from_retained_slice(&ours);
                 Ok(unsafe { SCContentFilter::initWithDisplay_excludingWindows(SCContentFilter::alloc(), &display, &excluded) })
             }
@@ -223,13 +255,23 @@ impl Grab for Screenshots {
     }
 
     fn grab(&mut self) -> Result<Option<Frame>, String> {
+        self.shot(|w, h, scale| capture_size(w, h, scale, SAMPLE_LONG_SIDE)).map(Some)
+    }
+
+    fn grab_full(&mut self) -> Result<Option<Frame>, String> {
+        self.shot(full_size).map(Some)
+    }
+}
+
+impl Screenshots {
+    /// One screenshot of the target at the size `size` gives for its points and backing scale.
+    fn shot(&self, size: impl Fn(f64, f64, f64) -> (usize, usize)) -> Result<Frame, String> {
         autoreleasepool(|_| {
             let content = last().as_ref().map(|c| c.0.clone()).or_else(shareable).ok_or("ScreenCaptureKit did not answer.")?;
             let filter = self.filter(&content)?;
-            // The window's (or display's) size in pixels, brought down to the stored size.
             let info = unsafe { SCShareableContent::infoForFilter(&filter) };
             let rect = unsafe { info.contentRect() };
-            let (width, height) = capture_size(rect.size.width, rect.size.height, f64::from(unsafe { info.pointPixelScale() }));
+            let (width, height) = size(rect.size.width, rect.size.height, f64::from(unsafe { info.pointPixelScale() }));
             let config = unsafe { SCStreamConfiguration::new() };
             unsafe {
                 config.setWidth(width);
@@ -237,9 +279,11 @@ impl Grab for Screenshots {
                 config.setPixelFormat(BGRA);
                 config.setShowsCursor(false);
                 config.setIgnoreShadowsSingleWindow(true);
+                // The best the system has (Retina pixels, not points) for what is taken.
+                config.setCaptureResolution(objc2_screen_capture_kit::SCCaptureResolutionType::Best);
             }
             let image = screenshot(&filter, &config)?;
-            frame_of(&image).map(Some)
+            frame_of(&image)
         })
     }
 }
@@ -256,7 +300,7 @@ pub fn main_display_unfiltered() -> Result<(Frame, CGRect), String> {
         let filter = unsafe { SCContentFilter::initWithDisplay_excludingWindows(SCContentFilter::alloc(), &display, &nothing) };
         let info = unsafe { SCShareableContent::infoForFilter(&filter) };
         let rect = unsafe { info.contentRect() };
-        let (width, height) = capture_size(rect.size.width, rect.size.height, f64::from(unsafe { info.pointPixelScale() }));
+        let (width, height) = capture_size(rect.size.width, rect.size.height, f64::from(unsafe { info.pointPixelScale() }), MAX_LONG_SIDE);
         let config = unsafe { SCStreamConfiguration::new() };
         unsafe {
             config.setWidth(width);
@@ -282,6 +326,17 @@ mod tests {
 
     fn rect(x: f64, y: f64, w: f64, h: f64) -> CGRect {
         CGRect { origin: CGPoint { x, y }, size: CGSize { width: w, height: h } }
+    }
+
+    #[test]
+    fn a_screens_picture_leaves_out_our_windows_and_those_of_apps_kept_out_of_screens() {
+        let excluded: Vec<String> = DEFAULT_EXCLUDED.iter().map(|s| s.to_string()).collect();
+        let window = |pid: i32, app: &str, bundle: &str| MacWindow { pid, app_name: app.into(), bundle: bundle.into(), ..MacWindow::default() };
+        assert!(left_out(&window(42, "EchoLedger", "com.echoledger.desktop"), 42, &excluded), "our own");
+        assert!(left_out(&window(7, "1Password", "com.1password.1password"), 42, &excluded), "by its name");
+        assert!(left_out(&window(7, "", "com.bitwarden.desktop"), 42, &excluded), "by its bundle id");
+        assert!(!left_out(&window(7, "zoom.us", "us.zoom.xos"), 42, &excluded), "the meeting stays in the picture");
+        assert!(!left_out(&window(7, "1Password", "com.1password.1password"), 42, &[]), "nothing kept out");
     }
 
     /// The built-in display at the origin, an external one to its right.
@@ -397,11 +452,28 @@ mod tests {
 
     #[test]
     fn screenshots_are_taken_at_the_stored_size_at_most() {
-        assert_eq!(capture_size(1512.0, 982.0, 2.0), (1920, 1247), "a Retina display: 3024 px wide, brought down");
-        assert_eq!(capture_size(800.0, 600.0, 2.0), (1600, 1200));
-        assert_eq!(capture_size(600.0, 1400.0, 2.0), (823, 1920), "portrait: the long side is the height");
-        assert_eq!(capture_size(0.0, 0.0, 2.0), (1, 1));
-        assert_eq!(capture_size(100.0, 50.0, f64::NAN), (100, 50));
+        assert_eq!(capture_size(1512.0, 982.0, 2.0, MAX_LONG_SIDE), (1920, 1247), "a Retina display: 3024 px wide, brought down");
+        assert_eq!(capture_size(800.0, 600.0, 2.0, MAX_LONG_SIDE), (1600, 1200));
+        assert_eq!(capture_size(600.0, 1400.0, 2.0, MAX_LONG_SIDE), (823, 1920), "portrait: the long side is the height");
+        assert_eq!(capture_size(0.0, 0.0, 2.0, MAX_LONG_SIDE), (1, 1));
+        assert_eq!(capture_size(100.0, 50.0, f64::NAN, MAX_LONG_SIDE), (100, 50));
         assert_eq!(BGRA, 0x4247_5241);
+    }
+
+    #[test]
+    fn the_window_is_looked_at_small_and_a_kept_screen_taken_at_its_real_pixel_size() {
+        assert_eq!(capture_size(1512.0, 982.0, 2.0, SAMPLE_LONG_SIDE), (960, 623), "once a second, small");
+        assert_eq!(full_size(1512.0, 982.0, 2.0), (3024, 1964), "points × the backing scale");
+        assert_eq!(full_size(1280.0, 800.0, 1.0), (1280, 800));
+        assert_eq!(full_size(1920.0, 1080.0, 2.0), (3840, 2160), "a 4K display in full: 8.3 megapixels");
+        // A 6K display (20 megapixels) or 8000 × 6000: brought down evenly to about 12, where a screen is still kept
+        // without loss (encode::LOSSLESS_MAX_PIXELS).
+        for (wp, hp, ratio) in [(3008.0, 1692.0, 16.0 / 9.0), (4000.0, 3000.0, 4.0 / 3.0)] {
+            let (w, h) = full_size(wp, hp, 2.0);
+            assert!(w * h <= crate::screens::encode::LOSSLESS_MAX_PIXELS as usize && w * h > 11_900_000, "{w} × {h}");
+            assert!((w as f64 / h as f64 - ratio).abs() < 0.01);
+            assert!(crate::screens::encode::lossless_fits(w as u32, h as u32));
+        }
+        assert!(full_size(20_000.0, 100.0, 1.0).0 <= crate::screens::encode::MAX_SIDE as usize);
     }
 }

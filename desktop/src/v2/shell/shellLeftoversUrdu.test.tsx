@@ -157,23 +157,22 @@ describe("the status line in Urdu", () => {
   it("ready, needs setup, recording with its time and app, paused; English as before", async () => {
     const recording = { recording: { mode: "call", sourceApp: "zoom" }, elapsedMs: 134_000 };
     expect([shellStatus({ recording: null, elapsedMs: 0 }).text, shellChip(recording, () => "Zoom"), shellChip({ ...recording, paused: true, recording: { mode: "mic_note", sourceApp: "x" } }, () => "x")])
-      .toEqual(["Ready to record", { kind: "recording", text: "Recording · Zoom", time: "02:14" }, { kind: "recording", text: "Paused · voice note", time: "02:14" }]);
+      .toEqual(["Ready to record", { kind: "recording", text: "Recording · Zoom", time: "2:14" }, { kind: "recording", text: "Paused · voice note", time: "2:14" }]);
     await urdu();
     expect(shellStatus({ recording: null, elapsedMs: 0 })).toEqual({ kind: "ready", text: "ریکارڈ کے لیے تیار" });
     expect(shellStatus({ recording: null, elapsedMs: 0, callsReady: false })).toEqual({ kind: "setup", text: "سیٹ اپ باقی ہے" });
-    expect(shellStatus({ recording: {}, elapsedMs: 134_000 }).text).toBe(`ریکارڈنگ ${iso("02:14")}`);
-    expect(shellChip(recording, () => "Zoom")).toEqual({ kind: "recording", text: `ریکارڈنگ · ${iso("Zoom")}`, time: "02:14" });
+    expect(shellStatus({ recording: {}, elapsedMs: 134_000 }).text).toBe(`ریکارڈنگ ${iso("2:14")}`);
+    expect(shellChip(recording, () => "Zoom")).toEqual({ kind: "recording", text: `ریکارڈنگ · ${iso("Zoom")}`, time: "2:14" });
     expect(stripIsolates(shellChip({ ...recording, paused: true, recording: { mode: "mic_note", sourceApp: "x" } }, () => "x").text)).toBe("رکی ہوئی · وائس نوٹ");
     // Asked for in English (a page whose buttons are still English): English in an Urdu window too.
     expect(shellStatus({ recording: null, elapsedMs: 0, callsReady: false }, "en")).toEqual({ kind: "setup", text: "Needs setup" });
-    expect(shellStatus({ recording: {}, elapsedMs: 134_000 }, "en").text).toBe("Recording 02:14");
+    expect(shellStatus({ recording: {}, elapsedMs: 134_000 }, "en").text).toBe("Recording 2:14");
   });
 
-  it("Home's and Live's Record strip are in one language with their buttons: all Urdu in an Urdu window, all English in English", async () => {
+  it("Home's strip and Live's Auto-record line are in one language with their buttons: all Urdu in an Urdu window, all English in English", async () => {
     const home = () => <HomeV2 status={makeStatus({ platform: "macos", callsReady: false })} onRecord={vi.fn()} onStop={vi.fn()} onSetup={vi.fn()}
       onReadyCheck={vi.fn()} onOpenRecording={vi.fn()} onLibrary={vi.fn()} onAction={vi.fn()} onPlan={vi.fn()} />;
-    const live = () => <LiveV2 status={makeStatus({ callsReady: true })} assistOn={false} projects={[]} onRecord={vi.fn()} onVoiceNote={vi.fn()} onCaptions={vi.fn()}
-      onSettings={vi.fn()} run={(fn) => fn()} />;
+    const live = () => <LiveV2 status={makeStatus({ callsReady: true })} assistOn={false} projects={[]} onCaptions={vi.fn()} onSettings={vi.fn()} run={(fn) => fn()} />;
     // English: the strip and its buttons in English, nothing in Urdu.
     let view = render(home());
     await act(flushAsync);
@@ -183,10 +182,10 @@ describe("the status line in Urdu", () => {
     view.unmount();
     view = render(live());
     await act(flushAsync);
-    let record = screen.getByRole("region", { name: "Record" });
-    expect(record).toHaveTextContent("Ready to record");
-    expect(within(record).getByRole("button", { name: "Record" })).toBeInTheDocument();
-    expect(record.textContent).not.toMatch(/[\u0600-\u06FF]/);
+    let auto = screen.getByTestId("live-auto-record");
+    expect(auto).toHaveTextContent("Auto-record calls & meetings: On · Change");
+    expect(within(auto).getByRole("button", { name: "Change" })).toBeInTheDocument();
+    expect(auto.textContent).not.toMatch(/[\u0600-\u06FF]/);
     view.unmount();
     // Urdu: the strip and its buttons in Urdu, no English left in them.
     await urdu();
@@ -199,11 +198,10 @@ describe("the status line in Urdu", () => {
     view.unmount();
     render(live());
     await act(flushAsync);
-    record = screen.getByRole("region", { name: "ریکارڈ" });
-    expect(record).toHaveTextContent("ریکارڈ کے لیے تیار");
-    expect(within(record).getByRole("button", { name: "وائس نوٹ" })).toBeInTheDocument();
-    expect(within(record).getByRole("button", { name: "ریکارڈ کریں" })).toBeInTheDocument();
-    expect(latinIn(record.textContent ?? "")).toBe(false);
+    auto = screen.getByTestId("live-auto-record");
+    expect(auto).toHaveTextContent("کالز اور میٹنگز کی خودکار ریکارڈنگ: آن · بدلیں");
+    expect(within(auto).getByRole("button", { name: "بدلیں" })).toBeInTheDocument();
+    expect(latinIn(auto.textContent ?? "")).toBe(false);
   });
 });
 
@@ -287,11 +285,12 @@ describe("the rail's name, the other places' panels and the zoom, in Urdu", () =
   it("Live's, Ask's and Activity's panels in Urdu; a project's name as it is", async () => {
     await urdu();
     render(<>
-      <LivePanel callRecording onCalls={vi.fn()} onPart={vi.fn()} />
+      <LivePanel onPart={vi.fn()} />
       <AskPanel projects={Array.from({ length: 11 }, (_, i) => ({ id: `p${i}`, name: `Client ${i}` }))} current={null} onAsk={vi.fn()} />
       <ActivityPanel show="all" needs={2} onShow={vi.fn()} />
     </>);
-    expect(screen.getByRole("button", { name: /کال ریکارڈنگ/ })).toHaveTextContent("آن");
+    // Auto-record is the Live page's one line (UX-10), not a second row here.
+    expect(screen.queryByRole("button", { name: /کال ریکارڈنگ|خودکار ریکارڈنگ/ })).toBeNull();
     expect(screen.getByRole("region", { name: "کال کے دوران" })).toHaveTextContent("لائیو اسسٹ");
     expect(screen.getByRole("button", { name: "نیا سوال" })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "کسی پروجیکٹ کے بارے میں" })).toHaveTextContent("Client 0");
@@ -325,8 +324,8 @@ describe("what MainApp gives the shell, in Urdu", () => {
     await waitFor(() => expect(document.querySelector('nav[data-nav="main"]')).not.toBeNull(), { timeout: 15_000 });
     for (let i = 0; i < 4; i++) await act(flushAsync);
     const rail = screen.getByRole("navigation", { name: "مرکزی" });
-    expect(document.querySelector(".el-shell__status")).toHaveTextContent("ریکارڈ کے لیے تیار");
-    expect(stripIsolates(screen.getByTestId("sidebar-uploads").textContent ?? "")).toBe("2 ریکارڈنگز اپ لوڈ ہو رہی ہیں…");
+    // UX-05: the panel's one status line says the uploads under way.
+    expect(stripIsolates(screen.getByTestId("panel-status").textContent ?? "")).toBe("2 ریکارڈنگز اپ لوڈ ہو رہی ہیں…");
     fireEvent.click(within(rail).getByRole("button", { name: /^اکاؤنٹ، / }));
     const menu = screen.getByRole("menu");
     const items = [...menu.querySelectorAll('[role^="menuitem"]')].map((m) => m.querySelector(".el-menu__label")?.textContent);

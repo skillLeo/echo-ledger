@@ -724,6 +724,13 @@ button.segment.active { background: var(--accent-soft); }
 .overlay-card { width: 100%; display: flex; flex-direction: column; max-height: 100%; min-height: 0; background: rgba(var(--glass-rgb), var(--caption-alpha)); transition: opacity var(--motion-slow) var(--ease-out); backdrop-filter: blur(20px) saturate(1.4); -webkit-backdrop-filter: blur(20px) saturate(1.4); border: 1px solid var(--glass-border); border-radius: var(--radius-lg); padding: 10px 16px 12px; box-shadow: var(--shadow-3); position: relative; overflow: hidden; color: var(--glass-text); }
 .overlay-head { flex: none; display: flex; align-items: center; gap: var(--space-2); height: 24px; font-size: var(--text-xs); font-weight: 500; color: var(--glass-muted); margin-bottom: var(--space-1); }
 .overlay-tools { margin-left: auto; display: flex; gap: 2px; opacity: 0.55; transition: opacity var(--motion-fast) var(--ease-out); }
+/* "Captions language: Auto ›": the recording's language, and its choices in place of the lines. */
+.overlay-lang { border: 0; background: transparent; color: inherit; font: inherit; padding: 0 var(--space-1); border-radius: var(--radius-sm); cursor: pointer; white-space: nowrap; }
+.overlay-lang:hover { background: var(--glass-hover, rgba(255, 255, 255, 0.08)); }
+.overlay-body[hidden] { display: none; }
+.overlay-languages { flex: 0 1 auto; min-height: 0; display: flex; flex-wrap: wrap; align-content: flex-start; gap: var(--space-1); padding-block: var(--space-1); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.overlay-language { border: 0; border-radius: var(--radius-full); padding: 2px var(--space-2); background: var(--glass-hover, rgba(255, 255, 255, 0.08)); color: inherit; font-size: var(--text-xs); cursor: pointer; }
+.overlay-language[aria-checked="true"] { background: var(--accent-strong); color: var(--on-accent); }
 .overlay-card:hover .overlay-tools { opacity: 1; }
 .overlay-body { flex: 1 1 auto; min-height: 0; max-height: calc(3 * var(--caption-line-height)); overflow-y: auto; overscroll-behavior: contain; overflow-wrap: anywhere; display: flex; flex-direction: column; scrollbar-width: none; mask-image: linear-gradient(to bottom, transparent 0, #000 10px); -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 10px); }
 /* New lines start at the bottom edge (auto margin keeps the top reachable when the body scrolls). */
@@ -749,6 +756,11 @@ html[data-window="dictation"] .overlay-root { justify-content: flex-start; }
 .overlay-root.compact .caption-line.ch-2 { color: var(--caption-client, var(--client)); }
 .overlay-idle .overlay-card { opacity: 0; pointer-events: none; }
 .caption-message { color: var(--danger); }
+/* Where the live stream stands (connecting, reconnecting, unavailable): a calm line, never the danger red, with Retry
+   beside it when it helps. */
+.caption-message.caption-calm { color: var(--glass-muted); display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+.caption-retry { border: 0; background: transparent; color: var(--accent-text); font: inherit; font-weight: 600; padding: 0; cursor: pointer; }
+.caption-retry:hover { text-decoration: underline; }
 .dictation-card { display: block; min-height: 64px; }
 /* A permission kept dictation from starting: the settings button (the pill's text button on the same glass) and the
    close, at the end of the box's head and at full strength. */

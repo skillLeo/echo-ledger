@@ -12,6 +12,9 @@ use crate::detect::sites::{SiteRule, SiteVerdict, match_site};
 /// `screenTarget`: the meeting app's window (the default) or the whole screen it is on.
 pub const MEETING_WINDOW: &str = "meeting_window";
 pub const WHOLE_SCREEN: &str = "whole_screen";
+/// Not a setting: the screen a press of "Capture screen now" takes when the meeting window can't be captured
+/// (`platform::choose`).
+pub const PRESS_SCREEN: &str = "press_screen";
 
 /// Apps never captured unless the person takes them off the list: password managers and the system keychains.
 /// 1Password 7 for Mac is its own app name (its bundle id is com.agilebits.onepassword7).
@@ -117,10 +120,6 @@ pub enum HoldReason {
     ExcludedApp,
     /// macOS: Screen Recording is not allowed for EchoLedger yet.
     Permission,
-    /// 120 screens were kept in the last hour.
-    HourCap,
-    /// The server keeps no more screens of this recording (`409 too_many_screens`): none for the rest of it.
-    Limit,
     /// The recording's project is still being checked.
     Starting,
 }
@@ -139,9 +138,6 @@ pub struct Facts {
     pub permission: bool,
     pub user_paused: bool,
     pub recording_paused: bool,
-    pub capped: bool,
-    /// The server refused more screens of this recording (`409 too_many_screens`).
-    pub limited: bool,
 }
 
 /// The gate before the capture looks for its window.
@@ -168,13 +164,10 @@ pub fn gate(f: &Facts) -> Gate {
         return Gate::Off(*reason);
     }
     let hold = [
-        // Nothing the person does brings screens back for this recording, so it is said first.
-        (f.limited, HoldReason::Limit),
         (f.user_paused, HoldReason::You),
         (f.recording_paused, HoldReason::RecordingPaused),
         (!f.permission, HoldReason::Permission),
         (f.project.is_none(), HoldReason::Starting),
-        (f.capped, HoldReason::HourCap),
     ];
     match hold.iter().find(|(yes, _)| *yes) {
         Some((_, reason)) => Gate::Hold(*reason),
@@ -253,7 +246,7 @@ mod tests {
     }
 
     fn facts() -> Facts {
-        Facts { enabled: true, call: true, plan: true, server: true, project: Some(true), supported: true, keychain: true, permission: true, user_paused: false, recording_paused: false, capped: false, limited: false }
+        Facts { enabled: true, call: true, plan: true, server: true, project: Some(true), supported: true, keychain: true, permission: true, user_paused: false, recording_paused: false }
     }
 
     fn window(title: &str, area: i64) -> WindowFacts {
@@ -316,8 +309,6 @@ mod tests {
         assert_eq!(gate(&Facts { user_paused: true, ..facts() }), Gate::Hold(HoldReason::You));
         assert_eq!(gate(&Facts { recording_paused: true, ..facts() }), Gate::Hold(HoldReason::RecordingPaused));
         assert_eq!(gate(&Facts { permission: false, ..facts() }), Gate::Hold(HoldReason::Permission));
-        assert_eq!(gate(&Facts { capped: true, ..facts() }), Gate::Hold(HoldReason::HourCap));
-        assert_eq!(gate(&Facts { limited: true, user_paused: true, capped: true, ..facts() }), Gate::Hold(HoldReason::Limit), "the server's limit outlasts every other reason");
     }
 
     #[test]

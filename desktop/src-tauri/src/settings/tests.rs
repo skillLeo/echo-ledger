@@ -29,6 +29,7 @@ fn customised() -> Settings {
         sign_in_id: Some("6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b".into()),
         install_id: Some("3f1c5e0b7a9d2c4e6f8a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e".into()),
         shortcuts,
+        shortcuts_version: crate::shortcuts::SHORTCUTS_VERSION,
         captions_on_record: false,
         auto_mode: false,
         hide_from_sharing: ShareHiding::Floating,
@@ -51,6 +52,7 @@ fn customised() -> Settings {
         skip_calls_shorter_than_s: 30,
         caption_lines: 5,
         pill_position: Some(PillPosition { x: -1_520, y: 64 }),
+        pill_displays: vec![crate::overlay::geometry::DisplaySpot { display: [-1_920, 0, 1_920, 1_040], at: PillPosition { x: -1_520, y: 64 } }],
         assist_card_position: Some(PillPosition { x: 880, y: 40 }),
         ask_unknown_apps: true,
         site_rules: vec![crate::detect::sites::SiteRule {
@@ -94,6 +96,7 @@ fn customised() -> Settings {
         screen_moments: false,
         screen_target: "whole_screen".into(),
         screen_excluded_apps: vec!["Signal.exe".into()],
+        screen_auto_off: vec!["zoom".into()],
     }
 }
 // ---- Defaults --------------------------------------------------------------------------------------------------
@@ -211,11 +214,13 @@ fn keys_are_camel_case_and_shortcut_names_snake_case() {
             "oldWindowsSharing",
             "onboardingDone",
             "overlayCorner",
+            "pillDisplays",
             "pillPosition",
             "pins",
             "quietFrom",
             "quietHours",
             "quietTo",
+            "screenAutoOff",
             "screenExcludedApps",
             "screenMoments",
             "screenTarget",
@@ -224,6 +229,7 @@ fn keys_are_camel_case_and_shortcut_names_snake_case() {
             "shareNotice",
             "shareOneWindow",
             "shortcuts",
+            "shortcutsVersion",
             "signInId",
             "siteRules",
             "skipCallsShorterThanS",
@@ -231,7 +237,7 @@ fn keys_are_camel_case_and_shortcut_names_snake_case() {
             "trayTipShown"
         ]
     );
-    assert_eq!(keys.len(), 61, "section 4.7 of the IPC contract, with the call choice's four keys, the sign-in id, FIX-11's three (the menu bar icon, its timer, the Dock's number) and FIX-12's three (closing, its tip, the tray tip)");
+    assert_eq!(keys.len(), 64, "section 4.7 of the IPC contract, with the call choice's four keys, the sign-in id, FIX-11's three (the menu bar icon, its timer, the Dock's number), FIX-12's three (closing, its tip, the tray tip), the pill's place per display, the shortcuts' version and the apps whose slides are not captured automatically (MOM-01)");
     assert_eq!(v["mainShareHide"], json!({"until": {"kind": "at", "at_ms": 1_795_000_000_000_i64}, "sinceMs": 1_794_999_100_000_i64}));
     assert_eq!(v["dictationMode"], "push_to_talk");
     assert_eq!(v["dictationReplacements"][0]["to"], "as soon as possible");
@@ -455,7 +461,7 @@ fn an_unknown_shortcut_action_is_dropped_and_the_known_ones_are_kept() {
     assert_eq!(s.shortcuts.len(), 4, "{:?}", s.shortcuts);
     assert_eq!(s.shortcuts[&Action::ToggleCaptions], "Ctrl+Shift+K");
     assert_eq!(s.shortcuts[&Action::HideAll], "CommandOrControl+Alt+Shift+P");
-    assert_eq!(s.shortcuts[&Action::CaptureScreen], "CommandOrControl+Alt+S", "Capture screen now, added later, too");
+    assert_eq!(s.shortcuts[&Action::CaptureScreen], crate::shortcuts::CAPTURE_KEYS, "Capture screen now, added later, too");
     assert_eq!(s.shortcuts[&Action::RecordNow], "CommandOrControl+Alt+R", "a shortcut added later gets its default");
 }
 
@@ -579,6 +585,15 @@ fn the_hide_all_shortcut_is_added_to_an_older_file() {
     assert_eq!(s.shortcuts.get(&Action::HideAll).map(String::as_str), Some("CommandOrControl+Alt+Shift+P"));
     let cleared = Settings::from_value(json!({"shortcuts": {"hide_all": ""}}));
     assert_eq!(cleared.shortcuts.get(&Action::HideAll).map(String::as_str), Some(""), "a cleared one stays cleared");
+}
+
+#[test]
+fn slides_are_captured_automatically_for_every_app_until_turned_off_for_one() {
+    assert!(Settings::default().screen_auto_off.is_empty());
+    let s = Settings::from_value(json!({"screenAutoOff": ["zoom"]}));
+    assert_eq!(s.screen_auto_off, ["zoom"]);
+    let wrong = Settings::from_value(json!({"screenAutoOff": "zoom"}));
+    assert!(wrong.screen_auto_off.is_empty(), "a value of the wrong type keeps the default");
 }
 
 #[test]
@@ -899,4 +914,59 @@ fn after_each_call_migrates_every_earlier_choice_without_losing_one() {
     assert_eq!(Settings::load(&path).ask_when, AskWhen::Start);
     let odd = Settings::from_value(json!({"askWhen": "sometimes", "afterCall": "always_transcribe"}));
     assert_eq!((odd.ask_when, odd.after_call), (AskWhen::After, AfterCall::AlwaysTranscribe));
+}
+
+#[test]
+fn the_pill_s_place_on_each_display_survives_a_save_and_load() {
+    use crate::overlay::geometry::{DisplaySpot, PillPosition};
+    let d = dir();
+    let path = d.path().join("settings.json");
+    let spots = vec![DisplaySpot { display: [1440, 0, 2560, 1415], at: PillPosition { x: 3000, y: 12 } }, DisplaySpot { display: [0, 25, 1440, 830], at: PillPosition { x: 40, y: 33 } }];
+    let s = Settings { pill_displays: spots.clone(), ..Settings::default() };
+    s.save(&path).unwrap();
+    assert_eq!(Settings::load(&path).pill_displays, spots);
+    assert!(Settings::default().pill_displays.is_empty(), "none until the pill is moved");
+}
+
+#[test]
+fn capture_screen_now_moves_to_its_new_keys_once_from_either_version_and_a_key_the_person_chose_stays() {
+    let new = if cfg!(target_os = "macos") { "Control+Alt+Super+M" } else { "CommandOrControl+Alt+Shift+M" };
+    // A file from before any move, and one from after Stop and save's: both move Capture's old default, once.
+    for from in [json!({}), json!({ "shortcutsVersion": 1 })] {
+        let mut file = from.clone();
+        file["shortcuts"] = json!({ "capture_screen": "CommandOrControl+Alt+S" });
+        let moved = Settings::from_value(file);
+        assert_eq!(moved.shortcuts[&Action::CaptureScreen], new, "from {from}");
+        assert_eq!(moved.shortcuts_version, 2);
+    }
+    let chosen = Settings::from_value(json!({ "shortcutsVersion": 1, "shortcuts": { "capture_screen": "Control+Alt+Q" } }));
+    assert_eq!(chosen.shortcuts[&Action::CaptureScreen], "Control+Alt+Q");
+    let back = Settings::from_value(json!({ "shortcutsVersion": 2, "shortcuts": { "capture_screen": "CommandOrControl+Alt+S" } }));
+    assert_eq!(back.shortcuts[&Action::CaptureScreen], "CommandOrControl+Alt+S", "set back after the move: never moved again");
+    let clash = Settings::from_value(json!({ "shortcutsVersion": 1, "shortcuts": { "capture_screen": "CommandOrControl+Alt+S", "mark": new } }));
+    assert_eq!(clash.shortcuts[&Action::CaptureScreen], "CommandOrControl+Alt+S", "never onto keys another action has");
+}
+
+#[test]
+fn stop_and_save_moves_to_its_new_keys_once_and_a_key_the_person_chose_stays() {
+    // The plan's keys for Stop and save from anywhere: ⌃⌥⌘R on a Mac; Ctrl + Alt + Shift + R elsewhere, as before.
+    let new = if cfg!(target_os = "macos") { "Control+Alt+Super+R" } else { "CommandOrControl+Alt+Shift+R" };
+    assert_eq!(Action::ToggleSaving.default_accelerator(), Some(new));
+    // The old default follows, once: the settings remember the move was made.
+    let moved = Settings::from_value(json!({ "shortcuts": { "toggle_saving": "CommandOrControl+Alt+Shift+R" } }));
+    assert_eq!(moved.shortcuts[&Action::ToggleSaving], new);
+    let saved = serde_json::to_value(&moved).unwrap();
+    let version = saved["shortcutsVersion"].clone();
+    assert!(version.as_u64().is_some_and(|v| v >= 1), "{saved}");
+    // A key the person chose stays.
+    let chosen = Settings::from_value(json!({ "shortcuts": { "toggle_saving": "Control+Alt+Q" } }));
+    assert_eq!(chosen.shortcuts[&Action::ToggleSaving], "Control+Alt+Q");
+    // After the move, the old keys are the person's own choice: never moved again.
+    let back = Settings::from_value(json!({ "shortcutsVersion": version, "shortcuts": { "toggle_saving": "CommandOrControl+Alt+Shift+R" } }));
+    assert_eq!(back.shortcuts[&Action::ToggleSaving], "CommandOrControl+Alt+Shift+R");
+    // Never onto keys another action already has (both would fire): left as it was.
+    if cfg!(target_os = "macos") {
+        let clash = Settings::from_value(json!({ "shortcuts": { "toggle_saving": "CommandOrControl+Alt+Shift+R", "mark": "Control+Alt+Super+R" } }));
+        assert_eq!(clash.shortcuts[&Action::ToggleSaving], "CommandOrControl+Alt+Shift+R");
+    }
 }

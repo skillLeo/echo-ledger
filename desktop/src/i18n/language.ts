@@ -130,17 +130,18 @@ export function keptWindowLanguage(kept: KeptLanguage = readKeptLanguage()): Lan
  * computer when the window opens, and again whenever the main window keeps another (Settings › Appearance › Language,
  * the account read again, the new design turned off). Every window of the app shares the same storage (one origin), so
  * the main window's write reaches this one as a `storage` event, as the theme does (lib/theme.ts). The window's <html
- * lang dir> follow, and every useT() renders again; returns the language now.
+ * lang dir> follow (unless `root` is false: the caption window keeps its own layout for the captions), and every useT()
+ * renders again; returns the language now.
  */
-export function useKeptLanguage(): Lang {
+export function useKeptLanguage({ root = true }: { root?: boolean } = {}): Lang {
   useEffect(() => {
-    const follow = () => void setLanguage(keptWindowLanguage());
+    const follow = () => void setLanguage(keptWindowLanguage(), { root });
     follow();
     const fromAnother = (e: StorageEvent) => {
       if (e.key === KEPT_LANGUAGE_KEY || e.key === null) follow();
     };
     window.addEventListener("storage", fromAnother);
     return () => window.removeEventListener("storage", fromAnother);
-  }, []);
+  }, [root]);
   return useLanguage();
 }

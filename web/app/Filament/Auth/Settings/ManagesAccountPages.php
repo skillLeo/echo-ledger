@@ -63,7 +63,7 @@ trait ManagesAccountPages
                 }
             });
         }
-        foreach (['profile.name' => [$name, 'Name'], 'profile.email' => [$email, 'Email']] as $id => [$field, $label]) {
+        foreach (['profile.name' => [$name, __('Name')], 'profile.email' => [$email, __('Email')]] as $id => [$field, $label]) {
             if ($field instanceof TextInput) {
                 $field->label($label)->markAsRequired(false)->autofocus(false)
                     ->extraFieldWrapperAttributes(['id' => 'setting-'.$id, 'tabindex' => '-1', 'data-setting' => $id]);
@@ -85,7 +85,7 @@ trait ManagesAccountPages
     /** @return array<int|string, Action> */
     protected function getFormActions(): array
     {
-        return [$this->getSaveFormAction()->label('Save changes')->extraAttributes(['x-show' => 'changed', 'x-cloak' => true])];
+        return [$this->getSaveFormAction()->label(__('Save changes'))->extraAttributes(['x-show' => 'changed', 'x-cloak' => true])];
     }
 
     /** @return array<string, mixed> */
@@ -98,7 +98,7 @@ trait ManagesAccountPages
 
         return [
             'team' => $context->flag('team_member') && $workspace !== null,
-            'workspace' => $workspace !== null ? $workspace->name.($context->role() !== null ? ', '.$context->role()->label() : '') : null,
+            'workspace' => $workspace !== null ? ($context->role() !== null ? __(':workspace, :role', ['workspace' => $workspace->name, 'role' => __($context->role()->label())]) : $workspace->name) : null,
             // BE-06 (contract 2.0.0-r §6): the photo, the initials' colour and the language, as the apps' profile has them.
             'photo' => Avatars::of($user)['avatar_url'],
             // DES-08: the new console draws it with the one avatar component (x-el.avatar) from the person.
@@ -123,6 +123,12 @@ trait ManagesAccountPages
         }
         $this->account()->forceFill(['avatar_color' => $color])->save();
         SettingsContext::forget();
+        // Not the whole group's page drawn again for a colour: the person's own avatars (the profile's, the rail's, the
+        // account menu's and its card's) take it in place.
+        $this->skipRender();
+        $this->js('document.querySelectorAll(".v2-avatar.is-profile, .v2-avatar.is-rail, .v2-avatar.is-large, .v2-avatar.is-xl").forEach((el) => {'
+            .' el.dataset.avatarColor = "'.$color.'"; el.style.backgroundColor = "var(--el-role-avatar-'.$color.')" });'
+            .' document.querySelector("[data-setting=\\"profile.color\\"]")?.setAttribute("data-avatar-color", "'.$color.'")');
 
         return true;
     }

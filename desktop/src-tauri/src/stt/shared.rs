@@ -1,0 +1,443 @@
+//! The one live stream of the running recording (PILL-05): carries out [`StreamPlan`]'s steps with the caption sockets
+//! of [`super::LiveCaptions`], ticks its timers, notices sleep, and tells the caption window where it stands in calm
+//! words. Captions and Live Assist subscribe with [`SharedStream::want`] and [`SharedStream::release`]; the recording's
+//! end ends it ([`SharedStream::end`]). The recording itself never depends on it.
+
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
+
+use tauri::{AppHandle, Manager};
+
+use super::RunHooks;
+use super::captions::{CaptionEvent, CaptionHub};
+use super::one_stream::{Ended, Feature, Shown, Step, StreamPlan, UNAVAILABLE, classify, message, refusal_kind};
+use crate::audio::sleep::{SleepClock, SystemClock};
+use crate::audio::types::Channel;
+use crate::error::AppError;
+
+/// The windows that show live captions.
+pub const TARGETS: &[&str] = &[crate::overlay::OVERLAY, "main"];
+
+/// An open whose run the stream has moved on from, or whose recording has ended (never shown).
+pub const STALE_RUN: &str = "This caption run has ended.";
+
+/// How long the language chip rests before the stream reopens in the new language (a few clicks through the
+/// languages reopen it once).
+pub const LANGUAGE_SETTLE: Duration = Duration::from_millis(1_500);
+
+/// More than this asleep between two ticks: the computer slept, so the session is ended and reopened.
+const SLEPT: Duration = Duration::from_secs(2);
+
+/// The longest the server's queue may hold a start back before it is asked again.
+const MAX_QUEUE_WAIT: Duration = Duration::from_secs(60);
+
+/// What carrying out the plan does outside it: the provider sockets, the capture and the windows. The app does it
+/// ([`AppHandle`]); tests record it.
+pub trait Carrier {
+    /// The running recording (its reference), if any.
+    fn recording(&self) -> Option<String>;
+    /// Ends the run registered with the sockets: `end` moves the stream's number on under the sockets' lock and returns
+    /// the run it ends (a newer run is never ended by it).
+    fn terminate(&self, end: &dyn Fn() -> u64);
+    /// Opens run `generation` (server session, token, sockets), its audio behind `gate`. A failure comes back through
+    /// [`SharedStream::open_failed`], the provider's Begin through [`SharedStream::started`].
+    fn open(&self, generation: u64, gate: Arc<AtomicBool>);
+    /// Tells the caption windows where the stream stands (`line` is none while live; nothing reaches them while
+    /// captions are off).
+    fn announce(&self, shown: Shown, line: Option<String>);
+    /// Tells the server the kind of a provider's refusal and the feature it hit (never the provider's words).
+    fn refused(&self, kind: &'static str, source: super::RefusalSource);
+    /// Tells the Live Assist card that the words of the call can't reach it ([`assist_trouble`]'s code), so a session
+    /// never runs silently with no words.
+    fn assist_trouble(&self, code: &'static str);
+    /// Tells the Live Assist card that the words of the call reach it again (after [`Carrier::assist_trouble`]).
+    fn assist_hearing(&self);
+    /// Starts the stream's once-a-second ticker: [`SharedStream::tick`] until it answers false.
+    fn start_ticking(&self);
+}
+
+#[derive(Default)]
+pub struct SharedStream {
+    /// Held from deciding a change of the plan until its steps are carried out, so two callers' steps never run in the
+    /// reverse order of their deciding (a late Terminate ending the newer run and leaving "Connecting…" for ever, or an
+    /// Open carried out after the recording's end).
+    order: Mutex<()>,
+    plan: Mutex<StreamPlan>,
+    /// The current run's number: ends and Begins of older runs are ignored.
+    generation: AtomicU64,
+    /// The current run's audio gate.
+    audio: Mutex<Arc<AtomicBool>>,
+    ticking: AtomicBool,
+    /// A sentence of the server's own (the monthly limit, captions off in admin) shown instead of "aren't available",
+    /// and what the Live Assist card says for it.
+    note: Mutex<Option<String>>,
+    trouble: Mutex<Option<&'static str>>,
+    /// The Live Assist card has been told the stream is unavailable (once, until it is live again, when the card is
+    /// told it hears the call, or until Live Assist or the recording ends).
+    assist_told: AtomicBool,
+    /// The kinds of refusal told to the server for a recording: each once a recording, however often its tries meet it.
+    reported: Mutex<(Option<String>, Vec<&'static str>)>,
+    /// The recording whose end has been carried out: a want that comes late for it (the end runs before the capture
+    /// stops) opens nothing.
+    ended_for: Mutex<Option<String>>,
+    language_changes: AtomicU64,
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+impl SharedStream {
+    fn plan(&self) -> MutexGuard<'_, StreamPlan> {
+        lock(&self.plan)
+    }
+
+    /// Live captions are on (whatever the connection is doing).
+    pub fn captions_on(&self) -> bool {
+        self.plan().wants(Feature::Captions)
+    }
+
+    pub fn shown(&self, feature: Feature) -> Shown {
+        self.plan().shown(feature)
+    }
+
+    /// Run `generation` is the one the stream is on.
+    pub fn is_current(&self, generation: u64) -> bool {
+        self.generation.load(Ordering::SeqCst) == generation
+    }
+
+    /// Decides a change of the plan and carries its steps out under one lock. True when there were steps.
+    fn change(&self, app: &impl Carrier, decide: impl FnOnce(&mut StreamPlan) -> Vec<Step>) -> bool {
+        let _order = lock(&self.order);
+        let steps = decide(&mut self.plan());
+        let any = !steps.is_empty();
+        self.apply(app, steps);
+        any
+    }
+
+    /// [`Self::change`] for news of run `generation`: nothing once the stream has moved on from it (checked under the
+    /// same lock, so the run cannot change between the check and the steps).
+    fn change_for(&self, app: &impl Carrier, generation: u64, decide: impl FnOnce(&mut StreamPlan) -> Vec<Step>) {
+        let _order = lock(&self.order);
+        if !self.is_current(generation) {
+            return;
+        }
+        let steps = decide(&mut self.plan());
+        self.apply(app, steps);
+    }
+
+    /// `feature` needs the stream: the session that runs (or lingers) is used, else one opens. Nothing opens for a
+    /// recording that has ended (or with none).
+    pub fn want(&self, app: &impl Carrier, feature: Feature) {
+        let recording = app.recording();
+        self.change(app, |plan| {
+            if recording.is_none() || *lock(&self.ended_for) == recording {
+                return Vec::new();
+            }
+            self.forget_note();
+            plan.want(feature, Instant::now())
+        });
+    }
+
+    /// `feature` no longer needs the stream: the last one keeps the audio back and the session ends a minute later
+    /// unless something wants it again.
+    pub fn release(&self, app: &impl Carrier, feature: Feature) {
+        self.change(app, |plan| plan.release(feature, Instant::now()));
+    }
+
+    /// The caption window's Retry.
+    pub fn retry(&self, app: &impl Carrier) {
+        self.change(app, |plan| {
+            self.forget_note();
+            plan.retry(Instant::now())
+        });
+    }
+
+    /// The recording ended (stop, discard, quit): the session ends now. True when one was open or opening.
+    pub fn end(&self, app: &impl Carrier) -> bool {
+        let recording = app.recording();
+        self.change(app, |plan| {
+            *lock(&self.ended_for) = recording;
+            self.forget_note();
+            plan.stop()
+        })
+    }
+
+    /// The recording's language changed: once the chip has rested, the session reopens in it (within the start window).
+    pub fn language_changed(&self, app: &AppHandle) {
+        let change = self.language_changes.fetch_add(1, Ordering::SeqCst) + 1;
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(LANGUAGE_SETTLE).await;
+            let stream = &app.state::<crate::AppState>().stream;
+            if stream.language_changes.load(Ordering::SeqCst) == change {
+                stream.change(&app, |plan| plan.restart(Instant::now()));
+            }
+        });
+    }
+
+    /// The provider started run `generation` (its Begin).
+    pub fn started(&self, app: &impl Carrier, generation: u64) {
+        self.change_for(app, generation, |plan| plan.started(Instant::now()));
+    }
+
+    /// A socket of run `generation` (on `provider`'s engine) ended. One we did not end is a failure of the run: the
+    /// plan decides whether, and when, to try again. An AssemblyAI refusal is reported by kind only, each kind once a
+    /// recording.
+    pub fn session_ended(&self, app: &impl Carrier, generation: u64, provider: Option<&str>, result: Result<(), String>) {
+        let recording = app.recording();
+        self.change_for(app, generation, |plan| {
+            let how = match &result {
+                Ok(()) => Ended::Dropped,
+                Err(e) => classify(e),
+            };
+            // Counts and the kind of end only: never the provider's words or anything said.
+            eprintln!("[echoledger] live stream: run {generation} ended ({how:?}); {} sessions opened for this recording", plan.opened_total());
+            if super::reports_refusals(provider)
+                && let Some(kind) = result.as_ref().err().and_then(|e| refusal_kind(e))
+                && self.first_report(recording, kind)
+            {
+                app.refused(kind, if plan.wants(Feature::Captions) || !plan.listening() { super::RefusalSource::Captions } else { super::RefusalSource::Assist });
+            }
+            plan.ended(how, Instant::now())
+        });
+    }
+
+    /// Run `generation` could not open (no token, no server session, or its sockets). The server's queue waits, a lost
+    /// connection backs off, and a refusal with plain words of the server's own shows them. A run that found its
+    /// recording gone ends the stream.
+    pub fn open_failed(&self, app: &impl Carrier, generation: u64, e: AppError) {
+        self.change_for(app, generation, |plan| {
+            eprintln!("[echoledger] live stream: run {generation} did not open ({})", e.code().unwrap_or("error"));
+            let now = Instant::now();
+            if e.to_string() == STALE_RUN {
+                return plan.stop();
+            }
+            match open_failure(&e) {
+                OpenFailure::Queued(wait) => plan.queued(now, wait),
+                OpenFailure::Throttled(wait) => plan.throttled(now, wait),
+                OpenFailure::Dropped => plan.ended(Ended::Dropped, now),
+                OpenFailure::Note(note) => {
+                    *lock(&self.note) = note;
+                    *lock(&self.trouble) = Some(assist_trouble(&e));
+                    plan.gave_up()
+                }
+            }
+        });
+    }
+
+    /// One second of the ticker (`now`; `slept`: the computer slept since the last one): lingers, waits and opens that
+    /// took too long end, and a sleep ends the session (reopened when still wanted). False when nothing is left to tick
+    /// for: the ticker stops, and the next change starts it again.
+    pub fn tick(&self, app: &impl Carrier, now: Instant, slept: bool) -> bool {
+        let _order = lock(&self.order);
+        let steps = {
+            let mut plan = self.plan();
+            if !plan.running() && plan.due().is_none() {
+                self.ticking.store(false, Ordering::SeqCst);
+                return false;
+            }
+            let mut steps = if slept { plan.interrupt(now) } else { Vec::new() };
+            steps.extend(plan.tick(now));
+            steps
+        };
+        if !steps.is_empty() {
+            self.apply(app, steps);
+        }
+        true
+    }
+
+    /// True the first time `kind` is reported for `recording`.
+    fn first_report(&self, recording: Option<String>, kind: &'static str) -> bool {
+        let mut reported = lock(&self.reported);
+        if reported.0 != recording {
+            *reported = (recording, Vec::new());
+        }
+        if reported.1.contains(&kind) {
+            return false;
+        }
+        reported.1.push(kind);
+        true
+    }
+
+    fn forget_note(&self) {
+        *lock(&self.note) = None;
+        *lock(&self.trouble) = None;
+    }
+
+    /// Carries out the plan's steps (under the order lock), then tells the windows where the stream stands.
+    fn apply(&self, app: &impl Carrier, steps: Vec<Step>) {
+        for step in steps {
+            match step {
+                // The number moves on under the sockets' lock: a run being opened now never registers after this, and
+                // a newer run is never ended by it.
+                Step::Terminate => app.terminate(&|| self.generation.fetch_add(1, Ordering::SeqCst)),
+                Step::Open => {
+                    let generation = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
+                    let gate = Arc::new(AtomicBool::new(self.plan().listening()));
+                    *lock(&self.audio) = gate.clone();
+                    app.open(generation, gate);
+                }
+                Step::Audio(on) => lock(&self.audio).store(on, Ordering::SeqCst),
+            }
+        }
+        let shown = self.plan().shown(Feature::Captions);
+        let line = match shown {
+            Shown::Unavailable => Some(lock(&self.note).clone().unwrap_or_else(|| UNAVAILABLE.to_string())),
+            other => message(other).map(str::to_string),
+        };
+        app.announce(shown, line);
+        match self.plan().shown(Feature::Assist) {
+            Shown::Unavailable if !self.assist_told.swap(true, Ordering::SeqCst) => app.assist_trouble(lock(&self.trouble).unwrap_or(ASSIST_UNAVAILABLE)),
+            Shown::Live if self.assist_told.swap(false, Ordering::SeqCst) => app.assist_hearing(),
+            // Live Assist or the recording ended on the warning: the next refusal is told again.
+            Shown::Off => self.assist_told.store(false, Ordering::SeqCst),
+            _ => {}
+        }
+        if !self.ticking.swap(true, Ordering::SeqCst) {
+            app.start_ticking();
+        }
+    }
+}
+
+impl Carrier for AppHandle {
+    fn recording(&self) -> Option<String> {
+        self.state::<crate::AppState>().capture.info().map(|info| info.client_ref)
+    }
+
+    fn terminate(&self, end: &dyn Fn() -> u64) {
+        let state = self.state::<crate::AppState>();
+        state.live.stop_through(end);
+        state.capture.set_live_sink(Channel::Mic, None);
+        state.capture.set_live_sink(Channel::System, None);
+    }
+
+    fn open(&self, generation: u64, gate: Arc<AtomicBool>) {
+        let app = self.clone();
+        tauri::async_runtime::spawn(async move {
+            if let Err(e) = open_run(&app, RunHooks { generation, audio: gate }).await {
+                app.state::<crate::AppState>().stream.open_failed(&app, generation, e);
+            }
+        });
+    }
+
+    fn announce(&self, shown: Shown, line: Option<String>) {
+        if shown != Shown::Off {
+            let state = self.state::<crate::AppState>();
+            let event = CaptionEvent::Status {
+                live: shown == Shown::Live,
+                recording: state.capture.is_recording(),
+                provider: state.live.provider(),
+                message: line,
+                retry: matches!(shown, Shown::Reconnecting | Shown::Unavailable),
+            };
+            self.state::<CaptionHub>().send(TARGETS, event);
+        }
+        crate::actions::emit_status(self);
+    }
+
+    fn refused(&self, kind: &'static str, source: super::RefusalSource) {
+        super::report_refusal(self, kind, source);
+    }
+
+    fn assist_trouble(&self, code: &'static str) {
+        crate::assist::live::stream_trouble(self, code);
+    }
+
+    fn assist_hearing(&self) {
+        crate::assist::live::stream_back(self);
+    }
+
+    fn start_ticking(&self) {
+        let app = self.clone();
+        tauri::async_runtime::spawn(async move {
+            let stream = &app.state::<crate::AppState>().stream;
+            let mut asleep = SystemClock.read().asleep_ns;
+            loop {
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                let reading = SystemClock.read().asleep_ns;
+                let slept = Duration::from_nanos(reading.saturating_sub(asleep)) > SLEPT;
+                asleep = reading;
+                if !stream.tick(&app, Instant::now(), slept) {
+                    return;
+                }
+            }
+        });
+    }
+}
+
+/// The Live Assist card's code when the words of the call can't reach it: the provider refused, or the tries ran out.
+pub const ASSIST_UNAVAILABLE: &str = "captions_unavailable";
+
+/// The Live Assist card's code for an open the server refused for good (pure): this month's limit
+/// (`captions_budget`), captions off or not set up on the server (`captions_off`), anything else
+/// ([`ASSIST_UNAVAILABLE`]).
+pub fn assist_trouble(e: &AppError) -> &'static str {
+    match e {
+        AppError::Server { code: Some(code), .. } if code == "budget_exceeded" => "captions_budget",
+        AppError::Server { code: Some(code), .. } if code == "provider_not_configured" => "captions_off",
+        AppError::Message(sentence) if sentence == super::BUDGET_REACHED => "captions_budget",
+        AppError::Message(sentence) if sentence == super::CAPTIONS_OFF_IN_ADMIN => "captions_off",
+        _ => ASSIST_UNAVAILABLE,
+    }
+}
+
+/// How a failed open reads for the plan.
+#[derive(Debug, PartialEq, Eq)]
+pub enum OpenFailure {
+    /// The server holds new sessions back for this long (its queue of new sessions: `429 streaming_busy`).
+    Queued(Duration),
+    /// The server's limit on asking (another `429`): reconnecting, after at least this long.
+    Throttled(Duration),
+    /// The network or the server failed for now: back off and try again.
+    Dropped,
+    /// Refused for good: the server's own plain sentence when it has one (else "aren't available").
+    Note(Option<String>),
+}
+
+/// Reads a failed open (pure): the server's queue (`429 streaming_busy`) waits for `Retry-After`; its throttle (any
+/// other `429`), a lost connection or a provider hiccup back off; anything else stops trying with the server's own plain
+/// sentence where there is one.
+pub fn open_failure(e: &AppError) -> OpenFailure {
+    match e {
+        AppError::Network(_) => OpenFailure::Dropped,
+        AppError::Server { status: 429, retry_after_secs, code, .. } => {
+            let wait = Duration::from_secs(retry_after_secs.unwrap_or(15).clamp(1, MAX_QUEUE_WAIT.as_secs()));
+            if code.as_deref() == Some("streaming_busy") { OpenFailure::Queued(wait) } else { OpenFailure::Throttled(wait) }
+        }
+        AppError::Server { code: Some(code), .. } if code == "budget_exceeded" => OpenFailure::Note(Some(super::BUDGET_REACHED.to_string())),
+        AppError::Server { code: Some(code), .. } if code == "session_not_recording" => OpenFailure::Note(Some(super::CAPTIONS_TOO_LONG.to_string())),
+        AppError::Server { code: Some(code), message, .. } if code == "provider_not_configured" => OpenFailure::Note(Some(message.clone())),
+        AppError::Server { status, .. } if *status == 408 || *status >= 500 => OpenFailure::Dropped,
+        // The server session could not be opened for now (`token_error` words a lost connection or a lost session so).
+        AppError::Message(sentence) if sentence == super::CAPTIONS_UNAVAILABLE => OpenFailure::Dropped,
+        AppError::Message(sentence) => OpenFailure::Note(Some(sentence.clone())),
+        _ => OpenFailure::Note(None),
+    }
+}
+
+/// Opens run `hooks.generation` for the running recording: its server session (a v1.1 server gives tokens only for an
+/// open one), a token and one socket per channel, attached to the capture.
+async fn open_run(app: &AppHandle, hooks: RunHooks) -> Result<(), AppError> {
+    let state = app.state::<crate::AppState>();
+    let Some(info) = state.capture.info() else {
+        return Err(AppError::msg(STALE_RUN));
+    };
+    let channels = match state.server_caption_channels().as_str() {
+        "client_only" => vec![Channel::System],
+        _ => vec![Channel::Mic, Channel::System],
+    };
+    let session_id = if state.server_is_v1_1() { Some(crate::actions::ensure_server_session(app, &info).await?) } else { None };
+    let language = state.recording_language(&info.client_ref);
+    let base_offset_ms = state.capture.elapsed_ms();
+    let generation = hooks.generation;
+    let senders = state.live.start_shared(app, &channels, TARGETS, base_offset_ms, session_id, language, hooks, info.client_ref.clone()).await?;
+    // Attached only while this run is still the stream's (its Terminate detaches them).
+    if state.stream.is_current(generation) {
+        for (channel, sink) in senders {
+            state.capture.set_live_sink(channel, Some(sink));
+        }
+    }
+    Ok(())
+}

@@ -37,6 +37,9 @@ pub fn error_sentence(code: &str, retry: bool) -> &'static str {
         "token_refresh_rejected" | "token_expired" | "token_missing" | "token_invalid" => "Live Assist is renewing its access.",
         "wrong_session" => "This Live Assist session belongs to another account.",
         "app_update_required" => "Live Assist needs the latest version of the app.",
+        "captions_budget" => "This month's live captions time is used up, so Live Assist can't hear the call.",
+        "captions_off" => "Live captions are off on this server, so Live Assist can't hear the call.",
+        "captions_unavailable" => "Live Assist can't hear the call right now. Your recording is safe.",
         "relay_unavailable" | "unavailable" => "Live Assist can't connect right now. Try again in a few minutes.",
         _ => "Live Assist couldn't make this suggestion. Try again.",
     }
@@ -83,6 +86,17 @@ fn channel_word(channel: Channel) -> &'static str {
         Channel::Me => "me",
         Channel::Other => "other",
     }
+}
+
+/// The card's error when the words of the call can't reach Live Assist (`captions_budget`, `captions_off`,
+/// `captions_unavailable`): the app's sentence, never the server's or the provider's words.
+pub fn stream_trouble_message(code: &str) -> Value {
+    json!({"type": "error", "code": code, "message": error_sentence(code, false), "retry": false, "suggestion_id": null, "in_reply_to": null, "fatal": false})
+}
+
+/// The words of the call reach Live Assist again: the card drops its [`stream_trouble_message`].
+pub fn hearing_message() -> Value {
+    json!({"type": "hearing"})
 }
 
 /// A caption line on the card.

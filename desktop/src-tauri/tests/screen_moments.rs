@@ -206,21 +206,21 @@ async fn screens_wait_for_their_session() {
 }
 
 #[tokio::test]
-async fn four_hundred_screens_end_the_recordings_screens() {
-    let server = MockServer::start(inbox_session().route("POST", &screens_path(), |_, nth| {
-        if nth == 0 {
-            Action::Reply(Reply::json(201, json!({"data": {}})))
-        } else {
-            Action::Reply(Reply::json(409, json!({"message": "A recording keeps at most 400 screens.", "code": "too_many_screens"})))
-        }
+async fn a_screen_over_the_recording_s_limit_is_dropped_alone_and_the_rest_are_sent() {
+    // MOM-01b: the server's refusal of one screen (`screen_limit_reached`, or an older server's `too_many_screens`,
+    // which also counted 120 an hour) drops that screen only, never the screens after it.
+    let server = MockServer::start(inbox_session().route("POST", &screens_path(), |_, nth| match nth {
+        1 => Action::Reply(Reply::json(409, json!({"message": "This recording already keeps 400 screens.", "code": "screen_limit_reached"}))),
+        2 => Action::Reply(Reply::json(409, json!({"message": "This recording already keeps 120 screens in an hour.", "code": "too_many_screens"}))),
+        _ => Action::Reply(Reply::json(201, json!({"data": {}}))),
     }));
     let (dir, store) = stored(4);
 
     let result = drain(&client(&server), &store, &key(), None, Utc::now()).await;
 
-    assert_eq!((result.sent, result.dropped, result.stopped), (1, 3, None));
-    assert_eq!(result.limited, ["rec"], "the recording is named, so its capture stops and the pill says why");
-    assert_eq!(server.requests_to("POST", &screens_path()).len(), 2, "no screen is sent after 409");
+    assert_eq!((result.sent, result.dropped, result.stopped), (2, 2, None));
+    assert_eq!(server.requests_to("POST", &screens_path()).len(), 4, "every screen was sent once, none twice");
+    assert_eq!(store.count("rec"), 0);
     assert!(!dir.path().join("screens").join("rec").exists());
 }
 
@@ -235,7 +235,6 @@ async fn a_deleted_recording_drops_its_screens() {
 
     assert_eq!(result.dropped, 2);
     assert!(server.requests_to("POST", &screens_path()).is_empty());
-    assert!(result.limited.is_empty(), "a deleted recording is not a limit reached");
     assert!(!dir.path().join("screens").join("rec").exists());
 }
 
