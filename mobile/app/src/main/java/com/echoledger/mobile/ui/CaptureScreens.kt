@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -803,17 +804,19 @@ fun CaptureHealthSection(vm: MainViewModel, settings: AppSettings, helperConnect
     SectionCard {
         Text("Microphone", fontWeight = FontWeight.SemiBold)
         Text("Record from", color = Brand.Muted, fontSize = 12.sp)
-        (listOf<Pair<String?, String>>(null to "Automatic") + choices.map { it.key to it.label }).forEach { (key, label) ->
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(
-                    selected = settings.inputDevice == key,
-                    role = Role.RadioButton,
-                    onClick = { vm.updateSettings { it.copy(inputDevice = key) } }
-                ),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                RadioButton(selected = settings.inputDevice == key, onClick = null)
-                Text(label, modifier = Modifier.padding(start = 8.dp))
+        Column(Modifier.selectableGroup()) {
+            (listOf<Pair<String?, String>>(null to "Automatic") + choices.map { it.key to it.label }).forEach { (key, label) ->
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(
+                        selected = settings.inputDevice == key,
+                        role = Role.RadioButton,
+                        onClick = { vm.updateSettings { it.copy(inputDevice = key) } }
+                    ),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    RadioButton(selected = settings.inputDevice == key, onClick = null)
+                    Text(label, modifier = Modifier.padding(start = 8.dp))
+                }
             }
         }
         if (settings.inputDevice != null && choices.none { it.key == settings.inputDevice }) {
