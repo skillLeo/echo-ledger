@@ -25,8 +25,9 @@ use App\Services\Workspaces\CurrentWorkspace;
 /**
  * The console's three levels of navigation (docs/PLAN_NAV_3_LEVELS.md, the desktop's layout on the web): the rail of
  * places (Library, Projects, Live, Ask, Activity; at its foot Setup & health, Help, Settings and the avatar), each
- * place's panel of views and collections, and the page's own tabs or inner list. Under ui_v2.shell with
- * ui_v2.library (ConsoleV2::frame()); the earlier sidebar stays otherwise.
+ * place's panel of views and collections, and the page's own tabs. Settings has two levels (UX-11): the panel's
+ * groups, then the group's page. Under ui_v2.shell with ui_v2.library (ConsoleV2::frame()); the earlier sidebar stays
+ * otherwise.
  */
 final class NavFrame
 {
@@ -52,8 +53,8 @@ final class NavFrame
     public const SETUP_PAGES = ['devices', '@get-the-apps'];
 
     /**
-     * Settings' groups as the panel lists them (plan section 3), each with the settings pages the web has: a group of
-     * one page opens it, a group of more shows them as an inner list on the page. Recording is the apps' own.
+     * Settings' groups as the panel lists them (plan section 3), each with the settings pages the web has, in the order
+     * the group's page shows them as its sections (two levels, UX-11). Recording is the apps' own.
      */
     public const SETTINGS_GROUPS = [
         'transcription' => ['Transcription & language', ['language', 'transcription-key']],
@@ -181,8 +182,8 @@ final class NavFrame
     }
 
     /**
-     * Settings' groups the person can open: key, label, where it opens, its pages (for the inner list) and whether you
-     * are in it.
+     * Settings' groups the person can open: key, label, where it opens (its first page), its pages and whether you are
+     * in it.
      *
      * @return list<array{key: string, label: string, url: string, active: bool, pages: list<array{label: string, url: string, active: bool}>}>
      */
@@ -230,15 +231,32 @@ final class NavFrame
     }
 
     /**
-     * The settings group the page belongs to, with its pages, when it has more than one (the page's inner list).
+     * The settings group a page of Settings is in, with the group's pages this person has, in the group's order: the
+     * group's page shows each as a section (two levels, UX-11). Null for a page in no group (Devices is Setup &
+     * health's). Live Assist's settings are a page of their own, not a section.
      *
-     * @return array{key: string, label: string, url: string, active: bool, pages: list<array{label: string, url: string, active: bool}>}|null
+     * @return array{key: string, name: string, label: string, pages: list<string>}|null
      */
-    public static function settingsInnerList(): ?array
+    public static function settingsGroupOf(string $page): ?array
     {
-        $group = collect(self::settingsGroups())->firstWhere('active', true);
+        $context = SettingsContext::current();
+        if ($context === null) {
+            return null;
+        }
+        foreach (self::SETTINGS_GROUPS as $key => [$label, $pages]) {
+            if (! in_array($page, $pages, true)) {
+                continue;
+            }
+            $own = array_values(array_filter($pages, function (string $slug) use ($context): bool {
+                $entry = SettingsRegistry::byId()[SettingsRegistry::PAGES[$slug] ?? ''] ?? null;
 
-        return is_array($group) && count($group['pages']) > 1 ? $group : null;
+                return $entry !== null && $context->available($entry);
+            }));
+
+            return ['key' => $key, 'name' => $label, 'label' => __($label), 'pages' => $own];
+        }
+
+        return null;
     }
 
     /**

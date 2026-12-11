@@ -212,8 +212,8 @@ describe('the panels', function () {
         expect(array_values(navPanelLinks(($this->page)('/app/activity'), 'activity')))->toBe(['All', 'Needs you 2', 'Done']);
         $settings = navPanelLinks(($this->page)('/app/settings'), 'settings');
         // (A transcription key is for a plan that brings its own: one page here.)
-        // (Setup & health is the rail's own, not one of these.)
-        expect(array_values($settings))->toBe(['Settings', 'Transcription & language', 'Privacy & data 2', 'Notifications', 'Appearance', 'Account & plan 4', 'Shortcuts', 'About & help']);
+        // (Setup & health is the rail's own, not one of these.) Two levels (UX-11): a group is one page, so no count of pages.
+        expect(array_values($settings))->toBe(['Settings', 'Transcription & language', 'Privacy & data', 'Notifications', 'Appearance', 'Account & plan', 'Shortcuts', 'About & help']);
     });
 
     it('shows Projects\' Pinned and Recent, every level of the tree', function () {
@@ -232,14 +232,15 @@ describe('the panels', function () {
         expect(($this->page)('/app/activity'))->toContain('Transcript ready')->toContain('Transcription failed');
     });
 
-    it('gives Settings\' groups of several pages an inner list on the page, keeps its own list out of sight, and searches from the panel', function () {
+    it('opens a Settings group as one page of its pages\' sections, keeps its own list out of sight, and searches from the panel', function () {
         $profile = ($this->page)('/app/settings/profile');
-        expect($profile)->toContain('data-inner-list')->toMatch('~<nav class="el-settings-nav v2-inner-list" aria-label="Account &amp; plan"~')
-            ->toMatch('~class="v2-inner-item is-on"\s+aria-current="page"\s*>Profile</a>~')->toContain('>Plan &amp; billing</a>')->toContain('>Sign-in &amp; security</a>')
+        // Two levels (UX-11): no inner list; the group's pages are sections of its page.
+        expect($profile)->not->toContain('data-inner-list')->not->toContain('v2-inner-item')
+            ->toContain('<h1 class="el-set-h1">Account &amp; plan</h1>')
+            ->toContain('id="settings-part-profile"')->toContain('id="settings-part-plan"')->toContain('id="settings-part-security"')
             ->toMatch('~<nav class="el-settings-nav" aria-label="Settings" hidden>~')
             ->toMatch('~is-on"\s+aria-current="page"\s+data-settings-group="account"~');
-        // One page: no inner list.
-        expect(($this->page)('/app/settings/notifications'))->not->toContain('data-inner-list');
+        expect(($this->page)('/app/settings/notifications'))->not->toContain('data-inner-list')->toContain('id="settings-part-notifications"');
         // The panel's search opens Settings with its words.
         expect(($this->page)('/app/settings?q=theme'))->toContain('data-mode="search"')->toContain('value="theme"');
     });

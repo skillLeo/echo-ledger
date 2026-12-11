@@ -53,4 +53,4 @@
     </x-el.section>
 @endif
 <p class="el-set-foot">{{ __('The theme is kept in this browser. The others follow your account.') }}</p>
-<div class="el-btn-row"><button type="button" class="el-btn el-btn-text" wire:click="mountAction('resetPage')">{{ __('Reset to defaults') }}</button></div>
+<div class="el-btn-row"><button type="button" class="el-btn el-btn-text" wire:click="mountAction('resetPage'{!! $resetArguments !!})">{{ $resetLabel }}</button></div>
