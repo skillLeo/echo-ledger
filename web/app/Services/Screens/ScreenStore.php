@@ -32,7 +32,7 @@ class ScreenStore
     /** A picture is at most 3 MB. */
     public const MAX_BYTES = 3 * 1024 * 1024;
 
-    /** A recording keeps at most this many screens (`409 screen_limit_reached` since 2.0.0-af, `too_many_screens`
+    /** A recording keeps at most this many screens (`409 screen_limit_reached` since 2.0.0-aj, `too_many_screens`
      * before, which older apps take as "send no more"). No cap per hour since then (MOM-01b): an hour of slides and
      * presses is the recording's to keep. */
     public const MAX_PER_RECORDING = 400;
