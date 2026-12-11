@@ -449,7 +449,11 @@ describe("MainApp sidebar and keys", () => {
     fireEvent.keyDown(document.body, { key: "n" });
     await waitFor(() => expect(callsOf("toggle_mic_note")).toHaveLength(1));
     expect(screen.getByRole("heading", { name: "Record" })).toBeInTheDocument();
-    expect(await screen.findByRole("status")).toHaveTextContent("Recording a voice note. Press N again to stop.");
+    // REC-03: nothing pops up; a screen reader still hears it, from a live region no one sees.
+    await waitFor(() => expect(screen.getByTestId("spoken")).toHaveTextContent("Recording a voice note. Press N again to stop."));
+    expect(screen.getByTestId("spoken")).toHaveClass("sr-only");
+    expect(screen.getByTestId("spoken")).toHaveAttribute("aria-live", "polite");
+    expect(document.querySelector(".toast")).toBeNull();
     fireEvent.keyDown(document.body, { key: "k", ctrlKey: true });
     expect(document.querySelector(".palette")).not.toBeNull();
   });

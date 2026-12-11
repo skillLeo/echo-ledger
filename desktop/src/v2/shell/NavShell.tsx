@@ -409,7 +409,7 @@ export function NavShell({ place, onPlace, onHome, status, panels, feet, activit
   };
   const mac = searchKeys?.startsWith("⌘") ?? false;
   // Record's menu (DES-02), every item an action of actions.json (UX-21): New recording, New voice note, Import audio
-  // files…, the Auto-record tick, and the Record page (Home, now that the logo has left the rail).
+  // files…, the Auto-record tick, and Home (the page; now that the logo has left the rail, REC-04: it records nothing).
   const recordCtx: ActionContext = { platform: mac ? "macos" : "windows", state: { canRecord: !!onRecord, recording: stops, autoRecord: !!callRecording?.on } };
   const recordMenu = menuItems([
     ...(onRecord ? ["file.newRecording"] : []), ...(onVoiceNote ? ["file.newVoiceNote"] : []), ...(onUpload ? ["file.importAudio"] : []),

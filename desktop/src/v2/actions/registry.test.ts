@@ -164,6 +164,28 @@ describe("one code path: a menu sends the id, the registry runs it", () => {
     ]);
   });
 
+  it("every label a system menu is given shows exactly as actions.json says it, its \"&\" too (REC-04)", () => {
+    // The system takes a lone "&" for a mnemonic marker and drops it ("Auto-record Calls  Meetings"); "&&" shows one.
+    const shown = (label: string) => label.replace(/&(&?)/g, "$1");
+    expect(shown("Auto-record Calls & Meetings")).toBe("Auto-record Calls  Meetings");
+    const withAmp = ACTIONS.filter((a) => a.label.includes("&"));
+    expect(withAmp.map((a) => a.id)).toEqual(expect.arrayContaining(["live.autoRecord", "app.accountPlan", "help.setupHealth"]));
+    for (const ctx of [mac, win]) {
+      for (const a of ACTIONS) {
+        for (const on of [false, true]) {
+          const at: ActionContext = { ...ctx, state: a.state?.key ? { [a.state.key]: on } : a.state?.check ? { [a.state.check]: on } : {} };
+          const [line] = nativeItems(menuItems([a.id], at));
+          expect(shown(line.label!), a.id).toBe(actionLabel(a.id, at));
+        }
+      }
+    }
+    // Windows says actions.json's own words; a Mac the same in Title Case.
+    for (const a of withAmp) {
+      expect(shown(nativeItems(menuItems([a.id], win))[0].label!)).toBe(a.label);
+      expect(shown(nativeItems(menuItems([a.id], mac))[0].label!).toLocaleLowerCase()).toBe(a.label.toLocaleLowerCase());
+    }
+  });
+
   it("a key press matches a command's shortcut on its platform", () => {
     const key = (key: string, mods: Partial<KeyboardEventInit> = {}) => new KeyboardEvent("keydown", { key, ...mods });
     expect(matchesShortcut(key("n", { metaKey: true }), "⌘N")).toBe(true);
