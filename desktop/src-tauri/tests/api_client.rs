@@ -222,6 +222,28 @@ async fn stt_token_requests_name_the_channels_and_the_sample_rate() {
 }
 
 #[tokio::test]
+async fn a_refused_live_session_is_reported_by_kind_and_source_only_and_a_refused_report_is_dropped_quietly() {
+    let server = MockServer::start(Router::new().fixed("POST", "/api/v1/stt/refusals", Reply::empty(204)));
+    client(&server).stt_refusal("no_credit", "captions").await.unwrap();
+    let sent = server.requests_to("POST", "/api/v1/stt/refusals");
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].json(), json!({"kind": "no_credit", "source": "captions"}), "the kind and the feature, nothing else");
+
+    // A role that cannot record, a server before the route, a kind or source it does not take, its limit: each is Ok,
+    // asked once (never again), so nothing is logged.
+    for status in [403, 404, 422, 429] {
+        let reply = Reply::json(status, json!({"message": "Not here.", "code": "not_allowed"})).header("Retry-After", "30");
+        let server = MockServer::start(Router::new().fixed("POST", "/api/v1/stt/refusals", reply));
+        let result = client(&server).stt_refusal("bad_key", "assist").await;
+        assert!(result.is_ok(), "{status}: {result:?}");
+        assert_eq!(server.requests().len(), 1, "{status}: asked once");
+    }
+    // Anything else is still an error.
+    let server = MockServer::start(Router::new().fixed("POST", "/api/v1/stt/refusals", Reply::empty(500)));
+    assert!(client(&server).stt_refusal("other", "dictation").await.is_err());
+}
+
+#[tokio::test]
 async fn live_caption_tokens_name_the_open_session_when_there_is_one() {
     let server = MockServer::start(Router::new().fixed(
         "POST",

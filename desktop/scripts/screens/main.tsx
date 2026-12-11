@@ -689,6 +689,11 @@ async function render() {
     captions?.onmessage({ kind: "final", speaker: "Client", channel: 2, text: "Can you send the estimate for phase one by Monday?", startMs: 82_000, endMs: 95_000 });
     captions?.onmessage({ kind: "final", speaker: "Me", channel: 1, text: "Yes, I will send it on Monday with the timeline.", startMs: 97_000, endMs: 108_000 });
     captions?.onmessage({ kind: "partial", speaker: "Client", channel: 2, text: "One change: we want guest checkout as well" });
+    // PILL-05: where the one live stream stands (`&stream=connecting|reconnecting|unavailable`), as the core says it.
+    const stream = params.get("stream");
+    const line = stream === "connecting" ? "Connecting…" : stream === "reconnecting" ? "Captions paused · reconnecting"
+      : stream === "unavailable" ? "Captions aren't available right now. Your recording is safe." : null;
+    if (line) captions?.onmessage({ kind: "status", live: false, recording: true, provider: null, message: line, retry: stream !== "connecting" });
   }, 300);
 }
 void render();
