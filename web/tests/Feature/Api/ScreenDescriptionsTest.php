@@ -113,16 +113,29 @@ function postScreenWithText(object $test, string $sessionId, string $bytes, ?str
     ], ['Accept' => 'application/json']);
 }
 
-it('keeps the text the device read and asks Claude only for what it adds: the description', function () {
-    $fake = fakeScreenDescriber();
-
+it("keeps Claude's reading when it came: the device's text is for search until then, and the fallback", function () {
+    // Claude reads Urdu and what device OCR misses, and is billed for it: its text is the one kept.
+    Queue::fake();
     $screen = postScreenWithText($this, $this->session->id, screenPicture('png'), "  Q3 roadmap\nLaunch in May  ")->assertCreated()->json('data');
-
-    expect($fake->calls)->toHaveCount(1);
     $stored = unscoped(fn () => Screen::query()->findOrFail($screen['id']));
-    expect($stored->ocr_text)->toBe("Q3 roadmap\nLaunch in May")
+    expect($stored->ocr_text)->toBe("Q3 roadmap\nLaunch in May")->and($stored->search_text)->toContain('q3 roadmap');
+
+    $fake = fakeScreenDescriber();
+    expect(app(ScreenDescriptions::class)->describe($stored))->toBeTrue();
+    expect($fake->calls)->toHaveCount(1);
+    $stored->refresh();
+    expect($stored->ocr_text)->toBe("Invoice #2041\nTotal PKR 85,000")
         ->and($stored->description)->toBe("The client's invoice page with the Pay button")
-        ->and($stored->search_text)->toContain('q3 roadmap')->and($stored->search_text)->not->toContain('invoice #2041');
+        ->and($stored->search_text)->toContain('invoice #2041')->and($stored->search_text)->not->toContain('q3 roadmap');
+
+    // Claude read no text (a photo, a blank slide): the device's stays, with Claude's description.
+    $other = postScreenWithText($this, $this->session->id, screenPicture(seed: 7), "Team photo\nKarachi office", 900000)->assertCreated()->json('data');
+    $kept = unscoped(fn () => Screen::query()->findOrFail($other['id']));
+    fakeScreenDescriber(['ocr_text' => '', 'description' => 'A team photo in an office', 'input_tokens' => 1500, 'output_tokens' => 20, 'model' => 'claude-haiku-5-5']);
+    expect(app(ScreenDescriptions::class)->describe($kept))->toBeTrue();
+    $kept->refresh();
+    expect($kept->ocr_text)->toBe("Team photo\nKarachi office")->and($kept->description)->toBe('A team photo in an office')
+        ->and($kept->search_text)->toContain('karachi office')->and($kept->search_text)->toContain('a team photo in an office');
 });
 
 it("makes the device's text searchable at once, with Describe screens off or without Claude", function () {
@@ -148,6 +161,19 @@ it("keeps no device text when it is blank, cuts a long one to the server's own l
 
     postScreenWithText($this, $this->session->id, screenPicture(seed: 6), str_repeat('x', 20001), 3000)
         ->assertUnprocessable()->assertJsonValidationErrors('ocr_text');
+});
+
+it("strips control characters and bidi overrides from the device's text, keeping its lines and Urdu", function () {
+    Queue::fake();
+    // A right-to-left override or isolate would flip how a line reads in search results and the console; NUL, bell
+    // and escape are never text. Line breaks and tabs stay; Urdu is kept as it is.
+    $sent = "Invoice\u{202E}0002#\u{202C} due\x00\x07\x1B[31m\r\nقیمت ۲۵۰۰\tPKR\u{2066}x\u{2069}\u{FEFF}";
+    $screen = postScreenWithText($this, $this->session->id, screenPicture(seed: 8), $sent, 4000)->assertCreated()->json('data');
+    $stored = unscoped(fn () => Screen::query()->findOrFail($screen['id']));
+    expect($stored->ocr_text)->toBe("Invoice0002# due[31m\nقیمت ۲۵۰۰\tPKRx");
+    // Only such characters: nothing is kept.
+    $none = postScreenWithText($this, $this->session->id, screenPicture(seed: 9), "\u{202E}\u{2066}\x00", 5000)->assertCreated()->json('data');
+    expect(unscoped(fn () => Screen::query()->findOrFail($none['id']))->ocr_text)->toBeNull();
 });
 
 it('leaves the text and description empty when Claude fails, and still keeps the screen', function () {

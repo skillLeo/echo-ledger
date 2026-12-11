@@ -69,8 +69,9 @@ final class ScreenDescriptions
 
             return false;
         }
-        // The device's own reading (MOM-01c) is kept; the server's is the fallback when none came.
-        $text = $screen->ocr_text ?? ($answer['ocr_text'] !== '' ? $answer['ocr_text'] : null);
+        // Claude's reading is kept when it came (it reads Urdu, and it is billed); the device's text (MOM-01c), made
+        // searchable at upload, stays when Claude read none.
+        $text = $answer['ocr_text'] !== '' ? $answer['ocr_text'] : $screen->ocr_text;
         $description = $answer['description'] !== '' ? $answer['description'] : null;
         $screen->forceFill([
             'ocr_text' => $text,

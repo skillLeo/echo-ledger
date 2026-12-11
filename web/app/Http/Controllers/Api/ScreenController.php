@@ -49,10 +49,20 @@ final class ScreenController extends Controller
     /** The most text a device may send with a screen (a full slide many times over). */
     public const MAX_DEVICE_TEXT = 20000;
 
-    /** The device's text as kept: trimmed, at most what the server's own reading keeps; none when empty. */
+    /**
+     * Control characters (all but line breaks and tabs) and bidi embeddings, overrides and isolates, which could make
+     * a line read otherwise in search results and the console, and the byte-order mark.
+     */
+    private const UNSAFE_TEXT = '/[\x{0000}-\x{0008}\x{000B}\x{000C}\x{000E}-\x{001F}\x{007F}-\x{009F}\x{202A}-\x{202E}\x{2066}-\x{2069}\x{FEFF}]/u';
+
+    /**
+     * The device's text as kept: without unsafe characters, trimmed, at most what the server's own reading keeps; none
+     * when empty.
+     */
     private static function deviceText(?string $text): ?string
     {
-        $text = trim((string) $text);
+        $lines = preg_replace("/\r\n?/", "\n", (string) $text) ?? '';
+        $text = trim(preg_replace(self::UNSAFE_TEXT, '', $lines) ?? '');
 
         return $text === '' ? null : mb_substr($text, 0, ClaudeScreenDescriber::MAX_TEXT);
     }
