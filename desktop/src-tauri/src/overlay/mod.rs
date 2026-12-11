@@ -710,8 +710,8 @@ pub fn spawn_clickthrough_poll<R: Runtime>(app: AppHandle<R>) {
         let mut last_screen_check = std::time::Instant::now();
         // On a Mac the cursor comes scaled by the primary display, a window by its own (`cursor_in_regions_scaled`).
         let mut cursor_scale = 1.0;
-        // Whether the pointer was over the pill, and the button held, at the last round.
-        let (mut pill_inside, mut pill_held) = (false, false);
+        // Whether the pointer was over the pill, the button held and Esc held, at the last round.
+        let (mut pill_inside, mut pill_held, mut pill_escape) = (false, false, false);
         loop {
             let regions_changed = app.state::<HitRegions>();
             tokio::select! {
@@ -782,6 +782,13 @@ pub fn spawn_clickthrough_poll<R: Runtime>(app: AppHandle<R>) {
                     if outside {
                         let _ = app.emit_to(PILL, "pill:outside", ());
                     }
+                    // Esc closes an open pill: its window never takes the keyboard, so the key is read from the system
+                    // (and still reaches the app in front, as a press outside does).
+                    let escape = shown && pointer::escape_held();
+                    if escape_news(pill_escape, escape, PILL_OPEN.load(std::sync::atomic::Ordering::SeqCst)) {
+                        let _ = app.emit_to(PILL, "pill:escape", ());
+                    }
+                    pill_escape = escape;
                 }
             }
         }
@@ -792,6 +799,11 @@ pub fn spawn_clickthrough_poll<R: Runtime>(app: AppHandle<R>) {
 /// began outside the pill while it showed (said once per press).
 pub fn pointer_news(was_inside: bool, inside: bool, was_held: bool, held: bool, shown: bool) -> (Option<bool>, bool) {
     ((was_inside != inside).then_some(inside), shown && held && !was_held && !inside)
+}
+
+/// Whether the pill hears Esc this round (pure): pressed now, while it is open; once per press.
+pub fn escape_news(was_held: bool, held: bool, open: bool) -> bool {
+    open && held && !was_held
 }
 
 /// Shows the caption overlay or the dictation box (built first when needed), or hides its content; a hidden one is
@@ -1005,6 +1017,14 @@ mod tests {
     }
 
     #[test]
+    fn the_open_pill_hears_esc_once_per_press_and_never_while_closed() {
+        assert!(escape_news(false, true, true), "pressed while it is open");
+        assert!(!escape_news(true, true, true), "held: said once");
+        assert!(!escape_news(false, true, false), "closed: the key is the app's alone");
+        assert!(!escape_news(true, false, true) && !escape_news(false, false, true));
+    }
+
+    #[test]
     fn the_click_through_poll_slows_down_when_every_overlay_is_idle() {
         assert_eq!(poll_period(false, true), IDLE_POLL);
         assert_eq!(poll_period(true, true), ACTIVE_POLL);
@@ -1026,6 +1046,9 @@ mod tests {
         assert!(!pill.contains("set_size(") && !pill.contains("put("), "never a size and then a position: {pill}");
         let poll = &code[code.find("pub fn spawn_clickthrough_poll<").unwrap()..];
         assert!(poll.contains("pointer_news(") && poll.contains("\"pill:pointer\"") && poll.contains("\"pill:outside\""));
+        // Esc while it is open, read from the system (its window never takes the keyboard, so the key stays the app's).
+        assert!(poll.contains("escape_news(pill_escape, escape, PILL_OPEN.load(SeqCst))") && poll.contains("\"pill:escape\""));
+        assert!(poll.contains("pointer::escape_held()"));
         let commands = include_str!("../commands.rs");
         assert!(commands.contains("pub async fn pill_anchor("));
         assert!(include_str!("../lib.rs").contains("commands::pill_anchor,"));

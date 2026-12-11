@@ -138,6 +138,10 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
       listen("pill:outside", () => {
         if (live) setEx((state) => expansion(state, { type: "outside" }));
       }),
+      // Esc, read by the core while the pill is open (its window never has the keyboard).
+      listen("pill:escape", () => {
+        if (live) setEx((state) => expansion(state, { type: "escape" }));
+      }),
     ];
     return () => {
       live = false;
@@ -202,6 +206,7 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
   const stackClass = `el-pill-stack${anchor?.up ? " el-pill-stack--up" : ""}${anchor && anchor.side !== "centre" ? ` el-pill-stack--${anchor.side}` : ""}`;
   /** What a click on the pill does now: closes controls a click opened (or its menu), else opens or keeps them. */
   const hides = open && (ex.clicked || more);
+  const clickSays = hides ? "Hide the controls" : open ? "Keep the controls open" : "Show the controls";
   const press = () => {
     if (open || !onPrepareRef.current) {
       dispatch({ type: "click" });
@@ -293,7 +298,7 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
           {captured ? `Screen kept. ${captured.count} ${captured.count === 1 ? "screen" : "screens"} in this recording.` : model.notice ?? ""}
         </span>
         <button type="button" className="el-pill__summary" data-drag aria-expanded={open} aria-controls="el-pill-controls"
-          aria-label={`${status}, ${model.name}. ${hides ? "Hide" : "Show"} the controls`} onClick={press}>
+          aria-label={`${status}, ${model.name}. ${clickSays}`} onClick={press}>
           {model.notice && !model.error && !model.saving ? (
             // Said alone, for a moment: the time and the dot come back with the recording's name.
             <span className="el-pill__name el-pill__notice" dir="auto" data-testid="pill-notice"><Icons.CheckIcon aria-hidden="true" />{model.notice}</span>

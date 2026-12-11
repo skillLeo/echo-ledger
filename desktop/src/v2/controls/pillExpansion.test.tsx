@@ -84,6 +84,31 @@ describe("the pill opens and closes calmly", () => {
     expect(controls()).toBeNull();
   });
 
+  it("Esc reaches it from the core while it is open (its window never has the keyboard): the menu and the controls close", async () => {
+    render(<RecordingPill model={MODEL} actions={actions()} />);
+    fireEvent.click(screen.getByRole("button", { name: /Show the controls$/ }));
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    await later(0);
+    expect(screen.getByRole("menu")).toBeInTheDocument();
+    await emitEvent("pill:escape", null);
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(controls()).toBeNull();
+  });
+
+  it("its face says what a click does: show the controls, keep them open when a hover opened them, or hide them", async () => {
+    render(<RecordingPill model={MODEL} actions={actions()} />);
+    const pill = screen.getByTestId("recording-pill-v2");
+    expect(screen.getByRole("button", { name: /Show the controls$/ })).toHaveAttribute("aria-expanded", "false");
+    fireEvent.pointerEnter(pill);
+    await later(300);
+    const kept = screen.getByRole("button", { name: /Keep the controls open$/ });
+    expect(kept, "opened by a hover").toHaveAttribute("aria-expanded", "true");
+    fireEvent.click(kept);
+    expect(controls(), "a click keeps them").not.toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Hide the controls$/ }));
+    expect(controls()).toBeNull();
+  });
+
   it("stays open while the keyboard is inside it", async () => {
     render(<RecordingPill model={MODEL} actions={actions()} />);
     const pill = screen.getByTestId("recording-pill-v2");

@@ -193,6 +193,16 @@ describe("recording pill", () => {
     expect(callsOf("stop_recording")).toHaveLength(0);
   });
 
+  it("Esc from the core closes the menu without choosing (the pill's window never has the keyboard)", async () => {
+    await renderPill();
+    fireEvent.click(screen.getByTestId("pill-choice"));
+    await flushAsync();
+    expect(screen.getByRole("menu")).toBeInTheDocument();
+    await emitEvent("pill:escape", null);
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    expect(callsOf("call_choice")).toEqual([]);
+  });
+
   it("Escape closes the menu without choosing; a voice note's menu has only Stop and delete", async () => {
     await renderPill();
     fireEvent.click(screen.getByTestId("pill-choice"));

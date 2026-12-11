@@ -1936,6 +1936,8 @@ export interface EventPayloads {
   "pill:notice": string;
   /** Where the pill is drawn in its window and which way it opens (the core decides it where it places the window). */
   "pill:anchor": PillAnchor;
+  /** Esc was pressed while the pill was open (read by the core: the pill's window never has the keyboard). */
+  "pill:escape": null;
   /** The recording's writer stopped by itself: the pill says "Recording stopped · saved 0:12" before it closes. */
   "pill:stopped": { elapsedMs: number };
   "pending:changed": PendingItem[];

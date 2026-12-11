@@ -220,6 +220,8 @@ export default function PillApp() {
       }),
       listenTo("pill:notice", (text) => setNotice(text)),
       listenTo("pill:stopped", (payload) => setStopped(payload.elapsedMs)),
+      // Esc, read by the core while the pill is open (its window never has the keyboard): the menu closes.
+      listenTo("pill:escape", () => setMenu(false)),
     ];
     announceReady(subscriptions, () => alive);
     return () => {

@@ -1,5 +1,5 @@
 //! The pointer as the system sees it, for the floating windows that never take focus (their pages do not see every
-//! press): whether the primary button is held now.
+//! press): whether the primary button is held now; and whether Esc is (the key stays the app's in front).
 
 /// The primary mouse button is held now, as the system says (from any thread).
 pub fn button_held() -> bool {
@@ -28,5 +28,31 @@ pub fn button_held() -> bool {
     #[cfg(not(any(windows, target_os = "macos")))]
     {
         true
+    }
+}
+
+/// Esc is held now, as the system says (from any thread). Only read: the key still goes to the app in front.
+pub fn escape_held() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        #[link(name = "CoreGraphics", kind = "framework")]
+        unsafe extern "C" {
+            fn CGEventSourceKeyState(state: i32, key: u16) -> bool;
+        }
+        /// `kCGEventSourceStateCombinedSessionState` and `kVK_Escape`.
+        const COMBINED_SESSION: i32 = 0;
+        const ESCAPE: u16 = 0x35;
+        // SAFETY: a plain query of the window server's key state, safe from any thread.
+        unsafe { CGEventSourceKeyState(COMBINED_SESSION, ESCAPE) }
+    }
+    #[cfg(windows)]
+    {
+        use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_ESCAPE};
+        // SAFETY: a plain query of the input state.
+        (unsafe { GetAsyncKeyState(i32::from(VK_ESCAPE.0)) } as u16) & 0x8000 != 0
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        false
     }
 }
