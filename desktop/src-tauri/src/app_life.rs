@@ -166,10 +166,10 @@ pub enum TerminateReply {
     Later,
 }
 
-/// What a quit from outside does on a Mac (pure): nothing records, it quits now; a quit already keeps the recording, or
-/// the system quits (logging out, restarting, shutting down: the Apple event's quit reason), the recording is kept
-/// first without a question, so a logout never waits for the person; any other (the Dock's Quit, ⌘Tab then Q, a
-/// script) asks first, as ⌘Q does.
+/// What a quit from outside does on a Mac (pure): nothing records, it quits now; a quit already keeps the recording (or
+/// a voice note a call took over is still being kept), or the system quits (logging out, restarting, shutting down: the
+/// Apple event's quit reason), the recording is kept first without a question, so a logout never waits for the person;
+/// any other (the Dock's Quit, ⌘Tab then Q, a script) asks first, as ⌘Q does.
 #[cfg(any(target_os = "macos", test))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TerminatePlan {
@@ -294,7 +294,9 @@ pub mod mac {
     extern "C-unwind" fn should_terminate(_delegate: &AnyObject, _cmd: Sel, _sender: *mut AnyObject) -> usize {
         let Some(app) = APP.get() else { return NSApplicationTerminateReply::TerminateNow.0 };
         let recording = app.try_state::<crate::AppState>().is_some_and(|s| s.capture.is_recording());
-        match terminate_plan(recording, super::quit_save().saving(), system_quit()) {
+        // A voice note a call took over, still being kept once the call stopped: waited for like a keeping that runs.
+        let keeping = app.try_state::<crate::AppState>().is_some_and(|s| crate::actions::note_being_kept(&s).is_some());
+        match terminate_plan(recording, super::quit_save().saving() || keeping, system_quit()) {
             TerminatePlan::Now => return NSApplicationTerminateReply::TerminateNow.0,
             TerminatePlan::Keep => {}
             // The Dock's Quit: asked first, here (AppKit waits for this answer); Cancel and nothing quits.
@@ -419,6 +421,12 @@ mod tests {
         for step in ["DispatchQueue::main().after(when, reply_once)", "let keeping = tauri::async_runtime::spawn(", "tokio::time::timeout(SAVE_LIMIT, keeping).await", "reply_once();"] {
             assert!(answer.contains(step), "{step}");
         }
+        // A voice note a call took over, still being kept with nothing recording: the Dock's Quit, logging out and
+        // shutting down wait for it too, under the same limit and without a question (as a keeping that runs).
+        assert!(answer.contains("crate::actions::note_being_kept(&s).is_some()"), "{answer}");
+        assert!(answer.contains("terminate_plan(recording, super::quit_save().saving() || keeping, system_quit())"), "{answer}");
+        assert_eq!(terminate_plan(false, true, false), TerminatePlan::Keep, "no question for a keeping");
+        assert_eq!(terminate_plan(false, true, true), TerminatePlan::Keep);
         assert!(mac.contains("if REPLIED.swap(true, Ordering::SeqCst) {\n            return;"), "answered once");
         // Installed after the app is built and before it runs, in every run (the smoke test checks it).
         let lib = code("lib.rs");
