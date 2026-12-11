@@ -1936,10 +1936,12 @@
     /**
      * The frame's keys (section 6), on every page. e: {key, code, ctrlKey, metaKey, altKey, shiftKey, defaultPrevented,
      * target}; s: {mac, modal, rail (how many places the rail has, at most 6), items (how many of the panel's first
-     * nine answer a number)}. ⌘1…⌘6 (Ctrl off a Mac) open the rail's places, Alt+1…9 the panel's first nine (saved views
-     * keep these, so the two never clash), ⌘\ hides or shows the panel. Not over a dialog. No number while a field or
-     * an editor has the focus (⌘1 would leave the page and lose what was typed; Alt types letters there on a Mac); ⌘\
-     * works from a field too. Returns {do: 'rail' | 'item' | 'panel', at?} or null.
+     * nine answer a number), place (the place you are in)}. ⌘1…⌘6 (Ctrl off a Mac) open the rail's places, Alt+1…9 the
+     * panel's first nine (saved views keep these, so the two never clash), ⌘\ hides or shows the panel, ⌘, opens
+     * Settings as the apps' Settings… does. Not over a dialog. No number and no ⌘, while a field or an editor has the
+     * focus (they leave the page and lose what was typed; Alt types letters there on a Mac); ⌘\ works from a field too.
+     * In Settings already ⌘, is taken and does nothing, so the open group and what was typed stay. Returns
+     * {do: 'rail' | 'item' | 'panel' | 'settings' | 'none', at?} or null.
      */
     function frameKey(e, s) {
         if (e.defaultPrevented || s.modal || e.shiftKey) return null;
@@ -1947,6 +1949,10 @@
         const digit = /^Digit([1-9])$/.exec(e.code || '') || /^Numpad([1-9])$/.exec(e.code || '');
         if (mod && ! e.altKey) {
             if (e.code === 'Backslash' || e.key === '\\') return { do: 'panel' };
+            if (e.code === 'Comma' || e.key === ',') {
+                if (isField(e.target)) return null;
+                return s.place === 'settings' ? { do: 'none' } : { do: 'settings' };
+            }
             if (digit && ! isField(e.target)) {
                 const at = Number(digit[1]) - 1;
                 return at < Math.min(6, s.rail) ? { do: 'rail', at } : null;
@@ -2282,17 +2288,9 @@
                 .sort((a, b) => Number(a.dataset.shortcut) - Number(b.dataset.shortcut));
             const where = (t) => ! (t instanceof Element) ? t
                 : (t.closest('[contenteditable]:not([contenteditable="false"])') !== null ? { editable: true } : (t.closest('input, textarea, select') !== null ? { field: true } : t));
-            // ⌘, (Ctrl+, off a Mac) opens Settings, as the apps' Settings… does; not from a field (it leaves the page) or
-            // over a dialog. A browser that keeps the key for its own settings never passes it to the page.
-            if ((e.code === 'Comma' || e.key === ',') && (mac ? e.metaKey && ! e.ctrlKey : e.ctrlKey && ! e.metaKey) && ! e.altKey && ! e.shiftKey
-                && ! e.defaultPrevented && ! dialogOpen() && ! core.isField(where(e.target))) {
-                e.preventDefault();
-                window.location.href = 'https:\/\/echoledger.test\/app\/settings';
-                return;
-            }
             const act = core.frameKey({ key: e.key, code: e.code, ctrlKey: e.ctrlKey, metaKey: e.metaKey, altKey: e.altKey, shiftKey: e.shiftKey,
                 defaultPrevented: e.defaultPrevented, target: where(e.target) }, {
-                mac, modal: dialogOpen(), rail: rail.length, items: Math.min(9, items.length),
+                mac, modal: dialogOpen(), rail: rail.length, items: Math.min(9, items.length), place: frame.closest('[data-place]')?.dataset.place ?? null,
             });
             if (! act) return;
             e.preventDefault();
@@ -2304,6 +2302,9 @@
                 rail[act.at].dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 }));
             } else if (act.do === 'item' && items[act.at]) {
                 window.location.href = items[act.at].href;
+            } else if (act.do === 'settings') {
+                // ⌘, as the apps' Settings… (a browser that keeps the key for its own settings never passes it here).
+                window.location.href = 'https:\/\/echoledger.test\/app\/settings';
             }
         });
     })();

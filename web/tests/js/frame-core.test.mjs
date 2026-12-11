@@ -170,6 +170,29 @@ test('⌘\\ hides or shows the panel, also from a field; nothing over a dialog, 
     assert.equal(core.frameKey(key('\\', { code: 'Backslash' }), frame()), null);
 });
 
+test('⌘, opens Settings (Ctrl+, off a Mac), as the apps\' Settings… does; in Settings already it does nothing', () => {
+    assert.deepEqual(core.frameKey(key(',', { metaKey: true, code: 'Comma' }), frame()), { do: 'settings' });
+    assert.deepEqual(core.frameKey(key(',', { ctrlKey: true, code: 'Comma' }), frame({ mac: false })), { do: 'settings' });
+    // Not from a field or an editor: it leaves the page, and what was typed would be lost.
+    for (const field of [{ tagName: 'INPUT' }, { tagName: 'TEXTAREA' }, { tagName: 'SELECT' }, { field: true }, { editable: true }, { tagName: 'DIV', isContentEditable: true }]) {
+        assert.equal(core.frameKey(key(',', { metaKey: true, code: 'Comma', target: field }), frame()), null, JSON.stringify(field));
+        assert.equal(core.frameKey(key(',', { ctrlKey: true, code: 'Comma', target: field }), frame({ mac: false })), null, JSON.stringify(field));
+    }
+    // Not over a dialog, not with Shift or Alt held, not once taken.
+    assert.equal(core.frameKey(key(',', { metaKey: true, code: 'Comma' }), frame({ modal: true })), null);
+    assert.equal(core.frameKey(key('<', { metaKey: true, shiftKey: true, code: 'Comma' }), frame()), null);
+    assert.equal(core.frameKey(key('≤', { metaKey: true, altKey: true, code: 'Comma' }), frame()), null);
+    assert.equal(core.frameKey(key(',', { metaKey: true, code: 'Comma', defaultPrevented: true }), frame()), null);
+    // The other platform's modifier is the browser's: Ctrl+, on a Mac, ⌘ (the Windows key) off one.
+    assert.equal(core.frameKey(key(',', { ctrlKey: true, code: 'Comma' }), frame()), null);
+    assert.equal(core.frameKey(key(',', { metaKey: true, code: 'Comma' }), frame({ mac: false })), null);
+    // In Settings already: taken, and nothing happens, so the open group and what was typed stay.
+    assert.deepEqual(core.frameKey(key(',', { metaKey: true, code: 'Comma' }), frame({ place: 'settings' })), { do: 'none' });
+    assert.deepEqual(core.frameKey(key(',', { metaKey: true, code: 'Comma' }), frame({ place: 'library' })), { do: 'settings' });
+    // A plain comma is the page's.
+    assert.equal(core.frameKey(key(',', { code: 'Comma' }), frame()), null);
+});
+
 test('UX-03: a panel\'s width stays in its range, and a drag let go below 160 px closes it', () => {
     // The place's panel: 200 to 360 px.
     assert.equal(core.clampWidth(150, 200, 360), 200);

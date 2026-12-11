@@ -465,9 +465,9 @@ describe('after the desktop\'s review', function () {
             ->toContain('Ctrl \\  [')->toContain('Hide or show the panel')->toContain('Ctrl [  Ctrl ]')->toContain('Back and forward')
             ->toContain('<kbd class="el-kbd">Ctrl ,</kbd></dt><dd>Settings</dd>')
             ->not->toContain('Fold the sidebar to icons, and back');
-        // Ctrl+, (⌘, on a Mac) opens Settings, as the apps' Settings… does: not from a field or over a dialog.
-        expect($library)->toContain("if ((e.code === 'Comma' || e.key === ',') && (mac ? e.metaKey && ! e.ctrlKey : e.ctrlKey && ! e.metaKey)")
-            ->toContain('&& ! e.defaultPrevented && ! dialogOpen() && ! core.isField(where(e.target))) {')
+        // Ctrl+, (⌘, on a Mac) is one of the frame's keys (frameKey's {do: 'settings'}, tests/js): Settings, unless already there.
+        expect($library)->toContain("place: frame.closest('[data-place]')?.dataset.place ?? null,")
+            ->toContain("} else if (act.do === 'settings') {")
             ->toContain("window.location.href = '".str_replace('/', '\\/', url('/app/settings'))."';");
         $shortcuts = ($this->page)('/app/settings/shortcuts');
         expect($shortcuts)->toContain('Hide or show the panel')->toContain('<kbd class="el-kbd">Ctrl ,</kbd>')->not->toContain('Fold the sidebar to icons, and back');
@@ -476,7 +476,7 @@ describe('after the desktop\'s review', function () {
         // Without the three levels Help keeps the sidebar's [ line.
         app(InterfaceFlags::class)->set('ui_v2.library', false, 0, [], [], 'off');
         expect(($this->page)('/app/sessions'))->toContain('Fold the sidebar to icons, and back')->not->toContain('Library, Projects, Live, Ask, Activity, Settings')
-            ->not->toContain("e.code === 'Comma'");
+            ->not->toContain("act.do === 'settings'");
     });
 
     it('keeps Ask\'s panel to + New question while the web has no question history (the project is the page\'s own picker)', function () {

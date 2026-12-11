@@ -54,8 +54,6 @@ trait ManagesAppPages
             // Since 2.0.0-g: the design switch both ways (classic: Try the new design; v2: Switch back to classic).
             'design' => app(InterfaceFlags::class)->design($this->account()),
             'more' => LanguageChoice::MORE,
-            // Since v2.0: the console's language, under the new frame only.
-            'appLanguages' => ConsoleV2::shell() ? ConsoleV2::LANGUAGES : null,
         ];
     }
 

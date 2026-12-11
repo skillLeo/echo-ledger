@@ -184,6 +184,10 @@ it('edits the profile in place on Account & plan: the name, the photo and the la
     $html = twoLevelsHtml($this, '/app/settings/profile');
     expect($html)->toContain('data-setting="profile.name"')->toContain('data-setting="profile.email"')
         ->toContain('data-setting="profile.photo"')->toContain('data-setting="profile.language"')->toContain('data-photo-badge');
+    // The language is in one place, Profile: Appearance has no row of its own for it.
+    expect(substr_count($html, "setPreference('app_language'"))->toBe(1)
+        ->and(twoLevelsHtml($this, '/app/settings/appearance'))->not->toContain("setPreference('app_language'")
+        ->not->toContain('appearance.app_language')->not->toContain('data-setting="profile.language"');
     Livewire::test(EditProfile::class, ['subpage' => 'profile'])
         ->fillForm(['name' => 'Bilal A. Qureshi'])->call('save')->assertHasNoFormErrors();
     expect($this->owner->fresh()->name)->toBe('Bilal A. Qureshi');
