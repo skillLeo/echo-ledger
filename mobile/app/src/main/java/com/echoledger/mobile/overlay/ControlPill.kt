@@ -63,7 +63,10 @@ import kotlinx.coroutines.flow.StateFlow
 data class CaptionLine(val speaker: String, val text: String)
 
 /** The live captions of the recording in progress: final lines and the line still being heard. */
-data class CaptionFeed(val lines: List<CaptionLine> = emptyList(), val partial: CaptionLine? = null, val notice: String? = null)
+data class CaptionFeed(val lines: List<CaptionLine> = emptyList(), val partial: CaptionLine? = null, val notice: String? = null) {
+    /** The notice is a calm wait ("Connecting…"), drawn muted, not as a warning. */
+    val calm: Boolean get() = notice == com.echoledger.mobile.net.CaptionTokens.CONNECTING
+}
 
 private val GLASS = Color(0xFF1E1F23)
 
@@ -356,7 +359,9 @@ class CaptionPanel(
                 }
                 Box {
                     LazyColumn(state = list, modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 10.dp)) {
-                        f.notice?.let { notice -> item { Text(notice, color = DarkColors.warning, fontSize = 13.sp) } }
+                        f.notice?.let { notice ->
+                            item { Text(notice, color = if (f.calm) DarkColors.textMuted else DarkColors.warning, fontSize = 13.sp) }
+                        }
                         if (f.lines.isEmpty() && f.partial == null && f.notice == null) {
                             item { Text("Captions appear here as people speak.", color = DarkColors.textMuted, fontSize = 13.sp) }
                         }

@@ -1207,14 +1207,19 @@ class RecordingService : LifecycleService() {
         val api = graph.api() ?: return
         val channels = if (session.channels == 2) listOf("me", "client") else listOf("me")
         val open = OpenSessionRequest(session.id, session.sourceApp, clientId, session.startedAt.toString(), session.language)
-        val outcome = CaptionTokens(api).fetch(settings.serverIsV1_1, open, channels, session.serverSessionId) {
+        // The server queuing new live sessions (429 streaming_busy): "Connecting…" until it lets this one start.
+        val busy = { main.post { captionFeed.value = captionFeed.value.copy(notice = CaptionTokens.CONNECTING) } }
+        val outcome = CaptionTokens(api).fetch(settings.serverIsV1_1, open, channels, session.serverSessionId, onBusy = { busy() }) {
             graph.settings.update { it.copy(clientId = null) }
         }
         session.serverSessionId = outcome.sessionId
         if (!session.active) return
         if (capture === session) AssistHub.recordingSession(outcome.sessionId, bothSides = session.channels == 2)
         val token = when (outcome) {
-            is CaptionTokens.Outcome.Token -> outcome.token
+            is CaptionTokens.Outcome.Token -> {
+                main.post { if (captionFeed.value.calm) captionFeed.value = captionFeed.value.copy(notice = null) }
+                outcome.token
+            }
 
             is CaptionTokens.Outcome.Refused -> {
                 // Captions never stop the recording; the caption panel says why they are missing.

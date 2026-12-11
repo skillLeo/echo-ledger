@@ -203,4 +203,65 @@ class UsageAndCaptionsTest : AppTest() {
 
         assertEquals(CaptionTokens.Outcome.Refused(CaptionTokens.UNAVAILABLE, null), fetch(v11 = false))
     }
+
+    // ---- the server's queue of new live sessions (429 streaming_busy) ---------------------------------------------
+
+    private val busyAnswer = """{"message":"Live captions are starting. Please wait a moment.","code":"streaming_busy"}"""
+
+    private fun fetchQueued(waited: MutableList<Long>, busy: MutableList<Unit>) = runBlocking {
+        CaptionTokens(app.graph.api()!!, wait = { waited += it })
+            .fetch(true, open, listOf("me", "client"), existingSession = null, onBusy = { busy += Unit }, onClientGone = {})
+    }
+
+    @Test
+    fun `a queued start says Connecting, waits the Retry-After the server gave, then gets its token`() {
+        server.on("POST", "/api/sessions", FakeServer.json(201, openAnswer))
+        var asked = 0
+        server.on("POST", "/api/stt/token") { _ ->
+            asked++
+            if (asked == 1) {
+                FakeServer.json(429, busyAnswer).newBuilder().setHeader("Retry-After", "7").build()
+            } else {
+                FakeServer.json(200, ServerFixtures.assemblyAiGrants())
+            }
+        }
+        val waited = mutableListOf<Long>()
+        val busy = mutableListOf<Unit>()
+
+        val outcome = fetchQueued(waited, busy)
+
+        assertTrue(outcome is CaptionTokens.Outcome.Token)
+        assertEquals(ServerFixtures.SESSION_ID, outcome.sessionId)
+        assertEquals(listOf(7_000L), waited)
+        assertEquals(1, busy.size)
+        assertEquals("one session, opened once", 1, server.requestsTo("POST", "/api/sessions").size)
+        assertEquals(2, server.requestsTo("POST", "/api/stt/token").size)
+    }
+
+    @Test
+    fun `a queue that never frees ends in the calm unavailable line, the recording untouched`() {
+        server.on("POST", "/api/sessions", FakeServer.json(201, openAnswer))
+        server.on("POST", "/api/stt/token", FakeServer.json(429, busyAnswer))
+        val waited = mutableListOf<Long>()
+        val busy = mutableListOf<Unit>()
+
+        val outcome = fetchQueued(waited, busy)
+
+        assertEquals(CaptionTokens.Outcome.Refused(CaptionTokens.UNAVAILABLE, ServerFixtures.SESSION_ID), outcome)
+        assertEquals("2 s each without a Retry-After", List(CaptionTokens.BUSY_TRIES) { 2_000L }, waited)
+        assertEquals(CaptionTokens.BUSY_TRIES, busy.size)
+        assertEquals(CaptionTokens.BUSY_TRIES + 1, server.requestsTo("POST", "/api/stt/token").size)
+    }
+
+    @Test
+    fun `the wait stays between a second and a minute, and Connecting is calm, never a warning`() {
+        assertEquals(2_000L, CaptionTokens.busyWaitMs(null))
+        assertEquals(1_000L, CaptionTokens.busyWaitMs(0))
+        assertEquals(42_000L, CaptionTokens.busyWaitMs(42))
+        assertEquals(60_000L, CaptionTokens.busyWaitMs(600))
+        assertEquals("Connecting…", CaptionTokens.CONNECTING)
+        assertTrue(com.echoledger.mobile.overlay.CaptionFeed(notice = CaptionTokens.CONNECTING).calm)
+        assertTrue(!com.echoledger.mobile.overlay.CaptionFeed(notice = CaptionTokens.UNAVAILABLE).calm)
+        assertTrue(!com.echoledger.mobile.overlay.CaptionFeed().calm)
+    }
 }

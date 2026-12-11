@@ -267,7 +267,7 @@ private fun LiveTranscript(feed: com.echoledger.mobile.overlay.CaptionFeed, capt
     if (lines.isEmpty()) {
         Text(
             feed.notice ?: if (captionsOn) "Captions appear here as people speak." else "Tap Captions to see what is said, live.",
-            color = if (feed.notice != null) Brand.Warning else Brand.Muted,
+            color = if (feed.notice != null && !feed.calm) Brand.Warning else Brand.Muted,
             fontSize = 13.sp
         )
         return
