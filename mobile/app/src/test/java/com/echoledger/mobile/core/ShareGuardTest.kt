@@ -13,11 +13,12 @@ import org.junit.Before
 import org.junit.Test
 
 /**
- * Settings › Privacy & data › Hide EchoLedger's live words (the owner's decision, 2.0.5) and the state of the floating
- * windows (pure; see PrivateWindowsTest for the windows themselves).
+ * Settings › Privacy & data › Hide EchoLedger's live words (the owner's decisions, 2.0.5 and 2.1's MOM-02) and the state
+ * of the floating windows (pure; see PrivateWindowsTest for the windows themselves). The state tests run with Android 15's
+ * rules unless they say otherwise.
  */
 class ShareGuardTest {
-    @Before fun reset() = ShareGuard.resetForTest()
+    @Before fun reset() = ShareGuard.resetForTest(platform = 35)
 
     @After fun clean() = ShareGuard.resetForTest()
 
@@ -34,11 +35,71 @@ class ShareGuardTest {
 
     @Test
     fun `only the live-words windows are ever secure, and only while the switch is on`() {
-        assertTrue(ShareGuard.secureWindow(liveWords = true, hideLive = true))
-        assertFalse(ShareGuard.secureWindow(liveWords = true, hideLive = false))
-        // The pill and the after-call card always show.
-        assertFalse(ShareGuard.secureWindow(liveWords = false, hideLive = true))
-        assertFalse(ShareGuard.secureWindow(liveWords = false, hideLive = false))
+        listOf(true, false).forEach { detects ->
+            assertTrue(ShareGuard.secureWindow(liveWords = true, hideLive = true, shared = true, detects = detects))
+            assertFalse(ShareGuard.secureWindow(liveWords = true, hideLive = false, shared = true, detects = detects))
+            assertFalse(ShareGuard.secureWindow(liveWords = true, hideLive = false, shared = false, detects = detects))
+            // The pill and the after-call card always show.
+            listOf(true, false).forEach { shared ->
+                assertFalse(ShareGuard.secureWindow(liveWords = false, hideLive = true, shared = shared, detects = detects))
+                assertFalse(ShareGuard.secureWindow(liveWords = false, hideLive = false, shared = shared, detects = detects))
+            }
+        }
+    }
+
+    @Test
+    fun `from Android 15 a live-words window is secure only while Android reports a share, so screenshots work`() {
+        assertTrue(ShareGuard.detectsShares(35))
+        assertTrue(ShareGuard.detectsShares(37))
+        assertFalse("no share", ShareGuard.secureWindow(liveWords = true, hideLive = true, shared = false, detects = true))
+        assertTrue(ShareGuard.defaultHideLive(35))
+        assertFalse("no note there", ShareGuard.blocksScreenshots(hideLive = true, detects = true))
+    }
+
+    @Test
+    fun `on Android 14 and older nothing reports a share, so the switch alone decides, it starts off, and on blocks screenshots`() {
+        listOf(29, 33, 34).forEach { sdk ->
+            assertFalse("$sdk", ShareGuard.detectsShares(sdk))
+            assertFalse("$sdk starts off", ShareGuard.defaultHideLive(sdk))
+        }
+        assertTrue(ShareGuard.secureWindow(liveWords = true, hideLive = true, shared = false, detects = false))
+        assertTrue("the captions' note", ShareGuard.blocksScreenshots(hideLive = true, detects = false))
+        assertFalse(ShareGuard.blocksScreenshots(hideLive = false, detects = false))
+    }
+
+    @Test
+    fun `from Android 15 the flag follows the share, and its listeners hear each change once`() {
+        val seen = mutableListOf<Boolean>()
+        val stop = ShareGuard.observeLiveSecure { seen += it }
+        ShareGuard.setShared(true)
+        assertTrue(ShareGuard.liveSecure.value)
+        ShareGuard.setShared(true)
+        ShareGuard.setHidden(true)
+        ShareGuard.setHideLive(false)
+        assertFalse("off: plain in the share", ShareGuard.liveSecure.value)
+        ShareGuard.setHideLive(true)
+        ShareGuard.setShared(false)
+        assertFalse("the share ended", ShareGuard.liveSecure.value)
+        stop()
+        ShareGuard.setShared(true)
+        assertEquals(listOf(false, true, false, true, false), seen)
+    }
+
+    @Test
+    fun `on Android 14 the flag follows the switch alone, and the switch starts off`() {
+        ShareGuard.resetForTest(platform = 34)
+        assertFalse(ShareGuard.hideLive.value)
+        assertFalse(ShareGuard.liveSecure.value)
+        assertFalse(com.echoledger.mobile.data.AppSettings().hideLiveWords)
+        ShareGuard.setHideLive(true)
+        assertTrue("without any share", ShareGuard.liveSecure.value)
+        ShareGuard.setShared(true)
+        ShareGuard.setShared(false)
+        assertTrue(ShareGuard.liveSecure.value)
+        ShareGuard.setHideLive(false)
+        assertFalse(ShareGuard.liveSecure.value)
+        ShareGuard.restore(FakeMemory())
+        assertFalse("nothing saved: off", ShareGuard.hideLive.value)
     }
 
     @Test
@@ -64,6 +125,7 @@ class ShareGuardTest {
     fun `live words start hidden until the settings are read, as the setting's default`() {
         assertTrue("a window that opens first is never readable in a screen share", ShareGuard.hideLive.value)
         assertTrue(com.echoledger.mobile.data.AppSettings().hideLiveWords)
+        assertFalse("but not secure before a share", ShareGuard.liveSecure.value)
     }
 
     @Test

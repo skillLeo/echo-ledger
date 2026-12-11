@@ -921,9 +921,9 @@ private fun ConsentCard(vm: MainViewModel, settings: AppSettings) {
 
 /**
  * Settings → Privacy & data (since 2.0.5, the owner's decision; words from docs/v2/copy/call-choice.md): Block
- * screenshots of EchoLedger (the app's own screens, off by default) and Hide EchoLedger's live words from screenshots and
- * screen shares (captions, Live Assist and Live Translate, on by default; the pill and the after-call card always show).
- * They replace During screen sharing.
+ * screenshots of EchoLedger (the app's own screens, off by default) and Hide EchoLedger's live words in screen shares
+ * (captions, Live Assist and Live Translate; on by default from Android 15, off before; the pill and the after-call card
+ * always show; 2.1, MOM-02). They replace During screen sharing.
  */
 @Composable
 private fun ScreenShareSection(vm: MainViewModel, settings: AppSettings) {
@@ -934,7 +934,7 @@ private fun ScreenShareSection(vm: MainViewModel, settings: AppSettings) {
     ) { v -> vm.updateSettings { it.copy(blockScreens = v) } }
     ScreenSwitch(
         androidx.compose.ui.res.stringResource(com.echoledger.mobile.R.string.cc_hide_live_words),
-        androidx.compose.ui.res.stringResource(com.echoledger.mobile.R.string.cc_hide_live_words_help),
+        androidx.compose.ui.res.stringResource(com.echoledger.mobile.ui.v2.settings.hideLiveWordsHelp()),
         settings.hideLiveWords
     ) { v -> vm.updateSettings { it.copy(hideLiveWords = v) } }
 }
