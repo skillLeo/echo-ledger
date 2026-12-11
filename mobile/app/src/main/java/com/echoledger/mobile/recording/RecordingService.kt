@@ -1464,6 +1464,8 @@ class RecordingService : LifecycleService() {
                     liveSegments = synchronized(session.segments) { session.segments.sortedBy { it.startMs } },
                     liveProvider = session.provider,
                     serverSessionId = session.serverSessionId,
+                    // What captions sent as the session's start (startCaptions' OpenSessionRequest), kept for its 4 hours.
+                    serverStartedAt = session.serverSessionId?.let { session.startedAt.toString() },
                     markers = markers,
                     pauses = pauses,
                     language = session.language,

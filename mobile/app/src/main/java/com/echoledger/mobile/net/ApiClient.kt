@@ -1141,8 +1141,13 @@ class ApiClient(baseUrl: String, pins: List<String>, private val token: String?,
         call(request("activity/groups").get().build(), com.echoledger.mobile.data.ActivityGroupsResponse.serializer())!!
 
     /** `GET /api/badge` (since 2.0.0-r): Activity's one number, the same in every app. */
-    suspend fun badge(): com.echoledger.mobile.data.BadgeDto =
-        call(request("badge").get().build(), com.echoledger.mobile.data.BadgeDto.serializer())!!
+    suspend fun badge(): com.echoledger.mobile.data.BadgeRead = withContext(Dispatchers.IO) {
+        http.newCall(request("badge").get().build()).execute().use { resp ->
+            val badge = parse(resp, com.echoledger.mobile.data.BadgeDto.serializer())!!
+            // The server's clock (its Date header): this phone's may be minutes out. Without one, this phone's.
+            com.echoledger.mobile.data.BadgeRead(badge, resp.headers.getDate("Date")?.toInstant() ?: java.time.Instant.now())
+        }
+    }
 
     /** `POST /api/activity/retry-all` (since 2.0.0-r): asks the person's devices to retry their failed uploads. */
     suspend fun retryAll(group: String = "upload_failed"): com.echoledger.mobile.data.RetryAllAnswer {
