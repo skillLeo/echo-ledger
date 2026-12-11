@@ -24,7 +24,7 @@ describe("Group by", () => {
     expect(groupBy(items, "language", "newest", now).map((g) => g.label)).toEqual(["EN", "UR", "Automatic"]);
   });
 
-  it("groups by app: the server's name, an app without one in words, voice notes together, none in Recordings (REC-02)", () => {
+  it("groups by app: the server's name, an app without one in words, voice notes together, none in Recordings, last (REC-02)", () => {
     const apps = [
       makeItem("w", { source_app: "whatsapp", source_app_label: "WhatsApp" }),
       makeItem("s", { source_app: "signal_call", source_app_label: undefined }),
@@ -34,7 +34,7 @@ describe("Group by", () => {
       makeItem("v2", { source_app: "voice_note", source_app_label: undefined }),
     ];
     expect(groupBy(apps, "app", "newest", now).map((g) => [g.label, g.items.map((i) => i.id)])).toEqual([
-      ["Recordings", ["n"]], ["Signal call", ["s"]], ["Voice notes", ["v", "v2"]], ["WhatsApp", ["w"]], ["Zoom", ["z"]],
+      ["Signal call", ["s"]], ["Voice notes", ["v", "v2"]], ["WhatsApp", ["w"]], ["Zoom", ["z"]], ["Recordings", ["n"]],
     ]);
   });
 
@@ -44,7 +44,7 @@ describe("Group by", () => {
       makeItem("r2", { source_app: "other", source_app_label: undefined }),
       makeItem("v", { source_app: "voice_note", source_app_label: "Voice note" }),
     ];
-    expect(groupBy(apps, "app", "newest", now).map((g) => [g.label, g.items.map((i) => i.id)])).toEqual([["Recordings", ["r", "r2"]], ["Voice notes", ["v"]]]);
+    expect(groupBy(apps, "app", "newest", now).map((g) => [g.label, g.items.map((i) => i.id)])).toEqual([["Voice notes", ["v"]], ["Recordings", ["r", "r2"]]]);
   });
 
   it("REC-02: one recording's Source is singular (the table's App column): a Recording, a Voice note, the app's name", () => {

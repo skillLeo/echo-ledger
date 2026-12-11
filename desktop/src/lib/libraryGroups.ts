@@ -76,7 +76,8 @@ function groupRank(by: GroupKey, label: string, sort: SortKey): number {
   return 0;
 }
 
-const LAST = new Set(["No project", "Other", "Unknown device", "Automatic"]);
+/** The app's own catch-all groups, after the named ones: Recordings is Source `other` or none (REC-02). */
+const LAST = new Set(["No project", "Recordings", "Unknown device", "Automatic"]);
 
 /** The Library in groups (pure). `None` is one group without a header. */
 export function groupBy(sorted: LibraryItem[], by: GroupKey, sort: SortKey, now: Date = new Date()): ItemGroup[] {

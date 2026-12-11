@@ -1817,6 +1817,14 @@ describe("LibraryView Roman Urdu by default (U19)", () => {
     expect(within(detail()).getByText("aap kaise hain")).toBeInTheDocument();
   });
 
+  it("REC-02: the table's App says Recording for Source other (Record now's recordings in the room), as the new look does", async () => {
+    window.localStorage.setItem("echoledger-library-layout", "table");
+    await renderLibrary([makeItem("room", { title: "Room", source_app: "other", source_app_label: "Other" })]);
+    const row = within(screen.getByRole("table", { name: "Recordings" })).getAllByRole("row").find((r) => r.textContent?.includes("Room"))!;
+    expect(row.textContent).toContain("Recording");
+    expect(row.textContent).not.toMatch(/Other/);
+  });
+
   it("the table's Status says Couldn't convert in the danger colour with the alert icon", async () => {
     window.localStorage.setItem("echoledger-library-layout", "table");
     respondWith("transcript_views", () => new Promise(() => undefined));

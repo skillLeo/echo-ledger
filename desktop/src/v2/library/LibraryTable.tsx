@@ -7,11 +7,10 @@ import { rowViewsLine } from "../../lib/progress";
 import type { ItemGroup } from "../../lib/libraryGroups";
 import { formatDuration, rowDate } from "../../lib/format";
 import { itemState, recordingName } from "../../lib/library";
-import { sourceOne } from "../../lib/libraryGroups";
 import { Badge, Icon, Icons, PickBox } from "../components";
 import { RECOVERED_CHIP } from "../../lib/recovered";
 import type { MenuItem } from "../components/Menu";
-import { SourceAvatar } from "./SourceAvatar";
+import { SourceAvatar, sourceOneWords } from "./SourceAvatar";
 import { groupTitle } from "./model";
 import { t } from "../../i18n";
 
@@ -80,7 +79,7 @@ function cell(item: LibraryItem, column: Column, views: ViewsSummary | null): Re
   switch (column) {
     case "date": return rowDate(item.started_at);
     case "length": return <span className="el-num">{formatDuration(item.duration_ms)}</span>;
-    case "app": return sourceOne(item);
+    case "app": return <span dir="auto">{sourceOneWords(item)}</span>;
     case "project": return item.client?.name ?? t("No project");
     case "status": {
       // A ready transcript whose default view is still written: "Converting to Roman Urdu… 60%" (U19).

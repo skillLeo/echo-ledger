@@ -41,6 +41,10 @@ describe("the words", () => {
     expect(cardName({ title: " Budget review ", callerName: "Omar" })).toBe("Budget review");
     expect(cardName({ title: null, callerName: "Muneeb Quraishi" })).toBe("Muneeb Quraishi");
     expect(cardName({ title: null, callerName: " " })).toBe("Call");
+    // REC-02: Record now's recording in the room is a Recording on "Transcribing… · Undo", a call still a Call.
+    expect(cardName({ title: null, callerName: null, mode: "mic_note", sourceApp: "other" })).toBe("Recording");
+    expect(cardName({ title: "Standup", callerName: null, mode: "mic_note", sourceApp: "other" })).toBe("Standup");
+    expect(cardName({ title: null, callerName: null, mode: "call", sourceApp: "other" })).toBe("Call");
     expect([doneText({ kind: "transcribe" }), doneText({ kind: "audio" }), doneText({ kind: "delete" })]).toEqual(["Transcribing…", "Saved as audio", "Deleted"]);
     // "Always do this?" names what Yes sets, in the deck's words.
     expect(alwaysOffer("always_transcribe")).toBe("Always do this? Transcribe every call");

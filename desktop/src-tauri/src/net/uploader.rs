@@ -232,6 +232,9 @@ pub struct UploadItem {
     /// Its recording on the server, once one was made (UX-08: Activity's group of uploads that didn't finish lists it).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub session_id: Option<String>,
+    /// "in_person" for Record now's recording in the room (REC-02), so its row says Recording, not a call.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub recording_mode: Option<String>,
 }
 
 impl From<&PendingUpload> for UploadItem {
@@ -249,6 +252,7 @@ impl From<&PendingUpload> for UploadItem {
             progress: p.progress,
             held_for: None,
             session_id: p.server_session(),
+            recording_mode: p.recording_mode.clone(),
         }
     }
 }

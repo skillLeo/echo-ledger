@@ -120,7 +120,14 @@ const opened = screen === "library-backup" ? "r2" : "r5";
 // `&untitled=1`: the opened recording has no title (D-031: it is called Recording everywhere).
 const UNTITLED = params.get("untitled") === "1" ? ITEMS.map((i) => (i.id === opened ? { ...i, title: null, title_auto: false } : i)) : ITEMS;
 // `&callrules=1`: the first call's caller is known (its window named him), for "Always for <name>" (contract 2.0.0-w).
-const LISTED = params.get("callrules") === "1" ? UNTITLED.map((i) => (i.id === "r1" ? { ...i, caller: { name: "Bilal Qureshi", number: null, source: "window_title" } } : i)) : UNTITLED;
+const CALLED = params.get("callrules") === "1" ? UNTITLED.map((i) => (i.id === "r1" ? { ...i, caller: { name: "Bilal Qureshi", number: null, source: "window_title" } } : i)) : UNTITLED;
+// `&inperson=1` (REC-02): Record now's recording in the room is in the list (Source other: the Recordings tab), and one
+// records once `window.startInPerson()` is called ("Recording · in person · 1:40"): after the window has its design, which
+// a recording at the start would hold back (useUiFlags).
+const inPersonNow = params.get("inperson") === "1";
+let inPersonRecording = false;
+const LISTED = inPersonNow ? [{ ...CALLED[0], id: "r12", title: "Standup in the office", source_app: "other", source_app_label: "Other", client: null,
+  source_device: "desktop", source_device_label: "Desktop", duration_ms: 1_260_000, pinned: false, screen_count: 0 }, ...CALLED] : CALLED;
 // v1.6: "-free" is an account on the Free plan (badges, Plan & usage, the own Groq key); "sign-in…" a computer signed out.
 // v1.7: or `&plan=free|pro|ultra`, with `&request=<stage>` (an upgrade request at that stage), `&near=1` (Pro near its
 // minutes), `&round=1` (two receipts added and not sent yet) and `&deleting=1` (the account is being deleted).
@@ -323,7 +330,9 @@ const commands: Record<string, (args: Args) => unknown> = {
   promo_code_check: () => ({ result: "valid", check: { code: "SAVE50", plan: "pro", plan_name: "Pro", percent: 50, price: "Rs 2,999 / month", final_price: "Rs 1,500 / month", free: false, months: 1 } }),
   app_status: () => makeStatus({
     // "record-recording": Home while a Zoom call records (no capture method, no list of apps; D-013, D-014).
-    recording: screen === "record-recording" ? makeRecording({ sourceApp: "zoom", backend: "core_audio_tap" }) : null,
+    recording: screen === "record-recording" ? makeRecording({ sourceApp: "zoom", backend: "core_audio_tap" })
+      : inPersonRecording ? makeRecording({ mode: "mic_note", sourceApp: "other", backend: "core_audio_tap" }) : null,
+    ...(inPersonRecording ? { elapsedMs: 100_000 } : {}),
     levels: screen === "record-recording" ? [0.42, 0.31] : [0, 0],
     callsReady: !notReady,
     readyProblems: notReady ? 2 : 0,
@@ -600,6 +609,13 @@ const commands: Record<string, (args: Args) => unknown> = {
 mockWindows("main");
 mockIPC((cmd, args) => (commands[cmd] ?? (() => null))((args ?? {}) as Args), { shouldMockEvents: true });
 window.addEventListener("beforeunload", () => clearMocks());
+if (inPersonNow) {
+  (window as unknown as { startInPerson: () => Promise<void> }).startInPerson = async () => {
+    inPersonRecording = true;
+    const { emit } = await import("@tauri-apps/api/event");
+    await emit("app:status", commands.app_status({}));
+  };
+}
 
 async function render() {
   const root = ReactDOM.createRoot(document.getElementById("root")!);

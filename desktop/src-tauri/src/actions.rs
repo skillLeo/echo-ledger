@@ -268,7 +268,7 @@ pub async fn start_call_recording_with(app: &AppHandle, source_app: &str, auto: 
     *state.system_watch.lock().unwrap_or_else(|p| p.into_inner()) = Default::default();
     *state.recording_started_at.lock().unwrap() = Some(Instant::now());
     state.auto_started.store(auto, Ordering::SeqCst);
-    if !auto {
+    if crate::call_guard::by_hand(RecordingMode::Call, source_app, auto) {
         crate::recovery::mark_by_hand(&paths::recordings(&state.data_dir).join(&info.client_ref));
     }
     // "When to ask: At the start of the call": "Recording this call · Don't record" beside the pill for 5 s. The account's
@@ -310,8 +310,8 @@ async fn toggle_note(app: &AppHandle, mode: RecordingMode) -> AppResult<()> {
     if let Some(running) = state.capture.info() {
         // A voice note stops; a call or Record now's recording in the room is never stopped by a voice note's command
         // (REC-02): it says to stop that first, as N does.
-        if !crate::call_guard::note_stops(running.mode, &running.source_app) {
-            return Err(AppError::msg(crate::call_guard::STOP_FIRST));
+        if !crate::call_guard::note_stops(mode, running.mode, &running.source_app) {
+            return Err(AppError::Message(crate::words::tr(crate::call_guard::STOP_FIRST)));
         }
         return stop_recording(app, false).await;
     }
@@ -337,6 +337,10 @@ fn start_microphone_or_sound(app: &AppHandle, mode: RecordingMode, source_app: &
     *state.recording_missing.lock().unwrap_or_else(|p| p.into_inner()) = missing;
     *state.recording_started_at.lock().unwrap() = Some(Instant::now());
     state.auto_started.store(false, Ordering::SeqCst);
+    // Record now's recording in the room is the person's, as a call started by hand is (decision 28).
+    if crate::call_guard::by_hand(mode, source_app, false) {
+        crate::recovery::mark_by_hand(&paths::recordings(&state.data_dir).join(&info.client_ref));
+    }
     on_recording_started(app, &info);
     Ok(())
 }

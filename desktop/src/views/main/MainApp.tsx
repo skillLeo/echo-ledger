@@ -542,7 +542,7 @@ export default function MainApp() {
         e.preventDefault();
         // Like the Record page: a call, a captured voice note or Record now's recording in the room has to stop first.
         if (recording && !isMicNote(recording)) {
-          showToast("A recording is running. Stop it before starting a voice note.", true, { kind: "page", page: "record" });
+          showToast(t("A recording is running. Stop it before starting a voice note."), true, { kind: "page", page: "record" });
           return;
         }
         setTab("record");

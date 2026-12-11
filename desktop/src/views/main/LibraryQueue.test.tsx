@@ -118,6 +118,13 @@ describe("Waiting recordings", () => {
     expect(screen.getByRole("group", { name: "Budget review" })).toBe(row("p2"));
   });
 
+  it("REC-02: Record now's recording in the room waits as a Recording, never a voice note or Other", async () => {
+    await renderLibrary([makePendingItem("p4", { mode: "mic_note", sourceApp: "other", startedAt: local(7), durationMs: 65_000, firstLine: null })]);
+    expect(within(row("p4")).getByText("Recording")).toBeInTheDocument();
+    expect(within(row("p4")).getByText("Recording · Today · 7:00 AM · 1:05")).toBeInTheDocument();
+    expect(row("p4").textContent).not.toMatch(/Voice note|Other/);
+  });
+
   it("keeps a recording: calls pending_keep with its id, removes the row and confirms", async () => {
     const { notify } = await renderLibrary([makePendingItem("p1"), makePendingItem("p2")]);
     fireEvent.click(within(row("p1")).getByRole("button", { name: "Transcribe" }));
