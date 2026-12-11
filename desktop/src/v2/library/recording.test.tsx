@@ -1,6 +1,6 @@
 // The v2 recording page against classic (PLAN_V2_PARITY 4; docs/v2/audit/parity.csv DT-REC): its ⋮ (the Library's
-// one menu plus Change language, Save audio and a view-aware Export ▸), the Copy and Export menus under the player,
-// Show as, Change language & re-transcribe, the player's ±10 s, speeds, Skip silence, Follow, a line that plays from
+// one menu plus Re-transcribe…, Save audio and a view-aware Export ▸), the Copy and Export menus under the player,
+// Show as, Re-transcribe… (Improve's sheet), the player's ±10 s, speeds, Skip silence, Follow, a line that plays from
 // its moment, Space, and Esc back to the Library.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
@@ -50,12 +50,12 @@ describe("the recording page", () => {
     play.mockClear();
   });
 
-  it("its ⋮: Rename, Move, Label, Pin, Keep, Change language, Export ▸, Save audio, Copy for AI, WhatsApp, then Delete last", async () => {
+  it("its ⋮: Rename, Move, Label, Pin, Keep, Re-transcribe, Export ▸, Save audio, Copy for AI, WhatsApp, then Delete last", async () => {
     await open();
     fireEvent.click(screen.getByRole("button", { name: "Recording actions" }));
     const menu = screen.getByRole("menu", { name: "Recording actions" });
     expect(within(menu).getAllByRole("menuitem").map((m) => m.textContent)).toEqual([
-      "Rename…", "Move to project…", "Label…", "Pin", "Keep forever", "Change language and re-transcribe…",
+      "Rename…", "Move to project…", "Label…", "Pin", "Keep forever", "Re-transcribe…",
       "Export", "Save audio", "Copy for AI", "Send to WhatsApp…", "DeleteDel",
     ]);
     fireEvent.click(menuItem("Export"));
@@ -210,21 +210,23 @@ describe("the recording page", () => {
     expect(within(transcript).getByText("Let us go over the invoice.")).toBeInTheDocument();
   });
 
-  it("Change language & re-transcribe, with the English-only warning once", async () => {
-    respond("session_retranscribe", {});
+  it("Re-transcribe… opens Improve's sheet (RTX-01), with the English-only warning once, and the line says how far it is", async () => {
+    respond("session_improve", { job: { id: "j1", session_id: "bilal", status: "waiting", progress: 0, language: "en", speakers: null } });
     await open();
     fireEvent.click(screen.getByRole("button", { name: "Recording actions" }));
-    fireEvent.click(menuItem("Change language and re-transcribe…"));
-    const dialog = screen.getByRole("dialog", { name: "Change language and re-transcribe" });
+    fireEvent.click(menuItem("Re-transcribe…"));
+    const dialog = screen.getByRole("dialog", { name: "Improve transcript" });
     fireEvent.click(within(dialog).getByRole("combobox", { name: /^Language/ }));
     fireEvent.click(screen.getByRole("option", { name: "English only" }));
-    fireEvent.click(within(dialog).getByRole("button", { name: "Re-transcribe" }));
-    expect(dialog).toHaveAccessibleDescription(/English only would translate the Urdu/);
-    expect(callsOf("session_retranscribe")).toEqual([]);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Improve" }));
+    expect(dialog).toHaveTextContent(/English only would translate the Urdu/);
+    expect(callsOf("session_improve")).toEqual([]);
     fireEvent.click(within(dialog).getByRole("button", { name: "Re-transcribe anyway" }));
     await act(flushAsync);
-    expect(callsOf("session_retranscribe")).toEqual([{ id: "bilal", language: "en" }]);
-    expect(screen.getByRole("status", { name: "Notifications" })).toHaveTextContent("Re-transcribing in English. The current transcript stays until the new one is ready.");
+    expect(callsOf("session_improve")).toEqual([{ id: "bilal", language: "en", speakers: null }]);
+    expect(screen.getByTestId("improve")).toHaveTextContent("Improving transcript… 0%");
+    // No floating message over the transcript.
+    expect(screen.getByRole("status", { name: "Notifications" }).textContent).toBe("");
   });
 
   it("the player: back and forward 10 s, speeds 0.5× to 2×, Skip silence and Follow, Space, a line plays from its moment", async () => {
@@ -250,22 +252,22 @@ describe("the recording page", () => {
     expect(play).toHaveBeenCalledTimes(2);
   });
 
-  it("no Change language on a recording without audio or without a final transcript (classic's rule)", async () => {
+  it("no Re-transcribe… on a recording without audio or without a final transcript (classic's rule)", async () => {
     const silent = { ...BILAL, transcript: { ...BILAL.transcript!, final_status: "failed", final_error_code: "no_audio" } } as LibraryItem;
     respond("library_list", [silent]);
     respond("library_refresh", [silent]);
     await open(makeTranscript({ id: "tr-bilal", status: "failed", segments: [] }));
     fireEvent.click(screen.getByRole("button", { name: "Recording actions" }));
-    expect(screen.queryByRole("menuitem", { name: "Change language and re-transcribe…" })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: "Re-transcribe…" })).toBeNull();
   });
 
-  it("no Change language on a recording that has no final transcript yet (final_status null)", async () => {
+  it("no Re-transcribe… on a recording that has no final transcript yet (final_status null)", async () => {
     const pending = { ...BILAL, status: "uploaded", transcript: { final_status: null, final_transcript_id: null, live_available: false, preview: null } } as LibraryItem;
     respond("library_list", [pending]);
     respond("library_refresh", [pending]);
     await open();
     fireEvent.click(screen.getByRole("button", { name: "Recording actions" }));
-    expect(within(screen.getByRole("menu", { name: "Recording actions" })).getAllByRole("menuitem").map((m) => m.textContent)).not.toContain("Change language and re-transcribe…");
+    expect(within(screen.getByRole("menu", { name: "Recording actions" })).getAllByRole("menuitem").map((m) => m.textContent)).not.toContain("Re-transcribe…");
     expect(screen.getByRole("menuitem", { name: "Transcribe…" })).toBeInTheDocument();
   });
 

@@ -485,7 +485,8 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
       notify(errorMessage(e), true);
     }
   };
-  /** "Backup engine — Re-transcribe?" (v1.5): the same language again, so the preferred engine gets another try. */
+  /** "This is a quick transcript. Make a better one?" (v1.5; RTX-01's words): the same language again, so the preferred
+   * engine gets another try. */
   const retranscribeSame = async () => {
     if (!current) return;
     const language = (current.language ?? null) as TranscriptionLanguage | null;
@@ -1548,8 +1549,8 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
                   )}
                   {transcript?.kind === "final" && transcript.status === "completed" && usedBackupEngine(transcript) && !isTranscribing(finalStatus) && !readOnly && (
                     <div className="backup-line" role="status" data-testid="backup-engine">
-                      <span className="small">Backup engine — Re-transcribe?</span>
-                      <button type="button" className="btn ghost compact" title="Tries the preferred engine again, in the same language" onClick={() => void retranscribeSame()}>Re-transcribe</button>
+                      <span className="small">This is a quick transcript. Make a better one?</span>
+                      <button type="button" className="btn ghost compact" title="Transcribes it again with the best engine, in the same language" onClick={() => void retranscribeSame()}>Improve</button>
                     </div>
                   )}
                   {readOnly && sharedOpen && (

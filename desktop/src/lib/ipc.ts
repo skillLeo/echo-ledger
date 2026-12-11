@@ -940,6 +940,46 @@ export interface ListItem {
   count: number;
 }
 
+/** An Improve of a recording's transcript (contract 2.0.0-ab, RTX-01): nothing of its text. */
+export interface ImproveJob {
+  id: string;
+  session_id: string;
+  status: "waiting" | "running" | "done" | "failed" | "cancelled";
+  /** 0 while waiting, 5–95 while running, 100 when done; it never goes back. */
+  progress: number;
+  /** What it runs in; null is Auto. */
+  language: string | null;
+  /** null is Auto; 3 is "3 or more". */
+  speakers: 2 | 3 | null;
+  /** The plan minutes it was estimated to use when it started; null when it bills nothing (2.0.0-ac). */
+  minutes?: number | null;
+  transcript_id?: string | null;
+  previous_transcript_id?: string | null;
+  error_code?: string | null;
+  started_at?: string | null;
+  finished_at?: string | null;
+}
+
+/** `GET /api/sessions/{id}/improve`, and the session's `improve` (2.0.0-ac): the job and what the sheet offers. */
+export interface ImproveAnswer {
+  job: ImproveJob | null;
+  /** The plan minutes an Improve would use now; null when it bills nothing (no "Uses about N min" then). */
+  estimate_minutes?: number | null;
+  /** Whether the Speakers choice is used (false: Urdu, Arabic, a call's two channels; no Speakers then). */
+  speakers_supported?: boolean;
+}
+
+/** One version of a recording's transcript (2.0.0-ab): the current one, or one kept until `kept_until`. */
+export interface TranscriptVersion {
+  transcript_id: string;
+  current: boolean;
+  language: string | null;
+  provider?: string | null;
+  provider_label?: string | null;
+  completed_at?: string | null;
+  kept_until: string | null;
+}
+
 export interface LibraryItem {
   id: string;
   deleted: boolean;
@@ -2241,6 +2281,18 @@ export const api = {
   pendingSetLanguage: (id: string, language: TranscriptionLanguage | null) => invoke<PendingItem>("pending_set_language", { id, language }),
   /** "Re-transcribe as <language>": the current transcript stays until the new one is ready (since v1.2). */
   retranscribe: (id: string, language: TranscriptionLanguage | null) => invoke<unknown>("session_retranscribe", { id, language }),
+  /** Improve a transcript (contract 2.0.0-ab, RTX-01): `language` null is the recording's own, "auto" Auto, else the
+   * language picked; `speakers` null is Auto, else 2 or 3 ("3 or more"). One job per recording: a second press gets it. */
+  improve: (id: string, language: string | null, speakers: 2 | 3 | null) => invoke<{ job: ImproveJob }>("session_improve", { id, language, speakers }),
+  /** The recording's Improve: the one waiting or running, else the newest, else null (read every 3 s while one runs),
+   * with what the sheet offers (2.0.0-ac: estimate_minutes, speakers_supported). */
+  improveJob: (id: string) => invoke<ImproveAnswer>("session_improve_job", { id }),
+  /** Stops the Improve; the transcript stays as it was. */
+  cancelImprove: (id: string) => invoke<{ job: ImproveJob }>("session_improve_cancel", { id }),
+  /** ⋯ › Versions: the transcript first, then the earlier versions (kept 30 days after an Improve replaced them). */
+  transcriptVersions: (id: string) => invoke<{ versions: TranscriptVersion[] }>("session_versions", { id }),
+  /** "Use this version": an earlier version becomes the transcript again. */
+  useTranscriptVersion: (id: string, transcriptId: string) => invoke<{ versions: TranscriptVersion[] }>("session_use_version", { id, transcriptId }),
   /** The pill's language chip: live captions reconnect in it; the recording keeps running. */
   setRecordingLanguage: (language: TranscriptionLanguage | null) => invoke<void>("set_recording_language", { language }),
   /** Opens a waiting recording in the main window (from the chip: with its title open); its chip stops counting. */
