@@ -11,7 +11,7 @@ vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).
 
 const CALL: PillModel = {
   elapsed: "1:40", name: "Muneeb · WhatsApp", paused: false, captions: false, language: "Auto", screens: { on: true, count: 2 }, call: true,
-  shortcuts: { stop: "⌘⌥⇧R", capture: "⌘⌥S", captions: "⌘⇧Space" },
+  shortcuts: { stop: "⌘⌥⇧R", capture: "⌘⌥⇧M", captions: "⌘⇧Space" },
 };
 const NOTE: PillModel = { ...CALL, name: "Voice note", call: false, screens: null };
 const actions = (): PillActions => ({
@@ -48,7 +48,7 @@ describe("one layout for every recording", () => {
     open();
     expect(buttonNames()).toEqual(["Pause recording", "Stop and save", "Turn captions on", "Capture screen now", "More"]);
     expect(screen.getByRole("button", { name: "Stop and save" })).toHaveAttribute("data-tip", "Stop and save (⌘⌥⇧R)");
-    expect(screen.getByRole("button", { name: "Capture screen now" })).toHaveAttribute("data-tip", "Capture screen now (⌘⌥S)");
+    expect(screen.getByRole("button", { name: "Capture screen now" })).toHaveAttribute("data-tip", "Capture screen now (⌘⌥⇧M)");
     expect(screen.getByRole("button", { name: "Turn captions on" })).toHaveAttribute("data-tip", "Turn captions on (⌘⇧Space)");
     expect(screen.getByRole("button", { name: "Pause recording" })).toHaveAttribute("data-tip", "Pause recording");
     expect(screen.getByRole("button", { name: "More" })).toHaveAttribute("data-tip", "More");
@@ -79,7 +79,7 @@ describe("one layout for every recording", () => {
     fireEvent.pointerLeave(stop);
     expect(screen.queryByRole("tooltip")).toBeNull();
     fireEvent.focus(screen.getByRole("button", { name: "Capture screen now" }));
-    expect(screen.getByRole("tooltip")).toHaveTextContent("Capture screen now (⌘⌥S)");
+    expect(screen.getByRole("tooltip")).toHaveTextContent("Capture screen now (⌘⌥⇧M)");
   });
 
   it("a click shows no tooltip, and Stop's goes with its button when the pill says Saving…", () => {
@@ -173,7 +173,7 @@ describe("one layout for every recording", () => {
     const menu = screen.getByRole("menu");
     expect(items(menu)).toEqual([
       "Transcribe this call", "Save audio only",
-      "Show captions", "Capture screen now ⌘⌥S", "Capture slides automatically",
+      "Show captions", "Capture screen now ⌘⌥⇧M", "Capture slides automatically",
       "Hide from screen shares ›",
       "Stop and delete",
     ]);
