@@ -28,7 +28,7 @@
 
         document.addEventListener('pointerdown', (e) => {
             const row = e.target instanceof Element ? e.target.closest('.v2-lib-row') : null;
-            // The row's own controls (the star) keep their taps; the row itself sits inside the record's link.
+            // The row's own controls (the pin) keep their taps; the row itself sits inside the record's link.
             const control = row && e.target.closest('button, a, input, [role="menu"]');
             if (! row || e.button !== 0 || ! core.enabled(window.innerWidth) || (control && row.contains(control))) return;
             drag = { row, x: e.clientX, y: e.clientY, dx: 0, dy: 0, swiping: false };
@@ -44,8 +44,8 @@
                 drag.row.style.transition = 'none';
                 drag.row.style.transform = 'translateX(' + drag.dx + 'px)';
                 // The layer under the row says what letting go does (the design's CSS draws it).
-                const pin = drag.row.querySelector('.v2-row-pin');
-                core.paint(record(drag.row), core.reveal(drag.dx, document.documentElement.dir === 'rtl'), pin && pin.getAttribute('aria-pressed') === 'true', words);
+                // Pinned or not from the row itself (data-pinned): the pin button says what a press does, not a state.
+                core.paint(record(drag.row), core.reveal(drag.dx, document.documentElement.dir === 'rtl'), drag.row.dataset.pinned === '1', words);
             }
         });
         const end = () => {
