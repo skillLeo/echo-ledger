@@ -515,7 +515,6 @@ class MainActivity : FragmentActivity() {
             if (unlocked && settings.paired) vm.activity()
         }
         val badgeFromServer by vm.badge.collectAsState()
-        val badgeReadAt by vm.badgeReadAt.collectAsState()
         val activityItems by vm.activityItems.collectAsState()
         // System Back closes what is open over a tab (since v1.8.1, bug P-026: Waiting for you and the Record pages
         // opened from the New sheet too), and only then leaves the app.
@@ -702,8 +701,7 @@ class MainActivity : FragmentActivity() {
                                     onStop = { toggleRecording("recording strip") }
                                 )
                             }
-                            val activityBell =
-                                ActivityBadge.bell(badgeFromServer, activityItems, missed, pending, settings.account, badgeReadAt)
+                            val activityBell = ActivityBadge.bell(badgeFromServer, activityItems, missed, pending, settings.account)
                             EchoBottomBar(
                                 tabs = MAIN_TABS.map {
                                     if (it.key ==

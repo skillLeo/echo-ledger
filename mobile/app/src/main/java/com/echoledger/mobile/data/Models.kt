@@ -1242,6 +1242,12 @@ data class ActivityGroupsResponse(
 @Serializable
 data class BadgeDto(val count: Int = 0, val label: String? = null, val tone: String? = null)
 
+/**
+ * Activity's number as read (UX-08): the server's [badge] and [at], the server's own clock when it answered (its Date
+ * header), which is what its 4 hours ran to, whatever this phone's clock says ([com.echoledger.mobile.ui.ActivityBadge.bell]).
+ */
+data class BadgeRead(val badge: BadgeDto, val at: java.time.Instant)
+
 /** `POST /api/activity/retry-all` (since 2.0.0-r, BE-03): when the person's Retry all was asked, and for how many. */
 @Serializable
 data class RetryAllAnswer(@SerialName("retry_requested_at") val retryRequestedAt: String? = null, val count: Int = 0)

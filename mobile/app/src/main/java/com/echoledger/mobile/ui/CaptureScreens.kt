@@ -217,7 +217,7 @@ fun LiveRecordingCard(live: LiveRecording, settings: AppSettings) {
         }
         if (pill.discarding) {
             Text(
-                "Discarded: nothing is uploaded. Undo within 5 seconds to keep it.",
+                "Discarded: nothing is uploaded. Undo within ${com.echoledger.mobile.recording.PillMachine.UNDO_MS / 1_000} seconds to keep it.",
                 color = Brand.Warning,
                 fontSize = 12.sp
             )

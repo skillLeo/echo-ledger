@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import MainApp from "../../views/main/MainApp";
 import { callsOf, flushAsync, resetTauriMock, respond, respondWith } from "../../test/tauri";
-import { makeEntitlements, makeItem, makeSettings, makeStatus, makeTranscript } from "../../test/fixtures";
+import { makeEntitlements, makeItem, makePlan, makeSettings, makeStatus, makeTranscript } from "../../test/fixtures";
 import { resetEntitlementsForTests } from "../../lib/entitlements";
 import { restartForTests } from "../../components/StateBanner";
 import { resetSyncClock } from "../library/syncClock";
@@ -97,5 +97,22 @@ describe("the panel's Retry in the app (UX-05)", () => {
     for (let i = 0; i < 3; i++) await act(flushAsync);
     expect(callsOf("update_check")).toHaveLength(1);
     expect(callsOf("update_install")).toHaveLength(0);
+  }, 30_000);
+
+  // A viewer records nothing (UX-10): the foot says so with a grey dot, never "Calls won't record · Fix", and the rail's
+  // Setup has no dot, whatever the Ready check says.
+  it("a viewer's foot: Recording is off for viewers, a grey dot, no Fix and no Setup dot", async () => {
+    const line = await app(makeStatus({ callsReady: false, plan: makePlan({ role: "viewer", workspace: "Qureshi Textiles" }) }));
+    expect(line).toHaveTextContent(/^Recording is off for viewers$/);
+    expect(line.querySelector(".el-status--idle .el-status__dot")).not.toBeNull();
+    expect(within(line).queryByRole("button", { name: "Fix" })).toBeNull();
+    const rail = screen.getByRole("navigation", { name: "Main" });
+    expect(within(rail).queryByRole("button", { name: /needs setup/ })).toBeNull();
+  }, 30_000);
+
+  it("someone who records, with something to set up, still has Fix and the Setup dot", async () => {
+    const line = await app(makeStatus({ callsReady: false }));
+    expect(line).toHaveTextContent("Calls won't record · Fix");
+    expect(within(screen.getByRole("navigation", { name: "Main" })).getByRole("button", { name: /needs setup/ })).toBeInTheDocument();
   }, 30_000);
 });

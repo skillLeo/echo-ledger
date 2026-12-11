@@ -72,7 +72,7 @@ type ListProps = {
 const EDGE = 8;
 /** The gap between a button and its menu. */
 const GAP = 4;
-const rtl = (el: Element | null) => !!el && getComputedStyle(el).direction === "rtl";
+export const rtl = (el: Element | null) => !!el && getComputedStyle(el).direction === "rtl";
 
 type Box = { left: number; top: number; right: number; bottom: number };
 export type MenuPlace = { left: number; top: number; up: boolean; room?: number };
@@ -227,6 +227,11 @@ export function MenuList({ label, items, id, className, initial, onBack, onLeave
   const keyDown = (e: KeyboardEvent<HTMLUListElement>) => {
     // The nearest list handles a key; a sub-menu's keys never reach the menu around it.
     e.stopPropagation();
+    // A held Enter or Space that opened the menu repeats into it: only a fresh press picks.
+    if (e.repeat && (e.key === "Enter" || e.key === " ")) {
+      e.preventDefault();
+      return;
+    }
     const last = items.length - 1;
     const forward = rtl(own.current) ? "ArrowLeft" : "ArrowRight";
     const backward = rtl(own.current) ? "ArrowRight" : "ArrowLeft";
@@ -445,10 +450,12 @@ export function placeContextMenu({ at, size, view, rtl: rightToLeft, above = fal
  * The same menu at the pointer (a right-click on a row) or under a focused row (Shift+F10, the context-menu key).
  * It stays inside the window; Esc, a press outside or a pick closes it, and focus goes back to where it was.
  */
-export function ContextMenu({ label, items, at, onClose, title, above = false, opener }: {
+export function ContextMenu({ label, items, at, onClose, title, wide = false, above = false, opener }: {
   label: string; items: readonly MenuItem[]; at: { x: number; y: number }; onClose: () => void;
   /** A title line on top, when several things are chosen ("3 recordings", UX-22). */
   title?: string;
+  /** Room for a long shortcut beside its words on one line (Record's Capture screen now, Ctrl+Alt+Shift+M). */
+  wide?: boolean;
   /** Opens upwards from the point (`placeContextMenu`). */
   above?: boolean;
   /** The button that opens and closes it (the panel's status line): a press there is its own, not a press outside. */
@@ -476,7 +483,7 @@ export function ContextMenu({ label, items, at, onClose, title, above = false, o
   };
   return (
     <Layer from={back.current}>
-      <MenuList label={label} items={items} className="el-menu el-menu--context" initial={0} listRef={list} title={title}
+      <MenuList label={label} items={items} className={`el-menu el-menu--context${wide ? " el-menu--wide" : ""}`} initial={0} listRef={list} title={title}
         style={{ left: place.x, top: place.y }}
         onBack={close} onLeave={close} onPick={(item) => { close(); item.onPick?.(); }} />
     </Layer>
@@ -487,5 +494,11 @@ export function ContextMenu({ label, items, at, onClose, title, above = false, o
 export function menuPointFor(el: Element): { x: number; y: number } {
   const box = el.getBoundingClientRect();
   return { x: rtl(el) ? box.right - box.width / 4 : box.left + box.width / 4, y: box.bottom };
+}
+
+/** Where a button's menu opens beside it, level with its top (its left in right to left): Record in the rail (REC-01). */
+export function menuPointBeside(el: Element): { x: number; y: number } {
+  const box = el.getBoundingClientRect();
+  return { x: rtl(el) ? box.left : box.right, y: box.top };
 }
 
