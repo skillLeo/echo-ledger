@@ -53,7 +53,20 @@ pub const ALLOW_SCREEN_CAPTURE: &str = "Allow screen capture for EchoLedger in S
 /// Why "Capture screen now" can't keep a screen now (pure), from what the pill shows: none while screens are on, not
 /// sampled yet, or only waiting for the meeting window (a press then takes the meeting's screen).
 pub fn press_refusal(pill: Option<&ScreensPill>) -> Option<&'static str> {
-    let reason = pill.filter(|p| !p.on)?.reason?;
+    hold_sentence(pill.filter(|p| !p.on)?.reason?)
+}
+
+/// What the pill says when a press came to nothing in `sample` (pure): the hold's own sentence (an app kept out of
+/// screens showing, the permission…), else [`MISSED`].
+pub fn missed_words(sample: &sampler::Sample) -> &'static str {
+    match sample {
+        sampler::Sample::Held(reason) => hold_sentence(*reason).unwrap_or(MISSED),
+        _ => MISSED,
+    }
+}
+
+/// A hold's sentence for a press (pure); none for waiting on the meeting window (a press takes the meeting's screen).
+fn hold_sentence(reason: HoldReason) -> Option<&'static str> {
     Some(match reason {
         HoldReason::NoWindow | HoldReason::Minimised => return None,
         HoldReason::Permission => ALLOW_SCREEN_CAPTURE,
@@ -136,12 +149,14 @@ struct Live {
     user_paused: AtomicBool,
     /// Pointing words were heard since the last sample.
     words: AtomicBool,
-    /// "Capture now" was pressed since the last sample.
+    /// "Capture screen now" was pressed since the last sample.
     manual: AtomicBool,
     count: AtomicU32,
     pill: Mutex<Option<ScreensPill>>,
     /// The server keeps no more screens of this recording (`409 too_many_screens`).
     limited: AtomicBool,
+    /// The last sample found screens off for this recording (Settings, the plan, the server, the project).
+    off: AtomicBool,
 }
 
 /// The recording's project switch, one per recording (a read still going for the last recording never reaches the
@@ -295,7 +310,13 @@ impl Screens {
         }
     }
 
-    /// Why a press of "Capture now" can't keep a screen now (see [`press_refusal`]).
+    /// The running recording captures screens: a call whose screens are not off (Settings, the plan, the server, the
+    /// project). Capture screen now is offered only then.
+    pub fn on(&self) -> bool {
+        lock(&self.running).is_some() && !self.live.off.load(Ordering::SeqCst)
+    }
+
+    /// Why a press of "Capture screen now" can't keep a screen now (see [`press_refusal`]).
     pub fn refusal(&self) -> Option<&'static str> {
         if lock(&self.running).is_none() {
             return None;
@@ -303,10 +324,10 @@ impl Screens {
         press_refusal(lock(&self.live.pill).as_ref())
     }
 
-    /// "Capture now" in the pill (or its shortcut): the next sample keeps the screen whatever it shows. False when no
-    /// recording captures screens.
+    /// "Capture screen now" in the pill (or its shortcut): the next sample keeps the screen whatever it shows. False when no
+    /// recording captures screens, or its screens are off.
     pub fn capture_now(&self) -> bool {
-        if lock(&self.running).is_none() {
+        if !self.on() {
             return false;
         }
         self.live.manual.store(true, Ordering::SeqCst);
@@ -389,6 +410,7 @@ pub fn on_recording_started(app: &AppHandle, info: &RecordingInfo) {
     live.manual.store(false, Ordering::SeqCst);
     live.count.store(0, Ordering::SeqCst);
     live.limited.store(false, Ordering::SeqCst);
+    live.off.store(false, Ordering::SeqCst);
     *lock(&live.pill) = None;
     let wake = Arc::new(Wake::default());
     // The Inbox keeps screens; a project's switch is read first.
@@ -482,28 +504,36 @@ pub async fn send(app: &AppHandle, api: &ApiClient) -> usize {
     drain.sent
 }
 
-/// How long the capture thread waits for the main thread to hide EchoLedger's main window (Windows).
+/// How long the capture thread waits for the main thread to hide EchoLedger's windows (Windows).
 #[cfg(windows)]
 const SHIELD_WAIT: Duration = Duration::from_secs(2);
 
 /// Windows: a monitor's capture cannot leave EchoLedger's own windows out of its picture as macOS does, so while a
-/// whole screen is captured the main window, which can show other recordings, is hidden from screen captures whatever
-/// "Hide EchoLedger from screen sharing" says (a black box on Windows before 19041, which cannot leave it out), and
-/// given back to that setting once the capture closed (the privacy service sets and reads the flag). Waits until Windows
-/// applied it; true when the main window's flag reads back as asked (or there is none).
+/// whole screen is captured every EchoLedger window (the main window, the pill, the captions, the Live Assist card…) is
+/// hidden from screen captures whatever "Hide EchoLedger from screen sharing" says (a black box on Windows before 19041,
+/// which cannot leave it out), and given back to that setting once the capture closed (the privacy service sets each
+/// flag and reads it back: `privacy::capture_hidden`). Waits until Windows applied them; true when every window's flag
+/// reads back as asked (a screen is captured only then).
 #[cfg(windows)]
 fn hide_own_windows(app: &AppHandle, hidden: bool) -> bool {
     app.state::<crate::AppState>().screens.own_hidden.store(hidden, Ordering::SeqCst);
-    let open = app.get_webview_window(crate::lifecycle::MAIN).is_some();
     let handle = app.clone();
     let (tx, rx) = std::sync::mpsc::channel();
     let posted = app.run_on_main_thread(move || {
-        // On the main thread the change takes effect before the call returns; the capture policy decides the affinity
+        // On the main thread the change takes effect before the call returns; the capture policy decides each affinity
         // (the shield is part of it), never this caller.
-        let done = !open || crate::privacy::apply_policy(&handle, crate::lifecycle::MAIN);
+        let labels = handle.try_state::<crate::privacy::Privacy>().map(|p| p.registered().into_iter().map(|(label, _)| label).collect::<Vec<_>>()).unwrap_or_default();
+        let done = crate::privacy::apply_each(labels, |label| handle.get_webview_window(label).map(|_| crate::privacy::apply_policy(&handle, label)));
         let _ = tx.send(done);
     });
     posted.is_ok() && rx.recv_timeout(SHIELD_WAIT).unwrap_or(false)
+}
+
+/// A screen "Capture screen now" asked for could not be written (encoding or storing failed): the pill says so.
+fn missed(app: &AppHandle, trigger: detect::Trigger) {
+    if trigger == detect::Trigger::Manual {
+        let _ = app.emit(MISSED_EVENT, serde_json::json!({ "text": MISSED }));
+    }
 }
 
 /// The capture thread of one recording: once a second the sampler, and a kept frame encoded and sealed on disk.
@@ -544,9 +574,13 @@ fn capture_loop(app: &AppHandle, recording: &str, live: &Live, project: &AtomicU
         let asked = live.manual.load(Ordering::SeqCst);
         let sample = sampler.tick_asked(facts, &wanted, clock.elapsed().as_millis() as u64, &live.words, &live.manual);
         if press_missed(asked, live.manual.load(Ordering::SeqCst), &sample) {
-            let _ = app.emit(MISSED_EVENT, serde_json::json!({ "text": MISSED }));
+            let _ = app.emit(MISSED_EVENT, serde_json::json!({ "text": missed_words(&sample) }));
         }
         let count = live.count.load(Ordering::SeqCst);
+        // Screens off or back on for this recording: Capture screen now greys or comes back (`AppStatus.screensOn`).
+        if live.off.swap(matches!(sample, Sample::Off(_)), Ordering::SeqCst) != matches!(sample, Sample::Off(_)) {
+            crate::actions::emit_status(app);
+        }
         let (frame, trigger) = match sample {
             Sample::Off(_) => {
                 show(None);
@@ -592,11 +626,17 @@ fn capture_loop(app: &AppHandle, recording: &str, live: &Live, project: &AtomicU
                                 let _ = app.emit(CAPTURED_EVENT, serde_json::json!({ "count": count }));
                             }
                         }
-                        Err(e) => eprintln!("[echoledger] storing a screen: {e}"),
+                        Err(e) => {
+                            eprintln!("[echoledger] storing a screen: {e}");
+                            missed(app, trigger);
+                        }
                     }
                 }
-                Ok(_) => {}
-                Err(e) => eprintln!("[echoledger] encoding a screen: {e}"),
+                Ok(_) => missed(app, trigger),
+                Err(e) => {
+                    eprintln!("[echoledger] encoding a screen: {e}");
+                    missed(app, trigger);
+                }
             }
         }
         show(Some(ScreensPill { on: true, reason: None, count: live.count.load(Ordering::SeqCst) }));
@@ -677,6 +717,13 @@ mod tests {
         *lock(&s.running) = Some(Running { recording: "rec-1".into(), wake: Arc::default(), thread: std::thread::spawn(|| ()) });
         assert!(s.capture_now());
         assert!(s.live.manual.load(Ordering::SeqCst), "the next sample keeps the screen");
+        assert!(s.on(), "offered (the menu item, the shortcut)");
+        // Screens off for this recording (Settings, the plan, the project): not offered, and a press is refused.
+        s.live.manual.store(false, Ordering::SeqCst);
+        s.live.off.store(true, Ordering::SeqCst);
+        assert!(!s.on());
+        assert!(!s.capture_now());
+        assert!(!s.live.manual.load(Ordering::SeqCst));
     }
 
     #[test]

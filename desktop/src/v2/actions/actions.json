@@ -132,7 +132,7 @@
 
     { "id": "live.stopRecording", "label": "Stop recording", "menu": "Live", "icon": "StopIcon", "mac": "⌘.", "win": "Ctrl+.", "when": ["recording"] },
     { "id": "live.pauseRecording", "label": "Pause recording", "menu": "Live", "mac": "⌥⌘.", "win": "Ctrl+Shift+.", "when": ["recording"], "state": { "key": "paused", "on": "Resume recording" } },
-    { "id": "live.captureScreen", "label": "Capture screen moment", "menu": "Live", "icon": "ScreenIcon", "when": ["recording"] },
+    { "id": "live.captureScreen", "label": "Capture screen now", "menu": "Live", "icon": "ScreenIcon", "global": true, "mac": "⌃⌥⌘M", "win": "Ctrl+Alt+Shift+M", "when": ["recording", "screensOn"] },
     { "id": "live.startAssist", "label": "Start Live Assist…", "menu": "Live", "icon": "SparkleIcon" },
     { "id": "live.practice", "label": "Practice…", "menu": "Live" },
     { "id": "live.pastReports", "label": "Past reports", "menu": "Live" },

@@ -861,8 +861,11 @@ button.el-step__head { cursor: pointer; }
 .el-step__actions { display: flex; flex-wrap: wrap; gap: var(--el-space-8); }
 
 /* ---- Recording pill and after-call card (floating layers: the only places with a shadow) -------------------- */
+/* Never wider than its window (352 px): with every control open the name gives way (ellipsis), the buttons keep their
+   size. */
 .el-pill {
   display: inline-flex; align-items: center; gap: var(--el-space-4);
+  max-inline-size: 100%; box-sizing: border-box;
   min-block-size: var(--el-component-button-height);
   padding: var(--el-space-2) var(--el-space-4);
   background: var(--el-role-bg-overlay);
@@ -876,7 +879,7 @@ button.el-step__head { cursor: pointer; }
 @keyframes el-captured { 50% { box-shadow: var(--el-shadow-1), 0 0 0 var(--el-focus-width) transparent; } }
 @media (prefers-reduced-motion: reduce) { .el-pill--captured { animation: none; } }
 .el-pill__summary {
-  display: inline-flex; align-items: center; gap: var(--el-space-8);
+  display: inline-flex; align-items: center; gap: var(--el-space-8); min-inline-size: 0;
   min-block-size: calc(var(--el-space-24) + var(--el-space-4));
   padding-inline: var(--el-space-8);
   border: 0; border-radius: var(--el-radius-full);
@@ -884,10 +887,10 @@ button.el-step__head { cursor: pointer; }
 }
 .el-pill__summary:hover { background: var(--el-role-bg-subtle); }
 .el-pill__sep { color: var(--el-role-text-secondary); }
-.el-pill__name { max-inline-size: calc(var(--el-space-64) * 2); overflow: hidden; text-overflow: ellipsis; }
+.el-pill__name { max-inline-size: calc(var(--el-space-64) * 2); min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; }
 .el-pill__name--error { color: var(--el-role-danger-default); }
 .el-pill__shot { display: inline-flex; align-items: center; gap: var(--el-space-4); color: var(--el-role-accent-default); }
-.el-pill__controls { display: inline-flex; align-items: center; gap: var(--el-space-2); padding-inline-start: var(--el-space-4); border-inline-start: var(--el-border-hairline) solid var(--el-role-border-default); }
+.el-pill__controls { display: inline-flex; align-items: center; gap: var(--el-space-2); flex-shrink: 0; padding-inline-start: var(--el-space-4); border-inline-start: var(--el-border-hairline) solid var(--el-role-border-default); }
 .el-pill__controls .el-button[aria-pressed="true"] { background: var(--el-role-accent-soft); color: var(--el-role-accent-text); }
 .el-pill__ask { padding-inline: var(--el-space-8); }
 /* The call choice: the card, a confirmation or the grouped card, next to the pill. A solid surface, radius 16, the

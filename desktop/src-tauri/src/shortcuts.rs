@@ -49,8 +49,7 @@ impl Action {
     /// is Ctrl / ⌘ + Alt + Shift + P ("private"): three modifiers like Start / stop saving and Copy, so no browser, Office
     /// or system key uses it; not ⌘⌥H (Hide Others on a Mac, one slip from hiding every other app) and not Ctrl+Shift+H
     /// (Live Translate's Hide while it runs). Capture screen now is ⌃⌥⌘M on a Mac and Ctrl + Alt + Shift + M elsewhere
-    /// (MOM-01, the owner's keys; Ctrl / ⌘ + Alt + S before), clear of every other default here; it can be changed or
-    /// cleared in Settings.
+    /// (MOM-01; Ctrl / ⌘ + Alt + S before), clear of every other default here; it can be changed or cleared in Settings.
     /// Its name, as Settings › Keyboard shortcuts says it (`settingsRegistry.ts` SHORTCUT_ACTIONS).
     pub fn title(self) -> &'static str {
         match self {
@@ -85,9 +84,10 @@ impl Action {
     }
 }
 
-/// Capture screen now on a Mac (⌃⌥⌘M) and elsewhere (Ctrl + Alt + Shift + M).
-pub const CAPTURE_SCREEN_MAC: &str = "Control+Alt+Super+M";
-pub const CAPTURE_SCREEN_WIN: &str = "Control+Alt+Shift+M";
+/// Capture screen now on a Mac (⌃⌥⌘M) and elsewhere (Ctrl + Alt + Shift + M), spelled as Settings' key recorder spells
+/// the same keys (`acceleratorFromEvent`), so one chord has one spelling.
+pub const CAPTURE_SCREEN_MAC: &str = "CommandOrControl+Control+Alt+M";
+pub const CAPTURE_SCREEN_WIN: &str = "CommandOrControl+Alt+Shift+M";
 #[cfg(target_os = "macos")]
 pub const CAPTURE_SCREEN_KEYS: &str = CAPTURE_SCREEN_MAC;
 #[cfg(not(target_os = "macos"))]
@@ -301,7 +301,7 @@ mod tests {
                 assert_ne!(parse(live_only.default_accelerator().unwrap()).unwrap(), parse(keys).unwrap());
             }
         }
-        assert_eq!(label(CAPTURE_SCREEN_MAC, true), "⌃⌥⌘M");
+        assert_eq!(label(CAPTURE_SCREEN_MAC, true), "⌘⌃⌥M");
         assert_eq!(label(CAPTURE_SCREEN_WIN, false), "Ctrl + Alt + Shift + M");
         assert_ne!(parse(CAPTURE_SCREEN_BEFORE).unwrap(), parse(CAPTURE_SCREEN_KEYS).unwrap());
         assert_eq!(serde_json::to_value(Action::CaptureScreen).unwrap(), "capture_screen");

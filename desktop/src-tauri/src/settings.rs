@@ -242,6 +242,32 @@ fn known_shortcuts(value: Value) -> Value {
         .into()
 }
 
+/// Shortcut defaults that moved: (id, action, the old default, the new one). Each runs once per settings file.
+const SHORTCUT_MOVES: &[(&str, Action, &str, &str)] = &[
+    // Capture screen now: ⌃⌥⌘M on a Mac, Ctrl + Alt + Shift + M elsewhere (MOM-01).
+    ("shortcut.capture_m_2026_12", Action::CaptureScreen, crate::shortcuts::CAPTURE_SCREEN_BEFORE, crate::shortcuts::CAPTURE_SCREEN_KEYS),
+];
+
+/// Applies the run-once changes this file has not had yet and remembers them in `migrations`. A moved shortcut follows
+/// only while it still holds the old default, and never onto keys another action uses; either way it is not tried again,
+/// so keys the person sets later stay as they are.
+fn run_once(settings: &mut Settings) {
+    let same = |a: &str, b: &str| crate::shortcuts::parse(a).ok().is_some_and(|a| crate::shortcuts::parse(b).ok() == Some(a));
+    for (id, action, before, after) in SHORTCUT_MOVES {
+        if settings.migrations.iter().any(|done| done == id) {
+            continue;
+        }
+        settings.migrations.push(id.to_string());
+        let taken = settings.shortcuts.iter().any(|(other, keys)| other != action && same(keys, after));
+        if let Some(keys) = settings.shortcuts.get_mut(action)
+            && same(keys, before)
+            && !taken
+        {
+            *keys = after.to_string();
+        }
+    }
+}
+
 /// Keeps the auto-record switches of call apps this version knows, with a boolean value.
 fn known_app_switches(value: Value) -> Value {
     let Value::Object(map) = value else { return Value::Object(serde_json::Map::new()) };
@@ -390,6 +416,8 @@ pub struct Settings {
     pub screen_target: String,
     /// Apps never captured, by process or app name; password managers by default.
     pub screen_excluded_apps: Vec<String>,
+    /// The run-once changes already made to this file, by id ([`run_once`]).
+    pub migrations: Vec<String>,
 }
 
 impl Default for Settings {
@@ -458,6 +486,8 @@ impl Default for Settings {
             screen_moments: true,
             screen_target: crate::screens::privacy::MEETING_WINDOW.into(),
             screen_excluded_apps: crate::screens::privacy::DEFAULT_EXCLUDED.iter().map(|s| s.to_string()).collect(),
+            // A new install starts with the new keys: every move is done already.
+            migrations: SHORTCUT_MOVES.iter().map(|(id, ..)| id.to_string()).collect(),
         }
     }
 }
@@ -507,6 +537,8 @@ impl Settings {
     /// outside 2 / 3 / 5 becomes 3.
     pub fn from_value(value: Value) -> Self {
         let Value::Object(file) = value else { return Self::default() };
+        // The run-once changes this file has had: none for a file from before them (or one whose list can't be read).
+        let done: Vec<String> = file.get("migrations").and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default();
         // A file from before the wizard (B19) that is already paired: the person has set EchoLedger up.
         let set_up_before = !file.contains_key("onboardingDone") && file.get("deviceId").is_some_and(|v| !v.is_null());
         // v1.8's "Show during screen share" (`contentProtection: false`) kept the floating windows in shares, and the main
@@ -569,12 +601,8 @@ impl Settings {
                 settings.shortcuts.entry(action).or_insert_with(|| accelerator.to_string());
             }
         }
-        // Capture screen now moved to ⌃⌥⌘M / Ctrl + Alt + Shift + M (MOM-01): the old default follows, a chosen key stays.
-        if let Some(keys) = settings.shortcuts.get_mut(&crate::shortcuts::Action::CaptureScreen)
-            && keys == crate::shortcuts::CAPTURE_SCREEN_BEFORE
-        {
-            *keys = crate::shortcuts::CAPTURE_SCREEN_KEYS.to_string();
-        }
+        settings.migrations = done;
+        run_once(&mut settings);
         settings
     }
 

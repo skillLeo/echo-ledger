@@ -94,6 +94,8 @@ export const CONDITIONS: Readonly<Record<string, (c: ActionContext) => boolean>>
   /** The person's Hide EchoLedger windows is on (the panic hide: the shortcut, the tray, Settings, the menu bar). */
   windowsHidden: (c) => !!c.state?.windowsHidden,
   noPhoto: (c) => !c.state?.photo,
+  /** The running recording captures screens (a call with screen moments on). */
+  screensOn: (c) => !!c.state?.screensOn,
 };
 
 const fits = (applies: AppliesTo, n: number) => (applies === "none" ? true : applies === "one" ? n === 1 : applies === "many" ? n >= 2 : n >= 1);

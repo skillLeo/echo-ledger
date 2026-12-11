@@ -156,7 +156,7 @@ export default function PillApp() {
         api.markerTags().then(setTags).catch(() => undefined);
       }),
       listenTo("capture:far_side", (payload) => setFarSide(payload.silent ? payload : null)),
-      // A press of Capture now that came to nothing after all (the screen could not be read): said, never silent.
+      // A press of Capture screen now that came to nothing after all (the screen could not be read): said, never silent.
       listenTo("screens:missed", (payload) => setError(payload.text)),
       listenTo("pill:visibility", (show) => {
         setVisible(show);

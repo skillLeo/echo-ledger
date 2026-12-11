@@ -237,6 +237,8 @@ export function prettyShortcut(accelerator: string | undefined, platform: string
       if (/^(CommandOrControl|CmdOrCtrl)$/i.test(key)) return platform === "macos" ? "⌘" : "Ctrl";
       // A physical Control key: acceleratorFromEvent records it on macOS next to Command.
       if (/^(Control|Ctrl)$/i.test(key)) return platform === "macos" ? "⌃" : "Ctrl";
+      // The Command key by its other names (Tauri's Super, the browser's Meta).
+      if (/^(Super|Meta|Cmd|Command)$/i.test(key)) return platform === "macos" ? "⌘" : "Win";
       if (/^Shift$/i.test(key)) return platform === "macos" ? "⇧" : "Shift";
       if (/^(Alt|Option)$/i.test(key)) return platform === "macos" ? "⌥" : "Alt";
       if (/^Space$/i.test(key)) return "Space";

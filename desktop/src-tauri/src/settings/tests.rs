@@ -94,6 +94,7 @@ fn customised() -> Settings {
         screen_moments: false,
         screen_target: "whole_screen".into(),
         screen_excluded_apps: vec!["Signal.exe".into()],
+        migrations: vec!["shortcut.capture_m_2026_12".into()],
     }
 }
 // ---- Defaults --------------------------------------------------------------------------------------------------
@@ -206,6 +207,7 @@ fn keys_are_camel_case_and_shortcut_names_snake_case() {
             "mainShareHide",
             "menuBarIcon",
             "menuBarTimer",
+            "migrations",
             "notificationCategories",
             "notificationSounds",
             "oldWindowsSharing",
@@ -231,7 +233,7 @@ fn keys_are_camel_case_and_shortcut_names_snake_case() {
             "trayTipShown"
         ]
     );
-    assert_eq!(keys.len(), 61, "section 4.7 of the IPC contract, with the call choice's four keys, the sign-in id, FIX-11's three (the menu bar icon, its timer, the Dock's number) and FIX-12's three (closing, its tip, the tray tip)");
+    assert_eq!(keys.len(), 62, "section 4.7 of the IPC contract, with the call choice's four keys, the sign-in id, FIX-11's three (the menu bar icon, its timer, the Dock's number), FIX-12's three (closing, its tip, the tray tip) and the run-once migrations");
     assert_eq!(v["mainShareHide"], json!({"until": {"kind": "at", "at_ms": 1_795_000_000_000_i64}, "sinceMs": 1_794_999_100_000_i64}));
     assert_eq!(v["dictationMode"], "push_to_talk");
     assert_eq!(v["dictationReplacements"][0]["to"], "as soon as possible");
@@ -592,6 +594,32 @@ fn capture_screen_now_moves_to_its_new_keys_unless_the_person_chose_others() {
     assert_eq!(cleared.shortcuts.get(&Action::CaptureScreen).map(String::as_str), Some(""), "a cleared one stays cleared");
     let older = Settings::from_value(json!({"shortcuts": {"toggle_captions": "CommandOrControl+Shift+Space"}}));
     assert_eq!(older.shortcuts.get(&Action::CaptureScreen).map(String::as_str), Some(CAPTURE_SCREEN_KEYS));
+}
+
+#[test]
+fn a_moved_shortcut_moves_once_and_never_onto_keys_another_action_uses() {
+    use crate::shortcuts::{CAPTURE_SCREEN_BEFORE, CAPTURE_SCREEN_KEYS};
+    let moved = Settings::from_value(json!({"shortcuts": {"capture_screen": CAPTURE_SCREEN_BEFORE}}));
+    assert_eq!(moved.migrations, vec!["shortcut.capture_m_2026_12".to_string()]);
+    // Saved and loaded again, the old keys the person then chose back stay: it ran once.
+    let mut file = serde_json::to_value(&moved).unwrap();
+    file["shortcuts"]["capture_screen"] = json!(CAPTURE_SCREEN_BEFORE);
+    let again = Settings::from_value(file);
+    assert_eq!(again.shortcuts.get(&Action::CaptureScreen).map(String::as_str), Some(CAPTURE_SCREEN_BEFORE));
+    assert_eq!(again.migrations, vec!["shortcut.capture_m_2026_12".to_string()], "remembered once");
+    // The new keys already belong to another action: the old ones stay, and it is not tried again.
+    let clash = Settings::from_value(json!({"shortcuts": {"capture_screen": CAPTURE_SCREEN_BEFORE, "mark": CAPTURE_SCREEN_KEYS}}));
+    assert_eq!(clash.shortcuts.get(&Action::CaptureScreen).map(String::as_str), Some(CAPTURE_SCREEN_BEFORE));
+    assert_eq!(clash.shortcuts.get(&Action::Mark).map(String::as_str), Some(CAPTURE_SCREEN_KEYS));
+    assert_eq!(clash.migrations, vec!["shortcut.capture_m_2026_12".to_string()]);
+    // A new install starts with the new keys and every move done, so its own later choices stay too.
+    assert_eq!(Settings::default().migrations, vec!["shortcut.capture_m_2026_12".to_string()]);
+    let fresh = Settings::from_value(serde_json::to_value(Settings::default()).unwrap());
+    assert_eq!(fresh, Settings::default());
+    // A list that can't be read counts as none done.
+    let unreadable = Settings::from_value(json!({"migrations": 7, "shortcuts": {"capture_screen": CAPTURE_SCREEN_BEFORE}}));
+    assert_eq!(unreadable.shortcuts.get(&Action::CaptureScreen).map(String::as_str), Some(CAPTURE_SCREEN_KEYS));
+    assert_eq!(Settings::default().shortcuts.get(&Action::CaptureScreen).map(String::as_str), Some(CAPTURE_SCREEN_KEYS));
 }
 
 #[test]

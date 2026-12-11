@@ -1,5 +1,5 @@
 // The recording pill in the new look (ui_v2.recording_controls, v1.8 P1.3): "● 02:14 · Omar"; a press opens the
-// controls (Captions, Pause, Stop, Screens on/off and Capture now, Language) and, under the pill, the call choice's
+// controls (Captions, Pause, Stop, Screens on/off and Capture screen now, Language) and, under the pill, the call choice's
 // menu: Transcribe this call, Save audio only, Stop and delete (a voice note has only Stop and delete). A choice made
 // there means no card after the call. With "At the start of the call", "Recording this call · Don't record" shows
 // under the pill for 5 s. Captions are off by default (the core's choice). Media controls never mirror. The window
@@ -141,11 +141,12 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
                 <Button size="sm" variant="quiet" icon={Icons.ScreenIcon} aria-label={model.screens.on ? `Screens on, ${model.screens.count} kept. Pause screens` : "Screens paused. Turn screens on"}
                   aria-pressed={model.screens.on} title={model.screens.on ? "Pause screens" : "Turn screens on"} onClick={actions.onScreens} />
                 {/* Waiting for the meeting window, a press still takes the meeting's screen; held for another reason, it
-                    says why. Without the macOS permission the button asks for it instead. */}
+                    says why. Without the macOS permission the button asks for it instead, as small as the button it
+                    stands for (the words would push the open pill past its window), its tip saying so. */}
                 {model.screens.reason === "permission" ? (
-                  <Button size="sm" variant="quiet" title="Allow screen capture" onClick={actions.onAllowScreens}>Allow screen capture</Button>
+                  <Button size="sm" variant="quiet" icon={Icons.LockIcon} aria-label="Allow screen capture" title="Allow screen capture" onClick={actions.onAllowScreens} />
                 ) : (
-                  <Button size="sm" variant="quiet" icon={RecordDotIcon} aria-label="Capture the screen now" title="Capture now" onClick={actions.onCapture} />
+                  <Button size="sm" variant="quiet" icon={RecordDotIcon} aria-label="Capture screen now" title="Capture screen now" onClick={actions.onCapture} />
                 )}
               </>
             )}

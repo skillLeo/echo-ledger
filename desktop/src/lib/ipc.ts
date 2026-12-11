@@ -66,6 +66,8 @@ export interface AppStatus {
   pinned: boolean;
   recording: RecordingInfo | null;
   captionsLive: boolean;
+  /** The running recording captures screens (a call with screen moments on): Capture screen now is offered. */
+  screensOn: boolean;
   dictationActive: boolean;
   autoMode: boolean;
   pendingUploads: number;
@@ -502,6 +504,7 @@ export interface Settings {
   screenMoments: boolean;
   screenTarget: ScreenTarget;
   screenExcludedApps: string[];
+  migrations: string[];
 }
 
 /** What screen moments capture (since v1.5): the meeting app's window, or the whole screen it is on. */
@@ -2431,7 +2434,7 @@ export const api = {
   screensStatus: () => invoke<ScreensStatus>("screens_status"),
   /** The pill's Screens chip: pause or resume screens of the running recording (the recording goes on). */
   screensPause: (paused: boolean) => invoke<RecordingState>("screens_pause", { paused }),
-  /** "Capture now": the running recording keeps the screen at its next sample; `recording:state` then has the count. */
+  /** "Capture screen now": the recording keeps the screen at its next sample; `recording:state` then has the count. */
   screensCaptureNow: () => invoke<RecordingState>("screens_capture_now"),
   /** macOS: asks for Screen Recording, or opens System Settings once it was refused; true when allowed. */
   screensPermission: () => invoke<boolean>("screens_permission"),

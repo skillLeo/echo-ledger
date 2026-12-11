@@ -34,6 +34,7 @@ export function makeStatus(overrides: Partial<AppStatus> = {}): AppStatus {
     pinned: true,
     recording: null,
     captionsLive: false,
+    screensOn: false,
     dictationActive: false,
     autoMode: true,
     pendingUploads: 0,
@@ -160,6 +161,7 @@ export function makeSettings(overrides: Partial<Settings> = {}): Settings {
     screenMoments: true,
     screenTarget: "meeting_window",
     screenExcludedApps: ["1Password", "Bitwarden", "KeePass"],
+    migrations: [],
     ...overrides,
   };
 }

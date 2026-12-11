@@ -146,6 +146,17 @@ describe("the Mac menu bar (FIX-05)", () => {
     expect(JSON.stringify(menuBarModel(mac))).not.toMatch(/live words/i);
   });
 
+  it("Capture screen now: one name, its shortcut on the item, offered only in a recording whose screens are on (MOM-01)", () => {
+    const live = (state: ActionContext["state"] = {}) => menu("Live", { ...mac, state }).items;
+    // A Mac's menu bar title-cases every item, as it does the others.
+    expect(labels(live())).toContain("Capture Screen Now");
+    expect(find(live({ recording: true, screensOn: true, captureScreenShortcut: "CommandOrControl+Control+Alt+M" }), "live.captureScreen"))
+      .toMatchObject({ accelerator: "CommandOrControl+Control+Alt+M", enabled: true, core: { when: ["recording", "screensOn"] } });
+    expect(find(live({ recording: true, screensOn: false }), "live.captureScreen")).toMatchObject({ enabled: false });
+    expect(find(live({ recording: false, screensOn: true }), "live.captureScreen")).toMatchObject({ enabled: false });
+    expect(find(live({ recording: true, screensOn: true, captureScreenShortcut: "" }), "live.captureScreen")).toMatchObject({ accelerator: null });
+  });
+
   it("Hide from Screen Shares is one set in every menu: the menu bar's words are the menu bar icon's and the Dock's (native_menu.rs)", () => {
     const rust = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "src-tauri", "src", "native_menu.rs"), "utf8");
     const block = rust.slice(rust.indexOf("pub const HIDE_FROM_SHARES:"), rust.indexOf("];", rust.indexOf("pub const HIDE_FROM_SHARES:")));

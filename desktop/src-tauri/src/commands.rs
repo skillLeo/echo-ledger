@@ -32,6 +32,8 @@ pub struct AppStatus {
     pub pinned: bool,
     pub recording: Option<crate::audio::RecordingInfo>,
     pub captions_live: bool,
+    /// The running recording captures screens (a call with screen moments on): Capture screen now is offered.
+    pub screens_on: bool,
     pub dictation_active: bool,
     pub auto_mode: bool,
     pub pending_uploads: usize,
@@ -116,6 +118,7 @@ pub fn status(app: &AppHandle) -> AppStatus {
         pinned: !settings.pins.is_empty(),
         recording,
         captions_live: state.live.is_live(),
+        screens_on: state.capture.is_recording() && state.screens.on(),
         dictation_active: crate::dictation::is_active(app),
         auto_mode,
         pending_uploads: active,
@@ -2910,7 +2913,7 @@ pub fn screens_pause(app: AppHandle, paused: bool) -> RecordingState {
     now
 }
 
-/// "Capture now" in the pill: the running recording keeps the screen at its next sample (about a second), whatever it
+/// "Capture screen now" in the pill: the running recording keeps the screen at its next sample (about a second), whatever it
 /// shows; `recording:state` then carries the new count. A press while screens are paused or held keeps nothing.
 #[tauri::command]
 pub fn screens_capture_now(app: AppHandle) -> AppResult<RecordingState> {

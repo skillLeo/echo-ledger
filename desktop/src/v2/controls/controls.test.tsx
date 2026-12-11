@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { AfterCallState, PendingItem, RecordingState } from "../../lib/ipc";
 import { callsOf, emitEvent, fail, flushAsync, resetTauriMock, respond, respondWith } from "../../test/tauri";
 import { RecordingPill, type PillActions, type PillModel } from "./RecordingPill";
@@ -74,7 +74,7 @@ describe("the recording pill", () => {
     expect(screen.queryByRole("menu")).toBeNull();
     fireEvent.click(summary);
     expect(summary).toHaveAttribute("aria-expanded", "true");
-    for (const name of ["Captions", "Pause", "Stop and save", "Capture the screen now", "Language: UR+EN. Change"]) {
+    for (const name of ["Captions", "Pause", "Stop and save", "Capture screen now", "Language: UR+EN. Change"]) {
       expect(screen.getByRole("button", { name })).toBeInTheDocument();
     }
     expect(screen.getByRole("button", { name: "Captions" })).toHaveAttribute("aria-pressed", "false");
@@ -91,7 +91,7 @@ describe("the recording pill", () => {
     fireEvent.click(screen.getByRole("button", { name: "Pause" }));
     fireEvent.click(screen.getByRole("button", { name: "Stop and save" }));
     fireEvent.click(screen.getByRole("button", { name: /^Screens on/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Capture the screen now" }));
+    fireEvent.click(screen.getByRole("button", { name: "Capture screen now" }));
     fireEvent.click(screen.getByRole("button", { name: "Language: UR+EN. Change" }));
     expect([a.onCaptions, a.onPause, a.onStop, a.onScreens, a.onCapture, a.onLanguage].map((f) => (f as ReturnType<typeof vi.fn>).mock.calls.length)).toEqual([1, 1, 1, 1, 1, 1]);
     fireEvent.click(screen.getByRole("menuitemradio", { name: "Transcribe this call" }));
@@ -176,26 +176,42 @@ describe("the recording pill", () => {
     expect((a.onChoice as ReturnType<typeof vi.fn>).mock.calls).toEqual([["delete"]]);
   });
 
-  it("Capture now answers while screens wait for the meeting window, and asks for the permission when macOS needs it", () => {
+  it("Capture screen now answers while screens wait for the meeting window, and asks for the permission when macOS needs it", () => {
     const a = actions();
     const { rerender } = render(<RecordingPill model={{ ...MODEL, screens: { on: false, count: 0, reason: "no_window" } }} actions={a} defaultOpen />);
-    const capture = screen.getByRole("button", { name: "Capture the screen now" });
+    const capture = screen.getByRole("button", { name: "Capture screen now" });
     expect(capture).toBeEnabled();
     fireEvent.click(capture);
     expect(a.onCapture).toHaveBeenCalledTimes(1);
     rerender(<RecordingPill model={{ ...MODEL, screens: { on: false, count: 0, reason: "you" } }} actions={a} defaultOpen />);
-    expect(screen.getByRole("button", { name: "Capture the screen now" }), "a press says why it can't, never nothing").toBeEnabled();
+    expect(screen.getByRole("button", { name: "Capture screen now" }), "a press says why it can't, never nothing").toBeEnabled();
     rerender(<RecordingPill model={{ ...MODEL, screens: { on: false, count: 0, reason: "permission" } }} actions={a} defaultOpen />);
-    expect(screen.queryByRole("button", { name: "Capture the screen now" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Allow screen capture" }));
+    expect(screen.queryByRole("button", { name: "Capture screen now" })).toBeNull();
+    const allow = screen.getByRole("button", { name: "Allow screen capture" });
+    // As small as the button it stands for, so the open pill stays inside its 352 px window; its tip says it.
+    expect(allow).toHaveAttribute("title", "Allow screen capture");
+    expect(allow).toHaveTextContent(/^$/);
+    fireEvent.click(allow);
     expect(a.onAllowScreens).toHaveBeenCalledTimes(1);
+  });
+
+  it("the open pill never grows past its window: the name gives way, the buttons keep their size", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { dirname, join } = await import("node:path");
+    const { fileURLToPath } = await import("node:url");
+    const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "styles", "v2.css"), "utf8");
+    const rule = (selector: string) => css.match(new RegExp(`\\n${selector.replace(/[.]/g, "\\.")} \\{([^}]*)\\}`))?.[1] ?? "";
+    expect(rule(".el-pill")).toMatch(/max-inline-size: 100%;/);
+    expect(rule(".el-pill__summary")).toMatch(/min-inline-size: 0;/);
+    expect(rule(".el-pill__name")).toMatch(/min-inline-size: 0;/);
+    expect(rule(".el-pill__controls")).toMatch(/flex-shrink: 0;/);
   });
 
   it("paused says so; without screens there is no screens control; an error replaces the name", () => {
     render(<RecordingPill model={{ ...MODEL, paused: true, screens: null, error: "The microphone is busy" }} actions={actions()} defaultOpen />);
     expect(screen.getByRole("button", { name: /^Paused 02:14/ })).toHaveTextContent("The microphone is busy");
     expect(screen.getByRole("button", { name: "Resume" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Capture the screen now" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Capture screen now" })).toBeNull();
   });
 });
 
@@ -447,12 +463,10 @@ describe("the windows with the flags", () => {
     await act(flushAsync);
     fireEvent.click(await screen.findByRole("button", { name: /Show the controls$/ }));
     await act(flushAsync);
-    fireEvent.click(screen.getByRole("button", { name: "Capture the screen now" }));
-    // The command module is loaded on first use (a dynamic import), then the core is asked.
-    await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
-    await act(flushAsync);
-    expect(callsOf("screens_capture_now")).toHaveLength(1);
-    expect(screen.getByRole("button", { name: /controls$/ })).toHaveTextContent("Screens are paused. Turn them on to capture this screen.");
+    fireEvent.click(screen.getByRole("button", { name: "Capture screen now" }));
+    // The command module is loaded on first use (a dynamic import, slow on a busy machine), then the core is asked.
+    await waitFor(() => expect(callsOf("screens_capture_now")).toHaveLength(1), { timeout: 10_000 });
+    await waitFor(() => expect(screen.getByRole("button", { name: /controls$/ })).toHaveTextContent("Screens are paused. Turn them on to capture this screen."));
     await act(() => emitEvent("screens:missed", { text: "Couldn't capture the screen. Try again." }));
     expect(screen.getByRole("button", { name: /controls$/ })).toHaveTextContent("Couldn't capture the screen. Try again.");
   });

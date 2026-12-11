@@ -5,12 +5,15 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::detect::{Detector, Luma, Trigger};
 use super::platform::{Frame, Grab, ScreenSystem, Target, Wanted};
-use super::privacy::{Facts, Gate, HoldReason, OffReason, WHOLE_SCREEN, gate};
+use super::privacy::{Facts, Gate, HoldReason, OffReason, PRESS_SCREEN, gate};
 
 /// Hides EchoLedger's own windows from what is captured where the system cannot leave them out of a screen's picture
 /// (Windows): called with true before a whole screen's capture opens and with false once it closed. True when the
 /// windows are as asked; a screen's capture opens only once they are hidden.
 pub type Shield<'a> = Box<dyn FnMut(bool) -> bool + 'a>;
+
+/// A press of "Capture screen now" whose capture fails this many times in a row is given up (the pill says so).
+pub const PRESS_TRIES: u8 = 2;
 
 /// What one second came to.
 pub enum Sample {
@@ -33,11 +36,13 @@ pub struct Sampler<'a> {
     /// The shield was asked to hide the windows (and not yet to show them again), and whether it said it did.
     shield_asked: bool,
     shielded: bool,
+    /// Failed captures of the waiting press so far.
+    press_tries: u8,
 }
 
 impl<'a> Sampler<'a> {
     pub fn new(system: &'a dyn ScreenSystem) -> Self {
-        Self { system, detector: Detector::new(), capture: None, shield: None, shield_asked: false, shielded: false }
+        Self { system, detector: Detector::new(), capture: None, shield: None, shield_asked: false, shielded: false, press_tries: 0 }
     }
 
     /// Hides EchoLedger's own windows while a whole screen is captured (Windows).
@@ -67,13 +72,21 @@ impl<'a> Sampler<'a> {
         self.shielded == hide
     }
 
-    /// The display a press of "Capture now" takes when the meeting has no window to show: the meeting window's display,
-    /// else the main one; an excluded app on it still holds it.
+    /// The display a press of "Capture screen now" takes when the meeting has no window to show: that of a window of the meeting
+    /// app that shows, else the main one; an excluded app on it still holds it (`platform::choose`).
     fn screen_for_press(&self, wanted: &Wanted<'_>) -> Result<Target, HoldReason> {
-        let whole = Wanted { mode: WHOLE_SCREEN, ..*wanted };
-        match self.system.find_target(&whole) {
-            Err(HoldReason::NoWindow | HoldReason::Minimised) => self.system.find_target(&Wanted { meeting: None, ..whole }),
-            other => other,
+        self.system.find_target(&Wanted { mode: PRESS_SCREEN, ..*wanted })
+    }
+
+    /// The capture failed while a press waits: after [`PRESS_TRIES`] failures it is given up (and the pill says so).
+    fn press_failed(&mut self, manual: &AtomicBool) {
+        if !manual.load(Ordering::SeqCst) {
+            return;
+        }
+        self.press_tries += 1;
+        if self.press_tries >= PRESS_TRIES {
+            manual.store(false, Ordering::SeqCst);
+            self.press_tries = 0;
         }
     }
 
@@ -90,7 +103,7 @@ impl<'a> Sampler<'a> {
         self.tick_asked(facts, wanted, now_ms, words, &AtomicBool::new(false))
     }
 
-    /// [`Self::tick`], and `manual`: "Capture now" was pressed since the last frame. It keeps the next frame looked at;
+    /// [`Self::tick`], and `manual`: "Capture screen now" was pressed since the last frame. It keeps the next frame looked at;
     /// a press while the capture is off or holds is dropped, so it never fires later by surprise.
     pub fn tick_asked(&mut self, facts: Facts, wanted: &Wanted<'_>, now_ms: u64, words: &AtomicBool, manual: &AtomicBool) -> Sample {
         let facts = Facts { supported: self.system.supported(), permission: self.system.permission(), capped: self.detector.capped(now_ms), ..facts };
@@ -102,7 +115,7 @@ impl<'a> Sampler<'a> {
             }
             Gate::Hold(reason) => Err(reason),
             Gate::Look => match self.system.find_target(wanted) {
-                // "Capture now" with no meeting window to show (not found, or minimised): the person asked for this
+                // "Capture screen now" with no meeting window to show (not found, or minimised): the person asked for this
                 // screen, so the meeting's display is taken, else the main one, our own windows left out of it.
                 Err(HoldReason::NoWindow | HoldReason::Minimised) if manual.load(Ordering::SeqCst) => self.screen_for_press(wanted),
                 found => found,
@@ -123,6 +136,7 @@ impl<'a> Sampler<'a> {
             self.detector.restart();
             // A whole screen is captured only once EchoLedger's own windows are hidden from it.
             if !self.shield(matches!(target, Target::Display(_))) {
+                self.press_failed(manual);
                 return Sample::Held(HoldReason::Starting);
             }
             match self.system.open(target) {
@@ -130,6 +144,7 @@ impl<'a> Sampler<'a> {
                 Err(e) => {
                     eprintln!("[echoledger] {e}");
                     self.close();
+                    self.press_failed(manual);
                     return Sample::Held(HoldReason::NoWindow);
                 }
             }
@@ -137,13 +152,18 @@ impl<'a> Sampler<'a> {
         let Some(capture) = self.capture.as_mut() else { return Sample::Watching };
         let frame = match capture.grab() {
             Ok(Some(frame)) => frame,
-            Ok(None) => return Sample::Watching,
+            Ok(None) => {
+                self.press_failed(manual);
+                return Sample::Watching;
+            }
             Err(e) => {
                 eprintln!("[echoledger] screen capture: {e}");
                 self.close();
+                self.press_failed(manual);
                 return Sample::Watching;
             }
         };
+        self.press_tries = 0;
         let words = words.swap(false, Ordering::SeqCst);
         let manual = manual.swap(false, Ordering::SeqCst);
         let kept = Luma::from_bgra(&frame.bgra, frame.width as usize, frame.height as usize, frame.stride).and_then(|luma| self.detector.observe_asked(now_ms, &luma, words, manual));
@@ -178,11 +198,14 @@ mod tests {
         /// Brightness of the next frames (a different value is a different screen).
         paint: Arc<Mutex<u8>>,
         opened: Mutex<Vec<Target>>,
+        /// How many of the next grabs fail.
+        failing: Arc<Mutex<u32>>,
     }
 
     struct FakeGrab {
         target: Target,
         paint: Arc<Mutex<u8>>,
+        failing: Arc<Mutex<u32>>,
     }
 
     impl Grab for FakeGrab {
@@ -191,6 +214,13 @@ mod tests {
         }
 
         fn grab(&mut self) -> Result<Option<Frame>, String> {
+            {
+                let mut failing = self.failing.lock().unwrap();
+                if *failing > 0 {
+                    *failing -= 1;
+                    return Err("the capture failed".into());
+                }
+            }
             let v = *self.paint.lock().unwrap();
             let (width, height) = (320u32, 180u32);
             // A "slide": text bars whose place depends on the paint, so each paint is a different screen.
@@ -224,7 +254,7 @@ mod tests {
         }
         fn open(&self, target: Target) -> Result<Box<dyn Grab>, String> {
             self.opened.lock().unwrap().push(target);
-            Ok(Box::new(FakeGrab { target, paint: self.paint.clone() }))
+            Ok(Box::new(FakeGrab { target, paint: self.paint.clone(), failing: self.failing.clone() }))
         }
     }
 
@@ -421,6 +451,34 @@ mod tests {
     }
 
     #[test]
+    fn a_press_whose_capture_fails_is_tried_twice_then_given_up_and_said() {
+        let system = system();
+        let mut sampler = Sampler::new(&system);
+        let meeting = zoom();
+        let wanted = Wanted { mode: MEETING_WINDOW, meeting: Some(&meeting), excluded: &[], site_rules: &[] };
+        // One failure: the press waits for the next second, which keeps the screen.
+        *system.failing.lock().unwrap() = 1;
+        let manual = AtomicBool::new(true);
+        assert_eq!(ask(&mut sampler, facts(), &wanted, 0, &manual), "watch");
+        assert!(manual.load(Ordering::SeqCst), "tried again");
+        assert_eq!(ask(&mut sampler, facts(), &wanted, 1, &manual), "manual");
+        // Two in a row: given up, so the pill says it could not capture (and nothing fires later by surprise).
+        *system.failing.lock().unwrap() = 5;
+        manual.store(true, Ordering::SeqCst);
+        let first = sampler.tick_asked(facts(), &wanted, 2_000, &AtomicBool::new(false), &manual);
+        assert!(!crate::screens::press_missed(true, manual.load(Ordering::SeqCst), &first), "still waiting");
+        let second = sampler.tick_asked(facts(), &wanted, 3_000, &AtomicBool::new(false), &manual);
+        assert!(!manual.load(Ordering::SeqCst), "given up after {PRESS_TRIES} tries");
+        assert!(crate::screens::press_missed(true, false, &second));
+        assert_eq!(crate::screens::missed_words(&second), crate::screens::MISSED);
+        // A later press counts its own tries.
+        *system.failing.lock().unwrap() = 1;
+        manual.store(true, Ordering::SeqCst);
+        assert_eq!(ask(&mut sampler, facts(), &wanted, 4, &manual), "watch");
+        assert!(manual.load(Ordering::SeqCst));
+    }
+
+    #[test]
     fn a_press_while_screens_hold_is_dropped_not_kept_for_later() {
         let system = system();
         let mut sampler = Sampler::new(&system);
@@ -467,9 +525,12 @@ mod tests {
         let excluded = vec!["Bitwarden".to_string()];
         let wanted = Wanted { mode: MEETING_WINDOW, meeting: Some(&meeting), excluded: &excluded, site_rules: &[] };
         let manual = AtomicBool::new(true);
-        assert_eq!(ask(&mut sampler, facts(), &wanted, 0, &manual), "held");
+        let sample = sampler.tick_asked(facts(), &wanted, 0, &AtomicBool::new(false), &manual);
+        assert!(matches!(sample, Sample::Held(HoldReason::ExcludedApp)));
         assert!(system.opened.lock().unwrap().is_empty());
         assert!(!manual.load(Ordering::SeqCst), "dropped, never kept for later");
+        // The pill says why in its own words, not "Couldn't capture the screen".
+        assert_eq!(crate::screens::missed_words(&sample), "An app you keep out of screens is showing, so nothing was captured.");
     }
 
     #[test]
@@ -487,6 +548,15 @@ mod tests {
         assert!(manual.load(Ordering::SeqCst), "the press waits for the next second");
         confirms.set(true);
         assert_eq!(ask(&mut sampler, facts(), &wanted, 1, &manual), "manual");
+        // Our windows can't be hidden twice in a row: the press is given up and the pill says so, never left waiting.
+        let mut sampler = Sampler::new(&system).with_shield(Box::new(|hide| !hide));
+        manual.store(true, Ordering::SeqCst);
+        assert_eq!(ask(&mut sampler, facts(), &wanted, 2, &manual), "held");
+        assert!(manual.load(Ordering::SeqCst), "tried again at the next second");
+        let second = sampler.tick_asked(facts(), &wanted, 3_000, &AtomicBool::new(false), &manual);
+        assert!(!manual.load(Ordering::SeqCst), "given up after {PRESS_TRIES} tries");
+        assert!(crate::screens::press_missed(true, false, &second));
+        assert_eq!(system.opened.lock().unwrap().len(), 1, "no screen opened with our windows in it");
     }
 
     #[test]

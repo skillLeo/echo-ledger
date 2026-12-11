@@ -89,6 +89,19 @@ describe("prettyShortcut", () => {
   it("uses symbols on macOS and words elsewhere", () => {
     expect(prettyShortcut("CommandOrControl+Shift+Space", "macos")).toBe("⌘⇧Space");
     expect(prettyShortcut("CommandOrControl+Shift+R", "windows")).toBe("Ctrl + Shift + R");
+    // The Command key by any of its names; never "Super" on screen.
+    expect(prettyShortcut("Control+Alt+Super+M", "macos")).toBe("⌃⌥⌘M");
+    expect(prettyShortcut("Meta+Shift+K", "macos")).toBe("⌘⇧K");
+    expect(prettyShortcut("Cmd+KeyK", "macos")).toBe("⌘K");
+    expect(prettyShortcut("Command+Alt+K", "macos")).toBe("⌘⌥K");
+    expect(prettyShortcut("Super+Shift+K", "windows")).toBe("Win + Shift + K");
+    // Capture screen now's default reads as the key recorder writes the same keys.
+    expect(prettyShortcut("CommandOrControl+Control+Alt+M", "macos")).toBe(prettyShortcut(acceleratorFromEvent({ metaKey: true, ctrlKey: true, altKey: true, shiftKey: false, code: "KeyM" }, "macos")!, "macos"));
+    expect(acceleratorFromEvent({ metaKey: true, ctrlKey: true, altKey: true, shiftKey: false, code: "KeyM" }, "macos")).toBe("CommandOrControl+Control+Alt+M");
+    const rust = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../../src-tauri/src/shortcuts.rs"), "utf8");
+    const constant = (name: string) => new RegExp(`pub const ${name}: &str = "([^"]+)";`).exec(rust)?.[1];
+    expect(constant("CAPTURE_SCREEN_MAC")).toBe(acceleratorFromEvent({ metaKey: true, ctrlKey: true, altKey: true, shiftKey: false, code: "KeyM" }, "macos"));
+    expect(constant("CAPTURE_SCREEN_WIN")).toBe(acceleratorFromEvent({ metaKey: false, ctrlKey: true, altKey: true, shiftKey: true, code: "KeyM" }, "windows"));
     expect(prettyShortcut(undefined, "windows")).toBe("Not set");
   });
 });

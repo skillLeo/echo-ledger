@@ -555,6 +555,9 @@ const commands: Record<string, (args: Args) => unknown> = {
     // "At the start of the call": the banner beside the pill. No choice is made yet: nothing on the menu is ticked.
     startBanner: screen === "controls-banner",
     callChoice: null,
+    // `&screens=on|permission` (MOM-01a): screen moments on with three kept, or held for the macOS permission.
+    screens: params.get("screens") === "on" ? { on: true, reason: null, count: 3 }
+      : params.get("screens") === "permission" ? { on: false, reason: "permission", count: 0 } : null,
   }),
   // The after-call window (the call choice), one thing at a time: the card (with its first-time line on
   // "controls-card"), a confirmation, the grouped card, or "Always do this?". Each stays for the picture.
@@ -650,6 +653,8 @@ async function render() {
     import("../../src/views/pill/PillApp"), import("../../src/views/review/ReviewApp"), import("../../src/views/overlay/OverlayApp"),
   ]);
   const { emit } = await import("@tauri-apps/api/event");
+  // What the core would send later (a kept screen…), for a screenshot script: `window.fixtureEmit(event, payload)`.
+  (window as unknown as { fixtureEmit: typeof emit }).fixtureEmit = emit;
   root.render(
     <div className="screens-canvas">
       <div className="screens-window" style={{ width: 352, height: 228 }}><PillApp /></div>

@@ -13,7 +13,8 @@ fn the_defaults_are_the_documented_chords() {
     let defaults = default_map();
     assert_eq!(defaults.len(), 8);
     assert_eq!(defaults[&Action::RecordNow], "CommandOrControl+Alt+R");
-    let capture = if cfg!(target_os = "macos") { "Control+Alt+Super+M" } else { "Control+Alt+Shift+M" };
+    // Spelled as the key recorder writes the chord (Settings › Shortcuts), so one chord has one spelling.
+    let capture = if cfg!(target_os = "macos") { "CommandOrControl+Control+Alt+M" } else { "CommandOrControl+Alt+Shift+M" };
     assert_eq!(defaults[&Action::CaptureScreen], capture, "MOM-01: Capture screen now, ⌃⌥⌘M / Ctrl+Alt+Shift+M");
     assert_eq!(defaults[&Action::HideAll], "CommandOrControl+Alt+Shift+P", "v1.8.1: not Hide Others (⌘⌥H)");
     assert_eq!(
