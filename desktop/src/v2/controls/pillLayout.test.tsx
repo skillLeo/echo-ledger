@@ -197,8 +197,9 @@ describe("one layout for every recording", () => {
     const menu = screen.getByRole("menu", { name: "Hide from screen shares" });
     expect(within(menu).queryAllByRole("menu"), "no menu inside a menu").toHaveLength(0);
     expect(items(menu)).toEqual(["‹Hide from screen shares", "For 15 minutes", "For 1 hour", "Until I quit", "Until I turn it off", "Check what a share shows…"]);
-    // What it hides: the main window; the pill itself always shows in a share.
+    // What it hides: the main window; the pill itself always shows in a share. A screen reader hears it with the menu.
     expect(within(menu).getByText("The main window. These controls always show.")).toBeInTheDocument();
+    expect(menu).toHaveAccessibleDescription("The main window. These controls always show.");
     const back = within(menu).getByRole("menuitem", { name: "Hide from screen shares: back to More" });
     expect(back, "the sub-menu's heading, in the secondary colour").toHaveClass("el-pill-menu__heading");
     expect(within(menu).getAllByRole("menuitemradio").map((i) => i.getAttribute("aria-checked"))).toEqual(["false", "false", "false", "false"]);
