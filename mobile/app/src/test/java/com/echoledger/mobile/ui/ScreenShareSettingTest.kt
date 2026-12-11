@@ -17,15 +17,16 @@ import com.echoledger.mobile.testsupport.pumpUntil
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import org.robolectric.annotation.Config
 
 /**
- * Settings → Privacy & data (the owner's decision, 2.0.5; words from docs/v2/copy/call-choice.md): Block screenshots of
- * EchoLedger (off by default) and Hide EchoLedger's live words from screenshots and screen shares (on by default). They
- * replace During screen sharing.
+ * Settings → Privacy & data (the owner's decisions, 2.0.5 and 2.1's MOM-02; words from docs/v2/copy/call-choice.md): Block
+ * screenshots of EchoLedger (off by default) and Hide EchoLedger's live words in screen shares (on by default from Android
+ * 15, off before). They replace During screen sharing.
  */
 class ScreenShareSettingTest : ScreenTest() {
     private val block = "Block screenshots of EchoLedger"
-    private val live = "Hide EchoLedger's live words from screenshots and screen shares"
+    private val live = "Hide EchoLedger's live words in screen shares"
 
     private fun openPrivacy() {
         runBlocking { app.pairLocally(server) }
@@ -35,6 +36,7 @@ class ScreenShareSettingTest : ScreenTest() {
     }
 
     @Test
+    @Config(sdk = [35])
     fun `two switches with the deck's lines, live words on and screenshots allowed, and no During screen sharing`() {
         openPrivacy()
         compose.onNodeWithContentDescription(block).performScrollTo().assertIsOff()
@@ -45,8 +47,8 @@ class ScreenShareSettingTest : ScreenTest() {
             useUnmergedTree = true
         ).assertExists()
         compose.onNodeWithText(
-            "On: captions, Live Assist and Live Translate show as a black box in screenshots, screen recordings and screen shares. " +
-                "The recording pill and the after-call card always show. Off: everything shows.",
+            "On: captions, Live Assist and Live Translate show as a black box in screen shares and screen recordings. " +
+                "Screenshots keep working. The recording pill and the after-call card always show. Off: everything shows.",
             useUnmergedTree = true
         ).assertExists()
         listOf("During screen sharing", "Private (black box)", "On this Android version").forEach {
@@ -56,6 +58,19 @@ class ScreenShareSettingTest : ScreenTest() {
     }
 
     @Test
+    fun `on Android 14 live words start off, with the line that says screenshots are blocked`() {
+        openPrivacy()
+        compose.onNodeWithContentDescription(live).performScrollTo().assertIsOff()
+        compose.onNodeWithText(
+            "On: captions, Live Assist and Live Translate show as a black box in screen shares and screen recordings, " +
+                "and screenshots are blocked while they are open. The recording pill and the after-call card always show. " +
+                "Off: everything shows.",
+            useUnmergedTree = true
+        ).assertExists()
+    }
+
+    @Test
+    @Config(sdk = [35])
     fun `each switch is saved and reaches the floating windows at once`() {
         openPrivacy()
         compose.onNodeWithContentDescription(live).performScrollTo().performClick()

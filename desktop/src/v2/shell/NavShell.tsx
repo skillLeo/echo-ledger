@@ -412,7 +412,7 @@ export function NavShell({ place, onPlace, onHome, status, panels, feet, activit
   // Record's menu (REC-01), every item an action of actions.json (UX-21). Not recording: Record now, New voice note,
   // Import audio files…, the Auto-record tick. While recording: Stop recording, Pause (or Resume) recording, Capture
   // screen now (a call or meeting only), Stop and delete, then Record now greyed and Import. Home is not in it (it records
-  // nothing): ⌘K and the title row's search have Go to Record page.
+  // nothing): ⌘K and the title row's search have it.
   const recordState = !stops ? "idle" : paused ? "paused" : "recording";
   const recordCtx: ActionContext = { platform: mac ? "macos" : "windows", state: { canRecord: !!onRecord, recording: stops, paused: stops && paused, autoRecord: !!callRecording?.on } };
   const recordMenu = menuItems([
