@@ -2,9 +2,13 @@ package com.echoledger.mobile.ui.v2.library
 
 import android.content.Context
 import android.content.Intent
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -13,6 +17,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -27,10 +32,11 @@ import com.echoledger.mobile.data.SegmentDto
 import com.echoledger.mobile.share.WhatsAppShare
 import com.echoledger.mobile.ui.MainViewModel
 import com.echoledger.mobile.ui.SendSheet
+import com.echoledger.mobile.ui.v2.components.EchoActionItem
 import com.echoledger.mobile.ui.v2.components.EchoBottomSheet
+import com.echoledger.mobile.ui.v2.components.EchoIconButton
 import com.echoledger.mobile.ui.v2.components.EchoIcons
 import com.echoledger.mobile.ui.v2.components.EchoSectionHeader
-import com.echoledger.mobile.ui.v2.components.EchoSplitButton
 import com.echoledger.mobile.ui.v2.theme.EchoV2
 import com.echoledger.mobile.ui.v2.theme.ProvidePageLook
 import com.echoledger.mobile.ui.v2.theme.rememberPageLook
@@ -113,30 +119,36 @@ object RecordingCopy {
 }
 
 /**
- * Copy on the recording page: one split button. Its main part copies the text without timestamps at once ([CopyKind.Text])
- * and the page confirms; its chevron opens the other ways to copy ([CopyChoices]).
+ * Copy on the recording page, in the action row's one style (its icon over its word, no box, as Share and More): a tap
+ * copies the text without timestamps at once and the page confirms; the ▾ beside it opens the other ways to copy
+ * ([CopyChoices]). In right to left the ▾ is on its left.
  */
 @Composable
-fun RecordingCopyButton(onCopy: (CopyKind) -> Unit, modifier: Modifier = Modifier) {
+fun RecordingCopyAction(onCopy: (CopyKind) -> Unit, modifier: Modifier = Modifier) {
     val look = rememberPageLook()
-    EchoSplitButton(
-        text = stringResource(R.string.v2_rec_copy),
-        onClick = { onCopy(CopyKind.Text) },
-        menuLabel = stringResource(R.string.v2_rec_copy_more),
-        mainLabel = stringResource(R.string.v2_rec_copy_main),
-        icon = RecordingIcons.Copy,
-        modifier = modifier
-    ) { close ->
-        ProvidePageLook(look) {
-            CopyChoices(onCopy = {
-                close()
-                onCopy(it)
-            })
+    var open by remember { mutableStateOf(false) }
+    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+        EchoActionItem(
+            RecordingIcons.Copy,
+            stringResource(R.string.v2_rec_copy),
+            onClick = { onCopy(CopyKind.Text) },
+            description = stringResource(R.string.v2_rec_copy_main)
+        )
+        Box {
+            EchoIconButton(EchoIcons.Expand, stringResource(R.string.v2_rec_copy_more), { open = true }, tint = EchoV2.colors.textSecondary)
+            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                ProvidePageLook(look) {
+                    CopyChoices(onCopy = {
+                        open = false
+                        onCopy(it)
+                    })
+                }
+            }
         }
     }
 }
 
-/** The split button's other choices: Copy with timestamps, Copy without timestamps, Copy for AI (with what its header holds). */
+/** Copy's other choices: Copy with timestamps, Copy without timestamps, Copy for AI (with what its header holds). */
 @Composable
 fun CopyChoices(onCopy: (CopyKind) -> Unit) {
     val tint = EchoV2.colors.textPrimary

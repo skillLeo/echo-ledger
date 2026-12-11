@@ -91,6 +91,8 @@
     <string name="v2_rec_view_ready">%1$s ویو۔ اصل ٹرانسکرپٹ نہیں بدلا۔</string>
     <string name="v2_rec_view_making">%1$s ویو لکھا جا رہا ہے… اس میں ایک دو منٹ لگتے ہیں۔</string>
     <string name="v2_rec_view_failed">ویو نہیں بن سکا۔ بعد میں دوبارہ کوشش کریں۔</string>
+    <string name="v2_rec_script">رسم الخط: %1$s</string>
+    <string name="v2_rec_script_urdu">اردو</string>
     <string name="v2_rec_views_locked">رومن اردو اور انگریزی ویو اوپر والے پلان میں ہیں۔</string>
     <string name="v2_rec_see_plans">پلان دیکھیں</string>
     <string name="v2_rec_kept_original">اصل الفاظ: یہ لائن اس ویو میں نہیں لکھی جا سکی۔</string>

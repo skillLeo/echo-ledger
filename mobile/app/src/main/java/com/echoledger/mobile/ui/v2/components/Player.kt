@@ -5,13 +5,16 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
@@ -19,6 +22,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -29,6 +36,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.LayoutDirection
 import com.echoledger.mobile.ui.v2.theme.EchoV2
+import com.echoledger.mobile.ui.v2.theme.ProvidePageLook
+import com.echoledger.mobile.ui.v2.theme.rememberPageLook
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
 
 /** The words of the player, in the screen's language. */
@@ -77,19 +86,7 @@ fun EchoPlayer(
                 value = if (durationMs > 0) positionMs.toFloat() / durationMs else 0f,
                 onValueChange = { onSeek((it * durationMs).toLong()) },
                 thumb = { Box(Modifier.size(EchoTokens.Space.s16).background(c.accent, CircleShape)) },
-                track = { state ->
-                    Canvas(Modifier.fillMaxWidth().height(EchoTokens.Component.sheetHandleHeight)) {
-                        val y = size.height / 2
-                        drawLine(c.borderDefault, Offset(0f, y), Offset(size.width, y), size.height, StrokeCap.Round)
-                        drawLine(c.accent, Offset(0f, y), Offset(size.width * state.value, y), size.height, StrokeCap.Round)
-                        if (durationMs > 0) {
-                            markers.forEach { at ->
-                                val x = size.width * (at.toFloat() / durationMs).coerceIn(0f, 1f)
-                                drawCircle(c.warning, radius = size.height * 1.5f, center = Offset(x, y))
-                            }
-                        }
-                    }
-                },
+                track = { state -> PlayerTrack(state.value, durationMs, markers) },
                 modifier = Modifier
                     .fillMaxWidth()
                     .semantics {
@@ -143,6 +140,106 @@ fun EchoPlayer(
                         Box(contentAlignment = Alignment.Center) { Text(speed, style = EchoV2.type.mono, color = c.textPrimary) }
                     }
                 }
+            }
+        }
+    }
+}
+
+/**
+ * The recording page's player as one compact row that stays at the bottom of the page while the transcript is read, like
+ * a podcast app's mini-player: play or pause, the position, the seek bar (with its [markers]), the length and the speed
+ * ("1×"), which opens [menu] (the speeds, Skip silence). Media controls never mirror: the row runs left to right in every
+ * language; the menu is in the page's own direction.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun EchoMiniPlayer(
+    positionMs: Long,
+    durationMs: Long,
+    playing: Boolean,
+    speed: String,
+    labels: EchoPlayerLabels,
+    onPlayPause: () -> Unit,
+    onSeek: (Long) -> Unit,
+    modifier: Modifier = Modifier,
+    /** Moments to mark on the track (bookmarks), in ms from the start; none by default. */
+    markers: List<Long> = emptyList(),
+    menu: @Composable ColumnScope.(close: () -> Unit) -> Unit
+) {
+    val c = EchoV2.colors
+    val clock = "${formatClock(positionMs)} / ${formatClock(durationMs)}"
+    val look = rememberPageLook()
+    var open by remember { mutableStateOf(false) }
+    Column(modifier.fillMaxWidth().background(c.bgSurface)) {
+        EchoDivider()
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = EchoTokens.Space.s8, vertical = EchoTokens.Space.s4),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)
+            ) {
+                Surface(
+                    onClick = onPlayPause,
+                    shape = CircleShape,
+                    color = c.accent,
+                    contentColor = c.textOnAccent,
+                    modifier = Modifier
+                        .size(EchoTokens.Layout.controlTouchMin)
+                        .semantics { contentDescription = if (playing) labels.pause else labels.play }
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(if (playing) EchoIcons.Pause else EchoIcons.Play, null, Modifier.size(EchoTokens.Icon.lg))
+                    }
+                }
+                Text(formatClock(positionMs), style = EchoV2.type.mono, color = c.textSecondary, maxLines = 1, softWrap = false)
+                Slider(
+                    value = if (durationMs > 0) positionMs.toFloat() / durationMs else 0f,
+                    onValueChange = { onSeek((it * durationMs).toLong()) },
+                    thumb = { Box(Modifier.size(EchoTokens.Space.s16).background(c.accent, CircleShape)) },
+                    track = { state -> PlayerTrack(state.value, durationMs, markers) },
+                    modifier = Modifier
+                        .weight(1f)
+                        .semantics {
+                            contentDescription = labels.position
+                            stateDescription = clock
+                        }
+                )
+                Text(formatClock(durationMs), style = EchoV2.type.mono, color = c.textSecondary, maxLines = 1, softWrap = false)
+                Box {
+                    Surface(
+                        onClick = { open = true },
+                        color = c.bgSubtle,
+                        contentColor = c.textPrimary,
+                        shape = RoundedCornerShape(EchoTokens.Component.chipRadius),
+                        modifier = Modifier
+                            .defaultMinSize(minWidth = EchoTokens.Layout.controlTouchMin, minHeight = EchoTokens.Layout.controlTouchMin)
+                            .semantics { contentDescription = "${labels.speed} $speed" }
+                    ) {
+                        Box(Modifier.padding(horizontal = EchoTokens.Space.s8), contentAlignment = Alignment.Center) {
+                            Text(speed, style = EchoV2.type.mono, color = c.textPrimary, maxLines = 1, softWrap = false)
+                        }
+                    }
+                    DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                        ProvidePageLook(look) { Column { menu { open = false } } }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** The seek bar's track: the length, how far it has played, and each marker (a bookmark) as a dot. */
+@Composable
+private fun PlayerTrack(fraction: Float, durationMs: Long, markers: List<Long>) {
+    val c = EchoV2.colors
+    Canvas(Modifier.fillMaxWidth().height(EchoTokens.Component.sheetHandleHeight)) {
+        val y = size.height / 2
+        drawLine(c.borderDefault, Offset(0f, y), Offset(size.width, y), size.height, StrokeCap.Round)
+        drawLine(c.accent, Offset(0f, y), Offset(size.width * fraction, y), size.height, StrokeCap.Round)
+        if (durationMs > 0) {
+            markers.forEach { at ->
+                val x = size.width * (at.toFloat() / durationMs).coerceIn(0f, 1f)
+                drawCircle(c.warning, radius = size.height * 1.5f, center = Offset(x, y))
             }
         }
     }

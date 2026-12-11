@@ -17,6 +17,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -34,7 +36,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.viewModelScope
 import com.echoledger.mobile.R
@@ -59,7 +64,7 @@ import com.echoledger.mobile.ui.v2.components.EchoEmptyState
 import com.echoledger.mobile.ui.v2.components.EchoErrorState
 import com.echoledger.mobile.ui.v2.components.EchoIconButton
 import com.echoledger.mobile.ui.v2.components.EchoIcons
-import com.echoledger.mobile.ui.v2.components.EchoPlayer
+import com.echoledger.mobile.ui.v2.components.EchoMiniPlayer
 import com.echoledger.mobile.ui.v2.components.EchoPlayerLabels
 import com.echoledger.mobile.ui.v2.components.EchoSettingRow
 import com.echoledger.mobile.ui.v2.components.EchoSkeletonList
@@ -76,6 +81,7 @@ import com.echoledger.mobile.ui.v2.theme.EchoV2
 import com.echoledger.mobile.ui.v2.theme.screenLocale
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
 import java.time.ZonedDateTime
+import kotlin.math.abs
 import kotlinx.coroutines.launch
 
 /** The transcript as the page shows it: loading, none yet, failed (with the server's plain sentence), or the lines. */
@@ -109,8 +115,9 @@ fun transcriptState(item: LibraryItem, loaded: TranscriptDto?, tried: Boolean): 
 }
 
 /**
- * A recording on the v2 components (behind `ui_v2.library`): the title (tap to rename), source and time, the player, the
- * action row Share · Copy (a split button) · ⋮, then the transcript with speakers, or its designed empty, loading and error states. The
+ * A recording on the v2 components (behind `ui_v2.library`): the title (tap to rename), source and time, the action row
+ * Share · Copy · ⋮, the tabs, then the transcript with speakers, or its designed empty, loading and error states, and the
+ * player as one row at the bottom of the page. The
  * ⋮ menu has Rename, Move to project, Labels, Pin, Keep forever, Change language & re-transcribe, Skip silences,
  * Export ▸ and Delete (asked, then Undo). Its logic is classic's recording page's ([RecordingPage]).
  * [startAtMs]: opened from a search match, it plays from there once ready; [backToSource]: a voice note shared from
@@ -438,7 +445,7 @@ private fun V2RecordingPage(
         speed = player.speed,
         onPlayPause = { player.toggle() },
         onSeek = { player.seekTo(it) },
-        onSpeed = { player.changeSpeed(nextSpeed(player.speed)) },
+        onSpeed = { player.changeSpeed(it) },
         onShare = { sheet = RecordingSheet.Share },
         onDelete = { sheet = RecordingSheet.Delete },
         onRetry = { page.retry() },
@@ -654,7 +661,8 @@ fun V2RecordingContent(
     speed: Float,
     onPlayPause: () -> Unit,
     onSeek: (Long) -> Unit,
-    onSpeed: () -> Unit,
+    /** A speed picked in the player's 1× menu. */
+    onSpeed: (Float) -> Unit,
     onShare: () -> Unit,
     onDelete: () -> Unit,
     onRetry: () -> Unit,
@@ -662,7 +670,7 @@ fun V2RecordingContent(
     modifier: Modifier = Modifier,
     screens: List<ScreenDto> = emptyList(),
     onOpenScreen: (index: Int) -> Unit = {},
-    /** Copy: the split button's main part copies the text at once, its chevron the other kinds (null while there is nothing to copy). */
+    /** Copy: a tap copies the text at once, its ▾ offers the other kinds (null while there is nothing to copy). */
     onCopy: ((CopyKind) -> Unit)? = null,
     /** The ⋮ menu; without it Delete stays in the action row. */
     onMore: (() -> Unit)? = null,
@@ -674,7 +682,7 @@ fun V2RecordingContent(
     head: RecordingHead = RecordingHead(),
     /** The Summary tab (call notes); null: says there is no summary here. */
     summary: (@Composable () -> Unit)? = null,
-    /** The Ask tab (since 2.0.0-o, `POST /api/sessions/{id}/ask`); null: no Ask tab and no Ask in the action row. */
+    /** The Ask tab (since 2.0.0-o, `POST /api/sessions/{id}/ask`); null: no Ask tab. */
     ask: (@Composable () -> Unit)? = null
 ) {
     val res = LocalContext.current.resources
@@ -761,42 +769,13 @@ fun V2RecordingContent(
                             }
                         }
                     }
-                    if (head.showPlayer) {
-                        EchoPlayer(
-                            positionMs = positionMs,
-                            durationMs = durationMs,
-                            playing = playing,
-                            speed = speedLabel(speed),
-                            labels = EchoPlayerLabels(text.play, text.pause, text.back10, text.forward10, text.position, text.speed),
-                            onPlayPause = onPlayPause,
-                            onSeek = onSeek,
-                            onSpeed = onSpeed,
-                            modifier = Modifier.padding(top = EchoTokens.Space.s8),
-                            markers = head.bookmarks.map { it.atMs }
-                        )
-                    }
-                    head.onSkipSilence?.takeIf { head.showPlayer }?.let { onSkip ->
-                        com.echoledger.mobile.ui.v2.components.EchoSwitch(
-                            head.skipSilence,
-                            onSkip,
-                            label = stringResource(R.string.v2_rec_skip_silence)
-                        )
-                    }
                 }
             }
+            // One style for every action: its icon over its word. Ask is a tab, so it isn't here twice.
             item {
                 Row(Modifier.fillMaxWidth().padding(horizontal = EchoTokens.Space.s8, vertical = EchoTokens.Space.s8)) {
                     if (head.showShare) EchoActionItem(EchoIcons.Share, text.share, onClick = onShare, modifier = Modifier.weight(1f))
-                    onCopy?.let {
-                        Box(Modifier.weight(1f).align(Alignment.CenterVertically), contentAlignment = Alignment.Center) {
-                            RecordingCopyButton(onCopy = it)
-                        }
-                    }
-                    if (ask != null) {
-                        EchoActionItem(EchoIcons.Ask, stringResource(R.string.v2_rec_ask), onClick = {
-                            tab = TAB_ASK
-                        }, modifier = Modifier.weight(1f))
-                    }
+                    onCopy?.let { RecordingCopyAction(onCopy = it, modifier = Modifier.weight(1f)) }
                     if (onMore != null) {
                         EchoActionItem(
                             EchoIcons.More,
@@ -868,7 +847,7 @@ fun V2RecordingContent(
                                 tools.version?.let { (version, onVersion) -> VersionSwitch(item, version, onVersion) }
                                 when {
                                     tools.viewsLocked -> ViewsLocked(tools.onPlans)
-                                    tools.available.isNotEmpty() -> ViewSwitch(tools.available, tools.showAs, tools.views, tools.onView)
+                                    tools.available.isNotEmpty() -> ScriptMenu(tools.available, tools.showAs, tools.views, tools.onView)
                                 }
                                 tools.final?.let { TranscriptKind(it) }
                                 tools.onSkip?.let { onSkip -> LanguageSkip(transcript.segments, tools.skipped, onSkip) }
@@ -905,8 +884,53 @@ fun V2RecordingContent(
             }
             item { Spacer(Modifier.height(EchoTokens.Space.s24)) }
         }
+        // The player: one row that stays at the bottom while the transcript is read (a podcast app's mini-player).
+        if (head.showPlayer) {
+            EchoMiniPlayer(
+                positionMs = positionMs,
+                durationMs = durationMs,
+                playing = playing,
+                speed = speedLabel(speed),
+                labels = EchoPlayerLabels(text.play, text.pause, text.back10, text.forward10, text.position, text.speed),
+                onPlayPause = onPlayPause,
+                onSeek = onSeek,
+                markers = head.bookmarks.map { it.atMs }
+            ) { close -> SpeedMenu(speed, onSpeed, head, close) }
+        }
     }
 }
+
+/** The player's 1× menu: the speeds (the one playing ticked), then Skip silence, on or off. */
+@Composable
+private fun SpeedMenu(speed: Float, onSpeed: (Float) -> Unit, head: RecordingHead, close: () -> Unit) {
+    val c = EchoV2.colors
+    Text(
+        stringResource(R.string.v2_speed),
+        style = EchoV2.type.captionStrong,
+        color = c.textSecondary,
+        modifier = Modifier.padding(horizontal = EchoTokens.Space.s16, vertical = EchoTokens.Space.s8).semantics { heading() }
+    )
+    SPEEDS.forEach { s ->
+        val on = abs(s - speed) < SPEED_TOLERANCE
+        DropdownMenuItem(
+            // "1.5×" reads left to right in Urdu too, as on the player's chip ("×1.5" otherwise).
+            text = { Text(speedLabel(s), style = EchoV2.type.mono.copy(textDirection = TextDirection.Ltr), color = c.textPrimary) },
+            trailingIcon = if (on) ({ Icon(EchoIcons.Check, null, tint = c.accentText) }) else null,
+            onClick = {
+                close()
+                onSpeed(s)
+            },
+            modifier = Modifier.semantics { selected = on }
+        )
+    }
+    head.onSkipSilence?.let { onSkip ->
+        com.echoledger.mobile.ui.v2.components.EchoDivider()
+        com.echoledger.mobile.ui.v2.components.EchoSwitch(head.skipSilence, onSkip, label = stringResource(R.string.v2_rec_skip_silence))
+    }
+}
+
+/** Two speeds this close are the same one (a speed is a float). */
+private const val SPEED_TOLERANCE = 0.01f
 
 private const val TAB_TRANSCRIPT = 0
 private const val TAB_SUMMARY = 1

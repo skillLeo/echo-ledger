@@ -46,7 +46,6 @@ import com.echoledger.mobile.core.Speakers
 import com.echoledger.mobile.core.Uncertain
 import com.echoledger.mobile.data.LibraryItem
 import com.echoledger.mobile.data.SegmentDto
-import com.echoledger.mobile.data.TranscriptViewsDto
 import com.echoledger.mobile.ui.ShowAs
 import com.echoledger.mobile.ui.TranscriptVersion
 import com.echoledger.mobile.ui.continuesTurn
@@ -58,7 +57,6 @@ import com.echoledger.mobile.ui.v2.components.EchoChip
 import com.echoledger.mobile.ui.v2.components.EchoIconButton
 import com.echoledger.mobile.ui.v2.components.EchoIcons
 import com.echoledger.mobile.ui.v2.components.EchoSearchField
-import com.echoledger.mobile.ui.v2.components.EchoSegmented
 import com.echoledger.mobile.ui.v2.components.formatClock
 import com.echoledger.mobile.ui.v2.shell.V2Text
 import com.echoledger.mobile.ui.v2.theme.EchoV2
@@ -80,31 +78,6 @@ fun viewWords(view: ShowAs): String = stringResource(
         ShowAs.ENGLISH -> R.string.v2_rec_view_english
     }
 )
-
-/**
- * View: Original · Roman Urdu · اردو · English (only the views made for this language, as classic), switching at once;
- * the line under it says the view is ready (the transcript unchanged), being written, or failed.
- */
-@Composable
-fun ViewSwitch(available: List<String>, selected: ShowAs, views: TranscriptViewsDto?, onPick: (ShowAs) -> Unit) {
-    val options = listOf(ShowAs.ORIGINAL) + ShowAs.entries.filter { it != ShowAs.ORIGINAL && it.key in available }
-    Column(verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4)) {
-        EchoSegmented(options.map { viewWords(it) }, options.indexOf(selected).coerceAtLeast(0), { onPick(options[it]) })
-        if (selected != ShowAs.ORIGINAL) {
-            val name = viewWords(selected)
-            Text(
-                when (views?.status) {
-                    "ready" -> stringResource(R.string.v2_rec_view_ready, name)
-                    "failed" -> stringResource(R.string.v2_rec_view_failed)
-                    else -> stringResource(R.string.v2_rec_view_making, name)
-                },
-                style = EchoV2.type.meta,
-                color = EchoV2.colors.textSecondary,
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
-            )
-        }
-    }
-}
 
 /** The views locked on this plan: one line and See plans (classic's plan badge opened the plans the same way). */
 @Composable
