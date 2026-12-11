@@ -262,12 +262,12 @@ fun LiveRecordingCard(live: LiveRecording, settings: AppSettings) {
  * its own; empty with a hint until captions are switched on.
  */
 @Composable
-private fun LiveTranscript(feed: com.echoledger.mobile.overlay.CaptionFeed, captionsOn: Boolean) {
+internal fun LiveTranscript(feed: com.echoledger.mobile.overlay.CaptionFeed, captionsOn: Boolean) {
     val lines = feed.lines + listOfNotNull(feed.partial)
     if (lines.isEmpty()) {
         Text(
             feed.notice ?: if (captionsOn) "Captions appear here as people speak." else "Tap Captions to see what is said, live.",
-            color = if (feed.notice != null) Brand.Warning else Brand.Muted,
+            color = if (feed.notice != null && !feed.calm) Brand.Warning else Brand.Muted,
             fontSize = 13.sp
         )
         return

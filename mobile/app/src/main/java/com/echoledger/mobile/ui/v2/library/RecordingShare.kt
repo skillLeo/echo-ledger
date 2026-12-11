@@ -2,20 +2,47 @@ package com.echoledger.mobile.ui.v2.library
 
 import android.content.Context
 import android.content.Intent
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import com.echoledger.mobile.R
 import com.echoledger.mobile.core.Languages
 import com.echoledger.mobile.core.SourceApp
@@ -30,7 +57,6 @@ import com.echoledger.mobile.ui.SendSheet
 import com.echoledger.mobile.ui.v2.components.EchoBottomSheet
 import com.echoledger.mobile.ui.v2.components.EchoIcons
 import com.echoledger.mobile.ui.v2.components.EchoSectionHeader
-import com.echoledger.mobile.ui.v2.components.EchoSplitButton
 import com.echoledger.mobile.ui.v2.theme.EchoV2
 import com.echoledger.mobile.ui.v2.theme.ProvidePageLook
 import com.echoledger.mobile.ui.v2.theme.rememberPageLook
@@ -113,30 +139,100 @@ object RecordingCopy {
 }
 
 /**
- * Copy on the recording page: one split button. Its main part copies the text without timestamps at once ([CopyKind.Text])
- * and the page confirms; its chevron opens the other ways to copy ([CopyChoices]).
+ * Copy on the recording page, one item in the action row's style: its icon over "Copy ⌄", the ⌄ on the word's line in
+ * the word's colour. As on the desktop's split button, a tap on the icon or the word copies the text without timestamps
+ * at once (the page confirms), and a tap from the ⌄ to the item's end opens the other ways to copy ([CopyChoices]). Each
+ * part is its own button for screen readers. In right to left the ⌄ follows the word on its left, and so does its part.
  */
 @Composable
-fun RecordingCopyButton(onCopy: (CopyKind) -> Unit, modifier: Modifier = Modifier) {
+fun RecordingCopyAction(onCopy: (CopyKind) -> Unit, modifier: Modifier = Modifier) {
     val look = rememberPageLook()
-    EchoSplitButton(
-        text = stringResource(R.string.v2_rec_copy),
-        onClick = { onCopy(CopyKind.Text) },
-        menuLabel = stringResource(R.string.v2_rec_copy_more),
-        mainLabel = stringResource(R.string.v2_rec_copy_main),
-        icon = RecordingIcons.Copy,
-        modifier = modifier
-    ) { close ->
-        ProvidePageLook(look) {
-            CopyChoices(onCopy = {
-                close()
-                onCopy(it)
-            })
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val density = LocalDensity.current
+    var open by remember { mutableStateOf(false) }
+    // Where the menu's part begins, from the item's start edge: just before the ⌄, and never so late that the part is
+    // under a finger wide (controlTouchMin). Null until laid out; worked out again on every layout, so a new text size
+    // or language moves it with the ⌄.
+    var split by remember { mutableStateOf<Float?>(null) }
+    val laidOut = remember { arrayOfNulls<LayoutCoordinates>(2) }
+    val gap = with(density) { EchoTokens.Space.s4.toPx() }
+    val finger = with(density) { EchoTokens.Layout.controlTouchMin.toPx() }
+    fun measure() {
+        val box = laidOut[0]?.takeIf { it.isAttached } ?: return
+        val mark = laidOut[1]?.takeIf { it.isAttached } ?: return
+        val at = box.localPositionOf(mark, Offset.Zero).x
+        val fromStart = if (rtl) box.size.width - (at + mark.size.width) else at
+        split = (fromStart - gap).coerceAtMost(box.size.width - finger).coerceIn(0f, box.size.width.toFloat())
+    }
+    val main = stringResource(R.string.v2_rec_copy_main)
+    val more = stringResource(R.string.v2_rec_copy_more)
+    Box(
+        modifier
+            .defaultMinSize(minWidth = EchoTokens.Space.s64, minHeight = EchoTokens.Space.s64)
+            .clip(RoundedCornerShape(EchoTokens.Component.buttonRadius))
+            .onGloballyPositioned {
+                laidOut[0] = it
+                measure()
+            }
+    ) {
+        CompositionLocalProvider(LocalContentColor provides EchoV2.colors.textPrimary) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clearAndSetSemantics {}
+                    .padding(horizontal = EchoTokens.Space.s8, vertical = EchoTokens.Space.s8),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4)
+            ) {
+                Icon(RecordingIcons.Copy, contentDescription = null, Modifier.size(EchoTokens.Icon.lg))
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s2)) {
+                    Text(
+                        stringResource(R.string.v2_rec_copy),
+                        style = EchoV2.type.caption,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    Icon(
+                        EchoIcons.Expand,
+                        contentDescription = null,
+                        Modifier.size(EchoTokens.Icon.sm).onGloballyPositioned {
+                            laidOut[1] = it
+                            measure()
+                        }
+                    )
+                }
+            }
+        }
+        Row(Modifier.matchParentSize()) {
+            val copyPart = Modifier
+                .fillMaxHeight()
+                .clickable(role = Role.Button) { onCopy(CopyKind.Text) }
+                .semantics { contentDescription = main }
+            val at = split
+            if (at != null) Box(copyPart.width(with(density) { at.toDp() })) else Box(copyPart.weight(1f))
+            Box(
+                Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .clickable(role = Role.DropdownList) { open = true }
+                    .semantics { contentDescription = more }
+            ) {
+                DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                    ProvidePageLook(look) {
+                        CopyChoices(onCopy = {
+                            open = false
+                            onCopy(it)
+                        })
+                    }
+                }
+            }
         }
     }
 }
 
-/** The split button's other choices: Copy with timestamps, Copy without timestamps, Copy for AI (with what its header holds). */
+/** Copy's other choices: Copy with timestamps, Copy without timestamps, Copy for AI (with what its header holds). */
 @Composable
 fun CopyChoices(onCopy: (CopyKind) -> Unit) {
     val tint = EchoV2.colors.textPrimary
