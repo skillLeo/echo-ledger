@@ -29,7 +29,7 @@ const Group = ({ title, children }: { title?: string; children: ReactNode }) => 
 );
 
 /**
- * Live: call recording On or Off (the Live page's Auto-record calls switch, UX-15: the same word for the same setting),
+ * Live: call recording On or Off (the Live page's Auto-record line, UX-10, and Record's menu tick: the same setting),
  * then Live Assist, Live Translate, Dictation and Captions on the Live page.
  */
 export function LivePanel({ callRecording, onCalls, onPart, current }: {

@@ -21,6 +21,7 @@ describe("the places' panels", () => {
   });
 
   it("Live: call recording On or Off (as the Live page's switch), then each part of the Live page", () => {
+    // UX-10: the Live page says it in one line now (Auto-record calls & meetings: On · Change); the panel's row is the same setting.
     const onPart = vi.fn();
     const onCalls = vi.fn();
     const { rerender } = render(<LivePanel callRecording onCalls={onCalls} onPart={onPart} />);

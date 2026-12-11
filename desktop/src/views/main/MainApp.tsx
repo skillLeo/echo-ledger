@@ -1541,8 +1541,8 @@ export default function MainApp() {
             live={ui.flags["ui_v2.live"] ? (
               <Suspense fallback={null}><div className="el-root el-embedded">
                 <LiveV2 status={status} assistOn={ui.flags.live_assist} projects={(projects ?? []).map((p) => ({ id: p.id, name: p.name }))}
-                  onRecord={canRecord ? record : undefined} onVoiceNote={canRecord ? voiceNote : undefined}
-                  onCaptions={() => void run(api.toggleCaptions)} onAutoRecord={canRecord ? toggleAutoRecord : undefined} onSettings={openAccount} run={run} />
+                  onCaptions={() => void run(api.toggleCaptions)} onSettings={openAccount}
+                  onSetup={() => openAccount(ui.flags["ui_v2.settings"] && ui.flags["ui_v2.setup_health"] ? "setup_health" : "mic")} run={run} />
               </div></Suspense>
             ) : undefined}
             banners={<NoticeLook.Provider value="v2"><div className="el-root el-embedded el-app-banners" role="status" aria-live="polite" aria-label="Notices" data-testid="app-banners">{banners}</div></NoticeLook.Provider>}>

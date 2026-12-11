@@ -2689,3 +2689,9 @@ button.el-row__label:hover { color: var(--el-role-text-primary); }
 .el-call-rules .el-row__meta-text { white-space: normal; overflow-wrap: break-word; }
 .el-call-rule-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--el-space-12); padding: var(--el-space-12) var(--el-space-16); }
 .el-call-rule-form > .el-field { flex: 1 1 calc(var(--el-space-64) * 3); min-inline-size: 0; }
+
+/* UX-10: Live's one line for Auto-record calls & meetings, under the title: On or Off · Change; set up first · Fix. */
+.el-live-auto { margin: 0 0 var(--el-space-16); }
+.el-live-auto--problem { color: var(--el-role-text-primary); }
+.el-live-auto__action { border: 0; padding: 0; background: transparent; color: var(--el-role-accent-default); font: inherit; font-weight: 600; cursor: pointer; }
+.el-live-auto__action:hover { text-decoration: underline; text-underline-offset: var(--el-space-2); }

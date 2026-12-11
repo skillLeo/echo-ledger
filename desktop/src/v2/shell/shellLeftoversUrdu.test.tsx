@@ -169,11 +169,10 @@ describe("the status line in Urdu", () => {
     expect(shellStatus({ recording: {}, elapsedMs: 134_000 }, "en").text).toBe("Recording 2:14");
   });
 
-  it("Home's and Live's Record strip are in one language with their buttons: all Urdu in an Urdu window, all English in English", async () => {
+  it("Home's strip and Live's Auto-record line are in one language with their buttons: all Urdu in an Urdu window, all English in English", async () => {
     const home = () => <HomeV2 status={makeStatus({ platform: "macos", callsReady: false })} onRecord={vi.fn()} onStop={vi.fn()} onSetup={vi.fn()}
       onReadyCheck={vi.fn()} onOpenRecording={vi.fn()} onLibrary={vi.fn()} onAction={vi.fn()} onPlan={vi.fn()} />;
-    const live = () => <LiveV2 status={makeStatus({ callsReady: true })} assistOn={false} projects={[]} onRecord={vi.fn()} onVoiceNote={vi.fn()} onCaptions={vi.fn()}
-      onSettings={vi.fn()} run={(fn) => fn()} />;
+    const live = () => <LiveV2 status={makeStatus({ callsReady: true })} assistOn={false} projects={[]} onCaptions={vi.fn()} onSettings={vi.fn()} run={(fn) => fn()} />;
     // English: the strip and its buttons in English, nothing in Urdu.
     let view = render(home());
     await act(flushAsync);
@@ -183,10 +182,10 @@ describe("the status line in Urdu", () => {
     view.unmount();
     view = render(live());
     await act(flushAsync);
-    let record = screen.getByRole("region", { name: "Record" });
-    expect(record).toHaveTextContent("Ready to record");
-    expect(within(record).getByRole("button", { name: "Record" })).toBeInTheDocument();
-    expect(record.textContent).not.toMatch(/[\u0600-\u06FF]/);
+    let auto = screen.getByTestId("live-auto-record");
+    expect(auto).toHaveTextContent("Auto-record calls & meetings: On · Change");
+    expect(within(auto).getByRole("button", { name: "Change" })).toBeInTheDocument();
+    expect(auto.textContent).not.toMatch(/[\u0600-\u06FF]/);
     view.unmount();
     // Urdu: the strip and its buttons in Urdu, no English left in them.
     await urdu();
@@ -199,11 +198,10 @@ describe("the status line in Urdu", () => {
     view.unmount();
     render(live());
     await act(flushAsync);
-    record = screen.getByRole("region", { name: "ریکارڈ" });
-    expect(record).toHaveTextContent("ریکارڈ کے لیے تیار");
-    expect(within(record).getByRole("button", { name: "وائس نوٹ" })).toBeInTheDocument();
-    expect(within(record).getByRole("button", { name: "ریکارڈ کریں" })).toBeInTheDocument();
-    expect(latinIn(record.textContent ?? "")).toBe(false);
+    auto = screen.getByTestId("live-auto-record");
+    expect(auto).toHaveTextContent("کالز اور میٹنگز کی خودکار ریکارڈنگ: آن · بدلیں");
+    expect(within(auto).getByRole("button", { name: "بدلیں" })).toBeInTheDocument();
+    expect(latinIn(auto.textContent ?? "")).toBe(false);
   });
 });
 
