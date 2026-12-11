@@ -884,7 +884,12 @@ button.el-step__head { cursor: pointer; }
 }
 .el-pill__summary:hover { background: var(--el-role-bg-subtle); }
 .el-pill__sep { color: var(--el-role-text-secondary); }
-.el-pill__name { max-inline-size: calc(var(--el-space-64) * 2); overflow: hidden; text-overflow: ellipsis; }
+.el-pill__name { max-inline-size: calc(var(--el-space-64) * 2); min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; }
+/* Never wider than its window: with the controls open, a long name or a problem line with Retry gives way (an
+   ellipsis) before the controls do. */
+.el-pill-stack > .el-pill { max-inline-size: 100%; }
+.el-pill__summary { min-inline-size: 0; }
+.el-pill__time { flex: none; }
 /* A problem in place of the name: one calm line in amber (the recording goes on), and Retry beside a failed control. */
 .el-pill__name--problem { color: var(--el-role-warning-default); }
 .el-pill__retry { flex: none; border: 0; padding: 0; padding-inline-end: var(--el-space-4); background: transparent; color: var(--el-role-accent-text); font: inherit; cursor: pointer; white-space: nowrap; }
@@ -902,7 +907,7 @@ button.el-step__head { cursor: pointer; }
 .el-pill__paused { color: var(--el-role-warning-default); }
 .el-pill__time { font-variant-numeric: tabular-nums; direction: ltr; unicode-bidi: isolate; }
 @media (prefers-reduced-motion: reduce) { .el-pill__dot { animation: none; } }
-.el-pill__controls { display: inline-flex; align-items: center; gap: var(--el-space-2); padding-inline-start: var(--el-space-4); border-inline-start: var(--el-border-hairline) solid var(--el-role-border-default); animation: el-pill-open var(--el-motion-fast) var(--el-motion-ease-out) both; }
+.el-pill__controls { flex: none; display: inline-flex; align-items: center; gap: var(--el-space-2); padding-inline-start: var(--el-space-4); border-inline-start: var(--el-border-hairline) solid var(--el-role-border-default); animation: el-pill-open var(--el-motion-fast) var(--el-motion-ease-out) both; }
 .el-pill__controls .el-button[aria-pressed="true"] { background: var(--el-role-accent-soft); color: var(--el-role-accent-text); }
 .el-pill__ask { padding-inline: var(--el-space-8); }
 /* The call choice: the card, a confirmation or the grouped card, next to the pill. A solid surface, radius 16, the
