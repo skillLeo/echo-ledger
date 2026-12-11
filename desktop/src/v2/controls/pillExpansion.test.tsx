@@ -115,6 +115,15 @@ describe("the pill opens and closes calmly", () => {
 });
 
 describe("the pill's motion", () => {
+  it("on a Mac, opens its menu and banner at once, the material under them from the start; the menu still fades out", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { dirname, join } = await import("node:path");
+    const { fileURLToPath } = await import("node:url");
+    const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "styles", "v2.css"), "utf8");
+    expect(css).toMatch(/:root\[data-platform="macos"\] :is\(\.el-pill-menu:not\(\.el-pill-menu--closing\), \.el-pill-banner\) \{ animation: none; \}/);
+    expect(css).toMatch(/\.el-pill-menu--closing \{ animation: el-pill-close /);
+  });
+
   it("opens its controls with a short animation, none under Reduce motion (the stylesheet says so)", async () => {
     const { readFileSync } = await import("node:fs");
     const { dirname, join } = await import("node:path");

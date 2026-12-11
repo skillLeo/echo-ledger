@@ -280,8 +280,11 @@ mod tests {
         // Drawn 4 px from the bottom of a 300 px page: the window has shrunk to 84 pt (a banner closing), still there.
         let open = Shape { y: 300.0 - 4.0 - 32.0, ..PILL };
         assert_eq!(to_points(open, (352.0, 300.0), (352.0, 84.0), false, true), Some((8.0, 4.0, 180.0, 32.0, 16.0)));
-        // A view that counts from the top: the same place, from its top.
+        // A view that counts from the top: the same place, from its top, the window shrunk or grown.
         assert_eq!(to_points(open, (352.0, 300.0), (352.0, 84.0), true, true), Some((8.0, 48.0, 180.0, 32.0, 16.0)));
+        assert_eq!(to_points(low, (352.0, 84.0), (352.0, 300.0), true, true), Some((8.0, 264.0, 180.0, 32.0, 16.0)));
+        // At 125 % text the page is 352 CSS px in a 440 pt window: 4 px from the bottom is 5 pt, and the shape scales.
+        assert_eq!(to_points(low, (352.0, 84.0), (440.0, 105.0), false, true), Some((10.0, 5.0, 225.0, 40.0, 20.0)));
     }
 
     #[test]

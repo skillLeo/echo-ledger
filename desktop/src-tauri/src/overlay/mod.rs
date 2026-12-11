@@ -916,6 +916,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn only_the_pills_own_window_sets_where_the_pill_opens() {
+        // The Live Assist card is placed the same way, but must not turn the pill's anchor (nor its material's edge).
+        assert!(anchors_pill(PILL));
+        assert!(!anchors_pill(ASSIST));
+        assert!(!anchors_pill(REVIEW));
+    }
+
+    #[test]
     fn live_translate_is_kept_on_screen_but_left_out_of_the_click_through_poll() {
         assert!(RESCUED.contains(&crate::translate::WINDOW), "moved back after a display went away");
         assert!(!WINDOWS.contains(&crate::translate::WINDOW), "its clicks stay locked and unlocked by Live Translate alone");
@@ -939,7 +947,6 @@ mod tests {
         use crate::after_call::{AfterCallState, CallChoice, CallDone, CallGroup};
         // The pill: its old size while the menu is closed, room for the menu only while it is open.
         assert_eq!(pill_base(false, false), (352.0, 84.0));
-        assert!(anchors_pill(PILL) && !anchors_pill(ASSIST), "only the pill's own window sets where the pill opens");
         assert_eq!(pill_base(false, true), (352.0, 132.0), "the warning's sentence and its buttons under the pill");
         assert_eq!(pill_base(true, false), (352.0, 300.0), "More's seven rows under the pill");
         assert_eq!(pill_base(true, true), (352.0, 380.0), "the menu and the warning both, neither clipped");
