@@ -7,6 +7,7 @@
 //! renders nothing and reports no hit regions, so the window is fully click-through. docs/research/desktop-tauri.md §2.
 
 pub mod geometry;
+pub mod hud;
 #[cfg(target_os = "macos")]
 pub mod macos;
 

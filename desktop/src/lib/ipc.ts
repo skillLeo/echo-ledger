@@ -1962,6 +1962,11 @@ export type ServerPage = "terms" | "privacy" | "account/delete" | "downloads" | 
 export const MAINTENANCE_TEXT = "The server is in maintenance for a while. Your recordings wait on this computer and upload when it is back.";
 export const UPDATE_REQUIRED_TEXT = "This version of EchoLedger is no longer accepted by the server. Update it: your recordings wait on this computer and upload after the update.";
 
+/** What the pill page draws (PILL-07): "hud" over the Mac's HUD material, or "solid", its own dark surface. */
+export type Material = "hud" | "solid";
+/** A shape the pill page draws on the material, in its CSS pixels from the viewport's top-left corner. */
+export interface MaterialShape { x: number; y: number; width: number; height: number; radius: number }
+
 export const api = {
   status: () => invoke<AppStatus>("app_status"),
   // Screen-share privacy (since v1.8.1).
@@ -2259,6 +2264,8 @@ export const api = {
   callGroupClose: (review: boolean) => invoke<void>("call_group_close", { review }),
   /** The pill's menu or the start banner opened or closed: its window grows for it and gives the screen back after. */
   pillExpanded: (expanded: boolean, warning = false) => invoke<void>("pill_expanded", { expanded, warning }),
+  /** The shapes the pill page draws on the HUD material (PILL-07): "hud" when the Mac material is under them, else "solid". */
+  pillMaterial: (shapes: MaterialShape[], viewport: [number, number]) => invoke<Material>("pill_material", { shapes, viewport }),
   /** The pill's menu during a call: Transcribe this call, Save audio only, or Stop and delete. */
   callChoice: (choice: CallChoice) => invoke<AppStatus>("call_choice", { choice }),
   /** Undo on the Saved toast: the recording goes (to Recently deleted once it is uploaded). */
