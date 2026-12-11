@@ -1939,6 +1939,8 @@ export interface EventPayloads {
   "pill:notice": string;
   /** Where the pill is drawn in its window and which way it opens (the core decides it where it places the window). */
   "pill:anchor": PillAnchor;
+  /** Reduce transparency was turned on or off: the pill sends its material's shapes again (PILL-07). */
+  "pill:material": null;
   /** Esc was pressed while the pill was open (read by the core: the pill's window never has the keyboard). */
   "pill:escape": null;
   /** The recording's writer stopped by itself: the pill says "Recording stopped · saved 0:12" before it closes. */
@@ -1986,6 +1988,11 @@ export type ServerPage = "terms" | "privacy" | "account/delete" | "downloads" | 
 /** The words the core uses while the server holds this computer's work (error.rs: MAINTENANCE_TEXT, UPDATE_REQUIRED_TEXT). */
 export const MAINTENANCE_TEXT = "The server is in maintenance for a while. Your recordings wait on this computer and upload when it is back.";
 export const UPDATE_REQUIRED_TEXT = "This version of EchoLedger is no longer accepted by the server. Update it: your recordings wait on this computer and upload after the update.";
+
+/** What the pill page draws (PILL-07): "hud" over the Mac's HUD material, or "solid", its own dark surface. */
+export type Material = "hud" | "solid";
+/** A shape the pill page draws on the material, in its CSS pixels from the viewport's top-left corner. */
+export interface MaterialShape { x: number; y: number; width: number; height: number; radius: number }
 
 export const api = {
   status: () => invoke<AppStatus>("app_status"),
@@ -2295,6 +2302,8 @@ export const api = {
   pillControls: (open: boolean) => invoke<void>("pill_controls", { open }),
   /** Where the pill opens towards (asked when the pointer comes onto it, before it opens). */
   pillAnchor: () => invoke<PillAnchor | null>("pill_anchor"),
+  /** The shapes the pill page draws on the HUD material (PILL-07): "hud" when the Mac material is under them, else "solid". */
+  pillMaterial: (shapes: MaterialShape[], viewport: [number, number]) => invoke<Material>("pill_material", { shapes, viewport }),
   /** The pill's menu during a call: Transcribe this call, Save audio only, or Stop and delete. */
   callChoice: (choice: CallChoice) => invoke<AppStatus>("call_choice", { choice }),
   /** Undo on the Saved toast: the recording goes (to Recently deleted once it is uploaded). */
