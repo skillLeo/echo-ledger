@@ -1898,7 +1898,8 @@ The job (`job` below; nothing of the transcript's text):
 - `status`: `waiting` (queued, or waiting for its engine) · `running` · `done` (the new transcript is the recording's
   transcript now) · `failed` (it did not finish; the transcript is unchanged) · `cancelled`.
 - `progress`: 0 while waiting, 5–95 while running (the parts done of a recording made in parts, else the time it has
-  run against how long its engine usually takes for this length), 100 when done. It never goes back.
+  run against how long its engine usually takes for this length), 99 while the finished run takes the transcript's
+  place (`running` still: `done` only once it is the recording's transcript), 100 when done. It never goes back.
 - `language`: what it runs in, `null` = Auto. `speakers`: `null` (Auto), `2`, or `3` for "3 or more" (a hint for the
   engines that tell speakers apart on one channel; channels already separate a call's two sides).
 - `minutes`: the plan minutes it was estimated to use when it started, as the usage ledger bills them (the audio's
@@ -1936,7 +1937,7 @@ notification and emails), as for any transcript. A final transcript that failed 
 ### `DELETE /api/sessions/{id}/improve` — `sessions:write` (since 2.0.0-ab)
 Stops the job waiting or running: its run is removed with the engine's copy, the transcript stays as it was →
 `200 {"job": {…, "status": "cancelled"}}`. `409 not_running` when nothing runs (a run that finished just before is not
-stopped: its job is `done`); `409 cannot_cancel` when the run is the recording's only transcript (it had none finished);
+stopped: its job is `done` once it has replaced the transcript); `409 cannot_cancel` when the run is the recording's only transcript (it had none finished);
 `409 busy` while another start, stop or switch of the same recording is under way (since 2.0.0-ac).
 
 ### `GET /api/sessions/{id}/versions` — `library:read` (since 2.0.0-ab)

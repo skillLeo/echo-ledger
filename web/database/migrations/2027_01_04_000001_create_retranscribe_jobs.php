@@ -39,7 +39,8 @@ return new class extends Migration
     /**
      * The release before this one knows no transcript of kind `previous` (reading one fails), so each recording's newest
      * becomes its second version again (`alternate`, as Re-transcribe as left it then) when it has none, and the others
-     * go, with the engine's copy queued for deletion as Re-transcribe does.
+     * go, with the engine's copy queued for deletion as Re-transcribe does. A second version that failed does not count
+     * (it goes the same way, and the newest earlier version takes its place); one finished or still running does.
      */
     public function down(): void
     {
@@ -47,23 +48,36 @@ return new class extends Migration
         foreach ($sessions as $sessionId) {
             $previous = DB::table('transcripts')->where('capture_session_id', $sessionId)->where('kind', 'previous')
                 ->orderByDesc('completed_at')->orderByDesc('created_at')->orderByDesc('id')->get();
-            $hasAlternate = DB::table('transcripts')->where('capture_session_id', $sessionId)->where('kind', 'alternate')->exists();
+            $hasAlternate = false;
+            foreach (DB::table('transcripts')->where('capture_session_id', $sessionId)->where('kind', 'alternate')->get() as $alternate) {
+                if (in_array($alternate->status, ['pending', 'submitted', 'processing', 'awaiting_device', 'completed'], true)) {
+                    $hasAlternate = true;
+                } else {
+                    self::forget($alternate);
+                }
+            }
             foreach ($previous as $i => $row) {
                 if ($i === 0 && ! $hasAlternate) {
                     DB::table('transcripts')->where('id', $row->id)->update(['kind' => 'alternate', 'updated_at' => now()]);
 
                     continue;
                 }
-                if (is_string($row->provider_job_id) && $row->provider_job_id !== '' && $row->provider_deleted_at === null) {
-                    DB::table('provider_deletions')->updateOrInsert(
-                        ['provider' => $row->provider, 'provider_job_id' => mb_substr($row->provider_job_id, 0, 128)],
-                        ['provider_transcript_id' => $row->provider_transcript_id !== null ? mb_substr((string) $row->provider_transcript_id, 0, 128) : null,
-                            'next_attempt_at' => now(), 'created_at' => now(), 'updated_at' => now()],
-                    );
-                }
-                DB::table('transcripts')->where('id', $row->id)->delete();
+                self::forget($row);
             }
         }
         Schema::dropIfExists('retranscribe_jobs');
+    }
+
+    /** Removes a transcript row, with the engine's copy queued for deletion as Re-transcribe does. */
+    private static function forget(object $row): void
+    {
+        if (is_string($row->provider_job_id) && $row->provider_job_id !== '' && $row->provider_deleted_at === null) {
+            DB::table('provider_deletions')->updateOrInsert(
+                ['provider' => $row->provider, 'provider_job_id' => mb_substr($row->provider_job_id, 0, 128)],
+                ['provider_transcript_id' => $row->provider_transcript_id !== null ? mb_substr((string) $row->provider_transcript_id, 0, 128) : null,
+                    'next_attempt_at' => now(), 'created_at' => now(), 'updated_at' => now()],
+            );
+        }
+        DB::table('transcripts')->where('id', $row->id)->delete();
     }
 };

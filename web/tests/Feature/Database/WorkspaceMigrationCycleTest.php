@@ -1550,9 +1550,9 @@ it('takes Improve\'s jobs away again, and leaves no earlier version the release 
 
         return $id;
     };
-    $transcript = function (string $session, string $kind, string $provider, int $daysAgo, ?string $job = null) use ($db, $now): string {
+    $transcript = function (string $session, string $kind, string $provider, int $daysAgo, ?string $job = null, string $status = 'completed') use ($db, $now): string {
         $id = (string) Str::ulid();
-        $db->table('transcripts')->insert(['id' => $id, 'capture_session_id' => $session, 'kind' => $kind, 'provider' => $provider, 'status' => 'completed',
+        $db->table('transcripts')->insert(['id' => $id, 'capture_session_id' => $session, 'kind' => $kind, 'provider' => $provider, 'status' => $status,
             'provider_job_id' => $job, 'completed_at' => $now->copy()->subDays($daysAgo), 'created_at' => $now, 'updated_at' => $now]);
 
         return $id;
@@ -1567,6 +1567,11 @@ it('takes Improve\'s jobs away again, and leaves no earlier version the release 
     $transcript($both, 'final', 'elevenlabs', 0);
     $alternate = $transcript($both, 'alternate', 'assemblyai', 2);
     $gone = $transcript($both, 'previous', 'groq', 1);
+    // A second version that failed does not count: it goes (with the engine's copy), and the earlier version takes its place.
+    $failedOne = $session();
+    $transcript($failedOne, 'final', 'elevenlabs', 0);
+    $failed = $transcript($failedOne, 'alternate', 'groq', 0, 'groq_job_1', 'failed');
+    $restored = $transcript($failedOne, 'previous', 'assemblyai', 3);
     $db->table('retranscribe_jobs')->insert(['id' => (string) Str::ulid(), 'capture_session_id' => $twice, 'user_id' => $user, 'transcript_id' => $final,
         'status' => 'done', 'progress' => 100, 'minutes' => 2, 'created_at' => $now, 'updated_at' => $now]);
 
@@ -1579,8 +1584,11 @@ it('takes Improve\'s jobs away again, and leaves no earlier version the release 
         ->and($kind($older))->toBeNull()
         ->and($kind($alternate))->toBe('alternate')
         ->and($kind($gone))->toBeNull()
+        ->and($kind($failed))->toBeNull()
+        ->and($kind($restored))->toBe('alternate')
         // The engine's copy of a removed one is deleted as Re-transcribe deletes it.
-        ->and($db->table('provider_deletions')->where('provider', 'assemblyai')->where('provider_job_id', 'aai_job_1')->exists())->toBeTrue();
+        ->and($db->table('provider_deletions')->where('provider', 'assemblyai')->where('provider_job_id', 'aai_job_1')->exists())->toBeTrue()
+        ->and($db->table('provider_deletions')->where('provider', 'groq')->where('provider_job_id', 'groq_job_1')->exists())->toBeTrue();
 
     cycleArtisan('migrate', ['--step' => 1]);
     expect($db->getSchemaBuilder()->hasTable('retranscribe_jobs'))->toBeTrue()

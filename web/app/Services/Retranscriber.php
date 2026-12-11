@@ -134,7 +134,8 @@ final class Retranscriber
             if (! $still instanceof Transcript || $still->kind !== TranscriptKind::Alternate || $still->status !== TranscriptStatus::Completed) {
                 return false;
             }
-            $final = $session->transcripts()->where('kind', TranscriptKind::Final->value)->first();
+            // Locked too: a switch of versions (TranscriptImprover::useVersion) takes the same rows, one after the other.
+            $final = $session->transcripts()->where('kind', TranscriptKind::Final->value)->lockForUpdate()->first();
             // (session, kind) is unique: park the final under a temporary kind while the two change places.
             if ($final instanceof Transcript) {
                 DB::table('transcripts')->where('id', $final->id)->update(['kind' => 'swap']);

@@ -15,7 +15,9 @@ use App\Models\CaptureSession;
 use App\Models\RetranscribeJob;
 use App\Models\Transcript;
 use App\Models\User;
+use App\Services\Usage\UsageLedger;
 use App\Stt\LanguageChoice;
+use App\Stt\LanguageRouter;
 use Illuminate\Contracts\Cache\Lock;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
@@ -33,7 +35,9 @@ use Illuminate\Support\Facades\DB;
  *   the same engine takes its place, before its days are over.
  * - Starting, stopping and switching versions of one recording take turns (the `retranscribe:{id}` lock), and a run
  *   that finishes while it is stopped either finishes (the job is done) or is gone before it replaces anything.
- * - When a job ends, the person hears of it as of any transcript: Activity and the notification ([settle]).
+ * - When a job ends, the person hears of it as of any transcript: Activity and the notification ([settle]). Only
+ *   [settle] ends a job, once: a run whose row says finished is still taking the old transcript's place (or saying it
+ *   failed), so the job shows 99% until then; [refresh] ends it itself only [SETTLE_AFTER_SECONDS] after the run ended.
  * - Nothing here logs transcript text.
  */
 final class TranscriptImprover
@@ -43,6 +47,12 @@ final class TranscriptImprover
 
     /** How long a request waits for another one about the same recording before it answers busy (tests make it 0). */
     public static int $lockWaitSeconds = 10;
+
+    /** The job states of a job that waits or runs. */
+    private const ACTIVE = [RetranscribeStatus::Waiting->value, RetranscribeStatus::Running->value];
+
+    /** How long after its run ended a job still waits for [settle] before [refresh] ends it itself (a crash in between). */
+    public const SETTLE_AFTER_SECONDS = 120;
 
     /** Speakers: null = Auto, 2, or 3 for "3 or more". */
     public const SPEAKERS = [2, 3];
@@ -79,9 +89,15 @@ final class TranscriptImprover
                 'progress' => 0,
                 'language' => $language,
                 'speakers' => $speakers,
-                'minutes' => $this->estimateMinutes($session->refresh()),
+                'minutes' => $this->minutesOn($session->refresh(), SttProviderKey::tryFrom((string) $run->provider)),
                 'started_at' => now(),
             ]);
+            // A queue that runs at once may have ended the run before its job was there, so nothing settled it: it ends
+            // now (one still to replace the transcript is left to the process finishing it, which finds the job now).
+            $run->refresh();
+            if (in_array($run->status, [TranscriptStatus::Completed, TranscriptStatus::Failed], true) && ! self::dueToReplace($run)) {
+                $this->settle($run);
+            }
 
             return [$this->refresh($job), true];
         });
@@ -91,7 +107,7 @@ final class TranscriptImprover
     public function running(CaptureSession $session): ?RetranscribeJob
     {
         $jobs = RetranscribeJob::query()->where('capture_session_id', $session->id)
-            ->whereIn('status', [RetranscribeStatus::Waiting->value, RetranscribeStatus::Running->value])->orderByDesc('created_at')->get();
+            ->whereIn('status', self::ACTIVE)->orderByDesc('created_at')->get();
         foreach ($jobs as $job) {
             $job = $this->refresh($job);
             if ($job->status->isActive()) {
@@ -110,7 +126,7 @@ final class TranscriptImprover
                 'status' => RetranscribeStatus::Waiting,
                 'language' => $run->language,
                 'speakers' => is_int($run->meta['speakers'] ?? null) ? $run->meta['speakers'] : null,
-                'minutes' => $this->estimateMinutes($session),
+                'minutes' => $this->minutesOn($session, SttProviderKey::tryFrom((string) $run->provider)),
                 'started_at' => $run->created_at,
             ]));
         }
@@ -130,45 +146,62 @@ final class TranscriptImprover
     /**
      * What the apps read before and while they improve [$session] (GET /api/sessions/{id}/improve, and the session's
      * `improve`): the newest job, the plan minutes an Improve would use as the usage ledger counts them (null when it
-     * bills nothing, and the apps hide "Uses about N min"), and whether Speakers means anything for it.
+     * bills nothing, and the apps hide "Uses about N min"), and whether Speakers means anything for it. Both describe the
+     * engine an Improve would run on now ([engineFor]), worked out once.
      *
      * @return array{job: array<string, mixed>|null, estimate_minutes: int|null, speakers_supported: bool}
      */
     public function overview(CaptureSession $session): array
     {
+        $engine = $this->engineFor($session);
+        $channels = (int) ($session->recordings()->where('role', 'primary')->value('channels') ?? 1);
+
         return [
             'job' => $this->latest($session)?->toApi(),
-            'estimate_minutes' => $this->estimateMinutes($session),
-            'speakers_supported' => $this->speakersSupported($session),
+            'estimate_minutes' => $this->minutesOn($session, $engine),
+            // Only AssemblyAI is told how many speakers to expect, and only on one channel (a call's two channels already
+            // tell its sides apart). Urdu and Arabic go to other engines, which are not told.
+            'speakers_supported' => $engine === SttProviderKey::AssemblyAi && $channels < 2,
         ];
     }
 
     /**
-     * The plan minutes an Improve of [$session] uses if it starts now: as the usage ledger bills it (the length times the
-     * channels its engine bills), null when nothing is billed (the person's own key on the Free plan, an engine on the
-     * device).
+     * The engine an Improve of [$session] runs on if it starts now, as [Retranscriber::startAs] routes it: a recording with
+     * a finished transcript in its own language (else its project's) by the final routing; one without (or audio only) as
+     * Transcribe plans it. Groq when the person's own key transcribes (the Free plan), as TranscribeFinalJob switches it.
      */
-    public function estimateMinutes(CaptureSession $session): ?int
+    private function engineFor(CaptureSession $session): SttProviderKey
     {
-        return app(TranscribeLater::class)->billedMinutes($session);
+        $final = $session->finalTranscript;
+        if ($session->status === SessionStatus::AudioOnly || ! $final instanceof Transcript || $final->status !== TranscriptStatus::Completed) {
+            return app(FinalTranscriptCoordinator::class)->plan($session)['provider'];
+        }
+        $language = LanguageChoice::normalize($session->language) ?? LanguageChoice::normalize($session->client?->language);
+        $provider = app(LanguageRouter::class)->final($language, FinalTranscriptCoordinator::useCaseFor($session), $session)->provider;
+
+        return FinalTranscriptCoordinator::needsOwnKey($session, $provider) ? SttProviderKey::Groq : $provider;
     }
 
     /**
-     * Whether the Speakers choice is used: only AssemblyAI is told how many speakers to expect, and only on one channel
-     * (a call's two channels already tell its sides apart). Urdu and Arabic go to other engines, which are not told.
+     * The plan minutes a run of [$session] on [$engine] uses, as the usage ledger bills it (the length times the channels
+     * the engine bills); null when nothing is billed (the person's own key, an engine on the device, no engine).
      */
-    public function speakersSupported(CaptureSession $session): bool
+    private function minutesOn(CaptureSession $session, ?SttProviderKey $engine): ?int
     {
-        $provider = app(FinalTranscriptCoordinator::class)->plan($session)['provider'];
-        $channels = (int) ($session->recordings()->where('role', 'primary')->value('channels') ?? 1);
+        if ($engine === null || ! UsageLedger::isBillable($engine) || FinalTranscriptCoordinator::needsOwnKey($session, $engine)) {
+            return null;
+        }
+        $primary = $session->recordings()->where('role', 'primary')->first(['duration_ms', 'channels']);
+        $ms = (int) ($primary->duration_ms ?? $session->duration_ms ?? 0);
 
-        return $provider === SttProviderKey::AssemblyAi && $channels < 2;
+        return (int) ceil(max(0, $ms) / 60000) * UsageLedger::estimatedChannels($engine, (int) ($primary->channels ?? 1));
     }
 
     /**
      * Stops the job waiting or running for [$session]: its run is removed (and the engine's copy with it), the transcript
-     * stays as it was. A run that finished meanwhile is not removed: the job is done. A recording that had no finished
-     * transcript cannot be stopped this way (its run is its only transcript). Takes turns with start and useVersion.
+     * stays as it was. A run that finished meanwhile is not removed: 409 not_running, and its job is done once it has
+     * replaced the transcript. A recording that had no finished transcript cannot be stopped this way (its run is its only
+     * transcript). Takes turns with start and useVersion.
      */
     public function cancel(CaptureSession $session): RetranscribeJob
     {
@@ -183,7 +216,7 @@ final class TranscriptImprover
                 $job = RetranscribeJob::query()->whereKey($active->id)->lockForUpdate()->firstOrFail();
                 $run = $job->transcript_id !== null ? Transcript::query()->whereKey($job->transcript_id)->lockForUpdate()->first() : null;
                 if (! $job->status->isActive() || $run?->status === TranscriptStatus::Completed) {
-                    return $this->refresh($job);
+                    throw new RetranscribeRefused('not_running', 'Nothing is being improved for this recording.');
                 }
                 if ($run instanceof Transcript && $run->kind !== TranscriptKind::Alternate) {
                     throw new RetranscribeRefused('cannot_cancel', 'This transcript is the recording\'s only one, so it cannot be stopped.');
@@ -200,25 +233,46 @@ final class TranscriptImprover
 
     /**
      * A run finished or failed ([TranscriptStore], the queue's failed handler, EngineFallbackJob): its job, if it has
-     * one, says so at once, and the person hears of it. A final transcript that failed is first handed to the next
-     * engine (ActivityFeed::fallsBack): its job runs on until [$fallbackOver], when no engine is left or none will try.
+     * one, ends now, and the person hears of it. A final transcript that failed is first handed to the next engine
+     * (ActivityFeed::fallsBack): its job runs on until [$fallbackOver], when no engine is left or none will try.
      * The final transcript's own Activity items come from its events (ActivityFeed::transcriptChanged); a run as the
-     * second version has none (it becomes the transcript in SQL, Retranscriber::choose), so they are posted here.
+     * second version has none (it becomes the transcript in SQL, Retranscriber::choose), so they are posted here, once:
+     * only by the call that ended the job (a stop, or another settle, that came first leaves it as it is).
      */
     public function settle(Transcript $run, bool $fallbackOver = false): void
     {
         if (! $fallbackOver && self::fallingBack($run)) {
             return;
         }
-        $asVersion = $run->kind !== TranscriptKind::Final;
+        // A run as the second version, also once it has become the transcript.
+        $asVersion = $run->kind !== TranscriptKind::Final || ($run->meta['promote_when_done'] ?? false) === true;
         RetranscribeJob::query()->where('transcript_id', $run->id)
-            ->whereIn('status', [RetranscribeStatus::Waiting->value, RetranscribeStatus::Running->value])
-            ->get()->each(function (RetranscribeJob $job) use ($run, $asVersion, $fallbackOver): void {
-                $job = $this->refresh($job, $fallbackOver);
-                if ($asVersion && ! $job->status->isActive()) {
-                    $this->announce($job, $run);
+            ->whereIn('status', self::ACTIVE)
+            ->get()->each(function (RetranscribeJob $job) use ($run, $asVersion): void {
+                if ($this->end($job) && $asVersion) {
+                    $this->announce($job->refresh(), $run);
                 }
             });
+    }
+
+    /**
+     * Ends [$job] as its run ended (done, failed, or failed `interrupted` when the run is gone); false when the run has not
+     * ended, or the job had already ended: one UPDATE that changes only a job still waiting or running, so a stop that
+     * came first stays `cancelled` and only one caller announces it.
+     */
+    private function end(RetranscribeJob $job): bool
+    {
+        $run = $job->transcript_id !== null ? Transcript::query()->find($job->transcript_id) : null;
+        $attributes = match (true) {
+            $run === null => ['status' => RetranscribeStatus::Failed->value, 'error_code' => TranscriptErrorCode::Interrupted->value, 'finished_at' => now()],
+            $run->status === TranscriptStatus::Completed => ['status' => RetranscribeStatus::Done->value, 'progress' => 100, 'error_code' => null,
+                'finished_at' => $run->completed_at ?? now()],
+            $run->status === TranscriptStatus::Failed => ['status' => RetranscribeStatus::Failed->value,
+                'error_code' => $run->error_code ?: TranscriptErrorCode::Interrupted->value, 'finished_at' => now()],
+            default => null,
+        };
+
+        return $attributes !== null && RetranscribeJob::query()->whereKey($job->id)->whereIn('status', self::ACTIVE)->update($attributes) === 1;
     }
 
     /** "Transcript ready" or "Transcription failed" for a job that ended, to its recording's person. */
@@ -237,31 +291,63 @@ final class TranscriptImprover
     }
 
     /**
-     * Brings a waiting or running job up to date with its run; a finished job is left as it is. A failed final transcript
-     * that goes to the next engine is still running, unless [$fallbackOver].
+     * Brings a waiting or running job up to date with its run (a finished job is left as it is); it does not end one while
+     * [settle] may still come. A run whose row says finished or failed is still replacing the transcript, or about to say
+     * it failed (TranscriptStore commits the row first): its job runs on, at 99% when it finished, until [settle] ends it,
+     * or until [SETTLE_AFTER_SECONDS] after the run ended, when the process that should have settled it stopped in
+     * between: then a finished second version still due to replace the transcript replaces it first ([promote]). A run
+     * that is gone fails the job (`interrupted`). A failed final transcript that goes to the next engine is running.
      */
-    public function refresh(RetranscribeJob $job, bool $fallbackOver = false): RetranscribeJob
+    public function refresh(RetranscribeJob $job): RetranscribeJob
     {
         if (! $job->status->isActive()) {
             return $job;
         }
         $run = $job->transcript_id !== null ? Transcript::query()->find($job->transcript_id) : null;
+        if ($run === null) {
+            $this->end($job);
+
+            return $job->refresh();
+        }
+        $ended = in_array($run->status, [TranscriptStatus::Completed, TranscriptStatus::Failed], true) && ! self::fallingBack($run);
+        if ($ended && ($run->completed_at ?? $run->updated_at)->diffInSeconds(now(), true) >= self::SETTLE_AFTER_SECONDS) {
+            $this->promote($run);
+            $this->settle($run, fallbackOver: true);
+
+            return $job->refresh();
+        }
         $attributes = match (true) {
-            $run === null => ['status' => RetranscribeStatus::Failed, 'error_code' => TranscriptErrorCode::Interrupted->value, 'finished_at' => now()],
-            ! $fallbackOver && self::fallingBack($run) => ['status' => RetranscribeStatus::Running],
-            $run->status === TranscriptStatus::Completed => ['status' => RetranscribeStatus::Done, 'progress' => 100, 'error_code' => null,
-                'finished_at' => $run->completed_at ?? now()],
-            $run->status === TranscriptStatus::Failed => ['status' => RetranscribeStatus::Failed,
-                'error_code' => $run->error_code ?: TranscriptErrorCode::Interrupted->value, 'finished_at' => now()],
+            $ended && $run->status === TranscriptStatus::Completed => ['status' => RetranscribeStatus::Running, 'progress' => max($job->progress, 99)],
+            $ended, self::fallingBack($run) => ['status' => RetranscribeStatus::Running],
             $run->status === TranscriptStatus::Pending => ['status' => $job->status === RetranscribeStatus::Running ? RetranscribeStatus::Running : RetranscribeStatus::Waiting],
             default => ['status' => RetranscribeStatus::Running, 'progress' => max($job->progress, $this->estimate($run, $job))],
         };
         $job->fill($attributes);
         if ($job->isDirty()) {
-            $job->save();
+            // Only while it still waits or runs: a stop or a settle that came meanwhile stays as it is.
+            $dirty = array_map(fn (mixed $value): mixed => $value instanceof RetranscribeStatus ? $value->value : $value, $job->getDirty());
+            RetranscribeJob::query()->whereKey($job->id)->whereIn('status', self::ACTIVE)->update($dirty);
+            $job->refresh();
         }
 
         return $job;
+    }
+
+    /**
+     * A finished second version due to replace the transcript (Improve, Re-transcribe as) that has not, because the
+     * process finishing it stopped before [Retranscriber::choose]: it replaces it now, and the old one is kept.
+     */
+    private function promote(Transcript $run): void
+    {
+        if (self::dueToReplace($run) && app(Retranscriber::class)->choose($run)) {
+            $this->keepReplaced($run->captureSession);
+        }
+    }
+
+    /** A finished second version that is to replace the transcript and has not yet ([Retranscriber::choose]). */
+    private static function dueToReplace(Transcript $run): bool
+    {
+        return $run->kind === TranscriptKind::Alternate && $run->status === TranscriptStatus::Completed && ($run->meta['promote_when_done'] ?? false) === true;
     }
 
     /**
