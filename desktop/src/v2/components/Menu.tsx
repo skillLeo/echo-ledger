@@ -481,3 +481,9 @@ export function menuPointFor(el: Element): { x: number; y: number } {
   return { x: rtl(el) ? box.right - box.width / 4 : box.left + box.width / 4, y: box.bottom };
 }
 
+/** Where a button's menu opens beside it, level with its top (its left in right to left): Record in the rail (REC-01). */
+export function menuPointBeside(el: Element): { x: number; y: number } {
+  const box = el.getBoundingClientRect();
+  return { x: rtl(el) ? box.left : box.right, y: box.top };
+}
+

@@ -414,9 +414,10 @@ fn native_line(app: &AppHandle, item: &NativeItem, depth: usize, menu: Option<u6
 
 /// Opens the page's menu at `x`, `y` (CSS pixels from the window's top left), drawn by the system. Nothing of it stays
 /// on the page's side: a pick comes back as `menu:action` with its id after the prefix, and with `menu` (a right-click
-/// menu's number) its every pick carries `~<menu>`.
+/// menu's number) its every pick carries `~<menu>`. With `first` it opens with its first item highlighted, as a menu
+/// opened from the keyboard does, so Enter starts it (Record's menu, REC-01).
 #[tauri::command]
-pub async fn native_menu_popup(window: Window, items: Vec<NativeItem>, x: f64, y: f64, menu: Option<u64>) -> Result<(), String> {
+pub async fn native_menu_popup(window: Window, items: Vec<NativeItem>, x: f64, y: f64, menu: Option<u64>, first: Option<bool>) -> Result<(), String> {
     let app = window.app_handle().clone();
     let lines = Menu::new(&app).map_err(|e| e.to_string())?;
     for item in &items {
@@ -424,7 +425,56 @@ pub async fn native_menu_popup(window: Window, items: Vec<NativeItem>, x: f64, y
             lines.append(line.as_ref()).map_err(|e| e.to_string())?;
         }
     }
-    window.popup_menu_at(&lines, LogicalPosition::new(x, y)).map_err(|e| e.to_string())
+    let at = LogicalPosition::new(x, y);
+    #[cfg(target_os = "macos")]
+    if first == Some(true) {
+        // The ↓ goes into the event queue just before the menu starts tracking on the main thread, so the menu takes it
+        // (on the main thread `popup_menu_at` runs at once): the first item it can pick is highlighted.
+        let (tx, rx) = std::sync::mpsc::channel();
+        let shown = window.clone();
+        app.run_on_main_thread(move || {
+            mac::post_arrow_down();
+            let _ = tx.send(shown.popup_menu_at(&lines, at).map_err(|e| e.to_string()));
+        })
+        .map_err(|e| e.to_string())?;
+        return rx.recv().map_err(|e| e.to_string())?;
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = first;
+    window.popup_menu_at(&lines, at).map_err(|e| e.to_string())
+}
+
+#[cfg(target_os = "macos")]
+mod mac {
+    use objc2::MainThreadMarker;
+    use objc2_app_kit::{NSApplication, NSEvent, NSEventModifierFlags, NSEventType};
+    use objc2_foundation::{NSPoint, NSString};
+
+    /// The key code of ↓ on every Mac keyboard, and the character AppKit gives it (NSDownArrowFunctionKey).
+    const DOWN_KEY_CODE: u16 = 125;
+    const DOWN_ARROW: &str = "\u{F701}";
+
+    /// Puts a press of ↓ at the end of the application's event queue (on the main thread; nothing when not on it).
+    pub fn post_arrow_down() {
+        let Some(mtm) = MainThreadMarker::new() else { return };
+        let ns_app = NSApplication::sharedApplication(mtm);
+        let characters = NSString::from_str(DOWN_ARROW);
+        let event = NSEvent::keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode(
+            NSEventType::KeyDown,
+            NSPoint::new(0.0, 0.0),
+            NSEventModifierFlags::NumericPad | NSEventModifierFlags::Function,
+            0.0,
+            0,
+            None,
+            &characters,
+            &characters,
+            false,
+            DOWN_KEY_CODE,
+        );
+        if let Some(event) = event {
+            ns_app.postEvent_atStart(&event, false);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -637,6 +687,6 @@ mod tests {
         let tray = include_str!("tray.rs");
         assert!(tray.contains("id if crate::native_menu::picked_action(id).is_some() => crate::native_menu::picked(&app, id).await,"));
         assert!(include_str!("lib.rs").contains("native_menu::native_menu_popup,"));
-        assert!(include_str!("../../src/lib/ipc.ts").contains(r#"invoke<void>("native_menu_popup", { items, x, y, menu: menu ?? null })"#));
+        assert!(include_str!("../../src/lib/ipc.ts").contains(r#"invoke<void>("native_menu_popup", { items, x, y, menu: menu ?? null, first: first ?? false })"#));
     }
 }

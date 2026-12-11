@@ -127,7 +127,7 @@ describe("one code path: a menu sends the id, the registry runs it", () => {
   it("makes a menu from ids: the label, icon and shortcut from the file; Mac right-click menus show no shortcuts", () => {
     const items = menuItems(["file.newRecording", "file.newVoiceNote", "file.importAudio", "-", "live.autoRecord"], { ...mac, state: { autoRecord: true, canRecord: true } });
     expect(items.map((i) => [i.label, i.shortcut, i.checked, i.separator ?? false])).toEqual([
-      ["New Recording", "⌘N", undefined, false], ["New Voice Note", "⇧⌘N", undefined, false], ["Import Audio Files…", "⌘O", undefined, false],
+      ["Record Now", "⌘N", undefined, false], ["New Voice Note", "⇧⌘N", undefined, false], ["Import Audio Files…", "⌘O", undefined, false],
       ["Auto-record Calls & Meetings", undefined, true, true],
     ]);
     expect(items[0].action).toBe("file.newRecording");
@@ -144,8 +144,8 @@ describe("one code path: a menu sends the id, the registry runs it", () => {
     const good = menuItems(["file.newRecording", "file.importAudio"], mac);
     expect(checkMenu(good, "macos")).toEqual([]);
     expect(checkMenu([{ label: "Record now", onPick: () => undefined }], "macos")).toEqual(['"Record now": no action in actions.json']);
-    expect(checkMenu([{ ...good[0], shortcut: "⇧⌘R" }], "macos")).toEqual(['"New Recording": shortcut ⇧⌘R, actions.json says ⌘N']);
-    expect(checkMenu([{ ...good[0], label: "New Thing" }], "macos")).toEqual(['"New Thing": file.newRecording is "New Recording"']);
+    expect(checkMenu([{ ...good[0], shortcut: "⇧⌘R" }], "macos")).toEqual(['"Record Now": shortcut ⇧⌘R, actions.json says ⌘N']);
+    expect(checkMenu([{ ...good[0], label: "New Thing" }], "macos")).toEqual(['"New Thing": file.newRecording is "Record Now"']);
     expect(checkMenu([{ label: "x", action: "file.nope" }], "macos")).toEqual(['"x": file.nope is not in actions.json']);
   });
 
@@ -157,7 +157,7 @@ describe("one code path: a menu sends the id, the registry runs it", () => {
     expect(accelerator("Ctrl+Shift+N")).toBe("CmdOrCtrl+Shift+N");
     const items = menuItems(["file.newRecording", "-", "live.autoRecord"], { ...mac, state: { autoRecord: false } });
     expect(nativeItems(items)).toEqual([
-      { action: "file.newRecording", label: "New Recording", accelerator: "CmdOrCtrl+N", enabled: true, checked: null },
+      { action: "file.newRecording", label: "Record Now", accelerator: "CmdOrCtrl+N", enabled: true, checked: null },
       { action: null },
       // The core's menus take a single "&" for a mnemonic marker: "&&" draws one.
       { action: "live.autoRecord", label: "Auto-record Calls && Meetings", accelerator: null, enabled: true, checked: false },

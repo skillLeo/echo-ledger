@@ -276,7 +276,7 @@ describe("the Mac menu bar in Urdu", () => {
     bar.menus.forEach((m) => walk(m.items));
     const label = (action: string) => (all.find((e) => (e.kind === "item" || e.kind === "submenu") && e.action === action) as { label: string }).label;
     expect([label("file.newRecording"), label("file.importAudio"), label("recording.unread"), label("recording.important"), label("app.settings")])
-      .toEqual(["نئی ریکارڈنگ", "آڈیو فائلیں امپورٹ کریں…", "پڑھی ہوئی کریں", "اہم نشان لگائیں", "ترتیبات…"]);
+      .toEqual(["ابھی ریکارڈ کریں", "آڈیو فائلیں امپورٹ کریں…", "پڑھی ہوئی کریں", "اہم نشان لگائیں", "ترتیبات…"]);
     // The titled sub-menus: Edit › Find, View › Transcript › Script, View › Theme.
     const titled = all.filter((e): e is Extract<NativeEntry, { kind: "submenu" }> => e.kind === "submenu" && !e.action).map((e) => e.label);
     expect(titled).toEqual(["تلاش", "ٹرانسکرپٹ", "رسم الخط", "تھیم"]);
@@ -353,17 +353,17 @@ describe("the Mac menu bar in Urdu", () => {
       render(<App />);
       await settle();
       expect(lastBar().menus[1].title).toBe("File");
-      expect(newRecording()).toBe("New Recording");
+      expect(newRecording()).toBe("Record Now");
       const drawn = callsOf("app_menu_set").length;
       await urdu();
       await settle();
       expect(callsOf("app_menu_set").length).toBe(drawn + 1);
       expect(lastBar().menus.map((m) => m.title).slice(1, 3)).toEqual(["فائل", "ترمیم"]);
-      expect(newRecording()).toBe("نئی ریکارڈنگ");
+      expect(newRecording()).toBe("ابھی ریکارڈ کریں");
       await act(() => setLanguage("en", { root: false }));
       await settle();
       expect(lastBar().menus[1].title).toBe("File");
-      expect(newRecording()).toBe("New Recording");
+      expect(newRecording()).toBe("Record Now");
       setMenuPart("typing", null);
     });
   });

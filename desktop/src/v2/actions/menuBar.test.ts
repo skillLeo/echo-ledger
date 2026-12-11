@@ -44,7 +44,7 @@ describe("the Mac menu bar (FIX-05)", () => {
 
   it("File, Edit and View as the plan lists them, Title Case, with their keys", () => {
     expect(labels(menu("File").items)).toEqual([
-      "New Recording", "New Voice Note", "New Project…", "—", "Import Audio Files…", "Open Recent", "Sync Now", "—", "[closeWindow]", "—",
+      "Record Now", "New Voice Note", "New Project…", "—", "Import Audio Files…", "Open Recent", "Sync Now", "—", "[closeWindow]", "—",
       "Rename…", "Share", "Export…", "—", "Print Transcript…",
     ]);
     expect(labels(menu("Edit").items)).toEqual([

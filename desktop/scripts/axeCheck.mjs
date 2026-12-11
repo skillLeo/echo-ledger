@@ -31,7 +31,7 @@ const steps = (...all) => async (page) => {
 const SCREENS = [
   ["library", "library", place("Library")],
   ["recording", "library", async (page) => { await place("Library")(page); await page.locator("button[data-row-id]").first().click(); await page.waitForTimeout(1500); }],
-  ["record-menu-win", "library", async (page) => { await rail(page).getByRole("button", { name: "More ways to record" }).click(); await page.getByRole("menu").waitFor(); }],
+  ["record-menu-win", "library", async (page) => { await rail(page).getByRole("button", { name: "Record", exact: true }).click(); await page.getByRole("menu").waitFor(); }],
   ["avatar-menu", "library", async (page) => { await rail(page).getByRole("button", { name: /^Account/ }).click(); await page.getByRole("menu").waitFor(); }],
   ["title-search", "library", async (page) => { await place("Library")(page); await page.getByTestId("title-row").getByRole("searchbox").first().click(); await page.keyboard.type("invoice"); await page.waitForTimeout(800); }],
   ["projects", "projects", place("Projects")],

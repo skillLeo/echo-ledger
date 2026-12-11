@@ -132,6 +132,9 @@ const PLACE_KEYS: Readonly<Record<string, string>> = { waiting: "palette_context
 
 /** The pages in words, for a Back link that returns to one ("Library"). */
 const TAB_NAMES: Record<Tab, string> = { record: "Record page", library: "Library", projects: "Projects", activity: "Activity", shared: "Shared", settings: "Settings" };
+/** Capture screen now is for a call or meeting (an app on screen): not a voice note, nor a recording with no app (REC-01). */
+export const capturesScreen = (recording: AppStatus["recording"]): boolean =>
+  !!recording && recording.mode === "call" && !["", "other", "voice_note"].includes(recording.sourceApp);
 /** How long after the library changed the sidebar's project counts are read again (changes come in bursts). */
 const RELOAD_AFTER_CHANGE_MS = 800;
 
@@ -1472,6 +1475,13 @@ export default function MainApp() {
               liveDotWords: status.recording ? t("shell_context.live_recording") : status.captionsLive || status.dictationActive ? t("shell_context.live_on") : undefined,
               setupAttention: shellChip(status, (app) => sourceAppLabel(app)).kind === "setup",
               callRecording: canRecord ? { on: status.autoMode, toggle: toggleAutoRecord } : undefined,
+              // Record's menu while recording (REC-01): the core's own commands, as the pill's controls use them.
+              recordingControls: canRecord && status.recording ? {
+                paused: status.paused,
+                onPause: () => void run(status.paused ? api.resumeRecording : api.pauseRecording),
+                onCapture: capturesScreen(status.recording) ? () => void run(api.screensCaptureNow) : undefined,
+                onDiscard: () => void run(() => api.callChoice("delete")),
+              } : undefined,
               account: account ? [
                 // Who it is: the menu's own header (DES-08: the avatar, the name, the email, the plan).
                 // The avatar's menu in the window's language (D-255).

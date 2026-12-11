@@ -1,0 +1,76 @@
+// REC-01 (PLAN_BUGS_PILL 3, the owner's decision): Record at the top of the rail is one button with no arrow. A press
+// anywhere on it opens its menu with the first item highlighted (Enter starts it); a right-click opens the same menu.
+// The button says what is happening: a red dot; while recording a red square with the time under it ("1:40"); paused,
+// amber. Its tooltip is "Record (⌘N)": the keys act at once, without the menu (NavShell). The menu is made from
+// actions.json (UX-21); on a Mac the system draws it (native_menu.rs), elsewhere it is the page's own. Every word is the
+// window's language (D-253).
+import { useRef, useState } from "react";
+import { ContextMenu, menuPointBeside, type MenuItem } from "../components/Menu";
+import { useTip } from "../components/Tip";
+import { api } from "../../lib/ipc";
+import { ariaKeys, nativeItems, shortcutOf, type ActionContext } from "../actions/registry";
+import { isolate, isRtl, t } from "../../i18n";
+
+/** Whether menus are the system's own here: the Mac app (the core marks <html data-platform="macos"> before the page). */
+const nativeMenus = () => typeof document !== "undefined" && document.documentElement.dataset.platform === "macos";
+
+/** What the button shows: nothing recording, a recording running, or one paused. */
+export type RecordState = "idle" | "recording" | "paused";
+
+export function RecordButton({ state, time, menu, ctx, onEmpty }: {
+  state: RecordState;
+  /** The recording's time ("1:40"), under the button while one runs. */
+  time?: string;
+  /** The menu's items (registry menuItems: each sends its action id). */
+  menu: (MenuItem & { action: string })[];
+  ctx: ActionContext;
+  /** With nothing in the menu (a viewer's computer records nothing), a press does this instead (opens Home). */
+  onEmpty?: () => void;
+}) {
+  const button = useRef<HTMLButtonElement>(null);
+  const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+  // A press on the button while its menu is open closes it (the menu has gone by the click, on the press).
+  const wasOpen = useRef(false);
+  const open = (point: { x: number; y: number }) => {
+    if (!menu.length) return onEmpty?.();
+    if (nativeMenus()) {
+      void api.nativeMenuPopup(nativeItems(menu), point.x, point.y, undefined, true).catch(() => setAt(point));
+      return;
+    }
+    setAt(point);
+  };
+  const keys = shortcutOf("file.newRecording", ctx.platform);
+  // Its keys read left to right in every language (⌘N, never N⌘ after Urdu).
+  const [tip, tipShown] = useTip(keys ? t("Record (:keys)", { keys: isRtl() ? isolate(keys) : keys }) : t("Record"));
+  const name = state === "idle" ? t("Record")
+    : state === "paused" ? (time ? t("Recording paused, :time", { time }) : t("Recording paused"))
+      : time ? t("Recording, :time", { time }) : t("Recording");
+  const context = (e: React.MouseEvent) => {
+    e.preventDefault();
+    open({ x: e.clientX, y: e.clientY });
+  };
+  return (
+    <div className={`el-rail__record el-rail__record--${state}${state === "idle" ? "" : " el-rail__record--on"}`}>
+      <button type="button" ref={button} className="el-record__button" aria-label={name} aria-haspopup="menu" aria-expanded={!!at}
+        aria-keyshortcuts={keys ? ariaKeys(keys) : undefined} {...tip}
+        onPointerDown={() => {
+          wasOpen.current = !!at;
+          tip.onPointerDown();
+        }}
+        onClick={(e) => {
+          // A click from the keyboard (Enter, Space) always opens it.
+          const closes = wasOpen.current && e.detail > 0;
+          wasOpen.current = false;
+          if (closes) setAt(null);
+          // Beside the button, so the time under it stays in sight.
+          else if (button.current) open(menuPointBeside(button.current));
+        }}
+        onContextMenu={context}>
+        <span className={state === "idle" ? "el-record__dot" : "el-record__stop"} aria-hidden="true" />
+      </button>
+      <span className="el-rail__label" aria-hidden="true">{state !== "idle" && time ? time : t("Record")}</span>
+      {tipShown}
+      {at && <ContextMenu label={t("Record")} items={menu} at={at} onClose={() => setAt(null)} />}
+    </div>
+  );
+}

@@ -2064,7 +2064,9 @@ export const api = {
   titleDoubleClick: () => invoke<void>("title_double_click"),
   /** A menu drawn by the system (DES-02: Record's on a Mac) at x, y in the window; a pick comes back as `menu:action`. */
   /** `menu`: a right-click menu's number (UX-22), which each of its picks carries as `~<menu>`. */
-  nativeMenuPopup: (items: NativeMenuItem[], x: number, y: number, menu?: number) => invoke<void>("native_menu_popup", { items, x, y, menu: menu ?? null }),
+  /** `first`: the menu opens with its first item highlighted, so Enter starts it (Record's menu, REC-01). */
+  nativeMenuPopup: (items: NativeMenuItem[], x: number, y: number, menu?: number, first?: boolean) =>
+    invoke<void>("native_menu_popup", { items, x, y, menu: menu ?? null, first: first ?? false }),
   /**
    * The Mac menu bar (FIX-05, v2/actions/menuBar.ts), drawn by the system; a pick comes back as `menu:action`. Null puts
    * classic's own bar back (the new design's shell turned off).
