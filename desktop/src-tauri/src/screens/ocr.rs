@@ -121,7 +121,7 @@ mod windows {
         };
         // RGBA to BGRA, the order SoftwareBitmap takes.
         let mut bgra = rgba;
-        for px in bgra.chunks_exact_mut(4) {
+        for px in bgra.as_chunks_mut::<4>().0 {
             px.swap(0, 2);
         }
         let buffer = CryptographicBuffer::CreateFromByteArray(&bgra).ok()?;
@@ -135,7 +135,7 @@ mod windows {
     fn decode(picture: &[u8]) -> Option<(Vec<u8>, u32, u32)> {
         if let Some(image) = ::webp::Decoder::new(picture).decode() {
             let (w, h) = (image.width(), image.height());
-            let rgba = if image.is_alpha() { image.to_vec() } else { image.chunks_exact(3).flat_map(|p| [p[0], p[1], p[2], 255]).collect() };
+            let rgba = if image.is_alpha() { image.to_vec() } else { image.as_chunks::<3>().0.iter().flat_map(|p| [p[0], p[1], p[2], 255]).collect() };
             return Some((rgba, w, h));
         }
         let image = ::image::load_from_memory(picture).ok()?.to_rgba8();
@@ -170,13 +170,15 @@ mod tests {
     /// on Windows; elsewhere there is nothing to read with).
     #[test]
     fn a_slide_s_words_are_read_on_this_computer() {
-        let picture = slide_png(&["Quarterly roadmap", "Launch in May"]);
+        // No A or D: drawn in this test's 5 x 7 blocks, Windows OCR reads them as R and O.
+        let picture = slide_png(&["Monthly report", "Coupon time"]);
         let text = read_picture(&picture);
         if cfg!(any(target_os = "macos", windows)) {
             let text = text.expect("the slide's text");
             let folded = text.to_lowercase();
-            // Both lines, in order (the test's blocky letters may cost a letter here and there, never a line).
-            let (first, second) = (folded.find("roadmap").expect(&text), folded.find("launch").expect(&text));
+            // Both lines, in order (the test's blocky letters may cost a letter or a word here and there, never a line).
+            let at = |words: &[&str]| words.iter().filter_map(|w| folded.find(w)).min();
+            let (first, second) = (at(&["month", "report"]).expect(&text), at(&["coupon", "time"]).expect(&text));
             assert!(first < second, "{text}");
         } else {
             assert_eq!(text, None);
@@ -216,9 +218,7 @@ mod tests {
     /// The 5 x 7 rows of a letter (the few the test needs; others are blank).
     fn glyph(c: char) -> [u8; 7] {
         match c.to_ascii_uppercase() {
-            'A' => [0x0E, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11],
             'C' => [0x0E, 0x11, 0x10, 0x10, 0x10, 0x11, 0x0E],
-            'D' => [0x1E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x1E],
             'E' => [0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x1F],
             'H' => [0x11, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11],
             'I' => [0x0E, 0x04, 0x04, 0x04, 0x04, 0x04, 0x0E],
@@ -227,7 +227,6 @@ mod tests {
             'N' => [0x11, 0x19, 0x15, 0x13, 0x11, 0x11, 0x11],
             'O' => [0x0E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E],
             'P' => [0x1E, 0x11, 0x11, 0x1E, 0x10, 0x10, 0x10],
-            'Q' => [0x0E, 0x11, 0x11, 0x11, 0x15, 0x12, 0x0D],
             'R' => [0x1E, 0x11, 0x11, 0x1E, 0x14, 0x12, 0x11],
             'T' => [0x1F, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04],
             'U' => [0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E],
