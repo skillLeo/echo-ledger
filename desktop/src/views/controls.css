@@ -51,6 +51,8 @@
 .pill-root { display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: var(--space-1); padding: 4px; font-size: var(--text-xs); }
 /* Nothing under the pill squeezes it: the window grows for what it shows instead (overlay::pill_base). */
 .pill-root > * { flex-shrink: 0; }
+/* A pill low on the screen: the window grew upwards, the pill stays at its bottom and the menu opens over it. */
+.pill-root.pill-root--up { flex-direction: column-reverse; }
 
 .rec-pill {
   display: flex;

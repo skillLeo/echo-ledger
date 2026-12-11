@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
-import { announceReady, api, errorMessage, listenTo, type CallChoice, type FarSidePayload, type MarkPayload, type RecordingState, type ScreenHoldReason, type ScreensPill } from "../../lib/ipc";
+import { announceReady, api, errorMessage, listenTo, type CallChoice, type FarSidePayload, type MarkPayload, type PillAnchor, type RecordingState, type ScreenHoldReason, type ScreensPill } from "../../lib/ipc";
 import { CALL_WORDS, PILL_MENU } from "../../lib/callChoice";
 import { useHitRegions } from "../../lib/hitRegions";
 import { useConcealed } from "../../lib/privacy";
@@ -239,18 +239,26 @@ export default function PillApp() {
   // above them, so the window makes room for it too.
   const warning = shown && !!missing && (!!notRecorded || expanded);
   const sent = useRef("false:false");
-  /** Grows the window first and then lets the menu be drawn, so it is never clipped for a frame. */
+  /** Where the pill opens towards (the core says, from where it is on its display). */
+  const [opensTo, setOpensTo] = useState<PillAnchor | null>(null);
+  const learnAnchor = useCallback((answer: PillAnchor | null | undefined) => {
+    if (answer) setOpensTo((was) => (was && was.up === answer.up && was.side === answer.side ? was : answer));
+  }, []);
+  const prepare = useCallback(() => api.pillAnchor().then(learnAnchor).catch(() => undefined), [learnAnchor]);
+  /** Grows the window first (towards the middle of the screen) and then lets the menu be drawn, never clipped. */
   const growFirst = useCallback(async () => {
     const withWarning = shown && !!missing;
     sent.current = `true:${withWarning}`;
-    await api.pillExpanded(true, withWarning).catch(() => undefined);
-  }, [shown, missing]);
+    learnAnchor(await api.pillExpanded(true, withWarning).catch(() => null));
+  }, [shown, missing, learnAnchor]);
   useEffect(() => {
     const key = `${expanded}:${warning}`;
     if (sent.current === key) return;
     sent.current = key;
-    api.pillExpanded(expanded, warning).catch(() => undefined);
-  }, [expanded, warning]);
+    api.pillExpanded(expanded, warning).then(learnAnchor).catch(() => undefined);
+  }, [expanded, warning, learnAnchor]);
+  // Over the pill, not under it, while the window has grown upwards for what it shows (a pill low on the screen).
+  const up = expanded && !!opensTo?.up;
   const tray = menu && shown ? "menu" : banner ? "start" : mark ? "mark" : deviceNote?.warning ? "device" : missing ? "missing" : farSide && running ? "warn" : deviceNote ? "device" : bluetooth && shown ? "bluetooth" : limitNotice && shown ? "limit" : screensNotice && shown && live?.screens?.on ? "screens" : null;
   const concealed = useConcealed();
   // With the menu or the banner open, the warning keeps its row above them.
@@ -379,11 +387,13 @@ export default function PillApp() {
   if (ui.flags["ui_v2.recording_controls"]) {
     const caller = (live as RecordingState & { callerName?: string | null }).callerName?.trim();
     return (
-      <div className="pill-root el-root el-embedded" onMouseDown={startDrag} onMouseMove={afterDrag}>
+      <div className={`pill-root el-root el-embedded${up ? " pill-root--up" : ""}`} onMouseDown={startDrag} onMouseMove={afterDrag}>
         <Suspense fallback={null}>
           <RecordingPillV2
             onMenu={setMenuV2}
             beforeOpen={growFirst}
+            onPrepare={prepare}
+            anchor={opensTo && { ...opensTo, up }}
             model={{
               elapsed, name: caller || label, paused, captions: live.captions, language: languageChip(live.language, "en"), error,
               screens: live.screens ? { on: live.screens.on, count: live.screens.count } : null,
@@ -420,7 +430,7 @@ export default function PillApp() {
   ));
 
   return (
-    <div className="pill-root">
+    <div className={`pill-root${up ? " pill-root--up" : ""}`}>
       <div className={`rec-pill${paused ? " paused" : ""}`} data-hit data-testid="recording-pill" role="toolbar"
         aria-label="Recording controls" onMouseDown={startDrag} onMouseMove={afterDrag}>
         <button type="button" className="rec-choice" data-testid="pill-choice" aria-haspopup="menu" aria-expanded={menu} aria-controls="rec-menu"

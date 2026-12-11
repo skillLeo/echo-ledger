@@ -752,3 +752,46 @@ describe("Screens chip (v1.5)", () => {
     });
   });
 });
+
+describe("the pill opens towards the middle of the screen", () => {
+  beforeEach(() => {
+    resetTauriMock();
+    setWindowLabel("pill");
+    vi.stubGlobal("ResizeObserver", NoopResizeObserver);
+    respondAll({ overlay_set_hit_regions: undefined, pill_anchor: { up: true, side: "right" }, pill_expanded: { up: true, side: "right" } });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("a pill low on the screen opens its menu over itself, and only while the window has grown for it", async () => {
+    await renderPill();
+    const root = document.querySelector(".pill-root")!;
+    expect(root).not.toHaveClass("pill-root--up");
+    fireEvent.click(screen.getByTestId("pill-choice"));
+    await flushAsync();
+    expect(screen.getByRole("menu")).toBeInTheDocument();
+    expect(callsOf("pill_expanded")[0]).toEqual({ expanded: true, warning: false });
+    expect(root, "the window grew upwards: the pill at its bottom, the menu over it").toHaveClass("pill-root--up");
+    fireEvent.click(screen.getByTestId("pill-choice"));
+    await flushAsync();
+    expect(root).not.toHaveClass("pill-root--up");
+  });
+
+  it("the new look asks where it opens when the pointer comes onto it, and grows towards the middle", async () => {
+    respondAll({ ui_flags: { ui_flags: { "ui_v2.recording_controls": true } }, window_ready: null });
+    await renderPill();
+    await emitEvent("pill:visibility", true);
+    await flushAsync();
+    const pillV2 = await screen.findByTestId("recording-pill-v2");
+    fireEvent.pointerEnter(pillV2);
+    await flushAsync();
+    expect(callsOf("pill_anchor")).toHaveLength(1);
+    const stack = document.querySelector(".el-pill-stack")!;
+    expect(stack, "at the right edge it grows to the left").toHaveClass("el-pill-stack--right");
+    expect(stack, "no menu yet: nothing over it").not.toHaveClass("el-pill-stack--up");
+    fireEvent.click(screen.getByRole("button", { name: /Show the controls$/ }));
+    await flushAsync();
+    expect(screen.getByRole("menu")).toBeInTheDocument();
+    expect(stack).toHaveClass("el-pill-stack--up");
+    expect(document.querySelector(".pill-root")).toHaveClass("pill-root--up");
+  });
+});
