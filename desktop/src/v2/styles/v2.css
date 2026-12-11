@@ -1948,8 +1948,14 @@ body.dragging-views, body.dragging-views * { cursor: grabbing !important; user-s
   .el-rec-step--active .el-rec-step__dot { animation: el-pulse var(--el-motion-pulse) ease-in-out infinite; }
 }
 
-/* The backup engine's line, and the offers after an edit (always write it this way, add to the vocabulary). */
-.el-recording__note { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-8); }
+/* The Improve line (RTX-01): the page's full width, the player card's edges (a banner's own inset is for the app's banners). */
+.el-recording__improve > .el-banner { margin: 0; }
+/* ⋯ › Versions (RTX-01): one row per version, its language and how long it is kept, Use this version at the end. */
+.el-versions { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--el-space-12); }
+.el-versions__row { display: flex; align-items: center; justify-content: space-between; gap: var(--el-space-12); }
+.el-versions__text { display: grid; gap: var(--el-space-2); min-width: 0; }
+.el-versions__error { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--el-space-12); }
+/* The offers after an edit (always write it this way, add to the vocabulary). */
 .el-recording__offer { display: flex; flex-wrap: wrap; align-items: center; gap: var(--el-space-8); margin-block-end: var(--el-space-8); padding: var(--el-space-8) var(--el-space-12); border-radius: var(--el-radius-sm); background: var(--el-role-accent-soft); }
 
 /* A speaker's turn: the avatar and name once at its start; the lines after it sit close under it. */

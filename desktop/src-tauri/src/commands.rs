@@ -1374,6 +1374,53 @@ pub async fn session_retranscribe(app: AppHandle, id: String, language: Option<S
     Ok(run)
 }
 
+/// Improve a transcript (contract 2.0.0-ab, RTX-01): `language` `None` runs in the recording's own language, `"auto"`
+/// in Auto, else the language picked; `speakers` `None` is Auto, else 2 or 3. Answers `{"job": …}`.
+#[tauri::command]
+pub async fn session_improve(app: AppHandle, id: String, language: Option<String>, speakers: Option<u8>) -> AppResult<serde_json::Value> {
+    let state = app.state::<AppState>();
+    ensure_unlocked(&state)?;
+    let language = crate::net::api::ImproveLanguage::from_choice(language.as_deref());
+    let job = state.api()?.improve(&id, language, speakers.filter(|n| (2..=3).contains(n))).await?;
+    let _ = refresh_library_inner(&app).await;
+    Ok(job)
+}
+
+/// How far the recording's Improve is (`{"job": …}`, null when there was none, with the sheet's `estimate_minutes` and
+/// `speakers_supported` since 2.0.0-ac); read every 3 s while one runs.
+#[tauri::command]
+pub async fn session_improve_job(state: State<'_, AppState>, id: String) -> AppResult<serde_json::Value> {
+    ensure_unlocked(&state)?;
+    state.api()?.improve_job(&id).await
+}
+
+/// Stops the recording's Improve; its transcript stays as it was.
+#[tauri::command]
+pub async fn session_improve_cancel(app: AppHandle, id: String) -> AppResult<serde_json::Value> {
+    let state = app.state::<AppState>();
+    ensure_unlocked(&state)?;
+    let job = state.api()?.cancel_improve(&id).await?;
+    let _ = refresh_library_inner(&app).await;
+    Ok(job)
+}
+
+/// ⋯ › Versions: the transcript and its earlier versions (kept 30 days after an Improve replaced them).
+#[tauri::command]
+pub async fn session_versions(state: State<'_, AppState>, id: String) -> AppResult<serde_json::Value> {
+    ensure_unlocked(&state)?;
+    state.api()?.transcript_versions(&id).await
+}
+
+/// "Use this version": an earlier version becomes the recording's transcript again.
+#[tauri::command]
+pub async fn session_use_version(app: AppHandle, id: String, transcript_id: String) -> AppResult<serde_json::Value> {
+    let state = app.state::<AppState>();
+    ensure_unlocked(&state)?;
+    let versions = state.api()?.use_transcript_version(&id, &transcript_id).await?;
+    let _ = refresh_library_inner(&app).await;
+    Ok(versions)
+}
+
 #[tauri::command]
 pub async fn transcript_detail(state: State<'_, AppState>, id: String) -> AppResult<serde_json::Value> {
     ensure_unlocked(&state)?;
