@@ -116,7 +116,7 @@ export type NavShellProps = {
   onRecord?: () => unknown;
   onUpload?: () => void;
   onVoiceNote?: () => void;
-  /** Call recording on or off (Settings › Recording's switch), from Record's menu. */
+  /** Auto-record calls & meetings on or off (Settings › Recording's switch), from Record's menu. */
   callRecording?: { on: boolean; toggle: () => void };
   /** Search everything (⌘K), starting from what was typed in the title row. */
   onSearch?: (typed?: string) => void;

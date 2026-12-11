@@ -36,6 +36,27 @@ for (const theme of ['light', 'dark']) {
       assert.ok(ratio(c('text'), c('fill')) >= 3, `label.${n}.text as the chip's dot`);
     }
   });
+  test(`${theme}: the recording pill's words reach 4.5:1 and its dots 3:1 on its dark surface, the same in both themes`, () => {
+    const hud = r.hud;
+    // A colour with alpha over the surface: blend it first, then measure.
+    const over = (top, base) => {
+      if (top.length === 7) return top;
+      const a = parseInt(top.slice(7, 9), 16) / 255;
+      const ch = (i) => Math.round(parseInt(top.slice(i, i + 2), 16) * a + parseInt(base.slice(i, i + 2), 16) * (1 - a)).toString(16).padStart(2, '0');
+      return `#${ch(1)}${ch(3)}${ch(5)}`;
+    };
+    const c = (k) => { const val = hud[k].$value; return val.startsWith('{') ? hex(val) : val; };
+    const surface = c('surface');
+    // At rest and under the pointer 4.5:1; while the button is held down (a moment) 3:1.
+    for (const [bg, min] of [[surface, 4.5], [over(c('hover'), surface), 4.5], [over(c('pressed'), surface), 3]]) {
+      for (const k of ['text', 'text-secondary', 'danger', 'warning']) {
+        const fg = over(c(k), bg);
+        assert.ok(ratio(fg, bg) >= min, `hud.${k} on ${bg}: ${ratio(fg, bg).toFixed(2)}`);
+      }
+    }
+    for (const k of ['record', 'warning', 'accent']) assert.ok(ratio(c(k), surface) >= 3, `hud.${k} as a dot or mark`);
+    assert.deepEqual(hud, json('semantic/light.json').role.hud, 'the pill looks the same in light and dark');
+  });
   test(`${theme}: text on the accent and on the record button reaches 4.5:1`, () => {
     assert.ok(ratio(v('text', 'on-accent'), v('accent', 'default')) >= 4.5);
   });
