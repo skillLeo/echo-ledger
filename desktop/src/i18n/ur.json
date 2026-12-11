@@ -986,6 +986,9 @@
   "Start EchoLedger dictation": "EchoLedger ڈکٹیشن شروع کریں",
   "Stop EchoLedger dictation": "EchoLedger ڈکٹیشن بند کریں",
   "Auto-record calls & meetings": "کالز اور میٹنگز خودکار ریکارڈ کریں",
+  "Auto-record calls & meetings: On": "کالز اور میٹنگز کی خودکار ریکارڈنگ: آن",
+  "Auto-record calls & meetings: Off": "کالز اور میٹنگز کی خودکار ریکارڈنگ: آف",
+  "Auto-record calls & meetings: set up first": "کالز اور میٹنگز کی خودکار ریکارڈنگ: پہلے سیٹ اپ کریں",
   "For 15 minutes": "15 منٹ کے لیے",
   "For 1 hour": "1 گھنٹے کے لیے",
   "Until I quit": "جب تک میں ایپ بند نہ کروں",
@@ -2527,8 +2530,5 @@
   "Keep EchoLedger's icon in view": "EchoLedger کا آئیکن سامنے رکھیں",
   "Windows hides new icons: drag EchoLedger's icon from ^ onto the taskbar to always see when it records.": "Windows نئے آئیکن چھپا دیتا ہے: EchoLedger کا آئیکن ^ سے ٹاسک بار پر گھسیٹیں تاکہ ہمیشہ نظر آئے کہ یہ کب ریکارڈ کر رہا ہے۔",
   "After each call now asks before transcribing. To transcribe every call as before, choose Transcribe every call": "اب ہر کال کے بعد ٹرانسکرائب کرنے سے پہلے پوچھا جاتا ہے۔ پہلے کی طرح ہر کال ٹرانسکرائب کرنے کے لیے “ہر کال ٹرانسکرائب کریں” چنیں",
-  "Every call is now transcribed.": "اب ہر کال ٹرانسکرائب ہوتی ہے۔",
-  "Auto-record calls & meetings: On": "کالز اور میٹنگز کی خودکار ریکارڈنگ: آن",
-  "Auto-record calls & meetings: Off": "کالز اور میٹنگز کی خودکار ریکارڈنگ: آف",
-  "Auto-record calls & meetings: set up first": "کالز اور میٹنگز کی خودکار ریکارڈنگ: پہلے سیٹ اپ کریں"
+  "Every call is now transcribed.": "اب ہر کال ٹرانسکرائب ہوتی ہے۔"
 }
