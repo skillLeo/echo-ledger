@@ -10,7 +10,7 @@ use App\Filament\Pages\SharedWithMe;
 use App\Filament\Pages\Shares;
 
 /**
- * Shared as one view (UX-05): its page tabs With me · By me, and under By me what kind of sharing (Links · Request
+ * Shared as one view (UX-05): its page tabs With me · By me, and under By me what kind of sharing (My links · Request
  * links · Sent to people). Each is a page of its own; only the ones the person can open are offered.
  */
 final class SharedTabs
@@ -24,7 +24,12 @@ final class SharedTabs
         return [SharedWithMe::class, ...array_values(self::BY_ME)];
     }
 
-    /** @return list<array{key: string, label: string, url: string, active: bool}> With me · By me, for [$page] */
+    /**
+     * With me · By me, for [$page]. When By me has kinds of its own to choose from, the open kind is the page and
+     * By me is marked as the tab it is under (`current` "true").
+     *
+     * @return list<array{key: string, label: string, url: string, active: bool, current?: string}>
+     */
     public static function tabs(mixed $page): array
     {
         $tabs = [];
@@ -33,7 +38,8 @@ final class SharedTabs
         }
         $byMe = self::byMe($page);
         if ($byMe !== []) {
-            $tabs[] = ['key' => 'by-me', 'label' => __('By me'), 'url' => $byMe[0]['url'], 'active' => collect($byMe)->contains('active', true)];
+            $tabs[] = ['key' => 'by-me', 'label' => __('By me'), 'url' => $byMe[0]['url'], 'active' => collect($byMe)->contains('active', true),
+                'current' => count($byMe) > 1 ? 'true' : 'page'];
         }
 
         return $tabs;
@@ -42,7 +48,7 @@ final class SharedTabs
     /** @return list<array{key: string, label: string, url: string, active: bool}> By me's kinds the person can open */
     public static function byMe(mixed $page): array
     {
-        $labels = ['links' => __('Links'), 'requests' => __('Request links'), 'sent' => __('Sent to people')];
+        $labels = ['links' => __('My links'), 'requests' => __('Request links'), 'sent' => __('Sent to people')];
         $kinds = [];
         foreach (self::BY_ME as $key => $class) {
             if ($class::canAccess()) {

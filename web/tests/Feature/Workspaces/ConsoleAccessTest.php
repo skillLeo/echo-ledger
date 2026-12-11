@@ -11,6 +11,7 @@ use App\Filament\Pages\RecentlyDeleted;
 use App\Filament\Pages\RequestLinksPage;
 use App\Filament\Pages\Search;
 use App\Filament\Pages\Security;
+use App\Filament\Pages\SentByMe;
 use App\Filament\Pages\SharedWithMe;
 use App\Filament\Pages\Shares;
 use App\Filament\Pages\Upload;
@@ -24,6 +25,7 @@ use App\Filament\Resources\Devices\DeviceResource;
 use App\Filament\Support\CommandPalette;
 use App\Models\User;
 use App\Models\Workspace;
+use App\Services\InterfaceFlags;
 use App\Services\SettingsRepository;
 use App\Services\Workspaces\ConsoleAccess;
 use App\Services\Workspaces\Workspaces;
@@ -35,8 +37,9 @@ use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 
 /*
 | Console access (since v1.5): the super admin every page, owners and admins their workspace's, members and viewers a
-| small read-only console (their library, Shared with me, profile and devices, the Workspace page, a member's usage)
-| while Settings → "Members can use the console" is on, else a page that points to the apps.
+| small read-only console (their library, Shared with me and, in the new frame, Sent to people, profile and devices,
+| the Workspace page, a member's usage) while Settings → "Members can use the console" is on, else a page that points
+| to the apps. Each page is checked in classic and in the new frame.
 */
 
 beforeEach(function () {
@@ -65,6 +68,7 @@ const SMALL_CONSOLE = [
     // url resolver => [member, viewer]
     'library' => [true, true],
     'shared' => [true, true],
+    'sent' => [true, true],
     'workspace' => [true, true],
     'usage' => [true, false],
     'profile' => [true, true],
@@ -87,6 +91,7 @@ function consoleUrl(string $page): string
     return match ($page) {
         'library' => CaptureSessionResource::getUrl('index', panel: 'app'),
         'shared' => SharedWithMe::getUrl(panel: 'app'),
+        'sent' => SentByMe::getUrl(panel: 'app'),
         'workspace' => WorkspaceSettings::getUrl(panel: 'app'),
         'usage' => Usage::getUrl(panel: 'app'),
         'profile' => (string) Filament::getPanel('app')->getProfileUrl(),
@@ -105,15 +110,35 @@ function consoleUrl(string $page): string
     };
 }
 
+/** Pages only the new frame has (Sent to people is reached from Shared's tabs, UX-05): classic answers 403. */
+const NEW_FRAME_ONLY = ['sent'];
+
+/** The new frame (every ui_v2 switch) on or off for everyone. */
+function consoleFrame(bool $on): void
+{
+    foreach (InterfaceFlags::UI_V2 as $flag) {
+        app(InterfaceFlags::class)->set($flag, $on, 0, [], [], $on ? 'everyone' : 'off');
+    }
+}
+
+/** Whether [$page] opens for someone the matrix lets in ([$allowed]), in the new frame or in classic. */
+function consoleOpens(string $page, bool $allowed, bool $frame): bool
+{
+    return $allowed && ($frame || ! in_array($page, NEW_FRAME_ONLY, true));
+}
+
 it('opens the small console to members and viewers, and nothing else of it', function () {
     $t = consoleTeam();
     $failures = [];
-    foreach (['member' => 0, 'viewer' => 1] as $who => $column) {
-        $this->actingAs($t[$who], 'web');
-        foreach (SMALL_CONSOLE as $page => $allowed) {
-            $status = $this->get(consoleUrl($page))->status();
-            if (($status === 200) !== $allowed[$column]) {
-                $failures[] = "{$who} {$page}: {$status}";
+    foreach ([false, true] as $frame) {
+        consoleFrame($frame);
+        foreach (['member' => 0, 'viewer' => 1] as $who => $column) {
+            $this->actingAs($t[$who], 'web');
+            foreach (SMALL_CONSOLE as $page => $allowed) {
+                $status = $this->get(consoleUrl($page))->status();
+                if (($status === 200) !== consoleOpens($page, $allowed[$column], $frame)) {
+                    $failures[] = ($frame ? 'new frame' : 'classic')." {$who} {$page}: {$status}";
+                }
             }
         }
     }
@@ -124,15 +149,21 @@ it('opens the small console to members and viewers, and nothing else of it', fun
 it('gives owners and admins their workspace\'s pages, and the server pages only to the super admin', function () {
     $t = consoleTeam();
     $serverPages = ['settings', 'plans', 'server-usage'];
-    foreach (['owner', 'admin'] as $who) {
-        $this->actingAs($t[$who], 'web');
-        foreach (array_keys(SMALL_CONSOLE) as $page) {
-            expect($this->get(consoleUrl($page))->status())->toBe(in_array($page, $serverPages, true) ? 403 : 200, "{$who} {$page}");
+    $staff = Fx::superAdmin();
+    foreach ([false, true] as $frame) {
+        consoleFrame($frame);
+        $console = $frame ? 'new frame' : 'classic';
+        foreach (['owner', 'admin'] as $who) {
+            $this->actingAs($t[$who], 'web');
+            foreach (array_keys(SMALL_CONSOLE) as $page) {
+                $opens = ! in_array($page, $serverPages, true) && consoleOpens($page, true, $frame);
+                expect($this->get(consoleUrl($page))->status())->toBe($opens ? 200 : 403, "{$console} {$who} {$page}");
+            }
         }
-    }
-    $this->actingAs(Fx::superAdmin(), 'web');
-    foreach (array_keys(SMALL_CONSOLE) as $page) {
-        expect($this->get(consoleUrl($page))->status())->toBe(200, "super admin {$page}");
+        $this->actingAs($staff, 'web');
+        foreach (array_keys(SMALL_CONSOLE) as $page) {
+            expect($this->get(consoleUrl($page))->status())->toBe(consoleOpens($page, true, $frame) ? 200 : 403, "{$console} super admin {$page}");
+        }
     }
 });
 

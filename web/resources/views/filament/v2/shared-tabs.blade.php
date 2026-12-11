@@ -1,4 +1,4 @@
-{{-- Shared's tabs (UX-05): With me · By me, and on By me what kind of sharing (Links · Request links · Sent to people). --}}
+{{-- Shared's tabs (UX-05): With me · By me, and on By me what kind of sharing (My links · Request links · Sent to people). --}}
 @php
     $tabs = \App\Filament\Support\SharedTabs::tabs($page);
     $onByMe = collect($tabs)->contains(fn (array $tab): bool => $tab['key'] === 'by-me' && $tab['active']);

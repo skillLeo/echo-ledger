@@ -50,7 +50,7 @@ const SHARED_WORDS = [
     'Recording' => 'ریکارڈنگ', 'Open' => 'کھولیں', 'Save to my library' => 'میری لائبریری میں محفوظ کریں', 'Remove' => 'ہٹائیں',
 ];
 
-/** Under the new frame the title opens it and Remove is in the row's menu (More), so neither is a button on the row. */
+/** Under the new frame the title opens it and Remove is in the row's ⋮ menu, so neither is a button on the row. */
 const SHARED_ROW_MENU = ['Open', 'Remove'];
 
 it('reads in Urdu under the new frame: title, words, columns and actions', function () {
@@ -59,11 +59,17 @@ it('reads in Urdu under the new frame: title, words, columns and actions', funct
     foreach (array_diff_key(SHARED_WORDS, array_flip(SHARED_ROW_MENU)) as $english => $urdu) {
         expect($html)->toContain('>'.$urdu.'<');
     }
-    expect($html)->toContain('مزید');
+    // The row's ⋮ menu is Filament's own, its label in Urdu.
+    expect($html)->toContain(__('filament-actions::group.trigger.label', [], 'ur'))->and(__('filament-actions::group.trigger.label', [], 'ur'))->toBe('کاروائیاں');
     // Not one of them left in English (the row's own title and the sender's name and address aside).
-    foreach (['>Shared with me<', '>From<', '>Note<', '>Not yet<', '>Save to my library<', '>Remove<', '>More<', 'Save one to keep your own copy'] as $english) {
+    foreach (['>Shared with me<', '>From<', '>Note<', '>Not yet<', '>Save to my library<', '>Remove<', '>More<', '>Actions<', 'Save one to keep your own copy'] as $english) {
         expect($html)->not->toContain($english);
     }
+    // Remove, in the menu, says so in Urdu; Save, on the row, too.
+    app()->setLocale('ur');
+    Livewire::test(SharedWithMe::class)
+        ->assertActionHasLabel(TestAction::make('remove')->table($this->item), SHARED_WORDS['Remove'])
+        ->assertActionHasLabel(TestAction::make('save')->table($this->item), SHARED_WORDS['Save to my library']);
 });
 
 it('says its empty state, its windows and its notices in Urdu', function () {

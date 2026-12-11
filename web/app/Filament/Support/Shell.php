@@ -324,8 +324,8 @@ final class Shell
             ['upload', 'Upload', '', Upload::getUrl(panel: 'app'), 'import files add audio video', Upload::canAccess()],
             ['search', 'Search', '', Search::getUrl(panel: 'app'), 'find words transcript', Search::canAccess()],
             ['shared-with-me', 'Shared with me', 'Shared', SharedWithMe::getUrl(panel: 'app'), 'sent teammates received', SharedWithMe::canAccess()],
-            // Reached from Shared's tabs, which only the new frame has.
-            ['sent-by-me', 'Sent to people', 'Shared', SentByMe::getUrl(panel: 'app'), 'sent by me teammates stop sharing', SentByMe::canAccess() && ConsoleV2::frame()],
+            // Reached from Shared's tabs, which only the new frame has (the page opens only there).
+            ['sent-by-me', 'Sent to people', 'Shared', SentByMe::getUrl(panel: 'app'), 'sent by me teammates stop sharing', SentByMe::canAccess()],
             ['links', 'My links', 'Shared', Shares::getUrl(panel: 'app'), 'share links public', Shares::canAccess()],
             ['request-links', 'Request links', 'Shared', RequestLinksPage::getUrl(panel: 'app'), 'ask files upload link', RequestLinksPage::canAccess()],
             ['recently-deleted', 'Recently deleted', 'Library', RecentlyDeleted::getUrl(panel: 'app'), 'trash restore bin', RecentlyDeleted::canAccess()],

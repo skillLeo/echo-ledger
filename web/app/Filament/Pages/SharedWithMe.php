@@ -14,6 +14,7 @@ use App\Filament\Support\ConsoleV2;
 use App\Filament\Support\Notice as Notification;
 use App\Filament\Support\NoticeTargets;
 use App\Filament\Support\PersonAvatar;
+use App\Filament\Support\V2Tables;
 use App\Models\CaptureSession;
 use App\Models\SentItem;
 use App\Models\Transcript;
@@ -26,7 +27,6 @@ use App\Services\Workspaces\CurrentWorkspace;
 use App\Services\Workspaces\Workspaces;
 use BackedEnum;
 use Filament\Actions\Action;
-use Filament\Actions\ActionGroup;
 use Filament\Pages\Page;
 use Filament\Schemas\Components\EmbeddedTable;
 use Filament\Schemas\Schema;
@@ -104,8 +104,8 @@ class SharedWithMe extends Page implements HasTable
                 TextColumn::make('saved_at')->label(__('Saved'))->since()->placeholder(__('Not yet')),
             ])
             ->recordActions(ConsoleV2::any()
-                // One action shown, Save; Remove in the row's menu.
-                ? [$this->saveAction(), ActionGroup::make([$this->removeAction()])->label(__('More'))->icon(Heroicon::EllipsisVertical)->iconButton()->color('gray')]
+                // One action shown, Save; Remove in the row's ⋮ menu, as on Sent to people, My links and Request links.
+                ? [$this->saveAction(), ...V2Tables::actions([$this->removeAction()])]
                 : [$this->openAction(), $this->saveAction(), $this->removeAction()])
             ->emptyStateIcon(Heroicon::OutlinedUsers)
             ->emptyStateHeading(__('Nothing shared with you yet'))

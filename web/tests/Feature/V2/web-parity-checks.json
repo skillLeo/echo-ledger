@@ -1111,7 +1111,7 @@
   "contains": [
    "data-page-tab=\"with-me\"",
    "data-page-tab=\"by-me\"",
-   "data-shared-kind=\"links\"",
+   "data-shared-kind=\"links\">My links</a>",
    "data-shared-kind=\"requests\"",
    "data-shared-kind=\"sent\""
   ]

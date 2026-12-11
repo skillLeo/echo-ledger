@@ -3819,7 +3819,7 @@ button.v2-row-tile:focus-visible,
     border-block-end: var(--el-border-hairline) solid var(--el-role-border-default);
 }
 
-/* Shared (UX-05): under By me, its kinds as quiet chips (Links · Request links · Sent to people). */
+/* Shared (UX-05): under By me, its kinds as quiet chips (My links · Request links · Sent to people). */
 .v2-shared-tabs .v2-page-tabs:has(+ .v2-sub-tabs) {
     margin-block-end: var(--el-space-4);
 }

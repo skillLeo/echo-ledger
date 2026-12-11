@@ -208,12 +208,15 @@ final class Teammates
         $items = SentItem::query()->where('to_user_id', $person->id)->get(['kind', 'capture_session_id', 'client_id', 'session_ids']);
         $sessionIds = $items->where('kind', 'session')->pluck('capture_session_id')->filter()->values()->all();
         $projects = Client::acrossPeople()->whereIn('id', $items->where('kind', 'project')->pluck('client_id')->filter())->get()->keyBy('id');
+        // Every tree the sent projects sit in, read once (not once per project): this runs on every console page.
+        $trees = $this->projects->treesOf($projects->values()->all());
         // One condition per sent project: a recording moved between two of them is in neither one's list and tree at once.
         $sent = [];
         foreach ($items->where('kind', 'project') as $item) {
             $project = $projects->get($item->client_id);
             if ($project instanceof Client) {
-                $sent[] = [$project->user_id, $this->projects->withDescendants($project), $item->session_ids ?? []];
+                $folders = [$project->id, ...ProjectTree::below($project->id, $trees[$project->workspace_id][$project->user_id] ?? [])];
+                $sent[] = [$project->user_id, $folders, $item->session_ids ?? []];
             }
         }
 
