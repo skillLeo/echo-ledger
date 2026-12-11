@@ -47,6 +47,11 @@ function abilityRoutes(): array
         'finish session' => ['POST', "/api/sessions/{$id}/finish", 'sessions:write'],
         'add bookmark' => ['POST', "/api/sessions/{$id}/markers", 'sessions:write'],
         're-transcribe as' => ['POST', "/api/sessions/{$id}/retranscribe", 'sessions:write'],
+        'improve a transcript' => ['POST', "/api/sessions/{$id}/improve", 'sessions:write'],
+        'the newest improve' => ['GET', "/api/sessions/{$id}/improve", 'library:read'],
+        'stop an improve' => ['DELETE', "/api/sessions/{$id}/improve", 'sessions:write'],
+        'transcript versions' => ['GET', "/api/sessions/{$id}/versions", 'library:read'],
+        'use a version' => ['POST', "/api/sessions/{$id}/versions/{$id}/use", 'sessions:write'],
         'mark opened' => ['POST', "/api/sessions/{$id}/opened", 'library:read'],
         'mark unread' => ['DELETE', "/api/sessions/{$id}/opened", 'library:read'],
         // Since 2.0.0-y.

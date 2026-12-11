@@ -7,6 +7,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.robolectric.annotation.Config
 
 /** Hide EchoLedger's live words as kept on the phone: the real preference file, not a stand-in. */
 class ShareGuardMemoryTest : AppTest() {
@@ -39,6 +40,7 @@ class ShareGuardMemoryTest : AppTest() {
     }
 
     @Test
+    @Config(sdk = [35])
     fun `During screen sharing kept before 2_0_5 reads as the new switch, from each old value`() {
         listOf("show" to false, "hide" to true, "black_box" to true).forEach { (mode, hide) ->
             prefs.edit().clear().putString("mode", mode).commit()
@@ -48,5 +50,14 @@ class ShareGuardMemoryTest : AppTest() {
         prefs.edit().clear().commit()
         newProcess()
         assertTrue("nothing kept: on", ShareGuard.hideLive.value)
+    }
+
+    @Test
+    fun `on Android 14 nothing kept is off, and a kept choice still comes back`() {
+        newProcess()
+        assertFalse("nothing kept: off", ShareGuard.hideLive.value)
+        ShareGuard.setHideLive(true)
+        newProcess()
+        assertTrue(ShareGuard.hideLive.value)
     }
 }
