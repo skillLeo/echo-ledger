@@ -64,8 +64,15 @@ class ActivityBadgeRetryTest : ScreenTest() {
         at = "2026-11-26T09:00:00Z", repeatCount = repeat, group = group, resolved = resolved
     )
 
-    private fun rec(id: String, state: String, session: String? = null, owner: Owner? = null, endPending: Boolean = false) = LocalRecording(
-        id = id, sourceApp = "whatsapp", startedAt = "2026-11-26T08:00:00Z", endedAt = "2026-11-26T08:01:00Z", durationMs = 60_000,
+    private fun rec(
+        id: String,
+        state: String,
+        session: String? = null,
+        owner: Owner? = null,
+        endPending: Boolean = false,
+        startedAt: String = "2026-11-26T08:00:00Z"
+    ) = LocalRecording(
+        id = id, sourceApp = "whatsapp", startedAt = startedAt, endedAt = "2026-11-26T08:01:00Z", durationMs = 60_000,
         mime = "audio/ogg", codec = "opus", channels = 1, sampleRate = 48_000, plainSize = 1, sha256 = "x", state = state,
         serverSessionId = session, owner = owner, endPending = endPending
     )
@@ -302,14 +309,33 @@ class ActivityBadgeRetryTest : ScreenTest() {
     @Test
     fun aWaitingCallIsCountedHereUntilItsEndReachesTheServer() {
         val none = BadgeDto(count = 0, label = "0", tone = "accent")
+        val soon = java.time.Instant.parse("2026-11-26T08:05:00Z")
         // Captions opened a session, but the call's end hasn't reached it (offline, held for another account, or just
         // after the call): the server doesn't count it as waiting yet, so this phone does.
         val onItsWay = listOf(rec("w1", "pending_decision", session = "s-w1", endPending = true))
-        assertEquals(1, ActivityBadge.bell(none, null, emptyList(), onItsWay).count)
+        assertEquals(1, ActivityBadge.bell(none, null, emptyList(), onItsWay, soon).count)
         // The end is there: the server's number has it (read again then), never counted twice.
         val arrived = listOf(rec("w1", "pending_decision", session = "s-w1"))
-        assertEquals(0, ActivityBadge.bell(none, null, emptyList(), arrived).count)
-        assertEquals(1, ActivityBadge.bell(BadgeDto(count = 1, label = "1", tone = "accent"), null, emptyList(), arrived).count)
+        assertEquals(0, ActivityBadge.bell(none, null, emptyList(), arrived, soon).count)
+        assertEquals(1, ActivityBadge.bell(BadgeDto(count = 1, label = "1", tone = "accent"), null, emptyList(), arrived, soon).count)
+    }
+
+    /** The server counts a call as waiting once it started 4 hours ago, its end there or not: never counted here too. */
+    @Test
+    fun aCallWhoseEndIsOnItsWayIsLeftToTheServerOnceItStartedFourHoursAgo() {
+        val now = java.time.Instant.parse("2026-11-26T12:00:00Z")
+        val one = BadgeDto(count = 1, label = "1", tone = "accent")
+        val none = BadgeDto(count = 0, label = "0", tone = "accent")
+        val recent = listOf(rec("w1", "pending_decision", session = "s-w1", endPending = true, startedAt = "2026-11-26T08:01:00Z"))
+        assertEquals(1, ActivityBadge.bell(none, null, emptyList(), recent, now).count)
+        val old = listOf(rec("w1", "pending_decision", session = "s-w1", endPending = true, startedAt = "2026-11-26T07:59:00Z"))
+        assertEquals("the server's number has it", 1, ActivityBadge.bell(one, null, emptyList(), old, now).count)
+        // A start written with an offset is the same moment.
+        val offset = listOf(rec("w1", "pending_decision", session = "s-w1", endPending = true, startedAt = "2026-11-26T12:59:00+05:00"))
+        assertEquals(1, ActivityBadge.bell(one, null, emptyList(), offset, now).count)
+        // With no session on the server it has nothing to count: always counted here.
+        val noSession = listOf(rec("w2", "pending_decision", endPending = true, startedAt = "2026-11-26T07:00:00Z"))
+        assertEquals(1, ActivityBadge.bell(none, null, emptyList(), noSession, now).count)
     }
 
     @Test
@@ -437,6 +463,52 @@ class ActivityBadgeRetryTest : ScreenTest() {
         pumpUntil("the heading focused") {
             compose.onAllNodes(hasText("Needs action") and focused).fetchSemanticsNodes().isNotEmpty()
         }
+    }
+
+    /** With TalkBack on, the move to the heading is said too: input focus alone can leave TalkBack where the line was. */
+    @Test
+    fun withTalkBackOnRetryAllThatEmptiesTheGroupSaysWhereFocusWent() {
+        val a11y = app.getSystemService(android.view.accessibility.AccessibilityManager::class.java)
+        org.robolectric.Shadows.shadowOf(a11y).setEnabled(true)
+        org.robolectric.Shadows.shadowOf(a11y).setTouchExplorationEnabled(true)
+        var groups: List<ActivityGroupDto>? = listOf(uploadGroup(count = 2, sessions = listOf("s-a1", "s-a2")))
+        show {
+            EchoV2Theme(darkTheme = false, language = EchoLanguage.English) {
+                CompositionLocalProvider(LocalEchoToasts provides rememberEchoToastState().also { toasts = it }) {
+                    V2ActivityContent(
+                        load = { ActivityResponse(listOf(item("w", "transcript_failed", title = "Transcription failed")), 1) },
+                        markRead = { 0 },
+                        waiting = emptyList(),
+                        failedUploads = emptyList(),
+                        untranscribed = 0,
+                        failedTranscripts = 0,
+                        skipped = emptyList(),
+                        missed = emptyList(),
+                        actions = ActivityActions(onOpenRecording = {}, onFix = {}, onOpenUntranscribed = {}),
+                        onKeep = {},
+                        onDiscard = {},
+                        onRetryUploads = {},
+                        onRestore = {},
+                        onMissedRead = {},
+                        onMissedDismiss = {},
+                        today = today,
+                        loadGroups = { groups },
+                        loadGroup = { emptyList() },
+                        onRetryAll = {
+                            groups = emptyList()
+                            RetryAllOutcome(requestedAt = null, here = 0, offline = false)
+                        }
+                    )
+                }
+            }
+        }
+        await("2 recordings didn't finish uploading")
+        compose.onNodeWithText("2 recordings didn't finish uploading").performClick()
+        compose.onNode(hasText("Retry all uploads") and hasClickAction()).performClick()
+        fun announced() = org.robolectric.Shadows.shadowOf(a11y).sentAccessibilityEvents
+            .filter { it.eventType == android.view.accessibility.AccessibilityEvent.TYPE_ANNOUNCEMENT }
+            .map { it.text.joinToString("") }
+        pumpUntil("the heading said") { "Needs action" in announced() }
     }
 
     @Test

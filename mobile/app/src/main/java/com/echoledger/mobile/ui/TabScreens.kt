@@ -442,12 +442,14 @@ object ActivityBadge {
         server: com.echoledger.mobile.data.BadgeDto?,
         items: List<ActivityItemDto>?,
         missed: List<MissedItem>,
-        pending: List<LocalRecording>
+        pending: List<LocalRecording>,
+        now: java.time.Instant = java.time.Instant.now()
     ): Bell {
         val waiting = pending.filter { it.state == "pending_decision" }
         val missedHere = missed.filter { !it.read && !it.dismissed }
         if (server != null) {
-            val onlyHere = waiting.count { it.serverSessionId == null || it.endPending } + missedHere.count { it.serverId == null }
+            val onlyHere = waiting.count { it.serverSessionId == null || (it.endPending && !serverCountsAnyway(it, now)) } +
+                missedHere.count { it.serverId == null }
             return Bell(server.count.coerceAtLeast(0) + onlyHere, server.tone == "danger")
         }
         val mine = missed.mapNotNull { it.serverId }.toSet()
@@ -472,6 +474,17 @@ object ActivityBadge {
 
     /** Informational items not read yet: marked read once the Activity list has shown them. */
     fun seen(items: List<ActivityItemDto>?): List<String> = items.orEmpty().filter { !it.read && !it.isProblem() }.map { it.id }
+
+    /**
+     * The server counts a call as waiting once it started [SERVER_WAITING_HOURS] hours ago, with its end or without
+     * (LibraryFilters::whereWaiting): from then on the call is in the server's number, so [bell] doesn't count it again.
+     */
+    private fun serverCountsAnyway(call: LocalRecording, now: java.time.Instant): Boolean =
+        runCatching { java.time.OffsetDateTime.parse(call.startedAt).toInstant() }.getOrNull()
+            ?.isBefore(now.minus(java.time.Duration.ofHours(SERVER_WAITING_HOURS))) == true
+
+    /** LibraryFilters::WAITING_FALLBACK_HOURS on the server. */
+    private const val SERVER_WAITING_HOURS = 4L
 
     /** The number as the server's `label` writes it: up to 99, then "99+". */
     fun label(count: Int): String = if (count > 99) "99+" else count.toString()
