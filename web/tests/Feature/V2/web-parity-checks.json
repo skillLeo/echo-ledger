@@ -406,8 +406,8 @@
   "scope": "main",
   "keys": [
    "input|search",
-   "a|qt qureshi textiles recordings last activity nov pin to the top",
-   "button|pin to the top"
+   "a|qt qureshi textiles recordings last activity nov pin",
+   "button|pin"
   ]
  },
  "WEB-PRJ-003": {
@@ -828,9 +828,11 @@
   "page": "settings-language",
   "scope": "main",
   "keys": [
-   "a|settings",
    "select|language",
    "button|reset to defaults"
+  ],
+  "contains": [
+   "aria-current=\"page\"  data-settings-group=\"transcription\""
   ]
  },
  "WEB-SET-004": {
@@ -838,7 +840,6 @@
   "page": "settings-appearance",
   "scope": "main",
   "keys": [
-   "a|settings",
    "button|system",
    "button|light",
    "button|dark",
@@ -848,6 +849,9 @@
    "button|list",
    "button|table",
    "button|reset to defaults"
+  ],
+  "contains": [
+   "aria-current=\"page\"  data-settings-group=\"appearance\""
   ]
  },
  "WEB-SET-005": {
@@ -855,7 +859,6 @@
   "page": "settings-notifications",
   "scope": "main",
   "keys": [
-   "a|settings",
    "switch|transcription",
    "switch|enhancement",
    "switch|sharing",
@@ -863,6 +866,9 @@
    "switch|app updates",
    "switch|other",
    "button|reset to defaults"
+  ],
+  "contains": [
+   "aria-current=\"page\"  data-settings-group=\"notifications\""
   ]
  },
  "WEB-SET-006": {
@@ -870,16 +876,19 @@
   "page": "settings-storage",
   "scope": "main",
   "keys": [
-   "a|settings",
    "a|bin hours"
+  ],
+  "contains": [
+   "aria-current=\"page\"  data-settings-group=\"privacy\""
   ]
  },
  "WEB-SET-007": {
-  "type": "controls",
+  "type": "html",
   "page": "settings-shortcuts",
-  "scope": "main",
-  "keys": [
-   "a|settings"
+  "contains": [
+   "aria-current=\"page\"  data-settings-group=\"shortcuts\"",
+   "data-settings-part=\"shortcuts\"",
+   "<h2 class=\"el-set-head\">Everywhere</h2>"
   ]
  },
  "WEB-SET-008": {
@@ -887,9 +896,11 @@
   "page": "settings-profile",
   "scope": "main",
   "keys": [
-   "a|settings",
    "input|name",
    "input|email"
+  ],
+  "contains": [
+   "aria-current=\"page\"  data-settings-group=\"account\""
   ]
  },
  "WEB-SET-009": {
@@ -897,12 +908,14 @@
   "page": "settings-plan",
   "scope": "main",
   "keys": [
-   "a|settings",
    "a|upgrade to pro",
    "a|usage details",
    "a|choose pro",
    "a|choose business",
    "button|promo code add"
+  ],
+  "contains": [
+   "aria-current=\"page\"  data-settings-group=\"account\""
   ]
  },
  "WEB-SET-010": {
@@ -910,11 +923,13 @@
   "page": "settings-security",
   "scope": "main",
   "keys": [
-   "a|settings",
    "button|password",
    "button|two-step sign-in off",
    "a|sign-in activity",
    "button|sign out everywhere"
+  ],
+  "contains": [
+   "aria-current=\"page\"  data-settings-group=\"account\""
   ]
  },
  "WEB-SET-011": {
@@ -922,9 +937,11 @@
   "page": "settings-devices",
   "scope": "main",
   "keys": [
-   "a|settings",
    "button|galaxy s active s ago",
    "button|sign in a device"
+  ],
+  "contains": [
+   "aria-current=\"page\"  data-page-tab=\"devices\""
   ]
  },
  "WEB-SET-012": {
@@ -932,11 +949,13 @@
   "page": "settings-privacy",
   "scope": "main",
   "keys": [
-   "a|settings",
    "button|recording consent acknowledged on nov",
    "button|export my data",
    "button|support access off",
    "a|delete my account"
+  ],
+  "contains": [
+   "aria-current=\"page\"  data-settings-group=\"privacy\""
   ]
  },
  "WEB-SET-013": {
@@ -944,7 +963,6 @@
   "page": "settings-help",
   "scope": "main",
   "keys": [
-   "a|settings",
    "a|open upgrade",
    "a|open upgrade request",
    "a|open payment receipt",
@@ -953,6 +971,9 @@
    "a|open delete my account",
    "a|get the apps",
    "a|keyboard shortcuts"
+  ],
+  "contains": [
+   "aria-current=\"page\"  data-settings-group=\"about\""
   ]
  },
  "WEB-LIB-025": {
@@ -1103,7 +1124,7 @@
   "type": "control",
   "page": "library",
   "scope": "main",
-  "key": "button|pin to the top"
+  "key": "button|pin"
  },
  "WEB-NAV-006": {
   "type": "controls",

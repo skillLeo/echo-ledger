@@ -41,6 +41,18 @@ class V2WordsTest {
     }
 
     @Test
+    fun undoIsWaapasKareinEverywhereAndWaapasLeinStaysRevoke() {
+        // The approved terms (desktop and web too): Undo is واپس کریں; واپس لیں is Revoke, for a share link only.
+        val en = strings("values")
+        val ur = strings("values-ur")
+        val undo = en.filterValues { Regex("""^Undo\b""").containsMatchIn(it) }.keys
+        assertTrue(undo.containsAll(listOf("cc_undo", "v2_undo", "n_undo", "v2_live_pill_undo", "n_undo_discard", "v2_vn_undo")))
+        for (key in undo) assertTrue("$key: ${ur.getValue(key)}", ur.getValue(key).contains("واپس کریں"))
+        val revoke = ur.filterValues { it.contains("واپس لیں") }.keys
+        assertEquals(setOf("v2_share_revoke", "v2_share_revoke_title"), revoke)
+    }
+
+    @Test
     fun trashSaysTheServersRealLengthNever30Days() {
         val en = V2Testing.text(EchoLanguage.English)
         assertEquals("Deleted recordings stay here for 48 hours, then their audio and transcripts are erased.", en.trashKeeps(48))

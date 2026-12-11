@@ -1,5 +1,5 @@
 // The rail's keyboard (FIX-06): one Tab stop for the whole rail (roving tabindex), and ↑ ↓ Home End to go from item to
-// item: Record, its menu, the places (⋯ More), Setup, Help, Settings and the avatar. The stop is the item last gone to,
+// item: Record, its menu, the places (⋯ More), Help, Settings and the avatar. The stop is the item last gone to,
 // else the page's own (aria-current), else Record. ↑ ↓ never open a menu here (a menu's button opens with Enter or Space).
 import { useEffect, useLayoutEffect, useRef, type FocusEvent, type KeyboardEvent, type RefObject } from "react";
 
@@ -19,7 +19,7 @@ export function useRailKeys(rail: RefObject<HTMLElement | null>, place: string |
       ?? stops.find((b) => b.getAttribute("aria-current") === "page") ?? stops[0];
     for (const b of stops) b.tabIndex = b === chosen ? 0 : -1;
   };
-  // After every render: items come and go (More, Setup and Help in a short window, the avatar once the account is read).
+  // After every render: items come and go (More and Help in a short window, the avatar once the account is read).
   useLayoutEffect(apply);
   useEffect(() => {
     if (rail.current?.contains(document.activeElement)) return;

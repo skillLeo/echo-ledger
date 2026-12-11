@@ -19,6 +19,7 @@ use App\Services\Entitlements\TranscriptionKeys;
 use App\Services\FinalTranscriptCoordinator;
 use App\Services\ProviderCopyEraser;
 use App\Services\SettingsRepository;
+use App\Services\TranscriptImprover;
 use App\Services\TranscriptStore;
 use App\Services\Usage\BudgetGuard;
 use App\Services\Usage\UsageLedger;
@@ -108,6 +109,10 @@ final class TranscribeFinalJob implements ShouldQueue
             $provider = SttProviderKey::Groq;
             $ownKey = true;
             $transcript->forceFill(['provider' => $provider->value, 'meta' => [...($transcript->meta ?? []), 'own_key' => true]])->save();
+        } elseif ($ownKey && $provider !== SttProviderKey::Groq) {
+            // The person's own key is a Groq key: a transcript made with it never runs on another engine (the server's key).
+            $provider = SttProviderKey::Groq;
+            $transcript->forceFill(['provider' => $provider->value])->save();
         }
         $key = $ownKey ? app(TranscriptionKeys::class)->keyFor($session->user_id) : null;
         if ($ownKey && $key === null) {
@@ -328,6 +333,8 @@ final class TranscribeFinalJob implements ShouldQueue
                 // No engine fallback follows a crashed job, so nothing else would tell the user (ActivityFeed::fallsBack).
                 app(ActivityFeed::class)->transcriptFailed($transcript);
             }
+            // Since 2.1 (RTX-01): an Improve of this run says it failed instead of waiting for ever (no engine follows).
+            app(TranscriptImprover::class)->settle($transcript, fallbackOver: true);
         }
     }
 }

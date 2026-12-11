@@ -1129,10 +1129,20 @@
         return (say && Object.prototype.hasOwnProperty.call(say, words) && say[words]) || words;
     }
 
+    /** Whether an action's state is on now (pinned, so Pin says Unpin). */
+    function on(action, state) {
+        const s = action.state || null;
+        return !! (s && s.key && s.on && state && state[s.key]);
+    }
+
     /** An action's words now: its state's ("Unpin" while pinned), as the file writes them (sentence case). */
     function label(action, state, say) {
-        const s = action.state || null;
-        return said(s && s.key && s.on && state && state[s.key] ? s.on : action.label, say);
+        return said(on(action, state) ? action.state.on : action.label, say);
+    }
+
+    /** PIN-01: an action's glyph now: its state's while that is on (Unpin's slashed pin, Not important's slashed star). */
+    function icon(action, state) {
+        return (on(action, state) && action.state.onIcon) || action.icon || null;
     }
 
     /**
@@ -1153,7 +1163,7 @@
             for (const id of group) {
                 const a = byId.get(id);
                 if (! a || ! fits(a.appliesTo, n) || ! runnable.has(id)) continue;
-                const item = { action: id, label: label(a, ctx.state, ctx.say), icon: a.icon || null, danger: !! a.destructive };
+                const item = { action: id, label: label(a, ctx.state, ctx.say), icon: icon(a, ctx.state), danger: !! a.destructive };
                 if (a.state && a.state.check) item.checked = !! (ctx.state && ctx.state[a.state.check]);
                 if (a.submenu) {
                     const kids = children[id] || [];
@@ -1185,10 +1195,11 @@
 
     /**
      * The menu of the rows it was opened on (each as the page draws it: {id, pinned, important, opened, state, project,
-     * labels}) with the page's choices (data: ListCaptureSessions::menuData). Pin says Unpin, Mark as unread says Mark as
-     * read, and a tick shows, only when every one is so; Transcribe is there while one of them is Audio only; Labels › ticks each label every one has, then
-     * New label…; Move to project › ticks where every one is (No project when none is in one); Share › is one
-     * recording's; Export › lists the formats. Several are titled with their count; more than the console takes at a time
+     * labels}) with the page's choices (data: ListCaptureSessions::menuData). Pin says Unpin, Mark as important says Not
+     * important and Mark as unread says Mark as read, each with its glyph slashed or open (PIN-01), only when every one
+     * is so; Transcribe is there while one of them is Audio only; Labels › ticks each label every one has, then New
+     * label…; Move to project › ticks where every one is (No project when none is in one); Share › is one recording's;
+     * Export › lists the formats. Several are titled with their count; more than the console takes at a time
      * (data.max) get one greyed line saying how many to unselect, and nothing to pick. Returns {items, title, targets}.
      */
     function recordingMenu(data, rows) {
@@ -1900,10 +1911,16 @@
     /**
      * This browser's memory of each place (where you left it, whether its panel was folded) belongs to one person in one
      * workspace: scope is an opaque name of both (person.workspace, from the server), so it never carries over to
-     * someone else signing in here, and the login page forgets it all (signing out). what: 'last' | 'panel'.
+     * someone else signing in here, and the login page forgets it all (signing out). what: 'last' | 'panel' | 'width'
+     * (the Library's filters keep their width as the place 'filters').
      */
     function memoryKey(scope, what, place) {
         return 'el-nav:' + scope + ':' + what + ':' + place;
+    }
+
+    /** The unscoped keys kept before memory had a scope (the filters' width had one for all, el-lib-filters-width). */
+    function unscoped(k) {
+        return k.startsWith('el-nav-last:') || k.startsWith('el-nav-panel:') || k === 'el-lib-filters-width';
     }
 
     /**
@@ -1914,7 +1931,7 @@
         const person = String(scope).split('.')[0];
         return keys.filter((k) => {
             if (typeof k !== 'string') return false;
-            if (k.startsWith('el-nav-last:') || k.startsWith('el-nav-panel:')) return true;
+            if (unscoped(k)) return true;
             if (! k.startsWith('el-nav:')) return false;
             return k.slice('el-nav:'.length).split(':')[0].split('.')[0] !== person;
         });
@@ -1922,7 +1939,7 @@
 
     /** Every key of the places' memory, to forget on the login page (after signing out). */
     function allMemory(keys) {
-        return keys.filter((k) => typeof k === 'string' && (k.startsWith('el-nav:') || k.startsWith('el-nav-last:') || k.startsWith('el-nav-panel:')));
+        return keys.filter((k) => typeof k === 'string' && (k.startsWith('el-nav:') || unscoped(k)));
     }
 
     /**
@@ -1936,17 +1953,25 @@
     /**
      * The frame's keys (section 6), on every page. e: {key, code, ctrlKey, metaKey, altKey, shiftKey, defaultPrevented,
      * target}; s: {mac, modal, rail (how many places the rail has, at most 6), items (how many of the panel's first
-     * nine answer a number)}. ⌘1…⌘6 (Ctrl off a Mac) open the rail's places, Alt+1…9 the panel's first nine (saved views
-     * keep these, so the two never clash), ⌘\ hides or shows the panel. Not over a dialog. No number while a field or
-     * an editor has the focus (⌘1 would leave the page and lose what was typed; Alt types letters there on a Mac); ⌘\
-     * works from a field too. Returns {do: 'rail' | 'item' | 'panel', at?} or null.
+     * nine answer a number), place (the place you are in), flyouts (v21_panel_flyout)}. ⌘1…⌘6 (Ctrl off a Mac) open
+     * the rail's places, Alt+1…9 the panel's first nine (saved views keep these, so the two never clash), ⌘\ hides or
+     * shows the panel, ⌘, opens Settings as the apps' Settings… does. Not over a dialog. No number and no ⌘, while a
+     * field or an editor has the focus (they leave the page and lose what was typed; Alt types letters there on a Mac);
+     * ⌘\ works from a field too. In Settings already ⌘, is taken and does nothing, so the open group and what was typed
+     * stay. Returns {do: 'rail' | 'item' | 'panel' | 'settings' | 'none', at?} or null.
      */
     function frameKey(e, s) {
         if (e.defaultPrevented || s.modal || e.shiftKey) return null;
+        // UX-02 (s.flyouts): ⌃⌘S, the Mac's own Show/Hide Sidebar, as ⌘\ (from a field too); the S key in any layout.
+        if (s.flyouts && s.mac && e.metaKey && e.ctrlKey && ! e.altKey && (e.code === 'KeyS' || String(e.key).toLowerCase() === 's')) return { do: 'panel' };
         const mod = s.mac ? e.metaKey && ! e.ctrlKey : e.ctrlKey && ! e.metaKey;
         const digit = /^Digit([1-9])$/.exec(e.code || '') || /^Numpad([1-9])$/.exec(e.code || '');
         if (mod && ! e.altKey) {
             if (e.code === 'Backslash' || e.key === '\\') return { do: 'panel' };
+            if (e.code === 'Comma' || e.key === ',') {
+                if (isField(e.target)) return null;
+                return s.place === 'settings' ? { do: 'none' } : { do: 'settings' };
+            }
             if (digit && ! isField(e.target)) {
                 const at = Number(digit[1]) - 1;
                 return at < Math.min(6, s.rail) ? { do: 'rail', at } : null;
@@ -1960,9 +1985,113 @@
         return null;
     }
 
-    return { isField, railTarget, sameConsole, railFlyout, flyoutFocusBack, focusLost, inDialog, memoryKey, staleMemory, allMemory, panelOpen, frameKey };
+    /**
+     * UX-03: a panel's edge sets its width (the place's panel 200 to 360 px, the Library's filters 280 to 420 px), as
+     * the desktop's ResizeEdge does. A width in its range, in whole pixels.
+     */
+    function clampWidth(width, min, max) {
+        return Math.min(max, Math.max(min, Math.round(width)));
+    }
+
+    /** What a drag let go at raw px does: below closeBelow the panel closes ({close: true}), else {width} in range. */
+    function dragEnd(raw, min, max, closeBelow) {
+        return typeof closeBelow === 'number' && raw < closeBelow ? { close: true } : { width: clampWidth(raw, min, max) };
+    }
+
+    /** The keyboard's step: 8 px, 32 px with Shift. */
+    function stepOf(shift) {
+        return shift ? 32 : 8;
+    }
+
+    /**
+     * Which way the pointer widens a panel: 1 when moving right widens it, -1 when moving left does. The place's panel
+     * has its edge at its end ('end'); the filters sit at the page's end, so theirs is their start ('start'). Right to
+     * left mirrors both.
+     */
+    function outward(rtl, side) {
+        return (rtl ? -1 : 1) * (side === 'start' ? -1 : 1);
+    }
+
+    /** The width while dragging: the width at the start, moved by the pointer from x `from` to x `to`. */
+    function dragWidth(start, from, to, rtl, side) {
+        return start + outward(rtl, side) * (to - from);
+    }
+
+    /**
+     * The edge's keys: ← and → move it 8 px (32 px with Shift), the way the edge goes on the screen, so right to left
+     * they mirror with the page; Home and End the least and the most; Enter the usual width. With ⌘, Ctrl or Alt they are
+     * someone else's. e: {key, shiftKey, ctrlKey, metaKey, altKey}; s: {width, min, max, rtl, side}. Returns {width},
+     * {reset: true} or null.
+     */
+    function edgeKey(e, s) {
+        if (e.ctrlKey || e.metaKey || e.altKey) return null;
+        if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+            const way = (e.key === 'ArrowRight' ? 1 : -1) * outward(s.rtl, s.side);
+            return { width: clampWidth(s.width + way * stepOf(e.shiftKey), s.min, s.max) };
+        }
+        if (e.key === 'Home') return { width: s.min };
+        if (e.key === 'End') return { width: s.max };
+        if (e.key === 'Enter') return { reset: true };
+        return null;
+    }
+
+    /** A width this browser kept ('300'): a whole number in range, else null (the usual width). */
+    function keptWidth(value, min, max) {
+        if (typeof value !== 'string' || ! /^\d+$/.test(value)) return null;
+        const width = Number(value);
+        return width >= min && width <= max ? width : null;
+    }
+
+    /**
+     * UX-02 (v21_panel_flyout), as the desktop's NavShell: from 1200 px the panel is docked beside the page; from 760 to
+     * 1199 px it is a flyout over the page from the rail (docked when pinned there); below 760 px the whole frame is the
+     * menu's drawer. These are CSS pixels, so zooming in can make the panel a flyout.
+     */
+    const DOCK_FROM = 1200;
+    const RAIL_FROM = 760;
+
+    /** How the panel is shown at a window width: 'dock', 'flyout' or 'drawer'. s: {pinned} (pinned in a small window). */
+    function panelMode(width, s) {
+        if (width >= DOCK_FROM) return 'dock';
+        if (width >= RAIL_FROM) return s && s.pinned === true ? 'dock' : 'flyout';
+        return 'drawer';
+    }
+
+    /** Whether the window is small (760 to 1199 px), where the panel's pin shows. */
+    function smallWindow(width) {
+        return width >= RAIL_FROM && width < DOCK_FROM;
+    }
+
+    /**
+     * The ⊟ at the start of the top bar (UX-02): shown while the place's panel is off the screen beside a docked page, and
+     * in a small window whenever the place has a panel (it opens and closes the flyout, saying whether it is open).
+     * s: {mode, hasPanel, open (the panel beside the page), flyout (the place whose flyout is open), place}. Returns
+     * {show, expanded} (expanded null when it says nothing).
+     */
+    function rowToggle(s) {
+        if (! s.hasPanel || s.mode === 'drawer') return { show: false, expanded: null };
+        if (s.mode === 'flyout') return { show: true, expanded: s.flyout === s.place };
+        return { show: ! s.open, expanded: null };
+    }
+
+    return {
+        isField, railTarget, sameConsole, railFlyout, flyoutFocusBack, focusLost, inDialog, memoryKey, staleMemory, allMemory, panelOpen, frameKey,
+        clampWidth, dragEnd, stepOf, outward, dragWidth, edgeKey, keptWidth, DOCK_FROM, RAIL_FROM, panelMode, smallWindow, rowToggle,
+    };
 });
 
+</script>
+<script>
+    // UX-03: the place's panel at the width its edge was given in this browser, set before the page is first drawn, so
+    // the panel and the page beside it never move once shown (elV2Frame keeps it from then on).
+    (() => {
+        const core = window.ElFrameCore;
+        try {
+            const kept = localStorage.getItem(core.memoryKey('3ab479b10a73.b7ca28a7', 'width', 'library'));
+            const width = core.keptWidth(kept, 200, 360);
+            if (width !== null) document.documentElement.style.setProperty('--el-panel-width', width + 'px');
+        } catch (e) { /* a private window keeps nothing */ }
+    })();
 </script>
 <script>
     (() => {
@@ -1990,10 +2119,58 @@
             flyout: null,
             opener: null,
             narrow: false,
+            edge: config.edge || { min: 200, max: 360, close: 160, usual: 260 },
+            edges: config.edges || {},
+            // UX-03: the shown panel's width as its edge set it for that place (null: the usual width).
+            width: null,
+            // UX-02 (v21_panel_flyout): how the panel shows ('dock', 'flyout' or 'drawer'), whether the window is small
+            // (760 to 1199 px, where the pin shows) and whether it is pinned there.
+            flyouts: config.flyouts === true,
+            mode: null,
+            small: false,
+            pinned: false,
+            showLabel: config.show ?? null,
+            // What the frame listens to outside itself (the window, the document, the window's widths, Livewire), taken
+            // off again in destroy(): a page reached by wire:navigate starts a new frame, which listens for itself.
+            offs: [],
             init() {
                 const core = window.ElFrameCore;
                 // This browser's memory is this person's in this workspace: anyone else's (and the unscoped kind) goes.
                 core.staleMemory(keys(), this.scope).forEach((k) => store.drop(k));
+                // The flyout shows another place's panel at that place's width, and the place's own once it closes.
+                this.applyWidth();
+                this.$watch('flyout', () => this.applyWidth());
+                if (this.flyouts) {
+                    this.initFlyouts();
+                } else {
+                    this.initFolding();
+                }
+                // The place started over from its rail icon under the flyout width: its flyout opens on the new page.
+                const reopen = session.take('el-nav-flyout');
+                if (reopen !== null && reopen === this.place && this.narrow && this.hasPanel(this.place)) {
+                    this.openFlyout(this.place, this.$root.querySelector('[data-rail="' + this.place + '"]'));
+                }
+                // Where you are in this place: its page with its filters and view, for its rail icon next time.
+                if (this.place) {
+                    const save = () => store.set(this.memory('last', this.place), location.pathname + location.search + location.hash);
+                    save();
+                    this.listen(window, 'pagehide', save);
+                    this.listen(window, 'popstate', save);
+                    // The Library writes its filters and view into the address after each of its requests.
+                    const unhook = window.Livewire?.hook?.('commit', ({ succeed }) => succeed(() => setTimeout(save, 0)));
+                    if (typeof unhook === 'function') this.offs.push(unhook);
+                }
+            },
+            destroy() {
+                this.offs.splice(0).forEach((off) => off());
+            },
+            listen(target, type, handler) {
+                target.addEventListener(type, handler);
+                this.offs.push(() => target.removeEventListener(type, handler));
+            },
+            // Without the flyouts (as before UX-02): docked from the flyout width, a flyout down to the medium width.
+            initFolding() {
+                const core = window.ElFrameCore;
                 const flyoutAt = window.matchMedia('(min-width: ' + token('--el-breakpoint-flyout', '--el-breakpoint-medium') + ')');
                 const decide = () => {
                     this.narrow = ! flyoutAt.matches;
@@ -2006,21 +2183,109 @@
                     }
                 };
                 decide();
-                flyoutAt.addEventListener('change', decide);
-                // The place started over from its rail icon under the flyout width: its flyout opens on the new page.
-                const reopen = session.take('el-nav-flyout');
-                if (reopen !== null && reopen === this.place && this.narrow && this.hasPanel(this.place)) {
-                    this.openFlyout(this.place, this.$root.querySelector('[data-rail="' + this.place + '"]'));
+                this.listen(flyoutAt, 'change', decide);
+            },
+            // UX-02: the panel's way at each width (ElFrameCore.panelMode: docked from 1200 px, a flyout from 760 px unless
+            // pinned, the drawer below), on the root for the stylesheet. From 760 px the rail stays, so Filament's sidebar is
+            // told it is not the phone's drawer there (it would make the rail inert and close it). The flyout's scrim keeps
+            // the page behind it inert, and the top bar's ⊟ follows the panel (Alpine store elPanel).
+            initFlyouts() {
+                const core = window.ElFrameCore;
+                this.pinned = store.get(this.memory('pinned', 'small')) === '1';
+                this.decideFlyouts();
+                // Each width the way changes at (the medium one is where Filament's sidebar changes its own). Filament's sidebar
+                // store says it is the phone's drawer again under the medium width as the window crosses it, which makes the
+                // rail inert and closes the panel: the frame decides after it (Filament's query is made again on each page, so
+                // it hears the change after the frame's), and focus that fell to the page's body meanwhile goes back.
+                [core.RAIL_FROM + 'px', token('--el-breakpoint-medium', '--el-breakpoint-medium'), core.DOCK_FROM + 'px'].forEach((width) => {
+                    this.listen(window.matchMedia('(min-width: ' + width + ')'), 'change', () => {
+                        const had = document.activeElement;
+                        setTimeout(() => {
+                            this.decideFlyouts();
+                            this.keepFocus(had);
+                        });
+                    });
+                });
+                // It says so on each page too (livewire:navigated, the first one included), its own listener just before this
+                // one: the frame's way again at once, before anything is drawn, so a panel pinned in a small window (docked)
+                // stays open as this place was left, and an open flyout stays open.
+                this.listen(document, 'livewire:navigated', () => {
+                    if (this.mode === 'drawer') return;
+                    const had = document.activeElement;
+                    this.applySidebar();
+                    this.keepFocus(had);
+                });
+                this.$watch('flyout', (key) => document.querySelector('.fi-main')?.toggleAttribute('inert', key !== null && this.mode === 'flyout'));
+            },
+            // The top bar's ⊟ (x-effect on the frame, so it follows the mode, the flyout and the sidebar's store).
+            syncRowToggle() {
+                const row = window.ElFrameCore.rowToggle({ mode: this.mode, hasPanel: this.hasPanel(this.place), open: window.Alpine.store('sidebar').isOpen,
+                    flyout: this.flyout, place: this.place });
+                const toggle = window.Alpine.store('elPanel');
+                toggle.show = row.show;
+                toggle.expanded = row.expanded;
+                toggle.label = this.showLabel;
+            },
+            decideFlyouts() {
+                const core = window.ElFrameCore;
+                const mode = core.panelMode(window.innerWidth, { pinned: this.pinned });
+                // An open flyout stays while the way stays (across the medium width, say); a new way closes it.
+                if (mode !== this.mode) this.flyout = null;
+                this.mode = mode;
+                this.small = core.smallWindow(window.innerWidth);
+                this.narrow = this.mode === 'flyout';
+                document.documentElement.dataset.elPanel = this.mode;
+                this.applySidebar();
+            },
+            // Filament's sidebar as the way says: the phone's drawer (Filament's own, closed until its menu button opens it),
+            // else beside the rail (never the drawer there), the panel docked as this place was left or folded for the flyout.
+            applySidebar() {
+                const sidebar = window.Alpine.store('sidebar');
+                if (this.mode === 'drawer') {
+                    if (! sidebar.isMobile) {
+                        sidebar.isMobile = true;
+                        if (sidebar.isOpen) sidebar.close();
+                    }
+                    return;
                 }
-                // Where you are in this place: its page with its filters and view, for its rail icon next time.
-                if (this.place) {
-                    const save = () => store.set(this.memory('last', this.place), location.pathname + location.search + location.hash);
-                    save();
-                    window.addEventListener('pagehide', save);
-                    window.addEventListener('popstate', save);
-                    // The Library writes its filters and view into the address after each of its requests.
-                    window.Livewire?.hook?.('commit', ({ succeed }) => succeed(() => setTimeout(save, 0)));
+                sidebar.isMobile = false;
+                const open = ! this.narrow && window.ElFrameCore.panelOpen(store.get(this.memory('panel', this.place)), this.hasPanel(this.place));
+                open ? sidebar.open() : sidebar.close();
+            },
+            // Focus that fell to the page's body while the frame was inert for a moment goes back where it was, if that
+            // still shows.
+            keepFocus(had) {
+                if (! (had instanceof HTMLElement) || had === document.body) return;
+                this.$nextTick(() => {
+                    const now = document.activeElement;
+                    if ((now === null || now === document.body) && had.isConnected && had.closest('[inert]') === null && had.getClientRects().length > 0) {
+                        had.focus({ preventScroll: true });
+                    }
+                });
+            },
+            // The pin (a small window): pinned, the panel stays beside the page there (shown, also when this place's was
+            // hidden); unpinned, it is a flyout again, closed, and focus goes to the top bar's ⊟. Kept for small windows.
+            togglePin() {
+                this.pinned = ! this.pinned;
+                store.set(this.memory('pinned', 'small'), this.pinned ? '1' : '0');
+                if (this.pinned && this.hasPanel(this.place)) store.set(this.memory('panel', this.place), 'open');
+                this.decideFlyouts();
+                this.$nextTick(() => (this.pinned
+                    ? this.$root.querySelector('[data-panel="' + this.place + '"] [data-panel-pin]')
+                    : document.querySelector('[data-panel-row-toggle]'))?.focus());
+            },
+            // The top bar's ⊟: in a small window it opens or closes the flyout; beside the page it shows the panel again.
+            rowToggle(e) {
+                const button = e?.detail?.button instanceof HTMLElement ? e.detail.button : null;
+                if (! this.hasPanel(this.place)) return;
+                if (this.folded()) {
+                    // The click is outside the frame, so the frame's click.outside would close a flyout opened now: it
+                    // opens once that click is over.
+                    if (this.flyout !== null) this.closeFlyout('toggle'); else setTimeout(() => this.openFlyout(this.place, button));
+                    return;
                 }
+                this.togglePanel();
+                this.$nextTick(() => this.$root.querySelector('[data-panel="' + this.place + '"] [data-panel-toggle]')?.focus());
             },
             memory(what, place) { return window.ElFrameCore.memoryKey(this.scope, what, place); },
             hasPanel(key) { return this.panels.includes(key); },
@@ -2028,7 +2293,7 @@
             // it never closes the flyout, so focus comes back to what opened the dialog when it closes.
             inDialog(target) { return window.ElFrameCore.inDialog(target); },
             shown() { return this.flyout ?? this.place; },
-            folded() { return this.narrow || ! wide(); },
+            folded() { return this.flyouts ? this.narrow || this.mode === 'drawer' : this.narrow || ! wide(); },
             // The rail icon's state for assistive tools while its panel is a flyout: expanded or not, and what it opens.
             expanded(el, key) {
                 if (this.narrow && this.hasPanel(key)) {
@@ -2082,12 +2347,19 @@
                 if (! this.hasPanel(this.place)) return;
                 sidebar.isOpen ? sidebar.close() : sidebar.open();
                 store.set(this.memory('panel', this.place), sidebar.isOpen ? 'open' : 'closed');
+                // UX-02: hidden, the panel's ⊟ goes with it, so focus goes to the top bar's.
+                if (this.flyouts && ! sidebar.isOpen && this.$root.contains(document.activeElement)) {
+                    this.$nextTick(() => document.querySelector('[data-panel-row-toggle]')?.focus());
+                }
             },
             // A page's "Show groups" (Settings' home): the panel beside the page again, or its flyout.
             showPanel(e) {
                 if (! this.hasPanel(this.place)) return;
                 if (this.folded()) {
-                    if (this.flyout !== this.place) this.openFlyout(this.place, e?.target instanceof HTMLElement ? e.target : null);
+                    if (this.flyout === this.place) return;
+                    const open = () => this.openFlyout(this.place, e?.target instanceof HTMLElement ? e.target : null);
+                    // UX-02: the button is on the page, outside the frame, as the top bar's ⊟ is (rowToggle).
+                    if (this.flyouts) setTimeout(open); else open();
                     return;
                 }
                 const sidebar = window.Alpine.store('sidebar');
@@ -2095,6 +2367,77 @@
                     sidebar.open();
                     store.set(this.memory('panel', this.place), 'open');
                 }
+            },
+            // UX-03: the panel's width on the page (--el-panel-width, the sidebar's and the panel's), from this browser's memory.
+            applyWidth() {
+                const key = this.shown();
+                this.width = key ? window.ElFrameCore.keptWidth(store.get(this.memory('width', key)), this.edge.min, this.edge.max) : null;
+                const root = document.documentElement.style;
+                if (this.width === null) root.removeProperty('--el-panel-width'); else root.setProperty('--el-panel-width', this.width + 'px');
+            },
+            // A place's width kept (null forgets it: the usual width again).
+            setWidth(key, width) {
+                if (! key) return;
+                if (width === null) store.drop(this.memory('width', key)); else store.set(this.memory('width', key), String(width));
+                this.applyWidth();
+            },
+            edgeLabel() { return this.edges[this.shown()] ?? this.edges[this.panels[0]] ?? null; },
+            edgeKeys(e) {
+                const act = window.ElFrameCore.edgeKey(e, { width: this.width ?? this.edge.usual, min: this.edge.min, max: this.edge.max,
+                    rtl: getComputedStyle(e.currentTarget).direction === 'rtl', side: 'end' });
+                if (act === null) return;
+                e.preventDefault();
+                this.setWidth(this.shown(), act.reset ? null : act.width);
+            },
+            // A drag of the edge: the pointer is captured, so its moves and its end are heard off the window too. While it
+            // moves only the page's width changes (nothing is kept); below the closing width the panel fades, and let go
+            // there it closes as ⊟ does, keeping its width. Losing the pointer or the window ends it as a cancel.
+            edgeDown(e) {
+                if (e.button !== 0) return;
+                e.preventDefault();
+                const core = window.ElFrameCore;
+                const edge = e.currentTarget;
+                const panels = this.$root.querySelector('.v2-panels');
+                const key = this.shown();
+                const rtl = getComputedStyle(edge).direction === 'rtl';
+                const { min, max, close } = this.edge;
+                const start = this.width ?? this.edge.usual;
+                const from = e.clientX;
+                let raw = start;
+                const move = (m) => {
+                    raw = core.dragWidth(start, from, m.clientX, rtl, 'end');
+                    const width = core.clampWidth(raw, min, max);
+                    document.documentElement.style.setProperty('--el-panel-width', width + 'px');
+                    panels?.toggleAttribute('data-closing', raw < close);
+                    edge.setAttribute('aria-valuenow', String(width));
+                };
+                const end = (keep) => {
+                    edge.removeEventListener('pointermove', move);
+                    edge.removeEventListener('pointerup', up);
+                    edge.removeEventListener('pointercancel', cancel);
+                    edge.removeEventListener('lostpointercapture', cancel);
+                    window.removeEventListener('blur', cancel);
+                    document.body.classList.remove('el-resizing');
+                    panels?.removeAttribute('data-closing');
+                    edge.setAttribute('aria-valuenow', String(this.width ?? this.edge.usual));
+                    this.applyWidth();
+                    if (! keep) return;
+                    const done = core.dragEnd(raw, min, max, close);
+                    if (done.close) this.edgeClose(); else if (done.width !== start) this.setWidth(key, done.width);
+                };
+                const up = () => end(true);
+                const cancel = () => end(false);
+                try { edge.setPointerCapture(e.pointerId); } catch (err) { /* a pointer already gone */ }
+                document.body.classList.add('el-resizing');
+                edge.addEventListener('pointermove', move);
+                edge.addEventListener('pointerup', up);
+                edge.addEventListener('pointercancel', cancel);
+                edge.addEventListener('lostpointercapture', cancel);
+                window.addEventListener('blur', cancel);
+            },
+            // Let go below the closing width: the flyout closes, the panel beside the page hides (remembered for the place).
+            edgeClose() {
+                if (this.flyout !== null) this.closeFlyout('toggle'); else if (! this.folded()) this.togglePanel();
             },
             // how: 'escape', 'toggle' (⊟, ⌘\, its rail icon again), 'outside' (a click elsewhere) or 'chosen'.
             closeFlyout(how) {
@@ -2115,7 +2458,9 @@
                 });
             },
         }));
-        if (window.Alpine) register(); else document.addEventListener('alpine:init', register);
+        // UX-02: the top bar's ⊟ shows and says expanded as the frame decides (another component, so a store).
+        const registerToggle = () => window.Alpine.store('elPanel', { show: false, expanded: null, label: null });
+        if (window.Alpine) { registerToggle(); register(); } else document.addEventListener('alpine:init', () => { registerToggle(); register(); });
 
         // The frame's keys, on every page (ElFrameCore.frameKey).
         const mac = /mac|iphone|ipad/i.test(navigator.userAgentData?.platform || navigator.platform || '');
@@ -2135,6 +2480,7 @@
             const act = core.frameKey({ key: e.key, code: e.code, ctrlKey: e.ctrlKey, metaKey: e.metaKey, altKey: e.altKey, shiftKey: e.shiftKey,
                 defaultPrevented: e.defaultPrevented, target: where(e.target) }, {
                 mac, modal: dialogOpen(), rail: rail.length, items: Math.min(9, items.length),
+                place: frame.closest('[data-place]')?.dataset.place ?? null, flyouts: frame.dataset.flyouts === 'on',
             });
             if (! act) return;
             e.preventDefault();
@@ -2146,6 +2492,9 @@
                 rail[act.at].dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 }));
             } else if (act.do === 'item' && items[act.at]) {
                 window.location.href = items[act.at].href;
+            } else if (act.do === 'settings' && frame.dataset.settingsUrl) {
+                // ⌘, as the apps' Settings… (a browser that keeps the key for its own settings never passes it here).
+                window.location.href = frame.dataset.settingsUrl;
             }
         });
     })();
@@ -2157,10 +2506,18 @@
         window.elV2LibraryShell = true;
         const remembered = () => { try { return localStorage.getItem('el-lib-filters') === 'open'; } catch (e) { return false; } };
         const remember = (open) => { try { localStorage.setItem('el-lib-filters', open ? 'open' : 'closed'); } catch (e) { /* private window */ } };
+        const keptWidth = (key) => { try { return localStorage.getItem(key); } catch (e) { return null; } };
+        const keepWidth = (key, width) => {
+            try { if (width === null) localStorage.removeItem(key); else localStorage.setItem(key, String(width)); } catch (e) { /* private window */ }
+        };
         const register = () => window.Alpine.data('elV2LibraryShell', (config) => ({
             filtersOpen: false,
             drawer: false,
+            // UX-03: the filters' width as their edge set it (null: the usual 320), read before they first open.
+            filtersWidth: null,
             init() {
+                const widths = config && config.widths;
+                if (widths && window.ElFrameCore) this.filtersWidth = window.ElFrameCore.keptWidth(keptWidth(this.widthKey()), widths.min, widths.max);
                 // The design token --el-breakpoint-panel (1280): narrower than it, the panel is a drawer over the list. With
                 // the three levels (config.side) the filters come from the right and stay beside the list from --el-breakpoint-wide.
                 const panel = getComputedStyle(document.documentElement).getPropertyValue((config && config.side) || '--el-breakpoint-panel').trim() || '0';
@@ -2168,6 +2525,7 @@
                 const decide = () => { this.drawer = ! wide.matches; this.filtersOpen = this.drawer ? false : remembered(); };
                 decide();
                 wide.addEventListener('change', decide);
+                this.offWide = () => wide.removeEventListener('change', decide);
                 this.onFilters = (e) => {
                     const d = e.detail || {};
                     if (d.action === 'close') this.closeFilters(); else if (d.action === 'open' || d.open) this.openFilters(d.section); else this.toggleFilters();
@@ -2182,7 +2540,10 @@
             destroy() {
                 window.removeEventListener('el-filters', this.onFilters);
                 window.removeEventListener('el-new-view', this.onNewView);
+                this.offWide?.();
             },
+            // The filters' width's key: the place 'filters' in the places' memory.
+            widthKey() { return window.ElFrameCore.memoryKey(config.scope, 'width', 'filters'); },
             toggleFilters() { this.filtersOpen ? this.closeFilters() : this.openFilters(); },
             openFilters(section) {
                 this.filtersOpen = true;
@@ -2199,6 +2560,64 @@
                 this.filtersOpen = false;
                 if (! this.drawer) remember(false);
                 this.$nextTick(() => this.$el.querySelector('[data-filters-button]')?.focus());
+            },
+            // null forgets the width: the usual one again.
+            setFiltersWidth(width) {
+                this.filtersWidth = width;
+                keepWidth(this.widthKey(), width);
+            },
+            filtersEdgeKeys(e) {
+                const widths = config.widths;
+                const act = window.ElFrameCore.edgeKey(e, { width: this.filtersWidth ?? widths.usual, min: widths.min, max: widths.max,
+                    rtl: getComputedStyle(e.currentTarget).direction === 'rtl', side: 'start' });
+                if (act === null) return;
+                e.preventDefault();
+                this.setFiltersWidth(act.reset ? null : act.width);
+            },
+            // As the place's panel's edge (filament.v2.frame-script): the pointer captured, only the filters' own width
+            // changing while it moves, fading below the closing width; let go there they close, keeping their width.
+            filtersEdgeDown(e) {
+                if (e.button !== 0) return;
+                e.preventDefault();
+                const core = window.ElFrameCore;
+                const widths = config.widths;
+                const edge = e.currentTarget;
+                const panel = edge.closest('.v2-lib-panel');
+                const rtl = getComputedStyle(edge).direction === 'rtl';
+                const start = this.filtersWidth ?? widths.usual;
+                const before = panel?.style.getPropertyValue('--el-filters-width') ?? '';
+                const from = e.clientX;
+                let raw = start;
+                const move = (m) => {
+                    raw = core.dragWidth(start, from, m.clientX, rtl, 'start');
+                    const width = core.clampWidth(raw, widths.min, widths.max);
+                    panel?.style.setProperty('--el-filters-width', width + 'px');
+                    panel?.toggleAttribute('data-closing', raw < widths.close);
+                    edge.setAttribute('aria-valuenow', String(width));
+                };
+                const end = (keep) => {
+                    edge.removeEventListener('pointermove', move);
+                    edge.removeEventListener('pointerup', up);
+                    edge.removeEventListener('pointercancel', cancel);
+                    edge.removeEventListener('lostpointercapture', cancel);
+                    window.removeEventListener('blur', cancel);
+                    document.body.classList.remove('el-resizing');
+                    panel?.removeAttribute('data-closing');
+                    if (before) panel?.style.setProperty('--el-filters-width', before); else panel?.style.removeProperty('--el-filters-width');
+                    edge.setAttribute('aria-valuenow', String(this.filtersWidth ?? widths.usual));
+                    if (! keep) return;
+                    const done = core.dragEnd(raw, widths.min, widths.max, widths.close);
+                    if (done.close) this.closeFilters(); else if (done.width !== start) this.setFiltersWidth(done.width);
+                };
+                const up = () => end(true);
+                const cancel = () => end(false);
+                try { edge.setPointerCapture(e.pointerId); } catch (err) { /* a pointer already gone */ }
+                document.body.classList.add('el-resizing');
+                edge.addEventListener('pointermove', move);
+                edge.addEventListener('pointerup', up);
+                edge.addEventListener('pointercancel', cancel);
+                edge.addEventListener('lostpointercapture', cancel);
+                window.addEventListener('blur', cancel);
             },
         }));
         if (window.Alpine) register(); else document.addEventListener('alpine:init', register);
@@ -2370,25 +2789,50 @@
      * of every page) is not known, and then both are offered.
      */
     function importantShows(which, flags) {
-        if (! flags.length || flags.some((f) => f !== '1' && f !== '0')) return true;
-        if (which === 'important') return ! flags.every((f) => f === '1');
-        if (which === 'unimportant') return ! flags.every((f) => f === '0');
-        return true;
+        return shows(which, flags);
     }
 
-    return { importantShows };
+    /** PIN-01: each of ⋮'s on/off actions, the row's data-* it is read from, and whether it turns that on. */
+    const TOGGLES = {
+        important: ['important', true], unimportant: ['important', false],
+        pin: ['pinned', true], unpin: ['pinned', false],
+        keep: ['kept', true], unkeep: ['kept', false],
+    };
+
+    /** The row's flag an action of ⋮ is offered by (data-pinned for Pin and Unpin…), or null for one always offered. */
+    function flagOf(which) {
+        return Object.prototype.hasOwnProperty.call(TOGGLES, which) ? TOGGLES[which][0] : null;
+    }
+
+    /**
+     * Whether ⋮ offers `which` for the selected rows, by the apps' rule for every on/off pair (PIN-01): Pin unless every
+     * one is pinned, Unpin unless none is, both when mixed; the same for Mark as important / Not important and Keep
+     * forever / Delete with plan. flags: each selected row's flag for it ('1' or '0'); anything else (a row not drawn, a
+     * selection of every page) is not known, and then both are offered. Any other action is always offered.
+     */
+    function shows(which, flags) {
+        if (! flagOf(which) || ! flags.length || flags.some((f) => f !== '1' && f !== '0')) return true;
+        return TOGGLES[which][1] ? ! flags.every((f) => f === '1') : ! flags.every((f) => f === '0');
+    }
+
+    return { importantShows, shows, flagOf };
 });
 
 
     window.elV2Selection = window.elV2Selection || {
-        /** For x-show on ⋮'s items: selected is the table's set of selected keys; tracking, a selection of every page. */
+        /**
+         * For x-show on ⋮'s on/off items (Pin / Unpin, Mark as important / Not important, Keep forever / Delete with plan):
+         * selected is the table's set of selected keys; tracking, a selection of every page.
+         */
         shows(which, selected, tracking) {
-            if (tracking) return true;
+            const core = window.ElLibrarySelectionCore;
+            const flag = core.flagOf(which);
+            if (tracking || ! flag) return true;
             const flags = [...(selected || [])].map((id) => {
                 const row = document.querySelector('.v2-lib-row[data-recording="' + String(id).replace(/["\\]/g, '') + '"]');
-                return row ? row.dataset.important : null;
+                return row ? row.dataset[flag] : null;
             });
-            return window.ElLibrarySelectionCore.importantShows(which, flags);
+            return core.shows(which, flags);
         },
         async copy(text, done, failed) {
             try {
@@ -2819,7 +3263,7 @@
 
         document.addEventListener('pointerdown', (e) => {
             const row = e.target instanceof Element ? e.target.closest('.v2-lib-row') : null;
-            // The row's own controls (the star) keep their taps; the row itself sits inside the record's link.
+            // The row's own controls (the pin) keep their taps; the row itself sits inside the record's link.
             const control = row && e.target.closest('button, a, input, [role="menu"]');
             if (! row || e.button !== 0 || ! core.enabled(window.innerWidth) || (control && row.contains(control))) return;
             drag = { row, x: e.clientX, y: e.clientY, dx: 0, dy: 0, swiping: false };
@@ -2835,8 +3279,8 @@
                 drag.row.style.transition = 'none';
                 drag.row.style.transform = 'translateX(' + drag.dx + 'px)';
                 // The layer under the row says what letting go does (the design's CSS draws it).
-                const pin = drag.row.querySelector('.v2-row-pin');
-                core.paint(record(drag.row), core.reveal(drag.dx, document.documentElement.dir === 'rtl'), pin && pin.getAttribute('aria-pressed') === 'true', words);
+                // Pinned or not from the row itself (data-pinned): the pin button says what a press does, not a state.
+                core.paint(record(drag.row), core.reveal(drag.dx, document.documentElement.dir === 'rtl'), drag.row.dataset.pinned === '1', words);
             }
         });
         const end = () => {
@@ -3118,7 +3562,8 @@
         data-style="soft"
         data-place="library"
     >
-        <div class="v2-frame-inner" x-data="elV2Frame(JSON.parse('{\u0022place\u0022:\u0022library\u0022,\u0022panels\u0022:[\u0022library\u0022,\u0022projects\u0022,\u0022live\u0022,\u0022ask\u0022,\u0022activity\u0022,\u0022settings\u0022],\u0022homes\u0022:{\u0022library\u0022:\u0022https:\\\/\\\/echoledger.test\\\/app\\\/sessions\u0022,\u0022projects\u0022:\u0022https:\\\/\\\/echoledger.test\\\/app\\\/clients\u0022,\u0022live\u0022:\u0022https:\\\/\\\/echoledger.test\\\/app\\\/live\u0022,\u0022ask\u0022:\u0022https:\\\/\\\/echoledger.test\\\/app\\\/ask\u0022,\u0022activity\u0022:\u0022https:\\\/\\\/echoledger.test\\\/app\\\/activity\u0022,\u0022settings\u0022:\u0022https:\\\/\\\/echoledger.test\\\/app\\\/settings\u0022},\u0022scope\u0022:\u00223ab479b10a73.b7ca28a7\u0022}'))" x-bind:class="{ 'is-flyout': flyout !== null, 'is-narrow': narrow }"
+        <div class="v2-frame-inner" x-data="elV2Frame(JSON.parse('{\u0022place\u0022:\u0022library\u0022,\u0022panels\u0022:[\u0022library\u0022,\u0022projects\u0022,\u0022live\u0022,\u0022ask\u0022,\u0022activity\u0022,\u0022settings\u0022],\u0022homes\u0022:{\u0022library\u0022:\u0022https:\\\/\\\/echoledger.test\\\/app\\\/sessions\u0022,\u0022projects\u0022:\u0022https:\\\/\\\/echoledger.test\\\/app\\\/clients\u0022,\u0022live\u0022:\u0022https:\\\/\\\/echoledger.test\\\/app\\\/live\u0022,\u0022ask\u0022:\u0022https:\\\/\\\/echoledger.test\\\/app\\\/ask\u0022,\u0022activity\u0022:\u0022https:\\\/\\\/echoledger.test\\\/app\\\/activity\u0022,\u0022settings\u0022:\u0022https:\\\/\\\/echoledger.test\\\/app\\\/settings\u0022},\u0022scope\u0022:\u00223ab479b10a73.b7ca28a7\u0022,\u0022edge\u0022:{\u0022min\u0022:200,\u0022max\u0022:360,\u0022close\u0022:160,\u0022usual\u0022:260},\u0022edges\u0022:{\u0022library\u0022:\u0022Resize the Library panel\u0022,\u0022projects\u0022:\u0022Resize the Projects panel\u0022,\u0022live\u0022:\u0022Resize the Live panel\u0022,\u0022ask\u0022:\u0022Resize the Ask panel\u0022,\u0022activity\u0022:\u0022Resize the Activity panel\u0022,\u0022settings\u0022:\u0022Resize the Settings panel\u0022}}'))" x-bind:class="{ 'is-flyout': flyout !== null, 'is-narrow': narrow }"
+            data-settings-url="https://echoledger.test/app/settings"
             x-on:keydown.escape.window="if (flyout !== null && ! inDialog($event.target)) closeFlyout('escape')"
             x-on:click.outside="if (! inDialog($event.target)) closeFlyout('outside')"
             x-on:focusin.window="if (flyout !== null && ! $el.contains($event.target) && ! inDialog($event.target)) closeFlyout('outside')"
@@ -3447,12 +3892,12 @@
                 </div>
             </nav>
 
-            <!--[if BLOCK]><![endif]-->                <div class="v2-panels" id="v2-panels">
+            <!--[if BLOCK]><![endif]-->                <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->                <div class="v2-panels" id="v2-panels">
                     <!--[if BLOCK]><![endif]-->                                                
                         <section class="v2-panel" data-panel="library" aria-label="Library"                             x-bind:hidden="shown() !== 'library'" id="v2-panel-library">
                             <header class="v2-panel-head">
                                 <h2 class="v2-panel-title"><a href="https://echoledger.test/app/sessions" data-panel-home="library">Library</a></h2>
-                                
+                                <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->                                
                                 <button type="button" class="v2-icon-btn v2-panel-hide" x-on:click="togglePanel()" data-panel-toggle
                                     aria-label="Hide the panel" title="Hide the panel (Ctrl \)"
                                     x-bind:aria-label="flyout !== null ? 'Close the panel' : 'Hide the panel'">
@@ -3483,7 +3928,7 @@
                             <li>
                     <a href="https://echoledger.test/app/sessions?tab=unread" class="v2-sb-subitem"                         data-place="unread" data-shortcut="3">
                         <svg class="v2-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"
-    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3.5 13.5 6.2 5.5h11.6l2.7 8M3.5 13.5V18a1.5 1.5 0 0 0 1.5 1.5h14a1.5 1.5 0 0 0 1.5-1.5v-4.5M3.5 13.5h4.8l1.4 2.3h4.6l1.4-2.3h4.8"/></svg>
+    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3.5 7.5 8.5 6 8.5-6"/></svg>
                         <span class="v2-sb-label">Unread</span>
                         <!--[if BLOCK]><![endif]-->                            <span class="v2-sb-subcount is-strong">4</span>
                         <!--[if ENDBLOCK]><![endif]-->                    </a>
@@ -3491,7 +3936,7 @@
                             <li>
                     <a href="https://echoledger.test/app/sessions?tab=important" class="v2-sb-subitem"                         data-place="important" data-shortcut="4">
                         <svg class="v2-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"
-    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5.5 20.5V4.5M5.5 4.5h11l-2.2 4 2.2 4h-11" fill="none"/></svg>
+    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m12 3.8 2.5 5.1 5.6.8-4 3.9.9 5.6-5-2.6-5 2.6.9-5.6-4-3.9 5.6-.8z" fill="none"/></svg>
                         <span class="v2-sb-label">Important</span>
                         <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->                    </a>
                 </li>
@@ -3579,7 +4024,7 @@
                         <section class="v2-panel" data-panel="projects" aria-label="Projects"  hidden                             x-bind:hidden="shown() !== 'projects'" id="v2-panel-projects">
                             <header class="v2-panel-head">
                                 <h2 class="v2-panel-title"><a href="https://echoledger.test/app/clients" data-panel-home="projects">Projects</a></h2>
-                                
+                                <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->                                
                                 <button type="button" class="v2-icon-btn v2-panel-hide" x-on:click="togglePanel()" data-panel-toggle
                                     aria-label="Hide the panel" title="Hide the panel (Ctrl \)"
                                     x-bind:aria-label="flyout !== null ? 'Close the panel' : 'Hide the panel'">
@@ -3636,7 +4081,7 @@
                         <section class="v2-panel" data-panel="live" aria-label="Live"  hidden                             x-bind:hidden="shown() !== 'live'" id="v2-panel-live">
                             <header class="v2-panel-head">
                                 <h2 class="v2-panel-title"><a href="https://echoledger.test/app/live" data-panel-home="live">Live</a></h2>
-                                
+                                <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->                                
                                 <button type="button" class="v2-icon-btn v2-panel-hide" x-on:click="togglePanel()" data-panel-toggle
                                     aria-label="Hide the panel" title="Hide the panel (Ctrl \)"
                                     x-bind:aria-label="flyout !== null ? 'Close the panel' : 'Hide the panel'">
@@ -3716,7 +4161,7 @@
                         <section class="v2-panel" data-panel="ask" aria-label="Ask"  hidden                             x-bind:hidden="shown() !== 'ask'" id="v2-panel-ask">
                             <header class="v2-panel-head">
                                 <h2 class="v2-panel-title"><a href="https://echoledger.test/app/ask" data-panel-home="ask">Ask</a></h2>
-                                
+                                <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->                                
                                 <button type="button" class="v2-icon-btn v2-panel-hide" x-on:click="togglePanel()" data-panel-toggle
                                     aria-label="Hide the panel" title="Hide the panel (Ctrl \)"
                                     x-bind:aria-label="flyout !== null ? 'Close the panel' : 'Hide the panel'">
@@ -3740,7 +4185,7 @@
                         <section class="v2-panel" data-panel="activity" aria-label="Activity"  hidden                             x-bind:hidden="shown() !== 'activity'" id="v2-panel-activity">
                             <header class="v2-panel-head">
                                 <h2 class="v2-panel-title"><a href="https://echoledger.test/app/activity" data-panel-home="activity">Activity</a></h2>
-                                
+                                <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->                                
                                 <button type="button" class="v2-icon-btn v2-panel-hide" x-on:click="togglePanel()" data-panel-toggle
                                     aria-label="Hide the panel" title="Hide the panel (Ctrl \)"
                                     x-bind:aria-label="flyout !== null ? 'Close the panel' : 'Hide the panel'">
@@ -3779,7 +4224,7 @@
                         <section class="v2-panel" data-panel="settings" aria-label="Settings"  hidden                             x-bind:hidden="shown() !== 'settings'" id="v2-panel-settings">
                             <header class="v2-panel-head">
                                 <h2 class="v2-panel-title"><a href="https://echoledger.test/app/settings" data-panel-home="settings">Settings</a></h2>
-                                
+                                <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->                                
                                 <button type="button" class="v2-icon-btn v2-panel-hide" x-on:click="togglePanel()" data-panel-toggle
                                     aria-label="Hide the panel" title="Hide the panel (Ctrl \)"
                                     x-bind:aria-label="flyout !== null ? 'Close the panel' : 'Hide the panel'">
@@ -3798,53 +4243,57 @@
     <!--[if BLOCK]><![endif]-->        <li>
             <a href="https://echoledger.test/app/settings/language" class="v2-sb-subitem"  data-settings-group="transcription">
                 <span class="v2-sb-label">Transcription &amp; language</span>
-                <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->            </a>
+            </a>
         </li>
             <li>
             <a href="https://echoledger.test/app/live-assist/settings" class="v2-sb-subitem"  data-settings-group="live">
                 <span class="v2-sb-label">Live &amp; overlays</span>
-                <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->            </a>
+            </a>
         </li>
             <li>
             <a href="https://echoledger.test/app/settings/privacy" class="v2-sb-subitem"  data-settings-group="privacy">
                 <span class="v2-sb-label">Privacy &amp; data</span>
-                <!--[if BLOCK]><![endif]-->                    <span class="v2-sb-subcount">2</span>
-                <!--[if ENDBLOCK]><![endif]-->            </a>
+            </a>
         </li>
             <li>
             <a href="https://echoledger.test/app/settings/notifications" class="v2-sb-subitem"  data-settings-group="notifications">
                 <span class="v2-sb-label">Notifications</span>
-                <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->            </a>
+            </a>
         </li>
             <li>
             <a href="https://echoledger.test/app/settings/appearance" class="v2-sb-subitem"  data-settings-group="appearance">
                 <span class="v2-sb-label">Appearance</span>
-                <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->            </a>
+            </a>
         </li>
             <li>
             <a href="https://echoledger.test/app/settings/profile" class="v2-sb-subitem"  data-settings-group="account">
                 <span class="v2-sb-label">Account &amp; plan</span>
-                <!--[if BLOCK]><![endif]-->                    <span class="v2-sb-subcount">4</span>
-                <!--[if ENDBLOCK]><![endif]-->            </a>
+            </a>
         </li>
             <li>
             <a href="https://echoledger.test/app/settings/shortcuts" class="v2-sb-subitem"  data-settings-group="shortcuts">
                 <span class="v2-sb-label">Shortcuts</span>
-                <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->            </a>
+            </a>
         </li>
             <li>
             <a href="https://echoledger.test/app/settings/help" class="v2-sb-subitem"  data-settings-group="about">
                 <span class="v2-sb-label">About &amp; help</span>
-                <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->            </a>
+            </a>
         </li>
     <!--[if ENDBLOCK]><![endif]--></ul>
                             </div>
                         </section>
                     <!--[if ENDBLOCK]><![endif]-->                </div>
+                
+                <div class="v2-panel-edge" role="separator" aria-orientation="vertical" tabindex="0" aria-controls="v2-panels"
+                    aria-label="Resize the Library panel" x-bind:aria-label="edgeLabel()"
+                    aria-valuemin="200" aria-valuemax="360" aria-valuenow="260" x-bind:aria-valuenow="width ?? edge.usual"
+                    title="Drag to resize. Double-click for the usual width."
+                    x-on:pointerdown="edgeDown($event)" x-on:dblclick="setWidth(shown(), null)" x-on:keydown="edgeKeys($event)" data-panel-edge></div>
             <!--[if ENDBLOCK]><![endif]-->        </div>
     </div>
     
-    <script type="application/json" data-v2-object-menus>{"actions":[{"id":"file.rename","label":"Rename\u2026","menu":"File","icon":"RenameIcon","appliesTo":"one","win":"F2"},{"id":"place.open","label":"Open"},{"id":"view.editFilters","label":"Edit filters\u2026","icon":"FilterIcon"},{"id":"view.duplicate","label":"Duplicate","icon":"CopyIcon"},{"id":"view.moveUp","label":"Move up"},{"id":"view.moveDown","label":"Move down"},{"id":"view.delete","label":"Delete view\u2026","icon":"TrashIcon","destructive":true,"confirm":"Delete this view? Its recordings stay in your Library; only the saved filters go."},{"id":"label.showRecordings","label":"Show recordings","icon":"LabelIcon"},{"id":"label.colour","label":"Colour","submenu":true},{"id":"label.delete","label":"Delete label\u2026","icon":"TrashIcon","destructive":true,"confirm":"Delete this label? Its recordings stay; only the label goes."},{"id":"trash.empty","label":"Empty trash\u2026","icon":"TrashIcon","destructive":true,"confirm":"Empty the trash? Its recordings can\u0027t be brought back."},{"id":"project.open","label":"Open","appliesTo":"one"},{"id":"project.pin","label":"Pin","icon":"PinIcon","appliesTo":"one","state":{"key":"pinned","on":"Unpin"}},{"id":"project.rename","label":"Rename\u2026","icon":"RenameIcon","appliesTo":"one"},{"id":"project.delete","label":"Delete project\u2026","icon":"TrashIcon","appliesTo":"one","destructive":true,"confirm":"Delete this project? Its recordings stay in the Library, in no project."}],"runnable":{"view":["place.open","file.rename","view.editFilters","view.duplicate","view.moveUp","view.moveDown","view.delete"],"label":["label.showRecordings","file.rename","label.colour","label.delete"],"project":["project.open","project.pin","project.rename","project.delete"],"trash":["trash.empty"]},"say":[],"colours":[{"value":"grey","label":"Grey"},{"value":"red","label":"Red"},{"value":"orange","label":"Orange"},{"value":"amber","label":"Amber"},{"value":"green","label":"Green"},{"value":"teal","label":"Teal"},{"value":"blue","label":"Blue"},{"value":"pink","label":"Pink"}],"words":{"menu":"Actions"}}</script>
+    <script type="application/json" data-v2-object-menus>{"actions":[{"id":"file.rename","label":"Rename\u2026","menu":"File","icon":"RenameIcon","appliesTo":"one","win":"F2"},{"id":"place.open","label":"Open"},{"id":"view.editFilters","label":"Edit filters\u2026","icon":"FilterIcon"},{"id":"view.duplicate","label":"Duplicate","icon":"CopyIcon"},{"id":"view.moveUp","label":"Move up"},{"id":"view.moveDown","label":"Move down"},{"id":"view.delete","label":"Delete view\u2026","icon":"TrashIcon","destructive":true,"confirm":"Delete this view? Its recordings stay in your Library; only the saved filters go."},{"id":"label.showRecordings","label":"Show recordings","icon":"LabelIcon"},{"id":"label.colour","label":"Colour","submenu":true},{"id":"label.delete","label":"Delete label\u2026","icon":"TrashIcon","destructive":true,"confirm":"Delete this label? Its recordings stay; only the label goes."},{"id":"trash.empty","label":"Empty trash\u2026","icon":"TrashIcon","destructive":true,"confirm":"Empty the trash? Its recordings can\u0027t be brought back."},{"id":"project.open","label":"Open","appliesTo":"one"},{"id":"project.pin","label":"Pin","icon":"PinIcon","appliesTo":"one","state":{"key":"pinned","on":"Unpin","onIcon":"PinOffIcon"}},{"id":"project.rename","label":"Rename\u2026","icon":"RenameIcon","appliesTo":"one"},{"id":"project.delete","label":"Delete project\u2026","icon":"TrashIcon","appliesTo":"one","destructive":true,"confirm":"Delete this project? Its recordings stay in the Library, in no project."}],"runnable":{"view":["place.open","file.rename","view.editFilters","view.duplicate","view.moveUp","view.moveDown","view.delete"],"label":["label.showRecordings","file.rename","label.colour","label.delete"],"project":["project.open","project.pin","project.rename","project.delete"],"trash":["trash.empty"]},"say":[],"colours":[{"value":"grey","label":"Grey"},{"value":"red","label":"Red"},{"value":"orange","label":"Orange"},{"value":"amber","label":"Amber"},{"value":"green","label":"Green"},{"value":"teal","label":"Teal"},{"value":"blue","label":"Blue"},{"value":"pink","label":"Pink"}],"words":{"menu":"Actions"}}</script>
 <div hidden data-v2-menu-icons>
     <!--[if BLOCK]><![endif]-->        <template data-icon="TrashIcon"><svg class="v2-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"
     stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 7h16M10 11v6M14 11v6M5 7l1 13h12l1-13M9 7V4h6v3"/></svg>
@@ -3865,7 +4314,10 @@
     stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3.5 5.5a2 2 0 0 1 2-2h5.2a2 2 0 0 1 1.4.6l8.3 8.3a2 2 0 0 1 0 2.8l-5.2 5.2a2 2 0 0 1-2.8 0l-8.3-8.3a2 2 0 0 1-.6-1.4z"/><circle cx="8" cy="8" r="1.3" fill="currentColor" stroke="none"/></svg>
 </template>
             <template data-icon="PinIcon"><svg class="v2-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"
-    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m12 3.8 2.5 5.1 5.6.8-4 3.9.9 5.6-5-2.6-5 2.6.9-5.6-4-3.9 5.6-.8z" fill="none"/></svg>
+    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 4h6M10 4v5.5L7 13v1.5h10V13l-3-3.5V4M12 14.5V20"/></svg>
+</template>
+            <template data-icon="PinOffIcon"><svg class="v2-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"
+    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 4h6M10 4v5.5L7 13v1.5h10V13l-3-3.5V4M12 14.5V20"/><path d="M3 3l18 18"/></svg>
 </template>
             <template data-icon="UsersIcon"><svg class="v2-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"
     stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="9" cy="8.5" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M15.5 5.2a3.5 3.5 0 0 1 0 6.6M18 14.2a6.5 6.5 0 0 1 3.5 5.8"/></svg>
@@ -3907,7 +4359,7 @@
             <svg class="v2-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"
     stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
         </button>
-
+        <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->
         <!--[if BLOCK]><![endif]-->    <div class="el-workspace-switcher el-tb-workspace">
         <div
     x-data="filamentDropdown({ isMenu: true })"
@@ -4564,7 +5016,10 @@ Request link</span>
     stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3.5 5.5a2 2 0 0 1 2-2h5.2a2 2 0 0 1 1.4.6l8.3 8.3a2 2 0 0 1 0 2.8l-5.2 5.2a2 2 0 0 1-2.8 0l-8.3-8.3a2 2 0 0 1-.6-1.4z"/><circle cx="8" cy="8" r="1.3" fill="currentColor" stroke="none"/></svg>
 </template>
             <template data-icon="PinIcon"><svg class="v2-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"
-    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m12 3.8 2.5 5.1 5.6.8-4 3.9.9 5.6-5-2.6-5 2.6.9-5.6-4-3.9 5.6-.8z" fill="none"/></svg>
+    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 4h6M10 4v5.5L7 13v1.5h10V13l-3-3.5V4M12 14.5V20"/></svg>
+</template>
+            <template data-icon="PinOffIcon"><svg class="v2-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"
+    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 4h6M10 4v5.5L7 13v1.5h10V13l-3-3.5V4M12 14.5V20"/><path d="M3 3l18 18"/></svg>
 </template>
             <template data-icon="UsersIcon"><svg class="v2-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"
     stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="9" cy="8.5" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M15.5 5.2a3.5 3.5 0 0 1 0 6.6M18 14.2a6.5 6.5 0 0 1 3.5 5.8"/></svg>
@@ -4740,6 +5195,7 @@ Request link</span>
                                                             <div class="el-help-row"><dt><kbd class="el-kbd">Alt 1…9</kbd></dt><dd>The panel&#039;s first nine (the Library&#039;s views, then My views)</dd></div>
                                                             <div class="el-help-row"><dt><kbd class="el-kbd">Ctrl \  [</kbd></dt><dd>Hide or show the panel</dd></div>
                                                             <div class="el-help-row"><dt><kbd class="el-kbd">Ctrl [  Ctrl ]</kbd></dt><dd>Back and forward</dd></div>
+                                                            <div class="el-help-row"><dt><kbd class="el-kbd">Ctrl ,</kbd></dt><dd>Settings</dd></div>
                                                             <div class="el-help-row"><dt><kbd class="el-kbd">?</kbd></dt><dd>This list</dd></div>
                                                             <div class="el-help-row"><dt><kbd class="el-kbd">Esc</kbd></dt><dd>Close a panel, a menu or this list</dd></div>
                                                     </dl>

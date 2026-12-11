@@ -208,8 +208,9 @@ class RecordingParityShotsTest : ScreenTest() {
 
     private val urdu get() = language == EchoLanguage.Urdu
 
+    // Classic loads its call notes after the transcript; the picture waits for them so it shows the whole page.
     @Test
-    fun thePage() = everyVariant("page", {}, {})
+    fun thePage() = everyVariant("page", { awaitText("Write call notes") }, {})
 
     @Test
     fun theMoreMenu() = everyVariant("more-menu", { press("More") }, { press(if (urdu) "مزید" else "More") })
@@ -287,12 +288,12 @@ class RecordingParityShotsTest : ScreenTest() {
     @Test
     fun backupEngine() {
         transcript(ServerFixtures.transcript(backupEngine = true))
-        ready = "Made with a backup service"
+        ready = "This is a quick transcript"
         for (l in EchoLanguage.entries) {
             for (d in listOf(false, true)) {
                 language = l
                 dark = d
-                readyV2 = if (urdu) "بیک اپ سروس" else "Made with a backup service"
+                readyV2 = if (urdu) "یہ فوری ٹرانسکرپٹ ہے" else "This is a quick transcript"
                 view("state-backup-engine", {}, {})
             }
         }

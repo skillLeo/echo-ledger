@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, errorMessage, listenTo, type PendingItem, type TranscriptionLanguage, type UploadItem } from "../../lib/ipc";
 import { MAIN_LANGUAGES, MORE_LANGUAGES, languageLabel, learnPrompt, menuLabel, type LanguageChoice } from "../../lib/languages";
-import { formatDuration, formatWhen, sourceAppLabel } from "../../lib/format";
+import { formatDuration, formatWhen, recordingSourceLabel } from "../../lib/format";
 import { fillWidth } from "../../lib/motion";
 import {
   bulkNotice,
@@ -48,7 +48,7 @@ const HIGHLIGHT_MS = 4000;
 const asList = <T,>(value: unknown): T[] => (Array.isArray(value) ? (value as T[]) : []);
 
 const meta = (sourceApp: string, startedAt: string, durationMs: number, extra?: string | null) =>
-  [sourceAppLabel(sourceApp, "en"), formatWhen(startedAt), formatDuration(durationMs) || "0:00", extra].filter(Boolean).join(" · ");
+  [recordingSourceLabel(sourceApp, "en"), formatWhen(startedAt), formatDuration(durationMs) || "0:00", extra].filter(Boolean).join(" · ");
 
 /**
  * The top of the Library list: recordings waiting for Keep / Discard (A2.5), imported files on their way up (with
@@ -446,7 +446,7 @@ export function LibraryQueue({ notify, focus, onFocusHandled }: { notify: Notify
                         <div className="small muted queue-meta">{meta(item.sourceApp, item.startedAt, item.durationMs, item.clientName)}</div>
                       </div>
                     </div>
-                    {item.firstLine && <div className="item-preview">{item.firstLine}</div>}
+                    {item.firstLine ? <div className="item-preview">{item.firstLine}</div> : item.recovered && <div className="item-preview">Recovered after a problem</div>}
                     {item.restoredDelete && <div className="item-preview queue-restored" data-testid="restored-delete" dir="auto">{CALL_WORDS.restored_delete}</div>}
                     {learn?.itemId === item.id && (
                       <div className="queue-learn" role="group" aria-label="Remember the language">

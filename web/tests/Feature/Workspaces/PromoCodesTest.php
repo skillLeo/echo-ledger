@@ -30,6 +30,8 @@ use Livewire\Livewire;
 use Tests\Feature\Security\Support\ApiClient;
 use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 
+require_once __DIR__.'/../Support/migration_steps.php';
+
 /*
 | Promo codes (since v1.6.2, docs/API.md "Promo codes"): one plan, 1–100 % off, an end date and uses if wanted, once per
 | person by default; checked in the upgrade sheet; a 100 % code switches the plan on at once. Staff with the Plans
@@ -344,12 +346,8 @@ it('runs its migration up, down and up again', function () {
     $run('migrate:fresh');
     expect(Schema::connection('promo_cycle')->hasTable('promo_codes'))->toBeTrue()
         ->and(Schema::connection('promo_cycle')->hasColumns('upgrade_requests', ['promo_code', 'percent', 'amount_due']))->toBeTrue();
-    // Since v1.7 the payment receipts' migration comes after it, since v1.8.1 the Share Check results', since v1.8 (0.2)
-    // the missed recordings', then the v1.8.1 audit's index on the Share Check results and the plain words in the Pro
-    // plan's description (D-129), in the "Transcription failed" notifications (D-131) and in the AI's stored reasons,
-    // then 2.0.0-a's interface flags, Live Assist's tables, its reports' columns, its settings and its claims, the invite
-    // links, (v2.0) Live Assist's limits on the plans, (1.9.0-q) its sessions' transport, (2.0.0-g) the design switch's two, (2.0.0-i) the row indicators, (B4) the relay's checks, (2.0.0-j) audio only, (2.0.0-k) the title from the person called, (2.0.0-m) the lists, (2.0.0-l) the profile picture's version, (2.0.0-p) saved views, (2.0.0-p) the attempts' start times, and (W-INC-1124) the assembly's bound, (2.0.0-r) the Activity's one item per recording, (2.0.0-r) Retry all's time, and (2.0.0-r §6, BE-06) the initials' colour.
-    $run('migrate:rollback', ['--step' => 31]);
+    // It and every migration after it.
+    $run('migrate:rollback', ['--step' => migrationStepsFrom('2026_11_30_000001_create_promo_codes.php')]);
     expect(Schema::connection('promo_cycle')->hasTable('promo_codes'))->toBeFalse()->and(Schema::connection('promo_cycle')->hasTable('promo_code_uses'))->toBeFalse()
         ->and(Schema::connection('promo_cycle')->hasColumn('upgrade_requests', 'promo_code'))->toBeFalse()
         ->and(Schema::connection('promo_cycle')->hasColumn('upgrade_requests', 'plan'))->toBeTrue();
