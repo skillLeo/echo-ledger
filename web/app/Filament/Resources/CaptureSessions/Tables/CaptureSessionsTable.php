@@ -20,12 +20,12 @@ use App\Filament\Support\FailedUpload;
 use App\Filament\Support\LibraryView;
 use App\Filament\Support\Notice as Notification;
 use App\Filament\Support\NoticeTargets;
+use App\Filament\Support\ProjectArchive;
 use App\Filament\Support\Shell;
 use App\Filament\Support\V2CopyForAi;
 use App\Filament\Support\WhatsAppActions;
 use App\Http\Resources\LibraryItemResource;
 use App\Models\CaptureSession;
-use App\Models\Client;
 use App\Models\User;
 use App\Services\FinalTranscriptCoordinator;
 use App\Services\Library\LibraryFacets;
@@ -832,7 +832,8 @@ final class CaptureSessionsTable
         return [
             BulkAction::make('move')->label(__('Move to project'))->icon(Heroicon::OutlinedFolder)->modalHeading(__('Move to project'))
                 ->schema([Select::make('client_id')->label(__('Project'))->placeholder(__('No project'))
-                    ->options(fn (): array => Client::query()->where('workspace_id', CurrentWorkspace::id())->where('user_id', CurrentWorkspace::userId())->orderByDesc('pinned')->orderBy('name')->pluck('name', 'id')->all())])
+                    // Never an archived project (UX-09): nothing new goes into one.
+                    ->options(fn (): array => ProjectArchive::fileUnderOptions((int) CurrentWorkspace::id(), CurrentWorkspace::userId()))])
                 ->action(fn (Collection $records, array $data) => $run($records, 'move', $data['client_id'] ?? null))
                 ->deselectRecordsAfterCompletion(),
             BulkAction::make('label')->label(__('Add label'))->icon(Heroicon::OutlinedTag)

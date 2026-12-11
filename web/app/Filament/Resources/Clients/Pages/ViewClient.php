@@ -154,7 +154,8 @@ class ViewClient extends ViewRecord
             ActionGroup::make([
                 Action::make('newSubfolder')->label(__('New subfolder'))->icon(Heroicon::OutlinedFolderPlus)
                     ->url(fn (): string => ClientResource::getUrl('create', ['parent' => $this->client()->id]))
-                    ->visible(fn (): bool => $this->depth() < Client::MAX_DEPTH),
+                    // Nothing new goes into an archived project (UX-09).
+                    ->visible(fn (): bool => $this->depth() < Client::MAX_DEPTH && $this->client()->archived_at === null),
                 SharingActions::send(fn (): Client => $this->client()),
                 SharingActions::sentTo(fn (): Client => $this->client()),
                 SharingActions::renameProject(),

@@ -14,6 +14,7 @@ use App\Filament\Resources\Clients\RelationManagers\ContactsRelationManager;
 use App\Filament\Resources\Clients\RelationManagers\KeytermsRelationManager;
 use App\Filament\Support\ConsoleV2;
 use App\Filament\Support\PlanLock;
+use App\Filament\Support\ProjectArchive;
 use App\Filament\Support\SharingActions;
 use App\Http\Controllers\Api\OrganiseController;
 use App\Models\CaptureSession;
@@ -114,8 +115,10 @@ class ClientResource extends Resource
                     // Unique among the projects of one folder (capitals ignored), like the API.
                     ->rule(fn (Get $get, ?Client $record): Closure => function (string $attribute, mixed $value, Closure $fail) use ($get, $record): void {
                         $parent = filled($get('parent_id')) ? (string) $get('parent_id') : null;
-                        if (is_string($value) && app(ProjectTree::class)->nameTaken((int) CurrentWorkspace::id(), $parent, $value, $record?->id)) {
-                            $fail(__(ProjectTree::NAME_TAKEN));
+                        // An archived project's name says so: the list does not show it.
+                        $clash = is_string($value) ? app(ProjectTree::class)->nameClash((int) CurrentWorkspace::id(), $parent, $value, $record?->id) : null;
+                        if ($clash !== null) {
+                            $fail(__($clash));
                         }
                     }),
                 Select::make('parent_id')->label(__('client_context.field_inside'))->placeholder(__('Top level (no folder)'))->searchable()
@@ -127,7 +130,7 @@ class ClientResource extends Resource
                             $tree = app(ProjectTree::class);
                             $tree->assertCanPlace($record, $tree->parentFor((int) CurrentWorkspace::id(), $value));
                         } catch (ApiError $e) {
-                            $fail($e->getMessage());
+                            $fail(__($e->getMessage()));
                         }
                     }),
                 // Devices parse this as #RRGGBB, so anything else is refused on the server too.
@@ -173,15 +176,21 @@ class ClientResource extends Resource
 
     /**
      * Projects' panel views (docs/PLAN_NAV_3_LEVELS.md section 3): Pinned, or Recent (a recording in the last 30 days, the
-     * latest first); anything else is every project.
+     * latest first), or Archived (UX-09, every archived project and only they); anything else is every project.
+     * Archived projects show nowhere else but in a search of every project ([$searching]), where each says so.
      *
      * @param  Builder<Client>  $query
      * @return Builder<Client>
      */
-    public static function shown(Builder $query, string $show): Builder
+    public static function shown(Builder $query, string $show, bool $searching = false): Builder
     {
-        // Archived projects only in the panel's Archived (UX-09).
-        $query->whereNull($query->qualifyColumn('archived_at'));
+        $archived = $query->qualifyColumn('archived_at');
+        if ($show === 'archived') {
+            return $query->whereNotNull($archived);
+        }
+        if (! $searching || in_array($show, ['pinned', 'recent'], true)) {
+            $query->whereNull($archived);
+        }
 
         return match ($show) {
             'pinned' => $query->where($query->qualifyColumn('pinned'), true),
@@ -200,9 +209,9 @@ class ClientResource extends Resource
         return $table
             ->defaultSort('name')
             // The top level, like a file browser; a search looks through every level (rows then show their folder).
-            ->modifyQueryUsing(fn (Builder $query, ListRecords $livewire): Builder => self::shown($query->with('parent:id,name'), $livewire instanceof ListClients ? $livewire->show : '')
+            ->modifyQueryUsing(fn (Builder $query, ListRecords $livewire): Builder => self::shown($query->with('parent:id,name'), $livewire instanceof ListClients ? $livewire->show : '', filled($livewire->getTableSearch()))
                 ->orderByDesc('pinned')
-                ->when(blank($livewire->getTableSearch()) && ! ($livewire instanceof ListClients && in_array($livewire->show, ['pinned', 'recent'], true)), fn (Builder $q): Builder => $q->whereNull('parent_id')))
+                ->when(blank($livewire->getTableSearch()) && ! ($livewire instanceof ListClients && in_array($livewire->show, ['pinned', 'recent', 'archived'], true)), fn (Builder $q): Builder => $q->whereNull('parent_id')))
             // The phone's client list: initials avatar, name, "2 recordings · Last call Oct 24"; a row opens the workspace.
             ->columns([
                 Split::make([
@@ -223,16 +232,21 @@ class ClientResource extends Resource
                     EditAction::make()->label(__('Settings')),
                     SharingActions::renameProject(),
                     SharingActions::moveProject(),
+                    // Archive, or Unarchive in the Archived view and a search (UX-09).
+                    ProjectArchive::action(),
                     SharingActions::deleteProject(),
                 ])->label(__('More'))->tooltip(__('More'))->color('gray'),
             ])
             ->contentGrid($overview ? ['md' => 2] : null)
             ->emptyStateIcon(Heroicon::OutlinedFolder)
-            ->emptyStateHeading(__('No projects yet'))
-            ->emptyStateDescription($overview
-                ? __('A project groups its recordings, files and notes, and teaches the engines its names and words. Start one with New project in the panel.')
-                : __('A project groups its recordings, files and notes, and teaches the engines its names and words.'))
-            ->emptyStateActions($overview ? [] : [CreateAction::make()->label(__('Add a project'))]);
+            ->emptyStateHeading(fn (ListRecords $livewire): string => $livewire instanceof ListClients && $livewire->show === 'archived' ? __('No archived projects') : __('No projects yet'))
+            ->emptyStateDescription(fn (ListRecords $livewire): ?string => match (true) {
+                $livewire instanceof ListClients && $livewire->show === 'archived' => null,
+                $overview => __('A project groups its recordings, files and notes, and teaches the engines its names and words. Start one with New project in the panel.'),
+                default => __('A project groups its recordings, files and notes, and teaches the engines its names and words.'),
+            })
+            ->emptyStateActions($overview ? [] : [CreateAction::make()->label(__('Add a project'))
+                ->hidden(fn (ListRecords $livewire): bool => $livewire instanceof ListClients && $livewire->show === 'archived')]);
     }
 
     public static function getRelations(): array

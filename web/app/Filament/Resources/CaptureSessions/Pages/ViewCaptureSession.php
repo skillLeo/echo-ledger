@@ -19,6 +19,7 @@ use App\Filament\Support\ConsoleV2;
 use App\Filament\Support\Notice as Notification;
 use App\Filament\Support\NoticeTargets;
 use App\Filament\Support\PlanLock;
+use App\Filament\Support\ProjectArchive;
 use App\Filament\Support\RecordingProgress;
 use App\Filament\Support\RecordingRow;
 use App\Filament\Support\SendsToWhatsApp;
@@ -32,7 +33,6 @@ use App\Http\Controllers\AdminMediaController;
 use App\Jobs\MakeCallNotesJob;
 use App\Models\CallNote;
 use App\Models\CaptureSession;
-use App\Models\Client;
 use App\Models\SessionOpen;
 use App\Models\Transcript;
 use App\Models\User;
@@ -516,7 +516,9 @@ class ViewCaptureSession extends ViewRecord
             ->fillForm(fn (): array => ['client_id' => $this->session()->client_id])
             ->schema([
                 Select::make('client_id')->label(__('Project'))->placeholder(__('No project'))
-                    ->options(fn (): array => Client::query()->where('workspace_id', $this->session()->workspace_id)->where('user_id', $this->session()->user_id)->orderByDesc('pinned')->orderBy('name')->pluck('name', 'id')->all()),
+                    // No archived project (UX-09) but the one it is in now, last and marked Archived.
+                    ->options(fn (): array => ProjectArchive::fileUnderOptions((int) $this->session()->workspace_id, $this->session()->user_id,
+                        $this->session()->client_id !== null ? (string) $this->session()->client_id : null)),
             ])
             ->modalSubmitActionLabel(__('Save'))
             ->action(function (array $data): void {

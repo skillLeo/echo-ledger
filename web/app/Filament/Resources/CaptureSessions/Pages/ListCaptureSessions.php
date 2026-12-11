@@ -20,6 +20,7 @@ use App\Filament\Support\LibraryView;
 use App\Filament\Support\NavFrame;
 use App\Filament\Support\Notice as Notification;
 use App\Filament\Support\NoticeTargets;
+use App\Filament\Support\ProjectArchive;
 use App\Filament\Support\SendsToWhatsApp;
 use App\Filament\Support\SharingActions;
 use App\Filament\Support\Shell;
@@ -1329,7 +1330,8 @@ class ListCaptureSessions extends ListRecords
             'runnable' => $readOnly ? ['recording.open'] : self::MENU_ACTIONS,
             'say' => $say,
             'labels' => $readOnly ? [] : array_map(fn (array $l): array => ['value' => $l['label'], 'label' => $l['label']], app(LibraryOrganiser::class)->labels($workspaceId)),
-            'projects' => $readOnly ? [] : Client::query()->where('workspace_id', $workspaceId)->where('user_id', CurrentWorkspace::userId())->orderBy('name')->get(['id', 'name'])
+            // Move to project › never offers an archived project (UX-09): nothing new goes into one.
+            'projects' => $readOnly ? [] : Client::query()->where('workspace_id', $workspaceId)->where('user_id', CurrentWorkspace::userId())->whereNull('archived_at')->orderBy('name')->get(['id', 'name'])
                 ->map(fn (Client $c): array => ['value' => (string) $c->id, 'label' => (string) $c->name])->values()->all(),
             'formats' => array_map(fn (string $format, string $label): array => ['value' => $format, 'label' => __($label)],
                 array_keys(CaptureSessionsTable::V2_EXPORT_FORMATS), array_values(CaptureSessionsTable::V2_EXPORT_FORMATS)),
@@ -1418,8 +1420,8 @@ class ListCaptureSessions extends ListRecords
         return [
             'store' => route('admin.uploads.store'),
             'csrf' => csrf_token(),
-            'clients' => Client::query()->where('workspace_id', CurrentWorkspace::id())->where('user_id', CurrentWorkspace::userId())->orderByDesc('pinned')->orderBy('name')
-                ->get(['id', 'name'])->map(fn (Client $c): array => ['value' => $c->id, 'label' => $c->name])->values()->all(),
+            'clients' => collect(ProjectArchive::fileUnderOptions((int) CurrentWorkspace::id(), CurrentWorkspace::userId()))
+                ->map(fn (string $name, int|string $id): array => ['value' => (string) $id, 'label' => $name])->values()->all(),
             'languages' => LanguageChoice::selectOptions(),
             'language' => Shell::preferences()['language'],
             'extensions' => array_keys(ConsoleUploads::EXTENSIONS),

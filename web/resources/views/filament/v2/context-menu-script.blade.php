@@ -19,10 +19,6 @@
             const el = document.querySelector('[data-v2-menu-data]');
             try { return el ? JSON.parse(el.textContent) : null; } catch (e) { return null; }
         };
-        const glyph = (name) => {
-            const t = name ? document.querySelector('[data-v2-menu-icons] template[data-icon="' + String(name).replace(/["\\]/g, '') + '"]') : null;
-            return t ? t.content.cloneNode(true) : null;
-        };
         const rowOf = (el) => ({
             id: el.dataset.recording, pinned: el.dataset.pinned === '1', important: el.dataset.important === '1', opened: el.dataset.opened !== '0',
             state: el.dataset.state || 'ready', project: el.dataset.project || null, audio: el.dataset.audio !== '0',
@@ -64,8 +60,11 @@
             return null;
         }
 
-        /** One list of items (the menu, or a sub-menu beside its item). */
-        function list(items, label, title) {
+        /**
+         * One list of items (the menu, or a sub-menu beside its item); glyph(name) draws an icon from the menu's own set
+         * (core.glyph: the Library row's, or the objects' of the component it was opened in).
+         */
+        function list(items, label, title, glyph) {
             const ul = document.createElement('div');
             ul.className = 'v2-ctx';
             ul.setAttribute('role', 'menu');
@@ -137,7 +136,7 @@
                 return;
             }
             closeSub();
-            const sub = list(row.elItem.items, row.elItem.label, null);
+            const sub = list(row.elItem.items, row.elItem.label, null, open.glyph);
             sub.parentItem = row;
             sub.classList.add('is-sub');
             // The sub-menu is its item's: linked both ways for a screen reader.
@@ -207,17 +206,18 @@
         function openFor(rows, at, wire, byKeyboard = false, selection = false) {
             const data = dataOf();
             if (! data || ! wire || ! rows.length) return false;
-            return show(core.recordingMenu(data, rows.map(rowOf)), (data.words || {}).menu || 'Recording actions', at, byKeyboard, { wire, selection });
+            return show(core.recordingMenu(data, rows.map(rowOf)), (data.words || {}).menu || 'Recording actions', at, byKeyboard,
+                { wire, selection, glyph: (name) => core.glyph(document, 'recording', name) });
         }
 
-        /** Shows a menu made by the core ({items, title, targets}) at x, y; `extra` says where its picks go. */
+        /** Shows a menu made by the core ({items, title, targets}) at x, y; `extra` says where its picks go and draws its glyphs. */
         function show(made, label, at, byKeyboard, extra) {
             if (! made.items.length) return false;
             const back = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
             close(false);
             const layer = document.createElement('div');
             layer.className = 'v2-ctx-layer';
-            const menu = list(made.items, label, made.title);
+            const menu = list(made.items, label, made.title, extra.glyph);
             layer.append(menu);
             document.body.append(layer);
             open = { layer, menu, sub: null, targets: made.targets, back, ...extra };
@@ -276,7 +276,7 @@
                 if (['place.open', 'label.showRecordings', 'project.open'].includes(item.action) && link) { window.location.href = link.href; return; }
                 wire.objectAction(kind, item.action, String(d.v2ObjectId), item.choice === undefined ? null : item.choice);
             };
-            return show(made, (data.words || {}).menu || 'Actions', at, byKeyboard, { wire, send });
+            return show(made, (data.words || {}).menu || 'Actions', at, byKeyboard, { wire, send, glyph: (name) => core.glyph(host, 'object', name) });
         }
         document.addEventListener('contextmenu', (e) => {
             const el = objectOf(e.target);

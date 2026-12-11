@@ -61,15 +61,25 @@
     }
 
     /**
-     * An action's glyph now. The web draws one where the list has none (Archive), and a state's own where it has one:
-     * Unpin is the slashed pin (Pin is the pin; the star is Important).
+     * An action's glyph now, from the list as the desktop's registry reads it: its state's (state.icon) while that
+     * state is on ("Unpin" while pinned), else its own (icon); none where the list has none.
      */
-    const OWN_ICONS = { 'project.archive': 'ArchiveIcon' };
-    const STATE_ICONS = { PinIcon: 'PinOffIcon' };
-    function icon(id, action, state) {
+    function icon(action, state) {
         const s = action.state || null;
-        const base = action.icon || OWN_ICONS[id] || null;
-        return s && s.key && state && state[s.key] && STATE_ICONS[base] ? STATE_ICONS[base] : base;
+        return (s && s.key && s.icon && state && state[s.key] ? s.icon : action.icon) || null;
+    }
+
+    /**
+     * A glyph drawn from one named set of the page (data-v2-menu-icons="<set>", its <template data-icon>), looked for
+     * in root (the document, or the component the menu was opened in): the Library row's menu ("recording": Pin is
+     * the row's star) and the panel's object menus ("object": Pin is the pin) share a page, so never the first set
+     * found. Null when the set has no such glyph.
+     */
+    function glyph(root, set, name) {
+        if (! root || ! set || ! name) return null;
+        const clean = (v) => String(v).replace(/["\\]/g, '');
+        const t = root.querySelector('[data-v2-menu-icons="' + clean(set) + '"] template[data-icon="' + clean(name) + '"]');
+        return t ? t.content.cloneNode(true) : null;
     }
 
     /** An action's words now: its state's ("Unpin" while pinned), as the file writes them (sentence case). */
@@ -96,7 +106,7 @@
             for (const id of group) {
                 const a = byId.get(id);
                 if (! a || ! fits(a.appliesTo, n) || ! runnable.has(id)) continue;
-                const item = { action: id, label: label(a, ctx.state, ctx.say), icon: icon(id, a, ctx.state), danger: !! a.destructive };
+                const item = { action: id, label: label(a, ctx.state, ctx.say), icon: icon(a, ctx.state), danger: !! a.destructive };
                 if (a.state && a.state.check) item.checked = !! (ctx.state && ctx.state[a.state.check]);
                 if (a.submenu) {
                     const kids = children[id] || [];
@@ -200,5 +210,5 @@
         return { x: Math.max(0, Math.min(x, W - w - 4)), y: Math.max(0, Math.min(y, H - h - 4)) };
     }
 
-    return { RECORDING_ONE, RECORDING_MANY, SHARE, OBJECTS, menu, choices, title, label, recordingMenu, objectMenu, move, place };
+    return { RECORDING_ONE, RECORDING_MANY, SHARE, OBJECTS, menu, choices, title, label, icon, glyph, recordingMenu, objectMenu, move, place };
 });
