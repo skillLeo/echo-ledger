@@ -9,6 +9,7 @@ import { Avatar, Icons, Status } from "../components";
 import { Menu, type MenuItem } from "../components/Menu";
 import { useTip } from "../components/Tip";
 import { initials } from "../settings/initials";
+import { FirstRunTips } from "./FirstRunTips";
 import { useMenuPart } from "../actions/menuState";
 import { PageTitleSlot, usePageTitleSlot } from "../pageTitle";
 import { accountTip, PageHistoryContext, PANEL_MAX, PANEL_MIN, PanelToggleContext, PlacePanel, placeList, placeName, RAIL_PLACES, RailItem, panelDefault, placeMenuItems, railFit, railItemProps, RailMore, SHOW_PANEL_EVENT, spokenParts, type FlyoutClose, type PageHistory, type Place } from "./NavRail";
@@ -22,7 +23,6 @@ import { matchesShortcut, menuItems, registerAction, runAction, shortcutOf, type
 import { latinKey } from "../actions/latinKey";
 import type { ShellStatus } from "./status";
 import { WindowButtons } from "./WindowButtons";
-import { FirstRunTips } from "./FirstRunTips";
 import { BrandMark } from "../../components/BrandMark";
 import { useWinTitlebar } from "../../lib/titlebar";
 import { changePreferences, loadPreferences, PREFERENCES_EVENT, type Preferences } from "../../lib/shell";

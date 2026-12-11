@@ -2407,6 +2407,24 @@ button.el-row__label:hover { color: var(--el-role-text-primary); }
   padding-block: var(--el-space-8) var(--el-space-4);
 }
 
+/* UX-19: a first-run tip (FirstRunTips.tsx) beside what it points at in the rail: dark, as a tooltip, but it stays until
+   its × or what it points at is pressed. */
+.el-first-tip {
+  position: fixed; z-index: var(--el-layer-overlay); translate: 0 -50%; display: flex; align-items: center; gap: var(--el-space-4);
+  max-inline-size: calc(var(--el-space-64) * 6); padding-block: var(--el-space-8); padding-inline: var(--el-space-12) var(--el-space-4);
+  border-radius: var(--el-radius-md); background: var(--el-role-text-primary); color: var(--el-role-bg-canvas); box-shadow: var(--el-shadow-2);
+  font-size: var(--el-desktop-text-body-size); line-height: var(--el-desktop-text-body-line);
+}
+:lang(ur) .el-first-tip { font-size: var(--el-text-urdu-body-size); line-height: var(--el-text-urdu-body-line); }
+.el-first-tip--low { translate: none; }
+.el-first-tip__text { flex: 1; min-inline-size: 0; }
+.el-first-tip__close {
+  display: inline-flex; flex: none; align-items: center; justify-content: center; inline-size: var(--el-space-24); block-size: var(--el-space-24);
+  border: 0; padding: 0; border-radius: var(--el-radius-sm); background: transparent; color: inherit; cursor: pointer;
+}
+.el-first-tip__close:hover { background: color-mix(in srgb, var(--el-role-bg-canvas) 16%, transparent); }
+.el-first-tip__close:focus-visible { outline-color: var(--el-role-bg-canvas); }
+
 /* ---- UX-20: the title row (TitleRow.tsx) ---------------------------------------------------------------------------
    52 px, start to end: ⊟ (while the panel is off the screen), ← →, the page's title 15 px semibold with its count in
    grey, empty space (it drags the window), the search field at the row's end (28 px, 180–260 px wide, 22 % of the
@@ -2689,21 +2707,3 @@ button.el-row__label:hover { color: var(--el-role-text-primary); }
 .el-call-rules .el-row__meta-text { white-space: normal; overflow-wrap: break-word; }
 .el-call-rule-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--el-space-12); padding: var(--el-space-12) var(--el-space-16); }
 .el-call-rule-form > .el-field { flex: 1 1 calc(var(--el-space-64) * 3); min-inline-size: 0; }
-
-/* UX-19: a first-run tip (FirstRunTips.tsx) beside what it points at in the rail: dark, as a tooltip, but it stays until
-   its × or what it points at is pressed. */
-.el-first-tip {
-  position: fixed; z-index: var(--el-layer-overlay); translate: 0 -50%; display: flex; align-items: center; gap: var(--el-space-4);
-  max-inline-size: calc(var(--el-space-64) * 6); padding-block: var(--el-space-8); padding-inline: var(--el-space-12) var(--el-space-4);
-  border-radius: var(--el-radius-md); background: var(--el-role-text-primary); color: var(--el-role-bg-canvas); box-shadow: var(--el-shadow-2);
-  font-size: var(--el-desktop-text-body-size); line-height: var(--el-desktop-text-body-line);
-}
-:lang(ur) .el-first-tip { font-size: var(--el-text-urdu-body-size); line-height: var(--el-text-urdu-body-line); }
-.el-first-tip--low { translate: none; }
-.el-first-tip__text { flex: 1; min-inline-size: 0; }
-.el-first-tip__close {
-  display: inline-flex; flex: none; align-items: center; justify-content: center; inline-size: var(--el-space-24); block-size: var(--el-space-24);
-  border: 0; padding: 0; border-radius: var(--el-radius-sm); background: transparent; color: inherit; cursor: pointer;
-}
-.el-first-tip__close:hover { background: color-mix(in srgb, var(--el-role-bg-canvas) 16%, transparent); }
-.el-first-tip__close:focus-visible { outline-color: var(--el-role-bg-canvas); }
