@@ -81,8 +81,17 @@ import { helpV2Reachable } from "../../v2/help/route";
 import { hasV2Page } from "../../v2/settings/pages/route";
 import { entryOf, groupOf } from "../../v2/settings/groups";
 
-// The redesigned screens (docs/API.md "Interface flags"): loaded only when the server turns their flag on.
-const v2 = () => import("../../v2/app");
+// The redesigned screens (docs/API.md "Interface flags"): loaded only when the server turns their flag on, once for all
+// of them: each screen below waits on the same load (one that failed is tried again by the next screen that needs it).
+let v2Load: Promise<typeof import("../../v2/app")> | null = null;
+export function loadV2(): Promise<typeof import("../../v2/app")> {
+  v2Load ??= import("../../v2/app").catch((e: unknown) => {
+    v2Load = null;
+    throw e;
+  });
+  return v2Load;
+}
+const v2 = loadV2;
 const ShellV2 = lazy(() => v2().then((m) => ({ default: m.Shell })));
 const LibraryV2 = lazy(() => v2().then((m) => ({ default: m.LibraryV2 })));
 const LibraryNavV2 = lazy(() => v2().then((m) => ({ default: m.LibraryNav })));
