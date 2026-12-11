@@ -102,6 +102,49 @@ describe('unarchive', function () {
     });
 });
 
+describe('counts', function () {
+    it('counts every recording below a project, archived subfolders too, and only the subfolders listed under it', function () {
+        $acme = archiveProject($this, 'Acme');
+        $web = archiveProject($this, 'Website', $acme);
+        $launch = archiveProject($this, 'Launch', $web);
+        archiveProject($this, 'Design', $acme);
+        foreach ([$acme, $web, $launch, $launch] as $project) {
+            CaptureSession::factory()->create(['user_id' => $this->device->user_id, 'device_id' => $this->device->id, 'client_id' => $project->id]);
+        }
+        $this->postJson("/api/clients/{$web->id}/archive")->assertOk();
+
+        // The library lists all four for Acme with its subfolders; Acme's count says the same.
+        $this->getJson("/api/library?client_id={$acme->id}&include_subfolders=1")->assertOk()->assertJsonCount(4, 'data');
+        $live = collect($this->getJson('/api/clients')->json('data'))->keyBy('name');
+        expect($live['Acme']['nested_session_count'])->toBe(4)->and($live['Acme']['session_count'])->toBe(1)
+            ->and($live['Acme']['children_count'])->toBe(1);
+
+        // With the archived ones listed too: Website sits under Archived, not under Acme, and counts its own Launch.
+        $all = collect($this->getJson('/api/clients?archived=1')->json('data'))->keyBy('name');
+        expect($all['Acme']['children_count'])->toBe(1)->and($all['Acme']['nested_session_count'])->toBe(4)
+            ->and($all['Website']['children_count'])->toBe(1)->and($all['Website']['nested_session_count'])->toBe(3);
+        $this->patchJson("/api/clients/{$acme->id}", ['pinned' => true])->assertOk()
+            ->assertJsonPath('data.children_count', 1)->assertJsonPath('data.nested_session_count', 4);
+    });
+});
+
+describe('names', function () {
+    it('says when the name in the folder is an archived project\'s', function () {
+        $acme = archiveProject($this, 'Acme');
+        $web = archiveProject($this, 'Website', $acme);
+        archiveProject($this, 'Design', $acme);
+        $this->postJson("/api/clients/{$web->id}/archive")->assertOk();
+
+        $this->postJson('/api/clients', ['name' => 'website', 'parent_id' => $acme->id])->assertStatus(422)
+            ->assertJsonPath('code', 'validation_failed')
+            ->assertJsonPath('errors.name.0', 'An archived project has this name. Unarchive it or pick another name.');
+        // A project that is not archived keeps the usual words.
+        $this->postJson('/api/clients', ['name' => 'Design', 'parent_id' => $acme->id])->assertStatus(422)
+            ->assertJsonPath('errors.name.0', 'A project with this name is already in this folder.');
+        expect(Client::query()->where('parent_id', $acme->id)->count())->toBe(2);
+    });
+});
+
 describe('what goes into an archived project', function () {
     it('refuses a new or moved project inside it, and keeps one already there through a rename', function () {
         $acme = archiveProject($this, 'Acme');
