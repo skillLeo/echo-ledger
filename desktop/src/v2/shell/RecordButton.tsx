@@ -72,7 +72,7 @@ export function RecordButton({ state, time, menu, ctx, onEmpty }: {
       </button>
       <span className="el-rail__label" aria-hidden="true">{state !== "idle" && time ? time : t("Record")}</span>
       {tipShown}
-      {at && <ContextMenu label={t("Record")} items={menu} at={at} onClose={() => setAt(null)} />}
+      {at && <ContextMenu label={t("Record")} items={menu} at={at} onClose={() => setAt(null)} wide />}
     </div>
   );
 }

@@ -446,10 +446,12 @@ export function placeContextMenu({ at, size, view, rtl: rightToLeft }: {
  * The same menu at the pointer (a right-click on a row) or under a focused row (Shift+F10, the context-menu key).
  * It stays inside the window; Esc, a press outside or a pick closes it, and focus goes back to where it was.
  */
-export function ContextMenu({ label, items, at, onClose, title }: {
+export function ContextMenu({ label, items, at, onClose, title, wide = false }: {
   label: string; items: readonly MenuItem[]; at: { x: number; y: number }; onClose: () => void;
   /** A title line on top, when several things are chosen ("3 recordings", UX-22). */
   title?: string;
+  /** Room for a long shortcut beside its words on one line (Record's Capture screen now, Ctrl+Alt+Shift+M). */
+  wide?: boolean;
 }) {
   const list = useRef<HTMLUListElement | null>(null);
   const back = useRef<HTMLElement | null>(document.activeElement as HTMLElement | null);
@@ -473,7 +475,7 @@ export function ContextMenu({ label, items, at, onClose, title }: {
   };
   return (
     <Layer from={back.current}>
-      <MenuList label={label} items={items} className="el-menu el-menu--context" initial={0} listRef={list} title={title}
+      <MenuList label={label} items={items} className={`el-menu el-menu--context${wide ? " el-menu--wide" : ""}`} initial={0} listRef={list} title={title}
         style={{ left: place.x, top: place.y }}
         onBack={close} onLeave={close} onPick={(item) => { close(); item.onPick?.(); }} />
     </Layer>

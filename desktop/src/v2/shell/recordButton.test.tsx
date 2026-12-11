@@ -82,6 +82,8 @@ describe("Record, one button and one menu (REC-01)", () => {
     render(<NavShell {...props({ searchKeys: "Ctrl+K" })} />);
     fireEvent.click(record());
     expect(words()).toEqual(["Record nowCtrl+N", "New voice noteCtrl+Shift+N", "Import audio files…Ctrl+O", "Auto-record calls & meetings"]);
+    // Wide enough for "Capture screen now  Ctrl+Alt+Shift+M" on one line.
+    expect(menu()).toHaveClass("el-menu--wide");
   });
 
   it("while recording: Stop recording first, Pause, Capture screen now, Stop and delete; Record now greyed", () => {

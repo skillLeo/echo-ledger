@@ -327,7 +327,7 @@ const commands: Record<string, (args: Args) => unknown> = {
     // `&rec=paused`): any screen while a Zoom call records, 1:40 in (REC-01, Record in the rail); it starts once the
     // window is drawn, as the design is never switched while a recording runs.
     recording: screen === "record-recording" || recordingStarted ? makeRecording({ sourceApp: "zoom", backend: "core_audio_tap" }) : null,
-    ...(recordingStarted ? { elapsedMs: 100_000, paused: params.get("rec") === "paused" } : {}),
+    ...(recordingStarted ? { elapsedMs: 100_000, paused: params.get("rec") === "paused", screensOn: true } : {}),
     levels: screen === "record-recording" ? [0.42, 0.31] : [0, 0],
     callsReady: !notReady,
     readyProblems: notReady ? 2 : 0,

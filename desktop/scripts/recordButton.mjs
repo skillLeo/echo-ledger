@@ -3,8 +3,8 @@
 // docs/design/screens/desktop/record-button/:
 //   idle-<lang>-<theme>.png        a red dot, "Record" under it
 //   menu-<lang>-<theme>.png        a press opened the menu: Record now highlighted, New voice note, Import, Auto-record
-//   recording-<lang>-light.png     a red square with the time under it, and its menu: Stop recording first
-//   paused-en-light.png            amber, and its menu says Resume recording
+//   recording-<lang>-<theme>.png   a red square with the time under it ("1:40"), and its menu: Stop recording first
+//   paused-en-<theme>.png          amber, and its menu says Resume recording (the play glyph)
 // The run fails when there is an arrow, the menu's first item is not highlighted, or a state's look is missing.
 //   node scripts/recordButton.mjs
 import { createServer } from "vite";
@@ -58,6 +58,7 @@ const check = async (page, name, want) => {
   }));
   if (seen.buttons !== 1) problems.push(`${name}: ${seen.buttons} buttons (one, no arrow)`);
   if (seen.state !== want.state || seen.glyph !== want.glyph) problems.push(`${name}: ${seen.state} with a ${seen.glyph}`);
+  if (want.under && seen.under !== want.under) problems.push(`${name}: "${seen.under}" under it, not "${want.under}"`);
   console.log(`${name}: ${seen.state}, a ${seen.glyph}, "${seen.under}" under it`);
 };
 const openMenu = async (page, name, first) => {
@@ -76,18 +77,18 @@ for (const [lang, theme] of [["en", "light"], ["en", "dark"], ["ur", "light"]]) 
   await shoot(page, `menu-${lang}-${theme}`);
   await page.close();
 }
-for (const lang of ["en", "ur"]) {
-  const page = await open({ lang, rec: "1" });
-  await check(page, `recording-${lang}-light`, { state: "recording", glyph: "square" });
-  await openMenu(page, `recording-${lang}-light`, lang === "ur" ? "ریکارڈنگ بند کریں" : "Stop recording");
-  await shoot(page, `recording-${lang}-light`);
+for (const [lang, theme] of [["en", "light"], ["en", "dark"], ["ur", "light"]]) {
+  const page = await open({ lang, theme, rec: "1" });
+  await check(page, `recording-${lang}-${theme}`, { state: "recording", glyph: "square", under: "1:40" });
+  await openMenu(page, `recording-${lang}-${theme}`, lang === "ur" ? "ریکارڈنگ بند کریں" : "Stop recording");
+  await shoot(page, `recording-${lang}-${theme}`);
   await page.close();
 }
-{
-  const page = await open({ rec: "paused" });
-  await check(page, "paused-en-light", { state: "paused", glyph: "square" });
-  await openMenu(page, "paused-en-light", "Stop recording");
-  await shoot(page, "paused-en-light");
+for (const theme of ["light", "dark"]) {
+  const page = await open({ theme, rec: "paused" });
+  await check(page, `paused-en-${theme}`, { state: "paused", glyph: "square", under: "1:40" });
+  await openMenu(page, `paused-en-${theme}`, "Stop recording");
+  await shoot(page, `paused-en-${theme}`);
   await page.close();
 }
 
