@@ -3385,8 +3385,12 @@ mod pill_tests {
         let discard = body(code(), "pub async fn cancel_recording(");
         assert!(!discard.contains("end_capture(app).await?"), "Discard never returns before its files go");
         let failed = &discard[discard.find("Err(e) =>").expect("its files could not be finished")..];
-        assert!(failed.contains("pending::discard_recording_files("), "Discard: its folder goes, so it never comes back as recovered");
-        assert!(!failed.contains("recover_now") && !failed.contains("keep_unfinished"), "never kept");
+        assert!(failed.contains("discard_unfinished(app, client_ref)"), "through the one helper (Stop and delete's too)");
+        let gone = body(code(), "fn discard_unfinished(");
+        assert!(gone.contains("pending::discard_recording_files("), "Discard: its folder goes, so it never comes back as recovered");
+        for kept in [failed, gone] {
+            assert!(!kept.contains("recover_now") && !kept.contains("keep_unfinished"), "never kept");
+        }
         // One keeping for every recording whose files could not be finished: a session opened while it stopped goes,
         // and it waits as recovered (or is kept at once, as "After a call" says).
         let keep = body(code(), "fn keep_unfinished(");
