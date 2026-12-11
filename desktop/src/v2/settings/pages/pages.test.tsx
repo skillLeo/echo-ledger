@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import type { ReactElement } from "react";
 import type { AppStatus, PermissionsStatus, ScreensStatus, Settings, SettingsPatch } from "../../../lib/ipc";
@@ -1251,6 +1251,10 @@ describe("parity with today's Settings pages, in every state", () => {
 });
 
 describe("the app with ui_v2.settings", () => {
+  // The app loads the new design's screens the first time it needs them. In a test that first load is also where they are
+  // compiled, which takes a slow computer more than a second: it happens here, so the waits below measure only the app.
+  beforeAll(async () => { await import("../../../v2/app"); }, 60_000);
+
   it("Settings › Voice notes & dictation opens the v2 page, and its way back returns to Settings", async () => {
     respond("app_status", makeStatus({ platform: "windows" }));
     respond("library_list", [makeItem("a")]);
