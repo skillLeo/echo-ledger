@@ -1605,11 +1605,9 @@ html[lang='ur'] .el-set-part-head {
     line-height: var(--el-text-urdu-title-s-line, 30px);
 }
 
-.el-set-part-head:focus {
-    outline: none;
-}
-
+/* Focused only when an older address lands on the section, so a screen reader reads where you are; Tab never reaches
+   it, so it draws no ring. */
+.el-set-part-head:focus,
 .el-set-part-head:focus-visible {
-    border-radius: var(--radius-sm);
-    box-shadow: 0 0 0 2px var(--accent-ring);
+    outline: none;
 }
