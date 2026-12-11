@@ -18,9 +18,9 @@
 //! smoke test say so). tao's window delegate and the capture flag (`sharingType`) are tao's and the privacy service's as
 //! for any window.
 
-use std::sync::OnceLock;
+use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc;
+use std::sync::{Mutex, OnceLock, mpsc};
 use std::time::Duration;
 
 use objc2::runtime::{AnyClass, AnyObject, Bool, ClassBuilder, NSObjectProtocol, Sel};
@@ -354,6 +354,41 @@ pub fn keep_above_everything<R: Runtime>(window: &WebviewWindow<R>) {
     });
 }
 
+/// Each floating window as its build left it: on the screen and not see-through (label → true), for the smoke test.
+static SEEN_AT_BUILD: Mutex<BTreeMap<String, bool>> = Mutex::new(BTreeMap::new());
+
+/// A floating window is see-through (alpha 0) from its build until its page has drawn ([`show_drawn`]). Ordered in
+/// before WebKit drew its page, a window showed as a flat grey box (4 to 6 s on a busy Mac in a smoke run). Called on
+/// the main thread right after the build, before the run loop draws a first frame; whether the window is ordered in or
+/// out stays the builder's and the privacy service's.
+pub fn unseen_until_drawn<R: Runtime>(window: &WebviewWindow<R>) {
+    let Ok(pointer) = window.ns_window() else { return };
+    // SAFETY: Tauri hands out the window's own NSWindow, alive while `window` is; this runs on the main thread.
+    let ns_window: &NSWindow = unsafe { &*(pointer as *const NSWindow) };
+    ns_window.setAlphaValue(0.0);
+}
+
+/// Keeps how a floating window stands at the end of its build (on the main thread, before a first frame): seen when it
+/// is on the screen and not see-through. The smoke test fails on one that was.
+pub fn note_built<R: Runtime>(window: &WebviewWindow<R>) {
+    let Ok(pointer) = window.ns_window() else { return };
+    // SAFETY: as in `unseen_until_drawn`.
+    let ns_window: &NSWindow = unsafe { &*(pointer as *const NSWindow) };
+    let seen = ns_window.isVisible() && ns_window.alphaValue() > 0.0;
+    SEEN_AT_BUILD.lock().unwrap_or_else(|p| p.into_inner()).insert(window.label().to_string(), seen);
+}
+
+/// Its page has drawn (`lifecycle::ready`), or it waited long enough: the floating window shows.
+pub fn show_drawn<R: Runtime>(window: &WebviewWindow<R>) {
+    let target = window.clone();
+    let _ = window.run_on_main_thread(move || {
+        let Ok(pointer) = target.ns_window() else { return };
+        // SAFETY: as in `keep_above_everything`.
+        let ns_window: &NSWindow = unsafe { &*(pointer as *const NSWindow) };
+        ns_window.setAlphaValue(1.0);
+    });
+}
+
 /// How a window stands, for the Mac check, the smoke test and "Copy diagnostics": an overlay (a floating panel), or the
 /// main window (a titled window with its buttons, never a panel: `smoke::main_window_problem`).
 pub fn window_facts<R: Runtime>(window: &WebviewWindow<R>, label: &'static str) -> Option<WindowFacts> {
@@ -380,6 +415,9 @@ pub fn window_facts<R: Runtime>(window: &WebviewWindow<R>, label: &'static str) 
             activation_setter: activation_setter_applied(ns_window),
             sharing: ns_window.sharingType().0 as u64,
             server_sharing: crate::privacy::window_server_sharing(ns_window.windowNumber() as i64),
+            clear: !ns_window.isOpaque() && ns_window.backgroundColor().alphaComponent() == 0.0,
+            shown: ns_window.alphaValue() >= 1.0,
+            seen_before_drawn: SEEN_AT_BUILD.lock().unwrap_or_else(|p| p.into_inner()).get(label).copied().unwrap_or(false),
         });
     });
     rx.recv_timeout(Duration::from_secs(2)).ok()
