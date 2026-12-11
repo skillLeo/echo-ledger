@@ -291,7 +291,7 @@ const SCREENS = [
       await page.getByRole("alertdialog", { name: "Revoke this link?" }).waitFor();
     }, viewport],
   ]),
-  // The call choice: Delete says Deleted with Undo for 5 s (one message at a time).
+  // The call choice: Delete says Deleted with Undo for 8 s (one message at a time).
   ["controls-discarded", "controls-discarded", async (page) => {
     await page.waitForSelector("[data-testid=call-done]");
   }],
