@@ -141,7 +141,7 @@ final class SettingsTransfer
         }
         // New live sessions per minute is a whole number from 1 to the ceiling, or dropped.
         $starts = $settings[StreamingStarts::SETTING] ?? null;
-        if (array_key_exists(StreamingStarts::SETTING, $settings) && (! is_int($starts) || $starts < 1 || $starts > StreamingStarts::ACCOUNT_MAX)) {
+        if (array_key_exists(StreamingStarts::SETTING, $settings) && (! is_int($starts) || $starts < StreamingStarts::ACCOUNT_MIN || $starts > StreamingStarts::ACCOUNT_MAX)) {
             unset($settings[StreamingStarts::SETTING]);
         }
         // Fast English captions is a real yes or no: a string ("false") or a number is dropped.

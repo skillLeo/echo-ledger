@@ -557,11 +557,15 @@ where
     }
     #[allow(unreachable_code)]
     {
+        let reporter = app.clone();
         let emit = move |f: &Feed| {
             let _ = app.emit(FEED_EVENT, f);
         };
+        // Soniox refused the session: the server hears its kind, never Soniox's words.
+        let refused = move |kind: &'static str| crate::stt::report_refusal(&reporter, kind, "live_translate");
         tauri::async_runtime::spawn(run_session(
             emit,
+            refused,
             rx,
             stop_flag,
             wake,
@@ -579,6 +583,7 @@ where
 #[allow(clippy::too_many_arguments)]
 async fn run_session<F, Fut>(
     emit: impl Fn(&Feed) + Send + Sync,
+    refused: impl Fn(&'static str) + Send + Sync,
     mut rx: mpsc::Receiver<Vec<i16>>,
     stop: Arc<AtomicBool>,
     wake: Arc<Notify>,
@@ -592,6 +597,7 @@ async fn run_session<F, Fut>(
 {
     let mut gate = SpeechGate::new(mode == Mode::Watch);
     let mut attempt: u32 = 0;
+    let mut told: Vec<&'static str> = Vec::new();
     'outer: while !stop.load(Ordering::SeqCst) {
         // Wait (cheaply) for speech before opening a stream.
         let mut first = Vec::new();
@@ -699,6 +705,13 @@ async fn run_session<F, Fut>(
                     let Some(Ok(Message::Text(text))) = reply else { break };
                     let r = protocol::parse(&text);
                     if let Some(code) = r.error_code {
+                        // Each kind of refusal is reported once a session, however often the reconnects meet it.
+                        if let Some(kind) = protocol::refusal_kind(code)
+                            && !told.contains(&kind)
+                        {
+                            told.push(kind);
+                            refused(kind);
+                        }
                         if let Some(mut f) = feed_while_live(&feed, &stop) {
                             f.notice = Some(if code == 402 { "Soniox has no credit left. Add credit to the Soniox account.".into() } else { "Reconnecting…".into() });
                             emit(&f);
@@ -909,7 +922,7 @@ mod tests {
             })
         });
         let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
-        let session = runtime.spawn(run_session(|_: &Feed| {}, rx, stop.clone(), wake, feed.clone(), Mode::Game, Speed::default(), || async {
+        let session = runtime.spawn(run_session(|_: &Feed| {}, |_: &'static str| {}, rx, stop.clone(), wake, feed.clone(), Mode::Game, Speed::default(), || async {
             Err::<LiveTranslateToken, String>("No server".into())
         }));
         // The token fails: the session backs off (2 s) and reads nothing, so the capture's queue fills.
@@ -1002,7 +1015,7 @@ mod tests {
         let speech: Vec<i16> = gate::to_pcm16(&(0..FRAME_SAMPLES).map(|i| 0.5 * (i as f32 * 200.0 * std::f32::consts::TAU / 16_000.0).sin()).collect::<Vec<_>>(), 16_000);
         // One frame of speech: the session's first; the live loop then has nothing to read.
         tx.try_send(speech).unwrap();
-        let session = runtime.spawn(run_session(|_: &Feed| {}, rx, stop.clone(), wake, feed, Mode::Game, Speed::default(), move || {
+        let session = runtime.spawn(run_session(|_: &Feed| {}, |_: &'static str| {}, rx, stop.clone(), wake, feed, Mode::Game, Speed::default(), move || {
             let token = token.clone();
             async move { Ok(token) }
         }));

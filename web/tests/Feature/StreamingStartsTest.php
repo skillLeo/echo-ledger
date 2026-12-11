@@ -10,6 +10,7 @@ use App\Services\CredentialVault;
 use App\Services\SettingsRepository;
 use App\Services\SettingsTransfer;
 use App\Services\Usage\StreamingStarts;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Testing\TestResponse;
@@ -25,11 +26,15 @@ use Laravel\Sanctum\Sanctum;
 beforeEach(function () {
     app(CredentialVault::class)->put('assemblyai', 'api_key', 'aai_secret');
     app(SettingsRepository::class)->set(StreamingStarts::SETTING, 5);
-    // The provider gives tokens; a test sets how many of the next token requests fail first.
+    // The provider gives tokens; a test sets how many of the next token requests fail first, and what else happens then.
     $this->failingGrants = 0;
+    $this->whileFailing = null;
     Http::fake(function () {
         if (test()->failingGrants > 0) {
             test()->failingGrants--;
+            if (test()->whileFailing !== null) {
+                (test()->whileFailing)();
+            }
 
             return Http::response(['error' => 'busy'], 500);
         }
@@ -91,6 +96,36 @@ it('gives the starts of a failed grant back', function () {
     askAs($device, $body)->assertStatus(502)->assertJsonPath('code', 'provider_error');
     // Had the failed grant counted, this start would pass the person's share (2) and wait.
     askAs($device, $body)->assertOk();
+});
+
+it('holds a start back for a moment, never a server error, while the count is busy', function () {
+    // A lock's wait runs on the clock, so the clock runs here.
+    $this->travelBack();
+    $device = Device::factory()->create();
+    $busy = Cache::lock('streaming-starts:assemblyai:lock', 10);
+    expect($busy->get())->toBeTrue();
+
+    $held = askAs($device, captionsFor($device));
+
+    $held->assertStatus(429)->assertJsonPath('code', 'streaming_busy');
+    expect($held->headers->get('Retry-After'))->toBe((string) StreamingStarts::LOCK_BUSY_RETRY);
+    Http::assertNothingSent();
+    $busy->release();
+    askAs($device, captionsFor($device))->assertOk();
+});
+
+it('answers with the failed grant\'s own error when its starts cannot be given back', function () {
+    $this->travelBack();
+    Log::spy();
+    $device = Device::factory()->create();
+    // The grant fails, and meanwhile the count is held elsewhere, so the give-back cannot take it.
+    $this->failingGrants = 1;
+    $this->whileFailing = fn () => Cache::lock('streaming-starts:assemblyai:lock', 10)->get();
+
+    askAs($device, captionsFor($device))->assertStatus(502)->assertJsonPath('code', 'provider_error');
+
+    Log::shouldHaveReceived('warning')->withArgs(fn (string $message, array $context = []): bool => $message === 'Live sessions not given back after a failed grant'
+        && $context['sessions'] === 2 && ! str_contains(json_encode($context), 'aai_secret'))->once();
 });
 
 it('counts every person against the one provider account', function () {
@@ -194,6 +229,12 @@ it('reads the account limit from the admin setting, within bounds', function () 
     expect(app(StreamingStarts::class)->accountLimit())->toBe(200);
     $settings->set('assemblyai.streaming_starts_per_minute', 0);
     expect(app(StreamingStarts::class)->accountLimit())->toBe(StreamingStarts::ACCOUNT_DEFAULT);
+    // One a minute would never admit a start of captions (a session for each side): two is the least.
+    $settings->set('assemblyai.streaming_starts_per_minute', 1);
+    expect(app(StreamingStarts::class)->accountLimit())->toBe(StreamingStarts::ACCOUNT_DEFAULT);
+    $settings->set('assemblyai.streaming_starts_per_minute', 2);
+    expect(app(StreamingStarts::class)->accountLimit())->toBe(2)
+        ->and(StreamingStarts::share(2))->toBe(2);
     $settings->set('assemblyai.streaming_starts_per_minute', 'lots');
     expect(app(StreamingStarts::class)->accountLimit())->toBe(StreamingStarts::ACCOUNT_DEFAULT);
 });
@@ -210,5 +251,6 @@ it('is set in Admin › Settings › AssemblyAI and imported only as a whole num
 
     $read = fn (mixed $v): array => app(SettingsTransfer::class)->read(json_encode(['format' => SettingsTransfer::FORMAT, 'settings' => [StreamingStarts::SETTING => $v]]));
     expect($read(200))->toBe([StreamingStarts::SETTING => 200])
-        ->and($read(0))->toBe([])->and($read('200'))->toBe([])->and($read(StreamingStarts::ACCOUNT_MAX + 1))->toBe([]);
+        ->and($read(0))->toBe([])->and($read(1))->toBe([])->and($read(2))->toBe([StreamingStarts::SETTING => 2])
+        ->and($read('200'))->toBe([])->and($read(StreamingStarts::ACCOUNT_MAX + 1))->toBe([]);
 });

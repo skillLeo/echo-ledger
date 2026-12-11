@@ -131,6 +131,10 @@ export function errorWords(code: string, retry: boolean, _message = "", lang?: L
     case "documents_too_large": return t("The documents are too large for this session. The earlier ones are still used.");
     case "rate_limited": return t("Too many requests at once. Try again in a moment.");
     case "session_active": return t("Another Live Assist session is running.");
+    // The words of the call can't reach Live Assist (the recording's live stream; PILL-05).
+    case "captions_budget": return t("This month's live captions time is used up, so Live Assist can't hear the call.");
+    case "captions_off": return t("Live captions are off on this server, so Live Assist can't hear the call.");
+    case "captions_unavailable": return t("Live Assist can't hear the call right now. Your recording is safe.");
     case "bad_message": return null;
     case "token_expired": return retry ? null : t("Live Assist stopped: sign in again to start a new session.");
     default: return t("Something went wrong with Live Assist.");

@@ -159,6 +159,19 @@ describe("caption overlay", () => {
     expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
   });
 
+  it("connecting, reconnecting and unavailable are all calm lines, never the error red", async () => {
+    await renderOverlay();
+    for (const [message, retry] of [["Connecting…", false], ["Captions paused · reconnecting", true], ["Captions aren't available right now. Your recording is safe.", true]] as const) {
+      await pushChannelMessage({ kind: "status", live: false, recording: true, provider: null, message, retry });
+      const line = screen.getByTestId("caption-stream");
+      expect(line).toHaveTextContent(message);
+      expect(line).toHaveClass("caption-calm");
+    }
+    const css = readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/../../styles.css`, "utf8");
+    // The caption window is dark glass in both themes: its own muted text, not the page's.
+    expect(css).toMatch(/\.caption-message\.caption-calm \{ color: var\(--glass-muted\);/);
+  });
+
   it("swallows a failing retry_captions call", async () => {
     fail("retry_captions", "window is gone");
     await renderOverlay();

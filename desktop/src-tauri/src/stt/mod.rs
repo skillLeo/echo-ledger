@@ -33,6 +33,8 @@ pub fn now_ms() -> u64 {
 pub const BUDGET_REACHED: &str = "Monthly limit reached — raise it in Settings";
 /// `409 session_not_recording`: the open session is no longer recording or older than 4 hours.
 pub const CAPTIONS_TOO_LONG: &str = "Live captions stopped: this recording is too long for captions. Recording continues.";
+/// The server's caption engine is off (its token's mode `off`).
+pub const CAPTIONS_OFF_IN_ADMIN: &str = "Live captions are turned off in admin Settings.";
 /// Network trouble or a provider outage while starting captions.
 pub const CAPTIONS_UNAVAILABLE: &str = "Live captions are unavailable right now. Recording continues.";
 
@@ -243,12 +245,14 @@ impl LiveCaptions {
             let probe = probing.then(latency::Probe::new_registered);
             let options = options.clone().with_probe(probe.clone());
             let hooks = hooks.clone();
+            let (use_case, use_case_name) = (use_case.to_string(), use_case.to_string());
             running.fetch_add(1, Ordering::SeqCst);
             tauri::async_runtime::spawn(async move {
                 let hub_app = handle.clone();
                 let mut usage = SessionUsage::default();
                 let event_probe = probe.clone();
                 let begun = hooks.as_ref().map(|h| h.generation);
+                let use_case = use_case.clone();
                 let result = stream::run_session_into(
                     grant,
                     pcm_rx,
@@ -257,8 +261,13 @@ impl LiveCaptions {
                         if let (Some(generation), SttEvent::Started) = (begun, &event) {
                             hub_app.state::<crate::AppState>().stream.started(&hub_app, generation);
                         }
-                        // The one stream says what went wrong in its own words; the provider's never reach a window.
-                        if begun.is_some() && matches!(event, SttEvent::Error(_)) {
+                        // The provider's words never reach a window: the one stream says what went wrong in its own
+                        // words, and a run of its own (dictation) in plain ones.
+                        if let SttEvent::Error(error) = &event {
+                            if begun.is_none() {
+                                let line = one_stream::plain_end(&use_case, error).to_string();
+                                hub_app.state::<CaptionHub>().send(targets, CaptionEvent::Status { live: false, recording: false, provider: None, message: Some(line), retry: false });
+                            }
                             return;
                         }
                         on_stt_event(&hub_app, channel, targets, record_turns, (base_offset_ms, stream_start), event, event_probe.as_deref())
@@ -273,7 +282,11 @@ impl LiveCaptions {
                 match (&hooks, result) {
                     (Some(hooks), result) => handle.state::<crate::AppState>().stream.session_ended(&handle, hooks.generation, result),
                     (None, Err(e)) => {
-                        handle.state::<CaptionHub>().send(targets, CaptionEvent::Status { live: false, recording: false, provider: None, message: Some(e), retry: false });
+                        if let (Some(kind), Some(source)) = (one_stream::refusal_kind(&e), refusal_source(&use_case_name)) {
+                            report_refusal(&handle, kind, source);
+                        }
+                        let line = one_stream::plain_end(&use_case_name, &e).to_string();
+                        handle.state::<CaptionHub>().send(targets, CaptionEvent::Status { live: false, recording: false, provider: None, message: Some(line), retry: false });
                     }
                     (None, Ok(())) => {}
                 }
@@ -362,7 +375,7 @@ async fn grants_for(app: &AppHandle, use_case: &str, channels: &[Channel], sessi
     };
     if token.mode != "cloud" || token.grants.is_empty() {
         let message = match token.mode.as_str() {
-            "off" => "Live captions are turned off in admin Settings.",
+            "off" => CAPTIONS_OFF_IN_ADMIN,
             "on_device" => "The selected engine runs on-device; live captions need a cloud engine.",
             _ => "No live caption credentials were returned.",
         };
@@ -383,6 +396,26 @@ async fn grants_for(app: &AppHandle, use_case: &str, channels: &[Channel], sessi
         return Err(AppError::msg("This live-caption engine is not supported on desktop yet. Choose AssemblyAI or ElevenLabs for live captions."));
     }
     Ok(Granted { provider: token.provider, grants })
+}
+
+/// The feature a run's use case reports a refusal for (`POST /api/v1/stt/refusals`); none for one that reports none.
+pub fn refusal_source(use_case: &str) -> Option<&'static str> {
+    match use_case {
+        "dictation" => Some("dictation"),
+        "live_captions" => Some("captions"),
+        _ => None,
+    }
+}
+
+/// Tells the server, in the background, that the provider refused a session: its kind and the feature, never the
+/// provider's words. A server without the route yet is fine.
+pub fn report_refusal(app: &AppHandle, kind: &'static str, source: &'static str) {
+    let Ok(api) = app.state::<crate::AppState>().api() else { return };
+    tauri::async_runtime::spawn(async move {
+        if let Err(e) = api.stt_refusal(kind, source).await {
+            eprintln!("[echoledger] provider refusal not reported ({})", e.code().unwrap_or("error"));
+        }
+    });
 }
 
 /// `stream`: the stream's offset into the recording (ms) and the instant the stream started; `probe`: the latency probe
@@ -413,8 +446,8 @@ pub fn caption_event(channel: Channel, stream: (u64, Instant), event: &SttEvent)
             let (start, end) = captions::turn_times(stream.0, *start_ms, *end_ms, arrived_ms);
             Some(CaptionEvent::Final { speaker, channel: index, text: text.clone(), start_ms: start, end_ms: end })
         }
-        SttEvent::Error(message) => Some(CaptionEvent::Status { live: false, recording: false, provider: None, message: Some(message.clone()), retry: false }),
-        SttEvent::Started | SttEvent::Terminated => None,
+        // The provider's words are never shown: the run that hears an error says it in its own (`one_stream`).
+        SttEvent::Error(_) | SttEvent::Started | SttEvent::Terminated => None,
     }
 }
 

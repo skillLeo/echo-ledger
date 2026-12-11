@@ -417,7 +417,7 @@ class Settings extends Page
                             ->visible(fn (Get $get): bool => $get('assemblyai_streaming_mode') === 'min_latency')
                             ->helperText('How soon AssemblyAI checks whether a line has ended, so its words show sooner. 80 by default; 50 to 600. Applies to captions started after saving.'),
                         TextInput::make('assemblyai_streaming_starts_per_minute')->label('New live sessions per minute')
-                            ->integer()->required()->minValue(1)->maxValue(StreamingStarts::ACCOUNT_MAX)
+                            ->integer()->required()->minValue(StreamingStarts::ACCOUNT_MIN)->maxValue(StreamingStarts::ACCOUNT_MAX)
                             ->helperText('How many live sessions your AssemblyAI account may start in a minute (Free: 5, Paid: 200 or what your account shows). Live captions open one session for each side of a call. Starts past it wait their turn here instead of failing.'),
                         TagsInput::make('assemblyai_async_models')->label('Final transcript models (priority order)')->columnSpanFull(),
                     ]),

@@ -3,9 +3,15 @@
 
 use std::time::{Duration, Instant};
 
+use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, Mutex, mpsc};
+use std::thread;
+
 use desktop_lib::stt::one_stream::{
-    BACKOFF, CONNECTING, Ended, Feature, LINGER, RECONNECTING, STARTS_PER_WINDOW, START_WINDOW, Shown, Step, StreamPlan, UNAVAILABLE, classify, message,
+    BACKOFF, CONNECTING, DICTATION_BUSY, DICTATION_DROPPED, DICTATION_UNAVAILABLE, Ended, Feature, LINGER, OPEN_TIMEOUT, RECONNECTING, STARTS_PER_WINDOW, START_WINDOW,
+    Shown, Step, StreamPlan, UNAVAILABLE, classify, message, plain_end, refusal_kind,
 };
+use desktop_lib::stt::shared::{Carrier, SharedStream};
 
 fn secs(s: u64) -> Duration {
     Duration::from_secs(s)
@@ -356,4 +362,260 @@ fn the_servers_throttle_reads_as_reconnecting_with_a_back_off_of_at_least_its_re
     plan.throttled(t0 + secs(21), secs(1));
     assert!(run_until(&mut plan, t0 + secs(21), t0 + secs(21) + BACKOFF[1] - secs(1)).is_empty());
     assert_eq!(plan.tick(t0 + secs(21) + BACKOFF[1]), vec![Step::Open]);
+}
+
+#[test]
+fn an_open_with_no_begin_after_twenty_seconds_counts_as_dropped_and_is_tried_again() {
+    let t0 = Instant::now();
+    let mut plan = StreamPlan::default();
+    assert_eq!(plan.want(Feature::Captions, t0), vec![Step::Open]);
+    assert_eq!(plan.due(), Some(t0 + OPEN_TIMEOUT), "the ticker keeps going while it opens");
+    assert!(run_until(&mut plan, t0, t0 + OPEN_TIMEOUT - secs(1)).is_empty());
+    assert_eq!(plan.shown(Feature::Captions), Shown::Connecting);
+    assert_eq!(plan.tick(t0 + OPEN_TIMEOUT), vec![Step::Terminate], "never \"Connecting…\" for ever");
+    assert_eq!(plan.shown(Feature::Captions), Shown::Reconnecting);
+    assert_eq!(plan.tick(t0 + OPEN_TIMEOUT + BACKOFF[0]), vec![Step::Open]);
+    // A Begin in time keeps the session.
+    plan.started(t0 + OPEN_TIMEOUT + BACKOFF[0] + secs(19));
+    assert!(run_until(&mut plan, t0 + OPEN_TIMEOUT + BACKOFF[0], t0 + secs(120)).is_empty());
+    assert_eq!(plan.shown(Feature::Captions), Shown::Live);
+}
+
+#[test]
+fn refusals_are_counted_by_kind_and_dictation_says_plain_words() {
+    let closed = |reason: &str| format!("provider closed the session (1008): {reason}");
+    assert_eq!(refusal_kind(&closed("Unauthorized Connection: Too many concurrent sessions")), Some("too_many"));
+    assert_eq!(refusal_kind(&closed("Unauthorized Connection: Insufficient account balance")), Some("no_credit"));
+    assert_eq!(refusal_kind(&closed("Unauthorized: Insufficient funds")), Some("no_credit"));
+    assert_eq!(refusal_kind(&closed("Unauthorized Connection: Invalid API key")), Some("bad_key"));
+    assert_eq!(refusal_kind("connect: HTTP error: 401 Unauthorized"), Some("bad_key"));
+    assert_eq!(refusal_kind(&closed("Unauthorized Connection: account temporarily disabled")), Some("other"));
+    assert_eq!(refusal_kind("websocket: IO error: connection reset by peer"), None, "a dropped connection is no refusal");
+    assert_eq!(refusal_kind(&closed("Unauthorized Connection: Signature has expired")), None);
+
+    assert_eq!(plain_end("dictation", &closed("Unauthorized Connection: Too many concurrent sessions")), DICTATION_BUSY);
+    assert_eq!(plain_end("dictation", &closed("Unauthorized Connection: Invalid API key")), DICTATION_UNAVAILABLE);
+    assert_eq!(plain_end("dictation", "websocket: IO error: connection reset by peer"), DICTATION_DROPPED);
+    assert_eq!(plain_end("dictation", "Session expired"), DICTATION_DROPPED);
+    for words in [DICTATION_BUSY, DICTATION_UNAVAILABLE, DICTATION_DROPPED] {
+        for provider in ["AssemblyAI", "Unauthorized", "session", "1008", "concurrent", "provider"] {
+            assert!(!words.contains(provider), "{words}");
+        }
+    }
+}
+
+/// The app's side of the stream, recorded: which runs opened and ended, what the window said, what was reported. A
+/// `pause` holds the next Terminate (or Open) for a moment after saying it has begun, as a slow socket or thread would.
+#[derive(Default)]
+struct Recorder {
+    recording: Mutex<Option<String>>,
+    log: Mutex<Vec<String>>,
+    shown: Mutex<Vec<Shown>>,
+    refusals: Mutex<Vec<(&'static str, &'static str)>>,
+    assist: Mutex<Vec<&'static str>>,
+    pause_terminate: Mutex<Option<mpsc::Sender<()>>>,
+}
+
+impl Recorder {
+    fn recording(name: &str) -> Self {
+        Self { recording: Mutex::new(Some(name.into())), ..Self::default() }
+    }
+
+    fn log(&self) -> Vec<String> {
+        self.log.lock().unwrap().clone()
+    }
+
+    fn last_open(&self) -> u64 {
+        self.log().iter().rev().find_map(|l| l.strip_prefix("open ")?.parse().ok()).expect("a run opened")
+    }
+
+    fn opens(&self) -> usize {
+        self.log().iter().filter(|l| l.starts_with("open ")).count()
+    }
+
+    /// The next Terminate tells `begun` it has begun, then takes a while.
+    fn pause_next_terminate(&self) -> mpsc::Receiver<()> {
+        let (tx, rx) = mpsc::channel();
+        *self.pause_terminate.lock().unwrap() = Some(tx);
+        rx
+    }
+}
+
+impl Carrier for Recorder {
+    fn recording(&self) -> Option<String> {
+        self.recording.lock().unwrap().clone()
+    }
+
+    fn terminate(&self, end: &dyn Fn() -> u64) {
+        if let Some(begun) = self.pause_terminate.lock().unwrap().take() {
+            begun.send(()).unwrap();
+            thread::sleep(Duration::from_millis(150));
+        }
+        let ended = end();
+        self.log.lock().unwrap().push(format!("terminate {ended}"));
+    }
+
+    fn open(&self, generation: u64, _gate: Arc<AtomicBool>) {
+        self.log.lock().unwrap().push(format!("open {generation}"));
+    }
+
+    fn announce(&self, shown: Shown, _line: Option<String>) {
+        self.shown.lock().unwrap().push(shown);
+    }
+
+    fn refused(&self, kind: &'static str, source: &'static str) {
+        self.refusals.lock().unwrap().push((kind, source));
+    }
+
+    fn assist_trouble(&self, code: &'static str) {
+        self.assist.lock().unwrap().push(code);
+    }
+
+    fn start_ticking(&self) {}
+}
+
+#[test]
+fn captions_on_while_the_linger_ends_never_leave_connecting_for_ever() {
+    let app = Arc::new(Recorder::recording("rec-1"));
+    let stream = Arc::new(SharedStream::default());
+    stream.want(&*app, Feature::Captions);
+    stream.started(&*app, app.last_open());
+    stream.release(&*app, Feature::Captions);
+    // The linger ends on the ticker's thread; its Terminate is slow, and captions are turned on meanwhile.
+    let begun = app.pause_next_terminate();
+    let ticker = {
+        let (app, stream) = (app.clone(), stream.clone());
+        thread::spawn(move || stream.tick(&*app, Instant::now() + LINGER + secs(1), false))
+    };
+    begun.recv().unwrap();
+    stream.want(&*app, Feature::Captions);
+    ticker.join().unwrap();
+    let log = app.log();
+    assert_eq!(log.iter().filter(|l| l.starts_with("terminate")).count(), 1, "{log:?}");
+    assert!(log.last().unwrap().starts_with("open "), "the Terminate decided first is carried out first: {log:?}");
+    let run = app.last_open();
+    assert!(stream.is_current(run), "the new run is the stream's: {log:?}");
+    stream.started(&*app, run);
+    assert_eq!(stream.shown(Feature::Captions), Shown::Live, "its Begin is heard, not ignored as an older run's");
+}
+
+#[test]
+fn a_start_racing_the_recordings_end_opens_nothing_after_it() {
+    let app = Arc::new(Recorder::recording("rec-1"));
+    let stream = Arc::new(SharedStream::default());
+    stream.want(&*app, Feature::Captions);
+    stream.started(&*app, app.last_open());
+    // The recording ends (its Terminate is slow) while captions are turned on again from another thread.
+    let begun = app.pause_next_terminate();
+    let ending = {
+        let (app, stream) = (app.clone(), stream.clone());
+        thread::spawn(move || stream.end(&*app))
+    };
+    begun.recv().unwrap();
+    stream.want(&*app, Feature::Captions);
+    stream.want(&*app, Feature::Assist);
+    assert!(ending.join().unwrap(), "a session was open");
+    assert_eq!(app.opens(), 1, "no session opens after the end: {:?}", app.log());
+    assert_eq!(stream.shown(Feature::Captions), Shown::Off);
+    assert!(!stream.is_current(1), "the run that was open has ended");
+    // The next recording opens as usual.
+    *app.recording.lock().unwrap() = Some("rec-2".into());
+    stream.want(&*app, Feature::Captions);
+    assert_eq!(app.opens(), 2);
+    assert!(stream.is_current(app.last_open()));
+}
+
+#[test]
+fn a_late_end_or_failure_of_an_older_run_changes_nothing() {
+    let app = Recorder::recording("rec-1");
+    let stream = SharedStream::default();
+    stream.want(&app, Feature::Captions);
+    let first = app.last_open();
+    stream.session_ended(&app, first, Err("websocket: IO error: connection reset by peer".into()));
+    stream.tick(&app, Instant::now() + BACKOFF[0] + secs(1), false);
+    let second = app.last_open();
+    assert_ne!(first, second);
+    stream.started(&app, second);
+    stream.session_ended(&app, first, Err("provider closed the session (1008): Unauthorized Connection: Invalid API key".into()));
+    stream.open_failed(&app, first, desktop_lib::error::AppError::Network("offline".into()));
+    assert_eq!(stream.shown(Feature::Captions), Shown::Live);
+    assert!(app.refusals.lock().unwrap().is_empty(), "an older run's refusal is not this one's");
+}
+
+#[test]
+fn a_provider_refusal_is_reported_once_by_kind_and_feature() {
+    let app = Recorder::recording("rec-1");
+    let stream = SharedStream::default();
+    stream.want(&app, Feature::Captions);
+    let run = app.last_open();
+    let refusal = "provider closed the session (1008): Unauthorized Connection: Insufficient account balance";
+    // Both channels' sockets are refused; the run ends once.
+    stream.session_ended(&app, run, Err(refusal.into()));
+    stream.session_ended(&app, run, Err(refusal.into()));
+    assert_eq!(*app.refusals.lock().unwrap(), vec![("no_credit", "captions")]);
+    assert_eq!(stream.shown(Feature::Captions), Shown::Unavailable);
+
+    // Live Assist alone: reported for the assist.
+    let app = Recorder::recording("rec-2");
+    let stream = SharedStream::default();
+    stream.want(&app, Feature::Assist);
+    stream.session_ended(&app, app.last_open(), Err("provider closed the session (1008): Unauthorized Connection: Too many concurrent sessions".into()));
+    assert_eq!(*app.refusals.lock().unwrap(), vec![("too_many", "assist")]);
+    // A dropped connection is no refusal.
+    stream.tick(&app, Instant::now() + BACKOFF[0] + secs(1), false);
+    stream.session_ended(&app, app.last_open(), Err("websocket: IO error: connection reset by peer".into()));
+    assert_eq!(app.refusals.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn a_run_that_finds_its_recording_gone_ends_the_stream() {
+    let app = Recorder::recording("rec-1");
+    let stream = SharedStream::default();
+    stream.want(&app, Feature::Captions);
+    stream.open_failed(&app, app.last_open(), desktop_lib::error::AppError::msg(desktop_lib::stt::shared::STALE_RUN));
+    assert_eq!(stream.shown(Feature::Captions), Shown::Off);
+    assert!(!stream.tick(&app, Instant::now() + secs(120), false), "nothing left to tick for");
+    assert_eq!(app.opens(), 1);
+}
+
+#[test]
+fn nothing_opens_without_a_recording() {
+    let app = Recorder::default();
+    let stream = SharedStream::default();
+    stream.want(&app, Feature::Captions);
+    assert_eq!(app.opens(), 0);
+    assert_eq!(stream.shown(Feature::Captions), Shown::Off);
+}
+
+#[test]
+fn live_assist_hears_when_the_server_refuses_the_streams_token() {
+    use desktop_lib::error::AppError;
+    let server = |status: u16, code: &str| AppError::Server { status, message: "server words".into(), code: Some(code.into()), retry_after_secs: None };
+    for (refusal, code) in [
+        (server(403, "budget_exceeded"), "captions_budget"),
+        (AppError::msg(desktop_lib::stt::CAPTIONS_OFF_IN_ADMIN), "captions_off"),
+        (server(503, "provider_not_configured"), "captions_off"),
+        (AppError::NotPaired, "captions_unavailable"),
+    ] {
+        let app = Recorder::recording("rec-1");
+        let stream = SharedStream::default();
+        stream.want(&app, Feature::Assist);
+        stream.open_failed(&app, app.last_open(), refusal);
+        assert_eq!(*app.assist.lock().unwrap(), vec![code], "the card is told, never left with no words");
+        // Told once, however often the windows are told where the stream stands.
+        stream.release(&app, Feature::Captions);
+        assert_eq!(app.assist.lock().unwrap().len(), 1);
+    }
+    // A provider's refusal, and tries that run out, say it too.
+    let app = Recorder::recording("rec-1");
+    let stream = SharedStream::default();
+    stream.want(&app, Feature::Assist);
+    stream.session_ended(&app, app.last_open(), Err("provider closed the session (1008): Unauthorized Connection: Invalid API key".into()));
+    assert_eq!(*app.assist.lock().unwrap(), vec!["captions_unavailable"]);
+    // Captions alone: the card has nothing to hear.
+    let app = Recorder::recording("rec-1");
+    let stream = SharedStream::default();
+    stream.want(&app, Feature::Captions);
+    stream.open_failed(&app, app.last_open(), server(403, "budget_exceeded"));
+    assert!(app.assist.lock().unwrap().is_empty());
 }

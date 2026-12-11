@@ -28,6 +28,9 @@ pub struct ApiClient {
 /// How long a person's picture may take to come (the live client has no total timeout of its own).
 const AVATAR_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 
+/// Where a provider's refusals are counted (`POST /api/v1/stt/refusals`, same auth and ability as `stt/token`).
+pub const STT_REFUSALS: &str = "v1/stt/refusals";
+
 /// A transcript the month's minutes can't cover (`budget_exceeded` with `minutes_needed` and `minutes_left`), in the
 /// person's words (pure).
 pub fn budget_sentence(needed: u64, left: u64) -> String {
@@ -833,6 +836,18 @@ impl ApiClient {
         }
         let resp = self.authed(self.http.post(self.url("stt/token")))?.json(&body).send().await?;
         Self::parse(resp).await
+    }
+
+    /// `POST /api/v1/stt/refusals`: the kind of a provider's refusal (`no_credit`, `bad_key`, `too_many`, `other`) and the
+    /// feature it hit (`captions`, `live_translate`, `assist`, `dictation`), for the admin's view; `204`. Never the
+    /// provider's words. A server without the route yet (`404`) is fine.
+    pub async fn stt_refusal(&self, kind: &str, source: &str) -> AppResult<()> {
+        let body = json!({ "kind": kind, "source": source });
+        let resp = self.authed(self.http.post(self.url(STT_REFUSALS)))?.json(&body).send().await?;
+        match Self::ok_empty(resp).await {
+            Err(e) if e.status() == Some(404) => Ok(()),
+            other => other,
+        }
     }
 
     /// `POST /api/live-translate/token` (since v1.3): a 10-minute Soniox key for Live Translate.

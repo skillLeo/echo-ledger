@@ -261,12 +261,6 @@ export default function OverlayApp() {
           style={{ maxHeight: `calc(${lines} * var(--caption-line-height))` }}
         >
           {missing && <div className="caption-line small caption-message" data-testid="caption-missing">{missing}</div>}
-          {state.message && (
-            <div className={`caption-line small caption-message${state.retry ? " caption-trouble" : ""}`}>
-              {state.message}
-              {state.retry && <button type="button" className="caption-retry" onClick={() => api.retryCaptions().catch(() => undefined)}>Retry</button>}
-            </div>
-          )}
           {state.lines.length === 0 && partials.length === 0 && !state.message && <div className="caption-line partial">Listening…</div>}
           {state.lines.map((line) => (
             <div className={`caption-line ch-${line.channel === 2 ? 2 : 1}`} key={line.id}><span className={`who spk-${line.channel === 2 ? 2 : 1}`}>{line.speaker}</span>{line.text}</div>
@@ -274,6 +268,13 @@ export default function OverlayApp() {
           {partials.map(([channel, text]) => (
             <div className={`caption-line partial ch-${channel === "2" ? 2 : 1}`} key={`p${channel}`}><span className={`who spk-${channel === "2" ? 2 : 1}`}>{channel === "2" ? "Client" : "Me"}</span>{text}</div>
           ))}
+          {/* Where the live stream stands, below the newest words: the window follows them, so it is always in view. */}
+          {state.message && (
+            <div className="caption-line small caption-message caption-calm" data-testid="caption-stream">
+              {state.message}
+              {state.retry && <button type="button" className="caption-retry" onClick={() => api.retryCaptions().catch(() => undefined)}>Retry</button>}
+            </div>
+          )}
         </div>
         {shown && !following && (
           <button className="overlay-jump" data-hit onClick={jumpToLive}>Jump to live</button>

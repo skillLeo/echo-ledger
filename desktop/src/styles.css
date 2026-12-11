@@ -749,9 +749,10 @@ html[data-window="dictation"] .overlay-root { justify-content: flex-start; }
 .overlay-root.compact .caption-line.ch-2 { color: var(--caption-client, var(--client)); }
 .overlay-idle .overlay-card { opacity: 0; pointer-events: none; }
 .caption-message { color: var(--danger); }
-/* Captions reconnecting or unavailable: a calm line, not an error, with Retry beside it. */
-.caption-message.caption-trouble { color: var(--text-muted); display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
-.caption-retry { border: 0; background: transparent; color: var(--accent-strong); font: inherit; font-weight: 600; padding: 0; cursor: pointer; }
+/* Where the live stream stands (connecting, reconnecting, unavailable): a calm line, never the danger red, with Retry
+   beside it when it helps. */
+.caption-message.caption-calm { color: var(--glass-muted); display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+.caption-retry { border: 0; background: transparent; color: var(--accent-text); font: inherit; font-weight: 600; padding: 0; cursor: pointer; }
 .caption-retry:hover { text-decoration: underline; }
 .dictation-card { display: block; min-height: 64px; }
 /* A permission kept dictation from starting: the settings button (the pill's text button on the same glass) and the

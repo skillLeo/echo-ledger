@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Usage;
 
 use App\Services\SettingsRepository;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 
@@ -26,17 +27,26 @@ final class StreamingStarts
 
     public const ACCOUNT_MAX = 10000;
 
+    /** The least the setting takes: one start of captions opens a session for each side of the call. */
+    public const ACCOUNT_MIN = 2;
+
+    /** How long a start waits for the count's lock before it is held back for a moment instead. */
+    public const LOCK_WAIT_SECONDS = 3;
+
+    /** The Retry-After of a start held back because the count was busy (not because a limit was reached). */
+    public const LOCK_BUSY_RETRY = 2;
+
     public const SETTING = 'assemblyai.streaming_starts_per_minute';
 
     public function __construct(private readonly SettingsRepository $settings) {}
 
-    /** The account's new sessions per minute (the admin's setting when it is a whole number from 1 up). */
+    /** The account's new sessions per minute (the admin's setting when it is a whole number from 2 up). */
     public function accountLimit(): int
     {
         return self::limitFrom($this->settings->get(self::SETTING, self::ACCOUNT_DEFAULT));
     }
 
-    /** A stored setting as a limit: a whole number from 1 to the ceiling, anything else the default. */
+    /** A stored setting as a limit: a whole number from ACCOUNT_MIN to the ceiling, anything else the default. */
     public static function limitFrom(mixed $value): int
     {
         if (! is_int($value) && ! (is_string($value) && ctype_digit($value))) {
@@ -44,7 +54,7 @@ final class StreamingStarts
         }
         $limit = (int) $value;
 
-        return $limit >= 1 && $limit <= self::ACCOUNT_MAX ? $limit : self::ACCOUNT_DEFAULT;
+        return $limit >= self::ACCOUNT_MIN && $limit <= self::ACCOUNT_MAX ? $limit : self::ACCOUNT_DEFAULT;
     }
 
     /**
@@ -59,7 +69,8 @@ final class StreamingStarts
     /**
      * Admits [$sessions] new sessions of device [$deviceId] (person [$userId]) on [$provider]'s account now: the start,
      * counted (given back with giveBack() if its grant fails), else the seconds until the next minute, when they may
-     * start. The device's and the person's share are checked before the account's count.
+     * start. The device's and the person's share are checked before the account's count. While the count is busy
+     * past LOCK_WAIT_SECONDS the start is held back for LOCK_BUSY_RETRY seconds (never a server error).
      */
     public function admit(int $userId, string $deviceId, string $provider, int $sessions): AdmittedStart|int
     {
@@ -68,7 +79,21 @@ final class StreamingStarts
         $limit = $this->accountLimit();
         $share = self::share($limit);
 
-        return Cache::lock("streaming-starts:{$provider}:lock", 10)->block(3, function () use ($start, $limit, $share, $sessions, $provider, $now): AdmittedStart|int {
+        try {
+            return $this->counted($start, $limit, $share, $now);
+        } catch (LockTimeoutException) {
+            Log::notice('Live sessions held back: the start count was busy', ['provider' => $provider, 'sessions' => $sessions]);
+
+            return self::LOCK_BUSY_RETRY;
+        }
+    }
+
+    private function counted(AdmittedStart $start, int $limit, int $share, int $now): AdmittedStart|int
+    {
+        $provider = $start->provider;
+        $sessions = $start->sessions;
+
+        return Cache::lock("streaming-starts:{$provider}:lock", 10)->block(self::LOCK_WAIT_SECONDS, function () use ($start, $limit, $share, $sessions, $provider, $now): AdmittedStart|int {
             [$deviceStarts, $userStarts, $accountStarts] = array_map(fn (string $key): int => (int) Cache::get($key, 0), $start->keys());
             $counts = ['provider' => $provider, 'sessions' => $sessions, 'device_starts' => $deviceStarts, 'user_starts' => $userStarts,
                 'account_starts' => $accountStarts, 'share' => $share, 'limit' => $limit];
@@ -92,7 +117,7 @@ final class StreamingStarts
     /** The grant of an admitted start failed: its sessions never opened, so they no longer count. */
     public function giveBack(AdmittedStart $start): void
     {
-        Cache::lock("streaming-starts:{$start->provider}:lock", 10)->block(3, function () use ($start): void {
+        Cache::lock("streaming-starts:{$start->provider}:lock", 10)->block(self::LOCK_WAIT_SECONDS, function () use ($start): void {
             foreach ($start->keys() as $key) {
                 Cache::put($key, max(0, (int) Cache::get($key, 0) - $start->sessions), 120);
             }

@@ -137,7 +137,12 @@ final class SttTokenController extends Controller
             }
         } catch (Throwable $e) {
             if ($admitted instanceof AdmittedStart) {
-                $starts->giveBack($admitted);
+                try {
+                    $starts->giveBack($admitted);
+                } catch (Throwable $giveBack) {
+                    // The start stays counted until its minute ends; the app hears the grant's own failure.
+                    Log::warning('Live sessions not given back after a failed grant', ['provider' => $admitted->provider, 'sessions' => $admitted->sessions, 'error' => $giveBack::class]);
+                }
             }
 
             throw $e;

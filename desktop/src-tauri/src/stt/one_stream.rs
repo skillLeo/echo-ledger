@@ -83,13 +83,17 @@ pub const UNAVAILABLE_AFTER: u32 = 3;
 pub const STARTS_PER_WINDOW: usize = 2;
 pub const START_WINDOW: Duration = Duration::from_secs(60);
 
+/// A session the provider has not started (its Begin) this long after it was asked for counts as a dropped connection:
+/// the window never says "Connecting…" for ever.
+pub const OPEN_TIMEOUT: Duration = Duration::from_secs(20);
+
 /// What the stream is doing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Phase {
     /// No session.
     Idle,
-    /// A session is being opened (token, connect, waiting for the provider's Begin).
-    Opening,
+    /// A session is being opened since `since` (token, connect, waiting for the provider's Begin).
+    Opening { since: Instant },
     /// A session runs and a feature listens.
     Open,
     /// A session runs with no feature left: audio held back, ended at `until`.
@@ -139,13 +143,14 @@ impl StreamPlan {
 
     /// A session is open or opening (its sockets exist or are being made).
     pub fn running(&self) -> bool {
-        matches!(self.phase, Phase::Opening | Phase::Open | Phase::Lingering { .. })
+        matches!(self.phase, Phase::Opening { .. } | Phase::Open | Phase::Lingering { .. })
     }
 
-    /// When the plan next needs a [`StreamPlan::tick`]: a linger or a wait ending.
+    /// When the plan next needs a [`StreamPlan::tick`]: a linger or a wait ending, or an open taking too long.
     pub fn due(&self) -> Option<Instant> {
         match self.phase {
             Phase::Lingering { until } | Phase::Waiting { until } => Some(until),
+            Phase::Opening { since } => Some(since + OPEN_TIMEOUT),
             _ => None,
         }
     }
@@ -158,7 +163,7 @@ impl StreamPlan {
         match self.phase {
             Phase::Open | Phase::Lingering { .. } => Shown::Live,
             Phase::GaveUp => Shown::Unavailable,
-            Phase::Opening | Phase::Waiting { .. } | Phase::Idle => match self.failures {
+            Phase::Opening { .. } | Phase::Waiting { .. } | Phase::Idle => match self.failures {
                 0 => Shown::Connecting,
                 n if n < UNAVAILABLE_AFTER => Shown::Reconnecting,
                 _ => Shown::Unavailable,
@@ -177,8 +182,8 @@ impl StreamPlan {
                 self.phase = Phase::Open;
                 vec![Step::Audio(true)]
             }
-            Phase::Opening if first => vec![Step::Audio(true)],
-            Phase::Opening | Phase::Open | Phase::Waiting { .. } => Vec::new(),
+            Phase::Opening { .. } if first => vec![Step::Audio(true)],
+            Phase::Opening { .. } | Phase::Open | Phase::Waiting { .. } => Vec::new(),
         }
     }
 
@@ -193,7 +198,7 @@ impl StreamPlan {
                 vec![Step::Audio(false)]
             }
             // Opening: it lingers once the provider has started it.
-            Phase::Opening => vec![Step::Audio(false)],
+            Phase::Opening { .. } => vec![Step::Audio(false)],
             Phase::Waiting { .. } | Phase::GaveUp => {
                 self.phase = Phase::Idle;
                 self.failures = 0;
@@ -205,7 +210,7 @@ impl StreamPlan {
 
     /// The provider started the session (its Begin).
     pub fn started(&mut self, now: Instant) -> Vec<Step> {
-        if self.phase != Phase::Opening {
+        if !matches!(self.phase, Phase::Opening { .. }) {
             return Vec::new();
         }
         self.failures = 0;
@@ -270,9 +275,10 @@ impl StreamPlan {
         if was_running { vec![Step::Terminate] } else { Vec::new() }
     }
 
-    /// Every second: a linger or a wait that is over.
+    /// Every second: a linger or a wait that is over, or an open with no Begin after [`OPEN_TIMEOUT`].
     pub fn tick(&mut self, now: Instant) -> Vec<Step> {
         match self.phase {
+            Phase::Opening { since } if now.saturating_duration_since(since) >= OPEN_TIMEOUT => self.ended(Ended::Dropped, now),
             Phase::Lingering { until } if now >= until => {
                 self.phase = Phase::Idle;
                 vec![Step::Terminate]
@@ -348,7 +354,7 @@ impl StreamPlan {
     fn open(&mut self, now: Instant) -> Vec<Step> {
         self.starts.push_back(now);
         self.opened_total += 1;
-        self.phase = Phase::Opening;
+        self.phase = Phase::Opening { since: now };
         vec![Step::Open]
     }
 }
@@ -374,6 +380,37 @@ pub fn classify(error: &str) -> Ended {
         return Ended::Refused;
     }
     Ended::Dropped
+}
+
+/// The kind of a provider's refusal, for the server's count of them (pure): `too_many` (a busy minute), `no_credit`
+/// (the account's balance), `bad_key` (the key or the token), `other`. None for an end that is no refusal (a dropped
+/// connection). Only the kind is ever sent, never the provider's words.
+pub fn refusal_kind(error: &str) -> Option<&'static str> {
+    let lower = error.to_ascii_lowercase();
+    match classify(error) {
+        Ended::Dropped => None,
+        Ended::TooManySessions => Some("too_many"),
+        Ended::Refused if ["insufficient", "balance", "funds", "credit", "payment"].iter().any(|w| lower.contains(w)) => Some("no_credit"),
+        Ended::Refused if ["api key", "invalid key", "authorization", "authenticat", "token", "http error: 401"].iter().any(|w| lower.contains(w)) => Some("bad_key"),
+        Ended::Refused => Some("other"),
+    }
+}
+
+/// Dictation's words when its session ends on an error (pure): plain, never the provider's.
+pub const DICTATION_BUSY: &str = "Dictation is busy right now. Try again in a minute.";
+pub const DICTATION_UNAVAILABLE: &str = "Dictation isn't available right now.";
+pub const DICTATION_DROPPED: &str = "Dictation lost its connection. Try again.";
+
+/// The sentence a window shows when a session outside the one stream (dictation) ends on `error` (pure): never the
+/// provider's words.
+pub fn plain_end(use_case: &str, error: &str) -> &'static str {
+    match (use_case, classify(error)) {
+        ("dictation", Ended::TooManySessions) => DICTATION_BUSY,
+        ("dictation", Ended::Refused) => DICTATION_UNAVAILABLE,
+        ("dictation", Ended::Dropped) => DICTATION_DROPPED,
+        (_, Ended::TooManySessions | Ended::Dropped) => RECONNECTING,
+        (_, Ended::Refused) => UNAVAILABLE,
+    }
 }
 
 /// The close code in a session error ("provider closed the session (1008): …").

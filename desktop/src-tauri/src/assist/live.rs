@@ -291,6 +291,16 @@ fn emit(app: &AppHandle, message: &serde_json::Value) {
     let _ = app.emit(card::EVENT, message);
 }
 
+/// The words of the call can't reach Live Assist (the server refused the stream's token, or the provider the stream):
+/// the running session's card says so (`code`: [`card::stream_trouble_message`]), so it never runs silently.
+pub fn stream_trouble(app: &AppHandle, code: &'static str) {
+    let message = card::stream_trouble_message(code);
+    let state = app.state::<crate::AppState>();
+    if state.assist.with_current(|r| r.card.record(&message)).is_some() {
+        emit(app, &message);
+    }
+}
+
 /// A caption line for the card (from the captions' events).
 pub fn emit_line(app: &AppHandle, line: super::Line) {
     if let Some(message) = &line.card {
@@ -424,8 +434,6 @@ pub async fn start(app: &AppHandle, prep_id: Option<String>, mode: Option<String
     let context = first_context(prep.as_ref(), &mode);
     let settings = context.settings.clone().unwrap_or_default();
     handle.send(ClientMessage::ContextUpdate(Box::new(context)));
-    // Live Assist listens to the recording's one stream: captions turned off meanwhile keep it going (PILL-05).
-    state.stream.want(app, crate::stt::one_stream::Feature::Assist);
     state.assist.begin(Running {
         id: started.session_id.clone(),
         handle,
@@ -438,6 +446,9 @@ pub async fn start(app: &AppHandle, prep_id: Option<String>, mode: Option<String
         captions_were_on,
         settings,
     });
+    // Live Assist listens to the recording's one stream: captions turned off meanwhile keep it going (PILL-05). After
+    // the session is registered, so a stream that can't open says so on its card.
+    state.stream.want(app, crate::stt::one_stream::Feature::Assist);
     // From a prep: the call is saved without the after-call card.
     if started.auto_saved && let Some(info) = state.capture.info() {
         *state.assist_auto_saved.lock().unwrap_or_else(|p| p.into_inner()) = Some(info.client_ref);
