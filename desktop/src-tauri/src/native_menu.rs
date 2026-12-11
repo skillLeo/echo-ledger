@@ -33,8 +33,8 @@ pub fn menu_words(words: &str) -> String {
 }
 
 /// What the system shows for a label it is given (muda's own reading, its macOS `strip_mnemonic`; Windows hides the
-/// marker the same way): "&&" one "&", a lone "&" nothing.
-#[cfg(test)]
+/// marker the same way): "&&" one "&", a lone "&" nothing. A Mac's popup measures its lines with it (`mac::width`).
+#[cfg(any(target_os = "macos", test))]
 pub fn shown(label: &str) -> String {
     let mut out = String::with_capacity(label.len());
     let mut chars = label.chars().peekable();
@@ -536,7 +536,7 @@ mod mac {
     use std::sync::atomic::{AtomicBool, Ordering};
 
     use objc2::rc::Retained;
-    use objc2::runtime::ProtocolObject;
+    use objc2::runtime::{AnyObject, ProtocolObject};
     use objc2::{MainThreadMarker, MainThreadOnly};
     use objc2_app_kit::{NSApplication, NSEvent, NSEventModifierFlags, NSEventType, NSMenu, NSMenuDidBeginTrackingNotification, NSMenuItem};
     use objc2_foundation::{NSNotification, NSNotificationCenter, NSObjectProtocol, NSPoint, NSString};
@@ -588,8 +588,9 @@ mod mac {
     impl Drop for ArrowOnOpen {
         fn drop(&mut self) {
             if let Some(observer) = self.0.take() {
+                let object: &AnyObject = (*observer).as_ref();
                 // SAFETY: the observer addObserverForName gave.
-                unsafe { NSNotificationCenter::defaultCenter().removeObserver(&observer) };
+                unsafe { NSNotificationCenter::defaultCenter().removeObserver(object) };
             }
         }
     }
@@ -853,6 +854,6 @@ mod tests {
         let tray = include_str!("tray.rs");
         assert!(tray.contains("id if crate::native_menu::picked_action(id).is_some() => crate::native_menu::picked(&app, id).await,"));
         assert!(include_str!("lib.rs").contains("native_menu::native_menu_popup,"));
-        assert!(include_str!("../../src/lib/ipc.ts").contains(r#"invoke<void>("native_menu_popup", { items, x, y, menu: menu ?? null, first: first ?? false })"#));
+        assert!(include_str!("../../src/lib/ipc.ts").contains(r#"invoke<void>("native_menu_popup", { items, x, y, menu: menu ?? null, first: first ?? false, end: end ?? false })"#));
     }
 }
