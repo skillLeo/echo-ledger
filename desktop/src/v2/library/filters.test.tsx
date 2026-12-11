@@ -667,7 +667,7 @@ describe("Find in the Library", () => {
     await act(() => new Promise((r) => requestAnimationFrame(() => r(undefined))));
     expect(said).toHaveTextContent("Couldn't sync");
     fireEvent.click(within(line).getByRole("button", { name: /^Couldn't sync/ }));
-    expect(screen.getByRole("menu", { name: "Status and sync" }).querySelector(".el-menu__title")).toHaveTextContent("Couldn't sync · Couldn't sync: The server didn't answer.");
+    expect(screen.getByRole("menu", { name: "Status and sync" }).querySelector(".el-menu__title")).toHaveTextContent(/^Couldn't sync: The server didn't answer\.$/);
     fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
     respond("library_refresh", ITEMS.slice(0, 2));
     fireEvent.click(within(line).getByRole("button", { name: "Retry" }));

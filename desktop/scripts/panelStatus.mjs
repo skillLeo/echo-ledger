@@ -126,7 +126,8 @@ for (const [state, screen, extra, want] of STATES) {
       await page.getByRole("menu").waitFor();
       await page.waitForTimeout(200);
       const title = strip(await page.locator(".el-menu__title").textContent());
-      if (!title.startsWith("Server maintenance: 2 waiting") || !title.endsWith("2 recordings wait: the server is in maintenance")) problems.push(`details-waiting-en-light: its title says "${title}"`);
+      // Each thing once: the line says why, so the details don't say it again.
+      if (!title.startsWith("Server maintenance: 2 waiting") || title.includes("the server is in maintenance")) problems.push(`details-waiting-en-light: its title says "${title}"`);
       await shootFoot(page, "details-waiting-en-light");
     }
     await page.close();

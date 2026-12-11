@@ -30,14 +30,15 @@ export function syncLibrary({ asked = false }: { asked?: boolean } = {}): Promis
   if (running) return running;
   set({ syncing: true });
   const ended = () => (clock.asked ? { asked: false, answered: clock.answered + 1 } : {});
+  // Over before anyone hears it is: a sync started by a listener (the Library's own) is a new one, not this one.
   running = api.refreshLibrary().then((items) => {
+    running = null;
     set({ at: Date.now(), syncing: false, error: null, ...ended() });
     return items;
   }, (e) => {
+    running = null;
     set({ syncing: false, error: errorMessage(e), ...ended() });
     throw e;
-  }).finally(() => {
-    running = null;
   });
   return running;
 }

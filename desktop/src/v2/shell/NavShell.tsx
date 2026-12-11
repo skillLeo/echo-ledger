@@ -608,7 +608,7 @@ export function NavShell({ place, onPlace, onHome, status, panels, feet, activit
             {feet?.[place!]}
             {/* UX-05: one status line for what was "Ready to record", "Synced 2 min ago" and the uploads' line. */}
             <PanelStatus status={status} auto={upkeep ? upkeep.auto : callRecording ? callRecording.on : null} pending={upkeep?.pending ?? 0} waiting={upkeep?.waiting ?? null}
-              failed={upkeep?.failed ?? 0} onSync={upkeep?.onSync ?? (() => void syncLibrary().catch(() => undefined))} onFix={onSetupHealth}
+              failed={upkeep?.failed ?? 0} onSync={upkeep?.onSync ?? (() => void syncLibrary({ asked: true }).catch(() => undefined))} onFix={onSetupHealth}
               onRetry={upkeep?.onRetry ?? (() => undefined)} onUpdate={upkeep?.onUpdate ?? (() => undefined)} onAutoRecord={callRecording?.toggle} />
           </>}>
           {panels[place!]}

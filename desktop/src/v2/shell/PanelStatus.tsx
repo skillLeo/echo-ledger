@@ -2,8 +2,9 @@
 // line. Normally "✓ Synced · Auto-record on"; while recording what and for how long; on a problem the problem and its
 // one action on the line itself ("Calls won't record · Fix", "3 recordings didn't upload · Retry", "Couldn't sync ·
 // Retry", "3 waiting to upload · Update"); uploads the server holds for maintenance say why, with nothing to press.
-// A press on the line opens its details: when it last synced (or why it couldn't) and why uploads wait, then the
-// problem's action, Sync now and Auto-record calls & meetings. A hidden live region beside the line says a change of
+// A press on the line opens its details: a problem's words in full (the line may be cut short), when it last synced
+// (or why it couldn't) and why uploads wait, each once, then the problem's action, Sync now and Auto-record calls &
+// meetings. A hidden live region beside the line says a change of
 // problem or of recording, and how a Sync now went; the Library's own syncs say nothing. The window's language.
 import { useEffect, useRef, useState } from "react";
 import { ContextMenu, type MenuItem } from "../components/Menu";
@@ -49,9 +50,10 @@ export function panelLine(s: PanelLineInput): PanelLine {
   // The server holds them (DT-NAV-010): why, and Update where an update lets them go; Retry would do nothing.
   if (s.pending > 0 && s.waiting === "maintenance") return { tone: "problem", text: tc("Server maintenance: :count waiting", s.pending) };
   if (s.pending > 0 && s.waiting === "update_required") return { tone: "problem", text: tc(":count waiting to upload", s.pending), action: "update" };
+  // A Sync now under way (Retry after "Couldn't sync" too) shows before the last sync's problem.
+  if (s.syncing) return { tone: "busy", text: t("Syncing…") };
   if (s.syncError) return { tone: "problem", text: t("Couldn't sync"), action: "sync" };
   if (s.pending > 0) return { tone: "busy", text: tc("Uploading :count recording…|Uploading :count recordings…", s.pending) };
-  if (s.syncing) return { tone: "busy", text: t("Syncing…") };
   if (s.syncedAt === null) {
     return { tone: "quiet", text: s.auto === null ? t("Not synced yet") : s.auto ? t("Not synced yet · Auto-record on") : t("Not synced yet · Auto-record off") };
   }
@@ -128,16 +130,18 @@ export function PanelStatus({ status, auto, pending, waiting, failed, syncedAt, 
     ...(line.action === "retry" ? [{ label: t("Retry"), icon: Icons.RefreshIcon, onPick: retry, disabled: retrying }] : []),
     ...(line.action === "update" ? [{ label: t("Update"), icon: Icons.RefreshIcon, onPick: onUpdate }] : []),
     ...(line.action === "fix" ? [{ label: t("Fix"), icon: Icons.ReadyIcon, onPick: onFix }] : []),
-    { label: t("Sync now"), icon: Icons.RefreshIcon, onPick: onSync, disabled: clock.syncing },
+    { label: t("Sync now"), icon: Icons.RefreshIcon, onPick: onSync, disabled: clock.asked && clock.syncing },
     ...(onAutoRecord && auto !== null ? [{ label: t("Auto-record calls & meetings"), checked: auto, onPick: onAutoRecord, separator: true }] : []),
   ];
-  // The details' title: a problem's words in full first (the line may be cut short, in Urdu above all), then when it last
-  // synced, or why it couldn't, and why uploads wait.
-  const why = pending > 0 && waiting ? tc(":count recording waits: :why|:count recordings wait: :why", pending, {
+  // The details' title, each thing once: a problem's words in full first (the line may be cut short, in Urdu above all;
+  // not "Couldn't sync", which the error's words start with), then when it last synced, or why it couldn't, and why
+  // uploads wait (unless the line says it: maintenance).
+  const lineSaysWhy = waiting === "maintenance" && line.text === tc("Server maintenance: :count waiting", pending);
+  const why = pending > 0 && waiting && !lineSaysWhy ? tc(":count recording waits: :why|:count recordings wait: :why", pending, {
     why: t(waiting === "maintenance" ? "the server is in maintenance" : "update EchoLedger"),
   }) : null;
-  const title = [line.tone === "problem" ? line.text : null, clock.error ? t("Couldn't sync: :error", { error: clock.error }) : clock.words, why]
-    .filter(Boolean).join(" · ");
+  const title = [line.tone === "problem" && line.action !== "sync" ? line.text : null,
+    clock.error ? t("Couldn't sync: :error", { error: clock.error }) : clock.words, why].filter(Boolean).join(" · ");
   // Its details open above the line, from its start (the right edge in right to left), never over it.
   const open = () => {
     const el = button.current;

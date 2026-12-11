@@ -7,7 +7,7 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { PanelStatus, panelLine, type PanelLineInput } from "./PanelStatus";
 import { resetLanguageForTests, setLanguage, stripIsolates } from "../../i18n";
 import { resetSyncClock, syncLibrary } from "../library/syncClock";
-import { fail, flushAsync, resetTauriMock, respond, respondWith } from "../../test/tauri";
+import { callsOf, fail, flushAsync, resetTauriMock, respond, respondWith } from "../../test/tauri";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
@@ -62,7 +62,8 @@ describe("the panel's status line (UX-05)", () => {
     fireEvent.click(within(line()).getByRole("button", { name: /^Server maintenance/ }));
     let menu = screen.getByRole("menu", { name: "Status and sync" });
     expect(items(menu)).toEqual(["Sync now", "Auto-record calls & meetings"]);
-    expect(menu).toHaveTextContent("3 recordings wait: the server is in maintenance");
+    // Each thing once: the line says why already, so the details don't say it again.
+    expect(menu.querySelector(".el-menu__title")).toHaveTextContent(/^Server maintenance: 3 waiting · Not synced yet$/);
     fireEvent.keyDown(menu, { key: "Escape" });
     rerender(<PanelStatus {...p} waiting="update_required" />);
     expect(line()).toHaveTextContent("3 waiting to upload · Update");
@@ -72,7 +73,13 @@ describe("the panel's status line (UX-05)", () => {
     fireEvent.click(within(line()).getByRole("button", { name: /^3 waiting to upload/ }));
     menu = screen.getByRole("menu", { name: "Status and sync" });
     expect(items(menu)).toEqual(["Update", "Sync now", "Auto-record calls & meetings"]);
-    expect(menu).toHaveTextContent("3 recordings wait: update EchoLedger");
+    expect(menu.querySelector(".el-menu__title")).toHaveTextContent(/^3 waiting to upload · Not synced yet · 3 recordings wait: update EchoLedger$/);
+    fireEvent.keyDown(menu, { key: "Escape" });
+    // Held for maintenance behind another problem: the details say why.
+    rerender(<PanelStatus {...p} failed={1} />);
+    fireEvent.click(within(line()).getByRole("button", { name: /^1 recording didn't upload/ }));
+    expect(screen.getByRole("menu").querySelector(".el-menu__title"))
+      .toHaveTextContent(/^1 recording didn't upload · Not synced yet · 3 recordings wait: the server is in maintenance$/);
   });
 
   const props = (over: Partial<Parameters<typeof PanelStatus>[0]> = {}) => ({
@@ -115,9 +122,10 @@ describe("the panel's status line (UX-05)", () => {
     });
     fireEvent.click(within(line()).getByRole("button", { name: /^Couldn't sync/ }));
     const menu = screen.getByRole("menu");
-    expect(menu.querySelector(".el-menu__title")).toHaveTextContent("Couldn't sync · Couldn't sync: The server didn't answer.");
+    // The error's words start with "Couldn't sync": said once.
+    expect(menu.querySelector(".el-menu__title")).toHaveTextContent(/^Couldn't sync: The server didn't answer\.$/);
     // A screen reader hears it on opening: the menu is described by its title.
-    expect(menu).toHaveAccessibleDescription("Couldn't sync · Couldn't sync: The server didn't answer.");
+    expect(menu).toHaveAccessibleDescription("Couldn't sync: The server didn't answer.");
   });
 
   it("a problem's details start with its words in full (the line may be cut short, in Urdu above all)", async () => {
@@ -267,6 +275,71 @@ describe("the panel's status line (UX-05)", () => {
       await frame();
       expect(said()).toHaveTextContent("Synced · Auto-record on");
     }
+  });
+
+  it("one sync at a time: an asked one joins a background sync under way (and is said); a background sync after it is quiet", async () => {
+    let finish: (items: never[]) => void = () => undefined;
+    respondWith("library_refresh", () => new Promise((r) => { finish = r; }));
+    render(<PanelStatus {...props()} />);
+    let background!: Promise<unknown>;
+    let asked!: Promise<unknown>;
+    act(() => {
+      background = syncLibrary();
+    });
+    expect(line()).toHaveTextContent("Synced · Auto-record on");
+    // Sync now while it runs: no second sync; it shows, and its end is said.
+    act(() => {
+      asked = syncLibrary({ asked: true });
+    });
+    expect(asked).toBe(background);
+    expect(callsOf("library_refresh")).toHaveLength(1);
+    expect(line()).toHaveTextContent("Syncing…");
+    // Sync now is off while the asked sync runs.
+    fireEvent.click(within(line()).getByRole("button", { name: /^Syncing/ }));
+    expect(within(screen.getByRole("menu")).getByRole("menuitem", { name: "Sync now" })).toHaveAttribute("aria-disabled", "true");
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+    await act(async () => {
+      finish([]);
+      await asked;
+    });
+    await frame();
+    expect(said()).toHaveTextContent("Synced · Auto-record on");
+    // The Library's own sync right after: a new one, quiet, and Sync now stays on.
+    let after!: Promise<unknown>;
+    act(() => {
+      after = syncLibrary();
+    });
+    expect(after).not.toBe(asked);
+    expect(callsOf("library_refresh")).toHaveLength(2);
+    expect(line()).toHaveTextContent("Synced · Auto-record on");
+    fireEvent.click(within(line()).getByRole("button", { name: /^Synced/ }));
+    expect(within(screen.getByRole("menu")).getByRole("menuitem", { name: "Sync now" })).not.toHaveAttribute("aria-disabled");
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+    await act(async () => {
+      finish([]);
+      await after;
+    });
+    await frame();
+    expect(said()).toHaveTextContent("Synced · Auto-record on");
+    expect(said().textContent).toBe("Synced · Auto-record on");
+  });
+
+  it("Retry after \"Couldn't sync\" shows Syncing… while it runs", async () => {
+    fail("library_refresh", "The server didn't answer.");
+    render(<PanelStatus {...props({ onSync: () => void syncLibrary({ asked: true }).catch(() => undefined) })} />);
+    await act(async () => {
+      await syncLibrary().catch(() => undefined);
+    });
+    expect(line()).toHaveTextContent("Couldn't sync · Retry");
+    let finish: (items: never[]) => void = () => undefined;
+    respondWith("library_refresh", () => new Promise((r) => { finish = r; }));
+    fireEvent.click(within(line()).getByRole("button", { name: "Retry" }));
+    expect(line()).toHaveTextContent(/^Syncing…$/);
+    await act(async () => {
+      finish([]);
+      await flushAsync();
+    });
+    expect(line()).toHaveTextContent("Synced · Auto-record on");
   });
 
   it("a Sync now from elsewhere (the File menu, ⌘R or F5, the search) is the panel's too: Syncing…, then how it went", async () => {
