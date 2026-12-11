@@ -40,7 +40,7 @@ for (const tip of ["record", "avatar"]) {
       if (!window.sessionStorage.getItem("echoledger-first-run-tip")) window.localStorage.setItem("echoledger-first-run-tips", value);
     }, kept);
     const urdu = lang === "ur" ? ",v21_urdu&applang=ur&lang=ur" : "";
-    await page.goto(`${base}scripts/screens/index.html?screen=library&theme=${theme}&uiflags=${V2_FLAGS}${urdu}&platform=${platform}`);
+    await page.goto(`${base}scripts/screens/index.html?screen=library&theme=${theme}&uiflags=${V2_FLAGS}${urdu}${platform === "macos" ? "&platform=macos&lights=1&computer=macos" : "&platform=windows"}`);
     const shown = page.locator(".el-first-tip");
     await shown.waitFor();
     await page.mouse.move(900, 600);
