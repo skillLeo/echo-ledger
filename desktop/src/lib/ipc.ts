@@ -1566,6 +1566,8 @@ export interface ImportSummary {
 /** What the recording pill shows; sent on every change and once a second while recording. */
 export interface RecordingState {
   active: boolean;
+  /** The recording the pill belongs to; null when nothing records (absent from an older core). */
+  recordingId?: string | null;
   paused: boolean;
   elapsedMs: number;
   sourceApp: string | null;
@@ -1918,6 +1920,10 @@ export interface EventPayloads {
   "settings:changed": Settings;
   "recording:state": RecordingState;
   "pill:visibility": boolean;
+  /** Said on the pill for a moment ("Voice note saved": a call that started during a voice note took its pill). */
+  "pill:notice": string;
+  /** The recording's writer stopped by itself: the pill says "Recording stopped · saved 0:12" before it closes. */
+  "pill:stopped": { elapsedMs: number };
   "pending:changed": PendingItem[];
   "skipped:changed": SkippedItem[];
   /** Another recovered recording reached the server (`recovered_sessions` has it). */
@@ -2227,6 +2233,8 @@ export const api = {
   setPillHidden: (hidden: boolean) => invoke<AppStatus>("set_pill_hidden", { hidden }),
   pillMoved: () => invoke<void>("pill_moved"),
   recordingState: () => invoke<RecordingState>("recording_state"),
+  /** The pill's watchdog: the recording as it stands; the core closes the pill when nothing records. */
+  pillCheck: () => invoke<RecordingState>("pill_check"),
   pendingList: () => invoke<PendingItem[]>("pending_list"),
   pendingKeep: (id: string) => invoke<void>("pending_keep", { id }),
   /** The waiting list's Delete / Delete all: gone from the list now, the files only after "Deleted · Undo" (5 s). */

@@ -42,6 +42,22 @@ export const SCREEN_HOLD_TEXT: Record<ScreenHoldReason, string> = {
   limit: "paused: this recording has reached its limit",
 };
 
+/** With no word from the recorder for this long while the pill shows it running, the pill asks the core (watchdog). */
+export const WATCHDOG_MS = 3000;
+/** How long "Recording stopped · saved 0:12" stays before the pill closes. */
+export const STOPPED_MS = 5000;
+/** How long a word from the core stays on the pill ("Voice note saved"). */
+export const NOTICE_MS = 3000;
+
+/** "Recording stopped · saved 0:12": a recording that stopped by itself, and how much of it was kept. */
+export function stoppedLine(elapsedMs: number): string {
+  return `Recording stopped · saved ${formatTimer(elapsedMs)}`;
+}
+
+/** What the pill last heard of the recorder: which recording, its time, and when that time last moved. */
+type Heard = { id: string | null | undefined; elapsedMs: number; at: number };
+const NOT_HEARD: Heard = { id: undefined, elapsedMs: -1, at: 0 };
+
 /** Said once under the pill when the server keeps no more screens of the recording (`409 too_many_screens`). */
 export const SCREENS_LIMIT_NOTE = "Screens paused: this recording has reached its limit";
 
@@ -66,6 +82,11 @@ type Action = "pause" | "stop" | "cancel" | "choice" | "captions" | "hide" | "ma
  * with it. While screen moments can be kept (v1.5) the Screens chip says whether they are on and pauses them in one
  * click; the first time they are on in a recording, "Screens on" shows under the pill for a few seconds. The window
  * never takes focus: every control works on click, and only the pill itself is reported as a hit region.
+ *
+ * One pill, one recording: it belongs to the recording that runs (`recordingId`). A call that starts during a voice
+ * note takes the same pill, which says "Voice note saved" for a moment. With no word from the recorder for 3 s while
+ * it shows a running recording, the pill asks the core (`pill_check`); a recording that stopped by itself, or that the
+ * core ended because its writer stopped (`pill:stopped`), leaves "Recording stopped · saved 0:12" for 5 s, then nothing.
  */
 export default function PillApp() {
   const [rec, setRec] = useState<RecordingState | null>(null);
@@ -100,16 +121,27 @@ export default function PillApp() {
   /** Set while Stop, Cancel or Hide runs, so a late once-a-second event cannot bring the pill back. */
   const closing = useRef(false);
   const dragStartedAt = useRef(0);
+  /** A word from the core on the pill for a moment ("Voice note saved"). */
+  const [notice, setNotice] = useState<string | null>(null);
+  /** The recording stopped by itself: what was saved (ms), said for a few seconds before the pill closes. */
+  const [stopped, setStopped] = useState<number | null>(null);
+  const heard = useRef<Heard>(NOT_HEARD);
+  const checking = useRef(false);
 
   const apply = useCallback((state: RecordingState) => {
     const t = Date.now();
+    const id = state.recordingId ?? null;
+    const before = heard.current;
     setRec(state);
     setAnchor((prev) => nextAnchor(prev, state, t));
     setNow(t);
     const show = state.active && !state.hidden;
     const keep = closing.current;
     setVisible((was) => (show && keep ? was : show));
-    if (!state.active) {
+    // What is said once per recording is said again for the next: when nothing records any more, and when another
+    // recording takes the pill (a call that started during a voice note).
+    const forget = !state.active || (!!id && !!before.id && id !== before.id);
+    if (forget) {
       setMenu(false);
       setMark(null);
       setFarSide(null);
@@ -120,8 +152,14 @@ export default function PillApp() {
       limitShown.current = false;
       setLimitNotice(false);
       setMissingDismissed(false);
+    }
+    if (!state.active) {
+      heard.current = NOT_HEARD;
       return;
     }
+    // The recorder is heard: a new recording, a time that moved, or a pause (whose time stands still).
+    if (before.id !== id || state.paused || state.elapsedMs > before.elapsedMs) heard.current = { id, elapsedMs: state.elapsedMs, at: t };
+    setStopped(null);
     if (state.bluetoothMic && !bluetoothShown.current) {
       // The core checks the microphone just after the start; said once per recording.
       bluetoothShown.current = true;
@@ -161,6 +199,8 @@ export default function PillApp() {
         if (show) void refresh();
         else setMenu(false);
       }),
+      listenTo("pill:notice", (text) => setNotice(text)),
+      listenTo("pill:stopped", (payload) => setStopped(payload.elapsedMs)),
     ];
     announceReady(subscriptions, () => alive);
     return () => {
@@ -179,6 +219,44 @@ export default function PillApp() {
     const timer = window.setInterval(() => setNow(Date.now()), 250);
     return () => window.clearInterval(timer);
   }, [running]);
+
+  // The watchdog: no word from the recorder for 3 s while the pill shows it running, so the pill asks the core. A
+  // recording that stopped says what was saved for a few seconds and the core closes the pill; one still running
+  // carries on (asked again only after another quiet 3 s).
+  useEffect(() => {
+    if (!running) return;
+    const timer = window.setInterval(() => {
+      const last = heard.current;
+      if (checking.current || Date.now() - last.at < WATCHDOG_MS) return;
+      checking.current = true;
+      const quiet = () => {
+        if (heard.current === last) heard.current = { ...last, at: Date.now() };
+      };
+      api.pillCheck()
+        .then((state) => {
+          if (!state.active && !closing.current) setStopped(last.elapsedMs);
+          if (state.active) quiet();
+          apply(state);
+        })
+        .catch(quiet)
+        .finally(() => {
+          checking.current = false;
+        });
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [running, apply]);
+
+  useEffect(() => {
+    if (stopped === null) return;
+    const timer = window.setTimeout(() => setStopped(null), STOPPED_MS);
+    return () => window.clearTimeout(timer);
+  }, [stopped]);
+
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(null), NOTICE_MS);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
 
   useEffect(() => {
     if (!error) return;
@@ -251,7 +329,7 @@ export default function PillApp() {
     sent.current = key;
     api.pillExpanded(expanded, warning).catch(() => undefined);
   }, [expanded, warning]);
-  const tray = menu && shown ? "menu" : banner ? "start" : mark ? "mark" : deviceNote?.warning ? "device" : missing ? "missing" : farSide && running ? "warn" : deviceNote ? "device" : bluetooth && shown ? "bluetooth" : limitNotice && shown ? "limit" : screensNotice && shown && live?.screens?.on ? "screens" : null;
+  const tray = menu && shown ? "menu" : banner ? "start" : notice && shown ? "notice" : mark ? "mark" : deviceNote?.warning ? "device" : missing ? "missing" : farSide && running ? "warn" : deviceNote ? "device" : bluetooth && shown ? "bluetooth" : limitNotice && shown ? "limit" : screensNotice && shown && live?.screens?.on ? "screens" : null;
   const concealed = useConcealed();
   // With the menu or the banner open, the warning keeps its row above them.
   const warningWithOpen = (menu || banner) && !!missing;
@@ -369,14 +447,29 @@ export default function PillApp() {
     void saveDrag();
   };
 
-  if (!shown || !live || concealed || flagsFor !== runKey) return <div className="pill-root" />;
+  const v2 = !!ui.flags["ui_v2.recording_controls"];
+  if (!shown || !live || concealed || flagsFor !== runKey) {
+    if (stopped === null || concealed) return <div className="pill-root" />;
+    // What was kept of a recording that stopped by itself, for a few seconds; nothing to click.
+    return v2 ? (
+      <div className="pill-root el-root el-embedded">
+        <div className="el-pill-stack">
+          <div className="el-pill el-pill--stopped" role="status" data-testid="pill-stopped"><span className="el-pill__line" dir="auto">{stoppedLine(stopped)}</span></div>
+        </div>
+      </div>
+    ) : (
+      <div className="pill-root">
+        <div className="rec-pill stopped" role="status" data-testid="pill-stopped"><span className="rec-source rec-notice"><span className="rec-label">{stoppedLine(stopped)}</span></span></div>
+      </div>
+    );
+  }
 
   const paused = live.paused;
   const label = sourceLabel(live.sourceApp);
   const elapsed = formatTimer(elapsedAt(anchor, now));
   const [me, client] = live.levels;
 
-  if (ui.flags["ui_v2.recording_controls"]) {
+  if (v2) {
     const caller = (live as RecordingState & { callerName?: string | null }).callerName?.trim();
     return (
       <div className="pill-root el-root el-embedded" onMouseDown={startDrag} onMouseMove={afterDrag}>
@@ -385,7 +478,7 @@ export default function PillApp() {
             onMenu={setMenuV2}
             beforeOpen={growFirst}
             model={{
-              elapsed, name: caller || label, paused, captions: live.captions, language: languageChip(live.language, "en"), error,
+              elapsed, name: caller || label, paused, captions: live.captions, language: languageChip(live.language, "en"), error, notice,
               screens: live.screens ? { on: live.screens.on, count: live.screens.count } : null,
               call: live.mode === "call", choice: live.callChoice ?? null, banner,
               warning: missing ? { text: missing, sentence: notRecorded?.sentence ?? live.missing?.[0]?.sentence ?? missing, notRecorded: !!notRecorded } : null,
@@ -487,6 +580,12 @@ export default function PillApp() {
           <span className="rec-dot" aria-hidden="true" />
           <span className="mark-text" dir="auto">{CALL_WORDS.start_banner}</span>
           <button type="button" className="rec-text-btn" onClick={() => choose("delete")}>{CALL_WORDS.dont_record}</button>
+        </div>
+      )}
+      {tray === "notice" && (
+        <div className="mark-tray note" lang="en" data-testid="pill-notice" role="status">
+          <CheckIcon size={14} />
+          <span className="mark-text">{notice}</span>
         </div>
       )}
       {tray === "mark" && mark && (

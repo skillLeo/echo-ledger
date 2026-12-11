@@ -92,7 +92,7 @@
 }
 .rec-state { font-size: 11px; font-weight: 600; color: var(--ctl-muted); }
 .rec-pill:not(.paused) .rec-state,
-.rec-source:not(.rec-error) .rec-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
+.rec-source:not(.rec-error):not(.rec-notice) .rec-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
 .rec-pill.paused .rec-dot { background: var(--ctl-paused); }
 .rec-pill.paused .rec-dot::after { animation: none; opacity: 0; }
 .rec-pill.paused .rec-state { color: var(--ctl-paused); }
@@ -125,6 +125,9 @@
 }
 .rec-lang:hover { background: var(--ctl-hover); color: var(--ctl-text); }
 .rec-error { color: var(--danger); flex: 1 1 auto; }
+/* "Recording stopped · saved 0:12": the pill's one line for a few seconds, in place of its controls. */
+.rec-notice { color: var(--ctl-text); flex: 1 1 auto; }
+.rec-pill.stopped { width: max-content; padding: 0 14px; }
 
 /* Two 3 px level bars: Me and Client, the speaker colours of the captions. */
 .rec-meters { display: inline-flex; align-items: flex-end; gap: 2px; height: 14px; flex: none; }

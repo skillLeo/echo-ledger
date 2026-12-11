@@ -886,6 +886,8 @@ button.el-step__head { cursor: pointer; }
 .el-pill__sep { color: var(--el-role-text-secondary); }
 .el-pill__name { max-inline-size: calc(var(--el-space-64) * 2); overflow: hidden; text-overflow: ellipsis; }
 .el-pill__name--error { color: var(--el-role-danger-default); }
+/* "Recording stopped · saved 0:12": the pill's one line for a few seconds, whole. */
+.el-pill__line { padding-inline: var(--el-space-8); white-space: nowrap; }
 .el-pill__controls { display: inline-flex; align-items: center; gap: var(--el-space-2); padding-inline-start: var(--el-space-4); border-inline-start: var(--el-border-hairline) solid var(--el-role-border-default); }
 .el-pill__controls .el-button[aria-pressed="true"] { background: var(--el-role-accent-soft); color: var(--el-role-accent-text); }
 .el-pill__ask { padding-inline: var(--el-space-8); }
