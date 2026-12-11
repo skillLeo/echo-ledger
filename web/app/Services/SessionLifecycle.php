@@ -237,6 +237,9 @@ final class SessionLifecycle
             'source_device' => $device->sourceDevice(),
             'source_app' => $sourceApp,
             'title' => $data['title'] ?? null,
+            // Since 2.0.0-ac: an import's title is its file's name (the apps send it so); kept for Details, while the
+            // recording gets the automatic title like any other.
+            'file_name' => ! empty($data['skip_duplicate']) && is_string($data['title'] ?? null) && trim($data['title']) !== '' ? mb_substr(trim($data['title']), 0, 255) : null,
             'language' => LanguageChoice::normalize($data['language'] ?? null),
             'started_at' => self::utc($data['started_at']),
             'ended_at' => self::utc($data['ended_at'] ?? null),

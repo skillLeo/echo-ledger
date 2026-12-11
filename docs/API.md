@@ -3,7 +3,8 @@
 Server: `web/` (Laravel). Clients: `desktop/` (Tauri, all HTTP in Rust) and `mobile/` (Kotlin, OkHttp).
 If implementation and this file disagree, fix one of them in the same change — never leave drift.
 
-**Contract revision: 2.0.0-aa (2026-11-25; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+**Contract revision: 2.0.0-ac (2026-12-11; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+2.0.0-ac (proposed 2026-12-11, accepted when merged; LIST-07, imported files and the row's snippet): an imported file (`skip_duplicate`, or the console's Upload) gets the automatic title like any recording, as its file's name is not a title anybody chose; the name is kept in the new `file_name` of Library items and `GET /api/sessions/{id}` (null when the recording was not imported), for Details. The apps send the name as the `title`, as before. A rename still always wins. A Library item's `transcript.preview` names no speaker when one person spoke ("Remember to send the invoice.", not "Speaker: Remember…"), and the speakers by their names where the person named them when more did ("Me: Hello.\nOmar Khan: Hi."). Only an addition and a change of words: older apps show the new title and snippet as they are, and ignore `file_name`.
 2.0.0-aa (proposed 2026-11-25, accepted when merged; UX-18, avatars in Activity): each item of `GET /api/activity` gains `actor`, the person the item is about, or `null`: `{"id", "name", "avatar_url", "avatar_version", "avatar_color"}`, the same person fields the API gives everywhere else (2.0.0-l, 2.0.0-r §6). It is set only on items about one person (a recording sent to you: its sender; a receipt asked for by staff: that staff member; unusual use: the person), and only in the recipient's own list. The picture's URL is the usual signed, versioned one, given only here where the person is shown. Additions only. **Clients** (Mac, Windows and Android ship together): the desktop and the phone show the actor's picture in the item's icon place, or their initials in `avatar_color` without one, cached by `id` and `avatar_version` like every avatar; with `actor` `null`, the kind's icon as today.
 2.0.0-z (accepted 2026-11-25; decision 20, the badge's waiting calls): a call still being recorded is not waiting. `PATCH /api/sessions/{id}` takes `ended_at` (and `duration_ms`) while the session is still `recording`: the call is over and the person's choice is pending. A call is **waiting** when its session is `recording` and has `ended_at`, or started more than 4 hours ago (older apps that never send it). That one rule is used by the `waiting` view, the badge, Needs you and `facets.state`; a `recording` session that is not waiting has the state `waiting_to_upload`. Additions only. (Built on 2.0.0-w, -x and -y, which land just before it.) **Clients** (Mac, Windows and Android ship together): when a call with an open session ends, both apps send `PATCH /api/sessions/{id}` with `ended_at` and `duration_ms` before they show the choice (the after-call card or notification). It goes through their retry queue; `409 not_recording` and `422` drop it. Both read the waiting rule the same way: the desktop's `facets.ts` and the phone's `LibraryFacets.kt` make a `recording` session `waiting` only with `ended_at` or more than 4 hours after `started_at`, and `waiting_to_upload` otherwise, checked against the shared `web/tests/Fixtures/library-facets.json` (recording 41 has `ended_at`).
 2.0.0-y (accepted 2026-11-25; bulk Mark as read / unread): `POST /api/sessions/opened` and `DELETE /api/sessions/opened` take up to 200 ids and do for each what `POST` and `DELETE /api/sessions/{id}/opened` do for one, in one call: `200 {"done": [...], "not_found": [...]}`, a recording the person cannot read listed back, never an error for the whole batch. Additions only. (Built on 2.0.0-w and -x, which land just before it.) **Clients** (Mac, Windows and Android ship together): Mark as read and Mark as unread on a selection send one `POST` or `DELETE /api/sessions/opened` per 200 ids instead of one request each. Both apps set `opened` on the rows from `done` and drop the ids in `not_found` from the selection without an error. The phone also gains Mark as read and Mark as unread for one recording (2.0.0-t's `DELETE /api/sessions/{id}/opened`), which it lacks (decision 25).
@@ -1098,7 +1099,7 @@ when `status=recording`, `view=waiting` or, since 2.0.0-p, `view=needs_you` is g
     "source_app": "zoom", "source_app_label": "Zoom",
     "device": {"id": "01JB…", "name": "Work laptop"},
     "client": {"id": "01JB…", "name": "Acme Holdings", "color": "#8B5CF6", "avatar": "AH"},
-    "title": "Zoom call", "started_at": "…", "ended_at": "…", "duration_ms": 2530000, "status": "completed",
+    "title": "Zoom call", "file_name": null, "started_at": "…", "ended_at": "…", "duration_ms": 2530000, "status": "completed",
     "transcript": {"final_status": "completed", "final_transcript_id": "01JB…", "live_available": true,
                    "live_transcript_id": "01JB…", "preview": "first 160 characters…", "preview_view": "roman"},
     "marker_count": 2, "tags": ["Budget"], "pinned": false, "keep": false, "labels": ["Invoice"], "opened": false,
@@ -1109,6 +1110,11 @@ when `status=recording`, `view=waiting` or, since 2.0.0-p, `view=needs_you` is g
  ],
  "next_cursor": null, "server_time": "2026-10-24T09:05:00+00:00", "views_version": 4}
 ```
+`file_name` (since 2.0.0-ac): the name of the file an imported recording came from (the `title` the app sent with
+`skip_duplicate`, or the console's uploaded file with its extension), for Details; null for every other recording and for
+imports from before 2.0.0-ac. `transcript.preview` (since 2.0.0-ac): the first lines of what was said with no speaker when
+one person spoke, else each line starting with the speaker's name where the person named them (`speaker_names`), else
+the speaker's label ("Speaker 2", "Client").
 `facets` (since 2.0.0-p): the recording's value in the Library's Source, Status and Language filters, worked out by the
 server as "Library filters" says; the apps count with these instead of working them out again. Since 2.0.0-q also `kind`,
 the recording's one kind (`call`, `meeting`, `voice_note` or `other`, see "The Library's kinds"). `processing_since`
@@ -2811,12 +2817,14 @@ the usage ledger:
   Roman Urdu when that view is made (never a title a person gave). English and Arabic titles stay in their language. Library
   items and `GET /api/sessions/{id}` carry `title_auto: true` for such a title, and only for such a title (since 2.0.0-k
   it is `title_source == "auto"`). A title set by a person (`PATCH` with `title`, or a title an app sent at upload that is
-  not generic) is never replaced. Setting `title` to `null` asks for the automatic one again.
+  not generic) is never replaced. Setting `title` to `null` asks for the automatic one again. Since 2.0.0-ac an imported
+  file's name is not such a title: an import gets the automatic title too, and keeps the name in `file_name`.
 - **Title from the person** (since 2.0.0-k). Every `title` the API gives to the person and their workspace (Library
   items, `GET /api/sessions/{id}`, search, Shared with me, activity, call notes) follows one order:
   1. a title the person chose: any title given by renaming (`PATCH` with `title`, the console's Rename), even an app's
      generic name ("WhatsApp call"); or a title an app sent at upload that is not a generic name ("WhatsApp call",
-     "Voice note", a file name such as "PTT-20261108-WA0012"). It always wins, and a transcript never changes it;
+     "Voice note", a file name such as "PTT-20261108-WA0012") and, since 2.0.0-ac, not an imported file's own name
+     (`file_name`). It always wins, and a transcript never changes it;
   2. the person called, unless it is a voice note: "Call with <name>" from `caller.name` (a `window_title` or `calendar`
      name as it is), or, without a name, "Call with <number>" from `caller.number`, for every call app. A name that is
      only an app's label ("WhatsApp", "WhatsApp call", "Unknown", "Private number") counts as no name;

@@ -15,6 +15,8 @@
     $rows = array_filter([
         [__('Source'), __($record->source_device->getLabel())],
         [__('App'), V2RecordingRow::source($record->source_app)],
+        // Since 2.0.0-ac: the name of the file it was imported as (the title is the automatic one).
+        filled($record->file_name) ? [__('File name'), $record->file_name] : null,
         [__('Started'), $at->translatedFormat('j F Y, '.(\App\Filament\Support\Shell::timeFormat() === 'H:i' ? 'H:i' : 'g:i a'))],
         [__('Length'), CaptureSessionsTable::duration($record->duration_ms) ?: '—'],
         [__('Project'), $record->client?->name ?? '—'],

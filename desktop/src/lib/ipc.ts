@@ -958,6 +958,9 @@ export interface LibraryItem {
   /** Where `title` came from (since 2.0.0-k): a person's own rename, the person called ("Call with …"), the automatic
    * title, or the app's name for an untitled recording. Missing on older servers. */
   title_source?: "own" | "person" | "auto" | "app";
+  /** The name of the file an imported recording came from, for Details (since 2.0.0-ac); null when not imported, missing
+   * on older servers. The title is the automatic one. */
+  file_name?: string | null;
   /** Who the call was with, when known (since v1.2): a call app's window title, the phone's contacts… */
   caller?: { name?: string | null; number?: string | null; source?: string | null } | null;
   started_at?: string;

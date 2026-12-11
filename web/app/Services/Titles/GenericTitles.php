@@ -6,6 +6,7 @@ namespace App\Services\Titles;
 
 use App\Enums\SourceApp;
 use App\Models\CaptureSession;
+use App\Services\ConsoleUploads;
 
 /**
  * Titles nobody chose (since v1.6, P5.3): empty, the app's own name for an untitled recording ("Voice note", "WhatsApp
@@ -92,6 +93,18 @@ final class GenericTitles
         }
 
         return false;
+    }
+
+    /**
+     * Whether [$title] is still the name of the file it was imported as (since 2.0.0-ac, LIST-07): the name itself (the
+     * apps send the name without its extension as the title), or the title the console makes of it.
+     */
+    public static function isFileName(?string $title, ?string $fileName): bool
+    {
+        $title = trim((string) $title);
+        $fileName = trim((string) $fileName);
+
+        return $title !== '' && $fileName !== '' && ($title === $fileName || $title === ConsoleUploads::titleFromFileName($fileName));
     }
 
     /** @return list<string> every app's title for an untitled recording, lower case */

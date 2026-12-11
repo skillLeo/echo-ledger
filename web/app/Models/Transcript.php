@@ -95,9 +95,49 @@ class Transcript extends Model
         return $this->status === TranscriptStatus::Failed ? TranscriptErrorCode::plainWords(TranscriptErrorCode::tryFrom((string) $this->error_code)) : null;
     }
 
-    public function preview(int $length = 160): string
+    /**
+     * The start of what was said for a Library row (LIST-07): nobody named when one person spoke, else each line starts
+     * with the speaker's name where it is known ([$names], label => name, TranscriptEditor::speakerNames).
+     *
+     * @param  array<string, string>  $names
+     */
+    public function preview(int $length = 160, array $names = []): string
     {
-        return mb_strimwidth(trim((string) $this->text), 0, $length, '…');
+        return self::previewOf((string) $this->text, $names, $length);
+    }
+
+    /** A speaker's label at the start of a stored line ("Speaker", "Speaker 2", "Speaker A", "Me", "Client"). */
+    private const SPEAKER_LABEL = '/^(Speaker(?: [A-Za-z0-9]{1,3})?|Me|Client)$/';
+
+    /**
+     * preview() of a transcript's [$text] ("Label: words" lines, TranscriptNormalizer::plainText). Only a known label
+     * or a named one at a line's start is a speaker; any other colon is words.
+     *
+     * @param  array<string, string>  $names
+     */
+    public static function previewOf(string $text, array $names = [], int $length = 160): string
+    {
+        $lines = [];
+        foreach (preg_split('/\R/u', trim($text)) ?: [] as $line) {
+            $line = trim($line);
+            if ($line === '') {
+                continue;
+            }
+            $label = preg_match('/^([^:\n]{1,60}): (.*)$/u', $line, $m) === 1 && (preg_match(self::SPEAKER_LABEL, $m[1]) === 1 || array_key_exists($m[1], $names)) ? $m[1] : null;
+            $lines[] = [$label, $label !== null ? trim($m[2]) : $line];
+        }
+        $speakers = count(array_unique(array_filter(array_column($lines, 0), fn (?string $l): bool => $l !== null)));
+        $said = array_map(function (array $l) use ($speakers, $names): string {
+            [$label, $words] = $l;
+            if ($label === null || $speakers < 2) {
+                return $words;
+            }
+            $name = trim((string) ($names[$label] ?? ''));
+
+            return ($name !== '' ? $name : $label).': '.$words;
+        }, $lines);
+
+        return mb_strimwidth(trim(implode("\n", $said)), 0, $length, '…');
     }
 
     /** @return Builder<static> */

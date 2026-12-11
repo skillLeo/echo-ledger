@@ -1953,6 +1953,7 @@
   "Not now": "ابھی نہیں",
   "Screen :index · :time": "اسکرین :index · :time",
   ":count screen|:count screens": ":count اسکرین|:count اسکرینز",
+  ":count screen moment|:count screen moments": ":count اسکرین کا لمحہ|:count اسکرین کے لمحات",
   "Screen :index · :time: :about": "اسکرین :index · :time: :about",
   "Screens at this moment": "اس لمحے کی اسکرینز",
   "Delete screen": "اسکرین حذف کریں",
