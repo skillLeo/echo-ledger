@@ -12,6 +12,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Carbon;
 
 /**
  * A client "folder" whose keyterms boost transcription accuracy. The apps call it a project (v1.5): it can sit
@@ -31,6 +32,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property array<string, string>|null $speaker_names speaker label → name, remembered for this client's recordings
  * @property bool $ai_notes call notes and memory after each call (v1.4); off = no Claude request for this client
  * @property bool $screens the desktop keeps screen moments of its meetings (v1.5); default on
+ * @property Carbon|null $archived_at archived, with every subproject in it (2.0.0-ae, UX-09); hidden from the default list
  */
 class Client extends Model
 {
@@ -112,6 +114,6 @@ class Client extends Model
     /** @return array<string, string> */
     protected function casts(): array
     {
-        return ['speaker_names' => 'array', 'replacements' => 'array', 'pinned' => 'boolean', 'retention_days' => 'integer', 'ai_notes' => 'boolean', 'screens' => 'boolean'];
+        return ['speaker_names' => 'array', 'replacements' => 'array', 'pinned' => 'boolean', 'retention_days' => 'integer', 'ai_notes' => 'boolean', 'screens' => 'boolean', 'archived_at' => 'datetime'];
     }
 }

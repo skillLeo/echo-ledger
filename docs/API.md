@@ -3,7 +3,8 @@
 Server: `web/` (Laravel). Clients: `desktop/` (Tauri, all HTTP in Rust) and `mobile/` (Kotlin, OkHttp).
 If implementation and this file disagree, fix one of them in the same change — never leave drift.
 
-**Contract revision: 2.0.0-aa (2026-11-25; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+**Contract revision: 2.0.0-ae (2026-12-11; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+2.0.0-ae (proposed 2026-12-11, accepted when merged; UX-09, archived projects): every project object gains `archived_at` (ISO-8601 or `null`). `POST /api/clients/{id}/archive` archives a project with every subproject in it; `POST /api/clients/{id}/unarchive` brings it back with its subprojects and any archived project above it. Both answer `200 {"data": <client>}`, are idempotent and are for the person who made the project only, like `PATCH`. `GET /api/clients` leaves archived projects out, and `?archived=1` lists them with the rest. Making or moving a project into an archived one is `409 project_archived`. See "Archived projects (since 2.0.0-ae)". Additions only: an older app does not show archived projects in its list. **Clients** (Mac, Windows and Android ship together): the desktop's Projects panel asks `GET /api/clients?archived=1` and folds the archived ones last; the project menu's Archive and Unarchive send the two routes. The phone shows the default list, with Archived (`?archived=1`, the rows with `archived_at`) at its end.
 2.0.0-aa (proposed 2026-11-25, accepted when merged; UX-18, avatars in Activity): each item of `GET /api/activity` gains `actor`, the person the item is about, or `null`: `{"id", "name", "avatar_url", "avatar_version", "avatar_color"}`, the same person fields the API gives everywhere else (2.0.0-l, 2.0.0-r §6). It is set only on items about one person (a recording sent to you: its sender; a receipt asked for by staff: that staff member; unusual use: the person), and only in the recipient's own list. The picture's URL is the usual signed, versioned one, given only here where the person is shown. Additions only. **Clients** (Mac, Windows and Android ship together): the desktop and the phone show the actor's picture in the item's icon place, or their initials in `avatar_color` without one, cached by `id` and `avatar_version` like every avatar; with `actor` `null`, the kind's icon as today.
 2.0.0-z (accepted 2026-11-25; decision 20, the badge's waiting calls): a call still being recorded is not waiting. `PATCH /api/sessions/{id}` takes `ended_at` (and `duration_ms`) while the session is still `recording`: the call is over and the person's choice is pending. A call is **waiting** when its session is `recording` and has `ended_at`, or started more than 4 hours ago (older apps that never send it). That one rule is used by the `waiting` view, the badge, Needs you and `facets.state`; a `recording` session that is not waiting has the state `waiting_to_upload`. Additions only. (Built on 2.0.0-w, -x and -y, which land just before it.) **Clients** (Mac, Windows and Android ship together): when a call with an open session ends, both apps send `PATCH /api/sessions/{id}` with `ended_at` and `duration_ms` before they show the choice (the after-call card or notification). It goes through their retry queue; `409 not_recording` and `422` drop it. Both read the waiting rule the same way: the desktop's `facets.ts` and the phone's `LibraryFacets.kt` make a `recording` session `waiting` only with `ended_at` or more than 4 hours after `started_at`, and `waiting_to_upload` otherwise, checked against the shared `web/tests/Fixtures/library-facets.json` (recording 41 has `ended_at`).
 2.0.0-y (accepted 2026-11-25; bulk Mark as read / unread): `POST /api/sessions/opened` and `DELETE /api/sessions/opened` take up to 200 ids and do for each what `POST` and `DELETE /api/sessions/{id}/opened` do for one, in one call: `200 {"done": [...], "not_found": [...]}`, a recording the person cannot read listed back, never an error for the whole batch. Additions only. (Built on 2.0.0-w and -x, which land just before it.) **Clients** (Mac, Windows and Android ship together): Mark as read and Mark as unread on a selection send one `POST` or `DELETE /api/sessions/opened` per 200 ids instead of one request each. Both apps set `opened` on the rows from `done` and drop the ids in `not_found` from the selection without an error. The phone also gains Mark as read and Mark as unread for one recording (2.0.0-t's `DELETE /api/sessions/{id}/opened`), which it lacks (decision 25).
@@ -123,6 +124,7 @@ Every addition below is marked **(since v1.1)**.
 | 429 | `too_many_attempts` | Since v1.5: sign-in locked for a while after failures | Wait for `Retry-After` |
 | 422 | `invalid_parent` | Since v1.5: a project cannot go under itself or one of its own subfolders | Pick another folder |
 | 422 | `too_deep` | Since v1.5: projects nest at most 4 levels | Pick a higher folder |
+| 409 | `project_archived` | Since 2.0.0-ae: a project cannot be made in or moved into an archived project | Unarchive it first |
 | 405 | `method_not_allowed` | Wrong HTTP method | Permanent |
 | 409 | `upload_complete` | Chunk sent after the recording started assembling | Stop sending chunks; poll `GET /api/recordings/{id}` |
 | 409 | `session_not_recording` | `stt/token`: the session is not in status `recording`, or is 4 hours old or older | Captions are unavailable for this recording; keep recording |
@@ -821,8 +823,8 @@ so nothing changes for anyone who does not choose.
 ### `GET /api/clients` — `library:read`
 `200 {"data": [{"id": "01JB…", "name": "Acme Holdings", "color": "#8B5CF6", "avatar": "AH", "pinned": true, "retention_days": null, "keyterm_count": 12, "session_count": 40, "updated_at": "…"}]}`
 
-Pinned folders come first, then by name. `avatar` (one emoji or up to two letters), `pinned` and `session_count`
-are since v1.1; client folders are created and changed with `POST /api/clients` and `PATCH /api/clients/{id}`
+Pinned folders come first, then by name. Archived projects only with `?archived=1` (since 2.0.0-ae; see "Archived
+projects"). `avatar` (one emoji or up to two letters), `pinned` and `session_count` are since v1.1; client folders are created and changed with `POST /api/clients` and `PATCH /api/clients/{id}`
 (see "Organising the library").
 
 ---
@@ -1485,6 +1487,28 @@ project can sit inside another one (subfolders, at most 4 levels), and recording
   of its subfolders. `GET /api/library/views` gains `folders`: `{"inbox": 4, "whatsapp": 31, …, "shared": 1}`.
 - Library items gain `filed_by`: `user` (moved by hand or chosen when recording), `contact` (the caller is one of the
   project's contacts), `rule` (a filing rule) or `null` (Inbox).
+
+### Archived projects (since 2.0.0-ae)
+A person archives a project they are done with (UX-09): it leaves the default list with every subproject in it, and
+nothing in it changes. Its recordings stay in the Library, in search and in their place; its files, brief, notes,
+memory, filing rules and links stay as they are; `PATCH` (rename, pin, colour) still works on it.
+
+- Every project object (`GET /api/clients`, the `POST` / `PATCH /api/clients…` answers and the two below) carries
+  `archived_at`: when it was archived (ISO-8601), or `null`.
+- `GET /api/clients` leaves archived projects out, and with them their subprojects; its counts and paths are those of
+  what it lists. `GET /api/clients?archived=1` lists every project, the archived ones included.
+- Making a project inside an archived one, or moving one into it, is `409 project_archived` ("That project is
+  archived. Unarchive it first."). A project already in it keeps its place through a rename.
+
+### `POST /api/clients/{id}/archive` — `sessions:write` (since 2.0.0-ae)
+No body → `200 {"data": <client>}`. Archives the project and every subproject in it, at one time. Already archived:
+`200`, and nothing changes (each keeps its `archived_at`). Like `PATCH`: `404 client_not_found` for a project the
+person did not make (another person's or another workspace's), `403 not_allowed` for a viewer.
+
+### `POST /api/clients/{id}/unarchive` — `sessions:write` (since 2.0.0-ae)
+No body → `200 {"data": <client>}`. Brings the project back with every subproject in it and every archived project
+above it, so a project in the default list never sits inside an archived one. Not archived: `200`, and nothing
+changes. The same `404` and `403` as archive.
 
 ### Filing rules (since v1.5)
 A recording that ends without a project is filed by the first match: the caller is one of a project's contacts

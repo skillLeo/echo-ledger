@@ -167,6 +167,11 @@ final class ProjectTree
         if ($parent === null) {
             return;
         }
+        // Nothing new goes into an archived project (UX-09), so a project in the default list never sits in one; one
+        // that is already there keeps its place through a rename.
+        if ($parent->archived_at !== null && $project?->parent_id !== $parent->id) {
+            throw new ApiError(409, 'project_archived', 'That project is archived. Unarchive it first.');
+        }
         $parents = $this->parents($parent->workspace_id, $parent->user_id);
         if ($project !== null && ($parent->id === $project->id || in_array($parent->id, self::below($project->id, $parents), true))) {
             throw self::invalidParent();
@@ -336,14 +341,53 @@ final class ProjectTree
     }
 
     /**
+     * Archives the project with every subproject in it, at one time (UX-09); those archived before keep their time.
+     * Its recordings, files, notes, memory, rules and links stay as they are. Bumps updated_at so devices pick it up.
+     */
+    public function archive(Client $project): Client
+    {
+        return $this->place($project->workspace_id, function () use ($project): Client {
+            $project->refresh();
+            $now = now();
+            Client::acrossPeople()->whereIn('id', $this->withDescendants($project))->whereNull('archived_at')
+                ->update(['archived_at' => $now, 'updated_at' => $now]);
+
+            return $project->refresh();
+        });
+    }
+
+    /**
+     * Brings the project back with every subproject in it and every archived project above it, so a project in the
+     * default list never sits inside an archived one (UX-09).
+     */
+    public function unarchive(Client $project): Client
+    {
+        return $this->place($project->workspace_id, function () use ($project): Client {
+            $project->refresh();
+            $parents = $this->parents($project->workspace_id, $project->user_id);
+            $above = [];
+            for ($id = $parents[$project->id] ?? null; $id !== null && ! in_array($id, $above, true); $id = $parents[$id] ?? null) {
+                $above[] = $id;
+            }
+            $now = now();
+            Client::acrossPeople()->whereIn('id', [...$above, ...self::below($project->id, $parents), $project->id])->whereNotNull('archived_at')
+                ->update(['archived_at' => null, 'updated_at' => $now]);
+
+            return $project->refresh();
+        });
+    }
+
+    /**
      * Every project of one person in the workspace (the request's person when none is named) as devices see it,
-     * pinned first, then by name.
+     * pinned first, then by name. Archived ones only with [$archived] (UX-09): the default list leaves them out, and
+     * with them every subproject in them, so the counts and paths are those of what it lists.
      *
      * @return list<array<string, mixed>>
      */
-    public function payloads(int $workspaceId, ?int $userId = null): array
+    public function payloads(int $workspaceId, ?int $userId = null, bool $archived = false): array
     {
         $clients = Client::query()->withoutGlobalScope(WorkspaceScope::class)->where('workspace_id', $workspaceId)->ofPerson($userId)
+            ->when(! $archived, fn ($q) => $q->whereNull('archived_at'))
             ->withCount(['keyterms', 'captureSessions'])->orderByDesc('pinned')->orderBy('name')->get();
 
         return array_values(array_map(fn (Client $c): array => self::payloadIn($c, $clients), $clients->all()));

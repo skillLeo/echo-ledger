@@ -188,6 +188,10 @@ function produceError(object $test, string $code): TestResponse
             $project = Client::factory()->create(['user_id' => $test->device->user_id]);
 
             return $test->patchJson("/api/clients/{$project->id}", ['parent_id' => $project->id]);
+        case 'project_archived':
+            $archived = Client::factory()->create(['user_id' => $test->device->user_id, 'archived_at' => now()]);
+
+            return $test->postJson('/api/clients', ['name' => 'Inside', 'parent_id' => $archived->id]);
         case 'too_deep':
             $parent = null;
             foreach (range(1, 4) as $level) {
@@ -336,7 +340,7 @@ it('produces each documented code with its status, a message and nothing interna
 
 it('reads every row of the documented table', function () {
     expect(array_keys(documentedErrorCodes()))->toContain('unauthenticated', 'rate_limited', 'session_required', ...ENVELOPE_PENDING_CODES)
-        ->and(count(documentedErrorCodes()))->toBe(60);
+        ->and(count(documentedErrorCodes()))->toBe(61);
 });
 
 it('answers 403 budget_exceeded when the monthly limit is reached', function () {

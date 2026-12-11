@@ -43,6 +43,8 @@ function secDeviceGuardedRoutes(): array
         'POST promo-codes/check' => ['POST', '/api/promo-codes/check', 'config:read'],
         'GET clients' => ['GET', '/api/clients', 'library:read'],
         'DELETE clients/{id}' => ['DELETE', '/api/clients/'.Fx::MISSING_ID, 'sessions:write'],
+        'POST clients/{id}/archive' => ['POST', '/api/clients/'.Fx::MISSING_ID.'/archive', 'sessions:write'],
+        'POST clients/{id}/unarchive' => ['POST', '/api/clients/'.Fx::MISSING_ID.'/unarchive', 'sessions:write'],
         'GET clients/{id}/rules' => ['GET', '/api/clients/'.Fx::MISSING_ID.'/rules', 'library:read'],
         'POST clients/{id}/rules' => ['POST', '/api/clients/'.Fx::MISSING_ID.'/rules', 'sessions:write'],
         'DELETE clients/{id}/rules/{rule}' => ['DELETE', '/api/clients/'.Fx::MISSING_ID.'/rules/1', 'sessions:write'],
@@ -280,8 +282,8 @@ it('exposes exactly the documented public API routes and guards every other one'
     // 2.0.0-m: the five list routes; since 2.0.0-l 21 more, the account and security routes; 2.0.0-o: the two Ask routes;
     // 2.0.0-p: the five saved view routes and the filter counts; 2.0.0-r: the badge, the Activity's groups and Retry all;
     // 2.0.0-t: Mark as unread (DELETE sessions/{id}/opened); 2.0.0-w: the five call rules routes; 2.0.0-x: three more;
-    // 2.0.0-y: Mark as read / unread for many.
-    expect($guarded)->toBe(188);
+    // 2.0.0-y: Mark as read / unread for many; 2.0.0-ae: archive and unarchive a project.
+    expect($guarded)->toBe(190);
 });
 
 it('rejects a missing token with 401 JSON, not a redirect', function (string $method, string $uri) {
