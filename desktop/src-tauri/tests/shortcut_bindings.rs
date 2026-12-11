@@ -13,7 +13,9 @@ fn the_defaults_are_the_documented_chords() {
     let defaults = default_map();
     assert_eq!(defaults.len(), 8);
     assert_eq!(defaults[&Action::RecordNow], "CommandOrControl+Alt+R");
-    assert_eq!(defaults[&Action::CaptureScreen], "CommandOrControl+Alt+S", "v1.8 P0.1: Capture screen now");
+    // Capture screen now: ⌃⌥⌘M on a Mac, Ctrl + Alt + Shift + M elsewhere (PILL-04; Ctrl / ⌘ + Alt + S before).
+    let capture = if cfg!(target_os = "macos") { "Control+Alt+Super+M" } else { "CommandOrControl+Alt+Shift+M" };
+    assert_eq!(defaults[&Action::CaptureScreen], capture, "v1.8 P0.1: Capture screen now");
     assert_eq!(defaults[&Action::HideAll], "CommandOrControl+Alt+Shift+P", "v1.8.1: not Hide Others (⌘⌥H)");
     assert_eq!(
         defaults[&Action::ToggleCaptions],

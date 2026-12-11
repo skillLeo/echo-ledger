@@ -46,7 +46,7 @@ export type PillModel = {
   banner?: boolean;
   /** Stop and save was pressed: "Saving…" until the recording is kept, nothing to press. */
   saving?: boolean;
-  /** The keys of Stop and save, Capture screen now and Captions as this computer writes them ("⌘⌥S"); none when unset. */
+  /** The keys of Stop and save, Capture screen now and Captions as this computer writes them ("⌃⌥⌘M"); none when unset. */
   shortcuts?: { stop?: string; capture?: string; captions?: string };
   /** What the system keeps out of this recording (2.0.6): the short line, its full sentence, and whether the other side
    * isn't being recorded (Open System Settings and Try again, never dismissed) or only not heard (dismissable). */
