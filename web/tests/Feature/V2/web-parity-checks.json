@@ -828,7 +828,6 @@
   "page": "settings-language",
   "scope": "main",
   "keys": [
-   "a|settings",
    "select|language",
    "button|reset to defaults"
   ]
@@ -838,7 +837,6 @@
   "page": "settings-appearance",
   "scope": "main",
   "keys": [
-   "a|settings",
    "button|system",
    "button|light",
    "button|dark",
@@ -855,7 +853,6 @@
   "page": "settings-notifications",
   "scope": "main",
   "keys": [
-   "a|settings",
    "switch|transcription",
    "switch|enhancement",
    "switch|sharing",
@@ -870,16 +867,15 @@
   "page": "settings-storage",
   "scope": "main",
   "keys": [
-   "a|settings",
    "a|bin hours"
   ]
  },
  "WEB-SET-007": {
-  "type": "controls",
+  "type": "html",
   "page": "settings-shortcuts",
-  "scope": "main",
-  "keys": [
-   "a|settings"
+  "contains": [
+   "data-settings-part=\"shortcuts\"",
+   "class=\"el-kbd"
   ]
  },
  "WEB-SET-008": {
@@ -887,7 +883,6 @@
   "page": "settings-profile",
   "scope": "main",
   "keys": [
-   "a|settings",
    "input|name",
    "input|email"
   ]
@@ -897,7 +892,6 @@
   "page": "settings-plan",
   "scope": "main",
   "keys": [
-   "a|settings",
    "a|upgrade to pro",
    "a|usage details",
    "a|choose pro",
@@ -910,7 +904,6 @@
   "page": "settings-security",
   "scope": "main",
   "keys": [
-   "a|settings",
    "button|password",
    "button|two-step sign-in off",
    "a|sign-in activity",
@@ -922,7 +915,6 @@
   "page": "settings-devices",
   "scope": "main",
   "keys": [
-   "a|settings",
    "button|galaxy s active s ago",
    "button|sign in a device"
   ]
@@ -932,7 +924,6 @@
   "page": "settings-privacy",
   "scope": "main",
   "keys": [
-   "a|settings",
    "button|recording consent acknowledged on nov",
    "button|export my data",
    "button|support access off",
@@ -944,7 +935,6 @@
   "page": "settings-help",
   "scope": "main",
   "keys": [
-   "a|settings",
    "a|open upgrade",
    "a|open upgrade request",
    "a|open payment receipt",
