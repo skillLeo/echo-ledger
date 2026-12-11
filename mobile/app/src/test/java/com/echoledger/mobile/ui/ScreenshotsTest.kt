@@ -216,9 +216,10 @@ open class ScreenshotsTest : ScreenTest() {
     }
 
     /** A recording's page with [transcript] (the server's answer), for the transcript's states (P-001: plain words). */
-    private fun sessionState(name: String, transcript: String, wait: String, then: (() -> Unit)? = null) {
+    private fun sessionState(name: String, transcript: String, wait: String, improve: String? = null, then: (() -> Unit)? = null) {
         runBlocking { app.pairLocally(server) }
         server.on("GET", "/api/transcripts/.+", FakeServer.json(200, transcript))
+        improve?.let { server.on("GET", "/api/sessions/.+/improve", FakeServer.json(200, it)) }
         server.on(
             "GET",
             "/api/sessions/${ServerFixtures.SESSION_ID}",
@@ -263,8 +264,36 @@ open class ScreenshotsTest : ScreenTest() {
     fun sessionBackup() = sessionState(
         "session-backup",
         ServerFixtures.transcript(backupEngine = true, providerLabel = "a backup engine"),
-        "Made with a backup service. Re-transcribe for the best quality?"
+        // The new page's words (RTX-01), so in Urdu on a phone in Urdu.
+        app.getString(com.echoledger.mobile.R.string.v2_rec_quick)
     )
+
+    /** The Improve line while it runs (RTX-01): how far it is, with Cancel; the quick transcript stays until then. */
+    @Test
+    fun sessionImproving() = sessionState(
+        "session-improving",
+        ServerFixtures.transcript(backupEngine = true, providerLabel = "a backup engine"),
+        app.getString(com.echoledger.mobile.R.string.v2_rec_improving, 35),
+        improve = improveAnswer("running", 35)
+    )
+
+    /** An Improve that failed: the current transcript is safe, why, and Try again. */
+    @Test
+    fun sessionImproveFailed() = sessionState(
+        "session-improve-failed",
+        ServerFixtures.transcript(backupEngine = true, providerLabel = "a backup engine"),
+        app.getString(com.echoledger.mobile.R.string.v2_rec_improve_failed),
+        improve = improveAnswer("failed", 40, error = "budget_exceeded")
+    )
+
+    /** GET /improve with one job ([status], [progress], [error]) that ended just now when it is over. */
+    private fun improveAnswer(status: String, progress: Int, error: String? = null): String {
+        val ended = if (status == "done" || status == "failed") "\"${java.time.Instant.now()}\"" else "null"
+        return """{"job":{"id":"01JIMPROVE000000000000000A","session_id":"${ServerFixtures.SESSION_ID}","status":"$status",
+            "progress":$progress,"language":"ur","speakers":null,"minutes":12,"transcript_id":"01JRUN0000000000000000000A",
+            "previous_transcript_id":"${ServerFixtures.TRANSCRIPT_ID}","error_code":${error?.let { "\"$it\"" } ?: "null"},
+            "started_at":"2026-12-11T10:00:00+00:00","finished_at":$ended},"estimate_minutes":12,"speakers_supported":true}"""
+    }
 
     /** A line a second engine heard differently: "A second transcription heard: …" (never that engine's name). */
     @Test
