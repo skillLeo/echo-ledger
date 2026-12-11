@@ -1,5 +1,6 @@
 package com.echoledger.mobile.ui
 
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -13,8 +14,11 @@ import com.echoledger.mobile.testsupport.ServerFixtures
 import com.echoledger.mobile.testsupport.bodyText
 import com.echoledger.mobile.testsupport.pairLocally
 import com.echoledger.mobile.testsupport.pumpUntil
+import com.echoledger.mobile.ui.v2.library.ImproveSpeech
 import kotlinx.coroutines.runBlocking
+import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -23,10 +27,21 @@ import org.junit.Test
 class RetranscribeScreenTest : ScreenTest() {
     private val previousId = "01JTRANSCRIPT00000000000B"
     private val retranscribePath = "/api/sessions/${ServerFixtures.SESSION_ID}/retranscribe"
+    private val improvePath = "/api/sessions/${ServerFixtures.SESSION_ID}/improve"
+
+    /** What TalkBack was told of the Improve, in order. */
+    private val heard = java.util.concurrent.CopyOnWriteArrayList<String>()
+    private val speech = ImproveSpeech.say
 
     @Before
     fun pair() {
+        ImproveSpeech.say = { _, words -> heard += words }
         runBlocking { app.pairLocally(server) }
+    }
+
+    @After
+    fun stopListening() {
+        ImproveSpeech.say = speech
     }
 
     private fun item(alternateStatus: String? = null) = LibraryItem(
@@ -64,13 +79,20 @@ class RetranscribeScreenTest : ScreenTest() {
             FakeServer.json(200, ServerFixtures.sessionDetail(playbackUrl = null))
         )
         server.on("GET", "/api/library", FakeServer.json(200, ServerFixtures.libraryPage(emptyList())))
+        // Since RTX-01 Re-transcribe as… starts an Improve; its line above the transcript says how far it is.
         val answer = if (retranscribe == 202) {
-            """{"transcript":{"id":"01JRUN","kind":"alternate","provider":"groq","status":"pending","language":"ur"}}"""
+            """{"job":{"id":"01JIMPROVE000000000000000A","session_id":"${ServerFixtures.SESSION_ID}","status":"waiting","progress":0,""" +
+                """"language":"ar","speakers":null,"minutes":1,"transcript_id":"01JRUN0000000000000000000A",""" +
+                """"previous_transcript_id":"${ServerFixtures.TRANSCRIPT_ID}","error_code":null,""" +
+                """"started_at":"2026-12-11T10:00:00+00:00","finished_at":null}}"""
         } else {
             """{"message":"This recording cannot be re-transcribed yet.","code":"cannot_retranscribe"}"""
         }
-        server.on("POST", retranscribePath, FakeServer.json(retranscribe, answer))
+        server.on("POST", improvePath, FakeServer.json(retranscribe, answer))
+        server.on("GET", improvePath, FakeServer.json(200, """{"job":null}"""))
     }
+
+    private fun improveBody() = server.requestsTo("POST", improvePath).single().bodyText()
 
     private fun awaitText(text: String) = pumpUntil("the text \"$text\"", timeoutMs = 45_000) {
         compose.waitForIdle()
@@ -89,11 +111,24 @@ class RetranscribeScreenTest : ScreenTest() {
         compose.onNodeWithContentDescription("Language: Arabic (with English words)").performClick()
         compose.onNodeWithText("Re-transcribe").performClick()
 
-        pumpUntil("the re-transcribe request") { server.requestsTo("POST", retranscribePath).isNotEmpty() }
-        assertEquals("""{"language":"ar"}""", server.requestsTo("POST", retranscribePath).single().bodyText())
-        pumpUntil("the message") { vm.message.value != null }
-        assertEquals("Re-transcribing in Arabic. The current transcript stays until the new one is ready.", vm.message.value)
+        pumpUntil("the re-transcribe request") { server.requestsTo("POST", improvePath).isNotEmpty() }
+        assertEquals("""{"language":"ar","speakers":"auto"}""", improveBody())
+        // The new page's status line, never a floating message; the current transcript stays.
+        awaitText("Improving transcript… 0%")
+        compose.onNodeWithText("Cancel").assertExists()
+        // TalkBack is told once, through the view: the line is the only place a swipe meets its words.
+        pumpUntil("heard") { heard.isNotEmpty() }
+        assertEquals(listOf("Improving transcript…"), heard.toList())
+        compose.onAllNodesWithText("Improving transcript", substring = true).assertCountEquals(1)
+        assertNull(vm.message.value)
+        assertTrue(server.requestsTo("POST", retranscribePath).isEmpty())
         compose.onNodeWithText("Newest text").assertExists()
+        // Only Cancel stops it: a tap on the line by the way does not.
+        compose.onNodeWithText("Improving transcript… 0%", substring = true).performClick()
+        compose.waitForIdle()
+        // A stop would go out on the network thread: give it the time it would take.
+        Thread.sleep(500)
+        assertTrue(server.requestsTo("DELETE", improvePath).isEmpty())
     }
 
     @Test
@@ -110,15 +145,15 @@ class RetranscribeScreenTest : ScreenTest() {
         compose.onNodeWithText("Re-transcribe").performClick()
         compose.waitForIdle()
         compose.onNodeWithText(ENGLISH_ONLY_WARNING).assertExists()
-        assertTrue(server.requestsTo("POST", retranscribePath).isEmpty())
+        assertTrue(server.requestsTo("POST", improvePath).isEmpty())
 
         compose.onNodeWithText("Re-transcribe anyway").performClick()
-        pumpUntil("the re-transcribe request") { server.requestsTo("POST", retranscribePath).isNotEmpty() }
-        assertEquals("""{"language":"en"}""", server.requestsTo("POST", retranscribePath).single().bodyText())
+        pumpUntil("the re-transcribe request") { server.requestsTo("POST", improvePath).isNotEmpty() }
+        assertEquals("""{"language":"en","speakers":"auto"}""", improveBody())
     }
 
     @Test
-    fun `Auto sends no language and a refusal is reported`() {
+    fun `Auto sends auto and a refusal is reported`() {
         serve(retranscribe = 409)
         show { SessionScreen(vm, item(), onBack = {}) }
         awaitText("Newest text")
@@ -127,9 +162,14 @@ class RetranscribeScreenTest : ScreenTest() {
         compose.onNodeWithContentDescription("Language: Auto (English / Urdu / Arabic)").performClick()
         compose.onNodeWithText("Re-transcribe").performClick()
 
-        pumpUntil("the message") { vm.message.value != null }
-        assertEquals("""{"language":null}""", server.requestsTo("POST", retranscribePath).single().bodyText())
-        assertTrue(vm.message.value!!.contains("cannot be re-transcribed"))
+        pumpUntil("the re-transcribe request") { server.requestsTo("POST", improvePath).isNotEmpty() }
+        assertEquals("""{"language":"auto","speakers":"auto"}""", improveBody())
+        // The refusal reads as the new page's failure line, with Try again; the transcript stays.
+        awaitText("Couldn't improve the transcript. Your current transcript is safe.")
+        // And why, in the phone's words for the server's code (cannot_retranscribe).
+        awaitText("This recording can't be improved yet.")
+        compose.onNodeWithText("Try again").assertExists()
+        compose.onNodeWithText("Newest text").assertExists()
     }
 
     @Test

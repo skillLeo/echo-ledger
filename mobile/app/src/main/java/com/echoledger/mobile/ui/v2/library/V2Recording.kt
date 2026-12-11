@@ -34,11 +34,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.viewModelScope
@@ -162,7 +164,7 @@ fun V2RecordingScreen(
 }
 
 /** The sheet or dialog open above the page. */
-private enum class RecordingSheet { Menu, Share, Rename, Move, Labels, Retranscribe, Delete }
+private enum class RecordingSheet { Menu, Share, Rename, Move, Labels, Retranscribe, Versions, Delete }
 
 @Composable
 private fun V2RecordingPage(
@@ -253,6 +255,10 @@ private fun V2RecordingPage(
             sheet = RecordingSheet.Retranscribe
         }
 
+        override fun versions() {
+            sheet = RecordingSheet.Versions
+        }
+
         override fun skipSilences(on: Boolean) = player.changeSkipSilence(on)
 
         override fun export(format: ExportFormat) {
@@ -341,11 +347,33 @@ private fun V2RecordingPage(
             onDismiss = { sheet = null }
         )
 
-        RecordingSheet.Retranscribe -> RetranscribeSheet(item, onRetranscribe = { language ->
-            sheet = null
-            // The view model says it ("Re-transcribing in Urdu…"), as for classic's page: one toast.
-            scope.launch { vm.retranscribe(item.id, language) }
-        }, onDismiss = { sheet = null })
+        // Improve (RTX-01): its banner says how far it is; no floating message.
+        // The plan minutes and whether Speakers apply are the server's (estimate_minutes, speakers_supported).
+        RecordingSheet.Retranscribe -> ImproveSheet(
+            item,
+            estimateMinutes = page.improver.estimateMinutes,
+            speakersSupported = page.improver.speakersSupported,
+            onImprove = { language, speakers ->
+                sheet = null
+                scope.launch { page.improver.start(language, speakers) }
+            },
+            onDismiss = { sheet = null }
+        )
+
+        RecordingSheet.Versions -> VersionsSheet(
+            load = { vm.transcriptVersions(item.id) },
+            onUse = { id ->
+                vm.useTranscriptVersion(item.id, id).onSuccess {
+                    vm.refreshQuietly().join()
+                    page.retry()
+                }
+            },
+            onDismiss = { sheet = null },
+            // The server does not say which version is which: the finished Improve's run, and a transcript the page knows
+            // a backup engine wrote.
+            improvedId = page.improver.job?.takeIf { it.status == "done" }?.transcriptId,
+            quickId = page.transcript?.takeIf { it.backupEngine && it.kind == "final" && it.status == "completed" }?.id
+        )
 
         RecordingSheet.Delete -> DeleteRecordingDialog(onDelete = {
             sheet = null
@@ -423,7 +451,7 @@ private fun V2RecordingPage(
             finding = false
             findQuery = ""
         },
-        top = transcriptTop(vm, page, scope),
+        top = transcriptTop(vm, page, scope) { sheet = RecordingSheet.Retranscribe },
         instead = transcriptInstead(
             vm,
             page,
@@ -434,6 +462,8 @@ private fun V2RecordingPage(
             scope = scope
         ) { sheet = RecordingSheet.Delete }
     )
+    // TalkBack hears an Improve start and end (and a Cancel that worked) once, on any tab, line drawn or not.
+    ImproveAnnouncer(improveLine(page), page.improver)
 
     // The page keeps showing the recording as the Library has it now (its labels, pin and project change here).
     val live = library.firstOrNull { it.id == item.id } ?: item
@@ -501,8 +531,21 @@ private val SPEEDS = com.echoledger.mobile.ui.PLAYER_SPEEDS
 
 fun speedLabel(speed: Float): String = java.math.BigDecimal(speed.toString()).stripTrailingZeros().toPlainString() + "×"
 
-/** Above a readable transcript (classic's order): Improving…, the backup engine's offer, suggested fixes. */
-private fun transcriptTop(vm: MainViewModel, page: RecordingPage, scope: kotlinx.coroutines.CoroutineScope): (@Composable () -> Unit)? {
+/** A quick transcript (a backup engine wrote it) offers Improve; a running, finished or failed Improve says so. */
+private fun improveLine(page: RecordingPage): ImproveLines.Line? {
+    val t = page.transcript ?: return null
+    val quick =
+        t.backupEngine && t.kind == "final" && t.status == "completed" && page.version == com.echoledger.mobile.ui.TranscriptVersion.CURRENT
+    return page.improver.line(quick, t.id)
+}
+
+/** Above a readable transcript (classic's order): Improving…, Improve's line (RTX-01), suggested fixes. */
+private fun transcriptTop(
+    vm: MainViewModel,
+    page: RecordingPage,
+    scope: kotlinx.coroutines.CoroutineScope,
+    onImprove: () -> Unit
+): (@Composable () -> Unit)? {
     val t = page.transcript ?: return null
     val steps = page.steps
     // Converting to Roman Urdu… while the default view is made, unless the page shows it already (U19).
@@ -514,8 +557,8 @@ private fun transcriptTop(vm: MainViewModel, page: RecordingPage, scope: kotlinx
     // Asked again from here: the page's own views say how far it is until the Library hears of it.
     val retrying =
         !improving && page.views?.status == "making" && page.shown == null && page.showAs != com.echoledger.mobile.ui.ShowAs.ORIGINAL
-    val backup = t.backupEngine && t.kind == "final"
-    if (!improving && !convertFailed && !retrying && !backup && t.suggestions.isEmpty()) return null
+    val improveLine = improveLine(page)
+    if (!improving && !convertFailed && !retrying && improveLine == null && t.suggestions.isEmpty()) return null
     return {
         Column(verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)) {
             if (improving && steps != null) ImprovingLine(page.item, t, steps)
@@ -528,7 +571,15 @@ private fun transcriptTop(vm: MainViewModel, page: RecordingPage, scope: kotlinx
                     page.chooseView(com.echoledger.mobile.ui.ShowAs.of(page.item.transcript?.views?.default))
                 }
             }
-            if (backup) BackupBanner { vm.retranscribe(page.item.id, t.language) }
+            if (improveLine != null) {
+                ImproveBanner(
+                    improveLine,
+                    onImprove = onImprove,
+                    onCancel = { page.improver.cancel() },
+                    onTryAgain = { page.improver.again() },
+                    cancelProblem = page.improver.cancelProblem
+                )
+            }
             if (t.suggestions.isNotEmpty()) {
                 SuggestedFixesCard(t.suggestions, t.segments, onPlay = { page.playFrom(it) }) { id, accept ->
                     scope.launch { vm.decideSuggestion(t.id, id, accept)?.let { page.transcript = it } }
@@ -577,7 +628,14 @@ private fun transcriptInstead(
                 FailedBanner(
                     t,
                     checkKey,
-                    onRetry = { vm.retranscribe(item.id, t.language) },
+                    // The recording's own language (null = Auto), never what the failed run came back in (RTX-01).
+                    // Started: the Library and the page read it again, so the failure gives way to the steps.
+                    onRetry = {
+                        if (vm.retranscribe(item.id, item.language)) {
+                            vm.refreshQuietly().join()
+                            page.retry()
+                        }
+                    },
                     onCheckKey = { onOpenSettings(com.echoledger.mobile.ui.TRANSCRIPTION_KEY_PAGE) }
                 )
             }
@@ -843,7 +901,11 @@ fun V2RecordingContent(
                     is TranscriptState.Lines -> {
                         item {
                             Column(
-                                Modifier.padding(horizontal = EchoTokens.Layout.pagePaddingMobile, vertical = EchoTokens.Space.s8),
+                                Modifier
+                                    // The same stable tag as the classic page's transcript, for tests on either page.
+                                    .semantics { testTagsAsResourceId = true }
+                                    .testTag(com.echoledger.mobile.ui.TRANSCRIPT_TAG)
+                                    .padding(horizontal = EchoTokens.Layout.pagePaddingMobile, vertical = EchoTokens.Space.s8),
                                 verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)
                             ) {
                                 tools.version?.let { (version, onVersion) -> VersionSwitch(item, version, onVersion) }
