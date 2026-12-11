@@ -123,6 +123,7 @@ object EchoIcons {
     val WhatsApp: ImageVector get() = Icons.Outlined.Forum
     val WhatsAppBusiness: ImageVector get() = Icons.Outlined.Storefront
     val Meeting: ImageVector get() = Icons.Outlined.Videocam
+
     /** Audio only (a recording kept as sound, no transcript): the audio file, apart from the voice note's microphone (DES-07). */
     val AudioOnly: ImageVector get() = Icons.Outlined.AudioFile
 
@@ -215,6 +216,7 @@ object EchoIcons {
     val SettingsRecording: ImageVector get() = Icons.Outlined.RadioButtonChecked
     val SettingsTranscription: ImageVector get() = Icons.Outlined.Description
     val SettingsAccount: ImageVector get() = Icons.Outlined.Person
+
     // DES-07: this phone, checked; apart from the ticked circle of a done step or a ready state.
     val SettingsSetup: ImageVector get() = Icons.Outlined.MobileFriendly
     val SettingsAbout: ImageVector get() = Icons.Outlined.Support
