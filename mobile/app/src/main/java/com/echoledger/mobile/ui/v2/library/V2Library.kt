@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Text
@@ -35,6 +36,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import com.echoledger.mobile.R
 import com.echoledger.mobile.core.FilterSection
 import com.echoledger.mobile.core.LibraryFacets
@@ -1401,9 +1403,10 @@ private fun UploadingRow(up: UploadRow, onRetry: () -> Unit, onDismiss: () -> Un
             up.state == "queued" -> text.waitingToUpload
             else -> up.percent?.let { stringResource(R.string.v2_lib_uploading_pct, it) } ?: text.uploading
         },
-        metaEnd = { Text(up.duration, style = EchoV2.type.mono, color = c.textSecondary) },
+        // A length never breaks over two lines, at any text size.
+        metaEnd = { Text(up.duration, style = EchoV2.type.mono, color = c.textSecondary, maxLines = 1, softWrap = false) },
         status = when {
-            up.failed -> ({ ProblemLine(EchoIcons.Error, stringResource(R.string.v2_lib_upload_failed_row), EchoV2.colors.danger) })
+            up.failed -> ({ ProblemLine(EchoIcons.Error, stringResource(R.string.v2_lib_upload_failed_row), EchoV2.colors.danger, keep = up.duration) })
             up.state == "uploading" -> ({ com.echoledger.mobile.ui.v2.components.EchoProgressRing(up.percent) })
             else -> null
         },
@@ -1550,28 +1553,54 @@ private fun LibraryRow(
 private fun rowProblem(row: V2Row): (@Composable () -> Unit)? {
     if (row.status != RowStatus.Failed) return null
     val noAudio = row.item.transcript?.finalErrorCode == "no_audio"
+    val marked = row.item.important || row.item.pinned || row.item.labels.isNotEmpty() || (row.item.screenCount ?: 0) > 0
     return {
         val c = EchoV2.colors
         ProblemLine(
             if (noAudio) EchoIcons.MicOff else EchoIcons.Error,
             stringResource(if (noAudio) R.string.v2_lib_row_no_audio else R.string.v2_lib_row_failed),
-            if (noAudio) c.textSecondary else c.danger
+            if (noAudio) c.textSecondary else c.danger,
+            keep = row.duration,
+            keepMark = marked
         )
     }
 }
 
-/** A row's problem on its second line: the [icon] and the [words], both in [tint] (red for a failure). */
+/**
+ * A row's problem on its second line: the [icon] and the [words], both in [tint] (red for a failure). The line leaves
+ * room for what follows it on the row, the length [keep] (and a mark before it when [keepMark]): long words, in Urdu or
+ * at the largest text, end in "…" instead of squeezing the length to one letter a line.
+ */
 @Composable
-private fun ProblemLine(icon: androidx.compose.ui.graphics.vector.ImageVector, words: String, tint: androidx.compose.ui.graphics.Color) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4)) {
-        androidx.compose.material3.Icon(icon, null, Modifier.size(EchoTokens.Icon.sm), tint = tint)
-        Text(
-            words,
-            style = EchoV2.type.meta,
-            color = tint,
-            maxLines = 1,
-            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-        )
+private fun ProblemLine(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    words: String,
+    tint: androidx.compose.ui.graphics.Color,
+    keep: String? = null,
+    keepMark: Boolean = false
+) {
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+    val mono = EchoV2.type.mono
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    androidx.compose.foundation.layout.BoxWithConstraints {
+        // The row's line puts 8 dp before the (empty) meta and 8 dp before the length.
+        val length = keep?.let { with(density) { measurer.measure(it, mono).size.width.toDp() } + EchoTokens.Space.s8 * 2 }
+        val mark = if (keepMark) EchoTokens.Icon.sm + EchoTokens.Space.s8 else 0.dp
+        val room = (maxWidth - (length ?: 0.dp) - mark).coerceAtLeast(0.dp)
+        Row(
+            Modifier.widthIn(max = room),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4)
+        ) {
+            androidx.compose.material3.Icon(icon, null, Modifier.size(EchoTokens.Icon.sm), tint = tint)
+            Text(
+                words,
+                style = EchoV2.type.meta,
+                color = tint,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+            )
+        }
     }
 }
 

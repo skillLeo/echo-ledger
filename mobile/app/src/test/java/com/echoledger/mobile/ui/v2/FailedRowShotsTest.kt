@@ -40,7 +40,8 @@ class FailedRowShotsTest : ScreenTest() {
         app.storeRecording(id = "q2", state = "queued", sourceApp = "voice_note", title = "Shopping list", durationMs = 41_000)
         runBlocking { app.pairLocally(server) }
         server.on("*", ".*", FakeServer.json(404, """{"message":"Not found","code":"not_found"}"""))
-        server.on("GET", "/api/library", FakeServer.json(200, ServerFixtures.libraryPage(listOf(ServerFixtures.libraryItem("01JA", title = "Bilal Traders")))))
+        val page = ServerFixtures.libraryPage(listOf(ServerFixtures.libraryItem("01JA", title = "Bilal Traders")))
+        server.on("GET", "/api/library", FakeServer.json(200, page))
         runBlocking { app.graph.library.refresh() }
         show {
             EchoV2Theme(darkTheme = dark, language = language) {

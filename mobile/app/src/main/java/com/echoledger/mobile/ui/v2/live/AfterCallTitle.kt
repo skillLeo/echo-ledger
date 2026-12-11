@@ -22,8 +22,7 @@ private fun leftToRight(res: Resources, number: String): String =
  * Who a recording still on this phone was with, for its avatar's initials: the title typed before Keep, else the
  * caller's name; empty when nobody is known (a number only: the avatar shows the person icon).
  */
-fun localPerson(rec: LocalRecording): String =
-    rec.title?.takeIf { it.isNotBlank() } ?: rec.callerName?.takeIf { it.isNotBlank() }.orEmpty()
+fun localPerson(rec: LocalRecording): String = rec.title?.takeIf { it.isNotBlank() } ?: rec.callerName?.takeIf { it.isNotBlank() }.orEmpty()
 
 /**
  * The avatar of a recording still on this phone (FIX-07), as a Library row's: the person's initials with the source
