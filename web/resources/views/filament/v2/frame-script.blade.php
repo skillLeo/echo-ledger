@@ -80,6 +80,9 @@
             small: false,
             pinned: false,
             showLabel: config.show ?? null,
+            // What the frame listens to outside itself (the window, the document, the window's widths, Livewire), taken
+            // off again in destroy(): a page reached by wire:navigate starts a new frame, which listens for itself.
+            offs: [],
             init() {
                 const core = window.ElFrameCore;
                 // This browser's memory is this person's in this workspace: anyone else's (and the unscoped kind) goes.
@@ -101,11 +104,19 @@
                 if (this.place) {
                     const save = () => store.set(this.memory('last', this.place), location.pathname + location.search + location.hash);
                     save();
-                    window.addEventListener('pagehide', save);
-                    window.addEventListener('popstate', save);
+                    this.listen(window, 'pagehide', save);
+                    this.listen(window, 'popstate', save);
                     // The Library writes its filters and view into the address after each of its requests.
-                    window.Livewire?.hook?.('commit', ({ succeed }) => succeed(() => setTimeout(save, 0)));
+                    const unhook = window.Livewire?.hook?.('commit', ({ succeed }) => succeed(() => setTimeout(save, 0)));
+                    if (typeof unhook === 'function') this.offs.push(unhook);
                 }
+            },
+            destroy() {
+                this.offs.splice(0).forEach((off) => off());
+            },
+            listen(target, type, handler) {
+                target.addEventListener(type, handler);
+                this.offs.push(() => target.removeEventListener(type, handler));
             },
             // Without the flyouts (as before UX-02): docked from the flyout width, a flyout down to the medium width.
             initFolding() {
@@ -122,7 +133,7 @@
                     }
                 };
                 decide();
-                flyoutAt.addEventListener('change', decide);
+                this.listen(flyoutAt, 'change', decide);
             },
             // UX-02: the panel's way at each width (ElFrameCore.panelMode: docked from 1200 px, a flyout from 760 px unless
             // pinned, the drawer below), on the root for the stylesheet. From 760 px the rail stays, so Filament's sidebar is
@@ -133,13 +144,27 @@
                 this.pinned = store.get(this.memory('pinned', 'small')) === '1';
                 this.decideFlyouts();
                 // Each width the way changes at (the medium one is where Filament's sidebar changes its own). Filament's sidebar
-                // store says it is the phone's drawer again under the medium width as the window crosses it and on each page
-                // (livewire:navigated, the first one too), which makes the rail inert: the frame decides after it.
-                [core.RAIL_FROM + 'px', token('--el-breakpoint-medium', '--el-breakpoint-medium'), core.DOCK_FROM + 'px']
-                    .forEach((width) => window.matchMedia('(min-width: ' + width + ')').addEventListener('change', () => setTimeout(() => this.decideFlyouts())));
-                document.addEventListener('livewire:navigated', () => setTimeout(() => {
-                    if (this.mode !== 'drawer') window.Alpine.store('sidebar').isMobile = false;
-                }));
+                // store says it is the phone's drawer again under the medium width as the window crosses it, which makes the
+                // rail inert and closes the panel: the frame decides after it (Filament's query is made again on each page, so
+                // it hears the change after the frame's), and focus that fell to the page's body meanwhile goes back.
+                [core.RAIL_FROM + 'px', token('--el-breakpoint-medium', '--el-breakpoint-medium'), core.DOCK_FROM + 'px'].forEach((width) => {
+                    this.listen(window.matchMedia('(min-width: ' + width + ')'), 'change', () => {
+                        const had = document.activeElement;
+                        setTimeout(() => {
+                            this.decideFlyouts();
+                            this.keepFocus(had);
+                        });
+                    });
+                });
+                // It says so on each page too (livewire:navigated, the first one included), its own listener just before this
+                // one: the frame's way again at once, before anything is drawn, so a panel pinned in a small window (docked)
+                // stays open as this place was left, and an open flyout stays open.
+                this.listen(document, 'livewire:navigated', () => {
+                    if (this.mode === 'drawer') return;
+                    const had = document.activeElement;
+                    this.applySidebar();
+                    this.keepFocus(had);
+                });
                 this.$watch('flyout', (key) => document.querySelector('.fi-main')?.toggleAttribute('inert', key !== null && this.mode === 'flyout'));
             },
             // The top bar's ⊟ (x-effect on the frame, so it follows the mode, the flyout and the sidebar's store).
@@ -153,14 +178,20 @@
             },
             decideFlyouts() {
                 const core = window.ElFrameCore;
-                this.mode = core.panelMode(window.innerWidth, { pinned: this.pinned });
+                const mode = core.panelMode(window.innerWidth, { pinned: this.pinned });
+                // An open flyout stays while the way stays (across the medium width, say); a new way closes it.
+                if (mode !== this.mode) this.flyout = null;
+                this.mode = mode;
                 this.small = core.smallWindow(window.innerWidth);
                 this.narrow = this.mode === 'flyout';
-                this.flyout = null;
                 document.documentElement.dataset.elPanel = this.mode;
+                this.applySidebar();
+            },
+            // Filament's sidebar as the way says: the phone's drawer (Filament's own, closed until its menu button opens it),
+            // else beside the rail (never the drawer there), the panel docked as this place was left or folded for the flyout.
+            applySidebar() {
                 const sidebar = window.Alpine.store('sidebar');
                 if (this.mode === 'drawer') {
-                    // The phone's drawer again: Filament's own, closed until its menu button opens it.
                     if (! sidebar.isMobile) {
                         sidebar.isMobile = true;
                         if (sidebar.isOpen) sidebar.close();
@@ -168,8 +199,19 @@
                     return;
                 }
                 sidebar.isMobile = false;
-                const open = ! this.narrow && core.panelOpen(store.get(this.memory('panel', this.place)), this.hasPanel(this.place));
+                const open = ! this.narrow && window.ElFrameCore.panelOpen(store.get(this.memory('panel', this.place)), this.hasPanel(this.place));
                 open ? sidebar.open() : sidebar.close();
+            },
+            // Focus that fell to the page's body while the frame was inert for a moment goes back where it was, if that
+            // still shows.
+            keepFocus(had) {
+                if (! (had instanceof HTMLElement) || had === document.body) return;
+                this.$nextTick(() => {
+                    const now = document.activeElement;
+                    if ((now === null || now === document.body) && had.isConnected && had.closest('[inert]') === null && had.getClientRects().length > 0) {
+                        had.focus({ preventScroll: true });
+                    }
+                });
             },
             // The pin (a small window): pinned, the panel stays beside the page there (shown, also when this place's was
             // hidden); unpinned, it is a flyout again, closed, and focus goes to the top bar's ⊟. Kept for small windows.

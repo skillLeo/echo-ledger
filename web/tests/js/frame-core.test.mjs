@@ -245,7 +245,13 @@ test('UX-03: a kept width counts only when it is a whole number in range, else t
     const mine = 'aaaaaaaaaaaa.11111111';
     assert.equal(core.memoryKey(mine, 'width', 'library'), 'el-nav:aaaaaaaaaaaa.11111111:width:library');
     assert.deepEqual(core.staleMemory(['el-nav:bbbbbbbbbbbb.11111111:width:library', core.memoryKey(mine, 'width', 'ask')], mine), ['el-nav:bbbbbbbbbbbb.11111111:width:library']);
-    assert.deepEqual(core.allMemory([core.memoryKey(mine, 'width', 'ask'), 'el-lib-filters-width']), [core.memoryKey(mine, 'width', 'ask')]);
+    // The Library's filters keep theirs the same way (the place 'filters'); the one width kept for everyone before goes.
+    const filters = core.memoryKey(mine, 'width', 'filters');
+    assert.equal(filters, 'el-nav:aaaaaaaaaaaa.11111111:width:filters');
+    assert.deepEqual(core.staleMemory([filters, 'el-nav:aaaaaaaaaaaa.22222222:width:filters', 'el-nav:bbbbbbbbbbbb.11111111:width:filters', 'el-lib-filters-width', 'el-lib-filters'], mine),
+        ['el-nav:bbbbbbbbbbbb.11111111:width:filters', 'el-lib-filters-width']);
+    assert.deepEqual(core.allMemory([core.memoryKey(mine, 'width', 'ask'), filters, 'el-lib-filters-width', 'el-lib-filters']),
+        [core.memoryKey(mine, 'width', 'ask'), filters, 'el-lib-filters-width']);
 });
 
 test('UX-02: docked from 1200 px, a flyout from 760 to 1199 px unless pinned there, the drawer below 760 px', () => {

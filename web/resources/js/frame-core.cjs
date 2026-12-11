@@ -84,10 +84,16 @@
     /**
      * This browser's memory of each place (where you left it, whether its panel was folded) belongs to one person in one
      * workspace: scope is an opaque name of both (person.workspace, from the server), so it never carries over to
-     * someone else signing in here, and the login page forgets it all (signing out). what: 'last' | 'panel' | 'width'.
+     * someone else signing in here, and the login page forgets it all (signing out). what: 'last' | 'panel' | 'width'
+     * (the Library's filters keep their width as the place 'filters').
      */
     function memoryKey(scope, what, place) {
         return 'el-nav:' + scope + ':' + what + ':' + place;
+    }
+
+    /** The unscoped keys kept before memory had a scope (the filters' width had one for all, el-lib-filters-width). */
+    function unscoped(k) {
+        return k.startsWith('el-nav-last:') || k.startsWith('el-nav-panel:') || k === 'el-lib-filters-width';
     }
 
     /**
@@ -98,7 +104,7 @@
         const person = String(scope).split('.')[0];
         return keys.filter((k) => {
             if (typeof k !== 'string') return false;
-            if (k.startsWith('el-nav-last:') || k.startsWith('el-nav-panel:')) return true;
+            if (unscoped(k)) return true;
             if (! k.startsWith('el-nav:')) return false;
             return k.slice('el-nav:'.length).split(':')[0].split('.')[0] !== person;
         });
@@ -106,7 +112,7 @@
 
     /** Every key of the places' memory, to forget on the login page (after signing out). */
     function allMemory(keys) {
-        return keys.filter((k) => typeof k === 'string' && (k.startsWith('el-nav:') || k.startsWith('el-nav-last:') || k.startsWith('el-nav-panel:')));
+        return keys.filter((k) => typeof k === 'string' && (k.startsWith('el-nav:') || unscoped(k)));
     }
 
     /**

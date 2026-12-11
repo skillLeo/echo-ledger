@@ -6,6 +6,7 @@ use App\Filament\Support\ConsoleV2;
 use App\Filament\Support\SettingsContext;
 use App\Services\InterfaceFlags;
 use Filament\Facades\Filament;
+use Illuminate\Support\Facades\Process;
 use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 
 /*
@@ -13,7 +14,8 @@ use Tests\Feature\Security\Support\SecurityFixtures as Fx;
  * wide; from 760 to 1199 px the rail stays and the panel is a flyout over a light scrim (sliding in over 200 ms, the page
  * behind it inert) unless pinned there; hidden, it leaves the rail alone and ⊟ shows at the start of the top bar; ⌃⌘S
  * hides or shows it as ⌘\ does. The widths and the keys are decided in Node (tests/js/frame-core.test.mjs, run by
- * NavFrameTest); this checks what the page draws with the flag on, and that nothing of it is drawn with the flag off.
+ * NavFrameTest), and the frame's script runs there against Filament's sidebar store (tests/js/frame-script.test.mjs);
+ * this checks what the page draws with the flag on, and that nothing of it is drawn with the flag off.
  */
 
 beforeEach(function () {
@@ -46,6 +48,30 @@ function flyoutFrameConfig(string $html): array
     expect(preg_match("~x-data=\"elV2Frame\\(JSON\\.parse\\('(.*?)'\\)\\)\"~s", $html, $m))->toBe(1, 'no frame config');
 
     return (array) json_decode((string) json_decode('"'.html_entity_decode($m[1], ENT_QUOTES | ENT_HTML5).'"'), true);
+}
+
+/**
+ * Each selector of each rule in a piece of the stylesheet, at any depth (an @media's rules too), comments and the
+ * keyframes' steps left out; a list split at its commas, not those inside :is() or :not().
+ *
+ * @return list<string>
+ */
+function flyoutSelectors(string $css): array
+{
+    $css = (string) preg_replace('~/\*.*?\*/~s', '', $css);
+    preg_match_all('~([^{};]+)\{~', $css, $preludes);
+    $selectors = [];
+    foreach ($preludes[1] as $prelude) {
+        $prelude = trim($prelude);
+        if ($prelude === '' || str_starts_with($prelude, '@') || preg_match('~^(from|to|\d+%)$~', $prelude) === 1) {
+            continue;
+        }
+        foreach (preg_split('~,(?![^()]*\))~', $prelude) ?: [] as $selector) {
+            $selectors[] = trim((string) preg_replace('~\s+~', ' ', $selector));
+        }
+    }
+
+    return $selectors;
 }
 
 /** The stylesheet's UX-02 part. */
@@ -115,7 +141,7 @@ it('keeps the rail from 760 px with a flyout over a light scrim, sliding in over
         ->toContain("this.\$watch('flyout', (key) => document.querySelector('.fi-main')?.toggleAttribute('inert', key !== null && this.mode === 'flyout'));")
         // From 760 px Filament's sidebar is not the phone's drawer (it would make the rail inert and close it).
         ->toContain('sidebar.isMobile = false;')
-        ->toContain('this.mode = core.panelMode(window.innerWidth, { pinned: this.pinned });');
+        ->toContain('const mode = core.panelMode(window.innerWidth, { pinned: this.pinned });');
     $css = flyoutCss();
     expect($css)->toContain('@media not all and (min-width: 1024px) {')
         ->toContain(":root:is([data-el-panel='dock'], [data-el-panel='flyout']) .fi-sidebar.v2-frame {\n        position: sticky;")
@@ -124,16 +150,38 @@ it('keeps the rail from 760 px with a flyout over a light scrim, sliding in over
         ->toMatch('~@media \(prefers-reduced-motion: reduce\) \{\s*:root\[data-el-panel\] \.v2-frame \.v2-frame-inner\.is-flyout \.v2-panels \{\s*animation: none;~')
         ->toContain('background-color: color-mix(in srgb, var(--el-role-scrim-default) 30%, transparent);')
         ->toContain("[dir='rtl'][data-el-panel] .v2-frame .v2-frame-inner.is-flyout .v2-panels {\n    animation-name: v2-panel-in-rtl;");
-    // Every rule of it is under the flag: the root's mark (set only with it) or a part drawn only with it.
-    preg_match_all('~^([^@{}/\s][^{}]*)\{~m', $css, $rules);
-    expect($rules[1])->not->toBe([]);
-    foreach ($rules[1] as $selector) {
-        if (in_array(trim($selector), ['from'], true)) {
-            continue;
-        }
+    // Every rule of it is under the flag, those inside an @media too: each selector of each rule names the root's mark
+    // (set only with it) or a part drawn only with it.
+    $selectors = flyoutSelectors($css);
+    expect($selectors)->toContain(":root:is([data-el-panel='dock'], [data-el-panel='flyout']) .fi-sidebar.v2-frame")
+        ->toContain(":root:is([data-el-panel='dock'], [data-el-panel='flyout']) .v2-frame .v2-frame-inner.is-flyout .v2-panel-edge")
+        ->toContain(':root[data-el-panel] .v2-frame .v2-frame-inner.is-flyout .v2-panels')
+        ->toContain('.v2-panel-scrim');
+    foreach ($selectors as $selector) {
         expect(preg_match('~data-el-panel|\.v2-panel-scrim|\.v2-panel-pin|\.v2-tb-panel~', $selector))->toBe(1, $selector);
     }
+    // A rule of no flag is caught wherever it is.
+    expect(flyoutSelectors("@media (min-width: 1px) {\n    .v2-panels,\n    :root[data-el-panel] .v2-rail {\n        color: red;\n    }\n}"))
+        ->toBe(['.v2-panels', ':root[data-el-panel] .v2-rail']);
 });
+
+it('keeps a pinned panel open on each page under 1024 px and listens once per frame, as the Node test says', function () {
+    ($this->flyouts)(true);
+    $html = ($this->page)('/app/sessions');
+    // Filament's sidebar store closes the sidebar under 1024 px on each livewire:navigated (the first one too): the frame
+    // puts its way back at once, without closing an open flyout, and focus left on the body goes back.
+    expect($html)->toContain("this.listen(document, 'livewire:navigated', () => {")
+        ->toContain('this.applySidebar();')->toContain('this.keepFocus(had);')
+        ->toContain('if (mode !== this.mode) this.flyout = null;')
+        // What it listens to outside itself goes with it (a page reached by wire:navigate starts a new frame).
+        ->toContain('this.offs.splice(0).forEach((off) => off());')
+        ->toContain("this.listen(window, 'pagehide', save);")->toContain("this.listen(window, 'popstate', save);")
+        ->toContain("if (typeof unhook === 'function') this.offs.push(unhook);")
+        ->toContain("this.listen(flyoutAt, 'change', decide);")
+        ->not->toContain('.addEventListener(\'change\', () => setTimeout(() => this.decideFlyouts()))');
+    $result = Process::path(base_path())->timeout(60)->run(['node', '--test', 'tests/js/frame-script.test.mjs']);
+    expect($result->exitCode())->toBe(0, $result->output().$result->errorOutput());
+})->skip(fn (): bool => trim((string) shell_exec('command -v node')) === '', 'Node is not installed here');
 
 it('puts a pin in each panel\'s head for a small window, kept for small windows', function () {
     ($this->flyouts)(true);

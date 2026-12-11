@@ -3228,8 +3228,10 @@ button.v2-row-tile:focus-visible,
    sidebar is both: open, its width is the rail and the panel; folded, the rail. Under the flyout width the panel opens
    over the page from a rail icon; on a phone the whole frame is the menu's drawer. Right to left it all mirrors. */
 /* UX-03: the panel is 260 wide usually, or the width its edge was given for the place (--el-panel-width, put on the root
-   by filament.v2.frame-script before the first paint); the sidebar is the rail and that width. */
+   by filament.v2.frame-script before the first paint); the sidebar is the rail and that width. A panel or the filters
+   dragged below their closing width fade as the desktop's do (--el-edge-closing-opacity, the web's name for its token). */
 :root:has(.v2-frame) {
+    --el-edge-closing-opacity: var(--el-desktop-resize-closing-opacity);
     --el-panel-usual: calc(var(--el-space-20) * 13);
     --sidebar-width: calc(var(--el-space-24) * 3 + var(--el-panel-width, var(--el-panel-usual)));
     --collapsed-sidebar-width: calc(var(--el-space-24) * 3);
@@ -3722,7 +3724,7 @@ button.v2-row-tile:focus-visible,
 }
 
 .v2-panels[data-closing] {
-    opacity: var(--el-desktop-resize-closing-opacity);
+    opacity: var(--el-edge-closing-opacity);
 }
 
 @media (min-width: 1024px) {
@@ -3946,7 +3948,7 @@ button.v2-row-tile:focus-visible,
 }
 
 .v2-lib-panel[data-closing] {
-    opacity: var(--el-desktop-resize-closing-opacity);
+    opacity: var(--el-edge-closing-opacity);
 }
 
 .v2-lib-shell.is-right.is-drawer .v2-lib-panel {
