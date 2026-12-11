@@ -245,3 +245,9 @@ private fun MenuRow(title: String, icon: ImageVector, onClick: () -> Unit, selec
         Text(title, style = EchoV2.type.body, color = c.textPrimary, modifier = Modifier.padding(vertical = EchoTokens.Space.s8))
     }
 }
+
+/** The pill's More menu, drawn in its own window beside the pill. A placeholder until the menu's own design lands. */
+@Composable
+fun V2PillMenu(state: PillState, onEvent: (PillEvent) -> Unit, modifier: Modifier = Modifier) {
+    Column(modifier) { Text("More") }
+}
