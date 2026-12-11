@@ -20,6 +20,7 @@ beforeEach(() => resetTauriMock());
 const MODEL: PillModel = { elapsed: "02:14", name: "Omar", paused: false, captions: false, language: "UR+EN", screens: { on: true, count: 3 } };
 const actions = (): PillActions => ({
   onCaptions: vi.fn(), onPause: vi.fn(), onStop: vi.fn(), onScreens: vi.fn(), onCapture: vi.fn(), onLanguage: vi.fn(), onChoice: vi.fn(),
+  onAutoSlides: vi.fn(),
   onAllowScreens: vi.fn(),
 });
 
@@ -80,7 +81,7 @@ describe("the recording pill", () => {
     expect(screen.getByRole("button", { name: "Captions" })).toHaveAttribute("aria-pressed", "false");
     expect(screen.getByRole("button", { name: /^Screens on, 3 kept/ })).toHaveAttribute("aria-pressed", "true");
     const menu = screen.getByRole("menu", { name: "After each call" });
-    expect(menuItems(menu)).toEqual(["Transcribe this call", "Save audio only", "Stop and delete"]);
+    expect(menuItems(menu)).toEqual(["Transcribe this call", "Save audio only", "Capture slides automatically", "Stop and delete"]);
     expect(menu.textContent).not.toMatch(/\b(Keep|Skip|Discard)\b/);
   });
 
@@ -106,7 +107,9 @@ describe("the recording pill", () => {
   it("ticks nothing before a choice is made", () => {
     render(<RecordingPill model={{ ...MODEL, choice: null }} actions={actions()} defaultOpen />);
     for (const name of ["Transcribe this call", "Save audio only"]) expect(screen.getByRole("menuitemradio", { name })).toHaveAttribute("aria-checked", "false");
-    expect(document.querySelector(".el-pill-menu__mark svg[data-check], .el-pill-menu [aria-checked=true]")).toBeNull();
+    // The call choice's radios: none ticked (Capture slides automatically, a tick of its own, is not a choice).
+    expect(document.querySelector(".el-pill-menu [role=menuitemradio][aria-checked=true]")).toBeNull();
+    expect([...document.querySelectorAll(".el-pill-menu [role=menuitemradio] .el-pill-menu__mark svg")]).toHaveLength(0);
   });
 
   it("marks the choice made during the call; Escape closes the menu; a voice note offers only Stop and delete", () => {
@@ -205,6 +208,23 @@ describe("the recording pill", () => {
     expect(rule(".el-pill__summary")).toMatch(/min-inline-size: 0;/);
     expect(rule(".el-pill__name")).toMatch(/min-inline-size: 0;/);
     expect(rule(".el-pill__controls")).toMatch(/flex-shrink: 0;/);
+  });
+
+  it("Capture slides automatically is a tick in the menu, on unless turned off for this app, and a click switches it", () => {
+    const a = actions();
+    const { rerender } = render(<RecordingPill model={MODEL} actions={a} defaultOpen />);
+    const auto = screen.getByRole("menuitemcheckbox", { name: "Capture slides automatically" });
+    expect(auto).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(auto);
+    expect(a.onAutoSlides).toHaveBeenCalledWith(false);
+    expect(screen.queryByRole("menu"), "the menu closes, as after any choice").toBeNull();
+    rerender(<RecordingPill model={{ ...MODEL, screensAuto: false }} actions={a} />);
+    fireEvent.click(screen.getByRole("button", { name: /Show the controls$/ }));
+    expect(screen.getByRole("menuitemcheckbox", { name: "Capture slides automatically" })).toHaveAttribute("aria-checked", "false");
+    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Capture slides automatically" }));
+    expect(a.onAutoSlides).toHaveBeenLastCalledWith(true);
+    rerender(<RecordingPill model={{ ...MODEL, screens: null }} actions={a} defaultOpen />);
+    expect(screen.queryByRole("menuitemcheckbox")).toBeNull();
   });
 
   it("paused says so; without screens there is no screens control; an error replaces the name", () => {
@@ -469,6 +489,24 @@ describe("the windows with the flags", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: /controls$/ })).toHaveTextContent("Screens are paused. Turn them on to capture this screen."));
     await act(() => emitEvent("screens:missed", { text: "Couldn't capture the screen. Try again." }));
     expect(screen.getByRole("button", { name: /controls$/ })).toHaveTextContent("Couldn't capture the screen. Try again.");
+  });
+
+  it("ui_v2.recording_controls: Capture slides automatically switches it for this app in the core", async () => {
+    respond("ui_flags", { ui_flags: { "ui_v2.recording_controls": true } });
+    respond("recording_state", { ...REC, screens: { on: true, reason: null, count: 2 }, screensAuto: true });
+    respond("set_hit_regions", null);
+    respond("window_ready", null);
+    respond("pill_expanded", null);
+    respond("screens_set_automatic", { ...REC, screens: { on: true, reason: null, count: 2 }, screensAuto: false });
+    render(<PillApp />);
+    await act(flushAsync);
+    await act(() => emitEvent("pill:visibility", true));
+    await act(flushAsync);
+    fireEvent.click(await screen.findByRole("button", { name: /Show the controls$/ }));
+    await act(flushAsync);
+    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Capture slides automatically" }));
+    await act(flushAsync);
+    expect(callsOf("screens_set_automatic")).toEqual([{ on: false }]);
   });
 
   it("ui_v2.recording_controls: the new pill's menu is drawn only once the window has grown for it", async () => {

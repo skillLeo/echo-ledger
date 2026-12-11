@@ -392,6 +392,20 @@ where
     }
 }
 
+/// "Capture slides automatically" for a meeting in `app` (pure): on unless the person turned it off for that app.
+pub fn automatic_for(off: &[String], app: &str) -> bool {
+    !off.iter().any(|a| a == app)
+}
+
+/// The apps with automatic slides off after the pill's switch for `app` (pure).
+pub fn with_automatic(off: &[String], app: &str, on: bool) -> Vec<String> {
+    let mut list: Vec<String> = off.iter().filter(|a| a.as_str() != app).cloned().collect();
+    if !on {
+        list.push(app.to_string());
+    }
+    list
+}
+
 /// A call recording started: its capture thread starts too (it keeps nothing until the rules allow it). Voice notes and
 /// dictation never capture. The sound tests never come here, and a real call that starts during one keeps its moments.
 pub fn on_recording_started(app: &AppHandle, info: &RecordingInfo) {
@@ -423,8 +437,8 @@ pub fn on_recording_started(app: &AppHandle, info: &RecordingInfo) {
     }
     let recording = info.client_ref.clone();
     let thread = {
-        let (app, recording, wake) = (app.clone(), recording.clone(), wake.clone());
-        std::thread::Builder::new().name("el-screens".into()).spawn(move || capture_loop(&app, &recording, &live, &project, &wake))
+        let (app, recording, wake, source) = (app.clone(), recording.clone(), wake.clone(), info.source_app.clone());
+        std::thread::Builder::new().name("el-screens".into()).spawn(move || capture_loop(&app, &recording, &source, &live, &project, &wake))
     };
     match thread {
         Ok(thread) => *running = Some(Running { recording, wake, thread }),
@@ -537,7 +551,7 @@ fn missed(app: &AppHandle, trigger: detect::Trigger) {
 }
 
 /// The capture thread of one recording: once a second the sampler, and a kept frame encoded and sealed on disk.
-fn capture_loop(app: &AppHandle, recording: &str, live: &Live, project: &AtomicU8, wake: &Wake) {
+fn capture_loop(app: &AppHandle, recording: &str, source_app: &str, live: &Live, project: &AtomicU8, wake: &Wake) {
     let state = app.state::<crate::AppState>();
     let system = state.screens.system();
     system.thread_init();
@@ -555,6 +569,7 @@ fn capture_loop(app: &AppHandle, recording: &str, live: &Live, project: &AtomicU
     let mut base: Option<(repeat::Fingerprint, String)> = None;
     while !wake.wait(SAMPLE_EVERY) {
         let settings = state.settings();
+        sampler.set_automatic(automatic_for(&settings.screen_auto_off, source_app));
         let facts = Facts {
             enabled: settings.screen_moments,
             call: true,
@@ -606,7 +621,7 @@ fn capture_loop(app: &AppHandle, recording: &str, live: &Live, project: &AtomicU
         if let Some(key) = key.as_ref()
             && !wake.stopped()
         {
-            match encode::encode(&frame.bgra, frame.width, frame.height, frame.stride) {
+            match encode::encode_kept(&frame.bgra, frame.width, frame.height, frame.stride) {
                 Ok(encoded) if encoded.webp.len() <= encode::MAX_BYTES => {
                     match store.add(recording, key, &encoded.webp, at_ms, encoded.width, encoded.height, trigger.as_str(), Utc::now()) {
                         Ok(stored) if repeat_of.is_some() => {
@@ -846,6 +861,18 @@ mod tests {
         s.server_missing.store(true, Ordering::SeqCst);
         s.note_config(&updated);
         assert!(!s.on_server());
+    }
+
+    #[test]
+    fn slides_are_captured_automatically_unless_turned_off_for_the_meeting_s_app() {
+        let off: Vec<String> = Vec::new();
+        assert!(automatic_for(&off, "zoom"), "on by default");
+        let off = with_automatic(&off, "zoom", false);
+        assert_eq!(off, ["zoom"]);
+        assert!(!automatic_for(&off, "zoom"));
+        assert!(automatic_for(&off, "google_meet"), "remembered per app");
+        assert_eq!(with_automatic(&off, "zoom", false), ["zoom"], "never twice");
+        assert!(with_automatic(&off, "zoom", true).is_empty());
     }
 
     #[test]

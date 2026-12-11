@@ -1,12 +1,12 @@
 //! When a screen is worth keeping (pure; unit-tested with synthetic frames). Every sampled frame is reduced to 64×36
 //! luminance cells and a 64-bit perceptual hash. A change beyond [`CHANGE_SHARE`] of the cells since the last saved
-//! screen that then stays settled for [`SETTLE_MS`] keeps the frame; a frame whose hash is within [`NEAR_BITS`] of the
+//! screen that then stays still for [`SETTLE_MS`] keeps the frame; a frame whose hash is within [`NEAR_BITS`] of the
 //! last saved screen is the same screen and is dropped (unless a fifth of its cells moved, which the coarse hash of
 //! one slide template can miss). Pointing words in the captions ("look at this page") keep the current frame at once
-//! when it differs from the last saved one; "Capture screen now" keeps it whatever it shows, unless it is blank. At most
-//! [`CAP_PER_HOUR`] screens an hour.
-
-use std::collections::VecDeque;
+//! when it differs from the last saved one; "Capture screen now" keeps it whatever it shows, unless it is blank.
+//! Automatic screens (changes and pointing words, MOM-01): a change at most every [`AUTO_GAP_MS`], at most
+//! [`MEETING_CAP`] a meeting, none while automatic capture is off for the meeting's app; "Capture screen now" is never
+//! held by them.
 
 /// Luminance grid width and height (16:9, like most shared screens).
 pub const LUMA_W: usize = 64;
@@ -26,11 +26,12 @@ pub const WORDS_SHARE: f32 = 0.02;
 pub const NEAR_BITS: u32 = 5;
 /// Unless this share of the cells moved: slides of one template keep a close hash when only their text changed.
 pub const STRONG_SHARE: f32 = 0.20;
-/// How long a changed picture must stay settled before it is kept.
-pub const SETTLE_MS: u64 = 1_500;
-/// Screens kept per rolling hour at most.
-pub const CAP_PER_HOUR: usize = 120;
-const HOUR_MS: u64 = 3_600_000;
+/// How long a changed picture must stay still before it is kept.
+pub const SETTLE_MS: u64 = 2_000;
+/// A settled change is kept at most this often (since the last automatic screen).
+pub const AUTO_GAP_MS: u64 = 5_000;
+/// Automatic screens (changes and pointing words) one meeting keeps at most.
+pub const MEETING_CAP: usize = 200;
 /// A frame whose cells hardly differ from their mean (a black window while a meeting loads) shows nothing.
 const BLANK_SPREAD: f32 = 4.0;
 
@@ -184,8 +185,11 @@ pub struct Detector {
     settled_since: Option<u64>,
     /// The last saved screen and its hash.
     saved: Option<(Luma, u64)>,
-    /// When the screens of the last hour were saved.
-    saved_at: VecDeque<u64>,
+    /// Automatic screens kept in this meeting, and when the last one was.
+    automatic: usize,
+    last_automatic: Option<u64>,
+    /// Automatic capture is off for this meeting's app: only "Capture now" keeps a screen.
+    manual_only: bool,
 }
 
 impl Detector {
@@ -200,18 +204,14 @@ impl Detector {
         self.settled_since = None;
     }
 
-    /// The hour's cap is reached: nothing more is saved until the oldest of the hour is an hour old.
-    pub fn capped(&mut self, now_ms: u64) -> bool {
-        while self.saved_at.front().is_some_and(|&at| now_ms.saturating_sub(at) >= HOUR_MS) {
-            self.saved_at.pop_front();
-        }
-        self.saved_at.len() >= CAP_PER_HOUR
+    /// Automatic capture on or off (the pill's "Capture slides automatically", remembered per app).
+    pub fn set_automatic(&mut self, on: bool) {
+        self.manual_only = !on;
     }
 
-    /// Screens saved in the last hour.
-    pub fn saved_this_hour(&mut self, now_ms: u64) -> usize {
-        self.capped(now_ms);
-        self.saved_at.len()
+    /// Automatic screens kept in this meeting.
+    pub fn automatic_kept(&self) -> usize {
+        self.automatic
     }
 
     /// Looks at one sample. `words`: pointing words were heard since the last sample. `Some` means keep this frame
@@ -230,21 +230,26 @@ impl Detector {
         }
         let since = *self.settled_since.get_or_insert(now_ms);
         self.previous = Some(frame.clone());
-        if frame.is_blank() || self.capped(now_ms) {
+        if frame.is_blank() {
             return None;
         }
+        let automatic = !self.manual_only && self.automatic < MEETING_CAP;
+        let gap_over = self.last_automatic.is_none_or(|at| now_ms.saturating_sub(at) >= AUTO_GAP_MS);
         let trigger = if manual {
             Some(Trigger::Manual)
-        } else if words && self.differs(frame, hash, WORDS_SHARE) {
+        } else if automatic && words && self.differs(frame, hash, WORDS_SHARE) {
             Some(Trigger::Words)
-        } else if now_ms.saturating_sub(since) >= SETTLE_MS && self.differs(frame, hash, CHANGE_SHARE) {
+        } else if automatic && gap_over && now_ms.saturating_sub(since) >= SETTLE_MS && self.differs(frame, hash, CHANGE_SHARE) {
             Some(Trigger::Change)
         } else {
             None
         };
-        if trigger.is_some() {
+        if let Some(trigger) = trigger {
             self.saved = Some((frame.clone(), hash));
-            self.saved_at.push_back(now_ms);
+            if trigger != Trigger::Manual {
+                self.automatic += 1;
+                self.last_automatic = Some(now_ms);
+            }
         }
         trigger
     }
@@ -342,12 +347,59 @@ mod tests {
     }
 
     #[test]
-    fn a_change_is_kept_once_it_has_settled_for_a_second_and_a_half() {
+    fn a_change_is_kept_once_it_has_stayed_still_for_two_seconds() {
         let mut d = Detector::new();
         let (a, b) = (slide(1), slide(2));
-        let kept = run(&mut d, &[(0, &a), (1_000, &a), (2_000, &a), (3_000, &b), (4_000, &b), (5_000, &b), (6_000, &b)]);
-        // The first picture settles at 1.5 s (kept at the 2 s sample), the second after its own 1.5 s (4.5 s → 5 s).
-        assert_eq!(kept, vec![(2_000, Trigger::Change), (5_000, Trigger::Change)]);
+        let kept = run(&mut d, &[(0, &a), (1_000, &a), (1_500, &a), (2_000, &a), (6_000, &b), (7_000, &b), (7_500, &b), (8_000, &b), (9_000, &b)]);
+        // Each picture is kept once it has stayed still for 2 s: not at 1.5 s.
+        assert_eq!(kept, vec![(2_000, Trigger::Change), (8_000, Trigger::Change)]);
+    }
+
+    #[test]
+    fn at_most_one_automatic_screen_every_five_seconds() {
+        let mut d = Detector::new();
+        let (a, b, c) = (slide(21), slide(22), slide(23));
+        // b settles 3 s after a was kept: it waits for the 5 s to pass, and is kept then if it is still showing.
+        let kept = run(&mut d, &[(0, &a), (2_000, &a), (3_000, &b), (4_000, &b), (5_000, &b), (6_000, &b), (7_000, &b), (8_000, &c), (9_000, &c), (10_000, &c), (11_000, &c), (12_000, &c)]);
+        assert_eq!(kept, vec![(2_000, Trigger::Change), (7_000, Trigger::Change), (12_000, Trigger::Change)]);
+        // Capture now is never held by it.
+        assert_eq!(d.observe_asked(12_500, &c, false, true), Some(Trigger::Manual));
+    }
+
+    #[test]
+    fn at_most_200_automatic_screens_a_meeting_and_capture_now_is_never_held_by_it() {
+        let mut d = Detector::new();
+        let frames: Vec<Luma> = (0..260).map(|i| slide(2_000 + i)).collect();
+        let mut kept = 0;
+        let mut t = 0u64;
+        // A new slide every 6 s for 26 minutes.
+        for f in &frames {
+            for _ in 0..6 {
+                if d.observe(t, f, false).is_some() {
+                    kept += 1;
+                }
+                t += 1_000;
+            }
+        }
+        assert_eq!(kept, MEETING_CAP);
+        assert_eq!(MEETING_CAP, 200);
+        // Pointing words count among them: nothing more either.
+        assert_eq!(d.observe(t, &slide(9_000), true), None);
+        assert_eq!(d.observe_asked(t + 1_000, &slide(9_001), false, true), Some(Trigger::Manual), "the person's press always works");
+    }
+
+    #[test]
+    fn with_automatic_capture_off_only_capture_now_keeps_a_screen() {
+        let mut d = Detector::new();
+        d.set_automatic(false);
+        let a = slide(31);
+        assert!(run(&mut d, &[(0, &a), (2_000, &a), (5_000, &a)]).is_empty());
+        assert_eq!(d.observe(6_000, &slide(32), true), None, "nor pointing words");
+        assert_eq!(d.observe_asked(7_000, &a, false, true), Some(Trigger::Manual));
+        // On again (the person ticked it): the next settled change is kept.
+        d.set_automatic(true);
+        let b = slide(34);
+        assert_eq!(run(&mut d, &[(20_000, &b), (22_000, &b)]), vec![(22_000, Trigger::Change)]);
     }
 
     #[test]
@@ -432,34 +484,6 @@ mod tests {
     }
 
     #[test]
-    fn at_most_120_screens_an_hour() {
-        let mut d = Detector::new();
-        let frames: Vec<Luma> = (0..400).map(|i| slide(1000 + i)).collect();
-        let mut kept = 0;
-        let mut t = 0u64;
-        // A new slide every 3 s for an hour and a quarter (1 500 slides would be possible).
-        for f in frames.iter().cycle().take(1_500) {
-            for _ in 0..3 {
-                if d.observe(t, f, false).is_some() {
-                    kept += 1;
-                }
-                t += 1_000;
-            }
-            if t >= HOUR_MS {
-                break;
-            }
-        }
-        assert_eq!(kept, CAP_PER_HOUR);
-        assert!(d.capped(t));
-        // An hour after the first ones, room opens again.
-        let later = slide(5_000);
-        let t2 = t + HOUR_MS;
-        assert!(!d.capped(t2));
-        assert!(d.observe(t2, &later, true).is_some());
-        assert_eq!(d.saved_this_hour(t2), 1);
-    }
-
-    #[test]
     fn restarting_keeps_the_last_saved_screen() {
         let mut d = Detector::new();
         let a = slide(14);
@@ -471,6 +495,7 @@ mod tests {
         let b = slide(15);
         d.restart();
         assert_eq!(d.observe(20_000, &b, false), None);
-        assert_eq!(d.observe(21_600, &b, false), Some(Trigger::Change));
+        assert_eq!(d.observe(21_600, &b, false), None, "1.6 s still is not yet 2 s");
+        assert_eq!(d.observe(22_000, &b, false), Some(Trigger::Change));
     }
 }

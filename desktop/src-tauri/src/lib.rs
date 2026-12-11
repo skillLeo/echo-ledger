@@ -886,6 +886,7 @@ pub fn run() {
             commands::screens_status,
             commands::screens_pause,
             commands::screens_capture_now,
+            commands::screens_set_automatic,
             commands::screens_permission,
             commands::session_screens,
             commands::client_screens,

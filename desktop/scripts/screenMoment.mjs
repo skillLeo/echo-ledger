@@ -3,6 +3,9 @@
 //   pill-captured-<theme>.png   the camera and the recording's count beside the name, after a kept screen
 //   pill-allow-<theme>.png      the controls open, held for the macOS permission: "Allow screen capture"
 //   pill-controls-<theme>.png   the controls open with screens on: Capture screen now beside the screens switch
+// MOM-01b, under docs/design/screens/desktop/mom-01b/:
+//   pill-menu-auto-<theme>.png      the pill's menu: "Capture slides automatically" ticked (on by default)
+//   pill-menu-auto-off-<theme>.png  the same, turned off for this meeting's app
 // It also prints the pill's width with and without the count and with its controls open, and fails when the pill is
 // wider than its window or a button is missing.
 //   node scripts/screenMoment.mjs
@@ -14,18 +17,21 @@ import { fileURLToPath } from "node:url";
 import { FLAGS } from "../src/v2/gallery/cases.mjs";
 
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
-const out = process.env.MOMENT_OUT ?? join(desktop, "..", "docs", "design", "screens", "desktop", "mom-01a");
+const shots = join(desktop, "..", "docs", "design", "screens", "desktop");
+const out = process.env.MOMENT_OUT ?? join(shots, "mom-01a");
+const outAuto = process.env.MOMENT_OUT ?? join(shots, "mom-01b");
 process.env.ECHOLEDGER_DEFAULT_SERVER ??= "https://ledger.example.com";
 const server = await createServer({ root: desktop, logLevel: "silent", server: { port: 5261, strictPort: false } });
 await server.listen();
 const base = server.resolvedUrls.local[0];
 const browser = await chromium.launch();
 await mkdir(out, { recursive: true });
+await mkdir(outAuto, { recursive: true });
 const problems = [];
 
-const open = async (theme, screens) => {
+const open = async (theme, screens, extra = "") => {
   const page = await browser.newPage({ viewport: { width: 1400, height: 900 }, colorScheme: theme, reducedMotion: "reduce", deviceScaleFactor: 2 });
-  await page.goto(`${base}scripts/screens/index.html?screen=controls&theme=${theme}&screens=${screens}&uiflags=${FLAGS}`);
+  await page.goto(`${base}scripts/screens/index.html?screen=controls&theme=${theme}&screens=${screens}${extra}&uiflags=${FLAGS}`);
   await page.getByTestId("recording-pill-v2").waitFor({ timeout: 60_000 });
   await page.waitForTimeout(600);
   return page;
@@ -64,6 +70,22 @@ for (const theme of ["light", "dark"]) {
     await page.mouse.move(0, 0);
     await page.waitForTimeout(300);
     await pillWindow(page).screenshot({ path: join(out, `pill-${name}-${theme}.png`) });
+    await page.close();
+  }
+
+  // The menu's "Capture slides automatically": ticked by default, unticked once turned off for this meeting's app.
+  for (const [extra, name, ticked] of [["", "pill-menu-auto", "true"], ["&screensauto=off", "pill-menu-auto-off", "false"]]) {
+    page = await open(theme, "on", extra);
+    await page.locator(".el-pill__summary").first().click();
+    const item = page.getByTestId("pill-menu").getByRole("menuitemcheckbox", { name: "Capture slides automatically" });
+    if (!(await item.count())) problems.push(`${theme}: no "Capture slides automatically" in the pill's menu`);
+    else if ((await item.getAttribute("aria-checked")) !== ticked) problems.push(`${theme}: "Capture slides automatically" should be ${ticked === "true" ? "ticked" : "unticked"} (${name})`);
+    const box = await page.getByTestId("pill-menu").boundingBox();
+    const frame = await pillWindow(page).boundingBox();
+    if (box && frame && box.y + box.height > frame.y + frame.height + 1) problems.push(`${theme}: the pill's menu runs past its window (${name})`);
+    await page.mouse.move(0, 0);
+    await page.waitForTimeout(300);
+    await pillWindow(page).screenshot({ path: join(outAuto, `${name}-${theme}.png`) });
     await page.close();
   }
 }

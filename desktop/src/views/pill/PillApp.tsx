@@ -389,12 +389,13 @@ export default function PillApp() {
             model={{
               elapsed, name: caller || label, paused, captions: live.captions, language: languageChip(live.language, "en"), error,
               screens: live.screens ? { on: live.screens.on, count: live.screens.count, reason: live.screens.reason } : null,
-              call: live.mode === "call", choice: live.callChoice ?? null, banner,
+              call: live.mode === "call", choice: live.callChoice ?? null, banner, screensAuto: live.screensAuto,
               warning: missing ? { text: missing, sentence: notRecorded?.sentence ?? live.missing?.[0]?.sentence ?? missing, notRecorded: !!notRecorded } : null,
             }}
             actions={{
               onCaptions: toggleCaptions, onPause: togglePause, onStop: stop, onScreens: toggleScreens,
               onCapture: () => void run("screens", captureNowV2), onLanguage: cycleLanguage, onChoice: choose,
+              onAutoSlides: (on) => void run("screens", () => api.screensSetAutomatic(on)),
               onAllowScreens: () => void api.screensPermission().catch(() => undefined),
               onOpenSettings: () => void api.openPrivacySettings("system_audio").catch(() => undefined),
               onRetrySystem: () => void api.captureRetrySystem().catch(() => undefined),

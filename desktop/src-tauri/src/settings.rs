@@ -416,6 +416,9 @@ pub struct Settings {
     pub screen_target: String,
     /// Apps never captured, by process or app name; password managers by default.
     pub screen_excluded_apps: Vec<String>,
+    /// Meeting apps (a recording's source app: `zoom`, `google_meet`…) whose slides are not captured automatically
+    /// (the pill's "Capture slides automatically", MOM-01); only "Capture screen now" keeps a screen of them.
+    pub screen_auto_off: Vec<String>,
     /// The run-once changes already made to this file, by id ([`run_once`]).
     pub migrations: Vec<String>,
 }
@@ -486,6 +489,7 @@ impl Default for Settings {
             screen_moments: true,
             screen_target: crate::screens::privacy::MEETING_WINDOW.into(),
             screen_excluded_apps: crate::screens::privacy::DEFAULT_EXCLUDED.iter().map(|s| s.to_string()).collect(),
+            screen_auto_off: Vec::new(),
             // A new install starts with the new keys: every move is done already.
             migrations: SHORTCUT_MOVES.iter().map(|(id, ..)| id.to_string()).collect(),
         }

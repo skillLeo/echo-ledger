@@ -4,7 +4,7 @@
 // there means no card after the call. With "At the start of the call", "Recording this call · Don't record" shows
 // under the pill for 5 s. Captions are off by default (the core's choice). Media controls never mirror. The window
 // never takes focus, so everything works on click; [data-hit] marks what the core keeps clickable.
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import type { CallChoice, ScreenHoldReason } from "../../lib/ipc";
 import { CALL_WORDS, PILL_MENU } from "../../lib/callChoice";
@@ -31,6 +31,8 @@ export type PillModel = {
   choice?: CallChoice | null;
   /** "Recording this call · Don't record" (its first 5 s, "At the start of the call"). */
   banner?: boolean;
+  /** "Capture slides automatically" for this meeting's app (MOM-01); on unless turned off. */
+  screensAuto?: boolean;
   /** What the system keeps out of this recording (2.0.6): the short line, its full sentence, and whether the other side
    * isn't being recorded (Open System Settings and Try again, never dismissed) or only not heard (dismissable). */
   warning?: { text: string; sentence: string; notRecorded: boolean } | null;
@@ -42,6 +44,8 @@ export type PillActions = {
   onStop: () => void;
   onScreens: () => void;
   onCapture: () => void;
+  /** The menu's "Capture slides automatically", switched for this meeting's app. */
+  onAutoSlides?: (on: boolean) => void;
   /** macOS without Screen Recording: "Allow screen capture" opens its System Settings page. */
   onAllowScreens?: () => void;
   onLanguage: () => void;
@@ -174,12 +178,21 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
       {open ? (
         <div className="el-pill-menu" lang="en" role="menu" aria-label={CALL_WORDS.setting_title} data-hit data-testid="pill-menu">
           {items.map((m) => (
-            <button key={m.choice} type="button" role={m.choice === "delete" ? "menuitem" : "menuitemradio"}
+            <Fragment key={m.choice}>
+            {m.choice === "delete" && model.call !== false && model.screens && (
+              <button type="button" role="menuitemcheckbox" aria-checked={model.screensAuto !== false} className="el-pill-menu__item"
+                onClick={() => { setOpen(false); actions.onAutoSlides?.(model.screensAuto === false); }}>
+                <span className="el-pill-menu__mark" aria-hidden="true">{model.screensAuto !== false ? <Icons.CheckIcon /> : null}</span>
+                Capture slides automatically
+              </button>
+            )}
+            <button type="button" role={m.choice === "delete" ? "menuitem" : "menuitemradio"}
               aria-checked={m.choice === "delete" ? undefined : model.choice === m.choice}
               className={`el-pill-menu__item${m.choice === "delete" ? " el-pill-menu__item--danger" : ""}`} onClick={() => choose(m.choice)}>
               <span className="el-pill-menu__mark" aria-hidden="true">{model.choice === m.choice ? <Icons.CheckIcon /> : m.choice === "delete" ? <Icons.TrashIcon /> : null}</span>
               {m.label}
             </button>
+            </Fragment>
           ))}
         </div>
       ) : model.banner ? (
