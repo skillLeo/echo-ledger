@@ -147,6 +147,7 @@ import com.echoledger.mobile.ui.design.TextButton
 import com.echoledger.mobile.ui.design.sharedElement
 import com.echoledger.mobile.ui.design.tabular
 import com.echoledger.mobile.ui.v2.library.FollowImprove
+import com.echoledger.mobile.ui.v2.library.ImproveAnnouncer
 import com.echoledger.mobile.ui.v2.library.ImproveTracker
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -242,6 +243,8 @@ fun SessionScreen(
         t != null && t.backupEngine && t.kind == "final" && t.status == "completed" && version == TranscriptVersion.CURRENT,
         t?.id
     )
+    // TalkBack hears its start and end (and a Cancel that worked) once, line drawn or not.
+    ImproveAnnouncer(improveLine, improver)
     val following = steps?.working == true
     LaunchedEffect(item.id, following) {
         while (following) {
@@ -672,8 +675,7 @@ fun SessionScreen(
                     }
                     // Since v1.5 a backup engine may write a quick transcript; Improve makes a better one in the recording's own
                     // language (RTX-01: never the language the quick run came back in), and its line follows it.
-                    // After a Cancel that worked the line keeps its place, so TalkBack hears that it stopped.
-                    if (improveLine != null || improver.stopped) {
+                    if (improveLine != null) {
                         item(key = "improve") {
                             ClassicImproveLine(
                                 improveLine,

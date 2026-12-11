@@ -24,7 +24,6 @@ import com.echoledger.mobile.data.LibraryItem
 import com.echoledger.mobile.ui.design.BannerKind
 import com.echoledger.mobile.ui.design.InlineBanner
 import com.echoledger.mobile.ui.design.TextButton
-import com.echoledger.mobile.ui.v2.library.ImproveAnnouncer
 import com.echoledger.mobile.ui.v2.library.ImproveLines
 import com.echoledger.mobile.ui.v2.library.ImproveTracker
 import com.echoledger.mobile.ui.v2.library.improveFailedWords
@@ -110,10 +109,10 @@ internal fun RetranscribeRow(
 /**
  * The Improve line on the classic page (RTX-01), in the new page's words and its neutral style: a quick transcript offers
  * Improve (in the recording's own [language]); while it runs, how far it is with Cancel; then "Better transcript ready",
- * or that it failed, why, and Try again. TalkBack hears the start and the end only.
+ * or that it failed, why, and Try again. TalkBack hears the start and the end only, from the page's ImproveAnnouncer.
  */
 @Composable
-internal fun ClassicImproveLine(line: ImproveLines.Line?, improver: ImproveTracker, language: String?, modifier: Modifier = Modifier) {
+internal fun ClassicImproveLine(line: ImproveLines.Line, improver: ImproveTracker, language: String?, modifier: Modifier = Modifier) {
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     fun once(action: suspend () -> Unit) {
@@ -125,11 +124,8 @@ internal fun ClassicImproveLine(line: ImproveLines.Line?, improver: ImproveTrack
         }
     }
     val starting = stringResource(R.string.v2_rec_starting)
-    // With no line left (a Cancel that worked over a transcript that is not a quick one), no room: TalkBack's sentence only.
-    Column(if (line == null) Modifier else modifier) {
+    Column(modifier) {
         when (line) {
-            null -> Unit
-
             ImproveLines.Line.Quick -> InlineBanner(
                 stringResource(R.string.v2_rec_quick),
                 action = if (busy) starting else stringResource(R.string.v2_rec_improve),
@@ -157,7 +153,5 @@ internal fun ClassicImproveLine(line: ImproveLines.Line?, improver: ImproveTrack
                 onAction = { once { improver.again() } }
             )
         }
-        // After the line, so a swipe reads the line first.
-        ImproveAnnouncer(line, improver.stopped)
     }
 }

@@ -1,5 +1,6 @@
 package com.echoledger.mobile.ui
 
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -13,7 +14,9 @@ import com.echoledger.mobile.testsupport.ServerFixtures
 import com.echoledger.mobile.testsupport.bodyText
 import com.echoledger.mobile.testsupport.pairLocally
 import com.echoledger.mobile.testsupport.pumpUntil
+import com.echoledger.mobile.ui.v2.library.ImproveSpeech
 import kotlinx.coroutines.runBlocking
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -26,9 +29,19 @@ class RetranscribeScreenTest : ScreenTest() {
     private val retranscribePath = "/api/sessions/${ServerFixtures.SESSION_ID}/retranscribe"
     private val improvePath = "/api/sessions/${ServerFixtures.SESSION_ID}/improve"
 
+    /** What TalkBack was told of the Improve, in order. */
+    private val heard = java.util.concurrent.CopyOnWriteArrayList<String>()
+    private val speech = ImproveSpeech.say
+
     @Before
     fun pair() {
+        ImproveSpeech.say = { _, words -> heard += words }
         runBlocking { app.pairLocally(server) }
+    }
+
+    @After
+    fun stopListening() {
+        ImproveSpeech.say = speech
     }
 
     private fun item(alternateStatus: String? = null) = LibraryItem(
@@ -103,6 +116,10 @@ class RetranscribeScreenTest : ScreenTest() {
         // The new page's status line, never a floating message; the current transcript stays.
         awaitText("Improving transcript… 0%")
         compose.onNodeWithText("Cancel").assertExists()
+        // TalkBack is told once, through the view: the line is the only place a swipe meets its words.
+        pumpUntil("heard") { heard.isNotEmpty() }
+        assertEquals(listOf("Improving transcript…"), heard.toList())
+        compose.onAllNodesWithText("Improving transcript", substring = true).assertCountEquals(1)
         assertNull(vm.message.value)
         assertTrue(server.requestsTo("POST", retranscribePath).isEmpty())
         compose.onNodeWithText("Newest text").assertExists()

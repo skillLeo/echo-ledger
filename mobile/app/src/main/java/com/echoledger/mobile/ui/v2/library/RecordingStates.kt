@@ -1,6 +1,7 @@
 package com.echoledger.mobile.ui.v2.library
 
 import android.content.res.Resources
+import android.view.View
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -22,19 +23,19 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
 import com.echoledger.mobile.R
 import com.echoledger.mobile.core.RecordingSteps
 import com.echoledger.mobile.core.RowProgress
@@ -373,17 +374,15 @@ fun FailedBanner(t: TranscriptDto, checkKey: Boolean, onRetry: suspend () -> Uni
  * offers Improve (it opens the sheet); while it runs, how far it is with Cancel (not when the run is the recording's only
  * transcript, which the server cannot stop; a Cancel that fails says why); then "Better transcript ready" (⋯ › Versions
  * switches back), or that it failed, why, and Try again. Never a floating message; one press at a time. TalkBack hears
- * the start and the end, not each step of the percent: [ImproveAnnouncer] is the line's only live region.
+ * the start and the end from the page's [ImproveAnnouncer], which draws nothing; a swipe reads the line itself.
  */
 @Composable
 fun ImproveBanner(
-    line: ImproveLines.Line?,
+    line: ImproveLines.Line,
     onImprove: () -> Unit,
     onCancel: suspend () -> Unit,
     onTryAgain: suspend () -> Unit,
-    cancelProblem: String? = null,
-    /** A Cancel here stopped it ([ImproveTracker.stopped]); with no line left, only TalkBack's sentence is drawn. */
-    stopped: Boolean = false
+    cancelProblem: String? = null
 ) {
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
@@ -397,8 +396,6 @@ fun ImproveBanner(
     }
     Column {
         when (line) {
-            null -> Unit
-
             ImproveLines.Line.Quick -> EchoBanner(
                 stringResource(R.string.v2_rec_quick),
                 EchoBannerKind.Info,
@@ -429,8 +426,6 @@ fun ImproveBanner(
                 live = false
             )
         }
-        // After the line, so a swipe reads the line first.
-        ImproveAnnouncer(line, stopped)
     }
 }
 
@@ -481,25 +476,41 @@ fun improveFailedWords(reason: String?): String {
 }
 
 /**
- * The Improve's own live region (RTX-01): its words change only when an Improve starts and when it ends, so TalkBack says
- * "Improving transcript…" once and then that it is ready, failed or, after a Cancel that worked ([stopped]), stopped;
- * never each step of the percent. Placed after the line it speaks for; with nothing to say it is no stop for TalkBack.
+ * What TalkBack hears of the Improve (RTX-01): "Improving transcript…" once as it starts, then that it is ready, that it
+ * failed or, after a Cancel here that worked ([ImproveTracker.stopped]), that it stopped; never each step of the percent.
+ * Not what the page found as it opened (a run already under way, or one that ended a moment ago), unless the page started
+ * or stopped it. Spoken through the view, so nothing is drawn: a swipe meets only the line, never its words twice.
  */
 @Composable
-fun ImproveAnnouncer(line: ImproveLines.Line?, stopped: Boolean = false) {
+fun ImproveAnnouncer(line: ImproveLines.Line?, improver: ImproveTracker) {
     val words = when {
         line is ImproveLines.Line.Running -> stringResource(R.string.v2_rec_improving_now)
         line == ImproveLines.Line.Done -> stringResource(R.string.v2_rec_improved)
         line is ImproveLines.Line.Failed -> stringResource(R.string.v2_rec_improve_failed)
-        stopped -> stringResource(R.string.v2_rec_improve_stopped)
+        improver.stopped -> stringResource(R.string.v2_rec_improve_stopped)
         else -> ""
     }
-    Box(
-        Modifier.size(1.dp).clearAndSetSemantics {
-            if (words.isNotEmpty()) contentDescription = words
-            liveRegion = LiveRegionMode.Polite
-        }
-    )
+    val view = LocalView.current
+    val acted by rememberUpdatedState(improver.acted)
+    var heard by remember { mutableStateOf(words) }
+    // Something about the Improve has been on the page this visit: from then on each change is news.
+    var seen by remember { mutableStateOf(words.isNotEmpty()) }
+    LaunchedEffect(words) {
+        if (words == heard) return@LaunchedEffect
+        heard = words
+        if (words.isEmpty()) return@LaunchedEffect
+        if (seen || acted) ImproveSpeech.say(view, words)
+        seen = true
+    }
+}
+
+/** How [ImproveAnnouncer] speaks; a test listens in. */
+object ImproveSpeech {
+    @androidx.annotation.VisibleForTesting
+    var say: (View, String) -> Unit = { view, words ->
+        @Suppress("DEPRECATION")
+        view.announceForAccessibility(words)
+    }
 }
 
 /** Which Improve line the page shows (RTX-01); pure, so each case is tested on its own. */

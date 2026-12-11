@@ -453,6 +453,8 @@ private fun V2RecordingPage(
             scope = scope
         ) { sheet = RecordingSheet.Delete }
     )
+    // TalkBack hears an Improve start and end (and a Cancel that worked) once, on any tab, line drawn or not.
+    ImproveAnnouncer(improveLine(page), page.improver)
 
     // The page keeps showing the recording as the Library has it now (its labels, pin and project change here).
     val live = library.firstOrNull { it.id == item.id } ?: item
@@ -522,6 +524,14 @@ fun nextSpeed(current: Float): Float = SPEEDS.firstOrNull { it > current + 0.01f
 
 fun speedLabel(speed: Float): String = java.math.BigDecimal(speed.toString()).stripTrailingZeros().toPlainString() + "×"
 
+/** A quick transcript (a backup engine wrote it) offers Improve; a running, finished or failed Improve says so. */
+private fun improveLine(page: RecordingPage): ImproveLines.Line? {
+    val t = page.transcript ?: return null
+    val quick =
+        t.backupEngine && t.kind == "final" && t.status == "completed" && page.version == com.echoledger.mobile.ui.TranscriptVersion.CURRENT
+    return page.improver.line(quick, t.id)
+}
+
 /** Above a readable transcript (classic's order): Improving…, Improve's line (RTX-01), suggested fixes. */
 private fun transcriptTop(
     vm: MainViewModel,
@@ -540,13 +550,8 @@ private fun transcriptTop(
     // Asked again from here: the page's own views say how far it is until the Library hears of it.
     val retrying =
         !improving && page.views?.status == "making" && page.shown == null && page.showAs != com.echoledger.mobile.ui.ShowAs.ORIGINAL
-    // A quick transcript (a backup engine wrote it) offers Improve; a running, finished or failed Improve says so.
-    val quick =
-        t.backupEngine && t.kind == "final" && t.status == "completed" && page.version == com.echoledger.mobile.ui.TranscriptVersion.CURRENT
-    val improveLine = page.improver.line(quick, t.id)
-    // After a Cancel that worked the Improve keeps its place, so TalkBack hears that it stopped.
-    val improveShown = improveLine != null || page.improver.stopped
-    if (!improving && !convertFailed && !retrying && !improveShown && t.suggestions.isEmpty()) return null
+    val improveLine = improveLine(page)
+    if (!improving && !convertFailed && !retrying && improveLine == null && t.suggestions.isEmpty()) return null
     return {
         Column(verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)) {
             if (improving && steps != null) ImprovingLine(page.item, t, steps)
@@ -559,14 +564,13 @@ private fun transcriptTop(
                     page.chooseView(com.echoledger.mobile.ui.ShowAs.of(page.item.transcript?.views?.default))
                 }
             }
-            if (improveShown) {
+            if (improveLine != null) {
                 ImproveBanner(
                     improveLine,
                     onImprove = onImprove,
                     onCancel = { page.improver.cancel() },
                     onTryAgain = { page.improver.again() },
-                    cancelProblem = page.improver.cancelProblem,
-                    stopped = page.improver.stopped
+                    cancelProblem = page.improver.cancelProblem
                 )
             }
             if (t.suggestions.isNotEmpty()) {

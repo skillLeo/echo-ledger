@@ -37,6 +37,10 @@ class ImproveTracker(private val vm: MainViewModel, val sessionId: String, priva
     /** A Cancel on this page stopped it: TalkBack hears so, as the line goes back to the quick offer or away. */
     var stopped by mutableStateOf(false)
 
+    /** The page started, tried again or stopped an Improve itself, so TalkBack hears it from its first word. */
+    var acted by mutableStateOf(false)
+        private set
+
     /** The page's own changes of [job] (Start, Try again, Cancel), so an answer asked for before one does not undo it. */
     private var changes = 0
 
@@ -47,6 +51,7 @@ class ImproveTracker(private val vm: MainViewModel, val sessionId: String, priva
     suspend fun start(language: String?, speakers: Int?) {
         cancelProblem = null
         stopped = false
+        acted = true
         changes++
         job = vm.improve(sessionId, language, speakers).getOrElse { problem ->
             ImproveJobDto(
@@ -78,7 +83,11 @@ class ImproveTracker(private val vm: MainViewModel, val sessionId: String, priva
     suspend fun refresh() {
         val asked = changes
         val answer = vm.improveStatus(sessionId) ?: return
-        answer.job?.takeIf { asked == changes || newer(it, job) }?.let { job = it }
+        answer.job?.takeIf { asked == changes || newer(it, job) }?.let { taken ->
+            // Another Improve (started elsewhere) is not the one this page stopped.
+            if (taken.id != job?.id) stopped = false
+            job = taken
+        }
         if (job?.active != true) cancelProblem = null
         estimateMinutes = answer.estimateMinutes
         speakersSupported = answer.speakersSupported
@@ -89,6 +98,7 @@ class ImproveTracker(private val vm: MainViewModel, val sessionId: String, priva
         vm.cancelImprove(sessionId).fold(
             onSuccess = { answer ->
                 changes++
+                acted = true
                 answer?.let { job = it }
                 // A run that finished before the stop is not stopped: it says it is ready instead.
                 stopped = job?.status == "cancelled"
