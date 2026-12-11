@@ -146,6 +146,41 @@ class V2ShellTest : ScreenTest() {
         compose.waitUntil(5_000) { runCatching { compose.onNodeWithText("Restored").fetchSemanticsNode() }.isSuccess }
     }
 
+    /**
+     * In the shell a recording's player lifts the toasts above it; once the page is left they sit where they did before
+     * it was opened, just above the bottom bar (only the page that lifted them puts them down).
+     */
+    @Test
+    fun aRecordingsPlayerLiftsTheToastsAndLeavingPutsThemBack() {
+        runBlocking { app.pairLocally(server) }
+        server.on("*", ".*", FakeServer.json(404, """{"message":"Not found","code":"not_found"}"""))
+        val id = ServerFixtures.SESSION_ID
+        val row = ServerFixtures.libraryItem(id, title = "Call with Acme")
+        server.on("GET", "/api/library", FakeServer.json(200, ServerFixtures.libraryPage(listOf(row))))
+        server.on("GET", "/api/sessions/$id", FakeServer.json(200, ServerFixtures.sessionDetail()))
+        server.on("GET", "/api/transcripts/.+", FakeServer.json(200, ServerFixtures.transcript()))
+        runBlocking { app.graph.library.refresh() }
+        shell(v2)
+        fun bottomOf(toast: String): Float {
+            untilShown(toast)
+            return compose.onNodeWithText(toast, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.bottom
+        }
+        vm.showMessage("Restored")
+        val before = bottomOf("Restored")
+        compose.mainClock.advanceTimeBy(10_000)
+        compose.onNodeWithText("Call with Acme", substring = true).performClick()
+        pumpUntil("the player") { compose.onAllNodes(hasContentDescription("Play")).fetchSemanticsNodes().isNotEmpty() }
+        vm.showMessage("Renamed")
+        val lifted = bottomOf("Renamed")
+        val play = compose.onNodeWithContentDescription("Play").fetchSemanticsNode().boundsInRoot
+        assertTrue("above the player: the toast ends at $lifted, Play starts at ${play.top}", lifted <= play.top)
+        compose.mainClock.advanceTimeBy(10_000)
+        compose.onNodeWithContentDescription("Back").performClick()
+        pumpUntil("the library") { compose.onAllNodes(hasText("All recordings") and isHeading()).fetchSemanticsNodes().isNotEmpty() }
+        vm.showMessage("Moved")
+        assertEquals("back where it was before the recording", before, bottomOf("Moved"), 1f)
+    }
+
     private fun runWorker(worker: Class<out androidx.work.ListenableWorker>, id: String) = runBlocking {
         val input = androidx.work.workDataOf("recording_id" to id)
         if (worker == DecisionTimeoutWorker::class.java) {

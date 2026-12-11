@@ -912,4 +912,38 @@ class RecordingServiceTest : AppTest() {
         )
         assertNull(RecordingService.callToWarn(android.media.AudioManager.MODE_NORMAL, sw, on))
     }
+
+    @Test
+    fun `a caption session that opens after its recording ended is deleted after a Discard and kept on a stopped recording`() {
+        val service = buildService(RecordingService::class.java, Intent(app, RecordingService::class.java)).create().get()
+        val work = { id: String ->
+            androidx.work.WorkManager.getInstance(app)
+                .getWorkInfosForUniqueWork(com.echoledger.mobile.net.DiscardWorker.workName(id))
+                .get(10, java.util.concurrent.TimeUnit.SECONDS)
+        }
+        val saved = { id: String, session: String? ->
+            com.echoledger.mobile.data.LocalRecording(
+                id = id, sourceApp = "whatsapp", startedAt = "2026-12-11T08:00:00Z", endedAt = "2026-12-11T08:01:00Z",
+                durationMs = 60_000, mime = "audio/ogg", codec = "opus", channels = 1, sampleRate = 48_000, plainSize = 1,
+                sha256 = "x", state = "queued", serverSessionId = session
+            )
+        }
+        // Discarded while the server opened it: deleted on the server, as a Discard during the recording does.
+        service.lateCaptionSession("rec-d", "s-late", discarded = true)
+        assertEquals(1, work("rec-d").size)
+        // Stopped while the server opened it: the saved recording gets it, so Keep finishes it...
+        app.graph.recordings.save(saved("rec-s", null))
+        service.lateCaptionSession("rec-s", "s-late", discarded = false)
+        assertEquals("s-late", app.graph.recordings.get("rec-s")?.serverSessionId)
+        assertTrue("never deleted for a stop", work("rec-s").isEmpty())
+        // ...and one it already has stays.
+        app.graph.recordings.save(saved("rec-k", "s-first"))
+        service.lateCaptionSession("rec-k", "s-late", discarded = false)
+        assertEquals("s-first", app.graph.recordings.get("rec-k")?.serverSessionId)
+        // The caption start hands a session that opens too late to it, and stops there once the recording has gone.
+        val source = java.io.File("src/main/java/com/echoledger/mobile/recording/RecordingService.kt").readText()
+        val handedOn = "if (!stillWanted()) thread(name = \"el-late-session\") { lateCaptionSession(session.id, id, session.discarded) }"
+        assertTrue(source.contains(handedOn))
+        assertTrue(source.contains("session.serverSessionId = outcome.sessionId\n        if (!stillWanted()) return"))
+    }
 }

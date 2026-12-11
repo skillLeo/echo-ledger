@@ -149,12 +149,7 @@ object VmMessages {
         ),
         Template("\$changed deleted", Regex("""(\d+) deleted"""), R.string.v2_vm_many_deleted),
         Template("\$changed recordings updated", Regex("""(\d+) recordings updated"""), R.string.v2_vm_many_updated),
-        Template("Added “\${term.trim()}” to the vocabulary", Regex("""Added “(.+)” to the vocabulary"""), R.string.v2_vm_term_added),
-        Template(
-            "Re-transcribing in \${Languages.label(language)}. The current transcript stays until the new one is ready.",
-            Regex("""Re-transcribing in (.+)\. The current transcript stays until the new one is ready\."""),
-            R.string.v2_vm_retranscribing
-        )
+        Template("Added “\${term.trim()}” to the vocabulary", Regex("""Added “(.+)” to the vocabulary"""), R.string.v2_vm_term_added)
     )
 
     /** Sentences the view model can say that stay in English on purpose: none. A new sentence needs a key (V2WordsTest). */
