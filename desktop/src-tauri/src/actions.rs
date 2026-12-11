@@ -224,6 +224,7 @@ pub(crate) async fn ensure_server_session(app: &AppHandle, info: &crate::audio::
     let request = OpenSessionRequest {
         client_ref: info.client_ref.clone(),
         source_app: info.source_app.clone(),
+        recording_mode: crate::call_guard::recording_mode(info.mode, &info.source_app).map(Into::into),
         client_id: info.client_id.clone(),
         title: None,
         started_at: info.started_at.to_rfc3339(),
@@ -303,7 +304,7 @@ pub async fn start_call_recording_with(app: &AppHandle, source_app: &str, auto: 
     *state.system_watch.lock().unwrap_or_else(|p| p.into_inner()) = Default::default();
     *state.recording_started_at.lock().unwrap() = Some(Instant::now());
     state.auto_started.store(auto, Ordering::SeqCst);
-    if !auto {
+    if crate::call_guard::by_hand(RecordingMode::Call, source_app, auto) {
         crate::recovery::mark_by_hand(&paths::recordings(&state.data_dir).join(&info.client_ref));
     }
     // "When to ask: At the start of the call": "Recording this call · Don't record" beside the pill for 5 s. The account's
@@ -457,9 +458,21 @@ pub async fn toggle_mic_note(app: &AppHandle) -> AppResult<()> {
 
 async fn toggle_note(app: &AppHandle, mode: RecordingMode) -> AppResult<()> {
     let state = app.state::<crate::AppState>();
-    if state.capture.is_recording() {
+    if let Some(running) = state.capture.info() {
+        // A voice note stops; a call or Record now's recording in the room is never stopped by a voice note's command
+        // (REC-02): it says to stop that first, as N does.
+        if !crate::call_guard::note_stops(mode, running.mode, &running.source_app) {
+            return Err(AppError::Message(crate::words::tr(crate::call_guard::STOP_FIRST)));
+        }
         return stop_recording(app, false).await;
     }
+    start_microphone_or_sound(app, mode, "voice_note")
+}
+
+/// Starts a recording of one side, as `source_app`: a voice note (the microphone, or the sound playing here), or Record
+/// now's recording in the room (the microphone, `call_guard::IN_PERSON_SOURCE`).
+fn start_microphone_or_sound(app: &AppHandle, mode: RecordingMode, source_app: &str) -> AppResult<()> {
+    let state = app.state::<crate::AppState>();
     if !state.is_paired() {
         return Err(AppError::NotPaired);
     }
@@ -471,17 +484,22 @@ async fn toggle_note(app: &AppHandle, mode: RecordingMode) -> AppResult<()> {
     }
     let missing = checked_permissions(&state, mode)?;
     clear_captions(app);
-    let info = state.capture.start(&paths::recordings(&state.data_dir), mode, "voice_note", state.settings().client_id.clone())?;
+    let info = state.capture.start(&paths::recordings(&state.data_dir), mode, source_app, state.settings().client_id.clone())?;
     *state.recording_missing.lock().unwrap_or_else(|p| p.into_inner()) = missing;
     *state.recording_started_at.lock().unwrap() = Some(Instant::now());
     state.auto_started.store(false, Ordering::SeqCst);
+    // Record now's recording in the room is the person's, as a call started by hand is (decision 28).
+    if crate::call_guard::by_hand(mode, source_app, false) {
+        crate::recovery::mark_by_hand(&paths::recordings(&state.data_dir).join(&info.client_ref));
+    }
     on_recording_started(app, &info);
     Ok(())
 }
 
 /// Record now (Phase 1C, A4), from the tray, the shortcut and the Record page: stops a running recording; else a meeting
-/// or call on screen is recorded with call capture (both sides), anything else is a voice note into the microphone. It
-/// counts as started by hand: it is never skipped as a short automatic call, and pressing again stops it.
+/// or call on screen is recorded with call capture (both sides), anything else is the people in the room through the
+/// microphone, several speakers (REC-02: a recording, not a voice note). It counts as started by hand: it is never
+/// skipped as a short automatic call, and pressing again stops it.
 pub async fn record_now(app: &AppHandle) -> AppResult<()> {
     use crate::call_guard::RecordNow;
     let state = app.state::<crate::AppState>();
@@ -491,7 +509,8 @@ pub async fn record_now(app: &AppHandle) -> AppResult<()> {
     match plan {
         RecordNow::Stop => return stop_recording(app, false).await,
         RecordNow::Call(source) => start_call_recording(app, source.as_str(), false).await?,
-        RecordNow::VoiceNote => toggle_mic_note(app).await?,
+        // No message pops up (REC-03): the pill says Recording, the window's status line Recording · in person.
+        RecordNow::InPerson => start_microphone_or_sound(app, RecordingMode::MicNote, crate::call_guard::IN_PERSON_SOURCE)?,
     }
     // REC-03: only a call's start pops up; otherwise the pill, and the window's live status line, say it records.
     if let Some(notice) = notice {

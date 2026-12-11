@@ -1599,6 +1599,8 @@ export interface UploadItem {
   progress: number | null;
   /** The account it waits for: it was made while another account was signed in here (since v1.5). */
   heldFor?: string | null;
+  /** "in_person" for Record now's recording in the room (REC-02, contract 2.0.0-ag): its row says Recording. */
+  recordingMode?: string | null;
 }
 
 /** What one import did: files queued, already in the queue, of a type that cannot be imported, or unreadable. */
@@ -2168,7 +2170,7 @@ export const api = {
   stopRecording: () => invoke<AppStatus>("stop_recording"),
   toggleVoiceNote: () => invoke<AppStatus>("toggle_voice_note"),
   toggleMicNote: () => invoke<AppStatus>("toggle_mic_note"),
-  /** Record now (Phase 1C): the meeting on screen with both sides, else a voice note; again to stop. */
+  /** Record now (Phase 1C): the meeting on screen with both sides, else the people in the room (REC-02); again to stop. */
   recordNow: () => invoke<AppStatus>("record_now"),
   // The Ready check (Phase 1C).
   readyCheck: () => invoke<ReadyReport>("ready_check"),

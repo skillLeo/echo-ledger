@@ -198,6 +198,8 @@ describe("the sidebar", () => {
   it("DT-NAV-025: while recording, the status chip says what, paused or not, and for how long; a press opens the Record page", () => {
     expect(shellChip(makeStatus({ recording: CALL, elapsedMs: 134_000 }), sourceAppLabel)).toEqual({ kind: "recording", text: "Recording · Zoom", time: "2:14" });
     expect(shellChip(makeStatus({ recording: { ...CALL, mode: "mic_note" }, paused: true, elapsedMs: 5_000 }), sourceAppLabel)).toMatchObject({ text: "Paused · voice note", time: "0:05" });
+    // REC-02: Record now with no meeting on records the room, not a voice note.
+    expect(shellChip(makeStatus({ recording: { ...CALL, mode: "mic_note", sourceApp: "other" }, elapsedMs: 5_000 }), sourceAppLabel)).toMatchObject({ text: "Recording · in person" });
     // REC-03: one time format everywhere, as the pill and the tray: "0:02", "1:40", "1:02:33", never "00:02".
     expect([2_000, 100_000, 3_753_000, 999].map((elapsedMs) => shellChip(makeStatus({ recording: CALL, elapsedMs }), sourceAppLabel).time)).toEqual(["0:02", "1:40", "1:02:33", "0:00"]);
     expect(shellStatus(makeStatus({ recording: CALL, elapsedMs: 3_753_000 }), "en").text).toBe("Recording 1:02:33");

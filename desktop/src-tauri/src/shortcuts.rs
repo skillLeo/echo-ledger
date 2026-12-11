@@ -18,7 +18,7 @@ pub enum Action {
     VoiceNote,
     /// Bookmark the current recording (B3).
     Mark,
-    /// Record now (Phase 1C): the meeting on screen with both sides, else a voice note; again to stop.
+    /// Record now (Phase 1C): the meeting on screen with both sides, else the people in the room (REC-02); again to stop.
     RecordNow,
     /// "Hide all EchoLedger windows" (v1.8.1, `privacy`): every EchoLedger window off the screen, again to bring them back.
     HideAll,
