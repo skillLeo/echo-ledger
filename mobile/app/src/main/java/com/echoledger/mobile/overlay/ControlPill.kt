@@ -70,7 +70,7 @@ private val GLASS = Color(0xFF1E1F23)
 /**
  * A touchable overlay window that never takes the keyboard: the base of the recording controls and the captions. It
  * opens, moves and closes through [PrivateWindows]: the recording controls never carry FLAG_SECURE, the captions carry it
- * while Hide EchoLedger's live words is on.
+ * as [com.echoledger.mobile.core.ShareGuard.liveSecure] says.
  */
 private abstract class OverlayWindow(protected val context: Context, kind: FloatingWindow) {
     protected val wm: WindowManager = context.getSystemService(WindowManager::class.java)
@@ -305,6 +305,7 @@ class CaptionPanel(
             if (!ShareGuard.textVisible.collectAsState().value) return
             val f by feed.collectAsState()
             val s by language.collectAsState()
+            val hideLive by ShareGuard.hideLive.collectAsState()
             val maxHeight = (screenHeight() * 0.30f / density).dp
             val list = rememberLazyListState()
             val atEnd by remember { derivedStateOf { !list.canScrollForward } }
@@ -352,6 +353,15 @@ class CaptionPanel(
                             .clickable(role = Role.Button, onClickLabel = "Close captions (the recording continues)") { onClose() }
                             .padding(top = 6.dp),
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                    )
+                }
+                // Android 14 and older with Hide live words on: this window blocks screenshots while it is open (MOM-02).
+                if (ShareGuard.blocksScreenshots(hideLive, ShareGuard.detectsShares())) {
+                    Text(
+                        androidx.compose.ui.res.stringResource(com.echoledger.mobile.R.string.cc_captions_no_screenshots),
+                        color = DarkColors.textMuted,
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 4.dp)
                     )
                 }
                 Box {

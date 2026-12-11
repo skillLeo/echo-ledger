@@ -361,6 +361,14 @@ export default function MainApp() {
   const [requestFocus, setRequestFocus] = useState<{ id: string; seq: number } | null>(null);
   // The toast (v1.6.1, DESIGN_SYSTEM.md "Notices"): one at a time, the newest; a click goes to its target.
   const [toast, setToast] = useState<{ id: number; text: string; error: boolean; target?: NoticeTarget } | null>(null);
+  // REC-03: what only a screen reader hears (aria-live), when a message would get in the way: emptied after a while,
+  // so the same words are said again the next time.
+  const [spoken, setSpoken] = useState("");
+  useEffect(() => {
+    if (!spoken) return;
+    const id = window.setTimeout(() => setSpoken(""), MESSAGE_MS);
+    return () => window.clearTimeout(id);
+  }, [spoken]);
   const toastSeq = useRef(0);
   // The server holding the work (maintenance, a refused version) is news, never a failure (v1.6, P2.7).
   const showToast = useCallback((text: string, error = false, target?: NoticeTarget) => {
@@ -537,8 +545,9 @@ export default function MainApp() {
           return;
         }
         setTab("record");
-        void run(api.toggleMicNote, recording ? "Voice note saved" : "Recording a voice note. Press N again to stop.",
-          recording ? { kind: "library", view: null } : { kind: "page", page: "record" });
+        // Starting pops nothing up (REC-03): the Record page and the pill show it; a screen reader hears it.
+        void run(api.toggleMicNote, recording ? "Voice note saved" : undefined, recording ? { kind: "library", view: null } : undefined)
+          .then((started) => { if (started && !recording) setSpoken(t("Recording a voice note. Press N again to stop.")); });
       }
     };
     window.addEventListener("keydown", onKey);
@@ -901,7 +910,7 @@ export default function MainApp() {
   // In the new design's window the message is the new design's toast: Open goes where it is about, Esc or × closes it.
   // The new design's window keeps its message regions mounted; only the message in them changes.
   const toastV2 = inApp && ui.flags["ui_v2.shell"];
-  const toastView = toastV2 ? (
+  const toastShown = toastV2 ? (
     <Suspense fallback={null}>
       <div className="el-root el-embedded">
         <AppToastV2 duration={(m) => (m.error ? ERROR_MS : MESSAGE_MS)}
@@ -920,6 +929,12 @@ export default function MainApp() {
         {toast.text}
       </Notice>
     </div>
+  );
+  const toastView = (
+    <>
+      {toastShown}
+      <p className="sr-only" aria-live="polite" data-testid="spoken">{spoken}</p>
+    </>
   );
 
   /** After signing in, the Ready check (F1): the Record page opens with it. */
