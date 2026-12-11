@@ -84,6 +84,8 @@ export const CONDITIONS: Readonly<Record<string, (c: ActionContext) => boolean>>
   canRecord: (c) => c.state?.canRecord !== false,
   recording: (c) => !!c.state?.recording,
   notRecording: (c) => !c.state?.recording,
+  /** The recording runs (not paused): Capture screen now keeps nothing from a paused one. */
+  notPaused: (c) => !c.state?.paused,
   hasTranscript: (c) => !!c.state?.hasTranscript,
   hasAudio: (c) => c.state?.hasAudio !== false,
   notTyping: (c) => !c.state?.typing,

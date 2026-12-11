@@ -105,6 +105,16 @@ describe("Record, one button and one menu (REC-01)", () => {
     }
   });
 
+  it("Capture screen now is greyed while paused, there and focusable, as Record now is while recording", () => {
+    const p = recording({ paused: true });
+    render(<NavShell {...p} />);
+    fireEvent.click(record());
+    const capture = screen.getByRole("menuitem", { name: /^Capture Screen Now/ });
+    expect(capture).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(capture);
+    expect(p.onCapture).not.toHaveBeenCalled();
+  });
+
   it("Capture screen now only while the recording captures screens (screensOn): a voice note, or screens off, has none", () => {
     render(<NavShell {...recording({ screensOn: false })} />);
     fireEvent.click(record());

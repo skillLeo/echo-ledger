@@ -34,6 +34,13 @@ describe("the action list (actions.json)", () => {
     expect(menuItems(["live.stopRecording"], { platform: "windows", state: { recording: true } })[0].icon).toBe(Icons.StopIcon);
   });
 
+  it("Capture screen now has the pill's camera, and is greyed while the recording is paused (Record now is, while recording)", () => {
+    const capture = (paused: boolean) => menuItems(["live.captureScreen"], { platform: "windows", state: { recording: true, screensOn: true, paused } })[0];
+    expect(capture(false).icon).toBe(Icons.CameraIcon);
+    expect(capture(false).disabled).toBeFalsy();
+    expect(capture(true).disabled).toBe(true);
+  });
+
   it("uses only known icons, conditions and kinds", () => {
     for (const a of ACTIONS) {
       if (a.icon) expect(Object.keys(Icons), `${a.id}: ${a.icon}`).toContain(a.icon);

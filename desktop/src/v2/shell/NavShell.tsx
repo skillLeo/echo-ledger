@@ -18,7 +18,7 @@ import { FAILED_WORDS, railBadgeLabel } from "../../lib/badge";
 import { t } from "../../i18n";
 import { RecordButton } from "./RecordButton";
 import { useRailKeys } from "./railKeys";
-import { available, matchesShortcut, menuItems, registerAction, runAction, shortcutOf, type ActionContext } from "../actions/registry";
+import { matchesShortcut, menuItems, registerAction, runAction, shortcutOf, type ActionContext } from "../actions/registry";
 import { latinKey } from "../actions/latinKey";
 import type { ShellStatus } from "./status";
 import { WindowButtons } from "./WindowButtons";
@@ -424,9 +424,10 @@ export function NavShell({ place, onPlace, onHome, status, panels, feet, activit
   // nothing): ⌘K and the title row's search have it.
   const recordState = !stops ? "idle" : paused ? "paused" : "recording";
   const recordCtx: ActionContext = { platform: mac ? "macos" : "windows", state: { canRecord: !!onRecord, recording: stops, paused: stops && paused, autoRecord: !!callRecording?.on, screensOn: stops && screensOn } };
+  // Capture screen now while the recording captures screens; greyed while it is paused (as Record now is while recording).
   const recordMenu = menuItems([
     ...(stops
-      ? ["live.stopRecording", ...(onPause ? ["live.pauseRecording"] : []), ...(onCapture && available("live.captureScreen", recordCtx) ? ["live.captureScreen"] : []), ...(onDiscard ? ["live.stopAndDelete"] : []),
+      ? ["live.stopRecording", ...(onPause ? ["live.pauseRecording"] : []), ...(onCapture && screensOn ? ["live.captureScreen"] : []), ...(onDiscard ? ["live.stopAndDelete"] : []),
         "-", "file.newRecording", ...(onUpload ? ["file.importAudio"] : [])]
       : [...(onRecord ? ["file.newRecording"] : []), ...(onVoiceNote ? ["file.newVoiceNote"] : []), ...(onUpload ? ["file.importAudio"] : [])]),
     "-", ...(callRecording ? ["live.autoRecord"] : []),
