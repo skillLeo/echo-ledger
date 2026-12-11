@@ -471,9 +471,10 @@ fn menu_entries_for(shape: &MenuShape, macos: bool) -> Vec<Entry> {
                 .collect(),
         });
     }
-    // Hide EchoLedger Windows, and while they are off what took them off and how to bring them back.
+    // Hide EchoLedger windows now (the action's words), and while they are off what took them off and how to bring them
+    // back.
     match shape.hidden {
-        None => entries.push(item("hide_windows", w("Hide EchoLedger Windows", "Hide EchoLedger windows"))),
+        None => entries.push(item("hide_windows", w("Hide EchoLedger Windows Now", "Hide EchoLedger windows now"))),
         Some(Hidden::Person) => entries.push(item("show_windows", w("Show EchoLedger Windows", "Show EchoLedger windows"))),
         Some(Hidden::Share) => {
             entries.push(greyed("hidden_share", tr("Hidden while you share your screen")));
@@ -945,10 +946,10 @@ pub(crate) mod tests {
         let shape = MenuShape { auto: true, ..MenuShape::default() };
         assert_eq!(
             labels(&shape),
-            ["Ready · Auto-record on", "---", "New recording", "New voice note", "Start Live Assist…", "---", "[x] Auto-record calls & meetings", "Hide EchoLedger windows", "---", "Open EchoLedger", "Settings…", "---", "Quit EchoLedger"]
+            ["Ready · Auto-record on", "---", "New recording", "New voice note", "Start Live Assist…", "---", "[x] Auto-record calls & meetings", "Hide EchoLedger windows now", "---", "Open EchoLedger", "Settings…", "---", "Quit EchoLedger"]
         );
         let mac: Vec<String> = menu_entries_for(&shape, true).into_iter().map(|e| match e { Entry::Item { label, checked: Some(true), .. } => format!("[x] {label}"), Entry::Item { label, .. } => label, Entry::Separator => "---".into(), Entry::Submenu { label, .. } => label }).collect();
-        assert_eq!(mac, ["Ready · Auto-record on", "---", "New Recording", "New Voice Note", "Start Live Assist…", "---", "[x] Auto-record Calls & Meetings", "Hide EchoLedger Windows", "---", "Open EchoLedger", "Settings…", "---", "Quit EchoLedger"]);
+        assert_eq!(mac, ["Ready · Auto-record on", "---", "New Recording", "New Voice Note", "Start Live Assist…", "---", "[x] Auto-record Calls & Meetings", "Hide EchoLedger Windows Now", "---", "Open EchoLedger", "Settings…", "---", "Quit EchoLedger"]);
         // The first line says what EchoLedger is doing; it is not an action. Pause only while recording.
         let first = menu_entries(&shape).into_iter().next().unwrap();
         assert!(matches!(first, Entry::Item { id: STATUS_ID, enabled: false, .. }));
@@ -1093,7 +1094,7 @@ pub(crate) mod tests {
     fn the_tray_says_when_the_windows_are_hidden_and_brings_them_back() {
         let person = labels(&MenuShape { hidden: Some(Hidden::Person), ..MenuShape::default() });
         assert!(person.contains(&"Show EchoLedger windows".to_string()));
-        assert!(!person.contains(&"Hide EchoLedger windows".to_string()));
+        assert!(!person.contains(&"Hide EchoLedger windows now".to_string()));
         let share = MenuShape { hidden: Some(Hidden::Share), ..MenuShape::default() };
         let lines = labels(&share);
         let at = lines.iter().position(|l| l == "Hidden while you share your screen").unwrap();
@@ -1158,7 +1159,7 @@ pub(crate) mod tests {
     fn a_viewer_s_menu_offers_no_recording_and_says_why() {
         let sentence = "You are a viewer in Acme team: you can open what is shared with you, not record.";
         let shape = MenuShape { auto: true, review: 1, viewer: Some(sentence.into()), ..MenuShape::default() };
-        assert_eq!(labels(&shape), [sentence, "---", "Hide EchoLedger windows", "---", "Review recordings (1)", "Open EchoLedger", "Settings…", "---", "Quit EchoLedger"]);
+        assert_eq!(labels(&shape), [sentence, "---", "Hide EchoLedger windows now", "---", "Review recordings (1)", "Open EchoLedger", "Settings…", "---", "Quit EchoLedger"]);
         let line = menu_entries(&shape).into_iter().next().unwrap();
         assert!(matches!(line, Entry::Item { id: STATUS_ID, enabled: false, .. }), "the sentence is not an action");
 
@@ -1461,6 +1462,38 @@ pub(crate) mod tests {
         words.as_str().unwrap_or_else(|| panic!("{id}'s words")).to_string()
     }
 
+    /// The Mac's Title Case of an action's sentence-case words, as the window makes it (registry.ts macTitle, with
+    /// actions.json's titleCase words): every word capitalised but the short ones in the middle; a hyphen's second half
+    /// stays as it is ("Auto-record").
+    pub(crate) fn mac_title(label: &str) -> String {
+        let actions: serde_json::Value = serde_json::from_str(include_str!("../../src/v2/actions/actions.json")).unwrap();
+        let lower: Vec<&str> = actions["titleCase"]["lower"].as_array().unwrap().iter().filter_map(|w| w.as_str()).collect();
+        let words: Vec<&str> = label.split(' ').collect();
+        let last = words.len().saturating_sub(1);
+        words
+            .iter()
+            .enumerate()
+            .map(|(i, word)| {
+                let bare = word.trim_end_matches(['…', ',', '.', ':', ';', '!', '?']);
+                if i > 0 && i < last && lower.contains(&bare) {
+                    return (*word).to_string();
+                }
+                let mut chars = word.chars();
+                chars.next().map(|first| first.to_uppercase().chain(chars).collect()).unwrap_or_default()
+            })
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
+    #[test]
+    fn the_mac_s_title_case_is_the_window_s() {
+        assert_eq!(mac_title("Auto-record calls & meetings"), "Auto-record Calls & Meetings");
+        assert_eq!(mac_title("Hide from screen shares"), "Hide from Screen Shares");
+        assert_eq!(mac_title("Start Live Assist…"), "Start Live Assist…");
+        assert_eq!(mac_title("Hide EchoLedger windows now"), "Hide EchoLedger Windows Now");
+        assert_eq!(mac_title("Settings…"), "Settings…");
+    }
+
     /// The action a tray line runs, and whether its state is on; none for a line of the tray's own (the status, Fix…,
     /// Open EchoLedger) and for Stop Voice Note (New voice note's stop has no words in actions.json).
     fn action_of<'a>(id: &'a str, shape: &MenuShape) -> Option<(&'a str, bool)> {
@@ -1472,6 +1505,7 @@ pub(crate) mod tests {
             "mic_note" => Some(("file.newVoiceNote", false)),
             "auto" => Some(("live.autoRecord", false)),
             "show_windows" => Some(("live.showWindows", false)),
+            "hide_windows" => Some(("live.hideWindowsNow", false)),
             crate::app_menu::SETTINGS => Some(("app.settings", false)),
             "quit" => Some(("app.quit", false)),
             _ => id.strip_prefix("action:").map(|action| (action, false)),
@@ -1494,10 +1528,7 @@ pub(crate) mod tests {
                     let lines = match entry {
                         Entry::Submenu { label, items } => {
                             let title = action_words("live.hideFromShares", false);
-                            assert_eq!(label.to_lowercase(), title.to_lowercase(), "macos: {macos}");
-                            if !macos {
-                                assert_eq!(label, title);
-                            }
+                            assert_eq!(label, if macos { mac_title(&title) } else { title }, "macos: {macos}");
                             items
                         }
                         item => vec![item],
@@ -1506,10 +1537,7 @@ pub(crate) mod tests {
                         let Entry::Item { id, label, .. } = line else { continue };
                         let Some((action, on)) = action_of(id, shape) else { continue };
                         let words = action_words(action, on);
-                        assert_eq!(label.to_lowercase(), words.to_lowercase(), "{id} (macos: {macos})");
-                        if !macos {
-                            assert_eq!(label, words, "{id}");
-                        }
+                        assert_eq!(label, if macos { mac_title(&words) } else { words }, "{id} (macos: {macos})");
                         compared.insert(format!("{action}{}", if on { " (on)" } else { "" }));
                     }
                 }
@@ -1519,8 +1547,8 @@ pub(crate) mod tests {
             compared.into_iter().collect::<Vec<_>>(),
             [
                 "app.quit", "app.settings", "file.newRecording", "file.newVoiceNote", "live.autoRecord", "live.hide15", "live.hide60",
-                "live.hideUntilOff", "live.hideUntilQuit", "live.pauseRecording", "live.pauseRecording (on)", "live.showWindows",
-                "live.startAssist", "live.stopHiding", "live.stopRecording",
+                "live.hideUntilOff", "live.hideUntilQuit", "live.hideWindowsNow", "live.pauseRecording", "live.pauseRecording (on)",
+                "live.showWindows", "live.startAssist", "live.stopHiding", "live.stopRecording",
             ]
         );
     }

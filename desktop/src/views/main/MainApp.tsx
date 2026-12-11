@@ -130,8 +130,8 @@ const HELP_GROUP = (() => {
  */
 const PLACE_KEYS: Readonly<Record<string, string>> = { waiting: "palette_context.waiting", inbox: "palette_context.no_project" };
 
-/** The pages in words, for a Back link that returns to one ("Library"). */
-const TAB_NAMES: Record<Tab, string> = { record: "Record page", library: "Library", projects: "Projects", activity: "Activity", shared: "Shared", settings: "Settings" };
+/** The pages in words, for a Back link that returns to one ("Library"); Record's page is Home (one name). */
+const TAB_NAMES: Record<Tab, string> = { record: "Home", library: "Library", projects: "Projects", activity: "Activity", shared: "Shared", settings: "Settings" };
 /** How long after the library changed the sidebar's project counts are read again (changes come in bursts). */
 const RELOAD_AFTER_CHANGE_MS = 800;
 
@@ -1375,7 +1375,7 @@ export default function MainApp() {
                   ? <HelpV2 platform={status.platform} threeLevels={ui.flags["ui_v2.library"]} zoom={ui.flags.v21_zoom} onMacCheck={() => setSettingsSection({ id: "help.mac_check", seq: ++navigations.current })}
                     start={helpStart} onSettings={openAccount}
                     {...(helpStart?.from && settingsSection?.seq === helpStart.seq
-                      ? { onBack: () => setTab(helpStart.from!), backLabel: TAB_NAMES[helpStart.from] }
+                      ? { onBack: () => setTab(helpStart.from!), backLabel: t(TAB_NAMES[helpStart.from]) }
                       // Two levels: back to its group's page (About & help), never to "Settings".
                       : ui.flags["ui_v2.library"] ? { onBack: () => openAccount(HELP_GROUP.entry), backLabel: t(HELP_GROUP.title) } : { onBack: onHome })} />
                   : hasV2Page(section.id, ui.flags["ui_v2.library"])

@@ -417,13 +417,13 @@ mod tests {
     fn every_dock_line_says_its_action_s_words_in_title_case() {
         // REC-04: each line runs an action (its id) and reads as the menu bar's, ⌘K's and Record's menu, in Title Case.
         // Stop Voice Note is New voice note's stop, which has no words of its own in actions.json.
-        let words = crate::tray::tests::action_words;
+        let words = |id: &str, on: bool| crate::tray::tests::mac_title(&crate::tray::tests::action_words(id, on));
         let mut compared = std::collections::BTreeSet::new();
         for (recording, mic_note, can_record, hiding) in [(false, false, true, true), (true, true, true, false)] {
             for line in dock_lines(recording, mic_note, can_record, hiding) {
                 let lines = match line {
                     DockLine::Submenu { label, items } => {
-                        assert_eq!(label.to_lowercase(), words("live.hideFromShares", false).to_lowercase());
+                        assert_eq!(label, words("live.hideFromShares", false));
                         items
                     }
                     item => vec![item],
@@ -435,7 +435,7 @@ mod tests {
                         assert_eq!(label, "Stop Voice Note");
                         continue;
                     }
-                    assert_eq!(label.to_lowercase(), words(action, false).to_lowercase(), "{id}");
+                    assert_eq!(label, words(action, false), "{id}");
                     compared.insert(action);
                 }
             }

@@ -260,6 +260,24 @@ describe("Help & shortcuts in the new design", () => {
     expect(screen.queryByRole("heading", { level: 1, name: "Help" })).toBeNull();
   });
 
+  it("DT-NAV-019: Back from Help opened on Home says Home (one name, no Record page)", async () => {
+    backend({ "ui_v2.shell": true, "ui_v2.settings": true });
+    await app();
+    fireEvent.click(within(nav()).getByRole("button", { name: /^Search/ }));
+    const palette = screen.getByRole("dialog", { name: "Command palette" });
+    fireEvent.change(within(palette).getByRole("combobox"), { target: { value: "Go to Home" } });
+    expect(within(palette).getAllByRole("option")[0]).toHaveTextContent("Go to Home");
+    fireEvent.keyDown(palette, { key: "Enter" });
+    await act(flushAsync);
+    fireEvent.keyDown(document.body, { key: "?" });
+    await act(flushAsync);
+    await act(flushAsync);
+    await screen.findByRole("heading", { level: 1, name: "Help" });
+    const back = within(screen.getByRole("main")).getByRole("button", { name: "Home" });
+    expect(back).toHaveClass("el-page__back");
+    expect(document.body.textContent).not.toContain("Record page");
+  });
+
   it("DT-NAV-019: Help & shortcuts at the sidebar's foot opens the same tab", async () => {
     backend({ "ui_v2.shell": true, "ui_v2.settings": true });
     await app();

@@ -80,7 +80,7 @@ pub fn one_sided(duration_ms: u64, heard: (bool, bool), permissions: &Permission
         (true, false) if permissions.system_audio == Access::Denied => Some(OneSided {
             title: ONLY_YOU,
             reason: "EchoLedger may not record this computer's sound.",
-            fix: "Allow it in System Settings → Privacy & Security → Screen & System Audio Recording, then run the Ready check on the Record page.",
+            fix: "Allow it in System Settings → Privacy & Security → Screen & System Audio Recording, then run the Ready check on Home.",
         }),
         (true, false) if whole_system => Some(OneSided {
             title: ONLY_YOU,
@@ -90,12 +90,12 @@ pub fn one_sided(duration_ms: u64, heard: (bool, bool), permissions: &Permission
         (true, false) => Some(OneSided {
             title: ONLY_YOU,
             reason: "Nothing was heard from the call app: the other side was muted, or the call played through another app or device.",
-            fix: "Play the test sound in Settings → Recording to check the other side, and run the Ready check on the Record page.",
+            fix: "Play the test sound in Settings → Recording to check the other side, and run the Ready check on Home.",
         }),
         (false, true) if permissions.microphone == Access::Denied => Some(OneSided {
             title: ONLY_THEM,
             reason: "EchoLedger may not use the microphone.",
-            fix: "Allow the microphone for EchoLedger in your computer's privacy settings, then run the Ready check on the Record page.",
+            fix: "Allow the microphone for EchoLedger in your computer's privacy settings, then run the Ready check on Home.",
         }),
         (false, true) => Some(OneSided {
             title: ONLY_THEM,
@@ -160,6 +160,22 @@ mod tests {
         assert!(one_sided(60_000, (true, false), &denied, false).unwrap().fix.contains("Screen & System Audio Recording"));
         assert!(one_sided(60_000, (true, false), &ALLOWED, true).unwrap().fix.contains("default output"));
         assert_eq!(one_sided(60_000, (false, true), &ALLOWED, false).unwrap().title, "Only the other side was recorded");
+    }
+
+    #[test]
+    fn the_fixes_send_the_person_to_home_by_its_one_name() {
+        // REC-04: the Record page is Home. Every one-sided fix that sends the person to the Ready check says Home.
+        let denied = |system_audio, microphone| Permissions { system_audio, microphone, ..ALLOWED };
+        let fixes = [
+            one_sided(60_000, (true, false), &denied(Access::Denied, Access::Allowed), false),
+            one_sided(60_000, (true, false), &ALLOWED, true),
+            one_sided(60_000, (true, false), &ALLOWED, false),
+            one_sided(60_000, (false, true), &denied(Access::Allowed, Access::Denied), false),
+            one_sided(60_000, (false, true), &ALLOWED, false),
+        ]
+        .map(|said| said.unwrap().fix);
+        assert!(fixes.iter().all(|fix| !fix.contains("Record page")), "{fixes:?}");
+        assert_eq!(fixes.iter().filter(|fix| fix.contains("run the Ready check on Home")).count(), 3, "{fixes:?}");
     }
 
     #[test]
