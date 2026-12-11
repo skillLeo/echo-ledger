@@ -340,7 +340,8 @@ describe('titles and types', function () {
         'a Windows path' => ['C:\\Users\\me\\Desktop\\call_1.wav', 'call_1.wav'],
         'control characters dropped' => ["line\nbreak\t.wav", 'linebreak.wav'],
         'Urdu' => ['میٹنگ_ریکارڈ.mp3', 'میٹنگ_ریکارڈ.mp3'],
-        'at most 255 characters' => [str_repeat('a', 300).'.mp3', str_repeat('a', 255)],
+        'at most 255 characters, the extension kept' => [str_repeat('a', 300).'.mp3', str_repeat('a', 251).'.mp3'],
+        'a long name without an extension' => [str_repeat('b', 300), str_repeat('b', 255)],
         'nothing left' => ["\t\n", null],
     ]);
 

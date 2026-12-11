@@ -19,19 +19,28 @@ return new class extends Migration
 {
     public function up(): void
     {
-        Schema::table('capture_sessions', function (Blueprint $table): void {
-            $table->string('file_name', 255)->nullable()->after('title_by_person');
-        });
-        $filled = ImportedFileNames::backfill();
-        if ($filled > 0) {
+        // Safe to run again: a run that stopped after adding the column (before it was recorded) adds nothing twice.
+        if (! Schema::hasColumn('capture_sessions', 'file_name')) {
+            Schema::table('capture_sessions', function (Blueprint $table): void {
+                $table->string('file_name', 255)->nullable()->after('title_by_person');
+            });
+        }
+        // Best effort: the column is what the release needs; a backfill that fails leaves the earlier imports as they
+        // were (their titles stay theirs) and is logged, never stopping the migration (and the site in maintenance).
+        try {
+            $filled = ImportedFileNames::backfill();
             Log::info('LIST-07: kept the file name of earlier imports', ['recordings' => $filled]);
+        } catch (Throwable $e) {
+            Log::warning('LIST-07: the file names of earlier imports were not kept', ['error' => $e->getMessage()]);
         }
     }
 
     public function down(): void
     {
-        Schema::table('capture_sessions', function (Blueprint $table): void {
-            $table->dropColumn('file_name');
-        });
+        if (Schema::hasColumn('capture_sessions', 'file_name')) {
+            Schema::table('capture_sessions', function (Blueprint $table): void {
+                $table->dropColumn('file_name');
+            });
+        }
     }
 };

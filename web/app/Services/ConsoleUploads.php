@@ -114,10 +114,18 @@ final class ConsoleUploads
         return $title === '' ? 'Imported file' : $title;
     }
 
-    /** The uploaded file's name as Details shows it (since 2.0.0-ah): the last part of the path, without control characters. */
+    /**
+     * The uploaded file's name as Details shows it (since 2.0.0-ah): the last part of the path, without control
+     * characters, at most 255 characters with its extension kept (a longer name loses the end of its stem).
+     */
     public static function fileName(string $name): ?string
     {
-        $name = trim(mb_substr((string) preg_replace('/\p{C}+/u', '', self::baseName($name)), 0, 255));
+        $name = trim((string) preg_replace('/\p{C}+/u', '', self::baseName($name)));
+        if (mb_strlen($name) > 255) {
+            $dot = mb_strrpos($name, '.');
+            $extension = $dot !== false && $dot > 0 && mb_strlen($name) - $dot <= 11 ? mb_substr($name, $dot) : '';
+            $name = rtrim(mb_substr($name, 0, 255 - mb_strlen($extension))).$extension;
+        }
 
         return $name === '' ? null : $name;
     }

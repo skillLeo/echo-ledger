@@ -56,6 +56,20 @@ reconciler and the 30-day retention cleanup.
 10. In **Admin → API Credentials** paste the AssemblyAI API key and press **Generate** for the webhook secret.
    In **Admin → Settings** pick providers per use-case and add the certificate pins (see below).
 
+## Imported files' names (contract 2.0.0-ah, LIST-07)
+- **Migration `2027_01_05_000001`:** recordings get `file_name` (null for every one). For imports from before it, the
+  migration keeps the name where that is safe (nobody renamed the recording, the server did not title it, and its title
+  is still the file's name: a request link's own record of the name, or a phone's, recorder's or meeting app's naming
+  pattern); it changes no title. How many it kept is in the log ("LIST-07: kept the file name of earlier imports"). If
+  that part fails, the migration still finishes: the log says so ("…were not kept") and those imports keep their titles.
+- **After** the migration, give those imports their automatic titles (their transcripts are done, so nothing else will):
+  1. `php artisan echoledger:backfill-titles --dry-run` lists what would change; check that only file-name titles
+     ("WhatsApp Video 2026-12-02 at 12.07.41 (1)", "VID_20261102_123456") are in it.
+  2. `php artisan echoledger:backfill-titles` changes them and prints the log's name (undo: `--undo=<log name>`, as in
+     "Automatic titles for older recordings" under Updating).
+- **Rollback** (`migrate:rollback --step=1`) drops the column: the kept file names go; titles stay as they are then.
+- **Check after:** `GET /api/library?limit=5` with a device token carries `file_name` (null except for imports).
+
 ## Row indicators (contract 2.0.0-i)
 - **Migration `2026_12_21_000001`:** recordings get `important` (false for every one, with an index next to
   `pinned`'s) and the new table `label_colors` (one row per coloured label of a person in a workspace; it goes with the

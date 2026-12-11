@@ -4,18 +4,25 @@ declare(strict_types=1);
 
 use App\Enums\TranscriptKind;
 use App\Enums\TranscriptStatus;
+use App\Filament\Support\V2RecordingRow;
 use App\Http\Resources\LibraryItemResource;
 use App\Models\CaptureSession;
 use App\Models\RequestLink;
 use App\Models\Transcript;
+use App\Models\User;
+use App\Models\Workspace;
+use App\Services\Sharing\Teammates;
 use App\Services\Titles\AutoTitles;
 use App\Services\Titles\ImportedFileNames;
 use App\Services\Titles\TitleWriter;
 use App\Services\TranscriptStore;
 use App\Services\Views\TranscriptViews;
+use App\Services\Workspaces\Workspaces;
 use App\Stt\Data\NormalizedTranscript;
 use App\Stt\Data\Segment;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Tests\Feature\Api\Support\Fixtures;
 use Tests\Feature\Api\Support\InteractsWithDeviceApi;
@@ -204,4 +211,64 @@ it('keeps the file name of earlier imports only where it is safe, and changes no
         ->and($fileName($kept))->toBe('AUD-20261108-WA0003.opus')
         ->and(array_map($fileName, [$chosen, $renamed, $auto, $recorded, $sentRenamed]))->toBe([null, null, null, null, null])
         ->and($titles())->toBe($before);
+});
+
+it('names the speakers in a Library item\'s Roman Urdu snippet, by the names the person gave', function () {
+    $session = CaptureSession::factory()->create([
+        'user_id' => $this->device->user_id, 'workspace_id' => $this->device->workspace_id, 'device_id' => $this->device->id,
+        'source_app' => 'whatsapp', 'title' => 'Call', 'language' => 'ur', 'speaker_names' => ['Client' => 'Omar Khan'],
+    ]);
+    $session->transcripts()->create([
+        'kind' => TranscriptKind::Final, 'provider' => 'groq', 'status' => TranscriptStatus::Completed, 'language' => 'ur', 'completed_at' => now(),
+        'text' => "Me: آپ کیسے ہیں؟\nClient: میں ٹھیک ہوں۔", 'segments' => [
+            ['channel' => 1, 'speaker' => 'Me', 'start_ms' => 0, 'end_ms' => 1000, 'text' => 'آپ کیسے ہیں؟'],
+            ['channel' => 2, 'speaker' => 'Client', 'start_ms' => 1500, 'end_ms' => 3000, 'text' => 'میں ٹھیک ہوں۔'],
+        ],
+        'meta' => ['views' => ['status' => 'ready', 'made_at' => now()->addSecond()->toAtomString(), 'roman' => ['Aap kaise hain?', 'Main theek hoon.'], 'urdu' => [], 'english' => [], 'kept' => []]],
+    ]);
+
+    $item = collect($this->getJson('/api/library')->assertOk()->json('data'))->firstWhere('id', $session->id);
+    expect($item['transcript']['preview_view'])->toBe('roman')
+        ->and($item['transcript']['preview'])->toBe("Me: Aap kaise hain?\nOmar Khan: Main theek hoon.");
+});
+
+it('starts the console row\'s snippet with the speakers\' names when two spoke', function () {
+    $session = CaptureSession::factory()->create([
+        'user_id' => $this->device->user_id, 'workspace_id' => $this->device->workspace_id, 'device_id' => $this->device->id,
+        'source_app' => 'whatsapp', 'title' => 'Two', 'speaker_names' => ['Client' => 'Omar Khan'],
+    ]);
+    importedTranscript($session, [['Me', 'Hello there.'], ['Client', 'Hi, thanks for calling.']]);
+
+    expect(V2RecordingRow::snippet($session->fresh()->load('finalTranscript')))->toBe("Me: Hello there.\nOmar Khan: Hi, thanks for calling.");
+});
+
+it('never gives a teammate the file name of a recording sent to them', function () {
+    Storage::fake('recordings');
+    $mate = User::factory()->create();
+    app(Workspaces::class)->addMember(Workspace::query()->findOrFail($this->device->workspace_id), $mate);
+    $sent = CaptureSession::factory()->create(['user_id' => $mate->id, 'workspace_id' => $this->device->workspace_id,
+        'origin' => CaptureSession::ORIGIN_IMPORTED, 'title' => 'Site visit', 'file_name' => 'Site visit with the landlord.m4a']);
+    app(Teammates::class)->send($mate, $sent, [$this->device->user->email], null);
+    app('auth')->forgetGuards();
+
+    $shared = $this->getJson('/api/shared-with-me')->assertOk()->json('data.0.session');
+    expect($shared['id'])->toBe($sent->id)->and($shared)->toHaveKey('file_name')->and($shared['file_name'])->toBeNull();
+    // The recording itself, as the teammate reads it: there, without the sender's file name.
+    $read = $this->getJson("/api/sessions/{$sent->id}")->assertOk()->assertJsonPath('id', $sent->id)->assertJsonPath('file_name', null);
+    expect(json_encode([$shared, $read->json()]))->not->toContain('landlord');
+});
+
+it('runs its migration again without failing where the column is already there, and rolls back and forth', function () {
+    $migration = require database_path('migrations/2027_01_05_000001_add_file_name_to_capture_sessions.php');
+    CaptureSession::factory()->create(['user_id' => $this->device->user_id, 'workspace_id' => $this->device->workspace_id, 'origin' => CaptureSession::ORIGIN_IMPORTED, 'title' => 'VID_20261102_123456']);
+
+    // A run that stopped after adding the column, before it was recorded, is run again: no "Duplicate column".
+    $migration->up();
+    expect(Schema::hasColumn('capture_sessions', 'file_name'))->toBeTrue()
+        ->and(CaptureSession::query()->withoutGlobalScopes()->whereNotNull('file_name')->count())->toBe(1);
+    $migration->down();
+    expect(Schema::hasColumn('capture_sessions', 'file_name'))->toBeFalse();
+    $migration->down();
+    $migration->up();
+    expect(Schema::hasColumn('capture_sessions', 'file_name'))->toBeTrue();
 });

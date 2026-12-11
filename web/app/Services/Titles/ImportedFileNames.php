@@ -14,7 +14,8 @@ use Illuminate\Support\Facades\DB;
  * request link the request's own record of the name, for an import a title that looks like a name a phone, recorder or
  * meeting app gives a file (looksLikeFileName). Any other title is left alone and gets no `file_name`. The title itself
  * is never changed here; with `file_name` set it counts as nobody's (CaptureSession::titleNobodyChose), so the automatic
- * title replaces it as it does for new imports (AutoTitles, the titles:backfill command).
+ * title replaces it as it does for new imports (AutoTitles, and `php artisan echoledger:backfill-titles` for recordings
+ * whose transcript is already done: web/DEPLOY.md).
  */
 final class ImportedFileNames
 {
@@ -69,13 +70,19 @@ final class ImportedFileNames
     public static function backfill(bool $dryRun = false): int
     {
         $filled = 0;
+        // A request link's own record of each sent file's name, read once (the first file of a recording).
+        $sent = DB::table('request_uploads')->join('recordings', 'recordings.id', '=', 'request_uploads.recording_id')
+            ->join('capture_sessions', 'capture_sessions.id', '=', 'recordings.capture_session_id')
+            ->where('capture_sessions.origin', CaptureSession::ORIGIN_REQUESTED)->whereNull('capture_sessions.file_name')
+            ->orderBy('request_uploads.id')->get(['recordings.capture_session_id as session_id', 'request_uploads.name'])
+            ->unique('session_id')->pluck('name', 'session_id')->all();
         $candidates = DB::table('capture_sessions')
             ->whereIn('origin', [CaptureSession::ORIGIN_IMPORTED, CaptureSession::ORIGIN_REQUESTED])
             ->whereNull('file_name')->whereNotNull('title')
             ->where('title_by_person', false)->where('title_auto', false)
             ->select(['id', 'origin', 'title']);
         foreach ($candidates->lazyById(self::CHUNK, 'id') as $row) {
-            $name = self::nameOf((string) $row->origin, (string) $row->title, (string) $row->id);
+            $name = self::nameOf((string) $row->origin, (string) $row->title, $sent[$row->id] ?? null);
             if ($name === null) {
                 continue;
             }
@@ -88,14 +95,11 @@ final class ImportedFileNames
         return $filled;
     }
 
-    /** The file name to keep for one recording, or null where it is not safe to say. */
-    private static function nameOf(string $origin, string $title, string $sessionId): ?string
+    /** The file name to keep for one recording ([$sent]: a request link's record of it), or null where it is not safe to say. */
+    private static function nameOf(string $origin, string $title, ?string $sent): ?string
     {
         if ($origin === CaptureSession::ORIGIN_REQUESTED) {
-            // The request kept the sent file's name: exact, while the title is still the one made of it.
-            $sent = DB::table('request_uploads')->join('recordings', 'recordings.id', '=', 'request_uploads.recording_id')
-                ->where('recordings.capture_session_id', $sessionId)->orderBy('request_uploads.id')->value('request_uploads.name');
-
+            // Exact, while the title is still the one made of it.
             return is_string($sent) && ConsoleUploads::titleFromFileName($sent) === trim($title) ? ConsoleUploads::fileName($sent) : null;
         }
         $title = trim($title);
