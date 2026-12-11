@@ -191,7 +191,8 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
     return () => window.clearTimeout(timer);
   }, [ex]);
   // Esc is read by the core while the controls show, however they opened (a hover, a click, the menu); never while closed.
-  const toldOpen = useRef(false);
+  // Said on mount too: a page opened again starts closed, whatever an earlier one last said.
+  const toldOpen = useRef<boolean | null>(null);
   useEffect(() => {
     if (open === toldOpen.current) return;
     toldOpen.current = open;
