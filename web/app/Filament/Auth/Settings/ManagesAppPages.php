@@ -54,8 +54,6 @@ trait ManagesAppPages
             // Since 2.0.0-g: the design switch both ways (classic: Try the new design; v2: Switch back to classic).
             'design' => app(InterfaceFlags::class)->design($this->account()),
             'more' => LanguageChoice::MORE,
-            // Since v2.0: the console's language, under the new frame only.
-            'appLanguages' => ConsoleV2::shell() ? ConsoleV2::LANGUAGES : null,
         ];
     }
 
@@ -69,6 +67,8 @@ trait ManagesAppPages
         }
         $this->account()->refresh();
         SettingsContext::forget();
+        // The control already shows the choice: the group's page is not drawn again for it.
+        $this->skipRender();
         if ($key === 'style') {
             $this->js('document.getElementById("fi-main-sidebar")?.setAttribute("data-style", '.json_encode($value).')');
         }
@@ -83,18 +83,22 @@ trait ManagesAppPages
         return true;
     }
 
-    /** "Reset to defaults" at the end of a page: only the settings on that page that the registry marks resettable. */
+    /**
+     * "Reset to defaults" at the end of a page: only the settings on that page that the registry marks resettable. On a
+     * group's page each section's Reset names its page ({ page: 'language' }); only the group's own pages can be named.
+     */
     public function resetPageAction(): Action
     {
         return Action::make('resetPage')->label(__('Reset to defaults'))->color('gray')->link()
             ->requiresConfirmation()->modalIcon(null)
-            ->modalHeading(fn (): string => __('Reset :page to defaults?', ['page' => __(SettingsRegistry::pageTitle($this->subpage))]))
+            ->modalHeading(fn (array $arguments): string => __('Reset :page to defaults?', ['page' => __(SettingsRegistry::pageTitle($this->pageToReset($arguments)))]))
             ->modalDescription(null)->modalSubmitActionLabel(__('settings_context.reset_page'))
-            ->action(function (): void {
+            ->action(function (array $arguments): void {
                 $user = $this->account();
+                $page = $this->pageToReset($arguments);
                 $columns = ['appearance.sidebar' => 'style', 'appearance.density' => 'density', 'appearance.clock' => 'clock', 'appearance.library_view' => 'layout', 'transcription.language' => 'language'];
                 foreach (SettingsRegistry::entries() as $entry) {
-                    if (($entry['page'] ?? null) !== $this->subpage || ($entry['resettable'] ?? false) !== true) {
+                    if (($entry['page'] ?? null) !== $page || ($entry['resettable'] ?? false) !== true) {
                         continue;
                     }
                     $id = (string) $entry['id'];
@@ -118,8 +122,20 @@ trait ManagesAppPages
                     $prefs['style'] = ConsoleV2Nav::style($user);
                 }
                 $this->js('document.getElementById("fi-main-sidebar")?.setAttribute("data-style", '.json_encode($prefs['style']).'); document.documentElement.dataset.density = '.json_encode($prefs['density']));
-                Notification::make()->title(__(':page reset to defaults', ['page' => __(SettingsRegistry::pageTitle($this->subpage))]))->success()->send();
+                Notification::make()->title(__(':page reset to defaults', ['page' => __(SettingsRegistry::pageTitle($page))]))->success()->send();
             });
+    }
+
+    /**
+     * The page a Reset is for: the one its section names when it is one of the open group's pages, else the open page.
+     *
+     * @param  array<string, mixed>  $arguments
+     */
+    private function pageToReset(array $arguments): string
+    {
+        $page = $arguments['page'] ?? null;
+
+        return is_string($page) && in_array($page, $this->settingsGroup()['pages'] ?? [], true) ? $page : $this->subpage;
     }
 
     /** @return array<string, mixed> Notifications: the emails, each on or off */
@@ -285,6 +301,7 @@ trait ManagesAppPages
                     [$mac ? '⌥ 1…9' : 'Alt 1…9', __('The panel\'s first nine (the Library\'s views, then My views)')],
                     // UX-02 (v21_panel_flyout): ⌃⌘S too, the Mac's own Show/Hide Sidebar.
                     [$mac ? (ConsoleV2::panelFlyout() ? '⌘ \\  ⌃⌘ S  [' : '⌘ \\  [') : 'Ctrl \\  [', __('Hide or show the panel')],
+                    [$mac ? '⌘ ,' : 'Ctrl ,', __('Settings')],
                 ] : []),
             ],
             __('In the Library') => [

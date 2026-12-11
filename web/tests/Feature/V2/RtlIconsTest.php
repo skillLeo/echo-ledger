@@ -53,15 +53,18 @@ it('mirrors the icons that point a way or read as text, by name in any heroicon 
         ->toBe(['heroicon-o-chevron-right', ['class' => 'el-set-chevron', 'aria-hidden' => 'true']]);
 });
 
-it('points Settings\' rows and back link the reading way in Urdu, and leaves English as it was', function () {
+it('points Settings\' rows the reading way in Urdu, and leaves English as it was', function () {
     rtlIconsConsole('ur');
     $ur = (string) $this->get('/app/settings')->assertOk()->getContent();
     expect(substr_count($ur, 'class="el-set-chevron v2-icon-flip"'))->toBeGreaterThan(3)
         ->and($ur)->not->toContain('class="el-set-chevron"');
-    // A page of Settings: its way back (‹) and its Help row's "?" too.
+    // A page of Settings: its Help row's "?" too. In two levels (UX-11) it has no way back: the panel is the way.
     $page = (string) $this->get('/app/settings/appearance')->assertOk()->getContent();
-    expect($page)->toMatch('~class="el-set-back el-set-only-narrow"><svg aria-hidden="true" class="v2-icon-flip" ~')
-        ->toContain('class="el-set-icon v2-icon-flip"');
+    expect($page)->not->toContain('el-set-back')->toContain('class="el-set-icon v2-icon-flip"');
+    // The classic console keeps its way back (‹), drawn left to right.
+    rtlIconsConsole('ur', false);
+    expect((string) $this->get('/app/settings/appearance')->assertOk()->getContent())
+        ->toMatch('~class="el-set-back el-set-only-narrow"><svg aria-hidden="true" xmlns=~');
 
     rtlIconsConsole('en');
     $en = (string) $this->get('/app/settings')->assertOk()->getContent();

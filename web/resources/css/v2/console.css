@@ -3828,42 +3828,6 @@ button.v2-row-tile:focus-visible,
     flex: none;
 }
 
-/* A page's inner list (Settings' groups of several pages): the group's pages, the open one as a card. */
-.v2-inner-list {
-    display: flex;
-    flex-direction: column;
-    gap: var(--el-space-2);
-}
-
-.v2-inner-list-title {
-    margin: 0 0 var(--el-space-4);
-    padding-inline: var(--el-space-12);
-    color: var(--el-role-text-secondary);
-    font-size: var(--el-text-caption-size);
-    font-weight: var(--el-text-body-strong-weight);
-}
-
-.v2-inner-item {
-    display: flex;
-    align-items: center;
-    min-height: var(--el-component-chip-height);
-    padding-inline: var(--el-space-12);
-    border: var(--el-border-hairline) solid transparent;
-    border-radius: var(--el-radius-md);
-    color: var(--el-role-text-secondary);
-}
-
-.v2-inner-item:hover {
-    color: var(--el-role-text-primary);
-}
-
-.v2-inner-item.is-on {
-    border-color: var(--el-role-border-default);
-    background-color: var(--el-role-bg-surface);
-    color: var(--el-role-text-primary);
-    font-weight: var(--el-text-body-strong-weight);
-}
-
 /* A page's top tabs (docs/PLAN_NAV_3_LEVELS.md section 4): the Library's All · Calls · Meetings · Voice notes · Other
    with their counts, Live Assist's Upcoming · Past reports · Practice. The open one is underlined. */
 .v2-tabs {

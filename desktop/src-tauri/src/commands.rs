@@ -101,7 +101,7 @@ pub fn status(app: &AppHandle) -> AppStatus {
     // While the account's call rules decide (2.0.0-w), calls record by themselves unless its After each call is Don't record.
     let auto_mode = crate::call_rules::records_by_themselves(&state, &settings);
     let auto_locked = crate::call_rules::kept(&state).is_some() && state.lock.is_locked();
-    let switches = crate::tray::Switches { captions: state.live.is_live(), auto: auto_mode, auto_locked, calls_ready: calls_ready.filter(|_| state.is_paired()), main_share, held_back, hidden, translate: crate::translate::is_running() };
+    let switches = crate::tray::Switches { captions: state.stream.captions_on(), auto: auto_mode, auto_locked, calls_ready: calls_ready.filter(|_| state.is_paired()), main_share, held_back, hidden, translate: crate::translate::is_running() };
     // Calls that will not be recorded show on the icon itself, not only in its menu (Phase 1C).
     let tray_state = crate::tray::with_readiness(tray_state, switches.calls_ready == Some(false) && state.viewer_refusal().is_none());
     crate::tray::update(app, generation, tray_state, paused, mic_note, pending_decisions, switches.clone(), state.viewer_refusal());
@@ -117,7 +117,7 @@ pub fn status(app: &AppHandle) -> AppStatus {
         device_name: settings.device_name.clone(),
         pinned: !settings.pins.is_empty(),
         recording,
-        captions_live: state.live.is_live(),
+        captions_live: state.stream.captions_on(),
         // Capture screen now is offered exactly while the running recording captures screens (none while they're off).
         screens_on: state.capture.is_recording() && state.screens.on(),
         dictation_active: crate::dictation::is_active(app),
@@ -1295,6 +1295,13 @@ pub async fn ask_answer(app: AppHandle, id: String, answer: String) -> AppResult
     Ok(())
 }
 
+/// The caption window's Retry: captions were reconnecting or unavailable; one more try (within the start window).
+#[tauri::command]
+pub fn retry_captions(app: AppHandle) -> AppStatus {
+    crate::actions::retry_captions(&app);
+    status(&app)
+}
+
 /// The overlay's close button: always hides captions, whatever state they are in (a recording keeps running).
 #[tauri::command]
 pub fn hide_captions(app: AppHandle) -> AppStatus {
@@ -1561,7 +1568,7 @@ pub fn recording_state_now(app: &AppHandle) -> RecordingState {
         elapsed_ms: state.capture.elapsed_ms(),
         source_app: info.as_ref().map(|i| i.source_app.clone()),
         mode: info.as_ref().map(|i| i.mode),
-        captions: state.live.is_live(),
+        captions: state.stream.captions_on(),
         levels: state.capture.levels(),
         auto: info.is_some() && state.auto_started.load(std::sync::atomic::Ordering::SeqCst),
         hidden: state.pill_hidden.load(std::sync::atomic::Ordering::SeqCst),

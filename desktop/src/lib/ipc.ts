@@ -1522,7 +1522,8 @@ export type ExportFormat = "docx" | "html" | "txt" | "md" | "srt" | "vtt" | "jso
 export type CaptionEvent =
   | { kind: "partial"; speaker: string; channel: number; text: string }
   | { kind: "final"; speaker: string; channel: number; text: string; startMs: number; endMs: number }
-  | { kind: "status"; live: boolean; recording: boolean; provider: string | null; message: string | null }
+  /** `retry`: captions are reconnecting or unavailable and the window offers Retry. */
+  | { kind: "status"; live: boolean; recording: boolean; provider: string | null; message: string | null; retry: boolean }
   | { kind: "clear" }
   /** The latency probe (development only): the caption just sent carried word `id`; say when it is painted. */
   | { kind: "probe"; id: number };
@@ -2182,6 +2183,8 @@ export const api = {
   notificationTest: (category: NotificationCategory) => invoke<boolean>("notification_test", { category }),
   notificationSend: (category: NotificationCategory, title: string, body: string) => invoke<boolean>("notification_send", { category, title, body }),
   hideCaptions: () => invoke<AppStatus>("hide_captions"),
+  /** The caption window's Retry: one more try to connect captions (the recording is never affected). */
+  retryCaptions: () => invoke<AppStatus>("retry_captions"),
   micUsers: () => invoke<MicUser[]>("mic_users"),
   /** The last app not recorded since EchoLedger started, and when; null when there was none. */
   micLastNotRecorded: () => invoke<NotRecordedMic | null>("mic_last_not_recorded"),

@@ -126,10 +126,12 @@
     /**
      * The frame's keys (section 6), on every page. e: {key, code, ctrlKey, metaKey, altKey, shiftKey, defaultPrevented,
      * target}; s: {mac, modal, rail (how many places the rail has, at most 6), items (how many of the panel's first
-     * nine answer a number), flyouts (v21_panel_flyout)}. ⌘1…⌘6 (Ctrl off a Mac) open the rail's places, Alt+1…9 the panel's first nine (saved views
-     * keep these, so the two never clash), ⌘\ hides or shows the panel. Not over a dialog. No number while a field or
-     * an editor has the focus (⌘1 would leave the page and lose what was typed; Alt types letters there on a Mac); ⌘\
-     * works from a field too. Returns {do: 'rail' | 'item' | 'panel', at?} or null.
+     * nine answer a number), place (the place you are in), flyouts (v21_panel_flyout)}. ⌘1…⌘6 (Ctrl off a Mac) open
+     * the rail's places, Alt+1…9 the panel's first nine (saved views keep these, so the two never clash), ⌘\ hides or
+     * shows the panel, ⌘, opens Settings as the apps' Settings… does. Not over a dialog. No number and no ⌘, while a
+     * field or an editor has the focus (they leave the page and lose what was typed; Alt types letters there on a Mac);
+     * ⌘\ works from a field too. In Settings already ⌘, is taken and does nothing, so the open group and what was typed
+     * stay. Returns {do: 'rail' | 'item' | 'panel' | 'settings' | 'none', at?} or null.
      */
     function frameKey(e, s) {
         if (e.defaultPrevented || s.modal || e.shiftKey) return null;
@@ -139,6 +141,10 @@
         const digit = /^Digit([1-9])$/.exec(e.code || '') || /^Numpad([1-9])$/.exec(e.code || '');
         if (mod && ! e.altKey) {
             if (e.code === 'Backslash' || e.key === '\\') return { do: 'panel' };
+            if (e.code === 'Comma' || e.key === ',') {
+                if (isField(e.target)) return null;
+                return s.place === 'settings' ? { do: 'none' } : { do: 'settings' };
+            }
             if (digit && ! isField(e.target)) {
                 const at = Number(digit[1]) - 1;
                 return at < Math.min(6, s.rail) ? { do: 'rail', at } : null;

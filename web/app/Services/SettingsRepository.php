@@ -38,6 +38,9 @@ final class SettingsRepository
         'assemblyai.streaming_mode' => 'min_latency',   // min_latency | balanced | max_accuracy (caption speed)
         'assemblyai.fastest_min_silence_ms' => 80,       // Fastest's min_turn_silence, 50-600 ms
         'assemblyai.fast_english' => false,              // English-only live captions on AssemblyAI-STT-3.7 Realtime
+        // New live sessions the AssemblyAI account opens per minute (Free 5, Paid 200 and up): starts past it wait their
+        // turn on this server instead of being refused by the provider (App\Services\Usage\StreamingStarts).
+        'assemblyai.streaming_starts_per_minute' => 200,
         'assemblyai.async_models' => ['universal-3-5-pro', 'universal-2'],
         'elevenlabs.base_url' => 'https://api.elevenlabs.io',
         'elevenlabs.model_id' => 'scribe_v2',

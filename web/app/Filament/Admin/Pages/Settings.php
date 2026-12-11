@@ -30,6 +30,7 @@ use App\Services\SettingsSearch;
 use App\Services\SettingsTransfer;
 use App\Services\Staff\StaffAccess;
 use App\Services\TextReplacements;
+use App\Services\Usage\StreamingStarts;
 use App\Services\Workspaces\CurrentWorkspace;
 use App\Services\Workspaces\PlanLimits;
 use App\Stt\DialectHint;
@@ -184,6 +185,7 @@ class Settings extends Page
             'assemblyai_streaming_mode' => $all['assemblyai.streaming_mode'],
             'assemblyai_fastest_min_silence_ms' => AssemblyAiDriver::fastestMinSilence($all['assemblyai.fastest_min_silence_ms'] ?? null),
             'assemblyai_async_models' => $all['assemblyai.async_models'],
+            'assemblyai_streaming_starts_per_minute' => StreamingStarts::limitFrom($all[StreamingStarts::SETTING] ?? null),
             'groq_plan' => isset(GroqPacer::PLANS[$all['groq.plan'] ?? '']) ? $all['groq.plan'] : GroqPacer::DEFAULT_PLAN,
             'gemini_model' => GeminiDriver::modelOr($all['gemini.model'] ?? null),
             'elevenlabs_base_url' => $all['elevenlabs.base_url'],
@@ -415,6 +417,9 @@ class Settings extends Page
                             ->integer()->required()->minValue(AssemblyAiDriver::FASTEST_MIN_SILENCE_FLOOR)->maxValue(AssemblyAiDriver::FASTEST_MIN_SILENCE_CEILING)
                             ->visible(fn (Get $get): bool => $get('assemblyai_streaming_mode') === 'min_latency')
                             ->helperText('How soon AssemblyAI checks whether a line has ended, so its words show sooner. 80 by default; 50 to 600. Applies to captions started after saving.'),
+                        TextInput::make('assemblyai_streaming_starts_per_minute')->label('New live sessions per minute')
+                            ->integer()->required()->minValue(StreamingStarts::ACCOUNT_MIN)->maxValue(StreamingStarts::ACCOUNT_MAX)
+                            ->helperText('How many live sessions your AssemblyAI account may start in a minute (Free: 5, Paid: 200 or what your account shows). Live captions open one session for each side of a call. Starts past it wait their turn here instead of failing.'),
                         TagsInput::make('assemblyai_async_models')->label('Final transcript models (priority order)')->columnSpanFull(),
                     ]),
                     $this->section('groq')->collapsible()->collapsed()->columns(2)->schema([
@@ -889,6 +894,7 @@ class Settings extends Page
             'assemblyai.fastest_min_silence_ms' => AssemblyAiDriver::fastestMinSilence($state['assemblyai_fastest_min_silence_ms']
                 ?? $this->form->getRawState()['assemblyai_fastest_min_silence_ms'] ?? $before['assemblyai.fastest_min_silence_ms'] ?? null),
             'assemblyai.async_models' => array_values(array_filter((array) ($state['assemblyai_async_models'] ?? []))) ?: ['universal-3-5-pro', 'universal-2'],
+            StreamingStarts::SETTING => (int) ($state['assemblyai_streaming_starts_per_minute'] ?? StreamingStarts::ACCOUNT_DEFAULT),
             'groq.plan' => isset(GroqPacer::PLANS[$state['groq_plan'] ?? '']) ? $state['groq_plan'] : GroqPacer::DEFAULT_PLAN,
             'gemini.model' => GeminiDriver::modelOr($state['gemini_model'] ?? null),
             'elevenlabs.base_url' => rtrim((string) $state['elevenlabs_base_url'], '/'),
