@@ -2,10 +2,14 @@
 //! one `NSVisualEffectView` (material `hudWindow`, blending behind the window, always active) under the page for each
 //! shape the page names, masked to that shape's rounded rectangle. The window itself stays transparent: it is bigger
 //! than the pill while a menu or a notice shows, and only the named shapes get the material. With Reduce transparency
-//! on, or anywhere but a Mac, the answer is "solid" and the page draws its own dark surface.
+//! on, anywhere but a Mac, or for any window but the pill's, the answer is "solid" and the page draws its own dark surface.
+//! The views keep their distance from the window's top, where the page counts from, while the window grows for a menu
+//! and shrinks back; they go with the window when it closes. Turning Reduce transparency on or off tells the page
+//! ([`CHANGED`]), which asks again.
 //!
 //! APIs checked against objc2-app-kit 0.3.2 (`NSVisualEffectView`, `NSImage::imageWithSize_flipped_drawingHandler`,
-//! `NSWorkspace::accessibilityDisplayShouldReduceTransparency`).
+//! `NSView::setAutoresizingMask`, `NSWorkspace::accessibilityDisplayShouldReduceTransparency`,
+//! `NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification`).
 
 use serde::Deserialize;
 
@@ -43,20 +47,42 @@ pub fn to_points(shape: Shape, viewport: (f64, f64), bounds: (f64, f64), flipped
 /// What the page should draw: `hud` (the material is under the named shapes) or `solid` (draw the dark surface).
 pub const HUD: &str = "hud";
 pub const SOLID: &str = "solid";
+/// Sent to the pill's page when Reduce transparency is turned on or off: it sends its shapes again.
+pub const CHANGED: &str = "pill:material";
 
-#[cfg(target_os = "macos")]
-pub use mac::apply;
+/// Puts the material under `shapes` (none removes it) and says what the page should draw. Only the pill's window gets
+/// it; any other window is told `solid`.
+pub async fn apply(window: &tauri::WebviewWindow, shapes: Vec<Shape>, viewport: (f64, f64)) -> &'static str {
+    if window.label() != super::PILL {
+        return SOLID;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        mac::apply(window, shapes, viewport).await
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (shapes, viewport);
+        SOLID
+    }
+}
 
-#[cfg(not(target_os = "macos"))]
-pub fn apply<R: tauri::Runtime>(_window: &tauri::WebviewWindow<R>, _shapes: Vec<Shape>, _viewport: (f64, f64)) -> &'static str {
-    SOLID
+/// The window `label` went (`WindowEvent::Destroyed`): its material views go with it, on the main thread where they live.
+pub fn forget(app: &tauri::AppHandle, label: &str) {
+    #[cfg(target_os = "macos")]
+    {
+        let label = label.to_owned();
+        let _ = app.run_on_main_thread(move || mac::forget(&label));
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = (app, label);
 }
 
 #[cfg(target_os = "macos")]
 mod mac {
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
     use std::collections::HashMap;
-    use std::sync::mpsc;
+    use std::ptr::NonNull;
     use std::time::Duration;
 
     use block2::RcBlock;
@@ -64,17 +90,21 @@ mod mac {
     use objc2::runtime::Bool;
     use objc2::MainThreadMarker;
     use objc2_app_kit::{
-        NSBezierPath, NSColor, NSImage, NSImageResizingMode, NSView, NSVisualEffectBlendingMode, NSVisualEffectMaterial,
-        NSVisualEffectState, NSVisualEffectView, NSWindow, NSWindowOrderingMode, NSWorkspace,
+        NSAutoresizingMaskOptions, NSBezierPath, NSColor, NSImage, NSImageResizingMode, NSView, NSVisualEffectBlendingMode,
+        NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView, NSWindow, NSWindowOrderingMode, NSWorkspace,
+        NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification,
     };
-    use objc2_foundation::{NSEdgeInsets, NSPoint, NSRect, NSSize};
-    use tauri::{Runtime, WebviewWindow};
+    use objc2_foundation::{NSEdgeInsets, NSNotification, NSOperationQueue, NSPoint, NSRect, NSSize};
+    use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 
-    use super::{HUD, SOLID, Shape, to_points};
+    use super::{CHANGED, HUD, SOLID, Shape, to_points};
+    use crate::overlay::PILL;
 
     thread_local! {
-        /// Per window (its NSWindow's address): the effect views made for it, reused shape by shape. Main thread only.
-        static VIEWS: RefCell<HashMap<usize, Vec<Retained<NSVisualEffectView>>>> = RefCell::new(HashMap::new());
+        /// Per window label: the effect views made for it, reused shape by shape. Main thread only.
+        static VIEWS: RefCell<HashMap<String, Vec<Retained<NSVisualEffectView>>>> = RefCell::new(HashMap::new());
+        /// Whether Reduce transparency is watched yet (once a run).
+        static WATCHING: Cell<bool> = const { Cell::new(false) };
     }
 
     /// A black rounded rectangle that stretches from its middle: the effect view's mask at any width.
@@ -100,8 +130,7 @@ mod mac {
         view
     }
 
-    fn sync(mtm: MainThreadMarker, ns_window: &NSWindow, shapes: &[Shape], viewport: (f64, f64)) -> &'static str {
-        let key = ns_window as *const NSWindow as usize;
+    fn sync(mtm: MainThreadMarker, ns_window: &NSWindow, label: &str, shapes: &[Shape], viewport: (f64, f64)) -> &'static str {
         let reduce = NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceTransparency();
         let Some(content) = ns_window.contentView() else { return SOLID };
         let bounds = content.bounds().size;
@@ -113,7 +142,7 @@ mod mac {
         };
         VIEWS.with(|views| {
             let mut views = views.borrow_mut();
-            let list = views.entry(key).or_default();
+            let list = views.entry(label.to_owned()).or_default();
             while list.len() > placed.len() {
                 if let Some(view) = list.pop() {
                     view.removeFromSuperview();
@@ -121,35 +150,78 @@ mod mac {
             }
             for (i, (x, y, w, h, r)) in placed.iter().copied().enumerate() {
                 if i == list.len() {
-                    let view = effect_view(mtm);
-                    // Under every other subview: the page draws on top of the material.
-                    content.addSubview_positioned_relativeTo(&view, NSWindowOrderingMode::Below, None::<&NSView>);
-                    list.push(view);
+                    list.push(effect_view(mtm));
                 }
                 let view = &list[i];
+                // Under every other subview, so the page draws on top of the material; a view left in a content view
+                // that has since gone (the window built again) moves to this one.
+                // SAFETY: the view is ours and alive; asked on the main thread.
+                let parent = unsafe { view.superview() };
+                if !parent.is_some_and(|parent| std::ptr::eq(&*parent, &*content)) {
+                    view.removeFromSuperview();
+                    content.addSubview_positioned_relativeTo(view, NSWindowOrderingMode::Below, None::<&NSView>);
+                }
+                // The window grows for a menu and shrinks back: the view keeps its distance from the top.
+                view.setAutoresizingMask(if flipped { NSAutoresizingMaskOptions::ViewMaxYMargin } else { NSAutoresizingMaskOptions::ViewMinYMargin });
                 view.setFrame(NSRect::new(NSPoint::new(x, y), NSSize::new(w, h)));
                 view.setMaskImage(Some(&mask(r)));
             }
             if list.is_empty() {
-                views.remove(&key);
+                views.remove(label);
             }
         });
         if reduce || placed.is_empty() { SOLID } else { HUD }
     }
 
-    /// Puts the material under `shapes` (none removes it) and says what the page should draw. Waits for the main
-    /// thread up to a second; no answer counts as `solid`, so the pill is never see-through.
-    pub fn apply<R: Runtime>(window: &WebviewWindow<R>, shapes: Vec<Shape>, viewport: (f64, f64)) -> &'static str {
-        let (tx, rx) = mpsc::channel();
+    /// Tells the pill's page when Reduce transparency is turned on or off (main thread; once a run).
+    fn watch_transparency(app: &AppHandle) {
+        if WATCHING.replace(true) {
+            return;
+        }
+        let app = app.clone();
+        let block = RcBlock::new(move |_: NonNull<NSNotification>| {
+            let _ = app.emit_to(PILL, CHANGED, ());
+        });
+        let centre = NSWorkspace::sharedWorkspace().notificationCenter();
+        // SAFETY: AppKit's own notification name; no object filter; the main queue; the block lives as long as the
+        // observation, which is the app's run.
+        let observing = unsafe {
+            centre.addObserverForName_object_queue_usingBlock(
+                Some(NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification),
+                None,
+                Some(&NSOperationQueue::mainQueue()),
+                &block,
+            )
+        };
+        std::mem::forget(observing);
+    }
+
+    /// The material under `shapes` on the pill's window. Waits for the main thread up to a second without holding a
+    /// worker; no answer counts as `solid`, so the pill is never see-through.
+    pub async fn apply(window: &WebviewWindow, shapes: Vec<Shape>, viewport: (f64, f64)) -> &'static str {
+        let (tx, rx) = tokio::sync::oneshot::channel();
         let target = window.clone();
-        let _ = window.run_on_main_thread(move || {
+        let asked = window.run_on_main_thread(move || {
             let Some(mtm) = MainThreadMarker::new() else { return };
+            watch_transparency(target.app_handle());
             let Ok(pointer) = target.ns_window() else { return };
             // SAFETY: Tauri hands out the window's own NSWindow, alive while `target` is, on the main thread here.
             let ns_window: &NSWindow = unsafe { &*(pointer as *const NSWindow) };
-            let _ = tx.send(sync(mtm, ns_window, &shapes, viewport));
+            let _ = tx.send(sync(mtm, ns_window, target.label(), &shapes, viewport));
         });
-        rx.recv_timeout(Duration::from_secs(1)).unwrap_or(SOLID)
+        if asked.is_err() {
+            return SOLID;
+        }
+        tokio::time::timeout(Duration::from_secs(1), rx).await.ok().and_then(Result::ok).unwrap_or(SOLID)
+    }
+
+    /// Drops the window's views (main thread).
+    pub fn forget(label: &str) {
+        if let Some(list) = VIEWS.with(|views| views.borrow_mut().remove(label)) {
+            for view in list {
+                view.removeFromSuperview();
+            }
+        }
     }
 }
 

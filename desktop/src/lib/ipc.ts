@@ -1932,6 +1932,8 @@ export interface EventPayloads {
   "pill:notice": string;
   /** Where the pill is drawn in its window and which way it opens (the core decides it where it places the window). */
   "pill:anchor": PillAnchor;
+  /** Reduce transparency was turned on or off: the pill sends its material's shapes again (PILL-07). */
+  "pill:material": null;
   /** The recording's writer stopped by itself: the pill says "Recording stopped · saved 0:12" before it closes. */
   "pill:stopped": { elapsedMs: number };
   "pending:changed": PendingItem[];

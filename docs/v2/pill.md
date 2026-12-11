@@ -24,7 +24,7 @@ open        (  ●  1:40  ·  Muneeb · WhatsApp  ┊  ⏸  ■  CC  📷  ⋯  
 | Separator | a 1 px hairline, 16 px tall, between the label and the buttons. |
 | Buttons | 28 px circles, 2 px apart, 20 px icons. The last one sits 2 px from the pill's end, so its curve follows the pill's. |
 | Collapsed end | 12 px after the label. |
-| Window | the pill plus an 8 px transparent margin for the shadow. Clicks in the margin pass through. |
+| Window | 352 × 84: the pill 4 px from the top, its shadow and a row under it. Any warning row makes it 352 × 132 (the Urdu pill, a two-line warning and the shadow); a menu or the start banner 352 × 300, and 80 more with a warning. Clicks outside the shapes pass through. |
 
 ## Material
 
@@ -36,20 +36,25 @@ open        (  ●  1:40  ·  Muneeb · WhatsApp  ┊  ⏸  ■  CC  📷  ⋯  
   show the grey inactive look.
 - The window itself stays transparent; it has no `set_effects` on the whole window. The window is bigger than the pill
   while a menu or a notice shows, and only the shapes the page names get the material.
-- The page reports its material shapes as `{x, y, width, height, radius}` in CSS pixels: the pill, its open menu, the
-  notice row. The core keeps one effect view per shape. Reports come:
-  - when a shape's size settles (a ResizeObserver, once a frame at most);
-  - never during an animation.
-- The page waits for the core to say the material applied (as the main window's material does), and only then draws the
-  pill's background as `role.hud.veil`. Until then, or if it fails, the page uses `role.hud.surface`.
-- **Reduce transparency** (System Settings › Accessibility › Display) switches to the solid surface at once, and back.
+- The page reports its material shapes as `{x, y, width, height, radius}` in CSS pixels, with the window's size: the
+  pill, its open menu, the notice row. The core keeps one effect view per shape, kept at its distance from the window's
+  top while the window grows and shrinks, and drops them when the window closes. Reports come:
+  - when a shape or the window changes size (a ResizeObserver and the window's resize, once a frame at most);
+  - at the start of a shape's opening animation, with the box it ends in (its scale and slide taken out);
+  - one at a time, so the core applies them in order.
+- Each shape waits for the core to say the material is under it where it is now (`data-material-on`), and only then
+  draws its background as `role.hud.veil`. A new shape, or one that moved or changed size, draws `role.hud.surface`
+  until then; so does every shape if the call fails. Only the pill's window gets the material.
+- **Reduce transparency** (System Settings › Accessibility › Display) switches to the solid surface at once, and back:
+  the core tells the page when it changes.
 
 **Windows (10 and 11): solid dark.**
 - `role.hud.surface` with a 1 px `role.hud.border` inside the edge.
 - No acrylic or Mica on the pill: acrylic lags behind the window while it's dragged.
 
 **Both:**
-- The shadow is `component.pill.shadow`, inside the 8 px margin.
+- The shadow is `component.pill.shadow` (2 px down, 8 px blur); the window's sizes leave room for it under the last
+  shape.
 - On a Mac the window's own shadow is off: the CSS shadow is the only one, so the two never double up.
 
 ## Colours (`role.hud`, the same in both themes)
@@ -62,10 +67,10 @@ open        (  ●  1:40  ·  Muneeb · WhatsApp  ┊  ⏸  ■  CC  📷  ⋯  
 | text-secondary | the "·", shortcuts in menus, a sub-menu's back row |
 | border / separator | the inner edge; the hairline before the buttons and between menu groups |
 | hover / pressed | a button or menu row under the pointer / held down |
-| selected + accent | a switched-on button (captions on): the accent at 24% with an accent icon; the menu's ✓ and ◉ |
+| selected + accent | a switched-on button (captions on): the accent at 24% with an accent icon; the menu's ✓ |
 | record | the recording dot |
 | warning | paused: the amber dot and the word "Paused" |
-| danger | Stop and delete, and a problem line |
+| danger | Stop and delete, and a problem line's words |
 
 Contrast, checked by tokens/test:
 - words reach 4.5:1 on the surface and on a hovered row, and 3:1 while a row is held down;
@@ -73,19 +78,21 @@ Contrast, checked by tokens/test:
 
 ## States
 - **Recording:** a red dot, the time, the label.
-- **Paused:** an amber dot (it doesn't pulse), then "Paused" in amber in place of the time.
-- **Saving:** "Saving…" with no dot.
+- **Paused:** an amber dot (it doesn't pulse), then "Paused" in amber before the stopped time.
+- **Saving:** "Saving…" in place of the label, after the dot and the time. The controls and the menu close; nothing to
+  press.
 - **A notice:** "✓ Voice note saved", then "Recording stopped · saved 0:04". The notice replaces the dot, time and label
   for its time. It's never shown beside a running time.
 - **A problem:** one calm line in place of the label, for example "Microphone disconnected · Retry". The pill stays
-  dark; only the dot turns `danger`.
+  dark and the dot stays red; only the line's words turn `danger`.
 - **Focus:** a 2 px accent ring 2 px outside the pill or button. It shows for keyboard focus only.
 
 ## Opening and closing
 - The window grows first. Then the controls fade in and slide 4 px from the separator, taking `component.pill.open`
   (200 ms).
 - Closing runs the other way: the controls fade, then the window shrinks.
-- The material shape changes once, to its final size, at the start of opening and at the end of closing.
+- The material shape changes once, to its final size, at the start of opening. A closing menu has none: it fades out
+  on the solid surface.
 - Under Reduce motion there's no fade or slide.
 
 ## Menus (⋯)
@@ -94,8 +101,8 @@ Contrast, checked by tokens/test:
   - rows 28 px tall;
   - at least 200 px wide;
   - 4 px padding.
-- A check (✓) for switches. A radio dot (◉) for the call's choice: Transcribe this call / Save audio only. One of the
-  two is always chosen.
+- A check (✓) for switches that are on, and for the call's choice: Transcribe this call / Save audio only (a radio
+  group to a screen reader). One of the two is always chosen.
 - Shortcuts sit at the row's end in `text-secondary`. On a Mac they're written with the Mac's symbols (⌃⌥⌘M).
 - Stop and delete comes last, in `danger`, with its icon.
 - A sub-menu replaces the list. Its first row is "‹ Hide from screen shares" in `text-secondary`.

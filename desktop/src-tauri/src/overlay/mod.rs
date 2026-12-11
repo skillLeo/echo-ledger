@@ -38,18 +38,20 @@ pub const RESCUED: [&str; 6] = [OVERLAY, DICTATION, PILL, REVIEW, ASSIST, crate:
 pub const ASSIST: &str = crate::privacy::ASSIST;
 
 const DICTATION_SIZE: (f64, f64) = (420.0, 110.0);
-/// The pill window: the pill, and under it the bookmark tray or a warning. It never takes more of the screen than
-/// that; only while the call choice's menu or the start banner shows does it grow to [`PILL_OPEN_SIZE`].
+/// The pill window: the pill, and under it the bookmark tray or (the classic look) a one-row warning. It never takes
+/// more of the screen than that; only while the call choice's menu or the start banner shows does it grow to
+/// [`PILL_OPEN_SIZE`]. (The new look's pill, 40 px in Urdu, and its shadow take 54 of the 84.)
 pub const PILL_SIZE: (f64, f64) = (352.0, 84.0);
 /// The pill window while its menu (More: the call's choice, Show captions, Capture screen now, Capture slides
 /// automatically, Hide from screen shares ›, Stop and delete) or the start banner shows. (Room for a pill a little
 /// taller with a right-to-left name in Urdu metrics too.)
 pub const PILL_OPEN_SIZE: (f64, f64) = (352.0, 300.0);
 /// The warning under the pill (the other side not being recorded, 2.0.6): its sentence on a line of its own and its two
-/// buttons under it, kept above the open menu or banner.
-pub const PILL_WARNING_ROW: f64 = 72.0;
-/// The pill window closed with that warning under it.
-pub const PILL_WARNING_SIZE: (f64, f64) = (352.0, 124.0);
+/// buttons under it, kept above the open menu or banner: 70 px in an Urdu window, with the gap above it.
+pub const PILL_WARNING_ROW: f64 = 80.0;
+/// The pill window closed with that warning under it: the Urdu pill (40 px) over it, and the shadow under it (the new
+/// look shows any warning row in this size).
+pub const PILL_WARNING_SIZE: (f64, f64) = (352.0, 132.0);
 /// How much of the pill window the pill itself takes (the after-call card goes right under it).
 pub const PILL_VISIBLE_LOGICAL: f64 = 48.0;
 /// The after-call window for a confirmation, a short grouped card or the unknown-app chip; it grows only for what it
@@ -928,12 +930,12 @@ mod tests {
         use crate::after_call::{AfterCallState, CallChoice, CallDone, CallGroup};
         // The pill: its old size while the menu is closed, room for the menu only while it is open.
         assert_eq!(pill_base(false, false), (352.0, 84.0));
-        assert_eq!(pill_base(false, true), (352.0, 124.0), "the warning's sentence and its buttons under the pill");
+        assert_eq!(pill_base(false, true), (352.0, 132.0), "the warning's sentence and its buttons under the pill");
         assert_eq!(pill_base(true, false), (352.0, 300.0), "More's seven rows under the pill");
-        assert_eq!(pill_base(true, true), (352.0, 372.0), "the menu and the warning both, neither clipped");
+        assert_eq!(pill_base(true, true), (352.0, 380.0), "the menu and the warning both, neither clipped");
         assert_eq!(scaled_size(pill_base(true, false), 2.0), (704.0, 600.0), "at 200 % text too");
-        assert_eq!(scaled_size(pill_base(true, true), 2.0), (704.0, 744.0), "both at 200 % text: twice in each direction");
-        assert_eq!(scaled_size(pill_base(false, true), 2.0), (704.0, 248.0));
+        assert_eq!(scaled_size(pill_base(true, true), 2.0), (704.0, 760.0), "both at 200 % text: twice in each direction");
+        assert_eq!(scaled_size(pill_base(false, true), 2.0), (704.0, 264.0));
         // The after-call window: its old size for a confirmation, the grouped card or nothing; taller only for the card.
         let done = CallDone {
             kind: CallChoice::Audio, id: "a".into(), title: None, caller_name: None, source_app: "whatsapp".into(),

@@ -3885,10 +3885,10 @@ pub async fn pill_anchor(app: AppHandle) -> Option<crate::overlay::geometry::Pil
 
 /// The pill page names the shapes it draws on the material (the pill, its open menu, a notice row) in its CSS pixels,
 /// with its viewport's size. Answers `hud` (a Mac: the HUD material is under them) or `solid` (Reduce transparency,
-/// Windows, or no answer: the page draws its dark surface). PILL-07, docs/v2/pill.md.
+/// Windows, any window but the pill's, or no answer: the page draws its dark surface). PILL-07, docs/v2/pill.md.
 #[tauri::command]
 pub async fn pill_material(window: WebviewWindow, shapes: Vec<crate::overlay::hud::Shape>, viewport: (f64, f64)) -> String {
-    crate::overlay::hud::apply(&window, shapes, viewport).to_string()
+    crate::overlay::hud::apply(&window, shapes, viewport).await.to_string()
 }
 
 /// The pill's menu during a call: `transcribe` (Transcribe this call), `audio` (Save audio only) or `delete` (Stop and

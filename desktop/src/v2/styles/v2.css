@@ -1031,8 +1031,8 @@ button.el-step__head { cursor: pointer; }
 
 /* ---- PILL-07: the pill's look (docs/v2/pill.md) ------------------------------------------------------------------
    Always dark, in both themes, like the system's own recording controls. The solid surface first (Windows, Reduce
-   transparency, or until the core answers); on a Mac, once the core says the HUD material is under the shapes marked
-   data-material ("hud" on the root), only a light veil over it. 32 px, fully round; Urdu 40 px. */
+   transparency, or until the core answers); on a Mac, once the core says the HUD material is under a shape where it
+   is now (data-material-on, per shape), only a light veil over it. 32 px, fully round; Urdu 40 px. */
 .el-pill, .el-pill-menu, .el-pill-warning, .el-pill-banner {
   background: var(--el-role-hud-surface);
   color: var(--el-role-hud-text);
@@ -1041,7 +1041,7 @@ button.el-step__head { cursor: pointer; }
   font-family: var(--el-component-pill-text-font);
   font-size: var(--el-component-pill-text-size); line-height: var(--el-component-pill-text-line);
 }
-:root[data-material="hud"] :is(.el-pill, .el-pill-menu, .el-pill-warning, .el-pill-banner) { background: var(--el-role-hud-veil); }
+:root[data-material="hud"] :is(.el-pill, .el-pill-menu, .el-pill-warning, .el-pill-banner)[data-material-on] { background: var(--el-role-hud-veil); }
 .el-pill {
   block-size: var(--el-component-pill-height); min-block-size: 0;
   padding: 0; gap: 0;
@@ -1061,9 +1061,16 @@ button.el-step__head { cursor: pointer; }
 .el-pill__paused { color: var(--el-role-hud-warning); }
 .el-pill__name--error { color: var(--el-role-hud-danger); }
 .el-pill__controls {
+  position: relative;
   gap: var(--el-component-pill-button-gap);
   padding-inline: var(--el-space-4) var(--el-component-pill-inset-end);
-  border-inline-start-color: var(--el-role-hud-separator);
+  border-inline-start: 0;
+}
+/* The separator: a 1 px hairline, 16 px tall, where the buttons start. */
+.el-pill__controls::before {
+  content: ""; position: absolute; inset-inline-start: 0; inset-block-start: 50%;
+  inline-size: var(--el-border-hairline); block-size: var(--el-space-16); transform: translateY(-50%);
+  background: var(--el-role-hud-separator);
 }
 .el-pill__controls .el-button {
   inline-size: var(--el-component-pill-button); block-size: var(--el-component-pill-button); min-block-size: 0;
@@ -1103,8 +1110,6 @@ button.el-step__head { cursor: pointer; }
 :is(.el-pill-warning, .el-pill-banner) .el-button { color: var(--el-role-hud-text); }
 :is(.el-pill-warning, .el-pill-banner) .el-button:hover:not(:disabled) { background: var(--el-role-hud-hover); }
 :is(.el-pill-warning, .el-pill-banner) .el-button:active:not(:disabled) { background: var(--el-role-hud-pressed); }
-/* The menu on its way out has no material under it any more: it fades as the solid surface. */
-:root[data-material="hud"] .el-pill-menu--closing { background: var(--el-role-hud-surface); }
 /* Right to left too: the words' side keeps the wider inset, and a key reads left to right. */
 .el-pill-banner, .el-pill-warning:not(.el-pill-warning--stacked) { padding: var(--el-space-2) var(--el-space-4); padding-inline-start: var(--el-space-12); }
 .el-pill-menu__key { direction: ltr; unicode-bidi: isolate; }
