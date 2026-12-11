@@ -31,7 +31,7 @@
   "page": "library",
   "scope": "sidebar",
   "keys": [
-   "a|shared with me"
+   "a|shared"
   ]
  },
  "WEB-NAV-007": {
@@ -1106,12 +1106,14 @@
   "key": "button|pin to the top"
  },
  "WEB-NAV-006": {
-  "type": "controls",
-  "page": "library",
-  "scope": "sidebar",
-  "keys": [
-   "a|my links",
-   "a|request links"
+  "type": "html",
+  "page": "shares",
+  "contains": [
+   "data-page-tab=\"with-me\"",
+   "data-page-tab=\"by-me\"",
+   "data-shared-kind=\"links\"",
+   "data-shared-kind=\"requests\"",
+   "data-shared-kind=\"sent\""
   ]
  },
  "WEB-NAV-010": {

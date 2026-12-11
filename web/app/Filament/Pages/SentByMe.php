@@ -38,6 +38,8 @@ class SentByMe extends Page implements HasTable
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedPaperAirplane;
 
+    protected static string|BackedEnum|null $activeNavigationIcon = Heroicon::PaperAirplane;
+
     protected static bool $shouldRegisterNavigation = false;
 
     protected static ?string $slug = 'shared-by-me';
