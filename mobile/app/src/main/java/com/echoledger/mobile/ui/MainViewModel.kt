@@ -824,16 +824,37 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * "Re-transcribe as <language>" (null = Auto, since v1.2): the current transcript stays until the new one is
-     * ready, then the new one is shown and the old one is kept as the previous version.
+     * Retry of a failed transcript (since RTX-01 the only caller; Re-transcribe as is an Improve): the page's own steps say
+     * it started, so only a request that fails says so here.
      */
     suspend fun retranscribe(sessionId: String, language: String?): Boolean = withContext(Dispatchers.IO) {
         runCatching { graph.api()?.retranscribe(sessionId, language) ?: error("This phone is not paired.") }
-            .onSuccess {
-                _message.value = "Re-transcribing in ${Languages.label(language)}. The current transcript stays until the new one is ready."
-            }
             .onFailure { _message.value = com.echoledger.mobile.core.Problems.text(it, "The recording could not be re-transcribed.") }
             .isSuccess
+    }
+
+    /**
+     * Improve a transcript (RTX-01): starts it, or answers with the one already running. A refusal or a request that does
+     * not arrive is a failure whose error code the page words (never a floating message).
+     */
+    suspend fun improve(sessionId: String, language: String?, speakers: Int?): Result<com.echoledger.mobile.data.ImproveJobDto> =
+        withContext(Dispatchers.IO) { runCatching { graph.api()?.improve(sessionId, language ?: "auto", speakers) ?: error("not paired") } }
+
+    /** The newest Improve of the recording with its estimate; null when it cannot be read now. */
+    suspend fun improveStatus(sessionId: String): com.echoledger.mobile.data.ImproveAnswer? =
+        withContext(Dispatchers.IO) { runCatching { graph.api()?.improveStatus(sessionId) }.getOrNull() }
+
+    /** Stops the running Improve; the transcript stays as it was. A failure says why (its error code). */
+    suspend fun cancelImprove(sessionId: String): Result<com.echoledger.mobile.data.ImproveJobDto?> =
+        withContext(Dispatchers.IO) { runCatching { (graph.api() ?: error("not paired")).cancelImprove(sessionId) } }
+
+    /** The transcript's versions, the current one first; null when they cannot be read now. */
+    suspend fun transcriptVersions(sessionId: String): List<com.echoledger.mobile.data.TranscriptVersionDto>? =
+        withContext(Dispatchers.IO) { runCatching { graph.api()?.transcriptVersions(sessionId) }.getOrNull() }
+
+    /** Makes [transcriptId] the recording's transcript again; a failure says why (`busy` while an Improve runs). */
+    suspend fun useTranscriptVersion(sessionId: String, transcriptId: String): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching { graph.api()?.useTranscriptVersion(sessionId, transcriptId) ?: error("not paired") }.map { }
     }
 
     /** Show as (since v1.2): the Roman Urdu and English views and their state; null when they cannot be read now. */

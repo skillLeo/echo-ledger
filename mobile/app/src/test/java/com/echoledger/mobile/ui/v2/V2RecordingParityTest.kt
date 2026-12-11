@@ -140,10 +140,11 @@ class V2RecordingParityTest : ScreenTest() {
     }
 
     @Test
-    fun aFinishedTranscriptSaysFinalTranscriptOverItsLines() {
+    fun aFinishedTranscriptHasNoFinalTranscriptLabelOverItsLines() {
+        // RTX-01: "Final transcript" is gone; a finished transcript is simply the transcript.
         open(item(important = false))
         awaitText("Hi, thanks for calling.")
-        awaitText("Final transcript")
+        compose.onAllNodesWithText("Final transcript").assertCountEquals(0)
     }
 
     @Test
