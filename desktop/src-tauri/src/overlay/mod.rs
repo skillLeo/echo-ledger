@@ -119,10 +119,21 @@ fn placed_pill<R: Runtime>(window: &WebviewWindow<R>) {
 /// The after-call window's height now (logical px at 100 % text, as f64 bits): it grows before it draws something
 /// taller and keeps that size until it has nothing left to show.
 static REVIEW_HEIGHT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// The after-call window draws the small card (`after_call_card`, interface flag `v21_aftercall_card`).
+static REVIEW_SMALL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// The unknown-app chip is in the after-call window (it needs the window's full size).
+static REVIEW_ASKING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The after-call window's smallest size now: the small card's window while it shows, else its old size.
+fn review_floor() -> (f64, f64) {
+    use std::sync::atomic::Ordering::SeqCst;
+    if REVIEW_SMALL.load(SeqCst) && !REVIEW_ASKING.load(SeqCst) { crate::after_call_card::WINDOW } else { REVIEW_SIZE }
+}
 
 fn review_height() -> f64 {
     let bits = REVIEW_HEIGHT.load(std::sync::atomic::Ordering::SeqCst);
-    if bits == 0 { REVIEW_SIZE.1 } else { f64::from_bits(bits) }
+    let floor = review_floor().1;
+    if bits == 0 { floor } else { f64::from_bits(bits).max(floor) }
 }
 
 fn set_review_height(height: f64) {
@@ -149,6 +160,9 @@ fn rows_height(calls: &[crate::after_call::CallDone]) -> f64 {
 /// The after-call window's size at 100 % text (pure): room for what it shows (the card and the rows held under it, or
 /// the grouped card and its rows), never less than its old size and at most [`REVIEW_MAX_HEIGHT`].
 pub fn review_base(state: &crate::after_call::AfterCallState) -> (f64, f64) {
+    if state.compact {
+        return crate::after_call_card::window_size(state);
+    }
     let height = if state.ask.is_some() {
         REVIEW_CARD_SIZE.1 + rows_height(&state.held)
     } else if let Some(group) = &state.group {
@@ -164,7 +178,7 @@ fn base_now(label: &str) -> Option<(f64, f64)> {
     use std::sync::atomic::Ordering::SeqCst;
     match label {
         PILL => Some(pill_base(PILL_OPEN.load(SeqCst), PILL_WARNING.load(SeqCst))),
-        REVIEW => Some((REVIEW_SIZE.0, review_height())),
+        REVIEW => Some((review_floor().0, review_height())),
         _ => None,
     }
 }
@@ -441,18 +455,32 @@ pub fn place_beside_pill<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<
     let (Some(desk), Some((_, size))) = (Desk::read(window), frame_of(window)) else { return };
     let logical = scaled_size(PILL_SIZE, text_scale());
     let logical = (logical.0 as u32, logical.1 as u32);
-    let pill = match app.get_webview_window(PILL).and_then(|p| frame_of(&p)) {
-        Some(frame) => frame,
+    let (pill, built) = match app.get_webview_window(PILL).and_then(|p| frame_of(&p)) {
+        Some(frame) => (frame, true),
         None => {
             let saved = app.try_state::<crate::AppState>().and_then(|s| s.settings().pill_position);
             let Some(at) = pill_origin_scaled(saved, &desk.areas, desk.primary, logical, 1.0, PILL_MARGIN_LOGICAL) else { return };
-            (at, size_at(logical, 1.0, desk.holding(at).1))
+            ((at, size_at(logical, 1.0, desk.holding(at).1)), false)
         }
     };
     let (area, scale) = desk.holding(centre(pill.0, pill.1));
     let visible = (PILL_VISIBLE_LOGICAL * text_scale().clamp(1.0, TEXT_SCALE_MAX) * scale).round() as u32;
     let size = size_at(size, frame_scale(window), scale);
-    put(window, geometry::beside_pill(area, pill.0, pill.1, visible, size, margin_units(scale, 4.0)));
+    let gap = margin_units(scale, 4.0);
+    // The small card: next to the pill as it was last drawn in its window (its own shape, not its wider window, kept by
+    // the click-through poll: by now the pill has usually closed with its recording), on the side of the middle of the
+    // screen.
+    let small = review_floor() != REVIEW_SIZE;
+    let spot = if small {
+        let shape = if built { crate::after_call_card::last_pill() } else { None };
+        // The shape is CSS px: points on a Mac, physical pixels once scaled on Windows (as the click-through poll reads them).
+        let unit = if cfg!(target_os = "macos") { 1.0 } else { scale };
+        let drawn = crate::after_call_card::drawn_pill(pill.0, pill.1, shape, unit, visible);
+        crate::after_call_card::card_spot(area, drawn, size, gap, margin_units(scale, crate::after_call_card::SHADOW_ROOM))
+    } else {
+        geometry::beside_pill(area, pill.0, pill.1, visible, size, gap)
+    };
+    put(window, spot);
 }
 
 /// [`fit_to_text_size`] and [`place_beside_pill`] for the after-call window, on a task of its own (they wait for the
@@ -729,6 +757,8 @@ pub fn spawn_clickthrough_poll<R: Runtime>(app: AppHandle<R>) {
         let mut cursor_scale = 1.0;
         // Whether the pointer was over the pill, the button held and Esc held, at the last round.
         let (mut pill_inside, mut pill_held, mut pill_escape) = (false, false, false);
+        // The pill's regions when its drawn shape was last kept for the small card (after_call_card::pill_drawn).
+        let mut pill_kept: Option<Vec<RectPx>> = None;
         loop {
             let regions_changed = app.state::<HitRegions>();
             tokio::select! {
@@ -789,6 +819,15 @@ pub fn spawn_clickthrough_poll<R: Runtime>(app: AppHandle<R>) {
                 // onto the pill and leaves it, and when a press begins anywhere else (it never takes focus).
                 if label == PILL {
                     let shown = regions.contains_key(PILL);
+                    // The small card goes beside the pill as it was last drawn: its shape is kept whenever it changes
+                    // (its window's height read then, and which way it opens), and stays once the pill has closed.
+                    if let Some(rects) = regions.get(PILL).filter(|r| pill_kept.as_ref() != Some(*r))
+                        && let Ok(inner) = window.inner_size()
+                    {
+                        let height = f64::from(inner.height) / scale_of(&window);
+                        crate::after_call_card::pill_drawn(rects, height, latched_anchor().is_some_and(|a| a.up));
+                        pill_kept = Some(rects.clone());
+                    }
                     let inside = shown && !want_ignore;
                     let held = shown && pointer::button_held();
                     let (moved, outside) = pointer_news(pill_inside, inside, pill_held, held, shown);
@@ -810,6 +849,11 @@ pub fn spawn_clickthrough_poll<R: Runtime>(app: AppHandle<R>) {
                     }
                     pill_escape = escape;
                 }
+            }
+            // The small card's page sees the pointer only while its window takes it, and a Mac never makes that window
+            // key: the card's hold follows the pointer over its hit region from here (the page's own events as well).
+            if REVIEW_SMALL.load(std::sync::atomic::Ordering::SeqCst) {
+                crate::after_call_card::pointer(regions.contains_key(REVIEW) && ignoring.get(REVIEW) == Some(&false));
             }
         }
     });
@@ -894,16 +938,23 @@ pub fn show_after_call(app: &AppHandle, state: &crate::after_call::AfterCallStat
             tokio::time::sleep(AFTER_CALL_GRACE).await;
             if still_empty(asked) {
                 lifecycle::hide(&app, REVIEW, "after_call");
-                // Nothing left to show: the next time starts at the old size again.
-                set_review_height(REVIEW_SIZE.1);
+                // Nothing left to show: the next time starts at the old size again (its floor: `review_floor`).
+                set_review_height(0.0);
+                REVIEW_SMALL.store(false, std::sync::atomic::Ordering::SeqCst);
             }
         });
         return;
     }
+    // The small card or the larger one (decided while the window had nothing, `after_call_card`): a change starts from
+    // the new look's own size, grown before it is drawn.
+    let switched = REVIEW_SMALL.swap(state.compact, std::sync::atomic::Ordering::SeqCst) != state.compact;
+    if switched {
+        set_review_height(0.0);
+    }
     // It keeps its larger size while it shows something (a confirmation, then the card again after Undo) and grows
     // before it draws anything taller, so nothing is clipped for a frame.
     let wanted = review_base(state).1;
-    let grow = wanted > review_height() + 0.5;
+    let grow = wanted > review_height() + 0.5 || switched;
     if grow {
         set_review_height(wanted);
     }
@@ -928,13 +979,54 @@ pub fn show_after_call(app: &AppHandle, state: &crate::after_call::AfterCallStat
 
 /// The "ask" chip for an unrecognised call app shares the after-call window.
 pub fn show_ask<S: serde::Serialize>(app: &AppHandle, payload: S) {
+    let small = review_floor() != REVIEW_SIZE;
+    REVIEW_ASKING.store(true, std::sync::atomic::Ordering::SeqCst);
     lifecycle::show(app, REVIEW, "ask");
+    if small {
+        // The chip needs the window's full size while the small card had it.
+        fit_to_text_size_later(app, REVIEW);
+    }
     lifecycle::emit(app, REVIEW, "ask:show", payload);
 }
 
 pub fn hide_ask(app: &AppHandle) {
+    let small = REVIEW_ASKING.swap(false, std::sync::atomic::Ordering::SeqCst) && review_floor() != REVIEW_SIZE;
     lifecycle::emit(app, REVIEW, "ask:hide", ());
     lifecycle::hide(app, REVIEW, "ask");
+    if small {
+        fit_to_text_size_later(app, REVIEW);
+    }
+}
+
+/// The small card's page drew more than its window shows (`needed` of a `view` CSS px tall: Nastaliq's taller lines, a
+/// larger text size): the window grows to hold it all, up to [`REVIEW_MAX_HEIGHT`] as always, and keeps that size until
+/// it has nothing to show. Only while the small card shows. Call from an async command (it waits for the main thread).
+pub fn fit_review_to(app: &AppHandle, needed: f64, view: f64) {
+    use std::sync::atomic::Ordering::SeqCst;
+    if !REVIEW_SMALL.load(SeqCst) || REVIEW_ASKING.load(SeqCst) {
+        return;
+    }
+    let Some(window) = app.get_webview_window(REVIEW) else { return };
+    let (Ok(scale), Ok(inner)) = (window.scale_factor(), window.inner_size()) else { return };
+    let height = crate::after_call_card::fitted_height(needed, view, f64::from(inner.height) / scale, text_scale());
+    if height > review_height() + 0.5 {
+        set_review_height(height);
+        fit_to_text_size(app, REVIEW);
+    }
+}
+
+/// Whether the cursor is over the window `label` now (its whole frame); none when it is not built or the system did
+/// not say. As the click-through poll reads it: a Mac's cursor scaled by the main display, a window by its own.
+pub fn cursor_over(app: &AppHandle, label: &str) -> Option<bool> {
+    let window = app.get_webview_window(label)?;
+    let cursor = app.cursor_position().ok()?;
+    let origin = window.inner_position().ok()?;
+    let size = window.inner_size().ok()?;
+    let mac = cfg!(target_os = "macos");
+    let cursor_scale = if mac { app.primary_monitor().ok().flatten().map_or(1.0, |m| m.scale_factor()) } else { 1.0 };
+    let window_scale = if mac { scale_of(&window) } else { 1.0 };
+    let whole = [RectPx { x: 0.0, y: 0.0, w: f64::from(size.width), h: f64::from(size.height) }];
+    Some(cursor_in_regions_scaled((cursor.x, cursor.y), cursor_scale, (origin.x, origin.y), window_scale, &whole))
 }
 
 #[cfg(test)]
@@ -997,6 +1089,7 @@ mod tests {
             80.0 + 3.0 * 44.0 + 24.0, "the oldest Delete, the two newest others, and +2 more");
         assert_eq!(review_base(&AfterCallState::default()), (360.0, 168.0));
         assert_eq!(review_base(&AfterCallState { done: Some(done.clone()), ..Default::default() }), (360.0, 168.0));
+        assert_eq!(review_base(&AfterCallState { done: Some(done.clone()), compact: true, ..Default::default() }), crate::after_call_card::WINDOW, "the small card's window");
         assert_eq!(review_base(&AfterCallState { group: Some(group), ..Default::default() }), (360.0, 168.0));
         let card = crate::pending::PendingItem {
             id: "a".into(), source_app: "whatsapp".into(), auto: true, mode: crate::audio::RecordingMode::Call, title: None, client_id: None,
@@ -1015,7 +1108,7 @@ mod tests {
         // Grown first, then drawn: in the growing branch the resize comes before the state is sent.
         let growing = &show[show.find("if grow {\n        let (app, state)").unwrap()..];
         assert!(growing.find("fit_to_text_size(&app, REVIEW)").unwrap() < growing.find("lifecycle::emit(&app, REVIEW").unwrap());
-        assert!(show.contains("set_review_height(REVIEW_SIZE.1)"), "it gives the screen back once it has nothing to show");
+        assert!(show.contains("set_review_height(0.0)"), "it gives the screen back once it has nothing to show");
         let pill = &code[code.find("pub fn set_pill_visible(").unwrap()..];
         assert!(pill[..pill.find("\n}\n").unwrap()].contains("PILL_OPEN.store(false"), "a pill ends closed");
         let expand = &code[code.find("pub fn set_pill_expanded(").unwrap()..];
