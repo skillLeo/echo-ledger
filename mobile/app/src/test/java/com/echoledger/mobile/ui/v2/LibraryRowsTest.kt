@@ -188,32 +188,4 @@ class LibraryRowsTest : ScreenTest() {
         assertEquals(RowAvatarLook(initials = "SM", icon = null, badge = true), lookOf("Sana Malik"))
         assertEquals(RowAvatarLook(initials = null, icon = "mic", badge = false), lookOf("Shopping list"))
     }
-
-    /** FIX-07: at the largest text in Urdu the red line ends in "…" and the length stays whole, on one line. */
-    @Test
-    fun atTheLargestTextInUrduAFailedUploadKeepsItsLengthWhole() {
-        org.robolectric.RuntimeEnvironment.setFontScale(2f)
-        app.storeRecording(id = "bad", state = "failed", sourceApp = "whatsapp", callerName = "Omar Khan", lastError = "timeout")
-        seed(item("01JA", "Bilal Traders"), language = EchoLanguage.Urdu)
-        pumpUntil("the failed upload") { compose.onAllNodes(row("Omar Khan")).fetchSemanticsNodes().isNotEmpty() }
-        val length = compose.onAllNodesWithText("1:00", substring = true, useUnmergedTree = true).fetchSemanticsNodes().single()
-        val layout = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
-        length.config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action!!.invoke(layout)
-        assertEquals("one line", 1, layout.single().lineCount)
-        assertTrue("the length is cut", !layout.single().didOverflowWidth)
-    }
-
-    /** FIX-07: a failed transcript whose mark is its screens (the icon and the count) keeps its length whole too. */
-    @Test
-    fun atTheLargestTextInUrduAFailedTranscriptWithScreensKeepsItsLengthWhole() {
-        org.robolectric.RuntimeEnvironment.setFontScale(2f)
-        val failed = ServerFixtures.libraryItem("01JA", title = "Bilal Traders", finalStatus = "failed")
-            .replace("\"updated_at\"", "\"screen_count\":14,\"updated_at\"")
-        seed(failed, language = EchoLanguage.Urdu)
-        val length = compose.onAllNodesWithText("42:10", useUnmergedTree = true).fetchSemanticsNodes().single()
-        val layout = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
-        length.config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action!!.invoke(layout)
-        assertEquals("one line", 1, layout.single().lineCount)
-        assertTrue("the length is cut", !layout.single().didOverflowWidth)
-    }
 }

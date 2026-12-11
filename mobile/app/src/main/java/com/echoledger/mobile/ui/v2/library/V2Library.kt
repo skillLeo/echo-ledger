@@ -1394,6 +1394,7 @@ private fun UploadingRow(up: UploadRow, onRetry: () -> Unit, onDismiss: () -> Un
     val duplicate = up.state == "duplicate"
     val waiting = up.state == "waiting"
     val more = stringResource(R.string.v2_lib_upload_more, up.title)
+    val failedWords = stringResource(R.string.v2_lib_upload_failed_row)
     EchoListRow(
         title = up.title,
         meta = when {
@@ -1406,9 +1407,7 @@ private fun UploadingRow(up: UploadRow, onRetry: () -> Unit, onDismiss: () -> Un
         // A length never breaks over two lines, at any text size.
         metaEnd = { Text(up.duration, style = EchoV2.type.mono, color = c.textSecondary, maxLines = 1, softWrap = false) },
         status = when {
-            up.failed -> ({
-                ProblemLine(EchoIcons.Error, stringResource(R.string.v2_lib_upload_failed_row), EchoV2.colors.danger, keep = up.duration)
-            })
+            up.failed -> ({ ProblemLine(EchoIcons.Error, failedWords, c.danger, keep = up.duration) })
             up.state == "uploading" -> ({ com.echoledger.mobile.ui.v2.components.EchoProgressRing(up.percent) })
             else -> null
         },
