@@ -400,6 +400,7 @@ export default function MainApp() {
     themeLight: theme === "light", themeDark: theme === "dark", themeSystem: theme === "system",
     paused: !!status?.paused, captionsShown: !!status?.captionsLive, pillShown: !!status?.recording && !status.pillHidden,
     hiding: privacyNow.hiding, windowsHidden: privacyNow.windowsHidden, hideAllShortcut: privacyNow.hideAllShortcut,
+    screensOn: !!status?.recording && !!status.screensOn,
   } });
   useEffect(() => {
     let alive = true;
@@ -1494,6 +1495,15 @@ export default function MainApp() {
               liveDotWords: status.recording ? t("shell_context.live_recording") : status.captionsLive || status.dictationActive ? t("shell_context.live_on") : undefined,
               setupAttention: setupNeeded,
               callRecording: canRecord ? { on: status.autoMode, toggle: toggleAutoRecord } : undefined,
+              // Record's menu while recording (REC-01): the core's own commands, as the pill's controls use them.
+              recordingControls: canRecord && status.recording ? {
+                paused: status.paused,
+                onPause: () => void run(status.paused ? api.resumeRecording : api.pauseRecording),
+                // Only while the recording captures screens (a call with screen moments on), as the menu bar's.
+                screensOn: !!status.screensOn,
+                onCapture: () => void run(api.screensCaptureNow),
+                onDiscard: () => void run(() => api.callChoice("delete")),
+              } : undefined,
               // UX-05: the panel's one status line. Retry tries the failed uploads again (Activity's Retry all; the line
               // keeps it off until this ends); Update, while the server holds the uploads until EchoLedger is updated:
               // the title row's Restart to update when an update is downloaded (not while recording), else Check for
