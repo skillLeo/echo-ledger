@@ -193,14 +193,17 @@ final class SttRefusals
         return $alert;
     }
 
-    /** [$at] as the admin console shows times: in its time zone, named by its abbreviation or else its name. */
+    /**
+     * [$at] as the admin console shows times: in its time zone and 12-hour format (Settings › Time zone), the zone named by
+     * its abbreviation or else its name, never an offset such as +00:00.
+     */
     public function shown(Carbon $at): string
     {
         $zone = $this->settings->displayTimezone();
         $local = $at->copy()->setTimezone($zone);
         $abbreviation = $local->format('T');
 
-        return $local->format('M j, Y, H:i').' '.(preg_match('/^[A-Za-z]+$/', $abbreviation) === 1 ? $abbreviation : $zone);
+        return $local->format('M j, Y, g:i A').' '.(preg_match('/^[A-Za-z]+$/', $abbreviation) === 1 ? $abbreviation : $zone);
     }
 
     /** Notes that [$userId] reported a refusal at [$now]; one change at a time, so reports at once all stay. */

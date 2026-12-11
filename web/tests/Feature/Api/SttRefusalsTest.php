@@ -318,7 +318,7 @@ describe('the alert', function () {
             ->and(adminHome($this))->not->toContain('data-stt-refusals');
     });
 
-    it('shows its times in the console\'s time zone, by its abbreviation or else its name, never as +00:00', function () {
+    it('shows its times in the console\'s time zone and 12-hour format, the zone by its abbreviation or else its name, never as +00:00', function () {
         app(SettingsRepository::class)->set('display.timezone', 'Asia/Karachi');
         $this->travelTo(Carbon::parse('2026-12-10 09:00:00'));
         refused(1);
@@ -327,12 +327,12 @@ describe('the alert', function () {
         refused(1);
 
         $html = adminHome($this);
-        expect($html)->toContain('1 live session refused since Dec 10, 2026, 14:00 PKT')
-            ->toContain('The last one at Dec 10, 2026, 14:05 PKT')
+        expect($html)->toContain('1 live session refused since Dec 10, 2026, 2:00 PM PKT')
+            ->toContain('The last one at Dec 10, 2026, 2:05 PM PKT')
             ->not->toContain('+00:00')->not->toContain(' UTC');
 
         app(SettingsRepository::class)->set('display.timezone', 'Asia/Dubai');
-        expect(app(SttRefusals::class)->shown(now()))->toBe('Dec 10, 2026, 13:05 Asia/Dubai');
+        expect(app(SttRefusals::class)->shown(now()))->toBe('Dec 10, 2026, 1:05 PM Asia/Dubai');
     });
 });
 
@@ -498,14 +498,14 @@ describe('the email', function () {
         $this->travelTo(Carbon::parse('2026-12-10 18:00:00'));
         refused(1);
         Artisan::call('stt:refusal-alert');
-        Mail::assertSent(SttRefusalMail::class, fn (SttRefusalMail $mail): bool => $mail->lastAt === 'Dec 10, 2026, 23:00 PKT');
+        Mail::assertSent(SttRefusalMail::class, fn (SttRefusalMail $mail): bool => $mail->lastAt === 'Dec 10, 2026, 11:00 PM PKT');
 
         // 00:30 the next day there (still the 10th in UTC), with a new refusal: that day's email.
         $this->travelTo(Carbon::parse('2026-12-10 19:30:00'));
         refused(1);
         Artisan::call('stt:refusal-alert');
         Mail::assertSent(SttRefusalMail::class, 2);
-        Mail::assertSent(SttRefusalMail::class, fn (SttRefusalMail $mail): bool => $mail->lastAt === 'Dec 11, 2026, 00:30 PKT'
+        Mail::assertSent(SttRefusalMail::class, fn (SttRefusalMail $mail): bool => $mail->lastAt === 'Dec 11, 2026, 12:30 AM PKT'
             && ! str_contains($mail->render(), '+00:00'));
     });
 
