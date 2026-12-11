@@ -1,16 +1,18 @@
-// The recording pill in the new look (ui_v2.recording_controls, v1.8 P1.3): "● 02:14 · Omar"; a press opens the
-// controls (Captions, Pause, Stop, Screens on/off and Capture now, Language) and, under the pill, the call choice's
-// menu: Transcribe this call, Save audio only, Stop and delete (a voice note has only Stop and delete). A choice made
-// there means no card after the call. With "At the start of the call", "Recording this call · Don't record" shows
-// under the pill for 5 s. Captions are off by default (the core's choice). Media controls never mirror. The window
-// never takes focus, so everything works on click; [data-hit] marks what the core keeps clickable.
+// The recording pill, one layout for every recording (a voice note, a WhatsApp call, a Meet call): collapsed it reads
+// "● 1:40  Muneeb · WhatsApp"; a press opens its controls, Pause, Stop and save, Captions, Capture screen now (calls and
+// meetings) and More; a voice note has Pause, Stop and More only. More holds the call's choice (Transcribe this call or
+// Save audio only), Show captions, Capture screen now, Capture slides automatically, Hide from screen shares › and, last
+// and red, Stop and delete. Every button says its name and shortcut. Paused: an amber dot and "Paused". With "At the
+// start of the call", "Recording this call · Don't record" shows under the pill for 5 s. Media controls never mirror.
+// The window never takes focus, so everything works on click; [data-hit] marks what the core keeps clickable.
 import { useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import type { CallChoice } from "../../lib/ipc";
+import { api, type CallChoice } from "../../lib/ipc";
+import { sourceLabel } from "../../lib/controls";
 import { CALL_WORDS, PILL_MENU } from "../../lib/callChoice";
-import { Button, Icons, Status } from "../components";
-import { PauseIcon, PlayIcon } from "../components/icons";
-import { RecordDotIcon, StopIcon } from "../../components/ControlIcons";
+import { Button, Icons } from "../components";
+import { MoreIcon, PauseIcon, PlayIcon } from "../components/icons";
+import { StopIcon } from "../../components/ControlIcons";
 
 export type PillModel = {
   /** "02:14" */
@@ -31,6 +33,10 @@ export type PillModel = {
   choice?: CallChoice | null;
   /** "Recording this call · Don't record" (its first 5 s, "At the start of the call"). */
   banner?: boolean;
+  /** Stop and save was pressed: "Saving…" until the recording is kept, nothing to press. */
+  saving?: boolean;
+  /** The keys of Stop and save, Capture screen now and Captions as this computer writes them ("⌘⌥S"); none when unset. */
+  shortcuts?: { stop?: string; capture?: string; captions?: string };
   /** What the system keeps out of this recording (2.0.6): the short line, its full sentence, and whether the other side
    * isn't being recorded (Open System Settings and Try again, never dismissed) or only not heard (dismissable). */
   warning?: { text: string; sentence: string; notRecorded: boolean } | null;
@@ -50,6 +56,19 @@ export type PillActions = {
   onRetrySystem?: () => void;
   onDismissWarning?: () => void;
 };
+
+/** Who and where, as the pill names a recording: the person, then the app ("Muneeb · WhatsApp"); the app alone; "Voice
+ * note" for a note, "Recording" when the app is not known. */
+export function pillLabel(r: { callerName?: string | null; sourceApp?: string | null; mode?: string | null }): string {
+  if (r.mode === "voice_note" || r.mode === "mic_note" || r.sourceApp === "voice_note") return "Voice note";
+  const app = !r.sourceApp || r.sourceApp === "other" ? null : sourceLabel(r.sourceApp);
+  const caller = r.callerName?.trim();
+  if (caller) return app ? `${caller} · ${app}` : caller;
+  return app ?? "Recording";
+}
+
+/** A control's tooltip: its name, and its key when it has one. */
+const withKey = (name: string, key?: string) => (key ? `${name} (${key})` : name);
 
 /** How long the pill marks a kept screen (the flash, or the still highlight under Reduce motion). */
 export const CAPTURE_MARK_MS = 1200;
@@ -83,9 +102,12 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
   beforeOpen?: () => Promise<unknown>;
 }) {
   const [open, setOpen] = useState(defaultOpen);
+  /** More's menu, and its "Hide from screen shares" choices. */
+  const [more, setMore] = useState(defaultOpen);
+  const [shares, setShares] = useState(false);
   const reportMenu = useRef(onMenu);
   reportMenu.current = onMenu;
-  useEffect(() => reportMenu.current?.(open), [open]);
+  useEffect(() => reportMenu.current?.(more), [more]);
   const captured = useScreenCaptured();
   const [marked, setMarked] = useState(false);
   useEffect(() => {
@@ -94,21 +116,38 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
     const timer = window.setTimeout(() => setMarked(false), CAPTURE_MARK_MS);
     return () => window.clearTimeout(timer);
   }, [captured]);
-  // Escape closes the menu (when the window has focus, as in a browser).
+  // Escape closes the menu and the controls (when the window has focus, as in a browser).
   useEffect(() => {
-    if (!open) return;
+    if (!open && !more) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
+      if (e.key === "Escape") close();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open]);
-  const status = model.paused ? `Paused ${model.elapsed}` : `Recording ${model.elapsed}`;
-  const choose = (choice: CallChoice) => {
+  }, [open, more]);
+  const close = () => {
+    setMore(false);
+    setShares(false);
     setOpen(false);
-    actions.onChoice(choice);
   };
-  const items = PILL_MENU.filter((m) => model.call !== false || m.choice === "delete");
+  const status = model.paused ? `Paused ${model.elapsed}` : `Recording ${model.elapsed}`;
+  const call = model.call !== false;
+  const keys = model.shortcuts ?? {};
+  /** A menu item runs and the pill closes. */
+  const pick = (run: () => void) => () => {
+    close();
+    run();
+  };
+  const choose = (choice: CallChoice) => pick(() => actions.onChoice(choice))();
+  /** More: the window grows for the menu first, so it is never clipped for a frame. */
+  const toggleMore = () => {
+    if (more) {
+      setMore(false);
+      setShares(false);
+    } else if (beforeOpen) void beforeOpen().finally(() => setMore(true));
+    else setMore(true);
+  };
+  const choices = PILL_MENU.filter((m) => m.choice !== "delete");
 
   return (
     <div className="el-pill-stack">
@@ -116,28 +155,27 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
         <span className="el-visually-hidden" role="status">
           {captured ? `Screen kept. ${captured.count} ${captured.count === 1 ? "screen" : "screens"} in this recording.` : ""}
         </span>
-        <button type="button" className="el-pill__summary" aria-expanded={open} aria-controls="el-pill-controls" aria-haspopup="menu"
-          aria-label={`${status}, ${model.name}. ${open ? "Hide" : "Show"} the controls`} onClick={() => {
-            if (open || !beforeOpen) setOpen(!open);
-            else void beforeOpen().finally(() => setOpen(true));
-          }}>
-          <Status kind={model.paused ? "idle" : "recording"}><span className="el-num">{model.elapsed}</span></Status>
+        <button type="button" className="el-pill__summary" aria-expanded={open} aria-controls="el-pill-controls"
+          aria-label={`${status}, ${model.name}. ${open ? "Hide" : "Show"} the controls`} onClick={() => (open ? close() : setOpen(true))}>
+          <span className={`el-pill__dot${model.paused ? " el-pill__dot--paused" : ""}`} aria-hidden="true" />
+          {model.paused && <span className="el-pill__paused">Paused</span>}
+          <span className="el-pill__time">{model.elapsed}</span>
           <span className="el-pill__sep" aria-hidden="true">·</span>
-          <span className={`el-pill__name${model.error ? " el-pill__name--error" : ""}`} dir="auto">{model.error ?? model.name}</span>
+          <span className={`el-pill__name${model.error ? " el-pill__name--error" : ""}`} dir="auto">{model.saving ? "Saving…" : model.error ?? model.name}</span>
         </button>
-        {open && (
+        {open && !model.saving && (
           <div className="el-pill__controls" id="el-pill-controls">
-            <Button size="sm" variant="quiet" icon={Icons.CaptionsIcon} aria-label="Captions" aria-pressed={model.captions} title="Captions" onClick={actions.onCaptions} />
-            <Button size="sm" variant="quiet" icon={model.paused ? PlayIcon : PauseIcon} aria-label={model.paused ? "Resume" : "Pause"} title={model.paused ? "Resume" : "Pause"} onClick={actions.onPause} />
-            <Button size="sm" variant="quiet" icon={StopIcon} aria-label="Stop and save" title="Stop and save" onClick={actions.onStop} />
-            {model.screens && (
+            <Button size="sm" variant="quiet" icon={model.paused ? PlayIcon : PauseIcon} aria-label={model.paused ? "Resume recording" : "Pause recording"}
+              title={model.paused ? "Resume recording" : "Pause recording"} onClick={actions.onPause} />
+            <Button size="sm" variant="quiet" icon={StopIcon} aria-label="Stop and save" title={withKey("Stop and save", keys.stop)} onClick={actions.onStop} />
+            {call && (
               <>
-                <Button size="sm" variant="quiet" icon={Icons.ScreenIcon} aria-label={model.screens.on ? `Screens on, ${model.screens.count} kept. Pause screens` : "Screens paused. Turn screens on"}
-                  aria-pressed={model.screens.on} title={model.screens.on ? "Pause screens" : "Turn screens on"} onClick={actions.onScreens} />
-                <Button size="sm" variant="quiet" icon={RecordDotIcon} aria-label="Capture the screen now" title="Capture now" disabled={!model.screens.on} onClick={actions.onCapture} />
+                <Button size="sm" variant="quiet" icon={Icons.CaptionsIcon} aria-label={model.captions ? "Turn captions off" : "Turn captions on"} aria-pressed={model.captions}
+                  title={withKey(model.captions ? "Turn captions off" : "Turn captions on", keys.captions)} onClick={actions.onCaptions} />
+                <Button size="sm" variant="quiet" icon={Icons.CameraIcon} aria-label="Capture screen now" title={withKey("Capture screen now", keys.capture)} onClick={actions.onCapture} />
               </>
             )}
-            <Button size="sm" variant="quiet" aria-label={`Language: ${model.language}. Change`} title="Language" onClick={actions.onLanguage}>{model.language}</Button>
+            <Button size="sm" variant="quiet" icon={MoreIcon} aria-label="More" title="More" aria-haspopup="menu" aria-expanded={more} aria-controls="el-pill-more" onClick={toggleMore} />
           </div>
         )}
       </div>
@@ -158,16 +196,55 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
           )}
         </div>
       )}
-      {open ? (
-        <div className="el-pill-menu" lang="en" role="menu" aria-label={CALL_WORDS.setting_title} data-hit data-testid="pill-menu">
-          {items.map((m) => (
-            <button key={m.choice} type="button" role={m.choice === "delete" ? "menuitem" : "menuitemradio"}
-              aria-checked={m.choice === "delete" ? undefined : model.choice === m.choice}
-              className={`el-pill-menu__item${m.choice === "delete" ? " el-pill-menu__item--danger" : ""}`} onClick={() => choose(m.choice)}>
-              <span className="el-pill-menu__mark" aria-hidden="true">{model.choice === m.choice ? <Icons.CheckIcon /> : m.choice === "delete" ? <Icons.TrashIcon /> : null}</span>
-              {m.label}
-            </button>
-          ))}
+      {more && !model.saving ? (
+        <div className="el-pill-menu" id="el-pill-more" lang="en" role="menu" aria-label="More" data-hit data-testid="pill-menu">
+          {shares ? (
+            // Its own choices in place of the menu's (no taller than it), and the way back.
+            <>
+              <button type="button" role="menuitem" className="el-pill-menu__item" onClick={() => setShares(false)}>
+                <span className="el-pill-menu__mark el-pill-menu__back" aria-hidden="true">‹</span>Hide from screen shares
+              </button>
+              <div className="el-pill-menu__sub" role="menu" aria-label="Hide from screen shares">
+                <button type="button" role="menuitem" className="el-pill-menu__item" onClick={pick(() => void api.privacyHideAll().catch(() => undefined))}>Hide EchoLedger windows</button>
+                <button type="button" role="menuitem" className="el-pill-menu__item" onClick={pick(() => void api.privacyMoveToOtherDisplay().catch(() => undefined))}>Move to the other display</button>
+                <button type="button" role="menuitem" className="el-pill-menu__item" onClick={pick(() => void api.privacyOpenCheck().catch(() => undefined))}>Check what a share shows…</button>
+              </div>
+            </>
+          ) : (
+            <>
+              {choices.map((m) => (
+                <button key={m.choice} type="button" role="menuitemradio" aria-checked={model.choice === m.choice} className="el-pill-menu__item" onClick={() => choose(m.choice)}>
+                  <span className="el-pill-menu__mark" aria-hidden="true">{model.choice === m.choice ? <Icons.CheckIcon /> : null}</span>
+                  {m.choice === "transcribe" && !call ? "Transcribe" : m.label}
+                </button>
+              ))}
+              <span className="el-pill-menu__sep" role="separator" />
+              {call && (
+                <>
+                  <button type="button" role="menuitemcheckbox" aria-checked={model.captions} className="el-pill-menu__item" onClick={pick(actions.onCaptions)}>
+                    <span className="el-pill-menu__mark" aria-hidden="true">{model.captions ? <Icons.CheckIcon /> : null}</span>Show captions
+                  </button>
+                  <button type="button" role="menuitem" className="el-pill-menu__item" onClick={pick(actions.onCapture)}>
+                    <span className="el-pill-menu__mark" aria-hidden="true" />Capture screen now{keys.capture ? <> <kbd className="el-pill-menu__key">{keys.capture}</kbd></> : null}
+                  </button>
+                  {model.screens && (
+                    <button type="button" role="menuitemcheckbox" aria-checked={model.screens.on} className="el-pill-menu__item" onClick={pick(actions.onScreens)}>
+                      <span className="el-pill-menu__mark" aria-hidden="true">{model.screens.on ? <Icons.CheckIcon /> : null}</span>Capture slides automatically
+                    </button>
+                  )}
+                  <span className="el-pill-menu__sep" role="separator" />
+                  <button type="button" role="menuitem" aria-haspopup="menu" aria-expanded={shares} className="el-pill-menu__item" onClick={() => setShares(true)}>
+                    <span className="el-pill-menu__mark" aria-hidden="true" />Hide from screen shares<span className="el-pill-menu__more" aria-hidden="true"> ›</span>
+                  </button>
+                  <span className="el-pill-menu__sep" role="separator" />
+                </>
+              )}
+              <button type="button" role="menuitem" className="el-pill-menu__item el-pill-menu__item--danger" onClick={() => choose("delete")}>
+                <span className="el-pill-menu__mark" aria-hidden="true"><Icons.TrashIcon /></span>
+                {CALL_WORDS.pill_stop_delete}
+              </button>
+            </>
+          )}
         </div>
       ) : model.banner ? (
         <div className="el-pill-banner" lang="en" data-hit role="status" data-testid="start-banner">

@@ -1,6 +1,8 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
-import { announceReady, api, errorMessage, listenTo, type CallChoice, type FarSidePayload, type MarkPayload, type RecordingState, type ScreenHoldReason, type ScreensPill } from "../../lib/ipc";
+import { announceReady, api, errorMessage, listenTo, type CallChoice, type FarSidePayload, type MarkPayload, type RecordingState, type ScreenHoldReason, type ScreensPill, type Settings } from "../../lib/ipc";
+import { prettyShortcut } from "../../lib/format";
+import { pillLabel, type PillModel } from "../../v2/controls/RecordingPill";
 import { CALL_WORDS, PILL_MENU } from "../../lib/callChoice";
 import { useHitRegions } from "../../lib/hitRegions";
 import { useConcealed } from "../../lib/privacy";
@@ -96,6 +98,19 @@ export default function PillApp() {
   const limitShown = useRef(false);
   /** The person dismissed what a missing permission means for this recording. */
   const [missingDismissed, setMissingDismissed] = useState(false);
+  /** The keys of Stop and save, Capture screen now and Captions, as this computer writes them, for the tooltips. */
+  const [keys, setKeys] = useState<PillModel["shortcuts"]>({});
+  useEffect(() => {
+    const platform = document.documentElement.dataset.platform ?? "windows";
+    const learn = (settings: Pick<Settings, "shortcuts"> | null | undefined) => {
+      const bound = settings?.shortcuts ?? {};
+      const label = (key?: string) => (key ? prettyShortcut(key, platform, "en") : undefined);
+      setKeys({ stop: label(bound.toggle_saving), capture: label(bound.capture_screen), captions: label(bound.toggle_captions) });
+    };
+    api.settings().then(learn).catch(() => undefined);
+    const un = listenTo("settings:changed", learn);
+    return () => void un.then((f) => f()).catch(() => undefined);
+  }, []);
   const busy = useRef<Action | null>(null);
   /** Set while Stop, Cancel or Hide runs, so a late once-a-second event cannot bring the pill back. */
   const closing = useRef(false);
@@ -285,11 +300,14 @@ export default function PillApp() {
     void run("pause", paused ? api.resumeRecording : api.pauseRecording);
   };
 
+  /** The new look says "Saving…" while Stop and save keeps the recording; classic's pill goes at once. */
+  const [saving, setSaving] = useState(false);
   const stop = () => {
     if (busy.current) return;
     closing.current = true;
-    setVisible(false);
-    void run("stop", api.stopRecording);
+    if (ui.flags["ui_v2.recording_controls"]) setSaving(true);
+    else setVisible(false);
+    void run("stop", api.stopRecording).finally(() => setSaving(false));
   };
 
   /** The menu's choice (and the banner's Don't record): Stop and delete ends the recording now, with Undo after it;
@@ -377,7 +395,6 @@ export default function PillApp() {
   const [me, client] = live.levels;
 
   if (ui.flags["ui_v2.recording_controls"]) {
-    const caller = (live as RecordingState & { callerName?: string | null }).callerName?.trim();
     return (
       <div className="pill-root el-root el-embedded" onMouseDown={startDrag} onMouseMove={afterDrag}>
         <Suspense fallback={null}>
@@ -385,7 +402,7 @@ export default function PillApp() {
             onMenu={setMenuV2}
             beforeOpen={growFirst}
             model={{
-              elapsed, name: caller || label, paused, captions: live.captions, language: languageChip(live.language, "en"), error,
+              elapsed, name: pillLabel(live), shortcuts: keys, saving, paused, captions: live.captions, language: languageChip(live.language, "en"), error,
               screens: live.screens ? { on: live.screens.on, count: live.screens.count } : null,
               call: live.mode === "call", choice: live.callChoice ?? null, banner,
               warning: missing ? { text: missing, sentence: notRecorded?.sentence ?? live.missing?.[0]?.sentence ?? missing, notRecorded: !!notRecorded } : null,
