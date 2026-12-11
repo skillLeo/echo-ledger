@@ -2408,9 +2408,10 @@ button.el-row__label:hover { color: var(--el-role-text-primary); }
 }
 
 /* UX-19: a first-run tip (FirstRunTips.tsx) beside what it points at in the rail: dark, as a tooltip, but it stays until
-   its × or what it points at is pressed. */
+   its × or what it points at is pressed. On the menus' layer: dialogs, the palette, drawers and toasts cover it, and so
+   does a menu opened after it. */
 .el-first-tip {
-  position: fixed; z-index: var(--el-layer-overlay); translate: 0 -50%; display: flex; align-items: center; gap: var(--el-space-4);
+  position: fixed; z-index: var(--el-layer-menu); translate: 0 -50%; display: flex; align-items: center; gap: var(--el-space-4);
   max-inline-size: calc(var(--el-space-64) * 6); padding-block: var(--el-space-8); padding-inline: var(--el-space-12) var(--el-space-4);
   border-radius: var(--el-radius-md); background: var(--el-role-text-primary); color: var(--el-role-bg-canvas); box-shadow: var(--el-shadow-2);
   font-size: var(--el-desktop-text-body-size); line-height: var(--el-desktop-text-body-line);
