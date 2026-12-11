@@ -432,7 +432,7 @@ async fn open_run(app: &AppHandle, hooks: RunHooks) -> Result<(), AppError> {
     let language = state.recording_language(&info.client_ref);
     let base_offset_ms = state.capture.elapsed_ms();
     let generation = hooks.generation;
-    let senders = state.live.start_shared(app, &channels, TARGETS, base_offset_ms, session_id, language, hooks).await?;
+    let senders = state.live.start_shared(app, &channels, TARGETS, base_offset_ms, session_id, language, hooks, info.client_ref.clone()).await?;
     // Attached only while this run is still the stream's (its Terminate detaches them).
     if state.stream.is_current(generation) {
         for (channel, sink) in senders {
