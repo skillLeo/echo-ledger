@@ -35,4 +35,22 @@ final readonly class FinalJobRequest
     {
         return $this->channel1Path !== null && $this->channel2Path !== null;
     }
+
+    /**
+     * Whether the engine is asked to tell the speakers apart on one channel (since 2.1): a recording of several people in
+     * one room (REC-02, `in_person`), or an Improve whose Speakers was picked (RTX-01). A call's two channels already
+     * tell its sides apart; a voice note is one speaker.
+     */
+    public function separatesSpeakers(): bool
+    {
+        return ! $this->isStereo() && ($this->session->recording_mode === CaptureSession::MODE_IN_PERSON || $this->speakers() !== null);
+    }
+
+    /** Improve's Speakers on the run: 2, or 3 for "3 or more"; null for Auto. */
+    public function speakers(): ?int
+    {
+        $speakers = ($this->transcript->meta ?? [])['speakers'] ?? null;
+
+        return in_array($speakers, [2, 3], true) ? $speakers : null;
+    }
 }

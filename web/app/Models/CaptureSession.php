@@ -44,6 +44,7 @@ use Illuminate\Support\Carbon;
  * @property string|null $client_ref
  * @property SourceDevice $source_device
  * @property SourceApp $source_app
+ * @property string|null $recording_mode
  * @property string|null $title
  * @property bool $title_auto the title was written by the server from what was said (since v1.5, Phase 1C)
  * @property bool $title_by_person the title was given by a person renaming the recording (since 2.0.0-k): it always wins
@@ -90,6 +91,9 @@ class CaptureSession extends Model
 
     public const FILED_BY_RULE = 'rule';
 
+    /** `recording_mode` (since 2.1, REC-02): several people in one room on one microphone; its engines tell them apart. */
+    public const MODE_IN_PERSON = 'in_person';
+
     /** `origin` values (v1.5): files imported on a device or uploaded on the console, sent through a request link, saved from a teammate. */
     public const ORIGIN_IMPORTED = 'imported';
 
@@ -101,7 +105,7 @@ class CaptureSession extends Model
     protected $attributes = ['transcribe' => true];
 
     protected $fillable = [
-        'workspace_id', 'user_id', 'device_id', 'client_id', 'filed_by', 'origin', 'client_ref', 'source_device', 'source_app', 'title', 'title_auto', 'language',
+        'workspace_id', 'user_id', 'device_id', 'client_id', 'filed_by', 'origin', 'client_ref', 'source_device', 'source_app', 'recording_mode', 'title', 'title_auto', 'language',
         'started_at', 'ended_at', 'duration_ms', 'pauses', 'language_marks', 'speaker_names', 'status', 'pinned', 'keep_forever', 'important', 'transcribe', 'final_provider',
     ];
 

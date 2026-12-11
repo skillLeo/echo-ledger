@@ -4,6 +4,7 @@ Server: `web/` (Laravel). Clients: `desktop/` (Tauri, all HTTP in Rust) and `mob
 If implementation and this file disagree, fix one of them in the same change — never leave drift.
 
 **Contract revision: 2.0.0-ac (2026-12-11; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+2.0.0-ag (proposed 2026-12-11, accepted when merged; REC-02, a recording of several people in one room): `POST /api/sessions` takes `recording_mode`, `"in_person"` or `null` (absent = `null`): several people in one room on one microphone, the desktop's Record now with no meeting (Source `other`). Its final transcript tells the speakers apart on one channel (AssemblyAI speaker labels, ElevenLabs diarize, Soniox speaker diarization; Groq Whisper cannot, and keeps one speaker), each line on channel 1 as `Speaker 1`, `Speaker 2`, … in the order they first speak, the same on every engine (AssemblyAI's `Speaker A` before is `Speaker 1` now). A library item carries `recording_mode`. A voice note, and any recording without the mode, stays one speaker. Improve's Speakers (2.0.0-ab) applies to the same three engines on one channel, so `speakers_supported` is true for a one-channel recording whose engine is AssemblyAI, ElevenLabs or Soniox (it was AssemblyAI only). The Library's kind `other` is labelled **Recordings** on every platform; the kind, the address word and the facets stay `other`. Additions only. **Clients** (Mac, Windows and Android ship together): the desktop's Record now with no meeting sends `"source_app": "other", "recording_mode": "in_person"`; every app labels the `other` tab Recordings (Urdu ریکارڈنگز).
 2.0.0-ac (proposed 2026-12-11, accepted when merged; RTX-01 review, ships with -ab): `GET /api/sessions/{id}/improve` answers `{"job": {…} | null, "estimate_minutes": int | null, "speakers_supported": bool}`, and the session's `improve` is that same object. `estimate_minutes` is what an Improve would use of the plan, as the usage ledger bills it (the length in minutes times the channels its engine bills); `null` when nothing is billed (the person's own key on the Free plan), and the apps then hide "Uses about N min". `speakers_supported` is false when the Speakers choice is not used (Urdu and Arabic, and calls, whose two channels already tell the sides apart), and the apps then hide Speakers. The job's `minutes` follows the same rule and is `null` when nothing is billed. `DELETE /improve` and `POST /versions/{transcript}/use` answer `409 busy` while another start, stop or switch of the same recording is under way; a run that finished before the stop is not stopped (the job is `done`). A job that ends `done` or `failed` posts `transcript_ready` or `transcript_failed` to the person's Activity, as any transcript does. **Clients** (Mac, Windows and Android ship together): show `estimate_minutes` and hide its line when it is `null`; hide Speakers when `speakers_supported` is false; read `improve.job` from the session instead of `improve`.
 2.0.0-ab (proposed 2026-12-11, accepted when merged; RTX-01, Improve a transcript, see "Improve a transcript (since 2.0.0-ab)"): `POST`, `GET` and `DELETE /api/sessions/{id}/improve` (one job per recording, its state `waiting` · `running` · `done` · `failed` · `cancelled` and `progress` 0–100; the recording's own language unless one is picked, never English by itself; `speakers`), `GET /api/sessions/{id}/versions` and `POST /api/sessions/{id}/versions/{transcript}/use` (the transcript an Improve replaced is kept 30 days as kind `previous` and can become the transcript again); `GET /api/sessions/{id}` gains `improve`. `POST /api/sessions/{id}/retranscribe` is an Improve with the language it names: a second request while one waits or runs answers with that run and `job`. A library item's `alternate_*` fields fall back to the newest `previous`, so older apps still show it as the previous version. Additions only.
 2.0.0-aa (proposed 2026-11-25, accepted when merged; UX-18, avatars in Activity): each item of `GET /api/activity` gains `actor`, the person the item is about, or `null`: `{"id", "name", "avatar_url", "avatar_version", "avatar_color"}`, the same person fields the API gives everywhere else (2.0.0-l, 2.0.0-r §6). It is set only on items about one person (a recording sent to you: its sender; a receipt asked for by staff: that staff member; unusual use: the person), and only in the recipient's own list. The picture's URL is the usual signed, versioned one, given only here where the person is shown. Additions only. **Clients** (Mac, Windows and Android ship together): the desktop and the phone show the actor's picture in the item's icon place, or their initials in `avatar_color` without one, cached by `id` and `avatar_version` like every avatar; with `actor` `null`, the kind's icon as today.
@@ -972,6 +973,10 @@ Idempotent on `(device, client_ref)`: repeating the call returns `200` with the 
 {"session": { …Library item, "status": "recording"… }, "recordings": [], "required_artifacts": ["primary"]}
 ```
 - `source_device` is derived from the calling device (never sent by clients). `final_provider` is fixed at creation.
+- `recording_mode` (since 2.0.0-ag, optional): `"in_person"` for several people in one room on one microphone (the
+  desktop's Record now with no meeting, with `"source_app": "other"`); `null` or absent otherwise. Its final transcript
+  tells the speakers apart on one channel (`Speaker 1`, `Speaker 2`, …), on the engines that can (AssemblyAI,
+  ElevenLabs, Soniox); a two-channel file is told apart by its channels as always. Any other value is a `422`.
 - `artifacts`, when present, must hold 1–3 entries with exactly one `primary` and unique roles (`422`). An empty
   array is a `422`.
 - Artifact `sample_rate` is an integer 8000–192000 or `null`; `0` means unknown and is stored as `null`; anything
@@ -1319,8 +1324,8 @@ A library item carries it as `facets.kind`. An app that meets a `facets.kind` it
 (cached before 2.0.0-q), works it out from `facets.source` with this table, and a Source it does not know is `other`.
 
 **The Library's tabs** (docs/PLAN_NAV_3_LEVELS.md section 4): **All** · **Calls** (`call`) · **Meetings** (`meeting`) ·
-**Voice notes** (`voice_note`) · **Other** (`other`). Other shows only while its count is above 0; the other tabs always
-show. Every recording is in All and in exactly one other tab, so the kind tabs always add up to All, whatever the place,
+**Voice notes** (`voice_note`) · **Recordings** (`other`; labelled Other before 2.0.0-ag, the kind stays `other`).
+Recordings shows only while its count is above 0; the other tabs always show. Every recording is in All and in exactly one other tab, so the kind tabs always add up to All, whatever the place,
 the filters and the search. A tab narrows the place, the filters and the search (AND with them; a Source filter still
 applies inside it), and each tab's count is how many the place, the filters and the search keep in it. On the web,
 `GET /api/library/facets` gives the counts for the filters and the search (`kinds`); the desktop and the phone count
@@ -1925,14 +1930,15 @@ request for the same recording is being answered. `422` for a `speakers` other t
 now, else the newest one (done, failed or cancelled), else `null`. Since 2.0.0-ac, for the sheet before it starts:
 `estimate_minutes`, the plan minutes an Improve would use now, as the usage ledger bills them (the length in minutes
 times the channels its engine bills), `null` when nothing is billed (the person's own key on the Free plan): the apps
-hide "Uses about N min" then; `speakers_supported`, whether the Speakers choice is used (only on one channel, by the
-engine of the recording's language that is told the speakers; not for Urdu or Arabic): the apps hide Speakers when it is
-false. The apps read it while the recording is open (every 3 s while one runs); `GET /api/sessions/{id}` carries the same
+hide "Uses about N min" then; `speakers_supported`, whether the Speakers choice is used (only on one channel, by an
+engine that tells speakers apart: AssemblyAI, and since 2.0.0-ag ElevenLabs and Soniox; not Groq Whisper): the apps hide
+Speakers when it is false. The apps read it while the recording is open (every 3 s while one runs); `GET /api/sessions/{id}` carries the same
 object as `improve` (since 2.0.0-ac; `null` for a recording that is not the person's own).
 
 When a job ends `done` or `failed`, the person gets `transcript_ready` or `transcript_failed` in Activity (and its
 notification and emails), as for any transcript. A final transcript that failed goes to the next engine first (see
-"Error codes"): its job stays `running` until one finishes it or none is left.
+"Error codes"): its job stays `running` until one finishes it or none is left, and at most 15 minutes after it failed
+(since 2.0.0-ag: then it is `failed` with the run's code).
 
 ### `DELETE /api/sessions/{id}/improve` — `sessions:write` (since 2.0.0-ab)
 Stops the job waiting or running: its run is removed with the engine's copy, the transcript stays as it was →

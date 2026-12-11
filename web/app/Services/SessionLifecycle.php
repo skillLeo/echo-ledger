@@ -236,6 +236,8 @@ final class SessionLifecycle
             'origin' => ! empty($data['skip_duplicate']) ? CaptureSession::ORIGIN_IMPORTED : null,
             'source_device' => $device->sourceDevice(),
             'source_app' => $sourceApp,
+            // Since 2.1 (REC-02): several people in one room on one microphone; its engines tell the speakers apart.
+            'recording_mode' => $data['recording_mode'] ?? null,
             'title' => $data['title'] ?? null,
             'language' => LanguageChoice::normalize($data['language'] ?? null),
             'started_at' => self::utc($data['started_at']),

@@ -292,7 +292,7 @@ it('runs the engine for real and finishes, with no transcript text in the logs',
 it('tells the apps what an Improve would use, as the ledger bills it, and whether Speakers is used', function () {
     Queue::fake();
     $this->asToken($this->token);
-    // A call of 2.5 minutes on two channels: 3 minutes × 2. Urdu goes to an engine that is not told the speakers.
+    // A call of 2.5 minutes on two channels: 3 minutes × 2. Its channels already tell its sides apart: no Speakers.
     $call = improvable($this, 'ur', artifact: ['duration_ms' => 150_000]);
     $this->getJson("/api/sessions/{$call->id}/improve")->assertOk()
         ->assertExactJson(['job' => null, 'estimate_minutes' => 6, 'speakers_supported' => false]);
@@ -301,10 +301,10 @@ it('tells the apps what an Improve would use, as the ledger bills it, and whethe
     $note = improvable($this, 'en', transcriptLanguage: 'en', artifact: ['channels' => 1, 'duration_ms' => 150_000]);
     expect($this->getJson("/api/sessions/{$note->id}")->assertOk()->json('improve'))
         ->toBe(['job' => null, 'estimate_minutes' => 3, 'speakers_supported' => true]);
-    // An Urdu note on one channel goes to an engine that is not told them either.
+    // An Urdu note on one channel: its engine (ElevenLabs here) tells speakers apart too since 2.0.0-ag (REC-02).
     $urduNote = improvable($this, 'ur', artifact: ['channels' => 1, 'duration_ms' => 150_000]);
     $this->getJson("/api/sessions/{$urduNote->id}/improve")->assertOk()
-        ->assertExactJson(['job' => null, 'estimate_minutes' => 3, 'speakers_supported' => false]);
+        ->assertExactJson(['job' => null, 'estimate_minutes' => 3, 'speakers_supported' => true]);
     $job = $this->postJson("/api/sessions/{$note->id}/improve", [])->assertStatus(202)->json('job');
     expect($job['minutes'])->toBe(3)
         ->and($this->getJson("/api/sessions/{$note->id}/improve")->json('job.id'))->toBe($job['id']);
@@ -519,4 +519,21 @@ it('ends a job whose failed final transcript will not go to another engine', fun
 
     expect(RetranscribeJob::query()->findOrFail($job['id']))
         ->status->toBe(RetranscribeStatus::Failed)->error_code->toBe('provider_unreachable');
+});
+
+it('ends a job whose failed final transcript waited for the next engine for 15 minutes, as it failed', function () {
+    Queue::fake();
+    $this->asToken($this->token);
+    $session = $this->makeReadySession($this->device, Fixtures::audio(4000), ['language' => 'en', 'status' => 'failed']);
+    $session->transcripts()->create(['kind' => TranscriptKind::Final, 'provider' => 'assemblyai', 'status' => TranscriptStatus::Failed,
+        'language' => 'en', 'error_code' => TranscriptErrorCode::ProviderRejected->value]);
+    $job = $this->postJson("/api/sessions/{$session->id}/improve", [])->assertStatus(202)->json('job');
+    app(TranscriptStore::class)->failWith(Transcript::query()->findOrFail($job['transcript_id']), TranscriptErrorCode::ProviderUnreachable);
+
+    // The fallback job never comes (it crashed): running for a while, then failed as the run failed.
+    $this->travel(TranscriptImprover::FALLBACK_WAIT_SECONDS - 60)->seconds();
+    expect($this->getJson("/api/sessions/{$session->id}/improve")->json('job.status'))->toBe('running');
+    $this->travel(61)->seconds();
+    expect($this->getJson("/api/sessions/{$session->id}/improve")->json('job'))
+        ->status->toBe('failed')->error_code->toBe('provider_unreachable');
 });

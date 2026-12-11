@@ -54,6 +54,12 @@ final class TranscriptImprover
     /** How long after its run ended a job still waits for [settle] before [refresh] ends it itself (a crash in between). */
     public const SETTLE_AFTER_SECONDS = 120;
 
+    /**
+     * How long a failed final transcript waits for the next engine (EngineFallbackJob) before its job ends anyway: the
+     * fallback job crashed or never ran (RTX-01 review round 3).
+     */
+    public const FALLBACK_WAIT_SECONDS = 900;
+
     /** Speakers: null = Auto, 2, or 3 for "3 or more". */
     public const SPEAKERS = [2, 3];
 
@@ -159,9 +165,9 @@ final class TranscriptImprover
         return [
             'job' => $this->latest($session)?->toApi(),
             'estimate_minutes' => $this->minutesOn($session, $engine),
-            // Only AssemblyAI is told how many speakers to expect, and only on one channel (a call's two channels already
-            // tell its sides apart). Urdu and Arabic go to other engines, which are not told.
-            'speakers_supported' => $engine === SttProviderKey::AssemblyAi && $channels < 2,
+            // Only on one channel (a call's two channels already tell its sides apart), by an engine that tells speakers
+            // apart (since 2.0.0-ag, REC-02, ElevenLabs and Soniox too; not Groq Whisper).
+            'speakers_supported' => $channels < 2 && in_array($engine, [SttProviderKey::AssemblyAi, SttProviderKey::ElevenLabs, SttProviderKey::Soniox], true),
         ];
     }
 
@@ -296,7 +302,8 @@ final class TranscriptImprover
      * it failed (TranscriptStore commits the row first): its job runs on, at 99% when it finished, until [settle] ends it,
      * or until [SETTLE_AFTER_SECONDS] after the run ended, when the process that should have settled it stopped in
      * between: then a finished second version still due to replace the transcript replaces it first ([promote]). A run
-     * that is gone fails the job (`interrupted`). A failed final transcript that goes to the next engine is running.
+     * that is gone fails the job (`interrupted`). A failed final transcript that goes to the next engine is running, for
+     * [FALLBACK_WAIT_SECONDS] at most (the fallback job crashed or never ran): then it ends as it failed.
      */
     public function refresh(RetranscribeJob $job): RetranscribeJob
     {
@@ -309,7 +316,9 @@ final class TranscriptImprover
 
             return $job->refresh();
         }
-        $ended = in_array($run->status, [TranscriptStatus::Completed, TranscriptStatus::Failed], true) && ! self::fallingBack($run);
+        // A failed final transcript waiting for the next engine has not ended, unless it waited [FALLBACK_WAIT_SECONDS].
+        $stuck = self::fallingBack($run) && $run->updated_at->diffInSeconds(now(), true) >= self::FALLBACK_WAIT_SECONDS;
+        $ended = in_array($run->status, [TranscriptStatus::Completed, TranscriptStatus::Failed], true) && (! self::fallingBack($run) || $stuck);
         if ($ended && ($run->completed_at ?? $run->updated_at)->diffInSeconds(now(), true) >= self::SETTLE_AFTER_SECONDS) {
             $this->promote($run);
             $this->settle($run, fallbackOver: true);

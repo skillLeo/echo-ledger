@@ -123,7 +123,9 @@ final class SonioxDriver implements ClipTranscriber, SttProvider
         $channels = $request->hasChannelArtifacts()
             ? [[$request->channel1Path, (string) $request->channel1Mime], [$request->channel2Path, (string) $request->channel2Mime]]
             : [[$request->primaryPath, $request->primary->mime]];
-        $diarize = ! $request->hasChannelArtifacts() && $request->isStereo();
+        // A stereo file sent once is told apart into its two sides; since 2.1 also one channel, for a recording in one room
+        // (REC-02) or Improve's Speakers.
+        $diarize = ! $request->hasChannelArtifacts() && ($request->isStereo() || $request->separatesSpeakers());
 
         $jobs = [];
         $files = [];
@@ -216,17 +218,20 @@ final class SonioxDriver implements ClipTranscriber, SttProvider
             $tokensByJob[] = (array) $this->http()->get('/v1/transcriptions/'.rawurlencode($job).'/transcript')->throw()->json();
         }
 
-        return $this->normalize($tokensByJob, $transcript->language);
+        $channels = (int) ($transcript->captureSession->recordings()->where('role', 'primary')->value('channels') ?? 1);
+
+        return $this->normalize($tokensByJob, $transcript->language, oneChannel: $channels < 2);
     }
 
     /**
      * Soniox transcripts (one per job) as our segments. One job per channel: job 1 is Me, job 2 is Client. One job
      * for a stereo file: diarized speakers 1 and 2 go to channels 1 and 2 as "Speaker 1" / "Speaker 2". One mono
-     * job: "Speaker".
+     * job: "Speaker", or since 2.1 (REC-02, [$oneChannel]) the speakers it told apart, each turn on channel 1 as
+     * "Speaker 1", "Speaker 2", … in the order they first speak.
      *
      * @param  list<array<string, mixed>>  $transcripts  GET /v1/transcriptions/{id}/transcript bodies, in channel order
      */
-    public function normalize(array $transcripts, ?string $language = null): NormalizedTranscript
+    public function normalize(array $transcripts, ?string $language = null, bool $oneChannel = false): NormalizedTranscript
     {
         $segments = [];
         $perChannel = count($transcripts) >= 2;
@@ -241,6 +246,11 @@ final class SonioxDriver implements ClipTranscriber, SttProvider
             $bySpeaker = [];
             foreach ($tokens as $token) {
                 $bySpeaker[(string) ($token['speaker'] ?? '')][] = $token;
+            }
+            if ($oneChannel && count($bySpeaker) > 1) {
+                array_push($segments, ...self::turns($tokens));
+
+                continue;
             }
             $diarized = count($bySpeaker) > 1 || array_key_first($bySpeaker) !== '';
             foreach ($bySpeaker as $speaker => $speakerTokens) {
@@ -268,6 +278,35 @@ final class SonioxDriver implements ClipTranscriber, SttProvider
             LanguageChoice::normalize($language) ?? $detected,
             ['model' => (string) $this->settings->get('soniox.async_model', 'stt-async-v5'), 'audio_channels' => $perChannel ? 2 : 1],
         );
+    }
+
+    /**
+     * One channel's tokens told apart by speaker (since 2.1, REC-02): each turn (the tokens in a row of one speaker) as
+     * segments on channel 1, "Speaker 1", "Speaker 2", … in the order they first speak, each line in its language.
+     *
+     * @param  list<array<string, mixed>>  $tokens
+     * @return list<Segment>
+     */
+    private static function turns(array $tokens): array
+    {
+        $order = [];
+        $segments = [];
+        $turn = [];
+        $current = null;
+        foreach ([...$tokens, null] as $token) {
+            $speaker = $token !== null ? (string) ($token['speaker'] ?? '') : null;
+            if ($turn !== [] && ($token === null || $speaker !== $current)) {
+                $label = TranscriptNormalizer::numberedSpeaker((string) $current, $order);
+                array_push($segments, ...self::withLanguages(TranscriptNormalizer::segmentWords(self::words($turn), 1, $label), $turn));
+                $turn = [];
+            }
+            if ($token !== null) {
+                $current = $speaker;
+                $turn[] = $token;
+            }
+        }
+
+        return $segments;
     }
 
     /**

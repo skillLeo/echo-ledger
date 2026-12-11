@@ -125,11 +125,15 @@ final class ElevenLabsDriver implements ClipTranscriber, SttProvider
         $parts = [
             ['name' => 'model_id', 'contents' => (string) $this->settings->get('elevenlabs.model_id', 'scribe_v2')],
             ['name' => 'use_multi_channel', 'contents' => $request->isStereo() ? 'true' : 'false'],
-            ['name' => 'diarize', 'contents' => 'false'],
+            // Since 2.1: speakers told apart on one channel, for a recording in one room (REC-02) or Improve's Speakers.
+            ['name' => 'diarize', 'contents' => $request->separatesSpeakers() ? 'true' : 'false'],
             ['name' => 'timestamps_granularity', 'contents' => 'word'],
             ['name' => 'tag_audio_events', 'contents' => 'false'],
             ['name' => 'webhook', 'contents' => $useWebhook ? 'true' : 'false'],
         ];
+        if ($request->separatesSpeakers() && $request->speakers() === 2) {
+            $parts[] = ['name' => 'num_speakers', 'contents' => '2'];
+        }
         if ($useWebhook) {
             $parts[] = ['name' => 'webhook_id', 'contents' => (string) $webhookId];
             $parts[] = ['name' => 'webhook_metadata', 'contents' => json_encode(
@@ -283,12 +287,21 @@ final class ElevenLabsDriver implements ClipTranscriber, SttProvider
         $segments = [];
         foreach ($channels as $channel => $rawWords) {
             $words = [];
+            $speakers = [];
             foreach ($rawWords as $w) {
                 if (($w['type'] ?? 'word') !== 'word') {
                     continue; // skip spacing + audio_event tokens
                 }
-                $words[] = new Word(trim((string) $w['text']), TranscriptNormalizer::secondsToMs($w['start'] ?? 0),
+                $word = new Word(trim((string) $w['text']), TranscriptNormalizer::secondsToMs($w['start'] ?? 0),
                     TranscriptNormalizer::secondsToMs($w['end'] ?? 0), isset($w['logprob']) ? round(exp((float) $w['logprob']), 4) : null);
+                $words[] = $word;
+                $speakers[] = [(string) ($w['speaker_id'] ?? ''), $word];
+            }
+            // Since 2.1 (REC-02): one channel told apart (diarize), each speaker's turns as "Speaker 1", "Speaker 2", ….
+            if (! $multichannel && count(array_unique(array_filter(array_column($speakers, 0), fn (string $s): bool => $s !== ''))) > 1) {
+                array_push($segments, ...TranscriptNormalizer::segmentTurns($speakers, (int) $channel));
+
+                continue;
             }
             $speaker = TranscriptNormalizer::speakerFor((int) $channel, $multichannel ? 2 : 1);
             array_push($segments, ...TranscriptNormalizer::segmentWords($words, (int) $channel, $speaker));

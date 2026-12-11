@@ -295,10 +295,12 @@ class ListCaptureSessions extends ListRecords
         $user = (int) CurrentWorkspace::userId();
         $current = $this->kindSources() !== null ? (string) $this->kind : 'all';
         $tabs = [];
-        foreach (['all' => __('All'), 'calls' => __('Calls'), 'meetings' => __('Meetings'), 'voice_notes' => __('Voice notes'), 'other' => __('Other')] as $key => $label) {
+        // Since 2.0.0-ag (REC-02) the kind `other` reads Recordings on every platform: Record now in a room is one.
+        foreach (['all' => __('All'), 'calls' => __('Calls'), 'meetings' => __('Meetings'), 'voice_notes' => __('Voice notes'), 'other' => __('Recordings')] as $key => $label) {
             $count = $facets->total($ws, $user, $this->filterSet(), (string) $this->tableSearch, null, $this->libraryPlace(),
                 $key === 'all' ? null : LibraryFilters::kindSources(LibraryFilters::KINDS[$key]));
-            // Since 2.0.0-q: Other shows only while it has something (or is the open tab); the kind tabs add up to All.
+            // Since 2.0.0-q: Recordings (`other`) shows only while it has something (or is the open tab); the kind tabs add
+            // up to All.
             if ($key === 'other' && $count === 0 && $current !== 'other') {
                 continue;
             }
