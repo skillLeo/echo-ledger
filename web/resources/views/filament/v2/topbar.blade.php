@@ -14,6 +14,16 @@
             aria-controls="fi-main-sidebar" x-bind:aria-expanded="$store.sidebar.isOpen ? 'true' : 'false'" aria-label="{{ __('Open the menu') }}">
             <x-el.v2.icon name="menu" />
         </button>
+        @if (\App\Filament\Support\ConsoleV2::panelFlyout())
+            {{-- UX-02: ⊟ at the start of the bar while the place's panel is off the screen; in a small window it opens and
+                 closes the flyout, saying whether it is open. The frame decides when it shows (store elPanel). --}}
+            <button type="button" class="v2-icon-btn v2-tb-panel" x-data x-cloak x-show="$store.elPanel?.show" x-on:click="$dispatch('el-nav-row-toggle', { button: $el })"
+                aria-controls="v2-panels" aria-label="{{ __('Show the panel') }}" x-bind:aria-label="$store.elPanel?.label || @js(__('Show the panel'))"
+                x-bind:aria-expanded="typeof $store.elPanel?.expanded === 'boolean' ? String($store.elPanel.expanded) : null"
+                title="{{ __('Show the panel') }} ({{ str_contains((string) request()->userAgent(), 'Mac OS X') ? '⌘\\' : 'Ctrl \\' }})" data-panel-row-toggle>
+                <x-el.v2.icon name="columns" />
+            </button>
+        @endif
 
         @include('filament.shell.workspace-switcher')
 

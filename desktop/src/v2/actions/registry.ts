@@ -7,7 +7,7 @@
 // right-click menus no shortcuts. checkMenu() is the test's: a menu with a label, a shortcut or an action that isn't in
 // the file fails.
 import list from "./actions.json";
-import { latinKey } from "./latinKey";
+import { latinKey, punctuationPlace } from "./latinKey";
 import { language, wordsIn, type Lang } from "../../i18n";
 import * as Icons from "../components/icons";
 import type { IconType } from "../components/Button";
@@ -43,7 +43,7 @@ export type Action = {
   global: boolean;
   /**
    * key + on: the label while the state is on, and onIcon its glyph then (PIN-01: Unpin's pin slashed, so a pinned
-   * recording never shows the pin it would pin with); check: ticked while it is on; named: "Undo <what>".
+   * recording never shows the pin it would pin with; Resume recording's play); check: ticked while it is on; named: "Undo <what>".
    */
   state: { key?: string; on?: string; onIcon?: string; check?: string; named?: string } | null;
 };
@@ -97,6 +97,8 @@ export const CONDITIONS: Readonly<Record<string, (c: ActionContext) => boolean>>
   /** The person's Hide EchoLedger windows is on (the panic hide: the shortcut, the tray, Settings, the menu bar). */
   windowsHidden: (c) => !!c.state?.windowsHidden,
   noPhoto: (c) => !c.state?.photo,
+  /** The running recording captures screens (a call with screen moments on). */
+  screensOn: (c) => !!c.state?.screensOn,
 };
 
 const fits = (applies: AppliesTo, n: number) => (applies === "none" ? true : applies === "one" ? n === 1 : applies === "many" ? n >= 2 : n >= 1);
@@ -377,6 +379,10 @@ export function matchesShortcut(e: KeyboardEvent, shortcut: string): boolean {
     shift: mac ? mods.includes("⇧") : mods.includes("Shift"),
   };
   if (e.metaKey !== want.meta || e.ctrlKey !== want.ctrl || e.altKey !== want.alt || e.shiftKey !== want.shift) return false;
+  const name = (KEY_NAMES[key] ?? key).toLowerCase();
+  // Punctuation by its place too: with Shift the key says what Shift types (Ctrl+Shift+. is ">" on Windows).
+  const place = punctuationPlace(name);
+  if (place && e.code === place) return true;
   // A non-Latin layout's letter stands for the Latin key at its place (D-221).
-  return latinKey(e).toLowerCase() === (KEY_NAMES[key] ?? key).toLowerCase();
+  return latinKey(e).toLowerCase() === name;
 }

@@ -208,8 +208,9 @@ class RecordingParityShotsTest : ScreenTest() {
 
     private val urdu get() = language == EchoLanguage.Urdu
 
+    // Classic loads its call notes after the transcript; the picture waits for them so it shows the whole page.
     @Test
-    fun thePage() = everyVariant("page", {}, {})
+    fun thePage() = everyVariant("page", { awaitText("Write call notes") }, {})
 
     @Test
     fun theMoreMenu() = everyVariant("more-menu", { press("More") }, { press(if (urdu) "مزید" else "More") })

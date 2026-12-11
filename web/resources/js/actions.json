@@ -16,7 +16,7 @@
     { "id": "app.showAll", "label": "Show all", "menu": "EchoLedger", "native": "showAll" },
     { "id": "app.quit", "label": "Quit EchoLedger", "menu": "EchoLedger", "native": "quit", "mac": "⌘Q", "confirm": "A recording is running. Quit and stop it?" },
 
-    { "id": "file.newRecording", "label": "New recording", "menu": "File", "icon": "RecordIcon", "mac": "⌘N", "win": "Ctrl+N", "when": ["canRecord", "notRecording"] },
+    { "id": "file.newRecording", "label": "Record now", "menu": "File", "icon": "RecordIcon", "mac": "⌘N", "win": "Ctrl+N", "when": ["canRecord", "notRecording"] },
     { "id": "file.newVoiceNote", "label": "New voice note", "menu": "File", "icon": "MicIcon", "mac": "⇧⌘N", "win": "Ctrl+Shift+N", "when": ["canRecord"] },
     { "id": "file.newProject", "label": "New project…", "menu": "File", "icon": "FolderIcon" },
     { "id": "file.importAudio", "label": "Import audio files…", "menu": "File", "icon": "DownloadIcon", "mac": "⌘O", "win": "Ctrl+O", "when": ["canRecord"] },
@@ -131,10 +131,12 @@
     { "id": "activity.retry", "label": "Retry", "icon": "RefreshIcon" },
 
     { "id": "live.stopRecording", "label": "Stop recording", "menu": "Live", "icon": "StopIcon", "mac": "⌘.", "win": "Ctrl+.", "when": ["recording"] },
-    { "id": "live.pauseRecording", "label": "Pause recording", "menu": "Live", "mac": "⌥⌘.", "win": "Ctrl+Shift+.", "when": ["recording"], "state": { "key": "paused", "on": "Resume recording" } },
+    { "id": "live.pauseRecording", "label": "Pause recording", "menu": "Live", "icon": "PauseIcon", "mac": "⌥⌘.", "win": "Ctrl+Shift+.", "when": ["recording"], "state": { "key": "paused", "on": "Resume recording", "onIcon": "PlayIcon" } },
+    { "id": "live.captureScreen", "label": "Capture screen now", "menu": "Live", "icon": "ScreenIcon", "global": true, "mac": "⌃⌥⌘M", "win": "Ctrl+Alt+Shift+M", "when": ["recording", "screensOn"] },
     { "id": "live.startAssist", "label": "Start Live Assist…", "menu": "Live", "icon": "SparkleIcon" },
     { "id": "live.practice", "label": "Practice…", "menu": "Live" },
     { "id": "live.pastReports", "label": "Past reports", "menu": "Live" },
+    { "id": "live.stopAndDelete", "label": "Stop and delete", "icon": "TrashIcon", "when": ["recording"], "destructive": true },
     { "id": "live.translate", "label": "Start Live Translate", "menu": "Live", "icon": "LanguagesIcon", "state": { "key": "translating", "on": "Stop Live Translate" } },
     { "id": "live.captions", "label": "Show captions", "menu": "Live", "icon": "CaptionsIcon", "state": { "key": "captionsShown", "on": "Hide captions" } },
     { "id": "live.dictation", "label": "Start EchoLedger dictation", "menu": "Live", "icon": "MicIcon", "state": { "key": "dictating", "on": "Stop EchoLedger dictation" } },

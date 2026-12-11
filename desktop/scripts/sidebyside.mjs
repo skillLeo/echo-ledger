@@ -106,7 +106,7 @@ export const PAIRS = [
   ["sidebar", "The sidebar: classic's | plan 2's (● Record with its menu; Library, Projects, Live, Ask; Activity with its count, Settings, the account)",
     [classic("library"), null],
     [v2("library"), steps(async (page) => {
-      await page.getByRole("button", { name: "More ways to record" }).click();
+      await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Record", exact: true }).click();
       await page.waitForTimeout(400);
     })]],
   ["settings-groups", "Settings: classic's list | the new design's goal groups, each with its icon and a one-line description",
@@ -228,13 +228,13 @@ export const PAIRS = [
       await page.getByRole("tab", { name: "Details" }).click();
       await page.waitForTimeout(400);
     })]],
-  ["record-menu", "Record's menu: classic's + menu | the new design's Record ▾ (Voice note, Upload files, New project, Request link, Record page)",
+  ["record-menu", "Record's menu: classic's + menu | the new design's Record, one button (REC-01: Record now, New voice note, Import audio files…, the Auto-record tick)",
     [classic("library"), steps(async (page) => {
       await page.locator(".create-btn").first().click();
       await page.waitForTimeout(500);
     })],
     [v2("library"), steps(async (page) => {
-      await page.getByRole("button", { name: "More ways to record" }).click();
+      await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Record", exact: true }).click();
       await page.waitForTimeout(400);
     })]],
 ];

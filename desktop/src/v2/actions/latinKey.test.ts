@@ -34,4 +34,16 @@ describe("latinKey (D-221)", () => {
     expect(keyMatches(press("ت", "KeyT", { ctrlKey: true }), "Ctrl+T")).toBe(true);
     expect(keyMatches(press("ل", "KeyL", { metaKey: true, shiftKey: true }), "⇧⌘L")).toBe(true);
   });
+
+  it("a punctuation shortcut with Shift answers by the key's place: Windows' Ctrl+Shift+. types '>'", () => {
+    const press = (key: string, code: string, mods: Partial<KeyboardEvent> = {}) =>
+      ({ key, code, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...mods }) as KeyboardEvent;
+    expect(matchesShortcut(press(">", "Period", { ctrlKey: true, shiftKey: true }), "Ctrl+Shift+.")).toBe(true);
+    expect(matchesShortcut(press(".", "Period", { ctrlKey: true }), "Ctrl+.")).toBe(true);
+    expect(matchesShortcut(press(">", "Period", { ctrlKey: true, shiftKey: true }), "Ctrl+.")).toBe(false);
+    expect(matchesShortcut(press("?", "Slash", { metaKey: true, shiftKey: true }), "⇧⌘/")).toBe(true);
+    expect(matchesShortcut(press(",", "Comma", { ctrlKey: true, shiftKey: true }), "Ctrl+Shift+.")).toBe(false);
+    // A synthetic press without a code still answers by its key.
+    expect(matchesShortcut({ key: ".", metaKey: true, ctrlKey: false, altKey: false, shiftKey: false } as KeyboardEvent, "⌘.")).toBe(true);
+  });
 });

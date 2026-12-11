@@ -20,6 +20,8 @@ vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).
 const CALL: RecordingInfo = { clientRef: "r1", mode: "call", sourceApp: "zoom", clientId: null, startedAt: "", backend: "mock" };
 const NOTE: RecordingInfo = { ...CALL, clientRef: "r2", mode: "mic_note", sourceApp: "voice_note" };
 const CAPTURE: RecordingInfo = { ...CALL, clientRef: "r3", mode: "voice_note", sourceApp: "voice_note" };
+/** Record now with no meeting on (REC-02): the people in the room, through the microphone. */
+const IN_PERSON: RecordingInfo = { ...CALL, clientRef: "r4", mode: "mic_note", sourceApp: "other" };
 
 let said: string[] = [];
 /** MainApp's run: the command, then its words (or the error's). */
@@ -193,6 +195,16 @@ describe("the Record page's recording section", () => {
     fireEvent.click(section().getByRole("button", { name: "Stop and save voice note" }));
     await act(flushAsync);
     expect(callsOf("toggle_mic_note")).toHaveLength(1);
+  });
+
+  it("REC-02: Record now's recording in the room is a recording, not a voice note: its line says so and the voice note waits", async () => {
+    expect([recordingLine({ recording: IN_PERSON, paused: false }), recordingLine({ recording: IN_PERSON, paused: true })])
+      .toEqual(["Recording · in person", "Paused · in person"]);
+    const { p } = await show({ recording: IN_PERSON });
+    expect(now().getByRole("status")).toHaveTextContent("Recording · in person");
+    expect(section().getByRole("button", { name: "Record a voice note" })).toBeDisabled();
+    expect(section().queryByRole("button", { name: "Stop and save voice note" })).toBeNull();
+    expect(p).toBeDefined();
   });
 
   it("DT-HOME-019: the drop card says what can be dropped, and Choose files… opens the picker", async () => {
