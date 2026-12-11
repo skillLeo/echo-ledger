@@ -921,9 +921,15 @@ it('M4 lists what you sent, newest first, in the documented shape', function () 
     $data = $this->api($w['anaToken'])->getJson("/api/sent?client_id={$w['project']->id}")->assertOk()->json('data');
 
     expect(array_column(array_column($data, 'to'), 'email'))->toBe(['carol@corp.test', 'bob@corp.test'])
-        ->and(array_keys($data[0]))->toBe(['id', 'kind', 'to', 'title', 'note', 'sent_at', 'saved_at'])
+        ->and(array_keys($data[0]))->toBe(['id', 'kind', 'to', 'title', 'note', 'sent_at', 'saved_at', 'session_id', 'client_id'])
+        ->and($data[0])->toMatchArray(['session_id' => null, 'client_id' => $w['project']->id])
         ->and($data[0])->toMatchArray(['kind' => 'project', 'to' => ['name' => 'Carol', 'email' => 'carol@corp.test', 'avatar_url' => null, 'avatar_version' => null, 'avatar_color' => $carol->avatarColor()], 'title' => 'Acme', 'note' => 'For tomorrow', 'saved_at' => null]);
-    $this->api($w['anaToken'])->getJson('/api/sent')->assertUnprocessable();
+    // Since 2.0.0-af: with neither, everything Ana sent in the workspace (Shared › By me), newest first.
+    $all = $this->api($w['anaToken'])->getJson('/api/sent')->assertOk()->json('data');
+    expect(array_column($all, 'id'))->toBe(SentItem::query()->where('from_user_id', $w['ana']->id)->orderByDesc('sent_at')->orderByDesc('id')->pluck('id')->all())
+        ->and(count($all))->toBeGreaterThanOrEqual(2)
+        // Nobody else's list holds what Ana sent.
+        ->and(array_intersect(array_column($this->api($w['bobToken'])->getJson('/api/sent')->assertOk()->json('data'), 'id'), array_column($all, 'id')))->toBe([]);
     // What someone else sent, and another recording: nothing.
     expect($this->api($w['bobToken'])->getJson("/api/sent?client_id={$w['project']->id}")->assertOk()->json('data'))->toBe([])
         ->and($this->api($w['anaToken'])->getJson("/api/sent?session_id={$w['before']->id}")->assertOk()->json('data'))->toBe([]);

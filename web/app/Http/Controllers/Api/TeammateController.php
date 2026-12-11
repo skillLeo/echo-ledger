@@ -60,9 +60,10 @@ final class TeammateController extends Controller
     /** GET /api/sent: what this person sent of one recording or project. */
     public function sent(Request $request): JsonResponse
     {
+        // Since 2.0.0-af (UX-05, Shared › By me): with neither, everything the person sent in the workspace.
         $data = $request->validate([
-            'session_id' => ['required_without:client_id', 'nullable', 'string', 'max:26'],
-            'client_id' => ['required_without:session_id', 'nullable', 'string', 'max:26'],
+            'session_id' => ['nullable', 'string', 'max:26'],
+            'client_id' => ['nullable', 'string', 'max:26'],
         ]);
         $device = $this->device($request);
         $items = $this->teammates->sentOf($device->user, $device->workspace_id, $data['session_id'] ?? null, $data['client_id'] ?? null);

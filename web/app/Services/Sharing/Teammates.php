@@ -119,9 +119,12 @@ final class Teammates
             ->where('status', '!=', SessionStatus::Recording->value);
     }
 
+    /** At most this many rows of everything the person sent (`GET /api/sent` with no recording or project). */
+    public const SENT_LIMIT = 200;
+
     /**
      * What the person sent of a recording or a project in the workspace, newest first (`GET /api/sent`, the console's
-     * Sent to).
+     * Sent to); with neither, everything they sent there, the newest SENT_LIMIT (2.0.0-af, Shared › By me).
      *
      * @return Collection<int, SentItem>
      */
@@ -130,6 +133,7 @@ final class Teammates
         return SentItem::query()->where('from_user_id', $sender->id)->where('workspace_id', $workspaceId)
             ->when($sessionId !== null, fn (Builder $q) => $q->where('kind', 'session')->where('capture_session_id', $sessionId))
             ->when($projectId !== null, fn (Builder $q) => $q->where('kind', 'project')->where('client_id', $projectId))
+            ->when($sessionId === null && $projectId === null, fn (Builder $q) => $q->limit(self::SENT_LIMIT))
             ->with('recipient')->orderByDesc('sent_at')->orderByDesc('id')->get();
     }
 
@@ -153,6 +157,9 @@ final class Teammates
             'note' => $item->note,
             'sent_at' => $item->sent_at->toAtomString(),
             'saved_at' => $item->saved_at?->toAtomString(),
+            // Since 2.0.0-af: what it is, for a list of everything sent (Shared › By me).
+            'session_id' => $item->kind === 'session' ? $item->capture_session_id : null,
+            'client_id' => $item->kind === 'project' ? $item->client_id : null,
         ];
     }
 

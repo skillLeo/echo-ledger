@@ -13,7 +13,9 @@
             "title": "Retainer check-in, renamed",
             "note": "Please look.",
             "sent_at": "2026-11-24T13:15:54+00:00",
-            "saved_at": null
+            "saved_at": null,
+            "session_id": "01m86v5p0qfzx3c4m2k8d9r7tw",
+            "client_id": null
         }
     ]
 }

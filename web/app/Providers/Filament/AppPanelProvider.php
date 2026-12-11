@@ -20,6 +20,7 @@ use App\Filament\Support\InitialsAvatarProvider;
 use App\Filament\Support\LocalInterFontProvider;
 use App\Filament\Support\NavFrame;
 use App\Filament\Support\Palette;
+use App\Filament\Support\SharedTabs;
 use App\Filament\Support\Shell;
 use App\Http\Middleware\AccountGate;
 use App\Http\Middleware\ConsoleLanguage;
@@ -93,6 +94,9 @@ class AppPanelProvider extends PanelProvider
         // its heading, with the three levels.
         FilamentView::registerRenderHook(PanelsRenderHook::PAGE_HEADER_WIDGETS_BEFORE, fn (): View|string => ConsoleV2::frame() ? view('filament.v2.page-tabs', ['tabs' => NavFrame::liveAssistTabs(Livewire::current())]) : '',
             scopes: [AssistSessions::class, AssistPreps::class]);
+        // Shared as one place (UX-05): With me · By me, and under By me its kinds (Links · Request links · Sent to people).
+        FilamentView::registerRenderHook(PanelsRenderHook::PAGE_HEADER_WIDGETS_BEFORE, fn (): View|string => ConsoleV2::frame() ? view('filament.v2.shared-tabs', ['page' => Livewire::current()]) : '',
+            scopes: SharedTabs::pages());
         // Setup & health's tabs (Devices · Get the apps), the rail's own place, on Get the apps.
         FilamentView::registerRenderHook(PanelsRenderHook::PAGE_HEADER_WIDGETS_BEFORE, fn (): View|string => ConsoleV2::frame() ? view('filament.v2.page-tabs', ['tabs' => NavFrame::setupTabs()]) : '',
             scopes: [GetTheApps::class]);
