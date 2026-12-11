@@ -28,7 +28,7 @@ import { pdfHint, WAVE_BARS } from "../../views/main/TranscriptTools";
 import { LockedChip, needsKeyText } from "../../views/main/Upgrade";
 import { FiledByLineV2, LearnOfferV2, RecordingStepsV2, VocabularyOfferV2 } from "./recordingExtras";
 import { ImproveAnnouncer, ImproveBanner, ImproveDialog, VersionsDialog, type ImproveSpeakers } from "./improve";
-import { IMPROVE_POLL_MS, improveActive, improveLine, improveStateOf, jobOf, sameOffer, takeJob, type ImproveOffer, type TrackedJob } from "../../lib/improve";
+import { IMPROVE_POLL_MS, improveActive, improveLine, improveRefusal, improveStateOf, jobOf, sameOffer, takeJob, type ImproveOffer, type TrackedJob } from "../../lib/improve";
 import { screenMarker } from "../../lib/screens";
 import { Waveform, Badge, Banner, Button, Card, copyMenuItems, LabelChip, EmptyState, Icons, Loading, Player, Segmented, Select, Skeleton, SplitButton, Tabs, Toggle, Transcript, type Segment } from "../components";
 import { ContextMenu, Menu, type MenuItem } from "../components/Menu";
@@ -567,8 +567,10 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
       const job = jobOf(r?.job);
       setImprove((was) => (job ? takeJob(was, job, true) : failed));
     } catch (e) {
-      // A refusal reads as failed with the server's reason, never silent.
-      setImprove({ ...failed, refusal: errorMessage(e) });
+      // A refusal reads as failed with why, in the app's words, never silent; a missing or refused key keeps its code,
+      // so the line offers Add my Groq key.
+      const code = improveRefusal(e);
+      setImprove(code === "needs_transcription_key" ? { ...failed, error_code: code } : { ...failed, refusal: code });
     }
   };
   const improveAgain = () => startImprove(improve?.language ?? "auto", improve?.speakers ?? null);
@@ -585,7 +587,7 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
       setStoppedId(now?.status === "cancelled" ? now.id : null);
     } catch (e) {
       // Under the line, not in a floating message; and how it is now at once (it may have ended meanwhile).
-      setCancelProblem(errorMessage(e));
+      setCancelProblem(improveRefusal(e));
       const asked = improveChanges.current;
       takeImprove(await api.improveJob(item.id).catch(() => null), asked);
     }
@@ -599,7 +601,8 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
   const improveStopped = stoppedId !== null && improve?.id === stoppedId && improve.status === "cancelled";
   // How far it is, every 3 s while it waits or runs (usePoll waits while the window is hidden). Late answers never win,
   // and nothing is drawn again when nothing changed.
-  usePoll(improving, async () => {
+  // Not while the page's own start waits for its answer (no id yet): the server would still name the job before it.
+  usePoll(improving && !!improve?.id, async () => {
     const asked = improveChanges.current;
     takeImprove(await api.improveJob(item.id), asked);
   }, IMPROVE_POLL_MS);
@@ -1016,7 +1019,7 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
       </header>
       {/* RTX-01: the Improve line as wide as the player, not in the title's column beside Share and ⋯. */}
       {improveBanner && <div className="el-recording__improve">{improveBanner}</div>}
-      <ImproveAnnouncer line={line} stopped={improveStopped} acted={improveActed} />
+      <ImproveAnnouncer line={line} stopped={improveStopped} acted={improveActed} cancelFailed={cancelProblem !== null} />
       {screens && screens.length > 0 && <ScreensStrip screens={screens} onOpen={setScreenOpen} />}
       <Card className="el-page__player">
         {detail.state === "loading" ? (

@@ -1512,14 +1512,12 @@ describe("LibraryView Re-transcribe as", () => {
     await selectItem("Zoom with Acme", "Hello, this is Sam.");
 
     fireEvent.change(screen.getByRole("combobox", { name: "Language to re-transcribe in" }), { target: { value: "ur" } });
-    const reads = callsOf("library_refresh").length;
     fireEvent.click(within(detail()).getByRole("button", { name: "Re-transcribe" }));
     await flushAsync();
 
     expect(callsOf("session_retranscribe")).toEqual([{ id: "a", language: "ur" }]);
-    // RTX-01: no floating message; the list is read again so the recording's steps say it is transcribing.
-    expect(notify.mock.calls.filter(([text]) => String(text).includes("Re-transcribing"))).toEqual([]);
-    expect(callsOf("library_refresh").length).toBeGreaterThan(reads);
+    // Classic keeps its message (RTX-01 lead decision: only the new look drops it), as it has no Improve line.
+    expect(notify).toHaveBeenCalledWith("Re-transcribing in Urdu. The current transcript stays until the new one is ready.", false, anyTarget);
     expect(within(detail()).getByText("Hello, this is Sam.")).toBeInTheDocument();
   });
 
@@ -2056,12 +2054,11 @@ describe("LibraryView backup engine and waiting for the engine (v1.5)", () => {
     // RTX-01: never "backup"; the offer is a better transcript.
     expect(line).toHaveTextContent("This is a quick transcript. Make a better one?");
     expect(line.textContent).not.toMatch(/backup/i);
-    const reads = callsOf("library_refresh").length;
     fireEvent.click(within(line).getByRole("button", { name: "Improve" }));
     await flushAsync();
     expect(callsOf("session_retranscribe")).toEqual([{ id: "u", language: "ur" }]);
-    expect(notify.mock.calls.filter(([text]) => String(text).includes("Re-transcribing"))).toEqual([]);
-    expect(callsOf("library_refresh").length).toBeGreaterThan(reads);
+    // Classic says it started (it has no Improve line to show it).
+    expect(notify).toHaveBeenCalledWith("Re-transcribing in Urdu. The current transcript stays until the new one is ready.", false, anyTarget);
   });
 
   it("sends no language for an Auto recording", async () => {

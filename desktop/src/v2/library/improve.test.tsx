@@ -11,7 +11,9 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import type { ImproveJob, LibraryItem, TranscriptDetail } from "../../lib/ipc";
 import { callsOf, emitEvent, fail, flushAsync, resetTauriMock, respond, respondWith } from "../../test/tauri";
 import { makeItem, makeTranscript } from "../../test/fixtures";
-import { IMPROVE_POLL_MS, improveLine, improveStateOf, jobOf, takeJob } from "../../lib/improve";
+import { IMPROVE_POLL_MS, improveLine, improveRefusal, improveStateOf, jobOf, takeJob } from "../../lib/improve";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { resetLanguageForTests, setLanguage } from "../../i18n";
 import { dayMonth } from "../../lib/format";
 import { LibraryV2 } from "./LibraryV2";
@@ -106,9 +108,11 @@ describe("which line the page shows", () => {
 
   it("\"Better transcript ready\" only over the transcript it made, never over the one it replaced", () => {
     const now = NOW.getTime();
-    // The moment before the page reads the new one, an earlier version put back, or Versions' previous one shown.
-    expect(improveLine(ended("done", 1), true, true, "tr-bilal", now)).toEqual({ kind: "quick" });
+    // The moment before the page reads the new one, an earlier version put back, or Versions' previous one shown: no
+    // line while the end is recent (as the phone), not the quick offer back; after that, the offer.
+    expect(improveLine(ended("done", 1), true, true, "tr-bilal", now)).toBeNull();
     expect(improveLine(ended("done", 1), false, true, "tr-bilal", now)).toBeNull();
+    expect(improveLine(ended("done", 30), true, false, "tr-bilal", now)).toEqual({ kind: "quick" });
     expect(improveLine(ended("done", 1), false, true, null, now)).toBeNull();
     expect(improveLine(ended("done", 1), false, true, "tr-new", now)).toEqual({ kind: "done" });
   });
@@ -284,12 +288,13 @@ describe("Improve on the recording page", () => {
   });
 
   it("a Cancel the server refuses says why under the line and reads how it is at once (it may have ended meanwhile)", async () => {
-    fail("session_improve_cancel", "It isn't running any more.");
+    fail("session_improve_cancel", "The transcript isn't being improved any more.");
     respond("session_improve_job", { job: job("running", 60) });
     await open(call(), makeTranscript({ id: "tr-bilal", backup_engine: true }), job("running", 35));
     fireEvent.click(within(banner()).getByRole("button", { name: "Cancel" }));
     await act(flushAsync);
-    expect(banner()).toHaveTextContent("Couldn't stop it. It isn't running any more.");
+    expect(banner()).toHaveTextContent("Couldn't stop it. Try again in a moment.");
+    expect(announcer()).toHaveTextContent("Couldn't stop it.");
     expect(screen.queryByRole("status", { name: "Notifications" })?.textContent ?? "").toBe("");
     // Read at once, not 3 s later.
     expect(callsOf("session_improve_job")).toEqual([{ id: "bilal" }]);
@@ -341,8 +346,8 @@ describe("Improve on the recording page", () => {
     const refreshes = callsOf("library_refresh").length;
     status = "done";
     await later();
-    // Not over the quick transcript still on screen: only once the better one is the one shown.
-    expect(banner()).not.toHaveTextContent("Better transcript ready");
+    // Not over the quick transcript still on screen (no line then): only once the better one is the one shown.
+    expect(screen.queryByTestId("improve")).toBeNull();
     expect(callsOf("library_refresh").length).toBeGreaterThan(refreshes);
     await emitEvent("library:updated");
     await act(flushAsync);
@@ -385,11 +390,46 @@ describe("Improve on the recording page", () => {
     expect(callsOf("session_improve")).toEqual([{ id: "bilal", language: "auto", speakers: 3 }]);
     expect(banner()).toHaveTextContent("Improving transcript… 0%");
     expect(announcer()).toHaveTextContent("Improving transcript…");
-    // Each percent is not news: the announcer says the start once.
+    // Each percent is not news: the announcer says the start once, and is emptied a few seconds later.
     respond("session_improve_job", { job: job("running", 40) });
     await later();
     expect(banner()).toHaveTextContent("Improving transcript… 40%");
     expect(announcer().textContent).toBe("Improving transcript…");
+    await later();
+    expect(announcer().textContent).toBe("");
+  });
+
+  it("a start that waits for the server neither reads nor says the failed job before it", async () => {
+    const start = deferred<unknown>();
+    respondWith("session_improve", () => start.promise);
+    respond("session_improve_job", { job: job("failed", 40, { error_code: "provider_timeout", finished_at: NOW.toISOString() }) });
+    await open(call(), makeTranscript({ id: "tr-bilal", backup_engine: true }), job("failed", 40, { error_code: "provider_timeout", finished_at: NOW.toISOString() }));
+    fireEvent.click(within(banner()).getByRole("button", { name: "Try again" }));
+    await act(flushAsync);
+    expect(banner()).toHaveTextContent("Improving transcript… 0%");
+    await later();
+    await later();
+    // No poll on the page's own placeholder: the server would still name the failed one.
+    expect(callsOf("session_improve_job")).toEqual([]);
+    expect(banner()).toHaveTextContent("Improving transcript… 0%");
+    expect(announcer().textContent).not.toContain("Couldn't improve");
+    start.resolve({ job: job("waiting", 0, { id: "job-2" }) });
+    await act(flushAsync);
+    respond("session_improve_job", { job: job("running", 20, { id: "job-2" }) });
+    await later();
+    expect(callsOf("session_improve_job")).toHaveLength(1);
+    expect(banner()).toHaveTextContent("Improving transcript… 20%");
+  });
+
+  it.each([
+    ["failed", job("failed", 40, { error_code: "provider_timeout", finished_at: new Date(NOW.getTime() - 60_000).toISOString() }), "Couldn't improve the transcript."],
+    ["finished", job("done", 100, { transcript_id: "tr-bilal", finished_at: new Date(NOW.getTime() - 60_000).toISOString() }), "Better transcript ready"],
+  ])("a %s job found on open is shown, never said", async (_, found, words) => {
+    await open(call(), makeTranscript({ id: "tr-bilal", backup_engine: true }), found);
+    expect(banner()).toHaveTextContent(words);
+    expect(announcer().textContent).toBe("");
+    await later();
+    expect(announcer().textContent).toBe("");
   });
 
   it.each([
@@ -428,9 +468,32 @@ describe("Improve on the recording page", () => {
     fireEvent.click(within(screen.getByRole("dialog", { name: "Improve transcript" })).getByRole("button", { name: "Improve" }));
     await act(flushAsync);
     expect(banner()).toHaveTextContent("Couldn't improve the transcript. Your current transcript is safe.");
-    // The server's reason, under the line.
-    expect(banner()).toHaveTextContent("The transcript is being improved. Try again when it is done.");
+    // Why, in the app's words (the core's English is known by its words, never shown as it is).
+    expect(banner()).toHaveTextContent("Another change to this recording is still being made. Try again in a moment.");
+    expect(banner()).not.toHaveTextContent("Try again when it is done");
     expect(announcer()).toHaveTextContent("Couldn't improve the transcript. Your current transcript is safe.");
+  });
+
+  it("a start refused for the key keeps its code: Add my Groq key, not Try again", async () => {
+    fail("session_improve", "This plan transcribes with your own Groq key. Add it in Settings › Transcription key.");
+    await open();
+    fireEvent.click(within(banner()).getByRole("button", { name: "Improve" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Improve transcript" })).getByRole("button", { name: "Improve" }));
+    await act(flushAsync);
+    expect(within(banner()).getByRole("button", { name: "Add my Groq key" })).toBeInTheDocument();
+    expect(within(banner()).queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
+  it("knows the core's refusals by its own words (desktop/src-tauri/src/error.rs), else says try again later", () => {
+    const core = readFileSync(resolve(__dirname, "../../../src-tauri/src/error.rs"), "utf8");
+    for (const words of ["This plan transcribes with your own Groq key.", "The transcript is being improved.", "This recording's audio isn't on the server yet",
+      "The server is busy.", "The transcript isn't being improved any more.", "That is no longer on the server.", "Network error: {0}"]) {
+      expect(core).toContain(words);
+    }
+    expect([
+      "The transcript is being improved. Try again when it is done.", "The server is busy. Try again in 30 s.", "Network error: timed out",
+      "That is no longer on the server.", "Something else",
+    ].map(improveRefusal)).toEqual(["busy", "rate_limited", "offline", "gone", "later"]);
   });
 
   it("says it all in Urdu", async () => {
@@ -442,6 +505,16 @@ describe("Improve on the recording page", () => {
     const sheet = screen.getByRole("dialog", { name: "ٹرانسکرپٹ بہتر بنائیں" });
     expect(within(sheet).getByRole("radiogroup", { name: "بولنے والے" })).toBeInTheDocument();
     expect(sheet.textContent).toContain("منٹ استعمال ہوں گے");
+  });
+
+  it("says why a start was refused in Urdu too", async () => {
+    await setLanguage("ur", { root: false });
+    fail("session_improve", "The transcript is being improved. Try again when it is done.");
+    await open();
+    fireEvent.click(within(banner()).getByRole("button", { name: "بہتر بنائیں" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "ٹرانسکرپٹ بہتر بنائیں" })).getByRole("button", { name: "بہتر بنائیں" }));
+    await act(flushAsync);
+    expect(banner()).toHaveTextContent("اس ریکارڈنگ میں ابھی ایک اور تبدیلی ہو رہی ہے۔ تھوڑی دیر بعد دوبارہ کوشش کریں۔");
   });
 });
 
@@ -488,11 +561,19 @@ describe("⋯ › Versions", () => {
     fireEvent.click(use);
     await act(flushAsync);
     expect(use).toHaveTextContent("Switching…");
-    respond("session_versions", { versions: [current] });
-    switching.reject("That version is no longer kept.");
+    const reread = deferred<unknown>();
+    respondWith("session_versions", () => reread.promise);
+    switching.reject("That is no longer on the server.");
     await act(flushAsync);
     expect(screen.getByRole("dialog", { name: "Versions" })).toBe(dialog);
-    expect(within(dialog).getByRole("alert")).toHaveTextContent("Couldn't switch to this version. That version is no longer kept.");
+    const alert = within(dialog).getByRole("alert");
+    expect(alert).toHaveTextContent("Couldn't switch to this version. That version is no longer kept.");
+    // Focus on why, and the list stays while it is read again (never "Loading versions…" under the pressed button).
+    expect(document.activeElement).toBe(alert);
+    expect(within(dialog).getAllByRole("listitem")).toHaveLength(2);
+    expect(dialog).not.toHaveTextContent("Loading versions…");
+    reread.resolve({ versions: [current] });
+    await act(flushAsync);
     expect(callsOf("session_versions")).toHaveLength(2);
     expect(dialog).toHaveTextContent("There are no earlier versions.");
     expect(screen.queryByRole("status", { name: "Notifications" })?.textContent ?? "").toBe("");

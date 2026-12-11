@@ -24,7 +24,8 @@ export type ImproveLine =
   | { kind: "done" }
   | { kind: "failed"; code: string | null; refusal: string | null };
 
-/** A job as the page holds it: the server's, or one the page made up for a start that was refused (no id, [refusal]). */
+/** A job as the page holds it: the server's, or one the page made up for a start that was refused (no id, [refusal]:
+ * why, as improveRefusal() names it). */
 export type TrackedJob = ImproveJob & { refusal?: string | null };
 
 /** How often the page asks how far an Improve is while it waits or runs. */
@@ -42,7 +43,7 @@ export const improveActive = (job: ImproveJob | null | undefined): boolean => jo
  * "Better transcript ready", while recent or seen by the page ([watched]); else Improve on a quick transcript (one a
  * backup engine wrote); else none. "Better transcript ready" is said only over the better transcript ([shownId], the
  * transcript on screen): over the one it replaced (Use this version, the previous version, or the moment before the page
- * reads the new one) the page shows what it would without the job. The phone's ImproveLines.of, case for case.
+ * reads the new one) there is no line while the end is recent. The phone's ImproveLines.of, case for case.
  */
 export function improveLine(job: TrackedJob | null | undefined, quick: boolean, watched: boolean, shownId: string | null | undefined, now = Date.now()): ImproveLine | null {
   const ended = job?.finished_at ? Date.parse(job.finished_at) : Number.NaN;
@@ -51,7 +52,7 @@ export function improveLine(job: TrackedJob | null | undefined, quick: boolean, 
     return { kind: "running", progress: Math.max(0, Math.min(99, Math.round(job!.progress || 0))), cancellable: !!job!.previous_transcript_id };
   }
   if (job?.status === "failed" && within(FAILED_SHOWN_MS)) return { kind: "failed", code: job.error_code ?? null, refusal: job.refusal ?? null };
-  if (job?.status === "done" && within(DONE_SHOWN_MS) && !!job.transcript_id && job.transcript_id === shownId) return { kind: "done" };
+  if (job?.status === "done" && within(DONE_SHOWN_MS)) return !!job.transcript_id && job.transcript_id === shownId ? { kind: "done" } : null;
   return quick ? { kind: "quick" } : null;
 }
 
@@ -94,6 +95,26 @@ function sameJob(a: TrackedJob, b: TrackedJob): boolean {
 /** The same offer: the page keeps the one it has (nothing to draw again on a poll). */
 export const sameOffer = (a: ImproveOffer | null, b: ImproveOffer): boolean =>
   !!a && a.estimateMinutes === b.estimateMinutes && a.speakersSupported === b.speakersSupported;
+
+/**
+ * Why the core refused a start, a Cancel or a switch, as a code the page words itself (the phone's improveFailedWords):
+ * the core answers in English (desktop/src-tauri/src/error.rs CODE_TEXT), so its sentences are known here by their words.
+ * "needs_transcription_key" (Add my Groq key), "busy" (another change under way), "cannot_retranscribe", "rate_limited",
+ * "not_running" (it ended meanwhile), "gone" (no longer on the server), "offline", else "later".
+ */
+export function improveRefusal(error: unknown): string {
+  const text = (typeof error === "string" ? error : error instanceof Error ? error.message : String((error as { message?: unknown } | null)?.message ?? "")).trim();
+  const known: [string, string][] = [
+    ["This plan transcribes with your own Groq key.", "needs_transcription_key"],
+    ["The transcript is being improved.", "busy"],
+    ["This recording's audio isn't on the server yet", "cannot_retranscribe"],
+    ["The server is busy.", "rate_limited"],
+    ["The transcript isn't being improved any more.", "not_running"],
+    ["That is no longer on the server.", "gone"],
+    ["Network error:", "offline"],
+  ];
+  return known.find(([start]) => text.startsWith(start))?.[1] ?? "later";
+}
 
 const STATUSES = new Set(["waiting", "running", "done", "failed", "cancelled"]);
 

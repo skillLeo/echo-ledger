@@ -480,8 +480,8 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
     }
     try {
       await api.retranscribe(current.id, (retranscribeLanguage || null) as TranscriptionLanguage | null);
-      // RTX-01: no floating message; the recording's own steps say it is transcribing once the list is read again.
-      quietSync();
+      // Classic keeps its message (RTX-01 lead decision): it has no Improve line, and the transcript shown stays as it is.
+      notify(`Re-transcribing in ${languageLabel(retranscribeLanguage || null, "en")}. The current transcript stays until the new one is ready.`, false, { kind: "recording", id: current.id });
     } catch (e) {
       notify(errorMessage(e), true);
     }
@@ -493,7 +493,7 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
     const language = (current.language ?? null) as TranscriptionLanguage | null;
     try {
       await api.retranscribe(current.id, language);
-      quietSync();
+      notify(`Re-transcribing in ${languageLabel(language, "en")}. The current transcript stays until the new one is ready.`, false, { kind: "recording", id: current.id });
     } catch (e) {
       notify(errorMessage(e), true);
     }

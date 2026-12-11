@@ -2545,5 +2545,10 @@
   "Loading versions…": "ورژن لوڈ ہو رہے ہیں…",
   "Couldn't load the versions.": "ورژن لوڈ نہیں ہو سکے۔",
   "Couldn't switch to this version.": "اس ورژن پر نہیں جا سکے۔",
-  "The transcript appears here when it is ready. You can keep working meanwhile.": "ٹرانسکرپٹ تیار ہونے پر یہاں نظر آئے گا۔ اس دوران آپ کام جاری رکھ سکتے ہیں۔"
+  "The transcript appears here when it is ready. You can keep working meanwhile.": "ٹرانسکرپٹ تیار ہونے پر یہاں نظر آئے گا۔ اس دوران آپ کام جاری رکھ سکتے ہیں۔",
+  "Another change to this recording is still being made. Try again in a moment.": "اس ریکارڈنگ میں ابھی ایک اور تبدیلی ہو رہی ہے۔ تھوڑی دیر بعد دوبارہ کوشش کریں۔",
+  "This recording can't be improved yet.": "یہ ریکارڈنگ ابھی بہتر نہیں کی جا سکتی۔",
+  "Too many tries. Wait a minute, then try again.": "بہت زیادہ کوششیں ہو گئیں۔ ایک منٹ رکیں، پھر دوبارہ کوشش کریں۔",
+  "Check the connection and try again.": "کنکشن چیک کریں اور دوبارہ کوشش کریں۔",
+  "That version is no longer kept.": "یہ ورژن اب رکھا ہوا نہیں ہے۔"
 }

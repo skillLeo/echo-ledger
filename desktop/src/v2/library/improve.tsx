@@ -2,13 +2,32 @@
 // the transcript (lib/improve's improveLine), the sheet that starts one (also ⋯ › Re-transcribe…), and ⋯ › Versions,
 // where an earlier version becomes the transcript again. How far it is shows in the line, never in a floating message.
 import { useEffect, useRef, useState } from "react";
-import { api, errorMessage, type LibraryItem, type TranscriptVersion } from "../../lib/ipc";
-import type { ImproveLine, ImproveOffer } from "../../lib/improve";
+import { api, type LibraryItem, type TranscriptVersion } from "../../lib/ipc";
+import { improveRefusal, type ImproveLine, type ImproveOffer } from "../../lib/improve";
 import { canTryAgain, englishOnlyRisk, failureLine, languageLabel, menuLabel, MAIN_LANGUAGES, MORE_LANGUAGES, needsKeyAction, normalizeLanguage } from "../../lib/languages";
 import { openSettingsSection } from "../../lib/entitlements";
 import { dayMonth } from "../../lib/format";
 import { Banner, Button, Dialog, Icons, Select, Segmented } from "../components";
 import { lineDir, useT } from "../../i18n";
+
+/** How long the announcer keeps what it said, so a screen reader reads it once and a later visit does not find it. */
+export const ANNOUNCE_CLEAR_MS = 5_000;
+
+/** Why a start was refused, in the app's words ([code] from improveRefusal; the phone's improveFailedWords). */
+function refusalWords(t: (key: string) => string, code: string): string {
+  switch (code) {
+    case "busy":
+      return t("Another change to this recording is still being made. Try again in a moment.");
+    case "cannot_retranscribe":
+      return t("This recording can't be improved yet.");
+    case "rate_limited":
+      return t("Too many tries. Wait a minute, then try again.");
+    case "offline":
+      return t("Check the connection and try again.");
+    default:
+      return t("Try again in a moment.");
+  }
+}
 
 /** Speakers as the sheet offers them: Auto, 2, or 3 for "3 or more". */
 export type ImproveSpeakers = 2 | 3 | null;
@@ -26,7 +45,7 @@ export function ImproveBanner({ line, onImprove, onCancel, onTryAgain, cancelPro
   onImprove: () => void;
   onCancel: () => Promise<void>;
   onTryAgain: () => Promise<void>;
-  /** Why the last Cancel did not stop it, in words; null when it did or none was asked. */
+  /** Why the last Cancel did not stop it (improveRefusal's code); null when it did or none was asked. */
   cancelProblem?: string | null;
 }) {
   const { t } = useT();
@@ -48,13 +67,13 @@ export function ImproveBanner({ line, onImprove, onCancel, onTryAgain, cancelPro
         <Banner testId="improve" live={false} action={line.cancellable
           ? <Button size="sm" variant="quiet" loading={busy} loadingLabel={t("Cancelling…")} onClick={() => once(onCancel)}>{t("Cancel")}</Button> : undefined}>
           <span>{t("Improving transcript… :percent%", { percent: line.progress })}</span>
-          {cancelProblem && <span className="el-caption" dir={lineDir(cancelProblem)}>{`${t("Couldn't stop it.")} ${cancelProblem}`}</span>}
+          {cancelProblem && <span className="el-caption">{`${t("Couldn't stop it.")} ${cancelProblem === "offline" ? t("Check the connection and try again.") : t("Try again in a moment.")}`}</span>}
         </Banner>
       );
     case "done":
       return <Banner testId="improve" live={false}>{t("Better transcript ready")}</Banner>;
     case "failed": {
-      const why = line.refusal ?? (line.code ? failureLine(line.code) : null);
+      const why = line.refusal ? refusalWords(t, line.refusal) : line.code ? failureLine(line.code) : null;
       const action = needsKeyAction(line.code)
         ? <Button size="sm" variant="secondary" icon={Icons.SettingsIcon} onClick={() => openSettingsSection("transcription-key")}>
           {line.code === "own_key_rejected" ? t("Check my Groq key") : t("Add my Groq key")}</Button>
@@ -74,11 +93,12 @@ export function ImproveBanner({ line, onImprove, onCancel, onTryAgain, cancelPro
 /**
  * What a screen reader hears of the Improve (RTX-01, the phone's ImproveAnnouncer): "Improving transcript…" once as it
  * starts, then that it is ready, that it failed or, after this page's own Cancel worked ([stopped]), that it stopped;
- * never each percent, a re-draw, or the same words again when the line comes back. Not what the page found as it opened
- * (a run under way, or one that ended a moment ago), unless the page started or stopped it ([acted]). One polite live
- * region that draws nothing.
+ * and "Couldn't stop it." when a Cancel did not ([cancelFailed]). Never each percent, a re-draw, or the same words again
+ * when the line comes back. Not what the page found as it opened (a run under way, or one that ended a moment ago),
+ * unless the page started or stopped it ([acted]). One polite live region that draws nothing, emptied a few seconds
+ * after it spoke so it is read once.
  */
-export function ImproveAnnouncer({ line, stopped, acted }: { line: ImproveLine | null; stopped: boolean; acted: boolean }) {
+export function ImproveAnnouncer({ line, stopped, acted, cancelFailed = false }: { line: ImproveLine | null; stopped: boolean; acted: boolean; cancelFailed?: boolean }) {
   const { t } = useT();
   const words = line?.kind === "running" ? t("Improving transcript…")
     : line?.kind === "done" ? t("Better transcript ready")
@@ -94,6 +114,14 @@ export function ImproveAnnouncer({ line, stopped, acted }: { line: ImproveLine |
     if (seen.current || acted) setSpoken(words);
     seen.current = true;
   }, [words, acted]);
+  useEffect(() => {
+    if (cancelFailed) setSpoken(t("Couldn't stop it."));
+  }, [cancelFailed, t]);
+  useEffect(() => {
+    if (!spoken) return;
+    const clear = setTimeout(() => setSpoken(""), ANNOUNCE_CLEAR_MS);
+    return () => clearTimeout(clear);
+  }, [spoken]);
   return <div className="el-visually-hidden" role="status" aria-live="polite" aria-atomic="true" data-testid="improve-announcer">{spoken}</div>;
 }
 
@@ -168,14 +196,24 @@ export function VersionsDialog({ sessionId, onClose, onUsed }: { sessionId: stri
   const [attempt, setAttempt] = useState(0);
   const [busy, setBusy] = useState<string | null>(null);
   const [useProblem, setUseProblem] = useState<string | null>(null);
+  const problem = useRef<HTMLParagraphElement>(null);
+  // Read again after a failed switch: the list stays while it is read (and if that read fails), so focus never drops.
+  const keepList = useRef(false);
   useEffect(() => {
     let live = true;
-    setVersions(null);
-    api.transcriptVersions(sessionId).then((r) => live && setVersions(r?.versions ?? []), () => live && setVersions("error"));
+    const keep = keepList.current && Array.isArray(versions);
+    keepList.current = false;
+    if (!keep) setVersions(null);
+    api.transcriptVersions(sessionId).then((r) => live && setVersions(r?.versions ?? []), () => live && !keep && setVersions("error"));
     return () => {
       live = false;
     };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sessionId, attempt]);
+  // A failed switch: focus on why, which stays where the pressed button may go.
+  useEffect(() => {
+    if (useProblem) problem.current?.focus();
+  }, [useProblem]);
   const use = async (id: string) => {
     if (busy) return;
     setBusy(id);
@@ -185,8 +223,13 @@ export function VersionsDialog({ sessionId, onClose, onUsed }: { sessionId: stri
       onUsed();
       onClose();
     } catch (e) {
-      setUseProblem(`${t("Couldn't switch to this version.")} ${errorMessage(e)}`);
-      // The list as the server has it now (a version no longer kept goes away).
+      const code = improveRefusal(e);
+      const why = code === "busy" ? t("Another change to this recording is still being made. Try again in a moment.")
+        : code === "gone" ? t("That version is no longer kept.")
+          : code === "offline" ? t("Check the connection and try again.") : t("Try again in a moment.");
+      setUseProblem(`${t("Couldn't switch to this version.")} ${why}`);
+      // The list as the server has it now (a version no longer kept goes away), the old one shown meanwhile.
+      keepList.current = true;
       setAttempt((n) => n + 1);
     } finally {
       setBusy(null);
@@ -195,7 +238,7 @@ export function VersionsDialog({ sessionId, onClose, onUsed }: { sessionId: stri
   const day = (iso: string | null | undefined) => (iso && !Number.isNaN(Date.parse(iso)) ? dayMonth(new Date(iso)) : null);
   return (
     <Dialog open title={t("Versions")} onClose={onClose} actions={<Button onClick={onClose}>{t("Close")}</Button>}>
-      {useProblem && <p className="el-caption el-row__error" role="alert" dir={lineDir(useProblem)}>{useProblem}</p>}
+      {useProblem && <p ref={problem} tabIndex={-1} className="el-caption el-row__error" role="alert" dir={lineDir(useProblem)}>{useProblem}</p>}
       {versions === null ? <p className="el-body el-secondary" role="status">{t("Loading versions…")}</p>
         : versions === "error" ? (
           <div className="el-versions__error" role="alert">
