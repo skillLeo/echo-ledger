@@ -72,6 +72,8 @@ export function usePillMaterial(
     let stopped = false;
     let busy = false;
     let waiting = false;
+    /** The core's answer for `last`: "hud" means the material is under those shapes now. */
+    let answered: Material = "solid";
     const off = (el: Element) => { under.delete(el); el.removeAttribute("data-material-on"); };
     const send = () => {
       frame = 0;
@@ -82,8 +84,19 @@ export function usePillMaterial(
       const now = marked();
       const shapes = now.map((m) => m.shape);
       const viewport: [number, number] = [window.innerWidth, window.innerHeight];
-      if (last && last.viewport[0] === viewport[0] && last.viewport[1] === viewport[1] && same(last.shapes, shapes)) return;
+      if (last && last.viewport[0] === viewport[0] && last.viewport[1] === viewport[1] && same(last.shapes, shapes)) {
+        // Nothing to send: the material is already under these boxes. A shape that moved and came back, or one
+        // replaced by another with the same box, has it under it again.
+        if (answered === "hud") {
+          for (const { el, shape } of now) {
+            under.set(el, shape);
+            el.setAttribute("data-material-on", "");
+          }
+        }
+        return;
+      }
       last = { shapes, viewport };
+      answered = "solid";
       // A new shape, or one that moved or changed size, draws the solid surface until the material is under it.
       for (const { el, shape } of now) {
         const was = under.get(el);
@@ -95,6 +108,7 @@ export function usePillMaterial(
         .then((m) => {
           busy = false;
           if (stopped) return;
+          answered = m;
           html.dataset.material = m;
           for (const { el, shape } of now) {
             const here = el.isConnected && el.hasAttribute("data-material") ? shapeOf(el) : null;
@@ -123,10 +137,12 @@ export function usePillMaterial(
     window.addEventListener("resize", soon);
     document.addEventListener("transitionend", soon);
     document.addEventListener("animationend", soon);
-    // Reduce transparency turned on or off: the core says so, and the page also asks again when it comes back into view.
+    // Back into view: ask again (Reduce transparency may have changed while it was hidden).
     const again = () => { last = null; soon(); };
     document.addEventListener("visibilitychange", again);
-    const unlisten = onChanged?.(again).catch(() => undefined);
+    // The core says Reduce transparency was turned on or off: every shape is solid until the core answers again.
+    const changed = () => { document.querySelectorAll("[data-material-on]").forEach(off); again(); };
+    const unlisten = onChanged?.(changed).catch(() => undefined);
     soon();
     return () => {
       stopped = true;

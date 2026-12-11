@@ -1042,6 +1042,9 @@ button.el-step__head { cursor: pointer; }
   font-size: var(--el-component-pill-text-size); line-height: var(--el-component-pill-text-line);
 }
 :root[data-material="hud"] :is(.el-pill, .el-pill-menu, .el-pill-warning, .el-pill-banner)[data-material-on] { background: var(--el-role-hud-veil); }
+/* On the material the menu and the banner appear at once, as the system's own menus do: the material is under them at
+   full size from the start, so a fade or a scale would show it before them. They still fade out when they close. */
+:root[data-material="hud"] :is(.el-pill-menu:not(.el-pill-menu--closing), .el-pill-banner) { animation: none; }
 .el-pill {
   block-size: var(--el-component-pill-height); min-block-size: 0;
   padding: 0; gap: 0;
@@ -1062,6 +1065,7 @@ button.el-step__head { cursor: pointer; }
 .el-pill__name--error { color: var(--el-role-hud-danger); }
 .el-pill__controls {
   position: relative;
+  animation-duration: var(--el-component-pill-open);
   gap: var(--el-component-pill-button-gap);
   padding-inline: var(--el-space-4) var(--el-component-pill-inset-end);
   border-inline-start: 0;

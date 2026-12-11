@@ -3,8 +3,8 @@
 //! shape the page names, masked to that shape's rounded rectangle. The window itself stays transparent: it is bigger
 //! than the pill while a menu or a notice shows, and only the named shapes get the material. With Reduce transparency
 //! on, anywhere but a Mac, or for any window but the pill's, the answer is "solid" and the page draws its own dark surface.
-//! The views keep their distance from the window's top, where the page counts from, while the window grows for a menu
-//! and shrinks back; they go with the window when it closes. Turning Reduce transparency on or off tells the page
+//! The views keep their distance from the edge the pill sits against (the window's top, or its bottom when the pill
+//! opens upwards) while the window grows for a menu and shrinks back; they go with the window when it closes. Turning Reduce transparency on or off tells the page
 //! ([`CHANGED`]), which asks again.
 //!
 //! APIs checked against objc2-app-kit 0.3.2 (`NSVisualEffectView`, `NSImage::imageWithSize_flipped_drawingHandler`,
@@ -25,23 +25,39 @@ pub struct Shape {
 
 /// A shape in the content view's points (pure): `viewport` is the page's size in CSS pixels, `bounds` the content
 /// view's size in points (they differ while the page is zoomed for the system's text size), `flipped` whether the
-/// view counts y from the top. Returns x, y, width, height and the corner radius; a shape off the view or with no size
-/// gives `None`.
+/// view counts y from the top. One scale, from the widths, for both directions: the window's height can change between
+/// the page's measure and this (a menu opening), its width never does. Returns x, y, width, height and the corner
+/// radius; a shape off the view or with no size gives `None`.
 pub fn to_points(shape: Shape, viewport: (f64, f64), bounds: (f64, f64), flipped: bool) -> Option<(f64, f64, f64, f64, f64)> {
     if viewport.0 <= 0.0 || viewport.1 <= 0.0 || shape.width <= 0.0 || shape.height <= 0.0 {
         return None;
     }
-    let (sx, sy) = (bounds.0 / viewport.0, bounds.1 / viewport.1);
-    let (w, h) = (shape.width * sx, shape.height * sy);
-    let x = shape.x * sx;
-    let top = shape.y * sy;
+    let scale = bounds.0 / viewport.0;
+    let (w, h) = (shape.width * scale, shape.height * scale);
+    let x = shape.x * scale;
+    let top = shape.y * scale;
     let y = if flipped { top } else { bounds.1 - top - h };
     if x + w <= 0.0 || y + h <= 0.0 || x >= bounds.0 || y >= bounds.1 {
         return None;
     }
     // Never more than half the shorter side: a fully round pill, never a lens.
-    let radius = (shape.radius * sx.min(sy)).clamp(0.0, w.min(h) / 2.0);
+    let radius = (shape.radius * scale).clamp(0.0, w.min(h) / 2.0);
     Some((x, y, w, h, radius))
+}
+
+/// Which of an effect view's margins stretches while the window grows or shrinks (pure): the one away from the edge the
+/// window keeps. Opening downwards the window keeps its top; opening upwards (a pill low on the screen) its bottom. A
+/// view that isn't flipped counts y from the bottom, so its top is the high-y side; a flipped view the other way round.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stretch {
+    /// The margin at the low y (`NSViewMinYMargin`).
+    LowY,
+    /// The margin at the high y (`NSViewMaxYMargin`).
+    HighY,
+}
+
+pub fn stretching(up: bool, flipped: bool) -> Stretch {
+    if up != flipped { Stretch::HighY } else { Stretch::LowY }
 }
 
 /// What the page should draw: `hud` (the material is under the named shapes) or `solid` (draw the dark surface).
@@ -97,8 +113,8 @@ mod mac {
     use objc2_foundation::{NSEdgeInsets, NSNotification, NSOperationQueue, NSPoint, NSRect, NSSize};
     use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 
-    use super::{CHANGED, HUD, SOLID, Shape, to_points};
-    use crate::overlay::PILL;
+    use super::{CHANGED, HUD, SOLID, Shape, Stretch, stretching, to_points};
+    use crate::overlay::{PILL, latched_anchor};
 
     thread_local! {
         /// Per window label: the effect views made for it, reused shape by shape. Main thread only.
@@ -135,6 +151,11 @@ mod mac {
         let Some(content) = ns_window.contentView() else { return SOLID };
         let bounds = content.bounds().size;
         let flipped = content.isFlipped();
+        // The window grows away from the edge the pill sits against: the views keep their distance from that edge.
+        let stretch = match stretching(label == PILL && latched_anchor().is_some_and(|a| a.up), flipped) {
+            Stretch::LowY => NSAutoresizingMaskOptions::ViewMinYMargin,
+            Stretch::HighY => NSAutoresizingMaskOptions::ViewMaxYMargin,
+        };
         let placed: Vec<_> = if reduce {
             Vec::new()
         } else {
@@ -161,8 +182,7 @@ mod mac {
                     view.removeFromSuperview();
                     content.addSubview_positioned_relativeTo(view, NSWindowOrderingMode::Below, None::<&NSView>);
                 }
-                // The window grows for a menu and shrinks back: the view keeps its distance from the top.
-                view.setAutoresizingMask(if flipped { NSAutoresizingMaskOptions::ViewMaxYMargin } else { NSAutoresizingMaskOptions::ViewMinYMargin });
+                view.setAutoresizingMask(stretch);
                 view.setFrame(NSRect::new(NSPoint::new(x, y), NSSize::new(w, h)));
                 view.setMaskImage(Some(&mask(r)));
             }
@@ -236,6 +256,21 @@ mod tests {
         // A 352 × 84 window, the page at 100 %: the pill 8 px from the top is 44 pt from the bottom.
         assert_eq!(to_points(PILL, (352.0, 84.0), (352.0, 84.0), false), Some((8.0, 44.0, 180.0, 32.0, 16.0)));
         assert_eq!(to_points(PILL, (352.0, 84.0), (352.0, 84.0), true), Some((8.0, 8.0, 180.0, 32.0, 16.0)));
+    }
+
+    #[test]
+    fn a_window_taller_than_the_page_measured_never_stretches_the_shape() {
+        // The menu's window grew to 300 pt before the page measured again: the pill keeps its size and its place from the top.
+        assert_eq!(to_points(PILL, (352.0, 84.0), (352.0, 300.0), false), Some((8.0, 260.0, 180.0, 32.0, 16.0)));
+    }
+
+    #[test]
+    fn the_margin_away_from_the_kept_edge_stretches() {
+        // Opening downwards the window keeps its top; upwards, its bottom. A view that isn't flipped has its top at high y.
+        assert_eq!(stretching(false, false), Stretch::LowY);
+        assert_eq!(stretching(true, false), Stretch::HighY);
+        assert_eq!(stretching(false, true), Stretch::HighY);
+        assert_eq!(stretching(true, true), Stretch::LowY);
     }
 
     #[test]

@@ -24,7 +24,7 @@ open        (  ●  1:40  ·  Muneeb · WhatsApp  ┊  ⏸  ■  CC  📷  ⋯  
 | Separator | a 1 px hairline, 16 px tall, between the label and the buttons. |
 | Buttons | 28 px circles, 2 px apart, 20 px icons. The last one sits 2 px from the pill's end, so its curve follows the pill's. |
 | Collapsed end | 12 px after the label. |
-| Window | 352 × 84: the pill 4 px from the top, its shadow and a row under it. Any warning row makes it 352 × 132 (the Urdu pill, a two-line warning and the shadow); a menu or the start banner 352 × 300, and 80 more with a warning. Clicks outside the shapes pass through. |
+| Window | 352 × 84: the pill 4 px from the top (from the bottom when it opens upwards), its shadow and a row under it. Any warning row makes it 352 × 132 (the Urdu pill, a two-line warning and the shadow); a menu or the start banner 352 × 300, and 80 more with a warning. Clicks outside the shapes pass through. |
 
 ## Material
 
@@ -37,8 +37,9 @@ open        (  ●  1:40  ·  Muneeb · WhatsApp  ┊  ⏸  ■  CC  📷  ⋯  
 - The window itself stays transparent; it has no `set_effects` on the whole window. The window is bigger than the pill
   while a menu or a notice shows, and only the shapes the page names get the material.
 - The page reports its material shapes as `{x, y, width, height, radius}` in CSS pixels, with the window's size: the
-  pill, its open menu, the notice row. The core keeps one effect view per shape, kept at its distance from the window's
-  top while the window grows and shrinks, and drops them when the window closes. Reports come:
+  pill, its open menu, the notice row. The core keeps one effect view per shape, kept at its distance from the edge the
+  pill sits against (the window's top, or its bottom when the pill opens upwards) while the window grows and shrinks,
+  and drops them when the window closes. Reports come:
   - when a shape or the window changes size (a ResizeObserver and the window's resize, once a frame at most);
   - at the start of a shape's opening animation, with the box it ends in (its scale and slide taken out);
   - one at a time, so the core applies them in order.
@@ -88,11 +89,12 @@ Contrast, checked by tokens/test:
 - **Focus:** a 2 px accent ring 2 px outside the pill or button. It shows for keyboard focus only.
 
 ## Opening and closing
-- The window grows first. Then the controls fade in and slide 4 px from the separator, taking `component.pill.open`
-  (200 ms).
+- The window grows first. Then the controls fade in and grow from 96 %, taking `component.pill.open` (200 ms).
 - Closing runs the other way: the controls fade, then the window shrinks.
-- The material shape changes once, to its final size, at the start of opening. A closing menu has none: it fades out
-  on the solid surface.
+- The material shape changes once, to its final size, at the start of opening. On the material the menu and the start
+  banner appear at once, as the system's own menus do (a fade would show the material before them). On the solid
+  surface the menu fades in and grows from 96 % over `motion.fast`, and the banner fades in sliding 12 px down over
+  `motion.base`. A closing menu has no material: it fades out on the solid surface.
 - Under Reduce motion there's no fade or slide.
 
 ## Menus (⋯)

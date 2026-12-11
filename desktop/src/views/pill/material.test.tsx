@@ -127,6 +127,17 @@ describe("the pill's material (PILL-07)", () => {
     expect(apply.mock.calls[1][1][1]).toBe(300);
   });
 
+  it("puts the veil back on a shape that left and came back to where the material still is", async () => {
+    const apply = vi.fn(() => Promise.resolve<Material>("hud"));
+    render(<Page apply={apply} />);
+    await waitFor(() => expect(on("pill")).toBe(true));
+    const pill = document.querySelector<HTMLElement>('[data-testid="pill"]')!;
+    pill.removeAttribute("data-material-on"); // as when it moved away for a moment
+    window.dispatchEvent(new Event("resize"));
+    await waitFor(() => expect(on("pill")).toBe(true));
+    expect(apply, "nothing new to send").toHaveBeenCalledTimes(1);
+  });
+
   it("sends again when the core says Reduce transparency changed", async () => {
     let changed: () => void = () => undefined;
     const onChanged = vi.fn<Listen>((cb) => { changed = cb; return Promise.resolve(() => undefined); });
@@ -135,6 +146,7 @@ describe("the pill's material (PILL-07)", () => {
     render(<Page apply={apply} onChanged={onChanged} />);
     await waitFor(() => expect(on("pill")).toBe(true));
     changed();
+    expect(on("pill"), "solid at once, before the core answers").toBe(false);
     await waitFor(() => expect(apply).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(document.documentElement.dataset.material).toBe("solid"));
     expect(on("pill"), "Reduce transparency on: solid again").toBe(false);
