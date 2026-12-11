@@ -427,12 +427,30 @@ async fn finish_note_for_call(app: AppHandle, note: NoteForCall) {
     match call_captions_after_note(wanted.as_deref(), call.as_deref(), state.live.is_live(), state.capture.is_paused()) {
         CallCaptions::Not => {}
         // Paused meanwhile: they start with its resume, as captions on at a pause do; nothing to say now.
-        CallCaptions::OnResume => state.captions_on_resume.store(true, Ordering::SeqCst),
+        CallCaptions::OnResume => captions_on_resume_of_call(&app).await,
         CallCaptions::Start => {
-            if let Err(e) = start_captions(&app).await {
+            // Paused since the check: start_captions left them for its resume; no "Resume the recording" then.
+            if let Err(e) = start_captions(&app).await
+                && !state.capture.is_paused()
+            {
                 let _ = app.emit("app:error", e.to_string());
             }
         }
+    }
+}
+
+/// The paused call's captions start with its resume. The flag its resume reads is set first and the pause checked
+/// again after: a resume in between (it read the flag unset) leaves them to start here. Whichever takes the flag back
+/// starts them, once; nothing is said while it is paused.
+async fn captions_on_resume_of_call(app: &AppHandle) {
+    let state = app.state::<crate::AppState>();
+    state.captions_on_resume.store(true, Ordering::SeqCst);
+    if !state.capture.is_paused()
+        && state.captions_on_resume.swap(false, Ordering::SeqCst)
+        && let Err(e) = start_captions(app).await
+        && !state.capture.is_paused()
+    {
+        let _ = app.emit("app:error", e.to_string());
     }
 }
 
@@ -3409,8 +3427,13 @@ mod pill_tests {
         let finish = body(code(), "async fn finish_note_for_call(");
         let resume = &finish[finish.find("CallCaptions::OnResume =>").expect("paused")..];
         let resume = &resume[..resume.find("CallCaptions::Start =>").unwrap_or(resume.len())];
-        assert!(resume.contains("state.captions_on_resume.store(true, Ordering::SeqCst)"), "{resume}");
+        assert!(resume.contains("captions_on_resume_of_call(&app).await"), "{resume}");
         assert!(!resume.contains("app:error") && !resume.contains("start_captions("), "nothing said, nothing started");
+        let resume = body(code(), "async fn captions_on_resume_of_call(");
+        assert!(resume.contains("state.captions_on_resume.store(true, Ordering::SeqCst)"), "{resume}");
+        // Started here only when the call resumed meanwhile; nothing said while it is paused.
+        assert!(resume.find("!state.capture.is_paused()").unwrap() < resume.find("start_captions(").unwrap(), "{resume}");
+        assert!(resume.contains("&& !state.capture.is_paused()\n    {\n        let _ = app.emit(\"app:error\""), "{resume}");
     }
 
     #[test]
@@ -3464,6 +3487,21 @@ mod pill_tests {
         assert!(kept.contains("!task.inner().is_finished()"), "only while its keeping runs: {kept}");
         let keep = body(code(), "fn keep_note_finishing(");
         assert!(keep.contains("Some((client_ref, task))"), "the note's recording, with its keeping");
+    }
+
+    #[test]
+    fn a_call_paused_while_its_note_was_kept_gets_its_captions_on_resume_without_a_word() {
+        let finish = body(code(), "async fn finish_note_for_call(");
+        let start = &finish[finish.find("CallCaptions::Start =>").unwrap()..];
+        // Paused after the check: start_captions left them for the resume; no "Resume the recording".
+        assert!(start.contains("&& !state.capture.is_paused()"), "{start}");
+        assert!(finish.contains("CallCaptions::OnResume => captions_on_resume_of_call(&app).await"), "{finish}");
+        let resume = body(code(), "async fn captions_on_resume_of_call(");
+        let stored = resume.find("state.captions_on_resume.store(true, Ordering::SeqCst)").expect("for its resume");
+        // Resumed between the check and the flag (its resume read it unset): they start now.
+        let again = resume.find("state.capture.is_paused()").expect("checked again after");
+        let taken = resume.find("state.captions_on_resume.swap(false, Ordering::SeqCst)").expect("taken back once");
+        assert!(stored < again && again < taken && taken < resume.find("start_captions(app)").unwrap(), "{resume}");
     }
 
     #[test]
