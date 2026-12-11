@@ -73,7 +73,7 @@ import { noteRecentProject } from "../../v2/shell/recentProjects";
 import { readKept, writeKept } from "../../v2/shell/kept";
 import type { ActivityShow } from "../../v2/shell/PlacePanels";
 import * as Icons from "../../v2/components/icons";
-import { syncLibrary } from "../../v2/library/syncClock";
+import { syncLibrary, syncSaid } from "../../v2/library/syncClock";
 import { lastViewsAccount, rememberViewsAccount, settleViewsAccount, useViewsAccount, viewsAccount, viewsStore } from "../../v2/library/myViews";
 import { sourceAppLabel } from "../../lib/format";
 import { retryAllWords } from "../../lib/retryWords";
@@ -879,7 +879,10 @@ export default function MainApp() {
   const syncNow = useRef(() => undefined as unknown);
   syncNow.current = () => {
     if (!status?.paired || !restored || lock?.locked || setupDone === false || document.querySelector('[aria-modal="true"]')) return;
-    return syncLibrary({ asked: true }).catch((e) => notify(errorMessage(e), true));
+    // The status line says how it went, an error too; without one (classic), a notice says the error.
+    return syncLibrary({ asked: true }).catch((e) => {
+      if (!syncSaid()) notify(errorMessage(e), true);
+    });
   };
   useEffect(() => {
     const on = () => void syncNow.current();
@@ -1513,7 +1516,8 @@ export default function MainApp() {
               // updates.
               upkeep: {
                 auto: canRecord ? status.autoMode : null, pending: status.pendingUploads, waiting: status.server?.waiting ?? null, failed: status.failedUploads,
-                onSync: () => void syncLibrary({ asked: true }).catch((e) => notify(errorMessage(e), true)),
+                // The line itself says how it went (an error too).
+                onSync: () => void syncLibrary({ asked: true }).catch(() => undefined),
                 onRetry: () => run(() => api.activityRetryAll("upload_failed")).then((answer) => {
                   if (answer) notify(retryAllWords(answer), false, { kind: "page", page: "activity" });
                 }),

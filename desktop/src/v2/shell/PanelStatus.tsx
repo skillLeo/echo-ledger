@@ -10,7 +10,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ContextMenu, type MenuItem } from "../components/Menu";
 import { Icon, Icons } from "../components";
-import { useSyncClock } from "../library/syncClock";
+import { useSyncClock, useSyncSpeaker } from "../library/syncClock";
 import { t, tc } from "../../i18n";
 import type { ServerNotices } from "../../lib/ipc";
 import type { ShellStatus } from "./status";
@@ -86,6 +86,8 @@ export function PanelStatus({ status, auto, pending, waiting, failed, syncedAt, 
   /** Turns Auto-record calls & meetings on or off; none where nothing records. */
   onAutoRecord?: () => void;
 }) {
+  // How an asked sync went is this line's to say (syncSaid): no notice says it again.
+  useSyncSpeaker();
   const clock = useSyncClock();
   // "Syncing…" only for a Sync now the person asked for (the panel's, the File menu's, ⌘R or F5, the search's).
   const line = panelLine({

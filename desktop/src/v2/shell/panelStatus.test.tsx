@@ -6,7 +6,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { PanelStatus, panelLine, type PanelLineInput } from "./PanelStatus";
 import { resetLanguageForTests, setLanguage, stripIsolates } from "../../i18n";
-import { resetSyncClock, syncLibrary } from "../library/syncClock";
+import { resetSyncClock, syncLibrary, syncSaid } from "../library/syncClock";
+import { paletteCommands } from "../../views/main/CommandPalette";
+import { makeStatus } from "../../test/fixtures";
 import { callsOf, fail, flushAsync, resetTauriMock, respond, respondWith } from "../../test/tauri";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
@@ -335,6 +337,27 @@ describe("the panel's status line (UX-05)", () => {
     await frame();
     expect(said()).toHaveTextContent("Synced · Auto-record on");
     expect(said().textContent).toBe("Synced · Auto-record on");
+  });
+
+  it("while the line is in the window an asked sync is its to say: the search's Sync the library adds no notice of its own", async () => {
+    respond("library_refresh", []);
+    const run = vi.fn();
+    const sync = () => paletteCommands(makeStatus(), { go: vi.fn(), run }).find((c) => c.id === "sync")!;
+    // No line (classic, or the panel hidden): the notice says it.
+    expect(syncSaid()).toBe(false);
+    sync().run();
+    expect(run.mock.calls[0][1]).toBe("Library synced");
+    render(<PanelStatus {...props()} />);
+    expect(syncSaid()).toBe(true);
+    sync().run();
+    expect(run.mock.calls[1][1]).toBeUndefined();
+    // How it went is the line's to say, an error too: nothing is left for a notice.
+    fail("library_refresh", "The server didn't answer.");
+    await act(async () => expect(await run.mock.calls[1][0]()).toBeUndefined());
+    await frame();
+    expect(said()).toHaveTextContent("Couldn't sync");
+    cleanup();
+    expect(syncSaid()).toBe(false);
   });
 
   it("Retry after \"Couldn't sync\" shows Syncing… while it runs", async () => {

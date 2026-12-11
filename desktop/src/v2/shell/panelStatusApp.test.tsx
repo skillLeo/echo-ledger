@@ -3,11 +3,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import MainApp from "../../views/main/MainApp";
-import { callsOf, flushAsync, resetTauriMock, respond, respondWith } from "../../test/tauri";
+import { callsOf, fail, flushAsync, resetTauriMock, respond, respondWith } from "../../test/tauri";
 import { makeEntitlements, makeItem, makePlan, makeSettings, makeStatus, makeTranscript } from "../../test/fixtures";
 import { resetEntitlementsForTests } from "../../lib/entitlements";
 import { restartForTests } from "../../components/StateBanner";
 import { resetSyncClock } from "../library/syncClock";
+import { SYNC_NOW_EVENT } from "../../lib/nativeFeel";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
@@ -114,5 +115,21 @@ describe("the panel's Retry in the app (UX-05)", () => {
     const line = await app(makeStatus({ callsReady: false }));
     expect(line).toHaveTextContent("Calls won't record · Fix");
     expect(within(screen.getByRole("navigation", { name: "Main" })).getByRole("button", { name: /needs setup/ })).toBeInTheDocument();
+  }, 30_000);
+
+  // One voice for an asked sync (UX-05): ⌘R, F5 and File › Sync now are said by the panel's status line, so a sync that
+  // failed is not said again by a notice.
+  it("⌘R's Sync now that fails is said once, by the status line, with no notice", async () => {
+    await app(makeStatus());
+    fail("library_refresh", "The server didn't answer.");
+    await act(async () => {
+      window.dispatchEvent(new Event(SYNC_NOW_EVENT));
+      await flushAsync();
+    });
+    for (let i = 0; i < 3; i++) await act(flushAsync);
+    await act(() => new Promise<void>((r) => requestAnimationFrame(() => r())));
+    expect(callsOf("library_refresh").length).toBeGreaterThan(0);
+    expect(screen.getByTestId("panel-status-said")).toHaveTextContent("Couldn't sync");
+    expect(screen.queryAllByTestId("app-toast")).toHaveLength(0);
   }, 30_000);
 });

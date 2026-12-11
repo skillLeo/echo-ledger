@@ -43,6 +43,23 @@ export function syncLibrary({ asked = false }: { asked?: boolean } = {}): Promis
   return running;
 }
 
+/** Status lines in the window that say how an asked sync went (the panel's, UX-05). */
+let speakers = 0;
+/** Marks a status line that says how an asked sync went, while it is in the window. */
+export function useSyncSpeaker() {
+  useEffect(() => {
+    speakers += 1;
+    return () => {
+      speakers -= 1;
+    };
+  }, []);
+}
+/**
+ * Whether a status line in the window says how an asked sync went: then the one who asked (⌘R, F5, File › Sync now, the
+ * search's Sync the library) says nothing of their own, so it is said once. With none (classic, the panel hidden), they do.
+ */
+export const syncSaid = () => speakers > 0;
+
 /** For tests: forget the last sync. */
 export function resetSyncClock() {
   clock = { at: null, syncing: false, error: null, asked: false, answered: 0 };
