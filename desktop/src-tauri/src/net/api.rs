@@ -1640,7 +1640,8 @@ impl ApiClient {
             ("trigger", screen.trigger.clone()),
             ("sha256", screen.sha256.clone()),
         ];
-        let body = multipart_form(&boundary, &fields, "image", "screen.webp", "image/webp", image);
+        let mut body = screen.ocr_text.as_deref().map(|text| multipart_text(&boundary, "ocr_text", text)).unwrap_or_default();
+        body.extend(multipart_form(&boundary, &fields, "image", "screen.webp", "image/webp", image));
         let resp = self
             .authed(self.http.post(self.url(&format!("sessions/{session_id}/screens"))))?
             .header("Content-Type", format!("multipart/form-data; boundary={boundary}"))
@@ -1832,6 +1833,12 @@ pub fn multipart_file(boundary: &str, field: &str, filename: &str, mime: &str, b
     body.extend_from_slice(bytes);
     body.extend_from_slice(tail.as_bytes());
     body
+}
+
+/// One text part of a multipart form that keeps its line breaks (a screen's text, line by line), as `\n`.
+pub fn multipart_text(boundary: &str, name: &str, text: &str) -> Vec<u8> {
+    let text = text.replace("\r\n", "\n").replace('\r', "\n");
+    format!("--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n{text}\r\n").into_bytes()
 }
 
 /// A `multipart/form-data` body with text `fields` before one file part. Values are numbers, hex and plain words;

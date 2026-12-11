@@ -174,7 +174,10 @@ async fn send_recording(api: &ApiClient, store: &ScreenStore, key: &ScreenKey, m
                 continue;
             }
         };
-        let upload = ScreenUpload { at_ms: screen.at_ms, width: screen.width, height: screen.height, trigger: screen.trigger.clone(), sha256: screen.sha256.clone() };
+        // The slide's words, read here off the async threads (MOM-01c); the server reads them itself when none came.
+        let picture = image.clone();
+        let ocr_text = tokio::task::spawn_blocking(move || super::ocr::read_picture(&picture)).await.ok().flatten();
+        let upload = ScreenUpload { at_ms: screen.at_ms, width: screen.width, height: screen.height, trigger: screen.trigger.clone(), sha256: screen.sha256.clone(), ocr_text };
         let result = api.upload_screen(session, &upload, &image).await;
         match next_after(&result) {
             Next::Sent => {

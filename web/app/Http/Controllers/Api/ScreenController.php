@@ -13,6 +13,7 @@ use App\Models\Device;
 use App\Models\Scopes\WorkspaceScope;
 use App\Models\Screen;
 use App\Services\Projects\ProjectTree;
+use App\Services\Screens\ClaudeScreenDescriber;
 use App\Services\Screens\ScreenAssets;
 use App\Services\Screens\ScreenStore;
 use App\Services\Screens\UnreadablePicture;
@@ -45,6 +46,17 @@ final class ScreenController extends Controller
 
     public function __construct(private readonly ScreenStore $store) {}
 
+    /** The most text a device may send with a screen (a full slide many times over). */
+    public const MAX_DEVICE_TEXT = 20000;
+
+    /** The device's text as kept: trimmed, at most what the server's own reading keeps; none when empty. */
+    private static function deviceText(?string $text): ?string
+    {
+        $text = trim((string) $text);
+
+        return $text === '' ? null : mb_substr($text, 0, ClaudeScreenDescriber::MAX_TEXT);
+    }
+
     /** POST /api/sessions/{id}/screens — a picture of the shared screen at `at_ms`. */
     public function store(Request $request, string $id): JsonResponse
     {
@@ -63,6 +75,8 @@ final class ScreenController extends Controller
             'height' => ['required', 'integer', 'min:1', 'max:'.ScreenStore::MAX_SIDE],
             'trigger' => ['required', Rule::in(Screen::TRIGGERS)],
             'sha256' => ['required', 'string', 'regex:/^[0-9a-fA-F]{64}$/'],
+            // Since 2.1 (MOM-01c): the text the device read on the picture (Apple Vision, Windows OCR), optional.
+            'ocr_text' => ['nullable', 'string', 'max:'.self::MAX_DEVICE_TEXT],
         ]);
         /** @var UploadedFile $upload */
         $path = (string) $upload->getRealPath();
@@ -81,6 +95,7 @@ final class ScreenController extends Controller
             [$screen, $created] = $this->store->add($session, $path, $picture, [
                 'at_ms' => (int) $data['at_ms'], 'width' => (int) $data['width'], 'height' => (int) $data['height'],
                 'trigger' => (string) $data['trigger'], 'sha256' => (string) $data['sha256'],
+                'ocr_text' => self::deviceText($data['ocr_text'] ?? null),
             ]);
         } catch (UnreadablePicture) {
             throw ValidationException::withMessages(['image' => 'The picture could not be read.']);

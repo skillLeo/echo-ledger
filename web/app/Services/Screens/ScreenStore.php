@@ -86,7 +86,7 @@ class ScreenStore
      * description are made afterwards on the queue.
      *
      * @param  array{mime: string, width: int, height: int}  $picture  what sniff() found
-     * @param  array{at_ms: int, width: int, height: int, trigger: string, sha256: string}  $meta
+     * @param  array{at_ms: int, width: int, height: int, trigger: string, sha256: string, ocr_text?: string|null}  $meta
      * @return array{0: Screen, 1: bool} the screen, and whether it was kept now
      */
     public function add(CaptureSession $session, string $plainPath, array $picture, array $meta): array
@@ -144,6 +144,10 @@ class ScreenStore
                     'bytes' => (int) filesize($plainPath),
                     // Since v1.5 the plan's storage counts what the two encrypted files take.
                     'stored_bytes' => $storedBytes,
+                    // Since 2.1 (MOM-01c): the text the device read on the picture, searchable at once; the server
+                    // reads the picture itself only when none came (ScreenDescriptions).
+                    'ocr_text' => $meta['ocr_text'] ?? null,
+                    'search_text' => ScreenDescriptions::searchText($meta['ocr_text'] ?? null, null),
                 ]);
                 $screen->id = $id;
                 $screen->save();

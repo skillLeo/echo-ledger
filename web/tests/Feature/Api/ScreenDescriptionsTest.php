@@ -21,6 +21,7 @@ use Filament\Facades\Filament;
 use GuzzleHttp\Psr7\Response;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Testing\TestResponse;
 use Livewire\Livewire;
 use Psr\Http\Message\RequestInterface;
 use Tests\Feature\Api\Support\Fixtures;
@@ -100,6 +101,53 @@ it('keeps the text and description Claude read and bills the workspace for it', 
     ])->and((float) $row->cost_usd)->toBe(0.00018)->and($row->billable)->toBeTrue();
     $report = app(UsageReport::class)->forMonth($this->session->workspace_id, now(app(SettingsRepository::class)->displayTimezone())->format('Y-m'));
     expect(collect($report['providers'])->firstWhere('provider', 'anthropic'))->toMatchArray(['label' => 'Claude (screen moments)', 'cost_usd' => 0.00018]);
+});
+
+/** A screen sent with the text the device read on it (MOM-01c). */
+function postScreenWithText(object $test, string $sessionId, string $bytes, ?string $text, int $atMs = 872000): TestResponse
+{
+    return $test->post("/api/sessions/{$sessionId}/screens", [
+        'image' => UploadedFile::fake()->createWithContent('screen.webp', $bytes),
+        'at_ms' => $atMs, 'width' => 1920, 'height' => 1080, 'trigger' => 'change', 'sha256' => hash('sha256', $bytes),
+        'ocr_text' => $text,
+    ], ['Accept' => 'application/json']);
+}
+
+it('keeps the text the device read and asks Claude only for what it adds: the description', function () {
+    $fake = fakeScreenDescriber();
+
+    $screen = postScreenWithText($this, $this->session->id, screenPicture('png'), "  Q3 roadmap\nLaunch in May  ")->assertCreated()->json('data');
+
+    expect($fake->calls)->toHaveCount(1);
+    $stored = unscoped(fn () => Screen::query()->findOrFail($screen['id']));
+    expect($stored->ocr_text)->toBe("Q3 roadmap\nLaunch in May")
+        ->and($stored->description)->toBe("The client's invoice page with the Pay button")
+        ->and($stored->search_text)->toContain('q3 roadmap')->and($stored->search_text)->not->toContain('invoice #2041');
+});
+
+it("makes the device's text searchable at once, with Describe screens off or without Claude", function () {
+    Queue::fake();
+    app(SettingsRepository::class)->set(ScreenDescriptions::SETTING, false);
+
+    $screen = postScreenWithText($this, $this->session->id, screenPicture(seed: 3), "Pricing\nStarter PKR 2,500")->assertCreated()->json('data');
+
+    Queue::assertNotPushed(DescribeScreenJob::class);
+    $stored = unscoped(fn () => Screen::query()->findOrFail($screen['id']));
+    expect($stored->ocr_text)->toBe("Pricing\nStarter PKR 2,500")->and($stored->description)->toBeNull()
+        ->and($stored->search_text)->toContain('starter pkr 2,500');
+    expect($this->getJson("/api/sessions/{$this->session->id}/screens")->assertOk()->json('data.0.ocr_text'))->toBe("Pricing\nStarter PKR 2,500");
+});
+
+it("keeps no device text when it is blank, cuts a long one to the server's own limit and refuses one past the upload limit", function () {
+    Queue::fake();
+    $blank = postScreenWithText($this, $this->session->id, screenPicture(seed: 4), "  \n ", 1000)->assertCreated()->json('data');
+    expect(unscoped(fn () => Screen::query()->findOrFail($blank['id']))->ocr_text)->toBeNull();
+
+    $long = postScreenWithText($this, $this->session->id, screenPicture(seed: 5), str_repeat('word ', 2000), 2000)->assertCreated()->json('data');
+    expect(mb_strlen((string) unscoped(fn () => Screen::query()->findOrFail($long['id']))->ocr_text))->toBe(ClaudeScreenDescriber::MAX_TEXT);
+
+    postScreenWithText($this, $this->session->id, screenPicture(seed: 6), str_repeat('x', 20001), 3000)
+        ->assertUnprocessable()->assertJsonValidationErrors('ocr_text');
 });
 
 it('leaves the text and description empty when Claude fails, and still keeps the screen', function () {

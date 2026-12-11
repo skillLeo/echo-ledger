@@ -57,7 +57,7 @@ fn part<'a>(request: &'a Recorded, name: &str) -> Option<&'a str> {
 #[tokio::test]
 async fn a_screen_goes_as_multipart_with_its_moment_size_trigger_and_hash() {
     let server = MockServer::start(Router::new().fixed("POST", &screens_path(), Reply::json(201, json!({"data": {"id": "01JE", "index": 1}}))));
-    let upload = ScreenUpload { at_ms: 872_000, width: 1920, height: 1080, trigger: "words".into(), sha256: "ab".repeat(32) };
+    let upload = ScreenUpload { at_ms: 872_000, width: 1920, height: 1080, trigger: "words".into(), sha256: "ab".repeat(32), ocr_text: None };
 
     client(&server).upload_screen(SESSION, &upload, WEBP).await.unwrap();
 
@@ -72,6 +72,21 @@ async fn a_screen_goes_as_multipart_with_its_moment_size_trigger_and_hash() {
     let body = String::from_utf8_lossy(&request.body);
     assert!(body.contains("name=\"image\"; filename=\"screen.webp\"\r\nContent-Type: image/webp"));
     assert!(request.body.windows(WEBP.len()).any(|w| w == WEBP), "the plain picture is sent, not the sealed file");
+}
+
+#[tokio::test]
+async fn a_screen_s_text_read_on_this_computer_goes_with_it_line_by_line_and_none_sends_no_part() {
+    let server = MockServer::start(Router::new().fixed("POST", &screens_path(), Reply::json(201, json!({"data": {"id": "01JE", "index": 1}}))));
+    let upload = ScreenUpload { at_ms: 1_000, width: 1920, height: 1080, trigger: "change".into(), sha256: "ab".repeat(32), ocr_text: Some("Q3 roadmap\r\nLaunch in May".into()) };
+
+    client(&server).upload_screen(SESSION, &upload, WEBP).await.unwrap();
+    let without = ScreenUpload { ocr_text: None, ..upload };
+    client(&server).upload_screen(SESSION, &without, WEBP).await.unwrap();
+
+    let body = String::from_utf8_lossy(&server.requests()[0].body).to_string();
+    assert!(body.contains("name=\"ocr_text\"\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nQ3 roadmap\nLaunch in May\r\n"), "{body}");
+    assert_eq!(part(&server.requests()[0], "sha256"), Some("ab".repeat(32).as_str()), "the other fields as before");
+    assert!(!String::from_utf8_lossy(&server.requests()[1].body).contains("ocr_text"));
 }
 
 #[tokio::test]
@@ -106,7 +121,7 @@ async fn the_server_already_keeping_a_screen_counts_as_kept() {
 
 #[tokio::test]
 async fn a_screen_s_file_name_and_what_was_said_are_the_server_s() {
-    let upload = ScreenUpload { at_ms: 872_000, width: 1920, height: 1080, trigger: "change".into(), sha256: "ab".repeat(32) };
+    let upload = ScreenUpload { at_ms: 872_000, width: 1920, height: 1080, trigger: "change".into(), sha256: "ab".repeat(32), ocr_text: None };
     let server = MockServer::start(
         Router::new()
             .fixed("POST", &screens_path(), Reply::json(200, common::fixture("screen_existing_200.json")))

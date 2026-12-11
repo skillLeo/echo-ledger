@@ -69,7 +69,8 @@ final class ScreenDescriptions
 
             return false;
         }
-        $text = $answer['ocr_text'] !== '' ? $answer['ocr_text'] : null;
+        // The device's own reading (MOM-01c) is kept; the server's is the fallback when none came.
+        $text = $screen->ocr_text ?? ($answer['ocr_text'] !== '' ? $answer['ocr_text'] : null);
         $description = $answer['description'] !== '' ? $answer['description'] : null;
         $screen->forceFill([
             'ocr_text' => $text,

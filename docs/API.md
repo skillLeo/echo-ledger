@@ -1593,7 +1593,10 @@ unless a share link of the recording allows downloads.
   per recording (`409 too_many_screens`); a recording in the undo bin is `404 session_not_found`. `at_ms` may be at
   most the recording's length (else its audio's, else the time since it started) plus 60 s; `width` and `height` are
   1 to 16384; a picture over 25 megapixels is refused (`422`). The server needs PHP's GD with WebP and an upload
-  limit of at least 4 MB (web/DEPLOY.md).
+  limit of at least 4 MB (web/DEPLOY.md). Since 2.1 (MOM-01c) an optional `ocr_text`: the text the device read on
+  the picture (Apple Vision, Windows OCR), at most 20000 characters (`422` past it), kept trimmed to 4000 and
+  searchable at once; the server's own reading (Describe screens) then adds only the description, and reads the text
+  itself only when none came.
 - A screen: `{"id": "01JE…", "index": 7, "at_ms": 872000, "width": 1920, "height": 1080, "trigger": "change",
   "ocr_text": "Invoice #2041 …" | null, "description": "The client's invoice page with the Pay button" | null,
   "image_url": "…", "thumb_url": "…", "created_at": "…"}`. `index` numbers the screens of the recording in time
