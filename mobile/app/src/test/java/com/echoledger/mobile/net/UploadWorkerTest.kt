@@ -862,6 +862,29 @@ class UploadWorkerTest : AppTest() {
         }
     }
 
+    /** PILL-08: a voice note's Transcribe / Save audio only on the pill reaches the server, with or without captions' session. */
+    @Test
+    fun `a voice note's choice on the pill is sent as its transcribe flag, also when captions opened its session`() {
+        for ((choice, sent) in listOf(false to "\"transcribe\":false", true to "\"transcribe\":true")) {
+            server.requests.clear()
+            app.graph.recordings.delete(id)
+            app.storeRecording(bytes = payload, sourceApp = "voice_note", channels = 1)
+            app.graph.recordings.update(id) { it.copy(transcribe = choice) }
+            server.on("POST", "/api/sessions", FakeServer.json(422, """{"message":"x"}"""))
+            run()
+            val body = server.requestsTo("POST", "/api/sessions").single().bodyText()
+            assertTrue(body, body.contains("\"source_app\":\"voice_note\"") && body.contains(sent))
+
+            // Captions during the voice note opened a server session: its finish carries the choice.
+            server.requests.clear()
+            app.graph.recordings.update(id) { it.copy(serverSessionId = "01JOPENSESSION00000000000V", state = "queued", lastError = null) }
+            server.on("POST", "/api/sessions/01JOPENSESSION00000000000V/finish", FakeServer.json(422, """{"message":"x"}"""))
+            run()
+            val finish = server.requestsTo("POST", "/api/sessions/01JOPENSESSION00000000000V/finish").single().bodyText()
+            assertTrue(finish, finish.contains(sent))
+        }
+    }
+
     @Test
     fun `a recording that is not an import never asks to skip duplicates`() {
         app.storeRecording(bytes = payload)

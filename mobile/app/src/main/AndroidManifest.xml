@@ -146,6 +146,14 @@
             android:taskAffinity=""
             android:theme="@style/Theme.EchoLedger.Translucent" />
 
+        <!-- Take a screenshot on the recording pill: asks Android's own screen-capture dialog each time; draws nothing. -->
+        <activity
+            android:name=".screenshot.ScreenshotActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:taskAffinity=""
+            android:theme="@style/Theme.EchoLedger.Translucent" />
+
         <service
             android:name=".notify.CallerNameListener"
             android:exported="true"
@@ -163,6 +171,11 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Keeps the call-transcription pipeline ready so audio captured by the privileged capture helper during a call is saved when the call ends." />
         </service>
+        <!-- Takes the one picture Android's screen-capture dialog allowed, saves it and stops. -->
+        <service
+            android:name=".screenshot.ScreenshotService"
+            android:exported="false"
+            android:foregroundServiceType="mediaProjection" />
 
         <!-- Voice keyboard (dictation into any app). Streams the microphone for transcription only; never records. -->
         <service
