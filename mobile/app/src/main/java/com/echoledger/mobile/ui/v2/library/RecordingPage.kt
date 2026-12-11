@@ -67,6 +67,33 @@ class RecordingPage internal constructor(
     var showAs by mutableStateOf(ShowAs.ORIGINAL)
     var views by mutableStateOf<TranscriptViewsDto?>(null)
 
+    /** The recording's newest Improve (RTX-01), as the server last said; null when there is none. */
+    var improve by mutableStateOf<com.echoledger.mobile.data.ImproveJobDto?>(null)
+
+    /** The page saw that Improve wait or run, so its end is said here ("Better transcript ready", or that it failed). */
+    var improveWatched by mutableStateOf(false)
+
+    /** Starts an Improve (or takes the one already running); a request that does not arrive reads as failed. */
+    suspend fun startImprove(language: String?, speakers: Int?) {
+        improve = vm.improve(item.id, language, speakers) ?: improve?.copy(status = "failed", finishedAt = null)
+            ?: com.echoledger.mobile.data.ImproveJobDto(id = "", sessionId = item.id, status = "failed")
+        improveWatched = true
+    }
+
+    /**
+     * Try again after a failure: the same language (Auto stays Auto) and speakers as the job that failed; the recording's
+     * own language when the request never reached the server.
+     */
+    suspend fun improveAgain() {
+        val last = improve?.takeIf { it.id.isNotEmpty() }
+        startImprove(if (last != null) last.language else item.language, last?.speakers)
+    }
+
+    /** Stops the running Improve; the transcript stays as it was. */
+    suspend fun cancelImprove() {
+        vm.cancelImprove(item.id)?.let { improve = it }
+    }
+
     /** Upload · Transcribe · Improve while it is on its way (current version only). */
     val steps: RecordingSteps.Steps? get() = RecordingSteps.of(item, transcript.takeIf { version == TranscriptVersion.CURRENT })
 
@@ -122,6 +149,9 @@ class RecordingPage internal constructor(
     companion object {
         /** How often the page asks again while a recording is on its way (classic's LIVE_PAGE_REFRESH_MS). */
         const val REFRESH_MS = 5_000L
+
+        /** How often the page asks how far an Improve is while it runs. */
+        const val IMPROVE_POLL_MS = 3_000L
         val IN_PROGRESS = setOf("pending", "submitted", "processing", "awaiting_device")
     }
 }
@@ -174,6 +204,24 @@ fun rememberRecordingPage(vm: MainViewModel, item: LibraryItem, startAtMs: Long?
             if (p.version == TranscriptVersion.CURRENT && shown != null && shown.status in RecordingPage.IN_PROGRESS) {
                 vm.transcript(shown.id)?.let { p.transcript = it }
             }
+        }
+    }
+    // Improve (RTX-01): the newest job when the page opens, then how far it is every few seconds while it runs; once it is
+    // done the Library and the page read the better transcript.
+    LaunchedEffect(item.id) { vm.improveJob(item.id)?.let { p.improve = it } }
+    val improving = p.improve?.active == true
+    LaunchedEffect(item.id, improving) {
+        if (!improving) return@LaunchedEffect
+        p.improveWatched = true
+        while (true) {
+            delay(RecordingPage.IMPROVE_POLL_MS)
+            vm.improveJob(item.id)?.let { p.improve = it }
+        }
+    }
+    LaunchedEffect(item.id, p.improve?.status) {
+        if (p.improve?.status == "done" && p.improveWatched) {
+            vm.refreshQuietly().join()
+            p.retry()
         }
     }
     // A view being written is asked for again until it is ready.

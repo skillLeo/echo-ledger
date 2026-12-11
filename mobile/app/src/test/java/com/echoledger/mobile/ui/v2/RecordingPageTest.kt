@@ -12,6 +12,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -28,6 +29,7 @@ import com.echoledger.mobile.testsupport.pumpUntil
 import com.echoledger.mobile.ui.v2.components.EchoToastHost
 import com.echoledger.mobile.ui.v2.components.rememberEchoToastState
 import com.echoledger.mobile.ui.v2.library.ExportFormat
+import com.echoledger.mobile.ui.v2.library.RecordingPage
 import com.echoledger.mobile.ui.v2.library.V2RecordingScreen
 import com.echoledger.mobile.ui.v2.shell.LocalEchoToasts
 import com.echoledger.mobile.ui.v2.theme.EchoLanguage
@@ -143,7 +145,7 @@ class RecordingPageTest : ScreenTest() {
         openMenu()
         val rows = listOf(
             "Organise", "Rename", "Move to project", "Labels", "Pin", "Keep forever",
-            "Transcript", "Change language & re-transcribe", "Export", "Delete"
+            "Transcript", "Re-transcribe…", "Export", "Delete"
         )
         rows.forEach { compose.onAllNodesWithText(it).onFirst().assertExistsSafely(it) }
         // Delete is the last line of the menu.
@@ -231,20 +233,200 @@ class RecordingPageTest : ScreenTest() {
 
     @Test
     fun reTranscribeAsALanguageWarnsOnceForEnglishOnlyOnUrdu() {
+        serveImprove(job("running", 35, language = "en"))
         open(item().let { it.copy(transcript = it.transcript!!.copy(finalLanguage = "ur", preview = "جی بالکل")) })
         openMenu()
-        press("Change language & re-transcribe")
+        press("Re-transcribe…")
         press("English only")
-        press("Re-transcribe")
+        pressLast("Improve")
         compose.onNodeWithText("English only makes the engine translate", substring = true).assertExists()
-        assertTrue(server.requestsTo("POST", "/api/sessions/.+/retranscribe").isEmpty())
+        assertTrue(server.requestsTo("POST", "/api/sessions/.+/improve").isEmpty())
         press("Re-transcribe anyway")
-        pumpUntil("asked") { server.requestsTo("POST", "/api/sessions/.+/retranscribe").isNotEmpty() }
-        val body = Json.parseToJsonElement(server.requestsTo("POST", "/api/sessions/.+/retranscribe").single().body!!.utf8()).jsonObject
-        assertEquals("en", body["language"]?.jsonPrimitive?.content)
-        // One toast: the view model's own (the shell shows its messages), none of the page's.
-        pumpUntil("said once") { vm.message.value?.startsWith("Re-transcribing in English") == true }
+        pumpUntil("asked") { server.requestsTo("POST", "/api/sessions/.+/improve").isNotEmpty() }
+        assertEquals("en", improveBody()["language"]?.jsonPrimitive?.content)
+        // RTX-01: no floating message; the banner over the transcript says how far it is.
+        awaitText("Improving transcript… 35%")
+        assertEquals(null, vm.message.value)
         compose.onAllNodesWithText("Re-transcribing", substring = true).assertCountEquals(0)
+    }
+
+    // ---- RTX-01: Improve a transcript ------------------------------------------------------------------------------
+
+    private fun job(status: String, progress: Int, language: String? = "ur", speakers: Int? = null, error: String? = null) = """
+        {"job":{"id":"01JIMPROVE000000000000000A","session_id":"${ServerFixtures.SESSION_ID}","status":"$status","progress":$progress,
+        "language":${language?.let { "\"$it\"" } ?: "null"},"speakers":${speakers ?: "null"},"minutes":43,
+        "transcript_id":"01JRUN0000000000000000000A","previous_transcript_id":"${ServerFixtures.TRANSCRIPT_ID}",
+        "error_code":${error?.let { "\"$it\"" } ?: "null"},"started_at":"2026-12-11T10:00:00+00:00","finished_at":null}}
+    """.trimIndent()
+
+    /** POST answers with [started]; GET answers with each of [then] in turn, the last one from then on. */
+    private fun serveImprove(started: String, vararg then: String) {
+        server.on("POST", "/api/sessions/.+/improve", FakeServer.json(202, started))
+        val answers = java.util.concurrent.ConcurrentLinkedQueue(then.toList())
+        var last = """{"job":null}"""
+        server.on("GET", "/api/sessions/.+/improve") {
+            if (server.requestsTo("POST", "/api/sessions/.+/improve").isNotEmpty()) {
+                last =
+                    answers.poll() ?: last.takeIf { then.isNotEmpty() } ?: started
+            }
+            FakeServer.json(200, last)
+        }
+        server.on("DELETE", "/api/sessions/.+/improve", FakeServer.json(200, job("cancelled", 35)))
+    }
+
+    private fun improveBody() =
+        Json.parseToJsonElement(server.requestsTo("POST", "/api/sessions/.+/improve").last().body!!.utf8()).jsonObject
+
+    private fun pressLast(words: String) {
+        val node = compose.onAllNodes((hasText(words) or hasContentDescription(words)) and hasClickAction()).onLast()
+        runCatching { node.performScrollTo() }
+        node.performClick()
+        compose.waitForIdle()
+    }
+
+    private fun quick() = serveTranscript(transcriptJson(""","backup_engine":true"""))
+
+    /** The page's next "how far is it" read (its delay runs on the test's frame clock). */
+    private fun nextPoll() = compose.mainClock.advanceTimeBy(RecordingPage.IMPROVE_POLL_MS + 100)
+
+    @Test
+    fun aQuickTranscriptOffersImproveInPlainWordsWithNoBackupServiceAndNoFinalTranscriptLabel() {
+        quick()
+        openWithCallbacks()
+        awaitText("This is a quick transcript. Make a better one?")
+        compose.onAllNodesWithText("backup service", substring = true).assertCountEquals(0)
+        compose.onAllNodesWithText("Final transcript").assertCountEquals(0)
+        assertTrue(server.requestsTo("POST", "/api/sessions/.+/(improve|retranscribe)").isEmpty())
+    }
+
+    @Test
+    fun improveOpensTheSheetInTheRecordingsOwnLanguageWithSpeakersAndThePlanMinutes() {
+        quick()
+        serveImprove(job("waiting", 0, speakers = 3))
+        openWithCallbacks(item().copy(language = "ur"))
+        awaitText("This is a quick transcript.")
+        press("Improve")
+        awaitText("Improve transcript")
+        // The recording's own language is chosen; Auto is the recommended other choice; never English by itself.
+        compose.onNode(hasText("Urdu", substring = true) and androidx.compose.ui.test.isSelected()).assertExists()
+        compose.onAllNodesWithText("Auto (recommended)").assertCountEquals(1)
+        compose.onAllNodesWithText("3 or more").assertCountEquals(1)
+        compose.onAllNodesWithText("Uses about 43 min of your plan").assertCountEquals(1)
+        press("3 or more")
+        pressLast("Improve")
+        pumpUntil("asked") { server.requestsTo("POST", "/api/sessions/.+/improve").isNotEmpty() }
+        assertEquals("ur", improveBody()["language"]?.jsonPrimitive?.content)
+        assertEquals("3", improveBody()["speakers"]?.jsonPrimitive?.content)
+        assertTrue("never the old endpoint", server.requestsTo("POST", "/api/sessions/.+/retranscribe").isEmpty())
+        awaitText("Improving transcript… 0%")
+    }
+
+    @Test
+    fun aRecordingOnAutoImprovesOnAuto() {
+        quick()
+        serveImprove(job("waiting", 0, language = null))
+        openWithCallbacks(item().copy(language = null))
+        awaitText("This is a quick transcript.")
+        press("Improve")
+        pressLast("Improve")
+        pumpUntil("asked") { server.requestsTo("POST", "/api/sessions/.+/improve").isNotEmpty() }
+        assertEquals("auto", improveBody()["language"]?.jsonPrimitive?.content)
+        assertEquals("auto", improveBody()["speakers"]?.jsonPrimitive?.content)
+    }
+
+    @Test
+    fun whileItRunsTheBannerShowsHowFarItIsWithCancelAndNoFloatingMessage() {
+        quick()
+        serveImprove(job("running", 35), job("running", 60))
+        openWithCallbacks()
+        awaitText("This is a quick transcript.")
+        press("Improve")
+        pressLast("Improve")
+        awaitText("Improving transcript… 35%")
+        assertEquals(null, vm.message.value)
+        nextPoll()
+        awaitText("Improving transcript… 60%")
+        // One press at a time: the banner's Improve is gone while it runs.
+        compose.onAllNodes(hasText("Improve") and hasClickAction()).assertCountEquals(0)
+        press("Cancel")
+        pumpUntil("cancelled") { server.requestsTo("DELETE", "/api/sessions/.+/improve").isNotEmpty() }
+        awaitText("This is a quick transcript.")
+    }
+
+    @Test
+    fun whenItIsDoneTheBetterTranscriptIsReadyAndVersionsSwitchBack() {
+        quick()
+        serveImprove(job("running", 35), job("done", 100))
+        server.on(
+            "GET",
+            "/api/sessions/.+/versions",
+            FakeServer.json(
+                200,
+                """{"versions":[{"transcript_id":"01JRUN0000000000000000000A","current":true,"language":"ur","kept_until":null},
+                {"transcript_id":"${ServerFixtures.TRANSCRIPT_ID}","current":false,"language":"en","kept_until":"2027-01-10T10:00:00+00:00"}]}"""
+            )
+        )
+        server.on("POST", "/api/sessions/.+/versions/.+/use", FakeServer.json(200, """{"versions":[]}"""))
+        openWithCallbacks(
+            item().let {
+                it.copy(
+                    transcript = it.transcript!!.copy(alternateTranscriptId = "01JRUN0000000000000000000B", alternateStatus = "completed")
+                )
+            }
+        )
+        awaitText("This is a quick transcript.")
+        press("Improve")
+        pressLast("Improve")
+        awaitText("Improving transcript… 35%")
+        nextPoll()
+        awaitText("Better transcript ready")
+        pumpUntil("the page reads the better transcript") { server.requestsTo("GET", "/api/library").isNotEmpty() }
+        press("More")
+        press("Versions")
+        awaitText("Kept until 10 Jan")
+        press("Use this version")
+        pumpUntil("switched back") {
+            server.requestsTo("POST", "/api/sessions/.+/versions/${ServerFixtures.TRANSCRIPT_ID}/use").isNotEmpty()
+        }
+    }
+
+    @Test
+    fun aFailureSaysTheCurrentTranscriptIsSafeAndTryAgainStartsAgain() {
+        quick()
+        serveImprove(job("running", 10), job("failed", 10, error = "provider_unreachable"))
+        openWithCallbacks()
+        awaitText("This is a quick transcript.")
+        press("Improve")
+        pressLast("Improve")
+        awaitText("Improving transcript… 10%")
+        nextPoll()
+        awaitText("Couldn't improve the transcript. Your current transcript is safe.")
+        press("Try again")
+        pumpUntil("asked again") { server.requestsTo("POST", "/api/sessions/.+/improve").size == 2 }
+        assertEquals("ur", improveBody()["language"]?.jsonPrimitive?.content)
+    }
+
+    @Test
+    fun improvesWordsInUrdu() {
+        quick()
+        show {
+            EchoV2Theme(darkTheme = false, language = EchoLanguage.Urdu) {
+                val toasts = rememberEchoToastState()
+                CompositionLocalProvider(LocalEchoToasts provides toasts) {
+                    V2RecordingScreen(vm, item(), onBack = {}, onCaptureTest = {}, onOpenSettings = {})
+                }
+            }
+        }
+        awaitText("یہ فوری ٹرانسکرپٹ ہے۔ اس سے بہتر بنائیں؟")
+        press("بہتر بنائیں")
+        awaitText("ٹرانسکرپٹ بہتر بنائیں")
+        awaitText("خودکار (تجویز کردہ)")
+        awaitText("3 یا زیادہ")
+        // ⋯ › Re-transcribe… in Urdu, with the glossary's verb.
+        assertEquals(
+            "دوبارہ ٹرانسکرائب کریں…",
+            V2Testing.resources(EchoLanguage.Urdu).getString(com.echoledger.mobile.R.string.v2_rec_retranscribe)
+        )
     }
 
     @Test
@@ -569,7 +751,7 @@ class RecordingPageTest : ScreenTest() {
         compose.onAllNodes(hasContentDescription("Play")).assertCountEquals(0)
         compose.onAllNodes(hasText("Share") and hasClickAction()).assertCountEquals(0)
         press("More")
-        compose.onAllNodesWithText("Change language & re-transcribe").assertCountEquals(0)
+        compose.onAllNodesWithText("Re-transcribe…").assertCountEquals(0)
         androidx.test.espresso.Espresso.pressBack()
         compose.waitForIdle()
         press("Run capture test")
@@ -623,9 +805,11 @@ class RecordingPageTest : ScreenTest() {
         )
         server.on("POST", "/api/transcripts/.+/suggestions/7", FakeServer.json(200, ServerFixtures.transcript()))
         openWithCallbacks()
-        awaitText("Made with a backup service.")
-        press("Re-transcribe")
-        pumpUntil("best engine asked") { server.requestsTo("POST", "/api/sessions/.+/retranscribe").isNotEmpty() }
+        serveImprove(job("waiting", 0))
+        awaitText("This is a quick transcript.")
+        press("Improve")
+        pressLast("Improve")
+        pumpUntil("a better one asked") { server.requestsTo("POST", "/api/sessions/.+/improve").isNotEmpty() }
         awaitText("Suggested fixes")
         press("Accept")
         pumpUntil("fix accepted") { server.requestsTo("POST", "/api/transcripts/.+/suggestions/7").isNotEmpty() }

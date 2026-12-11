@@ -370,10 +370,9 @@ fun LineActionsSheet(line: LineUi, canPlay: Boolean, onCopy: (String) -> Unit, o
     }
 }
 
-/** "Final transcript" or "Live captions (final pending)" over the lines. */
+/** "Live captions (final pending)" over the lines; a finished transcript needs no label (RTX-01 removed "Final transcript"). */
 @Composable
-fun TranscriptKind(final: Boolean) = Text(
-    stringResource(if (final) R.string.v2_rec_final else R.string.v2_rec_live),
-    style = EchoV2.type.meta,
-    color = EchoV2.colors.textSecondary
-)
+fun TranscriptKind(final: Boolean) {
+    if (final) return
+    Text(stringResource(R.string.v2_rec_live), style = EchoV2.type.meta, color = EchoV2.colors.textSecondary)
+}

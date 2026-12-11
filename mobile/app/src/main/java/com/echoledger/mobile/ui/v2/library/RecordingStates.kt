@@ -38,6 +38,7 @@ import com.echoledger.mobile.core.RecordingSteps
 import com.echoledger.mobile.core.RowProgress
 import com.echoledger.mobile.core.TranscriptText
 import com.echoledger.mobile.data.CallNotesDto
+import com.echoledger.mobile.data.ImproveJobDto
 import com.echoledger.mobile.data.LibraryItem
 import com.echoledger.mobile.data.ProgressDto
 import com.echoledger.mobile.data.ScreenDto
@@ -365,25 +366,81 @@ fun FailedBanner(t: TranscriptDto, checkKey: Boolean, onRetry: suspend () -> Uni
     )
 }
 
-/** Made by a backup engine: offer the best one (Re-transcribe in the transcript's language). */
+/**
+ * Improve a transcript (RTX-01): the one line over the transcript, worked out by [ImproveLines]. A quick transcript
+ * offers Improve (it opens the sheet); while it runs, how far it is with Cancel; then "Better transcript ready" (⋯ ›
+ * Versions switches back), or that it failed with Try again. Never a floating message; one press at a time.
+ */
 @Composable
-fun BackupBanner(onRetranscribe: suspend () -> Unit) {
+fun ImproveBanner(line: ImproveLines.Line, onImprove: () -> Unit, onCancel: suspend () -> Unit, onTryAgain: suspend () -> Unit) {
     val scope = rememberCoroutineScope()
-    var starting by remember { mutableStateOf(false) }
-    EchoBanner(
-        stringResource(R.string.v2_rec_backup),
-        EchoBannerKind.Warning,
-        actionLabel = stringResource(if (starting) R.string.v2_rec_starting else R.string.v2_rec_retranscribe_go),
-        onAction = {
-            if (!starting) {
-                starting = true
-                scope.launch {
-                    onRetranscribe()
-                    starting = false
-                }
-            }
+    var busy by remember { mutableStateOf(false) }
+    fun once(action: suspend () -> Unit) {
+        if (busy) return
+        busy = true
+        scope.launch {
+            action()
+            busy = false
         }
-    )
+    }
+    when (line) {
+        ImproveLines.Line.Quick -> EchoBanner(
+            stringResource(R.string.v2_rec_quick),
+            EchoBannerKind.Info,
+            actionLabel = stringResource(R.string.v2_rec_improve),
+            onAction = onImprove
+        )
+
+        is ImproveLines.Line.Running -> EchoBanner(
+            stringResource(R.string.v2_rec_improving, line.progress),
+            EchoBannerKind.Info,
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            actionLabel = stringResource(R.string.v2_rec_improve_cancel),
+            onAction = { once(onCancel) }
+        )
+
+        ImproveLines.Line.Done -> EchoBanner(stringResource(R.string.v2_rec_improved), EchoBannerKind.Info)
+
+        ImproveLines.Line.Failed -> EchoBanner(
+            stringResource(R.string.v2_rec_improve_failed),
+            EchoBannerKind.Warning,
+            actionLabel = stringResource(if (busy) R.string.v2_rec_starting else R.string.v2_rec_improve_again),
+            onAction = { once(onTryAgain) }
+        )
+    }
+}
+
+/** Which Improve line the page shows (RTX-01); pure, so each case is tested on its own. */
+object ImproveLines {
+    sealed interface Line {
+        data object Quick : Line
+
+        data class Running(val progress: Int) : Line
+
+        data object Done : Line
+
+        data object Failed : Line
+    }
+
+    /** How long "Better transcript ready" and a failure stay after the job ended, when the page did not watch it. */
+    private const val RECENT_MS = 10 * 60_000L
+    private const val FAILED_MS = 24 * 60 * 60_000L
+
+    /**
+     * [job] the recording's newest Improve; [quick] the transcript is a quick one (a backup engine wrote it);
+     * [watched] the page saw the job run; [nowMs] the clock.
+     */
+    fun of(job: ImproveJobDto?, quick: Boolean, watched: Boolean, nowMs: Long = System.currentTimeMillis()): Line? {
+        val ended = job?.finishedAt?.let { runCatching { java.time.OffsetDateTime.parse(it).toInstant().toEpochMilli() }.getOrNull() }
+        fun within(ms: Long) = watched || (ended != null && nowMs - ended in 0..ms)
+        return when {
+            job?.active == true -> Line.Running(job.progress.coerceIn(0, 99))
+            job?.status == "failed" && within(FAILED_MS) -> Line.Failed
+            job?.status == "done" && within(RECENT_MS) -> Line.Done
+            quick -> Line.Quick
+            else -> null
+        }
+    }
 }
 
 /** Suggested fixes for the project's terms: each with its moment (tap to hear it), Accept and Dismiss. */

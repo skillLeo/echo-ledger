@@ -31,7 +31,7 @@
     <string name="v2_rec_marked_important">Marked important</string>
     <string name="v2_rec_unmarked_important">No longer important</string>
     <string name="v2_rec_not_kept">No longer kept forever</string>
-    <string name="v2_rec_retranscribe">Change language &amp; re-transcribe</string>
+    <string name="v2_rec_retranscribe">Re-transcribe…</string>
     <string name="v2_rec_retranscribe_title">Re-transcribe as</string>
     <string name="v2_rec_retranscribe_keeps">The current transcript stays until the new one is ready.</string>
     <string name="v2_rec_retranscribe_go">Re-transcribe</string>
@@ -166,7 +166,31 @@
     <string name="v2_rec_retrying">Retrying…</string>
     <string name="v2_rec_check_key">Check your key</string>
     <string name="v2_rec_empty">The transcript is empty: no speech was detected.</string>
-    <string name="v2_rec_backup">Made with a backup service. Re-transcribe for the best quality?</string>
+    <!-- Improve a transcript (RTX-01): the banner, its sheet and the versions. -->
+    <string name="v2_rec_quick">This is a quick transcript. Make a better one?</string>
+    <string name="v2_rec_improve">Improve</string>
+    <string name="v2_rec_improving">Improving transcript… %1$d%%</string>
+    <string name="v2_rec_improve_cancel">Cancel</string>
+    <string name="v2_rec_improved">Better transcript ready</string>
+    <string name="v2_rec_improve_failed">Couldn\'t improve the transcript. Your current transcript is safe.</string>
+    <string name="v2_rec_improve_again">Try again</string>
+    <string name="v2_rec_improve_title">Improve transcript</string>
+    <string name="v2_rec_improve_language">Language</string>
+    <string name="v2_rec_improve_auto">Auto (recommended)</string>
+    <string name="v2_rec_improve_auto_help">Urdu, English, Roman Urdu, Arabic or mixed</string>
+    <string name="v2_rec_improve_speakers">Speakers</string>
+    <string name="v2_rec_speakers_auto">Auto</string>
+    <string name="v2_rec_speakers_two">2</string>
+    <string name="v2_rec_speakers_more">3 or more</string>
+    <plurals name="v2_rec_improve_uses">
+        <item quantity="one">Uses about %1$d min of your plan</item>
+        <item quantity="other">Uses about %1$d min of your plan</item>
+    </plurals>
+    <string name="v2_rec_versions">Versions</string>
+    <string name="v2_rec_versions_current">Current</string>
+    <string name="v2_rec_versions_kept">Kept until %1$s</string>
+    <string name="v2_rec_versions_use">Use this version</string>
+    <string name="v2_rec_versions_none">There are no earlier versions.</string>
     <string name="v2_rec_starting">Starting…</string>
     <string name="v2_rec_fixes">Suggested fixes</string>
     <string name="v2_rec_fixes_body">Words that sound like this project\'s names and terms. Nothing changes until you accept.</string>

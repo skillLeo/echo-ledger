@@ -836,6 +836,30 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             .isSuccess
     }
 
+    /**
+     * Improve a transcript (RTX-01): starts it, or answers with the one already running; null when the server could not
+     * be asked (the page says so in its banner, never as a floating message).
+     */
+    suspend fun improve(sessionId: String, language: String?, speakers: Int?): com.echoledger.mobile.data.ImproveJobDto? =
+        withContext(Dispatchers.IO) { runCatching { graph.api()?.improve(sessionId, language ?: "auto", speakers) }.getOrNull() }
+
+    /** The newest Improve of the recording; null when there is none or it cannot be read now. */
+    suspend fun improveJob(sessionId: String): com.echoledger.mobile.data.ImproveJobDto? =
+        withContext(Dispatchers.IO) { runCatching { graph.api()?.improveJob(sessionId) }.getOrNull() }
+
+    /** Stops the running Improve; the transcript stays as it was. */
+    suspend fun cancelImprove(sessionId: String): com.echoledger.mobile.data.ImproveJobDto? =
+        withContext(Dispatchers.IO) { runCatching { graph.api()?.cancelImprove(sessionId) }.getOrNull() }
+
+    /** The transcript's versions, the current one first; null when they cannot be read now. */
+    suspend fun transcriptVersions(sessionId: String): List<com.echoledger.mobile.data.TranscriptVersionDto>? =
+        withContext(Dispatchers.IO) { runCatching { graph.api()?.transcriptVersions(sessionId) }.getOrNull() }
+
+    /** Makes [transcriptId] the recording's transcript again; false when the server refused (an Improve is running). */
+    suspend fun useTranscriptVersion(sessionId: String, transcriptId: String): Boolean = withContext(Dispatchers.IO) {
+        runCatching { graph.api()?.useTranscriptVersion(sessionId, transcriptId) ?: error("not paired") }.isSuccess
+    }
+
     /** Show as (since v1.2): the Roman Urdu and English views and their state; null when they cannot be read now. */
     suspend fun transcriptViews(transcriptId: String): TranscriptViewsDto? = withContext(Dispatchers.IO) {
         runCatching { graph.api()?.transcriptViews(transcriptId) }.getOrNull()

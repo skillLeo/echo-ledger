@@ -263,7 +263,7 @@ open class ScreenshotsTest : ScreenTest() {
     fun sessionBackup() = sessionState(
         "session-backup",
         ServerFixtures.transcript(backupEngine = true, providerLabel = "a backup engine"),
-        "Made with a backup service. Re-transcribe for the best quality?"
+        "This is a quick transcript. Make a better one?"
     )
 
     /** A line a second engine heard differently: "A second transcription heard: …" (never that engine's name). */

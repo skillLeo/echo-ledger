@@ -567,7 +567,7 @@ fun SessionScreen(
                             } else if (!retrying) {
                                 retrying = true
                                 retryScope.launch {
-                                    vm.retranscribe(item.id, t.language)
+                                    vm.retranscribe(item.id, item.language)
                                     retrying = false
                                 }
                             }
@@ -647,21 +647,22 @@ fun SessionScreen(
                             }
                         }
                     }
-                    // Since v1.5: made by a backup engine (the preferred one stayed busy or refused it): offer the best one.
+                    // Since v1.5: made by a backup engine (the preferred one stayed busy or refused it): offer the best one, in
+                    // the recording's own language (RTX-01: never the language the quick run came back in).
                     if (t.backupEngine && t.kind == "final") {
                         item(key = "backup-engine") {
                             val retryScope = rememberCoroutineScope()
                             var retrying by remember { mutableStateOf(false) }
                             InlineBanner(
-                                "Made with a backup service. Re-transcribe for the best quality?",
+                                "This is a quick transcript. Make a better one?",
                                 Modifier.padding(horizontal = Space.screen).padding(bottom = Space.s3),
                                 kind = BannerKind.Warning,
-                                action = if (retrying) "Starting…" else "Re-transcribe",
+                                action = if (retrying) "Starting…" else "Improve",
                                 onAction = {
                                     if (!retrying) {
                                         retrying = true
                                         retryScope.launch {
-                                            vm.retranscribe(item.id, t.language)
+                                            vm.retranscribe(item.id, item.language)
                                             retrying = false
                                         }
                                     }
