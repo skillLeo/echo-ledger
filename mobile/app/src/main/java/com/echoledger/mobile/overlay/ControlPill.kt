@@ -333,7 +333,13 @@ class CaptionPanel(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text("Captions", color = DarkColors.textMuted, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                    Text(
+                        androidx.compose.ui.res.stringResource(com.echoledger.mobile.R.string.v2_cap_panel_title),
+                        color = DarkColors.textMuted,
+                        fontSize = 12.sp,
+                        modifier = Modifier.weight(1f)
+                    )
+                    val changeLanguage = androidx.compose.ui.res.stringResource(com.echoledger.mobile.R.string.v2_cap_panel_language)
                     Text(
                         s.language,
                         color = DarkColors.text,
@@ -341,16 +347,17 @@ class CaptionPanel(
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier
                             .border(1.dp, DarkColors.border, RoundedCornerShape(12.dp))
-                            .clickable(role = Role.Button, onClickLabel = "Change the language") { onNextLanguage() }
+                            .clickable(role = Role.Button, onClickLabel = changeLanguage) { onNextLanguage() }
                             .padding(horizontal = 10.dp, vertical = 4.dp)
                     )
+                    val closeCaptions = androidx.compose.ui.res.stringResource(com.echoledger.mobile.R.string.v2_cap_panel_close)
                     Text(
                         "×",
                         color = DarkColors.text,
                         fontSize = 22.sp,
                         modifier = Modifier
                             .size(44.dp)
-                            .clickable(role = Role.Button, onClickLabel = "Close captions (the recording continues)") { onClose() }
+                            .clickable(role = Role.Button, onClickLabel = closeCaptions) { onClose() }
                             .padding(top = 6.dp),
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center
                     )
@@ -364,11 +371,12 @@ class CaptionPanel(
                         modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 4.dp)
                     )
                 }
+                val waitingWords = androidx.compose.ui.res.stringResource(com.echoledger.mobile.R.string.v2_cap_panel_empty)
                 Box {
                     LazyColumn(state = list, modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 10.dp)) {
                         f.notice?.let { notice -> item { Text(notice, color = DarkColors.warning, fontSize = 13.sp) } }
                         if (f.lines.isEmpty() && f.partial == null && f.notice == null) {
-                            item { Text("Captions appear here as people speak.", color = DarkColors.textMuted, fontSize = 13.sp) }
+                            item { Text(waitingWords, color = DarkColors.textMuted, fontSize = 13.sp) }
                         }
                         val shown =
                             bubbleLines(f.lines.map { it.speaker to it.text }, f.partial?.let { it.speaker to it.text }, style.compact)
@@ -376,7 +384,7 @@ class CaptionPanel(
                     }
                     if (!atEnd && count > 0) {
                         Text(
-                            "Jump to latest",
+                            androidx.compose.ui.res.stringResource(com.echoledger.mobile.R.string.v2_cap_panel_latest),
                             color = DarkColors.text,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,

@@ -2755,7 +2755,7 @@ the same `call_rules` flag; while it is off, each app keeps these on the device 
 
 | Key | Default | What it is |
 |---|---|---|
-| `hide_live_words` | `true` | "Hide EchoLedger's live words from screenshots and screen shares" (captions, Live Assist, Live Translate). Each app hides them in the way its system allows. |
+| `hide_live_words` | `true` | "Hide EchoLedger's live words in screen shares" (captions, Live Assist, Live Translate). Each app hides them in the way its system allows; on Android 14 and older the phone starts with it off (2.1, MOM-02). |
 | `block_screenshots` | `false` | "Block screenshots of EchoLedger" (the app's screens). |
 | `hint_seen` | `false` | The card's first-time line "You can change this in Settings › After each call" has been shown. |
 | `always_offered` | `false` | The card has offered "Always do this?" once; it never offers it again. |
