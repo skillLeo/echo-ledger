@@ -300,4 +300,36 @@ class SttStreamerTest {
         awaitFrames(2)
         assertTrue(received[1] as String, (received[1] as String).contains("\"commit\":true"))
     }
+
+    // ---- ADM-01: a refusal for no credit or a bad key is reported --------------------------------------------------
+
+    @Test
+    fun `assemblyAI refusing the session for no credit is reported once, and its words go nowhere else`() {
+        val kinds = CopyOnWriteArrayList<String>()
+        SttRefusals.resetForTest()
+        SttRefusals.install(kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined)) { kinds += it }
+        try {
+            upgrade("""{"type":"Error","error_code":1008,"error":"Unauthorized Connection: Insufficient funds"}""")
+            streamer(grant()).start()
+            awaitEvent { it is SttEvent.Error }
+            assertEquals(listOf(SttRefusals.NO_CREDIT), kinds)
+        } finally {
+            SttRefusals.resetForTest()
+        }
+    }
+
+    @Test
+    fun `an error that is not a refusal for credit or the key is not reported`() {
+        val kinds = CopyOnWriteArrayList<String>()
+        SttRefusals.resetForTest()
+        SttRefusals.install(kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined)) { kinds += it }
+        try {
+            upgrade("""{"type":"Error","error_code":1008,"error":"Unauthorized Connection: Too many concurrent sessions"}""")
+            streamer(grant()).start()
+            awaitEvent { it is SttEvent.Error }
+            assertEquals(emptyList<String>(), kinds)
+        } finally {
+            SttRefusals.resetForTest()
+        }
+    }
 }

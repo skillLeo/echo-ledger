@@ -66,6 +66,8 @@ class SttStreamer(
                 started = true
                 flush(webSocket)
             }
+            // ADM-01: AssemblyAI refused the session for no credit or a bad key; the admin console hears of it.
+            if (!elevenLabs && event is SttEvent.Error) SttRefusals.onProviderError(event.message)
             event?.let(onEvent)
             if (event == SttEvent.Terminated) webSocket.close(1000, null)
         }
