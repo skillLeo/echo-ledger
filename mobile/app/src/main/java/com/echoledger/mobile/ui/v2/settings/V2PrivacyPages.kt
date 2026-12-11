@@ -210,11 +210,21 @@ fun PrivacyPage(
         )
         EchoSwitch(
             checked = settings.hideLiveWords,
-            onCheckedChange = { v -> update { it.copy(hideLiveWords = v) } },
+            onCheckedChange = { v -> update { it.copy(hideLiveWords = v, liveWordsTurnedOff = false) } },
             label = stringResource(R.string.cc_hide_live_words),
             supporting = stringResource(hideLiveWordsHelp()),
             modifier = Modifier.highlightedIf(highlight == "privacy.share")
         )
+        // 2.1 (MOM-02), once: the update turned the switch off on this phone (Android 14 and older).
+        if (settings.liveWordsTurnedOff) {
+            EchoBanner(
+                stringResource(R.string.cc_live_words_turned_off),
+                EchoBannerKind.Info,
+                Modifier.padding(horizontal = EchoTokens.Space.s8),
+                onClose = { update { it.copy(liveWordsTurnedOff = false) } },
+                closeLabel = stringResource(R.string.v2_close)
+            )
+        }
         EchoButton(
             stringResource(R.string.v2_priv_export),
             { onOpenPage("account") },

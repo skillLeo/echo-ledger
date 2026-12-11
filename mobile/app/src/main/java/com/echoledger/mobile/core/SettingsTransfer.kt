@@ -107,6 +107,7 @@ object SettingsTransfer {
         "blockScreens",
         // Which rule this phone's Hide live words was read with (2.1, MOM-02).
         "liveWordsRule",
+        "liveWordsTurnedOff",
         "callChoiceHintShown",
         "callChoiceStreak",
         "callChoiceStreakCount",
