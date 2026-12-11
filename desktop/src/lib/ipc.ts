@@ -2266,7 +2266,7 @@ export const api = {
   pillCheck: () => invoke<RecordingState>("pill_check"),
   pendingList: () => invoke<PendingItem[]>("pending_list"),
   pendingKeep: (id: string) => invoke<void>("pending_keep", { id }),
-  /** The waiting list's Delete / Delete all: gone from the list now, the files only after "Deleted · Undo" (5 s). */
+  /** The waiting list's Delete / Delete all: gone from the list now, the files only after "Deleted · Undo" (8 s). */
   pendingDelete: (ids: string[]) => invoke<number>("pending_delete", { ids }),
   /** Undo on the waiting list's "Deleted · Undo": the recordings are back in the list. */
   pendingDeleteUndo: (ids: string[]) => invoke<number>("pending_delete_undo", { ids }),
@@ -2284,7 +2284,7 @@ export const api = {
   pendingOpen: (id: string, rename: boolean) => invoke<void>("pending_open", { id, rename }),
   /** What the after-call window shows now (the card, a confirmation or the grouped card). */
   afterCallState: () => invoke<AfterCallState>("after_call_state"),
-  /** The card's answer: Transcribe, Save audio only (its ×, Esc or a swipe) or Delete; applied after its 5 s Undo. */
+  /** The card's answer: Transcribe, Save audio only (its ×, Esc or a swipe) or Delete; applied after its 8 s Undo. */
   callCardAnswer: (id: string, choice: CallChoice) => invoke<void>("call_card_answer", { id, choice }),
   /** Undo on a confirmation: the call is back on its card. */
   callUndo: (id: string) => invoke<void>("call_undo", { id }),
@@ -2298,6 +2298,8 @@ export const api = {
   /** The pill's Hide from screen shares ›: the main window hidden for one of the menus' times; null: Stop hiding. */
   pillHideFromShares: (choice: HideFor | null) => invoke<void>("pill_hide_from_shares", { choice }),
   pillExpanded: (expanded: boolean, warning = false) => invoke<PillAnchor | null>("pill_expanded", { expanded, warning }),
+  /** The pill's controls show or hide, however they opened: the core reads Esc only while they show. */
+  pillControls: (open: boolean) => invoke<void>("pill_controls", { open }),
   /** Where the pill opens towards (asked when the pointer comes onto it, before it opens). */
   pillAnchor: () => invoke<PillAnchor | null>("pill_anchor"),
   /** The shapes the pill page draws on the HUD material (PILL-07): "hud" when the Mac material is under them, else "solid". */

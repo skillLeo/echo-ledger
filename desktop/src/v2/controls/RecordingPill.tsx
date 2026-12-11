@@ -46,7 +46,7 @@ export type PillModel = {
   banner?: boolean;
   /** Stop and save was pressed: "Saving…" until the recording is kept, nothing to press. */
   saving?: boolean;
-  /** The keys of Stop and save, Capture screen now and Captions as this computer writes them ("⌘⌥S"); none when unset. */
+  /** The keys of Stop and save, Capture screen now and Captions as this computer writes them ("⌃⌥⌘M"); none when unset. */
   shortcuts?: { stop?: string; capture?: string; captions?: string };
   /** What the system keeps out of this recording (2.0.6): the short line, its full sentence, and whether the other side
    * isn't being recorded (Open System Settings and Try again, never dismissed) or only not heard (dismissable). */
@@ -190,6 +190,16 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
     const timer = window.setTimeout(() => setEx((state) => expansion(state, wait.event)), wait.after);
     return () => window.clearTimeout(timer);
   }, [ex]);
+  // Esc is read by the core while the controls show, however they opened (a hover, a click, the menu); never while closed.
+  const toldOpen = useRef(false);
+  useEffect(() => {
+    if (open === toldOpen.current) return;
+    toldOpen.current = open;
+    void api.pillControls(open).catch(() => undefined);
+  }, [open]);
+  useEffect(() => () => {
+    if (toldOpen.current) void api.pillControls(false).catch(() => undefined);
+  }, []);
   // The page sees the pointer only while the window takes it: the core says when it comes and goes, and when a press
   // lands anywhere outside the pill (the window never takes focus, so it hears of no other click).
   useEffect(() => {
@@ -203,7 +213,7 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
       listen("pill:outside", () => {
         if (live) setEx((state) => expansion(state, { type: "outside" }));
       }),
-      // Esc, read by the core while the pill is open (its window never has the keyboard).
+      // Esc, read by the core while the controls or the menu show (its window never has the keyboard).
       listen("pill:escape", () => {
         if (live) setEx((state) => expansion(state, { type: "escape" }));
       }),
@@ -324,6 +334,8 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
           <button type="button" role="menuitem" aria-label="Hide from screen shares: back to More" className="el-pill-menu__item el-pill-menu__heading" onClick={() => setShares(false)}>
             <span className="el-pill-menu__mark el-pill-menu__back" aria-hidden="true">‹</span>Hide from screen shares
           </button>
+          {/* What it hides: the pill itself always shows in a share (it is the recording's own controls). */}
+          <span className="el-pill-menu__note" role="none">The main window. These controls always show.</span>
           {HIDE_TIMES.map((time) => (
             <button key={time.kind} type="button" role="menuitemradio" aria-checked={hiding === time.kind} className="el-pill-menu__item" onClick={hideFor({ kind: time.kind })}>
               <span className="el-pill-menu__mark" aria-hidden="true">{hiding === time.kind ? <Icons.CheckIcon /> : null}</span>{time.label}
@@ -426,19 +438,19 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
         )}
       </div>
       {model.warning && (
-        <div className={`el-pill-warning${model.warning.notRecorded ? " el-pill-warning--stacked" : ""}`} lang="en" data-hit data-material role="alert" data-testid="missing-permission" title={model.warning.sentence}>
+        <div className={`el-pill-warning${model.warning.notRecorded ? " el-pill-warning--stacked" : ""}`} lang="en" data-hit data-material role="alert" data-testid="missing-permission">
           <span className="el-pill-warning__line">
             <Icons.WarningIcon />
-            <span className="el-pill-warning__text" dir="auto">{model.warning.text}</span>
+            <span className="el-pill-warning__text" dir="auto" {...tipFor(model.warning.sentence)}>{model.warning.text}</span>
           </span>
           {model.warning.notRecorded ? (
             // The sentence keeps its own line, whole; the two buttons go under it.
             <span className="el-pill-warning__buttons">
-              <Button size="sm" variant="quiet" title={model.warning.sentence} onClick={actions.onOpenSettings}>Open System Settings</Button>
+              <Button size="sm" variant="quiet" {...tipFor(model.warning.sentence)} onClick={actions.onOpenSettings}>Open System Settings</Button>
               <Button size="sm" variant="quiet" onClick={actions.onRetrySystem}>Try again</Button>
             </span>
           ) : (
-            <Button size="sm" variant="quiet" icon={Icons.CloseIcon} aria-label="Dismiss warning" title="Dismiss" onClick={actions.onDismissWarning} />
+            <Button size="sm" variant="quiet" icon={Icons.CloseIcon} aria-label="Dismiss warning" {...tipFor("Dismiss")} onClick={actions.onDismissWarning} />
           )}
         </div>
       )}

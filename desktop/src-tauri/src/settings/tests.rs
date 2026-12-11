@@ -459,7 +459,7 @@ fn an_unknown_shortcut_action_is_dropped_and_the_known_ones_are_kept() {
     assert_eq!(s.shortcuts.len(), 4, "{:?}", s.shortcuts);
     assert_eq!(s.shortcuts[&Action::ToggleCaptions], "Ctrl+Shift+K");
     assert_eq!(s.shortcuts[&Action::HideAll], "CommandOrControl+Alt+Shift+P");
-    assert_eq!(s.shortcuts[&Action::CaptureScreen], "CommandOrControl+Alt+S", "Capture screen now, added later, too");
+    assert_eq!(s.shortcuts[&Action::CaptureScreen], crate::shortcuts::CAPTURE_KEYS, "Capture screen now, added later, too");
     assert_eq!(s.shortcuts[&Action::RecordNow], "CommandOrControl+Alt+R", "a shortcut added later gets its default");
 }
 
@@ -915,6 +915,25 @@ fn the_pill_s_place_on_each_display_survives_a_save_and_load() {
     s.save(&path).unwrap();
     assert_eq!(Settings::load(&path).pill_displays, spots);
     assert!(Settings::default().pill_displays.is_empty(), "none until the pill is moved");
+}
+
+#[test]
+fn capture_screen_now_moves_to_its_new_keys_once_from_either_version_and_a_key_the_person_chose_stays() {
+    let new = if cfg!(target_os = "macos") { "Control+Alt+Super+M" } else { "CommandOrControl+Alt+Shift+M" };
+    // A file from before any move, and one from after Stop and save's: both move Capture's old default, once.
+    for from in [json!({}), json!({ "shortcutsVersion": 1 })] {
+        let mut file = from.clone();
+        file["shortcuts"] = json!({ "capture_screen": "CommandOrControl+Alt+S" });
+        let moved = Settings::from_value(file);
+        assert_eq!(moved.shortcuts[&Action::CaptureScreen], new, "from {from}");
+        assert_eq!(moved.shortcuts_version, 2);
+    }
+    let chosen = Settings::from_value(json!({ "shortcutsVersion": 1, "shortcuts": { "capture_screen": "Control+Alt+Q" } }));
+    assert_eq!(chosen.shortcuts[&Action::CaptureScreen], "Control+Alt+Q");
+    let back = Settings::from_value(json!({ "shortcutsVersion": 2, "shortcuts": { "capture_screen": "CommandOrControl+Alt+S" } }));
+    assert_eq!(back.shortcuts[&Action::CaptureScreen], "CommandOrControl+Alt+S", "set back after the move: never moved again");
+    let clash = Settings::from_value(json!({ "shortcutsVersion": 1, "shortcuts": { "capture_screen": "CommandOrControl+Alt+S", "mark": new } }));
+    assert_eq!(clash.shortcuts[&Action::CaptureScreen], "CommandOrControl+Alt+S", "never onto keys another action has");
 }
 
 #[test]

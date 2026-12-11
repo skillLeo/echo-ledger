@@ -12,7 +12,7 @@ use crate::shortcuts::{Action, default_map};
 /// "After each call" (contract 1.8.0-e; the call choice, docs/v2/copy/call-choice.md): a call is transcribed only with
 /// the person's permission. `ask` (Ask me, default): the card asks, and with no answer within 8 s saves the audio only;
 /// `always_transcribe` (Transcribe every call) and `always_audio` (Save audio only): no question, "Transcribing…" or
-/// "Saved as audio" with Undo for 5 s. Don't record calls is `auto_mode` off ([`AfterEachCall`]).
+/// "Saved as audio" with Undo for 8 s. Don't record calls is `auto_mode` off ([`AfterEachCall`]).
 /// v1.5's "Keep automatically" (`keep`) and "Ask me" both become `ask`: permission first.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

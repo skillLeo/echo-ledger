@@ -884,10 +884,15 @@ button.el-step__head { cursor: pointer; }
 }
 .el-pill__summary:hover { background: var(--el-role-bg-subtle); }
 .el-pill__sep { color: var(--el-role-text-secondary); }
-.el-pill__name { max-inline-size: calc(var(--el-space-64) * 2); overflow: hidden; text-overflow: ellipsis; }
+.el-pill__name { max-inline-size: calc(var(--el-space-64) * 2); min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; }
+/* Never wider than its window: with the controls open, a long name or a problem line with Retry gives way (an
+   ellipsis) before the controls do. */
+.el-pill-stack > .el-pill { max-inline-size: 100%; }
+.el-pill__summary { min-inline-size: 0; }
+.el-pill__time { flex: none; }
 /* A problem in place of the name: one calm line in amber (the recording goes on), and Retry beside a failed control. */
 .el-pill__name--problem { color: var(--el-role-warning-default); }
-.el-pill__retry { flex: none; border: 0; padding: 0 var(--el-space-4) 0 0; background: transparent; color: var(--el-role-accent-text); font: inherit; cursor: pointer; white-space: nowrap; }
+.el-pill__retry { flex: none; border: 0; padding: 0; padding-inline-end: var(--el-space-4); background: transparent; color: var(--el-role-accent-text); font: inherit; cursor: pointer; white-space: nowrap; }
 .el-pill__retry:hover { text-decoration: underline; }
 .el-pill__retry:focus-visible { outline: var(--el-focus-width) solid var(--el-role-accent-focus); outline-offset: var(--el-space-2); border-radius: var(--el-radius-sm); }
 .el-pill__retry > span { color: var(--el-role-text-secondary); }
@@ -902,7 +907,7 @@ button.el-step__head { cursor: pointer; }
 .el-pill__paused { color: var(--el-role-warning-default); }
 .el-pill__time { font-variant-numeric: tabular-nums; direction: ltr; unicode-bidi: isolate; }
 @media (prefers-reduced-motion: reduce) { .el-pill__dot { animation: none; } }
-.el-pill__controls { display: inline-flex; align-items: center; gap: var(--el-space-2); padding-inline-start: var(--el-space-4); border-inline-start: var(--el-border-hairline) solid var(--el-role-border-default); animation: el-pill-open var(--el-motion-fast) var(--el-motion-ease-out) both; }
+.el-pill__controls { flex: none; display: inline-flex; align-items: center; gap: var(--el-space-2); padding-inline-start: var(--el-space-4); border-inline-start: var(--el-border-hairline) solid var(--el-role-border-default); animation: el-pill-open var(--el-motion-fast) var(--el-motion-ease-out) both; }
 .el-pill__controls .el-button[aria-pressed="true"] { background: var(--el-role-accent-soft); color: var(--el-role-accent-text); }
 .el-pill__ask { padding-inline: var(--el-space-8); }
 /* The call choice: the card, a confirmation or the grouped card, next to the pill. A solid surface, radius 16, the
@@ -1004,6 +1009,7 @@ button.el-step__head { cursor: pointer; }
 .el-pill-menu__back { color: var(--el-role-text-secondary); }
 /* Hide from screen shares' heading: the way back to More's list, in the secondary colour. */
 .el-pill-menu__heading { color: var(--el-role-text-secondary); }
+.el-pill-menu__note { display: block; padding: 0 var(--el-space-8) var(--el-space-4); color: var(--el-role-text-secondary); font-size: var(--el-text-caption-size); line-height: var(--el-text-caption-line); }
 /* The call's choice: ◉ / ○, which one will happen, never by colour alone. */
 .el-pill-menu__radio {
   display: inline-grid; place-items: center; box-sizing: border-box;
@@ -1122,7 +1128,7 @@ button.el-step__head { cursor: pointer; }
 .el-pill-menu__item[aria-checked="true"] .el-pill-menu__mark { color: var(--el-role-hud-accent); }
 .el-pill-menu__item--danger { color: var(--el-role-hud-danger); }
 .el-pill-menu__sep { background: var(--el-role-hud-separator); }
-.el-pill-menu__key, .el-pill-menu__more, .el-pill-menu__back, .el-pill-menu__heading { color: var(--el-role-hud-text-secondary); }
+.el-pill-menu__key, .el-pill-menu__more, .el-pill-menu__back, .el-pill-menu__heading, .el-pill-menu__note { color: var(--el-role-hud-text-secondary); }
 .el-pill-warning__line > svg { color: var(--el-role-hud-warning); }
 /* Urdu: 40 px, so Nastaliq fits on one line; the radius follows (always half the height). */
 .el-pill:lang(ur) { block-size: var(--el-component-pill-height-urdu); }

@@ -71,6 +71,9 @@ pub const REVIEW_MAX_HEIGHT: f64 = 480.0;
 
 /// The pill's menu or the start banner is open (the pill page says so, `pill_expanded`).
 static PILL_OPEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// The pill's controls show, however they opened (a hover, a click, the menu; the page says so, `pill_controls`): Esc is
+/// read from the system only while they or the menu show.
+static PILL_CONTROLS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// A warning row shows under the pill as well (the page says so with the menu or banner).
 static PILL_WARNING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// Where the pill is drawn in its window and which way it opens (the page is told, `pill:anchor`): set where the window
@@ -177,6 +180,11 @@ pub fn set_pill_expanded(app: &AppHandle, open: bool, warning: bool) -> Option<g
     PILL_WARNING.store(warning, SeqCst);
     fit_to_text_size(app, PILL);
     anchor
+}
+
+/// The pill page's controls show or hide (`pill_controls`): while they show, Esc closes them.
+pub fn set_pill_controls(open: bool) {
+    PILL_CONTROLS.store(open, std::sync::atomic::Ordering::SeqCst);
 }
 
 /// Where the pill is drawn and opens towards now: as kept where its window was placed, else read from the window.
@@ -792,9 +800,12 @@ pub fn spawn_clickthrough_poll<R: Runtime>(app: AppHandle<R>) {
                         let _ = app.emit_to(PILL, "pill:outside", ());
                     }
                     // Esc closes an open pill: its window never takes the keyboard, so the key is read from the system
-                    // (and still reaches the app in front, as a press outside does).
-                    let escape = shown && pointer::escape_held();
-                    if escape_news(pill_escape, escape, PILL_OPEN.load(std::sync::atomic::Ordering::SeqCst)) {
+                    // (and still reaches the app in front, as a press outside does), only while its controls or its
+                    // menu show.
+                    use std::sync::atomic::Ordering::SeqCst;
+                    let watching = shown && escape_watched(PILL_OPEN.load(SeqCst), PILL_CONTROLS.load(SeqCst));
+                    let escape = watching && pointer::escape_held();
+                    if escape_news(pill_escape, escape, watching) {
                         let _ = app.emit_to(PILL, "pill:escape", ());
                     }
                     pill_escape = escape;
@@ -808,6 +819,12 @@ pub fn spawn_clickthrough_poll<R: Runtime>(app: AppHandle<R>) {
 /// began outside the pill while it showed (said once per press).
 pub fn pointer_news(was_inside: bool, inside: bool, was_held: bool, held: bool, shown: bool) -> (Option<bool>, bool) {
     ((was_inside != inside).then_some(inside), shown && held && !was_held && !inside)
+}
+
+/// Whether Esc is read for the pill (pure): while its menu (`menu`) or its controls (`controls`, however they opened)
+/// show; a closed pill never reads the keyboard.
+pub fn escape_watched(menu: bool, controls: bool) -> bool {
+    menu || controls
 }
 
 /// Whether the pill hears Esc this round (pure): pressed now, while it is open; once per press.
@@ -842,6 +859,7 @@ pub fn set_pill_visible(app: &AppHandle, visible: bool) {
     // A recording's pill ends closed, and the next starts closed (its one-line start banner fits the closed window).
     if !visible {
         PILL_OPEN.store(false, std::sync::atomic::Ordering::SeqCst);
+        PILL_CONTROLS.store(false, std::sync::atomic::Ordering::SeqCst);
         PILL_WARNING.store(false, std::sync::atomic::Ordering::SeqCst);
     }
     if visible {
@@ -1041,6 +1059,18 @@ mod tests {
     }
 
     #[test]
+    fn esc_is_watched_while_the_controls_show_however_they_opened_and_never_while_closed() {
+        // Controls a hover or a click opened hear Esc as the menu does; a closed pill never reads the keyboard.
+        assert!(escape_watched(false, true), "controls opened by a hover or a click");
+        assert!(escape_watched(true, false), "the menu (or the classic menu)");
+        assert!(escape_watched(true, true));
+        assert!(!escape_watched(false, false), "closed");
+        // Through the gate: controls open, Esc pressed, said once.
+        let watching = escape_watched(false, true);
+        assert!(escape_news(false, watching && true, watching));
+    }
+
+    #[test]
     fn the_click_through_poll_slows_down_when_every_overlay_is_idle() {
         assert_eq!(poll_period(false, true), IDLE_POLL);
         assert_eq!(poll_period(true, true), ACTIVE_POLL);
@@ -1061,10 +1091,18 @@ mod tests {
         assert!(pill.contains("set_frame(&window, at, wanted);"), "size and position together: {pill}");
         assert!(!pill.contains("set_size(") && !pill.contains("put("), "never a size and then a position: {pill}");
         let poll = &code[code.find("pub fn spawn_clickthrough_poll<").unwrap()..];
+        let poll = &poll[..poll.find("\n}\n").unwrap()];
         assert!(poll.contains("pointer_news(") && poll.contains("\"pill:pointer\"") && poll.contains("\"pill:outside\""));
-        // Esc while it is open, read from the system (its window never takes the keyboard, so the key stays the app's).
-        assert!(poll.contains("escape_news(pill_escape, escape, PILL_OPEN.load(SeqCst))") && poll.contains("\"pill:escape\""));
-        assert!(poll.contains("pointer::escape_held()"));
+        // Esc while its controls or its menu show, read from the system (its window never takes the keyboard, so the key
+        // stays the app's), and only then.
+        assert!(poll.contains("let watching = shown && escape_watched(PILL_OPEN.load(SeqCst), PILL_CONTROLS.load(SeqCst));"), "{poll}");
+        assert!(poll.contains("let escape = watching && pointer::escape_held();"), "no keyboard read while closed");
+        assert!(poll.contains("escape_news(pill_escape, escape, watching)") && poll.contains("\"pill:escape\""));
+        // The page says when its controls show; a pill ends closed.
+        assert!(include_str!("../commands.rs").contains("pub async fn pill_controls(open: bool)"));
+        assert!(include_str!("../lib.rs").contains("commands::pill_controls,"));
+        let pill = &code[code.find("pub fn set_pill_visible(").unwrap()..];
+        assert!(pill[..pill.find("\n}\n").unwrap()].contains("PILL_CONTROLS.store(false"), "a pill ends closed");
         let commands = include_str!("../commands.rs");
         assert!(commands.contains("pub async fn pill_anchor("));
         assert!(include_str!("../lib.rs").contains("commands::pill_anchor,"));

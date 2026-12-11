@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import PillApp from "./PillApp";
+import PillApp, { shareHideOf } from "./PillApp";
 import { callsOf, currentWindow, emitEvent, fail, flushAsync, listenerCount, resetTauriMock, respond, respondAll, respondWith, setWindowLabel } from "../../test/tauri";
 import { makeRecording, makeRecordingState, makeSettings, makeStatus } from "../../test/fixtures";
 import type { RecordingState } from "../../lib/ipc";
@@ -920,19 +920,29 @@ describe("one pill, one recording", () => {
     expect(screen.getByText("WhatsApp")).toBeInTheDocument();
   });
 
-  it("the classic look says the note was saved before the call's start banner, then shows the banner", async () => {
+  it("the classic look keeps the call's start banner for its 5 s, then says the note was saved for about 2 s", async () => {
+    // "Voice note saved" comes a few seconds into the call: "Don't record" is never hidden for it.
     await renderPill(note);
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     await emitEvent("recording:state", { ...call, startBanner: true });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3_000);
+    });
     await emitEvent("pill:notice", "Voice note saved");
-    expect(screen.getByTestId("pill-notice")).toHaveTextContent("Voice note saved");
-    expect(screen.queryByTestId("start-banner"), "one line at a time").not.toBeInTheDocument();
+    expect(screen.getByTestId("start-banner"), "the banner wins while it shows").toBeInTheDocument();
+    expect(screen.queryByTestId("pill-notice"), "one line at a time").not.toBeInTheDocument();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2_500);
+    });
+    await emitEvent("recording:state", { ...call, startBanner: false });
+    expect(screen.queryByTestId("start-banner")).not.toBeInTheDocument();
+    expect(screen.getByTestId("pill-notice"), "then the notice, whole").toHaveTextContent("Voice note saved");
     await act(async () => {
       await vi.advanceTimersByTimeAsync(2_100);
     });
     expect(screen.queryByTestId("pill-notice"), "about 2 s").not.toBeInTheDocument();
-    expect(screen.getByTestId("start-banner")).toBeInTheDocument();
   });
+
 
   it("the new look shows \"✓ Voice note saved\" alone (no dot, no timer) for about 2 s, then the call's time and app", async () => {
     respondAll({ ui_flags: { ui_flags: { "ui_v2.recording_controls": true } }, window_ready: null });
@@ -1154,6 +1164,36 @@ describe("one layout for every recording (the new look)", () => {
     await flushAsync();
     expect(screen.getByTestId("recording-pill-v2")).toHaveTextContent("Couldn't hide from screen shares");
     expect(screen.getByTestId("recording-pill-v2")).not.toHaveTextContent("Could not hide the window.");
+  });
+
+  it("a failed Stop hiding says the main window could not be shown in shares again", async () => {
+    respondAll({ get_settings: makeSettings({ mainShareHide: { until: { kind: "until_off" }, sinceMs: 0 } }) });
+    fail("pill_hide_from_shares", "Could not show the window.");
+    await renderPill(makeRecordingState({ sourceApp: "whatsapp" }));
+    await emitEvent("pill:visibility", true);
+    await flushAsync();
+    fireEvent.click(await screen.findByRole("button", { name: /Show the controls$/ }));
+    await flushAsync();
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    await flushAsync();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Hide from screen shares" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Stop hiding" }));
+    await flushAsync();
+    expect(callsOf("pill_hide_from_shares")).toEqual([{ choice: null }]);
+    expect(screen.getByTestId("recording-pill-v2")).toHaveTextContent("Couldn't show in screen shares");
+    expect(screen.getByTestId("recording-pill-v2")).not.toHaveTextContent("Couldn't hide from screen shares");
+  });
+
+  it("the share menu's tick follows the main window's hiding: 15 minutes, 1 hour, until quit or off, else another time", () => {
+    const at = (minutes: number) => ({ until: { kind: "at" as const, at_ms: 1_000 + minutes * 60_000 }, sinceMs: 1_000 });
+    expect(shareHideOf(null)).toBeNull();
+    expect(shareHideOf(undefined)).toBeNull();
+    expect(shareHideOf(at(15))).toBe("minutes15");
+    expect(shareHideOf(at(60))).toBe("hour1");
+    expect(shareHideOf(at(45)), "a time only Settings offers").toBe("other");
+    expect(shareHideOf({ until: { kind: "call_ends" }, sinceMs: 0 })).toBe("other");
+    expect(shareHideOf({ until: { kind: "until_quit" }, sinceMs: 0 })).toBe("until_quit");
+    expect(shareHideOf({ until: { kind: "until_off" }, sinceMs: 0 })).toBe("until_off");
   });
 
   it("a failed control is one calm line on the pill with Retry, never the core's own words", async () => {

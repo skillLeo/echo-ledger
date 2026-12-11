@@ -99,6 +99,46 @@ impl RunUsage {
 struct Live {
     stops: Vec<watch::Sender<bool>>,
     provider: Option<String>,
+    open: Arc<RunOpen>,
+}
+
+/// One run's provider sockets still open (also after `stop`, until they have closed).
+#[derive(Default)]
+struct RunOpen {
+    sockets: AtomicUsize,
+    closed: Notify,
+}
+
+impl RunOpen {
+    fn opened(&self) {
+        self.sockets.fetch_add(1, Ordering::SeqCst);
+    }
+
+    fn closed_one(&self) {
+        if self.sockets.fetch_sub(1, Ordering::SeqCst) == 1 {
+            self.closed.notify_waiters();
+        }
+    }
+}
+
+/// A stopped run of captions while its sockets close ([`LiveCaptions::stop_run`]): its own last turns are waited for,
+/// never another run's (a call's captions may start meanwhile).
+pub struct Closing(Arc<RunOpen>);
+
+impl Closing {
+    /// Waits until this run's sockets have closed (their final turns are in), at most `limit`.
+    pub async fn wait(&self, limit: Duration) {
+        let deadline = tokio::time::Instant::now() + limit;
+        loop {
+            let notified = self.0.closed.notified();
+            if self.0.sockets.load(Ordering::SeqCst) == 0 {
+                return;
+            }
+            if tokio::time::timeout_at(deadline, notified).await.is_err() {
+                return;
+            }
+        }
+    }
 }
 
 #[derive(Default)]
@@ -119,8 +159,8 @@ impl LiveCaptions {
     }
 
     /// Starts provider sessions for `channels` and returns PCM senders to attach to the capture.
-    /// `targets` are the window labels that receive caption events; `record_turns` stores finals for the
-    /// live transcript + copy-last-2-minutes; `base_offset_ms` is the recording time at stream start (paused time
+    /// `targets` are the window labels that receive caption events; `record_turns` is the recording (its client_ref)
+    /// whose live transcript and copy-last-2-minutes the finals are kept for (none: they are dictation's); `base_offset_ms` is the recording time at stream start (paused time
     /// excluded), so caption times sit on the recording timeline; `session_id` is the open server session of the
     /// recording (live captions on a v1.1 server), sent with the token request and the usage report; `language` is
     /// the recording's language chip (none: the server decides).
@@ -131,7 +171,7 @@ impl LiveCaptions {
         use_case: &str,
         channels: &[Channel],
         targets: &'static [&'static str],
-        record_turns: bool,
+        record_turns: Option<String>,
         base_offset_ms: u64,
         session_id: Option<String>,
         language: Option<String>,
@@ -198,15 +238,18 @@ impl LiveCaptions {
         let probing = latency::enabled() && use_case == "live_captions";
         let mut senders = Vec::new();
         let mut stops = Vec::new();
+        let open = Arc::new(RunOpen::default());
         for (channel, grant) in grants {
             let (pcm_tx, pcm_rx) = unbounded_channel::<Vec<u8>>();
             let (stop_tx, stop_rx) = watch::channel(false);
             let handle = app.clone();
             let stream_start = Instant::now();
-            let (run, running, idle) = (run.clone(), self.running.clone(), self.idle.clone());
+            let (run, running, idle, open) = (run.clone(), self.running.clone(), self.idle.clone(), open.clone());
+            let recording = record_turns.clone();
             let probe = probing.then(latency::Probe::new_registered);
             let options = options.clone().with_probe(probe.clone());
             running.fetch_add(1, Ordering::SeqCst);
+            open.opened();
             tauri::async_runtime::spawn(async move {
                 let hub_app = handle.clone();
                 let mut usage = SessionUsage::default();
@@ -215,7 +258,7 @@ impl LiveCaptions {
                     grant,
                     pcm_rx,
                     stop_rx,
-                    move |event| on_stt_event(&hub_app, channel, targets, record_turns, (base_offset_ms, stream_start), event, event_probe.as_deref()),
+                    move |event| on_stt_event(&hub_app, channel, targets, recording.as_deref(), (base_offset_ms, stream_start), event, event_probe.as_deref()),
                     options,
                     &mut usage,
                 )
@@ -232,6 +275,7 @@ impl LiveCaptions {
                 {
                     eprintln!("[echoledger] usage report not queued: {e}");
                 }
+                open.closed_one();
                 if running.fetch_sub(1, Ordering::SeqCst) == 1 {
                     idle.notify_waiters();
                 }
@@ -239,18 +283,29 @@ impl LiveCaptions {
             senders.push((channel, pcm_tx));
             stops.push(stop_tx);
         }
-        *self.live.lock().unwrap_or_else(|p| p.into_inner()) = Some(Live { stops, provider: token.provider.clone() });
+        // Never two runs at once: one that started meanwhile (two starts close together) is stopped; the latest runs.
+        let earlier = self.live.lock().unwrap_or_else(|p| p.into_inner()).replace(Live { stops, provider: token.provider.clone(), open });
+        if let Some(earlier) = earlier {
+            for stop in earlier.stops {
+                let _ = stop.send(true);
+            }
+        }
         app.state::<CaptionHub>().send(targets, CaptionEvent::Status { live: true, recording: state.capture.is_recording(), provider: token.provider, message: None });
         Ok(senders)
     }
 
     /// Asks every session to terminate (they flush their final turn first).
     pub fn stop(&self) {
-        if let Some(live) = self.live.lock().unwrap_or_else(|p| p.into_inner()).take() {
-            for stop in live.stops {
-                let _ = stop.send(true);
-            }
+        let _ = self.stop_run();
+    }
+
+    /// [`Self::stop`], returning the run that was live, to wait for its own last turns ([`Closing::wait`]).
+    pub fn stop_run(&self) -> Option<Closing> {
+        let live = self.live.lock().unwrap_or_else(|p| p.into_inner()).take()?;
+        for stop in live.stops {
+            let _ = stop.send(true);
         }
+        Some(Closing(live.open))
     }
 
     /// Waits until every socket has closed (and its run is reported), at most `limit`.
@@ -270,7 +325,7 @@ impl LiveCaptions {
 
 /// `stream`: the stream's offset into the recording (ms) and the instant the stream started; `probe`: the latency probe
 /// (development only), whose word id follows its caption to the window.
-fn on_stt_event(app: &AppHandle, channel: Channel, targets: &[&str], record_turns: bool, stream: (u64, Instant), event: SttEvent, probe: Option<&latency::Probe>) {
+fn on_stt_event(app: &AppHandle, channel: Channel, targets: &[&str], record_turns: Option<&str>, stream: (u64, Instant), event: SttEvent, probe: Option<&latency::Probe>) {
     on_caption(app, channel, targets, record_turns, stream, event);
     if let Some(probe) = probe
         && let Some(id) = probe.take_unreported()
@@ -301,9 +356,10 @@ pub fn caption_event(channel: Channel, stream: (u64, Instant), event: &SttEvent)
     }
 }
 
-fn on_caption(app: &AppHandle, channel: Channel, targets: &[&str], record_turns: bool, stream: (u64, Instant), event: SttEvent) {
+fn on_caption(app: &AppHandle, channel: Channel, targets: &[&str], recording: Option<&str>, stream: (u64, Instant), event: SttEvent) {
     let hub = app.state::<CaptionHub>();
     let caption = caption_event(channel, stream, &event);
+    let record_turns = recording.is_some();
     // Screen moments: "look at this page" in a recording's captions takes a screen (since v1.5).
     if record_turns && let SttEvent::Partial { text } | SttEvent::Final { text, .. } = &event {
         app.state::<crate::AppState>().screens.heard(text);
@@ -323,7 +379,7 @@ fn on_caption(app: &AppHandle, channel: Channel, targets: &[&str], record_turns:
                 let line = app.state::<crate::AppState>().assist.heard_final(channel, &text, start, end);
                 crate::assist::live::emit_line(app, line);
                 let state = app.state::<crate::AppState>();
-                state.captions.lock().unwrap().push(FinalTurn { wall_ms: now_ms(), channel, text: text.clone(), start_ms: start, end_ms: end });
+                state.captions.lock().unwrap().push_for(recording.unwrap_or_default(), FinalTurn { wall_ms: now_ms(), channel, text: text.clone(), start_ms: start, end_ms: end });
             } else {
                 let state = app.state::<crate::AppState>();
                 state.dictation_text.lock().unwrap().push(text);
@@ -331,7 +387,37 @@ fn on_caption(app: &AppHandle, channel: Channel, targets: &[&str], record_turns:
         }
         _ => {}
     }
-    if let Some(caption) = caption {
+    // A recording's last turns once another records (a call that took over from a voice note) are kept with it, never
+    // shown under the other's captions.
+    let current = recording.is_none_or(|r| app.state::<crate::AppState>().capture.info().is_none_or(|i| i.client_ref == r));
+    if let Some(caption) = caption
+        && current
+    {
         hub.send(targets, caption);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_stopped_run_waits_for_its_own_last_turns_not_for_the_next_run_s() {
+        // A voice note's captions close while a call's already run: the note waits for its own sockets only.
+        let note = Arc::new(RunOpen::default());
+        note.opened();
+        let call = Arc::new(RunOpen::default());
+        call.opened(); // never closes here
+        let closing = Closing(note.clone());
+        let started = Instant::now();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(30)).await;
+            note.closed_one();
+        });
+        closing.wait(Duration::from_secs(3)).await;
+        assert!(started.elapsed() < Duration::from_secs(1), "its own sockets closed: {:?}", started.elapsed());
+        assert_eq!(call.sockets.load(Ordering::SeqCst), 1, "the call's still runs");
+        // One with nothing open returns at once.
+        Closing(Arc::new(RunOpen::default())).wait(Duration::from_secs(3)).await;
     }
 }

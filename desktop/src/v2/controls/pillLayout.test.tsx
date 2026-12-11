@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { callsOf, resetTauriMock, respondAll } from "../../test/tauri";
@@ -194,6 +197,8 @@ describe("one layout for every recording", () => {
     const menu = screen.getByRole("menu", { name: "Hide from screen shares" });
     expect(within(menu).queryAllByRole("menu"), "no menu inside a menu").toHaveLength(0);
     expect(items(menu)).toEqual(["‹Hide from screen shares", "For 15 minutes", "For 1 hour", "Until I quit", "Until I turn it off", "Check what a share shows…"]);
+    // What it hides: the main window; the pill itself always shows in a share.
+    expect(within(menu).getByText("The main window. These controls always show.")).toBeInTheDocument();
     const back = within(menu).getByRole("menuitem", { name: "Hide from screen shares: back to More" });
     expect(back, "the sub-menu's heading, in the secondary colour").toHaveClass("el-pill-menu__heading");
     expect(within(menu).getAllByRole("menuitemradio").map((i) => i.getAttribute("aria-checked"))).toEqual(["false", "false", "false", "false"]);
@@ -246,5 +251,18 @@ describe("one layout for every recording", () => {
     expect(summary.querySelector(".el-status--idle"), "the grey dot").toBeNull();
     open();
     expect(screen.getByRole("button", { name: "Resume recording" })).toBeInTheDocument();
+  });
+});
+
+describe("the pill in its window", () => {
+  it("is never wider than its window: with the controls open, the name or a problem line with Retry gives way first", () => {
+    // Pictures caught "Couldn't pause · Retry" with the controls open running past both sides of the 352 px window.
+    const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "styles", "v2.css"), "utf8");
+    expect(css).toContain(".el-pill-stack > .el-pill { max-inline-size: 100%; }");
+    expect(css).toContain(".el-pill__summary { min-inline-size: 0; }");
+    expect(css).toMatch(/\.el-pill__name \{[^}]*min-inline-size: 0;[^}]*text-overflow: ellipsis;/);
+    expect(css, "the controls never squeeze").toMatch(/\.el-pill__controls \{ flex: none;/);
+    expect(css, "nor Retry").toMatch(/\.el-pill__retry \{ flex: none;/);
+    expect(css, "nor the time").toContain(".el-pill__time { flex: none; }");
   });
 });
