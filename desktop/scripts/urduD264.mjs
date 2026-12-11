@@ -190,7 +190,8 @@ try {
         if (wanted("live-prep")) await shot(page, "live-prep", '[data-v2="assist-prep"]', words.prepTitle);
         if (wanted("live-prep-types")) {
           await page.locator('[data-v2="assist-prep"] [role="combobox"]').first().click();
-          await page.locator('[data-v2="assist-prep"] [role="listbox"]').first().waitFor();
+          // The list opens in a layer of its own (the Select's Layer), outside the prep screen.
+          await page.getByRole("listbox").first().waitFor();
           await page.waitForTimeout(600);
           await shot(page, "live-prep-types", '[data-v2="assist-prep"]', words.meetingType);
         }

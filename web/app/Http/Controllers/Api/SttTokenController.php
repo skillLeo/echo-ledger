@@ -24,6 +24,7 @@ use App\Stt\Exceptions\ProviderNotConfigured;
 use App\Stt\LanguageChoice;
 use App\Stt\LanguageRouter;
 use App\Stt\SttManager;
+use App\Stt\SttRefusals;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Http\JsonResponse;
@@ -51,7 +52,7 @@ final class SttTokenController extends Controller
     /** `429 streaming_busy`: the account's new live sessions for this minute are used; the app asks again after Retry-After. */
     public const BUSY = 'Many live sessions started this minute. Try again in a moment.';
 
-    public function __invoke(Request $request, SttManager $stt, SettingsRepository $settings, BudgetGuard $budget, PlanLimits $limits, LanguageRouter $router, StreamingGrants $grants, StreamingStarts $starts): JsonResponse
+    public function __invoke(Request $request, SttManager $stt, SettingsRepository $settings, BudgetGuard $budget, PlanLimits $limits, LanguageRouter $router, StreamingGrants $grants, StreamingStarts $starts, SttRefusals $refusals): JsonResponse
     {
         /** @var Device $device */
         $device = $request->user();
@@ -150,6 +151,10 @@ final class SttTokenController extends Controller
 
         // What this device reports with POST /api/usage counts from here on.
         $grants->note($device);
+        // ADM-01: only an AssemblyAI token lets the device report a refused live session for the admin's alert.
+        if ($grant->provider === SttProviderKey::AssemblyAi->value) {
+            $refusals->noteGrant($device);
+        }
         // The model this recording's captions run on (Fast English can differ from the stored one), for the usage ledger.
         if (is_string($data['session_id'] ?? null) && $data['session_id'] !== '') {
             UsageLedger::rememberStreamingModel($grant->provider, (string) $data['session_id'], $grant->grants[0]['ws_url'] ?? null);

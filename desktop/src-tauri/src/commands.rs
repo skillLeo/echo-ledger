@@ -1381,6 +1381,53 @@ pub async fn session_retranscribe(app: AppHandle, id: String, language: Option<S
     Ok(run)
 }
 
+/// Improve a transcript (contract 2.0.0-ab, RTX-01): `language` `None` runs in the recording's own language, `"auto"`
+/// in Auto, else the language picked; `speakers` `None` is Auto, else 2 or 3. Answers `{"job": …}`.
+#[tauri::command]
+pub async fn session_improve(app: AppHandle, id: String, language: Option<String>, speakers: Option<u8>) -> AppResult<serde_json::Value> {
+    let state = app.state::<AppState>();
+    ensure_unlocked(&state)?;
+    let language = crate::net::api::ImproveLanguage::from_choice(language.as_deref());
+    let job = state.api()?.improve(&id, language, speakers.filter(|n| (2..=3).contains(n))).await?;
+    let _ = refresh_library_inner(&app).await;
+    Ok(job)
+}
+
+/// How far the recording's Improve is (`{"job": …}`, null when there was none, with the sheet's `estimate_minutes` and
+/// `speakers_supported` since 2.0.0-ac); read every 3 s while one runs.
+#[tauri::command]
+pub async fn session_improve_job(state: State<'_, AppState>, id: String) -> AppResult<serde_json::Value> {
+    ensure_unlocked(&state)?;
+    state.api()?.improve_job(&id).await
+}
+
+/// Stops the recording's Improve; its transcript stays as it was.
+#[tauri::command]
+pub async fn session_improve_cancel(app: AppHandle, id: String) -> AppResult<serde_json::Value> {
+    let state = app.state::<AppState>();
+    ensure_unlocked(&state)?;
+    let job = state.api()?.cancel_improve(&id).await?;
+    let _ = refresh_library_inner(&app).await;
+    Ok(job)
+}
+
+/// ⋯ › Versions: the transcript and its earlier versions (kept 30 days after an Improve replaced them).
+#[tauri::command]
+pub async fn session_versions(state: State<'_, AppState>, id: String) -> AppResult<serde_json::Value> {
+    ensure_unlocked(&state)?;
+    state.api()?.transcript_versions(&id).await
+}
+
+/// "Use this version": an earlier version becomes the recording's transcript again.
+#[tauri::command]
+pub async fn session_use_version(app: AppHandle, id: String, transcript_id: String) -> AppResult<serde_json::Value> {
+    let state = app.state::<AppState>();
+    ensure_unlocked(&state)?;
+    let versions = state.api()?.use_transcript_version(&id, &transcript_id).await?;
+    let _ = refresh_library_inner(&app).await;
+    Ok(versions)
+}
+
 #[tauri::command]
 pub async fn transcript_detail(state: State<'_, AppState>, id: String) -> AppResult<serde_json::Value> {
     ensure_unlocked(&state)?;
@@ -1457,6 +1504,8 @@ mod tests;
 #[serde(rename_all = "camelCase")]
 pub struct RecordingState {
     pub active: bool,
+    /// The recording the pill belongs to (its client ref); none when nothing records.
+    pub recording_id: Option<String>,
     pub paused: bool,
     pub elapsed_ms: u64,
     pub source_app: Option<String>,
@@ -1481,6 +1530,11 @@ pub struct RecordingState {
     pub call_choice: Option<crate::after_call::CallChoice>,
     /// "Recording this call · Don't record" shows beside the pill (its first 5 s, "At the start of the call").
     pub start_banner: bool,
+    /// What happens when it ends if nothing is chosen on the pill (its menu marks it): "After a call", or transcribed
+    /// for a voice note; none when it is not kept.
+    pub default_choice: Option<crate::after_call::CallChoice>,
+    /// A call is taking over from a voice note: nothing records for this moment, and the call comes next in the same pill.
+    pub switching: bool,
 }
 
 /// `main:navigate`: which view the main window opens on.
@@ -1505,6 +1559,7 @@ pub fn recording_state_now(app: &AppHandle) -> RecordingState {
     let info = state.capture.info();
     RecordingState {
         active: info.is_some(),
+        recording_id: info.as_ref().map(|i| i.client_ref.clone()),
         paused: state.capture.is_paused(),
         elapsed_ms: state.capture.elapsed_ms(),
         source_app: info.as_ref().map(|i| i.source_app.clone()),
@@ -1521,6 +1576,8 @@ pub fn recording_state_now(app: &AppHandle) -> RecordingState {
         caller_name: info.as_ref().and_then(|i| crate::pending::running_caller_name(state.recording_caller.lock().unwrap_or_else(|p| p.into_inner()).as_ref(), &i.client_ref)),
         call_choice: info.as_ref().and_then(|i| crate::actions::call_choice_of(&state, &i.client_ref)),
         start_banner: info.as_ref().is_some_and(|i| crate::actions::start_banner_shows(&state, &i.client_ref)),
+        default_choice: info.as_ref().and_then(|i| crate::actions::default_choice(&state, i)),
+        switching: info.is_none() && state.recording_switch.load(std::sync::atomic::Ordering::SeqCst),
     }
 }
 
@@ -3762,10 +3819,38 @@ pub async fn cancel_recording(app: AppHandle) -> AppResult<AppStatus> {
     Ok(status(&app))
 }
 
+/// The pill's own watchdog (it heard nothing from the recorder for 3 s while it showed a recording): the recording as
+/// it stands, after the pill was closed if nothing records.
+#[tauri::command]
+pub fn pill_check(app: AppHandle) -> RecordingState {
+    crate::actions::close_orphan_pill(&app);
+    recording_state_now(&app)
+}
+
 #[tauri::command]
 pub fn set_pill_hidden(app: AppHandle, hidden: bool) -> AppStatus {
     crate::actions::set_pill_hidden(&app, hidden);
     status(&app)
+}
+
+/// The pill's Hide from screen shares ›: the main window hidden from screen shares for one of the menus' times, or
+/// shown in them again (`None`: Stop hiding), as the menu bar's and the tray's. The pill may call it (the other privacy
+/// commands answer the main window only); a failure is said on the pill.
+#[tauri::command]
+pub fn pill_hide_from_shares(app: AppHandle, window: WebviewWindow, choice: Option<crate::privacy::share::HideFor>) -> AppResult<()> {
+    if ![crate::overlay::PILL, crate::lifecycle::MAIN].contains(&window.label()) {
+        return Err(AppError::msg("Only the recording controls can do that."));
+    }
+    match choice {
+        Some(choice) => crate::privacy::hide_main(&app, choice).map(|_| ()),
+        None => crate::privacy::show_main_in_shares(&app, None),
+    }
+}
+
+/// A press on the pill's body moved 4 px: the system's drag while the press is held, then the drop (`overlay::drag`).
+#[tauri::command]
+pub async fn pill_drag(app: AppHandle, window: WebviewWindow) {
+    crate::overlay::drag::start(&app, &window);
 }
 
 #[tauri::command]
@@ -3862,8 +3947,29 @@ pub fn call_group_close(app: AppHandle, review: bool) {
 /// it has, so the page draws the menu into the room it needs) and shrinks back after.
 /// `warning`: a warning row (the other side not being recorded) shows under the pill as well.
 #[tauri::command]
-pub async fn pill_expanded(app: AppHandle, expanded: bool, warning: Option<bool>) {
-    crate::overlay::set_pill_expanded(&app, expanded, warning.unwrap_or(false));
+pub async fn pill_expanded(app: AppHandle, expanded: bool, warning: Option<bool>) -> Option<crate::overlay::geometry::PillAnchor> {
+    crate::overlay::set_pill_expanded(&app, expanded, warning.unwrap_or(false))
+}
+
+/// The pill's controls show or hide, however they opened: Esc closes them while they show. Plain: it only stores a flag.
+#[tauri::command]
+pub fn pill_controls(open: bool) {
+    crate::overlay::set_pill_controls(open);
+}
+
+/// Where the pill opens towards (asked when the pointer comes onto it, before it opens): its menu over it when it is
+/// low on the screen, its controls growing towards the middle.
+#[tauri::command]
+pub async fn pill_anchor(app: AppHandle) -> Option<crate::overlay::geometry::PillAnchor> {
+    crate::overlay::pill_anchor_now(&app)
+}
+
+/// The pill page names the shapes it draws on the material (the pill, its open menu, a notice row) in its CSS pixels,
+/// with its viewport's size. Answers `hud` (a Mac: the HUD material is under them) or `solid` (Reduce transparency,
+/// Windows, any window but the pill's, or no answer: the page draws its dark surface). PILL-07, docs/v2/pill.md.
+#[tauri::command]
+pub async fn pill_material(window: WebviewWindow, shapes: Vec<crate::overlay::hud::Shape>, viewport: (f64, f64)) -> String {
+    crate::overlay::hud::apply(&window, shapes, viewport).await.to_string()
 }
 
 /// The pill's menu during a call: `transcribe` (Transcribe this call), `audio` (Save audio only) or `delete` (Stop and

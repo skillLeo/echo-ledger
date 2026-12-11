@@ -62,7 +62,9 @@ final class LibraryItemResource extends JsonResource
         $final = $transcripts->first(fn (Transcript $t) => $t->kind === TranscriptKind::Final);
         /** @var Transcript|null $live */
         $live = $transcripts->first(fn (Transcript $t) => $t->kind === TranscriptKind::Live);
-        $other = $transcripts->first(fn (Transcript $t) => $t->kind === TranscriptKind::Alternate);
+        // The second version, else (since 2.1, RTX-01) the newest earlier version an Improve kept.
+        $other = $transcripts->first(fn (Transcript $t) => $t->kind === TranscriptKind::Alternate)
+            ?? $transcripts->filter(fn (Transcript $t) => $t->kind === TranscriptKind::Previous)->sortByDesc(fn (Transcript $t) => $t->completed_at?->getTimestamp() ?? 0)->first();
 
         return [
             'id' => $session->id,

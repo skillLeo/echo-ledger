@@ -337,6 +337,8 @@ const commands: Record<string, (args: Args) => unknown> = {
     systemAudioNote: windows10 ? "This Windows version records all sound playing on this computer, not just the call" : null,
     // v1.6 (P2.7): what the server says to every app.
     pendingUploads: screen === "library-maintenance" ? 2 : screen === "library-refused" ? 1 : 0,
+    // "&failed=<n>": uploads that failed and wait for the person (the panel's status line, UX-05).
+    failedUploads: Number(params.get("failed") ?? 0),
     server: SERVER_NOTICES[screen] ?? { appUpdate: null, announcement: null, maintenance: null, waiting: null },
     // "library-banners-mac": a forgotten permission and 80 % of the minutes at once; one banner shows.
     budget: screen === "library-banners-mac" ? "warn" : "ok",
@@ -555,6 +557,7 @@ const commands: Record<string, (args: Args) => unknown> = {
     // "At the start of the call": the banner beside the pill. No choice is made yet: nothing on the menu is ticked.
     startBanner: screen === "controls-banner",
     callChoice: null,
+    defaultChoice: "transcribe",
   }),
   // The after-call window (the call choice), one thing at a time: the card (with its first-time line on
   // "controls-card"), a confirmation, the grouped card, or "Always do this?". Each stays for the picture.
@@ -595,6 +598,18 @@ const commands: Record<string, (args: Args) => unknown> = {
     captions = onEvent as typeof captions;
   },
   "plugin:app|version": () => "1.3.0",
+};
+
+// `window.startCall()` (UX-05's pictures of the panel's status line): a Zoom call records from then on, 1:40 in, after
+// the window has its design (a recording at the start would hold the design back: useUiFlags).
+let callFromNow = false;
+const plainStatus = commands.app_status;
+commands.app_status = (args) => (callFromNow
+  ? { ...(plainStatus(args) as object), recording: makeRecording({ sourceApp: "zoom", backend: "core_audio_tap" }), elapsedMs: 100_000 } : plainStatus(args));
+(window as unknown as { startCall: () => Promise<void> }).startCall = async () => {
+  callFromNow = true;
+  const { emit } = await import("@tauri-apps/api/event");
+  await emit("app:status", commands.app_status({}));
 };
 
 mockWindows("main");
@@ -652,7 +667,7 @@ async function render() {
   const { emit } = await import("@tauri-apps/api/event");
   root.render(
     <div className="screens-canvas">
-      <div className="screens-window" style={{ width: 352, height: 228 }}><PillApp /></div>
+      <div className="screens-window" style={{ width: 352, height: 372 }}><PillApp /></div>
       <div className="screens-window" style={{ width: 360, height: 340 }}><ReviewApp /></div>
       <div className="screens-window" style={{ width: 560, height: 150 }}><OverlayApp /></div>
     </div>,

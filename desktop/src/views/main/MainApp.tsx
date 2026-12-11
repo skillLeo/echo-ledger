@@ -6,7 +6,7 @@ import { activityReporter, LockScreen } from "./LockScreen";
 import { ActivityView, useActivityItems } from "./ActivityCentre";
 import { needsAction as needsActionItem, railBadge } from "../../lib/badge";
 import { AUTO_RAIL_BELOW, COLUMN_CONTENT, loadCollapsed, loadSidebarWidth, NARROW_CONTENT, paletteKeys, saveCollapsed, saveSidebarWidth, SIDEBAR_RAIL, sidebarFolded } from "../../lib/shell";
-import { Sidebar, SHARED_TABS, type SharedTab, type ShellPage } from "./Sidebar";
+import { classicSharedTab, sharedPlace, Sidebar, SHARED_PLACES, SHARED_TABS, type SharedTab, type ShellPage } from "./Sidebar";
 import { TopBar, workspacesOf } from "./TopBar";
 import { HelpDialog } from "./HelpDialog";
 import { LibraryColumn, ProjectsColumn } from "./SecondaryColumn";
@@ -76,6 +76,7 @@ import * as Icons from "../../v2/components/icons";
 import { syncLibrary } from "../../v2/library/syncClock";
 import { lastViewsAccount, rememberViewsAccount, settleViewsAccount, useViewsAccount, viewsAccount, viewsStore } from "../../v2/library/myViews";
 import { sourceAppLabel } from "../../lib/format";
+import { retryAllWords } from "../../lib/retryWords";
 import type { HelpTab } from "../../v2/help/HelpV2";
 import { helpV2Reachable } from "../../v2/help/route";
 import { hasV2Page } from "../../v2/settings/pages/route";
@@ -361,6 +362,14 @@ export default function MainApp() {
   const [requestFocus, setRequestFocus] = useState<{ id: string; seq: number } | null>(null);
   // The toast (v1.6.1, DESIGN_SYSTEM.md "Notices"): one at a time, the newest; a click goes to its target.
   const [toast, setToast] = useState<{ id: number; text: string; error: boolean; target?: NoticeTarget } | null>(null);
+  // REC-03: what only a screen reader hears (aria-live), when a message would get in the way: emptied after a while,
+  // so the same words are said again the next time.
+  const [spoken, setSpoken] = useState("");
+  useEffect(() => {
+    if (!spoken) return;
+    const id = window.setTimeout(() => setSpoken(""), MESSAGE_MS);
+    return () => window.clearTimeout(id);
+  }, [spoken]);
   const toastSeq = useRef(0);
   // The server holding the work (maintenance, a refused version) is news, never a failure (v1.6, P2.7).
   const showToast = useCallback((text: string, error = false, target?: NoticeTarget) => {
@@ -537,8 +546,9 @@ export default function MainApp() {
           return;
         }
         setTab("record");
-        void run(api.toggleMicNote, recording ? "Voice note saved" : "Recording a voice note. Press N again to stop.",
-          recording ? { kind: "library", view: null } : { kind: "page", page: "record" });
+        // Starting pops nothing up (REC-03): the Record page and the pill show it; a screen reader hears it.
+        void run(api.toggleMicNote, recording ? "Voice note saved" : undefined, recording ? { kind: "library", view: null } : undefined)
+          .then((started) => { if (started && !recording) setSpoken(t("Recording a voice note. Press N again to stop.")); });
       }
     };
     window.addEventListener("keydown", onKey);
@@ -862,11 +872,12 @@ export default function MainApp() {
   };
 
   // F5 and ⌘R (Ctrl+R) in a release build (FIX-10, lib/nativeFeel.ts): Sync now, as the search's "Sync the library".
-  // Only in the app itself (unlocked, set up), never behind a dialog; syncLibrary keeps the sidebar's "Synced … ago".
+  // Only in the app itself (unlocked, set up), never behind a dialog. Asked for, as the panel's Sync now: its status
+  // line says "Syncing…", then how it went (UX-05).
   const syncNow = useRef(() => undefined as unknown);
   syncNow.current = () => {
     if (!status?.paired || !restored || lock?.locked || setupDone === false || document.querySelector('[aria-modal="true"]')) return;
-    return syncLibrary().catch((e) => notify(errorMessage(e), true));
+    return syncLibrary({ asked: true }).catch((e) => notify(errorMessage(e), true));
   };
   useEffect(() => {
     const on = () => void syncNow.current();
@@ -901,7 +912,7 @@ export default function MainApp() {
   // In the new design's window the message is the new design's toast: Open goes where it is about, Esc or × closes it.
   // The new design's window keeps its message regions mounted; only the message in them changes.
   const toastV2 = inApp && ui.flags["ui_v2.shell"];
-  const toastView = toastV2 ? (
+  const toastShown = toastV2 ? (
     <Suspense fallback={null}>
       <div className="el-root el-embedded">
         <AppToastV2 duration={(m) => (m.error ? ERROR_MS : MESSAGE_MS)}
@@ -920,6 +931,12 @@ export default function MainApp() {
         {toast.text}
       </Notice>
     </div>
+  );
+  const toastView = (
+    <>
+      {toastShown}
+      <p className="sr-only" aria-live="polite" data-testid="spoken">{spoken}</p>
+    </>
   );
 
   /** After signing in, the Ready check (F1): the Record page opens with it. */
@@ -1102,6 +1119,8 @@ export default function MainApp() {
     setProjectRequest({ kind: "new", seq: ++navigations.current });
   };
   const setupPage = ui.flags["ui_v2.settings"] && ui.flags["ui_v2.setup_health"] ? "setup_health" : "mic";
+  // Something to set up (the status line's "Needs setup"): the dot on Settings and on its Setup & health row (DES-07).
+  const setupNeeded = !!status && shellChip(status, (app) => sourceAppLabel(app)).kind === "setup";
   projectCommands.current = {
     open: (id) => openProject(id),
     requestFiles: (id) => setRequestSheet({ projectId: id }),
@@ -1116,7 +1135,7 @@ export default function MainApp() {
       openAccount("about");
       void api.checkForUpdates().catch(() => undefined);
     },
-    // The same as ⌘R (FIX-10): only in the app itself and never behind a dialog; it keeps the sidebar's "Synced … ago".
+    // The same as ⌘R (FIX-10): only in the app itself and never behind a dialog; the panel's status line says it (UX-05).
     "file.syncNow": () => void syncNow.current(),
     "file.newProject": newProject,
     "view.themeLight": () => chooseTheme("light"),
@@ -1177,7 +1196,9 @@ export default function MainApp() {
     { id: "projects", ...named("Projects"), keywords: "clients folders", open: () => openProject(null) },
     ...(projects ?? []).map((p) => ({ id: `project-${p.id}`, label: p.name, name: p.name, group: t("Projects"), keywords: "project client", open: () => openProject(p.id) })),
     { id: "activity", ...named("Activity"), keywords: "notifications bell", open: () => goTo("activity") },
-    ...SHARED_TABS.map(([id, label]) => ({ id: `shared-${id}`, ...named(label), group: t("Shared"), keywords: "share links shared", open: () => openShared(id) })),
+    // UX-05: the new design's Shared has two places, With me and By me; My links and Request links are still found by
+    // name and open By me at their section. Classic keeps its three tabs.
+    ...(ui.flags["ui_v2.shell"] ? [...SHARED_PLACES, ...SHARED_TABS.filter(([id]) => id !== "with-me")] : SHARED_TABS).map(([id, label]) => ({ id: `shared-${id}`, ...named(label), group: t("Shared"), keywords: "share links shared request", open: () => openShared(id) })),
     ...(canRecord ? [{ id: "upload", ...named("Upload", "palette_context.upload"), keywords: "import files audio video", open: () => void pickImport() }] : []),
     ...palettePages(settingsAvailable, openAccount),
     { id: "help", ...named("Help & shortcuts"), keywords: "keys keyboard", open: () => openHelp() },
@@ -1335,7 +1356,7 @@ export default function MainApp() {
         </Suspense>
       )}
       {tab === "shared" && !ui.flags["ui_v2.shell"] && (
-        <SharedView tab={sharedTab} onTab={setSharedTab} notify={notify} projects={projects} onOpenShared={(id) => { openFolder("shared"); setSharedFocus(id); }}
+        <SharedView tab={classicSharedTab(sharedTab)} onTab={setSharedTab} notify={notify} projects={projects} onOpenShared={(id) => { openFolder("shared"); setSharedFocus(id); }}
           onOpenRecording={(id) => openRecording(id)} onOpenProject={(id) => openProject(id)} />
       )}
       {tab === "shared" && ui.flags["ui_v2.shell"] && (
@@ -1354,7 +1375,7 @@ export default function MainApp() {
               inPanel={ui.flags["ui_v2.library"]}
               footer={<ClassicSwitchV2 state={ui} onState={setUi} />}
               renderPage={(section, onHome) => section.id === "setup_health" && ui.flags["ui_v2.setup_health"]
-                // Two levels (UX-11): Setup & health is the rail's own place, with no "‹ Settings".
+                // Two levels (UX-11): Setup & health is a Settings group of its own page (DES-07), with no "‹ Settings".
                 ? <SetupHealthV2 platform={status.platform} onBack={ui.flags["ui_v2.library"] ? undefined : onHome} />
                 : section.id === "help" && helpV2Reachable(ui.flags)
                   ? <HelpV2 platform={status.platform} threeLevels={ui.flags["ui_v2.library"]} zoom={ui.flags.v21_zoom} onMacCheck={() => setSettingsSection({ id: "help.mac_check", seq: ++navigations.current })}
@@ -1445,13 +1466,13 @@ export default function MainApp() {
             onSetup={() => openAccount(ui.flags["ui_v2.settings"] && ui.flags["ui_v2.setup_health"] ? "setup_health" : "mic")}
             pinnedProjects={(projects ?? []).filter((p) => p.pinned).map((p) => ({ id: p.id, name: p.name }))} projectId={projectId} onProject={(id) => openProject(id)}
             projectTree={(projects ?? []).map((p) => ({ id: p.id, name: p.name, parent_id: p.parent_id ?? null, pinned: !!p.pinned, archived: !!p.archived || !!p.archived_at }))}
-            shared={{ tabs: SHARED_TABS, current: tab === "shared" ? sharedTab : null, open: (t) => openShared(t as SharedTab) }}
+            shared={{ tabs: SHARED_PLACES, current: tab === "shared" ? sharedPlace(sharedTab) : null, open: (t) => openShared(t as SharedTab) }}
             onUpload={canRecord ? () => void pickImport() : undefined} onNewProject={newProject} onRequestLink={() => setRequestSheet({ projectId: null })} onSearch={(typed?: string) => { setPaletteFrom(typed ?? ""); setPalette(true); }} searchKeys={paletteKeys(status.platform)} onHelp={openHelp}
             library={ui.flags["ui_v2.library"] ? (
               <Suspense fallback={null}>
                 <LibraryNavV2 current={tab === "library" ? scopeKey(libraryScope) : tab === "shared" ? `shared:${sharedTab}` : null}
                   counts={libraryCounts} labelCounts={labelCounts} onScope={openScope}
-                  shared={{ tabs: SHARED_TABS, current: tab === "shared" ? sharedTab : null, open: (t) => openShared(t as SharedTab) }}
+                  shared={{ tabs: SHARED_PLACES, current: tab === "shared" ? sharedPlace(sharedTab) : null, open: (t) => openShared(t as SharedTab) }}
                   onNewView={() => { if (tab !== "library") openScope(libraryScope); setFiltersRequest({ seq: ++navigations.current }); }}
                   say={(text, _action, error) => notify(text, !!error, NO_TARGET)} onLibraryChanged={() => void syncLibrary().catch(() => undefined)} />
               </Suspense>
@@ -1470,8 +1491,23 @@ export default function MainApp() {
               libraryCount: libraryCounts?.needs || undefined,
               liveDot: !!status.recording || status.captionsLive || status.dictationActive,
               liveDotWords: status.recording ? t("shell_context.live_recording") : status.captionsLive || status.dictationActive ? t("shell_context.live_on") : undefined,
-              setupAttention: shellChip(status, (app) => sourceAppLabel(app)).kind === "setup",
+              setupAttention: setupNeeded,
               callRecording: canRecord ? { on: status.autoMode, toggle: toggleAutoRecord } : undefined,
+              // UX-05: the panel's one status line. Retry tries the failed uploads again (Activity's Retry all; the line
+              // keeps it off until this ends); Update, while the server holds the uploads until EchoLedger is updated:
+              // the title row's Restart to update when an update is downloaded (not while recording), else Check for
+              // updates.
+              upkeep: {
+                auto: canRecord ? status.autoMode : null, pending: status.pendingUploads, waiting: status.server?.waiting ?? null, failed: status.failedUploads,
+                onSync: () => void syncLibrary({ asked: true }).catch((e) => notify(errorMessage(e), true)),
+                onRetry: () => run(() => api.activityRetryAll("upload_failed")).then((answer) => {
+                  if (answer) notify(retryAllWords(answer), false, { kind: "page", page: "activity" });
+                }),
+                onUpdate: () => void api.updateStatus().catch(() => null).then((update) => {
+                  if (update?.phase === "ready" && !status.recording) return api.installUpdate().catch((e) => notify(errorMessage(e), true));
+                  menuCommands.current["app.checkUpdates"]?.();
+                }),
+              },
               account: account ? [
                 // Who it is: the menu's own header (DES-08: the avatar, the name, the email, the plan).
                 // The avatar's menu in the window's language (D-255).
@@ -1493,13 +1529,13 @@ export default function MainApp() {
                 ask: <Suspense fallback={null}><AskPanelV2 projects={(projects ?? []).map((p) => ({ id: p.id, name: p.name }))} current={askProject.id}
                   onAsk={(id) => setAskProject((a) => ({ id, seq: a.seq + 1 }))} /></Suspense>,
                 activity: <Suspense fallback={null}><ActivityPanelV2 show={activityShow} needs={needsYou} onShow={(next) => { setActivityShow(next); setTab("activity"); }} /></Suspense>,
-                settings: <Suspense fallback={null}><SettingsPanelV2 current={tab === "settings" ? settingsSection?.id ?? null : null} onOpen={openAccount} available={settingsAvailable} /></Suspense>,
+                settings: <Suspense fallback={null}><SettingsPanelV2 current={tab === "settings" ? settingsSection?.id ?? null : null} onOpen={openAccount} available={settingsAvailable}
+                  setup={setupPage === "setup_health" ? { attention: setupNeeded } : undefined} /></Suspense>,
               },
             }}
             footStart={ui.flags["ui_v2.library"] ? (
               <Suspense fallback={null}>
-                <LibraryFootV2 trashCurrent={tab === "library" && libraryScope.kind === "trash"} onTrash={() => openScope({ kind: "trash" })}
-                  onSync={() => void syncLibrary().catch((e) => notify(errorMessage(e), true))} />
+                <LibraryFootV2 trashCurrent={tab === "library" && libraryScope.kind === "trash"} onTrash={() => openScope({ kind: "trash" })} />
               </Suspense>
             ) : undefined}
             places={{

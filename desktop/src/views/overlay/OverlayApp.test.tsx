@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { readFileSync } from "node:fs";
 import OverlayApp, { captionFontPx, captionStyleVars, isIdle } from "./OverlayApp";
 import { callsOf, currentWindow, emitEvent, fail, listen, listenerCount, pushChannelMessage, resetTauriMock, respond, respondWith } from "../../test/tauri";
@@ -356,6 +356,21 @@ describe("caption overlay layout", () => {
     expect(scroller.overflowWrap).toBe("anywhere");
   });
 
+  it("at 2 lines the language choices fit the window: as tall as the lines at most, then they shrink and scroll", async () => {
+    respond("get_settings", makeSettings({ captionLines: 2 }));
+    await renderOverlay();
+    await emitEvent("overlay:visibility", true);
+    await emitEvent("recording:state", { active: true, mode: "call", language: null });
+    await waitFor(() => expect(body().style.maxHeight).toBe("calc(2 * var(--caption-line-height))"));
+    fireEvent.click(screen.getByRole("button", { name: "Captions language: Auto" }));
+    const menu = screen.getByRole("menu", { name: "Captions language" });
+    expect(menu.style.maxHeight, "the lines' height, never 3 lines in a 2-line window").toBe("calc(2 * var(--caption-line-height))");
+    const css = getComputedStyle(menu);
+    expect([css.flexGrow, css.flexShrink, css.flexBasis]).toEqual(["0", "1", "auto"]);
+    expect(css.minHeight).toMatch(/^0(px)?$/);
+    expect(css.overflowY).toBe("auto");
+  });
+
   it("sizes one caption row from the caption font so N rows show N lines", async () => {
     const { container } = await renderOverlay();
     const rowHeight = getComputedStyle(root(container)).getPropertyValue("--caption-line-height");
@@ -676,4 +691,87 @@ describe("caption style (B4)", () => {
     await emitEvent("recording:state", { active: false, missing: [] });
     expect(screen.queryByTestId("caption-missing")).not.toBeInTheDocument();
   });
+
+  it("says the recording's language and changes it: Captions language: Auto ›, then its choices", async () => {
+    respond("set_recording_language", undefined);
+    await renderOverlay();
+    await emitEvent("overlay:visibility", true);
+    await emitEvent("recording:state", { active: true, mode: "call", language: null });
+    const chip = screen.getByRole("button", { name: "Captions language: Auto" });
+    expect(chip).toHaveTextContent("Captions language: Auto ›");
+    fireEvent.click(chip);
+    const menu = screen.getByRole("menu", { name: "Captions language" });
+    fireEvent.click(within(menu).getByRole("menuitemradio", { name: "Urdu (with English words)" }));
+    await waitFor(() => expect(callsOf("set_recording_language")).toEqual([{ language: "ur" }]));
+    expect(screen.queryByRole("menu", { name: "Captions language" }), "closes once chosen").toBeNull();
+    await emitEvent("recording:state", { active: true, mode: "call", language: "ur" });
+    expect(screen.getByRole("button", { name: "Captions language: Urdu" })).toBeInTheDocument();
+  });
+
+  it("the language choices show outside the scrolling captions, all of them, and the captions wait while choosing (12 lines flowing)", async () => {
+    respond("set_recording_language", undefined);
+    await renderOverlay();
+    await emitEvent("overlay:visibility", true);
+    await emitEvent("recording:state", { active: true, mode: "call", language: null });
+    for (let n = 1; n <= 12; n++) {
+      await act(async () => {
+        await pushChannelMessage(final(n % 2 ? 1 : 2, n % 2 ? "Me" : "Client", `line ${n}`));
+      });
+    }
+    const lines = body();
+    setScrollMetrics(lines, { scrollHeight: 1_200, clientHeight: 90 });
+    await act(async () => {
+      await pushChannelMessage(final(1, "Me", "line 13"));
+    });
+    expect(lines.scrollTop, "following the live end").toBe(1_200);
+    fireEvent.click(screen.getByRole("button", { name: "Captions language: Auto" }));
+    const menu = screen.getByRole("menu", { name: "Captions language" });
+    expect(lines.contains(menu), "not inside the scrolling captions").toBe(false);
+    expect(menu.closest("[data-hit]"), "it takes the pointer").not.toBeNull();
+    expect(within(menu).getAllByRole("menuitemradio").length, "every choice").toBeGreaterThanOrEqual(12);
+    expect(lines, "the captions wait while choosing").not.toBeVisible();
+    // Lines keep coming meanwhile: the captions do not move under the person.
+    lines.scrollTop = 300;
+    await act(async () => {
+      await pushChannelMessage(final(2, "Client", "line 14"));
+    });
+    expect(lines.scrollTop, "following paused while choosing").toBe(300);
+    expect(screen.getByRole("menu", { name: "Captions language" }), "still open as lines flow").toBeInTheDocument();
+    fireEvent.click(within(menu).getByRole("menuitemradio", { name: "English only" }));
+    await waitFor(() => expect(callsOf("set_recording_language")).toEqual([{ language: "en" }]));
+    expect(lines).toBeVisible();
+    expect(lines.scrollTop, "back at the live end once chosen").toBe(1_200);
+  });
+
+  it("a language that could not be set is said in the captions window", async () => {
+    fail("set_recording_language", "Nothing is recording.");
+    await renderOverlay();
+    await emitEvent("overlay:visibility", true);
+    await emitEvent("recording:state", { active: true, mode: "call", language: null });
+    fireEvent.click(screen.getByRole("button", { name: "Captions language: Auto" }));
+    fireEvent.click(within(screen.getByRole("menu", { name: "Captions language" })).getByRole("menuitemradio", { name: "English only" }));
+    expect(await screen.findByText("Nothing is recording.")).toBeInTheDocument();
+    // Gone when the recording ends: the next one never starts with it.
+    await emitEvent("recording:state", { active: false });
+    expect(screen.queryByText("Nothing is recording.")).not.toBeInTheDocument();
+  });
+
+  it("a language that could not be set is said for a few seconds, then goes", async () => {
+    fail("set_recording_language", "Nothing is recording.");
+    await renderOverlay();
+    await emitEvent("overlay:visibility", true);
+    await emitEvent("recording:state", { active: true, mode: "call", language: null });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    fireEvent.click(screen.getByRole("button", { name: "Captions language: Auto" }));
+    fireEvent.click(within(screen.getByRole("menu", { name: "Captions language" })).getByRole("menuitemradio", { name: "English only" }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(screen.getByText("Nothing is recording.")).toBeInTheDocument();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(8_100);
+    });
+    expect(screen.queryByText("Nothing is recording.")).not.toBeInTheDocument();
+  });
+
 });

@@ -79,7 +79,7 @@ export function LiveV2({ status, assistOn, projects, onRecord, onVoiceNote, onCa
         <Card className="el-home-strip">
           <Status kind={strip.kind} live>{strip.text}</Status>
           <span className="el-page__actions">
-            {onVoiceNote && !status.recording && <Button onClick={onVoiceNote} icon={Icons.MicIcon}>{t("Voice note")}</Button>}
+            {onVoiceNote && !status.recording && <Button onClick={onVoiceNote} icon={Icons.VoiceNoteIcon}>{t("Voice note")}</Button>}
             {onRecord && <Button variant={status.recording ? "danger" : "primary"} icon={Icons.RecordIcon} onClick={onRecord}>{status.recording ? t("Stop and save") : t("home_context.record")}</Button>}
           </span>
         </Card>

@@ -6,7 +6,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { AFTER_EACH_CALL_OPTIONS, CALL_WORDS, afterEachCallOf, alwaysOffer, groupHeadline, groupedMixed, visibleRows, afterEachCallPatch, cardMeta, cardName, doneText, groupedAudio, progressStyle } from "./callChoice";
+import { AFTER_EACH_CALL_OPTIONS, CALL_WORDS, CONFIRM_SECONDS, afterEachCallOf, alwaysOffer, groupHeadline, groupedMixed, visibleRows, afterEachCallPatch, cardMeta, cardName, doneText, groupedAudio, progressStyle } from "./callChoice";
 import { makeSettings, makePrivacyStatus } from "../test/fixtures";
 import { resetTauriMock, respond } from "../test/tauri";
 import { CallsPage } from "../views/main/CaptureSettings";
@@ -50,6 +50,12 @@ describe("the words", () => {
     expect(progressStyle("2026-11-22T10:00:08Z", now)).toMatchObject({ animationDuration: "8s", "--from": "1" });
     expect(progressStyle("2026-11-22T10:00:04Z", now)).toMatchObject({ animationDuration: "4s", "--from": "0.5" });
     expect(progressStyle("2026-11-22T09:59:00Z", now)).toMatchObject({ animationDuration: "0s", "--from": "0" });
+  });
+});
+
+describe("Undo", () => {
+  it("lasts 8 s after a choice, as the plan says", () => {
+    expect(CONFIRM_SECONDS).toBe(8);
   });
 });
 

@@ -80,6 +80,20 @@ console draw the same metaphors in line icons of the same weight. `MotionAndIcon
 16 meta, 20 rows and chips, 24 bars, 28 record. Source apps show the installed app's own icon (PackageManager) on a 12% tint; no bundled third-party
 logos.
 
+**One meaning per glyph (DES-07, 2026-12-11).** On the desktop every glyph is drawn on the one base (`IconSvg`: a
+24-unit grid, one stroke, round ends, currentColor), our own and the Lucide copies alike, and `IconRule.test` keeps it
+so; the filled play, pause and stop are the one exception, as every player draws them. No glyph means two things:
+- Ask is the bubble with a question in it (Lucide message-circle-question), apart from the chat apps' bare bubble.
+- A voice note is the hand-held microphone (Lucide mic-vocal; the phone's `MicExternalOn`), apart from the microphone
+  setting's.
+- Setup & health is the screen with a tick (Lucide monitor-check; the phone's `MobileFriendly`), apart from the ticked
+  circle of a done step or the "ready" status; on the desktop it lives in Settings, not the rail, and Settings carries its
+  dot when something needs setting up (tokens/icons/settings.json).
+- On/off actions (PIN-01; decided 2026-12-11 for all three platforms): the action that undoes a state shows that state's
+  glyph crossed out. Pin ↔ Unpin: the pin / the slashed pin. Mark as important ↔ Not important: the star / the slashed
+  star (Important is the star everywhere, its mark on a row too). Keep forever ↔ Delete with plan: ∞ / slashed ∞.
+- Restore down keeps the two squares, the system's own glyph, though Copy looks alike.
+
 ## Notices (since v1.6.1, Hassam's rule, the same on web, desktop and phone)
 Every in-app notice — a toast ("Saved", "Link copied", "Turn on two-step sign-in"), an inline banner, an in-app
 alert — behaves the same way:

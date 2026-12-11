@@ -157,16 +157,16 @@ describe("the status line in Urdu", () => {
   it("ready, needs setup, recording with its time and app, paused; English as before", async () => {
     const recording = { recording: { mode: "call", sourceApp: "zoom" }, elapsedMs: 134_000 };
     expect([shellStatus({ recording: null, elapsedMs: 0 }).text, shellChip(recording, () => "Zoom"), shellChip({ ...recording, paused: true, recording: { mode: "mic_note", sourceApp: "x" } }, () => "x")])
-      .toEqual(["Ready to record", { kind: "recording", text: "Recording · Zoom", time: "02:14" }, { kind: "recording", text: "Paused · voice note", time: "02:14" }]);
+      .toEqual(["Ready to record", { kind: "recording", text: "Recording · Zoom", time: "2:14" }, { kind: "recording", text: "Paused · voice note", time: "2:14" }]);
     await urdu();
     expect(shellStatus({ recording: null, elapsedMs: 0 })).toEqual({ kind: "ready", text: "ریکارڈ کے لیے تیار" });
     expect(shellStatus({ recording: null, elapsedMs: 0, callsReady: false })).toEqual({ kind: "setup", text: "سیٹ اپ باقی ہے" });
-    expect(shellStatus({ recording: {}, elapsedMs: 134_000 }).text).toBe(`ریکارڈنگ ${iso("02:14")}`);
-    expect(shellChip(recording, () => "Zoom")).toEqual({ kind: "recording", text: `ریکارڈنگ · ${iso("Zoom")}`, time: "02:14" });
+    expect(shellStatus({ recording: {}, elapsedMs: 134_000 }).text).toBe(`ریکارڈنگ ${iso("2:14")}`);
+    expect(shellChip(recording, () => "Zoom")).toEqual({ kind: "recording", text: `ریکارڈنگ · ${iso("Zoom")}`, time: "2:14" });
     expect(stripIsolates(shellChip({ ...recording, paused: true, recording: { mode: "mic_note", sourceApp: "x" } }, () => "x").text)).toBe("رکی ہوئی · وائس نوٹ");
     // Asked for in English (a page whose buttons are still English): English in an Urdu window too.
     expect(shellStatus({ recording: null, elapsedMs: 0, callsReady: false }, "en")).toEqual({ kind: "setup", text: "Needs setup" });
-    expect(shellStatus({ recording: {}, elapsedMs: 134_000 }, "en").text).toBe("Recording 02:14");
+    expect(shellStatus({ recording: {}, elapsedMs: 134_000 }, "en").text).toBe("Recording 2:14");
   });
 
   it("Home's and Live's Record strip are in one language with their buttons: all Urdu in an Urdu window, all English in English", async () => {
@@ -325,8 +325,8 @@ describe("what MainApp gives the shell, in Urdu", () => {
     await waitFor(() => expect(document.querySelector('nav[data-nav="main"]')).not.toBeNull(), { timeout: 15_000 });
     for (let i = 0; i < 4; i++) await act(flushAsync);
     const rail = screen.getByRole("navigation", { name: "مرکزی" });
-    expect(document.querySelector(".el-shell__status")).toHaveTextContent("ریکارڈ کے لیے تیار");
-    expect(stripIsolates(screen.getByTestId("sidebar-uploads").textContent ?? "")).toBe("2 ریکارڈنگز اپ لوڈ ہو رہی ہیں…");
+    // UX-05: the panel's one status line says the uploads under way.
+    expect(stripIsolates(screen.getByTestId("panel-status").textContent ?? "")).toBe("2 ریکارڈنگز اپ لوڈ ہو رہی ہیں…");
     fireEvent.click(within(rail).getByRole("button", { name: /^اکاؤنٹ، / }));
     const menu = screen.getByRole("menu");
     const items = [...menu.querySelectorAll('[role^="menuitem"]')].map((m) => m.querySelector(".el-menu__label")?.textContent);

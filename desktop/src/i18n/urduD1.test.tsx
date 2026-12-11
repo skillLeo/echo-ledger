@@ -172,12 +172,13 @@ describe("the Library in Urdu", () => {
     viewsStore.use(null);
     viewsStore.use("https://ledger.example.test|me@example.test|1");
     await urdu();
-    render(<><LibraryNav current="view:all" counts={{ all: 2, needs: 0, unread: 1, important: 0, audio_only: 0 }} labelCounts={{}} onScope={vi.fn()} onNewView={vi.fn()} say={vi.fn()} onLibraryChanged={vi.fn()} /><LibraryFoot trashCurrent={false} onTrash={vi.fn()} onSync={vi.fn()} /></>);
+    render(<><LibraryNav current="view:all" counts={{ all: 2, needs: 0, unread: 1, important: 0, audio_only: 0 }} labelCounts={{}} onScope={vi.fn()} onNewView={vi.fn()} say={vi.fn()} onLibraryChanged={vi.fn()} /><LibraryFoot trashCurrent={false} onTrash={vi.fn()} /></>);
     await act(flushAsync);
     expect(screen.getByRole("list", { name: "لائبریری کے ویوز" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "تمام ریکارڈنگز, 2" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "ردی" })).toBeInTheDocument();
-    expect(screen.getByTestId("sidebar-synced")).toHaveAttribute("title", "ابھی سنک کریں");
+    // UX-05: Sync now is the panel's status line's (PanelStatus, panelStatus.test.tsx in Urdu), no longer a row here.
+    expect(screen.queryByTestId("sidebar-synced")).toBeNull();
     await act(async () => { await viewsStore.create("Calls", { filters: {}, search: null, sort: "newest", group: "date", density: null }); });
     await act(flushAsync);
     const duplicate = async () => {

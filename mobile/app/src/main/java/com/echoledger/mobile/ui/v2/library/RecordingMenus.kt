@@ -19,24 +19,27 @@ import androidx.compose.material.icons.automirrored.outlined.DriveFileMove
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.Label
 import androidx.compose.material.icons.automirrored.outlined.Send
-import androidx.compose.material.icons.outlined.AllInclusive
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DriveFileRenameOutline
 import androidx.compose.material.icons.outlined.FastForward
 import androidx.compose.material.icons.outlined.FileDownload
+import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Link
-import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.disabled
@@ -59,15 +62,15 @@ import com.echoledger.mobile.ui.v2.components.EchoSectionHeader
 import com.echoledger.mobile.ui.v2.components.EchoTextField
 import com.echoledger.mobile.ui.v2.theme.EchoV2
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
+import kotlinx.coroutines.launch
 
 /** The icons the recording page adds to the v2 set, from the same family (Material Symbols, outlined). */
 object RecordingIcons {
     val Rename: ImageVector get() = Icons.Outlined.DriveFileRenameOutline
     val Move: ImageVector get() = Icons.AutoMirrored.Outlined.DriveFileMove
     val Label: ImageVector get() = Icons.AutoMirrored.Outlined.Label
-    val Pin: ImageVector get() = Icons.Outlined.PushPin
-    val Keep: ImageVector get() = Icons.Outlined.AllInclusive
     val Language: ImageVector get() = Icons.Outlined.Translate
+    val Versions: ImageVector get() = Icons.Outlined.History
     val SkipSilence: ImageVector get() = Icons.Outlined.FastForward
     val Export: ImageVector get() = Icons.Outlined.FileDownload
     val Copy: ImageVector get() = Icons.Outlined.ContentCopy
@@ -128,6 +131,7 @@ internal fun MenuRow(
             .defaultMinSize(minHeight = EchoTokens.Layout.controlTouchMin)
             .clickable(enabled = busy == null, role = Role.Button, onClick = onClick)
             .semantics { if (!enabled) disabled() }
+            .actionIcon(icon)
             .padding(horizontal = EchoTokens.Layout.pagePaddingMobile, vertical = EchoTokens.Space.s8),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s16)
@@ -151,6 +155,9 @@ interface RecordingMenuActions {
     fun keep(on: Boolean)
     fun important(on: Boolean)
     fun retranscribe()
+
+    /** ⋯ › Versions (RTX-01): the transcript's earlier versions. */
+    fun versions() = Unit
     fun skipSilences(on: Boolean)
     fun export(format: ExportFormat)
     fun delete()
@@ -223,29 +230,22 @@ fun RecordingMenuContent(
         MenuRow(RecordingIcons.Rename, stringResource(R.string.v2_rec_rename), { pick(actions::rename) })
         MenuRow(RecordingIcons.Move, stringResource(R.string.v2_rec_move), { pick(actions::move) })
         MenuRow(RecordingIcons.Label, stringResource(R.string.v2_rec_labels), { pick(actions::labels) })
-        MenuRow(
-            RecordingIcons.Pin,
-            stringResource(if (item.pinned) R.string.v2_rec_unpin else R.string.v2_rec_pin),
-            { pick { actions.pin(!item.pinned) } }
-        )
-        MenuRow(
-            RecordingIcons.Keep,
-            stringResource(if (item.keep) R.string.v2_rec_stop_keeping else R.string.v2_rec_keep),
-            { pick { actions.keep(!item.keep) } }
-        )
-        MenuRow(
-            com.echoledger.mobile.ui.v2.components.EchoIcons.Important,
-            stringResource(if (item.important) R.string.v2_lib_unmark_important else R.string.v2_lib_mark_important),
-            { pick { actions.important(!item.important) } }
-        )
+        // PIN-01: each on/off line says what a tap does; the side that undoes a state has the crossed-out icon.
+        val pin = OnOffActions.pin(item.pinned)
+        MenuRow(pin.icon, stringResource(pin.label), { pick { actions.pin(!item.pinned) } })
+        val keep = OnOffActions.keep(item.keep)
+        MenuRow(keep.icon, stringResource(keep.label), { pick { actions.keep(!item.keep) } })
+        val important = OnOffActions.important(item.important)
+        MenuRow(important.icon, stringResource(important.label), { pick { actions.important(!item.important) } })
         val read = item.opened != false
-        MenuRow(
-            if (read) com.echoledger.mobile.ui.v2.components.EchoIcons.Unread else com.echoledger.mobile.ui.v2.components.EchoIcons.Check,
-            stringResource(if (read) R.string.v2_lib_mark_unread else R.string.v2_lib_mark_read),
-            { pick { actions.read(!read) } }
-        )
+        val reading = OnOffActions.read(read)
+        MenuRow(reading.icon, stringResource(reading.label), { pick { actions.read(!read) } })
         if (canRetranscribe || hasAudio) MenuGroup(stringResource(R.string.v2_rec_menu_transcript))
         if (canRetranscribe) MenuRow(RecordingIcons.Language, stringResource(R.string.v2_rec_retranscribe), { pick(actions::retranscribe) })
+        // RTX-01: switch back to the transcript an Improve replaced (kept 30 days).
+        if (canRetranscribe && com.echoledger.mobile.ui.previousVersionId(item) != null) {
+            MenuRow(RecordingIcons.Versions, stringResource(R.string.v2_rec_versions), { pick(actions::versions) })
+        }
         if (hasAudio) {
             MenuRow(
                 RecordingIcons.SkipSilence,
@@ -378,33 +378,50 @@ fun LabelsSheet(labels: List<String>, known: List<String>, onLabels: (List<Strin
 }
 
 /**
- * Change language & re-transcribe (classic's "Re-transcribe as…"): the main languages and the more ones, the warning when
- * English only would translate the Urdu (said once, then "Re-transcribe anyway"), and that the current transcript stays.
+ * Improve transcript (RTX-01; also ⋯ › Re-transcribe…): Language — Auto (recommended) or one picked, starting at the
+ * recording's own language, never English by itself, with the warning when English only would translate the Urdu (said
+ * once, then "Improve anyway"); Speakers — Auto · 2 · 3 or more, when the engine takes the hint; and the plan minutes it
+ * uses, as the server counts them (none when nothing is billed).
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun RetranscribeSheet(item: LibraryItem, onRetranscribe: (String?) -> Unit, onDismiss: () -> Unit) {
+fun ImproveSheet(
+    item: LibraryItem,
+    /** The plan minutes it would use, as the server counts them; null = nothing is billed, and the sheet says nothing. */
+    estimateMinutes: Int?,
+    /** Whether the engine it would run on takes a speakers hint; Speakers is hidden when not. */
+    speakersSupported: Boolean,
+    onImprove: (language: String?, speakers: Int?) -> Unit,
+    onDismiss: () -> Unit
+) {
     var chosen by remember(item.id) { mutableStateOf(Languages.canonical(item.language)) }
+    var speakers by remember(item.id) { mutableStateOf<Int?>(null) }
     var warned by remember(item.id) { mutableStateOf(false) }
     var more by remember(item.id) { mutableStateOf(Languages.MORE.any { it.code == chosen }) }
     val risk = chosen == "en" && Languages.englishOnlyRisk(item.transcript?.finalLanguage, item.transcript?.preview)
-    EchoBottomSheet(onDismiss = onDismiss, title = stringResource(R.string.v2_rec_retranscribe_title)) {
+    val c = EchoV2.colors
+    EchoBottomSheet(onDismiss = onDismiss, title = stringResource(R.string.v2_rec_improve_title)) {
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
                 .padding(horizontal = EchoTokens.Layout.pagePaddingMobile, vertical = EchoTokens.Space.s8),
             verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s12)
         ) {
+            Text(stringResource(R.string.v2_rec_improve_language), style = EchoV2.type.bodyStrong, color = c.textPrimary)
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8),
                 verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)
             ) {
                 Languages.MAIN.forEach { option ->
-                    EchoChip(languageWords(option.code), selected = chosen == option.code, onClick = {
+                    val words = if (option.code == null) stringResource(R.string.v2_rec_improve_auto) else languageWords(option.code)
+                    EchoChip(words, selected = chosen == option.code, onClick = {
                         chosen = option.code
                         warned = false
                     })
                 }
                 EchoChip(stringResource(R.string.v2_rec_more_languages), selected = more, onClick = { more = !more })
+            }
+            if (chosen == null) {
+                Text(stringResource(R.string.v2_rec_improve_auto_help), style = EchoV2.type.meta, color = c.textSecondary)
             }
             if (more) {
                 FlowRow(
@@ -417,22 +434,166 @@ fun RetranscribeSheet(item: LibraryItem, onRetranscribe: (String?) -> Unit, onDi
                 }
             }
             if (risk && warned) {
-                Text(stringResource(R.string.v2_rec_english_only_warning), style = EchoV2.type.meta, color = EchoV2.colors.warning)
+                Text(stringResource(R.string.v2_rec_english_only_warning), style = EchoV2.type.meta, color = c.warning)
             }
-            Text(stringResource(R.string.v2_rec_retranscribe_keeps), style = EchoV2.type.meta, color = EchoV2.colors.textSecondary)
+            if (speakersSupported) {
+                Text(stringResource(R.string.v2_rec_improve_speakers), style = EchoV2.type.bodyStrong, color = c.textPrimary)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)) {
+                    listOf(null to R.string.v2_rec_speakers_auto, 2 to R.string.v2_rec_speakers_two, 3 to R.string.v2_rec_speakers_more)
+                        .forEach { (value, words) ->
+                            EchoChip(stringResource(words), selected = speakers == value, onClick = { speakers = value })
+                        }
+                }
+            }
+            estimateMinutes?.let { minutes ->
+                Text(
+                    pluralStringResource(R.plurals.v2_rec_improve_uses, minutes, minutes),
+                    style = EchoV2.type.meta,
+                    color = c.textSecondary
+                )
+            }
             EchoButton(
-                stringResource(if (risk && warned) R.string.v2_rec_retranscribe_anyway else R.string.v2_rec_retranscribe_go),
+                stringResource(if (risk && warned) R.string.v2_rec_improve_anyway else R.string.v2_rec_improve),
                 {
                     if (risk && !warned) {
                         warned = true
                     } else {
-                        onRetranscribe(chosen)
+                        onImprove(chosen, speakers.takeIf { speakersSupported })
                     }
                 },
                 Modifier.fillMaxWidth()
             )
         }
     }
+}
+
+/**
+ * ⋯ › Versions (RTX-01): the transcript and its earlier versions (kept 30 days after an Improve replaced them); "Use this
+ * version" makes one the transcript again. The server does not say what each one is, so the phone does where it knows:
+ * [improvedId] (the run of the Improve that finished) reads "Improved", [quickId] (a transcript the page knows a backup
+ * engine wrote) "Quick", each with the day it was made; any other its language and day. While the list loads, when it
+ * cannot, and when a switch fails, the sheet says so; a version no longer kept (404) reloads the list.
+ */
+@Composable
+fun VersionsSheet(
+    load: suspend () -> List<com.echoledger.mobile.data.TranscriptVersionDto>?,
+    onUse: suspend (String) -> Result<Unit>,
+    onDismiss: () -> Unit,
+    improvedId: String? = null,
+    quickId: String? = null
+) {
+    val c = EchoV2.colors
+    val scope = rememberCoroutineScope()
+    var versions by remember { mutableStateOf<List<com.echoledger.mobile.data.TranscriptVersionDto>?>(null) }
+    var loading by remember { mutableStateOf(true) }
+    var attempt by remember { mutableIntStateOf(0) }
+    var busy by remember { mutableStateOf(false) }
+    var useProblem by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(attempt) {
+        loading = true
+        versions = load()
+        loading = false
+    }
+    EchoBottomSheet(onDismiss = onDismiss, title = stringResource(R.string.v2_rec_versions)) {
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+                .padding(horizontal = EchoTokens.Layout.pagePaddingMobile, vertical = EchoTokens.Space.s8),
+            verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s12)
+        ) {
+            val list = versions
+            if (!loading) useProblem?.let { Text(versionUseWords(it), style = EchoV2.type.meta, color = c.danger) }
+            when {
+                loading -> Text(stringResource(R.string.v2_rec_versions_loading), style = EchoV2.type.body, color = c.textSecondary)
+
+                list == null -> {
+                    Text(stringResource(R.string.v2_rec_versions_error), style = EchoV2.type.body, color = c.textPrimary)
+                    EchoButton(stringResource(R.string.v2_try_again), { attempt++ }, kind = EchoButtonKind.Secondary)
+                }
+
+                list.none {
+                    !it.current
+                } -> Text(stringResource(R.string.v2_rec_versions_none), style = EchoV2.type.body, color = c.textSecondary)
+
+                else -> list.forEach { v ->
+                    val kind = when (v.transcriptId) {
+                        improvedId -> stringResource(R.string.v2_rec_versions_improved)
+                        quickId -> stringResource(R.string.v2_rec_versions_quick)
+                        else -> null
+                    }
+                    VersionRow(v, kind) {
+                        if (!busy) {
+                            busy = true
+                            useProblem = null
+                            scope.launch {
+                                onUse(v.transcriptId).onFailure { problem ->
+                                    val gone = (problem as? com.echoledger.mobile.net.ApiException)?.status == 404
+                                    useProblem = if (gone) VERSION_GONE else ImproveTracker.codeOf(problem)
+                                    // No longer kept: the list as the server has it now.
+                                    if (gone) attempt++
+                                }.onSuccess { onDismiss() }
+                                busy = false
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** "Use this version" of a version the server no longer keeps (404). */
+private const val VERSION_GONE = "gone"
+
+/**
+ * One version: "Improved · 11 Dec" ([kind]) over its language and Current or how long it is kept; with no kind, its
+ * language over the day and how long it is kept ("10 Dec · Kept until 10 Jan").
+ */
+@Composable
+private fun VersionRow(v: com.echoledger.mobile.data.TranscriptVersionDto, kind: String?, onUse: () -> Unit) {
+    val c = EchoV2.colors
+    val made = shortDate(v.completedAt).takeIf { it.isNotEmpty() }
+    val title = if (kind != null) listOfNotNull(kind, made).joinToString(" · ") else languageWords(v.language)
+    val about = listOfNotNull(
+        if (kind != null) languageWords(v.language) else made,
+        when {
+            v.current -> stringResource(R.string.v2_rec_versions_current)
+
+            !v.keptUntil.isNullOrEmpty() -> shortDate(v.keptUntil).takeIf { it.isNotEmpty() }?.let {
+                stringResource(R.string.v2_rec_versions_kept, it)
+            }
+
+            else -> null
+        }
+    ).joinToString(" · ")
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = EchoV2.type.body, color = c.textPrimary)
+            if (about.isNotEmpty()) Text(about, style = EchoV2.type.meta, color = c.textSecondary)
+        }
+        if (!v.current) EchoButton(stringResource(R.string.v2_rec_versions_use), onUse, kind = EchoButtonKind.Quiet)
+    }
+}
+
+/**
+ * Why "Use this version" did not switch: another change to the recording is under way (an Improve, a stop or a switch),
+ * the version is no longer kept, no connection, or later.
+ */
+@Composable
+private fun versionUseWords(code: String): String = stringResource(R.string.v2_rec_versions_use_failed) + " " + stringResource(
+    when (code) {
+        "busy" -> R.string.v2_rec_improve_busy
+        VERSION_GONE -> R.string.v2_rec_versions_gone
+        ImproveTracker.OFFLINE -> R.string.v2_rec_improve_offline
+        else -> R.string.v2_rec_improve_later
+    }
+)
+
+/** "12 Jan" for a time, in the screen's language; empty when there is none. */
+@Composable
+private fun shortDate(iso: String?): String {
+    val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
+    return iso?.let { runCatching { java.time.OffsetDateTime.parse(it) }.getOrNull() }
+        ?.format(java.time.format.DateTimeFormatter.ofPattern("d MMM", locale)).orEmpty()
 }
 
 /** A main language choice in the screen's language (the v2 Language page's words). */
