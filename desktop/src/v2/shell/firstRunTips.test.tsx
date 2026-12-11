@@ -82,7 +82,8 @@ describe("first-run tips (UX-19)", () => {
     expect(tip()).toHaveAttribute("data-tip", "record");
     await open();
     expect(tip()).toHaveAttribute("data-tip", "record");
-    fireEvent.pointerDown(screen.getByRole("button", { name: "More ways to record" }));
+    // Record's menu opened (its arrow now; the one button after REC-01): any press on Record.
+    fireEvent.pointerDown(document.querySelector(".el-rail__record button:last-of-type")!);
     expect(tip()).toBeNull();
     await open();
     expect(tip()).toHaveAttribute("data-tip", "avatar");
