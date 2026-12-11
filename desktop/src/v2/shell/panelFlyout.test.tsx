@@ -107,14 +107,21 @@ describe("the panel can always be opened (UX-02)", () => {
     setWidth(1024);
     const { unmount } = render(<App />);
     fireEvent.click(toggle()!);
-    fireEvent.click(within(panel()!).getByRole("button", { name: "Pin the panel" }));
+    // The button says what a press does: the plain pin to pin, the slashed pin to unpin; not a pressed state.
+    const pinButton = within(panel()!).getByRole("button", { name: "Pin the panel" });
+    expect(pinButton.querySelector('svg path[d="m2 2 20 20"]')).toBeNull();
+    expect(pinButton).not.toHaveAttribute("aria-pressed");
+    fireEvent.click(pinButton);
     expect(panel()).not.toHaveClass("el-panel--flyout");
     expect(screen.queryByTestId("panel-scrim")).toBeNull();
     unmount();
     render(<App />);
     expect(panel()).not.toBeNull();
     expect(panel()).not.toHaveClass("el-panel--flyout");
-    fireEvent.click(within(panel()!).getByRole("button", { name: "Unpin the panel" }));
+    const unpin = within(panel()!).getByRole("button", { name: "Unpin the panel" });
+    expect(unpin.querySelector('svg path[d="m2 2 20 20"]')).not.toBeNull();
+    expect(unpin).not.toHaveAttribute("aria-pressed");
+    fireEvent.click(unpin);
     expect(panel()).toBeNull();
     expect(toggle()).not.toBeNull();
   });

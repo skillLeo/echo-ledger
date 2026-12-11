@@ -209,7 +209,7 @@ class ClientResource extends Resource
                         ->formatStateUsing(fn (?string $state): string => LanguageChoice::offered()[(string) $state] ?? (string) $state),
                     // PIN-01: the pin, as the project's menu and the Library draw it (the star is important's).
                     IconColumn::make('pinned')->label(__('Pinned'))->boolean()->trueIcon(V2Glyph::html('pin'))->falseIcon(V2Glyph::html('pin'))->trueColor('warning')->falseColor('gray')
-                        ->grow(false)->tooltip(fn (Client $record): string => $record->pinned ? __('Unpin') : __('Pin to the top'))
+                        ->grow(false)->tooltip(fn (Client $record): string => $record->pinned ? __('Unpin') : __('Pin'))
                         ->extraAttributes(fn (Client $record): array => ['class' => $record->pinned ? 'el-pin el-on' : 'el-pin'])
                         ->action(fn (Client $record) => $record->update(['pinned' => ! $record->pinned])),
                 ])->extraAttributes(['class' => $overview ? 'el-split v2-project-card-row' : 'el-split']),

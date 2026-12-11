@@ -21,7 +21,7 @@ use Illuminate\Support\Carbon;
  * One recording as the v2.0 Library draws it (the apps' RecordingRow): the source's glyph, the title, at most one
  * state (only the glossary's: Audio only, Transcribing…, Waiting to upload, Failed · Retry, and Waiting), a second line (the source and the
  * project or caller), and on the end the time above the length. Since U9 (contract 2.0.0-i, parity plan 3) also the
- * row's indicators: the unread dot, the important flag, its labels' colour dots, "Audio · N days left" and a snippet
+ * row's indicators: the unread dot, the important star, its labels' colour dots, "Audio · N days left" and a snippet
  * of what was said.
  */
 final class V2RecordingRow

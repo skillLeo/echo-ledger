@@ -531,6 +531,8 @@ function Memory({ ws, clientId, notify, onChange, onOpenRecording }: {
               <h4>{heading}</h4>
               {lines.map((line) => (
                 <div key={line.id} className="memory-line">
+                  {/* A pinned line's mark at rest, as on the web: a small pin, read as "Pinned:" before the text. */}
+                  {line.pinned && <span className="memory-pinned"><PinIcon size={14} /><span className="sr-only">Pinned: </span></span>}
                   <span className="memory-text" dir="auto">{line.text}</span>
                   {line.source?.type === "call" && line.source.id && (
                     <button type="button" className="btn text compact" title="Play the moment in the call"

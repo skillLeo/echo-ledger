@@ -266,7 +266,7 @@ export function PlacePanel({ place, menu, onHide, flyout, onClose, children, foo
       <div className="el-panel__head" data-tauri-drag-region="deep">
         <h2 className="el-panel__title">{placeName(place)}</h2>
         {menu && menu.length > 0 && <Menu label={t("More for :name", { name: placeName(place) })} items={menu} button={{ variant: "quiet", size: "sm", icon: Icons.MoreIcon }} />}
-        {pin && <Button size="sm" variant="quiet" icon={Icons.PinIcon} aria-label={pin.pinned ? t("Unpin the panel") : t("Pin the panel")} aria-pressed={pin.pinned}
+        {pin && <Button size="sm" variant="quiet" icon={pin.pinned ? Icons.PinOffIcon : Icons.PinIcon} aria-label={pin.pinned ? t("Unpin the panel") : t("Pin the panel")}
           title={pin.pinned ? t("Unpin: the panel opens over the page in a small window") : t("Pin: keep the panel beside the page in a small window")} onClick={pin.onPin} />}
         <Button size="sm" variant="quiet" icon={Icons.SidebarIcon} aria-label={flyout ? t("Close panel") : t("Hide panel")}
           title={flyout ? t("Close panel (:keys)", { keys: PANEL_KEYS }) : t("Hide panel (:keys)", { keys: PANEL_KEYS })}
