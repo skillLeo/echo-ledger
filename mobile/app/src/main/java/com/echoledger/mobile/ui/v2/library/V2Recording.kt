@@ -133,6 +133,9 @@ fun V2RecordingScreen(
 ) {
     val text = v2Text
     val page = rememberRecordingPage(vm, item, startAtMs)
+    // TalkBack hears an Improve start and end (and a Cancel that worked) once, on any tab, line drawn or not, and while a
+    // screen is open over the page too.
+    ImproveAnnouncer(improveLine(page), page.improver)
     var viewing by remember(item.id) { mutableStateOf<Int?>(null) }
     val segments = page.transcript?.segments.orEmpty()
     CompositionLocalProvider(LocalScreenPictures provides { link -> vm.screenImage(link) }) {
@@ -453,8 +456,6 @@ private fun V2RecordingPage(
             scope = scope
         ) { sheet = RecordingSheet.Delete }
     )
-    // TalkBack hears an Improve start and end (and a Cancel that worked) once, on any tab, line drawn or not.
-    ImproveAnnouncer(improveLine(page), page.improver)
 
     // The page keeps showing the recording as the Library has it now (its labels, pin and project change here).
     val live = library.firstOrNull { it.id == item.id } ?: item
