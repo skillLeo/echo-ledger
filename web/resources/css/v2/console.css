@@ -3227,8 +3227,11 @@ button.v2-row-tile:focus-visible,
    docs/PLAN_NAV_3_LEVELS.md: the rail (72), the place's panel (260; folded, the rail alone), then the page. Filament's
    sidebar is both: open, its width is the rail and the panel; folded, the rail. Under the flyout width the panel opens
    over the page from a rail icon; on a phone the whole frame is the menu's drawer. Right to left it all mirrors. */
+/* UX-03: the panel is 260 wide usually, or the width its edge was given for the place (--el-panel-width, put on the root
+   by filament.v2.frame-script before the first paint); the sidebar is the rail and that width. */
 :root:has(.v2-frame) {
-    --sidebar-width: calc(var(--el-space-24) * 3 + var(--el-space-20) * 13);
+    --el-panel-usual: calc(var(--el-space-20) * 13);
+    --sidebar-width: calc(var(--el-space-24) * 3 + var(--el-panel-width, var(--el-panel-usual)));
     --collapsed-sidebar-width: calc(var(--el-space-24) * 3);
 }
 
@@ -3563,7 +3566,7 @@ button.v2-row-tile:focus-visible,
 /* The place's panel: its name, ⊟, then its groups (titles small, in sentence case, quiet). */
 .v2-panels {
     flex: none;
-    width: calc(var(--el-space-20) * 13);
+    width: var(--el-panel-width, var(--el-panel-usual));
     overflow-y: auto;
     border-inline-end: var(--el-border-hairline) solid var(--el-role-border-default);
     background-color: var(--el-role-bg-subtle);
@@ -3694,6 +3697,41 @@ button.v2-row-tile:focus-visible,
     }
 }
 
+/* UX-03: the panel's edge, 8 px over its end border (where the rail and the panel end), the column cursor, tinted under
+   the pointer and when focused. It shows only while the panel does, beside the page or as the flyout, and not in the
+   phone's drawer. Dragged below the closing width the panel fades: let go there and it closes. */
+.v2-panel-edge {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: calc(var(--el-space-24) * 3 + var(--el-panel-width, var(--el-panel-usual)) - var(--el-space-4));
+    z-index: calc(var(--el-layer-overlay) + 1);
+    display: none;
+    width: var(--el-space-8);
+    cursor: col-resize;
+    touch-action: none;
+}
+
+.v2-panel-edge:hover,
+.v2-panel-edge:focus-visible {
+    background-color: var(--el-role-accent-soft);
+}
+
+.v2-panel-edge:focus-visible {
+    outline: var(--el-focus-width) solid var(--el-role-accent-focus);
+    outline-offset: calc(-1 * var(--el-focus-width));
+}
+
+.v2-panels[data-closing] {
+    opacity: var(--el-desktop-resize-closing-opacity);
+}
+
+@media (min-width: 1024px) {
+    .v2-frame.fi-sidebar-open:not([data-place='home']) .v2-panel-edge,
+    .v2-frame .v2-frame-inner.is-flyout .v2-panel-edge {
+        display: block;
+    }
+}
+
 /* A page's inner list (Settings' groups of several pages): the group's pages, the open one as a card. */
 .v2-inner-list {
     display: flex;
@@ -3787,8 +3825,34 @@ button.v2-row-tile:focus-visible,
     order: 2;
 }
 
+/* UX-03: 280 to 420 wide from their edge (--el-filters-width, kept in this browser); 320 usually. */
 .v2-lib-shell.is-right .v2-lib-panel {
-    inline-size: calc(var(--el-space-40) * 8);
+    inline-size: var(--el-filters-width, calc(var(--el-space-40) * 8));
+}
+
+/* Their edge is their start (they sit at the page's end): 8 px over the border, as the place's panel's. */
+.v2-lib-panel-edge {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: calc(-1 * var(--el-space-4));
+    z-index: var(--el-layer-sticky);
+    width: var(--el-space-8);
+    cursor: col-resize;
+    touch-action: none;
+}
+
+.v2-lib-panel-edge:hover,
+.v2-lib-panel-edge:focus-visible {
+    background-color: var(--el-role-accent-soft);
+}
+
+.v2-lib-panel-edge:focus-visible {
+    outline: var(--el-focus-width) solid var(--el-role-accent-focus);
+    outline-offset: calc(-1 * var(--el-focus-width));
+}
+
+.v2-lib-panel[data-closing] {
+    opacity: var(--el-desktop-resize-closing-opacity);
 }
 
 .v2-lib-shell.is-right.is-drawer .v2-lib-panel {
