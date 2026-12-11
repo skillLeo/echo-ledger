@@ -1,8 +1,8 @@
 {{--
     Settings' panel (docs/PLAN_NAV_3_LEVELS.md section 3): the search, then Transcription & language, Live & overlays,
     Privacy & data, Notifications, Appearance, Account & plan, Shortcuts, About & help (those this console has;
-    Recording is the apps', and Setup & health is the rail's own). A group of several pages shows them as the page's
-    inner list.
+    Recording is the apps', and Setup & health is the rail's own). Two levels (UX-11): a group opens its page, with each
+    of its pages as a section there, so a group shows no count of pages.
 --}}
 <form method="get" action="{{ \App\Filament\Support\NavFrame::settingsUrl() }}" class="v2-panel-search" role="search">
     <x-el.v2.icon name="search" />
@@ -14,9 +14,6 @@
         <li>
             <a href="{{ $group['url'] }}" @class(['v2-sb-subitem', 'is-on' => $group['active']]) @if ($group['active']) aria-current="page" @endif data-settings-group="{{ $group['key'] }}">
                 <span class="v2-sb-label">{{ $group['label'] }}</span>
-                @if (count($group['pages']) > 1)
-                    <span class="v2-sb-subcount">{{ count($group['pages']) }}</span>
-                @endif
             </a>
         </li>
     @endforeach

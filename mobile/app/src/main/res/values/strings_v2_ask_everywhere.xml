@@ -7,7 +7,6 @@
     <string name="v2_ask_recording_help">Ask about this recording: its transcript and its notes.</string>
     <string name="v2_ask_recording_hint">What did they agree on?</string>
     <string name="v2_rec_tab_ask">Ask</string>
-    <string name="v2_rec_ask">Ask</string>
     <string name="v2_rec_lines_in">Lines in</string>
     <string name="v2_rec_ask_locked">Ask is on a higher plan.</string>
 </resources>

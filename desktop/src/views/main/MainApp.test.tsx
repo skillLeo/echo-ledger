@@ -7,6 +7,7 @@ import { OPEN_SECTION_EVENT, resetEntitlementsForTests } from "../../lib/entitle
 import type { AppStatus } from "../../lib/ipc";
 import { fakeAnimations, prefersReducedMotion } from "../../test/motion";
 import { answerConfirm } from "../../test/confirm";
+import { speak } from "../../lib/speak";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
@@ -449,9 +450,26 @@ describe("MainApp sidebar and keys", () => {
     fireEvent.keyDown(document.body, { key: "n" });
     await waitFor(() => expect(callsOf("toggle_mic_note")).toHaveLength(1));
     expect(screen.getByRole("heading", { name: "Record" })).toBeInTheDocument();
-    expect(await screen.findByRole("status")).toHaveTextContent("Recording a voice note. Press N again to stop.");
+    // REC-03: nothing pops up; a screen reader still hears it, from a live region no one sees.
+    await waitFor(() => expect(screen.getByTestId("spoken")).toHaveTextContent("Recording a voice note. Press N again to stop."));
+    expect(screen.getByTestId("spoken")).toHaveClass("sr-only");
+    expect(screen.getByTestId("spoken")).toHaveAttribute("aria-live", "polite");
+    expect(document.querySelector(".toast")).toBeNull();
     fireEvent.keyDown(document.body, { key: "k", ctrlKey: true });
     expect(document.querySelector(".palette")).not.toBeNull();
+  });
+
+  it("what the page says for a screen reader only (lib/speak) is said by the window's one spoken region", async () => {
+    await renderPaired();
+    act(() => speak("Tip: More ways to record: voice note, import"));
+    expect(screen.getByTestId("spoken")).toHaveTextContent("Tip: More ways to record: voice note, import");
+  });
+
+  it("N neither stops nor saves Record now's recording in the room as a voice note (REC-02)", async () => {
+    await renderPaired({ recording: makeRecording({ mode: "mic_note", sourceApp: "other" }) });
+    fireEvent.keyDown(document.body, { key: "n" });
+    expect(callsOf("toggle_mic_note")).toHaveLength(0);
+    expect(screen.getByRole("alert")).toHaveTextContent("A recording is running. Stop it before starting a voice note.");
   });
 
   it("does not start a voice note over a call that is being recorded", async () => {

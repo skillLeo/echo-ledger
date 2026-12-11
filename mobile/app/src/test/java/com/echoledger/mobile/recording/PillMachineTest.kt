@@ -51,15 +51,15 @@ class PillMachineTest {
     }
 
     @Test
-    fun `discard now pauses at once and deletes only after the 5-second undo`() {
+    fun `discard now pauses at once and deletes only after the 8-second undo, as on the desktop`() {
         val (discarding, effects) = run(PillState(mode = PillState.Mode.MENU), PillEvent.DiscardNow(1_000))
         assertEquals(listOf(PillEffect.Pause), effects)
         assertTrue(discarding.discarding)
         assertEquals(PillState.Mode.PILL, discarding.mode)
-        assertEquals(5, discarding.undoSeconds(1_000))
-        assertEquals(1, discarding.undoSeconds(5_500))
-        assertTrue(run(discarding, PillEvent.Tick(10_000, 5_999)).second.isEmpty())
-        val (gone, last) = run(discarding, PillEvent.Tick(10_000, 6_000))
+        assertEquals(8, discarding.undoSeconds(1_000))
+        assertEquals(1, discarding.undoSeconds(8_500))
+        assertTrue(run(discarding, PillEvent.Tick(10_000, 8_999)).second.isEmpty())
+        val (gone, last) = run(discarding, PillEvent.Tick(10_000, 9_000))
         assertEquals(listOf(PillEffect.Discard), last)
         assertEquals(PillState.Mode.HIDDEN, gone.mode)
         assertNull(gone.discardAtMs)

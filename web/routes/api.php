@@ -24,6 +24,7 @@ use App\Http\Controllers\Api\EntitlementsController;
 use App\Http\Controllers\Api\ExportController;
 use App\Http\Controllers\Api\FilingRuleController;
 use App\Http\Controllers\Api\HelpController;
+use App\Http\Controllers\Api\ImproveController;
 use App\Http\Controllers\Api\LibraryController;
 use App\Http\Controllers\Api\LinkController;
 use App\Http\Controllers\Api\ListController;
@@ -42,6 +43,7 @@ use App\Http\Controllers\Api\SessionController;
 use App\Http\Controllers\Api\ShareBarsController;
 use App\Http\Controllers\Api\ShareCheckController;
 use App\Http\Controllers\Api\ShareController;
+use App\Http\Controllers\Api\SttRefusalController;
 use App\Http\Controllers\Api\SttTokenController;
 use App\Http\Controllers\Api\SttWebhookController;
 use App\Http\Controllers\Api\TeammateController;
@@ -147,6 +149,8 @@ Route::middleware(['auth:sanctum', EnsureNotSuspended::class, TouchDevice::class
         Route::get('lists', [ListController::class, 'index'])->middleware('abilities:config:read')->name('api.lists');
 
         Route::post('stt/token', SttTokenController::class)->middleware(['abilities:stt:token', 'throttle:stt-token', EnsureCanRecord::class])->name('api.stt.token');
+        // Since 2.0.0-ad (ADM-01): a live session AssemblyAI refused (no credit, a bad key…), counted for the admin's alert.
+        Route::post('v1/stt/refusals', SttRefusalController::class)->middleware(['abilities:stt:token', 'throttle:stt-refusals', EnsureCanRecord::class])->name('api.stt.refusals');
         Route::post('live-translate/token', LiveTranslateTokenController::class)->middleware(['abilities:stt:token', 'throttle:stt-token', EnsureCanRecord::class])->name('api.live-translate.token');
         Route::post('usage', [UsageController::class, 'store'])->middleware(['abilities:stt:token', EnsureCanRecord::class])->name('api.usage.store');
 
@@ -255,6 +259,10 @@ Route::middleware(['auth:sanctum', EnsureNotSuspended::class, TouchDevice::class
             Route::post('sessions/{id}/markers', [SessionController::class, 'storeMarker'])->whereUlid('id')->middleware($own)->name('api.sessions.markers.store');
             // Since 2.0.0-j throttled like "Transcribe": on an audio-only recording it starts the first transcript.
             Route::post('sessions/{id}/retranscribe', [SessionController::class, 'retranscribe'])->whereUlid('id')->middleware([$own, 'throttle:transcribe'])->name('api.sessions.retranscribe');
+            // Since 2.1 (RTX-01): Improve a transcript (one job per recording; stop it) and switch back to a version.
+            Route::post('sessions/{id}/improve', [ImproveController::class, 'store'])->whereUlid('id')->middleware([$own, 'throttle:transcribe'])->name('api.sessions.improve.store');
+            Route::delete('sessions/{id}/improve', [ImproveController::class, 'destroy'])->whereUlid('id')->middleware($own)->name('api.sessions.improve.destroy');
+            Route::post('sessions/{id}/versions/{transcript}/use', [ImproveController::class, 'useVersion'])->whereUlid('id')->whereUlid('transcript')->middleware($own)->name('api.sessions.versions.use');
             // Since v1.8 (contract 1.8.0-e): audio only and "Transcribe later", one recording or many.
             Route::post('sessions/transcribe', [TranscribeLaterController::class, 'many'])->middleware([$own, 'throttle:transcribe'])->name('api.sessions.transcribe.many');
             Route::post('sessions/{id}/transcribe', [TranscribeLaterController::class, 'one'])->whereUlid('id')->middleware([$own, 'throttle:transcribe'])->name('api.sessions.transcribe');
@@ -302,6 +310,9 @@ Route::middleware(['auth:sanctum', EnsureNotSuspended::class, TouchDevice::class
             Route::post('sessions/export', [OrganiseController::class, 'export'])->name('api.sessions.export');
             Route::get('search', [SearchController::class, 'index'])->middleware('throttle:search')->name('api.search');
             Route::get('sessions/{id}', [SessionController::class, 'show'])->whereUlid('id')->name('api.sessions.show');
+            // Since 2.1 (RTX-01): the newest Improve of the person's own recording, and its transcript's versions.
+            Route::get('sessions/{id}/improve', [ImproveController::class, 'show'])->whereUlid('id')->name('api.sessions.improve.show');
+            Route::get('sessions/{id}/versions', [ImproveController::class, 'versions'])->whereUlid('id')->name('api.sessions.versions');
             Route::post('sessions/{id}/opened', [SessionController::class, 'opened'])->whereUlid('id')->name('api.sessions.opened');
             // Since 2.0.0-t (UX-22): Mark as unread, the asking person's open taken back.
             Route::delete('sessions/{id}/opened', [SessionController::class, 'unopened'])->whereUlid('id')->name('api.sessions.unopened');

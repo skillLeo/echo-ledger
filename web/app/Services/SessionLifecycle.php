@@ -236,6 +236,8 @@ final class SessionLifecycle
             'origin' => ! empty($data['skip_duplicate']) ? CaptureSession::ORIGIN_IMPORTED : null,
             'source_device' => $device->sourceDevice(),
             'source_app' => $sourceApp,
+            // Since 2.1 (REC-02): several people in one room on one microphone; its engines tell the speakers apart.
+            'recording_mode' => $data['recording_mode'] ?? null,
             'title' => $data['title'] ?? null,
             'language' => LanguageChoice::normalize($data['language'] ?? null),
             'started_at' => self::utc($data['started_at']),
@@ -244,7 +246,11 @@ final class SessionLifecycle
             'status' => $status,
             // Since v1.8 (contract 1.8.0-e): false keeps the recording as audio until the person asks; absent = true.
             'transcribe' => (bool) ($data['transcribe'] ?? true),
-            'final_provider' => $router->final($language, $useCase)->provider->value,
+            // Routed as the recording it will be: its person's plan (a premium engine only where it allows one) and, for a
+            // recording in one room, an engine that tells speakers apart first (REC-02).
+            'final_provider' => $router->final($language, $useCase, new CaptureSession([
+                'workspace_id' => $device->workspace_id, 'user_id' => $device->user_id, 'recording_mode' => $data['recording_mode'] ?? null,
+            ]))->provider->value,
         ]);
         // Caller names (since v1.2): who the recording is with, matched to a client contact.
         app(CallerMatcher::class)->apply($session, is_array($data['caller'] ?? null) ? $data['caller'] : null);

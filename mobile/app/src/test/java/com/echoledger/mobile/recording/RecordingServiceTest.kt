@@ -770,35 +770,108 @@ class RecordingServiceTest : AppTest() {
         )
     }
 
+    /** Signed in, set up and with the microphone: what the trampoline needs to record (v2.1 UX-24). */
+    private fun readyToRecord() {
+        shadowOf(app).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
+        runBlocking {
+            app.graph.settings.update { it.copy(serverUrl = "https://echo.example", deviceId = "01JDEVICE", onboardingDone = true) }
+        }
+    }
+
+    /** What the trampoline opened in the app (MainActivity's page), or null. */
+    private fun openedPage(): String? = shadowOf(app).nextStartedActivity?.takeIf {
+        it.component?.className == com.echoledger.mobile.MainActivity::class.java.name
+    }?.getStringExtra(com.echoledger.mobile.MainActivity.EXTRA_OPEN)
+
     @Test
     fun `the quick settings trampoline starts a toggle and closes at once`() {
+        readyToRecord()
         val controller = buildActivity(TileTrampolineActivity::class.java).create()
+        pumpUntil("closed") { controller.get().isFinishing }
 
         val started = shadowOf(app).nextStartedService
         assertEquals(RecordingService.ACTION_TOGGLE, started.action)
         assertEquals("Quick Settings tile", started.getStringExtra(RecordingService.EXTRA_FROM))
-        assertTrue(controller.get().isFinishing)
     }
 
     @Test
-    fun `the Record now app shortcut starts the same toggle and says where it came from (Phase 1C A4)`() {
-        val shortcut = android.content.Intent(
-            app,
-            TileTrampolineActivity::class.java
-        ).putExtra(TileTrampolineActivity.EXTRA_FROM, "App shortcut")
-        buildActivity(TileTrampolineActivity::class.java, shortcut).create()
+    fun `the Record now app shortcut only starts, and says where it came from (Phase 1C A4)`() {
+        readyToRecord()
+        val shortcut = com.echoledger.mobile.shortcuts.AppShortcuts.build(app, app.resources, assist = true)
+            .first { it.id == com.echoledger.mobile.shortcuts.AppShortcuts.RECORD }.intent
+        val controller = buildActivity(TileTrampolineActivity::class.java, shortcut).create()
+        pumpUntil("closed") { controller.get().isFinishing }
 
         val started = shadowOf(app).nextStartedService
-        assertEquals(RecordingService.ACTION_TOGGLE, started.action)
+        assertEquals(RecordingService.ACTION_START, started.action)
         assertEquals("App shortcut", started.getStringExtra(RecordingService.EXTRA_FROM))
     }
 
     @Test
+    fun `the shortcut and the tile open the voice note page when the app could not record from them`() {
+        val tile = android.content.Intent(app, TileTrampolineActivity::class.java)
+        // Not signed in.
+        shadowOf(app).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
+        buildActivity(TileTrampolineActivity::class.java, tile).create().also { c -> pumpUntil("closed") { c.get().isFinishing } }
+        assertEquals(com.echoledger.mobile.shortcuts.AppShortcuts.OPEN_VOICE_NOTE, openedPage())
+        assertNull(shadowOf(app).nextStartedService)
+        // Signed in and set up, but no microphone permission.
+        readyToRecord()
+        shadowOf(app).denyPermissions(android.Manifest.permission.RECORD_AUDIO)
+        buildActivity(TileTrampolineActivity::class.java, tile).create().also { c -> pumpUntil("closed") { c.get().isFinishing } }
+        assertEquals(com.echoledger.mobile.shortcuts.AppShortcuts.OPEN_VOICE_NOTE, openedPage())
+        assertNull(shadowOf(app).nextStartedService)
+    }
+
+    /** A recording under way (the helper's, as the pill's tests). */
+    private fun recordingUnderWay(): RecordingService {
+        app.graph.helper.attach(OneTrackHelper(seconds = 4), source = "adb")
+        app.getSystemService(android.media.AudioManager::class.java).mode = android.media.AudioManager.MODE_IN_COMMUNICATION
+        val service = start(RecordingService.ACTION_TOGGLE)
+        pumpUntil("the recording to start") { RecordingService.isRecording }
+        return service
+    }
+
+    @Test
+    @org.robolectric.annotation.Config(sdk = [34])
+    fun `a start-only Record over a recording under way stops nothing`() {
+        readyToRecord()
+        val service = recordingUnderWay()
+
+        service.onStartCommand(RecordingService.intent(app, RecordingService.ACTION_START, from = "App shortcut"), 0, 2)
+        org.robolectric.shadows.ShadowLooper.idleMainLooper()
+
+        assertTrue(RecordingService.isRecording)
+        service.onStartCommand(RecordingService.intent(app, RecordingService.ACTION_STOP), 0, 3)
+        pumpUntil("stopped") { !RecordingService.isRecording }
+    }
+
+    @Test
+    @org.robolectric.annotation.Config(sdk = [34])
+    fun `the shortcut over a recording under way opens it instead`() {
+        readyToRecord()
+        val service = recordingUnderWay()
+        shadowOf(app).clearStartedServices()
+
+        val shortcut = com.echoledger.mobile.shortcuts.AppShortcuts.build(app, app.resources, assist = true)
+            .first { it.id == com.echoledger.mobile.shortcuts.AppShortcuts.RECORD }.intent
+        buildActivity(TileTrampolineActivity::class.java, shortcut).create().also { c -> pumpUntil("closed") { c.get().isFinishing } }
+
+        assertEquals(com.echoledger.mobile.shortcuts.AppShortcuts.OPEN_VOICE_NOTE, openedPage())
+        assertNull(shadowOf(app).nextStartedService)
+        assertTrue(RecordingService.isRecording)
+        service.onStartCommand(RecordingService.intent(app, RecordingService.ACTION_STOP), 0, 3)
+        pumpUntil("stopped") { !RecordingService.isRecording }
+    }
+
+    @Test
     fun `the app's shortcuts start with Record now, pointing at the trampoline`() {
-        val xml = java.io.File("src/main/res/xml/shortcuts.xml").readText()
-        val first = Regex("""android:shortcutId="([a-z_]+)"""").find(xml)?.groupValues?.get(1)
-        assertEquals("record_now", first)
-        assertTrue(xml.contains("com.echoledger.mobile.tile.TileTrampolineActivity"))
+        // Since v2.1 (UX-24) the shortcuts are published by the app, in its own language (no static shortcuts.xml).
+        val first = com.echoledger.mobile.shortcuts.AppShortcuts.build(app, app.resources, assist = true).first()
+        assertEquals(com.echoledger.mobile.shortcuts.AppShortcuts.RECORD, first.id)
+        assertEquals("com.echoledger.mobile.tile.TileTrampolineActivity", first.intent.component?.className)
+        assertEquals("App shortcut", first.intent.getStringExtra(TileTrampolineActivity.EXTRA_FROM))
+        assertFalse(java.io.File("src/main/res/xml/shortcuts.xml").exists())
     }
 
     /** WhatsApp's ongoing call notification as the notification listener sees it (answered at [atMs]). */
@@ -1191,5 +1264,39 @@ class RecordingServiceTest : AppTest() {
         assertNull(shadowOf(app).nextStartedActivity)
         service.onStartCommand(RecordingService.intent(app, RecordingService.ACTION_STOP), 0, 3)
         pumpUntil("the voice note to be saved") { app.graph.recordings.all().isNotEmpty() && !RecordingService.isRecording }
+    }
+
+    @Test
+    fun `a caption session that opens after its recording ended is deleted after a Discard and kept on a stopped recording`() {
+        val service = buildService(RecordingService::class.java, Intent(app, RecordingService::class.java)).create().get()
+        val work = { id: String ->
+            androidx.work.WorkManager.getInstance(app)
+                .getWorkInfosForUniqueWork(com.echoledger.mobile.net.DiscardWorker.workName(id))
+                .get(10, java.util.concurrent.TimeUnit.SECONDS)
+        }
+        val saved = { id: String, session: String? ->
+            com.echoledger.mobile.data.LocalRecording(
+                id = id, sourceApp = "whatsapp", startedAt = "2026-12-11T08:00:00Z", endedAt = "2026-12-11T08:01:00Z",
+                durationMs = 60_000, mime = "audio/ogg", codec = "opus", channels = 1, sampleRate = 48_000, plainSize = 1,
+                sha256 = "x", state = "queued", serverSessionId = session
+            )
+        }
+        // Discarded while the server opened it: deleted on the server, as a Discard during the recording does.
+        service.lateCaptionSession("rec-d", "s-late", discarded = true)
+        assertEquals(1, work("rec-d").size)
+        // Stopped while the server opened it: the saved recording gets it, so Keep finishes it...
+        app.graph.recordings.save(saved("rec-s", null))
+        service.lateCaptionSession("rec-s", "s-late", discarded = false)
+        assertEquals("s-late", app.graph.recordings.get("rec-s")?.serverSessionId)
+        assertTrue("never deleted for a stop", work("rec-s").isEmpty())
+        // ...and one it already has stays.
+        app.graph.recordings.save(saved("rec-k", "s-first"))
+        service.lateCaptionSession("rec-k", "s-late", discarded = false)
+        assertEquals("s-first", app.graph.recordings.get("rec-k")?.serverSessionId)
+        // The caption start hands a session that opens too late to it, and stops there once the recording has gone.
+        val source = java.io.File("src/main/java/com/echoledger/mobile/recording/RecordingService.kt").readText()
+        val handedOn = "if (!stillWanted()) thread(name = \"el-late-session\") { lateCaptionSession(session.id, id, session.discarded) }"
+        assertTrue(source.contains(handedOn))
+        assertTrue(source.contains("session.serverSessionId = outcome.sessionId\n        if (!stillWanted()) return"))
     }
 }

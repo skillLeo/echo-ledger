@@ -15,6 +15,7 @@ use App\Filament\Resources\Clients\RelationManagers\KeytermsRelationManager;
 use App\Filament\Support\ConsoleV2;
 use App\Filament\Support\PlanLock;
 use App\Filament\Support\SharingActions;
+use App\Filament\Support\V2Glyph;
 use App\Http\Controllers\Api\OrganiseController;
 use App\Models\CaptureSession;
 use App\Models\Client;
@@ -206,8 +207,9 @@ class ClientResource extends Resource
                     ViewColumn::make('name')->label(__('Name'))->view($overview ? 'filament.clients.card' : 'filament.clients.row')->searchable()->sortable(),
                     TextColumn::make('language')->placeholder(__('Automatic'))->grow(false)->visibleFrom('md')->color('gray')->hidden($overview)
                         ->formatStateUsing(fn (?string $state): string => LanguageChoice::offered()[(string) $state] ?? (string) $state),
-                    IconColumn::make('pinned')->label(__('Pinned'))->boolean()->trueIcon(Heroicon::Star)->falseIcon(Heroicon::OutlinedStar)->trueColor('warning')->falseColor('gray')
-                        ->grow(false)->tooltip(fn (Client $record): string => $record->pinned ? __('Unpin') : __('Pin to the top'))
+                    // PIN-01: the pin, as the project's menu and the Library draw it (the star is important's).
+                    IconColumn::make('pinned')->label(__('Pinned'))->boolean()->trueIcon(V2Glyph::html('pin'))->falseIcon(V2Glyph::html('pin'))->trueColor('warning')->falseColor('gray')
+                        ->grow(false)->tooltip(fn (Client $record): string => $record->pinned ? __('Unpin') : __('Pin'))
                         ->extraAttributes(fn (Client $record): array => ['class' => $record->pinned ? 'el-pin el-on' : 'el-pin'])
                         ->action(fn (Client $record) => $record->update(['pinned' => ! $record->pinned])),
                 ])->extraAttributes(['class' => $overview ? 'el-split v2-project-card-row' : 'el-split']),
