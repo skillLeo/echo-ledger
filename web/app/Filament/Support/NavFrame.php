@@ -35,7 +35,7 @@ final class NavFrame
 
     /** The pages of each place, by route name. */
     private const ROUTES = [
-        'library' => ['filament.app.resources.sessions.*', 'filament.app.pages.shared-with-me', 'filament.app.pages.shares', 'filament.app.pages.request-links',
+        'library' => ['filament.app.resources.sessions.*', 'filament.app.pages.shared-with-me', 'filament.app.pages.shared-by-me', 'filament.app.pages.shares', 'filament.app.pages.request-links',
             'filament.app.pages.recently-deleted', 'filament.app.pages.search', 'filament.app.pages.upload'],
         'projects' => ['filament.app.resources.clients.*'],
         'live' => ['filament.app.pages.live', 'filament.app.pages.live-assist.*'],

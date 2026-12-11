@@ -3,6 +3,8 @@
 declare(strict_types=1);
 
 use App\Filament\Pages\SentByMe;
+use App\Filament\Pages\SharedWithMe;
+use App\Filament\Support\Shell;
 use App\Models\SentItem;
 use App\Models\User;
 use App\Services\InterfaceFlags;
@@ -96,4 +98,15 @@ it('speaks Urdu in Urdu: the tabs, the kinds and Sent to people', function () {
     expect($html)->toContain('>میرے ساتھ<')->toContain('>میری طرف سے<')->toContain('>لنکس<')->toContain('>درخواست کے لنکس<')
         ->toContain('لوگوں کو بھیجا')->toContain('شیئر کرنا بند کریں')
         ->not->toContain('>By me<')->not->toContain('>Sent to people<');
+});
+
+it('keeps Sent to people in Library, as the other Shared pages are: the rail, the panel and the trail', function () {
+    sharedTabsAs($this->me);
+    foreach (['/app/shared-with-me', '/app/shared-by-me'] as $url) {
+        expect(sharedTabsPage($this, $url))
+            ->toMatch('~class="v2-rail-item is-on" aria-current="page"[^>]*data-module="library"~')
+            ->toContain('<section class="v2-panel" data-panel="library"');
+    }
+    expect(Shell::crumbs(SentByMe::class, 'Sent to people'))->toBe([SharedWithMe::getUrl(panel: 'app') => 'Shared', 'Sent to people'])
+        ->and(collect(Shell::pages())->firstWhere('id', 'sent-by-me')['url'] ?? null)->toBe(SentByMe::getUrl(panel: 'app'));
 });

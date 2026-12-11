@@ -17,6 +17,7 @@ use App\Filament\Pages\RecentlyDeleted;
 use App\Filament\Pages\RequestLinksPage;
 use App\Filament\Pages\Search;
 use App\Filament\Pages\Security;
+use App\Filament\Pages\SentByMe;
 use App\Filament\Pages\SharedWithMe;
 use App\Filament\Pages\Shares;
 use App\Filament\Pages\Upload;
@@ -323,6 +324,7 @@ final class Shell
             ['upload', 'Upload', '', Upload::getUrl(panel: 'app'), 'import files add audio video', Upload::canAccess()],
             ['search', 'Search', '', Search::getUrl(panel: 'app'), 'find words transcript', Search::canAccess()],
             ['shared-with-me', 'Shared with me', 'Shared', SharedWithMe::getUrl(panel: 'app'), 'sent teammates received', SharedWithMe::canAccess()],
+            ['sent-by-me', 'Sent to people', 'Shared', SentByMe::getUrl(panel: 'app'), 'sent by me teammates stop sharing', SentByMe::canAccess()],
             ['links', 'My links', 'Shared', Shares::getUrl(panel: 'app'), 'share links public', Shares::canAccess()],
             ['request-links', 'Request links', 'Shared', RequestLinksPage::getUrl(panel: 'app'), 'ask files upload link', RequestLinksPage::canAccess()],
             ['recently-deleted', 'Recently deleted', 'Library', RecentlyDeleted::getUrl(panel: 'app'), 'trash restore bin', RecentlyDeleted::canAccess()],
@@ -395,7 +397,7 @@ final class Shell
         $section = match ($page) {
             ListCaptureSessions::class, ListClients::class, Activity::class, EditProfile::class => [],
             Upload::class, RecentlyDeleted::class, Search::class => $library !== null ? [$library => 'Library'] : [],
-            SharedWithMe::class, Shares::class, RequestLinksPage::class => $shared !== null ? [$shared => 'Shared'] : [],
+            SharedWithMe::class, SentByMe::class, Shares::class, RequestLinksPage::class => $shared !== null ? [$shared => 'Shared'] : [],
             ListDevices::class, Usage::class, WorkspaceSettings::class => [$profile => 'Settings'],
             GetTheApps::class => [Dashboard::getUrl(panel: 'app') => 'Home'],
             AssistSessions::class, AssistPreps::class, AssistSettings::class => [AssistSessions::getUrl(panel: 'app') => 'Live Assist'],
@@ -406,6 +408,7 @@ final class Shell
         }
         $label = match ($page) {
             SharedWithMe::class => 'With me',
+            SentByMe::class => 'Sent to people',
             Shares::class => 'My links',
             AssistSessions::class => 'Sessions',
             AssistPreps::class => 'Preps',

@@ -28,7 +28,7 @@ final class ConsoleV2Nav
     /** The pages that belong to Library (its level 2 included), so Library is the place you are on them. */
     public const LIBRARY_ROUTES = [
         'filament.app.resources.sessions.*', 'filament.app.resources.clients.*', 'filament.app.pages.shared-with-me',
-        'filament.app.pages.shares', 'filament.app.pages.request-links', 'filament.app.pages.recently-deleted',
+        'filament.app.pages.shared-by-me', 'filament.app.pages.shares', 'filament.app.pages.request-links', 'filament.app.pages.recently-deleted',
         'filament.app.pages.search', 'filament.app.pages.upload',
     ];
 
