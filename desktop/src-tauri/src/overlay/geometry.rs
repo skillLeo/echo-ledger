@@ -125,6 +125,76 @@ pub fn pill_origin(saved: Option<PillPosition>, areas: &[WorkArea], primary: Wor
         .unwrap_or_else(|| top_center(primary, size, margin))
 }
 
+/// How close to a display's edge (logical px) a dropped pill glides onto it.
+pub const SNAP_LOGICAL: f64 = 24.0;
+/// How long the glide onto an edge takes.
+pub const GLIDE_MS: u64 = 150;
+
+/// Where a dropped pill goes (pure). `visible` is the pill itself (x, y, w, h) inside its window at `window`, in the
+/// units of `area`. Within `threshold` of an edge it glides to `margin` from that edge (near a corner, onto both); any
+/// part off the display comes back on it; the window moves by as much. None: it stays where it was dropped.
+pub fn snap_pill(area: WorkArea, window: (i32, i32), visible: (i32, i32, u32, u32), threshold: i32, margin: i32) -> Option<(i32, i32)> {
+    let axis = |start: i32, len: u32, lo: i32, hi: i32| -> i32 {
+        let len = len as i32;
+        let wanted = if start - lo < threshold {
+            lo + margin
+        } else if hi - (start + len) < threshold {
+            hi - margin - len
+        } else {
+            start
+        };
+        // Never off the display; one narrower than the pill keeps the pill's start on it.
+        wanted.min(hi - len).max(lo)
+    };
+    let (x, y, w, h) = visible;
+    let to = (axis(x, w, area.x, area.x + area.w as i32), axis(y, h, area.y, area.y + area.h as i32));
+    let (dx, dy) = (to.0 - x, to.1 - y);
+    (dx != 0 || dy != 0).then_some((window.0 + dx, window.1 + dy))
+}
+
+/// The window's positions for a glide from `from` to `to` in `steps` steps (pure): eased out (most of the way early,
+/// the last steps short), ending exactly at `to`; one step when it is there already.
+pub fn glide_path(from: (i32, i32), to: (i32, i32), steps: usize) -> Vec<(i32, i32)> {
+    if from == to || steps <= 1 {
+        return vec![to];
+    }
+    (1..=steps)
+        .map(|i| {
+            let t = i as f64 / steps as f64;
+            let eased = 1.0 - (1.0 - t).powi(3);
+            let at = |a: i32, b: i32| (f64::from(a) + f64::from(b - a) * eased).round() as i32;
+            if i == steps { to } else { (at(from.0, to.0), at(from.1, to.1)) }
+        })
+        .collect()
+}
+
+/// How many displays the pill's place is remembered for.
+pub const DISPLAYS_REMEMBERED: usize = 8;
+
+/// The pill's place on one display, known by the display's usable area (x, y, w, h).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DisplaySpot {
+    pub display: [i64; 4],
+    pub at: PillPosition,
+}
+
+fn display_key(area: WorkArea) -> [i64; 4] {
+    [i64::from(area.x), i64::from(area.y), i64::from(area.w), i64::from(area.h)]
+}
+
+/// The list with the pill's place on `area` now `at` (pure): one place per display, the newest first, at most
+/// [`DISPLAYS_REMEMBERED`].
+pub fn remember_spot(list: &[DisplaySpot], area: WorkArea, at: PillPosition) -> Vec<DisplaySpot> {
+    let key = display_key(area);
+    std::iter::once(DisplaySpot { display: key, at }).chain(list.iter().copied().filter(|s| s.display != key)).take(DISPLAYS_REMEMBERED).collect()
+}
+
+/// Where the pill was last left on `area` (pure); none for a display it never was on.
+pub fn spot_on_display(list: &[DisplaySpot], area: WorkArea) -> Option<PillPosition> {
+    let key = display_key(area);
+    list.iter().find(|s| s.display == key).map(|s| s.at)
+}
+
 /// Where the after-call window goes (the call choice, "next to the pill"): centred under the recording pill's visible
 /// part (`pill_visible` of its window's height) with `gap`, or above the pill when there is no room below, and kept
 /// inside the work area. `pill` and `pill_size` are the pill window's frame, `size` the after-call window's.

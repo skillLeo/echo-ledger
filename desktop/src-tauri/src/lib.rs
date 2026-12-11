@@ -923,6 +923,7 @@ pub fn run() {
             commands::cancel_recording,
             commands::set_pill_hidden,
             commands::pill_check,
+            commands::pill_drag,
             commands::pill_moved,
             commands::recording_state,
             commands::pending_list,

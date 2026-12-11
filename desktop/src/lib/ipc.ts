@@ -478,6 +478,7 @@ export interface Settings {
   siteRules: SiteRule[];
   captionLines: number;
   pillPosition: PillPosition | null;
+  pillDisplays: { display: [number, number, number, number]; at: PillPosition }[]; // the pill's last place per display (its usable area x, y, w, h), newest first
   assistCardPosition: PillPosition | null;
   browserAutomation: boolean;
   autoRecordApps: Record<string, boolean>;
@@ -2232,6 +2233,9 @@ export const api = {
   cancelRecording: () => invoke<AppStatus>("cancel_recording"),
   setPillHidden: (hidden: boolean) => invoke<AppStatus>("set_pill_hidden", { hidden }),
   pillMoved: () => invoke<void>("pill_moved"),
+  /** A press on the pill's body moved 4 px: the core starts the system's drag while the press is held, and glides the
+   * dropped pill onto a near edge and keeps its place for that display. */
+  pillDrag: () => invoke<void>("pill_drag"),
   recordingState: () => invoke<RecordingState>("recording_state"),
   /** The pill's watchdog: the recording as it stands; the core closes the pill when nothing records. */
   pillCheck: () => invoke<RecordingState>("pill_check"),

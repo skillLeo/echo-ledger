@@ -362,25 +362,72 @@ describe("recording pill", () => {
     expect(screen.getByTestId("pill-timer")).toHaveTextContent("0:12");
   });
 
-  it("drags from the pill surface, then saves the position 400 ms later", async () => {
+  it("a press on the pill's body becomes the core's system drag once it has moved 4 px, once per press", async () => {
+    respond("pill_drag", undefined);
     await renderPill();
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-    await act(async () => {
-      fireEvent.mouseDown(screen.getByText("Zoom"), { button: 0 });
-    });
-    expect(currentWindow.startDragging).toHaveBeenCalledTimes(1);
-    expect(callsOf("pill_moved")).toHaveLength(0);
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(400);
-    });
-    expect(callsOf("pill_moved")).toHaveLength(1);
+    const body = screen.getByText("Zoom");
+    fireEvent.mouseDown(body, { button: 0, buttons: 1, screenX: 100, screenY: 100 });
+    fireEvent.mouseMove(window, { buttons: 1, screenX: 102, screenY: 101 });
+    await flushAsync();
+    expect(callsOf("pill_drag"), "under 4 px it is still a click").toHaveLength(0);
+    fireEvent.mouseMove(window, { buttons: 1, screenX: 104, screenY: 100 });
+    await flushAsync();
+    expect(callsOf("pill_drag")).toHaveLength(1);
+    fireEvent.mouseMove(window, { buttons: 1, screenX: 140, screenY: 130 });
+    fireEvent.mouseMove(window, { buttons: 1, screenX: 180, screenY: 160 });
+    await flushAsync();
+    expect(callsOf("pill_drag"), "the system moves the window from there: never a position per move").toHaveLength(1);
+    expect(currentWindow.startDragging, "the core starts it, where the press is still known to be held").not.toHaveBeenCalled();
+    expect(callsOf("pill_moved"), "the core saves where it was dropped").toHaveLength(0);
+    fireEvent.mouseUp(window, { button: 0, buttons: 0, screenX: 180, screenY: 160 });
+    fireEvent.mouseDown(body, { button: 0, buttons: 1, screenX: 180, screenY: 160 });
+    fireEvent.mouseMove(window, { buttons: 1, screenX: 190, screenY: 160 });
+    await flushAsync();
+    expect(callsOf("pill_drag"), "the next press drags again").toHaveLength(2);
+  });
+
+  it("a click on the pill's body, or a move after the button came up, is never a drag", async () => {
+    respond("pill_drag", undefined);
+    await renderPill();
+    const body = screen.getByText("Zoom");
+    fireEvent.mouseDown(body, { button: 0, buttons: 1, screenX: 100, screenY: 100 });
+    fireEvent.mouseUp(window, { button: 0, buttons: 0, screenX: 100, screenY: 100 });
+    fireEvent.mouseMove(window, { buttons: 0, screenX: 130, screenY: 100 });
+    fireEvent.mouseDown(body, { button: 0, buttons: 1, screenX: 100, screenY: 100 });
+    fireEvent.mouseMove(window, { buttons: 0, screenX: 130, screenY: 100 });
+    await flushAsync();
+    expect(callsOf("pill_drag")).toHaveLength(0);
+    expect(currentWindow.startDragging).not.toHaveBeenCalled();
   });
 
   it("does not start a drag from a button or with another mouse button", async () => {
+    respond("pill_drag", undefined);
     await renderPill();
-    fireEvent.mouseDown(button("Hide controls"), { button: 0 });
-    fireEvent.mouseDown(screen.getByText("Zoom"), { button: 2 });
+    fireEvent.mouseDown(button("Hide controls"), { button: 0, buttons: 1, screenX: 10, screenY: 10 });
+    fireEvent.mouseMove(window, { buttons: 1, screenX: 40, screenY: 10 });
+    fireEvent.mouseUp(window, { button: 0, buttons: 0 });
+    fireEvent.mouseDown(screen.getByText("Zoom"), { button: 2, buttons: 2, screenX: 10, screenY: 10 });
+    fireEvent.mouseMove(window, { buttons: 2, screenX: 40, screenY: 10 });
+    await flushAsync();
+    expect(callsOf("pill_drag")).toHaveLength(0);
     expect(currentWindow.startDragging).not.toHaveBeenCalled();
+  });
+
+  it("the new look's pill moves the same way, from its body and never from its buttons", async () => {
+    respondAll({ pill_drag: undefined, ui_flags: { ui_flags: { "ui_v2.recording_controls": true } }, window_ready: null });
+    await renderPill();
+    await emitEvent("pill:visibility", true);
+    await flushAsync();
+    const pillV2 = await screen.findByTestId("recording-pill-v2");
+    fireEvent.mouseDown(screen.getByRole("button", { name: /Show the controls$/ }), { button: 0, buttons: 1, screenX: 10, screenY: 10 });
+    fireEvent.mouseMove(window, { buttons: 1, screenX: 40, screenY: 10 });
+    fireEvent.mouseUp(window, { button: 0, buttons: 0 });
+    await flushAsync();
+    expect(callsOf("pill_drag"), "the summary is a button: a click opens the controls").toHaveLength(0);
+    fireEvent.mouseDown(pillV2, { button: 0, buttons: 1, screenX: 10, screenY: 10 });
+    fireEvent.mouseMove(window, { buttons: 1, screenX: 16, screenY: 10 });
+    await flushAsync();
+    expect(callsOf("pill_drag")).toHaveLength(1);
   });
 
   it("removes its event listeners on unmount", async () => {

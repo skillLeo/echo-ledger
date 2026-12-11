@@ -6,10 +6,12 @@
 //! `WS_EX_NOACTIVATE` and `SW_SHOWNOACTIVATE`, so one built mid-call never takes focus either); "hidden" = the view
 //! renders nothing and reports no hit regions, so the window is fully click-through. docs/research/desktop-tauri.md §2.
 
+pub mod drag;
 pub mod geometry;
 pub mod pill_life;
 #[cfg(target_os = "macos")]
 pub mod macos;
+pub mod pointer;
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -19,7 +21,7 @@ use tauri::{AppHandle, LogicalSize, Manager, Runtime, WebviewUrl, WebviewWindow,
 
 use crate::lifecycle;
 use crate::settings::{CaptionSize, CaptionStyle, CaptionWidth, Settings};
-use geometry::{Corner, PillPosition, RectPx, Spot, WorkArea, area_for, caption_overlay_size_for, cursor_in_regions_scaled, dock, nearest_corner, pill_origin_scaled, rescue_scaled, scale_or_last, settled, size_at, spot_on};
+use geometry::{Corner, PillPosition, RectPx, Spot, WorkArea, area_for, clamp_into, caption_overlay_size_for, cursor_in_regions_scaled, dock, nearest_corner, pill_origin_scaled, rescue_scaled, scale_or_last, settled, size_at, spot_on};
 
 pub const OVERLAY: &str = "overlay";
 pub const DICTATION: &str = "dictation";
@@ -538,9 +540,17 @@ pub fn move_to_other_display<R: Runtime>(app: &AppHandle<R>) -> Result<(), Strin
     let index = other_display(desk.areas.len(), desk.primary).ok_or("Only one display is connected now.")?;
     let (area, scale) = desk.areas[index];
     let corner = app.try_state::<crate::AppState>().map_or(Corner::BottomRight, |s| s.settings().overlay_corner);
+    let remembered = app.try_state::<crate::AppState>().and_then(|s| geometry::spot_on_display(&s.settings().pill_displays, area));
     for label in labels {
         let Some(window) = app.get_webview_window(label) else { continue };
         let Some((_, size)) = frame_of(&window) else { continue };
+        // The pill goes back where it was last left on that display.
+        if label == PILL
+            && let Some(at) = remembered
+        {
+            put(&window, clamp_into(area, (at.x, at.y), geometry::size_at(size, frame_scale(&window), scale)));
+            continue;
+        }
         let (spot, margin) = match label {
             PILL => (Spot::TopCentre, PILL_MARGIN_LOGICAL),
             OVERLAY => (Spot::Corner(corner), MARGIN_LOGICAL),
@@ -648,7 +658,8 @@ pub fn spawn_clickthrough_poll<R: Runtime>(app: AppHandle<R>) {
                     ignoring.insert(label, true); // a rebuilt window starts click-through
                     continue;
                 };
-                let want_ignore = match regions.get(label) {
+                // A pill being dragged stays clickable until it is dropped: a flip mid-drag ends or sticks the drag.
+                let want_ignore = if drag::holds(label) { false } else { match regions.get(label) {
                     None => true,
                     Some(rects) => match window.inner_position() {
                         Ok(origin) => {
@@ -662,7 +673,7 @@ pub fn spawn_clickthrough_poll<R: Runtime>(app: AppHandle<R>) {
                         }
                         Err(_) => true,
                     },
-                };
+                } };
                 if (resync || ignoring.get(label) != Some(&want_ignore)) && window.set_ignore_cursor_events(want_ignore).is_ok() {
                     ignoring.insert(label, want_ignore);
                 }

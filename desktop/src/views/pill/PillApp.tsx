@@ -1,5 +1,4 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
-import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { announceReady, api, errorMessage, listenTo, type CallChoice, type FarSidePayload, type MarkPayload, type RecordingState, type ScreenHoldReason, type ScreensPill } from "../../lib/ipc";
 import { CALL_WORDS, PILL_MENU } from "../../lib/callChoice";
 import { useHitRegions } from "../../lib/hitRegions";
@@ -20,8 +19,8 @@ const captureNowV2 = () => import("../../v2/controls/commands").then((m) => m.ca
 
 /** How long a failed action's message replaces the source label. */
 const ERROR_MS = 4000;
-/** The drag runs in the OS move loop; the position is read this long after it started (contract 4.8). */
-const DRAG_SAVE_MS = 400;
+/** A press on the pill's body becomes the system's drag once it has moved this far (CSS px); less is a click. */
+export const DRAG_THRESHOLD_PX = 4;
 /** How long the bookmark tray stays after the last bookmark or tag. */
 export const MARK_TRAY_MS = 6000;
 /** How long "Accuracy is lower with Bluetooth mics" stays under the pill when a recording starts (v1.5). */
@@ -120,13 +119,14 @@ export default function PillApp() {
   const busy = useRef<Action | null>(null);
   /** Set while Stop, Cancel or Hide runs, so a late once-a-second event cannot bring the pill back. */
   const closing = useRef(false);
-  const dragStartedAt = useRef(0);
   /** A word from the core on the pill for a moment ("Voice note saved"). */
   const [notice, setNotice] = useState<string | null>(null);
   /** The recording stopped by itself: what was saved (ms), said for a few seconds before the pill closes. */
   const [stopped, setStopped] = useState<number | null>(null);
   const heard = useRef<Heard>(NOT_HEARD);
   const checking = useRef(false);
+  /** Where a press on the pill's body began, and whether it has become the system's drag. */
+  const press = useRef<{ x: number; y: number; dragging: boolean } | null>(null);
 
   const apply = useCallback((state: RecordingState) => {
     const t = Date.now();
@@ -430,22 +430,37 @@ export default function PillApp() {
     void run("hide", () => api.setPillHidden(true));
   };
 
-  const saveDrag = () => api.pillMoved().catch(() => undefined);
-
-  const startDrag = async (e: MouseEvent<HTMLDivElement>) => {
+  // A press on the body (never a button) that moves 4 px asks the core for the system's drag, once: the system moves the
+  // window from there and the core keeps where it is dropped. The window's position is never set from here.
+  const pressBody = (e: MouseEvent<HTMLDivElement>) => {
     if (e.button !== 0 || (e.target as Element).closest("button")) return;
     e.preventDefault();
-    dragStartedAt.current = Date.now();
-    await getCurrentWebviewWindow().startDragging().catch(() => undefined);
-    window.setTimeout(saveDrag, DRAG_SAVE_MS);
+    press.current = { x: e.screenX, y: e.screenY, dragging: false };
   };
 
-  // A drag that outlasts the timer is saved again on the first pointer movement after the OS move loop ends.
-  const afterDrag = () => {
-    if (!dragStartedAt.current || Date.now() - dragStartedAt.current < DRAG_SAVE_MS) return;
-    dragStartedAt.current = 0;
-    void saveDrag();
-  };
+  useEffect(() => {
+    const move = (e: globalThis.MouseEvent) => {
+      const held = press.current;
+      if (!held || held.dragging) return;
+      // The button came up outside the window: that press is over.
+      if (!(e.buttons & 1)) {
+        press.current = null;
+        return;
+      }
+      if (Math.hypot(e.screenX - held.x, e.screenY - held.y) < DRAG_THRESHOLD_PX) return;
+      held.dragging = true;
+      void api.pillDrag().catch(() => undefined);
+    };
+    const release = () => {
+      press.current = null;
+    };
+    window.addEventListener("mousemove", move);
+    window.addEventListener("mouseup", release);
+    return () => {
+      window.removeEventListener("mousemove", move);
+      window.removeEventListener("mouseup", release);
+    };
+  }, []);
 
   const v2 = !!ui.flags["ui_v2.recording_controls"];
   if (!shown || !live || concealed || flagsFor !== runKey) {
@@ -472,7 +487,7 @@ export default function PillApp() {
   if (v2) {
     const caller = (live as RecordingState & { callerName?: string | null }).callerName?.trim();
     return (
-      <div className="pill-root el-root el-embedded" onMouseDown={startDrag} onMouseMove={afterDrag}>
+      <div className="pill-root el-root el-embedded" onMouseDown={pressBody}>
         <Suspense fallback={null}>
           <RecordingPillV2
             onMenu={setMenuV2}
@@ -515,7 +530,7 @@ export default function PillApp() {
   return (
     <div className="pill-root">
       <div className={`rec-pill${paused ? " paused" : ""}`} data-hit data-testid="recording-pill" role="toolbar"
-        aria-label="Recording controls" onMouseDown={startDrag} onMouseMove={afterDrag}>
+        aria-label="Recording controls" onMouseDown={pressBody}>
         <button type="button" className="rec-choice" data-testid="pill-choice" aria-haspopup="menu" aria-expanded={menu} aria-controls="rec-menu"
           aria-label={`${paused ? "Paused" : "Recording"} ${elapsed}. ${menu ? "Hide" : "Show"} what happens to this recording`}
           onClick={() => { if (menu) setMenu(false); else void growFirst().then(() => setMenu(true)); }}>
