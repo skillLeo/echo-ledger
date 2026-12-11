@@ -110,8 +110,8 @@
     <string name="v2_lib_unknown_device">نامعلوم ڈیوائس</string>
     <string name="v2_lib_automatic">خودکار</string>
     <string name="v2_lib_pinned_mark">پن شدہ</string>
-    <string name="v2_lib_mark_important">اہم نشان زد کریں</string>
-    <string name="v2_lib_unmark_important">اہم نہیں</string>
+    <string name="v2_lib_mark_important">اہم نشان لگائیں</string>
+    <string name="v2_lib_unmark_important">اب اہم نہیں</string>
     <string name="v2_lib_important_mark">اہم</string>
     <plurals name="v2_lib_audio_days_left">
         <item quantity="one">آڈیو · %d دن باقی</item>

@@ -646,7 +646,8 @@ fun SwipeRow(pinned: Boolean, enabled: Boolean, onPin: () -> Unit, onDelete: () 
                 val ink = if (toPin) c.accentText else c.danger
                 // Unpin shows the crossed-out pin, as in the menus (PIN-01).
                 val pin = OnOffActions.pin(pinned)
-                Icon(if (toPin) pin.icon else EchoIcons.Delete, null, tint = ink)
+                val icon = if (toPin) pin.icon else EchoIcons.Delete
+                Icon(icon, null, Modifier.actionIcon(icon), tint = ink)
                 Text(
                     stringResource(if (toPin) pin.label else R.string.v2_lib_delete),
                     style = EchoV2.type.label,

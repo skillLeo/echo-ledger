@@ -1,6 +1,12 @@
 package com.echoledger.mobile.ui.v2
 
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.VectorGroup
+import androidx.compose.ui.graphics.vector.VectorPath
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.hasClickAction
@@ -9,6 +15,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import com.echoledger.mobile.data.LibraryItem
 import com.echoledger.mobile.ui.v2.components.EchoIcons
 import com.echoledger.mobile.ui.v2.library.ActionIconKey
@@ -18,10 +25,13 @@ import com.echoledger.mobile.ui.v2.library.ReadChoices
 import com.echoledger.mobile.ui.v2.library.RecordingMenuActions
 import com.echoledger.mobile.ui.v2.library.RecordingMenuContent
 import com.echoledger.mobile.ui.v2.library.SelectionBar
+import com.echoledger.mobile.ui.v2.library.SwipeRow
 import com.echoledger.mobile.ui.v2.theme.EchoLanguage
 import com.echoledger.mobile.ui.v2.theme.EchoV2Theme
+import com.echoledger.mobile.ui.v2.tokens.EchoTokens
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -102,8 +112,20 @@ class OnOffActionsTest {
         assertNotEquals(EchoIcons.Pin, EchoIcons.Unpin)
         assertNotEquals(EchoIcons.Important, EchoIcons.NotImportant)
         assertNotEquals(EchoIcons.Keep, EchoIcons.KeepOff)
-        // The slash is drawn over the same icon: one more path than the icon it crosses out.
-        assertEquals(EchoIcons.Pin.root.size + 1, EchoIcons.Unpin.root.size)
+        // The crossed-out icon is the icon itself, cut away along the slash (one clipped group holding all of it), and the
+        // slash drawn over it.
+        val pairs = listOf(
+            EchoIcons.Pin to EchoIcons.Unpin,
+            EchoIcons.Important to EchoIcons.NotImportant,
+            EchoIcons.Keep to EchoIcons.KeepOff
+        )
+        for ((icon, crossed) in pairs) {
+            assertEquals(crossed.name, 2, crossed.root.size)
+            val cut = crossed.root[0] as VectorGroup
+            assertEquals(crossed.name, icon.root.size, cut.size)
+            assertTrue(crossed.name, cut.clipPathData.isNotEmpty())
+            assertTrue(crossed.name, crossed.root[1] is VectorPath)
+        }
         // Built once: the same icon each time it is asked for.
         assertEquals(true, EchoIcons.Unpin === EchoIcons.Unpin)
     }
@@ -133,7 +155,7 @@ class OnOffActionsTest {
     fun `in Urdu a pinned recording says پن ہٹائیں with the crossed-out pin`() {
         menu(item(on = true), EchoLanguage.Urdu)
         lineDraws("پن ہٹائیں", EchoIcons.Unpin)
-        lineDraws("اہم نہیں", EchoIcons.NotImportant)
+        lineDraws("اب اہم نہیں", EchoIcons.NotImportant)
         lineDraws("پلان کے مطابق حذف ہونے دیں", EchoIcons.KeepOff)
     }
 
@@ -177,4 +199,29 @@ class OnOffActionsTest {
         lineDraws("Mark as unread", EchoIcons.Unread)
         compose.onNodeWithText("Mark as read").assertDoesNotExist()
     }
+
+    /** A row swiped toward its end shows what the swipe does: Pin with the pin, or Unpin with the crossed-out pin. */
+    private fun swipeShows(pinned: Boolean, words: String, icon: ImageVector) {
+        compose.setContent {
+            EchoV2Theme(darkTheme = false, language = EchoLanguage.English) {
+                SwipeRow(pinned = pinned, enabled = true, onPin = {}, onDelete = {}) {
+                    androidx.compose.material3.Text("A call", Modifier.fillMaxWidth().height(EchoTokens.Space.s64))
+                }
+            }
+        }
+        // Part of the way, held: the row's back shows, nothing is done yet.
+        compose.onNodeWithText("A call").performTouchInput {
+            down(centerLeft + Offset(width * 0.1f, 0f))
+            moveBy(Offset(width * 0.25f, 0f))
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText(words).assertExists()
+        compose.onNode(SemanticsMatcher.expectValue(ActionIconKey, icon.name)).assertExists()
+    }
+
+    @Test
+    fun `a pinned rows swipe offers Unpin with the crossed-out pin`() = swipeShows(pinned = true, "Unpin", EchoIcons.Unpin)
+
+    @Test
+    fun `a plain rows swipe offers Pin with the pin`() = swipeShows(pinned = false, "Pin", EchoIcons.Pin)
 }
