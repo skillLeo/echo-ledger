@@ -985,7 +985,7 @@ export default function MainApp() {
   const activityBadge = railBadge(serverBadge, activityItems, waitingAll, waitingHere);
   const needsYou = activityBadge.count;
   const canRecord = !isViewer(status);
-  /** Auto-record calls on or off: Record's menu and the Live page's switch (UX-15). */
+  /** Auto-record calls on or off: Record's menu's tick (Live's line says which, with Change; UX-10). */
   // One way for every control (the tray's, the core's auto_record_set): while the account's call rules are kept, its
   // After each call; status.autoMode says whether calls record by themselves either way.
   // Its message names it as Live's line and Record's menu do (UX-10: one name).
