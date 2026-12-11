@@ -293,7 +293,11 @@ describe("the recording pill", () => {
     const { fileURLToPath } = await import("node:url");
     const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "styles", "v2.css"), "utf8");
     expect(css).toMatch(/\n\.el-pill-menu__item\[role="menuitemradio"\]\[aria-checked="true"\] \{ color: var\(--el-role-accent-text\); font-weight: var\(--el-text-body-strong-weight\); \}/);
-    expect(css).not.toMatch(/\n\.el-pill-menu__item\[aria-checked="true"\]/);
+    // The HUD look (PILL-07) restates the menu's own text colour for any ticked item: never the accent, never bold.
+    const ticked = [...css.matchAll(/\n\.el-pill-menu__item\[aria-checked="true"\] \{([^}]*)\}/g)].map((m) => m[1]);
+    for (const rule of ticked) {
+      expect(rule).not.toMatch(/accent|strong-weight|font-weight: *(bold|[6-9]00)/);
+    }
   });
 
   it("paused says so; without screens there is no automatic slide capture; a problem replaces the name, with Retry", () => {
