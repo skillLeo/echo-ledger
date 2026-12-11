@@ -79,7 +79,7 @@ function flyoutCss(): string
 {
     $css = (string) file_get_contents(resource_path('css/v2/console.css'));
     $start = (int) strpos($css, '/* UX-02 (v21_panel_flyout)');
-    $end = (int) strpos($css, "/* A page's inner list", $start);
+    $end = (int) strpos($css, "/* A page's top tabs", $start);
 
     return substr($css, $start, $end - $start);
 }
