@@ -14,11 +14,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -82,14 +84,17 @@ private fun RecDot(live: Boolean) {
     Box(Modifier.size(8.dp).alpha(alpha).background(if (live) PILL_REC else PILL_MUTED, CircleShape))
 }
 
-/** The collapsed pill (since v1.3 design): 40 dp, near-black at 92 %, a hairline border, the dot and a tabular clock. */
+/**
+ * The collapsed pill (since v1.3 design): 48 dp (its touch target), near-black at 92 %, a hairline border, the dot and
+ * a tabular clock.
+ */
 @Composable
 internal fun PillView(s: PillState, modifier: Modifier = Modifier, onEvent: (PillEvent) -> Unit = {}) {
     val now = System.currentTimeMillis()
     val type = EchoType.Bundled
     Row(
         modifier
-            .height(40.dp)
+            .height(48.dp)
             .background(PILL_BG, CircleShape)
             .border(1.dp, PILL_LINE, CircleShape)
             .padding(horizontal = 14.dp)
@@ -99,12 +104,16 @@ internal fun PillView(s: PillState, modifier: Modifier = Modifier, onEvent: (Pil
         if (s.discarding) {
             Text("Discarded", style = type.labelM, color = PILL_TEXT)
             Spacer(Modifier.width(10.dp))
-            Text(
-                "Undo ${s.undoSeconds(now)}",
-                style = type.labelL.tabular(),
-                color = PILL_WARN,
-                modifier = Modifier.clickable(role = Role.Button, onClickLabel = "Undo the discard") { onEvent(PillEvent.Undo) }
-            )
+            // Undo's touch target is the pill's whole height.
+            Box(
+                Modifier
+                    .fillMaxHeight()
+                    .clickable(role = Role.Button, onClickLabel = "Undo the discard") { onEvent(PillEvent.Undo) }
+                    .padding(horizontal = 6.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text("Undo ${s.undoSeconds(now)}", style = type.labelL.tabular(), color = PILL_WARN)
+            }
         } else {
             RecDot(live = !s.paused && !s.held)
             Spacer(Modifier.width(8.dp))
@@ -162,9 +171,10 @@ internal const val HIDE_WINDOWS = "Hide EchoLedger windows"
 internal const val SHOW_WINDOWS = "Show EchoLedger windows"
 
 /**
- * The open recording controls: a floating toolbar of 44 dp buttons (Captions · Pause · Stop · Discard · Shrink · Hide ·
- * Hide EchoLedger windows) under the clock and the language. A long-press shows a button's name; Stop asks for a second
- * tap, because the toolbar lies over the call app's own buttons.
+ * The open recording controls: a floating toolbar of 48 dp buttons (Captions · Pause · Stop · Shrink · Hide · Hide
+ * EchoLedger windows · Discard) under the clock and the language. A long-press shows a button's name; Stop asks for a
+ * second tap, because the toolbar lies over the call app's own buttons. Discard is last, away from Stop, as the
+ * computer's Stop and delete is.
  */
 @Composable
 internal fun PillToolbar(s: PillState, modifier: Modifier = Modifier, header: Modifier = Modifier, onEvent: (PillEvent) -> Unit = {}) {
@@ -186,15 +196,22 @@ internal fun PillToolbar(s: PillState, modifier: Modifier = Modifier, header: Mo
                 color = PILL_TEXT,
                 modifier = Modifier.weight(1f)
             )
-            Text(
-                s.language,
-                style = type.labelM.copy(fontWeight = FontWeight.SemiBold),
-                color = PILL_TEXT,
-                modifier = Modifier
-                    .border(1.dp, PILL_LINE, CircleShape)
-                    .clickable(role = Role.Button, onClickLabel = "Change the language") { onEvent(PillEvent.NextLanguage) }
-                    .padding(horizontal = 10.dp, vertical = 6.dp)
-            )
+            // The chip as it looks, inside a 48 dp touch target.
+            Box(
+                Modifier
+                    .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                    .clickable(role = Role.Button, onClickLabel = "Change the language") { onEvent(PillEvent.NextLanguage) },
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    s.language,
+                    style = type.labelM.copy(fontWeight = FontWeight.SemiBold),
+                    color = PILL_TEXT,
+                    modifier = Modifier
+                        .border(1.dp, PILL_LINE, CircleShape)
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                )
+            }
         }
         val message = when {
             s.stopArmed -> "Tap again to stop recording"
@@ -244,11 +261,6 @@ internal fun PillToolbar(s: PillState, modifier: Modifier = Modifier, header: Mo
             PillButton(Icons.Rounded.Stop, if (s.stopArmed) "Tap again to stop recording" else "Stop", showHint, PILL_REC, s.stopArmed) {
                 onEvent(PillEvent.Stop)
             }
-            if (!s.call) {
-                PillButton(Icons.Rounded.Delete, "Discard now", showHint, PILL_WARN) {
-                    onEvent(PillEvent.DiscardNow(System.currentTimeMillis()))
-                }
-            }
             PillButton(Icons.Rounded.RemoveCircleOutline, "Shrink to a dot", showHint) { onEvent(PillEvent.ShrinkToDot) }
             PillButton(Icons.Rounded.VisibilityOff, "Hide controls (keeps recording)", showHint) { onEvent(PillEvent.HideControls) }
             // Before a screen share (since v1.8.1): every floating window becomes a grey dot until it is tapped.
@@ -256,17 +268,23 @@ internal fun PillToolbar(s: PillState, modifier: Modifier = Modifier, header: Mo
                 onEvent(PillEvent.CloseMenu)
                 com.echoledger.mobile.core.ShareGuard.setHidden(true)
             }
+            // Last, away from Stop, in the text colour: a call's Stop and delete is in its choices above.
+            if (!s.call) {
+                PillButton(Icons.Rounded.Delete, "Discard now", showHint) {
+                    onEvent(PillEvent.DiscardNow(System.currentTimeMillis()))
+                }
+            }
         }
     }
 }
 
-/** One line of a call's choices in the toolbar: 44 dp high, its words, a check once chosen. */
+/** One line of a call's choices in the toolbar: 48 dp high, its words, a check once chosen. */
 @Composable
 private fun CallChoiceRow(label: String, chosen: Boolean, onClick: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
-            .heightIn(min = 44.dp)
+            .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(12.dp))
             .clickable(role = Role.Button, onClick = onClick)
             .semantics { selected = chosen }
@@ -278,7 +296,7 @@ private fun CallChoiceRow(label: String, chosen: Boolean, onClick: () -> Unit) {
     }
 }
 
-/** One 44 dp toolbar button; TalkBack reads [label], a long-press shows it. */
+/** One 48 dp toolbar button; TalkBack reads [label], a long-press shows it. */
 @Composable
 private fun PillButton(
     icon: ImageVector,
@@ -290,7 +308,7 @@ private fun PillButton(
 ) {
     Box(
         Modifier
-            .size(44.dp)
+            .size(48.dp)
             .background(if (armed) PILL_REC.copy(alpha = 0.22f) else Color.Transparent, CircleShape)
             .pointerInput(label) { detectTapGestures(onTap = { onTap() }, onLongPress = { onHint(label) }) }
             .semantics {

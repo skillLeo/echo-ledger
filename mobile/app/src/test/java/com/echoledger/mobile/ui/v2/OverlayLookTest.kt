@@ -32,7 +32,7 @@ class OverlayLookTest : ScreenTest() {
 
     @Test
     fun thePillSpeaksTheAppLanguageAtTheChosenSizeAndFollowsAChange() {
-        val clock = "02:14"
+        val clock = "2:14"
         val urdu = V2Testing.resources(EchoLanguage.Urdu).getString(R.string.v2_live_pill_recording, clock)
         val english = V2Testing.resources(EchoLanguage.English).getString(R.string.v2_live_pill_recording, clock)
         val scales = mutableListOf<Float>()
@@ -74,7 +74,7 @@ class OverlayLookTest : ScreenTest() {
         pumpUntil("light") { dark == false }
     }
 
-    private fun pillShown() = compose.onAllNodesWithContentDescription("02:14", substring = true).fetchSemanticsNodes().isNotEmpty()
+    private fun pillShown() = compose.onAllNodesWithContentDescription("2:14", substring = true).fetchSemanticsNodes().isNotEmpty()
 
     @Test
     fun atAColdStartThePillWaitsForTheSettingsInsteadOfShowingThePhonesLook() {
@@ -106,7 +106,7 @@ class OverlayLookTest : ScreenTest() {
         assertTrue(!pillShown())
         // Then the person's language and size, from its first frame.
         pumpUntil("read") { read.get() }
-        val urdu = V2Testing.resources(EchoLanguage.Urdu).getString(R.string.v2_live_pill_recording, "02:14")
+        val urdu = V2Testing.resources(EchoLanguage.Urdu).getString(R.string.v2_live_pill_recording, "2:14")
         pumpUntil("Urdu") {
             compose.mainClock.advanceTimeByFrame()
             compose.onAllNodesWithContentDescription(urdu, substring = true).fetchSemanticsNodes().isNotEmpty()

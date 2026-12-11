@@ -1,0 +1,123 @@
+package com.echoledger.mobile.overlay
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertHeightIsEqualTo
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.onAllNodes
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
+import com.echoledger.mobile.calls.CallChoice
+import com.echoledger.mobile.recording.PillEvent
+import com.echoledger.mobile.recording.PillState
+import com.echoledger.mobile.testsupport.ScreenTest
+import com.echoledger.mobile.ui.v2.live.CallCardScreen
+import com.echoledger.mobile.ui.v2.live.CallChoiceCard
+import com.echoledger.mobile.ui.v2.live.V2PillMenu
+import com.echoledger.mobile.ui.v2.live.V2RecordingPill
+import com.echoledger.mobile.ui.v2.theme.EchoV2Theme
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * Every button of the floating windows is a 48 dp target (the recording controls were 44 dp, the after-call card's
+ * buttons 40 dp and its Undo about 36 dp), and Discard sits last, away from Stop.
+ */
+class TouchTargetsTest : ScreenTest() {
+    private fun SemanticsNode.dp(px: Float): Float = px / layoutInfo.density.density
+
+    /** Every clickable node on screen is at least 48 × 48 dp. */
+    private fun assertAllButtonsAtLeast48(where: String) {
+        val nodes = compose.onAllNodes(hasClickAction()).fetchSemanticsNodes()
+        assertTrue("$where has buttons", nodes.isNotEmpty())
+        for (node in nodes) {
+            val w = node.dp(node.size.width.toFloat())
+            val h = node.dp(node.size.height.toFloat())
+            assertTrue("$where: a button is ${w}x$h dp: ${node.config}", w >= 47.5f && h >= 47.5f)
+        }
+    }
+
+    @Test
+    fun `the classic toolbar's buttons are 48 dp`() {
+        show { PillToolbar(PillState(mode = PillState.Mode.MENU, elapsedMs = 134_000)) }
+        assertAllButtonsAtLeast48("toolbar")
+    }
+
+    @Test
+    fun `the classic toolbar's call choices are 48 dp`() {
+        show { PillToolbar(PillState(mode = PillState.Mode.MENU, elapsedMs = 134_000, call = true, choice = "audio")) }
+        assertAllButtonsAtLeast48("call toolbar")
+    }
+
+    @Test
+    fun `Discard is the toolbar's last button, three buttons away from Stop`() {
+        val events = mutableListOf<PillEvent>()
+        show { PillToolbar(PillState(mode = PillState.Mode.MENU, elapsedMs = 134_000), onEvent = { events += it }) }
+        fun box(name: String) = compose.onNodeWithContentDescription(name).fetchSemanticsNode().boundsInRoot
+        val discard = box("Discard now")
+        val stop = box("Stop")
+        for (other in listOf("Show captions", "Pause", "Stop", "Shrink to a dot", "Hide controls (keeps recording)", HIDE_WINDOWS)) {
+            assertTrue("Discard comes after $other", discard.left >= box(other).right - 0.5f)
+        }
+        val node = compose.onNodeWithContentDescription("Discard now").fetchSemanticsNode()
+        assertTrue("three 48 dp buttons between Stop and Discard", node.dp(discard.left - stop.right) >= 3 * 48f - 0.5f)
+        compose.onNodeWithContentDescription("Discard now").performClick()
+        assertTrue(events.single() is PillEvent.DiscardNow)
+    }
+
+    @Test
+    fun `the collapsed classic pill and its Undo are 48 dp high`() {
+        val events = mutableListOf<PillEvent>()
+        val now = System.currentTimeMillis()
+        show {
+            Column {
+                PillView(PillState(elapsedMs = 134_000))
+                PillView(PillState(elapsedMs = 134_000, discardAtMs = now + 5_000), onEvent = { events += it })
+            }
+        }
+        compose.onNodeWithContentDescription("Tap for the controls", substring = true, useUnmergedTree = true)
+            .assertHeightIsEqualTo(48.dp)
+        compose.onNodeWithText("Undo", substring = true).assertHeightIsEqualTo(48.dp).performClick()
+        assertEquals(listOf<PillEvent>(PillEvent.Undo), events)
+    }
+
+    @Test
+    fun `the pill's buttons and menu lines are 48 dp`() {
+        val state = PillState(mode = PillState.Mode.MENU, elapsedMs = 134_000, source = "whatsapp", inCall = true, call = true)
+        show {
+            EchoV2Theme {
+                Column {
+                    V2RecordingPill(state, nowMs = 0, title = "Omar Khan", onEvent = {})
+                    V2PillMenu(state.copy(more = true), {})
+                }
+            }
+        }
+        assertAllButtonsAtLeast48("pill and its menu")
+    }
+
+    @Test
+    fun `the after-call card's buttons are 48 dp, Undo too`() {
+        val screens = listOf(
+            CallCardScreen.Ask("Omar Khan", 44_000, "whatsapp"),
+            CallCardScreen.Ask("Omar Khan", 44_000, "whatsapp", always = CallChoice.Pick.TRANSCRIBE),
+            CallCardScreen.Done(CallChoice.Pick.AUDIO),
+            CallCardScreen.Done(CallChoice.Pick.DELETE),
+            CallCardScreen.Grouped(2)
+        )
+        var shown by mutableStateOf<CallCardScreen>(screens.first())
+        show { EchoV2Theme { CallChoiceCard(shown, {}, {}, {}, {}, still = true) } }
+        for (screen in screens) {
+            shown = screen
+            compose.waitForIdle()
+            assertAllButtonsAtLeast48("card $screen")
+            if (screen is CallCardScreen.Done) compose.onNodeWithText("Undo").assertHeightIsAtLeast(48.dp)
+        }
+    }
+}

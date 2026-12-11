@@ -1,81 +1,110 @@
 package com.echoledger.mobile.ui.v2.live
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import com.echoledger.mobile.R
+import com.echoledger.mobile.calls.CallChoice
+import com.echoledger.mobile.core.SourceApp
 import com.echoledger.mobile.recording.PillEvent
 import com.echoledger.mobile.recording.PillMachine
 import com.echoledger.mobile.recording.PillState
 import com.echoledger.mobile.ui.v2.components.EchoIcons
-import com.echoledger.mobile.ui.v2.components.EchoRecordingDot
+import com.echoledger.mobile.ui.reduceMotion
+import com.echoledger.mobile.ui.v2.shell.sourceName
 import com.echoledger.mobile.ui.v2.theme.EchoV2
 import com.echoledger.mobile.ui.v2.theme.EchoV2Colors
 import com.echoledger.mobile.ui.v2.theme.LocalEchoV2Colors
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
+import kotlinx.coroutines.delay
 
 /**
- * The recording pill on the v2 components (behind `ui_v2.recording_controls`, docs/PLAN_V1_8.md 1.3): "● 02:14 · Omar".
- * It floats over other apps, so it always uses the dark roles. It draws [state] from the existing PillMachine and sends
- * its [PillEvent]s back. A component only: the pill window draws it once the phone core wires it. A tap opens Captions,
- * Pause, Language, Discard (with Undo while it counts down), Stop (two taps), Shrink to a dot, Hide controls and Hide
- * EchoLedger windows.
+ * The recording pill (PILL-08, one layout for every recording, as on the computer). It floats over other apps, so it
+ * always uses the dark roles.
+ *
+ * Small: `● 1:40  Muneeb · WhatsApp`. A tap opens it in place with its buttons underneath: Pause, Stop (a second tap
+ * stops), Captions, Take a screenshot (a call only) and More; a voice note has Pause, Stop and More. A long press on a
+ * button says its name where the name of the call is. More opens [V2PillMenu] in a window of its own beside the pill.
+ * The buttons fade in and out; the pill changes size once each way, never while it moves.
  */
 @Composable
 fun V2RecordingPill(
     state: PillState,
     nowMs: Long,
+    /** Who it is with, when the caller knows better than [PillState.who]; null: the state's. */
     title: String?,
     onEvent: (PillEvent) -> Unit,
-    modifier: Modifier = Modifier,
-    /** Hide EchoLedger windows: every floating window a grey dot until it is tapped. */
-    onHideWindows: () -> Unit = { com.echoledger.mobile.core.ShareGuard.setHidden(true) }
+    modifier: Modifier = Modifier
 ) {
     CompositionLocalProvider(LocalEchoV2Colors provides EchoV2Colors.Dark) {
         when (state.mode) {
             PillState.Mode.HIDDEN -> Unit
-
             PillState.Mode.DOT -> PillDot(state, onEvent, modifier)
-
-            PillState.Mode.PILL -> PillBar(state, nowMs, title, onEvent, modifier)
-
-            PillState.Mode.MENU -> Column(modifier, verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)) {
-                PillBar(state, nowMs, title, onEvent)
-                PillMenu(state, onEvent, onHideWindows)
-            }
+            PillState.Mode.PILL, PillState.Mode.MENU -> PillBody(state, nowMs, title ?: state.who, onEvent, modifier)
         }
     }
 }
 
+/** The pill's corner: half the small pill's height, so the small pill is round at both ends and the open one is soft. */
+private val PILL_RADIUS = EchoTokens.Layout.controlTouchMin / 2
+
+/** How long a long press shows a button's name. */
+private const val HINT_MS = 2_000L
+
+/** The buttons' fade (none with Remove animations). */
+private const val FADE_MS = 150
+
 @Composable
 private fun PillDot(state: PillState, onEvent: (PillEvent) -> Unit, modifier: Modifier) {
     val c = EchoV2.colors
-    val label = stringResource(R.string.v2_live_pill_recording, PillMachine.clock(state.elapsedMs))
+    val label = stringResource(R.string.v2_live_pill_recording, PillMachine.timer(state.elapsedMs))
     Surface(
         onClick = { onEvent(PillEvent.Tap) },
         shape = CircleShape,
@@ -84,156 +113,327 @@ private fun PillDot(state: PillState, onEvent: (PillEvent) -> Unit, modifier: Mo
         shadowElevation = EchoTokens.Space.s8,
         modifier = modifier.size(EchoTokens.Layout.controlTouchMin).semantics { contentDescription = label }
     ) {
-        Box(contentAlignment = Alignment.Center) { EchoRecordingDot(live = !state.paused && !state.held) }
+        Box(contentAlignment = Alignment.Center) { StateDot(state) }
     }
 }
 
 @Composable
-private fun PillBar(state: PillState, nowMs: Long, title: String?, onEvent: (PillEvent) -> Unit, modifier: Modifier = Modifier) {
+private fun PillBody(state: PillState, nowMs: Long, who: String?, onEvent: (PillEvent) -> Unit, modifier: Modifier) {
     val c = EchoV2.colors
-    val clock = PillMachine.clock(state.elapsedMs)
-    val label = stringResource(R.string.v2_live_pill_recording, clock)
+    val open = state.mode == PillState.Mode.MENU && !state.discarding
+    var hint by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(hint) {
+        if (hint != null) {
+            delay(HINT_MS)
+            hint = null
+        }
+    }
+    val still = reduceMotion()
     Surface(
-        onClick = { onEvent(if (state.discarding) PillEvent.Undo else PillEvent.Tap) },
-        shape = RoundedCornerShape(EchoTokens.Component.chipRadius),
+        shape = RoundedCornerShape(PILL_RADIUS),
         color = c.bgOverlay,
         contentColor = c.textPrimary,
         border = BorderStroke(EchoTokens.Border.hairline, c.borderDefault),
         shadowElevation = EchoTokens.Space.s8,
-        modifier = modifier
+        modifier = modifier.widthIn(max = PILL_MAX_WIDTH)
+    ) {
+        Column {
+            LabelRow(state, nowMs, who, open, hint, onEvent)
+            AnimatedVisibility(
+                visible = open,
+                enter = fadeIn(if (still) snap() else tween(FADE_MS)),
+                exit = fadeOut(if (still) snap() else tween(FADE_MS))
+            ) {
+                Column {
+                    ButtonRow(state, onEvent, onHint = { hint = it })
+                    state.warning?.let {
+                        Text(
+                            it,
+                            style = EchoV2.type.meta,
+                            color = c.warning,
+                            modifier = Modifier
+                                .widthIn(max = BUTTONS_WIDTH)
+                                .padding(start = EchoTokens.Space.s16, end = EchoTokens.Space.s16, bottom = EchoTokens.Space.s12)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** The pill's line: the dot, the time and who it is with; the whole line opens and closes the pill (Undo while deleting). */
+@Composable
+private fun LabelRow(state: PillState, nowMs: Long, who: String?, open: Boolean, hint: String?, onEvent: (PillEvent) -> Unit) {
+    val c = EchoV2.colors
+    val time = PillMachine.timer(state.elapsedMs)
+    val description = stringResource(if (open) R.string.v2_pill_close else R.string.v2_live_pill_recording, time)
+    Row(
+        Modifier
             .defaultMinSize(minHeight = EchoTokens.Layout.controlTouchMin)
-            .widthIn(max = EchoTokens.Space.s64 * 5)
-            .semantics { if (!state.discarding) contentDescription = label }
+            .clickable(role = Role.Button) { onEvent(if (state.discarding) PillEvent.Undo else PillEvent.Tap) }
+            .semantics(mergeDescendants = true) { if (!state.discarding) contentDescription = description }
+            .padding(horizontal = EchoTokens.Space.s16),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)
     ) {
-        Row(
-            Modifier.padding(horizontal = EchoTokens.Space.s16),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)
-        ) {
-            if (state.discarding) {
-                Icon(EchoIcons.Delete, null, Modifier.size(EchoTokens.Icon.md), tint = c.textSecondary)
-                Text(stringResource(R.string.v2_live_pill_discarded), style = EchoV2.type.label)
-                Text(
-                    stringResource(R.string.v2_live_pill_undo, state.undoSeconds(nowMs)),
-                    style = EchoV2.type.label,
-                    color = c.accentText,
-                    modifier = Modifier.padding(vertical = EchoTokens.Space.s12)
-                )
-                return@Row
-            }
-            EchoRecordingDot(live = !state.paused && !state.held)
+        if (state.discarding) {
+            Icon(EchoIcons.Delete, null, Modifier.size(EchoTokens.Icon.md), tint = c.textSecondary)
+            Text(stringResource(R.string.v2_live_pill_discarded), style = EchoV2.type.label)
             Text(
-                when {
-                    state.held -> stringResource(R.string.v2_live_pill_on_hold)
-                    state.paused -> stringResource(R.string.v2_live_pill_paused) + " · " + clock
-                    else -> clock
-                },
-                style = EchoV2.type.mono.copy(fontSize = EchoV2.type.label.fontSize),
-                modifier = Modifier.padding(vertical = EchoTokens.Space.s12)
+                stringResource(R.string.v2_live_pill_undo, state.undoSeconds(nowMs)),
+                style = EchoV2.type.label,
+                color = c.accentText
             )
-            title?.takeIf { it.isNotBlank() }?.let {
-                // The dot on its own, so it sits between the clock and the name in either direction; the name keeps its own
-                // script's face (Latin letters in Urdu stay in the app's Latin font).
-                Text("·", style = EchoV2.type.label.copy(fontFamily = EchoV2.type.latin), color = c.textSecondary)
+            return@Row
+        }
+        StateDot(state)
+        // The time in the app's Latin face with even digits, left to right in either language.
+        Text(
+            time,
+            style = EchoV2.type.label.copy(
+                fontFamily = EchoV2.type.latin,
+                fontFeatureSettings = "tnum",
+                textDirection = TextDirection.Ltr
+            ),
+            maxLines = 1
+        )
+        val line = lineText(state, who, hint)
+        // The name and the app apart, each in its own script's face (a Latin name or "WhatsApp" keeps the Latin face in
+        // Urdu), with the dot between them in either direction; a long name gives way first.
+        Text(
+            line.text,
+            style = EchoV2.type.content(line.text, EchoV2.type.label),
+            color = line.color ?: c.textSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false)
+        )
+        line.where?.let { where ->
+            Text("·", style = EchoV2.type.label.copy(fontFamily = EchoV2.type.latin), color = c.textSecondary)
+            Text(where, style = EchoV2.type.content(where, EchoV2.type.label), color = c.textSecondary, maxLines = 1)
+        }
+        if (state.shots > 0 && line.name) {
+            val shots = stringResource(R.string.v2_pill_shots, state.shots)
+            Row(
+                Modifier.semantics(mergeDescendants = true) { contentDescription = shots },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s2)
+            ) {
+                Icon(EchoIcons.Screens, null, Modifier.size(EchoTokens.Icon.sm), tint = c.textSecondary)
                 Text(
-                    it,
-                    style = EchoV2.type.content(it, EchoV2.type.label),
-                    color = c.textSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    state.shots.toString(),
+                    style = EchoV2.type.label.copy(fontFamily = EchoV2.type.latin, fontFeatureSettings = "tnum"),
+                    color = c.textSecondary
                 )
             }
-            if (state.warning != null) Icon(EchoIcons.Error, null, Modifier.size(EchoTokens.Icon.md), tint = c.warning)
+        }
+        if (state.warning != null) Icon(EchoIcons.Warning, null, Modifier.size(EchoTokens.Icon.md), tint = c.warning)
+    }
+}
+
+/**
+ * What the line says after the time: [text], and [where] (the app) after a dot when [text] is who it is with; [name]
+ * when it is the recording's name (the screenshot count goes with that only).
+ */
+private data class Line(val text: String, val color: Color? = null, val name: Boolean = false, val where: String? = null)
+
+@Composable
+private fun lineText(state: PillState, who: String?, hint: String?): Line {
+    val c = EchoV2.colors
+    return when {
+        hint != null -> Line(hint, c.textPrimary)
+        state.stopArmed -> Line(stringResource(R.string.v2_live_pill_stop_again), c.record)
+        state.notice == PillState.Notice.VOICE_NOTE_SAVED -> Line(stringResource(R.string.v2_pill_voice_note_saved), c.textPrimary)
+        state.notice == PillState.Notice.SHOT_SAVED -> Line(stringResource(R.string.v2_pill_shot_saved), c.textPrimary)
+        state.notice == PillState.Notice.SHOT_FAILED -> Line(stringResource(R.string.v2_pill_shot_failed), c.warning)
+        state.held -> Line(stringResource(R.string.v2_live_pill_on_hold), c.warning)
+        state.paused -> Line(stringResource(R.string.v2_live_pill_paused), c.warning)
+        else -> recordingName(state, who)
+    }
+}
+
+/** "Muneeb · WhatsApp", "WhatsApp", "Voice note" or "Recording": brand names as they are written, in either language. */
+@Composable
+private fun recordingName(state: PillState, who: String?): Line {
+    val res = LocalContext.current.resources
+    val source = SourceApp.from(state.source)
+    val where = when {
+        state.voiceNote -> stringResource(R.string.v2_source_voice_note)
+        source == SourceApp.OTHER -> null
+        else -> sourceName(res, state.source)
+    }
+    val name = who?.trim()?.takeIf { it.isNotEmpty() }
+    return when {
+        name != null -> Line(name, name = true, where = where)
+        where != null -> Line(where, name = true)
+        else -> Line(stringResource(R.string.n_recording), name = true)
+    }
+}
+
+/** Recording red and gently pulsing; paused or on hold, a still amber dot. */
+@Composable
+private fun StateDot(state: PillState) {
+    if (state.paused || state.held) {
+        Box(
+            Modifier
+                .size(EchoTokens.Component.statusDotSize + EchoTokens.Space.s2)
+                .background(EchoV2.colors.warning, CircleShape)
+        )
+    } else {
+        com.echoledger.mobile.ui.v2.components.EchoRecordingDot(live = true)
+    }
+}
+
+/** Pause · Stop · Captions · Take a screenshot · More (a voice note: Pause · Stop · More). */
+@Composable
+private fun ButtonRow(state: PillState, onEvent: (PillEvent) -> Unit, onHint: (String) -> Unit) {
+    val c = EchoV2.colors
+    Row(
+        Modifier.padding(start = EchoTokens.Space.s8, end = EchoTokens.Space.s8, bottom = EchoTokens.Space.s4),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        PillButton(
+            if (state.paused) EchoIcons.Play else EchoIcons.Pause,
+            stringResource(if (state.paused) R.string.v2_pill_resume else R.string.v2_pill_pause),
+            onHint,
+            enabled = !state.held
+        ) { onEvent(PillEvent.TogglePause) }
+        PillButton(
+            EchoIcons.Stop,
+            stringResource(if (state.stopArmed) R.string.v2_live_pill_stop_again else R.string.v2_pill_stop),
+            onHint,
+            tint = if (state.stopArmed) c.record else null
+        ) { onEvent(PillEvent.Stop) }
+        if (!state.voiceNote) {
+            PillButton(
+                EchoIcons.Captions,
+                stringResource(if (state.captions) R.string.v2_pill_captions_hide else R.string.v2_pill_captions_show),
+                onHint,
+                selected = state.captions
+            ) { onEvent(PillEvent.ToggleCaptions) }
+        }
+        if (state.inCall) {
+            PillButton(SCREENSHOT_ICON, stringResource(R.string.v2_pill_screenshot), onHint) { onEvent(PillEvent.CaptureScreen) }
+        }
+        PillButton(EchoIcons.More, stringResource(R.string.v2_lib_more), onHint, selected = state.more) { onEvent(PillEvent.More) }
+    }
+}
+
+/** A 48 dp round button with a 24 dp icon; on (Captions shown, More open) it sits on a soft disc. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun PillButton(
+    icon: ImageVector,
+    name: String,
+    onHint: (String) -> Unit,
+    selected: Boolean? = null,
+    enabled: Boolean = true,
+    tint: Color? = null,
+    onClick: () -> Unit
+) {
+    val c = EchoV2.colors
+    Box(
+        Modifier
+            .size(EchoTokens.Layout.controlTouchMin)
+            .background(if (selected == true) c.accentSoft else Color.Transparent, CircleShape)
+            .combinedClickable(
+                enabled = enabled,
+                role = Role.Button,
+                onClickLabel = name,
+                onLongClick = { onHint(name) },
+                onClick = onClick
+            )
+            .semantics {
+                contentDescription = name
+                if (selected != null) this.selected = selected
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            icon,
+            null,
+            Modifier.size(EchoTokens.Icon.lg),
+            tint = when {
+                !enabled -> c.textDisabled
+                tint != null -> tint
+                selected == true -> c.accentText
+                else -> c.textPrimary
+            }
+        )
+    }
+}
+
+/**
+ * The pill's More menu, in its own window next to the open pill: Transcribe (this call) and Save audio only, the
+ * language, Shrink to a dot, Hide controls, Hide EchoLedger windows, and Stop and delete last, in red (Undo on the pill).
+ */
+@Composable
+fun V2PillMenu(
+    state: PillState,
+    onEvent: (PillEvent) -> Unit,
+    modifier: Modifier = Modifier,
+    /** Hide EchoLedger windows: every floating window a grey dot until it is tapped. */
+    onHideWindows: () -> Unit = { com.echoledger.mobile.core.ShareGuard.setHidden(true) }
+) {
+    CompositionLocalProvider(LocalEchoV2Colors provides EchoV2Colors.Dark) {
+        val c = EchoV2.colors
+        Surface(
+            shape = RoundedCornerShape(EchoTokens.Component.menuRadius),
+            color = c.bgOverlay,
+            contentColor = c.textPrimary,
+            border = BorderStroke(EchoTokens.Border.hairline, c.borderDefault),
+            shadowElevation = EchoTokens.Space.s8,
+            modifier = modifier.widthIn(min = MENU_MIN_WIDTH, max = PILL_MAX_WIDTH)
+        ) {
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = EchoTokens.Space.s4)) {
+                if (state.choosable) {
+                    val chosen = CallChoice.Pick.of(state.choice)
+                    MenuRow(
+                        stringResource(if (state.call) R.string.cc_pill_transcribe else R.string.v2_live_card_transcribe),
+                        icon = if (chosen == CallChoice.Pick.TRANSCRIBE) EchoIcons.Check else EchoIcons.Transcribe,
+                        selected = chosen == CallChoice.Pick.TRANSCRIBE
+                    ) { onEvent(PillEvent.Choose(CallChoice.Pick.TRANSCRIBE)) }
+                    MenuRow(
+                        stringResource(R.string.cc_pill_audio),
+                        icon = if (chosen == CallChoice.Pick.AUDIO) EchoIcons.Check else EchoIcons.Mic,
+                        selected = chosen == CallChoice.Pick.AUDIO
+                    ) { onEvent(PillEvent.Choose(CallChoice.Pick.AUDIO)) }
+                    MenuDivider()
+                }
+                // "Auto" in the screen's language; a language's own code (UR, EN, UR+EN) as it is.
+                val language = if (state.language == "Auto") stringResource(R.string.v2_pill_auto) else state.language
+                MenuRow(stringResource(R.string.v2_live_pill_language, language), icon = EchoIcons.Language) {
+                    onEvent(PillEvent.NextLanguage)
+                }
+                MenuRow(stringResource(R.string.v2_live_pill_shrink), icon = EchoIcons.Shrink) { onEvent(PillEvent.ShrinkToDot) }
+                MenuRow(stringResource(R.string.v2_live_pill_hide), icon = EchoIcons.Close) { onEvent(PillEvent.HideControls) }
+                // Before a screen share (as classic since v1.8.1): every floating window becomes a grey dot until it is tapped.
+                MenuRow(stringResource(R.string.v2_live_pill_hide_windows), icon = EchoIcons.HideWindows) {
+                    onEvent(PillEvent.CloseMenu)
+                    onHideWindows()
+                }
+                MenuDivider()
+                MenuRow(stringResource(R.string.cc_pill_stop_delete), icon = EchoIcons.Delete, danger = true) {
+                    onEvent(PillEvent.DiscardNow(System.currentTimeMillis()))
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun PillMenu(state: PillState, onEvent: (PillEvent) -> Unit, onHideWindows: () -> Unit) {
-    val c = EchoV2.colors
-    Surface(
-        shape = RoundedCornerShape(EchoTokens.Component.menuRadius),
-        color = c.bgOverlay,
-        contentColor = c.textPrimary,
-        border = BorderStroke(EchoTokens.Border.hairline, c.borderDefault),
-        shadowElevation = EchoTokens.Space.s8,
-        modifier = Modifier.widthIn(max = EchoTokens.Space.s64 * 5)
-    ) {
-        Column(Modifier.padding(vertical = EchoTokens.Space.s4)) {
-            state.warning?.let {
-                Text(it, style = EchoV2.type.meta, color = c.warning, modifier = Modifier.padding(horizontal = EchoTokens.Space.s16))
-            }
-            // A call (since 2.0.5): what happens to it, chosen here, so nothing asks after it.
-            if (state.call) {
-                val chosen = com.echoledger.mobile.calls.CallChoice.Pick.of(state.choice)
-                MenuRow(
-                    stringResource(R.string.cc_pill_transcribe),
-                    icon = if (chosen == com.echoledger.mobile.calls.CallChoice.Pick.TRANSCRIBE) EchoIcons.Check else EchoIcons.Transcribe,
-                    onClick = { onEvent(PillEvent.Choose(com.echoledger.mobile.calls.CallChoice.Pick.TRANSCRIBE)) },
-                    selected = chosen == com.echoledger.mobile.calls.CallChoice.Pick.TRANSCRIBE
-                )
-                MenuRow(
-                    stringResource(R.string.cc_pill_audio),
-                    icon = if (chosen == com.echoledger.mobile.calls.CallChoice.Pick.AUDIO) EchoIcons.Check else EchoIcons.Mic,
-                    onClick = { onEvent(PillEvent.Choose(com.echoledger.mobile.calls.CallChoice.Pick.AUDIO)) },
-                    selected = chosen == com.echoledger.mobile.calls.CallChoice.Pick.AUDIO
-                )
-                MenuRow(
-                    stringResource(R.string.cc_pill_stop_delete),
-                    icon = EchoIcons.Delete,
-                    onClick = { onEvent(PillEvent.DiscardNow(System.currentTimeMillis())) }
-                )
-                HorizontalDivider(color = c.borderDefault, modifier = Modifier.padding(vertical = EchoTokens.Space.s4))
-            }
-            MenuRow(
-                stringResource(if (state.captions) R.string.v2_live_pill_captions_off else R.string.v2_live_pill_captions),
-                // The captions' own mark: Transcribe this call has the transcript's.
-                icon = EchoIcons.Captions,
-                onClick = { onEvent(PillEvent.ToggleCaptions) }
-            )
-            MenuRow(
-                stringResource(if (state.paused) R.string.v2_live_pill_resume else R.string.v2_live_pill_pause),
-                icon = if (state.paused) EchoIcons.Play else EchoIcons.Pause,
-                onClick = { onEvent(PillEvent.TogglePause) }
-            )
-            MenuRow(
-                stringResource(R.string.v2_live_pill_language, state.language),
-                icon = EchoIcons.Ask,
-                onClick = { onEvent(PillEvent.NextLanguage) }
-            )
-            if (!state.call) {
-                MenuRow(
-                    stringResource(R.string.v2_live_pill_discard),
-                    icon = EchoIcons.Delete,
-                    onClick = { onEvent(PillEvent.DiscardNow(System.currentTimeMillis())) }
-                )
-            }
-            MenuRow(
-                stringResource(if (state.stopArmed) R.string.v2_live_pill_stop_again else R.string.v2_live_pill_stop),
-                icon = EchoIcons.Record,
-                onClick = { onEvent(PillEvent.Stop) }
-            )
-            MenuRow(stringResource(R.string.v2_live_pill_shrink), icon = EchoIcons.Shrink, onClick = { onEvent(PillEvent.ShrinkToDot) })
-            MenuRow(stringResource(R.string.v2_live_pill_hide), icon = EchoIcons.Close, onClick = {
-                onEvent(PillEvent.HideControls)
-            })
-            // Before a screen share (as classic since v1.8.1): every floating window becomes a grey dot until it is tapped.
-            MenuRow(stringResource(R.string.v2_live_pill_hide_windows), icon = EchoIcons.HideWindows, onClick = {
-                onEvent(PillEvent.CloseMenu)
-                onHideWindows()
-            })
-        }
-    }
-}
+private fun MenuDivider() =
+    HorizontalDivider(color = EchoV2.colors.borderDefault, modifier = Modifier.padding(vertical = EchoTokens.Space.s4))
 
 /** A menu line of the pill: 48 dp, its icon and words; the whole line is the button. */
 @Composable
-private fun MenuRow(title: String, icon: ImageVector, onClick: () -> Unit, selected: Boolean? = null) {
+private fun MenuRow(title: String, icon: ImageVector, selected: Boolean? = null, danger: Boolean = false, onClick: () -> Unit) {
     val c = EchoV2.colors
     Row(
         Modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = EchoTokens.Layout.controlTouchMin)
+            .heightIn(min = EchoTokens.Layout.controlTouchMin)
             .clickable(role = Role.Button, onClick = onClick)
             // A call's choice says whether it is the one chosen (TalkBack: "selected").
             .then(if (selected != null) Modifier.semantics { this.selected = selected } else Modifier)
@@ -241,7 +441,23 @@ private fun MenuRow(title: String, icon: ImageVector, onClick: () -> Unit, selec
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s16)
     ) {
-        Icon(icon, null, Modifier.size(EchoTokens.Icon.md), tint = c.textSecondary)
-        Text(title, style = EchoV2.type.body, color = c.textPrimary, modifier = Modifier.padding(vertical = EchoTokens.Space.s8))
+        Icon(icon, null, Modifier.size(EchoTokens.Icon.md), tint = if (danger) c.danger else c.textSecondary)
+        Text(
+            title,
+            style = EchoV2.type.body,
+            color = if (danger) c.danger else c.textPrimary,
+            modifier = Modifier.padding(vertical = EchoTokens.Space.s8)
+        )
     }
 }
+
+/** The widest the pill and its menu get: room for the five buttons and a name, on a 360 dp phone too. */
+private val PILL_MAX_WIDTH = 320.dp
+
+/** The five buttons' row (5 × 48 dp + its 8 dp sides): the warning line wraps within it. */
+private val BUTTONS_WIDTH = EchoTokens.Layout.controlTouchMin * 5 + EchoTokens.Space.s16
+
+private val MENU_MIN_WIDTH = 220.dp
+
+/** Take a screenshot: a camera, as on the computer's pill (the icon set has no camera yet). */
+private val SCREENSHOT_ICON: ImageVector get() = Icons.Outlined.PhotoCamera

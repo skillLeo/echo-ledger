@@ -1,6 +1,7 @@
 package com.echoledger.mobile.ui.v2
 
 import android.app.Application
+import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -14,6 +15,7 @@ import com.echoledger.mobile.recording.PillEffect
 import com.echoledger.mobile.recording.PillEvent
 import com.echoledger.mobile.recording.PillMachine
 import com.echoledger.mobile.recording.PillState
+import com.echoledger.mobile.ui.v2.live.V2PillMenu
 import com.echoledger.mobile.ui.v2.live.V2RecordingPill
 import com.echoledger.mobile.ui.v2.theme.EchoLanguage
 import com.echoledger.mobile.ui.v2.theme.EchoV2Theme
@@ -27,9 +29,10 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * The new design's recording pill does all that classic's does, through the real PillMachine (parity.csv PH-OTH-032):
- * tap for the controls; Captions, Pause and Resume, the language, Discard with Undo, Stop on a second tap, Shrink to a
- * dot (a tap opens the controls again), Hide controls, and Hide EchoLedger windows.
+ * The new design's recording pill does all that classic's does, through the real PillMachine (parity.csv PH-OTH-032),
+ * in its one layout (PILL-08): a tap opens it; its buttons Pause and Resume, Stop (on a second tap) and Captions; its
+ * More menu the language, Stop and delete with Undo, Shrink to a dot (a tap opens the pill again), Hide controls and
+ * Hide EchoLedger windows. The More menu is drawn under the pill here, as its own window puts it beside the pill.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "w411dp-h891dp-420dpi", application = Application::class)
@@ -37,7 +40,7 @@ class V2PillParityTest {
     @get:Rule
     val compose = createComposeRule()
 
-    private var state by mutableStateOf(PillState(elapsedMs = 134_000, language = "UR"))
+    private var state by mutableStateOf(PillState(elapsedMs = 134_000, language = "UR", source = "whatsapp", inCall = true, call = true))
     private val effects = mutableListOf<PillEffect>()
 
     @After
@@ -45,11 +48,15 @@ class V2PillParityTest {
 
     private fun show() = compose.setContent {
         EchoV2Theme(darkTheme = false, language = EchoLanguage.English) {
-            V2RecordingPill(state, nowMs = 1_000, title = "Omar Khan", onEvent = { e ->
+            val send: (PillEvent) -> Unit = { e ->
                 val (next, more) = PillMachine.reduce(state, e)
                 state = next
                 effects += more
-            })
+            }
+            Column {
+                V2RecordingPill(state, nowMs = 1_000, title = "Omar Khan", onEvent = send)
+                if (state.more && state.mode == PillState.Mode.MENU) V2PillMenu(state, send)
+            }
         }
     }
 
@@ -58,29 +65,41 @@ class V2PillParityTest {
         compose.waitForIdle()
     }
 
+    private fun button(name: String) {
+        compose.onNodeWithContentDescription(name).performClick()
+        compose.waitForIdle()
+    }
+
     private fun openControls() {
-        compose.onNodeWithContentDescription("Recording 02:14. Tap for the controls.").performClick()
+        compose.onNodeWithContentDescription("Recording 2:14. Tap for the controls.").performClick()
         compose.waitForIdle()
         assertEquals(PillState.Mode.MENU, state.mode)
     }
 
+    private fun more() {
+        if (state.mode != PillState.Mode.MENU) openControls()
+        button("More")
+        assertTrue(state.more)
+    }
+
     @Test
-    fun theControlsCaptionPauseChangeTheLanguageAndStopOnTheSecondTap() {
+    fun theButtonsCaptionPauseAndStopOnTheSecondTapAndMoreChangesTheLanguage() {
         show()
         openControls()
-        press("Captions")
+        button("Show captions")
         assertTrue(state.captions)
-        compose.onNodeWithText("Captions off").assertExists()
-        press("Pause")
+        compose.onNodeWithContentDescription("Hide captions").assertExists()
+        button("Pause recording")
         assertTrue(state.paused)
-        compose.onNodeWithText("Paused · 02:14").assertExists()
-        press("Resume")
+        compose.onNodeWithText("Paused").assertExists()
+        button("Resume recording")
         assertTrue(!state.paused)
+        more()
         press("Language: UR")
-        press("Stop")
+        button("Stop and save")
         compose.onNodeWithText("Tap again to stop").assertExists()
         assertTrue(PillEffect.Stop !in effects)
-        press("Tap again to stop")
+        button("Tap again to stop")
         assertEquals(
             listOf(PillEffect.ShowCaptions, PillEffect.Pause, PillEffect.Resume, PillEffect.NextLanguage, PillEffect.Stop),
             effects
@@ -89,10 +108,10 @@ class V2PillParityTest {
     }
 
     @Test
-    fun discardCountsDownWithUndo() {
+    fun stopAndDeleteCountsDownWithUndo() {
         show()
-        openControls()
-        press("Discard")
+        more()
+        press("Stop and delete")
         assertTrue(state.discarding)
         compose.onNodeWithText("Undo", substring = true).performClick()
         compose.waitForIdle()
@@ -102,7 +121,7 @@ class V2PillParityTest {
     @Test
     fun shrinkToADotThenATapOpensTheControlsAgain() {
         show()
-        openControls()
+        more()
         press("Shrink to a dot")
         assertEquals(PillState.Mode.DOT, state.mode)
         compose.onAllNodesWithText("Hide controls").fetchSemanticsNodes().let { assertTrue(it.isEmpty()) }
@@ -112,14 +131,14 @@ class V2PillParityTest {
     @Test
     fun hideControlsLeavesNothingAndHideWindowsTurnsEveryWindowIntoADot() {
         show()
-        openControls()
+        more()
         press("Hide EchoLedger windows")
         assertTrue("the windows are hidden", ShareGuard.hiddenByUser.value)
         assertTrue("and their words with them", !ShareGuard.textVisible.value)
         assertEquals(PillState.Mode.PILL, state.mode)
-        openControls()
+        more()
         press("Hide controls")
         assertEquals(PillState.Mode.HIDDEN, state.mode)
-        compose.onAllNodesWithText("02:14", substring = true).fetchSemanticsNodes().let { assertTrue(it.isEmpty()) }
+        compose.onAllNodesWithText("2:14", substring = true).fetchSemanticsNodes().let { assertTrue(it.isEmpty()) }
     }
 }

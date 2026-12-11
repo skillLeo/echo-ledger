@@ -62,16 +62,15 @@ class V2LiveTest {
         val events = mutableListOf<PillEvent>()
         var state by mutableStateOf(PillState(elapsedMs = 134_000))
         show { V2RecordingPill(state, 0, "Omar Khan", { events += it }) }
-        compose.onNodeWithContentDescription("Recording 02:14. Tap for the controls.").performClick()
+        compose.onNodeWithContentDescription("Recording 2:14. Tap for the controls.").performClick()
         assertEquals(PillEvent.Tap, events.last())
         state = state.copy(mode = PillState.Mode.MENU)
-        compose.onNodeWithText("Pause").performClick()
-        compose.onNodeWithText("Stop").performClick()
-        assertEquals(listOf(PillEvent.Tap, PillEvent.TogglePause, PillEvent.Stop), events)
+        compose.onNodeWithContentDescription("Pause recording").performClick()
+        compose.onNodeWithContentDescription("Stop and save").performClick()
+        compose.onNodeWithContentDescription("More").performClick()
+        assertEquals(listOf(PillEvent.Tap, PillEvent.TogglePause, PillEvent.Stop, PillEvent.More), events)
         state = state.copy(stopArmedTicks = 0)
         compose.onNodeWithText("Tap again to stop").assertExists()
-        compose.onNodeWithText("Discard").performClick()
-        assertTrue(events.last() is PillEvent.DiscardNow)
     }
 
     @Test
@@ -160,7 +159,12 @@ class V2LiveTest {
                         V2RecordingPill(PillState(elapsedMs = 734_000, paused = true), 0, name, {})
                         V2RecordingPill(PillState(elapsedMs = 60_000, discardAtMs = 5_000), 1_000, name, {})
                         V2RecordingPill(PillState(mode = PillState.Mode.DOT, elapsedMs = 134_000), 0, name, {})
-                        V2RecordingPill(PillState(mode = PillState.Mode.MENU, elapsedMs = 134_000, language = "UR+EN"), 0, name, {})
+                        V2RecordingPill(
+                            PillState(mode = PillState.Mode.MENU, elapsedMs = 134_000, language = "UR+EN", source = "whatsapp", inCall = true),
+                            0,
+                            name,
+                            {}
+                        )
                     } else {
                         Card(CallCardScreen.Ask(name, 252_000, "whatsapp", hint = true))
                         Card(CallCardScreen.Done(com.echoledger.mobile.calls.CallChoice.Pick.AUDIO))

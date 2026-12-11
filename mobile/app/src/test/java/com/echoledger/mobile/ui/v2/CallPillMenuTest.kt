@@ -16,25 +16,28 @@ import com.echoledger.mobile.overlay.PillToolbar
 import com.echoledger.mobile.recording.PillEvent
 import com.echoledger.mobile.recording.PillState
 import com.echoledger.mobile.testsupport.ScreenTest
-import com.echoledger.mobile.ui.v2.live.V2RecordingPill
+import com.echoledger.mobile.ui.v2.live.V2PillMenu
 import com.echoledger.mobile.ui.v2.theme.EchoV2Theme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * A call's recording pill (the call-choice plan, 2.0.5): its menu starts with Transcribe this call, Save audio only and
- * Stop and delete (which is the pill's Discard), and a voice note's menu has none of them.
+ * A call's recording pill (the call-choice plan, 2.0.5; PILL-08): its More menu starts with Transcribe this call and
+ * Save audio only and ends with Stop and delete (the pill's Discard); a voice note chooses Transcribe or Save audio
+ * only too; a plain recording has no choice.
  */
 class CallPillMenuTest : ScreenTest() {
     private val events = mutableListOf<PillEvent>()
 
     @Test
-    fun `a call's menu starts with its three choices, and they say what happens`() {
-        show { EchoV2Theme { V2RecordingPill(PillState(mode = PillState.Mode.MENU, call = true), 0, "Omar", { events += it }) } }
+    fun `a call's menu starts with its two choices and ends with Stop and delete`() {
+        show { EchoV2Theme { V2PillMenu(PillState(mode = PillState.Mode.MENU, call = true, more = true), { events += it }) } }
         val transcribe = compose.onNodeWithText("Transcribe this call")
-        val captions = compose.onNodeWithText("Captions", substring = true).getBoundsInRoot()
-        assertTrue("first in the menu", transcribe.getBoundsInRoot().top < captions.top)
+        val language = compose.onNodeWithText("Language", substring = true).getBoundsInRoot()
+        val delete = compose.onNodeWithText("Stop and delete").getBoundsInRoot()
+        assertTrue("first in the menu", transcribe.getBoundsInRoot().top < language.top)
+        assertTrue("Stop and delete last", delete.top > language.top)
         transcribe.assertIsNotSelected()
         transcribe.performClick()
         compose.onNodeWithText("Save audio only").performClick()
@@ -50,8 +53,8 @@ class CallPillMenuTest : ScreenTest() {
     fun `the call's chosen line is selected for TalkBack, in v2 and in classic`() {
         var v2 by androidx.compose.runtime.mutableStateOf(true)
         show {
-            val state = PillState(mode = PillState.Mode.MENU, call = true, choice = Pick.AUDIO.wire)
-            if (v2) EchoV2Theme { V2RecordingPill(state, 0, "Omar", {}) } else PillToolbar(state)
+            val state = PillState(mode = PillState.Mode.MENU, call = true, choice = Pick.AUDIO.wire, more = true)
+            if (v2) EchoV2Theme { V2PillMenu(state, {}) } else PillToolbar(state)
         }
         listOf(true, false).forEach { look ->
             v2 = look
@@ -62,11 +65,18 @@ class CallPillMenuTest : ScreenTest() {
     }
 
     @Test
-    fun `a voice note's menu has no call choices`() {
-        show { EchoV2Theme { V2RecordingPill(PillState(mode = PillState.Mode.MENU), 0, null, { events += it }) } }
-        listOf("Transcribe this call", "Save audio only", "Stop and delete").forEach { compose.onAllNodesWithText(it).assertCountEquals(0) }
-        compose.onNodeWithText("Discard").performClick()
-        assertTrue(events.single() is PillEvent.DiscardNow)
+    fun `a voice note chooses Transcribe or Save audio only, a plain recording has no choice`() {
+        var state by androidx.compose.runtime.mutableStateOf(PillState(mode = PillState.Mode.MENU, source = "voice_note", more = true))
+        show { EchoV2Theme { V2PillMenu(state, { events += it }) } }
+        compose.onAllNodesWithText("Transcribe this call").assertCountEquals(0)
+        compose.onNodeWithText("Transcribe").performClick()
+        compose.onNodeWithText("Save audio only").performClick()
+        assertEquals(listOf<PillEvent>(PillEvent.Choose(Pick.TRANSCRIBE), PillEvent.Choose(Pick.AUDIO)), events)
+        state = PillState(mode = PillState.Mode.MENU, source = "other", more = true)
+        compose.waitForIdle()
+        listOf("Transcribe", "Save audio only").forEach { compose.onAllNodesWithText(it).assertCountEquals(0) }
+        compose.onNodeWithText("Stop and delete").performClick()
+        assertTrue(events.last() is PillEvent.DiscardNow)
     }
 
     @Test

@@ -268,7 +268,12 @@ class LargeTextTest {
         val name = if (ur) "عمر خان" else "Omar Khan"
         Backdrop {
             V2RecordingPill(PillState(elapsedMs = 134_000), 0, name, {})
-            V2RecordingPill(PillState(mode = PillState.Mode.MENU, elapsedMs = 134_000, language = "UR+EN"), 0, name, {})
+            V2RecordingPill(
+                PillState(mode = PillState.Mode.MENU, elapsedMs = 134_000, language = "UR+EN", source = "whatsapp", inCall = true),
+                0,
+                name,
+                {}
+            )
             CallChoiceCard(CallCardScreen.Ask(name, 252_000, "whatsapp", hint = true), {}, {}, {}, {}, still = true)
         }
     }
