@@ -118,7 +118,8 @@ enum class EchoBannerKind { Info, Warning, Error }
 
 /**
  * A banner inside a page for a problem that leaves the rest usable ("Couldn't load your plan"): a hairline box on the
- * soft status fill, the icon, the sentence and one quiet action. No coloured edge.
+ * soft status fill, the icon, the sentence and one quiet action. No coloured edge. TalkBack reads a change of its words
+ * ([live]) unless the caller says it some other way (the Improve line has its own announcer).
  */
 @Composable
 fun EchoBanner(
@@ -129,7 +130,8 @@ fun EchoBanner(
     onAction: () -> Unit = {},
     /** A banner that may be put away: its × (named [closeLabel] for TalkBack). */
     onClose: (() -> Unit)? = null,
-    closeLabel: String? = null
+    closeLabel: String? = null,
+    live: Boolean = true
 ) {
     val c = EchoV2.colors
     val (fill, ink) = when (kind) {
@@ -138,7 +140,7 @@ fun EchoBanner(
         EchoBannerKind.Error -> c.dangerSoft to c.danger
     }
     Surface(
-        modifier = modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
+        modifier = modifier.fillMaxWidth().then(if (live) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier),
         shape = RoundedCornerShape(EchoTokens.Component.cardRadius),
         color = fill,
         contentColor = c.textPrimary,

@@ -1,7 +1,9 @@
 package com.echoledger.mobile.ui
 
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import com.echoledger.mobile.data.ApiJson
 import com.echoledger.mobile.data.LibraryItem
@@ -66,7 +68,8 @@ class ServerContractScreenTest : ScreenTest() {
         open(libraryItem("Quarterly review"))
 
         compose.onNodeWithText("Quarterly review").assertIsDisplayed()
-        compose.onNodeWithText("Final transcript").assertIsDisplayed()
+        compose.onNodeWithTag(TRANSCRIPT_TAG).assertIsDisplayed()
+        compose.onAllNodesWithText("Final transcript").assertCountEquals(0)
         compose.onNodeWithText("This is a test of the EchoLedger transcription system.").assertIsDisplayed()
         compose.onNodeWithText("Loud and clear. Go ahead.").assertIsDisplayed()
         assertEquals(2, count("You", substring = false)) // "Me" reads as "You" on the page
