@@ -206,6 +206,19 @@ describe("the panel's status line (UX-05)", () => {
     expect(onRetry).toHaveBeenCalledTimes(2);
   });
 
+  it("a viewer's line: recording is off for viewers, with a grey dot and nothing to fix; a sync's problem still comes first", () => {
+    const viewer: PanelLineInput = { ...base, auto: null, status: { kind: "idle", text: "Recording is off for viewers" } };
+    expect(panelLine(viewer)).toEqual({ tone: "off", text: "Recording is off for viewers" });
+    expect(panelLine({ ...viewer, syncedAt: null })).toEqual({ tone: "off", text: "Recording is off for viewers" });
+    expect(panelLine({ ...viewer, syncError: "offline" })).toEqual({ tone: "problem", text: "Couldn't sync", action: "sync" });
+    render(<PanelStatus {...props({ status: viewer.status, auto: null, onAutoRecord: undefined })} />);
+    expect(line()).toHaveTextContent(/^Recording is off for viewers$/);
+    expect(line().querySelector(".el-status--idle .el-status__dot")).not.toBeNull();
+    expect(within(line()).queryByRole("button", { name: /Fix/ })).toBeNull();
+    fireEvent.click(within(line()).getByRole("button", { name: /^Recording is off for viewers/ }));
+    expect(items(screen.getByRole("menu"))).toEqual(["Sync now"]);
+  });
+
   it("while recording it says what and for how long; a viewer's computer has no auto-record to offer", () => {
     render(<PanelStatus {...props({ status: { kind: "recording", text: "Recording · Zoom", time: "1:40" }, auto: null, onAutoRecord: undefined })} />);
     expect(line()).toHaveTextContent("Recording · Zoom · 1:40");

@@ -7,6 +7,7 @@
 //   update-<lang>-<theme>.png    "1 waiting to upload · Update" (the server wants a newer EchoLedger)
 //   details-failed-ur-light.png  a problem's details start with its words in full (the Urdu line is cut short)
 //   setup-<lang>-<theme>.png     "Calls won't record · Fix"
+//   viewer-<lang>-<theme>.png    a viewer's: "Recording is off for viewers" with a grey dot, no Fix (the Ready check fails)
 //   recording-<lang>-<theme>.png "● Recording · Zoom · 1:40"
 //   shared-by-me-<lang>-<theme>.png  Shared's tabs With me · By me, By me open: My links, then Request links
 //   group-plus-<lang>-light.png  the sidebar's groups, Labels hovered: its title's one + (New label), no "+ New label"
@@ -96,6 +97,7 @@ const STATES = [
   ["failed", "library", "&failed=3", "3 recordings didn't upload · Retry"],
   ["waiting", "library-maintenance", "", "Server maintenance: 2 waiting"],
   ["setup", "library", "&older=1", "Calls won't record · Fix"],
+  ["viewer", "library-viewer", "&older=1", "Recording is off for viewers"],
   ["recording", "library", "", /^Recording · Zoom · 1:4\d$/],
 ];
 for (const [state, screen, extra, want] of STATES) {
@@ -110,6 +112,12 @@ for (const [state, screen, extra, want] of STATES) {
     await checkLine(page, name, lang === "ur" ? URDU : want);
     // Uploads the server holds for maintenance: nothing to press, and the details say why.
     if (state === "waiting" && (await page.locator(".el-panel-status__action").count())) problems.push(`${name}: has an action`);
+    // A viewer has nothing to fix: no action, a grey dot, and no Setup dot on the rail.
+    if (state === "viewer") {
+      if (await page.locator(".el-panel-status__action").count()) problems.push(`${name}: has an action`);
+      if (!(await page.locator(".el-panel-status .el-status--idle .el-status__dot").count())) problems.push(`${name}: no grey dot`);
+      if (lang === "en" && (await page.getByRole("button", { name: /needs setup/ }).count())) problems.push(`${name}: Setup has its dot`);
+    }
     await shootFoot(page, name);
     // A problem's details start with its whole sentence: in Urdu the failed line is cut short ("… اپ…").
     if (state === "failed" && lang === "ur") {

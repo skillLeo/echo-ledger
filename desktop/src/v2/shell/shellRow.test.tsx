@@ -262,7 +262,7 @@ describe("the rail (DES-01) and the avatar (DES-08)", () => {
     render(<App />);
     const names = rail().getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent);
     expect(names).toEqual([
-      "Record", "More ways to record",
+      "Record",
       "Library", "Projects", "Live, recording", "Ask", "Activity, 12",
       "Help", "Settings, needs setup", "Account, Ayesha Khan",
     ]);

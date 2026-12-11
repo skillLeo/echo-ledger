@@ -1,5 +1,6 @@
 // UX-05: the panel's foot is one 32 px status line, in place of "Ready to record", "Synced 2 min ago" and the uploads'
-// line. Normally "✓ Synced · Auto-record on"; while recording what and for how long; on a problem the problem and its
+// line. Normally "✓ Synced · Auto-record on" (a viewer's: "Recording is off for viewers", a grey dot, nothing to fix);
+// while recording what and for how long; on a problem the problem and its
 // one action on the line itself ("Calls won't record · Fix", "3 recordings didn't upload · Retry", "Couldn't sync ·
 // Retry", "3 waiting to upload · Update"); uploads the server holds for maintenance say why, with nothing to press.
 // A press on the line opens its details: a problem's words in full (the line may be cut short), when it last synced
@@ -35,7 +36,8 @@ export type PanelLineInput = {
 };
 
 export type PanelLine = {
-  tone: "ok" | "quiet" | "busy" | "problem" | "recording";
+  /** off: a viewer's, recording is off for them (a grey dot, nothing to fix). */
+  tone: "ok" | "quiet" | "busy" | "problem" | "recording" | "off";
   text: string;
   time?: string;
   /** The problem's one action, on the line: Fix (the setup), Retry (failed uploads, or a sync), Update (EchoLedger). */
@@ -54,6 +56,8 @@ export function panelLine(s: PanelLineInput): PanelLine {
   if (s.syncing) return { tone: "busy", text: t("Syncing…") };
   if (s.syncError) return { tone: "problem", text: t("Couldn't sync"), action: "sync" };
   if (s.pending > 0) return { tone: "busy", text: tc("Uploading :count recording…|Uploading :count recordings…", s.pending) };
+  // A viewer's (UX-10): recording is off for them; when it last synced is in the details.
+  if (s.status.kind === "idle") return { tone: "off", text: s.status.text };
   if (s.syncedAt === null) {
     return { tone: "quiet", text: s.auto === null ? t("Not synced yet") : s.auto ? t("Not synced yet · Auto-record on") : t("Not synced yet · Auto-record off") };
   }
@@ -156,7 +160,8 @@ export function PanelStatus({ status, auto, pending, waiting, failed, syncedAt, 
         <span className="el-panel-status__mark" aria-hidden="true">
           {line.tone === "ok" ? <Icon icon={Icons.CheckIcon} /> : line.tone === "problem" ? <Icon icon={Icons.WarningIcon} />
             : line.tone === "busy" ? <span className="el-spinner" />
-              : line.tone === "recording" ? <span className="el-status el-status--recording"><span className="el-status__dot" /></span> : null}
+              : line.tone === "recording" ? <span className="el-status el-status--recording"><span className="el-status__dot" /></span>
+                : line.tone === "off" ? <span className="el-status el-status--idle"><span className="el-status__dot" /></span> : null}
         </span>
         <span className="el-panel-status__words">
           <span className="el-panel-status__text" dir="auto">{line.text}</span>

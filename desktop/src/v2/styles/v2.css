@@ -250,6 +250,8 @@
 .el-layer { position: fixed; inset-block-start: 0; inset-inline-start: 0; inline-size: 0; block-size: 0; z-index: var(--el-layer-overlay); background: transparent; }
 .el-menu--floating, .el-menu--floating[data-up] { position: fixed; inset: auto; }
 .el-menu--floating, .el-menu--context { max-inline-size: min(calc(var(--el-space-64) * 5), calc(100% - var(--el-space-16))); }
+/* Record's menu (REC-01): Capture screen now and its Ctrl+Alt+Shift+M on one line. */
+.el-menu--context.el-menu--wide { max-inline-size: min(calc(var(--el-space-64) * 6), calc(100% - var(--el-space-16))); }
 /* A Select's list (D-235): as wide as its words, at least its control (set where it is placed), never the window's
    width a fixed list's 100% would be. */
 .el-select__list.el-menu--floating { min-inline-size: 0; }
@@ -1273,7 +1275,8 @@ button.el-step__head { cursor: pointer; }
 .el-more[open] > summary + p { margin-block-start: var(--el-space-12); }
 @media (prefers-reduced-motion: reduce) { .el-more > summary > .el-icon { transition: none; } }
 .el-home-strip { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--el-space-12); padding: var(--el-space-16); }
-/* UX-10: Live's one line for Auto-record calls & meetings, under the title: On or Off · Change; set up first · Fix. */
+/* UX-10: Live's one line for Auto-record calls & meetings, under the title, with the panel foot's status dot: On or Off ·
+   Change; Needs setup · Fix; a viewer's "Recording is off for viewers", with nothing to press. */
 .el-live-auto { margin: 0 0 var(--el-space-16); }
 .el-live-auto--problem { color: var(--el-role-text-primary); }
 .el-live-auto__action { border: 0; padding: 0; background: transparent; color: var(--el-role-accent-default); font: inherit; font-weight: 600; cursor: pointer; }
@@ -2465,27 +2468,22 @@ button.el-row__label:hover { color: var(--el-role-text-primary); }
 }
 [data-platform="macos"]:not([data-titlebar]) .el-rail__lights { display: none; }
 [data-platform="macos"]:not([data-titlebar]) .el-rail__top { block-size: var(--el-desktop-titlerow-rail-top-fullscreen); }
-/* DES-02: Record, a joined 56×40 pill: the 40 px circle with its red dot records now; the 16 px chevron behind a hairline
-   opens its menu; "Record" under it. Red with ■ and the time while recording. */
+/* REC-01: Record, one 56×40 pill with no arrow: a press anywhere opens its menu; "Record" under it. A red dot; while
+   recording a red square with the time under it, in red; paused, the square and the time amber. */
 .el-rail__record { display: flex; flex-direction: column; align-items: center; gap: var(--el-space-4); flex: none; margin-block: var(--el-space-4) var(--el-space-8); }
-.el-record__pill {
-  display: flex; box-sizing: border-box; inline-size: var(--el-desktop-record-width); block-size: var(--el-desktop-record-height);
+.el-record__button {
+  display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; padding: 0; cursor: pointer;
+  inline-size: var(--el-desktop-record-width); block-size: var(--el-desktop-record-height);
   border: var(--el-border-hairline) solid var(--el-role-border-default); border-radius: var(--el-radius-full); background: var(--el-role-bg-surface);
 }
-.el-record__now, .el-record__more { display: inline-flex; align-items: center; justify-content: center; padding: 0; border: 0; background: transparent; cursor: pointer; color: var(--el-role-text-secondary); }
-.el-record__now { flex: 1 1 auto; border-radius: var(--el-radius-full); }
-.el-record__more { flex: none; inline-size: var(--el-desktop-record-chevron); border-inline-start: var(--el-border-hairline) solid var(--el-role-border-default); border-start-end-radius: var(--el-radius-full); border-end-end-radius: var(--el-radius-full); }
-.el-record__now:hover, .el-record__more:hover, .el-record__more[aria-expanded="true"] { background: color-mix(in srgb, var(--el-role-text-primary) 8%, transparent); color: var(--el-role-text-primary); }
-.el-record__now:focus-visible, .el-record__more:focus-visible { outline: var(--el-focus-width) solid var(--el-role-accent-focus); outline-offset: calc(-1 * var(--el-focus-width)); }
-.el-record__now[aria-disabled="true"] { cursor: progress; }
+.el-record__button:hover, .el-record__button[aria-expanded="true"] { background: color-mix(in srgb, var(--el-role-text-primary) 8%, var(--el-role-bg-surface)); }
+.el-record__button:focus-visible { outline: var(--el-focus-width) solid var(--el-role-accent-focus); outline-offset: var(--el-focus-offset); }
 .el-record__dot { inline-size: var(--el-space-12); block-size: var(--el-space-12); border-radius: var(--el-radius-full); background: var(--el-role-record-default); }
-.el-record__stop { inline-size: var(--el-space-12); block-size: var(--el-space-12); border-radius: var(--el-radius-sm); background: var(--el-role-text-on-accent); }
-.el-rail__record--on .el-record__pill { background: var(--el-role-record-default); border-color: var(--el-role-record-default); }
-.el-rail__record--on .el-record__now, .el-rail__record--on .el-record__more { color: var(--el-role-text-on-accent); }
-.el-rail__record--on .el-record__more { border-inline-start-color: color-mix(in srgb, var(--el-role-text-on-accent) 40%, transparent); }
-.el-rail__record--on .el-record__now:hover, .el-rail__record--on .el-record__more:hover { background: color-mix(in srgb, var(--el-role-text-on-accent) 16%, transparent); }
+.el-record__stop { inline-size: var(--el-space-12); block-size: var(--el-space-12); border-radius: var(--el-radius-sm); background: var(--el-role-record-default); }
+.el-rail__record--paused .el-record__stop { background: var(--el-role-warning-default); }
 .el-rail__record .el-rail__label { color: var(--el-role-text-secondary); }
 .el-rail__record--on .el-rail__label { color: var(--el-role-record-default); font-weight: var(--el-text-body-strong-weight); font-variant-numeric: tabular-nums; }
+.el-rail__record--paused .el-rail__label { color: var(--el-role-warning-default); }
 .el-rail__places, .el-rail__foot { display: flex; flex-direction: column; align-items: center; gap: 0; inline-size: 100%; }
 .el-rail__foot { margin-block-start: auto; padding-block-start: var(--el-space-4); }
 /* The places take what the rail has left above its foot. When even the short rail is taller than the window (a high
