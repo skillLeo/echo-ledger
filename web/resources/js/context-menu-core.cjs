@@ -60,6 +60,18 @@
         return (say && Object.prototype.hasOwnProperty.call(say, words) && say[words]) || words;
     }
 
+    /**
+     * An action's glyph now. The web draws one where the list has none (Archive), and a state's own where it has one:
+     * Unpin is the slashed pin (Pin is the pin; the star is Important).
+     */
+    const OWN_ICONS = { 'project.archive': 'ArchiveIcon' };
+    const STATE_ICONS = { PinIcon: 'PinOffIcon' };
+    function icon(id, action, state) {
+        const s = action.state || null;
+        const base = action.icon || OWN_ICONS[id] || null;
+        return s && s.key && state && state[s.key] && STATE_ICONS[base] ? STATE_ICONS[base] : base;
+    }
+
     /** An action's words now: its state's ("Unpin" while pinned), as the file writes them (sentence case). */
     function label(action, state, say) {
         const s = action.state || null;
@@ -84,7 +96,7 @@
             for (const id of group) {
                 const a = byId.get(id);
                 if (! a || ! fits(a.appliesTo, n) || ! runnable.has(id)) continue;
-                const item = { action: id, label: label(a, ctx.state, ctx.say), icon: a.icon || null, danger: !! a.destructive };
+                const item = { action: id, label: label(a, ctx.state, ctx.say), icon: icon(id, a, ctx.state), danger: !! a.destructive };
                 if (a.state && a.state.check) item.checked = !! (ctx.state && ctx.state[a.state.check]);
                 if (a.submenu) {
                     const kids = children[id] || [];
