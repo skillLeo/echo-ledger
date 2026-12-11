@@ -1737,6 +1737,8 @@ export interface AfterCallState {
   held: CallDone[];
   done: CallDone | null;
   group: CallGroup | null;
+  /** The small card (interface flag v21_aftercall_card, UX-12): the core sends it only when on. */
+  compact?: boolean;
 }
 
 /** A short or silent automatic call kept on this computer for 24 h (Activity's "Skipped 3 short calls"). Times are RFC 3339 UTC. */
@@ -2251,6 +2253,11 @@ export const api = {
   callCardAnswer: (id: string, choice: CallChoice) => invoke<void>("call_card_answer", { id, choice }),
   /** Undo on a confirmation: the call is back on its card. */
   callUndo: (id: string) => invoke<void>("call_undo", { id }),
+  /** The mouse over the small after-call card (`over`) or off it: its 8 s stop while it is over it (UX-12). */
+  callCardHover: (id: string, over: boolean) => invoke<void>("call_card_hover", { id, over }),
+  /** The small after-call card drew `needed` CSS px in a view `view` tall (Urdu, a larger text size): its window grows
+   * to hold it (UX-12). */
+  callCardFit: (needed: number, view: number) => invoke<void>("call_card_fit", { needed, view }),
   /** Transcribe on "Saved as audio". */
   callDoneTranscribe: (id: string) => invoke<void>("call_done_transcribe", { id }),
   /** "Always do this?" › Yes. */

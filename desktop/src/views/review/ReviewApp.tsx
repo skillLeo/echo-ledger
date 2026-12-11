@@ -13,6 +13,8 @@ import { useWindowShown } from "../../lib/visibility";
 
 // The after-call card in the new look (ui_v2.after_call), loaded only when its flag is on.
 const AfterCallStackV2 = lazy(() => import("../../v2/controls/AfterCallStack").then((m) => ({ default: m.AfterCallStack })));
+// The small card (UX-12, v21_aftercall_card), loaded only when the core says it shows (`compact`).
+const AfterCallMini = lazy(() => import("../../v2/controls/AfterCallMini"));
 
 /** The card's full time (pending::CHIP_SECONDS, the call choice: 8 s). */
 export { CARD_SECONDS as CHIP_SECONDS } from "../../lib/callChoice";
@@ -72,10 +74,15 @@ export default function ReviewApp() {
   useHitRegions([ask?.id ?? null, state.ask?.id ?? null, state.ask?.deadlineAt ?? null, state.done?.id ?? null, state.done?.kind ?? null, !!state.done?.offerAlways, state.group?.count ?? null, concealed]);
 
   if (concealed || flagsFor !== showKey) return <div className="review-root" />;
+  const mini = !ask && state.compact === true;
   return (
-    <div className="review-root">
+    <div className={mini ? "review-root el-mini-root" : "review-root"}>
       {ask ? (
         <AskChip key={ask.id} ask={ask} onClose={closeAsk} />
+      ) : mini ? (
+        <Suspense fallback={null}>
+          <AfterCallMini state={state} onGone={drop} />
+        </Suspense>
       ) : ui.flags["ui_v2.after_call"] ? (
         <Suspense fallback={null}>
           <AfterCallStackV2 state={state} onGone={drop} />

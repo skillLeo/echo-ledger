@@ -119,4 +119,6 @@ export const CONVERTED: readonly string[] = [
   "v2/assist/AssistCard.tsx",
   "v2/assist/AssistApp.tsx",
   "v2/assist/card.ts",
+  // UX-12: the small after-call card next to the pill.
+  "v2/controls/AfterCallMini.tsx",
 ];

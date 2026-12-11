@@ -17,7 +17,8 @@ export const CALL_WORDS = {
   get save_audio_all() { return t("Save all as audio only"); },
   get delete() { return t("Delete"); },
   get dont_record() { return t("Don't record"); },
-  get undo() { return t("Undo"); },
+  /** The call card's Undo (the glossary's واپس لیں in Urdu; the rest of the app keeps its own). */
+  get undo() { return t("call_choice_context.undo"); },
   get setting_title() { return t("After each call"); },
   get setting_ask() { return t("Ask me"); },
   get setting_ask_help() { return t("A small card after each call."); },

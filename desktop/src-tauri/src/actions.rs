@@ -724,10 +724,12 @@ fn decide_finished(app: &AppHandle, finished: FinishedRecording, session: Option
     // The card, or (back to back: something else holds the window) one grouped card with this call saved as audio.
     let before = (outcome == Outcome::Ask && interactive).then(|| surfaces(&state).arrive(&id, !settings.card_hint_seen, Instant::now()));
     let card = before == Some(Before::Nothing);
+    // A Delete chosen on the pill waits for the small card's "Deleted · Undo" (8 s) when that is what shows.
+    let compact = interactive && matches!(outcome, Outcome::Confirm(CallChoice::Delete)) && crate::after_call_card::compact_now(app);
     let decision = match outcome {
         Outcome::Ask if card => decision.keeping_at(now + chrono::Duration::seconds(pending::CHIP_SECONDS)),
         Outcome::Ask if before.is_some() => decision.chosen_at(CallChoice::Audio, applied_at(now, CallChoice::Audio)),
-        Outcome::Confirm(choice) => decision.chosen_at(choice, applied_at(now, choice)),
+        Outcome::Confirm(choice) => decision.chosen_at(choice, applied_after(now, choice, compact)),
         _ => decision,
     };
     let keep_at = decision.keep_at();
@@ -747,7 +749,7 @@ fn decide_finished(app: &AppHandle, finished: FinishedRecording, session: Option
     match outcome {
         Outcome::KeepNow { transcribe } => return keep_decision_as(app, &id, transcribe),
         Outcome::Confirm(choice) => {
-            let at = applied_at(now, choice);
+            let at = applied_after(now, choice, compact);
             if choice == CallChoice::Delete { schedule_discard(app, at) } else { schedule_keep(app, at) }
             if interactive && let Some(done) = done {
                 // Never hidden: with something else in the window (another call's card above all), both are grouped.
@@ -844,7 +846,13 @@ fn apply_now(app: &AppHandle, call: &CallDone) {
 /// When a choice made at `now` is applied: once its confirmation's Undo time is over (a deletion's files a little
 /// later still, so an Undo pressed at the last moment finds them).
 fn applied_at(now: chrono::DateTime<Utc>, choice: CallChoice) -> chrono::DateTime<Utc> {
-    let mut wait = Duration::from_secs(crate::after_call::CONFIRM_SECONDS);
+    applied_after(now, choice, false)
+}
+
+/// [`applied_at`] for the confirmation that shows: on the small card (`compact`) "Deleted · Undo" has 8 s
+/// (`after_call_card::confirm_for`).
+fn applied_after(now: chrono::DateTime<Utc>, choice: CallChoice, compact: bool) -> chrono::DateTime<Utc> {
+    let mut wait = crate::after_call_card::confirm_for(compact, choice);
     if choice == CallChoice::Delete {
         wait += crate::after_call::DISCARD_SLACK;
     }
@@ -969,7 +977,7 @@ fn keep_decision_as(app: &AppHandle, id: &str, transcribe: bool) -> AppResult<()
 pub fn card_answer(app: &AppHandle, id: &str, choice: CallChoice) -> AppResult<()> {
     let state = app.state::<crate::AppState>();
     let now = Utc::now();
-    let at = applied_at(now, choice);
+    let at = applied_after(now, choice, crate::after_call_card::compact_now(app));
     let decision = {
         let _guard = state.queue_lock.lock().unwrap_or_else(|p| p.into_inner());
         let files = DecisionFiles::in_dir(&state.data_dir);
@@ -1016,9 +1024,16 @@ pub fn card_answer(app: &AppHandle, id: &str, choice: CallChoice) -> AppResult<(
 /// A confirmation in the window; when something else holds it (another call's card, confirmation or the grouped card),
 /// the two are grouped instead, so no confirmation or Undo is ever hidden.
 fn show_or_group(app: &AppHandle, done: CallDone) {
-    let before = surfaces(&app.state::<crate::AppState>()).show_done(done.clone(), Instant::now());
+    // Its own time: "Deleted · Undo" stays 8 s on the small card, as its choice waits (`applied_after`).
+    let time = crate::after_call_card::confirm_for(crate::after_call_card::compact_now(app), done.kind);
+    let done = if time == Duration::from_secs(crate::after_call::CONFIRM_SECONDS) {
+        done
+    } else {
+        CallDone { until: (Utc::now() + chrono::Duration::from_std(time).unwrap_or_default()).to_rfc3339(), ..done }
+    };
+    let before = surfaces(&app.state::<crate::AppState>()).show_done_for(done.clone(), Instant::now(), time);
     if before == Before::Nothing {
-        refresh_after(app, Duration::from_secs(crate::after_call::CONFIRM_SECONDS));
+        refresh_after(app, time);
     } else {
         fold_into_group(app, before, done);
     }
@@ -1083,6 +1098,43 @@ pub fn call_undo(app: &AppHandle, id: &str) -> AppResult<()> {
     }
     schedule_keep(app, at);
     emit_pending(app);
+    refresh_after_call(app);
+    Ok(())
+}
+
+/// The mouse over the small card (`after_call_card`) or off it: over it, the card's time stops where it is (held for
+/// at most `after_call_card::HOVER_HOLD`); off it, it counts on from there. Nothing for a card no longer on screen.
+pub fn card_hover(app: &AppHandle, id: &str, over: bool) -> AppResult<()> {
+    let state = app.state::<crate::AppState>();
+    if surfaces(&state).card() != Some(id) {
+        crate::after_call_card::hover_leave(id);
+        return Ok(());
+    }
+    let now = Utc::now();
+    let files = DecisionFiles::in_dir(&state.data_dir);
+    let at = if over {
+        let keep_at = files.load().find(id).filter(|d| d.chosen().is_none()).and_then(PendingDecision::keep_at);
+        let Some(keep_at) = keep_at else { return Ok(()) };
+        if !crate::after_call_card::hover_enter(id, crate::after_call_card::time_left(keep_at, now)) {
+            return Ok(());
+        }
+        now + chrono::Duration::from_std(crate::after_call_card::HOVER_HOLD).unwrap_or_default()
+    } else {
+        let Some(left) = crate::after_call_card::hover_leave(id) else { return Ok(()) };
+        now + chrono::Duration::from_std(left).unwrap_or_default()
+    };
+    let held = {
+        let _guard = state.queue_lock.lock().unwrap_or_else(|p| p.into_inner());
+        files.hold_card(id, at)?
+    };
+    if !held {
+        crate::after_call_card::hover_leave(id);
+        return Ok(());
+    }
+    schedule_keep(app, at);
+    if over {
+        crate::after_call_card::watch_hover(app, id);
+    }
     refresh_after_call(app);
     Ok(())
 }
@@ -1382,14 +1434,15 @@ pub fn after_call_state(app: &AppHandle) -> AfterCallState {
     let ask = card.and_then(|id| DecisionFiles::in_dir(&state.data_dir).load().find(&id).filter(|d| d.counting() && d.chosen().is_none()).map(|d| d.item_with_screens(&screens)));
     let group = group.map(|(calls, left)| CallGroup { count: calls.len(), until: (Utc::now() + chrono::Duration::from_std(left).unwrap_or_default()).to_rfc3339(), calls });
     let held = if ask.is_some() { held } else { Vec::new() };
-    AfterCallState { hint: hint && ask.is_some(), ask, held, done, group }
+    AfterCallState { hint: hint && ask.is_some(), ask, held, done, group, compact: false }
 }
 
 /// Puts the after-call window in line with `after_call_state` (built when something is to be shown, let go when not).
 pub fn refresh_after_call(app: &AppHandle) {
     // An offer of a rule whose confirmation was replaced or grouped before its time leaves, unspent (2.0.0-x).
     follow_rule_offer(&app.state::<crate::AppState>());
-    crate::overlay::show_after_call(app, &after_call_state(app));
+    // The after-call window as before, the small card, or a notification in its place (`after_call_card`).
+    crate::after_call_card::show(app, after_call_state(app));
 }
 
 /// Undo on the Saved toast: as if the recording had been discarded. Still on this computer (queued or uploading), its

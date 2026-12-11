@@ -947,6 +947,70 @@ button.el-step__head { cursor: pointer; }
   .el-aftercall { animation: none; }
   .el-aftercall__line > span { animation: none; transform: scaleX(var(--from, 1)); }
 }
+/* The small after-call card (UX-12): 320 x 72 next to the pill, in the pill's floating look (its surface, hairline and
+   small shadow) with the larger card's radius. "Ali · 2:38 saved" over Transcribe and a quiet Delete; its 8 s line
+   runs along its foot and stops, neutral, while the mouse is over it. The window keeps room for the shadow around it. */
+.review-root.el-mini-root { padding: var(--el-space-12); }
+.el-mini-stack { display: flex; flex-direction: column; align-items: center; gap: var(--el-space-8); inline-size: 100%; min-inline-size: 0; }
+.el-mini {
+  position: relative; box-sizing: border-box;
+  display: flex; flex-direction: column; justify-content: center; gap: var(--el-space-2);
+  inline-size: calc(var(--el-space-64) * 5); max-inline-size: 100%;
+  min-block-size: calc(var(--el-space-64) + var(--el-space-8));
+  padding: var(--el-space-4) var(--el-space-12);
+  background: var(--el-role-bg-overlay);
+  color: var(--el-role-text-primary);
+  border: var(--el-border-hairline) solid var(--el-role-border-default);
+  border-radius: var(--el-radius-sheet);
+  box-shadow: var(--el-shadow-1);
+  overflow: hidden;
+  touch-action: pan-y;
+  animation: el-aftercall-in var(--el-motion-base) var(--el-motion-ease-out) both;
+}
+.el-mini__row { display: flex; align-items: center; gap: var(--el-space-8); min-inline-size: 0; }
+.el-mini__logo { display: inline-flex; flex: none; }
+.el-mini__text { flex: 1; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The name gives way first, so "· 2:38 saved" is always read whole. */
+.el-mini__name {
+  display: inline-block; max-inline-size: calc(var(--el-space-64) * 2 + var(--el-space-32)); vertical-align: bottom;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  padding: 0; border: 0; background: transparent; color: inherit; font: inherit; font-weight: var(--el-text-body-strong-weight);
+  cursor: pointer;
+}
+.el-mini__name:hover:not(:disabled) { text-decoration: underline; }
+.el-mini__name--plain { cursor: default; }
+.el-mini__name--plain:hover { text-decoration: none; }
+.el-mini__time { font-variant-numeric: tabular-nums; }
+.el-mini__actions { justify-content: flex-end; gap: var(--el-space-4); }
+.el-mini__status { flex: 1; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--el-role-text-secondary); }
+.el-mini__error { color: var(--el-role-danger-default); }
+.el-mini .el-button { flex: none; }
+.el-mini:lang(en) .el-mini__status { font-size: var(--el-text-caption-size); line-height: var(--el-text-caption-line); }
+.el-mini:lang(ur) .el-mini__status { font-size: var(--el-text-urdu-caption-size); line-height: var(--el-text-urdu-caption-line); }
+/* Nastaliq on a small button keeps the caption's line, so both lines fit the card's height. */
+.el-mini:lang(ur) .el-button--sm { line-height: var(--el-text-urdu-caption-line); }
+/* Urdu: the lines that clip their overflow give Nastaliq's ink room on every side, as a row's title does (D-262). */
+.el-mini:lang(ur) :is(.el-mini__text, .el-mini__status),
+.el-mini-stack .el-aftercall:lang(ur) .el-aftercall__done-text > * {
+  padding: var(--el-space-12) var(--el-space-8) var(--el-space-4);
+  margin: calc(-1 * var(--el-space-12)) calc(-1 * var(--el-space-8)) calc(-1 * var(--el-space-4));
+}
+.el-mini-stack .el-aftercall:lang(ur) .el-aftercall__done-text > * { max-inline-size: calc(100% + var(--el-space-8) * 2); }
+/* The grouped card in Urdu: Nastaliq at urdu.caption, the size its English lines have (14); what was done to a call
+   takes a second line rather than losing its end beside the longer Urdu buttons. */
+.el-mini-stack .el-aftercall:lang(ur) { font-size: var(--el-text-urdu-caption-size); line-height: var(--el-text-urdu-caption-line); }
+.el-mini-stack .el-aftercall:lang(ur) .el-aftercall__done-text > .el-body-strong { white-space: normal; text-overflow: clip; }
+.el-mini__line { position: absolute; inset-inline: 0; inset-block-end: 0; block-size: var(--el-space-2); background: var(--el-role-bg-subtle); }
+.el-mini__line > span {
+  display: block; block-size: 100%; background: var(--el-role-accent-default); transform-origin: left center;
+  animation: el-aftercall-line linear both;
+}
+[dir="rtl"] .el-mini__line > span { transform-origin: right center; }
+.el-mini--held .el-mini__line > span { animation-play-state: paused; background: var(--el-role-text-secondary); }
+@media (prefers-reduced-motion: reduce) {
+  .el-mini { animation: none; }
+  .el-mini__line > span { animation: none; transform: scaleX(var(--from, 1)); }
+}
 
 /* The pill's menu (Transcribe this call, Save audio only, Stop and delete) and the start banner, under the pill. */
 .el-pill-stack { display: flex; flex-direction: column; align-items: center; gap: var(--el-space-4); max-inline-size: 100%; min-inline-size: 0; flex-shrink: 0; }

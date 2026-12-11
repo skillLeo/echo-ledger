@@ -74,5 +74,11 @@
   "EchoLedger is still running",
   "It stays in the notification area so calls are still recorded. To quit, right-click its icon and choose Quit.",
   "Keep EchoLedger's icon in view",
-  "Windows hides new icons: drag EchoLedger's icon from ^ onto the taskbar to always see when it records."
+  "Windows hides new icons: drag EchoLedger's icon from ^ onto the taskbar to always see when it records.",
+  ":name · :duration saved",
+  "Transcribe",
+  "Delete",
+  "Undo",
+  "Deleted",
+  "Call"
 ]
