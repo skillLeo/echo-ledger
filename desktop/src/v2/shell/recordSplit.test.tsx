@@ -1,6 +1,6 @@
 // DES-02 + UX-04: Record is a real split button at the top of the rail: a joined 56×40 pill, the circle with its red dot
 // records now, the chevron behind a hairline opens "More ways to record"; "Record" under it. Its menu: New recording ⌘N,
-// New voice note ⇧⌘N, Import audio files… ⌘O, a line, ✓ Auto-record calls & meetings (and the Record page). On a Mac the
+// New voice note ⇧⌘N, Import audio files… ⌘O, a line, ✓ Auto-record calls & meetings (and Home, the page). On a Mac the
 // menu is the system's own. While recording it is red with ■ and the time; a press, or ⌘., stops. Right-click on
 // either half opens the menu. Every item is an action of actions.json (UX-21).
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -46,12 +46,12 @@ describe("Record, a split button (DES-02)", () => {
     expect(screen.getByRole("menu", { name: "More ways to record" })).toBeInTheDocument();
   });
 
-  it("its menu: New recording, New voice note, Import audio files…, a line, the Auto-record tick, then the Record page; all from actions.json", () => {
+  it("its menu: New recording, New voice note, Import audio files…, a line, the Auto-record tick, then Home; all from actions.json", () => {
     const p = props();
     render(<NavShell {...p} />);
     fireEvent.click(rail().getByRole("button", { name: "More ways to record" }));
     expect(items().map((m) => m.textContent)).toEqual([
-      "New Recording⌘N", "New Voice Note⇧⌘N", "Import Audio Files…⌘O", "Auto-record Calls & Meetings", "Record Page",
+      "New Recording⌘N", "New Voice Note⇧⌘N", "Import Audio Files…⌘O", "Auto-record Calls & Meetings", "Home",
     ]);
     expect(screen.getAllByRole("separator")).toHaveLength(2);
     const tick = screen.getByRole("menuitemcheckbox", { name: "Auto-record Calls & Meetings" });
@@ -62,7 +62,7 @@ describe("Record, a split button (DES-02)", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: "New Voice Note" }));
     expect(p.onVoiceNote).toHaveBeenCalled();
     fireEvent.click(rail().getByRole("button", { name: "More ways to record" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Record Page" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Home" }));
     expect(p.onHome).toHaveBeenCalled();
   });
 
@@ -79,7 +79,7 @@ describe("Record, a split button (DES-02)", () => {
     render(<NavShell {...props({ searchKeys: "Ctrl+K" })} />);
     fireEvent.click(rail().getByRole("button", { name: "More ways to record" }));
     expect(items().map((m) => m.textContent)).toEqual([
-      "New recordingCtrl+N", "New voice noteCtrl+Shift+N", "Import audio files…Ctrl+O", "Auto-record calls & meetings", "Record page",
+      "New recordingCtrl+N", "New voice noteCtrl+Shift+N", "Import audio files…Ctrl+O", "Auto-record calls & meetings", "Home",
     ]);
   });
 
@@ -111,7 +111,7 @@ describe("Record, a split button (DES-02)", () => {
       // "&&" for the core, which draws it as one "&".
       { action: "live.autoRecord", label: "Auto-record Calls && Meetings", accelerator: null, enabled: true, checked: true },
       { action: null },
-      { action: "go.recordPage", label: "Record Page", accelerator: null, enabled: true, checked: null },
+      { action: "go.recordPage", label: "Home", accelerator: null, enabled: true, checked: null },
     ]);
     expect(typeof call.x).toBe("number");
     // The pick comes back through the window's one listener (MainApp's, menuState.ts) to the action the shell registered.
