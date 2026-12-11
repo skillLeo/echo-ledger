@@ -161,12 +161,14 @@ final class TranscriptStore
 
     /**
      * The engine a recording on Auto should go to once its language is known, or null to keep this result: only a
-     * final transcript, once, when the detected language's own list starts with another engine that has its key.
+     * final transcript, once, when the detected language's own list starts with another engine that has its key. Never
+     * one made with the person's own key: the other engine would run on the server's key, unbilled.
      */
     private function rerouteEngine(Transcript $transcript, NormalizedTranscript $result): ?SttProviderKey
     {
         $meta = $transcript->meta ?? [];
-        if ($transcript->kind !== TranscriptKind::Final || $transcript->language !== null || isset($meta['rerouted_from']) || isset($meta['forced_language'])) {
+        if ($transcript->kind !== TranscriptKind::Final || $transcript->language !== null || isset($meta['rerouted_from']) || isset($meta['forced_language'])
+            || (bool) ($meta['own_key'] ?? false)) {
             return null;
         }
         $detected = LanguageChoice::fromDetected($result->language);

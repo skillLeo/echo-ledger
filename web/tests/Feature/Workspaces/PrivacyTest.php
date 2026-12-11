@@ -184,6 +184,8 @@ describe('the ways across', function () {
     it('lets a member send a recording to the owner: read-only, and a copy when they save it', function () {
         Mail::fake();
         $b = privacyWorld();
+        // A recording in one room (REC-02): its copy stays one, so a re-run tells its speakers apart.
+        $b['session']->forceFill(['recording_mode' => CaptureSession::MODE_IN_PERSON])->save();
         $bobToken = Fx::token($b['device']);
 
         $this->api($bobToken)->postJson("/api/sessions/{$b['session']->id}/send", ['to' => [$b['alice']->email]])->assertCreated();
@@ -201,7 +203,8 @@ describe('the ways across', function () {
         $sharedId = $this->api($alice)->getJson('/api/shared-with-me')->assertOk()->json('data.0.id');
         $copy = $this->api($alice)->postJson("/api/shared-with-me/{$sharedId}/save")->assertCreated()->json('session_id');
         $this->api($alice)->getJson("/api/sessions/{$copy}")->assertOk();
-        expect(unscoped(fn () => CaptureSession::query()->find($copy)?->user_id))->toBe($b['alice']->id);
+        expect(unscoped(fn () => CaptureSession::query()->find($copy)?->user_id))->toBe($b['alice']->id)
+            ->and(unscoped(fn () => CaptureSession::query()->find($copy)?->recording_mode))->toBe(CaptureSession::MODE_IN_PERSON);
     });
 
     it('lets a member send a project to the owner, and only what they filed in it comes along', function () {

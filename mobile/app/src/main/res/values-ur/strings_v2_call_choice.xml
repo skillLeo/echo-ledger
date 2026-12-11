@@ -6,7 +6,7 @@
     <string name="cc_save_audio_only">صرف آڈیو محفوظ کریں</string>
     <string name="cc_delete">حذف کریں</string>
     <string name="cc_dont_record">ریکارڈ نہ کریں</string>
-    <string name="cc_undo">واپس لیں</string>
+    <string name="cc_undo">واپس کریں</string>
     <string name="cc_setting_title">ہر کال کے بعد</string>
     <string name="cc_setting_ask">مجھ سے پوچھیں</string>
     <string name="cc_setting_ask_help">ہر کال کے بعد ایک چھوٹا کارڈ۔</string>
