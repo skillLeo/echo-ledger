@@ -5,7 +5,7 @@
 // panel run to the top: on a Mac the window's buttons sit in the rail's top cell. Clicking the selected place again
 // starts that place over; ⌘1…⌘6 go to the places.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Avatar, Icons, Status } from "../components";
+import { Avatar, Icons } from "../components";
 import { Menu, type MenuItem } from "../components/Menu";
 import { useTip } from "../components/Tip";
 import { initials } from "../settings/initials";
@@ -22,6 +22,8 @@ import { matchesShortcut, menuItems, registerAction, runAction, shortcutOf, type
 import { latinKey } from "../actions/latinKey";
 import type { ShellStatus } from "./status";
 import { WindowButtons } from "./WindowButtons";
+import { PanelStatus, type UploadsWait } from "./PanelStatus";
+import { syncLibrary } from "../library/syncClock";
 import { BrandMark } from "../../components/BrandMark";
 import { useWinTitlebar } from "../../lib/titlebar";
 import { changePreferences, loadPreferences, PREFERENCES_EVENT, type Preferences } from "../../lib/shell";
@@ -125,7 +127,11 @@ export type NavShellProps = {
   me?: { name: string; email: string; plan: string | null; usage?: string | null; color?: number | null; photo?: string | null } | null;
   /** The avatar's menu: the account, the plan, the workspace, the theme, sign out. */
   account?: MenuItem[];
-  uploading?: string | null;
+  /**
+   * The panel's status line (UX-05): auto-record (null where nothing records), the uploads on their way (`waiting`: why
+   * the server holds them), the failed ones, and what Sync now, Retry (the failed uploads) and Update do.
+   */
+  upkeep?: { auto: boolean | null; pending: number; waiting: UploadsWait; failed: number; onSync: () => void; onRetry: () => Promise<unknown> | void; onUpdate: () => void };
   notices?: ReactNode;
   banners?: ReactNode;
   /** v21_panel_flyout (UX-02): docked from 1200 px, a flyout with a scrim below it unless pinned, 0 px when hidden with
@@ -137,7 +143,7 @@ export type NavShellProps = {
 };
 
 export function NavShell({ place, onPlace, onHome, status, panels, feet, activityCount, activityTone, liveDot, liveDotWords, setupAttention, onSetupHealth,
-  onHelp, recording, onRecord, onUpload, onVoiceNote, callRecording, onSearch, searchKeys, me, account, uploading, notices, banners, panelFlyout = false, layoutFor = null, titleEnd, children }: NavShellProps) {
+  onHelp, recording, onRecord, onUpload, onVoiceNote, callRecording, onSearch, searchKeys, me, account, upkeep, notices, banners, panelFlyout = false, layoutFor = null, titleEnd, children }: NavShellProps) {
   const [width, setWidth] = useState(() => (typeof window === "undefined" ? 1440 : window.innerWidth));
   const [height, setHeight] = useState(() => (typeof window === "undefined" ? 900 : window.innerHeight));
   useEffect(() => {
@@ -603,13 +609,10 @@ export function NavShell({ place, onPlace, onHome, status, panels, feet, activit
           }}
           foot={<>
             {feet?.[place!]}
-            {uploading && <p className="el-shell__uploads el-caption el-secondary" aria-live="polite" data-testid="sidebar-uploads"><span className="el-spinner" aria-hidden="true" /><span dir="auto">{uploading}</span></p>}
-            <div className="el-shell__status el-caption">
-              {status.kind === "setup" ? (
-                <button type="button" className="el-shell__status-fix" onClick={onSetupHealth}><Status kind={status.kind} live>{status.text}</Status></button>
-              ) : <Status kind={status.kind} live>{status.text}</Status>}
-              {status.kind === "recording" && status.time && <span className="el-shell__time el-num" dir="ltr">{` · ${status.time}`}</span>}
-            </div>
+            {/* UX-05: one status line for what was "Ready to record", "Synced 2 min ago" and the uploads' line. */}
+            <PanelStatus status={status} auto={upkeep ? upkeep.auto : callRecording ? callRecording.on : null} pending={upkeep?.pending ?? 0} waiting={upkeep?.waiting ?? null}
+              failed={upkeep?.failed ?? 0} onSync={upkeep?.onSync ?? (() => void syncLibrary({ asked: true }).catch(() => undefined))} onFix={onSetupHealth}
+              onRetry={upkeep?.onRetry ?? (() => undefined)} onUpdate={upkeep?.onUpdate ?? (() => undefined)} onAutoRecord={callRecording?.toggle} />
           </>}>
           {panels[place!]}
         </PlacePanel>

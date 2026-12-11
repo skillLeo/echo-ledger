@@ -141,6 +141,9 @@ describe("the pages MainApp gives the palette, in Urdu", () => {
     const shown = () => screen.queryAllByRole("option").map((o) => stripIsolates(o.textContent ?? ""));
     fireEvent.change(input, { target: { value: "میرے لنکس" } });
     expect(shown()).toContain("میرے لنکس پر جائیں · شیئر شدہ");
+    // UX-05: Shared's two places, By me holding My links and Request links.
+    fireEvent.change(input, { target: { value: "میری طرف" } });
+    expect(shown()).toContain("میری طرف سے پر جائیں · شیئر شدہ");
     fireEvent.change(input, { target: { value: "my links" } });
     expect(shown()).toContain("میرے لنکس پر جائیں · شیئر شدہ");
     fireEvent.change(input, { target: { value: "help" } });
