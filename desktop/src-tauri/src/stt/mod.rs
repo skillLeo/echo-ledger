@@ -389,17 +389,43 @@ fn on_caption(app: &AppHandle, channel: Channel, targets: &[&str], recording: Op
     }
     // A recording's last turns once another records (a call that took over from a voice note) are kept with it, never
     // shown under the other's captions.
-    let current = recording.is_none_or(|r| app.state::<crate::AppState>().capture.info().is_none_or(|i| i.client_ref == r));
+    let state = app.state::<crate::AppState>();
+    let running = state.capture.info().map(|i| i.client_ref);
     if let Some(caption) = caption
-        && current
+        && shows_turn(recording, running.as_deref(), state.recording_switch.load(Ordering::SeqCst))
     {
         hub.send(targets, caption);
+    }
+}
+
+/// Whether a turn heard in `recording` shows in the caption windows (pure): one of no recording (dictation's), or of
+/// the recording `running` now, or the last ones after a recording stopped. Never another's, and never in the moment a
+/// call takes over from a voice note (`switching`: nothing records yet, and the note's late turns are not the call's).
+fn shows_turn(recording: Option<&str>, running: Option<&str>, switching: bool) -> bool {
+    match (recording, running) {
+        (None, _) => true,
+        (Some(heard), Some(now)) => heard == now,
+        (Some(_), None) => !switching,
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_recording_s_turn_shows_only_while_it_records_and_never_in_a_call_s_takeover_gap() {
+        assert!(shows_turn(None, None, false), "dictation's own");
+        assert!(shows_turn(None, Some("call"), true));
+        assert!(shows_turn(Some("call"), Some("call"), false), "the recording now");
+        assert!(!shows_turn(Some("note"), Some("call"), false), "a note's last turns under the call's captions");
+        assert!(shows_turn(Some("note"), None, false), "its last turns after Stop");
+        // A call takes over from a voice note: nothing records for a moment, and the note's late turns are still not
+        // the call's to show.
+        assert!(!shows_turn(Some("note"), None, true));
+        let on_caption = &include_str!("mod.rs")[include_str!("mod.rs").find("fn on_caption(").unwrap()..];
+        assert!(on_caption.contains("state.recording_switch.load(Ordering::SeqCst)"), "the gap is read in on_caption");
+    }
 
     #[tokio::test]
     async fn a_stopped_run_waits_for_its_own_last_turns_not_for_the_next_run_s() {
