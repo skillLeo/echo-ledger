@@ -193,12 +193,13 @@ pub fn acts_outside_main(action: &str) -> bool {
 /// recording's, the captions', the pill's, Auto-record, hiding from screen shares (Hide from Screen Shares is its
 /// times' sub-menu), and the person's Hide EchoLedger Windows and Show EchoLedger Windows. The page enables them by
 /// their conditions alone (v2/actions/menuBar.ts CORE_RUNS, the same list).
-pub const CORE_RUNS: [&str; 16] = [
+pub const CORE_RUNS: [&str; 17] = [
     "file.newRecording",
     "file.newVoiceNote",
     "live.startAssist",
     "live.stopRecording",
     "live.pauseRecording",
+    "live.captureScreen",
     "live.captions",
     "live.autoRecord",
     "live.hideFromShares",
@@ -255,6 +256,8 @@ pub enum CoreStep {
     OpenLive,
     StopRecording,
     TogglePause,
+    /// Live › Capture Screen Moment: as the pill's Capture now and its shortcut (MOM-01).
+    CaptureScreen,
     ToggleCaptions,
     ToggleAutoRecord,
     /// The main window hidden from screen shares for a time (`privacy::hide_main`, as the tray's times).
@@ -277,6 +280,7 @@ pub fn core_step(action: &str) -> Option<CoreStep> {
         "live.startAssist" => CoreStep::OpenLive,
         "live.stopRecording" => CoreStep::StopRecording,
         "live.pauseRecording" => CoreStep::TogglePause,
+        "live.captureScreen" => CoreStep::CaptureScreen,
         "live.captions" => CoreStep::ToggleCaptions,
         "live.autoRecord" => CoreStep::ToggleAutoRecord,
         "live.hide15" => CoreStep::HideFromShares(HideFor::Minutes15),
@@ -307,6 +311,7 @@ async fn run_core(app: &AppHandle, step: CoreStep) -> crate::error::AppResult<()
         CoreStep::StopRecording if state.capture.is_recording() => crate::actions::stop_recording(app, false).await,
         CoreStep::StopRecording => Ok(()),
         CoreStep::TogglePause => crate::actions::toggle_pause(app).await,
+        CoreStep::CaptureScreen => crate::actions::capture_screen_now(app),
         CoreStep::ToggleCaptions => crate::actions::toggle_captions(app).await,
         // One way for every control (the tray's): the account's After each call while its rules are kept.
         CoreStep::ToggleAutoRecord => {

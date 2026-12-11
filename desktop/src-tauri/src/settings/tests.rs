@@ -455,7 +455,7 @@ fn an_unknown_shortcut_action_is_dropped_and_the_known_ones_are_kept() {
     assert_eq!(s.shortcuts.len(), 4, "{:?}", s.shortcuts);
     assert_eq!(s.shortcuts[&Action::ToggleCaptions], "Ctrl+Shift+K");
     assert_eq!(s.shortcuts[&Action::HideAll], "CommandOrControl+Alt+Shift+P");
-    assert_eq!(s.shortcuts[&Action::CaptureScreen], "CommandOrControl+Alt+S", "Capture screen now, added later, too");
+    assert_eq!(s.shortcuts[&Action::CaptureScreen], crate::shortcuts::CAPTURE_SCREEN_KEYS, "Capture screen now, added later, too");
     assert_eq!(s.shortcuts[&Action::RecordNow], "CommandOrControl+Alt+R", "a shortcut added later gets its default");
 }
 
@@ -579,6 +579,19 @@ fn the_hide_all_shortcut_is_added_to_an_older_file() {
     assert_eq!(s.shortcuts.get(&Action::HideAll).map(String::as_str), Some("CommandOrControl+Alt+Shift+P"));
     let cleared = Settings::from_value(json!({"shortcuts": {"hide_all": ""}}));
     assert_eq!(cleared.shortcuts.get(&Action::HideAll).map(String::as_str), Some(""), "a cleared one stays cleared");
+}
+
+#[test]
+fn capture_screen_now_moves_to_its_new_keys_unless_the_person_chose_others() {
+    use crate::shortcuts::{CAPTURE_SCREEN_BEFORE, CAPTURE_SCREEN_KEYS};
+    let old = Settings::from_value(json!({"shortcuts": {"capture_screen": CAPTURE_SCREEN_BEFORE}}));
+    assert_eq!(old.shortcuts.get(&Action::CaptureScreen).map(String::as_str), Some(CAPTURE_SCREEN_KEYS));
+    let chosen = Settings::from_value(json!({"shortcuts": {"capture_screen": "CommandOrControl+Shift+9"}}));
+    assert_eq!(chosen.shortcuts.get(&Action::CaptureScreen).map(String::as_str), Some("CommandOrControl+Shift+9"));
+    let cleared = Settings::from_value(json!({"shortcuts": {"capture_screen": ""}}));
+    assert_eq!(cleared.shortcuts.get(&Action::CaptureScreen).map(String::as_str), Some(""), "a cleared one stays cleared");
+    let older = Settings::from_value(json!({"shortcuts": {"toggle_captions": "CommandOrControl+Shift+Space"}}));
+    assert_eq!(older.shortcuts.get(&Action::CaptureScreen).map(String::as_str), Some(CAPTURE_SCREEN_KEYS));
 }
 
 #[test]

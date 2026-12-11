@@ -32,6 +32,10 @@ pub fn capture_screen_now(app: &AppHandle) -> AppResult<()> {
     if !state.capture.is_recording() {
         return Err(AppError::msg(CAPTURE_NEEDS_RECORDING));
     }
+    // Held for a reason a press can't get round (a pause, the permission, an excluded app): said now, never dropped.
+    if let Some(why) = state.screens.refusal() {
+        return Err(AppError::msg(why));
+    }
     if !state.screens.capture_now() {
         return Err(AppError::msg(CAPTURE_SCREENS_OFF));
     }

@@ -6,7 +6,7 @@
 // never takes focus, so everything works on click; [data-hit] marks what the core keeps clickable.
 import { useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import type { CallChoice } from "../../lib/ipc";
+import type { CallChoice, ScreenHoldReason } from "../../lib/ipc";
 import { CALL_WORDS, PILL_MENU } from "../../lib/callChoice";
 import { Button, Icons, Status } from "../components";
 import { PauseIcon, PlayIcon } from "../components/icons";
@@ -21,8 +21,8 @@ export type PillModel = {
   captions: boolean;
   /** The language chip ("Auto", "UR+EN"). */
   language: string;
-  /** Screen moments: null while they are off for this recording. */
-  screens: { on: boolean; count: number } | null;
+  /** Screen moments: null while they are off for this recording; `reason` says why they wait. */
+  screens: { on: boolean; count: number; reason?: ScreenHoldReason | null } | null;
   /** A failed action's sentence, shown in place of the name for a moment. */
   error?: string | null;
   /** A call (the menu offers Transcribe this call and Save audio only); false for a voice note. */
@@ -42,6 +42,8 @@ export type PillActions = {
   onStop: () => void;
   onScreens: () => void;
   onCapture: () => void;
+  /** macOS without Screen Recording: "Allow screen capture" opens its System Settings page. */
+  onAllowScreens?: () => void;
   onLanguage: () => void;
   /** The menu's choice; `delete` is Stop and delete (also the banner's Don't record). */
   onChoice: (choice: CallChoice) => void;
@@ -124,6 +126,10 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
           <Status kind={model.paused ? "idle" : "recording"}><span className="el-num">{model.elapsed}</span></Status>
           <span className="el-pill__sep" aria-hidden="true">·</span>
           <span className={`el-pill__name${model.error ? " el-pill__name--error" : ""}`} dir="auto">{model.error ?? model.name}</span>
+          {/* A kept screen: a camera and the recording's count beside the name for a moment, with the flash (no sound). */}
+          {marked && captured && (
+            <span className="el-pill__shot" data-testid="pill-shot" aria-hidden="true"><Icons.CameraIcon /><span className="el-num">{captured.count}</span></span>
+          )}
         </button>
         {open && (
           <div className="el-pill__controls" id="el-pill-controls">
@@ -134,7 +140,13 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
               <>
                 <Button size="sm" variant="quiet" icon={Icons.ScreenIcon} aria-label={model.screens.on ? `Screens on, ${model.screens.count} kept. Pause screens` : "Screens paused. Turn screens on"}
                   aria-pressed={model.screens.on} title={model.screens.on ? "Pause screens" : "Turn screens on"} onClick={actions.onScreens} />
-                <Button size="sm" variant="quiet" icon={RecordDotIcon} aria-label="Capture the screen now" title="Capture now" disabled={!model.screens.on} onClick={actions.onCapture} />
+                {/* Waiting for the meeting window, a press still takes the meeting's screen; held for another reason, it
+                    says why. Without the macOS permission the button asks for it instead. */}
+                {model.screens.reason === "permission" ? (
+                  <Button size="sm" variant="quiet" title="Allow screen capture" onClick={actions.onAllowScreens}>Allow screen capture</Button>
+                ) : (
+                  <Button size="sm" variant="quiet" icon={RecordDotIcon} aria-label="Capture the screen now" title="Capture now" onClick={actions.onCapture} />
+                )}
               </>
             )}
             <Button size="sm" variant="quiet" aria-label={`Language: ${model.language}. Change`} title="Language" onClick={actions.onLanguage}>{model.language}</Button>

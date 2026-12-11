@@ -43,6 +43,34 @@ const PROJECT_RETRY_EVERY: Duration = Duration::from_secs(30);
 
 /// Sent when a screen asked for with "Capture screen now" was kept: `{"count": n}`, the recording's screens so far.
 pub const CAPTURED_EVENT: &str = "screens:captured";
+/// Sent when a press of "Capture screen now" came to nothing after all (the screen could not be read): `{"text": …}`.
+pub const MISSED_EVENT: &str = "screens:missed";
+/// What the pill says then.
+pub const MISSED: &str = "Couldn't capture the screen. Try again.";
+/// macOS without Screen Recording for EchoLedger: the pill's button and its refusal.
+pub const ALLOW_SCREEN_CAPTURE: &str = "Allow screen capture for EchoLedger in System Settings.";
+
+/// Why "Capture screen now" can't keep a screen now (pure), from what the pill shows: none while screens are on, not
+/// sampled yet, or only waiting for the meeting window (a press then takes the meeting's screen).
+pub fn press_refusal(pill: Option<&ScreensPill>) -> Option<&'static str> {
+    let reason = pill.filter(|p| !p.on)?.reason?;
+    Some(match reason {
+        HoldReason::NoWindow | HoldReason::Minimised => return None,
+        HoldReason::Permission => ALLOW_SCREEN_CAPTURE,
+        HoldReason::You => "Screens are paused. Turn them on to capture this screen.",
+        HoldReason::RecordingPaused => "Resume the recording to capture the screen.",
+        HoldReason::ExcludedApp => "An app you keep out of screens is showing, so nothing was captured.",
+        HoldReason::Starting => "Screens are still starting. Try again in a moment.",
+        HoldReason::HourCap => "Enough screens for this hour. Try again in a few minutes.",
+        HoldReason::Limit => "This recording has kept all the screens it can.",
+    })
+}
+
+/// A press was waiting before a sample (`asked`), is gone after it (`waiting`: still set) and the sample kept nothing:
+/// it came to nothing, and the pill says so once (pure).
+pub fn press_missed(asked: bool, waiting: bool, sample: &sampler::Sample) -> bool {
+    asked && !waiting && !matches!(sample, sampler::Sample::Keep { .. })
+}
 
 /// What the recording pill shows (`RecordingState.screens`); none while screens are off for this recording.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -265,6 +293,14 @@ impl Screens {
                 pill.reason = None;
             }
         }
+    }
+
+    /// Why a press of "Capture now" can't keep a screen now (see [`press_refusal`]).
+    pub fn refusal(&self) -> Option<&'static str> {
+        if lock(&self.running).is_none() {
+            return None;
+        }
+        press_refusal(lock(&self.live.pill).as_ref())
     }
 
     /// "Capture now" in the pill (or its shortcut): the next sample keeps the screen whatever it shows. False when no
@@ -505,7 +541,11 @@ fn capture_loop(app: &AppHandle, recording: &str, live: &Live, project: &AtomicU
         };
         let meeting = state.detect.meeting();
         let wanted = platform::Wanted { mode: &settings.screen_target, meeting: meeting.as_ref(), excluded: &settings.screen_excluded_apps, site_rules: &settings.site_rules };
+        let asked = live.manual.load(Ordering::SeqCst);
         let sample = sampler.tick_asked(facts, &wanted, clock.elapsed().as_millis() as u64, &live.words, &live.manual);
+        if press_missed(asked, live.manual.load(Ordering::SeqCst), &sample) {
+            let _ = app.emit(MISSED_EVENT, serde_json::json!({ "text": MISSED }));
+        }
         let count = live.count.load(Ordering::SeqCst);
         let (frame, trigger) = match sample {
             Sample::Off(_) => {
@@ -637,6 +677,31 @@ mod tests {
         *lock(&s.running) = Some(Running { recording: "rec-1".into(), wake: Arc::default(), thread: std::thread::spawn(|| ()) });
         assert!(s.capture_now());
         assert!(s.live.manual.load(Ordering::SeqCst), "the next sample keeps the screen");
+    }
+
+    #[test]
+    fn capture_now_says_why_when_it_cannot_keep_the_screen() {
+        let held = |reason| Some(ScreensPill { on: false, reason: Some(reason), count: 2 });
+        // On, not sampled yet, or only the meeting window missing: the press goes ahead (the screen is taken instead).
+        for can in [Some(ScreensPill { on: true, reason: None, count: 0 }), None, held(HoldReason::NoWindow), held(HoldReason::Minimised), Some(ScreensPill { on: false, reason: None, count: 0 })] {
+            assert_eq!(press_refusal(can.as_ref()), None, "{can:?}");
+        }
+        let said = |reason| press_refusal(held(reason).as_ref()).unwrap_or_default();
+        assert_eq!(said(HoldReason::Permission), ALLOW_SCREEN_CAPTURE);
+        assert_eq!(said(HoldReason::You), "Screens are paused. Turn them on to capture this screen.");
+        assert_eq!(said(HoldReason::RecordingPaused), "Resume the recording to capture the screen.");
+        assert_eq!(said(HoldReason::ExcludedApp), "An app you keep out of screens is showing, so nothing was captured.");
+        assert_eq!(said(HoldReason::Starting), "Screens are still starting. Try again in a moment.");
+        assert_eq!(said(HoldReason::HourCap), "Enough screens for this hour. Try again in a few minutes.");
+        assert_eq!(said(HoldReason::Limit), "This recording has kept all the screens it can.");
+    }
+
+    #[test]
+    fn a_press_that_came_to_nothing_is_said_once() {
+        let kept = sampler::Sample::Watching;
+        assert!(press_missed(true, false, &kept), "asked, the press is gone, nothing kept");
+        assert!(!press_missed(true, true, &kept), "still waiting for a frame (Windows' first frame)");
+        assert!(!press_missed(false, false, &kept), "nothing was asked");
     }
 
     #[test]

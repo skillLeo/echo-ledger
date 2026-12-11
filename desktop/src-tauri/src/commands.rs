@@ -2913,11 +2913,12 @@ pub fn screens_pause(app: AppHandle, paused: bool) -> RecordingState {
 /// "Capture now" in the pill: the running recording keeps the screen at its next sample (about a second), whatever it
 /// shows; `recording:state` then carries the new count. A press while screens are paused or held keeps nothing.
 #[tauri::command]
-pub fn screens_capture_now(app: AppHandle) -> RecordingState {
-    let _ = crate::actions::capture_screen_now(&app);
+pub fn screens_capture_now(app: AppHandle) -> AppResult<RecordingState> {
+    // A press that can't keep a screen says why (the pill shows it), never nothing at all.
+    let asked = crate::actions::capture_screen_now(&app);
     let now = recording_state_now(&app);
     let _ = app.emit("recording:state", &now);
-    now
+    asked.map(|()| now)
 }
 
 /// macOS: asks for Screen Recording (the system asks once; after that only System Settings changes it, which opens

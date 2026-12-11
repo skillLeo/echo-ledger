@@ -569,6 +569,12 @@ impl Settings {
                 settings.shortcuts.entry(action).or_insert_with(|| accelerator.to_string());
             }
         }
+        // Capture screen now moved to ⌃⌥⌘M / Ctrl + Alt + Shift + M (MOM-01): the old default follows, a chosen key stays.
+        if let Some(keys) = settings.shortcuts.get_mut(&crate::shortcuts::Action::CaptureScreen)
+            && keys == crate::shortcuts::CAPTURE_SCREEN_BEFORE
+        {
+            *keys = crate::shortcuts::CAPTURE_SCREEN_KEYS.to_string();
+        }
         settings
     }
 

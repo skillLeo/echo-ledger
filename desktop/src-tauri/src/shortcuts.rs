@@ -48,8 +48,9 @@ impl Action {
     /// uses ⌘⌥R to reload from the server, which Settings says next to it; it can be changed or cleared there. Hide all
     /// is Ctrl / ⌘ + Alt + Shift + P ("private"): three modifiers like Start / stop saving and Copy, so no browser, Office
     /// or system key uses it; not ⌘⌥H (Hide Others on a Mac, one slip from hiding every other app) and not Ctrl+Shift+H
-    /// (Live Translate's Hide while it runs). Capture screen now is Ctrl / ⌘ + Alt + S (v1.8 P0.1), clear of every other
-    /// default here; it can be changed or cleared in Settings.
+    /// (Live Translate's Hide while it runs). Capture screen now is ⌃⌥⌘M on a Mac and Ctrl + Alt + Shift + M elsewhere
+    /// (MOM-01, the owner's keys; Ctrl / ⌘ + Alt + S before), clear of every other default here; it can be changed or
+    /// cleared in Settings.
     /// Its name, as Settings › Keyboard shortcuts says it (`settingsRegistry.ts` SHORTCUT_ACTIONS).
     pub fn title(self) -> &'static str {
         match self {
@@ -77,12 +78,22 @@ impl Action {
             Action::Mark => Some("CommandOrControl+Shift+B"),
             Action::RecordNow => Some("CommandOrControl+Alt+R"),
             Action::HideAll => Some("CommandOrControl+Alt+Shift+P"),
-            Action::CaptureScreen => Some("CommandOrControl+Alt+S"),
+            Action::CaptureScreen => Some(CAPTURE_SCREEN_KEYS),
             Action::TranslateLock => Some("CommandOrControl+Shift+T"),
             Action::TranslateHide => Some("CommandOrControl+Shift+H"),
         }
     }
 }
+
+/// Capture screen now on a Mac (⌃⌥⌘M) and elsewhere (Ctrl + Alt + Shift + M).
+pub const CAPTURE_SCREEN_MAC: &str = "Control+Alt+Super+M";
+pub const CAPTURE_SCREEN_WIN: &str = "Control+Alt+Shift+M";
+#[cfg(target_os = "macos")]
+pub const CAPTURE_SCREEN_KEYS: &str = CAPTURE_SCREEN_MAC;
+#[cfg(not(target_os = "macos"))]
+pub const CAPTURE_SCREEN_KEYS: &str = CAPTURE_SCREEN_WIN;
+/// Its default before MOM-01: a settings file that still holds it gets the new keys (one the person chose is kept).
+pub const CAPTURE_SCREEN_BEFORE: &str = "CommandOrControl+Alt+S";
 
 pub fn default_map() -> HashMap<Action, String> {
     Action::ALL.iter().filter_map(|a| a.default_accelerator().map(|s| (*a, s.to_string()))).collect()
@@ -278,16 +289,21 @@ mod tests {
     }
 
     #[test]
-    fn capture_screen_now_is_ctrl_alt_s_and_clashes_with_nothing() {
+    fn capture_screen_now_is_ctrl_alt_cmd_m_on_a_mac_ctrl_alt_shift_m_elsewhere_and_clashes_with_nothing() {
         let map = default_map();
-        assert_eq!(map[&Action::CaptureScreen], "CommandOrControl+Alt+S");
+        assert_eq!(map[&Action::CaptureScreen], CAPTURE_SCREEN_KEYS);
+        assert_eq!(CAPTURE_SCREEN_KEYS, if cfg!(target_os = "macos") { CAPTURE_SCREEN_MAC } else { CAPTURE_SCREEN_WIN });
         assert!(duplicates(&map).is_empty(), "{:?}", duplicates(&map));
         assert!(ADDED_LATER.contains(&Action::CaptureScreen), "a settings file from before gets it");
-        for live_only in [Action::TranslateLock, Action::TranslateHide] {
-            assert_ne!(parse(live_only.default_accelerator().unwrap()).unwrap(), parse(&map[&Action::CaptureScreen]).unwrap());
+        for keys in [CAPTURE_SCREEN_MAC, CAPTURE_SCREEN_WIN] {
+            parse(keys).unwrap();
+            for live_only in [Action::TranslateLock, Action::TranslateHide] {
+                assert_ne!(parse(live_only.default_accelerator().unwrap()).unwrap(), parse(keys).unwrap());
+            }
         }
-        assert_eq!(label(&map[&Action::CaptureScreen], true), "⌘⌥S");
-        assert_eq!(label(&map[&Action::CaptureScreen], false), "Ctrl + Alt + S");
+        assert_eq!(label(CAPTURE_SCREEN_MAC, true), "⌃⌥⌘M");
+        assert_eq!(label(CAPTURE_SCREEN_WIN, false), "Ctrl + Alt + Shift + M");
+        assert_ne!(parse(CAPTURE_SCREEN_BEFORE).unwrap(), parse(CAPTURE_SCREEN_KEYS).unwrap());
         assert_eq!(serde_json::to_value(Action::CaptureScreen).unwrap(), "capture_screen");
     }
 }

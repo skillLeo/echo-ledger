@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::detect::{Detector, Luma, Trigger};
 use super::platform::{Frame, Grab, ScreenSystem, Target, Wanted};
-use super::privacy::{Facts, Gate, HoldReason, OffReason, gate};
+use super::privacy::{Facts, Gate, HoldReason, OffReason, WHOLE_SCREEN, gate};
 
 /// Hides EchoLedger's own windows from what is captured where the system cannot leave them out of a screen's picture
 /// (Windows): called with true before a whole screen's capture opens and with false once it closed. True when the
@@ -67,6 +67,16 @@ impl<'a> Sampler<'a> {
         self.shielded == hide
     }
 
+    /// The display a press of "Capture now" takes when the meeting has no window to show: the meeting window's display,
+    /// else the main one; an excluded app on it still holds it.
+    fn screen_for_press(&self, wanted: &Wanted<'_>) -> Result<Target, HoldReason> {
+        let whole = Wanted { mode: WHOLE_SCREEN, ..*wanted };
+        match self.system.find_target(&whole) {
+            Err(HoldReason::NoWindow | HoldReason::Minimised) => self.system.find_target(&Wanted { meeting: None, ..whole }),
+            other => other,
+        }
+    }
+
     /// Closes the capture, then gives EchoLedger's windows back to other captures.
     fn close(&mut self) {
         self.capture = None;
@@ -91,7 +101,12 @@ impl<'a> Sampler<'a> {
                 return Sample::Off(reason);
             }
             Gate::Hold(reason) => Err(reason),
-            Gate::Look => self.system.find_target(wanted),
+            Gate::Look => match self.system.find_target(wanted) {
+                // "Capture now" with no meeting window to show (not found, or minimised): the person asked for this
+                // screen, so the meeting's display is taken, else the main one, our own windows left out of it.
+                Err(HoldReason::NoWindow | HoldReason::Minimised) if manual.load(Ordering::SeqCst) => self.screen_for_press(wanted),
+                found => found,
+            },
         };
         let target = match target {
             Ok(target) => target,
@@ -417,6 +432,61 @@ mod tests {
         manual.store(true, Ordering::SeqCst);
         assert_eq!(ask(&mut sampler, Facts { enabled: false, ..facts() }, &wanted, 1, &manual), "off");
         assert!(!manual.load(Ordering::SeqCst), "nor while screens are off");
+    }
+
+    #[test]
+    fn capture_now_with_no_meeting_window_keeps_the_meeting_s_screen_once() {
+        // The meeting window is not found (a Meet tab behind another, a call window the detector can't tell): the
+        // automatic capture holds, but the person's press takes the screen, our own windows left out.
+        let system = system();
+        system.snapshot.lock().unwrap().windows.clear();
+        let mut sampler = Sampler::new(&system);
+        let meeting = zoom();
+        let wanted = Wanted { mode: MEETING_WINDOW, meeting: Some(&meeting), excluded: &[], site_rules: &[] };
+        let manual = AtomicBool::new(false);
+        assert_eq!(ask(&mut sampler, facts(), &wanted, 0, &manual), "held");
+        manual.store(true, Ordering::SeqCst);
+        assert_eq!(ask(&mut sampler, facts(), &wanted, 1, &manual), "manual");
+        assert_eq!(*system.opened.lock().unwrap(), vec![Target::Display(1)]);
+        assert!(!manual.load(Ordering::SeqCst), "one press, one screen");
+        assert_eq!(ask(&mut sampler, facts(), &wanted, 2, &manual), "held", "the screen is not watched after the press");
+        assert!(!sampler.open());
+        // A minimised meeting window: the same.
+        system.snapshot.lock().unwrap().windows.push(SysWindow { facts: WindowFacts { minimised: true, ..meeting_window("Zoom Meeting").facts }, ..meeting_window("Zoom Meeting") });
+        manual.store(true, Ordering::SeqCst);
+        assert_eq!(ask(&mut sampler, facts(), &wanted, 3, &manual), "manual");
+    }
+
+    #[test]
+    fn capture_now_never_takes_a_screen_an_excluded_app_is_on() {
+        let system = system();
+        let vault = SysWindow { id: 9, meeting: false, displays: vec![1], bundle: None, facts: WindowFacts { title: "Bitwarden".into(), process: "Bitwarden.exe".into(), visible: true, area: 400_000, ..Default::default() } };
+        system.snapshot.lock().unwrap().windows = vec![vault];
+        let mut sampler = Sampler::new(&system);
+        let meeting = zoom();
+        let excluded = vec!["Bitwarden".to_string()];
+        let wanted = Wanted { mode: MEETING_WINDOW, meeting: Some(&meeting), excluded: &excluded, site_rules: &[] };
+        let manual = AtomicBool::new(true);
+        assert_eq!(ask(&mut sampler, facts(), &wanted, 0, &manual), "held");
+        assert!(system.opened.lock().unwrap().is_empty());
+        assert!(!manual.load(Ordering::SeqCst), "dropped, never kept for later");
+    }
+
+    #[test]
+    fn a_screen_s_capture_for_a_press_waits_for_our_windows_to_be_hidden() {
+        use std::cell::Cell;
+        let system = system();
+        system.snapshot.lock().unwrap().windows.clear();
+        let confirms = Cell::new(false);
+        let mut sampler = Sampler::new(&system).with_shield(Box::new(|hide| confirms.get() || !hide));
+        let meeting = zoom();
+        let wanted = Wanted { mode: MEETING_WINDOW, meeting: Some(&meeting), excluded: &[], site_rules: &[] };
+        let manual = AtomicBool::new(true);
+        assert_eq!(ask(&mut sampler, facts(), &wanted, 0, &manual), "held", "not hidden yet");
+        assert!(system.opened.lock().unwrap().is_empty());
+        assert!(manual.load(Ordering::SeqCst), "the press waits for the next second");
+        confirms.set(true);
+        assert_eq!(ask(&mut sampler, facts(), &wanted, 1, &manual), "manual");
     }
 
     #[test]

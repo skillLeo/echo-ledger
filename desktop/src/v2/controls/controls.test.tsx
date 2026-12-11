@@ -20,6 +20,7 @@ beforeEach(() => resetTauriMock());
 const MODEL: PillModel = { elapsed: "02:14", name: "Omar", paused: false, captions: false, language: "UR+EN", screens: { on: true, count: 3 } };
 const actions = (): PillActions => ({
   onCaptions: vi.fn(), onPause: vi.fn(), onStop: vi.fn(), onScreens: vi.fn(), onCapture: vi.fn(), onLanguage: vi.fn(), onChoice: vi.fn(),
+  onAllowScreens: vi.fn(),
 });
 
 describe("a kept screen on the pill (screens:captured)", () => {
@@ -33,6 +34,21 @@ describe("a kept screen on the pill (screens:captured)", () => {
       expect(within(pill).getByRole("status")).toHaveTextContent("Screen kept. 4 screens in this recording.");
       act(() => vi.advanceTimersByTime(1300));
       expect(pill).not.toHaveClass("el-pill--captured");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("shows a camera with the count of kept screens for a moment", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      render(<RecordingPill model={MODEL} actions={actions()} />);
+      expect(screen.queryByTestId("pill-shot")).toBeNull();
+      await act(async () => { await emitEvent("screens:captured", { count: 4 }); });
+      expect(screen.getByTestId("pill-shot")).toHaveTextContent("4");
+      expect(screen.getByTestId("pill-shot")).toHaveAttribute("aria-hidden", "true");
+      act(() => vi.advanceTimersByTime(1300));
+      expect(screen.queryByTestId("pill-shot")).toBeNull();
     } finally {
       vi.useRealTimers();
     }
@@ -158,6 +174,21 @@ describe("the recording pill", () => {
     expect(banner).toHaveAttribute("data-hit");
     fireEvent.click(within(banner).getByRole("button", { name: "Don't record" }));
     expect((a.onChoice as ReturnType<typeof vi.fn>).mock.calls).toEqual([["delete"]]);
+  });
+
+  it("Capture now answers while screens wait for the meeting window, and asks for the permission when macOS needs it", () => {
+    const a = actions();
+    const { rerender } = render(<RecordingPill model={{ ...MODEL, screens: { on: false, count: 0, reason: "no_window" } }} actions={a} defaultOpen />);
+    const capture = screen.getByRole("button", { name: "Capture the screen now" });
+    expect(capture).toBeEnabled();
+    fireEvent.click(capture);
+    expect(a.onCapture).toHaveBeenCalledTimes(1);
+    rerender(<RecordingPill model={{ ...MODEL, screens: { on: false, count: 0, reason: "you" } }} actions={a} defaultOpen />);
+    expect(screen.getByRole("button", { name: "Capture the screen now" }), "a press says why it can't, never nothing").toBeEnabled();
+    rerender(<RecordingPill model={{ ...MODEL, screens: { on: false, count: 0, reason: "permission" } }} actions={a} defaultOpen />);
+    expect(screen.queryByRole("button", { name: "Capture the screen now" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Allow screen capture" }));
+    expect(a.onAllowScreens).toHaveBeenCalledTimes(1);
   });
 
   it("paused says so; without screens there is no screens control; an error replaces the name", () => {
@@ -401,6 +432,29 @@ describe("the windows with the flags", () => {
     expect(screen.getByRole("menu")).toBeInTheDocument();
     expect(screen.getByTestId("missing-permission")).toBeInTheDocument();
     expect(callsOf("pill_expanded").at(-1)).toEqual({ expanded: true, warning: true });
+  });
+
+  it("ui_v2.recording_controls: a press that can't keep a screen, or came to nothing, says why in the pill", async () => {
+    respond("ui_flags", { ui_flags: { "ui_v2.recording_controls": true } });
+    respond("recording_state", { ...REC, screens: { on: false, reason: "you", count: 1 } });
+    respond("set_hit_regions", null);
+    respond("window_ready", null);
+    respond("pill_expanded", null);
+    fail("screens_capture_now", "Screens are paused. Turn them on to capture this screen.");
+    render(<PillApp />);
+    await act(flushAsync);
+    await act(() => emitEvent("pill:visibility", true));
+    await act(flushAsync);
+    fireEvent.click(await screen.findByRole("button", { name: /Show the controls$/ }));
+    await act(flushAsync);
+    fireEvent.click(screen.getByRole("button", { name: "Capture the screen now" }));
+    // The command module is loaded on first use (a dynamic import), then the core is asked.
+    await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+    await act(flushAsync);
+    expect(callsOf("screens_capture_now")).toHaveLength(1);
+    expect(screen.getByRole("button", { name: /controls$/ })).toHaveTextContent("Screens are paused. Turn them on to capture this screen.");
+    await act(() => emitEvent("screens:missed", { text: "Couldn't capture the screen. Try again." }));
+    expect(screen.getByRole("button", { name: /controls$/ })).toHaveTextContent("Couldn't capture the screen. Try again.");
   });
 
   it("ui_v2.recording_controls: the new pill's menu is drawn only once the window has grown for it", async () => {

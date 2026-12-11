@@ -156,6 +156,8 @@ export default function PillApp() {
         api.markerTags().then(setTags).catch(() => undefined);
       }),
       listenTo("capture:far_side", (payload) => setFarSide(payload.silent ? payload : null)),
+      // A press of Capture now that came to nothing after all (the screen could not be read): said, never silent.
+      listenTo("screens:missed", (payload) => setError(payload.text)),
       listenTo("pill:visibility", (show) => {
         setVisible(show);
         if (show) void refresh();
@@ -386,13 +388,14 @@ export default function PillApp() {
             beforeOpen={growFirst}
             model={{
               elapsed, name: caller || label, paused, captions: live.captions, language: languageChip(live.language, "en"), error,
-              screens: live.screens ? { on: live.screens.on, count: live.screens.count } : null,
+              screens: live.screens ? { on: live.screens.on, count: live.screens.count, reason: live.screens.reason } : null,
               call: live.mode === "call", choice: live.callChoice ?? null, banner,
               warning: missing ? { text: missing, sentence: notRecorded?.sentence ?? live.missing?.[0]?.sentence ?? missing, notRecorded: !!notRecorded } : null,
             }}
             actions={{
               onCaptions: toggleCaptions, onPause: togglePause, onStop: stop, onScreens: toggleScreens,
               onCapture: () => void run("screens", captureNowV2), onLanguage: cycleLanguage, onChoice: choose,
+              onAllowScreens: () => void api.screensPermission().catch(() => undefined),
               onOpenSettings: () => void api.openPrivacySettings("system_audio").catch(() => undefined),
               onRetrySystem: () => void api.captureRetrySystem().catch(() => undefined),
               onDismissWarning: () => setMissingDismissed(true),

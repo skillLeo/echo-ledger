@@ -1910,6 +1910,8 @@ export interface EventPayloads {
   "assist:message": AssistMessage;
   /** "Capture screen now" kept the screen (the pill's flash); `count`: the recording's screens so far. */
   "screens:captured": { count: number };
+  /** A press of Capture screen now came to nothing after all: what the pill says. */
+  "screens:missed": { text: string };
   /** The words, or (since v1.6.1) the words and where the notice goes (lib/notice.ts NoticePayload). */
   "app:error": string | { text: string; target?: unknown };
   "app:toast": string | { text: string; target?: unknown };
