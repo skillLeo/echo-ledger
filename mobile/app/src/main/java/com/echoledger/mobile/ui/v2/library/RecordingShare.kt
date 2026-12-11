@@ -150,16 +150,19 @@ fun RecordingCopyAction(onCopy: (CopyKind) -> Unit, modifier: Modifier = Modifie
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val density = LocalDensity.current
     var open by remember { mutableStateOf(false) }
-    // Where the menu's part begins, from the item's start edge: just before the ⌄ (null until laid out).
-    var item by remember { mutableStateOf<LayoutCoordinates?>(null) }
-    var chevron by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    // Where the menu's part begins, from the item's start edge: just before the ⌄, and never so late that the part is
+    // under a finger wide (controlTouchMin). Null until laid out; worked out again on every layout, so a new text size
+    // or language moves it with the ⌄.
+    var split by remember { mutableStateOf<Float?>(null) }
+    val laidOut = remember { arrayOfNulls<LayoutCoordinates>(2) }
     val gap = with(density) { EchoTokens.Space.s4.toPx() }
-    val split: Float? = run {
-        val box = item?.takeIf { it.isAttached } ?: return@run null
-        val mark = chevron?.takeIf { it.isAttached } ?: return@run null
+    val finger = with(density) { EchoTokens.Layout.controlTouchMin.toPx() }
+    fun measure() {
+        val box = laidOut[0]?.takeIf { it.isAttached } ?: return
+        val mark = laidOut[1]?.takeIf { it.isAttached } ?: return
         val at = box.localPositionOf(mark, Offset.Zero).x
         val fromStart = if (rtl) box.size.width - (at + mark.size.width) else at
-        (fromStart - gap).coerceIn(0f, box.size.width.toFloat())
+        split = (fromStart - gap).coerceAtMost(box.size.width - finger).coerceIn(0f, box.size.width.toFloat())
     }
     val main = stringResource(R.string.v2_rec_copy_main)
     val more = stringResource(R.string.v2_rec_copy_more)
@@ -167,7 +170,10 @@ fun RecordingCopyAction(onCopy: (CopyKind) -> Unit, modifier: Modifier = Modifie
         modifier
             .defaultMinSize(minWidth = EchoTokens.Space.s64, minHeight = EchoTokens.Space.s64)
             .clip(RoundedCornerShape(EchoTokens.Component.buttonRadius))
-            .onGloballyPositioned { item = it }
+            .onGloballyPositioned {
+                laidOut[0] = it
+                measure()
+            }
     ) {
         CompositionLocalProvider(LocalContentColor provides EchoV2.colors.textPrimary) {
             Column(
@@ -191,7 +197,10 @@ fun RecordingCopyAction(onCopy: (CopyKind) -> Unit, modifier: Modifier = Modifie
                     Icon(
                         EchoIcons.Expand,
                         contentDescription = null,
-                        Modifier.size(EchoTokens.Icon.sm).onGloballyPositioned { chevron = it }
+                        Modifier.size(EchoTokens.Icon.sm).onGloballyPositioned {
+                            laidOut[1] = it
+                            measure()
+                        }
                     )
                 }
             }
@@ -201,7 +210,8 @@ fun RecordingCopyAction(onCopy: (CopyKind) -> Unit, modifier: Modifier = Modifie
                 .fillMaxHeight()
                 .clickable(role = Role.Button) { onCopy(CopyKind.Text) }
                 .semantics { contentDescription = main }
-            if (split != null) Box(copyPart.width(with(density) { split.toDp() })) else Box(copyPart.weight(1f))
+            val at = split
+            if (at != null) Box(copyPart.width(with(density) { at.toDp() })) else Box(copyPart.weight(1f))
             Box(
                 Modifier
                     .weight(1f)
