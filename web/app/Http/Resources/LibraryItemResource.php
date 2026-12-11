@@ -63,7 +63,9 @@ final class LibraryItemResource extends JsonResource
         $final = $transcripts->first(fn (Transcript $t) => $t->kind === TranscriptKind::Final);
         /** @var Transcript|null $live */
         $live = $transcripts->first(fn (Transcript $t) => $t->kind === TranscriptKind::Live);
-        $other = $transcripts->first(fn (Transcript $t) => $t->kind === TranscriptKind::Alternate);
+        // The second version, else (since 2.1, RTX-01) the newest earlier version an Improve kept.
+        $other = $transcripts->first(fn (Transcript $t) => $t->kind === TranscriptKind::Alternate)
+            ?? $transcripts->filter(fn (Transcript $t) => $t->kind === TranscriptKind::Previous)->sortByDesc(fn (Transcript $t) => $t->completed_at?->getTimestamp() ?? 0)->first();
         // Who spoke, by name where the person named them (the snippet's speakers).
         $names = app(TranscriptEditor::class)->speakerNames($session);
 
@@ -86,7 +88,7 @@ final class LibraryItemResource extends JsonResource
             // meaning, written from what was said, so older apps badge only those.
             'title_auto' => ($source = $session->titleSource()) === 'auto',
             'title_source' => $source,
-            // Since 2.0.0-ac: the name of the file it was imported as, for Details; null when it was not imported.
+            // Since 2.0.0-ah: the name of the file it was imported as, for Details; null when it was not imported.
             'file_name' => $session->file_name,
             // Since v1.2: who the recording was with (name, number, where the device saw it), or null.
             'caller' => SessionController::caller($session),

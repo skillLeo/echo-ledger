@@ -96,7 +96,7 @@ final class GenericTitles
     }
 
     /**
-     * Whether [$title] is still the name of the file it was imported as (since 2.0.0-ac, LIST-07): the name itself (the
+     * Whether [$title] is still the name of the file it was imported as (since 2.0.0-ah, LIST-07): the name itself (the
      * apps send the name without its extension as the title), or the title the console makes of it.
      */
     public static function isFileName(?string $title, ?string $fileName): bool

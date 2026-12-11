@@ -38,7 +38,7 @@ final class AutoTitles
 
     /**
      * Whether [$session] has no title of its own and nothing better to show. Since v1.6 a title nobody chose ("Voice
-     * note", a file's name such as "PTT-20261108-WA0012") counts as none (GenericTitles), and since 2.0.0-ac so does
+     * note", a file's name such as "PTT-20261108-WA0012") counts as none (GenericTitles), and since 2.0.0-ah so does
      * the name of any imported file ("WhatsApp Video 2026-12-02 at 12.07.41 (1)"), kept in `file_name`.
      */
     public static function wanted(CaptureSession $session): bool

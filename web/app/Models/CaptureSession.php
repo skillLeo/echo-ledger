@@ -47,7 +47,7 @@ use Illuminate\Support\Carbon;
  * @property string|null $title
  * @property bool $title_auto the title was written by the server from what was said (since v1.5, Phase 1C)
  * @property bool $title_by_person the title was given by a person renaming the recording (since 2.0.0-k): it always wins
- * @property string|null $file_name an imported file's name, for its Details (since 2.0.0-ac); null when not imported
+ * @property string|null $file_name an imported file's name, for its Details (since 2.0.0-ah); null when not imported
  * @property string|null $language
  * @property Carbon $started_at
  * @property Carbon|null $ended_at
@@ -271,7 +271,7 @@ class CaptureSession extends Model
     }
 
     /**
-     * Whether the stored title is one nobody chose (GenericTitles), or since 2.0.0-ac an imported file's own name, so
+     * Whether the stored title is one nobody chose (GenericTitles), or since 2.0.0-ah an imported file's own name, so
      * the recording gets the automatic title. A title given by renaming is always the person's (title_by_person).
      */
     public function titleNobodyChose(): bool

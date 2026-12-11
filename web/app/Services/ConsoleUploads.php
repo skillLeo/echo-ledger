@@ -114,7 +114,7 @@ final class ConsoleUploads
         return $title === '' ? 'Imported file' : $title;
     }
 
-    /** The uploaded file's name as Details shows it (since 2.0.0-ac): the last part of the path, without control characters. */
+    /** The uploaded file's name as Details shows it (since 2.0.0-ah): the last part of the path, without control characters. */
     public static function fileName(string $name): ?string
     {
         $name = trim(mb_substr((string) preg_replace('/\p{C}+/u', '', self::baseName($name)), 0, 255));
@@ -185,7 +185,7 @@ final class ConsoleUploads
                 // Imported files are filed like the phone's imports and voice notes.
                 'source_app' => SourceApp::VoiceNote,
                 'title' => self::titleFromFileName($file['name']),
-                // Since 2.0.0-ac: the file's own name for Details; the title from it counts as nobody's (automatic title).
+                // Since 2.0.0-ah: the file's own name for Details; the title from it counts as nobody's (automatic title).
                 'file_name' => self::fileName($file['name']),
                 'language' => LanguageChoice::normalize($file['language'] ?? null),
                 'started_at' => now()->subMilliseconds($duration ?? 0),
