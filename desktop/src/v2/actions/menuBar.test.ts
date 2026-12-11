@@ -159,6 +159,11 @@ describe("the Mac menu bar (FIX-05)", () => {
     // The shortcut the person set, as it is now; none when it was cleared.
     expect(find(live({ hideAllShortcut: "CommandOrControl+Alt+Shift+P" }), "live.hideWindowsNow")).toMatchObject({ accelerator: "CommandOrControl+Alt+Shift+P", enabled: true });
     expect(find(live({ hideAllShortcut: "" }), "live.hideWindowsNow")).toMatchObject({ accelerator: null });
+    // Capture screen now too: the keys the person set, none when cleared, the file's until the settings are read.
+    const capture = (state: ActionContext["state"]) => find(live({ recording: true, screensOn: true, ...state }), "live.captureScreen");
+    expect(capture({ captureShortcut: "Control+Alt+Super+P" })).toMatchObject({ accelerator: "Control+Alt+Super+P" });
+    expect(capture({ captureShortcut: "" })).toMatchObject({ accelerator: null });
+    expect(capture({})).toMatchObject({ accelerator: "Ctrl+Alt+CmdOrCtrl+M" });
     // Show EchoLedger Windows only while that hide is on; the core keeps it so with no page.
     expect(find(live(), "live.showWindows")).toMatchObject({ enabled: false, core: { when: ["windowsHidden"] } });
     expect(find(live({ windowsHidden: true }), "live.showWindows")).toMatchObject({ enabled: true });

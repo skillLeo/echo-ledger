@@ -394,12 +394,13 @@ export default function MainApp() {
   /** A project opened on one of its tabs (the project menu's Instructions & memory… and Members…, UX-09). */
   const [projectTab, setProjectTab] = useState<{ id: string; tab: "memory" | "members"; seq: number } | null>(null);
   // What Live's hiding items follow, as the core works it out (privacy_status): the main window hidden from screen
-  // shares now (an expired 15 minutes is not), the person's Hide EchoLedger windows, and its shortcut.
-  const [privacyNow, setPrivacyNow] = useState({ hiding: false, windowsHidden: false, hideAllShortcut: "" });
+  // shares now (an expired 15 minutes is not), the person's Hide EchoLedger windows, and its shortcut; and Capture screen
+  // now's shortcut (undefined until the settings are read: the file's keys then), for its items in the menus.
+  const [privacyNow, setPrivacyNow] = useState<{ hiding: boolean; windowsHidden: boolean; hideAllShortcut: string; captureShortcut?: string }>({ hiding: false, windowsHidden: false, hideAllShortcut: "" });
   useMenuPart({ state: {
     themeLight: theme === "light", themeDark: theme === "dark", themeSystem: theme === "system",
     paused: !!status?.paused, captionsShown: !!status?.captionsLive, pillShown: !!status?.recording && !status.pillHidden,
-    hiding: privacyNow.hiding, windowsHidden: privacyNow.windowsHidden, hideAllShortcut: privacyNow.hideAllShortcut,
+    hiding: privacyNow.hiding, windowsHidden: privacyNow.windowsHidden, hideAllShortcut: privacyNow.hideAllShortcut, captureShortcut: privacyNow.captureShortcut,
     screensOn: !!status?.recording && !!status.screensOn,
   } });
   useEffect(() => {
@@ -408,7 +409,7 @@ export default function MainApp() {
     const read = () => {
       void Promise.all([api.privacyStatus(), api.settings()]).then(([p, s]) => {
         if (!alive) return;
-        setPrivacyNow({ hiding: !!p.mainHide, windowsHidden: !!p.hiddenByShortcut, hideAllShortcut: s.shortcuts?.hide_all ?? "" });
+        setPrivacyNow({ hiding: !!p.mainHide, windowsHidden: !!p.hiddenByShortcut, hideAllShortcut: s.shortcuts?.hide_all ?? "", captureShortcut: s.shortcuts?.capture_screen ?? "" });
         // A hide for a time is read again when its time comes.
         window.clearTimeout(expiry);
         const until = p.mainHide?.until;
@@ -1502,6 +1503,7 @@ export default function MainApp() {
                 // Only while the recording captures screens (a call with screen moments on), as the menu bar's.
                 screensOn: !!status.screensOn,
                 onCapture: () => void run(api.screensCaptureNow),
+                captureKeys: privacyNow.captureShortcut,
                 onDiscard: () => void run(() => api.callChoice("delete")),
               } : undefined,
               // UX-05: the panel's one status line. Retry tries the failed uploads again (Activity's Retry all; the line

@@ -167,6 +167,42 @@ export function shortcutOf(id: string, platform: Platform): string | null {
   return platform === "macos" ? a.mac : a.win;
 }
 
+/**
+ * The system-wide shortcuts the person sets (Settings › Shortcuts), by the state that carries each (Tauri's form, from
+ * the settings): Hide EchoLedger windows now and Capture screen now.
+ */
+const PERSON_KEYS: Readonly<Record<string, string>> = { "live.hideWindowsNow": "hideAllShortcut", "live.captureScreen": "captureShortcut" };
+/**
+ * A command's keys as the person set them (pure): Tauri's form ("Control+Alt+Super+M"); null when cleared; undefined
+ * when they are not the person's, or not read yet (the file's then).
+ */
+export function personKeys(id: string, ctx: ActionContext): string | null | undefined {
+  const key = PERSON_KEYS[id];
+  const keys = key ? ctx.state?.[key] : undefined;
+  if (keys === undefined) return undefined;
+  return typeof keys === "string" && keys ? keys : null;
+}
+
+const KEY_WORDS: Record<string, string> = { Period: ".", Comma: ",", Slash: "/", Minus: "-", Equal: "=", Backquote: "`" };
+/**
+ * Tauri's form of keys as a menu shows them (pure): "Control+Alt+Super+M" → "⌃⌥⌘M" on a Mac (its order, ⌃⌥⇧⌘),
+ * "CommandOrControl+Alt+Shift+P" → "Ctrl+Alt+Shift+P" on Windows.
+ */
+export function menuShortcut(keys: string, platform: Platform): string {
+  const parts = keys.split("+").map((p) => p.trim()).filter(Boolean);
+  const last = parts.pop() ?? "";
+  const has = (re: RegExp) => parts.some((p) => re.test(p));
+  const cmdOrCtrl = has(/^(CommandOrControl|CmdOrCtrl)$/i);
+  const ctrl = has(/^(Control|Ctrl)$/i);
+  const alt = has(/^(Alt|Option)$/i);
+  const shift = has(/^Shift$/i);
+  const meta = has(/^(Super|Meta|Cmd|Command)$/i);
+  const bare = last.replace(/^(Key|Digit)/i, "");
+  const key = KEY_WORDS[bare] ?? (bare.length === 1 ? bare.toUpperCase() : bare);
+  if (platform === "macos") return `${ctrl ? "⌃" : ""}${alt ? "⌥" : ""}${shift ? "⇧" : ""}${cmdOrCtrl || meta ? "⌘" : ""}${key}`;
+  return [cmdOrCtrl || ctrl ? "Ctrl" : null, alt ? "Alt" : null, shift ? "Shift" : null, meta ? "Win" : null, key].filter(Boolean).join("+");
+}
+
 const MAC_KEYS: Record<string, string> = { "⌃": "Control", "⌥": "Alt", "⇧": "Shift", "⌘": "Meta" };
 const KEY_NAMES: Record<string, string> = { "⌫": "Backspace", "\u21A9": "Enter", "←": "ArrowLeft", "→": "ArrowRight", "−": "-", Ctrl: "Control", Del: "Delete" };
 /** A shortcut as aria-keyshortcuts says it: "⇧⌘N" → "Shift+Meta+N", "Ctrl+Shift+E" → "Control+Shift+E". */
@@ -259,9 +295,12 @@ export function menuItems(ids: readonly string[], ctx: ActionContext): (MenuItem
     // Its state's glyph while the state is on (Resume recording's play), else its own.
     const glyph = a.state?.key && a.state.icon && ctx.state?.[a.state.key] ? a.state.icon : a.icon;
     const icon = glyph ? (Icons as unknown as Record<string, IconType>)[glyph] : undefined;
+    // A system-wide command's keys are the person's (none once cleared); the others the file's.
+    const own = personKeys(id, ctx);
+    const keys = own === undefined ? shortcutOf(id, ctx.platform) : own && menuShortcut(own, ctx.platform);
     out.push({
       action: id, label: actionLabel(id, ctx), icon,
-      shortcut: ctx.context && ctx.platform === "macos" ? undefined : shortcutOf(id, ctx.platform) ?? undefined,
+      shortcut: ctx.context && ctx.platform === "macos" ? undefined : keys ?? undefined,
       danger: a.destructive || undefined, disabled: !can || undefined,
       checked: a.state?.check ? !!ctx.state?.[a.state.check] : undefined,
       separator: apart || undefined,

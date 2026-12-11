@@ -122,6 +122,8 @@ export type NavShellProps = {
   screensOn?: boolean;
   /** Capture the screen now (Record's menu, while `screensOn`). */
   onCapture?: () => void;
+  /** Capture screen now's keys as the person set them (Settings › Shortcuts, Tauri's form); "" when cleared. */
+  captureKeys?: string;
   /** Stop and delete the running recording, as the pill's menu does (Deleted · Undo). */
   onDiscard?: () => void;
   onUpload?: () => void;
@@ -153,7 +155,7 @@ export type NavShellProps = {
 };
 
 export function NavShell({ place, onPlace, onHome, status, panels, feet, activityCount, activityTone, liveDot, liveDotWords, setupAttention, onSetupHealth,
-  onHelp, recording, paused = false, onRecord, onPause, screensOn = false, onCapture, onDiscard, onUpload, onVoiceNote, callRecording, onSearch, searchKeys, me, account, upkeep, notices, banners, panelFlyout = false, layoutFor = null, titleEnd, children }: NavShellProps) {
+  onHelp, recording, paused = false, onRecord, onPause, screensOn = false, onCapture, captureKeys, onDiscard, onUpload, onVoiceNote, callRecording, onSearch, searchKeys, me, account, upkeep, notices, banners, panelFlyout = false, layoutFor = null, titleEnd, children }: NavShellProps) {
   const [width, setWidth] = useState(() => (typeof window === "undefined" ? 1440 : window.innerWidth));
   const [height, setHeight] = useState(() => (typeof window === "undefined" ? 900 : window.innerHeight));
   useEffect(() => {
@@ -423,7 +425,7 @@ export function NavShell({ place, onPlace, onHome, status, panels, feet, activit
   // and Import. Home is not in it (it records
   // nothing): ⌘K and the title row's search have it.
   const recordState = !stops ? "idle" : paused ? "paused" : "recording";
-  const recordCtx: ActionContext = { platform: mac ? "macos" : "windows", state: { canRecord: !!onRecord, recording: stops, paused: stops && paused, autoRecord: !!callRecording?.on, screensOn: stops && screensOn } };
+  const recordCtx: ActionContext = { platform: mac ? "macos" : "windows", state: { canRecord: !!onRecord, recording: stops, paused: stops && paused, autoRecord: !!callRecording?.on, screensOn: stops && screensOn, captureShortcut: captureKeys } };
   // Capture screen now while the recording captures screens; greyed while it is paused (as Record now is while recording).
   const recordMenu = menuItems([
     ...(stops

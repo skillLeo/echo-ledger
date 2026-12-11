@@ -105,6 +105,12 @@ describe("Record, one button and one menu (REC-01)", () => {
     }
   });
 
+  it("Capture screen now shows the keys the person set for it (Settings › Shortcuts), as the menu bar does", () => {
+    render(<NavShell {...recording({ captureKeys: "Control+Alt+Super+P" })} />);
+    fireEvent.click(record());
+    expect(screen.getByRole("menuitem", { name: /^Capture Screen Now/ })).toHaveTextContent("Capture Screen Now⌃⌥⌘P");
+  });
+
   it("Capture screen now is greyed while paused, there and focusable, as Record now is while recording", () => {
     const p = recording({ paused: true });
     render(<NavShell {...p} />);
