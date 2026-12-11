@@ -839,13 +839,15 @@ impl ApiClient {
     }
 
     /// `POST /api/v1/stt/refusals`: the kind of a provider's refusal (`no_credit`, `bad_key`, `too_many`, `other`) and the
-    /// feature it hit (`captions`, `live_translate`, `assist`, `dictation`), for the admin's view; `204`. Never the
-    /// provider's words. A server without the route yet (`404`) is fine.
+    /// feature it hit (`captions`, `assist`, `dictation`; never Live Translate, which runs on Soniox), for the admin's
+    /// view; `204`. Never the provider's words. A report the server turns down is dropped quietly, never sent again: a
+    /// role that cannot record (`403`), a server without the route yet (`404`), a kind or source it does not take
+    /// (`422`), its limit (`429`).
     pub async fn stt_refusal(&self, kind: &str, source: &str) -> AppResult<()> {
         let body = json!({ "kind": kind, "source": source });
         let resp = self.authed(self.http.post(self.url(STT_REFUSALS)))?.json(&body).send().await?;
         match Self::ok_empty(resp).await {
-            Err(e) if e.status() == Some(404) => Ok(()),
+            Err(e) if matches!(e.status(), Some(403 | 404 | 422 | 429)) => Ok(()),
             other => other,
         }
     }

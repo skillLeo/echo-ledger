@@ -141,6 +141,9 @@ export function errorWords(code: string, retry: boolean, _message = "", lang?: L
   }
 }
 
+/** The codes the core sends when the words of the call can't reach Live Assist (PILL-05). */
+const STREAM_TROUBLE = ["captions_budget", "captions_off", "captions_unavailable"];
+
 export function cardReducer(state: CardState, m: AssistMessage): CardState {
   switch (m.type) {
     case "ready": {
@@ -202,6 +205,9 @@ export function cardReducer(state: CardState, m: AssistMessage): CardState {
       // Whether the card says anything doesn't depend on the language; its words are found when it is drawn.
       return errorWords(m.code, m.retry) === null ? next : { ...next, error: { code: m.code, retry: m.retry, fatal: m.fatal, suggestionId: m.suggestion_id } };
     }
+    // The stream is live again: what it said about not hearing the call goes; any other error stays.
+    case "hearing":
+      return state.error?.code && STREAM_TROUBLE.includes(state.error.code) ? { ...state, error: null } : state;
     case "turn": {
       const turns = m.channel === "other" ? { ...state.turns, [m.turn_id]: m.text } : state.turns;
       const rest = state.captions.filter((c) => c.turnId !== m.turn_id);

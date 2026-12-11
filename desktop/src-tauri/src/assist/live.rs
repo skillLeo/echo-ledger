@@ -301,6 +301,15 @@ pub fn stream_trouble(app: &AppHandle, code: &'static str) {
     }
 }
 
+/// The words of the call reach Live Assist again: the card drops what [`stream_trouble`] said.
+pub fn stream_back(app: &AppHandle) {
+    let message = card::hearing_message();
+    let state = app.state::<crate::AppState>();
+    if state.assist.with_current(|r| r.card.record(&message)).is_some() {
+        emit(app, &message);
+    }
+}
+
 /// A caption line for the card (from the captions' events).
 pub fn emit_line(app: &AppHandle, line: super::Line) {
     if let Some(message) = &line.card {

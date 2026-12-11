@@ -383,15 +383,15 @@ pub fn classify(error: &str) -> Ended {
 }
 
 /// The kind of a provider's refusal, for the server's count of them (pure): `too_many` (a busy minute), `no_credit`
-/// (the account's balance), `bad_key` (the key or the token), `other`. None for an end that is no refusal (a dropped
-/// connection). Only the kind is ever sent, never the provider's words.
+/// (the account's balance), `bad_key` (the key), `other` (a token's own trouble among them). None for an end that is no
+/// refusal (a dropped connection). Only the kind is ever sent, never the provider's words.
 pub fn refusal_kind(error: &str) -> Option<&'static str> {
     let lower = error.to_ascii_lowercase();
     match classify(error) {
         Ended::Dropped => None,
         Ended::TooManySessions => Some("too_many"),
         Ended::Refused if ["insufficient", "balance", "funds", "credit", "payment"].iter().any(|w| lower.contains(w)) => Some("no_credit"),
-        Ended::Refused if ["api key", "invalid key", "authorization", "authenticat", "token", "http error: 401"].iter().any(|w| lower.contains(w)) => Some("bad_key"),
+        Ended::Refused if ["api key", "invalid key", "authorization", "authenticat", "http error: 401"].iter().any(|w| lower.contains(w)) => Some("bad_key"),
         Ended::Refused => Some("other"),
     }
 }

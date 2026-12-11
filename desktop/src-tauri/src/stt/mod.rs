@@ -228,6 +228,7 @@ impl LiveCaptions {
             expected: granted.grants.len(),
             done: Vec::new(),
         }));
+        let provider = granted.provider.clone();
         let mut options = stream::SessionOptions::for_use_case(use_case);
         if let Some(hooks) = &hooks {
             options = options.with_audio_gate(hooks.audio.clone());
@@ -245,7 +246,7 @@ impl LiveCaptions {
             let probe = probing.then(latency::Probe::new_registered);
             let options = options.clone().with_probe(probe.clone());
             let hooks = hooks.clone();
-            let (use_case, use_case_name) = (use_case.to_string(), use_case.to_string());
+            let (use_case, use_case_name, provider) = (use_case.to_string(), use_case.to_string(), provider.clone());
             running.fetch_add(1, Ordering::SeqCst);
             tauri::async_runtime::spawn(async move {
                 let hub_app = handle.clone();
@@ -280,9 +281,11 @@ impl LiveCaptions {
                     eprintln!("[echoledger] {} (channel {})", probe.summary().line(), channel.grant_name());
                 }
                 match (&hooks, result) {
-                    (Some(hooks), result) => handle.state::<crate::AppState>().stream.session_ended(&handle, hooks.generation, result),
+                    (Some(hooks), result) => handle.state::<crate::AppState>().stream.session_ended(&handle, hooks.generation, provider.as_deref(), result),
                     (None, Err(e)) => {
-                        if let (Some(kind), Some(source)) = (one_stream::refusal_kind(&e), refusal_source(&use_case_name)) {
+                        if reports_refusals(provider.as_deref())
+                            && let (Some(kind), Some(source)) = (one_stream::refusal_kind(&e), refusal_source(&use_case_name))
+                        {
                             report_refusal(&handle, kind, source);
                         }
                         let line = one_stream::plain_end(&use_case_name, &e).to_string();
@@ -398,21 +401,48 @@ async fn grants_for(app: &AppHandle, use_case: &str, channels: &[Channel], sessi
     Ok(Granted { provider: token.provider, grants })
 }
 
+/// The feature a provider refused, as `POST /api/v1/stt/refusals` names it. Live Translate is never one: it runs on
+/// Soniox, and the server takes no refusals for it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RefusalSource {
+    Captions,
+    Assist,
+    Dictation,
+}
+
+impl RefusalSource {
+    pub const ALL: [Self; 3] = [Self::Captions, Self::Assist, Self::Dictation];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Captions => "captions",
+            Self::Assist => "assist",
+            Self::Dictation => "dictation",
+        }
+    }
+}
+
+/// Whether a run's refusals are told to the server: AssemblyAI's only, whose close reasons [`one_stream::refusal_kind`]
+/// reads (another engine's ends read differently, and the server counts AssemblyAI's).
+pub fn reports_refusals(provider: Option<&str>) -> bool {
+    provider == Some("assemblyai")
+}
+
 /// The feature a run's use case reports a refusal for (`POST /api/v1/stt/refusals`); none for one that reports none.
-pub fn refusal_source(use_case: &str) -> Option<&'static str> {
+pub fn refusal_source(use_case: &str) -> Option<RefusalSource> {
     match use_case {
-        "dictation" => Some("dictation"),
-        "live_captions" => Some("captions"),
+        "dictation" => Some(RefusalSource::Dictation),
+        "live_captions" => Some(RefusalSource::Captions),
         _ => None,
     }
 }
 
 /// Tells the server, in the background, that the provider refused a session: its kind and the feature, never the
 /// provider's words. A server without the route yet is fine.
-pub fn report_refusal(app: &AppHandle, kind: &'static str, source: &'static str) {
+pub fn report_refusal(app: &AppHandle, kind: &'static str, source: RefusalSource) {
     let Ok(api) = app.state::<crate::AppState>().api() else { return };
     tauri::async_runtime::spawn(async move {
-        if let Err(e) = api.stt_refusal(kind, source).await {
+        if let Err(e) = api.stt_refusal(kind, source.as_str()).await {
             eprintln!("[echoledger] provider refusal not reported ({})", e.code().unwrap_or("error"));
         }
     });

@@ -13,6 +13,9 @@ use desktop_lib::stt::one_stream::{
 };
 use desktop_lib::stt::shared::{Carrier, SharedStream};
 
+/// The provider of a run: AssemblyAI, the one whose refusals the server counts.
+const AAI: Option<&str> = Some("assemblyai");
+
 fn secs(s: u64) -> Duration {
     Duration::from_secs(s)
 }
@@ -382,6 +385,16 @@ fn an_open_with_no_begin_after_twenty_seconds_counts_as_dropped_and_is_tried_aga
 }
 
 #[test]
+fn refusals_are_reported_for_captions_live_assist_and_dictation_never_for_live_translate() {
+    use desktop_lib::stt::{RefusalSource, refusal_source};
+    assert_eq!(refusal_source("live_captions"), Some(RefusalSource::Captions));
+    assert_eq!(refusal_source("dictation"), Some(RefusalSource::Dictation));
+    assert_eq!(refusal_source("live_translate"), None);
+    // Every source the server is told: Live Translate runs on Soniox and is never one of them.
+    assert_eq!(RefusalSource::ALL.map(RefusalSource::as_str), ["captions", "assist", "dictation"]);
+}
+
+#[test]
 fn refusals_are_counted_by_kind_and_dictation_says_plain_words() {
     let closed = |reason: &str| format!("provider closed the session (1008): {reason}");
     assert_eq!(refusal_kind(&closed("Unauthorized Connection: Too many concurrent sessions")), Some("too_many"));
@@ -390,6 +403,7 @@ fn refusals_are_counted_by_kind_and_dictation_says_plain_words() {
     assert_eq!(refusal_kind(&closed("Unauthorized Connection: Invalid API key")), Some("bad_key"));
     assert_eq!(refusal_kind("connect: HTTP error: 401 Unauthorized"), Some("bad_key"));
     assert_eq!(refusal_kind(&closed("Unauthorized Connection: account temporarily disabled")), Some("other"));
+    assert_eq!(refusal_kind(&closed("Unauthorized Connection: Invalid token")), Some("other"), "the token's own trouble is no bad key");
     assert_eq!(refusal_kind("websocket: IO error: connection reset by peer"), None, "a dropped connection is no refusal");
     assert_eq!(refusal_kind(&closed("Unauthorized Connection: Signature has expired")), None);
 
@@ -463,12 +477,16 @@ impl Carrier for Recorder {
         self.shown.lock().unwrap().push(shown);
     }
 
-    fn refused(&self, kind: &'static str, source: &'static str) {
-        self.refusals.lock().unwrap().push((kind, source));
+    fn refused(&self, kind: &'static str, source: desktop_lib::stt::RefusalSource) {
+        self.refusals.lock().unwrap().push((kind, source.as_str()));
     }
 
     fn assist_trouble(&self, code: &'static str) {
         self.assist.lock().unwrap().push(code);
+    }
+
+    fn assist_hearing(&self) {
+        self.assist.lock().unwrap().push("hearing");
     }
 
     fn start_ticking(&self) {}
@@ -531,12 +549,12 @@ fn a_late_end_or_failure_of_an_older_run_changes_nothing() {
     let stream = SharedStream::default();
     stream.want(&app, Feature::Captions);
     let first = app.last_open();
-    stream.session_ended(&app, first, Err("websocket: IO error: connection reset by peer".into()));
+    stream.session_ended(&app, first, AAI, Err("websocket: IO error: connection reset by peer".into()));
     stream.tick(&app, Instant::now() + BACKOFF[0] + secs(1), false);
     let second = app.last_open();
     assert_ne!(first, second);
     stream.started(&app, second);
-    stream.session_ended(&app, first, Err("provider closed the session (1008): Unauthorized Connection: Invalid API key".into()));
+    stream.session_ended(&app, first, AAI, Err("provider closed the session (1008): Unauthorized Connection: Invalid API key".into()));
     stream.open_failed(&app, first, desktop_lib::error::AppError::Network("offline".into()));
     assert_eq!(stream.shown(Feature::Captions), Shown::Live);
     assert!(app.refusals.lock().unwrap().is_empty(), "an older run's refusal is not this one's");
@@ -550,8 +568,8 @@ fn a_provider_refusal_is_reported_once_by_kind_and_feature() {
     let run = app.last_open();
     let refusal = "provider closed the session (1008): Unauthorized Connection: Insufficient account balance";
     // Both channels' sockets are refused; the run ends once.
-    stream.session_ended(&app, run, Err(refusal.into()));
-    stream.session_ended(&app, run, Err(refusal.into()));
+    stream.session_ended(&app, run, AAI, Err(refusal.into()));
+    stream.session_ended(&app, run, AAI, Err(refusal.into()));
     assert_eq!(*app.refusals.lock().unwrap(), vec![("no_credit", "captions")]);
     assert_eq!(stream.shown(Feature::Captions), Shown::Unavailable);
 
@@ -559,12 +577,52 @@ fn a_provider_refusal_is_reported_once_by_kind_and_feature() {
     let app = Recorder::recording("rec-2");
     let stream = SharedStream::default();
     stream.want(&app, Feature::Assist);
-    stream.session_ended(&app, app.last_open(), Err("provider closed the session (1008): Unauthorized Connection: Too many concurrent sessions".into()));
+    stream.session_ended(&app, app.last_open(), AAI, Err("provider closed the session (1008): Unauthorized Connection: Too many concurrent sessions".into()));
     assert_eq!(*app.refusals.lock().unwrap(), vec![("too_many", "assist")]);
     // A dropped connection is no refusal.
     stream.tick(&app, Instant::now() + BACKOFF[0] + secs(1), false);
-    stream.session_ended(&app, app.last_open(), Err("websocket: IO error: connection reset by peer".into()));
+    stream.session_ended(&app, app.last_open(), AAI, Err("websocket: IO error: connection reset by peer".into()));
     assert_eq!(app.refusals.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn each_kind_of_refusal_is_reported_once_a_recording_and_only_for_assemblyai() {
+    let busy = "provider closed the session (1008): Unauthorized Connection: Too many concurrent sessions";
+    let balance = "provider closed the session (1008): Unauthorized Connection: Insufficient account balance";
+    let app = Recorder::recording("rec-1");
+    let stream = SharedStream::default();
+    stream.want(&app, Feature::Captions);
+    // A busy minute on every try of the recording: told once.
+    let mut at = Instant::now();
+    for wait in &BACKOFF[..3] {
+        stream.session_ended(&app, app.last_open(), AAI, Err(busy.into()));
+        at += *wait + secs(1);
+        stream.tick(&app, at, false);
+    }
+    assert_eq!(app.opens(), 4, "tried again each time: {:?}", app.log());
+    assert_eq!(*app.refusals.lock().unwrap(), vec![("too_many", "captions")]);
+    // Another kind in the same recording is told too.
+    stream.session_ended(&app, app.last_open(), AAI, Err(balance.into()));
+    assert_eq!(*app.refusals.lock().unwrap(), vec![("too_many", "captions"), ("no_credit", "captions")]);
+
+    // The next recording tells it again.
+    stream.end(&app);
+    *app.recording.lock().unwrap() = Some("rec-2".into());
+    stream.want(&app, Feature::Captions);
+    stream.tick(&app, at + secs(61), false);
+    assert_eq!(app.opens(), 5, "{:?}", app.log());
+    stream.session_ended(&app, app.last_open(), AAI, Err(busy.into()));
+    assert_eq!(app.refusals.lock().unwrap().len(), 3);
+
+    // Another engine's ends read differently: never counted as AssemblyAI's, still said in the window.
+    for provider in [Some("elevenlabs"), None] {
+        let app = Recorder::recording("rec-3");
+        let stream = SharedStream::default();
+        stream.want(&app, Feature::Captions);
+        stream.session_ended(&app, app.last_open(), provider, Err(balance.into()));
+        assert!(app.refusals.lock().unwrap().is_empty(), "{provider:?}");
+        assert_eq!(stream.shown(Feature::Captions), Shown::Unavailable);
+    }
 }
 
 #[test]
@@ -610,8 +668,13 @@ fn live_assist_hears_when_the_server_refuses_the_streams_token() {
     let app = Recorder::recording("rec-1");
     let stream = SharedStream::default();
     stream.want(&app, Feature::Assist);
-    stream.session_ended(&app, app.last_open(), Err("provider closed the session (1008): Unauthorized Connection: Invalid API key".into()));
+    stream.session_ended(&app, app.last_open(), AAI, Err("provider closed the session (1008): Unauthorized Connection: Invalid API key".into()));
     assert_eq!(*app.assist.lock().unwrap(), vec!["captions_unavailable"]);
+    // The stream comes back: the card is told it hears the call again, once.
+    stream.retry(&app);
+    stream.started(&app, app.last_open());
+    stream.release(&app, Feature::Captions);
+    assert_eq!(*app.assist.lock().unwrap(), vec!["captions_unavailable", "hearing"]);
     // Captions alone: the card has nothing to hear.
     let app = Recorder::recording("rec-1");
     let stream = SharedStream::default();

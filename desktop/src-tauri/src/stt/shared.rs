@@ -47,10 +47,12 @@ pub trait Carrier {
     /// captions are off).
     fn announce(&self, shown: Shown, line: Option<String>);
     /// Tells the server the kind of a provider's refusal and the feature it hit (never the provider's words).
-    fn refused(&self, kind: &'static str, source: &'static str);
+    fn refused(&self, kind: &'static str, source: super::RefusalSource);
     /// Tells the Live Assist card that the words of the call can't reach it ([`assist_trouble`]'s code), so a session
     /// never runs silently with no words.
     fn assist_trouble(&self, code: &'static str);
+    /// Tells the Live Assist card that the words of the call reach it again (after [`Carrier::assist_trouble`]).
+    fn assist_hearing(&self);
     /// Starts the stream's once-a-second ticker: [`SharedStream::tick`] until it answers false.
     fn start_ticking(&self);
 }
@@ -71,8 +73,11 @@ pub struct SharedStream {
     /// and what the Live Assist card says for it.
     note: Mutex<Option<String>>,
     trouble: Mutex<Option<&'static str>>,
-    /// The Live Assist card has been told the stream is unavailable (once, until it comes back).
+    /// The Live Assist card has been told the stream is unavailable (once, until it is live again, when the card is
+    /// told it hears the call).
     assist_told: AtomicBool,
+    /// The kinds of refusal told to the server for a recording: each once a recording, however often its tries meet it.
+    reported: Mutex<(Option<String>, Vec<&'static str>)>,
     /// The recording whose end has been carried out: a want that comes late for it (the end runs before the capture
     /// stops) opens nothing.
     ended_for: Mutex<Option<String>>,
@@ -177,9 +182,11 @@ impl SharedStream {
         self.change_for(app, generation, |plan| plan.started(Instant::now()));
     }
 
-    /// A socket of run `generation` ended. One we did not end is a failure of the run: the plan decides whether, and
-    /// when, to try again. A refusal is reported once (by kind only): the run's other socket ends a run already over.
-    pub fn session_ended(&self, app: &impl Carrier, generation: u64, result: Result<(), String>) {
+    /// A socket of run `generation` (on `provider`'s engine) ended. One we did not end is a failure of the run: the
+    /// plan decides whether, and when, to try again. An AssemblyAI refusal is reported by kind only, each kind once a
+    /// recording.
+    pub fn session_ended(&self, app: &impl Carrier, generation: u64, provider: Option<&str>, result: Result<(), String>) {
+        let recording = app.recording();
         self.change_for(app, generation, |plan| {
             let how = match &result {
                 Ok(()) => Ended::Dropped,
@@ -187,8 +194,11 @@ impl SharedStream {
             };
             // Counts and the kind of end only: never the provider's words or anything said.
             eprintln!("[echoledger] live stream: run {generation} ended ({how:?}); {} sessions opened for this recording", plan.opened_total());
-            if let Some(kind) = result.as_ref().err().and_then(|e| refusal_kind(e)) {
-                app.refused(kind, if plan.wants(Feature::Captions) || !plan.listening() { "captions" } else { "assist" });
+            if super::reports_refusals(provider)
+                && let Some(kind) = result.as_ref().err().and_then(|e| refusal_kind(e))
+                && self.first_report(recording, kind)
+            {
+                app.refused(kind, if plan.wants(Feature::Captions) || !plan.listening() { super::RefusalSource::Captions } else { super::RefusalSource::Assist });
             }
             plan.ended(how, Instant::now())
         });
@@ -238,6 +248,19 @@ impl SharedStream {
         true
     }
 
+    /// True the first time `kind` is reported for `recording`.
+    fn first_report(&self, recording: Option<String>, kind: &'static str) -> bool {
+        let mut reported = lock(&self.reported);
+        if reported.0 != recording {
+            *reported = (recording, Vec::new());
+        }
+        if reported.1.contains(&kind) {
+            return false;
+        }
+        reported.1.push(kind);
+        true
+    }
+
     fn forget_note(&self) {
         *lock(&self.note) = None;
         *lock(&self.trouble) = None;
@@ -265,10 +288,10 @@ impl SharedStream {
             other => message(other).map(str::to_string),
         };
         app.announce(shown, line);
-        if self.plan().shown(Feature::Assist) != Shown::Unavailable {
-            self.assist_told.store(false, Ordering::SeqCst);
-        } else if !self.assist_told.swap(true, Ordering::SeqCst) {
-            app.assist_trouble(lock(&self.trouble).unwrap_or(ASSIST_UNAVAILABLE));
+        match self.plan().shown(Feature::Assist) {
+            Shown::Unavailable if !self.assist_told.swap(true, Ordering::SeqCst) => app.assist_trouble(lock(&self.trouble).unwrap_or(ASSIST_UNAVAILABLE)),
+            Shown::Live if self.assist_told.swap(false, Ordering::SeqCst) => app.assist_hearing(),
+            _ => {}
         }
         if !self.ticking.swap(true, Ordering::SeqCst) {
             app.start_ticking();
@@ -312,12 +335,16 @@ impl Carrier for AppHandle {
         crate::actions::emit_status(self);
     }
 
-    fn refused(&self, kind: &'static str, source: &'static str) {
+    fn refused(&self, kind: &'static str, source: super::RefusalSource) {
         super::report_refusal(self, kind, source);
     }
 
     fn assist_trouble(&self, code: &'static str) {
         crate::assist::live::stream_trouble(self, code);
+    }
+
+    fn assist_hearing(&self) {
+        crate::assist::live::stream_back(self);
     }
 
     fn start_ticking(&self) {

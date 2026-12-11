@@ -94,6 +94,11 @@ pub fn stream_trouble_message(code: &str) -> Value {
     json!({"type": "error", "code": code, "message": error_sentence(code, false), "retry": false, "suggestion_id": null, "in_reply_to": null, "fatal": false})
 }
 
+/// The words of the call reach Live Assist again: the card drops its [`stream_trouble_message`].
+pub fn hearing_message() -> Value {
+    json!({"type": "hearing"})
+}
+
 /// A caption line on the card.
 pub fn turn_message(turn: &CardTurn) -> Value {
     json!({"type": "turn", "turn_id": turn.turn_id, "channel": channel_word(turn.channel), "text": turn.text, "final": turn.is_final})

@@ -130,19 +130,6 @@ pub fn parse(frame: &str) -> Reply {
     r
 }
 
-/// What a Soniox error says about the account, for the server's refusal report (`stt::report_refusal`, pure): a refused
-/// key, no credit, too many sessions, or another refusal; none for a fault on Soniox's side or a garbled message, which
-/// are only reconnected.
-pub fn refusal_kind(code: i64) -> Option<&'static str> {
-    Some(match code {
-        401 | 403 => "bad_key",
-        402 => "no_credit",
-        429 => "too_many",
-        400..=499 => "other",
-        _ => return None,
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -192,18 +179,5 @@ mod tests {
             Some(402)
         );
         assert_eq!(parse("not json").error_code, Some(-1));
-    }
-
-    #[test]
-    fn a_soniox_refusal_is_reported_by_kind_and_a_fault_on_its_side_is_not() {
-        assert_eq!(refusal_kind(402), Some("no_credit"));
-        assert_eq!(refusal_kind(401), Some("bad_key"));
-        assert_eq!(refusal_kind(403), Some("bad_key"));
-        assert_eq!(refusal_kind(429), Some("too_many"));
-        assert_eq!(refusal_kind(400), Some("other"));
-        assert_eq!(refusal_kind(408), Some("other"));
-        assert_eq!(refusal_kind(500), None);
-        assert_eq!(refusal_kind(503), None);
-        assert_eq!(refusal_kind(-1), None, "not JSON: reconnected, not a refusal");
     }
 }
