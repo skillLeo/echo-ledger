@@ -74,6 +74,8 @@ export function usePillMaterial(
     let waiting = false;
     /** The core's answer for `last`: "hud" means the material is under those shapes now. */
     let answered: Material = "solid";
+    /** Bumped when Reduce transparency changes: an answer asked for before it counts as "solid". */
+    let generation = 0;
     const off = (el: Element) => { under.delete(el); el.removeAttribute("data-material-on"); };
     const send = () => {
       frame = 0;
@@ -103,8 +105,9 @@ export function usePillMaterial(
         if (!was || !near(was, shape)) off(el);
       }
       busy = true;
+      const asked = generation;
       apply(shapes, viewport)
-        .then((m): Material => (m === "hud" ? "hud" : "solid"), (): Material => "solid")
+        .then((m): Material => (m === "hud" && asked === generation ? "hud" : "solid"), (): Material => "solid")
         .then((m) => {
           busy = false;
           if (stopped) return;
@@ -141,7 +144,7 @@ export function usePillMaterial(
     const again = () => { last = null; soon(); };
     document.addEventListener("visibilitychange", again);
     // The core says Reduce transparency was turned on or off: every shape is solid until the core answers again.
-    const changed = () => { document.querySelectorAll("[data-material-on]").forEach(off); again(); };
+    const changed = () => { generation += 1; document.querySelectorAll("[data-material-on]").forEach(off); again(); };
     const unlisten = onChanged?.(changed).catch(() => undefined);
     soon();
     return () => {

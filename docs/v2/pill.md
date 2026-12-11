@@ -89,12 +89,13 @@ Contrast, checked by tokens/test:
 - **Focus:** a 2 px accent ring 2 px outside the pill or button. It shows for keyboard focus only.
 
 ## Opening and closing
-- The window grows first. Then the controls fade in and grow from 96 %, taking `component.pill.open` (200 ms).
-- Closing runs the other way: the controls fade, then the window shrinks.
-- The material shape changes once, to its final size, at the start of opening. On the material the menu and the start
-  banner appear at once, as the system's own menus do (a fade would show the material before them). On the solid
-  surface the menu fades in and grows from 96 % over `motion.fast`, and the banner fades in sliding 12 px down over
-  `motion.base`. A closing menu has no material: it fades out on the solid surface.
+- Opening the controls doesn't grow the window (352 fits): they fade in and grow from 96 %, taking
+  `component.pill.open` (200 ms). Closing, they go at once; only the menu fades out.
+- The window grows before the menu or the start banner shows, and shrinks once they are gone.
+- The material shape changes once, to its final size, at the start of opening. On a Mac the menu and the start banner
+  appear at once, as the system's own menus do (a fade would show the material before them), Reduce transparency or
+  not. On Windows the menu fades in and grows from 96 % over `motion.fast`, and the banner fades in sliding 12 px down
+  over `motion.base`. A closing menu has no material: it fades out on the solid surface.
 - Under Reduce motion there's no fade or slide.
 
 ## Menus (⋯)

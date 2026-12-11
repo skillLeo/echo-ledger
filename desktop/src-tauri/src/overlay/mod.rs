@@ -97,8 +97,17 @@ fn anchor_of_window<R: Runtime>(window: &WebviewWindow<R>) -> Option<geometry::P
     Some(geometry::window_anchor(area, (x, y), size))
 }
 
+/// Whether a placed window says where the pill is drawn (pure): only the pill's own. The Live Assist card is placed the
+/// same way (`place_pill`), and must not turn the pill's anchor, nor the way its material keeps to an edge.
+fn anchors_pill(label: &str) -> bool {
+    label == PILL
+}
+
 /// The pill's window was placed: it is drawn for where it now is.
 fn placed_pill<R: Runtime>(window: &WebviewWindow<R>) {
+    if !anchors_pill(window.label()) {
+        return;
+    }
     if let Some(anchor) = anchor_of_window(window) {
         latch_anchor(window.app_handle(), anchor);
     }
@@ -930,6 +939,7 @@ mod tests {
         use crate::after_call::{AfterCallState, CallChoice, CallDone, CallGroup};
         // The pill: its old size while the menu is closed, room for the menu only while it is open.
         assert_eq!(pill_base(false, false), (352.0, 84.0));
+        assert!(anchors_pill(PILL) && !anchors_pill(ASSIST), "only the pill's own window sets where the pill opens");
         assert_eq!(pill_base(false, true), (352.0, 132.0), "the warning's sentence and its buttons under the pill");
         assert_eq!(pill_base(true, false), (352.0, 300.0), "More's seven rows under the pill");
         assert_eq!(pill_base(true, true), (352.0, 380.0), "the menu and the warning both, neither clipped");

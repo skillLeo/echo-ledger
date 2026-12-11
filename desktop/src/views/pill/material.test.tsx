@@ -138,6 +138,22 @@ describe("the pill's material (PILL-07)", () => {
     expect(apply, "nothing new to send").toHaveBeenCalledTimes(1);
   });
 
+  it("treats an answer asked for before Reduce transparency changed as solid, and asks again", async () => {
+    let changed: () => void = () => undefined;
+    const onChanged = vi.fn<Listen>((cb) => { changed = cb; return Promise.resolve(() => undefined); });
+    const answers: ((m: Material) => void)[] = [];
+    const apply = vi.fn(() => new Promise<Material>((r) => { answers.push(r); }));
+    render(<Page apply={apply} onChanged={onChanged} />);
+    await waitFor(() => expect(apply).toHaveBeenCalledTimes(1));
+    changed();
+    answers[0]("hud");
+    await waitFor(() => expect(apply).toHaveBeenCalledTimes(2));
+    expect(on("pill"), "the older answer is not trusted").toBe(false);
+    expect(document.documentElement.dataset.material).toBe("solid");
+    answers[1]("hud");
+    await waitFor(() => expect(on("pill")).toBe(true));
+  });
+
   it("sends again when the core says Reduce transparency changed", async () => {
     let changed: () => void = () => undefined;
     const onChanged = vi.fn<Listen>((cb) => { changed = cb; return Promise.resolve(() => undefined); });

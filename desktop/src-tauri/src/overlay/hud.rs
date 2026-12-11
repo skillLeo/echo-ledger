@@ -25,18 +25,25 @@ pub struct Shape {
 
 /// A shape in the content view's points (pure): `viewport` is the page's size in CSS pixels, `bounds` the content
 /// view's size in points (they differ while the page is zoomed for the system's text size), `flipped` whether the
-/// view counts y from the top. One scale, from the widths, for both directions: the window's height can change between
-/// the page's measure and this (a menu opening), its width never does. Returns x, y, width, height and the corner
+/// view counts y from the top, `up` whether the pill opens upwards. One scale, from the widths, for both directions: the
+/// window's height can change between the page's measure and this (a menu opening or closing), its width never does;
+/// and a shape is measured from the edge the window keeps (its top, or its bottom when the pill opens upwards), so a
+/// window that grew or shrank meanwhile leaves it where the page drew it. Returns x, y, width, height and the corner
 /// radius; a shape off the view or with no size gives `None`.
-pub fn to_points(shape: Shape, viewport: (f64, f64), bounds: (f64, f64), flipped: bool) -> Option<(f64, f64, f64, f64, f64)> {
+pub fn to_points(shape: Shape, viewport: (f64, f64), bounds: (f64, f64), flipped: bool, up: bool) -> Option<(f64, f64, f64, f64, f64)> {
     if viewport.0 <= 0.0 || viewport.1 <= 0.0 || shape.width <= 0.0 || shape.height <= 0.0 {
         return None;
     }
     let scale = bounds.0 / viewport.0;
     let (w, h) = (shape.width * scale, shape.height * scale);
     let x = shape.x * scale;
-    let top = shape.y * scale;
-    let y = if flipped { top } else { bounds.1 - top - h };
+    let y = if up {
+        let from_bottom = (viewport.1 - shape.y - shape.height) * scale;
+        if flipped { bounds.1 - from_bottom - h } else { from_bottom }
+    } else {
+        let top = shape.y * scale;
+        if flipped { top } else { bounds.1 - top - h }
+    };
     if x + w <= 0.0 || y + h <= 0.0 || x >= bounds.0 || y >= bounds.1 {
         return None;
     }
@@ -152,14 +159,15 @@ mod mac {
         let bounds = content.bounds().size;
         let flipped = content.isFlipped();
         // The window grows away from the edge the pill sits against: the views keep their distance from that edge.
-        let stretch = match stretching(label == PILL && latched_anchor().is_some_and(|a| a.up), flipped) {
+        let up = label == PILL && latched_anchor().is_some_and(|a| a.up);
+        let stretch = match stretching(up, flipped) {
             Stretch::LowY => NSAutoresizingMaskOptions::ViewMinYMargin,
             Stretch::HighY => NSAutoresizingMaskOptions::ViewMaxYMargin,
         };
         let placed: Vec<_> = if reduce {
             Vec::new()
         } else {
-            shapes.iter().filter_map(|s| to_points(*s, viewport, (bounds.width, bounds.height), flipped)).collect()
+            shapes.iter().filter_map(|s| to_points(*s, viewport, (bounds.width, bounds.height), flipped, up)).collect()
         };
         VIEWS.with(|views| {
             let mut views = views.borrow_mut();
@@ -254,14 +262,26 @@ mod tests {
     #[test]
     fn a_shape_lands_where_the_page_drew_it_counted_from_the_bottom() {
         // A 352 × 84 window, the page at 100 %: the pill 8 px from the top is 44 pt from the bottom.
-        assert_eq!(to_points(PILL, (352.0, 84.0), (352.0, 84.0), false), Some((8.0, 44.0, 180.0, 32.0, 16.0)));
-        assert_eq!(to_points(PILL, (352.0, 84.0), (352.0, 84.0), true), Some((8.0, 8.0, 180.0, 32.0, 16.0)));
+        assert_eq!(to_points(PILL, (352.0, 84.0), (352.0, 84.0), false, false), Some((8.0, 44.0, 180.0, 32.0, 16.0)));
+        assert_eq!(to_points(PILL, (352.0, 84.0), (352.0, 84.0), true, false), Some((8.0, 8.0, 180.0, 32.0, 16.0)));
     }
 
     #[test]
     fn a_window_taller_than_the_page_measured_never_stretches_the_shape() {
         // The menu's window grew to 300 pt before the page measured again: the pill keeps its size and its place from the top.
-        assert_eq!(to_points(PILL, (352.0, 84.0), (352.0, 300.0), false), Some((8.0, 260.0, 180.0, 32.0, 16.0)));
+        assert_eq!(to_points(PILL, (352.0, 84.0), (352.0, 300.0), false, false), Some((8.0, 260.0, 180.0, 32.0, 16.0)));
+    }
+
+    #[test]
+    fn a_pill_that_opens_upwards_is_measured_from_the_bottom() {
+        // Drawn 4 px from the bottom of an 84 px page: the window has grown to 300 pt (a menu opening), still 4 pt up.
+        let low = Shape { y: 84.0 - 4.0 - 32.0, ..PILL };
+        assert_eq!(to_points(low, (352.0, 84.0), (352.0, 300.0), false, true), Some((8.0, 4.0, 180.0, 32.0, 16.0)));
+        // Drawn 4 px from the bottom of a 300 px page: the window has shrunk to 84 pt (a banner closing), still there.
+        let open = Shape { y: 300.0 - 4.0 - 32.0, ..PILL };
+        assert_eq!(to_points(open, (352.0, 300.0), (352.0, 84.0), false, true), Some((8.0, 4.0, 180.0, 32.0, 16.0)));
+        // A view that counts from the top: the same place, from its top.
+        assert_eq!(to_points(open, (352.0, 300.0), (352.0, 84.0), true, true), Some((8.0, 48.0, 180.0, 32.0, 16.0)));
     }
 
     #[test]
@@ -276,7 +296,7 @@ mod tests {
     #[test]
     fn a_zoomed_page_scales_the_shape_and_its_radius() {
         // The system's text size at 125 %: the page is 352 CSS px wide in a 440 pt window.
-        let (x, y, w, h, r) = to_points(PILL, (352.0, 84.0), (440.0, 105.0), false).unwrap();
+        let (x, y, w, h, r) = to_points(PILL, (352.0, 84.0), (440.0, 105.0), false, false).unwrap();
         assert_eq!((x, w, h, r), (10.0, 225.0, 40.0, 20.0));
         assert_eq!(y, 105.0 - 10.0 - 40.0);
     }
@@ -284,13 +304,13 @@ mod tests {
     #[test]
     fn the_radius_never_passes_half_the_shorter_side() {
         let lens = Shape { radius: 99.0, ..PILL };
-        assert_eq!(to_points(lens, (352.0, 84.0), (352.0, 84.0), true).unwrap().4, 16.0);
+        assert_eq!(to_points(lens, (352.0, 84.0), (352.0, 84.0), true, false).unwrap().4, 16.0);
     }
 
     #[test]
     fn an_empty_or_offscreen_shape_gets_no_material() {
-        assert_eq!(to_points(Shape { width: 0.0, ..PILL }, (352.0, 84.0), (352.0, 84.0), true), None);
-        assert_eq!(to_points(Shape { x: 400.0, ..PILL }, (352.0, 84.0), (352.0, 84.0), true), None);
-        assert_eq!(to_points(PILL, (0.0, 84.0), (352.0, 84.0), true), None);
+        assert_eq!(to_points(Shape { width: 0.0, ..PILL }, (352.0, 84.0), (352.0, 84.0), true, false), None);
+        assert_eq!(to_points(Shape { x: 400.0, ..PILL }, (352.0, 84.0), (352.0, 84.0), true, false), None);
+        assert_eq!(to_points(PILL, (0.0, 84.0), (352.0, 84.0), true, false), None);
     }
 }
