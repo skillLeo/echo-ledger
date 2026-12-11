@@ -6,7 +6,7 @@ import { STATE_COPY, type ScreenState } from "../states";
 const ICONS: Record<SettingRowData["icon"], IconType> = {
   record: Icons.MicIcon, after: Icons.PhoneIcon, captions: Icons.CaptionsIcon, language: Icons.TranscriptIcon,
   "app-language": Icons.LanguagesIcon, words: Icons.WaveIcon, private: Icons.ScreenIcon, storage: Icons.StorageIcon,
-  lock: Icons.LockIcon, theme: Icons.AppearanceIcon, bell: Icons.BellIcon, health: Icons.PrivacyIcon,
+  lock: Icons.LockIcon, theme: Icons.AppearanceIcon, bell: Icons.BellIcon, health: Icons.HealthIcon,
   keyboard: Icons.KeyboardIcon, help: Icons.HelpIcon,
 };
 

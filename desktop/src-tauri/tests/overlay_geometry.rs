@@ -715,3 +715,139 @@ fn the_after_call_card_sits_next_to_the_pill_and_never_off_screen() {
     let at = beside_pill(left, (-2880 + 100, 18), (528, 222), 72, (540, 318), 6);
     assert_eq!(at, (-2880 + 100 - 6, 18 + 72 + 6));
 }
+
+// ---- the pill moves like a native window ---------------------------------------------------------------------------
+
+mod moving_the_pill {
+    use desktop_lib::overlay::geometry::{DisplaySpot, GLIDE_MS, PillPosition, SNAP_LOGICAL, WorkArea, glide_path, remember_spot, snap_pill, spot_on_display};
+
+    /// A Mac's display in points: 25 pt of menu bar at the top, the Dock at the bottom.
+    const MAC: WorkArea = WorkArea { x: 0, y: 25, w: 1440, h: 830 };
+
+    #[test]
+    fn a_pill_dropped_in_the_open_stays_where_it_was_dropped() {
+        // The window at (500, 300); the pill is its visible part, 4 px in, 330 x 36.
+        assert_eq!(snap_pill(MAC, (500, 300), (504, 304, 330, 36), 24, 12), None);
+        assert_eq!(SNAP_LOGICAL, 24.0);
+    }
+
+    #[test]
+    fn a_pill_dropped_near_an_edge_glides_onto_it_and_near_a_corner_onto_both() {
+        // 10 px from the left: its pill goes to 12 px from the edge, the window with it.
+        assert_eq!(snap_pill(MAC, (6, 300), (10, 304, 330, 36), 24, 12), Some((8, 300)));
+        // 20 px under the menu bar: 12 px under it.
+        assert_eq!(snap_pill(MAC, (500, 41), (504, 45, 330, 36), 24, 12), Some((500, 33)));
+        // Near the bottom-right corner: onto both edges.
+        let right = 1440 - 330 - 12;
+        let bottom = 25 + 830 - 36 - 12;
+        assert_eq!(snap_pill(MAC, (1440 - 345, 855 - 50), (1440 - 341, 855 - 46, 330, 36), 24, 12), Some((right - 4, bottom - 4)));
+        // Exactly 24 px away is the open space; 23 px glides.
+        assert_eq!(snap_pill(MAC, (20, 300), (24, 304, 330, 36), 24, 12), None);
+        assert_eq!(snap_pill(MAC, (19, 300), (23, 304, 330, 36), 24, 12), Some((8, 300)));
+    }
+
+    #[test]
+    fn a_pill_dropped_partly_off_its_display_comes_back_whole() {
+        // Half off the right edge, far from the top and bottom.
+        let at = snap_pill(MAC, (1300, 400), (1304, 404, 330, 36), 24, 12).unwrap();
+        assert_eq!(at, (1440 - 12 - 330 - 4, 400), "on, at the edge's margin");
+        // Above the menu bar (where macOS lets a panel go): back under it.
+        assert_eq!(snap_pill(MAC, (500, -20), (504, -16, 330, 36), 24, 12), Some((500, 33)));
+        // A display narrower than the pill: its start stays on the display.
+        let narrow = WorkArea { x: 0, y: 0, w: 200, h: 600 };
+        assert_eq!(snap_pill(narrow, (50, 300), (54, 304, 330, 36), 24, 12), Some((-4, 300)));
+    }
+
+    #[test]
+    fn a_glide_takes_150_ms_in_small_steps_and_ends_exactly_where_it_goes() {
+        assert_eq!(GLIDE_MS, 150);
+        let path = glide_path((100, 300), (8, 300), 9);
+        assert_eq!(path.len(), 9);
+        assert_eq!(*path.last().unwrap(), (8, 300));
+        assert!(path.windows(2).all(|w| w[1].0 <= w[0].0), "always towards it, never past it: {path:?}");
+        // Eased out: most of the way early, the last steps short.
+        assert!(100 - path[2].0 > (100 - 8) / 2, "{path:?}");
+        assert!(path[7].0 - path[8].0 <= 3, "{path:?}");
+        assert_eq!(glide_path((5, 5), (5, 5), 9), vec![(5, 5)], "nowhere to go: one step");
+    }
+
+    #[test]
+    fn the_pill_s_place_is_remembered_per_display() {
+        let laptop = WorkArea { x: 0, y: 25, w: 1440, h: 830 };
+        let monitor = WorkArea { x: 1440, y: 0, w: 2560, h: 1415 };
+        let list = remember_spot(&[], laptop, PillPosition { x: 40, y: 33 });
+        let list = remember_spot(&list, monitor, PillPosition { x: 3000, y: 12 });
+        assert_eq!(spot_on_display(&list, laptop), Some(PillPosition { x: 40, y: 33 }));
+        assert_eq!(spot_on_display(&list, monitor), Some(PillPosition { x: 3000, y: 12 }));
+        // Moved again on the laptop: its place changes, the monitor's stays.
+        let list = remember_spot(&list, laptop, PillPosition { x: 700, y: 33 });
+        assert_eq!(spot_on_display(&list, laptop), Some(PillPosition { x: 700, y: 33 }));
+        assert_eq!(list.len(), 2, "one place per display");
+        assert_eq!(spot_on_display(&list, WorkArea { x: -1920, y: 0, w: 1920, h: 1080 }), None, "a display it never was on");
+        // Only the last few displays are kept, the newest first.
+        let mut many: Vec<DisplaySpot> = Vec::new();
+        for i in 0..12 {
+            many = remember_spot(&many, WorkArea { x: i * 2000, y: 0, w: 1920, h: 1080 }, PillPosition { x: i * 2000, y: 12 });
+        }
+        assert_eq!(many.len(), 8);
+        assert_eq!(many[0].at, PillPosition { x: 11 * 2000, y: 12 });
+    }
+
+    mod drawn_against_its_side {
+        use super::MAC;
+        use desktop_lib::overlay::geometry::{PillAnchor, PillPosition, PillSide, pill_offset, pill_origin_scaled, settle_pill, window_anchor};
+
+        /// The pill's window (352 x 84 at 100 %) and the pill in it, closed (180 x 36), 4 px in from its edges.
+        const WINDOW: (u32, u32) = (352, 84);
+        const PILL: (u32, u32) = (180, 36);
+
+        #[test]
+        fn dropped_at_the_right_edge_it_is_drawn_against_it_and_its_window_stays_on_the_display() {
+            // Drawn in the middle of its window, the window hanging 70 px off the display's right, the pill 16 px from it.
+            let window = (1440 - 352 + 70, 300);
+            let settled = settle_pill(MAC, window, WINDOW, (window.0 + 86, window.1 + 4, PILL.0, PILL.1), 4, 24, 12);
+            assert_eq!(settled.anchor, PillAnchor { up: false, side: PillSide::Right });
+            assert!(settled.at.0 >= MAC.x && settled.at.0 + WINDOW.0 as i32 <= MAC.x + MAC.w as i32, "the whole window on the display: {settled:?}");
+            let pill = pill_offset(WINDOW, PILL, settled.anchor, 4);
+            assert_eq!((settled.at.0 + pill.0 + PILL.0 as i32, settled.at.1 + pill.1), (1440 - 12, 304), "the pill 12 px from the edge, at the height it was dropped");
+            assert_eq!(window_anchor(MAC, settled.at, WINDOW), settled.anchor, "the next start reads the same side from the window");
+            // The next start puts it back exactly there: the saved place is on the display.
+            let saved = PillPosition { x: settled.at.0, y: settled.at.1 };
+            assert_eq!(pill_origin_scaled(Some(saved), &[(MAC, 1.0)], 0, WINDOW, 1.0, 12.0), Some(settled.at));
+        }
+
+        #[test]
+        fn at_the_right_edge_it_opens_to_the_left_and_stays_whole() {
+            // Its right edge stays where it is, closed or open (the controls take it to 340 px).
+            let right = PillAnchor { up: false, side: PillSide::Right };
+            let closed = pill_offset(WINDOW, PILL, right, 4);
+            let open = pill_offset(WINDOW, (340, 36), right, 4);
+            assert_eq!(closed.0 + PILL.0 as i32, open.0 + 340, "it grows to the left");
+            assert!(open.0 >= 0, "the open pill fits its window: {open:?}");
+            let left = PillAnchor { up: false, side: PillSide::Left };
+            assert_eq!(pill_offset(WINDOW, PILL, left, 4).0, pill_offset(WINDOW, (340, 36), left, 4).0, "at the left edge it grows to the right");
+        }
+
+        #[test]
+        fn dropped_low_on_the_display_it_sits_at_its_window_s_bottom_and_opens_upwards() {
+            // The window's bottom 24 px under the display's, the pill 20 px over it.
+            let window = (500, 855 - 60);
+            let settled = settle_pill(MAC, window, WINDOW, (window.0 + 86, window.1 + 4, PILL.0, PILL.1), 4, 24, 12);
+            assert_eq!(settled.anchor, PillAnchor { up: true, side: PillSide::Centre });
+            let pill = pill_offset(WINDOW, PILL, settled.anchor, 4);
+            assert_eq!(settled.at.1 + pill.1 + PILL.1 as i32, 855 - 12, "the pill 12 px over the bottom");
+            assert!(settled.at.1 + WINDOW.1 as i32 <= 855, "the window on the display: {settled:?}");
+            assert_eq!(settled.at.0 + pill.0, window.0 + 86, "where it was dropped across");
+            assert_eq!(window_anchor(MAC, settled.at, WINDOW), settled.anchor);
+        }
+
+        #[test]
+        fn dropped_in_the_open_it_stays_and_is_drawn_for_where_it_is() {
+            let window = (540, 300);
+            let settled = settle_pill(MAC, window, WINDOW, (window.0 + 86, window.1 + 4, PILL.0, PILL.1), 4, 24, 12);
+            assert_eq!(settled.glide_to, window, "no glide");
+            assert_eq!(settled.anchor, PillAnchor { up: false, side: PillSide::Centre });
+            assert_eq!(settled.at, window, "drawn as it was: nothing moves");
+        }
+    }
+}
