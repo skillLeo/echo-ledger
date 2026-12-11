@@ -3292,6 +3292,7 @@ mod pill_tests {
 
     #[test]
     fn the_call_s_captions_start_after_the_note_only_when_asked_for_that_call_and_none_run() {
+        use super::starts_call_captions;
         assert!(starts_call_captions(Some("call"), Some("call"), false));
         assert!(!starts_call_captions(Some("call"), Some("call"), true), "turned on meanwhile: never a second session");
         assert!(!starts_call_captions(None, Some("call"), false), "not asked, or the person turned them off meanwhile");
