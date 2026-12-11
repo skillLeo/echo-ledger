@@ -1,7 +1,10 @@
 package com.echoledger.mobile.ui.v2
 
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
@@ -34,7 +37,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
-/** The v2 recording page against the plan (docs/v2/audit/parity.csv PH-REC): ⋮ › Mark important. */
+/** The v2 recording page against the plan (docs/v2/audit/parity.csv PH-REC): ⋮ › Mark as important. */
 class V2RecordingParityTest : ScreenTest() {
     @Before
     fun pair() {
@@ -87,24 +90,33 @@ class V2RecordingParityTest : ScreenTest() {
         Json.parseToJsonElement(it.body!!.utf8()).jsonObject["important"]?.jsonPrimitive?.content?.toBooleanStrictOrNull()
     }
 
+    /** A toast (the polite live region) with exactly [words]; not a menu line with the same words. */
+    private fun toastSays(words: String) = compose.onAllNodes(
+        hasText(words) and hasAnyAncestor(SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion)),
+        useUnmergedTree = true
+    ).fetchSemanticsNodes().isNotEmpty()
+
+    /** The toast says it in the desktop's words: "Marked as important". */
     @Test
-    fun theMenuMarksARecordingImportantAndUnmarksAnImportantOne() {
+    fun theMenuMarksARecordingImportantAndSaysSo() {
         open(item(important = false))
         pumpUntil("the page") { compose.onAllNodesWithText("Hi, thanks for calling.").fetchSemanticsNodes().isNotEmpty() }
         press("More")
-        press("Mark important")
+        press("Mark as important")
         pumpUntil("marked") { patched().contains(true) }
-        pumpUntil("said") { compose.onAllNodesWithText("Marked important").fetchSemanticsNodes().isNotEmpty() }
+        pumpUntil("said") { toastSays("Marked as important") }
     }
 
+    /** Unmarked, the toast says "Not important", the desktop's words and the menu's. */
     @Test
-    fun anImportantRecordingsMenuOffersUnmarkImportant() {
+    fun anImportantRecordingsMenuOffersNotImportant() {
         open(item(important = true))
         pumpUntil("the page") { compose.onAllNodesWithText("Hi, thanks for calling.").fetchSemanticsNodes().isNotEmpty() }
         press("More")
-        press("Unmark important")
+        press("Not important")
         pumpUntil("unmarked") { patched().contains(false) }
         assertEquals(listOf(false), patched())
+        pumpUntil("said") { toastSays("Not important") }
     }
 
     private fun awaitText(words: String) =
@@ -140,10 +152,11 @@ class V2RecordingParityTest : ScreenTest() {
     }
 
     @Test
-    fun aFinishedTranscriptSaysFinalTranscriptOverItsLines() {
+    fun aFinishedTranscriptHasNoFinalTranscriptLabelOverItsLines() {
+        // RTX-01: "Final transcript" is gone; a finished transcript is simply the transcript.
         open(item(important = false))
         awaitText("Hi, thanks for calling.")
-        awaitText("Final transcript")
+        compose.onAllNodesWithText("Final transcript").assertCountEquals(0)
     }
 
     @Test

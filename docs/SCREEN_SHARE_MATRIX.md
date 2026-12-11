@@ -75,6 +75,21 @@ Samsung's screen recorder could not be started from adb (its "Start recording" b
 twice), so A2–A5 used adb's recorder. The first measurement above, made with Samsung's recorder by hand, showed the
 same black rectangle.
 
+### 2.1 (MOM-02): screenshots work during calls; Android 15 and later
+
+Since 2.1 the live-words windows (captions, Live Assist, Live Translate) carry FLAG_SECURE on Android 15 and later only
+while the screen-recording callback reports a share, and that callback never fires for our floating windows while another
+app is in front (row 2 of the first table above). So in a share made from another app only Android's
+content-sensitive marking (set while Hide live words is on) can hide them, and it has never been tested on One UI. The
+pill and the after-call card always show. The owner's phone slot runs these (docs/PLAN_BUGS_PILL.md section 8, step 8);
+if either fails, the owner chooses between "screenshots work" and "captions hidden in shares".
+
+| # | Check | Result |
+|---|---|---|
+| M1 | Captions on (Hide live words on), a whole-screen Meet share from the S25 (Android 15 and later), seen on another device | — (expected: a black box where the captions are; the pill shows) |
+| M2 | Captions on, Samsung's own screen recorder (full screen), checked on the video | — (expected: a black box where the captions are; the pill shows) |
+| M3 | Captions on, a screenshot (power + volume down) during a WhatsApp call | — (expected: it works, the captions show in it) |
+
 ## Meeting apps (whole screen / one window / tab)
 
 | App | Windows 11 | Windows 10 | macOS 27 (this Mac) | macOS 15 |

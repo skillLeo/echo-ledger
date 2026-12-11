@@ -8,6 +8,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
@@ -22,8 +24,10 @@ import com.echoledger.mobile.testsupport.FakeServer
 import com.echoledger.mobile.testsupport.ScreenTest
 import com.echoledger.mobile.testsupport.bodyText
 import com.echoledger.mobile.testsupport.pumpUntil
+import com.echoledger.mobile.ui.v2.components.EchoIcons
 import com.echoledger.mobile.ui.v2.components.EchoToastHost
 import com.echoledger.mobile.ui.v2.components.rememberEchoToastState
+import com.echoledger.mobile.ui.v2.library.ActionIconKey
 import com.echoledger.mobile.ui.v2.shell.LocalEchoToasts
 import com.echoledger.mobile.ui.v2.theme.EchoLanguage
 import com.echoledger.mobile.ui.v2.theme.EchoV2Theme
@@ -160,6 +164,21 @@ class WorkspaceTest : ScreenTest() {
         press("Memory & instructions")
         pressIcon("Open the call at 0:31")
         assertEquals(listOf("s1" to 31_000L), opened)
+    }
+
+    /** A pinned memory line offers Unpin with the crossed-out pin, a plain one Pin with the pin, both in the quiet colour (PIN-01). */
+    @Test
+    fun aPinnedMemoryLineOffersUnpinWithTheCrossedOutPin() {
+        open()
+        press("Memory & instructions")
+        val unpin = "Unpin “Which bank opens the LC?”"
+        pumpUntil(unpin) { compose.onAllNodes(hasContentDescription(unpin)).fetchSemanticsNodes().isNotEmpty() }
+        for ((words, icon) in listOf(
+            "Unpin “Which bank opens the LC?”" to EchoIcons.Unpin,
+            "Pin “40% in advance, the balance against the bill of lading”" to EchoIcons.Pin
+        )) {
+            compose.onNode(hasContentDescription(words)).assert(SemanticsMatcher.expectValue(ActionIconKey, icon.name))
+        }
     }
 
     @Test

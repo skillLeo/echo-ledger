@@ -8,4 +8,6 @@ export const DESKTOP_OVERRIDES: Readonly<Record<string, string>> = {
     "This computer, not this browser: in the app \"this one\" is the computer it runs on (اس کمپیوٹر سے بھی), where the web's line says this browser (اس براؤزر سے بھی).",
   ":count recordings":
     "Two forms: the account card's count of recordings (one English form, given to tc() alone) says ریکارڈنگ for 1, where the web's line has the plural only.",
+  "Improve":
+    "A button here (RTX-01: the quick transcript's Improve, as the phone's بہتر بنائیں), and the recording's step beside Upload (اپ لوڈ کریں) and Transcribe (ٹرانسکرائب کریں); the web's بہتری names its progress step only.",
 };

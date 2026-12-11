@@ -22,6 +22,7 @@ class ShareGuardMemoryTest : AppTest() {
     }
 
     @Test
+    @Config(sdk = [35])
     fun `a Hide the first v1_8_1 builds stored in the preference file is not brought back, and goes with the next change`() {
         prefs.edit().putBoolean("hidden", true).putString("mode", "hide").commit()
         newProcess()
@@ -50,6 +51,39 @@ class ShareGuardMemoryTest : AppTest() {
         prefs.edit().clear().commit()
         newProcess()
         assertTrue("nothing kept: on", ShareGuard.hideLive.value)
+    }
+
+    /**
+     * 2.1 (MOM-02), as the settings read it: on Android 14 a switch kept before the update reads as off, so the first
+     * window after it doesn't block screenshots; a choice made since stays.
+     */
+    @Test
+    fun `on Android 14 a switch kept on before 2_1 reads as off, and a choice made since stays`() {
+        prefs.edit().putBoolean("hide_live_words", true).commit()
+        newProcess()
+        assertFalse("on only by the old default: off, as the settings read it", ShareGuard.hideLive.value)
+        prefs.edit().clear().putString("mode", "hide").commit()
+        newProcess()
+        assertFalse("During screen sharing kept before 2.0.5 too", ShareGuard.hideLive.value)
+
+        ShareGuard.setHideLive(true)
+        newProcess()
+        assertTrue("turned on since the update: kept", ShareGuard.hideLive.value)
+        ShareGuard.setHideLive(false)
+        ShareGuard.setHideLive(true)
+        newProcess()
+        assertTrue(ShareGuard.hideLive.value)
+    }
+
+    @Test
+    @Config(sdk = [35])
+    fun `from Android 15 a switch kept before 2_1 stays as it was`() {
+        prefs.edit().putBoolean("hide_live_words", true).commit()
+        newProcess()
+        assertTrue(ShareGuard.hideLive.value)
+        prefs.edit().clear().putBoolean("hide_live_words", false).commit()
+        newProcess()
+        assertFalse(ShareGuard.hideLive.value)
     }
 
     @Test
