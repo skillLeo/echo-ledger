@@ -1,5 +1,5 @@
-// The Library's sync, and when it last worked (the sidebar's "Synced 2 min ago" line, which syncs again when pressed:
-// it took Sync's place in the Library's header). One sync at a time for the window; every caller hears how it went.
+// The Library's sync, and when it last worked (the panel's status line, UX-05: "Synced", and in its details "Synced 2 min
+// ago" and Sync now). One sync at a time for the window; every caller hears how it went.
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { api, errorMessage, type LibraryItem } from "../../lib/ipc";
 import { t, useLanguage } from "../../i18n";

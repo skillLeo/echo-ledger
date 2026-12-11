@@ -599,6 +599,18 @@ const commands: Record<string, (args: Args) => unknown> = {
   "plugin:app|version": () => "1.3.0",
 };
 
+// `window.startCall()` (UX-05's pictures of the panel's status line): a Zoom call records from then on, 1:40 in, after
+// the window has its design (a recording at the start would hold the design back: useUiFlags).
+let callFromNow = false;
+const plainStatus = commands.app_status;
+commands.app_status = (args) => (callFromNow
+  ? { ...(plainStatus(args) as object), recording: makeRecording({ sourceApp: "zoom", backend: "core_audio_tap" }), elapsedMs: 100_000 } : plainStatus(args));
+(window as unknown as { startCall: () => Promise<void> }).startCall = async () => {
+  callFromNow = true;
+  const { emit } = await import("@tauri-apps/api/event");
+  await emit("app:status", commands.app_status({}));
+};
+
 mockWindows("main");
 mockIPC((cmd, args) => (commands[cmd] ?? (() => null))((args ?? {}) as Args), { shouldMockEvents: true });
 window.addEventListener("beforeunload", () => clearMocks());

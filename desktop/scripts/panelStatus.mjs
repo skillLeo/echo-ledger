@@ -1,14 +1,17 @@
 // UX-05: the Library panel's foot is one status line, and Shared has two places, With me and By me. In the screens
 // fixture, saved under docs/design/screens/desktop/panel-status/:
 //   ok-<lang>-<theme>.png        "✓ Synced · Auto-record on" under Trash
-//   details-<lang>-<theme>.png   a press opened its details: Sync now, Auto-record calls & meetings
-//   failed-en-light.png          "3 recordings didn't upload · Retry"
-//   waiting-en-light.png         "2 waiting to upload · Retry" (the server in maintenance)
-//   setup-en-light.png           "Calls won't record · Fix"
+//   details-<lang>-<theme>.png   a press opened its details: when it synced, Sync now, Auto-record calls & meetings
+//   failed-<lang>-<theme>.png    "3 recordings didn't upload · Retry"
+//   waiting-<lang>-<theme>.png   "Server maintenance: 2 waiting", nothing to press (details-waiting-en-light: why)
+//   update-en-light.png          "1 waiting to upload · Update" (the server wants a newer EchoLedger)
+//   setup-<lang>-<theme>.png     "Calls won't record · Fix"
+//   recording-<lang>-<theme>.png "● Recording · Zoom · 1:40"
 //   shared-by-me-<lang>-<theme>.png  Shared's tabs With me · By me, By me open: My links, then Request links
 //   group-plus-<lang>-light.png  the sidebar's groups, Labels hovered: its title's one + (New label), no "+ New label"
 //                                row under labels (the row is there only while a group is empty)
-// The run fails when the foot has a second line, a state says the wrong words, Shared has other tabs, a group has a
+// The run fails when the foot has a second line, a state says the wrong words (Urdu: an English word), maintenance has
+// something to press, the details don't say when it synced or why uploads wait, Shared has other tabs, a group has a
 // "+ New …" row while it has rows, or a title's + shows without hover or focus, or doesn't on hover or focus.
 //   node scripts/panelStatus.mjs
 import { createServer } from "vite";
@@ -53,18 +56,24 @@ const shootFoot = async (page, name) => {
   await page.screenshot({ path: join(out, `${name}.png`), clip: { x: box.x, y: box.y, width: box.right - box.x, height: box.bottom - box.y } });
 };
 
+/** Right to left, the words are Urdu's: no English word on the line (a name such as Zoom aside). */
+const URDU = /^[^A-Za-z]*(Zoom[^A-Za-z]*)?$/;
+
 const checkLine = async (page, name, want) => {
   const seen = await page.evaluate(() => {
     const status = document.querySelector(".el-panel-status");
     const box = status.getBoundingClientRect();
+    // What it shows: the hidden live region beside the line is for screen readers.
+    const shown = status.cloneNode(true);
+    shown.querySelector('[data-testid="panel-status-said"]')?.remove();
     return {
-      text: status.textContent,
+      text: shown.textContent,
       height: Math.round(box.height),
       old: document.querySelectorAll('[data-testid="sidebar-synced"], [data-testid="sidebar-uploads"], .el-shell__status').length,
     };
   });
   const text = strip(seen.text);
-  if (text !== want) problems.push(`${name}: says "${text}", not "${want}"`);
+  if (want instanceof RegExp ? !want.test(text) : text !== want) problems.push(`${name}: says "${text}", not "${want}"`);
   if (seen.height > 36) problems.push(`${name}: ${seen.height} px high (one 32 px line)`);
   if (seen.old) problems.push(`${name}: the old Synced / Ready lines are still there`);
   console.log(`${name}: "${text}", ${seen.height} px`);
@@ -77,17 +86,45 @@ for (const [lang, theme] of [["en", "light"], ["en", "dark"], ["ur", "light"]]) 
   await page.locator(".el-panel-status__line").click();
   await page.getByRole("menu").waitFor();
   await page.waitForTimeout(200);
+  const title = strip(await page.locator(".el-menu__title").textContent());
+  if (!(lang === "ur" ? URDU.test(title) : /^Synced (just now|\d+ min ago|at )/.test(title))) problems.push(`details-${lang}-${theme}: its title says "${title}"`);
   await shootFoot(page, `details-${lang}-${theme}`);
   await page.close();
 }
-for (const [name, screen, extra, want] of [
-  ["failed-en-light", "library", "&failed=3", "3 recordings didn't upload · Retry"],
-  ["waiting-en-light", "library-maintenance", "", "2 waiting to upload · Retry"],
-  ["setup-en-light", "library", "&older=1", "Calls won't record · Fix"],
-]) {
-  const page = await open({ screen, extra });
-  await checkLine(page, name, want);
-  await shootFoot(page, name);
+const STATES = [
+  ["failed", "library", "&failed=3", "3 recordings didn't upload · Retry"],
+  ["waiting", "library-maintenance", "", "Server maintenance: 2 waiting"],
+  ["setup", "library", "&older=1", "Calls won't record · Fix"],
+  ["recording", "library", "", /^Recording · Zoom · 1:4\d$/],
+];
+for (const [state, screen, extra, want] of STATES) {
+  for (const [lang, theme] of [["en", "light"], ["en", "dark"], ["ur", "light"]]) {
+    const name = `${state}-${lang}-${theme}`;
+    const page = await open({ lang, theme, screen, extra });
+    if (state === "recording") {
+      await page.evaluate(() => window.startCall());
+      await page.locator(".el-panel-status--recording").waitFor();
+      await page.waitForTimeout(300);
+    }
+    await checkLine(page, name, lang === "ur" ? URDU : want);
+    // Uploads the server holds for maintenance: nothing to press, and the details say why.
+    if (state === "waiting" && (await page.locator(".el-panel-status__action").count())) problems.push(`${name}: has an action`);
+    await shootFoot(page, name);
+    if (state === "waiting" && lang === "en" && theme === "light") {
+      await page.locator(".el-panel-status__line").click();
+      await page.getByRole("menu").waitFor();
+      await page.waitForTimeout(200);
+      const title = strip(await page.locator(".el-menu__title").textContent());
+      if (!title.endsWith("2 recordings wait: the server is in maintenance")) problems.push(`details-waiting-en-light: its title says "${title}"`);
+      await shootFoot(page, "details-waiting-en-light");
+    }
+    await page.close();
+  }
+}
+{
+  const page = await open({ screen: "library-refused" });
+  await checkLine(page, "update-en-light", "1 waiting to upload · Update");
+  await shootFoot(page, "update-en-light");
   await page.close();
 }
 for (const [lang, theme] of [["en", "light"], ["en", "dark"], ["ur", "light"]]) {

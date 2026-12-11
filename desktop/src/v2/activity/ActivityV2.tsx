@@ -9,6 +9,8 @@ import { PanelToggle } from "../shell/NavRail";
 import { useEffect, useRef, useState } from "react";
 import { api, errorMessage, listenTo, type ActivityGroup, type ActivityItem, type AppStatus, type PendingItem, type SkippedItem, type UploadItem } from "../../lib/ipc";
 import { dayGroup } from "../../lib/library";
+// What Retry all uploads says it did (the panel's status line says it too); Activity's words are English.
+import { retryAllWords } from "../../lib/retryWords";
 // Activity's lines are still English (not in the account's language yet): lib/pending's words are asked for in English.
 import { skippedLine, skippedMeta, waitingItems, waitingSummary } from "../../lib/pending";
 import { actionCount, isProblem, needsAction as asksForAction, repeatWords, SERVER_PROBLEM, uploadGroupTitle } from "../../lib/badge";
@@ -22,6 +24,7 @@ import { contextItems } from "../actions/contextMenus";
 import { currentPlatform, popupNative } from "../actions/popup";
 import type { ActionContext } from "../actions/registry";
 import { useActions } from "../actions/useActions";
+export { retryAllWords };
 
 /** An Activity item's menu (UX-22, 3b): Open · Mark as read | Retry (an upload that stopped). */
 const ACTIVITY_ITEM = ["place.open", "activity.markRead", "-", "activity.retry"] as const;
@@ -35,12 +38,6 @@ const retries = (i: Pick<ActivityItem, "kind" | "resolved">) => i.kind === "uplo
 
 /** The only group (2.0.0-r): uploads that didn't finish. */
 const UPLOADS = "upload_failed";
-
-/** What Retry all uploads says it did: here and on the person's other devices; or only here, or nothing at all, when the
- * server couldn't be asked (offline: a network error; or it didn't answer as it should). "On this computer" only when
- * something here was tried again. */
-import { retryAllWords } from "../../lib/retryWords";
-export { retryAllWords };
 
 /** This computer's line for its own failed uploads (Open: where each can be retried or discarded). */
 const localWords = (n: number) => (n === 1 ? "1 recording did not finish uploading" : `${n} recordings did not finish uploading`);
@@ -187,7 +184,7 @@ export function ActivityV2({ status, show = "all", needsYou: badge, onOpenRecord
     if (retrying) return;
     setRetrying(true);
     try {
-      say?.(retryAllWords(await api.activityRetryAll(UPLOADS)));
+      say?.(retryAllWords(await api.activityRetryAll(UPLOADS), "en"));
       // The groups read next are the ones after it (see the effect above).
       retried.current = true;
       void load();

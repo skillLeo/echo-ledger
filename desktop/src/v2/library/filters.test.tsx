@@ -631,13 +631,17 @@ describe("Find in the Library", () => {
   it("UX-05: the panel's status line's Sync now syncs; the Library reads the list again when the core says it changed", async () => {
     const sync = () => void import("./syncClock").then((m) => m.syncLibrary().catch(() => undefined));
     render(<><LibraryFoot trashCurrent={false} onTrash={() => undefined} />
-      <PanelStatus status={{ kind: "ready", text: "Ready to record" }} auto={true} pending={0} waiting={false} failed={0} onSync={sync} onFix={() => undefined} onRetry={sync} /><LibraryV2 /></>);
+      <PanelStatus status={{ kind: "ready", text: "Ready to record" }} auto={true} pending={0} waiting={null} failed={0} onSync={sync} onFix={() => undefined}
+        onRetry={() => undefined} onUpdate={() => undefined} /><LibraryV2 /></>);
     await act(flushAsync);
     const line = screen.getByTestId("panel-status");
+    const said = screen.getByTestId("panel-status-said");
+    expect(said).toHaveAttribute("role", "status");
     // The Trash row is the foot's; the sync's words are the status line's.
     expect(screen.queryByTestId("sidebar-synced")).toBeNull();
     expect(line).toHaveTextContent("Synced · Auto-record on");
-    expect(within(line).getByRole("status")).toHaveTextContent("Synced · Auto-record on");
+    // The line is quiet; the Library's own syncs say nothing.
+    expect(said).toHaveTextContent("");
     const before = callsOf("library_refresh").length;
     respond("library_refresh", ITEMS.slice(0, 2));
     respond("library_list", ITEMS.slice(0, 2));
@@ -646,17 +650,22 @@ describe("Find in the Library", () => {
     await act(flushAsync);
     expect(callsOf("library_refresh").length).toBe(before + 1);
     expect(line).toHaveTextContent("Synced · Auto-record on");
+    // Pressed: how it went is said once.
+    expect(said).toHaveTextContent("Synced · Auto-record on");
     await emitEvent("library:updated", 2);
     await act(flushAsync);
     expect(rows()).toEqual(["a", "b"]);
-    // A sync that fails is said on the line, with Retry, which syncs again.
+    // A sync that fails is said, pressed or not, on the line with Retry, which syncs again; its details say why.
     fail("library_refresh", "The server didn't answer.");
     await act(async () => {
       await import("./syncClock").then((m) => m.syncLibrary().catch(() => undefined));
     });
     await act(flushAsync);
     expect(line).toHaveTextContent("Couldn't sync · Retry");
-    expect(within(line).getByRole("button", { name: /^Couldn't sync/ })).toHaveAttribute("title", "Couldn't sync: The server didn't answer.");
+    expect(said).toHaveTextContent("Couldn't sync");
+    fireEvent.click(within(line).getByRole("button", { name: /^Couldn't sync/ }));
+    expect(screen.getByRole("menu", { name: "Status and sync" }).querySelector(".el-menu__title")).toHaveTextContent("Couldn't sync: The server didn't answer.");
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
     respond("library_refresh", ITEMS.slice(0, 2));
     fireEvent.click(within(line).getByRole("button", { name: "Retry" }));
     await act(flushAsync);

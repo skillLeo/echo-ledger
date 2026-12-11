@@ -11,7 +11,7 @@ import type { MainTab } from "../../lib/mainView";
 import { isConfirmOpen } from "../../lib/confirm";
 import { DROP_ATTRIBUTE } from "../../lib/dragMove";
 import { clampSidebar, SIDEBAR_DEFAULT, SIDEBAR_MAX, SIDEBAR_MIN } from "../../lib/shell";
-import { NavShell } from "./NavShell";
+import { NavShell, type NavShellProps } from "./NavShell";
 import { NoProjectDrop, ProjectsPanel, spokenParts, type Place } from "./NavRail";
 import { setProjectsAccount } from "./kept";
 import { keyboardPoint, useProjectMenu } from "./ProjectMenu";
@@ -163,8 +163,8 @@ export type ShellProps = {
     setupAttention?: boolean;
     callRecording?: { on: boolean; toggle: () => void };
     account?: MenuItem[];
-    /** The panel's one status line (UX-05): auto-record, uploads, failed ones, Sync now and Retry. */
-    upkeep?: { auto: boolean | null; pending: number; waiting: boolean; failed: number; onSync: () => void; onRetry: () => void };
+    /** The panel's one status line (UX-05): auto-record, uploads (and why the server holds them), failed ones, Sync now, Retry and Update. */
+    upkeep?: NavShellProps["upkeep"];
   };
   /** Today's page for the current tab. */
   children: ReactNode;

@@ -1,8 +1,9 @@
 // The Library's part of the sidebar (PLAN_LIBRARY_FILTERS §1): LIBRARY (All, Needs you, Unread, Important, Not
 // transcribed, Audio only, and Shared, which opens onto Shared with me, My links and Request links), MY VIEWS (saved
-// filter combinations: rename, drag to reorder or Move up / Move down, delete; "+ New view") and LABELS (lists.tsx).
-// Counts are muted; only Needs you's and Unread's are bold. ⌘1…⌘9 (Ctrl on Windows) open the first nine views.
-// At the sidebar's foot: Trash, then "Synced 2 min ago", which syncs again when pressed (LibraryFoot).
+// filter combinations: rename, drag to reorder or Move up / Move down, delete; "+ New view" while there are none, else
+// the title's +) and LABELS (lists.tsx). Counts are muted; only Needs you's and Unread's are bold. ⌘1…⌘9 (Ctrl on
+// Windows) open the first nine views. At the panel's foot: Trash (LibraryFoot), above the panel's status line
+// (shell/PanelStatus: Synced, and Sync now in its details).
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { beginReorder, dragJustEnded, REORDER_ATTRIBUTE } from "../../lib/dragMove";
 import { Button, ContextMenu, Dialog, Icon, Icons, TextField, menuPointFor } from "../components";

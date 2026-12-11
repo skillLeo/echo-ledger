@@ -1,34 +1,44 @@
 // UX-05: the panel's foot is one 32 px status line, in place of "Ready to record", "Synced 2 min ago" and the uploads'
 // line. Normally "✓ Synced · Auto-record on"; while recording what and for how long; on a problem the problem and its
-// one action on the line itself ("Calls won't record · Fix", "3 waiting to upload · Retry", "Couldn't sync · Retry").
-// A press on the line opens its details: what it says, then Retry (on a problem with uploads), Sync now and
-// Auto-record calls & meetings. Its words are the window's language.
-import { useRef, useState } from "react";
+// one action on the line itself ("Calls won't record · Fix", "3 recordings didn't upload · Retry", "Couldn't sync ·
+// Retry", "3 waiting to upload · Update"); uploads the server holds for maintenance say why, with nothing to press.
+// A press on the line opens its details: when it last synced (or why it couldn't) and why uploads wait, then the
+// problem's action, Sync now and Auto-record calls & meetings. A hidden live region beside the line says a change of
+// problem or of recording, and how a Sync now went; the Library's own syncs say nothing. The window's language.
+import { useEffect, useRef, useState } from "react";
 import { ContextMenu, type MenuItem } from "../components/Menu";
 import { Icon, Icons } from "../components";
 import { useSyncClock } from "../library/syncClock";
 import { t, tc } from "../../i18n";
+import type { ServerNotices } from "../../lib/ipc";
 import type { ShellStatus } from "./status";
+
+/** Why the server holds the uploads (none: they go as usual). */
+export type UploadsWait = ServerNotices["waiting"];
 
 export type PanelLineInput = {
   status: ShellStatus;
   /** Auto-record calls & meetings; null where nothing records (a viewer's computer). */
   auto: boolean | null;
+  /** A Sync now under way (the Library's own syncs are not shown). */
   syncing: boolean;
   syncError: string | null;
-  /** Recordings on their way up; `waiting`: the server holds them (maintenance, an update needed). */
+  /** When the Library last synced; null before its first sync. */
+  syncedAt: number | null;
+  /** Recordings on their way up. */
   pending: number;
-  waiting: boolean;
+  /** Why the server holds them, if it does. */
+  waiting: UploadsWait;
   /** Uploads that failed and wait for the person. */
   failed: number;
 };
 
 export type PanelLine = {
-  tone: "ok" | "busy" | "problem" | "recording";
+  tone: "ok" | "quiet" | "busy" | "problem" | "recording";
   text: string;
   time?: string;
-  /** The problem's one action, on the line: Fix (the setup), Retry (the uploads), Retry (a sync). */
-  action?: "fix" | "retry" | "sync";
+  /** The problem's one action, on the line: Fix (the setup), Retry (failed uploads, or a sync), Update (EchoLedger). */
+  action?: "fix" | "retry" | "sync" | "update";
 };
 
 /** What the line says (pure): recording first, then a problem, then uploads or a sync under way, else all is well. */
@@ -36,38 +46,92 @@ export function panelLine(s: PanelLineInput): PanelLine {
   if (s.status.kind === "recording") return { tone: "recording", text: s.status.text, ...(s.status.time ? { time: s.status.time } : {}) };
   if (s.status.kind === "setup") return { tone: "problem", text: t("Calls won't record"), action: "fix" };
   if (s.failed > 0) return { tone: "problem", text: tc(":count recording didn't upload|:count recordings didn't upload", s.failed), action: "retry" };
-  if (s.pending > 0 && s.waiting) return { tone: "problem", text: tc(":count waiting to upload", s.pending), action: "retry" };
+  // The server holds them (DT-NAV-010): why, and Update where an update lets them go; Retry would do nothing.
+  if (s.pending > 0 && s.waiting === "maintenance") return { tone: "problem", text: tc("Server maintenance: :count waiting", s.pending) };
+  if (s.pending > 0 && s.waiting === "update_required") return { tone: "problem", text: tc(":count waiting to upload", s.pending), action: "update" };
   if (s.syncError) return { tone: "problem", text: t("Couldn't sync"), action: "sync" };
   if (s.pending > 0) return { tone: "busy", text: tc("Uploading :count recording…|Uploading :count recordings…", s.pending) };
   if (s.syncing) return { tone: "busy", text: t("Syncing…") };
+  if (s.syncedAt === null) {
+    return { tone: "quiet", text: s.auto === null ? t("Not synced yet") : s.auto ? t("Not synced yet · Auto-record on") : t("Not synced yet · Auto-record off") };
+  }
   return { tone: "ok", text: s.auto === null ? t("Synced") : s.auto ? t("Synced · Auto-record on") : t("Synced · Auto-record off") };
 }
 
-const ACTION_WORDS = { fix: "Fix", retry: "Retry", sync: "Retry" } as const;
+const ACTION_WORDS = { fix: "Fix", retry: "Retry", sync: "Retry", update: "Update" } as const;
 
-export function PanelStatus({ status, auto, pending, waiting, failed, onSync, onFix, onRetry, onAutoRecord }: {
+/** What the live region says on a change: a problem by its words, a recording by its words (not its clock), else all is well. */
+const sayKey = (line: PanelLine) => (line.tone === "problem" || line.tone === "recording" ? `${line.tone}:${line.text}` : "well");
+
+export function PanelStatus({ status, auto, pending, waiting, failed, syncedAt, onSync, onFix, onRetry, onUpdate, onAutoRecord }: {
   status: ShellStatus;
   auto: boolean | null;
   pending: number;
-  waiting: boolean;
+  waiting: UploadsWait;
   failed: number;
+  /** When the Library last synced (the sync clock's, unless given: a test or a fixture). */
+  syncedAt?: number | null;
   onSync: () => void;
   onFix: () => void;
-  onRetry: () => void;
+  /** Tries the failed uploads again; while what it returns runs, Retry is off. */
+  onRetry: () => Promise<unknown> | void;
+  /** Gets the update the server asks for. */
+  onUpdate: () => void;
   /** Turns Auto-record calls & meetings on or off; none where nothing records. */
   onAutoRecord?: () => void;
 }) {
   const clock = useSyncClock();
-  const line = panelLine({ status, auto, syncing: clock.syncing, syncError: clock.error ?? null, pending, waiting, failed });
+  // "Syncing…" only for a Sync now the person asked for (asked, then running), until it ends.
+  const [asked, setAsked] = useState<"asked" | "running" | null>(null);
+  const line = panelLine({
+    status, auto, syncing: asked !== null && clock.syncing, syncError: clock.error ?? null, syncedAt: syncedAt === undefined ? clock.at : syncedAt, pending, waiting, failed,
+  });
   const button = useRef<HTMLButtonElement>(null);
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
-  const act = { fix: onFix, retry: onRetry, sync: onSync };
+  // One Retry at a time: a second press while the first runs does nothing.
+  const [retrying, setRetrying] = useState(false);
+  const busy = useRef(false);
+  const retry = () => {
+    if (busy.current) return;
+    busy.current = true;
+    setRetrying(true);
+    void Promise.resolve(onRetry()).catch(() => undefined).finally(() => {
+      busy.current = false;
+      setRetrying(false);
+    });
+  };
+  const syncNow = () => {
+    setAsked("asked");
+    onSync();
+  };
+  // The live region: empty at first; a change of problem or recording is said, and how a Sync now went.
+  const [said, setSaid] = useState("");
+  const key = sayKey(line);
+  const lastKey = useRef(key);
+  useEffect(() => {
+    if (lastKey.current === key) return;
+    lastKey.current = key;
+    setSaid(line.text);
+  }, [key, line.text]);
+  useEffect(() => {
+    if (asked === "asked" && clock.syncing) setAsked("running");
+    if (asked !== "running" || clock.syncing) return;
+    setAsked(null);
+    setSaid(line.text);
+  }, [asked, clock.syncing, line.text]);
+  const act = { fix: onFix, retry, sync: syncNow, update: onUpdate };
   const details: MenuItem[] = [
-    ...(line.action === "retry" ? [{ label: t("Retry"), icon: Icons.RefreshIcon, onPick: onRetry }] : []),
-    ...(line.action === "fix" ? [{ label: t("Fix…"), icon: Icons.ReadyIcon, onPick: onFix }] : []),
-    { label: t("Sync now"), icon: Icons.RefreshIcon, onPick: onSync, disabled: clock.syncing },
+    ...(line.action === "retry" ? [{ label: t("Retry"), icon: Icons.RefreshIcon, onPick: retry, disabled: retrying }] : []),
+    ...(line.action === "update" ? [{ label: t("Update"), icon: Icons.RefreshIcon, onPick: onUpdate }] : []),
+    ...(line.action === "fix" ? [{ label: t("Fix"), icon: Icons.ReadyIcon, onPick: onFix }] : []),
+    { label: t("Sync now"), icon: Icons.RefreshIcon, onPick: syncNow, disabled: clock.syncing },
     ...(onAutoRecord && auto !== null ? [{ label: t("Auto-record calls & meetings"), checked: auto, onPick: onAutoRecord, separator: true }] : []),
   ];
+  // The details' title: when it last synced, or why it couldn't; and why uploads wait.
+  const why = pending > 0 && waiting ? tc(":count recording waits: :why|:count recordings wait: :why", pending, {
+    why: t(waiting === "maintenance" ? "the server is in maintenance" : "update EchoLedger"),
+  }) : null;
+  const title = [clock.error ? t("Couldn't sync: :error", { error: clock.error }) : clock.words, why].filter(Boolean).join(" · ");
   // Its details open above the line, from its start (the right edge in right to left), never over it.
   const open = () => {
     const el = button.current;
@@ -78,21 +142,30 @@ export function PanelStatus({ status, auto, pending, waiting, failed, onSync, on
   return (
     <div className={`el-panel-status el-panel-status--${line.tone} el-caption`} data-testid="panel-status">
       <button type="button" ref={button} className="el-panel-status__line" aria-haspopup="menu" aria-expanded={!!at}
-        title={clock.error ? t("Couldn't sync: :error", { error: clock.error }) : clock.words} onClick={() => (at ? setAt(null) : open())}>
+        onClick={() => (at ? setAt(null) : open())}>
         <span className="el-panel-status__mark" aria-hidden="true">
           {line.tone === "ok" ? <Icon icon={Icons.CheckIcon} /> : line.tone === "problem" ? <Icon icon={Icons.WarningIcon} />
-            : line.tone === "busy" ? <span className="el-spinner" /> : <span className="el-status el-status--recording"><span className="el-status__dot" /></span>}
+            : line.tone === "busy" ? <span className="el-spinner" />
+              : line.tone === "recording" ? <span className="el-status el-status--recording"><span className="el-status__dot" /></span> : null}
         </span>
-        <span className="el-panel-status__text" dir="auto" role="status">{line.text}</span>
-        {line.time && <span className="el-panel-status__time el-num" dir="ltr">{` · ${line.time}`}</span>}
+        <span className="el-panel-status__text" dir="auto">{line.text}</span>
+        {line.time && (
+          <>
+            <span className="el-panel-status__sep" aria-hidden="true">{" · "}</span>
+            <span className="el-panel-status__time el-num" dir="ltr">{line.time}</span>
+          </>
+        )}
       </button>
       {line.action && (
         <>
           <span className="el-panel-status__sep" aria-hidden="true">{" · "}</span>
-          <button type="button" className="el-panel-status__action" onClick={act[line.action]}>{t(ACTION_WORDS[line.action])}</button>
+          <button type="button" className="el-panel-status__action" disabled={line.action === "retry" && retrying} onClick={act[line.action]}>
+            {t(ACTION_WORDS[line.action])}
+          </button>
         </>
       )}
-      {at && <ContextMenu label={t("Status and sync")} items={details} at={at} above onClose={() => setAt(null)} />}
+      <span className="el-visually-hidden" role="status" data-testid="panel-status-said">{said}</span>
+      {at && <ContextMenu label={t("Status and sync")} title={title} items={details} at={at} above opener={button} onClose={() => setAt(null)} />}
     </div>
   );
 }

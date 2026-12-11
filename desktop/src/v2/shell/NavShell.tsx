@@ -22,7 +22,7 @@ import { matchesShortcut, menuItems, registerAction, runAction, shortcutOf, type
 import { latinKey } from "../actions/latinKey";
 import type { ShellStatus } from "./status";
 import { WindowButtons } from "./WindowButtons";
-import { PanelStatus } from "./PanelStatus";
+import { PanelStatus, type UploadsWait } from "./PanelStatus";
 import { syncLibrary } from "../library/syncClock";
 import { BrandMark } from "../../components/BrandMark";
 import { useWinTitlebar } from "../../lib/titlebar";
@@ -127,12 +127,11 @@ export type NavShellProps = {
   me?: { name: string; email: string; plan: string | null; usage?: string | null; color?: number | null; photo?: string | null } | null;
   /** The avatar's menu: the account, the plan, the workspace, the theme, sign out. */
   account?: MenuItem[];
-  uploading?: string | null;
   /**
-   * The panel's status line (UX-05): auto-record (null where nothing records), the uploads on their way (`waiting`: the
-   * server holds them), the failed ones, and what Sync now and Retry do.
+   * The panel's status line (UX-05): auto-record (null where nothing records), the uploads on their way (`waiting`: why
+   * the server holds them), the failed ones, and what Sync now, Retry (the failed uploads) and Update do.
    */
-  upkeep?: { auto: boolean | null; pending: number; waiting: boolean; failed: number; onSync: () => void; onRetry: () => void };
+  upkeep?: { auto: boolean | null; pending: number; waiting: UploadsWait; failed: number; onSync: () => void; onRetry: () => Promise<unknown> | void; onUpdate: () => void };
   notices?: ReactNode;
   banners?: ReactNode;
   /** v21_panel_flyout (UX-02): docked from 1200 px, a flyout with a scrim below it unless pinned, 0 px when hidden with
@@ -608,9 +607,9 @@ export function NavShell({ place, onPlace, onHome, status, panels, feet, activit
           foot={<>
             {feet?.[place!]}
             {/* UX-05: one status line for what was "Ready to record", "Synced 2 min ago" and the uploads' line. */}
-            <PanelStatus status={status} auto={upkeep ? upkeep.auto : callRecording ? callRecording.on : null} pending={upkeep?.pending ?? 0} waiting={!!upkeep?.waiting}
+            <PanelStatus status={status} auto={upkeep ? upkeep.auto : callRecording ? callRecording.on : null} pending={upkeep?.pending ?? 0} waiting={upkeep?.waiting ?? null}
               failed={upkeep?.failed ?? 0} onSync={upkeep?.onSync ?? (() => void syncLibrary().catch(() => undefined))} onFix={onSetupHealth}
-              onRetry={upkeep?.onRetry ?? (() => undefined)} onAutoRecord={callRecording?.toggle} />
+              onRetry={upkeep?.onRetry ?? (() => undefined)} onUpdate={upkeep?.onUpdate ?? (() => undefined)} onAutoRecord={callRecording?.toggle} />
           </>}>
           {panels[place!]}
         </PlacePanel>

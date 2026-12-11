@@ -1490,13 +1490,15 @@ export default function MainApp() {
               liveDotWords: status.recording ? t("shell_context.live_recording") : status.captionsLive || status.dictationActive ? t("shell_context.live_on") : undefined,
               setupAttention: shellChip(status, (app) => sourceAppLabel(app)).kind === "setup",
               callRecording: canRecord ? { on: status.autoMode, toggle: toggleAutoRecord } : undefined,
-              // UX-05: the panel's one status line. Retry tries the failed uploads again (Activity's Retry all), else syncs.
+              // UX-05: the panel's one status line. Retry tries the failed uploads again (Activity's Retry all; the line
+              // keeps it off until this ends); Update, while the server holds the uploads until EchoLedger is updated.
               upkeep: {
-                auto: canRecord ? status.autoMode : null, pending: status.pendingUploads, waiting: !!waitingFor, failed: status.failedUploads,
+                auto: canRecord ? status.autoMode : null, pending: status.pendingUploads, waiting: status.server?.waiting ?? null, failed: status.failedUploads,
                 onSync: () => void syncLibrary().catch((e) => notify(errorMessage(e), true)),
-                onRetry: () => (status.failedUploads > 0
-                  ? void run(() => api.activityRetryAll("upload_failed")).then((answer) => { if (answer) notify(retryAllWords(answer), false, { kind: "page", page: "activity" }); })
-                  : void syncLibrary().catch((e) => notify(errorMessage(e), true))),
+                onRetry: () => run(() => api.activityRetryAll("upload_failed")).then((answer) => {
+                  if (answer) notify(retryAllWords(answer), false, { kind: "page", page: "activity" });
+                }),
+                onUpdate: () => menuCommands.current["app.checkUpdates"]?.(),
               },
               account: account ? [
                 // Who it is: the menu's own header (DES-08: the avatar, the name, the email, the plan).
