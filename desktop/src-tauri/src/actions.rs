@@ -336,7 +336,8 @@ pub async fn start_call_recording_with(app: &AppHandle, source_app: &str, auto: 
 fn checked_permissions(state: &crate::AppState, mode: RecordingMode) -> AppResult<Vec<crate::permissions::Missing>> {
     match crate::permissions::check_start(mode, &state.permissions_now()) {
         crate::permissions::StartCheck::Go(missing) => Ok(missing),
-        crate::permissions::StartCheck::Refuse(sentence) => Err(AppError::Message(sentence)),
+        // Said in the window's language (permissions::REFUSALS are core words).
+        crate::permissions::StartCheck::Refuse(sentence) => Err(AppError::Message(crate::words::tr(&sentence))),
     }
 }
 
