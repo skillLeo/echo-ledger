@@ -7,7 +7,7 @@
 // of the person, not only this line's), which opens to show each one.
 import { PanelToggle } from "../shell/NavRail";
 import { useEffect, useRef, useState } from "react";
-import { api, errorMessage, listenTo, type ActivityGroup, type ActivityItem, type AppStatus, type PendingItem, type RetryAllAnswer, type SkippedItem, type UploadItem } from "../../lib/ipc";
+import { api, errorMessage, listenTo, type ActivityGroup, type ActivityItem, type AppStatus, type PendingItem, type SkippedItem, type UploadItem } from "../../lib/ipc";
 import { dayGroup } from "../../lib/library";
 // Activity's lines are still English (not in the account's language yet): lib/pending's words are asked for in English.
 import { skippedLine, skippedMeta, waitingItems, waitingSummary } from "../../lib/pending";
@@ -39,14 +39,8 @@ const UPLOADS = "upload_failed";
 /** What Retry all uploads says it did: here and on the person's other devices; or only here, or nothing at all, when the
  * server couldn't be asked (offline: a network error; or it didn't answer as it should). "On this computer" only when
  * something here was tried again. */
-export function retryAllWords(answer: Pick<RetryAllAnswer, "retry_requested_at" | "here" | "others">): string {
-  if (!answer.retry_requested_at) {
-    const here = answer.here > 0 ? "Trying again on this computer. " : "";
-    return answer.others === "offline" ? `${here}You're offline, so your other devices weren't asked.${here ? "" : " Try again when you're online."}`
-      : `${here}Couldn't reach your other devices. Try again.`;
-  }
-  return answer.here > 0 ? "Trying again. Your other devices try theirs too." : "Asked your other devices to try again.";
-}
+import { retryAllWords } from "../../lib/retryWords";
+export { retryAllWords };
 
 /** This computer's line for its own failed uploads (Open: where each can be retried or discarded). */
 const localWords = (n: number) => (n === 1 ? "1 recording did not finish uploading" : `${n} recordings did not finish uploading`);

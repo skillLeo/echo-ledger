@@ -11,7 +11,6 @@ import { LIBRARY_VIEWS, LIBRARY_VIEW_NAMES, type LibraryViewId } from "./facets"
 import { LabelsNav } from "./lists";
 import { nameProblem, useMyViews, VIEW_NAME_MAX, ViewError, viewsStore, type MyView } from "./myViews";
 import type { LibraryScope } from "./scope";
-import { useSyncClock } from "./syncClock";
 import { contextItems, LIBRARY_VIEW, MY_VIEW } from "../actions/contextMenus";
 import { currentPlatform, popupNative } from "../actions/popup";
 import { useActions } from "../actions/useActions";
@@ -122,11 +121,7 @@ export function LibraryNav({ current, counts, labelCounts, onScope, shared, onNe
     if (currentPlatform() !== "macos") return setViewMenu({ view, at });
     void popupNative(placeMenu(view), at).then((shown) => { if (!shown) setViewMenu({ view, at }); });
   };
-  const sharedOpen = !!current?.startsWith("shared:");
   const [libraryFolded, foldLibrary] = useFolded("library-folded");
-  // Shared open or not is kept too; it opens by itself while one of its places is shown.
-  const [sharedFolded, foldShared] = useFolded("shared-folded", true);
-  const sharedShown = !sharedFolded || sharedOpen;
 
   // Alt+1…Alt+9 (Option on a Mac): the first nine views of the panel, the library views then My views (⌘1…⌘6 are the
   // rail's places). By the key's place, not its letter: Option+1 types "¡" on a Mac.
@@ -169,28 +164,8 @@ export function LibraryNav({ current, counts, labelCounts, onScope, shared, onNe
           ))}
           {shared && shared.tabs.length > 0 && (
             <li>
-              <Row icon={Icons.UsersIcon} label={t("Shared")} current={false} aria-expanded={sharedShown} onClick={() => {
-                // Closed: it opens on Shared with me. Open: it folds (while one of its places is shown it stays open).
-                if (!sharedShown) {
-                  shared.open(shared.tabs[0][0]);
-                  if (sharedFolded) foldShared();
-                } else if (!sharedFolded) foldShared();
-              }}>
-                <span className="el-nav-item__fold" aria-hidden="true"><Icon icon={sharedShown ? Icons.ChevronDownIcon : Icons.ChevronEndIcon} directional /></span>
-              </Row>
-              {sharedShown && (
-                <ul className="el-nav-list el-nav-list--sub" aria-label={t("Shared")}>
-                  {shared.tabs.map(([tab, label]) => (
-                    <li key={tab}>
-                      <button type="button" className="el-nav-item el-nav-item--row el-nav-item--sub" aria-current={shared.current === tab ? "page" : undefined}
-                        onClick={() => shared.open(tab)}>
-                        {/* The tabs' English names (Sidebar.tsx SHARED_TABS), said in the window's language. */}
-                        <span className="el-nav-item__label">{tab === "with-me" ? t("Shared with me") : t(label)}</span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
+              {/* UX-05: one view, no chevron; the page has its two places (With me · By me) as tabs. */}
+              <Row icon={Icons.UsersIcon} label={t("Shared")} current={shared.current !== null} onClick={() => shared.open(shared.tabs[0][0])} />
             </li>
           )}
         </ul>}
@@ -345,28 +320,11 @@ export function ViewNameDialog({ title, save, start = "", except, onClose, onSav
  * The sidebar's foot for the Library: Trash, then when it last synced (pressed: sync now). The line itself is quiet
  * (it changes every few minutes); how a sync went is said once, after a press, and whenever one fails.
  */
-export function LibraryFoot({ trashCurrent, onTrash, onSync }: { trashCurrent: boolean; onTrash: () => void; onSync: () => void }) {
-  const clock = useSyncClock();
-  const pressed = useRef(false);
-  const was = useRef(clock.syncing);
-  const [said, setSaid] = useState("");
-  useEffect(() => {
-    if (was.current && !clock.syncing) {
-      if (clock.error) setSaid(t("Couldn't sync: :error", { error: clock.error }));
-      else if (pressed.current) setSaid(clock.words);
-      pressed.current = false;
-    }
-    was.current = clock.syncing;
-  }, [clock.syncing, clock.error, clock.words]);
+/** The Library panel's foot: Trash. When it last synced, and Sync now, are the panel's status line's (UX-05, PanelStatus). */
+export function LibraryFoot({ trashCurrent, onTrash }: { trashCurrent: boolean; onTrash: () => void }) {
   return (
     <div className="el-library-foot">
       <Row icon={Icons.TrashIcon} label={t("Trash")} current={trashCurrent} onClick={onTrash} />
-      <button type="button" className="el-nav-item el-nav-item--row el-shell__synced el-caption" onClick={() => { pressed.current = true; setSaid(""); onSync(); }}
-        aria-busy={clock.syncing || undefined} title={clock.error ? t("Couldn't sync: :error. Press to try again.", { error: clock.error }) : t("Sync now")} data-testid="sidebar-synced">
-        <Icon icon={Icons.RefreshIcon} />
-        <span className="el-nav-item__label">{clock.words}</span>
-      </button>
-      <span className="el-visually-hidden" role="status" data-testid="sidebar-synced-said">{said}</span>
     </div>
   );
 }

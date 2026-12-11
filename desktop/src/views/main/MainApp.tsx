@@ -6,7 +6,7 @@ import { activityReporter, LockScreen } from "./LockScreen";
 import { ActivityView, useActivityItems } from "./ActivityCentre";
 import { needsAction as needsActionItem, railBadge } from "../../lib/badge";
 import { AUTO_RAIL_BELOW, COLUMN_CONTENT, loadCollapsed, loadSidebarWidth, NARROW_CONTENT, paletteKeys, saveCollapsed, saveSidebarWidth, SIDEBAR_RAIL, sidebarFolded } from "../../lib/shell";
-import { Sidebar, SHARED_TABS, type SharedTab, type ShellPage } from "./Sidebar";
+import { classicSharedTab, sharedPlace, Sidebar, SHARED_PLACES, SHARED_TABS, type SharedTab, type ShellPage } from "./Sidebar";
 import { TopBar, workspacesOf } from "./TopBar";
 import { HelpDialog } from "./HelpDialog";
 import { LibraryColumn, ProjectsColumn } from "./SecondaryColumn";
@@ -76,6 +76,7 @@ import * as Icons from "../../v2/components/icons";
 import { syncLibrary } from "../../v2/library/syncClock";
 import { lastViewsAccount, rememberViewsAccount, settleViewsAccount, useViewsAccount, viewsAccount, viewsStore } from "../../v2/library/myViews";
 import { sourceAppLabel } from "../../lib/format";
+import { retryAllWords } from "../../lib/retryWords";
 import type { HelpTab } from "../../v2/help/HelpV2";
 import { helpV2Reachable } from "../../v2/help/route";
 import { hasV2Page } from "../../v2/settings/pages/route";
@@ -1177,7 +1178,9 @@ export default function MainApp() {
     { id: "projects", ...named("Projects"), keywords: "clients folders", open: () => openProject(null) },
     ...(projects ?? []).map((p) => ({ id: `project-${p.id}`, label: p.name, name: p.name, group: t("Projects"), keywords: "project client", open: () => openProject(p.id) })),
     { id: "activity", ...named("Activity"), keywords: "notifications bell", open: () => goTo("activity") },
-    ...SHARED_TABS.map(([id, label]) => ({ id: `shared-${id}`, ...named(label), group: t("Shared"), keywords: "share links shared", open: () => openShared(id) })),
+    // UX-05: the new design's Shared has two places, With me and By me; My links and Request links are still found by
+    // name and open By me at their section. Classic keeps its three tabs.
+    ...(ui.flags["ui_v2.shell"] ? [...SHARED_PLACES, ...SHARED_TABS.filter(([id]) => id !== "with-me")] : SHARED_TABS).map(([id, label]) => ({ id: `shared-${id}`, ...named(label), group: t("Shared"), keywords: "share links shared request", open: () => openShared(id) })),
     ...(canRecord ? [{ id: "upload", ...named("Upload", "palette_context.upload"), keywords: "import files audio video", open: () => void pickImport() }] : []),
     ...palettePages(settingsAvailable, openAccount),
     { id: "help", ...named("Help & shortcuts"), keywords: "keys keyboard", open: () => openHelp() },
@@ -1335,7 +1338,7 @@ export default function MainApp() {
         </Suspense>
       )}
       {tab === "shared" && !ui.flags["ui_v2.shell"] && (
-        <SharedView tab={sharedTab} onTab={setSharedTab} notify={notify} projects={projects} onOpenShared={(id) => { openFolder("shared"); setSharedFocus(id); }}
+        <SharedView tab={classicSharedTab(sharedTab)} onTab={setSharedTab} notify={notify} projects={projects} onOpenShared={(id) => { openFolder("shared"); setSharedFocus(id); }}
           onOpenRecording={(id) => openRecording(id)} onOpenProject={(id) => openProject(id)} />
       )}
       {tab === "shared" && ui.flags["ui_v2.shell"] && (
@@ -1445,13 +1448,13 @@ export default function MainApp() {
             onSetup={() => openAccount(ui.flags["ui_v2.settings"] && ui.flags["ui_v2.setup_health"] ? "setup_health" : "mic")}
             pinnedProjects={(projects ?? []).filter((p) => p.pinned).map((p) => ({ id: p.id, name: p.name }))} projectId={projectId} onProject={(id) => openProject(id)}
             projectTree={(projects ?? []).map((p) => ({ id: p.id, name: p.name, parent_id: p.parent_id ?? null, pinned: !!p.pinned, archived: !!p.archived || !!p.archived_at }))}
-            shared={{ tabs: SHARED_TABS, current: tab === "shared" ? sharedTab : null, open: (t) => openShared(t as SharedTab) }}
+            shared={{ tabs: SHARED_PLACES, current: tab === "shared" ? sharedPlace(sharedTab) : null, open: (t) => openShared(t as SharedTab) }}
             onUpload={canRecord ? () => void pickImport() : undefined} onNewProject={newProject} onRequestLink={() => setRequestSheet({ projectId: null })} onSearch={(typed?: string) => { setPaletteFrom(typed ?? ""); setPalette(true); }} searchKeys={paletteKeys(status.platform)} onHelp={openHelp}
             library={ui.flags["ui_v2.library"] ? (
               <Suspense fallback={null}>
                 <LibraryNavV2 current={tab === "library" ? scopeKey(libraryScope) : tab === "shared" ? `shared:${sharedTab}` : null}
                   counts={libraryCounts} labelCounts={labelCounts} onScope={openScope}
-                  shared={{ tabs: SHARED_TABS, current: tab === "shared" ? sharedTab : null, open: (t) => openShared(t as SharedTab) }}
+                  shared={{ tabs: SHARED_PLACES, current: tab === "shared" ? sharedPlace(sharedTab) : null, open: (t) => openShared(t as SharedTab) }}
                   onNewView={() => { if (tab !== "library") openScope(libraryScope); setFiltersRequest({ seq: ++navigations.current }); }}
                   say={(text, _action, error) => notify(text, !!error, NO_TARGET)} onLibraryChanged={() => void syncLibrary().catch(() => undefined)} />
               </Suspense>
@@ -1472,6 +1475,14 @@ export default function MainApp() {
               liveDotWords: status.recording ? t("shell_context.live_recording") : status.captionsLive || status.dictationActive ? t("shell_context.live_on") : undefined,
               setupAttention: shellChip(status, (app) => sourceAppLabel(app)).kind === "setup",
               callRecording: canRecord ? { on: status.autoMode, toggle: toggleAutoRecord } : undefined,
+              // UX-05: the panel's one status line. Retry tries the failed uploads again (Activity's Retry all), else syncs.
+              upkeep: {
+                auto: canRecord ? status.autoMode : null, pending: status.pendingUploads, waiting: !!waitingFor, failed: status.failedUploads,
+                onSync: () => void syncLibrary().catch((e) => notify(errorMessage(e), true)),
+                onRetry: () => (status.failedUploads > 0
+                  ? void run(() => api.activityRetryAll("upload_failed")).then((answer) => { if (answer) notify(retryAllWords(answer)); })
+                  : void syncLibrary().catch((e) => notify(errorMessage(e), true))),
+              },
               account: account ? [
                 // Who it is: the menu's own header (DES-08: the avatar, the name, the email, the plan).
                 // The avatar's menu in the window's language (D-255).
@@ -1498,8 +1509,7 @@ export default function MainApp() {
             }}
             footStart={ui.flags["ui_v2.library"] ? (
               <Suspense fallback={null}>
-                <LibraryFootV2 trashCurrent={tab === "library" && libraryScope.kind === "trash"} onTrash={() => openScope({ kind: "trash" })}
-                  onSync={() => void syncLibrary().catch((e) => notify(errorMessage(e), true))} />
+                <LibraryFootV2 trashCurrent={tab === "library" && libraryScope.kind === "trash"} onTrash={() => openScope({ kind: "trash" })} />
               </Suspense>
             ) : undefined}
             places={{

@@ -337,6 +337,8 @@ const commands: Record<string, (args: Args) => unknown> = {
     systemAudioNote: windows10 ? "This Windows version records all sound playing on this computer, not just the call" : null,
     // v1.6 (P2.7): what the server says to every app.
     pendingUploads: screen === "library-maintenance" ? 2 : screen === "library-refused" ? 1 : 0,
+    // "&failed=<n>": uploads that failed and wait for the person (the panel's status line, UX-05).
+    failedUploads: Number(params.get("failed") ?? 0),
     server: SERVER_NOTICES[screen] ?? { appUpdate: null, announcement: null, maintenance: null, waiting: null },
     // "library-banners-mac": a forgotten permission and 80 % of the minutes at once; one banner shows.
     budget: screen === "library-banners-mac" ? "warn" : "ok",

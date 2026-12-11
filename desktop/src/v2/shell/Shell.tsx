@@ -163,6 +163,8 @@ export type ShellProps = {
     setupAttention?: boolean;
     callRecording?: { on: boolean; toggle: () => void };
     account?: MenuItem[];
+    /** The panel's one status line (UX-05): auto-record, uploads, failed ones, Sync now and Retry. */
+    upkeep?: { auto: boolean | null; pending: number; waiting: boolean; failed: number; onSync: () => void; onRetry: () => void };
   };
   /** Today's page for the current tab. */
   children: ReactNode;
@@ -363,7 +365,7 @@ export function Shell(props: ShellProps) {
 
 /** The three levels: Live and Ask are the shell's own pages, as in the sidebar; the rest are MainApp's tabs. */
 function ShellNav({ tab, onGo, status, me, live, ask, notices, banners, activity, activityTone, recording, onRecord, onSetup, onVoiceNote, onUpload, onNewProject, onSearch,
-  searchKeys, onHelp, projectTree, projectId = null, onProject, uploading, library, footStart, nav, children }: ShellProps) {
+  searchKeys, onHelp, projectTree, projectId = null, onProject, library, footStart, nav, children }: ShellProps) {
   const [own, setOwn] = useState<"live" | "ask" | null>(null);
   const [lastTab, setLastTab] = useState(tab);
   if (tab !== lastTab) {
@@ -414,7 +416,7 @@ function ShellNav({ tab, onGo, status, me, live, ask, notices, banners, activity
       libraryCount={nav?.libraryCount} activityCount={activity} activityTone={activityTone} liveDot={nav?.liveDot ?? !!recording} liveDotWords={nav?.liveDotWords ?? (recording ? t("shell_context.live_recording") : undefined)}
       setupAttention={nav?.setupAttention ?? status.kind === "setup"} onSetupHealth={onSetup ?? (() => onGo("settings"))} onHelp={onHelp}
       recording={recording} onRecord={onRecord} onUpload={onUpload} onVoiceNote={onVoiceNote} callRecording={nav?.callRecording}
-      onSearch={onSearch} searchKeys={searchKeys} me={me} account={nav?.account} uploading={uploading} notices={notices} banners={banners}>
+      onSearch={onSearch} searchKeys={searchKeys} me={me} account={nav?.account} upkeep={nav?.upkeep} notices={notices} banners={banners}>
       {own === "live" && live ? <section className="content page-live">{live}</section>
         : own === "ask" && ask ? <section className="content page-ask">{ask}</section>
           : own ? <EmptyState icon={own === "live" ? Icons.RecordIcon : Icons.AskIcon} title={own === "live" ? t("Live is on its way") : t("Ask is on its way")}

@@ -1,0 +1,113 @@
+// UX-05: the Library panel's foot is one status line, and Shared has two places, With me and By me. In the screens
+// fixture, saved under docs/design/screens/desktop/panel-status/:
+//   ok-<lang>-<theme>.png        "✓ Synced · Auto-record on" under Trash
+//   details-<lang>-<theme>.png   a press opened its details: Sync now, Auto-record calls & meetings
+//   failed-en-light.png          "3 recordings didn't upload · Retry"
+//   waiting-en-light.png         "2 waiting to upload · Retry" (the server in maintenance)
+//   setup-en-light.png           "Calls won't record · Fix"
+//   shared-by-me-<lang>-<theme>.png  Shared's tabs With me · By me, By me open: My links, then Request links
+// The run fails when the foot has a second line, a state says the wrong words, or Shared has other tabs.
+//   node scripts/panelStatus.mjs
+import { createServer } from "vite";
+import { chromium } from "playwright";
+import { mkdir } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { FLAGS as V2_FLAGS } from "../src/v2/gallery/cases.mjs";
+
+const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
+const out = process.env.PANEL_STATUS_OUT ?? join(desktop, "..", "docs", "design", "screens", "desktop", "panel-status");
+process.env.ECHOLEDGER_DEFAULT_SERVER ??= "https://ledger.example.com";
+
+const server = await createServer({ root: desktop, logLevel: "error", server: { port: 5243, strictPort: false } });
+await server.listen();
+const base = server.resolvedUrls.local[0];
+const browser = await chromium.launch();
+await mkdir(out, { recursive: true });
+const problems = [];
+const strip = (s) => (s ?? "").replace(/[⁦-⁩‎‏]/g, "").replace(/\s+/g, " ").trim();
+
+const open = async ({ lang = "en", theme = "light", screen = "library", extra = "" }) => {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 740 }, colorScheme: theme, reducedMotion: "reduce" });
+  page.setDefaultTimeout(120_000);
+  const urdu = lang === "ur" ? ",v21_urdu&applang=ur&lang=ur" : "";
+  await page.goto(`${base}scripts/screens/index.html?screen=${screen}&theme=${theme}&uiflags=${V2_FLAGS}${urdu}&platform=windows${extra}`);
+  await page.locator(".el-panel-status").waitFor();
+  await page.mouse.move(900, 600);
+  await page.evaluate(() => document.fonts.ready);
+  await page.waitForTimeout(400);
+  return page;
+};
+
+/** The panel's foot (and the menu above it, when open). */
+const shootFoot = async (page, name) => {
+  const box = await page.evaluate(() => {
+    const parts = [document.querySelector(".el-panel__foot"), document.querySelector('[role="menu"]')].filter(Boolean).map((el) => el.getBoundingClientRect());
+    const left = Math.min(...parts.map((r) => r.left));
+    const top = Math.min(...parts.map((r) => r.top));
+    return { x: Math.max(0, left - 8), y: Math.max(0, top - 8), right: Math.max(...parts.map((r) => r.right)) + 8, bottom: Math.min(window.innerHeight, Math.max(...parts.map((r) => r.bottom)) + 8) };
+  });
+  await page.screenshot({ path: join(out, `${name}.png`), clip: { x: box.x, y: box.y, width: box.right - box.x, height: box.bottom - box.y } });
+};
+
+const checkLine = async (page, name, want) => {
+  const seen = await page.evaluate(() => {
+    const status = document.querySelector(".el-panel-status");
+    const box = status.getBoundingClientRect();
+    return {
+      text: status.textContent,
+      height: Math.round(box.height),
+      old: document.querySelectorAll('[data-testid="sidebar-synced"], [data-testid="sidebar-uploads"], .el-shell__status').length,
+    };
+  });
+  const text = strip(seen.text);
+  if (text !== want) problems.push(`${name}: says "${text}", not "${want}"`);
+  if (seen.height > 36) problems.push(`${name}: ${seen.height} px high (one 32 px line)`);
+  if (seen.old) problems.push(`${name}: the old Synced / Ready lines are still there`);
+  console.log(`${name}: "${text}", ${seen.height} px`);
+};
+
+for (const [lang, theme] of [["en", "light"], ["en", "dark"], ["ur", "light"]]) {
+  const page = await open({ lang, theme });
+  await checkLine(page, `ok-${lang}-${theme}`, lang === "ur" ? "سنک ہو گیا · خودکار ریکارڈنگ آن" : "Synced · Auto-record on");
+  await shootFoot(page, `ok-${lang}-${theme}`);
+  await page.locator(".el-panel-status__line").click();
+  await page.getByRole("menu").waitFor();
+  await page.waitForTimeout(200);
+  await shootFoot(page, `details-${lang}-${theme}`);
+  await page.close();
+}
+for (const [name, screen, extra, want] of [
+  ["failed-en-light", "library", "&failed=3", "3 recordings didn't upload · Retry"],
+  ["waiting-en-light", "library-maintenance", "", "2 waiting to upload · Retry"],
+  ["setup-en-light", "library", "&older=1", "Calls won't record · Fix"],
+]) {
+  const page = await open({ screen, extra });
+  await checkLine(page, name, want);
+  await shootFoot(page, name);
+  await page.close();
+}
+for (const [lang, theme] of [["en", "light"], ["en", "dark"], ["ur", "light"]]) {
+  const page = await open({ lang, theme });
+  await page.getByRole("button", { name: lang === "ur" ? "شیئر شدہ" : "Shared", exact: true }).click();
+  const tabs = page.getByRole("tablist").last();
+  await tabs.waitFor();
+  const names = (await tabs.getByRole("tab").allTextContents()).map(strip);
+  const want = lang === "ur" ? ["میرے ساتھ", "میری طرف سے"] : ["With me", "By me"];
+  if (names.length !== 2 || !names.every((n, i) => n.startsWith(want[i]))) problems.push(`shared-${lang}-${theme}: tabs ${names.join(" | ")}`);
+  await tabs.getByRole("tab").nth(1).click();
+  await page.waitForTimeout(400);
+  const titles = (await page.locator(".el-shared-by-me h2").allTextContents()).map(strip);
+  console.log(`shared-by-me-${lang}-${theme}: ${names.join(" · ")}; ${titles.join(", ")}`);
+  if (titles.length !== 2) problems.push(`shared-by-me-${lang}-${theme}: ${titles.length} sections`);
+  await page.screenshot({ path: join(out, `shared-by-me-${lang}-${theme}.png`) });
+  await page.close();
+}
+
+await browser.close();
+await server.close();
+if (problems.length) {
+  console.error(problems.join("\n"));
+  process.exit(1);
+}
+console.log(`saved in ${out}`);

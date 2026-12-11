@@ -2689,3 +2689,22 @@ button.el-row__label:hover { color: var(--el-role-text-primary); }
 .el-call-rules .el-row__meta-text { white-space: normal; overflow-wrap: break-word; }
 .el-call-rule-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--el-space-12); padding: var(--el-space-12) var(--el-space-16); }
 .el-call-rule-form > .el-field { flex: 1 1 calc(var(--el-space-64) * 3); min-inline-size: 0; }
+
+/* UX-05: the panel's foot is one 32 px status line ("✓ Synced · Auto-record on"); a problem has its action on the line. */
+.el-panel-status { display: flex; align-items: center; min-block-size: calc(var(--el-space-32, 32px)); padding-inline: var(--el-space-4); gap: 0; min-inline-size: 0; color: var(--el-role-text-secondary); }
+.el-panel-status__line {
+  display: flex; align-items: center; gap: var(--el-space-8); min-inline-size: 0; flex: 0 1 auto;
+  border: 0; padding: var(--el-space-4); border-radius: var(--el-radius-sm); background: transparent; color: inherit; font: inherit; cursor: pointer; text-align: start;
+}
+.el-panel-status__line:hover, .el-panel-status__line[aria-expanded="true"] { background: var(--el-role-border-default); color: var(--el-role-text-primary); }
+.el-panel-status__text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.el-panel-status__mark { display: inline-flex; flex: none; }
+.el-panel-status--ok .el-panel-status__mark { color: var(--el-role-success-default); }
+.el-panel-status--problem { color: var(--el-role-text-primary); }
+.el-panel-status--problem .el-panel-status__mark { color: var(--el-role-warning-default); }
+.el-panel-status__time { flex: none; }
+.el-panel-status__sep { flex: none; }
+.el-panel-status__action { flex: none; border: 0; padding: var(--el-space-4); border-radius: var(--el-radius-sm); background: transparent; color: var(--el-role-accent-default); font: inherit; font-weight: 600; cursor: pointer; }
+.el-panel-status__action:hover { text-decoration: underline; text-underline-offset: var(--el-space-2); }
+/* Shared › By me: your links, then your request links, each under its title. */
+.el-shared-by-me { display: flex; flex-direction: column; gap: var(--el-space-24); }
