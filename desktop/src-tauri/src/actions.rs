@@ -335,16 +335,18 @@ pub async fn record_now(app: &AppHandle) -> AppResult<()> {
     use crate::call_guard::RecordNow;
     let state = app.state::<crate::AppState>();
     let meeting = if state.capture.is_recording() { None } else { state.detect.meeting().map(|m| m.app) };
-    match crate::call_guard::record_now(state.capture.is_recording(), meeting) {
-        RecordNow::Stop => stop_recording(app, false).await,
-        RecordNow::Call(source) => {
-            start_call_recording(app, source.as_str(), false).await?;
-            toast_to(app, "Recording the call, both sides", Target::Page("record"));
-            Ok(())
-        }
-        // REC-03: nothing pops up; the pill, and the window's live status line for a screen reader, say it records.
-        RecordNow::VoiceNote => toggle_mic_note(app).await,
+    let plan = crate::call_guard::record_now(state.capture.is_recording(), meeting);
+    let notice = crate::call_guard::start_notice(&plan);
+    match plan {
+        RecordNow::Stop => return stop_recording(app, false).await,
+        RecordNow::Call(source) => start_call_recording(app, source.as_str(), false).await?,
+        RecordNow::VoiceNote => toggle_mic_note(app).await?,
     }
+    // REC-03: only a call's start pops up; otherwise the pill, and the window's live status line, say it records.
+    if let Some(notice) = notice {
+        toast_to(app, notice, Target::Page("record"));
+    }
+    Ok(())
 }
 
 /// The watchdog's start (Phase 1C, A5): a detected meeting that was not recording after 5 s.
@@ -2784,17 +2786,6 @@ mod notice_tests {
             serde_json::json!({"text": "Uploaded 2 recording(s) for transcription", "target": {"kind": "page", "page": "library"}})
         );
         assert_eq!(Target::Account("general").json(), serde_json::json!({"kind": "account", "section": "general"}));
-    }
-
-    /// REC-03: Record now with no meeting on pops nothing up; the pill, and the window's live status line for a screen
-    /// reader, say it is recording. Only a call's start says what it records (both sides).
-    #[test]
-    fn record_now_pops_no_message_up_when_no_meeting_is_on() {
-        let source = include_str!("actions.rs");
-        let start = source.find("pub async fn record_now(").expect("record_now");
-        let body = &source[start..start + source[start..].find("\n}\n").expect("its end")];
-        assert!(!body.contains(concat!("\"Recording a ", "voice note")), "no toast: {body}");
-        assert_eq!(body.matches("toast_to(").count(), 1, "the call's alone: {body}");
     }
 }
 

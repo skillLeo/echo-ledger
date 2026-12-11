@@ -60,7 +60,7 @@ describe("the palette's own commands in Urdu", () => {
       "live-translate": "لائیو ترجمہ", copy: "کیپشنز کے آخری 2 منٹ کاپی کریں", upload: "فائلیں اپ لوڈ کریں", invite: "لوگوں کو ورک اسپیس میں دعوت دیں",
       sync: "لائبریری سنک کریں", library: "لائبریری پر جائیں", "folder-inbox": "بغیر پروجیکٹ کی ریکارڈنگز دکھائیں",
       "folder-whatsapp": "WhatsApp کی ریکارڈنگز دکھائیں", "folder-phone": "سم کالز دکھائیں", "folder-shared": "میرے ساتھ شیئر شدہ پر جائیں",
-      projects: "پروجیکٹس پر جائیں", record: "ریکارڈ کے صفحے پر جائیں", ready: "دیکھیں کہ کالز ریکارڈ ہوں گی", activity: "سرگرمی پر جائیں",
+      projects: "پروجیکٹس پر جائیں", record: "ہوم پر جائیں", ready: "دیکھیں کہ کالز ریکارڈ ہوں گی", activity: "سرگرمی پر جائیں",
       shared: "شیئر شدہ پر جائیں", settings: "ترتیبات پر جائیں", upgrade: "پلان اپ گریڈ کریں", help: "مدد اور شارٹ کٹس",
     });
     expect(list.filter((c) => latinIn(c.label)).map((c) => c.label)).toEqual([]);
@@ -202,7 +202,7 @@ describe("the shell in Urdu", () => {
     fireEvent.click(within(group).getByRole("button", { name: "ریکارڈ کرنے کے مزید طریقے" }));
     const menu = screen.getByRole("menu", { name: "ریکارڈ کرنے کے مزید طریقے" });
     const words = [...menu.querySelectorAll('[role^="menuitem"]')].map((m) => m.querySelector(".el-menu__label")?.textContent);
-    expect(words).toEqual(["نئی ریکارڈنگ", "آڈیو فائلیں امپورٹ کریں…", "کالز اور میٹنگز خودکار ریکارڈ کریں", "ریکارڈ کا صفحہ"]);
+    expect(words).toEqual(["نئی ریکارڈنگ", "آڈیو فائلیں امپورٹ کریں…", "کالز اور میٹنگز خودکار ریکارڈ کریں", "ہوم"]);
     expect([...menu.querySelectorAll("kbd")].every((k) => k.getAttribute("dir") === "ltr" && /^[A-Za-z0-9+]+$/.test(k.textContent ?? ""))).toBe(true);
   });
 
@@ -216,7 +216,7 @@ describe("the shell in Urdu", () => {
     fireEvent.click(within(group).getByRole("button", { name: "ریکارڈ کرنے کے مزید طریقے" }));
     const menu = screen.getByRole("menu", { name: "ریکارڈ کرنے کے مزید طریقے" });
     expect([...menu.querySelectorAll('[role^="menuitem"]')].map((m) => m.querySelector(".el-menu__label")?.textContent ?? m.textContent))
-      .toEqual(["ابھی ریکارڈ کریں", "آڈیو فائلیں امپورٹ کریں…", "وائس نوٹ", "نیا پروجیکٹ…", "درخواست کا لنک…", "ریکارڈ کا صفحہ"]);
+      .toEqual(["ابھی ریکارڈ کریں", "آڈیو فائلیں امپورٹ کریں…", "وائس نوٹ", "نیا پروجیکٹ…", "درخواست کا لنک…", "ہوم"]);
     expect(within(menu).getByText("بنائیں")).toBeInTheDocument();
   });
 

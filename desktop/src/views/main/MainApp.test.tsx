@@ -198,6 +198,12 @@ describe("MainApp navigation", () => {
     expect(screen.getByTestId("recording-chip")).toHaveTextContent("1:05");
   });
 
+  it("the top bar's time counts as the pill's (REC-03): 1:05.6 in is 1:05, never rounded up to 1:06", async () => {
+    await renderPaired({ recording: makeRecording(), elapsedMs: 65_600 });
+    expect(screen.getByTestId("recording-chip")).toHaveTextContent("1:05");
+    expect(screen.getByTestId("recording-chip")).not.toHaveTextContent("1:06");
+  });
+
   it("is quiet when nothing is on its way", async () => {
     await renderPaired();
     expect(within(sidebar()).queryByText(/Uploading/)).not.toBeInTheDocument();

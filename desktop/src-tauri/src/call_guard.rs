@@ -106,6 +106,18 @@ pub fn one_sided(duration_ms: u64, heard: (bool, bool), permissions: &Permission
     }
 }
 
+/// What Record now's start says in a toast: a call's start, what it records (both sides).
+pub const CALL_STARTED: &str = "Recording the call, both sides";
+
+/// The toast once Record now has started (REC-03): only a call's says anything; with no meeting on nothing pops up, as
+/// the pill and the window's live status line already say it records, and a stop says nothing.
+pub fn start_notice(plan: &RecordNow) -> Option<&'static str> {
+    match plan {
+        RecordNow::Call(_) => Some(CALL_STARTED),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -155,5 +167,15 @@ mod tests {
         assert_eq!(one_sided(60_000, (true, true), &ALLOWED, false), None);
         assert_eq!(one_sided(10_000, (true, false), &ALLOWED, false), None);
         assert_eq!(one_sided(60_000, (false, false), &ALLOWED, false), None, "nothing at all is the silent-recording message's");
+    }
+
+    /// REC-03: Record now with no meeting on pops nothing up (the pill, and the window's live status line for a screen
+    /// reader, say it records); only a call's start says what it records, both sides. Stopping says nothing either.
+    #[test]
+    fn record_now_says_only_a_call_s_start() {
+        assert_eq!(start_notice(&record_now(false, Some(SourceApp::Zoom))), Some(CALL_STARTED));
+        assert_eq!(CALL_STARTED, "Recording the call, both sides");
+        assert_eq!(start_notice(&record_now(false, None)), None, "no meeting on: nothing pops up");
+        assert_eq!(start_notice(&record_now(true, Some(SourceApp::Zoom))), None, "pressed again, it stops in silence");
     }
 }

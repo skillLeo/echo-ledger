@@ -154,7 +154,7 @@ export function paletteCommands(status: AppStatus, actions: {
   folders?: readonly PaletteFolder[];
   openFolder?: (folder: SmartFolder) => void;
   extra?: PaletteExtra;
-  /** The new design's words: its Record page is classic's Home. */
+  /** The new design's commands (its keywords, Live Assist among them). */
   v2?: boolean;
 }): PaletteCommand[] {
   const extra = actions.extra ?? {};
@@ -198,8 +198,8 @@ export function paletteCommands(status: AppStatus, actions: {
         : { id: `folder-${folder}`, ...goTo(label), keywords: "smart folder library recordings", run: () => openFolder(folder) }
     )) : []),
     { id: "projects", ...goTo("Projects"), keywords: "clients folders workspace brief notes files ask", run: () => actions.go("projects") },
-    // "Go to Record page" has a line of its own: Urdu bends the page's name before پر (ریکارڈ کے صفحے پر).
-    { id: "record", ...(actions.v2 ? said("Go to Record page") : goTo("Home")), keywords: actions.v2 ? "home record microphone detection start live assist" : "record microphone detection start", run: () => actions.go("record") },
+    // Home, one name in both designs (REC-04): the page's heading and Record's menu say it too.
+    { id: "record", ...goTo("Home"), keywords: actions.v2 ? "home record microphone detection start live assist" : "record microphone detection start", run: () => actions.go("record") },
     { id: "ready", ...said("Check calls will be recorded"), keywords: "ready check permissions microphone fix readiness", run: () => actions.go("record") },
     { id: "activity", ...goTo("Activity"), keywords: "notifications bell", run: () => actions.go("activity") },
     { id: "shared", ...goTo("Shared"), keywords: "shared with me links request links", run: () => actions.go("shared") },

@@ -81,7 +81,7 @@ export type ShellProps = {
   activityTone?: "accent" | "danger";
   /** A recording is under way: Record says so and stops it. */
   recording?: boolean;
-  /** Record now (or stop); without it (a viewer) Record opens the Record page. Its promise ends when the core answered. */
+  /** Record now (or stop); without it (a viewer) Record opens Home. Its promise ends when the core answered. */
   onRecord?: () => unknown;
   /** "Needs setup" in the status line opens Setup & health. */
   onSetup?: () => void;
@@ -584,12 +584,12 @@ function ShellSidebar({ tab, onGo, status, me, live, ask, notices, banners, acti
             )}
             <div className="el-shell__status el-caption">
               {status.kind === "recording" ? (
-                // The recording chip: what is recorded, paused or not, and for how long; a press opens the Record page.
+                // The recording chip: what is recorded, paused or not, and for how long; a press opens Home.
                 <button type="button" className="el-shell__status-fix" onClick={() => go("record")} aria-describedby="el-shell-chip-hint">
                   {/* Only Recording / Paused and what is said aloud when it changes; the time ticks outside the live region. */}
                   <Status kind={status.kind} live>{status.text}</Status>
                   {status.time && <span className="el-shell__time el-num" dir="ltr">{` · ${status.time}`}</span>}
-                  <span className="el-visually-hidden" id="el-shell-chip-hint">{t("Opens the Record page")}</span>
+                  <span className="el-visually-hidden" id="el-shell-chip-hint">{t("Opens Home")}</span>
                 </button>
               ) : status.kind === "setup" && onSetup ? (
                 <button type="button" className="el-shell__status-fix" onClick={onSetup} aria-describedby="el-shell-setup-hint">
@@ -600,8 +600,8 @@ function ShellSidebar({ tab, onGo, status, me, live, ask, notices, banners, acti
             </div>
           </div>
         }>
-        {/* ● Record: one press records (or stops); its menu has a voice note and the Record page (calls ready, Live
-            Assist), the sheet the phone opens on a long press. Its words are the window's language (D-253). */}
+        {/* ● Record: one press records (or stops); its menu has a voice note and Home (calls ready, Live Assist), the
+            sheet the phone opens on a long press. Its words are the window's language (D-253). */}
         <div className="el-shell__record" role="group" aria-label={t("Record")} aria-current={current === "record" ? "page" : undefined}>
           <Button variant={stops ? "danger" : "primary"} icon={stops ? Icons.StopIcon : Icons.RecordIcon} aria-disabled={pressing ? true : undefined}
             onKeyDown={(e) => { if (e.repeat) e.preventDefault(); }} onClick={pressRecord}>{stops ? t("Stop recording") : t("Record")}</Button>
@@ -612,7 +612,7 @@ function ShellSidebar({ tab, onGo, status, me, live, ask, notices, banners, acti
             ...(onVoiceNote ? [{ label: t("Voice note"), icon: Icons.MicIcon, onPick: onVoiceNote }] : []),
             ...(onNewProject ? [{ label: t("New project…"), icon: Icons.FolderIcon, group: t("Make"), onPick: onNewProject }] : []),
             ...(onRequestLink ? [{ label: t("Request link…"), icon: Icons.LinkIcon, group: t("Make"), onPick: onRequestLink }] : []),
-            { label: t("Record page"), icon: Icons.HomeIcon, onPick: () => go("record") },
+            { label: t("Home"), icon: Icons.HomeIcon, onPick: () => go("record") },
           ]} />
         </div>
         {/* With the Library's sections (PLAN_LIBRARY_FILTERS), Live and Ask stay at the top with Record, the foot stays put, and
@@ -691,8 +691,8 @@ function ShellSidebar({ tab, onGo, status, me, live, ask, notices, banners, acti
           <section className="content page-live">{live}</section>
         ) : own === "live" ? (
           <EmptyState icon={Icons.RecordIcon} title={t("Live is on its way")}
-            body={t("Live Assist, Live Translate and Dictation will have their place here. Until then, start them from the Record page or the tray.")}
-            action={<Button onClick={() => go("record")}>{t("Open Record page")}</Button>} />
+            body={t("Live Assist, Live Translate and Dictation will have their place here. Until then, start them from Home or the tray.")}
+            action={<Button onClick={() => go("record")}>{t("Open Home")}</Button>} />
         ) : own === "ask" && ask ? (
           <section className="content page-ask">{ask}</section>
         ) : own === "ask" ? (

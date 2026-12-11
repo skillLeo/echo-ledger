@@ -412,4 +412,40 @@ mod tests {
         let lib = include_str!("lib.rs");
         assert!(lib.contains("dock::opened(handle, dock::opened_files(urls));"));
     }
+
+    #[test]
+    fn every_dock_line_says_its_action_s_words_in_title_case() {
+        // REC-04: each line runs an action (its id) and reads as the menu bar's, ⌘K's and Record's menu, in Title Case.
+        // Stop Voice Note is New voice note's stop, which has no words of its own in actions.json.
+        let words = crate::tray::tests::action_words;
+        let mut compared = std::collections::BTreeSet::new();
+        for (recording, mic_note, can_record, hiding) in [(false, false, true, true), (true, true, true, false)] {
+            for line in dock_lines(recording, mic_note, can_record, hiding) {
+                let lines = match line {
+                    DockLine::Submenu { label, items } => {
+                        assert_eq!(label.to_lowercase(), words("live.hideFromShares", false).to_lowercase());
+                        items
+                    }
+                    item => vec![item],
+                };
+                for line in lines {
+                    let DockLine::Item { id, label } = line else { continue };
+                    let action = id.strip_prefix("action:").expect("a Dock line runs an action");
+                    if mic_note && action == "file.newVoiceNote" {
+                        assert_eq!(label, "Stop Voice Note");
+                        continue;
+                    }
+                    assert_eq!(label.to_lowercase(), words(action, false).to_lowercase(), "{id}");
+                    compared.insert(action);
+                }
+            }
+        }
+        assert_eq!(
+            compared.into_iter().collect::<Vec<_>>(),
+            [
+                "file.newRecording", "file.newVoiceNote", "live.hide15", "live.hide60", "live.hideUntilOff", "live.hideUntilQuit",
+                "live.startAssist", "live.stopHiding", "live.stopRecording",
+            ]
+        );
+    }
 }

@@ -835,7 +835,7 @@ pub fn follow_settings(app: &AppHandle) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     #[test]
@@ -1450,5 +1450,78 @@ mod tests {
         assert_eq!(dot_colour(TrayState::Paused), Some([0xFF, 0xC5, 0x3D, 0xFF]));
         assert_eq!(dot_colour(TrayState::Uploading), Some([0x00, 0x90, 0xFF, 0xFF]));
         assert_eq!(dot_colour(TrayState::Attention), Some([0x3E, 0x63, 0xDD, 0xFF]));
+    }
+
+    /// actions.json's words for an action: its label, or its state's (`on`) when on. The menu bar, ⌘K and Record's menu
+    /// say the same (the window's `actionLabel`).
+    pub(crate) fn action_words(id: &str, on: bool) -> String {
+        let actions: serde_json::Value = serde_json::from_str(include_str!("../../src/v2/actions/actions.json")).unwrap();
+        let action = actions["actions"].as_array().unwrap().iter().find(|a| a["id"] == id).unwrap_or_else(|| panic!("{id} is in actions.json"));
+        let words = if on { &action["state"]["on"] } else { &action["label"] };
+        words.as_str().unwrap_or_else(|| panic!("{id}'s words")).to_string()
+    }
+
+    /// The action a tray line runs, and whether its state is on; none for a line of the tray's own (the status, Fix…,
+    /// Open EchoLedger) and for Stop Voice Note (New voice note's stop has no words in actions.json).
+    fn action_of<'a>(id: &'a str, shape: &MenuShape) -> Option<(&'a str, bool)> {
+        match id {
+            "record" if shape.recording => Some(("live.stopRecording", false)),
+            "record" => Some(("file.newRecording", false)),
+            "pause" => Some(("live.pauseRecording", shape.paused)),
+            "mic_note" if shape.mic_note => None,
+            "mic_note" => Some(("file.newVoiceNote", false)),
+            "auto" => Some(("live.autoRecord", false)),
+            "show_windows" => Some(("live.showWindows", false)),
+            crate::app_menu::SETTINGS => Some(("app.settings", false)),
+            "quit" => Some(("app.quit", false)),
+            _ => id.strip_prefix("action:").map(|action| (action, false)),
+        }
+    }
+
+    #[test]
+    fn every_tray_line_of_an_action_says_the_action_s_words() {
+        // REC-04: each line that runs an action reads as the menu bar's, ⌘K's and Record's menu: Windows' as written, a
+        // Mac's the same in Title Case.
+        let shapes = [
+            MenuShape { main_share: Some(MainShare::Shown), ..MenuShape::default() },
+            MenuShape { recording: true, main_share: Some(MainShare::Hidden("Hidden from screen shares for 15 minutes".into())), hidden: Some(Hidden::Person), ..MenuShape::default() },
+            MenuShape { recording: true, paused: true, mic_note: true, auto: true, ..MenuShape::default() },
+        ];
+        let mut compared = std::collections::BTreeSet::new();
+        for macos in [false, true] {
+            for shape in &shapes {
+                for entry in menu_entries_for(shape, macos) {
+                    let lines = match entry {
+                        Entry::Submenu { label, items } => {
+                            let title = action_words("live.hideFromShares", false);
+                            assert_eq!(label.to_lowercase(), title.to_lowercase(), "macos: {macos}");
+                            if !macos {
+                                assert_eq!(label, title);
+                            }
+                            items
+                        }
+                        item => vec![item],
+                    };
+                    for line in lines {
+                        let Entry::Item { id, label, .. } = line else { continue };
+                        let Some((action, on)) = action_of(id, shape) else { continue };
+                        let words = action_words(action, on);
+                        assert_eq!(label.to_lowercase(), words.to_lowercase(), "{id} (macos: {macos})");
+                        if !macos {
+                            assert_eq!(label, words, "{id}");
+                        }
+                        compared.insert(format!("{action}{}", if on { " (on)" } else { "" }));
+                    }
+                }
+            }
+        }
+        assert_eq!(
+            compared.into_iter().collect::<Vec<_>>(),
+            [
+                "app.quit", "app.settings", "file.newRecording", "file.newVoiceNote", "live.autoRecord", "live.hide15", "live.hide60",
+                "live.hideUntilOff", "live.hideUntilQuit", "live.pauseRecording", "live.pauseRecording (on)", "live.showWindows",
+                "live.startAssist", "live.stopHiding", "live.stopRecording",
+            ]
+        );
     }
 }

@@ -1,7 +1,7 @@
 // Desktop Urdu, D-261: the Record page (HomeV2 and its Record section) and Live (LiveV2, Live Assist's sessions, Live
 // Translate's panel) in the account's language. Every count goes through tc(), the app's and people's names, the keys and
-// the file formats stay as they are; the status strip speaks the same language as its buttons. The Record page is
-// named as the Record menu and the window's search name it (ریکارڈ کا صفحہ), Live as the rail does (لائیو). English is
+// the file formats stay as they are; the status strip speaks the same language as its buttons. Home is named as the
+// Record menu and the window's search name it (ہوم), Live as the rail does (لائیو). English is
 // the pages' own tests', unchanged; a few checks here say so too. Classic's Record page keeps Live Assist's section in
 // English.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -102,7 +102,8 @@ describe("the Record page in Urdu", () => {
   it("its heading, the strip and its buttons, Get started, what needs action, the recent recordings and the month; nothing in English but the data", async () => {
     await urdu();
     await home({ callsReady: false, failedUploads: 1 }, { notifications: 2 });
-    expect(screen.getByRole("heading", { level: 1, name: "ریکارڈ کا صفحہ" })).toBeInTheDocument();
+    // One name for Home (REC-04 follow-up): the heading, Record's menu and ⌘K say ہوم.
+    expect(screen.getByRole("heading", { level: 1, name: "ہوم" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "اپ لوڈ کریں" })).toBeInTheDocument();
     const strip = screen.getByRole("region", { name: "حالت" });
     expect(strip).toHaveTextContent("سیٹ اپ باقی ہے");

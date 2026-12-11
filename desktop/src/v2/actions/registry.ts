@@ -124,7 +124,7 @@ export function macTitle(label: string): string {
  */
 const LABEL_KEYS: Readonly<Record<string, string>> = {
   "window.zoom": "actions_context.zoom", "account.zoom": "actions_context.zoom",
-  // The Home page (it records nothing), named as its heading is: Home in English, ریکارڈ کا صفحہ in Urdu (REC-04).
+  // The Home page (it records nothing), named as its heading is (REC-04): Home, ہوم in Urdu.
   "go.recordPage": "home_context.title",
 };
 

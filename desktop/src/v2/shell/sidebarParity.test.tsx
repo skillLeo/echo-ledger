@@ -204,7 +204,7 @@ describe("the sidebar", () => {
     rerender(<Shell tab="library" onGo={onGo} status={{ kind: "recording", text: "Paused · Zoom", time: "02:15" }} recording><p /></Shell>);
     expect(within(nav()).getByRole("button", { name: /· 02:15/ })).toBeInTheDocument();
     expect(within(nav()).getByRole("status")).toHaveTextContent(/^Paused · Zoom$/);
-    expect(chip).toHaveAccessibleDescription("Opens the Record page");
+    expect(chip).toHaveAccessibleDescription("Opens Home");
     fireEvent.click(chip);
     expect(onGo).toHaveBeenCalledWith("record");
   });
