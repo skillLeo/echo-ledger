@@ -185,6 +185,17 @@ final class AssemblyAiDriver implements SttProvider
             'punctuate' => true,
             'format_text' => true,
         ];
+        // Since 2.1 (RTX-01): Improve's Speakers (2, or 3 for "3 or more") on one channel; a call's two channels already
+        // tell its sides apart, so they are never asked for there.
+        $speakers = ($request->transcript->meta ?? [])['speakers'] ?? null;
+        if (! $request->isStereo() && in_array($speakers, [2, 3], true)) {
+            $body['speaker_labels'] = true;
+            if ($speakers === 2) {
+                $body['speakers_expected'] = 2;
+            } else {
+                $body['speaker_options'] = ['min_speakers_expected' => 3];
+            }
+        }
         // Urdu and Arabic come with English words: Universal-2 code switching (two codes, one English; Universal-3.5 Pro
         // does not list Urdu). Another language: its code. Auto: detection limited to the languages Auto may pick
         // (`expected_languages` is a hint, so the result is checked again when it arrives). These three options are

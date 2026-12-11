@@ -12,6 +12,7 @@ use App\Enums\SttProviderKey;
 use App\Enums\TranscriptKind;
 use App\Enums\TranscriptStatus;
 use App\Exceptions\ApiError;
+use App\Exceptions\RetranscribeRefused;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\LibraryItemResource;
 use App\Http\Resources\RecordingUploadResource;
@@ -26,11 +27,11 @@ use App\Services\Callers\CallerMatcher;
 use App\Services\ChunkedUploadService;
 use App\Services\EngineWait;
 use App\Services\FinalTranscriptCoordinator;
-use App\Services\Retranscriber;
 use App\Services\SessionLifecycle;
 use App\Services\SessionMarkers;
 use App\Services\Sharing\Teammates;
 use App\Services\TranscriptEditor;
+use App\Services\TranscriptImprover;
 use App\Services\TranscriptStore;
 use App\Services\Workspaces\PlanLimits;
 use App\Services\Workspaces\Workspaces;
@@ -41,6 +42,7 @@ use App\Stt\TranscriptNormalizer;
 use App\Support\Api\FieldErrors;
 use Closure;
 use DateTimeInterface;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
@@ -50,7 +52,6 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
-use RuntimeException;
 use Throwable;
 
 final class SessionController extends Controller
@@ -440,6 +441,9 @@ final class SessionController extends Controller
                 ...EngineWait::fields($t),
             ])->values(),
             'markers' => $session->markers->map(fn (SessionMarker $m): array => $m->toApi())->values(),
+            // Since 2.1 (RTX-01): the person's own recording's Improve, as GET /api/sessions/{id}/improve answers it: the
+            // newest job, the minutes an Improve would use (null: nothing billed) and whether Speakers is used.
+            'improve' => $session->user_id === $request->user()?->user_id ? app(TranscriptImprover::class)->overview($session) : null,
             'pauses' => $session->pauses ?? [],
             'language_marks' => $session->language_marks ?? [],
             // Since v1.2: who the recording was with, as the device saw them.
@@ -452,24 +456,29 @@ final class SessionController extends Controller
 
     /**
      * POST /api/sessions/{id}/retranscribe — "Re-transcribe as <language>" (since v1.2): `{"language": "ur"}` (null =
-     * Auto). 202 with the run that was started; the current transcript stays until the new one is ready.
+     * Auto). 202 with the run that was started; the current transcript stays until the new one is ready. Since 2.1
+     * (RTX-01) it is an Improve with that language: a second request while one waits or runs answers with that run
+     * instead of starting another, and `job` is the Improve (docs/API.md "Improve a transcript").
      */
     public function retranscribe(Request $request, string $id): JsonResponse
     {
         $session = $this->findSession($request, $id);
         $data = $request->validate(['language' => ['present', 'nullable', 'string', 'max:16']]);
         try {
-            $run = app(Retranscriber::class)->startAs($session, $data['language']);
+            [$job] = app(TranscriptImprover::class)->start($session, ['language' => $data['language']]);
         } catch (ApiError $e) {
             // Since 2.0.0-j an audio-only recording answers as "Transcribe" does (budget_exceeded, needs_transcription_key).
             throw $e;
-        } catch (RuntimeException $e) {
+        } catch (LockTimeoutException) {
+            throw new ApiError(409, 'busy', 'This recording is being improved already. Try again in a moment.');
+        } catch (RetranscribeRefused $e) {
             throw new ApiError(409, 'cannot_retranscribe', $e->getMessage());
         }
+        $run = Transcript::query()->find($job->transcript_id);
 
-        return response()->json(['transcript' => [
+        return response()->json(['transcript' => $run instanceof Transcript ? [
             'id' => $run->id, 'kind' => $run->kind->value, 'provider' => $run->provider, 'status' => $run->status->value, 'language' => $run->language,
-        ]], 202);
+        ] : null, 'job' => $job->toApi()], 202);
     }
 
     /** @return array{name: string|null, number: string|null, source: string|null}|null */
