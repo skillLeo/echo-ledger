@@ -79,7 +79,7 @@ function bannerOf(string $page): string
 }
 
 /** Staff with only [$permissions] (two-step sign-in on, as /admin needs). */
-function staffWith(array $permissions): User
+function refusalStaffWith(array $permissions): User
 {
     $role = StaffRole::query()->create(['key' => 'k'.uniqid(), 'name' => 'Role '.uniqid(), 'permissions' => $permissions, 'is_system' => false]);
     $user = Fx::user();
@@ -387,12 +387,12 @@ describe('the admin\'s banner', function () {
 
     it('shows API Credentials only to the staff who manage the credentials', function () {
         refused(1, 'bad_key');
-        $settingsOnly = staffWith(['settings.manage']);
+        $settingsOnly = refusalStaffWith(['settings.manage']);
 
         $html = adminHome($this, $settingsOnly);
         expect($html)->toContain('data-stt-refusals')->toContain('Open AssemblyAI dashboard')
             ->not->toContain(ApiCredentials::getUrl(panel: 'admin'))
-            ->and(adminHome($this, staffWith(['settings.manage', 'credentials.manage'])))->toContain(ApiCredentials::getUrl(panel: 'admin'));
+            ->and(adminHome($this, refusalStaffWith(['settings.manage', 'credentials.manage'])))->toContain(ApiCredentials::getUrl(panel: 'admin'));
     });
 
     it('says how many accounts reported it, and which to a super admin, each a link to its page', function () {
@@ -411,7 +411,7 @@ describe('the admin\'s banner', function () {
             ->toContain(e(CustomerResource::getUrl('view', ['record' => $omar], panel: 'admin')));
 
         // Staff who manage settings but are not super admins see the count, not who.
-        expect(adminHome($this, staffWith(['settings.manage', 'customers.view'])))->toContain('Reported by 2 accounts.')
+        expect(adminHome($this, refusalStaffWith(['settings.manage', 'customers.view'])))->toContain('Reported by 2 accounts.')
             ->not->toContain('ana@example.test')->not->toContain('omar@example.test');
 
         // Hidden, then one more: only that account counts.
