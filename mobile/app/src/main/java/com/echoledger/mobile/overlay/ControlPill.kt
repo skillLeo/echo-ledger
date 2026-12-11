@@ -1,12 +1,18 @@
 package com.echoledger.mobile.overlay
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.PixelFormat
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import android.view.animation.DecelerateInterpolator
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -31,9 +37,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -52,11 +60,13 @@ import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.echoledger.mobile.core.ShareGuard
 import com.echoledger.mobile.data.CaptionStyle
+import com.echoledger.mobile.recording.CaptureLog
 import com.echoledger.mobile.recording.PillEvent
-import com.echoledger.mobile.recording.PillMachine
 import com.echoledger.mobile.recording.PillState
+import com.echoledger.mobile.recording.RecordingService
 import com.echoledger.mobile.ui.DarkColors
 import com.echoledger.mobile.ui.Radius
+import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.StateFlow
 
 /** One caption line: who spoke ("Me", "Client", "Speaker") and what was said. */
@@ -68,13 +78,15 @@ data class CaptionFeed(val lines: List<CaptionLine> = emptyList(), val partial: 
 private val GLASS = Color(0xFF1E1F23)
 
 /**
- * A touchable overlay window that never takes the keyboard: the base of the recording controls and the captions. It
- * opens, moves and closes through [PrivateWindows]: the recording controls never carry FLAG_SECURE, the captions carry it
- * as [com.echoledger.mobile.core.ShareGuard.liveSecure] says.
+ * A touchable overlay window that never takes the keyboard: the base of the recording controls, their More menu and the
+ * captions. It opens, moves and closes through [PrivateWindows]: the recording controls and their menu never carry
+ * FLAG_SECURE, the captions carry it as [com.echoledger.mobile.core.ShareGuard.liveSecure] says.
  */
 private abstract class OverlayWindow(protected val context: Context, kind: FloatingWindow) {
     protected val wm: WindowManager = context.getSystemService(WindowManager::class.java)
-    protected var view: ComposeView? = null
+
+    /** The window's root: the ComposeView itself, or the [PillHost] around it. */
+    protected var view: View? = null
     private var owner: OverlayOwner? = null
     protected val density = context.resources.displayMetrics.density
     protected val params = WindowManager.LayoutParams(
@@ -96,7 +108,11 @@ private abstract class OverlayWindow(protected val context: Context, kind: Float
 
     protected fun dp(value: Int): Int = (value * density).toInt()
 
-    protected fun attach(content: @Composable () -> Unit, onOutside: () -> Unit = {}): Boolean {
+    /**
+     * Opens the window with [content]. Without a [host] the ComposeView is the window and hears a touch outside it
+     * ([onOutside]); with one, the view [host] wraps around the ComposeView is the window and handles its own touches.
+     */
+    protected fun attach(content: @Composable () -> Unit, onOutside: () -> Unit = {}, host: ((ComposeView) -> View)? = null): Boolean {
         if (view != null) return true
         if (!Settings.canDrawOverlays(context)) return false
         val lifecycleOwner = OverlayOwner().also { it.start() }
@@ -104,17 +120,19 @@ private abstract class OverlayWindow(protected val context: Context, kind: Float
             setViewTreeLifecycleOwner(lifecycleOwner)
             setViewTreeSavedStateRegistryOwner(lifecycleOwner)
             setContent(content)
+        }
+        val root = host?.invoke(compose) ?: compose.apply {
             setOnTouchListener { _, event ->
                 if (event.actionMasked == MotionEvent.ACTION_OUTSIDE) onOutside()
                 false
             }
-            addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ -> onSized(v) }
         }
-        if (!PrivateWindows.add(wm, compose, params)) {
+        root.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ -> onSized(v) }
+        if (!PrivateWindows.add(wm, root, params)) {
             lifecycleOwner.stop()
             return false
         }
-        view = compose
+        view = root
         owner = lifecycleOwner
         return true
     }
@@ -127,6 +145,23 @@ private abstract class OverlayWindow(protected val context: Context, kind: Float
         view?.let { PrivateWindows.update(wm, it, params) }
     }
 
+    /** Puts the window at [x] from the side [gravity] names and [y] from the top; nothing is sent when nothing changes. */
+    protected fun put(gravity: Int, x: Int, y: Int) {
+        if (params.gravity == gravity && params.x == x && params.y == y) return
+        params.gravity = gravity
+        params.x = x
+        params.y = y
+        view?.let { PrivateWindows.update(wm, it, params) }
+    }
+
+    /** Whether the screen point ([x], [y]) falls on this window, as it is on the screen now. */
+    fun contains(x: Float, y: Float): Boolean {
+        val v = view ?: return false
+        val at = IntArray(2)
+        v.getLocationOnScreen(at)
+        return PillPlacement.inside(x, y, at[0], at[1], v.width, v.height)
+    }
+
     open fun hide() {
         view?.let { PrivateWindows.remove(wm, it) }
         owner?.stop()
@@ -137,9 +172,12 @@ private abstract class OverlayWindow(protected val context: Context, kind: Float
 
 /**
  * The recording controls (since v1.3, replacing the old click-through "Listening" bubble; internally "the pill"): a small
- * pill ("● 02:14") on the right edge in the top third, away from a call screen's mute and end buttons. Drag it anywhere
- * (it snaps to the nearer edge and remembers where), tap it for the controls, or shrink it to a dot. Nothing in it
- * takes the keyboard.
+ * pill ("● 02:14") on the right edge in the top part of the screen, away from a call screen's mute and end buttons.
+ * Drag it anywhere: it follows the finger and glides to the nearer edge, or the edge it is flung towards, and remembers
+ * where (PILL-08). Tap it for the controls, or shrink it to a dot. It is anchored to its edge, so opening and closing
+ * grow and shrink it towards the middle of the screen without a jump. The v2 pill's More menu has its own window beside
+ * it. A pill whose recording has gone closes by itself after three seconds ([PillWatchdog]). Nothing in it takes the
+ * keyboard.
  */
 class ControlPill(
     context: Context,
@@ -149,91 +187,218 @@ class ControlPill(
     edge: String,
     yFraction: Float,
     /** The v2 pill (`ui_v2.recording_controls`, decided at the recording's start; since 2.0.0-a). */
-    private val v2: Boolean = false
+    private val v2: Boolean = false,
+    /** Whether a recording is under way, and whether one is being saved: the watchdog asks once a second. */
+    private val recording: () -> Boolean = { RecordingService.isRecording },
+    private val saving: () -> Boolean = { RecordingService.isSaving }
 ) {
-    private val window = PillWindow(context, edge, yFraction)
+    private val main = Handler(Looper.getMainLooper())
+    private val window = PillWindow(context, PillEdge.of(edge), yFraction)
+    private val menu = MenuWindow(context)
 
     fun show() = window.open()
 
+    /** Closes the pill and its menu; safe to call again, and [show] opens them again. */
     fun hide() = window.hide()
 
     /** Keeps the pill below [bottomPx] (the caption panel's lower edge) while the panel is open; null lets it go back. */
     fun avoid(bottomPx: Int?) = window.avoid(bottomPx)
 
-    private inner class PillWindow(context: Context, private var edge: String, private var yFraction: Float) :
-        OverlayWindow(context, FloatingWindow.RECORDING_CONTROLS) {
+    /** The pill's window is on the screen (tests). */
+    internal val showing: Boolean get() = window.showing
+
+    /** The More menu's window is on the screen (tests). */
+    internal val menuShowing: Boolean get() = menu.showing
+
+    private inner class PillWindow(context: Context, private var edge: PillEdge, private var yFraction: Float) :
+        OverlayWindow(context, FloatingWindow.RECORDING_CONTROLS),
+        PillHost.Drag {
         private var avoidBelow: Int? = null
+        private var host: PillHost? = null
+        private var glide: ValueAnimator? = null
+        private var fromX = 0
+        private var fromY = 0
+        private val watchdog = PillWatchdog()
+        private val looks = object : Runnable {
+            override fun run() {
+                if (!showing) return
+                if (watchdog.check(recording(), saving())) {
+                    CaptureLog.add(context, "pill", "closed: no recording for ${PillWatchdog.MISSES} s")
+                    hide()
+                } else {
+                    main.postDelayed(this, PillWatchdog.EVERY_MS)
+                }
+            }
+        }
+
+        /** The edge the pill rests on, and its top and bottom (px), for the menu beside it. */
+        val side: PillEdge get() = edge
+        val top: Int get() = params.y
+        val bottom: Int get() = params.y + (view?.height ?: 0)
+
+        private val busy: Boolean get() = host?.dragging == true || glide != null
 
         fun open() {
-            attach({ PillContent() }, onOutside = { onEvent(PillEvent.CloseMenu) })
-            place(view?.width ?: dp(110))
+            if (!showing) {
+                // Anchored to its edge before the first frame: it opens where it was left, with no move after.
+                place()
+                val opened = attach(
+                    { PillContent() },
+                    host = { compose ->
+                        PillHost(context, drag = this, onOutside = ::outside, onConfiguration = ::rotated).also {
+                            it.addView(compose)
+                            host = it
+                        }
+                    }
+                )
+                if (!opened) {
+                    host = null
+                    return
+                }
+                watchdog.reset()
+                main.removeCallbacks(looks)
+                main.postDelayed(looks, PillWatchdog.EVERY_MS)
+            }
+            if (!busy) place()
+            follow(state.value, ShareGuard.hiddenByUser.value)
+        }
+
+        override fun hide() {
+            main.removeCallbacks(looks)
+            stopGlide()
+            menu.hide()
+            super.hide()
+            host = null
         }
 
         fun avoid(bottomPx: Int?) {
             avoidBelow = bottomPx
-            place(view?.width ?: dp(110))
+            if (busy) return // the drop or the glide's end places it with the panel in mind
+            place()
+            if (menu.showing) menu.place()
         }
+
+        private fun margin() = dp(8)
 
         private fun minY() = dp(56)
 
         /** Never lower than 45 % of the screen: a call screen's mute, speaker and end buttons sit below that. */
         private fun maxY() = (screenHeight() * 0.45f).toInt()
 
-        private fun place(width: Int) {
-            val wanted = (yFraction * screenHeight()).toInt()
-            val y = avoidBelow?.let { maxOf(wanted, it + dp(8)) } ?: wanted
-            val (_, x, clamped) = PillMachine.snap(
-                if (edge == "right") screenWidth() else 0,
-                y,
-                width,
-                screenWidth(),
-                minY(),
-                if (avoidBelow != null) (screenHeight() * 0.62f).toInt() else maxY(),
-                dp(8)
-            )
-            move(x, clamped)
+        /** Where the pill's top rests: where it was left, under the caption panel while that is open. */
+        private fun restingTop(): Int {
+            val height = screenHeight()
+            val below = avoidBelow
+            val lowest = if (below != null) (height * 0.62f).toInt() else maxY()
+            return PillPlacement.top((yFraction * height).roundToInt(), minY(), lowest, below?.plus(dp(8)))
         }
 
-        /** The menu grows from the pill, so the window keeps hugging its edge whatever its width. */
+        private fun place() {
+            val anchor = PillPlacement.anchored(edge, margin())
+            put(anchor.gravity, anchor.x, restingTop())
+        }
+
+        /** The pill grew or shrank (it is anchored, so it stays put): the menu beside it follows. */
         override fun onSized(v: View) {
-            val x = if (edge == "right") screenWidth() - v.width - dp(8) else dp(8)
-            if (x != params.x) move(x, params.y)
+            if (menu.showing) menu.place()
         }
 
-        fun dragBy(dx: Float, dy: Float) = move((params.x + dx).toInt(), (params.y + dy).toInt())
+        /** The screen turned or changed size: the pill and its menu go back to their edge, top kept as a share of the height. */
+        private fun rotated() {
+            main.post {
+                if (!showing || host?.dragging == true) return@post
+                stopGlide()
+                place()
+                if (menu.showing) menu.place()
+            }
+        }
 
-        fun dropped() {
+        /** A touch outside the pill closes its controls, unless it lands in the pill's own More menu. */
+        private fun outside(x: Float, y: Float) {
+            if (menu.showing && menu.contains(x, y)) return
+            onEvent(PillEvent.CloseMenu)
+        }
+
+        /** The More menu shows while the v2 pill is open with More on, and not while it is dragged or hidden. */
+        fun follow(s: PillState, hidden: Boolean) {
+            val wanted = v2 && !hidden && showing && host?.dragging != true && s.mode == PillState.Mode.MENU && s.more
+            if (wanted) menu.open() else menu.hide()
+        }
+
+        // ---- the drag (PillHost): from the left with absolute x while it moves, then a glide to an edge ---------------
+
+        override fun onDragStart() {
+            stopGlide()
+            menu.hide()
+            if (state.value.more) onEvent(PillEvent.CloseMore)
             val width = view?.width ?: return
-            val (newEdge, x, y) = PillMachine.snap(params.x, params.y, width, screenWidth(), minY(), maxY(), dp(8))
-            edge = newEdge
-            yFraction = y / screenHeight().toFloat()
-            move(x, y)
-            onMoved(edge, yFraction)
+            val anchoredRight = (params.gravity and Gravity.HORIZONTAL_GRAVITY_MASK) == Gravity.RIGHT
+            fromX = PillPlacement.leftOf(if (anchoredRight) PillEdge.RIGHT else PillEdge.LEFT, params.x, width, screenWidth())
+            fromY = params.y
+            put(Gravity.TOP or Gravity.LEFT, fromX, fromY)
+        }
+
+        override fun onDrag(dx: Float, dy: Float) {
+            val v = view ?: return
+            val (x, y) = PillPlacement.dragged(fromX, fromY, dx, dy, v.width, v.height, screenWidth(), screenHeight())
+            put(Gravity.TOP or Gravity.LEFT, x, y)
+        }
+
+        override fun onDrop(velocityX: Float, velocityY: Float) {
+            val width = view?.width ?: return
+            edge = PillPlacement.edge(params.x, width, screenWidth(), velocityX, PillPlacement.FLING_DP_PER_S * density)
+            yFraction = PillPlacement.top(params.y, minY(), maxY()) / screenHeight().toFloat()
+            onMoved(edge.wire, yFraction)
+            glideTo(PillPlacement.restingLeft(edge, width, screenWidth(), margin()), restingTop())
+        }
+
+        /**
+         * About 200 ms, slowing down, to the edge; then anchored to that edge at the same place. ValueAnimator follows the
+         * system's animator scale; with animations off (Remove animations) the pill goes there at once.
+         */
+        private fun glideTo(x: Int, y: Int) {
+            stopGlide()
+            if (!ValueAnimator.areAnimatorsEnabled()) {
+                place()
+                return
+            }
+            val startX = params.x
+            val startY = params.y
+            glide = ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = PillPlacement.GLIDE_MS
+                interpolator = DecelerateInterpolator()
+                addUpdateListener {
+                    val f = it.animatedValue as Float
+                    put(Gravity.TOP or Gravity.LEFT, PillPlacement.step(startX, x, f), PillPlacement.step(startY, y, f))
+                }
+                addListener(object : AnimatorListenerAdapter() {
+                    override fun onAnimationEnd(animation: Animator) {
+                        if (glide !== animation) return // stopped: a new drag or the pill closing took over
+                        glide = null
+                        place()
+                    }
+                })
+                start()
+            }
+        }
+
+        private fun stopGlide() {
+            val running = glide ?: return
+            glide = null
+            running.cancel()
         }
 
         @Composable
         private fun PillContent() {
             val s by state.collectAsState()
-            val drag = Modifier
-                .pointerInput(Unit) { detectTapGestures(onTap = { onEvent(PillEvent.Tap) }) }
-                .pointerInput(Unit) {
-                    detectDragGestures(onDragEnd = { dropped() }) { change, amount ->
-                        change.consume()
-                        dragBy(amount.x, amount.y)
-                    }
-                }
-            // The dots take their tap as a button (TalkBack can press it); a drag still moves them.
-            val drags = Modifier.pointerInput(Unit) {
-                detectDragGestures(onDragEnd = { dropped() }) { change, amount ->
-                    change.consume()
-                    dragBy(amount.x, amount.y)
-                }
-            }
             // The pill always shows (2.0.5, the owner's decision): only the person's own Hide EchoLedger windows makes it a
             // plain grey dot, no clock, language or buttons, until a tap shows the windows again.
             val private = ShareGuard.hiddenByUser.collectAsState().value
+            SideEffect { follow(s, private) }
+            // A drag belongs to the window (PillHost); the classic pill and its toolbar's header take a tap here.
+            val tap = Modifier.pointerInput(Unit) { detectTapGestures(onTap = { onEvent(PillEvent.Tap) }) }
             if (private && s.mode != PillState.Mode.HIDDEN) {
-                PrivateDot(onShow = { ShareGuard.setHidden(false) }, modifier = drags)
+                PrivateDot(onShow = { ShareGuard.setHidden(false) })
                 return
             }
             if (v2) {
@@ -245,15 +410,73 @@ class ControlPill(
                     }
                 }
                 com.echoledger.mobile.ui.v2.shell.OverlayLook(com.echoledger.mobile.ui.v2.shell.overlaySettings(context)) {
-                    com.echoledger.mobile.ui.v2.live.V2RecordingPill(s, now, title = null, onEvent = onEvent, modifier = drags)
+                    com.echoledger.mobile.ui.v2.live.V2RecordingPill(s, now, title = null, onEvent = onEvent)
                 }
                 return
             }
             when (s.mode) {
                 PillState.Mode.HIDDEN -> Unit
-                PillState.Mode.DOT -> PillDot(s, drags, onOpen = { onEvent(PillEvent.Tap) })
-                PillState.Mode.PILL -> PillView(s, drag, onEvent)
-                PillState.Mode.MENU -> PillToolbar(s, header = drag, onEvent = onEvent)
+                PillState.Mode.DOT -> PillDot(s, onOpen = { onEvent(PillEvent.Tap) })
+                PillState.Mode.PILL -> PillView(s, tap, onEvent)
+                PillState.Mode.MENU -> PillToolbar(s, header = tap, onEvent = onEvent)
+            }
+        }
+    }
+
+    /**
+     * The v2 pill's More menu (PILL-08): its own window, on the pill's edge, under the pill when it fits there, else over
+     * it, never in the bottom 20 % of the screen (a call screen's answer and hang-up buttons) and never taller than its
+     * room (it scrolls past that). A touch outside it, but not on the pill, closes it; the pill's own buttons (More among
+     * them) keep working while it is open.
+     */
+    private inner class MenuWindow(context: Context) : OverlayWindow(context, FloatingWindow.PILL_MENU) {
+        /** The most the menu may grow to (px). */
+        private val most = mutableIntStateOf(0)
+
+        fun open() {
+            if (showing) {
+                place()
+                return
+            }
+            place()
+            attach(
+                { MenuContent() },
+                host = { compose ->
+                    // Shown once it is measured and placed: never a frame in the wrong place.
+                    PillHost(context, drag = null, onOutside = ::outside).apply {
+                        addView(compose)
+                        visibility = View.INVISIBLE
+                    }
+                }
+            )
+        }
+
+        fun place() {
+            val m = PillPlacement.menu(window.top, window.bottom, view?.height ?: 0, dp(24), PillPlacement.menuFloor(screenHeight()), dp(8))
+            most.intValue = m.maxHeight
+            val anchor = PillPlacement.anchored(window.side, dp(8))
+            put(anchor.gravity, anchor.x, m.y)
+        }
+
+        override fun onSized(v: View) {
+            place()
+            if (v.visibility != View.VISIBLE) v.post { if (view === v) v.visibility = View.VISIBLE }
+        }
+
+        private fun outside(x: Float, y: Float) {
+            if (window.contains(x, y)) return
+            onEvent(PillEvent.CloseMore)
+        }
+
+        @Composable
+        private fun MenuContent() {
+            val s by state.collectAsState()
+            val widest = ((screenWidth() - dp(16)) / density).dp
+            val tallest = (most.intValue / density).dp
+            com.echoledger.mobile.ui.v2.shell.OverlayLook(com.echoledger.mobile.ui.v2.shell.overlaySettings(context)) {
+                Box(Modifier.widthIn(max = widest).heightIn(max = tallest)) {
+                    com.echoledger.mobile.ui.v2.live.V2PillMenu(state = s, onEvent = onEvent)
+                }
             }
         }
     }

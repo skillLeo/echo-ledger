@@ -117,6 +117,9 @@ internal object PrivateWindows {
  */
 internal enum class FloatingWindow(val title: String, val flags: Int, val liveWords: Boolean) {
     RECORDING_CONTROLS("EchoLedger recording controls", TOUCHABLE, liveWords = false),
+
+    /** The recording pill's More menu (PILL-08): its own window beside the pill; it always shows, like the pill. */
+    PILL_MENU("EchoLedger recording menu", TOUCHABLE, liveWords = false),
     CAPTIONS("EchoLedger captions", TOUCHABLE, liveWords = true),
     AFTER_CALL_CARD(
         "EchoLedger after-call card",

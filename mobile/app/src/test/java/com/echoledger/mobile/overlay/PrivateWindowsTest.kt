@@ -80,9 +80,22 @@ class PrivateWindowsTest : AppTest() {
 
     private fun block(on: Boolean) = runBlocking { app.graph.settings.update { it.copy(blockScreens = on) } }
 
-    /** Paused, so its dot holds still: the pulse of a live recording never lets the looper go idle. */
-    private fun pill() = ControlPill(app, MutableStateFlow(PillState(elapsedMs = 61_000, paused = true)), {
-    }, { _, _ -> }, "right", 0.2f).also {
+    /**
+     * Paused, so its dot holds still: the pulse of a live recording never lets the looper go idle. With [menu], the v2 pill
+     * open with its More menu (a window of its own). A recording is under way, so the pill's watchdog leaves it.
+     */
+    private fun pill(menu: Boolean = false) = ControlPill(
+        app,
+        MutableStateFlow(
+            PillState(elapsedMs = 61_000, paused = true, mode = if (menu) PillState.Mode.MENU else PillState.Mode.PILL, more = menu)
+        ),
+        {},
+        { _, _ -> },
+        "right",
+        0.2f,
+        v2 = menu,
+        recording = { true }
+    ).also {
         it.show()
         closers += { it.hide() }
     }
@@ -130,7 +143,7 @@ class PrivateWindowsTest : AppTest() {
     }
 
     private fun everyWindow(): TranslateOverlay {
-        pill()
+        pill(menu = true)
         captions()
         afterCallCard()
         assertTrue(AfterCallBar.show(app, app.storeRecording(id = "call-2", durationMs = 158_000), "dark"))
@@ -161,6 +174,7 @@ class PrivateWindowsTest : AppTest() {
         assertEquals(
             setOf(
                 FloatingWindow.RECORDING_CONTROLS.title,
+                FloatingWindow.PILL_MENU.title,
                 FloatingWindow.AFTER_CALL_CARD.title,
                 FloatingWindow.AFTER_CALL_BAR.title,
                 FloatingWindow.START_BANNER.title
