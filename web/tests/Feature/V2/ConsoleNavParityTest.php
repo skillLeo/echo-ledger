@@ -105,9 +105,11 @@ it('folds the place\'s panel with ⊟ or ⌘\\ and remembers it for each place; 
     $side = navSidebar($html);
     expect($side)->toMatch('~<section class="v2-panel" data-panel="library" aria-label="Library" x-bind:hidden~')
         ->toMatch('~<section class="v2-panel" data-panel="ask" aria-label="Ask" hidden x-bind:hidden~');
-    // The rail is 72 wide and the panel 260 (tokens only), the panel folded leaves the rail.
+    // The rail is 72 wide and the panel 260 (tokens only) unless its edge set another width (UX-03), the panel folded
+    // leaves the rail.
     $css = (string) file_get_contents(resource_path('css/v2/console.css'));
-    expect($css)->toContain('--sidebar-width: calc(var(--el-space-24) * 3 + var(--el-space-20) * 13);')->toContain('--collapsed-sidebar-width: calc(var(--el-space-24) * 3);')
+    expect($css)->toContain('--el-panel-usual: calc(var(--el-space-20) * 13);')
+        ->toContain('--sidebar-width: calc(var(--el-space-24) * 3 + var(--el-panel-width, var(--el-panel-usual)));')->toContain('--collapsed-sidebar-width: calc(var(--el-space-24) * 3);')
         ->toContain('.v2-frame:not(.fi-sidebar-open) .v2-panels');
 });
 

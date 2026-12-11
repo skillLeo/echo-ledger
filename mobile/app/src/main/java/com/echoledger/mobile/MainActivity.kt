@@ -22,13 +22,10 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -60,7 +57,6 @@ import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -98,6 +94,7 @@ import com.echoledger.mobile.ui.ReadyCheckSheet
 import com.echoledger.mobile.ui.RecordMode
 import com.echoledger.mobile.ui.RecordScreen
 import com.echoledger.mobile.ui.RecordSheet
+import com.echoledger.mobile.ui.ScaffoldBody
 import com.echoledger.mobile.ui.SessionScreen
 import com.echoledger.mobile.ui.SettingsScreen
 import com.echoledger.mobile.ui.SettingsState
@@ -518,6 +515,7 @@ class MainActivity : FragmentActivity() {
             if (unlocked && settings.paired) vm.activity()
         }
         val badgeFromServer by vm.badge.collectAsState()
+        val badgeReadAt by vm.badgeReadAt.collectAsState()
         val activityItems by vm.activityItems.collectAsState()
         // System Back closes what is open over a tab (since v1.8.1, bug P-026: Waiting for you and the Record pages
         // opened from the New sheet too), and only then leaves the app.
@@ -704,12 +702,14 @@ class MainActivity : FragmentActivity() {
                                     onStop = { toggleRecording("recording strip") }
                                 )
                             }
+                            val activityBell =
+                                ActivityBadge.bell(badgeFromServer, activityItems, missed, pending, settings.account, badgeReadAt)
                             EchoBottomBar(
                                 tabs = MAIN_TABS.map {
                                     if (it.key ==
                                         TAB_ACTIVITY
                                     ) {
-                                        it.copy(bell = ActivityBadge.bell(badgeFromServer, activityItems, missed, pending))
+                                        it.copy(bell = activityBell)
                                     } else {
                                         it
                                     }
@@ -750,7 +750,7 @@ class MainActivity : FragmentActivity() {
                     }
                 }
             ) { padding ->
-                Box(Modifier.fillMaxSize().padding(padding)) {
+                ScaffoldBody(padding) {
                     // While the settings load or the app is locked nothing else is composed: no titles reach the
                     // accessibility tree and nothing behind the cover can be touched.
                     when {

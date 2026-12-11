@@ -236,9 +236,18 @@ fun V2ActivityContent(
     // Retry all emptied the group: its line (and the button that had focus) went, so focus goes to the section's heading.
     val needsHeading = remember { FocusRequester() }
     var focusHeading by remember { mutableStateOf(false) }
+    val view = androidx.compose.ui.platform.LocalView.current
+    val needsWords = stringResource(R.string.v2_act_needs)
     LaunchedEffect(focusHeading) {
         if (focusHeading) {
-            runCatching { needsHeading.requestFocus() }
+            // The heading is near the top of the list: brought on screen and drawn first, so it can take focus. With
+            // nothing left that needs the person there is no heading: focus stays, and nothing is said.
+            list.scrollToItem(0)
+            androidx.compose.runtime.withFrameNanos { }
+            val moved = runCatching { needsHeading.requestFocus(androidx.compose.ui.focus.FocusDirection.Enter) }.getOrDefault(false)
+            // TalkBack doesn't always follow input focus, and its place went with the line: it is told where focus is now.
+            val talkBack = view.context.getSystemService(android.view.accessibility.AccessibilityManager::class.java)
+            if (moved && talkBack?.isTouchExplorationEnabled == true) view.announceForAccessibility(needsWords)
             focusHeading = false
         }
     }
