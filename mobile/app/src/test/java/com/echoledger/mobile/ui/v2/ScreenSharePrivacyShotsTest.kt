@@ -161,15 +161,20 @@ class ScreenSharePrivacyShotsTest : ScreenTest() {
         runBlocking { app.pairLocally(server) }
         vm.updateSettings { it.copy(liveWordsTurnedOff = true) }
         pumpUntil("stored") { vm.settings.value.liveWordsTurnedOff }
+        // On the app's window background (MainActivity), as ScreenshotsTest draws classic screens.
         show {
             com.echoledger.mobile.ui.EchoLedgerTheme(themeMode = if (dark) "dark" else "light") {
-                com.echoledger.mobile.ui.SettingsScreen(vm, onSetup = {})
+                androidx.compose.material3.Surface(
+                    Modifier.fillMaxSize(),
+                    color = androidx.compose.material3.MaterialTheme.colorScheme.background
+                ) { com.echoledger.mobile.ui.SettingsScreen(vm, onSetup = {}) }
             }
         }
         compose.onNodeWithText("Privacy & data").performScrollTo().performClick()
         compose.onNodeWithText(app.getString(R.string.cc_live_words_turned_off), useUnmergedTree = true).performScrollTo()
         for (d in listOf(false, true)) {
             dark = d
+            compose.mainClock.advanceTimeBy(500)
             compose.waitForIdle()
             compose.onRoot().captureRoboImage(File(out, "classic-privacy-android14-turned-off-${if (d) "dark" else "light"}-en.png"))
         }
