@@ -3761,6 +3761,12 @@ pub fn set_pill_hidden(app: AppHandle, hidden: bool) -> AppStatus {
     status(&app)
 }
 
+/// A press on the pill's body moved 4 px: the system's drag while the press is held, then the drop (`overlay::drag`).
+#[tauri::command]
+pub async fn pill_drag(app: AppHandle, window: WebviewWindow) {
+    crate::overlay::drag::start(&app, &window);
+}
+
 #[tauri::command]
 pub fn pill_moved(app: AppHandle, window: WebviewWindow) -> AppResult<()> {
     let Some(position) = crate::overlay::pill_position(&window) else { return Ok(()) };

@@ -51,6 +51,7 @@ fn customised() -> Settings {
         skip_calls_shorter_than_s: 30,
         caption_lines: 5,
         pill_position: Some(PillPosition { x: -1_520, y: 64 }),
+        pill_displays: vec![crate::overlay::geometry::DisplaySpot { display: [-1_920, 0, 1_920, 1_040], at: PillPosition { x: -1_520, y: 64 } }],
         assist_card_position: Some(PillPosition { x: 880, y: 40 }),
         ask_unknown_apps: true,
         site_rules: vec![crate::detect::sites::SiteRule {
@@ -211,6 +212,7 @@ fn keys_are_camel_case_and_shortcut_names_snake_case() {
             "oldWindowsSharing",
             "onboardingDone",
             "overlayCorner",
+            "pillDisplays",
             "pillPosition",
             "pins",
             "quietFrom",
@@ -231,7 +233,7 @@ fn keys_are_camel_case_and_shortcut_names_snake_case() {
             "trayTipShown"
         ]
     );
-    assert_eq!(keys.len(), 61, "section 4.7 of the IPC contract, with the call choice's four keys, the sign-in id, FIX-11's three (the menu bar icon, its timer, the Dock's number) and FIX-12's three (closing, its tip, the tray tip)");
+    assert_eq!(keys.len(), 62, "section 4.7 of the IPC contract, with the call choice's four keys, the sign-in id, FIX-11's three (the menu bar icon, its timer, the Dock's number), FIX-12's three (closing, its tip, the tray tip) and the pill's place per display");
     assert_eq!(v["mainShareHide"], json!({"until": {"kind": "at", "at_ms": 1_795_000_000_000_i64}, "sinceMs": 1_794_999_100_000_i64}));
     assert_eq!(v["dictationMode"], "push_to_talk");
     assert_eq!(v["dictationReplacements"][0]["to"], "as soon as possible");
@@ -899,4 +901,16 @@ fn after_each_call_migrates_every_earlier_choice_without_losing_one() {
     assert_eq!(Settings::load(&path).ask_when, AskWhen::Start);
     let odd = Settings::from_value(json!({"askWhen": "sometimes", "afterCall": "always_transcribe"}));
     assert_eq!((odd.ask_when, odd.after_call), (AskWhen::After, AfterCall::AlwaysTranscribe));
+}
+
+#[test]
+fn the_pill_s_place_on_each_display_survives_a_save_and_load() {
+    use crate::overlay::geometry::{DisplaySpot, PillPosition};
+    let d = dir();
+    let path = d.path().join("settings.json");
+    let spots = vec![DisplaySpot { display: [1440, 0, 2560, 1415], at: PillPosition { x: 3000, y: 12 } }, DisplaySpot { display: [0, 25, 1440, 830], at: PillPosition { x: 40, y: 33 } }];
+    let s = Settings { pill_displays: spots.clone(), ..Settings::default() };
+    s.save(&path).unwrap();
+    assert_eq!(Settings::load(&path).pill_displays, spots);
+    assert!(Settings::default().pill_displays.is_empty(), "none until the pill is moved");
 }

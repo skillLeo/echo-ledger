@@ -136,6 +136,7 @@ export function makeSettings(overrides: Partial<Settings> = {}): Settings {
     siteRules: [],
     captionLines: 3,
     pillPosition: null,
+    pillDisplays: [],
     assistCardPosition: null,
     browserAutomation: false,
     autoRecordApps: {},
