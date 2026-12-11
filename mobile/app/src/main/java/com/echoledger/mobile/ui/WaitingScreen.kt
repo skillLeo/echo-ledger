@@ -33,6 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import com.echoledger.mobile.core.CallUndo
 import com.echoledger.mobile.core.SourceApp
 import com.echoledger.mobile.data.LocalRecording
 import com.echoledger.mobile.notify.Notifications
@@ -143,7 +144,8 @@ fun WaitingScreen(vm: MainViewModel, onBack: () -> Unit) {
                 })
                 EchoButton(
                     androidx.compose.ui.res.stringResource(com.echoledger.mobile.R.string.v2_act_discard_all),
-                    { discarding = shown.map { it.id } },
+                    // A call whose own Delete is already counting down stays on its way out.
+                    { discarding = discarding + shown.map { it.id } },
                     kind = ButtonKind.Secondary
                 )
             }
@@ -187,5 +189,5 @@ fun WaitingScreen(vm: MainViewModel, onBack: () -> Unit) {
     }
 }
 
-/** Delete and Delete all wait this long for Undo: 8 s, as on the desktop. */
-private const val UNDO_MS = 8_000L
+/** Delete and Delete all wait this long for Undo: the phone's one time for a call's Undo ([CallUndo]). */
+private const val UNDO_MS = CallUndo.MS

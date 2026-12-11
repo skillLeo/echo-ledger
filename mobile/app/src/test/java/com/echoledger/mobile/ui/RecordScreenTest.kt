@@ -340,6 +340,21 @@ class RecordScreenTest : ScreenTest() {
         }
     }
 
+    @Test
+    fun `Delete all keeps a single Delete that is already counting down`() {
+        app.storeRecording(id = "call-1", state = "pending_decision")
+        app.storeRecording(id = "call-2", state = "pending_decision", startedAt = "2026-10-23T18:30:00Z")
+        showWaiting()
+
+        compose.onAllNodesWithText("Delete")[0].click()
+        awaitText("Deleting 1 call")
+        compose.onNodeWithText("Delete all").click()
+        // Both are on their way out under one Undo: Delete all does not bring the first one back.
+        awaitText("Deleting 2 calls")
+        compose.mainClock.advanceTimeBy(8_400)
+        pumpUntil("both calls to be deleted") { app.peekRecording("call-1") == null && app.peekRecording("call-2") == null }
+    }
+
     // ---- uploads in progress -------------------------------------------------------------------------------------------------
 
     @Test

@@ -82,8 +82,8 @@ sealed interface PillEffect {
 }
 
 object PillMachine {
-    /** Discard now's Undo: 8 s, as the desktop's Stop and delete. */
-    const val UNDO_MS = 8_000L
+    /** Discard now's Undo: the phone's one time for a call's Undo ([com.echoledger.mobile.core.CallUndo]). */
+    const val UNDO_MS = com.echoledger.mobile.core.CallUndo.MS
 
     /** The open menu closes after this many seconds without a touch. */
     const val MENU_IDLE_TICKS = 6
