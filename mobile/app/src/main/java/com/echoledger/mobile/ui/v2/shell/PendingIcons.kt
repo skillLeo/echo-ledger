@@ -3,7 +3,6 @@ package com.echoledger.mobile.ui.v2.shell
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.PhoneCallback
 import androidx.compose.material.icons.outlined.AddAPhoto
-import androidx.compose.material.icons.outlined.AutoDelete
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -13,9 +12,6 @@ import com.echoledger.mobile.ui.v2.components.EchoAvatar
 // TODO-DS: move these into components/EchoIcons (same outlined Material Symbols family) and drop this object.
 /** Icons the v2 screens need that EchoIcons does not have yet. */
 object PendingIcons {
-    /** Allow auto clean-up: the recording may go by the retention rules again. */
-    val AutoDelete: ImageVector get() = Icons.Outlined.AutoDelete
-
     /** Add photo in the account sheet (DES-08), while the account has no picture. */
     val AddPhoto: ImageVector get() = Icons.Outlined.AddAPhoto
 

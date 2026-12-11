@@ -106,7 +106,7 @@ function DoneLine({ done, busy, onUndo, onTranscribe, testId, named = false }: {
   );
 }
 
-/** One confirmation with Undo for 5 s: "Transcribing…", "Saved as audio · Transcribe", "Deleted"; once, "Always do
+/** One confirmation with Undo for 8 s: "Transcribing…", "Saved as audio · Transcribe", "Deleted"; once, "Always do
  * this? Transcribe every call" [Yes] under it. */
 export function CallDoneCard({ done, busy = false, error = null, onUndo, onTranscribe, onAlways, onRuleOffer }: {
   done: CallDone;

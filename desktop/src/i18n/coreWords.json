@@ -8,8 +8,8 @@
   "Ready · Auto-record off",
   "Fix…",
   "Live Translate is listening · Stop",
-  "New Recording",
-  "New recording",
+  "Record Now",
+  "Record now",
   "Stop Recording",
   "Stop recording",
   "Pause Recording",
@@ -74,5 +74,6 @@
   "EchoLedger is still running",
   "It stays in the notification area so calls are still recorded. To quit, right-click its icon and choose Quit.",
   "Keep EchoLedger's icon in view",
-  "Windows hides new icons: drag EchoLedger's icon from ^ onto the taskbar to always see when it records."
+  "Windows hides new icons: drag EchoLedger's icon from ^ onto the taskbar to always see when it records.",
+  "A recording is running. Stop it before starting a voice note."
 ]

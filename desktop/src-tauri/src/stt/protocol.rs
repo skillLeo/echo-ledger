@@ -92,5 +92,16 @@ pub fn elevenlabs_audio_message(pcm: &[u8], commit: bool) -> String {
 
 pub const ASSEMBLYAI_TERMINATE: &str = r#"{"type":"Terminate"}"#;
 
+/// AssemblyAI v3: resets the session's inactivity timer during silence, so it is never closed (3006) and reopened.
+pub const ASSEMBLYAI_KEEPALIVE: &str = r#"{"type":"KeepAlive"}"#;
+
+/// The provider's own words in an error message (`{"type":"Error","error":"…"}` or a bare `{"error":"…"}`), kept only
+/// to tell a refusal's reason; never shown.
+pub fn provider_error_text(raw: &str) -> Option<String> {
+    let v: Value = serde_json::from_str(raw).ok()?;
+    let error = v.get("error")?.as_str()?.trim();
+    (!error.is_empty()).then(|| error.to_string())
+}
+
 /// AssemblyAI v3: ends the current turn now, so its text comes back as a final (docs/research/stt-assemblyai.md 2.6).
 pub const ASSEMBLYAI_FORCE_ENDPOINT: &str = r#"{"type":"ForceEndpoint"}"#;

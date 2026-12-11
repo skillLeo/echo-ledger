@@ -16,7 +16,7 @@
     <string name="v2_lib_pin">Pin</string>
     <string name="v2_lib_unpin">Unpin</string>
     <string name="v2_lib_keep">Keep forever</string>
-    <string name="v2_lib_unkeep">Allow auto clean-up</string>
+    <string name="v2_lib_unkeep">Delete with plan</string>
     <string name="v2_lib_rename">Rename</string>
     <string name="v2_lib_export_as">Export as</string>
     <string name="v2_lib_fmt_docx">Word (.docx)</string>
@@ -109,8 +109,8 @@
     <string name="v2_lib_unknown_device">Unknown device</string>
     <string name="v2_lib_automatic">Automatic</string>
     <string name="v2_lib_pinned_mark">Pinned</string>
-    <string name="v2_lib_mark_important">Mark important</string>
-    <string name="v2_lib_unmark_important">Unmark important</string>
+    <string name="v2_lib_mark_important">Mark as important</string>
+    <string name="v2_lib_unmark_important">Not important</string>
     <string name="v2_lib_important_mark">Important</string>
     <plurals name="v2_lib_audio_days_left">
         <item quantity="one">Audio · %d day left</item>

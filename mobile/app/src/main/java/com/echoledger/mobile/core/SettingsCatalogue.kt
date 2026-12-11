@@ -176,6 +176,8 @@ object SettingsReset {
                 blockScreens = d.blockScreens,
                 widgetHideTitles = d.widgetHideTitles,
                 hideLiveWords = d.hideLiveWords,
+                // The one-time line about 2.1 turning the switch off goes with the switch's reset (MOM-02).
+                liveWordsTurnedOff = d.liveWordsTurnedOff,
                 activityNotifications = d.activityNotifications,
                 quietHours = d.quietHours,
                 quietFrom = d.quietFrom,

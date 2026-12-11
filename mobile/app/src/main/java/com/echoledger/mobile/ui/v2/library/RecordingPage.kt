@@ -67,6 +67,9 @@ class RecordingPage internal constructor(
     var showAs by mutableStateOf(ShowAs.ORIGINAL)
     var views by mutableStateOf<TranscriptViewsDto?>(null)
 
+    /** The recording's Improve (RTX-01): the job as the server last said, Start, Try again and Cancel. */
+    val improver = ImproveTracker(vm, item.id) { this.item.language }
+
     /** Upload · Transcribe · Improve while it is on its way (current version only). */
     val steps: RecordingSteps.Steps? get() = RecordingSteps.of(item, transcript.takeIf { version == TranscriptVersion.CURRENT })
 
@@ -122,6 +125,7 @@ class RecordingPage internal constructor(
     companion object {
         /** How often the page asks again while a recording is on its way (classic's LIVE_PAGE_REFRESH_MS). */
         const val REFRESH_MS = 5_000L
+
         val IN_PROGRESS = setOf("pending", "submitted", "processing", "awaiting_device")
     }
 }
@@ -175,6 +179,12 @@ fun rememberRecordingPage(vm: MainViewModel, item: LibraryItem, startAtMs: Long?
                 vm.transcript(shown.id)?.let { p.transcript = it }
             }
         }
+    }
+    // Improve (RTX-01): the newest job when the page opens, then how far it is every few seconds while it runs; once it is
+    // done the Library and the page read the better transcript.
+    FollowImprove(p.improver) {
+        vm.refreshQuietly().join()
+        p.retry()
     }
     // A view being written is asked for again until it is ready.
     LaunchedEffect(p.showAs, p.views?.status, p.transcript?.id) {

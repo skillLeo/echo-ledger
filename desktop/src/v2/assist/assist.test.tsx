@@ -231,6 +231,22 @@ describe("contract 1.9.0-n on the card", () => {
     expect(play([READY, err("bad_message", false)]).error).toBeNull();
   });
 
+  it("a stream that can't reach Live Assist says why on the card, in the app's words", () => {
+    expect(errorWords("captions_budget", false, "Monthly limit reached")).toBe("This month's live captions time is used up, so Live Assist can't hear the call.");
+    expect(errorWords("captions_off", false, "server words")).toBe("Live captions are off on this server, so Live Assist can't hear the call.");
+    expect(errorWords("captions_unavailable", false, "provider words")).toBe("Live Assist can't hear the call right now. Your recording is safe.");
+    expect(errorText(play([READY, err("captions_off", false)]).error!)).toBe("Live captions are off on this server, so Live Assist can't hear the call.");
+  });
+
+  it("the stream live again takes the can't-hear line off the card, and nothing else", () => {
+    const hearing: AssistMessage = { type: "hearing" };
+    for (const code of ["captions_budget", "captions_off", "captions_unavailable"]) {
+      expect(play([READY, err(code, false), hearing]).error, code).toBeNull();
+    }
+    expect(play([READY, err("rate_limited", true), hearing]).error?.code).toBe("rate_limited");
+    expect(play([READY, hearing]).error).toBeNull();
+  });
+
   it("the core's offer asks for the prepared meeting, with the caller when known", () => {
     const offer: AssistMessage = { type: "offer", prep_id: "pr1", title: "Interview at Mehran Foods", client_ref: "rec-7", caller: "Ayesha Siddiqui" };
     const s = play([offer]);

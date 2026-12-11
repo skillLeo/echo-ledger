@@ -91,21 +91,23 @@ describe('the frame', function () {
 });
 
 describe('the console language', function () {
-    it('offers English and Urdu in Settings › Appearance only under ui_v2.shell, and draws the console right to left in Urdu', function () {
-        $page = $this->panelComponent(EditProfile::class, ['subpage' => 'appearance']);
-        expect($page->call('setPreference', 'app_language', 'ur')->get('subpage'))->toBe('appearance')
+    it('offers English and Urdu in Settings › Profile only under ui_v2.shell, and draws the console right to left in Urdu', function () {
+        $page = $this->panelComponent(EditProfile::class, ['subpage' => 'profile']);
+        expect($page->call('setPreference', 'app_language', 'ur')->get('subpage'))->toBe('profile')
             ->and($this->admin->fresh()->console_preferences['shell']['app_language'] ?? null)->toBeNull();
 
         consoleV2For($this->admin, ['ui_v2.shell']);
-        $this->get(EditProfile::settingsUrl('appearance'))->assertOk()->assertSee('setting-appearance.app_language', false)->assertSee('اردو');
-        $this->panelComponent(EditProfile::class, ['subpage' => 'appearance'])->call('setPreference', 'app_language', 'ur');
+        // One place: Profile's row (the apps' language too), none under Appearance.
+        $this->get(EditProfile::settingsUrl('profile'))->assertOk()->assertSee('setting-profile.language', false)->assertSee('اردو');
+        $this->get(EditProfile::settingsUrl('appearance'))->assertOk()->assertDontSee("setPreference('app_language'", false)->assertDontSee('appearance.app_language', false);
+        $this->panelComponent(EditProfile::class, ['subpage' => 'profile'])->call('setPreference', 'app_language', 'ur');
         expect($this->admin->fresh()->console_preferences['shell']['app_language'])->toBe('ur');
 
         $html = (string) $this->actingAs($this->admin->fresh(), 'web')->get('/app/sessions')->assertOk()->getContent();
         expect($html)->toContain('lang="ur"')->toContain('dir="rtl"')->toContain('لائبریری')->toContain('تمام ریکارڈنگز');
 
         // An unknown language is refused; the choice stays.
-        $this->panelComponent(EditProfile::class, ['subpage' => 'appearance'])->call('setPreference', 'app_language', 'fr');
+        $this->panelComponent(EditProfile::class, ['subpage' => 'profile'])->call('setPreference', 'app_language', 'fr');
         expect($this->admin->fresh()->console_preferences['shell']['app_language'])->toBe('ur');
     });
 

@@ -1095,6 +1095,7 @@ fn lifecycle_router() -> Router {
 
 fn request_for(created: &CreateSessionResponse) -> CreateSessionRequest {
     CreateSessionRequest {
+        recording_mode: None,
         transcribe: true,
         markers: vec![],
         pauses: vec![],
