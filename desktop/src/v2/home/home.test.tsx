@@ -72,7 +72,7 @@ describe("HomeV2", () => {
     const p = props();
     render(<HomeV2 status={makeStatus({ recording: { clientRef: "r", mode: "call", sourceApp: "zoom", clientId: null, startedAt: "", backend: "mock" }, elapsedMs: 134_000 })} {...p} />);
     await act(flushAsync);
-    expect(screen.getByRole("region", { name: "Status" })).toHaveTextContent("Recording 02:14");
+    expect(screen.getByRole("region", { name: "Status" })).toHaveTextContent("Recording 2:14");
     fireEvent.click(screen.getByRole("button", { name: "Stop and save" }));
     expect(p.onStop).toHaveBeenCalled();
   });
