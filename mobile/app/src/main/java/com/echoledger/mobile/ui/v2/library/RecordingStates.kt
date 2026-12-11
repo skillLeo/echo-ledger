@@ -497,9 +497,10 @@ fun ImproveAnnouncer(line: ImproveLines.Line?, improver: ImproveTracker) {
     val news = outcome?.let { "${improver.job?.id.orEmpty()}:$it" }
     val view = LocalView.current
     val acted by rememberUpdatedState(improver.acted)
-    var said by remember { mutableStateOf(news) }
+    // Per recording: another one opened in the same place starts again from what it shows as it opens.
+    var said by remember(improver) { mutableStateOf(news) }
     // Something about the Improve has been on the page this visit: from then on each change is news.
-    var seen by remember { mutableStateOf(news != null) }
+    var seen by remember(improver) { mutableStateOf(news != null) }
     LaunchedEffect(news) {
         if (news == null || words == null || news == said) return@LaunchedEffect
         if (seen || acted) ImproveSpeech.say(view, words)
