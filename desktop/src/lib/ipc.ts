@@ -2291,6 +2291,8 @@ export const api = {
   /** The pill's Hide from screen shares ›: the main window hidden for one of the menus' times; null: Stop hiding. */
   pillHideFromShares: (choice: HideFor | null) => invoke<void>("pill_hide_from_shares", { choice }),
   pillExpanded: (expanded: boolean, warning = false) => invoke<PillAnchor | null>("pill_expanded", { expanded, warning }),
+  /** The pill's controls show or hide, however they opened: the core reads Esc only while they show. */
+  pillControls: (open: boolean) => invoke<void>("pill_controls", { open }),
   /** Where the pill opens towards (asked when the pointer comes onto it, before it opens). */
   pillAnchor: () => invoke<PillAnchor | null>("pill_anchor"),
   /** The pill's menu during a call: Transcribe this call, Save audio only, or Stop and delete. */

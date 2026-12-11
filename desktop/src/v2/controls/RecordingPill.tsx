@@ -190,6 +190,16 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
     const timer = window.setTimeout(() => setEx((state) => expansion(state, wait.event)), wait.after);
     return () => window.clearTimeout(timer);
   }, [ex]);
+  // Esc is read by the core while the controls show, however they opened (a hover, a click, the menu); never while closed.
+  const toldOpen = useRef(false);
+  useEffect(() => {
+    if (open === toldOpen.current) return;
+    toldOpen.current = open;
+    void api.pillControls(open).catch(() => undefined);
+  }, [open]);
+  useEffect(() => () => {
+    if (toldOpen.current) void api.pillControls(false).catch(() => undefined);
+  }, []);
   // The page sees the pointer only while the window takes it: the core says when it comes and goes, and when a press
   // lands anywhere outside the pill (the window never takes focus, so it hears of no other click).
   useEffect(() => {
@@ -203,7 +213,7 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
       listen("pill:outside", () => {
         if (live) setEx((state) => expansion(state, { type: "outside" }));
       }),
-      // Esc, read by the core while the pill is open (its window never has the keyboard).
+      // Esc, read by the core while the controls or the menu show (its window never has the keyboard).
       listen("pill:escape", () => {
         if (live) setEx((state) => expansion(state, { type: "escape" }));
       }),

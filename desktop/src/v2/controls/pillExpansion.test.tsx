@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { emitEvent, resetTauriMock } from "../../test/tauri";
+import { callsOf, emitEvent, resetTauriMock, respond } from "../../test/tauri";
 import { RecordingPill, type PillActions, type PillModel } from "./RecordingPill";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
@@ -93,6 +93,27 @@ describe("the pill opens and closes calmly", () => {
     await emitEvent("pill:escape", null);
     expect(screen.queryByRole("menu")).toBeNull();
     expect(controls()).toBeNull();
+  });
+
+  it("tells the core when its controls show, however they opened, so Esc is read then (and only then) and closes them", async () => {
+    respond("pill_controls", undefined);
+    render(<RecordingPill model={MODEL} actions={actions()} />);
+    const said = () => callsOf("pill_controls").map((c) => c.open);
+    expect(said().filter(Boolean), "closed: no keyboard read").toEqual([]);
+    // Opened by a hover: no menu, yet Esc reaches it.
+    await emitEvent("pill:pointer", true);
+    await later(300);
+    expect(controls()).not.toBeNull();
+    expect(said().at(-1)).toBe(true);
+    await emitEvent("pill:escape", null);
+    expect(controls(), "the hover's controls close on Esc").toBeNull();
+    expect(said().at(-1), "closed again: the core stops reading Esc").toBe(false);
+    // Opened by a click.
+    fireEvent.click(screen.getByRole("button", { name: /Show the controls$/ }));
+    expect(said().at(-1)).toBe(true);
+    await emitEvent("pill:escape", null);
+    expect(controls()).toBeNull();
+    expect(said().at(-1)).toBe(false);
   });
 
   it("its face says what a click does: show the controls, keep them open when a hover opened them, or hide them", async () => {
