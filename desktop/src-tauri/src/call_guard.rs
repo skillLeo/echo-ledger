@@ -113,6 +113,22 @@ pub struct OneSided {
     pub fix: &'static str,
 }
 
+/// The after-call check's words as the person reads them: in the window's language (core words, words::tr).
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OneSidedWords {
+    pub title: String,
+    pub reason: String,
+    pub fix: String,
+}
+
+impl OneSided {
+    /// Its title, reason and fix in the window's language.
+    pub fn in_words(&self) -> OneSidedWords {
+        OneSidedWords { title: crate::words::tr(self.title), reason: crate::words::tr(self.reason), fix: crate::words::tr(self.fix) }
+    }
+}
+
 const ONLY_YOU: &str = "Only your voice was recorded";
 const ONLY_THEM: &str = "Only the other side was recorded";
 
@@ -252,6 +268,31 @@ mod tests {
         assert!(one_sided(60_000, (true, false), &denied, false).unwrap().fix.contains("Screen & System Audio Recording"));
         assert!(one_sided(60_000, (true, false), &ALLOWED, true).unwrap().fix.contains("default output"));
         assert_eq!(one_sided(60_000, (false, true), &ALLOWED, false).unwrap().title, "Only the other side was recorded");
+    }
+
+    #[test]
+    fn a_one_sided_call_is_said_in_the_window_s_language() {
+        // Every title, reason and fix is a core word (coreWords.json, with its Urdu), and the call's check says them
+        // through tr (REC-01 follow-up).
+        let denied = |system_audio, microphone| Permissions { system_audio, microphone, ..ALLOWED };
+        let said = [
+            one_sided(60_000, (true, false), &denied(Access::Denied, Access::Allowed), false),
+            one_sided(60_000, (true, false), &ALLOWED, true),
+            one_sided(60_000, (true, false), &ALLOWED, false),
+            one_sided(60_000, (false, true), &denied(Access::Allowed, Access::Denied), false),
+            one_sided(60_000, (false, true), &ALLOWED, false),
+        ]
+        .map(Option::unwrap);
+        let known = crate::words::known();
+        for line in said.iter().flat_map(|s| [s.title, s.reason, s.fix]) {
+            assert!(known.iter().any(|k| k == line), "{line:?} is not in src/i18n/coreWords.json");
+        }
+        let words = said[0].in_words();
+        assert_eq!((words.title.as_str(), words.fix.as_str()), (said[0].title, said[0].fix), "English as written with no window's words");
+        let actions = include_str!("actions.rs").split("#[cfg(test)]").next().unwrap();
+        let check = &actions[actions.find("fn check_sides(").unwrap()..];
+        let check = &check[..check.find("\n}\n").unwrap()];
+        assert!(check.contains(".in_words()") && check.contains("&words.title"), "{check}");
     }
 
     #[test]

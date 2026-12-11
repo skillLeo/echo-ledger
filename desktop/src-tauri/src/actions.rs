@@ -27,22 +27,38 @@ use crate::stt::captions::{CaptionEvent, CaptionHub};
 const CAPTION_TARGETS: &[&str] = &[OVERLAY, "main"];
 
 /// "Capture screen now" (the shortcut and the pill): the running recording keeps the screen at its next sample;
-/// `screens:captured` follows once it is kept (the flash). Refused in plain words when nothing can be captured.
+/// `screens:captured` follows once it is kept (the flash). Refused in plain words, in the window's language, when nothing
+/// can be captured.
 pub fn capture_screen_now(app: &AppHandle) -> AppResult<()> {
     let state = app.state::<crate::AppState>();
-    if !state.capture.is_recording() {
-        return Err(AppError::msg(CAPTURE_NEEDS_RECORDING));
+    if let Some(why) = capture_refusal(state.capture.is_recording(), state.capture.is_paused()) {
+        return Err(AppError::Message(crate::words::tr(why)));
     }
     if !state.screens.capture_now() {
-        return Err(AppError::msg(CAPTURE_SCREENS_OFF));
+        return Err(AppError::Message(crate::words::tr(CAPTURE_SCREENS_OFF)));
     }
     Ok(())
 }
 
+/// Why Capture screen now keeps nothing now (pure): no recording, or a paused one; None when it can try.
+pub fn capture_refusal(recording: bool, paused: bool) -> Option<&'static str> {
+    if !recording {
+        Some(CAPTURE_NEEDS_RECORDING)
+    } else if paused {
+        Some(CAPTURE_PAUSED)
+    } else {
+        None
+    }
+}
+
 /// Capture screen now with no recording running.
 pub const CAPTURE_NEEDS_RECORDING: &str = "Start a recording to capture its screen.";
+/// Capture screen now while the recording is paused (Record's menu greys it then; the shortcut says why).
+pub const CAPTURE_PAUSED: &str = "The recording is paused. Resume it to capture its screen.";
 /// Capture screen now while screen moments are off for this recording (Settings, the plan or a voice note).
 pub const CAPTURE_SCREENS_OFF: &str = "Screen moments are off for this recording.";
+/// Capture screen now's refusals: core words (coreWords.json), said in the window's language.
+pub const CAPTURE_REFUSALS: [&str; 3] = [CAPTURE_NEEDS_RECORDING, CAPTURE_PAUSED, CAPTURE_SCREENS_OFF];
 
 pub async fn on_shortcut(app: AppHandle, action: Action, pressed: bool) {
     let result = match (action, pressed) {
@@ -677,8 +693,10 @@ fn check_sides(app: &AppHandle, duration_ms: u64, heard: (bool, bool)) {
     let state = app.state::<crate::AppState>();
     let whole_system = crate::audio::platform::system_audio_note().is_some();
     let Some(said) = crate::call_guard::one_sided(duration_ms, heard, &state.permissions_now(), whole_system) else { return };
-    let _ = app.emit("capture:one_sided", &said);
-    crate::notifications::send(app, crate::notifications::Category::CallCapture, said.title, &format!("{} {}", said.reason, said.fix));
+    // In the window's language, on the page and in the notification.
+    let words = said.in_words();
+    let _ = app.emit("capture:one_sided", &words);
+    crate::notifications::send(app, crate::notifications::Category::CallCapture, &words.title, &format!("{} {}", words.reason, words.fix));
 }
 
 /// Stops the recording; "After a call" decides what comes next (the Saved toast, or the chip). Auto mode never stops a
@@ -3104,6 +3122,28 @@ async fn poll_activity(app: &AppHandle) -> AppResult<()> {
         crate::notifications::show(app, &settings, category, &title, &body);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod capture_tests {
+    use super::{CAPTURE_NEEDS_RECORDING, CAPTURE_PAUSED, capture_refusal};
+
+    #[test]
+    fn capture_screen_now_is_refused_in_plain_words_with_no_recording_or_a_paused_one() {
+        assert_eq!(capture_refusal(false, false), Some(CAPTURE_NEEDS_RECORDING));
+        // Paused, nothing is kept: the shortcut says so (Record's menu and the menu bar grey it, notPaused).
+        assert_eq!(capture_refusal(true, true), Some(CAPTURE_PAUSED));
+        assert_eq!(capture_refusal(true, false), None);
+        // Said in the window's language: core words, through tr.
+        let known = crate::words::known();
+        for line in super::CAPTURE_REFUSALS {
+            assert!(known.iter().any(|k| k == line), "{line}");
+        }
+        let code = include_str!("actions.rs").split("#[cfg(test)]").next().unwrap();
+        let capture = &code[code.find("pub fn capture_screen_now(").unwrap()..];
+        let capture = &capture[..capture.find("\n}\n").unwrap()];
+        assert!(capture.contains("crate::words::tr(why)") && capture.contains("crate::words::tr(CAPTURE_SCREENS_OFF)"), "{capture}");
+    }
 }
 
 #[cfg(test)]
