@@ -138,4 +138,41 @@ describe("PIN-01: on/off actions say and draw what they will do", () => {
     const more = screen.getByRole("menu", { name: t("More actions") });
     expect(labels(more)).toEqual(expect.arrayContaining(["اب اہم نہیں", "پلان کے مطابق حذف ہونے دیں"]));
   });
+  it("a mixed selection offers both Mark as important and Not important, in the bar's ⋮ and the right-click menu", async () => {
+    await show();
+    fireEvent.click(row("Usman Chaudhry"), { metaKey: true });
+    fireEvent.click(row("Bilal Qureshi"), { metaKey: true });
+    fireEvent.click(within(screen.getByRole("toolbar", { name: "Selected recordings" })).getByRole("button", { name: "More actions" }));
+    let menu = screen.getByRole("menu", { name: "More actions" });
+    expect(labels(menu)).toEqual(expect.arrayContaining(["Mark as important", "Not important", "Pin", "Unpin"]));
+    expect(slashed(item(menu, "Not important"))).toBe(true);
+    expect(slashed(item(menu, "Mark as important"))).toBe(false);
+    fireEvent.click(item(menu, "Not important"));
+    await act(flushAsync);
+    const last = callsOf("sessions_bulk").at(-1) as { ids: string[]; action: string };
+    expect(last.action).toBe("unimportant");
+    expect([...last.ids].sort()).toEqual(["bilal", "usman"]);
+
+    // Both still picked: a right-click on one of them is the selection's menu.
+    fireEvent.contextMenu(row("Bilal Qureshi"), { clientX: 40, clientY: 60 });
+    menu = screen.getByRole("menu", { name: "Actions for 2 recordings" });
+    expect(labels(menu)).toEqual(expect.arrayContaining(["Mark as important", "Not important"]));
+    fireEvent.click(item(menu, "Mark as important"));
+    await act(flushAsync);
+    expect((callsOf("sessions_bulk").at(-1) as { action: string }).action).toBe("important");
+  });
+
+  it.each([
+    ["Usman Chaudhry", "Delete with plan", "unkeep", "Will be deleted with your plan"],
+    ["Bilal Qureshi", "Keep forever", "keep", "Kept forever"],
+  ])("the recording page's %s: %s sends %s and says %s", async (title, words, action, toast) => {
+    await show();
+    fireEvent.click(row(title));
+    await act(flushAsync);
+    fireEvent.click(screen.getByRole("button", { name: "Recording actions" }));
+    fireEvent.click(item(screen.getByRole("menu", { name: "Recording actions" }), words));
+    await act(flushAsync);
+    expect(callsOf("sessions_bulk").at(-1)).toEqual({ ids: [title === "Usman Chaudhry" ? "usman" : "bilal"], action, clientId: null, label: null });
+    expect(screen.getByRole("status", { name: "Notifications" })).toHaveTextContent(toast);
+  });
 });

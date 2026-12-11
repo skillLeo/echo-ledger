@@ -399,6 +399,8 @@ export const LucideTagIcon = L(["M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 
 export const LucidePinIcon = L(["M12 17v5", "M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"]);
 export const LucideFolderInputIcon = L(["M2 9V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-1", "M2 13h10", "m9 16 3-3-3-3"]);
 export const LucideInfinityIcon = L(["M12 12c-2-2.67-4-4-6-4a4 4 0 1 0 0 8c2 0 4-1.33 6-4Zm0 0c2 2.67 4 4 6 4a4 4 0 0 0 0-8c-2 0-4 1.33-6 4Z"]);
+/** A bookmark, a moment marked in a recording (Lucide bookmark); never the pin, which is Pin's (PIN-01). */
+export const LucideBookmarkIcon = L(["m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"]);
 /**
  * PIN-01: what an on/off action does while it is on, so a pinned recording never shows the pin it would pin with: the
  * glyph slashed corner to corner (Lucide pin-off and star-off; infinity slashed the same way for Delete with plan), and

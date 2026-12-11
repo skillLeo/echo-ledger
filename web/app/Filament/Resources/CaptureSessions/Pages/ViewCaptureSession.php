@@ -485,9 +485,9 @@ class ViewCaptureSession extends ViewRecord
     }
 
     /**
-     * Mark as important (U9, parity plan 4): the flag the Library row and the apps show, set through the same update as
-     * PATCH /api/sessions/{id}; Not important, with the star slashed, when it is already flagged (PIN-01: the words and
-     * the glyph of what a press does, as the apps').
+     * Mark as important (U9, parity plan 4): the star the Library row and the apps show, set through the same update as
+     * PATCH /api/sessions/{id}; Not important, with the star slashed, when it is already important (PIN-01: the words
+     * and the glyph of what a press does, as the apps').
      */
     private function importantAction(): Action
     {
@@ -505,7 +505,7 @@ class ViewCaptureSession extends ViewRecord
     {
         $this->assertCanChange();
         $session = app(LibraryOrganiser::class)->update($this->session(), ['keep' => ! $this->session()->keep_forever]);
-        Notification::make()->title($session->keep_forever ? __('Kept: never deleted automatically') : __('Deleted after the usual time again'))->success()->send();
+        Notification::make()->title($session->keep_forever ? __('Kept: never deleted automatically') : __('Will be deleted with your plan'))->success()->send();
     }
 
     /** The Project chip: file the recording under a project (or none), as the apps' Organise does. */

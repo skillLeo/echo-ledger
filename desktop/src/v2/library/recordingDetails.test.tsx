@@ -49,6 +49,8 @@ describe("the recording page's details", () => {
     fireEvent.click(screen.getByRole("button", { name: "Open project Acme" }));
     expect(onOpenProject).toHaveBeenCalledWith("c1");
     const marks = screen.getByRole("list", { name: "Bookmarks" });
+    // A bookmark draws the bookmark, never the pin (PIN-01: the pin is Pin's).
+    expect(within(marks).getByRole("button", { name: "0:12 Price" }).querySelector('svg path[d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"]')).not.toBeNull();
     fireEvent.click(within(marks).getByRole("button", { name: "0:12 Price" }));
     expect(screen.getByText(/0:12 \/ 1:02:10/)).toBeInTheDocument();
     expect(screen.getByText("Space plays · ← / → 5 s · Shift+← / Shift+→ 10 s")).toBeInTheDocument();

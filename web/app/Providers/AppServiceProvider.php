@@ -57,6 +57,7 @@ use App\Services\Workspaces\Workspaces;
 use App\Stt\SttManager;
 use App\Support\Brand;
 use App\Support\Translation\IsolatingTranslator;
+use BladeUI\Icons\Factory as IconFactory;
 use Filament\Actions\Action;
 use Filament\Auth\Http\Requests\BlockEmailChangeVerificationRequest;
 use Filament\Auth\Http\Requests\EmailChangeVerificationRequest;
@@ -108,6 +109,9 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(BlockEmailChangeVerificationRequest::class, BlockEmailChangeRequest::class);
         // Since the security review of 2.0.0-l: a change confirmed by the console's link tells the old address too.
         $this->app->bind(EmailChangeVerificationRequest::class, ConfirmEmailChangeRequest::class);
+        // PIN-01: the console's own pin as an icon by name (`el-pin`), for what takes only a name (an empty table's
+        // icon, a place). The same path as <x-el.v2.icon name="pin"> (PinGlyphsTest keeps them one).
+        $this->callAfterResolving(IconFactory::class, fn (IconFactory $icons) => $icons->add('el', ['path' => resource_path('svg/el'), 'prefix' => 'el']));
         // Scoped = fresh per request and per queued job (no stale settings/secrets across jobs).
         $this->app->scoped(SettingsRepository::class);
         $this->app->scoped(CredentialVault::class);

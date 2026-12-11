@@ -65,7 +65,7 @@ it('draws a pinned row\'s button as Unpin with the pin slashed (the pin itself a
         // At rest a pinned row still shows that it is pinned: the pin, the slashed one only on hover or focus.
         ->toContain('v2-row-pin-on')->toContain(ON_OFF_PIN);
     $pin = onOffButton($html, 'data-pin="'.$this->plain->id.'"');
-    expect($pin)->toContain('aria-label="Pin to the top"')->toContain(ON_OFF_PIN)->not->toContain(ON_OFF_SLASH);
+    expect($pin)->toContain('aria-label="Pin"')->toContain(ON_OFF_PIN)->not->toContain(ON_OFF_SLASH);
     // The rows say what the selection's ⋮ reads: pinned and kept.
     expect($html)->toContain('data-recording="'.$this->pinned->id.'" data-important="1" data-pinned="1" data-kept="1"')
         ->toContain('data-recording="'.$this->plain->id.'" data-important="0" data-pinned="0" data-kept="0"');

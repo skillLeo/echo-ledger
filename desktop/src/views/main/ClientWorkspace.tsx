@@ -16,7 +16,7 @@ import { ancestors, nestedCount, projectRecordings, projectTree } from "../../li
 import { beginRecordingDrag, dragJustEnded, dragLabel } from "../../lib/dragMove";
 import { snippetParts } from "../../lib/player";
 import { NO_AI_NOTES } from "../../lib/plan";
-import { AlertIcon, AppTileIcon, appKind, ChevronRightIcon, CloseIcon, CopyIcon, FileIcon, FolderIcon, ImportIcon, PinIcon, PlusIcon, SearchIcon, SendIcon, SparkleIcon, TrashIcon } from "../../components/Icons";
+import { AlertIcon, AppTileIcon, appKind, ChevronRightIcon, CloseIcon, CopyIcon, FileIcon, FolderIcon, ImportIcon, PinIcon, PinOffIcon, PlusIcon, SearchIcon, SendIcon, SparkleIcon, TrashIcon } from "../../components/Icons";
 import { PlayIcon } from "../../components/ControlIcons";
 import { NotesSections } from "./CallNotes";
 import { ClientAvatar, clientSummary } from "./ClientAvatar";
@@ -539,8 +539,9 @@ function Memory({ ws, clientId, notify, onChange, onOpenRecording }: {
                     </button>
                   )}
                   {line.happened_on && <span className="memory-date">{whenPart(whenParts(`${line.happened_on}T12:00:00`)?.day ?? "")}</span>}
-                  <button type="button" className="btn ghost compact icon-only" aria-pressed={line.pinned} aria-label={`${line.pinned ? "Unpin" : "Pin"} “${line.text}”`}
-                    disabled={busy === line.id} onClick={() => void pin(line)}><PinIcon size={15} /></button>
+                  {/* PIN-01: what a press does, Pin with the pin or Unpin with the pin slashed. */}
+                  <button type="button" className="btn ghost compact icon-only" aria-label={`${line.pinned ? "Unpin" : "Pin"} “${line.text}”`}
+                    disabled={busy === line.id} onClick={() => void pin(line)}>{line.pinned ? <PinOffIcon size={15} /> : <PinIcon size={15} />}</button>
                   <button type="button" className="btn ghost compact icon-only" aria-label={`Remove “${line.text}”`} disabled={busy === line.id} onClick={() => void remove(line)}><TrashIcon size={15} /></button>
                 </div>
               ))}

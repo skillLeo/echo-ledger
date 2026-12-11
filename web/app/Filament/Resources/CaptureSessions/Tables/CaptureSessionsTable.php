@@ -350,7 +350,7 @@ final class CaptureSessionsTable
                 'waiting' => ['icon' => 'heroicon-o-clock', 'heading' => __('No calls waiting for a decision'), 'description' => __('When the phone or computer asks whether to keep a call, it waits here until you decide.')],
                 'bookmarked' => ['icon' => 'heroicon-o-bookmark', 'heading' => __('No bookmarks yet'), 'description' => __('Add a bookmark while recording, or on a recording\'s page, to find a moment again.')],
                 'failed' => ['icon' => 'heroicon-o-check-circle', 'heading' => __('No failed uploads'), 'description' => __('Every recording reached the server and was transcribed.')],
-                'pinned' => ['icon' => 'heroicon-o-star', 'heading' => __('Nothing pinned'), 'description' => __('Pin a recording with its star to keep it here and at the top of the list.')],
+                'pinned' => ['icon' => 'el-pin', 'heading' => __('Nothing pinned'), 'description' => __('Pin a recording to keep it here and at the top of the list.')],
                 default => ['icon' => 'heroicon-o-funnel', 'heading' => __('Nothing to show here'), 'description' => __('Choose All recordings to see everything.')],
             }];
         }
@@ -851,12 +851,13 @@ final class CaptureSessionsTable
                     ->options(fn (): array => collect(app(LibraryOrganiser::class)->labels((int) CurrentWorkspace::id()))->pluck('label', 'label')->all())])
                 ->action(fn (Collection $records, array $data) => $run($records, 'unlabel', null, $data['label']))
                 ->deselectRecordsAfterCompletion(),
-            // Plan 6, as the apps draw them: Pin the pin, Mark important the star, Unmark important the star slashed.
+            // Plan 6, as the apps draw them: Pin the pin, Unpin the pin slashed, Mark important the star, Unmark important the
+            // star slashed.
             BulkAction::make('pin')->label(__('Pin'))->icon(V2Glyph::html('pin'))
                 ->action(fn (Collection $records) => $run($records, 'pin'))->deselectRecordsAfterCompletion(),
-            BulkAction::make('unpin')->label(__('Unpin'))->icon(Heroicon::OutlinedMinusCircle)
+            BulkAction::make('unpin')->label(__('Unpin'))->icon(V2Glyph::html('pin-off'))
                 ->action(fn (Collection $records) => $run($records, 'unpin'))->deselectRecordsAfterCompletion(),
-            // Since U9 (contract 2.0.0-i): the flag the apps show, through the same bulk path as POST /api/sessions/bulk.
+            // Since U9 (contract 2.0.0-i): important as the apps show it, through the same bulk path as POST /api/sessions/bulk.
             // Only the person's own recordings change (the bulk path's scope); never from a read-only console.
             BulkAction::make('important')->label(__('Mark important'))->icon(V2Glyph::html('star'))
                 ->visible(fn (): bool => ! ConsoleAccess::readOnly())

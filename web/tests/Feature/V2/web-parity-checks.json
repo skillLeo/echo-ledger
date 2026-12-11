@@ -1103,7 +1103,7 @@
   "type": "control",
   "page": "library",
   "scope": "main",
-  "key": "button|pin to the top"
+  "key": "button|pin"
  },
  "WEB-NAV-006": {
   "type": "controls",

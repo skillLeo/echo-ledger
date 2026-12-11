@@ -530,7 +530,10 @@ describe("Notes", () => {
     const decisions = screen.getByRole("group", { name: "Decisions" });
     fireEvent.click(within(decisions).getByRole("button", { name: "Pin “Launch on November 15”" }));
     await waitFor(() => expect(callsOf("client_memory_update")).toEqual([{ id: "c1", item: "m1", patch: { pinned: true } }]));
-    expect(await within(decisions).findByRole("button", { name: "Unpin “Launch on November 15”" })).toHaveAttribute("aria-pressed", "true");
+    // PIN-01: what a press does, Unpin with the pin slashed; not a pressed toggle that also says Unpin.
+    const unpin = await within(decisions).findByRole("button", { name: "Unpin “Launch on November 15”" });
+    expect(unpin).not.toHaveAttribute("aria-pressed");
+    expect(unpin.querySelector('svg path[d="m2 2 20 20"]')).not.toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "Remove “Guest checkout added”" }));
     await waitFor(() => expect(callsOf("client_memory_delete")).toEqual([{ id: "c1", item: "m3" }]));

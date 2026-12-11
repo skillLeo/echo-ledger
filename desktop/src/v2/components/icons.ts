@@ -46,6 +46,7 @@ export {
   LucidePencilIcon as RenameIcon,
   LucideTagIcon as LabelIcon,
   LucidePinIcon as PinIcon,
+  LucideBookmarkIcon as BookmarkIcon,
   // PIN-01: an on/off action's glyph while it is on (Unpin, Not important, Mark as read, Delete with plan).
   LucidePinOffIcon as PinOffIcon,
   LucideStarOffIcon as StarOffIcon,

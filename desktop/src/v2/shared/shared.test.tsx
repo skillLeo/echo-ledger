@@ -530,6 +530,8 @@ describe("a shared recording, open read-only", () => {
     Object.assign(HTMLMediaElement.prototype, { play: vi.fn(() => Promise.resolve()), pause: vi.fn() });
     await openReader();
     const marks = screen.getByRole("list", { name: "Bookmarks" });
+    // A bookmark draws the bookmark, never the pin (PIN-01: the pin is Pin's).
+    expect(within(marks).getByRole("button", { name: "1:05 Invoice" }).querySelector('svg path[d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"]')).not.toBeNull();
     fireEvent.click(within(marks).getByRole("button", { name: "1:05 Invoice" }));
     expect(screen.getByRole("slider", { name: "Position" })).toHaveAttribute("aria-valuetext", expect.stringMatching(/^1:05 of/));
   });

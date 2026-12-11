@@ -186,6 +186,14 @@ function withCallerRule(rule: MenuItem | null, items: MenuItem[]): MenuItem[] {
   return [...items.slice(0, at + 1), rule, ...items.slice(at + 1)];
 }
 
+/** A right-click's items with Mark as important's place taken by `both` (PIN-01: Not important too for a mix). */
+function withBothImportant(both: readonly { item: MenuItem }[], items: MenuItem[]): MenuItem[] {
+  const at = items.findIndex((item) => item.action === "recording.important");
+  if (at < 0 || both.length === 0) return items;
+  const kept = both.map(({ item }, n) => ({ ...item, separator: n === 0 ? items[at].separator : undefined }));
+  return [...items.slice(0, at), ...kept, ...items.slice(at + 1)];
+}
+
 const tooManyWords = (picked: number) => t("Up to :max at a time: unselect :extra", { max: MAX_BULK, extra: picked - MAX_BULK });
 /** Over the limit, where Mark as read and unread are still offered (contract 2.0.0-y): the bar's line and the menus'. */
 const overWords = (picked: number) => t("Over :max: only Mark as read or unread. Unselect :extra for the rest", { max: MAX_BULK, extra: picked - MAX_BULK });
@@ -1030,6 +1038,24 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
     return out;
   };
   /**
+   * Mark as important and Not important (PIN-01), as Pin and Unpin: each while some picked are the other way, both for
+   * a mix; the key (⇧⌘L) on the one it runs, Mark as important for a mix. `context` makes them a right-click's.
+   */
+  const importantItems = (ids: readonly string[], context = false): { key: "important" | "unimportant"; item: MenuItem }[] => {
+    const wanted = new Set(ids);
+    const chosen = (items ?? []).filter((i) => wanted.has(i.id));
+    const ctx = recordingContext(ids);
+    const anyOff = chosen.length === 0 || chosen.some((i) => !i.important);
+    const as = (important: boolean) => {
+      const at = { ...ctx, state: { ...ctx.state, important } };
+      return context ? contextItems(["recording.important"], at, {}, LIBRARY_KEYS) : menuItems(["recording.important"], at);
+    };
+    const out: { key: "important" | "unimportant"; item: MenuItem }[] = [];
+    if (anyOff) for (const item of as(false)) out.push({ key: "important", item });
+    if (chosen.some((i) => !!i.important)) for (const item of as(true)) out.push({ key: "unimportant", item: { ...item, shortcut: anyOff ? undefined : item.shortcut } });
+    return out;
+  };
+  /**
    * The one menu for a recording or for the picked ones: Organise, Export, then Delete, last and red. `without` leaves
    * out what the selection bar already shows as buttons.
    */
@@ -1062,10 +1088,10 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
     if (!all((i) => !!i.pinned)) add("pin", { label: t("Pin"), icon: Icons.PinIcon, group: organise, onPick: () => void bulk(ids, "pin", t("Pinned")) });
     if (!none((i) => !!i.pinned)) add("unpin", { label: t("Unpin"), icon: Icons.PinOffIcon, group: organise, onPick: () => void bulk(ids, "unpin", t("Unpinned")) });
     if (!all((i) => !!i.keep)) add("keep", { label: t("Keep forever"), icon: Icons.KeepIcon, group: organise, onPick: () => void bulk(ids, "keep", t("Kept forever")) });
-    if (!none((i) => !!i.keep)) add("unkeep", { label: t("Delete with plan"), icon: Icons.KeepOffIcon, group: organise, onPick: () => void bulk(ids, "unkeep", t("Auto clean-up allowed")) });
+    if (!none((i) => !!i.keep)) add("unkeep", { label: t("Delete with plan"), icon: Icons.KeepOffIcon, group: organise, onPick: () => void bulk(ids, "unkeep", t("Will be deleted with your plan")) });
     // Mark as important (UX-22): actions.json's item, the same as a right-click's (the selection bar's ⋮ and the
-    // recording page's menu have it too).
-    for (const item of menuItems(["recording.important"], recordingContext(ids))) add("important", { ...item, group: organise });
+    // recording page's menu have it too); with Not important too for a mix.
+    for (const { key, item } of importantItems(ids)) add(key, { ...item, group: organise });
     // Mark as read and Mark as unread (contract 2.0.0-y).
     for (const { key, item } of readItems(ids)) add(key, { ...item, group: organise });
     // A rule for the person called (contract 2.0.0-w, while the account's call rules are on).
@@ -1442,7 +1468,7 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
     const rule = one ? callerRuleItem(one) : null;
     return {
       title: manyTitle(ids.length),
-      items: withCallerRule(rule, contextItems(list, ctx, {
+      items: withCallerRule(rule, withBothImportant(importantItems(ids, true), contextItems(list, ctx, {
         "recording.labels": [
           ...(lists ? choiceItems("recording.labels", lists.map((l) => ({ value: l.key, label: l.name, checked: inList(l.key) })), ctx) : []),
           ...contextItems(["-", "label.new"], ctx).map((item, at) => (at === 0 && lists?.length ? { ...item, separator: true } : item)),
@@ -1452,7 +1478,7 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
           ...[...(projects ?? [])].sort((a, b) => a.name.localeCompare(b.name)).map((p) => ({ value: p.id, label: p.name, checked: where === p.id })),
         ], ctx).map(oneOf),
         "recording.exportAs": choiceItems("recording.exportAs", ZIP_FORMATS.map((f) => ({ value: f.format, label: appWords(t(f.label), ctx.platform) })), ctx),
-      }, LIBRARY_KEYS)),
+      }, LIBRARY_KEYS))),
     };
   };
   /** A recording in Trash: Restore | Delete immediately…; Trash itself (its empty space): Empty trash…. */
@@ -1543,7 +1569,7 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
     "recording.pin": (c) => void bulk(c.targets ?? [], c.state?.pinned ? "unpin" : "pin", c.state?.pinned ? t("Unpinned") : t("Pinned")),
     "recording.important": (c) => void bulk(c.targets ?? [], c.state?.important ? "unimportant" : "important", c.state?.important ? t("No longer important") : t("Marked as important")),
     // Keep forever, or Delete with plan once every one is kept (the menu's word says which).
-    "recording.keepForever": (c) => void bulk(c.targets ?? [], c.state?.keptForever ? "unkeep" : "keep", c.state?.keptForever ? t("Auto clean-up allowed") : t("Kept forever")),
+    "recording.keepForever": (c) => void bulk(c.targets ?? [], c.state?.keptForever ? "unkeep" : "keep", c.state?.keptForever ? t("Will be deleted with your plan") : t("Kept forever")),
     // Mark as unread, or Mark as read once every one is unread (the menu's word says which); with none named, the
     // recording open now.
     "recording.unread": (c) => {

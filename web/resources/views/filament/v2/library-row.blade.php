@@ -67,8 +67,7 @@
     @endif
     @unless (\App\Services\Workspaces\ConsoleAccess::readOnly())
         <button type="button" @class(['v2-row-pin', 'is-on' => $row['pinned']]) x-on:click.stop="$wire.togglePin('{{ $row['id'] }}')"
-            aria-pressed="{{ $row['pinned'] ? 'true' : 'false' }}" aria-label="{{ $row['pinned'] ? __('Unpin') : __('Pin to the top') }}"
-            title="{{ $row['pinned'] ? __('Unpin') : __('Pin to the top') }}" data-pin="{{ $row['id'] }}">
+            aria-label="{{ $row['pinned'] ? __('Unpin') : __('Pin') }}" title="{{ $row['pinned'] ? __('Unpin') : __('Pin') }}" data-pin="{{ $row['id'] }}">
             <x-el.v2.icon name="pin" class="v2-row-pin-on" />
             @if ($row['pinned'])
                 <x-el.v2.icon name="pin-off" class="v2-row-pin-off" />

@@ -104,6 +104,8 @@ describe("the Record page's recording section", () => {
 
   it("DT-HOME-010: Bookmark this moment marks the running recording and says so", async () => {
     await show({ recording: CALL });
+    // The bookmark, never the pin (PIN-01: the pin is Pin's).
+    expect(now().getByRole("button", { name: "Bookmark this moment" }).querySelector('svg path[d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"]')).not.toBeNull();
     fireEvent.click(now().getByRole("button", { name: "Bookmark this moment" }));
     await act(flushAsync);
     expect(callsOf("mark_moment")).toEqual([{ tag: null, note: null }]);

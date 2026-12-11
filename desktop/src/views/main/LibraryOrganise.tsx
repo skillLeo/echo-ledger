@@ -248,8 +248,9 @@ export function OrganisePanel({ item, clients, knownLabels, notify, onClientCrea
         onClick={() => void save({ pinned: !item.pinned }, item.pinned ? "Unpinned" : "Pinned")}>
         {item.pinned ? <PinOffIcon size={15} /> : <PinIcon size={15} />}{item.pinned ? "Unpin" : "Pin"}
       </button>
-      <button type="button" className="btn ghost compact" disabled={busy} title="Kept recordings are never deleted automatically"
-        onClick={() => void save({ keep: !item.keep }, item.keep ? "No longer kept" : "Kept forever")}>
+      <button type="button" className="btn ghost compact" disabled={busy}
+        title={item.keep ? "Lets your plan delete it after the usual time" : "Kept recordings are never deleted automatically"}
+        onClick={() => void save({ keep: !item.keep }, item.keep ? "Will be deleted with your plan" : "Kept forever")}>
         {item.keep ? "Delete with plan" : "Keep forever"}
       </button>
     </div>
