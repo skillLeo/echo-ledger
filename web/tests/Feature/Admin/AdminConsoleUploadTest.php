@@ -96,6 +96,8 @@ describe('chunked upload', function () {
             ->assertJsonPath('url', route('filament.app.resources.sessions.view', ['record' => $start->json('session_id')]));
 
         $session = CaptureSession::query()->with('primaryRecording')->sole();
+        // LIST-07: the file's own name for Details, with its extension; its title counts as nobody's.
+        expect($session->file_name)->toBe('Acme_kickoff_call.wav')->and($session->titleNobodyChose())->toBeTrue();
         expect($session->source_device)->toBe(SourceDevice::Web)
             ->and($session->source_app)->toBe(SourceApp::VoiceNote)
             ->and($session->device_id)->toBeNull()
@@ -328,6 +330,18 @@ describe('titles and types', function () {
         'control characters dropped' => ["line\nbreak\t.wav", 'linebreak'],
         'Urdu' => ['میٹنگ_ریکارڈ.mp3', 'میٹنگ ریکارڈ'],
         'at most 200 characters' => [str_repeat('a', 250).'.mp3', str_repeat('a', 200)],
+    ]);
+
+    it('keeps the file\'s own name for Details: the last part of a path, no control characters, the extension kept', function (string $name, ?string $kept) {
+        expect(ConsoleUploads::fileName($name))->toBe($kept);
+    })->with([
+        'as it is' => ['WhatsApp_Ptt_2026-10-30_at_11.39.12.opus', 'WhatsApp_Ptt_2026-10-30_at_11.39.12.opus'],
+        'a path is cut to the name' => ['../../etc/cron.d/pwn.wav', 'pwn.wav'],
+        'a Windows path' => ['C:\\Users\\me\\Desktop\\call_1.wav', 'call_1.wav'],
+        'control characters dropped' => ["line\nbreak\t.wav", 'linebreak.wav'],
+        'Urdu' => ['میٹنگ_ریکارڈ.mp3', 'میٹنگ_ریکارڈ.mp3'],
+        'at most 255 characters' => [str_repeat('a', 300).'.mp3', str_repeat('a', 255)],
+        'nothing left' => ["\t\n", null],
     ]);
 
     it('maps each file to the type it is stored as', function (string $name, string $browserType, string $stored) {

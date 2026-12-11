@@ -88,8 +88,9 @@ final class LibraryItemResource extends JsonResource
             // meaning, written from what was said, so older apps badge only those.
             'title_auto' => ($source = $session->titleSource()) === 'auto',
             'title_source' => $source,
-            // Since 2.0.0-ah: the name of the file it was imported as, for Details; null when it was not imported.
-            'file_name' => $session->file_name,
+            // Since 2.0.0-ah: the name of the file it was imported as, for Details; null when it was not imported, and for
+            // anyone but the person whose recording it is (a teammate's Shared with me never learns their file names).
+            'file_name' => $session->file_name !== null && self::asksOwner($request, $session) ? $session->file_name : null,
             // Since v1.2: who the recording was with (name, number, where the device saw it), or null.
             'caller' => SessionController::caller($session),
             'started_at' => $session->started_at->toAtomString(),
@@ -107,7 +108,7 @@ final class LibraryItemResource extends JsonResource
                 // Since 2.0.0-n (U19): in the view the recording opens in once it is made (Roman Urdu for Urdu calls), and
                 // `preview_view` says which ("roman", "urdu", "english" or "original"), so rows need not read the views.
                 // LIST-07: no speaker when one spoke, else the speakers' names where known.
-                'preview' => ($rowPreview = TranscriptViews::rowPreview($final))['text'] ?? (($final?->text ? $final->preview(names: $names) : $live?->preview(names: $names)) ?: null),
+                'preview' => ($rowPreview = TranscriptViews::rowPreview($final, names: $names))['text'] ?? (($final?->text ? $final->preview(names: $names) : $live?->preview(names: $names)) ?: null),
                 'preview_view' => $rowPreview['view'] ?? 'original',
                 // Since v1.1.2: which language and engine produced the final transcript, and a wrong-script warning.
                 'final_language' => $final?->language,

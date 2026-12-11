@@ -271,12 +271,14 @@ class CaptureSession extends Model
     }
 
     /**
-     * Whether the stored title is one nobody chose (GenericTitles), or since 2.0.0-ah an imported file's own name, so
-     * the recording gets the automatic title. A title given by renaming is always the person's (title_by_person).
+     * Whether the stored title is one nobody chose (GenericTitles), or since 2.0.0-ah the own name of a file imported or
+     * sent through a request link, so the recording gets the automatic title. A title given by renaming is always the
+     * person's (title_by_person).
      */
     public function titleNobodyChose(): bool
     {
-        return GenericTitles::is($this->title) || ($this->origin === self::ORIGIN_IMPORTED && GenericTitles::isFileName($this->title, $this->file_name));
+        return GenericTitles::is($this->title)
+            || (in_array($this->origin, [self::ORIGIN_IMPORTED, self::ORIGIN_REQUESTED], true) && GenericTitles::isFileName($this->title, $this->file_name));
     }
 
     /**

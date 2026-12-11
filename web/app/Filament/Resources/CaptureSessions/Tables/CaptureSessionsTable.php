@@ -26,6 +26,7 @@ use App\Filament\Support\WhatsAppActions;
 use App\Http\Resources\LibraryItemResource;
 use App\Models\CaptureSession;
 use App\Models\Client;
+use App\Models\Transcript;
 use App\Models\User;
 use App\Services\FinalTranscriptCoordinator;
 use App\Services\Library\LibraryFacets;
@@ -734,7 +735,7 @@ final class CaptureSessionsTable
     {
         // error_code: a failure with nothing heard says No audio (V2RecordingRow::status), and has nothing to share (UX-22).
         $final->select(['id', 'capture_session_id', 'kind', 'status', 'error_code', 'language', 'provider', 'completed_at', 'edited_at', 'updated_at'])
-            ->selectRaw('SUBSTR(text, 1, 600) AS text')
+            ->selectRaw('SUBSTR(text, 1, '.Transcript::PREVIEW_HEAD_CHARS.') AS text')
             ->selectRaw("CASE WHEN meta LIKE '%\"making\"%' OR meta LIKE '%\"failed\"%' THEN meta ELSE NULL END AS meta")
             ->selectRaw("CASE WHEN JSON_VALID(meta) THEN (CASE WHEN JSON_EXTRACT(meta, '$.views') IS NOT NULL THEN 1 ELSE 0 END) ELSE 0 END AS has_views")
             // Since U19 the snippet is in the view the recording opens in once made: the views' state and the start of

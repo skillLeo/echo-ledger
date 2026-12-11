@@ -4,15 +4,22 @@ declare(strict_types=1);
 
 use App\Enums\TranscriptKind;
 use App\Enums\TranscriptStatus;
+use App\Http\Resources\LibraryItemResource;
 use App\Models\CaptureSession;
+use App\Models\RequestLink;
 use App\Models\Transcript;
 use App\Services\Titles\AutoTitles;
+use App\Services\Titles\ImportedFileNames;
 use App\Services\Titles\TitleWriter;
 use App\Services\TranscriptStore;
+use App\Services\Views\TranscriptViews;
 use App\Stt\Data\NormalizedTranscript;
 use App\Stt\Data\Segment;
+use Illuminate\Http\Request;
+use Illuminate\Support\Str;
 use Tests\Feature\Api\Support\Fixtures;
 use Tests\Feature\Api\Support\InteractsWithDeviceApi;
+use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 
 uses(InteractsWithDeviceApi::class);
 
@@ -119,4 +126,82 @@ it('reads speakers only from the start of a line, and leaves other colons alone'
         ->and(Transcript::previewOf('Time: 5:30 is fine', []))->toBe('Time: 5:30 is fine')
         ->and(Transcript::previewOf("Me: Hi.\nClient: Hello.", ['Me' => 'Sara', 'Client' => ' ']))->toBe("Sara: Hi.\nClient: Hello.")
         ->and(Transcript::previewOf('Speaker: '.str_repeat('word ', 40), [], 20))->toBe(mb_strimwidth(trim(str_repeat('word ', 40)), 0, 20, '…'));
+});
+
+it('names the speakers in the view a row opens in too, line by line, by the same rule', function () {
+    $view = fn (string $text, array $roman, array $names = []): ?string => TranscriptViews::rowPreview((new Transcript)->forceFill([
+        'status' => TranscriptStatus::Completed, 'language' => 'ur', 'text' => $text,
+        'meta' => ['views' => ['status' => 'ready', 'made_at' => now()->toAtomString(), 'roman' => $roman]],
+    ]), 160, $names)['text'] ?? null;
+
+    expect($view("Me: آپ کیسے ہیں؟\nClient: میں ٹھیک ہوں۔", ['Aap kaise hain?', 'Main theek hoon.'], ['Client' => 'Omar Khan']))
+        ->toBe("Me: Aap kaise hain?\nOmar Khan: Main theek hoon.")
+        // One speaker: nobody named.
+        ->and($view("Speaker: پہلی بات\nSpeaker: دوسری بات", ['Pehli baat', 'Doosri baat']))->toBe("Pehli baat\nDoosri baat")
+        // A line that names nobody keeps its words alone; the views' keys as the console's heads give them.
+        ->and($view("Me: ایک\nClient: دو\nتین", ['0' => 'Ek', '1' => 'Do', '2' => 'Teen']))->toBe("Me: Ek\nClient: Do\nTeen");
+});
+
+it('counts the speakers in the start a row reads (600 characters), as the console does', function () {
+    $late = 'Speaker A: '.str_repeat('a', Transcript::PREVIEW_HEAD_CHARS)."\nSpeaker B: late";
+
+    expect(Transcript::speakerLines($late)['speakers'])->toBe(1)
+        ->and(Transcript::previewOf($late, [], 20))->toBe(mb_strimwidth(str_repeat('a', Transcript::PREVIEW_HEAD_CHARS), 0, 20, '…'))
+        ->and(Transcript::speakerLines("Me: Hi.\nClient: Hello.")['speakers'])->toBe(2);
+});
+
+it('gives the file name to the person whose recording it is only, never to a teammate', function () {
+    $session = CaptureSession::factory()->create([
+        'user_id' => $this->device->user_id, 'workspace_id' => $this->device->workspace_id, 'device_id' => $this->device->id,
+        'origin' => CaptureSession::ORIGIN_IMPORTED, 'title' => 'Site visit', 'file_name' => 'Site visit.m4a',
+    ]);
+    $item = LibraryItemResource::make($session->fresh());
+
+    $owner = Request::create('/api/library');
+    $owner->setUserResolver(fn () => $this->device);
+    $teammate = Request::create('/api/shared-with-me');
+    $teammate->setUserResolver(fn () => Fx::user());
+
+    expect($item->toArray($owner)['file_name'])->toBe('Site visit.m4a')->and($item->toArray($teammate)['file_name'])->toBeNull();
+});
+
+it('tells a file\'s name from a title a person chose (the earlier imports\' backfill)', function (string $title, bool $fileName) {
+    expect(ImportedFileNames::looksLikeFileName($title))->toBe($fileName);
+})->with([
+    'whatsapp video copy' => [WHATSAPP_VIDEO, true], 'whatsapp audio pm' => ['WhatsApp Audio 2026-11-08 at 10.15.32 PM', true],
+    'whatsapp folder' => ['VID-20261108-WA0001', true], 'ptt' => ['PTT-20261108-WA0012', true],
+    'camera' => ['VID_20261102_123456', true], 'recorder' => ['Recording 20261102-1234', true], 'call recorder' => ['call_recording_2026-12-01_10-11-12', true],
+    'zoom' => ['GMT20261201-101112_Recording', true], 'zoom size' => ['GMT20261201-101112_Recording_1920x1080', true], 'zoom audio' => ['audio1234567890', true],
+    'date and time' => ['2026-12-02 12.07.41', true], 'with an extension' => ['Client meeting.m4a', true],
+    'a person\'s' => ['Site visit with Omar', false], 'a date in words' => ['Budget 2026-12-02 review', false],
+    'a number in words' => ['Call with Omar 2', false], 'a word and a year' => ['Recording plan 2026', false], 'empty' => ['  ', false],
+]);
+
+it('keeps the file name of earlier imports only where it is safe, and changes no title (dry run counts)', function () {
+    $user = ['user_id' => $this->device->user_id, 'workspace_id' => $this->device->workspace_id, 'device_id' => null];
+    $video = CaptureSession::factory()->create([...$user, 'origin' => CaptureSession::ORIGIN_IMPORTED, 'title' => WHATSAPP_VIDEO]);
+    $chosen = CaptureSession::factory()->create([...$user, 'origin' => CaptureSession::ORIGIN_IMPORTED, 'title' => 'Site visit with Omar']);
+    $renamed = CaptureSession::factory()->create([...$user, 'origin' => CaptureSession::ORIGIN_IMPORTED, 'title' => 'VID_20261102_123456', 'title_by_person' => true]);
+    $auto = CaptureSession::factory()->create([...$user, 'origin' => CaptureSession::ORIGIN_IMPORTED, 'title' => 'VID 20261102 123456', 'title_auto' => true]);
+    $recorded = CaptureSession::factory()->create([...$user, 'origin' => null, 'title' => 'VID_20261102_123457']);
+    $kept = CaptureSession::factory()->create([...$user, 'origin' => CaptureSession::ORIGIN_IMPORTED, 'title' => 'AUD-20261108-WA0003', 'file_name' => 'AUD-20261108-WA0003.opus']);
+    $sent = CaptureSession::factory()->create([...$user, 'origin' => CaptureSession::ORIGIN_REQUESTED, 'title' => 'Ali voice note 3']);
+    $sentRenamed = CaptureSession::factory()->create([...$user, 'origin' => CaptureSession::ORIGIN_REQUESTED, 'title' => 'Ali on the budget']);
+    foreach ([[$sent, 'Ali_voice note 3.wav'], [$sentRenamed, 'Ali_voice note 4.wav']] as [$session, $name]) {
+        $recording = Fx::readyRecording($session, 'sound of '.$name);
+        $link = RequestLink::query()->create(['workspace_id' => $session->workspace_id, 'user_id' => $session->user_id, 'token_hash' => hash('sha256', Str::random(40)), 'title' => 'Files']);
+        $link->uploads()->create(['kind' => 'recording', 'name' => $name, 'size_bytes' => 10, 'sha256' => str_repeat('a', 64), 'status' => 'ready', 'recording_id' => $recording->id]);
+    }
+    $titles = fn (): array => CaptureSession::query()->withoutGlobalScopes()->orderBy('id')->pluck('title', 'id')->all();
+    $before = $titles();
+
+    expect(ImportedFileNames::backfill(dryRun: true))->toBe(2)
+        ->and(CaptureSession::query()->withoutGlobalScopes()->whereNotNull('file_name')->count())->toBe(1);
+    expect(ImportedFileNames::backfill())->toBe(2)->and(ImportedFileNames::backfill())->toBe(0);
+
+    $fileName = fn (CaptureSession $s): ?string => CaptureSession::query()->withoutGlobalScopes()->findOrFail($s->id)->file_name;
+    expect($fileName($video))->toBe(WHATSAPP_VIDEO)->and($fileName($sent))->toBe('Ali_voice note 3.wav')
+        ->and($fileName($kept))->toBe('AUD-20261108-WA0003.opus')
+        ->and(array_map($fileName, [$chosen, $renamed, $auto, $recorded, $sentRenamed]))->toBe([null, null, null, null, null])
+        ->and($titles())->toBe($before);
 });
