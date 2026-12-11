@@ -1029,6 +1029,83 @@ button.el-step__head { cursor: pointer; }
 }
 @media (prefers-reduced-motion: reduce) { .el-pill-banner { animation: none; } }
 
+/* ---- PILL-07: the pill's look (docs/v2/pill.md) ------------------------------------------------------------------
+   Always dark, in both themes, like the system's own recording controls. The solid surface first (Windows, Reduce
+   transparency, or until the core answers); on a Mac, once the core says the HUD material is under the shapes marked
+   data-material ("hud" on the root), only a light veil over it. 32 px, fully round; Urdu 40 px. */
+.el-pill, .el-pill-menu, .el-pill-warning, .el-pill-banner {
+  background: var(--el-role-hud-surface);
+  color: var(--el-role-hud-text);
+  border-color: var(--el-role-hud-border);
+  box-shadow: var(--el-component-pill-shadow);
+  font-family: var(--el-component-pill-text-font);
+  font-size: var(--el-component-pill-text-size); line-height: var(--el-component-pill-text-line);
+}
+:root[data-material="hud"] :is(.el-pill, .el-pill-menu, .el-pill-warning, .el-pill-banner) { background: var(--el-role-hud-veil); }
+.el-pill {
+  block-size: var(--el-component-pill-height); min-block-size: 0;
+  padding: 0; gap: 0;
+  font-weight: var(--el-component-pill-text-weight);
+}
+.el-pill__summary {
+  block-size: 100%; min-block-size: 0;
+  gap: var(--el-component-pill-gap);
+  padding-inline: var(--el-component-pill-inset-start);
+  color: inherit; font: inherit;
+}
+.el-pill__summary:hover { background: var(--el-role-hud-hover); }
+.el-pill__summary:active { background: var(--el-role-hud-pressed); }
+.el-pill__sep { color: var(--el-role-hud-text-secondary); }
+.el-pill__dot { inline-size: var(--el-component-pill-dot); block-size: var(--el-component-pill-dot); background: var(--el-role-hud-record); }
+.el-pill__dot--paused { background: var(--el-role-hud-warning); }
+.el-pill__paused { color: var(--el-role-hud-warning); }
+.el-pill__name--error { color: var(--el-role-hud-danger); }
+.el-pill__controls {
+  gap: var(--el-component-pill-button-gap);
+  padding-inline: var(--el-space-4) var(--el-component-pill-inset-end);
+  border-inline-start-color: var(--el-role-hud-separator);
+}
+.el-pill__controls .el-button {
+  inline-size: var(--el-component-pill-button); block-size: var(--el-component-pill-button); min-block-size: 0;
+  padding: 0; border-radius: var(--el-radius-full);
+  background: transparent; color: var(--el-role-hud-text);
+}
+.el-pill__controls .el-button:hover { background: var(--el-role-hud-hover); }
+.el-pill__controls .el-button:active { background: var(--el-role-hud-pressed); }
+.el-pill__controls .el-button[aria-pressed="true"] { background: var(--el-role-hud-selected); color: var(--el-role-hud-accent); }
+.el-pill__controls .el-button .el-icon, .el-pill__controls .el-button svg { inline-size: var(--el-component-pill-icon); block-size: var(--el-component-pill-icon); }
+.el-pill :focus-visible, .el-pill-menu :focus-visible { outline: var(--el-focus-width) solid var(--el-role-hud-accent); outline-offset: var(--el-space-2); }
+.el-pill-menu {
+  min-inline-size: var(--el-component-pill-menu-width-min);
+  border-radius: var(--el-component-pill-menu-radius);
+}
+.el-pill-menu__item { min-block-size: var(--el-component-pill-menu-item-height); color: var(--el-role-hud-text); }
+.el-pill-menu__item:hover { background: var(--el-role-hud-hover); }
+.el-pill-menu__item:active { background: var(--el-role-hud-pressed); }
+.el-pill-menu__item[aria-checked="true"] { color: var(--el-role-hud-text); font-weight: inherit; }
+.el-pill-menu__item[aria-checked="true"] .el-pill-menu__mark { color: var(--el-role-hud-accent); }
+.el-pill-menu__item--danger { color: var(--el-role-hud-danger); }
+.el-pill-menu__sep { background: var(--el-role-hud-separator); }
+.el-pill-menu__key, .el-pill-menu__more, .el-pill-menu__back { color: var(--el-role-hud-text-secondary); }
+.el-pill-warning__line > svg { color: var(--el-role-hud-warning); }
+/* Urdu: 40 px, so Nastaliq fits on one line; the radius follows (always half the height). */
+.el-pill:lang(ur) { block-size: var(--el-component-pill-height-urdu); }
+.el-pill__name:lang(ur), .el-pill__paused:lang(ur) {
+  font-family: var(--el-component-pill-text-urdu-font);
+  font-size: var(--el-component-pill-text-urdu-size); line-height: var(--el-component-pill-text-urdu-line);
+  font-weight: var(--el-component-pill-text-urdu-weight);
+}
+/* A kept screen's ring on the dark pill: the accent, flashed twice (still under Reduce motion). */
+.el-pill.el-pill--captured { box-shadow: var(--el-component-pill-shadow), 0 0 0 var(--el-focus-width) var(--el-role-hud-accent); animation-name: el-pill-captured; }
+@keyframes el-pill-captured { 50% { box-shadow: var(--el-component-pill-shadow), 0 0 0 var(--el-focus-width) transparent; } }
+@media (prefers-reduced-motion: reduce) { .el-pill.el-pill--captured { animation: none; } }
+.el-pill-warning { border-color: var(--el-role-hud-warning); }
+:is(.el-pill-warning, .el-pill-banner) .el-button { color: var(--el-role-hud-text); }
+:is(.el-pill-warning, .el-pill-banner) .el-button:hover:not(:disabled) { background: var(--el-role-hud-hover); }
+:is(.el-pill-warning, .el-pill-banner) .el-button:active:not(:disabled) { background: var(--el-role-hud-pressed); }
+/* The menu on its way out has no material under it any more: it fades as the solid surface. */
+:root[data-material="hud"] .el-pill-menu--closing { background: var(--el-role-hud-surface); }
+
 /* ---- Live Assist card (a floating layer) ------------------------------------------------------------------- */
 /* The card never grows past its window (D-264: Urdu's taller lines made it, and the captions strip fell below the window's
    edge): it is as tall as its words up to the window, and past that its suggestion scrolls, the bar and the captions in sight. */

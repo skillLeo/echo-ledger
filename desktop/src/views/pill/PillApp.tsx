@@ -4,6 +4,7 @@ import { prettyShortcut } from "../../lib/format";
 import { pillLabel, type PillModel } from "../../v2/controls/RecordingPill";
 import { CALL_WORDS, PILL_MENU } from "../../lib/callChoice";
 import { useHitRegions } from "../../lib/hitRegions";
+import { usePillMaterial } from "./material";
 import { useConcealed } from "../../lib/privacy";
 import { PrivacyBadge } from "../../components/PrivacyBadge";
 import { fillHeight } from "../../lib/motion";
@@ -96,6 +97,8 @@ export default function PillApp() {
   // left alone, even the core's first answer, so the pill never changes its look during a recording.
   const runKey = `run-${useRisingCount(!!rec?.active)}`;
   const [ui, , flagsFor] = useUiFlags(true, runKey, false, { atOnce: false });
+  // PILL-07: the Mac's HUD material under the new look's shapes (data-material); the classic pill marks none.
+  usePillMaterial(api.pillMaterial);
   const [visible, setVisible] = useState(false);
   const [anchor, setAnchor] = useState<TimerAnchor | null>(null);
   const [now, setNow] = useState(() => Date.now());
@@ -517,7 +520,7 @@ export default function PillApp() {
     return v2 ? (
       <div className="pill-root el-root el-embedded">
         <div className="el-pill-stack">
-          <div className="el-pill el-pill--stopped" role="status" data-testid="pill-stopped"><span className="el-pill__line" dir="auto">{stoppedLine(stopped)}</span></div>
+          <div className="el-pill el-pill--stopped" data-material role="status" data-testid="pill-stopped"><span className="el-pill__line" dir="auto">{stoppedLine(stopped)}</span></div>
         </div>
       </div>
     ) : (
