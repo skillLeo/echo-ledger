@@ -1450,6 +1450,8 @@ mod tests;
 #[serde(rename_all = "camelCase")]
 pub struct RecordingState {
     pub active: bool,
+    /// The recording the pill belongs to (its client ref); none when nothing records.
+    pub recording_id: Option<String>,
     pub paused: bool,
     pub elapsed_ms: u64,
     pub source_app: Option<String>,
@@ -1498,6 +1500,7 @@ pub fn recording_state_now(app: &AppHandle) -> RecordingState {
     let info = state.capture.info();
     RecordingState {
         active: info.is_some(),
+        recording_id: info.as_ref().map(|i| i.client_ref.clone()),
         paused: state.capture.is_paused(),
         elapsed_ms: state.capture.elapsed_ms(),
         source_app: info.as_ref().map(|i| i.source_app.clone()),
@@ -3755,10 +3758,24 @@ pub async fn cancel_recording(app: AppHandle) -> AppResult<AppStatus> {
     Ok(status(&app))
 }
 
+/// The pill's own watchdog (it heard nothing from the recorder for 3 s while it showed a recording): the recording as
+/// it stands, after the pill was closed if nothing records.
+#[tauri::command]
+pub fn pill_check(app: AppHandle) -> RecordingState {
+    crate::actions::close_orphan_pill(&app);
+    recording_state_now(&app)
+}
+
 #[tauri::command]
 pub fn set_pill_hidden(app: AppHandle, hidden: bool) -> AppStatus {
     crate::actions::set_pill_hidden(&app, hidden);
     status(&app)
+}
+
+/// A press on the pill's body moved 4 px: the system's drag while the press is held, then the drop (`overlay::drag`).
+#[tauri::command]
+pub async fn pill_drag(app: AppHandle, window: WebviewWindow) {
+    crate::overlay::drag::start(&app, &window);
 }
 
 #[tauri::command]
@@ -3855,8 +3872,15 @@ pub fn call_group_close(app: AppHandle, review: bool) {
 /// it has, so the page draws the menu into the room it needs) and shrinks back after.
 /// `warning`: a warning row (the other side not being recorded) shows under the pill as well.
 #[tauri::command]
-pub async fn pill_expanded(app: AppHandle, expanded: bool, warning: Option<bool>) {
-    crate::overlay::set_pill_expanded(&app, expanded, warning.unwrap_or(false));
+pub async fn pill_expanded(app: AppHandle, expanded: bool, warning: Option<bool>) -> Option<crate::overlay::geometry::PillAnchor> {
+    crate::overlay::set_pill_expanded(&app, expanded, warning.unwrap_or(false))
+}
+
+/// Where the pill opens towards (asked when the pointer comes onto it, before it opens): its menu over it when it is
+/// low on the screen, its controls growing towards the middle.
+#[tauri::command]
+pub async fn pill_anchor(app: AppHandle) -> Option<crate::overlay::geometry::PillAnchor> {
+    crate::overlay::pill_anchor_now(&app)
 }
 
 /// The pill page names the shapes it draws on the material (the pill, its open menu, a notice row) in its CSS pixels,

@@ -478,6 +478,7 @@ export interface Settings {
   siteRules: SiteRule[];
   captionLines: number;
   pillPosition: PillPosition | null;
+  pillDisplays: { display: [number, number, number, number]; at: PillPosition }[]; // the pill's last place per display (its usable area x, y, w, h), newest first
   assistCardPosition: PillPosition | null;
   browserAutomation: boolean;
   autoRecordApps: Record<string, boolean>;
@@ -1564,8 +1565,17 @@ export interface ImportSummary {
 }
 
 /** What the recording pill shows; sent on every change and once a second while recording. */
+/** Where the recording pill opens towards (`overlay::geometry::PillAnchor`): its menu over it when it is low on its
+ * display, and its controls growing away from a near side (a pill at the right edge grows to the left). */
+export interface PillAnchor {
+  up: boolean;
+  side: "left" | "centre" | "right";
+}
+
 export interface RecordingState {
   active: boolean;
+  /** The recording the pill belongs to; null when nothing records (absent from an older core). */
+  recordingId?: string | null;
   paused: boolean;
   elapsedMs: number;
   sourceApp: string | null;
@@ -1918,6 +1928,12 @@ export interface EventPayloads {
   "settings:changed": Settings;
   "recording:state": RecordingState;
   "pill:visibility": boolean;
+  /** Said on the pill for a moment ("Voice note saved": a call that started during a voice note took its pill). */
+  "pill:notice": string;
+  /** Where the pill is drawn in its window and which way it opens (the core decides it where it places the window). */
+  "pill:anchor": PillAnchor;
+  /** The recording's writer stopped by itself: the pill says "Recording stopped · saved 0:12" before it closes. */
+  "pill:stopped": { elapsedMs: number };
   "pending:changed": PendingItem[];
   "skipped:changed": SkippedItem[];
   /** Another recovered recording reached the server (`recovered_sessions` has it). */
@@ -2231,7 +2247,12 @@ export const api = {
   cancelRecording: () => invoke<AppStatus>("cancel_recording"),
   setPillHidden: (hidden: boolean) => invoke<AppStatus>("set_pill_hidden", { hidden }),
   pillMoved: () => invoke<void>("pill_moved"),
+  /** A press on the pill's body moved 4 px: the core starts the system's drag while the press is held, and glides the
+   * dropped pill onto a near edge and keeps its place for that display. */
+  pillDrag: () => invoke<void>("pill_drag"),
   recordingState: () => invoke<RecordingState>("recording_state"),
+  /** The pill's watchdog: the recording as it stands; the core closes the pill when nothing records. */
+  pillCheck: () => invoke<RecordingState>("pill_check"),
   pendingList: () => invoke<PendingItem[]>("pending_list"),
   pendingKeep: (id: string) => invoke<void>("pending_keep", { id }),
   /** The waiting list's Delete / Delete all: gone from the list now, the files only after "Deleted · Undo" (5 s). */
@@ -2263,7 +2284,9 @@ export const api = {
   /** The grouped card: Review (opens the Library) or its ×. */
   callGroupClose: (review: boolean) => invoke<void>("call_group_close", { review }),
   /** The pill's menu or the start banner opened or closed: its window grows for it and gives the screen back after. */
-  pillExpanded: (expanded: boolean, warning = false) => invoke<void>("pill_expanded", { expanded, warning }),
+  pillExpanded: (expanded: boolean, warning = false) => invoke<PillAnchor | null>("pill_expanded", { expanded, warning }),
+  /** Where the pill opens towards (asked when the pointer comes onto it, before it opens). */
+  pillAnchor: () => invoke<PillAnchor | null>("pill_anchor"),
   /** The shapes the pill page draws on the HUD material (PILL-07): "hud" when the Mac material is under them, else "solid". */
   pillMaterial: (shapes: MaterialShape[], viewport: [number, number]) => invoke<Material>("pill_material", { shapes, viewport }),
   /** The pill's menu during a call: Transcribe this call, Save audio only, or Stop and delete. */

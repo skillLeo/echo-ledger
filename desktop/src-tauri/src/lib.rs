@@ -130,6 +130,9 @@ pub struct AppState {
     pub bluetooth_mic: AtomicBool,
     /// The once-a-second `recording:state` task is running.
     pub ticker_running: AtomicBool,
+    /// A voice note is being saved for a call that starts (one recording at a time): the pill stays up for the call and
+    /// hears nothing in between.
+    pub recording_switch: AtomicBool,
     /// A test recording (B5) is running.
     pub capture_test: AtomicBool,
     /// App lock (B16): locked at start when the lock is on.
@@ -236,6 +239,7 @@ impl AppState {
             start_banner: Mutex::new(None),
             bluetooth_mic: AtomicBool::new(false),
             ticker_running: AtomicBool::new(false),
+            recording_switch: AtomicBool::new(false),
             capture_test: AtomicBool::new(false),
             lock: lock::Lock::new(settings_locked),
             notified: Mutex::new(None),
@@ -539,6 +543,8 @@ pub fn run() {
             if smoke_test {
                 tray::create(&handle)?;
                 overlay::spawn_clickthrough_poll(handle.clone());
+            // No pill is left from before with nothing recording.
+            actions::close_orphan_pill(&handle);
                 // As the app itself runs (`app_life`).
                 #[cfg(target_os = "macos")]
                 app.set_activation_policy(tauri::ActivationPolicy::Regular);
@@ -916,6 +922,8 @@ pub fn run() {
             commands::dictation_history_clear,
             commands::cancel_recording,
             commands::set_pill_hidden,
+            commands::pill_check,
+            commands::pill_drag,
             commands::pill_moved,
             commands::recording_state,
             commands::pending_list,
@@ -942,6 +950,7 @@ pub fn run() {
             commands::call_choice,
             commands::pill_expanded,
             commands::pill_material,
+            commands::pill_anchor,
             commands::pending_delete,
             commands::pending_delete_undo,
             commands::skipped_list,

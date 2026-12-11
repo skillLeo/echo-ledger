@@ -345,6 +345,8 @@ pub struct Settings {
     pub caption_lines: u8,
     /// Physical desktop px of the recording pill's top-left corner; set only when the user drags the pill.
     pub pill_position: Option<PillPosition>,
+    /// Where the pill was last left on each display, the newest first (the pill moved to a display goes back there).
+    pub pill_displays: Vec<crate::overlay::geometry::DisplaySpot>,
     /// Where the Live Assist card was dragged to (its top-left corner, like the pill's); none: top-centre.
     pub assist_card_position: Option<PillPosition>,
     /// macOS only: read browser tab addresses through Apple Events to identify call sites; ignored on Windows.
@@ -435,6 +437,7 @@ impl Default for Settings {
             site_rules: Vec::new(),
             caption_lines: DEFAULT_CAPTION_LINES,
             pill_position: None,
+            pill_displays: Vec::new(),
             assist_card_position: None,
             browser_automation: false,
             caption_style: CaptionStyle::default(),
