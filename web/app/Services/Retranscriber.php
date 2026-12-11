@@ -8,6 +8,7 @@ use App\Enums\SessionStatus;
 use App\Enums\SttProviderKey;
 use App\Enums\TranscriptKind;
 use App\Enums\TranscriptStatus;
+use App\Exceptions\RetranscribeRefused;
 use App\Jobs\TranscribeFinalJob;
 use App\Models\CaptureSession;
 use App\Models\Transcript;
@@ -30,10 +31,10 @@ final class Retranscriber
     {
         $final = $session->finalTranscript;
         if (! $final instanceof Transcript || $final->status !== TranscriptStatus::Completed) {
-            throw new RuntimeException('Re-transcribe needs a finished transcript to compare with.');
+            throw new RetranscribeRefused('cannot_retranscribe', 'Re-transcribe needs a finished transcript to compare with.');
         }
         if ($session->recordings()->where('role', 'primary')->first()?->isReady() !== true) {
-            throw new RuntimeException('The recording is not on the server any more, so it cannot be transcribed again.');
+            throw new RetranscribeRefused('cannot_retranscribe', 'The recording is not on the server any more, so it cannot be transcribed again.');
         }
         $previous = $session->transcripts()->where('kind', TranscriptKind::Alternate->value)->first();
         if ($previous instanceof Transcript) {
@@ -56,15 +57,17 @@ final class Retranscriber
      * the engine for it runs again. The current transcript stays until the new one is ready; then the new one becomes
      * the transcript (newest is the default) and the old one stays as the other version. Without a finished
      * transcript (failed or never made) the final one simply runs again in the new language. [$meta] is kept on the run
-     * (since 2.1: `speakers`, the Improve sheet's choice).
+     * (since 2.1: `speakers`, the Improve sheet's choice). [$beforeNewVersion] runs once every check has passed, just
+     * before a run as the second version starts (an Improve keeps the second version there was as an earlier one).
      *
      * @param  array<string, mixed>  $meta
+     * @param  (callable(): void)|null  $beforeNewVersion
      */
-    public function startAs(CaptureSession $session, ?string $language, ?User $actor = null, array $meta = []): Transcript
+    public function startAs(CaptureSession $session, ?string $language, ?User $actor = null, array $meta = [], ?callable $beforeNewVersion = null): Transcript
     {
         $language = LanguageChoice::normalize($language);
         if ($session->recordings()->where('role', 'primary')->first()?->isReady() !== true) {
-            throw new RuntimeException('The recording is not on the server any more, so it cannot be transcribed again.');
+            throw new RetranscribeRefused('cannot_retranscribe', 'The recording is not on the server any more, so it cannot be transcribed again.');
         }
         // Since v1.8 (contract 1.8.0-e): an audio-only recording starts like "Transcribe" does, with its budget, key and
         // claim, in the language just chosen; the console's [$actor] is checked as Transcribe checks them. The language is
@@ -92,6 +95,9 @@ final class Retranscriber
         $route = app(LanguageRouter::class)->final($language ?? LanguageChoice::normalize($session->client?->language), FinalTranscriptCoordinator::useCaseFor($session), $session);
         // The run's choices are kept before its job starts (a job that runs at once would otherwise lose them; since
         // v1.6 it adds whether the person's own key made it).
+        if ($beforeNewVersion !== null) {
+            $beforeNewVersion();
+        }
         $alternate = $this->start($session, $route->provider, $language, [...$meta, 'promote_when_done' => true, 'route' => $route->toArray()]);
 
         return $alternate->refresh();
@@ -111,14 +117,23 @@ final class Retranscriber
         return $run->refresh();
     }
 
-    /** Makes the second version the final one (the old final becomes the second version). */
-    public function choose(Transcript $alternate): void
+    /**
+     * Makes the second version the final one (the old final becomes the second version). False, with nothing changed,
+     * when the second version is not there any more: an Improve stopped (DELETE /improve) while its run was finishing
+     * removed it, and the recording keeps the transcript it had (RTX-01 review).
+     */
+    public function choose(Transcript $alternate): bool
     {
         if ($alternate->kind !== TranscriptKind::Alternate || $alternate->status !== TranscriptStatus::Completed) {
             throw new RuntimeException('Only a finished second version can become the final transcript.');
         }
         $session = $alternate->captureSession;
-        DB::transaction(function () use ($alternate, $session): void {
+
+        return DB::transaction(function () use ($alternate, $session): bool {
+            $still = Transcript::query()->whereKey($alternate->id)->lockForUpdate()->first();
+            if (! $still instanceof Transcript || $still->kind !== TranscriptKind::Alternate || $still->status !== TranscriptStatus::Completed) {
+                return false;
+            }
             $final = $session->transcripts()->where('kind', TranscriptKind::Final->value)->first();
             // (session, kind) is unique: park the final under a temporary kind while the two change places.
             if ($final instanceof Transcript) {
@@ -130,6 +145,8 @@ final class Retranscriber
             }
             $session->update(['status' => SessionStatus::Completed, 'final_provider' => $alternate->provider]);
             $session->touch();
+
+            return true;
         });
     }
 

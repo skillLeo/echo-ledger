@@ -3,7 +3,8 @@
 Server: `web/` (Laravel). Clients: `desktop/` (Tauri, all HTTP in Rust) and `mobile/` (Kotlin, OkHttp).
 If implementation and this file disagree, fix one of them in the same change — never leave drift.
 
-**Contract revision: 2.0.0-ab (2026-12-11; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+**Contract revision: 2.0.0-ac (2026-12-11; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+2.0.0-ac (proposed 2026-12-11, accepted when merged; RTX-01 review, ships with -ab): `GET /api/sessions/{id}/improve` answers `{"job": {…} | null, "estimate_minutes": int | null, "speakers_supported": bool}`, and the session's `improve` is that same object. `estimate_minutes` is what an Improve would use of the plan, as the usage ledger bills it (the length in minutes times the channels its engine bills); `null` when nothing is billed (the person's own key on the Free plan), and the apps then hide "Uses about N min". `speakers_supported` is false when the Speakers choice is not used (Urdu and Arabic, and calls, whose two channels already tell the sides apart), and the apps then hide Speakers. The job's `minutes` follows the same rule and is `null` when nothing is billed. `DELETE /improve` and `POST /versions/{transcript}/use` answer `409 busy` while another start, stop or switch of the same recording is under way; a run that finished before the stop is not stopped (the job is `done`). A job that ends `done` or `failed` posts `transcript_ready` or `transcript_failed` to the person's Activity, as any transcript does. **Clients** (Mac, Windows and Android ship together): show `estimate_minutes` and hide its line when it is `null`; hide Speakers when `speakers_supported` is false; read `improve.job` from the session instead of `improve`.
 2.0.0-ab (proposed 2026-12-11, accepted when merged; RTX-01, Improve a transcript, see "Improve a transcript (since 2.0.0-ab)"): `POST`, `GET` and `DELETE /api/sessions/{id}/improve` (one job per recording, its state `waiting` · `running` · `done` · `failed` · `cancelled` and `progress` 0–100; the recording's own language unless one is picked, never English by itself; `speakers`), `GET /api/sessions/{id}/versions` and `POST /api/sessions/{id}/versions/{transcript}/use` (the transcript an Improve replaced is kept 30 days as kind `previous` and can become the transcript again); `GET /api/sessions/{id}` gains `improve`. `POST /api/sessions/{id}/retranscribe` is an Improve with the language it names: a second request while one waits or runs answers with that run and `job`. A library item's `alternate_*` fields fall back to the newest `previous`, so older apps still show it as the previous version. Additions only.
 2.0.0-aa (proposed 2026-11-25, accepted when merged; UX-18, avatars in Activity): each item of `GET /api/activity` gains `actor`, the person the item is about, or `null`: `{"id", "name", "avatar_url", "avatar_version", "avatar_color"}`, the same person fields the API gives everywhere else (2.0.0-l, 2.0.0-r §6). It is set only on items about one person (a recording sent to you: its sender; a receipt asked for by staff: that staff member; unusual use: the person), and only in the recipient's own list. The picture's URL is the usual signed, versioned one, given only here where the person is shown. Additions only. **Clients** (Mac, Windows and Android ship together): the desktop and the phone show the actor's picture in the item's icon place, or their initials in `avatar_color` without one, cached by `id` and `avatar_version` like every avatar; with `actor` `null`, the kind's icon as today.
 2.0.0-z (accepted 2026-11-25; decision 20, the badge's waiting calls): a call still being recorded is not waiting. `PATCH /api/sessions/{id}` takes `ended_at` (and `duration_ms`) while the session is still `recording`: the call is over and the person's choice is pending. A call is **waiting** when its session is `recording` and has `ended_at`, or started more than 4 hours ago (older apps that never send it). That one rule is used by the `waiting` view, the badge, Needs you and `facets.state`; a `recording` session that is not waiting has the state `waiting_to_upload`. Additions only. (Built on 2.0.0-w, -x and -y, which land just before it.) **Clients** (Mac, Windows and Android ship together): when a call with an open session ends, both apps send `PATCH /api/sessions/{id}` with `ended_at` and `duration_ms` before they show the choice (the after-call card or notification). It goes through their retry queue; `409 not_recording` and `422` drop it. Both read the waiting rule the same way: the desktop's `facets.ts` and the phone's `LibraryFacets.kt` make a `recording` session `waiting` only with `ended_at` or more than 4 hours after `started_at`, and `waiting_to_upload` otherwise, checked against the shared `web/tests/Fixtures/library-facets.json` (recording 41 has `ended_at`).
@@ -1900,7 +1901,9 @@ The job (`job` below; nothing of the transcript's text):
   run against how long its engine usually takes for this length), 100 when done. It never goes back.
 - `language`: what it runs in, `null` = Auto. `speakers`: `null` (Auto), `2`, or `3` for "3 or more" (a hint for the
   engines that tell speakers apart on one channel; channels already separate a call's two sides).
-- `minutes`: the plan minutes it uses, the recording's length rounded up (at least 1), for "Uses about N min of your plan".
+- `minutes`: the plan minutes it was estimated to use when it started, as the usage ledger bills them (the audio's
+  length rounded up to minutes, times the channels its engine bills; since 2.0.0-ac); `null` when it bills nothing
+  (the person's own key on the Free plan, an engine on the device).
 - `transcript_id`: the new run, which becomes the `final` transcript when done. `previous_transcript_id`: the
   transcript the recording had when it started.
 - `error_code` when `failed`: the transcript's codes (`provider_unreachable`, `provider_rejected`, `budget_exceeded`,
@@ -1917,25 +1920,37 @@ of the second request is ignored). Errors as `POST /api/sessions/{id}/retranscri
 request for the same recording is being answered. `422` for a `speakers` other than those. Throttled like Transcribe.
 
 ### `GET /api/sessions/{id}/improve` — `library:read` (since 2.0.0-ab)
-`200 {"job": {…} | null}`: the job waiting or running now, else the newest one (done, failed or cancelled), else
-`null`. The apps read it while the recording is open (every 3 s while one runs); `GET /api/sessions/{id}` carries the
-same as `improve`.
+`200 {"job": {…} | null, "estimate_minutes": 6 | null, "speakers_supported": false}`. `job`: the job waiting or running
+now, else the newest one (done, failed or cancelled), else `null`. Since 2.0.0-ac, for the sheet before it starts:
+`estimate_minutes`, the plan minutes an Improve would use now, as the usage ledger bills them (the length in minutes
+times the channels its engine bills), `null` when nothing is billed (the person's own key on the Free plan): the apps
+hide "Uses about N min" then; `speakers_supported`, whether the Speakers choice is used (only on one channel, by the
+engine of the recording's language that is told the speakers; not for Urdu or Arabic): the apps hide Speakers when it is
+false. The apps read it while the recording is open (every 3 s while one runs); `GET /api/sessions/{id}` carries the same
+object as `improve` (since 2.0.0-ac; `null` for a recording that is not the person's own).
+
+When a job ends `done` or `failed`, the person gets `transcript_ready` or `transcript_failed` in Activity (and its
+notification and emails), as for any transcript. A final transcript that failed goes to the next engine first (see
+"Error codes"): its job stays `running` until one finishes it or none is left.
 
 ### `DELETE /api/sessions/{id}/improve` — `sessions:write` (since 2.0.0-ab)
 Stops the job waiting or running: its run is removed with the engine's copy, the transcript stays as it was →
-`200 {"job": {…, "status": "cancelled"}}`. `409 not_running` when nothing runs; `409 cannot_cancel` when the run is
-the recording's only transcript (it had none finished).
+`200 {"job": {…, "status": "cancelled"}}`. `409 not_running` when nothing runs (a run that finished just before is not
+stopped: its job is `done`); `409 cannot_cancel` when the run is the recording's only transcript (it had none finished);
+`409 busy` while another start, stop or switch of the same recording is under way (since 2.0.0-ac).
 
 ### `GET /api/sessions/{id}/versions` — `library:read` (since 2.0.0-ab)
 `200 {"versions": [{"transcript_id", "current", "language", "provider", "provider_label", "completed_at",
 "kept_until"}]}`: the transcript (`current: true`, `kept_until: null`) first, then the earlier versions newest first —
-those an Improve replaced (kept until `kept_until`, 30 days after they were replaced) and a finished second version.
+those an Improve replaced (kept until `kept_until`, 30 days after they were replaced; one per engine, so a newer one of
+the same engine takes its place sooner) and a finished second version.
 A run still going is not listed. Read a version's text with `GET /api/transcripts/{id}`.
 
 ### `POST /api/sessions/{id}/versions/{transcript}/use` — `sessions:write` (since 2.0.0-ab)
 That version becomes the recording's transcript again; the one it replaces is kept 30 days from now →
-`200 {"versions": [...]}` as above. `409 busy` while an Improve waits or runs; `404 not_found` for a transcript that is
-not a version of this recording (or no longer kept).
+`200 {"versions": [...]}` as above. `409 busy` while an Improve waits or runs, or (since 2.0.0-ac) while another start,
+stop or switch of the same recording is under way; `404 not_found` for a transcript that is not a version of this
+recording (or no longer kept).
 
 ### Audio only and "Transcribe later" (since v1.8, contract 1.8.0-e; served since 2.0.0-j)
 v1.8 P1: when Ready, a call is always recorded as audio, but transcribed only with the person's permission (the

@@ -12,6 +12,7 @@ use App\Enums\TranscriptStatus;
 use App\Models\Transcript;
 use App\Services\ActivityFeed;
 use App\Services\EngineWait;
+use App\Services\TranscriptImprover;
 use App\Stt\LanguageRouter;
 use App\Stt\Support\PartCache;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -84,6 +85,8 @@ final class EngineFallbackJob implements ShouldQueue
             $transcript->update(['meta' => [...$meta, 'route' => [...$route, 'tried' => $tried]], 'error' => mb_substr($error, 0, 2000)]);
             // The activity feed held "Transcription failed" back while another engine could still try (ActivityFeed).
             app(ActivityFeed::class)->transcriptFailed($transcript, $session);
+            // Since 2.1 (RTX-01): an Improve of this transcript ran on while engines were tried; it failed now.
+            app(TranscriptImprover::class)->settle($transcript, fallbackOver: true);
 
             return;
         }

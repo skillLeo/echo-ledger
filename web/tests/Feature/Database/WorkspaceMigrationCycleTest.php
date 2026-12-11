@@ -1532,3 +1532,58 @@ it('adds the call rules table and the settings column empty, and takes both away
         ->and($db->getSchemaBuilder()->hasTable('call_declined_offers'))->toBeFalse()
         ->and($db->table('users')->where('id', $id)->value('name'))->toBe('Person');
 });
+
+/** Migrations after Improve's jobs (RTX-01, 2.0.0-ab); add later ones here. */
+const AFTER_RETRANSCRIBE_JOBS = 0;
+
+it('takes Improve\'s jobs away again, and leaves no earlier version the release before cannot read', function () {
+    $db = cycleConnection();
+    cycleArtisan('migrate:fresh');
+    $now = now();
+    $plan = $db->table('plans')->value('id');
+    $workspace = $db->table('workspaces')->insertGetId(['name' => 'Team', 'plan_id' => $plan, 'created_at' => $now, 'updated_at' => $now]);
+    $user = $db->table('users')->insertGetId(['name' => 'A', 'email' => 'a@example.test', 'password' => 'x', 'created_at' => $now, 'updated_at' => $now]);
+    $session = function () use ($db, $workspace, $user, $now): string {
+        $id = (string) Str::ulid();
+        $db->table('capture_sessions')->insert(['id' => $id, 'workspace_id' => $workspace, 'user_id' => $user, 'client_ref' => (string) Str::uuid(),
+            'source_device' => 'phone', 'source_app' => 'whatsapp', 'started_at' => $now, 'status' => 'completed', 'created_at' => $now, 'updated_at' => $now]);
+
+        return $id;
+    };
+    $transcript = function (string $session, string $kind, string $provider, int $daysAgo, ?string $job = null) use ($db, $now): string {
+        $id = (string) Str::ulid();
+        $db->table('transcripts')->insert(['id' => $id, 'capture_session_id' => $session, 'kind' => $kind, 'provider' => $provider, 'status' => 'completed',
+            'provider_job_id' => $job, 'completed_at' => $now->copy()->subDays($daysAgo), 'created_at' => $now, 'updated_at' => $now]);
+
+        return $id;
+    };
+    // Improved twice: two earlier versions (two engines). The newest becomes the second version again, the older goes.
+    $twice = $session();
+    $final = $transcript($twice, 'final', 'elevenlabs', 0);
+    $newer = $transcript($twice, 'previous', 'groq', 1);
+    $older = $transcript($twice, 'previous', 'assemblyai', 5, 'aai_job_1');
+    // A second version already there stays the one; the earlier version goes.
+    $both = $session();
+    $transcript($both, 'final', 'elevenlabs', 0);
+    $alternate = $transcript($both, 'alternate', 'assemblyai', 2);
+    $gone = $transcript($both, 'previous', 'groq', 1);
+    $db->table('retranscribe_jobs')->insert(['id' => (string) Str::ulid(), 'capture_session_id' => $twice, 'user_id' => $user, 'transcript_id' => $final,
+        'status' => 'done', 'progress' => 100, 'minutes' => 2, 'created_at' => $now, 'updated_at' => $now]);
+
+    cycleArtisan('migrate:rollback', ['--step' => 1 + AFTER_RETRANSCRIBE_JOBS]);
+    $kind = fn (string $id): ?string => $db->table('transcripts')->where('id', $id)->value('kind');
+    expect($db->getSchemaBuilder()->hasTable('retranscribe_jobs'))->toBeFalse()
+        ->and($db->table('transcripts')->where('kind', 'previous')->count())->toBe(0)
+        ->and($kind($final))->toBe('final')
+        ->and($kind($newer))->toBe('alternate')
+        ->and($kind($older))->toBeNull()
+        ->and($kind($alternate))->toBe('alternate')
+        ->and($kind($gone))->toBeNull()
+        // The engine's copy of a removed one is deleted as Re-transcribe deletes it.
+        ->and($db->table('provider_deletions')->where('provider', 'assemblyai')->where('provider_job_id', 'aai_job_1')->exists())->toBeTrue();
+
+    cycleArtisan('migrate', ['--step' => 1]);
+    expect($db->getSchemaBuilder()->hasTable('retranscribe_jobs'))->toBeTrue()
+        ->and($db->getSchemaBuilder()->hasColumn('retranscribe_jobs', 'minutes'))->toBeTrue()
+        ->and($db->table('transcripts')->where('capture_session_id', $twice)->count())->toBe(2);
+});

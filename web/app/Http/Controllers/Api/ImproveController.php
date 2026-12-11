@@ -5,20 +5,20 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Api;
 
 use App\Exceptions\ApiError;
+use App\Exceptions\RetranscribeRefused;
 use App\Http\Controllers\Controller;
 use App\Models\CaptureSession;
 use App\Models\Device;
-use App\Models\RetranscribeJob;
 use App\Services\TranscriptImprover;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
-use RuntimeException;
 
 /**
  * Improve a transcript and its versions (since 2.1, RTX-01; docs/API.md "Improve a transcript"). The recording is the
- * person's own, as for Re-transcribe as.
+ * person's own, as for Re-transcribe as. Only the service's own refusals answer 409 or 404; anything else (a database
+ * error) is a 500 like everywhere, never its text.
  */
 final class ImproveController extends Controller
 {
@@ -39,40 +39,28 @@ final class ImproveController extends Controller
         }
         $speakers = $data['speakers'] ?? null;
         $choice['speakers'] = is_numeric($speakers) ? (int) $speakers : null;
-        try {
-            [$job, $started] = app(TranscriptImprover::class)->start($session, $choice);
-        } catch (ApiError $e) {
-            throw $e; // an audio-only recording answers as Transcribe does (budget_exceeded, needs_transcription_key)
-        } catch (LockTimeoutException) {
-            throw new ApiError(409, 'busy', 'This recording is being improved already. Try again in a moment.');
-        } catch (RuntimeException $e) {
-            throw new ApiError(409, 'cannot_retranscribe', $e->getMessage());
-        }
+        // An audio-only recording answers as Transcribe does (ApiError: budget_exceeded, needs_transcription_key).
+        [$job, $started] = $this->turn(fn (): array => app(TranscriptImprover::class)->start($session, $choice),
+            'This recording is being improved already. Try again in a moment.');
 
         return response()->json(['job' => $job->toApi()], $started ? 202 : 200);
     }
 
-    /** GET /api/sessions/{id}/improve — the newest job (waiting, running or finished), or `{"job": null}`. */
+    /**
+     * GET /api/sessions/{id}/improve — the newest job (waiting, running or finished) or null, the plan minutes an
+     * Improve would use (null: nothing is billed) and whether Speakers is used for this recording.
+     */
     public function show(Request $request, string $id): JsonResponse
     {
-        $job = app(TranscriptImprover::class)->latest($this->ownSession($request, $id));
-
-        return response()->json(['job' => $job?->toApi()]);
+        return response()->json(app(TranscriptImprover::class)->overview($this->ownSession($request, $id)));
     }
 
     /** DELETE /api/sessions/{id}/improve — stops the waiting or running job; the transcript stays as it was. */
     public function destroy(Request $request, string $id): JsonResponse
     {
-        $improver = app(TranscriptImprover::class);
-        $job = $improver->running($this->ownSession($request, $id));
-        if (! $job instanceof RetranscribeJob) {
-            throw new ApiError(409, 'not_running', 'Nothing is being improved for this recording.');
-        }
-        try {
-            $job = $improver->cancel($job);
-        } catch (RuntimeException $e) {
-            throw new ApiError(409, 'cannot_cancel', $e->getMessage());
-        }
+        $session = $this->ownSession($request, $id);
+        $job = $this->turn(fn () => app(TranscriptImprover::class)->cancel($session),
+            'This recording is being changed right now. Try again in a moment.');
 
         return response()->json(['job' => $job->toApi()]);
     }
@@ -88,15 +76,30 @@ final class ImproveController extends Controller
     {
         $session = $this->ownSession($request, $id);
         $improver = app(TranscriptImprover::class);
-        try {
-            $improver->useVersion($session, $transcript);
-        } catch (RuntimeException $e) {
-            throw $e->getMessage() === 'busy'
-                ? new ApiError(409, 'busy', 'Wait until the transcript is improved, or stop it, then switch versions.')
-                : new ApiError(404, 'not_found', 'That version is not kept any more.');
-        }
+        $this->turn(fn () => $improver->useVersion($session, $transcript),
+            'Wait until the transcript is improved, or stop it, then switch versions.');
 
         return response()->json(['versions' => $improver->versions($session->refresh())]);
+    }
+
+    /**
+     * Runs [$work] on the recording's turn: another start, stop or switch of the same recording answers `409 busy`
+     * ([$busy]); the service's refusals answer with their code (`not_found` as 404, the rest 409).
+     *
+     * @template T
+     *
+     * @param  callable(): T  $work
+     * @return T
+     */
+    private function turn(callable $work, string $busy): mixed
+    {
+        try {
+            return $work();
+        } catch (LockTimeoutException) {
+            throw new ApiError(409, 'busy', $busy);
+        } catch (RetranscribeRefused $e) {
+            throw new ApiError($e->errorCode === 'not_found' ? 404 : 409, $e->errorCode, $e->getMessage());
+        }
     }
 
     private function ownSession(Request $request, string $id): CaptureSession

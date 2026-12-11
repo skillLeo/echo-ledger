@@ -23,7 +23,7 @@ use Illuminate\Support\Carbon;
  * @property int $progress
  * @property string|null $language null = Auto
  * @property int|null $speakers null = Auto, 2, or 3 for three or more
- * @property int $minutes
+ * @property int|null $minutes the plan minutes it was estimated to use when it started; null when it bills nothing
  * @property string|null $error_code
  * @property Carbon|null $started_at
  * @property Carbon|null $finished_at

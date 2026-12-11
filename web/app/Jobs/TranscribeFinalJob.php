@@ -329,8 +329,8 @@ final class TranscribeFinalJob implements ShouldQueue
                 // No engine fallback follows a crashed job, so nothing else would tell the user (ActivityFeed::fallsBack).
                 app(ActivityFeed::class)->transcriptFailed($transcript);
             }
-            // Since 2.1 (RTX-01): an Improve of this run says it failed instead of waiting for ever.
-            app(TranscriptImprover::class)->settle($transcript);
+            // Since 2.1 (RTX-01): an Improve of this run says it failed instead of waiting for ever (no engine follows).
+            app(TranscriptImprover::class)->settle($transcript, fallbackOver: true);
         }
     }
 }

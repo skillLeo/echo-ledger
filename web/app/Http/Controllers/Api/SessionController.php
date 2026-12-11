@@ -12,6 +12,7 @@ use App\Enums\SttProviderKey;
 use App\Enums\TranscriptKind;
 use App\Enums\TranscriptStatus;
 use App\Exceptions\ApiError;
+use App\Exceptions\RetranscribeRefused;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\LibraryItemResource;
 use App\Http\Resources\RecordingUploadResource;
@@ -51,7 +52,6 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
-use RuntimeException;
 use Throwable;
 
 final class SessionController extends Controller
@@ -441,8 +441,9 @@ final class SessionController extends Controller
                 ...EngineWait::fields($t),
             ])->values(),
             'markers' => $session->markers->map(fn (SessionMarker $m): array => $m->toApi())->values(),
-            // Since 2.1 (RTX-01): the newest Improve of the person's own recording (docs/API.md "Improve a transcript").
-            'improve' => $session->user_id === $request->user()?->user_id ? app(TranscriptImprover::class)->latest($session)?->toApi() : null,
+            // Since 2.1 (RTX-01): the person's own recording's Improve, as GET /api/sessions/{id}/improve answers it: the
+            // newest job, the minutes an Improve would use (null: nothing billed) and whether Speakers is used.
+            'improve' => $session->user_id === $request->user()?->user_id ? app(TranscriptImprover::class)->overview($session) : null,
             'pauses' => $session->pauses ?? [],
             'language_marks' => $session->language_marks ?? [],
             // Since v1.2: who the recording was with, as the device saw them.
@@ -470,7 +471,7 @@ final class SessionController extends Controller
             throw $e;
         } catch (LockTimeoutException) {
             throw new ApiError(409, 'busy', 'This recording is being improved already. Try again in a moment.');
-        } catch (RuntimeException $e) {
+        } catch (RetranscribeRefused $e) {
             throw new ApiError(409, 'cannot_retranscribe', $e->getMessage());
         }
         $run = Transcript::query()->find($job->transcript_id);
