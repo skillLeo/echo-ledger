@@ -4,10 +4,10 @@
 import { useEffect, useRef, useState } from "react";
 import { api, errorMessage, type LibraryItem, type TranscriptVersion } from "../../lib/ipc";
 import type { ImproveLine, ImproveOffer } from "../../lib/improve";
-import { englishOnlyRisk, languageLabel, menuLabel, MAIN_LANGUAGES, MORE_LANGUAGES, normalizeLanguage } from "../../lib/languages";
+import { canTryAgain, englishOnlyRisk, failureLine, languageLabel, menuLabel, MAIN_LANGUAGES, MORE_LANGUAGES, needsKeyAction, normalizeLanguage } from "../../lib/languages";
+import { openSettingsSection } from "../../lib/entitlements";
 import { dayMonth } from "../../lib/format";
-import { Banner, Button, Dialog, Select, Segmented } from "../components";
-import { sayProblem, type Say } from "./organise";
+import { Banner, Button, Dialog, Icons, Select, Segmented } from "../components";
 import { lineDir, useT } from "../../i18n";
 
 /** Speakers as the sheet offers them: Auto, 2, or 3 for "3 or more". */
@@ -15,14 +15,19 @@ export type ImproveSpeakers = 2 | 3 | null;
 type SpeakersChoice = "auto" | "2" | "3";
 
 /**
- * The line over the transcript: a quick transcript offers Improve (the sheet); while one waits or runs, how far it is
- * with Cancel; then "Better transcript ready", or that it failed with Try again. Cancel and Try again work once a press.
+ * The line over the transcript: a quick transcript offers Improve (the sheet); while one waits or runs, how far it is,
+ * with Cancel unless the run is the recording's only transcript (a Cancel that fails says why under it); then "Better
+ * transcript ready", or that it failed and why in the app's own words, with Try again where trying again can help (or
+ * Add my Groq key where a key is missing or refused). Cancel and Try again work once a press. Not a live region: the
+ * page's ImproveAnnouncer says the start and the end, never each percent.
  */
-export function ImproveBanner({ line, onImprove, onCancel, onTryAgain }: {
+export function ImproveBanner({ line, onImprove, onCancel, onTryAgain, cancelProblem }: {
   line: ImproveLine;
   onImprove: () => void;
   onCancel: () => Promise<void>;
   onTryAgain: () => Promise<void>;
+  /** Why the last Cancel did not stop it, in words; null when it did or none was asked. */
+  cancelProblem?: string | null;
 }) {
   const { t } = useT();
   const [busy, setBusy] = useState(false);
@@ -34,26 +39,62 @@ export function ImproveBanner({ line, onImprove, onCancel, onTryAgain }: {
   switch (line.kind) {
     case "quick":
       return (
-        <Banner testId="improve" action={<Button size="sm" variant="secondary" onClick={onImprove}>{t("Improve")}</Button>}>
+        <Banner testId="improve" live={false} action={<Button size="sm" variant="secondary" onClick={onImprove}>{t("Improve")}</Button>}>
           {t("This is a quick transcript. Make a better one?")}
         </Banner>
       );
     case "running":
       return (
-        <Banner testId="improve" action={<Button size="sm" variant="quiet" aria-disabled={busy || undefined} onClick={() => once(onCancel)}>{t("Cancel")}</Button>}>
-          {t("Improving transcript… :percent%", { percent: line.progress })}
+        <Banner testId="improve" live={false} action={line.cancellable
+          ? <Button size="sm" variant="quiet" loading={busy} loadingLabel={t("Cancelling…")} onClick={() => once(onCancel)}>{t("Cancel")}</Button> : undefined}>
+          <span>{t("Improving transcript… :percent%", { percent: line.progress })}</span>
+          {cancelProblem && <span className="el-caption" dir={lineDir(cancelProblem)}>{`${t("Couldn't stop it.")} ${cancelProblem}`}</span>}
         </Banner>
       );
     case "done":
-      return <Banner testId="improve">{t("Better transcript ready")}</Banner>;
-    case "failed":
+      return <Banner testId="improve" live={false}>{t("Better transcript ready")}</Banner>;
+    case "failed": {
+      const why = line.refusal ?? (line.code ? failureLine(line.code) : null);
+      const action = needsKeyAction(line.code)
+        ? <Button size="sm" variant="secondary" icon={Icons.SettingsIcon} onClick={() => openSettingsSection("transcription-key")}>
+          {line.code === "own_key_rejected" ? t("Check my Groq key") : t("Add my Groq key")}</Button>
+        : canTryAgain(line.code)
+          ? <Button size="sm" variant="secondary" loading={busy} loadingLabel={t("Starting…")} onClick={() => once(onTryAgain)}>{t("Try again")}</Button>
+          : undefined;
       return (
-        <Banner testId="improve" tone="warning"
-          action={<Button size="sm" variant="secondary" loading={busy} loadingLabel={t("Starting…")} onClick={() => once(onTryAgain)}>{t("Try again")}</Button>}>
-          {t("Couldn't improve the transcript. Your current transcript is safe.")}
+        <Banner testId="improve" tone="warning" live={false} action={action}>
+          <span>{t("Couldn't improve the transcript. Your current transcript is safe.")}</span>
+          {why && <span className="el-caption" dir={lineDir(why)}>{why}</span>}
         </Banner>
       );
+    }
   }
+}
+
+/**
+ * What a screen reader hears of the Improve (RTX-01, the phone's ImproveAnnouncer): "Improving transcript…" once as it
+ * starts, then that it is ready, that it failed or, after this page's own Cancel worked ([stopped]), that it stopped;
+ * never each percent, a re-draw, or the same words again when the line comes back. Not what the page found as it opened
+ * (a run under way, or one that ended a moment ago), unless the page started or stopped it ([acted]). One polite live
+ * region that draws nothing.
+ */
+export function ImproveAnnouncer({ line, stopped, acted }: { line: ImproveLine | null; stopped: boolean; acted: boolean }) {
+  const { t } = useT();
+  const words = line?.kind === "running" ? t("Improving transcript…")
+    : line?.kind === "done" ? t("Better transcript ready")
+      : line?.kind === "failed" ? t("Couldn't improve the transcript. Your current transcript is safe.")
+        : stopped ? t("Stopped. Your transcript is unchanged.") : "";
+  const heard = useRef(words);
+  // Something about the Improve was on the page as it opened: from then on each change is news.
+  const seen = useRef(words !== "");
+  const [spoken, setSpoken] = useState("");
+  useEffect(() => {
+    if (!words || words === heard.current) return;
+    heard.current = words;
+    if (seen.current || acted) setSpoken(words);
+    seen.current = true;
+  }, [words, acted]);
+  return <div className="el-visually-hidden" role="status" aria-live="polite" aria-atomic="true" data-testid="improve-announcer">{spoken}</div>;
 }
 
 /**
@@ -93,7 +134,7 @@ export function ImproveDialog({ item, offer, onClose, onImprove }: {
   return (
     <Dialog open title={t("Improve transcript")} onClose={onClose}
       actions={<><Button onClick={onClose}>{t("Cancel")}</Button>
-        <Button variant="primary" onClick={start}>{warned ? t("Re-transcribe anyway") : t("Improve")}</Button></>}>
+        <Button variant="primary" onClick={start}>{warned ? t("Improve anyway") : t("Improve")}</Button></>}>
       {/* Separate fields, spaced as the other sheets' (Import, Request files): Language with its hint, Speakers, the minutes. */}
       <div className="el-form el-form--flush">
         <div className="el-field">
@@ -115,53 +156,71 @@ export function ImproveDialog({ item, offer, onClose, onImprove }: {
   );
 }
 
-/** ⋯ › Versions: the transcript, then the earlier versions with how long each is kept; "Use this version" brings one back. */
-export function VersionsDialog({ sessionId, onClose, onUsed, say }: { sessionId: string; onClose: () => void; onUsed: () => void; say: Say }) {
+/**
+ * ⋯ › Versions: the transcript, then the earlier versions (kept 30 days after an Improve replaced them), each with its
+ * language, the day it was made and Current or how long it is kept; "Use this version" makes one the transcript again.
+ * While the list loads, when it cannot (with Try again), and when a switch fails, the dialog says so; a failed switch
+ * reads the list again, so a version no longer kept (404) goes away. The phone's VersionsSheet.
+ */
+export function VersionsDialog({ sessionId, onClose, onUsed }: { sessionId: string; onClose: () => void; onUsed: () => void }) {
   const { t } = useT();
-  const [versions, setVersions] = useState<TranscriptVersion[] | null>(null);
+  const [versions, setVersions] = useState<TranscriptVersion[] | null | "error">(null);
+  const [attempt, setAttempt] = useState(0);
   const [busy, setBusy] = useState<string | null>(null);
-  const sayRef = useRef(say);
-  sayRef.current = say;
+  const [useProblem, setUseProblem] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
-    api.transcriptVersions(sessionId).then((r) => live && setVersions(r?.versions ?? []), (e) => {
-      if (!live) return;
-      setVersions([]);
-      sayProblem(sayRef.current, errorMessage(e));
-    });
+    setVersions(null);
+    api.transcriptVersions(sessionId).then((r) => live && setVersions(r?.versions ?? []), () => live && setVersions("error"));
     return () => {
       live = false;
     };
-  }, [sessionId]);
+  }, [sessionId, attempt]);
   const use = async (id: string) => {
     if (busy) return;
     setBusy(id);
+    setUseProblem(null);
     try {
       await api.useTranscriptVersion(sessionId, id);
       onUsed();
       onClose();
     } catch (e) {
-      sayProblem(say, errorMessage(e));
+      setUseProblem(`${t("Couldn't switch to this version.")} ${errorMessage(e)}`);
+      // The list as the server has it now (a version no longer kept goes away).
+      setAttempt((n) => n + 1);
+    } finally {
       setBusy(null);
     }
   };
+  const day = (iso: string | null | undefined) => (iso && !Number.isNaN(Date.parse(iso)) ? dayMonth(new Date(iso)) : null);
   return (
     <Dialog open title={t("Versions")} onClose={onClose} actions={<Button onClick={onClose}>{t("Close")}</Button>}>
-      {versions && (versions.some((v) => !v.current) ? (
-        <ul className="el-versions">
-          {versions.map((v) => (
-            <li key={v.transcript_id} className="el-versions__row">
-              <span className="el-versions__text">
-                <span className="el-body-strong">{v.language ? languageLabel(v.language) : t("Auto")}</span>
-                <span className="el-caption el-secondary">{v.current ? t("Current") : t("Kept until :date", { date: v.kept_until ? dayMonth(new Date(v.kept_until)) : "" })}</span>
-              </span>
-              {!v.current && (
-                <Button size="sm" variant="quiet" loading={busy === v.transcript_id} loadingLabel={t("Starting…")} onClick={() => void use(v.transcript_id)}>{t("Use this version")}</Button>
-              )}
-            </li>
-          ))}
-        </ul>
-      ) : <p className="el-body el-secondary">{t("There are no earlier versions.")}</p>)}
+      {useProblem && <p className="el-caption el-row__error" role="alert" dir={lineDir(useProblem)}>{useProblem}</p>}
+      {versions === null ? <p className="el-body el-secondary" role="status">{t("Loading versions…")}</p>
+        : versions === "error" ? (
+          <div className="el-versions__error" role="alert">
+            <p className="el-body">{t("Couldn't load the versions.")}</p>
+            <Button size="sm" variant="secondary" onClick={() => setAttempt((n) => n + 1)}>{t("Try again")}</Button>
+          </div>
+        ) : versions.some((v) => !v.current) ? (
+          <ul className="el-versions">
+            {versions.map((v) => {
+              const kept = !v.current ? day(v.kept_until) : null;
+              const about = [day(v.completed_at), v.current ? t("Current") : kept ? t("Kept until :date", { date: kept }) : null].filter(Boolean).join(" · ");
+              return (
+                <li key={v.transcript_id} className="el-versions__row">
+                  <span className="el-versions__text">
+                    <span className="el-body-strong">{v.language ? languageLabel(v.language) : t("Auto")}</span>
+                    {about && <span className="el-caption el-secondary">{about}</span>}
+                  </span>
+                  {!v.current && (
+                    <Button size="sm" variant="quiet" loading={busy === v.transcript_id} loadingLabel={t("Switching…")} onClick={() => void use(v.transcript_id)}>{t("Use this version")}</Button>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        ) : <p className="el-body el-secondary">{t("There are no earlier versions.")}</p>}
     </Dialog>
   );
 }

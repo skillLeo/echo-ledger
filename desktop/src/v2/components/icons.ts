@@ -32,6 +32,7 @@ export {
   LucideUploadIcon as ShareIcon,
   LucideCircleDashedIcon as PendingIcon,
   LucideClockIcon as ClockIcon,
+  LucideLayersIcon as VersionsIcon,
   LucideLogOutIcon as SignOutIcon,
   LucideCalendarIcon as CalendarIcon,
   LucideCopyIcon as CopyIcon,

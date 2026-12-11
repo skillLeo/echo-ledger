@@ -221,7 +221,7 @@ describe("the recording page", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Improve" }));
     expect(dialog).toHaveTextContent(/English only would translate the Urdu/);
     expect(callsOf("session_improve")).toEqual([]);
-    fireEvent.click(within(dialog).getByRole("button", { name: "Re-transcribe anyway" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Improve anyway" }));
     await act(flushAsync);
     expect(callsOf("session_improve")).toEqual([{ id: "bilal", language: "en", speakers: null }]);
     expect(screen.getByTestId("improve")).toHaveTextContent("Improving transcript… 0%");

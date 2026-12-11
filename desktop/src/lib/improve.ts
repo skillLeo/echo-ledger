@@ -13,8 +13,19 @@ export interface ImproveOffer {
   speakersSupported: boolean;
 }
 
-/** The one line over the transcript: offer Improve, how far it is, that it is done, or that it failed. */
-export type ImproveLine = { kind: "quick" } | { kind: "running"; progress: number } | { kind: "done" } | { kind: "failed" };
+/**
+ * The one line over the transcript: offer Improve, how far it is (with Cancel only when the run is not the recording's
+ * only transcript, which the server cannot stop), that it is done, or that it failed and why: the job's error code, or
+ * the words of a start the server refused.
+ */
+export type ImproveLine =
+  | { kind: "quick" }
+  | { kind: "running"; progress: number; cancellable: boolean }
+  | { kind: "done" }
+  | { kind: "failed"; code: string | null; refusal: string | null };
+
+/** A job as the page holds it: the server's, or one the page made up for a start that was refused (no id, [refusal]). */
+export type TrackedJob = ImproveJob & { refusal?: string | null };
 
 /** How often the page asks how far an Improve is while it waits or runs. */
 export const IMPROVE_POLL_MS = 3_000;
@@ -29,16 +40,60 @@ export const improveActive = (job: ImproveJob | null | undefined): boolean => jo
 /**
  * Which line the page shows: while a job waits or runs, how far it is (never 100 before it is done); a failure, then
  * "Better transcript ready", while recent or seen by the page ([watched]); else Improve on a quick transcript (one a
- * backup engine wrote); else none.
+ * backup engine wrote); else none. "Better transcript ready" is said only over the better transcript ([shownId], the
+ * transcript on screen): over the one it replaced (Use this version, the previous version, or the moment before the page
+ * reads the new one) the page shows what it would without the job. The phone's ImproveLines.of, case for case.
  */
-export function improveLine(job: ImproveJob | null | undefined, quick: boolean, watched: boolean, now = Date.now()): ImproveLine | null {
+export function improveLine(job: TrackedJob | null | undefined, quick: boolean, watched: boolean, shownId: string | null | undefined, now = Date.now()): ImproveLine | null {
   const ended = job?.finished_at ? Date.parse(job.finished_at) : Number.NaN;
   const within = (ms: number) => watched || (!Number.isNaN(ended) && now - ended >= 0 && now - ended <= ms);
-  if (improveActive(job)) return { kind: "running", progress: Math.max(0, Math.min(99, Math.round(job!.progress || 0))) };
-  if (job?.status === "failed" && within(FAILED_SHOWN_MS)) return { kind: "failed" };
-  if (job?.status === "done" && within(DONE_SHOWN_MS)) return { kind: "done" };
+  if (improveActive(job)) {
+    return { kind: "running", progress: Math.max(0, Math.min(99, Math.round(job!.progress || 0))), cancellable: !!job!.previous_transcript_id };
+  }
+  if (job?.status === "failed" && within(FAILED_SHOWN_MS)) return { kind: "failed", code: job.error_code ?? null, refusal: job.refusal ?? null };
+  if (job?.status === "done" && within(DONE_SHOWN_MS) && !!job.transcript_id && job.transcript_id === shownId) return { kind: "done" };
   return quick ? { kind: "quick" } : null;
 }
+
+/** [job] started after [than]: job ids are ULIDs, which sort by time; one the page made up (no id) is newer than none. */
+export function newerJob(job: TrackedJob, than: TrackedJob | null | undefined): boolean {
+  return !than || (!!job.id && !!than.id && job.id.toLowerCase() > than.id.toLowerCase());
+}
+
+/**
+ * The job to hold after the server said [next] (RTX-01: late answers never win). [current]: the answer was asked for
+ * after the page's last own change (Start, Try again, Cancel); one asked before is taken only when it names a newer job.
+ * Never an older job than the one held; for the same job never back from an end to running, nor a lower percent. The
+ * job held stays the same object when nothing that shows changed, so the page draws nothing again.
+ */
+export function takeJob(was: TrackedJob | null, next: TrackedJob | null, current: boolean): TrackedJob | null {
+  if (!next) return was;
+  if (!was) return next;
+  if (!current && !newerJob(next, was)) return was;
+  if (was.id && next.id && was.id !== next.id && !newerJob(next, was)) return was;
+  if (was.id && was.id === next.id) {
+    if (!improveActive(was) && improveActive(next)) return was;
+    if (improveActive(was) && improveActive(next)) {
+      const progress = Math.max(was.progress || 0, next.progress || 0);
+      const status = was.status === "running" ? "running" : next.status;
+      if (progress === was.progress && status === was.status) return was;
+      return { ...next, progress, status };
+    }
+    if (sameJob(was, next)) return was;
+  }
+  return next;
+}
+
+/** Nothing the line or the page reads differs between [a] and [b]. */
+function sameJob(a: TrackedJob, b: TrackedJob): boolean {
+  return a.id === b.id && a.status === b.status && a.progress === b.progress && (a.error_code ?? null) === (b.error_code ?? null)
+    && (a.transcript_id ?? null) === (b.transcript_id ?? null) && (a.previous_transcript_id ?? null) === (b.previous_transcript_id ?? null)
+    && (a.finished_at ?? null) === (b.finished_at ?? null);
+}
+
+/** The same offer: the page keeps the one it has (nothing to draw again on a poll). */
+export const sameOffer = (a: ImproveOffer | null, b: ImproveOffer): boolean =>
+  !!a && a.estimateMinutes === b.estimateMinutes && a.speakersSupported === b.speakersSupported;
 
 const STATUSES = new Set(["waiting", "running", "done", "failed", "cancelled"]);
 

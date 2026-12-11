@@ -2523,7 +2523,7 @@
   "Windows hides new icons: drag EchoLedger's icon from ^ onto the taskbar to always see when it records.": "Windows نئے آئیکن چھپا دیتا ہے: EchoLedger کا آئیکن ^ سے ٹاسک بار پر گھسیٹیں تاکہ ہمیشہ نظر آئے کہ یہ کب ریکارڈ کر رہا ہے۔",
   "After each call now asks before transcribing. To transcribe every call as before, choose Transcribe every call": "اب ہر کال کے بعد ٹرانسکرائب کرنے سے پہلے پوچھا جاتا ہے۔ پہلے کی طرح ہر کال ٹرانسکرائب کرنے کے لیے “ہر کال ٹرانسکرائب کریں” چنیں",
   "Every call is now transcribed.": "اب ہر کال ٹرانسکرائب ہوتی ہے۔",
-  "This is a quick transcript. Make a better one?": "یہ فوری ٹرانسکرپٹ ہے۔ اس سے بہتر بنائیں؟",
+  "This is a quick transcript. Make a better one?": "یہ فوری ٹرانسکرپٹ ہے۔ بہتر ٹرانسکرپٹ بنائیں؟",
   "Improving transcript… :percent%": "ٹرانسکرپٹ بہتر ہو رہا ہے… :percent%",
   "Better transcript ready": "بہتر ٹرانسکرپٹ تیار ہے",
   "Couldn't improve the transcript. Your current transcript is safe.": "ٹرانسکرپٹ بہتر نہیں ہو سکا۔ آپ کا موجودہ ٹرانسکرپٹ محفوظ ہے۔",
@@ -2536,5 +2536,14 @@
   "Versions": "ورژن",
   "Kept until :date": ":date تک رکھا جائے گا",
   "Use this version": "یہ ورژن استعمال کریں",
-  "There are no earlier versions.": "کوئی پچھلا ورژن نہیں ہے۔"
+  "There are no earlier versions.": "کوئی پچھلا ورژن نہیں ہے۔",
+  "Improve anyway": "پھر بھی بہتر بنائیں",
+  "Cancelling…": "منسوخ ہو رہا ہے…",
+  "Couldn't stop it.": "اسے روکا نہیں جا سکا۔",
+  "Improving transcript…": "ٹرانسکرپٹ بہتر ہو رہا ہے…",
+  "Stopped. Your transcript is unchanged.": "روک دیا گیا۔ آپ کا ٹرانسکرپٹ وہی ہے۔",
+  "Loading versions…": "ورژن لوڈ ہو رہے ہیں…",
+  "Couldn't load the versions.": "ورژن لوڈ نہیں ہو سکے۔",
+  "Couldn't switch to this version.": "اس ورژن پر نہیں جا سکے۔",
+  "The transcript appears here when it is ready. You can keep working meanwhile.": "ٹرانسکرپٹ تیار ہونے پر یہاں نظر آئے گا۔ اس دوران آپ کام جاری رکھ سکتے ہیں۔"
 }

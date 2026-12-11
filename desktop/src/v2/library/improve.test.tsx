@@ -3,14 +3,15 @@
 // or one picked, starting at the recording's own; Speakers: Auto · 2 · 3 or more, only where the server says they are
 // used; "Uses about N min of your plan." from the server's estimate, none when it bills nothing);
 // "Improving transcript… 35%" with Cancel, read every 3 s, never a floating message; "Better transcript ready" with
-// ⋯ › Versions and "Use this version"; a failure that says the transcript is safe, with Try again. No "backup" and no
-// "Final transcript" on the page.
+// ⋯ › Versions and "Use this version"; a failure that says the transcript is safe and why, with Try again where it helps.
+// One hidden announcer says the start and the end; a late answer never undoes a newer one. No "backup" and no "Final
+// transcript" on the page.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import type { ImproveJob, LibraryItem, TranscriptDetail } from "../../lib/ipc";
 import { callsOf, emitEvent, fail, flushAsync, resetTauriMock, respond, respondWith } from "../../test/tauri";
 import { makeItem, makeTranscript } from "../../test/fixtures";
-import { IMPROVE_POLL_MS, improveLine, improveStateOf, jobOf } from "../../lib/improve";
+import { IMPROVE_POLL_MS, improveLine, improveStateOf, jobOf, takeJob } from "../../lib/improve";
 import { resetLanguageForTests, setLanguage } from "../../i18n";
 import { dayMonth } from "../../lib/format";
 import { LibraryV2 } from "./LibraryV2";
@@ -32,10 +33,11 @@ const job = (status: ImproveJob["status"], progress: number, extra: Partial<Impr
 type Offer = { estimate_minutes?: number | null; speakers_supported?: boolean };
 const OFFER: Offer = { estimate_minutes: 24, speakers_supported: true };
 
-async function open(item: LibraryItem = call(), transcript: TranscriptDetail = makeTranscript({ id: "tr-bilal", backup_engine: true }), improve: ImproveJob | null = null, offer: Offer = OFFER) {
+async function open(item: LibraryItem = call(), transcript: TranscriptDetail = makeTranscript({ id: "tr-bilal", backup_engine: true }), improve: ImproveJob | null = null, offer: Offer | null = OFFER) {
   respond("library_list", [item]);
   respond("library_refresh", [item]);
-  respond("session_detail", { playback_url: "https://ledger.example.com/a.m4a", speaker_names: {}, improve: { job: improve, ...offer } });
+  // offer null: the session's `improve` is null, a recording that is not the person's own.
+  respond("session_detail", { playback_url: "https://ledger.example.com/a.m4a", speaker_names: {}, improve: offer === null ? null : { job: improve, ...offer } });
   respond("transcript_detail", transcript);
   render(<LibraryV2 />);
   await act(flushAsync);
@@ -43,6 +45,23 @@ async function open(item: LibraryItem = call(), transcript: TranscriptDetail = m
   await act(flushAsync);
 }
 const banner = () => screen.getByTestId("improve");
+const announcer = () => screen.getByTestId("improve-announcer");
+const menuLabels = () => {
+  fireEvent.click(screen.getByRole("button", { name: "Recording actions" }));
+  const labels = screen.getAllByRole("menuitem").map((m) => m.textContent ?? "");
+  fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+  return labels;
+};
+/** An answer the test lets go of later: [promise] for the mock, [resolve] to answer. */
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason: unknown) => void;
+  const promise = new Promise<T>((ok, no) => {
+    resolve = ok;
+    reject = no;
+  });
+  return { promise, resolve, reject };
+}
 const later = async (ms = IMPROVE_POLL_MS) => {
   await act(async () => {
     vi.advanceTimersByTime(ms);
@@ -64,22 +83,53 @@ afterEach(() => {
 describe("which line the page shows", () => {
   const ended = (status: ImproveJob["status"], minutesAgo: number) => job(status, 100, { finished_at: new Date(NOW.getTime() - minutesAgo * 60_000).toISOString() });
 
-  it("how far a waiting or running one is, never 100 before it is done", () => {
-    expect(improveLine(job("waiting", 0), true, false)).toEqual({ kind: "running", progress: 0 });
-    expect(improveLine(job("running", 35), false, false)).toEqual({ kind: "running", progress: 35 });
-    expect(improveLine(job("running", 100), false, false)).toEqual({ kind: "running", progress: 99 });
+  it("how far a waiting or running one is, never 100 before it is done; Cancel only when it is not the only transcript", () => {
+    expect(improveLine(job("waiting", 0), true, false, "tr-bilal")).toEqual({ kind: "running", progress: 0, cancellable: true });
+    expect(improveLine(job("running", 35), false, false, "tr-bilal")).toEqual({ kind: "running", progress: 35, cancellable: true });
+    expect(improveLine(job("running", 100), false, false, "tr-bilal")).toEqual({ kind: "running", progress: 99, cancellable: true });
+    // The recording's only transcript (no previous one): the server cannot stop it, so no Cancel.
+    expect(improveLine(job("running", 35, { previous_transcript_id: null }), false, false, null)).toEqual({ kind: "running", progress: 35, cancellable: false });
   });
 
   it("a recent end, or one the page saw; else Improve on a quick transcript", () => {
     const now = NOW.getTime();
-    expect(improveLine(ended("done", 2), false, false, now)).toEqual({ kind: "done" });
-    expect(improveLine(ended("done", 30), false, false, now)).toBeNull();
-    expect(improveLine(ended("done", 30), false, true, now)).toEqual({ kind: "done" });
-    expect(improveLine(ended("failed", 60), true, false, now)).toEqual({ kind: "failed" });
-    expect(improveLine(ended("failed", 25 * 60), true, false, now)).toEqual({ kind: "quick" });
-    expect(improveLine(ended("cancelled", 1), true, false, now)).toEqual({ kind: "quick" });
-    expect(improveLine(null, true, false, now)).toEqual({ kind: "quick" });
-    expect(improveLine(null, false, false, now)).toBeNull();
+    expect(improveLine(ended("done", 2), false, false, "tr-new", now)).toEqual({ kind: "done" });
+    expect(improveLine(ended("done", 30), false, false, "tr-new", now)).toBeNull();
+    expect(improveLine(ended("done", 30), false, true, "tr-new", now)).toEqual({ kind: "done" });
+    expect(improveLine(ended("failed", 60), true, false, "tr-bilal", now)).toEqual({ kind: "failed", code: null, refusal: null });
+    expect(improveLine({ ...ended("failed", 1), error_code: "provider_timeout" }, true, false, "tr-bilal", now)).toEqual({ kind: "failed", code: "provider_timeout", refusal: null });
+    expect(improveLine(ended("failed", 25 * 60), true, false, "tr-bilal", now)).toEqual({ kind: "quick" });
+    expect(improveLine(ended("cancelled", 1), true, false, "tr-bilal", now)).toEqual({ kind: "quick" });
+    expect(improveLine(null, true, false, "tr-bilal", now)).toEqual({ kind: "quick" });
+    expect(improveLine(null, false, false, "tr-bilal", now)).toBeNull();
+  });
+
+  it("\"Better transcript ready\" only over the transcript it made, never over the one it replaced", () => {
+    const now = NOW.getTime();
+    // The moment before the page reads the new one, an earlier version put back, or Versions' previous one shown.
+    expect(improveLine(ended("done", 1), true, true, "tr-bilal", now)).toEqual({ kind: "quick" });
+    expect(improveLine(ended("done", 1), false, true, "tr-bilal", now)).toBeNull();
+    expect(improveLine(ended("done", 1), false, true, null, now)).toBeNull();
+    expect(improveLine(ended("done", 1), false, true, "tr-new", now)).toEqual({ kind: "done" });
+  });
+
+  it("late answers never win: not an older job, not back from an end, not a lower percent; the same object when nothing changed", () => {
+    const running = job("running", 50);
+    // An answer asked before the page's own change (Cancel) is dropped, unless it names a newer job.
+    const cancelled = job("cancelled", 50, { finished_at: NOW.toISOString() });
+    expect(takeJob(cancelled, job("running", 60), false)).toBe(cancelled);
+    const newer = job("waiting", 0, { id: "job-2" });
+    expect(takeJob(cancelled, newer, false)).toBe(newer);
+    // Asked after it: still never back from an end to running, nor an older job, nor a lower percent.
+    expect(takeJob(cancelled, job("running", 60), true)).toBe(cancelled);
+    expect(takeJob(newer, job("done", 100), true)).toBe(newer);
+    expect(takeJob(running, job("running", 40), true)).toBe(running);
+    expect(takeJob(running, job("running", 50), true)).toBe(running);
+    expect(takeJob(running, job("running", 70), true)).toMatchObject({ status: "running", progress: 70 });
+    expect(takeJob(running, job("waiting", 70), true)).toMatchObject({ status: "running", progress: 70 });
+    expect(takeJob(running, job("done", 100, { finished_at: NOW.toISOString() }), true)).toMatchObject({ status: "done" });
+    expect(takeJob(null, running, false)).toBe(running);
+    expect(takeJob(running, null, true)).toBe(running);
   });
 
   it("the job, the plan minutes and Speakers from an answer (2.0.0-ac)", () => {
@@ -193,9 +243,13 @@ describe("Improve on the recording page", () => {
     fireEvent.click(within(sheet).getByRole("button", { name: "Improve" }));
     await act(flushAsync);
     expect(callsOf("session_improve")).toEqual([{ id: "bilal", language: "ur", speakers: null }]);
+    // While it runs there is no second start from ⋯ either: Re-transcribe… comes back once it ended.
+    expect(menuLabels()).not.toContain("Re-transcribe…");
+    cleanup();
     resetTauriMock();
     respond("session_improve", { job: job("waiting", 0, { language: "en" }) });
     respond("session_improve_job", { job: job("waiting", 0) });
+    await open(call({ final_language: "ur" }));
     fireEvent.click(screen.getByRole("button", { name: "Recording actions" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Re-transcribe…" }));
     const again = screen.getByRole("dialog", { name: "Improve transcript" });
@@ -204,22 +258,74 @@ describe("Improve on the recording page", () => {
     fireEvent.click(within(again).getByRole("button", { name: "Improve" }));
     expect(again).toHaveTextContent(/English only would translate the Urdu/);
     expect(callsOf("session_improve")).toEqual([]);
-    fireEvent.click(within(again).getByRole("button", { name: "Re-transcribe anyway" }));
+    fireEvent.click(within(again).getByRole("button", { name: "Improve anyway" }));
     await act(flushAsync);
     expect(callsOf("session_improve")).toEqual([{ id: "bilal", language: "en", speakers: null }]);
   });
 
-  it("Cancel stops it, once, and the quick transcript's offer comes back", async () => {
-    respond("session_improve_cancel", { job: job("cancelled", 35) });
+  it("Cancel stops it, once, says Cancelling… meanwhile, and the quick transcript's offer comes back; the announcer says it stopped", async () => {
+    const stop = deferred<unknown>();
+    respondWith("session_improve_cancel", () => stop.promise);
     respond("session_improve_job", { job: job("running", 35) });
     await open(call(), makeTranscript({ id: "tr-bilal", backup_engine: true }), job("running", 35));
     expect(banner()).toHaveTextContent("Improving transcript… 35%");
+    // What the page found as it opened is not news.
+    expect(announcer()).toHaveTextContent("");
     const cancel = within(banner()).getByRole("button", { name: "Cancel" });
     fireEvent.click(cancel);
     fireEvent.click(cancel);
     await act(flushAsync);
+    expect(cancel).toHaveTextContent("Cancelling…");
+    stop.resolve({ job: job("cancelled", 35, { finished_at: NOW.toISOString() }) });
+    await act(flushAsync);
     expect(callsOf("session_improve_cancel")).toEqual([{ id: "bilal" }]);
     expect(banner()).toHaveTextContent("This is a quick transcript. Make a better one?");
+    expect(announcer()).toHaveTextContent("Stopped. Your transcript is unchanged.");
+  });
+
+  it("a Cancel the server refuses says why under the line and reads how it is at once (it may have ended meanwhile)", async () => {
+    fail("session_improve_cancel", "It isn't running any more.");
+    respond("session_improve_job", { job: job("running", 60) });
+    await open(call(), makeTranscript({ id: "tr-bilal", backup_engine: true }), job("running", 35));
+    fireEvent.click(within(banner()).getByRole("button", { name: "Cancel" }));
+    await act(flushAsync);
+    expect(banner()).toHaveTextContent("Couldn't stop it. It isn't running any more.");
+    expect(screen.queryByRole("status", { name: "Notifications" })?.textContent ?? "").toBe("");
+    // Read at once, not 3 s later.
+    expect(callsOf("session_improve_job")).toEqual([{ id: "bilal" }]);
+    expect(banner()).toHaveTextContent("Improving transcript… 60%");
+    respond("session_improve_job", { job: job("failed", 60, { error_code: "provider_timeout", finished_at: NOW.toISOString() }) });
+    await later();
+    // Why a Cancel did not stop it matters only while it runs.
+    expect(banner().textContent).not.toContain("Couldn't stop it.");
+  });
+
+  it("no Cancel while the run is the recording's only transcript (the server cannot stop it)", async () => {
+    respond("session_improve_job", { job: job("running", 35, { previous_transcript_id: null }) });
+    await open(call(), makeTranscript({ id: "tr-bilal", backup_engine: true }), job("running", 35, { previous_transcript_id: null }));
+    expect(banner()).toHaveTextContent("Improving transcript… 35%");
+    expect(within(banner()).queryByRole("button", { name: "Cancel" })).toBeNull();
+  });
+
+  it("a poll asked before Cancel that answers after it never brings the run back, nor a lower percent", async () => {
+    const late = deferred<unknown>();
+    respondWith("session_improve_job", () => late.promise);
+    respond("session_improve_cancel", { job: job("cancelled", 50, { finished_at: NOW.toISOString() }) });
+    await open(call(), makeTranscript({ id: "tr-bilal", backup_engine: true }), job("running", 50));
+    await later();
+    expect(callsOf("session_improve_job")).toHaveLength(1);
+    fireEvent.click(within(banner()).getByRole("button", { name: "Cancel" }));
+    await act(flushAsync);
+    expect(banner()).toHaveTextContent("This is a quick transcript. Make a better one?");
+    late.resolve({ job: job("running", 55) });
+    await act(flushAsync);
+    expect(banner()).toHaveTextContent("This is a quick transcript. Make a better one?");
+    cleanup();
+    resetTauriMock();
+    respond("session_improve_job", { job: job("running", 30) });
+    await open(call(), makeTranscript({ id: "tr-bilal", backup_engine: true }), job("running", 50));
+    await later();
+    expect(banner()).toHaveTextContent("Improving transcript… 50%");
   });
 
   it("done: \"Better transcript ready\", the new transcript is read, and ⋯ › Versions switches back with Use this version", async () => {
@@ -235,12 +341,14 @@ describe("Improve on the recording page", () => {
     const refreshes = callsOf("library_refresh").length;
     status = "done";
     await later();
-    expect(banner()).toHaveTextContent("Better transcript ready");
+    // Not over the quick transcript still on screen: only once the better one is the one shown.
+    expect(banner()).not.toHaveTextContent("Better transcript ready");
     expect(callsOf("library_refresh").length).toBeGreaterThan(refreshes);
     await emitEvent("library:updated");
     await act(flushAsync);
     expect(callsOf("transcript_detail").at(-1)).toEqual({ id: "tr-new" });
     expect(banner()).toHaveTextContent("Better transcript ready");
+    expect(announcer()).toHaveTextContent("Better transcript ready");
     // Versions: the transcript, then the one Improve replaced, kept 30 days.
     const versions = { versions: [
       { transcript_id: "tr-new", current: true, language: "ur", completed_at: NOW.toISOString(), kept_until: null },
@@ -254,7 +362,7 @@ describe("Improve on the recording page", () => {
     await act(flushAsync);
     const rows = within(dialog).getAllByRole("listitem");
     expect(rows[0]).toHaveTextContent("Urdu");
-    expect(rows[0]).toHaveTextContent("Current");
+    expect(rows[0]).toHaveTextContent(`${dayMonth(NOW)} · Current`);
     expect(rows[1]).toHaveTextContent("English");
     expect(rows[1]).toHaveTextContent(`Kept until ${dayMonth(new Date(2027, 0, 10))}`);
     expect(within(rows[0]).queryByRole("button", { name: "Use this version" })).toBeNull();
@@ -270,10 +378,47 @@ describe("Improve on the recording page", () => {
     await open(call(), makeTranscript({ id: "tr-bilal", backup_engine: true }),
       job("failed", 40, { language: null, speakers: 3, error_code: "provider_unreachable", finished_at: NOW.toISOString() }));
     expect(banner()).toHaveTextContent("Couldn't improve the transcript. Your current transcript is safe.");
+    // Why, in the app's words.
+    expect(banner()).toHaveTextContent("The transcription service couldn't be reached. Try again later.");
     fireEvent.click(within(banner()).getByRole("button", { name: "Try again" }));
     await act(flushAsync);
     expect(callsOf("session_improve")).toEqual([{ id: "bilal", language: "auto", speakers: 3 }]);
     expect(banner()).toHaveTextContent("Improving transcript… 0%");
+    expect(announcer()).toHaveTextContent("Improving transcript…");
+    // Each percent is not news: the announcer says the start once.
+    respond("session_improve_job", { job: job("running", 40) });
+    await later();
+    expect(banner()).toHaveTextContent("Improving transcript… 40%");
+    expect(announcer().textContent).toBe("Improving transcript…");
+  });
+
+  it.each([
+    ["needs_transcription_key", "Add my Groq key"],
+    ["own_key_rejected", "Check my Groq key"],
+  ])("failed with %s: the key's button, not Try again", async (code, words) => {
+    await open(call(), makeTranscript({ id: "tr-bilal", backup_engine: true }), job("failed", 0, { error_code: code, finished_at: NOW.toISOString() }));
+    expect(within(banner()).getByRole("button", { name: words })).toBeInTheDocument();
+    expect(within(banner()).queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
+  it("failed where trying again cannot help (no audio): why, and no Try again", async () => {
+    await open(call(), makeTranscript({ id: "tr-bilal", backup_engine: true }), job("failed", 0, { error_code: "no_audio", finished_at: NOW.toISOString() }));
+    expect(banner()).toHaveTextContent("No audio was captured in this recording.");
+    expect(within(banner()).queryByRole("button")).toBeNull();
+  });
+
+  it("the line is not a live region; only the one hidden announcer is", async () => {
+    await open(call(), makeTranscript({ id: "tr-bilal", backup_engine: true }), job("running", 35));
+    expect(banner()).not.toHaveAttribute("role");
+    expect(banner().querySelector("[role=status], [role=alert], [aria-live]")).toBeNull();
+    expect(announcer()).toHaveAttribute("aria-live", "polite");
+    expect(announcer()).toHaveAttribute("role", "status");
+  });
+
+  it("not the person's own recording (improve: null): no Improve line and no Re-transcribe…", async () => {
+    await open(call(), makeTranscript({ id: "tr-bilal", backup_engine: true }), null, null);
+    expect(screen.queryByTestId("improve")).toBeNull();
+    expect(menuLabels()).not.toContain("Re-transcribe…");
   });
 
   it("a start the server refuses reads as failed, never silent", async () => {
@@ -283,16 +428,104 @@ describe("Improve on the recording page", () => {
     fireEvent.click(within(screen.getByRole("dialog", { name: "Improve transcript" })).getByRole("button", { name: "Improve" }));
     await act(flushAsync);
     expect(banner()).toHaveTextContent("Couldn't improve the transcript. Your current transcript is safe.");
+    // The server's reason, under the line.
+    expect(banner()).toHaveTextContent("The transcript is being improved. Try again when it is done.");
+    expect(announcer()).toHaveTextContent("Couldn't improve the transcript. Your current transcript is safe.");
   });
 
   it("says it all in Urdu", async () => {
     await setLanguage("ur", { root: false });
     respond("session_improve_job", { job: job("running", 35) });
     await open(call(), makeTranscript({ id: "tr-bilal", backup_engine: true }), null);
-    expect(banner()).toHaveTextContent("یہ فوری ٹرانسکرپٹ ہے۔ اس سے بہتر بنائیں؟");
+    expect(banner()).toHaveTextContent("یہ فوری ٹرانسکرپٹ ہے۔ بہتر ٹرانسکرپٹ بنائیں؟");
     fireEvent.click(within(banner()).getByRole("button", { name: "بہتر بنائیں" }));
     const sheet = screen.getByRole("dialog", { name: "ٹرانسکرپٹ بہتر بنائیں" });
     expect(within(sheet).getByRole("radiogroup", { name: "بولنے والے" })).toBeInTheDocument();
     expect(sheet.textContent).toContain("منٹ استعمال ہوں گے");
+  });
+});
+
+describe("⋯ › Versions", () => {
+  const withEarlier = () => call({ final_transcript_id: "tr-new", alternate_status: "completed", alternate_transcript_id: "tr-bilal", alternate_language: "en" });
+  const current = { transcript_id: "tr-new", current: true, language: "ur", completed_at: NOW.toISOString(), kept_until: null };
+  const earlier = (kept: string | null) => ({ transcript_id: "tr-bilal", current: false, language: "en", completed_at: new Date(2026, 11, 9, 10, 0).toISOString(), kept_until: kept });
+  const openVersions = () => {
+    fireEvent.click(screen.getByRole("button", { name: "Recording actions" }));
+    const item = screen.getByRole("menuitem", { name: "Versions" });
+    // Its own glyph (layers), not History's clock.
+    expect(item.querySelector("circle")).toBeNull();
+    fireEvent.click(item);
+    return screen.getByRole("dialog", { name: "Versions" });
+  };
+
+  it("says it is loading, says when it can't with Try again, and gives each row its day; no \"Kept until\" without a date", async () => {
+    const first = deferred<unknown>();
+    respondWith("session_versions", () => first.promise);
+    await open(withEarlier(), makeTranscript({ id: "tr-new" }));
+    const dialog = openVersions();
+    await act(flushAsync);
+    expect(dialog).toHaveTextContent("Loading versions…");
+    first.reject("The connection dropped.");
+    await act(flushAsync);
+    expect(within(dialog).getByRole("alert")).toHaveTextContent("Couldn't load the versions.");
+    respond("session_versions", { versions: [current, earlier(null)] });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Try again" }));
+    await act(flushAsync);
+    const rows = within(dialog).getAllByRole("listitem");
+    expect(rows[1]).toHaveTextContent(dayMonth(new Date(2026, 11, 9)));
+    expect(rows[1].textContent).not.toContain("Kept until");
+    expect(callsOf("session_versions")).toHaveLength(2);
+  });
+
+  it("a switch says Switching…, and one that fails says why in the dialog and reads the list again (a version no longer kept goes away)", async () => {
+    respond("session_versions", { versions: [current, earlier(new Date(2027, 0, 8).toISOString())] });
+    const switching = deferred<unknown>();
+    respondWith("session_use_version", () => switching.promise);
+    await open(withEarlier(), makeTranscript({ id: "tr-new" }));
+    const dialog = openVersions();
+    await act(flushAsync);
+    const use = within(dialog).getByRole("button", { name: "Use this version" });
+    fireEvent.click(use);
+    await act(flushAsync);
+    expect(use).toHaveTextContent("Switching…");
+    respond("session_versions", { versions: [current] });
+    switching.reject("That version is no longer kept.");
+    await act(flushAsync);
+    expect(screen.getByRole("dialog", { name: "Versions" })).toBe(dialog);
+    expect(within(dialog).getByRole("alert")).toHaveTextContent("Couldn't switch to this version. That version is no longer kept.");
+    expect(callsOf("session_versions")).toHaveLength(2);
+    expect(dialog).toHaveTextContent("There are no earlier versions.");
+    expect(screen.queryByRole("status", { name: "Notifications" })?.textContent ?? "").toBe("");
+  });
+});
+
+describe("Try again after a failed transcription", () => {
+  it("failed → Try again → transcribing → completed: the page reads the same transcript again and shows its lines, with no floating message", async () => {
+    respond("session_retranscribe", {});
+    const failed = call({ final_status: "failed", final_error_code: "provider_timeout" });
+    await open(failed, makeTranscript({ id: "tr-bilal", status: "failed", segments: [] }));
+    expect(screen.getByText("The transcription failed")).toBeInTheDocument();
+    const refreshes = callsOf("library_refresh").length;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await act(flushAsync);
+    expect(callsOf("session_retranscribe")).toEqual([{ id: "bilal", language: "ur" }]);
+    expect(callsOf("library_refresh").length).toBeGreaterThan(refreshes);
+    expect(screen.queryByRole("status", { name: "Notifications" })?.textContent ?? "").toBe("");
+    // The same transcript id, its state changing on the server.
+    const processing = call({ final_status: "processing", final_progress: 40 });
+    respond("library_list", [{ ...processing, status: "processing" }]);
+    respond("library_refresh", [{ ...processing, status: "processing" }]);
+    respond("transcript_detail", makeTranscript({ id: "tr-bilal", status: "processing", segments: [] }));
+    await emitEvent("library:updated");
+    await act(flushAsync);
+    expect(screen.getByRole("heading", { name: "Transcribing" })).toBeInTheDocument();
+    const reads = callsOf("transcript_detail").length;
+    respond("library_list", [call()]);
+    respond("library_refresh", [call()]);
+    respond("transcript_detail", makeTranscript({ id: "tr-bilal" }));
+    await emitEvent("library:updated");
+    await act(flushAsync);
+    expect(callsOf("transcript_detail").length).toBeGreaterThan(reads);
+    expect(within(screen.getByRole("list", { name: "Transcript" })).getByText("Hello, this is Sam.")).toBeInTheDocument();
   });
 });
