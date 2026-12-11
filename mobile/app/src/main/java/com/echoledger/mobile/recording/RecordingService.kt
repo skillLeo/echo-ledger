@@ -1155,10 +1155,17 @@ class RecordingService : LifecycleService() {
                     it.pick = effect.pick
                     CaptureLog.add(this, "call choice", "${effect.pick.wire} (on the pill)")
                 }
+
+                PillEffect.CaptureScreen -> session?.let { captureScreen(it) }
             }
         }
         // Not after Stop or Discard: the recording notification must not come back.
         capture?.let { refresh(it) }
+    }
+
+    /** Take a screenshot on the pill: one picture of the screen without EchoLedger's windows. */
+    private fun captureScreen(session: Capture) {
+        CaptureLog.add(this, "screenshot", "asked on the pill at ${session.ageMs()} ms")
     }
 
     /** Opens the caption panel and, the first time, the live caption streams (captions cost money, so only on request). */

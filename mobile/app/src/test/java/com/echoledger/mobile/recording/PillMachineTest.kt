@@ -135,4 +135,82 @@ class PillMachineTest {
         assertEquals(Triple("left", 16, 100), PillMachine.snap(300, 20, 200, 1440, 100, 1400, 16))
         assertEquals(Triple("left", 16, 1400), PillMachine.snap(10, 3000, 200, 1440, 100, 1400, 16))
     }
+
+    private fun ticks(n: Int) = Array<PillEvent>(n) { PillEvent.Tick(0, 0) }
+
+    @Test
+    fun `More opens and closes the open pill's menu; closing the pill closes it too`() {
+        val open = run(PillState(), PillEvent.Tap).first
+        assertFalse(open.more)
+        val more = run(open, PillEvent.More).first
+        assertTrue(more.more)
+        assertEquals(PillState.Mode.MENU, more.mode)
+        assertFalse(run(more, PillEvent.More).first.more)
+        assertFalse(run(more, PillEvent.CloseMore).first.more)
+        assertEquals(PillState.Mode.MENU, run(more, PillEvent.CloseMore).first.mode)
+        run(more, PillEvent.CloseMenu).first.let {
+            assertEquals(PillState.Mode.PILL, it.mode)
+            assertFalse(it.more)
+        }
+        assertFalse("a tap on the small pill opens it without the menu", run(more, PillEvent.Tap, PillEvent.Tap).first.more)
+        assertFalse("More does nothing on the small pill", run(PillState(), PillEvent.More).first.more)
+        assertFalse(run(more, PillEvent.ShrinkToDot).first.more)
+        assertFalse(run(more, PillEvent.HideControls).first.more)
+        assertFalse(run(more, PillEvent.DiscardNow(0)).first.more)
+        assertFalse("the idle close takes the menu with it", run(more, *ticks(PillMachine.MENU_IDLE_TICKS)).first.more)
+    }
+
+    @Test
+    fun `a screenshot is offered on a call only, and the open pill closes for it`() {
+        val call = PillState(mode = PillState.Mode.MENU, inCall = true, more = true)
+        val (taking, effects) = run(call, PillEvent.CaptureScreen)
+        assertEquals(listOf<PillEffect>(PillEffect.CaptureScreen), effects)
+        assertEquals(PillState.Mode.PILL, taking.mode)
+        assertFalse(taking.more)
+        assertTrue("a voice note has no screenshot", run(PillState(mode = PillState.Mode.MENU), PillEvent.CaptureScreen).second.isEmpty())
+        assertTrue(
+            "nor a call being deleted",
+            run(call.copy(discardAtMs = 5_000), PillEvent.CaptureScreen).second.isEmpty()
+        )
+        assertTrue("nor hidden controls", run(call.copy(mode = PillState.Mode.HIDDEN), PillEvent.CaptureScreen).second.isEmpty())
+        assertEquals(PillState.Mode.DOT, run(call.copy(mode = PillState.Mode.DOT), PillEvent.CaptureScreen).first.mode)
+    }
+
+    @Test
+    fun `a saved screenshot counts and says so for 3 s; a failed one only says so`() {
+        val saved = run(PillState(inCall = true), PillEvent.Captured(true), PillEvent.Captured(true)).first
+        assertEquals(2, saved.shots)
+        assertEquals(PillState.Notice.SHOT_SAVED, saved.notice)
+        assertEquals(PillState.Notice.SHOT_SAVED, run(saved, *ticks(PillMachine.NOTICE_TICKS - 1)).first.notice)
+        assertNull(run(saved, *ticks(PillMachine.NOTICE_TICKS)).first.notice)
+        val failed = run(saved, PillEvent.Captured(false)).first
+        assertEquals(2, failed.shots)
+        assertEquals(PillState.Notice.SHOT_FAILED, failed.notice)
+        assertEquals(PillState.Notice.VOICE_NOTE_SAVED, run(PillState(), PillEvent.Note(PillState.Notice.VOICE_NOTE_SAVED)).first.notice)
+    }
+
+    @Test
+    fun `who the recording is with arrives later and a blank name never wipes it`() {
+        val named = run(PillState(), PillEvent.Who("  Muneeb ")).first
+        assertEquals("Muneeb", named.who)
+        assertEquals("Muneeb", run(named, PillEvent.Who(null), PillEvent.Who(" ")).first.who)
+    }
+
+    @Test
+    fun `a voice note chooses Transcribe or Save audio only too; a plain recording does not`() {
+        val note = PillState(mode = PillState.Mode.MENU, source = "voice_note")
+        assertTrue(note.voiceNote)
+        val (chosen, effects) = run(note, PillEvent.Choose(com.echoledger.mobile.calls.CallChoice.Pick.AUDIO))
+        assertEquals("audio", chosen.choice)
+        assertEquals(1, effects.size)
+        assertTrue(run(PillState(mode = PillState.Mode.MENU, source = "other"), PillEvent.Choose(com.echoledger.mobile.calls.CallChoice.Pick.AUDIO)).second.isEmpty())
+    }
+
+    @Test
+    fun `the new timer reads 0 02, 1 40 and 1 02 33`() {
+        assertEquals("0:02", PillMachine.timer(2_400))
+        assertEquals("1:40", PillMachine.timer(100_000))
+        assertEquals("1:02:33", PillMachine.timer(3_753_000))
+        assertEquals("0:00", PillMachine.timer(-1))
+    }
 }
