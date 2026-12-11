@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import PillApp, { shareHideOf } from "./PillApp";
+import PillApp, { SCREEN_PRESS_WORDS, shareHideOf } from "./PillApp";
 import { callsOf, currentWindow, emitEvent, fail, flushAsync, listenerCount, resetTauriMock, respond, respondAll, respondWith, setWindowLabel } from "../../test/tauri";
 import { makeRecording, makeRecordingState, makeSettings, makeStatus } from "../../test/fixtures";
 import type { RecordingState } from "../../lib/ipc";
@@ -1123,9 +1123,9 @@ describe("one layout for every recording (the new look)", () => {
     expect(summary).toHaveTextContent("1:40Muneeb · WhatsApp");
     fireEvent.click(summary);
     await flushAsync();
-    expect(screen.getByRole("button", { name: "Stop and save" })).toHaveAttribute("data-tip", "Stop and save (⌘⌥⇧R)");
-    expect(screen.getByRole("button", { name: "Capture screen now" })).toHaveAttribute("data-tip", "Capture screen now (⌘⌥⇧M)");
-    expect(screen.getByRole("button", { name: "Turn captions on" })).toHaveAttribute("data-tip", "Turn captions on (⌘⇧Space)");
+    expect(screen.getByRole("button", { name: "Stop and save" })).toHaveAttribute("data-tip", "Stop and save (⌥⇧⌘R)");
+    expect(screen.getByRole("button", { name: "Capture screen now" })).toHaveAttribute("data-tip", "Capture screen now (⌥⇧⌘M)");
+    expect(screen.getByRole("button", { name: "Turn captions on" })).toHaveAttribute("data-tip", "Turn captions on (⇧⌘Space)");
   });
 
   it("writes the keys in a Mac's symbols even when its page hears it is on a Mac only after it opened", async () => {
@@ -1277,5 +1277,19 @@ describe("one layout for every recording (the new look)", () => {
     fireEvent.click(summary);
     await flushAsync();
     expect([...document.querySelectorAll("#el-pill-controls button")].map((b) => b.getAttribute("aria-label"))).toEqual(["Pause recording", "Stop and save", "More"]);
+  });
+});
+
+describe("Capture screen now's own sentences", () => {
+  it("are the core's, word for word, so the new look says them as they are", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { dirname, join } = await import("node:path");
+    const { fileURLToPath } = await import("node:url");
+    const core = join(dirname(fileURLToPath(import.meta.url)), "../../../src-tauri/src");
+    const rust = readFileSync(join(core, "actions.rs"), "utf8") + readFileSync(join(core, "screens/mod.rs"), "utf8");
+    for (const words of SCREEN_PRESS_WORDS) expect(rust, words).toContain(`"${words}"`);
+    const said = [...readFileSync(join(core, "screens/mod.rs"), "utf8").matchAll(/HoldReason::\w+ => "([^"]+)"/g)].map((m) => m[1]);
+    expect(said.length).toBeGreaterThan(2);
+    expect(said.filter((w) => !SCREEN_PRESS_WORDS.includes(w)), "every hold's sentence is listed").toEqual([]);
   });
 });

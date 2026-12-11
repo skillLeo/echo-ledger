@@ -244,8 +244,8 @@ describe("Live in Urdu", () => {
     expect(during.getByText("بولیں، اور الفاظ وہیں لکھے جاتے ہیں جہاں آپ ہیں")).toBeInTheDocument();
     expect(during.getByText("ریکارڈنگ کے دوران لائیو الفاظ")).toBeInTheDocument();
 
-    // The shortcuts are keys, Latin in every language.
-    expect(latinLines(["March order", "Bilal Qureshi", "⌘⇧D", "⌘⇧Space"])).toEqual([]);
+    // The shortcuts are keys, Latin in every language (a Mac's in its own order, ⌃⌥⇧⌘).
+    expect(latinLines(["March order", "Bilal Qureshi", "⇧⌘D", "⇧⌘Space"])).toEqual([]);
   });
 
   it("while recording: Stop and save, and captions turn on or off in place", async () => {
@@ -256,7 +256,7 @@ describe("Live in Urdu", () => {
     expect(screen.getByRole("button", { name: "آف کریں" })).toBeInTheDocument();
     expect(screen.getByText("اس ریکارڈنگ کے لیے آن")).toBeInTheDocument();
     expect(screen.getByTestId("live-auto-record")).toHaveTextContent("کالز اور میٹنگز کی خودکار ریکارڈنگ: سیٹ اپ باقی ہے · ٹھیک کریں");
-    expect(latinLines(["⌘⇧D", "⌘⇧Space", "Ctrl + Shift + D", "Ctrl + Shift + Space"])).toEqual([]);
+    expect(latinLines(["⇧⌘D", "⇧⌘Space", "Ctrl + Shift + D", "Ctrl + Shift + Space"])).toEqual([]);
   });
 
   it("Live Translate's panel: the form, then running and ended, in Urdu; the apps' names and the keys as they are", async () => {
