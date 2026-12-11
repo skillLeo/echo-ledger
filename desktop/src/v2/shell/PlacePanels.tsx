@@ -32,17 +32,14 @@ const Group = ({ title, children }: { title?: string; children: ReactNode }) => 
 );
 
 /**
- * Live: call recording On or Off (the Live page's Auto-record calls switch, UX-15: the same word for the same setting),
- * then Live Assist, Live Translate, Dictation and Captions on the Live page.
+ * Live: Live Assist, Live Translate, Dictation and Captions on the Live page. Auto-record is the page's one line (UX-10),
+ * by that one name; the panel doesn't say it again.
  */
-export function LivePanel({ callRecording, onCalls, onPart, current }: {
-  callRecording: boolean; onCalls: () => void; onPart: (part: "assist" | "translate" | "dictation" | "captions") => void; current?: string | null;
+export function LivePanel({ onPart, current }: {
+  onPart: (part: "assist" | "translate" | "dictation" | "captions") => void; current?: string | null;
 }) {
   return (
     <>
-      <Group>
-        <Row icon={Icons.PhoneIcon} label={t("Call recording")} end={callRecording ? t("On") : t("Off")} onClick={onCalls} />
-      </Group>
       <Group title={t("During a call")}>
         <Row icon={Icons.SparkleIcon} label={t("Live Assist")} current={current === "assist"} onClick={() => onPart("assist")} />
         <Row icon={Icons.LanguagesIcon} label={t("Live Translate")} current={current === "translate"} onClick={() => onPart("translate")} />

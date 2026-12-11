@@ -1276,6 +1276,11 @@ button.el-step__head { cursor: pointer; }
 .el-more[open] > summary + p { margin-block-start: var(--el-space-12); }
 @media (prefers-reduced-motion: reduce) { .el-more > summary > .el-icon { transition: none; } }
 .el-home-strip { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--el-space-12); padding: var(--el-space-16); }
+/* UX-10: Live's one line for Auto-record calls & meetings, under the title: On or Off · Change; set up first · Fix. */
+.el-live-auto { margin: 0 0 var(--el-space-16); }
+.el-live-auto--problem { color: var(--el-role-text-primary); }
+.el-live-auto__action { border: 0; padding: 0; background: transparent; color: var(--el-role-accent-default); font: inherit; font-weight: 600; cursor: pointer; }
+.el-live-auto__action:hover { text-decoration: underline; text-underline-offset: var(--el-space-2); }
 .el-home-check { flex-direction: column; gap: var(--el-space-2); }
 .el-home-empty { padding-block-start: var(--el-space-12); }
 .el-home-usage { display: flex; flex-direction: column; align-items: flex-start; gap: var(--el-space-8); padding: var(--el-space-16); }
