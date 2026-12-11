@@ -375,6 +375,7 @@ async fn a_rule_another_device_removed_is_read_again() {
 
 #[test]
 fn the_chip_marks_only_a_recording_it_started_and_a_crashed_one_the_person_started_waits() {
+    use desktop_lib::audio::RecordingMode;
     use desktop_lib::detect::chip_started;
     // Decision 28: Record on the chip makes a recording the person's own; one already running (recorded by itself)
     // keeps its rules.
@@ -397,7 +398,12 @@ fn the_chip_marks_only_a_recording_it_started_and_a_crashed_one_the_person_start
     let by_hand = |id: &str| desktop_lib::recovery::started_by_hand(&desktop_lib::net::sync::paths::recordings(data.path()).join(id));
     assert_eq!(desktop_lib::recovery::recovered_to_keep(&cut, true, by_hand), [&cut[1]]);
     assert_eq!(desktop_lib::recovery::recovered_to_keep(&cut, false, by_hand), [&cut[0], &cut[1]]);
+    // A call started by the person is marked (call_guard::by_hand, Record now's recording in the room too: REC-02); one
+    // auto mode started is not.
+    assert!(desktop_lib::call_guard::by_hand(RecordingMode::Call, "zoom", false));
+    assert!(!desktop_lib::call_guard::by_hand(RecordingMode::Call, "zoom", true));
     let source = include_str!("../src/actions.rs");
     let start = &source[source.find("pub async fn start_call_recording_with(").unwrap()..];
-    assert!(start[..start.find("\n}\n").unwrap()].contains("if !auto {\n        crate::recovery::mark_by_hand("));
+    assert!(start[..start.find("\n}\n").unwrap()]
+        .contains("if crate::call_guard::by_hand(RecordingMode::Call, source_app, auto) {\n        crate::recovery::mark_by_hand("));
 }

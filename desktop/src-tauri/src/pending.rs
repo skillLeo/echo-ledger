@@ -404,6 +404,7 @@ impl PendingDecision {
             caller: self.caller.clone(),
             owner: self.owner.clone(),
             recovered: self.is_recovered(),
+            recording_mode: crate::call_guard::recording_mode(self.mode, &self.source_app).map(Into::into),
             ..PendingUpload::default()
         }
     }

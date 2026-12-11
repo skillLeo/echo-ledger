@@ -292,6 +292,24 @@ class V2ShellTest : ScreenTest() {
     }
 
     @Test
+    fun aDeleteOnAWaitingCallOffersUndoFor8SecondsAsThePillAndWaitingDo() {
+        homeWithWaitingCalls("r-omar")
+        val tapped = clock()
+        discard()
+        settle { state() == "discarding" }
+        // The file waits 8 s and the margin; the toast offers Undo for the 8 s (one Undo time on the phone, as the desktop's).
+        val fileGoesIn = java.time.Instant.parse(app.graph.recordings.get("r-omar")!!.discardAt).toEpochMilli() - tapped
+        assertTrue("the file waits $fileGoesIn ms", fileGoesIn in 8_000L + DISCARD_MARGIN_MS..8_000L + DISCARD_MARGIN_MS + 100)
+        untilShown("Call discarded")
+        advanceTo(tapped + 7_700)
+        assertTrue("Undo is still offered just before 8 s", shown("Call discarded"))
+        compose.onNodeWithText("Undo").assertExists()
+        advanceTo(tapped + 8_150)
+        assertTrue("the toast is gone at 8 s", !shown("Call discarded"))
+        assertEquals("discarding", state())
+    }
+
+    @Test
     fun aDiscardWhileAnotherToastShowsComesFirstAndEndsOnTime() {
         homeWithWaitingCalls("r-omar")
         vm.showMessage("Restored")
