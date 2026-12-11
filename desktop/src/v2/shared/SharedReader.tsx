@@ -9,7 +9,7 @@
 // words are in the account's language (useT).
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { api, errorMessage, type SharedItem, type TranscriptDetail, type TranscriptView, type TranscriptViewsState } from "../../lib/ipc";
-import { copiedTranscript, DEFAULT_UNSURE, formatDuration, formatWhen, sourceAppLabel, timestamp, type UnsureMarkers } from "../../lib/format";
+import { copiedTranscript, DEFAULT_UNSURE, formatDuration, formatWhen, recordingSourceLabel, sourceAppLabel, timestamp, type UnsureMarkers } from "../../lib/format";
 import { failureLine, needsKeyAction, normalizeLanguage, partsText, retryLine, scriptWarning, transcribedIn, transcriptStatusLine } from "../../lib/languages";
 import { openSettingsSection } from "../../lib/entitlements";
 import { needsKeyText } from "../../views/main/Upgrade";
@@ -240,7 +240,9 @@ export function SharedReader({ item, busy, notify, onBack, onSave, onRemove }: {
     }
   };
 
-  const source = session.source_app_label ?? (session.source_app ? sourceAppLabel(session.source_app) : null);
+  // Source other is a Recording (REC-02), whatever the server calls it.
+  const source = session.source_app === "other" ? recordingSourceLabel("other")
+    : session.source_app_label ?? (session.source_app ? sourceAppLabel(session.source_app) : null);
   const device = session.source_device_label ?? (session.source_device ? deviceWord(session.source_device) : null);
   // When it was recorded, how long, and its project; the time and the length are number isolates (right way round in Urdu).
   const recorded = [

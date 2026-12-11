@@ -8,6 +8,7 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { api, type AppStatus, type SearchResult, type SmartFolder } from "../../lib/ipc";
 import { timestamp } from "../../lib/format";
+import { isMicNote } from "../../lib/controls";
 import { recordingName } from "../../lib/library";
 import { snippetParts } from "../../lib/player";
 import type { MainTab } from "../../lib/mainView";
@@ -181,8 +182,9 @@ export function paletteCommands(status: AppStatus, actions: {
   list.push(
     { id: "captions", ...said(status.captionsLive ? "Turn captions off" : "Turn captions on"), keywords: "live subtitles", run: () => actions.run(api.toggleCaptions) },
     { id: "voice", ...said("Capture voice note playing now"), keywords: "whatsapp audio", run: () => actions.run(api.toggleVoiceNote) },
-    ...(recording && status.recording?.mode !== "mic_note" ? [] : [{
-      id: "mic_note", ...said(status.recording?.mode === "mic_note" ? "Stop and save voice note" : "Record a voice note"), keywords: "microphone new dictate n",
+    // Over a call or Record now's recording in the room (REC-02) there is no voice note to start or stop.
+    ...(recording && !isMicNote(status.recording) ? [] : [{
+      id: "mic_note", ...said(isMicNote(status.recording) ? "Stop and save voice note" : "Record a voice note"), keywords: "microphone new dictate n",
       run: () => actions.run(api.toggleMicNote),
     }]),
     { id: "live-translate", ...said("Live Translate"), keywords: "translate subtitles captions game video language", feature: "live_translate", run: () => actions.go("record") },
