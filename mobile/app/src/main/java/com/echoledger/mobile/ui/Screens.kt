@@ -239,7 +239,8 @@ fun SessionScreen(
     val steps = RecordingSteps.of(item, t.takeIf { version == TranscriptVersion.CURRENT })
     // A quick transcript (a backup engine wrote it) offers Improve; a running, finished or failed Improve says so (RTX-01).
     val improveLine = improver.line(
-        t != null && t.backupEngine && t.kind == "final" && t.status == "completed" && version == TranscriptVersion.CURRENT
+        t != null && t.backupEngine && t.kind == "final" && t.status == "completed" && version == TranscriptVersion.CURRENT,
+        t?.id
     )
     val following = steps?.working == true
     LaunchedEffect(item.id, following) {
@@ -584,7 +585,12 @@ fun SessionScreen(
                             } else if (!retrying) {
                                 retrying = true
                                 retryScope.launch {
-                                    vm.retranscribe(item.id, item.language)
+                                    // Started: the Library and the page read it again, so the failure gives way to the steps.
+                                    if (vm.retranscribe(item.id, item.language)) {
+                                        vm.refreshQuietly().join()
+                                        loaded = false
+                                        attempt++
+                                    }
                                     retrying = false
                                 }
                             }
@@ -666,10 +672,11 @@ fun SessionScreen(
                     }
                     // Since v1.5 a backup engine may write a quick transcript; Improve makes a better one in the recording's own
                     // language (RTX-01: never the language the quick run came back in), and its line follows it.
-                    improveLine?.let { line ->
+                    // After a Cancel that worked the line keeps its place, so TalkBack hears that it stopped.
+                    if (improveLine != null || improver.stopped) {
                         item(key = "improve") {
                             ClassicImproveLine(
-                                line,
+                                improveLine,
                                 improver,
                                 item.language,
                                 Modifier.padding(horizontal = Space.screen).padding(bottom = Space.s3)

@@ -34,12 +34,20 @@ class ImproveTracker(private val vm: MainViewModel, val sessionId: String, priva
     /** Why the last Cancel did not stop it (an error code, or [OFFLINE]); null when it did or none was asked. */
     var cancelProblem by mutableStateOf<String?>(null)
 
+    /** A Cancel on this page stopped it: TalkBack hears so, as the line goes back to the quick offer or away. */
+    var stopped by mutableStateOf(false)
+
+    /** The page's own changes of [job] (Start, Try again, Cancel), so an answer asked for before one does not undo it. */
+    private var changes = 0
+
     /**
      * Starts an Improve (or takes the one already running). A refusal or a request that does not arrive reads as a failed
      * job with the reason's code ([OFFLINE] when the server could not be asked).
      */
     suspend fun start(language: String?, speakers: Int?) {
         cancelProblem = null
+        stopped = false
+        changes++
         job = vm.improve(sessionId, language, speakers).getOrElse { problem ->
             ImproveJobDto(
                 id = "",
@@ -62,10 +70,15 @@ class ImproveTracker(private val vm: MainViewModel, val sessionId: String, priva
         start(if (last != null) last.language else language(), last?.speakers)
     }
 
-    /** Asks the server for the newest job and its estimate; an answer that does not arrive keeps what the page has. */
+    /**
+     * Asks the server for the newest job and its estimate; an answer that does not arrive keeps what the page has. One
+     * asked for before the page started or stopped a job (the one sent as the page opens) keeps the page's job unless
+     * it names a newer one.
+     */
     suspend fun refresh() {
+        val asked = changes
         val answer = vm.improveStatus(sessionId) ?: return
-        answer.job?.let { job = it }
+        answer.job?.takeIf { asked == changes || newer(it, job) }?.let { job = it }
         if (job?.active != true) cancelProblem = null
         estimateMinutes = answer.estimateMinutes
         speakersSupported = answer.speakersSupported
@@ -74,16 +87,19 @@ class ImproveTracker(private val vm: MainViewModel, val sessionId: String, priva
     /** Stops the running Improve; the transcript stays as it was. When it cannot, [cancelProblem] says why. */
     suspend fun cancel() {
         vm.cancelImprove(sessionId).fold(
-            onSuccess = { stopped ->
-                stopped?.let { job = it }
+            onSuccess = { answer ->
+                changes++
+                answer?.let { job = it }
+                // A run that finished before the stop is not stopped: it says it is ready instead.
+                stopped = job?.status == "cancelled"
                 cancelProblem = null
             },
             onFailure = { cancelProblem = codeOf(it) }
         )
     }
 
-    /** The line to show, for a transcript that is or is not a quick one. */
-    fun line(quick: Boolean): ImproveLines.Line? = ImproveLines.of(job, quick, watched)
+    /** The line to show over the transcript [shownId], which is or is not a quick one. */
+    fun line(quick: Boolean, shownId: String?): ImproveLines.Line? = ImproveLines.of(job, quick, watched, shownId = shownId)
 
     companion object {
         /** How often a page asks how far an Improve is while it runs. */
@@ -94,6 +110,13 @@ class ImproveTracker(private val vm: MainViewModel, val sessionId: String, priva
 
         /** The reason of a server answer with no error code, or a failure that is not the connection's. */
         const val UNKNOWN = "unknown"
+
+        /**
+         * [job] started after [than] (job ids are ULIDs, which sort by time); a refusal the page made up (no id) is
+         * newer than anything the server said before it.
+         */
+        fun newer(job: ImproveJobDto, than: ImproveJobDto?): Boolean =
+            than == null || (job.id.isNotEmpty() && than.id.isNotEmpty() && job.id.compareTo(than.id, ignoreCase = true) > 0)
 
         /** The server's error code of a refusal; [OFFLINE] when the server was not reached; else [UNKNOWN]. */
         fun codeOf(problem: Throwable): String = when {

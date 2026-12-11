@@ -113,7 +113,7 @@ internal fun RetranscribeRow(
  * or that it failed, why, and Try again. TalkBack hears the start and the end only.
  */
 @Composable
-internal fun ClassicImproveLine(line: ImproveLines.Line, improver: ImproveTracker, language: String?, modifier: Modifier = Modifier) {
+internal fun ClassicImproveLine(line: ImproveLines.Line?, improver: ImproveTracker, language: String?, modifier: Modifier = Modifier) {
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     fun once(action: suspend () -> Unit) {
@@ -125,9 +125,11 @@ internal fun ClassicImproveLine(line: ImproveLines.Line, improver: ImproveTracke
         }
     }
     val starting = stringResource(R.string.v2_rec_starting)
-    Column(modifier) {
-        ImproveAnnouncer(line)
+    // With no line left (a Cancel that worked over a transcript that is not a quick one), no room: TalkBack's sentence only.
+    Column(if (line == null) Modifier else modifier) {
         when (line) {
+            null -> Unit
+
             ImproveLines.Line.Quick -> InlineBanner(
                 stringResource(R.string.v2_rec_quick),
                 action = if (busy) starting else stringResource(R.string.v2_rec_improve),
@@ -155,5 +157,7 @@ internal fun ClassicImproveLine(line: ImproveLines.Line, improver: ImproveTracke
                 onAction = { once { improver.again() } }
             )
         }
+        // After the line, so a swipe reads the line first.
+        ImproveAnnouncer(line, improver.stopped)
     }
 }

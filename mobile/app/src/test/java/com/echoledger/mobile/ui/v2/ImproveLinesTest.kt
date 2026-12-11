@@ -26,6 +26,7 @@ class ImproveLinesTest {
         sessionId = "01JSESSION000000000000000A",
         status = status,
         progress = progress,
+        transcriptId = "01JRUN",
         previousTranscriptId = previous,
         errorCode = error,
         finishedAt = endedMinutesAgo?.let { java.time.Instant.ofEpochMilli(now - it * 60_000).toString() }
@@ -56,6 +57,26 @@ class ImproveLinesTest {
         assertEquals(Line.Failed(), ImproveLines.of(job("failed", endedMinutesAgo = 5), quick = true, watched = false, nowMs = now))
         assertEquals(Line.Failed(), ImproveLines.of(job("failed"), quick = true, watched = true, nowMs = now))
         assertEquals(Line.Quick, ImproveLines.of(job("failed", endedMinutesAgo = 3 * 24 * 60), quick = true, watched = false, nowMs = now))
+    }
+
+    @Test
+    fun `better transcript ready is said only over the better transcript`() {
+        val done = job("done", 100)
+        assertEquals(Line.Done, ImproveLines.of(done, quick = false, watched = true, nowMs = now, shownId = "01JRUN"))
+        // Use this version back to the one it replaced, the previous version, or the page not having read it yet.
+        assertNull(ImproveLines.of(done, quick = true, watched = true, nowMs = now, shownId = "01JPREV"))
+        assertNull(ImproveLines.of(done, quick = false, watched = true, nowMs = now, shownId = null))
+    }
+
+    @Test
+    fun `a job the server names is newer only when it started later, and a refusal made here is newest`() {
+        val older = job("done").copy(id = "01jimprove000000000000000a")
+        val newer = job("running").copy(id = "01JIMPROVE000000000000000B")
+        assertEquals(true, ImproveTracker.newer(newer, older))
+        assertEquals(false, ImproveTracker.newer(older, newer))
+        assertEquals(false, ImproveTracker.newer(older, older))
+        assertEquals(true, ImproveTracker.newer(older, null))
+        assertEquals(false, ImproveTracker.newer(newer, job("failed").copy(id = "")))
     }
 
     @Test

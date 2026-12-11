@@ -2,6 +2,7 @@ package com.echoledger.mobile.ui.v2
 
 import android.content.ClipboardManager
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertCountEquals
@@ -29,11 +30,13 @@ import com.echoledger.mobile.testsupport.pumpUntil
 import com.echoledger.mobile.ui.v2.components.EchoToastHost
 import com.echoledger.mobile.ui.v2.components.rememberEchoToastState
 import com.echoledger.mobile.ui.v2.library.ExportFormat
+import com.echoledger.mobile.ui.v2.library.ImproveLines
 import com.echoledger.mobile.ui.v2.library.ImproveTracker
 import com.echoledger.mobile.ui.v2.library.V2RecordingScreen
 import com.echoledger.mobile.ui.v2.shell.LocalEchoToasts
 import com.echoledger.mobile.ui.v2.theme.EchoLanguage
 import com.echoledger.mobile.ui.v2.theme.EchoV2Theme
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
@@ -298,6 +301,36 @@ class RecordingPageTest : ScreenTest() {
 
     private fun quick() = serveTranscript(transcriptJson(""","backup_engine":true"""))
 
+    /** The Improve's run (the job's transcript_id). */
+    private val RUN = "01JRUN0000000000000000000A"
+
+    /** The page as the shell shows it: the recording as the Library has it now, else [item]. */
+    private fun openFromLibrary(item: LibraryItem = item()) = show {
+        EchoV2Theme(darkTheme = false, language = EchoLanguage.English) {
+            CompositionLocalProvider(LocalEchoToasts provides rememberEchoToastState()) {
+                val library by vm.library.collectAsState()
+                V2RecordingScreen(vm, library.firstOrNull { it.id == item.id } ?: item, onBack = { backs++ })
+            }
+        }
+    }
+
+    /**
+     * From now on the Library and the server have the Improve's run as the transcript (it is done), and the one it
+     * replaced as the previous version (the server's alternate_* fall back to it).
+     */
+    private fun serveTheRunAsTheTranscript() {
+        val item = ServerFixtures.libraryItem(ServerFixtures.SESSION_ID).replace(
+            """"final_transcript_id":"${ServerFixtures.TRANSCRIPT_ID}"""",
+            """"final_transcript_id":"$RUN","alternate_transcript_id":"${ServerFixtures.TRANSCRIPT_ID}","alternate_status":"completed""""
+        )
+        server.on("GET", "/api/library", FakeServer.json(200, ServerFixtures.libraryPage(listOf(item))))
+        server.on(
+            "GET",
+            "/api/transcripts/$RUN",
+            FakeServer.json(200, transcriptJson().replace(""""id":"${ServerFixtures.TRANSCRIPT_ID}"""", """"id":"$RUN""""))
+        )
+    }
+
     /** The page's next "how far is it" read (its delay runs on the test's frame clock). */
     private fun nextPoll() = compose.mainClock.advanceTimeBy(ImproveTracker.POLL_MS + 100)
 
@@ -381,7 +414,7 @@ class RecordingPageTest : ScreenTest() {
             )
         )
         server.on("POST", "/api/sessions/.+/versions/.+/use", FakeServer.json(200, """{"versions":[]}"""))
-        openWithCallbacks(
+        openFromLibrary(
             item().let {
                 it.copy(
                     transcript = it.transcript!!.copy(alternateTranscriptId = "01JRUN0000000000000000000B", alternateStatus = "completed")
@@ -392,16 +425,19 @@ class RecordingPageTest : ScreenTest() {
         press("Improve")
         pressLast("Improve")
         awaitText("Improving transcript… 35%")
+        serveTheRunAsTheTranscript()
         nextPoll()
+        // Said over the better transcript, once the page reads it.
         awaitText("Better transcript ready")
-        pumpUntil("the page reads the better transcript") { server.requestsTo("GET", "/api/library").isNotEmpty() }
+        pumpUntil("the page reads the better transcript") { server.requestsTo("GET", "/api/transcripts/$RUN").isNotEmpty() }
         press("More")
         press("Versions")
-        // Each row says what it is, as the phone knows it (the finished Improve's run; the transcript a backup engine
-        // wrote), and when it was made; the earlier one how long it is kept.
+        // The finished Improve's run says so, with the day it was made; the earlier one its language, then its day and
+        // how long it is kept (the server does not say it was a quick one).
         awaitText("Improved · 11 Dec")
-        awaitText("Quick · 10 Dec")
-        awaitText("Kept until 10 Jan")
+        awaitText("10 Dec · Kept until 10 Jan")
+        compose.onAllNodesWithText("Quick", substring = true).assertCountEquals(0)
+        compose.onNodeWithText("English only").assertExists()
         press("Use this version")
         pumpUntil("switched back") {
             server.requestsTo("POST", "/api/sessions/.+/versions/${ServerFixtures.TRANSCRIPT_ID}/use").isNotEmpty()
@@ -472,7 +508,7 @@ class RecordingPageTest : ScreenTest() {
         server.on(
             "POST",
             "/api/sessions/.+/improve",
-            FakeServer.json(402, """{"message":"Your plan's minutes are used up","code":"limit_reached"}""")
+            FakeServer.json(403, """{"message":"Your plan's minutes are used up","code":"limit_reached","limit":"monthly_minutes"}""")
         )
         server.on(
             "GET",
@@ -517,6 +553,70 @@ class RecordingPageTest : ScreenTest() {
     }
 
     @Test
+    fun aCancelThatWorksIsHeardAfterTheLine() {
+        quick()
+        serveImprove(job("running", 35))
+        openWithCallbacks()
+        awaitText("This is a quick transcript.")
+        press("Improve")
+        pressLast("Improve")
+        awaitText("Improving transcript… 35%")
+        // TalkBack's sentence comes after the line it speaks for, so a swipe reads the line first.
+        val line = compose.onAllNodesWithText("Improving transcript… 35%", substring = true).onFirst().fetchSemanticsNode()
+        val said = compose.onNode(hasContentDescription("Improving transcript…"), useUnmergedTree = true).fetchSemanticsNode()
+        assertTrue(said.boundsInRoot.top >= line.boundsInRoot.bottom)
+        press("Cancel")
+        // The job is cancelled: the quick offer is back and TalkBack hears that it stopped.
+        awaitText("This is a quick transcript.")
+        compose.onNode(hasContentDescription("Stopped. Your transcript is unchanged."), useUnmergedTree = true).assertExists()
+        compose.onAllNodesWithText("Stopped", substring = true).assertCountEquals(0)
+    }
+
+    @Test
+    fun aCancelOverATranscriptThatIsNotQuickIsHeardToo() {
+        serveTranscript(transcriptJson())
+        serveImprove(job("running", 35))
+        server.on("GET", "/api/sessions/.+/improve", FakeServer.json(200, job("running", 35)))
+        openWithCallbacks()
+        awaitText("Improving transcript… 35%")
+        press("Cancel")
+        pumpUntil("stopped", 20_000) {
+            compose.onAllNodes(hasContentDescription("Stopped. Your transcript is unchanged."), useUnmergedTree = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onAllNodesWithText("Improving transcript", substring = true).assertCountEquals(0)
+    }
+
+    @Test
+    fun anAnswerAskedForBeforeAStartDoesNotUndoIt() {
+        // The page asks for the newest job as it opens; that answer (an older, failed one) lands after Improve started.
+        val older = job("failed", 0, error = "provider_unreachable")
+        val newer = job("running", 35).replace("01JIMPROVE000000000000000A", "01JIMPROVE000000000000000B")
+        server.on("POST", "/api/sessions/.+/improve", FakeServer.json(202, newer))
+        server.on("GET", "/api/sessions/.+/improve") {
+            MockResponse.Builder().code(200).addHeader("Content-Type", "application/json").body(older)
+                .headersDelay(1_500, java.util.concurrent.TimeUnit.MILLISECONDS).build()
+        }
+        val tracker = ImproveTracker(vm, ServerFixtures.SESSION_ID) { null }
+        runBlocking {
+            val asked = launch(kotlinx.coroutines.Dispatchers.IO) { tracker.refresh() }
+            pumpUntil("asked") { server.requestsTo("GET", "/api/sessions/.+/improve").isNotEmpty() }
+            tracker.start(null, null)
+            asked.join()
+        }
+        assertEquals("01JIMPROVE000000000000000B", tracker.job?.id)
+        assertEquals(ImproveLines.Line.Running(35), tracker.line(quick = true, shownId = ServerFixtures.TRANSCRIPT_ID))
+        // Asked after the start, the server's word is taken again.
+        server.on(
+            "GET",
+            "/api/sessions/.+/improve",
+            FakeServer.json(200, newer.replace("\"running\",\"progress\":35", "\"running\",\"progress\":60"))
+        )
+        runBlocking { tracker.refresh() }
+        assertEquals(60, tracker.job?.progress)
+    }
+
+    @Test
     fun aCancelThatFailsSaysSoAndTheJobRunsOn() {
         quick()
         serveImprove(job("running", 35))
@@ -535,7 +635,7 @@ class RecordingPageTest : ScreenTest() {
     fun talkBackHearsTheStartAndTheEndNotEachPercent() {
         quick()
         serveImprove(job("running", 35), job("running", 60), job("done", 100))
-        openWithCallbacks()
+        openFromLibrary()
         awaitText("This is a quick transcript.")
         press("Improve")
         pressLast("Improve")
@@ -557,6 +657,7 @@ class RecordingPageTest : ScreenTest() {
         awaitText("Improving transcript… 60%")
         // The percent changed; what TalkBack is told did not.
         assertEquals(listOf("Improving transcript…"), announced())
+        serveTheRunAsTheTranscript()
         nextPoll()
         awaitText("Better transcript ready")
         assertTrue(announced().contains("Better transcript ready"))
@@ -611,7 +712,8 @@ class RecordingPageTest : ScreenTest() {
         compose.onAllNodesWithText("Quick", substring = true).assertCountEquals(0)
         compose.onAllNodesWithText("Kept until", substring = true).assertCountEquals(0)
         press("Use this version")
-        awaitText("Couldn't switch to this version. Wait until the transcript is improved, then try again.")
+        // 409 busy: any other change to the recording under way (an Improve, a stop, another switch).
+        awaitText("Couldn't switch to this version. Another change to this recording is still being made. Try again in a moment.")
         // A version the server no longer keeps: it says so and reads the list again.
         press("Use this version")
         awaitText("Couldn't switch to this version. That version is no longer kept.")
@@ -986,11 +1088,32 @@ class RecordingPageTest : ScreenTest() {
     fun aFailedTranscriptSaysWhyAndRetries() {
         serveTranscript(transcriptJson(status = "failed", errorCode = "provider_timeout", segments = "[]"))
         server.on("POST", "/api/sessions/.+/retranscribe", FakeServer.empty(202))
-        openWithCallbacks()
+        // Once the retry is in, the Library and the transcript say it is being transcribed again.
+        val retried = { server.requestsTo("POST", "/api/sessions/.+/retranscribe").isNotEmpty() }
+        server.on("GET", "/api/library") {
+            val status = if (retried()) "processing" else "failed"
+            FakeServer.json(
+                200,
+                ServerFixtures.libraryPage(listOf(ServerFixtures.libraryItem(ServerFixtures.SESSION_ID, finalStatus = status)))
+            )
+        }
+        server.on("GET", "/api/transcripts/${ServerFixtures.TRANSCRIPT_ID}") {
+            val json = if (retried()) {
+                transcriptJson(status = "processing", segments = "[]")
+            } else {
+                transcriptJson(status = "failed", errorCode = "provider_timeout", segments = "[]")
+            }
+            FakeServer.json(200, json)
+        }
+        openFromLibrary(item().let { it.copy(transcript = it.transcript!!.copy(finalStatus = "failed")) })
         awaitText("Transcription took too long and was stopped.")
         press("Retry")
-        pumpUntil("retried") { server.requestsTo("POST", "/api/sessions/.+/retranscribe").isNotEmpty() }
-        compose.waitForIdle()
+        pumpUntil("retried", 20_000) { retried() }
+        // The page reads it again: the failure gives way to the steps, Transcribe running.
+        pumpUntil("the failure gone", 20_000) {
+            compose.onAllNodesWithText("Transcription took too long", substring = true).fetchSemanticsNodes().isEmpty()
+        }
+        compose.onNode(hasContentDescription("Progress: Uploaded, Transcribing, Improve"), useUnmergedTree = true).assertExists()
         // The page's own steps say it started: no floating message.
         assertEquals(null, vm.message.value)
     }

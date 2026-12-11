@@ -543,8 +543,10 @@ private fun transcriptTop(
     // A quick transcript (a backup engine wrote it) offers Improve; a running, finished or failed Improve says so.
     val quick =
         t.backupEngine && t.kind == "final" && t.status == "completed" && page.version == com.echoledger.mobile.ui.TranscriptVersion.CURRENT
-    val improveLine = page.improver.line(quick)
-    if (!improving && !convertFailed && !retrying && improveLine == null && t.suggestions.isEmpty()) return null
+    val improveLine = page.improver.line(quick, t.id)
+    // After a Cancel that worked the Improve keeps its place, so TalkBack hears that it stopped.
+    val improveShown = improveLine != null || page.improver.stopped
+    if (!improving && !convertFailed && !retrying && !improveShown && t.suggestions.isEmpty()) return null
     return {
         Column(verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)) {
             if (improving && steps != null) ImprovingLine(page.item, t, steps)
@@ -557,13 +559,14 @@ private fun transcriptTop(
                     page.chooseView(com.echoledger.mobile.ui.ShowAs.of(page.item.transcript?.views?.default))
                 }
             }
-            improveLine?.let { line ->
+            if (improveShown) {
                 ImproveBanner(
-                    line,
+                    improveLine,
                     onImprove = onImprove,
                     onCancel = { page.improver.cancel() },
                     onTryAgain = { page.improver.again() },
-                    cancelProblem = page.improver.cancelProblem
+                    cancelProblem = page.improver.cancelProblem,
+                    stopped = page.improver.stopped
                 )
             }
             if (t.suggestions.isNotEmpty()) {
@@ -615,7 +618,13 @@ private fun transcriptInstead(
                     t,
                     checkKey,
                     // The recording's own language (null = Auto), never what the failed run came back in (RTX-01).
-                    onRetry = { vm.retranscribe(item.id, item.language) },
+                    // Started: the Library and the page read it again, so the failure gives way to the steps.
+                    onRetry = {
+                        if (vm.retranscribe(item.id, item.language)) {
+                            vm.refreshQuietly().join()
+                            page.retry()
+                        }
+                    },
                     onCheckKey = { onOpenSettings(com.echoledger.mobile.ui.TRANSCRIPTION_KEY_PAGE) }
                 )
             }

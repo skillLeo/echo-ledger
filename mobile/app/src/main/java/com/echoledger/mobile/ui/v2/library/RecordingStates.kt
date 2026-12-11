@@ -377,11 +377,13 @@ fun FailedBanner(t: TranscriptDto, checkKey: Boolean, onRetry: suspend () -> Uni
  */
 @Composable
 fun ImproveBanner(
-    line: ImproveLines.Line,
+    line: ImproveLines.Line?,
     onImprove: () -> Unit,
     onCancel: suspend () -> Unit,
     onTryAgain: suspend () -> Unit,
-    cancelProblem: String? = null
+    cancelProblem: String? = null,
+    /** A Cancel here stopped it ([ImproveTracker.stopped]); with no line left, only TalkBack's sentence is drawn. */
+    stopped: Boolean = false
 ) {
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
@@ -394,8 +396,9 @@ fun ImproveBanner(
         }
     }
     Column {
-        ImproveAnnouncer(line)
         when (line) {
+            null -> Unit
+
             ImproveLines.Line.Quick -> EchoBanner(
                 stringResource(R.string.v2_rec_quick),
                 EchoBannerKind.Info,
@@ -426,6 +429,8 @@ fun ImproveBanner(
                 live = false
             )
         }
+        // After the line, so a swipe reads the line first.
+        ImproveAnnouncer(line, stopped)
     }
 }
 
@@ -477,14 +482,16 @@ fun improveFailedWords(reason: String?): String {
 
 /**
  * The Improve's own live region (RTX-01): its words change only when an Improve starts and when it ends, so TalkBack says
- * "Improving transcript…" once and then that it is ready or failed, never each step of the percent.
+ * "Improving transcript…" once and then that it is ready, failed or, after a Cancel that worked ([stopped]), stopped;
+ * never each step of the percent. Placed after the line it speaks for; with nothing to say it is no stop for TalkBack.
  */
 @Composable
-fun ImproveAnnouncer(line: ImproveLines.Line?) {
-    val words = when (line) {
-        is ImproveLines.Line.Running -> stringResource(R.string.v2_rec_improving_now)
-        ImproveLines.Line.Done -> stringResource(R.string.v2_rec_improved)
-        is ImproveLines.Line.Failed -> stringResource(R.string.v2_rec_improve_failed)
+fun ImproveAnnouncer(line: ImproveLines.Line?, stopped: Boolean = false) {
+    val words = when {
+        line is ImproveLines.Line.Running -> stringResource(R.string.v2_rec_improving_now)
+        line == ImproveLines.Line.Done -> stringResource(R.string.v2_rec_improved)
+        line is ImproveLines.Line.Failed -> stringResource(R.string.v2_rec_improve_failed)
+        stopped -> stringResource(R.string.v2_rec_improve_stopped)
         else -> ""
     }
     Box(
@@ -518,15 +525,23 @@ object ImproveLines {
 
     /**
      * [job] the recording's newest Improve; [quick] the transcript is a quick one (a backup engine wrote it);
-     * [watched] the page saw the job run; [nowMs] the clock.
+     * [watched] the page saw the job run; [nowMs] the clock; [shownId] the transcript on screen. "Better transcript
+     * ready" is said only over the better transcript: not over the one it replaced (Use this version, the previous
+     * version, or the moment before the page reads the new one), where there is no line.
      */
-    fun of(job: ImproveJobDto?, quick: Boolean, watched: Boolean, nowMs: Long = System.currentTimeMillis()): Line? {
+    fun of(
+        job: ImproveJobDto?,
+        quick: Boolean,
+        watched: Boolean,
+        nowMs: Long = System.currentTimeMillis(),
+        shownId: String? = job?.transcriptId
+    ): Line? {
         val ended = job?.finishedAt?.let { runCatching { java.time.OffsetDateTime.parse(it).toInstant().toEpochMilli() }.getOrNull() }
         fun within(ms: Long) = watched || (ended != null && nowMs - ended in 0..ms)
         return when {
             job?.active == true -> Line.Running(job.progress.coerceIn(0, 99), cancellable = job.previousTranscriptId != null)
             job?.status == "failed" && within(FAILED_MS) -> Line.Failed(job.errorCode)
-            job?.status == "done" && within(RECENT_MS) -> Line.Done
+            job?.status == "done" && within(RECENT_MS) -> Line.Done.takeIf { job.transcriptId != null && job.transcriptId == shownId }
             quick -> Line.Quick
             else -> null
         }

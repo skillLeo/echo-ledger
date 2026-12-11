@@ -196,13 +196,13 @@
     <string name="v2_rec_improve_cannot">This recording can\'t be improved yet.</string>
     <string name="v2_rec_improve_rate">Too many tries. Wait a minute, then try again.</string>
     <string name="v2_rec_improve_cancel_failed">Couldn\'t stop it.</string>
+    <string name="v2_rec_improve_stopped">Stopped. Your transcript is unchanged.</string>
     <string name="v2_rec_improve_later">Try again in a moment.</string>
     <string name="v2_rec_improve_anyway">Improve anyway</string>
     <string name="v2_rec_improve_needs_key">The Free plan transcribes with your own free Groq key. Add it in Settings › Transcription key, then tap Try again.</string>
     <string name="v2_rec_versions_loading">Loading versions…</string>
     <string name="v2_rec_versions_error">Couldn\'t load the versions.</string>
     <string name="v2_rec_versions_use_failed">Couldn\'t switch to this version.</string>
-    <string name="v2_rec_versions_use_busy">Wait until the transcript is improved, then try again.</string>
     <string name="v2_rec_versions_quick">Quick</string>
     <string name="v2_rec_versions_improved">Improved</string>
     <string name="v2_rec_versions_gone">That version is no longer kept.</string>

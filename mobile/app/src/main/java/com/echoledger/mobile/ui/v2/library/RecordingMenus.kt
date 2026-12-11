@@ -558,14 +558,17 @@ fun VersionsSheet(
 /** "Use this version" of a version the server no longer keeps (404). */
 private const val VERSION_GONE = "gone"
 
-/** One version: "Improved · 11 Dec" ([kind]; else its language), then the language, Current or how long it is kept. */
+/**
+ * One version: "Improved · 11 Dec" ([kind]) over its language and Current or how long it is kept; with no kind, its
+ * language over the day and how long it is kept ("10 Dec · Kept until 10 Jan").
+ */
 @Composable
 private fun VersionRow(v: com.echoledger.mobile.data.TranscriptVersionDto, kind: String?, onUse: () -> Unit) {
     val c = EchoV2.colors
     val made = shortDate(v.completedAt).takeIf { it.isNotEmpty() }
-    val title = listOfNotNull(kind ?: languageWords(v.language), made).joinToString(" · ")
+    val title = if (kind != null) listOfNotNull(kind, made).joinToString(" · ") else languageWords(v.language)
     val about = listOfNotNull(
-        languageWords(v.language).takeIf { kind != null },
+        if (kind != null) languageWords(v.language) else made,
         when {
             v.current -> stringResource(R.string.v2_rec_versions_current)
 
@@ -585,11 +588,14 @@ private fun VersionRow(v: com.echoledger.mobile.data.TranscriptVersionDto, kind:
     }
 }
 
-/** Why "Use this version" did not switch: an Improve is running, the version is no longer kept, no connection, or later. */
+/**
+ * Why "Use this version" did not switch: another change to the recording is under way (an Improve, a stop or a switch),
+ * the version is no longer kept, no connection, or later.
+ */
 @Composable
 private fun versionUseWords(code: String): String = stringResource(R.string.v2_rec_versions_use_failed) + " " + stringResource(
     when (code) {
-        "busy" -> R.string.v2_rec_versions_use_busy
+        "busy" -> R.string.v2_rec_improve_busy
         VERSION_GONE -> R.string.v2_rec_versions_gone
         ImproveTracker.OFFLINE -> R.string.v2_rec_improve_offline
         else -> R.string.v2_rec_improve_later

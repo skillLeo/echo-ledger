@@ -179,7 +179,9 @@ class ImproveShotsTest : ScreenTest() {
 
     @Test
     fun whenItIsDone() {
-        serveJob("done", 100)
+        // Said over the better transcript: the transcript is its run (no longer a quick one).
+        serveJob("done", 100, run = ServerFixtures.TRANSCRIPT_ID, previous = "01JRUN0000000000000000000B")
+        server.on("GET", "/api/transcripts/.+", FakeServer.json(200, ServerFixtures.transcript()))
         page()
         shoot("done", "Better transcript ready", "بہتر ٹرانسکرپٹ تیار ہے")
     }
