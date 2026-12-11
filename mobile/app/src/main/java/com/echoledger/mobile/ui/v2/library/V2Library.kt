@@ -42,12 +42,10 @@ import com.echoledger.mobile.core.LibraryFilterSet
 import com.echoledger.mobile.core.LibraryKind
 import com.echoledger.mobile.core.LibraryPlace
 import com.echoledger.mobile.core.ProjectNode
-import com.echoledger.mobile.core.SourceApp
 import com.echoledger.mobile.data.LibraryItem
 import com.echoledger.mobile.data.ListDto
 import com.echoledger.mobile.data.LocalRecording
 import com.echoledger.mobile.ui.MainViewModel
-import com.echoledger.mobile.ui.v2.components.EchoAvatar
 import com.echoledger.mobile.ui.v2.components.EchoBackToTop
 import com.echoledger.mobile.ui.v2.components.EchoBanner
 import com.echoledger.mobile.ui.v2.components.EchoBannerKind
@@ -88,7 +86,10 @@ data class UploadRow(
     val id: String,
     val title: String,
     val duration: String,
-    val icon: androidx.compose.ui.graphics.vector.ImageVector,
+    /** The source app as the phone kept it (FIX-07): the row shows its real mark whatever happened to the upload. */
+    val sourceApp: String,
+    /** Who it was with, for the avatar's initials ([com.echoledger.mobile.ui.v2.live.localPerson]). */
+    val person: String,
     val failed: Boolean,
     /** "queued" | "uploading" | "failed" | "duplicate" (classic's upload states), or "waiting" (for Transcribe or Delete). */
     val state: String = if (failed) "failed" else "uploading",
@@ -121,14 +122,14 @@ fun uploadRows(
             (waiting && it.state == "pending_decision")
     }
     .map {
-        val app = SourceApp.from(it.sourceApp)
         UploadRow(
             it.id,
             it.title?.takeIf { t ->
                 t.isNotBlank()
             } ?: it.callerName ?: text.sourceName(it.sourceApp),
             formatClock(it.durationMs + 500),
-            LibraryModel.icon(app),
+            it.sourceApp,
+            com.echoledger.mobile.ui.v2.live.localPerson(it),
             it.state == "failed",
             if (it.state == "pending_decision") "waiting" else it.state,
             sent[it.id]?.takeIf { _ -> it.state == "uploading" }
@@ -1379,9 +1380,10 @@ private fun Modifier.collapsing(chips: ChipsOffset): Modifier = this
     }
 
 /**
- * A recording on its way to the server (classic's UploadingRow): "Waiting to upload", "Uploading 40%", Failed (a tap
- * retries) or "Already in your Library · Tap to dismiss" (a tap removes the row). One that can be deleted has ⋮ and a
- * long press for Retry upload and Delete recording….
+ * A recording on its way to the server (classic's UploadingRow): "Waiting to upload", "Uploading 40%", "Upload failed ·
+ * Tap to retry" in red (a tap retries) or "Already in your Library · Tap to dismiss" (a tap removes the row). One that
+ * can be deleted has ⋮ and a long press for Retry upload and Delete recording…. Its avatar is a Library row's, with the
+ * source app's real mark (FIX-07).
  */
 @Composable
 private fun UploadingRow(up: UploadRow, onRetry: () -> Unit, onDismiss: () -> Unit, onMenu: () -> Unit, onReview: () -> Unit = {}) {
@@ -1401,11 +1403,11 @@ private fun UploadingRow(up: UploadRow, onRetry: () -> Unit, onDismiss: () -> Un
         },
         metaEnd = { Text(up.duration, style = EchoV2.type.mono, color = c.textSecondary) },
         status = when {
-            up.failed -> ({ EchoStatus(text.failed, EchoStatusKind.Danger) })
+            up.failed -> ({ ProblemLine(EchoIcons.Error, stringResource(R.string.v2_lib_upload_failed_row), EchoV2.colors.danger) })
             up.state == "uploading" -> ({ com.echoledger.mobile.ui.v2.components.EchoProgressRing(up.percent) })
             else -> null
         },
-        leading = { EchoAvatar(icon = up.icon) },
+        leading = { com.echoledger.mobile.ui.v2.live.LocalRowAvatar(up.sourceApp, up.person) },
         trailing = if (up.deletable) ({ EchoIconButton(EchoIcons.More, more, onMenu, tint = c.textSecondary) }) else null,
         tall = true,
         onClickLabel = when {
@@ -1550,22 +1552,26 @@ private fun rowProblem(row: V2Row): (@Composable () -> Unit)? {
     val noAudio = row.item.transcript?.finalErrorCode == "no_audio"
     return {
         val c = EchoV2.colors
-        val tint = if (noAudio) c.textSecondary else c.danger
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4)) {
-            androidx.compose.material3.Icon(
-                if (noAudio) EchoIcons.MicOff else EchoIcons.Error,
-                null,
-                Modifier.size(EchoTokens.Icon.sm),
-                tint = tint
-            )
-            Text(
-                stringResource(if (noAudio) R.string.v2_lib_row_no_audio else R.string.v2_lib_row_failed),
-                style = EchoV2.type.meta,
-                color = tint,
-                maxLines = 1,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-            )
-        }
+        ProblemLine(
+            if (noAudio) EchoIcons.MicOff else EchoIcons.Error,
+            stringResource(if (noAudio) R.string.v2_lib_row_no_audio else R.string.v2_lib_row_failed),
+            if (noAudio) c.textSecondary else c.danger
+        )
+    }
+}
+
+/** A row's problem on its second line: the [icon] and the [words], both in [tint] (red for a failure). */
+@Composable
+private fun ProblemLine(icon: androidx.compose.ui.graphics.vector.ImageVector, words: String, tint: androidx.compose.ui.graphics.Color) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4)) {
+        androidx.compose.material3.Icon(icon, null, Modifier.size(EchoTokens.Icon.sm), tint = tint)
+        Text(
+            words,
+            style = EchoV2.type.meta,
+            color = tint,
+            maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+        )
     }
 }
 

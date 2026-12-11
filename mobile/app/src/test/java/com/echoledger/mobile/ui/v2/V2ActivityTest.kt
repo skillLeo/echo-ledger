@@ -323,4 +323,18 @@ class V2ActivityTest : ScreenTest() {
         assertTrue("the actor's colour 3, got $drawn", near(drawn, EchoTokens.Light.avatar3))
         assertTrue("never the account holder's colour 6", !near(drawn, EchoTokens.Light.avatar6))
     }
+
+    /** FIX-07: a call waiting for Transcribe or Delete shows the person and its app's own mark, as its Library row will. */
+    @Test
+    fun aWaitingCallShowsThePersonWithItsAppsMark() {
+        show(waiting = listOf(HomeFixtures.waiting("w1", "Omar Khan", 60_000)))
+        val avatar = compose.onAllNodes(hasTestTag(com.echoledger.mobile.ui.v2.components.ROW_AVATAR_TAG), useUnmergedTree = true)
+            .fetchSemanticsNodes()
+            .single()
+        assertEquals(
+            com.echoledger.mobile.ui.v2.components.RowAvatarLook(initials = "OK", icon = null, badge = true),
+            avatar.config[com.echoledger.mobile.ui.v2.components.RowAvatarLookKey]
+        )
+        assertEquals(listOf("WhatsApp"), avatar.config[androidx.compose.ui.semantics.SemanticsProperties.ContentDescription])
+    }
 }
