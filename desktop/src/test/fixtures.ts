@@ -106,6 +106,7 @@ export function makeSettings(overrides: Partial<Settings> = {}): Settings {
       hide_all: "CommandOrControl+Alt+Shift+P",
       capture_screen: "CommandOrControl+Alt+S",
     },
+    shortcutsVersion: 1,
     captionsOnRecord: true,
     autoMode: true,
     hideFromSharing: "all",

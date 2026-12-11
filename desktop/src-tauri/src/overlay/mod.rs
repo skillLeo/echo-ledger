@@ -38,12 +38,13 @@ pub const RESCUED: [&str; 6] = [OVERLAY, DICTATION, PILL, REVIEW, ASSIST, crate:
 pub const ASSIST: &str = crate::privacy::ASSIST;
 
 const DICTATION_SIZE: (f64, f64) = (420.0, 110.0);
-/// The pill window: the pill, and under it the bookmark tray or (the classic look) a one-row warning. It never takes
-/// more of the screen than that; only while the call choice's menu or the start banner shows does it grow to
-/// [`PILL_OPEN_SIZE`]. (The new look's pill, 40 px in Urdu, and its shadow take 54 of the 84.)
+/// The pill window: the pill, and under it the bookmark tray or (the classic look) a one-row warning or the start
+/// banner's one line. It never takes more of the screen than that; only while its menu shows does it grow to
+/// [`PILL_OPEN_SIZE`]. (The new look's pill, 40 px in Urdu, and its shadow take 54 of the 84: any row under it, a
+/// warning or the start banner, gets [`PILL_WARNING_SIZE`].)
 pub const PILL_SIZE: (f64, f64) = (352.0, 84.0);
 /// The pill window while its menu (More: the call's choice, Show captions, Capture screen now, Capture slides
-/// automatically, Hide from screen shares ›, Stop and delete) or the start banner shows. (Room for a pill a little
+/// automatically, Hide from screen shares ›, Stop and delete) shows. (Room for a pill a little
 /// taller with a right-to-left name in Urdu metrics too.)
 pub const PILL_OPEN_SIZE: (f64, f64) = (352.0, 300.0);
 /// The warning under the pill (the other side not being recorded, 2.0.6): its sentence on a line of its own and its two
@@ -188,10 +189,6 @@ pub fn pill_anchor_now<R: Runtime>(app: &AppHandle<R>) -> Option<geometry::PillA
     Some(anchor)
 }
 
-/// A recording starts with the start banner: the pill window is built at its open size, never clipped.
-pub fn preset_pill_open(open: bool) {
-    PILL_OPEN.store(open, std::sync::atomic::Ordering::SeqCst);
-}
 /// The pill and the after-call card grow with the system's text size (D-141), up to twice their size.
 pub const TEXT_SCALE_MAX: f64 = 2.0;
 
@@ -722,8 +719,8 @@ pub fn spawn_clickthrough_poll<R: Runtime>(app: AppHandle<R>) {
         let mut last_screen_check = std::time::Instant::now();
         // On a Mac the cursor comes scaled by the primary display, a window by its own (`cursor_in_regions_scaled`).
         let mut cursor_scale = 1.0;
-        // Whether the pointer was over the pill, and the button held, at the last round.
-        let (mut pill_inside, mut pill_held) = (false, false);
+        // Whether the pointer was over the pill, the button held and Esc held, at the last round.
+        let (mut pill_inside, mut pill_held, mut pill_escape) = (false, false, false);
         loop {
             let regions_changed = app.state::<HitRegions>();
             tokio::select! {
@@ -794,6 +791,13 @@ pub fn spawn_clickthrough_poll<R: Runtime>(app: AppHandle<R>) {
                     if outside {
                         let _ = app.emit_to(PILL, "pill:outside", ());
                     }
+                    // Esc closes an open pill: its window never takes the keyboard, so the key is read from the system
+                    // (and still reaches the app in front, as a press outside does).
+                    let escape = shown && pointer::escape_held();
+                    if escape_news(pill_escape, escape, PILL_OPEN.load(std::sync::atomic::Ordering::SeqCst)) {
+                        let _ = app.emit_to(PILL, "pill:escape", ());
+                    }
+                    pill_escape = escape;
                 }
             }
         }
@@ -804,6 +808,11 @@ pub fn spawn_clickthrough_poll<R: Runtime>(app: AppHandle<R>) {
 /// began outside the pill while it showed (said once per press).
 pub fn pointer_news(was_inside: bool, inside: bool, was_held: bool, held: bool, shown: bool) -> (Option<bool>, bool) {
     ((was_inside != inside).then_some(inside), shown && held && !was_held && !inside)
+}
+
+/// Whether the pill hears Esc this round (pure): pressed now, while it is open; once per press.
+pub fn escape_news(was_held: bool, held: bool, open: bool) -> bool {
+    open && held && !was_held
 }
 
 /// Shows the caption overlay or the dictation box (built first when needed), or hides its content; a hidden one is
@@ -830,8 +839,7 @@ fn make_click_through(app: &AppHandle, label: &str) {
 
 /// The recording pill on or off.
 pub fn set_pill_visible(app: &AppHandle, visible: bool) {
-    // A recording's pill ends closed; the next starts at its old size unless it opens with the start banner
-    // (`preset_pill_open`, set just before).
+    // A recording's pill ends closed, and the next starts closed (its one-line start banner fits the closed window).
     if !visible {
         PILL_OPEN.store(false, std::sync::atomic::Ordering::SeqCst);
         PILL_WARNING.store(false, std::sync::atomic::Ordering::SeqCst);
@@ -975,7 +983,7 @@ mod tests {
         let card = crate::pending::PendingItem {
             id: "a".into(), source_app: "whatsapp".into(), auto: true, mode: crate::audio::RecordingMode::Call, title: None, client_id: None,
             client_name: None, started_at: String::new(), ended_at: String::new(), duration_ms: 44_000, first_line: None,
-            deadline_at: None, language: None, caller_name: None, screens: 0, restored_delete: false,
+            deadline_at: None, language: None, caller_name: None, screens: 0, restored_delete: false, recovered: false,
         };
         assert_eq!(review_base(&AfterCallState { ask: Some(card.clone()), hint: true, ..Default::default() }), (360.0, 240.0), "room for the card and its first-time line");
         let held = vec![CallDone { kind: CallChoice::Delete, ..done.clone() }, done.clone()];
@@ -1025,6 +1033,14 @@ mod tests {
     }
 
     #[test]
+    fn the_open_pill_hears_esc_once_per_press_and_never_while_closed() {
+        assert!(escape_news(false, true, true), "pressed while it is open");
+        assert!(!escape_news(true, true, true), "held: said once");
+        assert!(!escape_news(false, true, false), "closed: the key is the app's alone");
+        assert!(!escape_news(true, false, true) && !escape_news(false, false, true));
+    }
+
+    #[test]
     fn the_click_through_poll_slows_down_when_every_overlay_is_idle() {
         assert_eq!(poll_period(false, true), IDLE_POLL);
         assert_eq!(poll_period(true, true), ACTIVE_POLL);
@@ -1046,6 +1062,9 @@ mod tests {
         assert!(!pill.contains("set_size(") && !pill.contains("put("), "never a size and then a position: {pill}");
         let poll = &code[code.find("pub fn spawn_clickthrough_poll<").unwrap()..];
         assert!(poll.contains("pointer_news(") && poll.contains("\"pill:pointer\"") && poll.contains("\"pill:outside\""));
+        // Esc while it is open, read from the system (its window never takes the keyboard, so the key stays the app's).
+        assert!(poll.contains("escape_news(pill_escape, escape, PILL_OPEN.load(SeqCst))") && poll.contains("\"pill:escape\""));
+        assert!(poll.contains("pointer::escape_held()"));
         let commands = include_str!("../commands.rs");
         assert!(commands.contains("pub async fn pill_anchor("));
         assert!(include_str!("../lib.rs").contains("commands::pill_anchor,"));

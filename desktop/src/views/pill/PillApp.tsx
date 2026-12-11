@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
-import { announceReady, api, errorMessage, listenTo, type CallChoice, type FarSidePayload, type MarkPayload, type PillAnchor, type RecordingState, type ScreenHoldReason, type ScreensPill, type Settings } from "../../lib/ipc";
+import { announceReady, api, errorMessage, listenTo, type CallChoice, type FarSidePayload, type MarkPayload, type MainShareHide, type PillAnchor, type RecordingState, type ScreenHoldReason, type ScreensPill, type Settings } from "../../lib/ipc";
 import { prettyShortcut } from "../../lib/format";
 import { pillLabel, type PillModel } from "../../v2/controls/RecordingPill";
 import { CALL_WORDS, PILL_MENU } from "../../lib/callChoice";
@@ -51,9 +51,20 @@ export const WATCHDOG_MS = 3000;
 /** How long "Recording stopped · saved 0:12" stays before the pill closes. */
 export const STOPPED_MS = 5000;
 /** How long a word from the core stays on the pill ("Voice note saved"). */
-export const NOTICE_MS = 3000;
+export const NOTICE_MS = 2000;
 
 /** "Recording stopped · saved 0:12": a recording that stopped by itself, and how much of it was kept. */
+/** Which of the share menu's times is in force (pure): the one the main window's hide was chosen with, "other" for a
+ * time only Settings offers; null while it is not hidden. */
+export function shareHideOf(hide: MainShareHide | null | undefined): PillModel["shareHide"] {
+  if (!hide) return null;
+  const until = hide.until;
+  if (until.kind === "until_off" || until.kind === "until_quit") return until.kind;
+  if (until.kind !== "at") return "other";
+  const minutes = Math.round((until.at_ms - hide.sinceMs) / 60_000);
+  return minutes === 15 ? "minutes15" : minutes === 60 ? "hour1" : "other";
+}
+
 export function stoppedLine(elapsedMs: number): string {
   return `Recording stopped · saved ${formatTimer(elapsedMs)}`;
 }
@@ -73,7 +84,16 @@ export function screensChipText(screens: ScreensPill): string {
   return `Screens ${SCREEN_HOLD_TEXT[screens.reason ?? "starting"]} · ${kept}. Click to pause screens`;
 }
 
-type Action = "pause" | "stop" | "cancel" | "choice" | "captions" | "hide" | "mark" | "language" | "screens";
+type Action = "pause" | "stop" | "cancel" | "choice" | "captions" | "hide" | "mark" | "language" | "screens" | "shares";
+
+/** A control that failed, as the new look says it: one calm line with Retry, never the core's own words. */
+const FAILED: Record<Action, string> = {
+  pause: "Couldn't pause", stop: "Couldn't stop", cancel: "Couldn't delete", choice: "Couldn't keep your choice",
+  captions: "Captions didn't change", hide: "Couldn't hide the pill", mark: "Couldn't bookmark", language: "Couldn't change the language",
+  screens: "Couldn't capture the screen", shares: "Couldn't hide from screen shares",
+};
+/** How long a failed control's line stays when Retry isn't pressed. */
+const FAILED_MS = 8000;
 
 /**
  * Loom-style recording controls in the 352 x 148 `pill` window: REC + timer, source, Me/Client levels, Pause/Resume,
@@ -108,6 +128,8 @@ export default function PillApp() {
   /** The new look's menu is open (the pill owns it). */
   const [menuV2, setMenuV2] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** The new look's failed control: its line, and Retry. */
+  const [failed, setFailed] = useState<{ line: string; again: () => void } | null>(null);
   const [mark, setMark] = useState<MarkPayload | null>(null);
   const [markAt, setMarkAt] = useState(0);
   const [tags, setTags] = useState<string[]>([]);
@@ -125,16 +147,27 @@ export default function PillApp() {
   const [missingDismissed, setMissingDismissed] = useState(false);
   /** The keys of Stop and save, Capture screen now and Captions, as this computer writes them, for the tooltips. */
   const [keys, setKeys] = useState<PillModel["shortcuts"]>({});
+  /** How long the main window is hidden from screen shares (the share menu ticks it); null while it is not. */
+  const [shareHide, setShareHide] = useState<PillModel["shareHide"]>(null);
   useEffect(() => {
-    const platform = document.documentElement.dataset.platform ?? "windows";
-    const learn = (settings: Pick<Settings, "shortcuts"> | null | undefined) => {
+    let alive = true;
+    // The platform from the core itself: the page's own mark may come after this window opened.
+    const platform = api.windowAppearance().then((a) => a.platform).catch(() => document.documentElement.dataset.platform ?? "windows");
+    const learn = (settings: Pick<Settings, "shortcuts" | "mainShareHide"> | null | undefined) => {
       const bound = settings?.shortcuts ?? {};
-      const label = (key?: string) => (key ? prettyShortcut(key, platform, "en") : undefined);
-      setKeys({ stop: label(bound.toggle_saving), capture: label(bound.capture_screen), captions: label(bound.toggle_captions) });
+      setShareHide(shareHideOf(settings?.mainShareHide));
+      void platform.then((on) => {
+        if (!alive) return;
+        const label = (key?: string) => (key ? prettyShortcut(key, on, "en") : undefined);
+        setKeys({ stop: label(bound.toggle_saving), capture: label(bound.capture_screen), captions: label(bound.toggle_captions) });
+      });
     };
     api.settings().then(learn).catch(() => undefined);
     const un = listenTo("settings:changed", learn);
-    return () => void un.then((f) => f()).catch(() => undefined);
+    return () => {
+      alive = false;
+      void un.then((f) => f()).catch(() => undefined);
+    };
   }, []);
   const busy = useRef<Action | null>(null);
   /** Set while Stop, Cancel or Hide runs, so a late once-a-second event cannot bring the pill back. */
@@ -151,6 +184,8 @@ export default function PillApp() {
   const dragged = useRef(false);
 
   const apply = useCallback((state: RecordingState) => {
+    // A call taking over from a voice note: nothing records for this moment, and the call comes next in this pill.
+    if (!state.active && state.switching) return;
     const t = Date.now();
     const id = state.recordingId ?? null;
     const before = heard.current;
@@ -223,6 +258,8 @@ export default function PillApp() {
       }),
       listenTo("pill:notice", (text) => setNotice(text)),
       listenTo("pill:stopped", (payload) => setStopped(payload.elapsedMs)),
+      // Esc, read by the core while the pill is open (its window never has the keyboard): the menu closes.
+      listenTo("pill:escape", () => setMenu(false)),
     ];
     announceReady(subscriptions, () => alive);
     return () => {
@@ -256,6 +293,7 @@ export default function PillApp() {
       };
       api.pillCheck()
         .then((state) => {
+          if (!state.active && state.switching) return quiet();
           if (!state.active && !closing.current) setStopped(last.elapsedMs);
           if (state.active) quiet();
           apply(state);
@@ -280,6 +318,11 @@ export default function PillApp() {
     return () => window.clearTimeout(timer);
   }, [notice]);
 
+  useEffect(() => {
+    if (!failed) return;
+    const timer = window.setTimeout(() => setFailed(null), FAILED_MS);
+    return () => window.clearTimeout(timer);
+  }, [failed]);
   useEffect(() => {
     if (!error) return;
     const timer = window.setTimeout(() => setError(null), ERROR_MS);
@@ -333,12 +376,14 @@ export default function PillApp() {
   // the screen back when they close. Said only when it changes (the first state is the closed one).
   // A warning (the other side not being recorded) stays under the pill with the menu or the banner open: the window
   // grows for whichever shows, or both, so neither is clipped.
-  const expanded = shown && (menu || menuV2 || banner);
+  // The start banner's one line fits the closed window (with a warning, its row is made too, below).
+  const expanded = shown && (menu || menuV2 || (banner && !!missing));
   // Closed, "not recorded" needs more room (its sentence on a line and its two buttons under it: 132 px); in the classic
   // look a one-row line that can be dismissed fits the closed pill's 84 px. The new look's pill is 40 px in Urdu and has
-  // a shadow, so any warning row gets the warning's room (PILL-07). With the menu or banner open, any warning keeps its
-  // row above them, so the window makes room for it too.
-  const warning = shown && !!missing && (!!notRecorded || expanded || !!ui.flags["ui_v2.recording_controls"]);
+  // a shadow, so any row under it, a warning or the start banner, gets the warning's room (PILL-07). With the menu
+  // open, any warning keeps its row above it, so the window makes room for it too.
+  const newLook = !!ui.flags["ui_v2.recording_controls"];
+  const warning = shown && ((!!missing && (!!notRecorded || expanded || newLook)) || (newLook && banner && !expanded));
   const sent = useRef("false:false");
   /** Where the pill is drawn in its window and opens towards (the core says, from where it placed the window): against
    * the side of the display it is near, at the window's bottom when it is low on the display. */
@@ -369,20 +414,23 @@ export default function PillApp() {
   // around it and it never moves; near a side it is drawn against that side and opens towards the middle.
   const up = !!opensTo?.up;
   const placed = `${up ? " pill-root--up" : ""}${opensTo && opensTo.side !== "centre" ? ` pill-root--${opensTo.side}` : ""}`;
-  const tray = menu && shown ? "menu" : banner ? "start" : notice && shown ? "notice" : mark ? "mark" : deviceNote?.warning ? "device" : missing ? "missing" : farSide && running ? "warn" : deviceNote ? "device" : bluetooth && shown ? "bluetooth" : limitNotice && shown ? "limit" : screensNotice && shown && live?.screens?.on ? "screens" : null;
+  const tray = menu && shown ? "menu" : notice && shown ? "notice" : banner ? "start" : mark ? "mark" : deviceNote?.warning ? "device" : missing ? "missing" : farSide && running ? "warn" : deviceNote ? "device" : bluetooth && shown ? "bluetooth" : limitNotice && shown ? "limit" : screensNotice && shown && live?.screens?.on ? "screens" : null;
   const concealed = useConcealed();
   // With the menu or the banner open, the warning keeps its row above them.
   const warningWithOpen = (menu || banner) && !!missing;
   useHitRegions([shown, menu, tray, warningWithOpen, concealed]);
 
-  /** Runs one command at a time; on failure shows the message and resyncs with the core. */
-  const run = async (action: Action, command: () => Promise<unknown>) => {
+  /** Runs one command at a time; on failure shows the message (the new look: its own line, and Retry runs `again`, else
+   * the command once more) and resyncs with the core. */
+  const run = async (action: Action, command: () => Promise<unknown>, line = FAILED[action], again?: () => void) => {
     if (busy.current) return;
     busy.current = action;
+    setFailed(null);
     try {
       await command();
     } catch (e) {
       setError(errorMessage(e));
+      setFailed({ line, again: again ?? (() => void run(action, command, line)) });
     } finally {
       busy.current = null;
       closing.current = false;
@@ -400,7 +448,7 @@ export default function PillApp() {
     if (!rec || busy.current) return;
     const paused = rec.paused;
     patch({ paused: !paused });
-    void run("pause", paused ? api.resumeRecording : api.pauseRecording);
+    void run("pause", paused ? api.resumeRecording : api.pauseRecording, paused ? "Couldn't resume" : "Couldn't pause");
   };
 
   /** The new look says "Saving…" while Stop and save keeps the recording; classic's pill goes at once. */
@@ -410,7 +458,7 @@ export default function PillApp() {
     closing.current = true;
     if (ui.flags["ui_v2.recording_controls"]) setSaving(true);
     else setVisible(false);
-    void run("stop", api.stopRecording).finally(() => setSaving(false));
+    void run("stop", api.stopRecording, FAILED.stop, stop).finally(() => setSaving(false));
   };
 
   /** The menu's choice (and the banner's Don't record): Stop and delete ends the recording now, with Undo after it;
@@ -548,14 +596,18 @@ export default function PillApp() {
             onPrepare={prepare}
             anchor={opensTo}
             model={{
-              elapsed, name: pillLabel(live), shortcuts: keys, saving, paused, captions: live.captions, language: languageChip(live.language, "en"), error, notice,
+              elapsed, name: pillLabel(live), shortcuts: keys, saving, paused, captions: live.captions, language: languageChip(live.language, "en"), notice,
+              // One calm line: a failed control first (Retry), then what the recording is missing right now.
+              problem: failed ? { text: failed.line, retry: true } : deviceNote?.warning ? { text: deviceNote.text, retry: false }
+                : farSide && running ? { text: "Not hearing the other side", retry: false } : null,
               screens: live.screens ? { on: live.screens.on, count: live.screens.count } : null,
-              call: live.mode === "call", choice: live.callChoice ?? null, banner,
+              call: live.mode === "call", choice: live.callChoice ?? null, defaultChoice: live.defaultChoice ?? null, banner, shareHide,
               warning: missing ? { text: missing, sentence: notRecorded?.sentence ?? live.missing?.[0]?.sentence ?? missing, notRecorded: !!notRecorded } : null,
             }}
             actions={{
-              onCaptions: toggleCaptions, onPause: togglePause, onStop: stop, onScreens: toggleScreens,
+              onCaptions: toggleCaptions, onPause: togglePause, onStop: stop, onScreens: toggleScreens, onRetry: () => failed?.again(),
               onCapture: () => void run("screens", captureNowV2), onLanguage: cycleLanguage, onChoice: choose,
+              onHideFromShares: (choice) => void run("shares", () => api.pillHideFromShares(choice)),
               onOpenSettings: () => void api.openPrivacySettings("system_audio").catch(() => undefined),
               onRetrySystem: () => void api.captureRetrySystem().catch(() => undefined),
               onDismissWarning: () => setMissingDismissed(true),

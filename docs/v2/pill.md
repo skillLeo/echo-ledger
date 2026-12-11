@@ -9,8 +9,8 @@ uses the same values through `EchoTokens`.
 ## Shape and size
 
 ```
-collapsed   (  ●  1:40  ·  Muneeb · WhatsApp  )                       32 px tall, radius 16
-open        (  ●  1:40  ·  Muneeb · WhatsApp  ┊  ⏸  ■  CC  📷  ⋯  )   the same height, only wider
+collapsed   (  ●  1:40  Muneeb · WhatsApp  )                       32 px tall, radius 16
+open        (  ●  1:40  Muneeb · WhatsApp  ┊  ⏸  ■  CC  📷  ⋯  )   the same height, only wider
 ```
 
 | | value |
@@ -24,7 +24,7 @@ open        (  ●  1:40  ·  Muneeb · WhatsApp  ┊  ⏸  ■  CC  📷  ⋯  
 | Separator | a 1 px hairline, 16 px tall, between the label and the buttons. |
 | Buttons | 28 px circles, 2 px apart, 20 px icons. The last one sits 2 px from the pill's end, so its curve follows the pill's. |
 | Collapsed end | 12 px after the label. |
-| Window | 352 × 84: the pill 4 px from the top (from the bottom when it opens upwards), its shadow and a row under it. Any warning row makes it 352 × 132 (the Urdu pill, a two-line warning and the shadow); a menu or the start banner 352 × 300, and 80 more with a warning. Clicks outside the shapes pass through. |
+| Window | 352 × 84: the pill 4 px from the top (from the bottom when it opens upwards), its shadow and a row under it. A warning row or the start banner's one line makes it 352 × 132 (the Urdu pill, a two-line warning and the shadow); the menu 352 × 300, and 80 more with a warning (so does the start banner beside a warning). Clicks outside the shapes pass through. |
 
 ## Material
 
@@ -65,13 +65,13 @@ open        (  ●  1:40  ·  Muneeb · WhatsApp  ┊  ⏸  ■  CC  📷  ⋯  
 | surface | the solid background (Windows, Reduce transparency, fallback) |
 | veil | over the Mac material, so white words keep 4.5:1 over a bright window behind |
 | text | the time, the label, menu items |
-| text-secondary | the "·", shortcuts in menus, a sub-menu's back row |
+| text-secondary | the "·" before Retry, shortcuts in menus, a sub-menu's first row |
 | border / separator | the inner edge; the hairline before the buttons and between menu groups |
 | hover / pressed | a button or menu row under the pointer / held down |
-| selected + accent | a switched-on button (captions on): the accent at 24% with an accent icon; the menu's ✓ |
+| selected + accent | a switched-on button (captions on): the accent at 24% with an accent icon; the menu's ✓ and ◉; Retry; a notice's ✓ |
 | record | the recording dot |
-| warning | paused: the amber dot and the word "Paused" |
-| danger | Stop and delete, and a problem line's words |
+| warning | paused: the amber dot and the word "Paused"; a problem line's words |
+| danger | Stop and delete |
 
 Contrast, checked by tokens/test:
 - words reach 4.5:1 on the surface and on a hovered row, and 3:1 while a row is held down;
@@ -84,14 +84,14 @@ Contrast, checked by tokens/test:
   press.
 - **A notice:** "✓ Voice note saved", then "Recording stopped · saved 0:04". The notice replaces the dot, time and label
   for its time. It's never shown beside a running time.
-- **A problem:** one calm line in place of the label, for example "Microphone disconnected · Retry". The pill stays
-  dark and the dot stays red; only the line's words turn `danger`.
+- **A problem:** one calm line in place of the label, for example "Couldn't pause · Retry". The pill stays dark and the
+  dot stays red; only the line's words turn `warning`, and Retry is in `accent`.
 - **Focus:** a 2 px accent ring 2 px outside the pill or button. It shows for keyboard focus only.
 
 ## Opening and closing
 - Opening the controls doesn't grow the window (352 fits): they fade in and grow from 96 %, taking
   `component.pill.open` (200 ms). Closing, they go at once; only the menu fades out.
-- The window grows before the menu or the start banner shows, and shrinks once they are gone.
+- The window grows before the menu (or a row under the pill) shows, and shrinks once it's gone.
 - The material shape changes once, to its final size, at the start of opening. On a Mac the menu and the start banner
   appear at once, as the system's own menus do (a fade would show the material before them), Reduce transparency or
   not. On Windows the menu fades in and grows from 96 % over `motion.fast`, and the banner fades in sliding 12 px down
@@ -104,11 +104,11 @@ Contrast, checked by tokens/test:
   - rows 28 px tall;
   - at least 200 px wide;
   - 4 px padding.
-- A check (✓) for switches that are on, and for the call's choice: Transcribe this call / Save audio only (a radio
-  group to a screen reader). One of the two is always chosen.
+- A check (✓) for switches that are on. The call's choice, Transcribe this call / Save audio only, shows ◉ for the
+  chosen one and ○ for the other (a radio group to a screen reader). One of the two is always chosen.
 - Shortcuts sit at the row's end in `text-secondary`. On a Mac they're written with the Mac's symbols (⌃⌥⌘M).
 - Stop and delete comes last, in `danger`, with its icon.
-- A sub-menu replaces the list. Its first row is "‹ Hide from screen shares" in `text-secondary`.
+- A sub-menu replaces the list. Its first row, "‹ Hide from screen shares", is in `text-secondary` and goes back.
 - The menu opens towards the middle of the screen, 4 px from the pill.
 
 ## Right to left (Urdu)

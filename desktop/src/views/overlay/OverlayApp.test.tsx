@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { readFileSync } from "node:fs";
 import OverlayApp, { captionFontPx, captionStyleVars, isIdle } from "./OverlayApp";
 import { callsOf, currentWindow, emitEvent, fail, listen, listenerCount, pushChannelMessage, resetTauriMock, respond, respondWith } from "../../test/tauri";
@@ -608,4 +608,31 @@ describe("caption style (B4)", () => {
     await emitEvent("recording:state", { active: false, missing: [] });
     expect(screen.queryByTestId("caption-missing")).not.toBeInTheDocument();
   });
+
+  it("says the recording's language and changes it: Captions language: Auto ›, then its choices", async () => {
+    respond("set_recording_language", undefined);
+    await renderOverlay();
+    await emitEvent("overlay:visibility", true);
+    await emitEvent("recording:state", { active: true, mode: "call", language: null });
+    const chip = screen.getByRole("button", { name: "Captions language: Auto" });
+    expect(chip).toHaveTextContent("Captions language: Auto ›");
+    fireEvent.click(chip);
+    const menu = screen.getByRole("menu", { name: "Captions language" });
+    fireEvent.click(within(menu).getByRole("menuitemradio", { name: "Urdu (with English words)" }));
+    await waitFor(() => expect(callsOf("set_recording_language")).toEqual([{ language: "ur" }]));
+    expect(screen.queryByRole("menu", { name: "Captions language" }), "closes once chosen").toBeNull();
+    await emitEvent("recording:state", { active: true, mode: "call", language: "ur" });
+    expect(screen.getByRole("button", { name: "Captions language: Urdu" })).toBeInTheDocument();
+  });
+
+  it("a language that could not be set is said in the captions window", async () => {
+    fail("set_recording_language", "Nothing is recording.");
+    await renderOverlay();
+    await emitEvent("overlay:visibility", true);
+    await emitEvent("recording:state", { active: true, mode: "call", language: null });
+    fireEvent.click(screen.getByRole("button", { name: "Captions language: Auto" }));
+    fireEvent.click(within(screen.getByRole("menu", { name: "Captions language" })).getByRole("menuitemradio", { name: "English only" }));
+    expect(await screen.findByText("Nothing is recording.")).toBeInTheDocument();
+  });
+
 });

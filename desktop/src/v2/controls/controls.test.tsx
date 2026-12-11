@@ -50,11 +50,11 @@ describe("a kept screen on the pill (screens:captured)", () => {
 });
 
 describe("the recording pill", () => {
-  it("reads '● 02:14 · Omar' and opens its controls on a press, the call's choice under More", () => {
+  it("reads '● 02:14 Omar' and opens its controls on a press, the call's choice under More", () => {
     render(<RecordingPill model={MODEL} actions={actions()} />);
     const summary = screen.getByRole("button", { name: "Recording 02:14, Omar. Show the controls" });
     expect(summary).toHaveAttribute("aria-expanded", "false");
-    expect(summary).toHaveTextContent("02:14·Omar");
+    expect(summary).toHaveTextContent("02:14Omar");
     expect(screen.queryByRole("button", { name: "Turn captions on" })).toBeNull();
     expect(screen.queryByRole("menu")).toBeNull();
     fireEvent.click(summary);
@@ -177,11 +177,14 @@ describe("the recording pill", () => {
     expect((a.onChoice as ReturnType<typeof vi.fn>).mock.calls).toEqual([["delete"]]);
   });
 
-  it("paused says so; without screens there is no automatic slide capture; an error replaces the name", () => {
-    render(<RecordingPill model={{ ...MODEL, paused: true, screens: null, error: "The microphone is busy" }} actions={actions()} defaultOpen />);
-    expect(screen.getByRole("button", { name: /^Paused 02:14/ })).toHaveTextContent("The microphone is busy");
+  it("paused says so; without screens there is no automatic slide capture; a problem replaces the name, with Retry", () => {
+    const a = { ...actions(), onRetry: vi.fn() };
+    render(<RecordingPill model={{ ...MODEL, paused: true, screens: null, problem: { text: "Couldn't resume", retry: true } }} actions={a} defaultOpen />);
+    expect(screen.getByRole("button", { name: /^Paused 02:14/ })).toHaveTextContent("Couldn't resume");
     expect(screen.getByRole("button", { name: "Resume recording" })).toBeInTheDocument();
     expect(screen.queryByRole("menuitemcheckbox", { name: "Capture slides automatically" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(a.onRetry).toHaveBeenCalledTimes(1);
   });
 });
 

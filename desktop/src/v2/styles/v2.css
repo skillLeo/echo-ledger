@@ -885,7 +885,15 @@ button.el-step__head { cursor: pointer; }
 .el-pill__summary:hover { background: var(--el-role-bg-subtle); }
 .el-pill__sep { color: var(--el-role-text-secondary); }
 .el-pill__name { max-inline-size: calc(var(--el-space-64) * 2); overflow: hidden; text-overflow: ellipsis; }
-.el-pill__name--error { color: var(--el-role-danger-default); }
+/* A problem in place of the name: one calm line in amber (the recording goes on), and Retry beside a failed control. */
+.el-pill__name--problem { color: var(--el-role-warning-default); }
+.el-pill__retry { flex: none; border: 0; padding: 0 var(--el-space-4) 0 0; background: transparent; color: var(--el-role-accent-text); font: inherit; cursor: pointer; white-space: nowrap; }
+.el-pill__retry:hover { text-decoration: underline; }
+.el-pill__retry:focus-visible { outline: var(--el-focus-width) solid var(--el-role-accent-focus); outline-offset: var(--el-space-2); border-radius: var(--el-radius-sm); }
+.el-pill__retry > span { color: var(--el-role-text-secondary); }
+/* "✓ Voice note saved": said alone for a moment (no dot, no time), its tick in the success colour. */
+.el-pill__notice { display: inline-flex; align-items: center; gap: var(--el-space-4); }
+.el-pill__notice > svg { flex: none; inline-size: var(--el-space-12); block-size: var(--el-space-12); color: var(--el-role-success-default); }
 /* "Recording stopped · saved 0:12": the pill's one line for a few seconds, whole. */
 .el-pill__line { padding-inline: var(--el-space-8); white-space: nowrap; }
 /* The pill's dot: red while it records (a gentle pulse), amber with "Paused"; the time in the app's font, even figures. */
@@ -994,6 +1002,17 @@ button.el-step__head { cursor: pointer; }
 .el-pill-menu__more { margin-inline-start: auto; color: var(--el-role-text-secondary); }
 .el-pill-menu__sub { display: flex; flex-direction: column; gap: var(--el-space-2); }
 .el-pill-menu__back { color: var(--el-role-text-secondary); }
+/* Hide from screen shares' heading: the way back to More's list, in the secondary colour. */
+.el-pill-menu__heading { color: var(--el-role-text-secondary); }
+/* The call's choice: ◉ / ○, which one will happen, never by colour alone. */
+.el-pill-menu__radio {
+  display: inline-grid; place-items: center; box-sizing: border-box;
+  inline-size: var(--el-space-12); block-size: var(--el-space-12);
+  border: var(--el-border-strong) solid currentColor; border-radius: var(--el-radius-full);
+}
+.el-pill-menu__radio--on::after { content: ""; inline-size: 50%; block-size: 50%; border-radius: var(--el-radius-full); background: currentColor; }
+/* The pill's own tooltip (its window never takes focus, so a title may never show): the app's tooltip look. */
+.el-pill-tip { position: fixed; }
 /* Right to left, ‹ and › turn round by themselves (the bidi algorithm mirrors them): a transform would turn them back. */
 /* A waiting recording put back after a Delete that was still waiting when EchoLedger closed: its own line. */
 .el-queue-restored { display: block; color: var(--el-role-warning-default); }
@@ -1064,6 +1083,11 @@ button.el-step__head { cursor: pointer; }
 .el-pill__dot--paused { background: var(--el-role-hud-warning); }
 .el-pill__paused { color: var(--el-role-hud-warning); }
 .el-pill__name--error { color: var(--el-role-hud-danger); }
+/* The calm problem line, Retry and the saved tick, in the dark pill's own colours (the light ones fall under 3:1 on it). */
+.el-pill__name--problem { color: var(--el-role-hud-warning); }
+.el-pill__retry { color: var(--el-role-hud-accent); }
+.el-pill__retry > span { color: var(--el-role-hud-text-secondary); }
+.el-pill__notice > svg { color: var(--el-role-hud-accent); }
 .el-pill__controls {
   position: relative;
   animation-duration: var(--el-component-pill-open);
@@ -1098,7 +1122,7 @@ button.el-step__head { cursor: pointer; }
 .el-pill-menu__item[aria-checked="true"] .el-pill-menu__mark { color: var(--el-role-hud-accent); }
 .el-pill-menu__item--danger { color: var(--el-role-hud-danger); }
 .el-pill-menu__sep { background: var(--el-role-hud-separator); }
-.el-pill-menu__key, .el-pill-menu__more, .el-pill-menu__back { color: var(--el-role-hud-text-secondary); }
+.el-pill-menu__key, .el-pill-menu__more, .el-pill-menu__back, .el-pill-menu__heading { color: var(--el-role-hud-text-secondary); }
 .el-pill-warning__line > svg { color: var(--el-role-hud-warning); }
 /* Urdu: 40 px, so Nastaliq fits on one line; the radius follows (always half the height). */
 .el-pill:lang(ur) { block-size: var(--el-component-pill-height-urdu); }

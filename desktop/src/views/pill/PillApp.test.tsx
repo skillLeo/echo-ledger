@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import PillApp from "./PillApp";
 import { callsOf, currentWindow, emitEvent, fail, flushAsync, listenerCount, resetTauriMock, respond, respondAll, respondWith, setWindowLabel } from "../../test/tauri";
-import { makeRecording, makeRecordingState, makeStatus } from "../../test/fixtures";
+import { makeRecording, makeRecordingState, makeSettings, makeStatus } from "../../test/fixtures";
 import type { RecordingState } from "../../lib/ipc";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
@@ -193,6 +193,16 @@ describe("recording pill", () => {
     expect(callsOf("stop_recording")).toHaveLength(0);
   });
 
+  it("Esc from the core closes the menu without choosing (the pill's window never has the keyboard)", async () => {
+    await renderPill();
+    fireEvent.click(screen.getByTestId("pill-choice"));
+    await flushAsync();
+    expect(screen.getByRole("menu")).toBeInTheDocument();
+    await emitEvent("pill:escape", null);
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    expect(callsOf("call_choice")).toEqual([]);
+  });
+
   it("Escape closes the menu without choosing; a voice note's menu has only Stop and delete", async () => {
     await renderPill();
     fireEvent.click(screen.getByTestId("pill-choice"));
@@ -230,7 +240,7 @@ describe("recording pill", () => {
     expect(await screen.findByRole("menu")).toBeInTheDocument();
   });
 
-  it("the window keeps its old size while the menu is closed and grows only while the menu or the banner shows", async () => {
+  it("the window keeps its old size while the menu is closed and grows only while the menu shows; the one-line start banner fits it closed", async () => {
     respond("pill_expanded", undefined);
     await renderPill();
     expect(callsOf("pill_expanded"), "closed: nothing to grow").toEqual([]);
@@ -240,10 +250,13 @@ describe("recording pill", () => {
     fireEvent.keyDown(window, { key: "Escape" });
     await waitFor(() => expect(callsOf("pill_expanded")).toEqual([{ expanded: true, warning: false }, { expanded: false, warning: false }]));
     await emitEvent("recording:state", makeRecordingState({ startBanner: true }));
-    await waitFor(() => expect(callsOf("pill_expanded")).toEqual([{ expanded: true, warning: false }, { expanded: false, warning: false }, { expanded: true, warning: false }]));
+    await flushAsync();
+    expect(screen.getByTestId("start-banner")).toBeInTheDocument();
+    expect(callsOf("pill_expanded"), "the banner's one line fits the closed window").toEqual([{ expanded: true, warning: false }, { expanded: false, warning: false }]);
     await emitEvent("recording:state", makeRecordingState({ startBanner: false }));
-    await waitFor(() => expect(callsOf("pill_expanded")).toHaveLength(4));
-    expect(callsOf("pill_expanded")[3]).toEqual({ expanded: false, warning: false });
+    await flushAsync();
+    expect(screen.queryByTestId("start-banner")).not.toBeInTheDocument();
+    expect(callsOf("pill_expanded")).toHaveLength(2);
   });
 
   it("with the other side not recorded, the warning stays above the open menu and the window grows for both", async () => {
@@ -888,6 +901,62 @@ describe("one pill, one recording", () => {
     expect(screen.getByTestId("pill-timer")).toHaveTextContent("0:15");
   });
 
+  it("while a call takes over from the voice note the core says it is switching: never \"Recording stopped\", the pill stays for the call", async () => {
+    respond("pill_check", makeRecordingState({ active: false, recordingId: null, sourceApp: null, mode: null, elapsedMs: 0, switching: true }));
+    await renderPill(makeRecordingState({ active: false }));
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "setTimeout", "clearTimeout", "Date"] });
+    await emitEvent("recording:state", note);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3_500);
+    });
+    expect(callsOf("pill_check")).toHaveLength(1);
+    expect(stoppedLine(), "a switch is no stop").not.toBeInTheDocument();
+    expect(pill()).toBeInTheDocument();
+    await emitEvent("recording:state", makeRecordingState({ active: false, recordingId: null, sourceApp: null, mode: null, switching: true }));
+    expect(pill(), "nor does a state sent in between close it").toBeInTheDocument();
+    expect(stoppedLine()).not.toBeInTheDocument();
+    await emitEvent("recording:state", call);
+    expect(screen.getAllByTestId("recording-pill")).toHaveLength(1);
+    expect(screen.getByText("WhatsApp")).toBeInTheDocument();
+  });
+
+  it("the classic look says the note was saved before the call's start banner, then shows the banner", async () => {
+    await renderPill(note);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    await emitEvent("recording:state", { ...call, startBanner: true });
+    await emitEvent("pill:notice", "Voice note saved");
+    expect(screen.getByTestId("pill-notice")).toHaveTextContent("Voice note saved");
+    expect(screen.queryByTestId("start-banner"), "one line at a time").not.toBeInTheDocument();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2_100);
+    });
+    expect(screen.queryByTestId("pill-notice"), "about 2 s").not.toBeInTheDocument();
+    expect(screen.getByTestId("start-banner")).toBeInTheDocument();
+  });
+
+  it("the new look shows \"✓ Voice note saved\" alone (no dot, no timer) for about 2 s, then the call's time and app", async () => {
+    respondAll({ ui_flags: { ui_flags: { "ui_v2.recording_controls": true } }, window_ready: null });
+    await renderPill(note);
+    await emitEvent("pill:visibility", true);
+    await flushAsync();
+    expect(await screen.findByTestId("recording-pill-v2")).toBeInTheDocument();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    await emitEvent("recording:state", call);
+    await emitEvent("pill:notice", "Voice note saved");
+    const summary = screen.getByTestId("recording-pill-v2").querySelector(".el-pill__summary") as HTMLElement;
+    expect(summary).toHaveTextContent(/^Voice note saved$/);
+    expect(within(summary).getByTestId("pill-notice").querySelector("svg"), "with its tick").not.toBeNull();
+    expect(summary.querySelector(".el-pill__dot"), "no dot").toBeNull();
+    expect(summary.querySelector(".el-pill__time"), "no timer").toBeNull();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2_100);
+    });
+    expect(screen.queryByTestId("pill-notice")).toBeNull();
+    expect(summary.querySelector(".el-pill__dot")).not.toBeNull();
+    expect(summary.querySelector(".el-pill__time")).toHaveTextContent(/^0:0\d$/);
+    expect(summary).toHaveTextContent("WhatsApp");
+  });
+
   it("a paused recording's timer stands still without the watchdog asking", async () => {
     respond("pill_check", makeRecordingState({ active: false }));
     await renderPill(makeRecordingState({ active: false }));
@@ -1041,12 +1110,104 @@ describe("one layout for every recording (the new look)", () => {
     await emitEvent("pill:visibility", true);
     await flushAsync();
     const summary = await screen.findByRole("button", { name: /Show the controls$/ });
-    expect(summary).toHaveTextContent("1:40·Muneeb · WhatsApp");
+    expect(summary).toHaveTextContent("1:40Muneeb · WhatsApp");
     fireEvent.click(summary);
     await flushAsync();
-    expect(screen.getByRole("button", { name: "Stop and save" })).toHaveAttribute("title", "Stop and save (⌘⌥⇧R)");
-    expect(screen.getByRole("button", { name: "Capture screen now" })).toHaveAttribute("title", "Capture screen now (⌘⌥S)");
-    expect(screen.getByRole("button", { name: "Turn captions on" })).toHaveAttribute("title", "Turn captions on (⌘⇧Space)");
+    expect(screen.getByRole("button", { name: "Stop and save" })).toHaveAttribute("data-tip", "Stop and save (⌘⌥⇧R)");
+    expect(screen.getByRole("button", { name: "Capture screen now" })).toHaveAttribute("data-tip", "Capture screen now (⌘⌥S)");
+    expect(screen.getByRole("button", { name: "Turn captions on" })).toHaveAttribute("data-tip", "Turn captions on (⌘⇧Space)");
+  });
+
+  it("writes the keys in a Mac's symbols even when its page hears it is on a Mac only after it opened", async () => {
+    delete document.documentElement.dataset.platform;
+    respondAll({ window_appearance: { material: "none", accent: null, platform: "macos" } });
+    respond("get_settings", makeSettings({ shortcuts: { toggle_saving: "Control+Alt+Super+R", capture_screen: "Control+Alt+Super+M", toggle_captions: "CommandOrControl+Shift+Space" } }));
+    await renderPill(makeRecordingState({ sourceApp: "whatsapp", elapsedMs: 100_000 }));
+    await emitEvent("pill:visibility", true);
+    await flushAsync();
+    fireEvent.click(await screen.findByRole("button", { name: /Show the controls$/ }));
+    await flushAsync();
+    expect(screen.getByRole("button", { name: "Stop and save" })).toHaveAttribute("data-tip", "Stop and save (⌃⌥⌘R)");
+    expect(screen.getByRole("button", { name: "Capture screen now" })).toHaveAttribute("data-tip", "Capture screen now (⌃⌥⌘M)");
+  });
+
+  it("Hide from screen shares runs on the pill's own command, and a failure is said on the pill", async () => {
+    respondAll({ pill_hide_from_shares: undefined });
+    await renderPill(makeRecordingState({ sourceApp: "whatsapp" }));
+    await emitEvent("pill:visibility", true);
+    await flushAsync();
+    fireEvent.click(await screen.findByRole("button", { name: /Show the controls$/ }));
+    await flushAsync();
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    await flushAsync();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Hide from screen shares" }));
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "For 15 minutes" }));
+    await flushAsync();
+    expect(callsOf("pill_hide_from_shares")).toEqual([{ choice: { kind: "minutes15" } }]);
+    fail("pill_hide_from_shares", "Could not hide the window.");
+    fireEvent.click(await screen.findByRole("button", { name: /Show the controls$/ }));
+    await flushAsync();
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    await flushAsync();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Hide from screen shares" }));
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "Until I quit" }));
+    await flushAsync();
+    expect(screen.getByTestId("recording-pill-v2")).toHaveTextContent("Couldn't hide from screen shares");
+    expect(screen.getByTestId("recording-pill-v2")).not.toHaveTextContent("Could not hide the window.");
+  });
+
+  it("a failed control is one calm line on the pill with Retry, never the core's own words", async () => {
+    fail("pause_recording", "Os { code: 5, kind: PermissionDenied }");
+    await renderPill(makeRecordingState({ sourceApp: "whatsapp" }));
+    await emitEvent("pill:visibility", true);
+    await flushAsync();
+    fireEvent.click(await screen.findByRole("button", { name: /Show the controls$/ }));
+    await flushAsync();
+    fireEvent.click(screen.getByRole("button", { name: "Pause recording" }));
+    await flushAsync();
+    const pill = screen.getByTestId("recording-pill-v2");
+    expect(pill).toHaveTextContent("Couldn't pause");
+    expect(pill).not.toHaveTextContent("PermissionDenied");
+    respond("pause_recording", undefined);
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await flushAsync();
+    expect(callsOf("pause_recording")).toHaveLength(2);
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    expect(pill).not.toHaveTextContent("Couldn't pause");
+  });
+
+  it("a lost device is said on the pill in the core's calm words, with no button (it is reopened on its own)", async () => {
+    await renderPill(makeRecordingState({ sourceApp: "whatsapp", deviceNote: { text: "No microphone: recording the other side only.", warning: true } }));
+    await emitEvent("pill:visibility", true);
+    await flushAsync();
+    const summary = await screen.findByRole("button", { name: /Show the controls$/ });
+    expect(summary).toHaveTextContent("No microphone: recording the other side only.");
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    await emitEvent("recording:state", makeRecordingState({ sourceApp: "whatsapp", deviceNote: null }));
+    await flushAsync();
+    expect(summary).not.toHaveTextContent("No microphone");
+    expect(summary).toHaveTextContent("WhatsApp");
+  });
+
+  it("not hearing the other side is one calm line on the pill until it is heard again", async () => {
+    await renderPill(makeRecordingState({ sourceApp: "whatsapp" }));
+    await emitEvent("pill:visibility", true);
+    await flushAsync();
+    await emitEvent("capture:far_side", { silent: true, seconds: 30 });
+    await flushAsync();
+    const summary = await screen.findByRole("button", { name: /Show the controls$/ });
+    expect(summary).toHaveTextContent("Not hearing the other side");
+    await emitEvent("capture:far_side", { silent: false, seconds: 0 });
+    await flushAsync();
+    expect(summary).not.toHaveTextContent("Not hearing the other side");
+  });
+
+  it("the one-line start banner fits the closed pill window: it never asks for the open size", async () => {
+    await renderPill(makeRecordingState({ sourceApp: "whatsapp", startBanner: true }));
+    await emitEvent("pill:visibility", true);
+    await flushAsync();
+    expect(screen.getByTestId("start-banner")).toBeInTheDocument();
+    expect(callsOf("pill_expanded").filter((c) => (c as { expanded: boolean }).expanded)).toEqual([]);
   });
 
   it("Stop and save says Saving… on the pill until the recording is kept, then it closes", async () => {
@@ -1072,7 +1233,7 @@ describe("one layout for every recording (the new look)", () => {
     await emitEvent("pill:visibility", true);
     await flushAsync();
     const summary = await screen.findByRole("button", { name: /Show the controls$/ });
-    expect(summary).toHaveTextContent("0:12·Voice note");
+    expect(summary).toHaveTextContent("0:12Voice note");
     fireEvent.click(summary);
     await flushAsync();
     expect([...document.querySelectorAll("#el-pill-controls button")].map((b) => b.getAttribute("aria-label"))).toEqual(["Pause recording", "Stop and save", "More"]);

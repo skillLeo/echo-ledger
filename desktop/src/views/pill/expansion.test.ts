@@ -26,6 +26,17 @@ describe("when the pill opens and closes", () => {
     expect(expansion(back, { type: "left" }).open, "a late timer after it came back").toBe(true);
   });
 
+  it("answers the same state when nothing changed, so the page draws nothing again and no timer starts over", () => {
+    const inside = run({ type: "enter" });
+    expect(expansion(inside, { type: "enter" }), "the page's pointer and the core's say the same").toBe(inside);
+    expect(expansion(CLOSED, { type: "leave" })).toBe(CLOSED);
+    expect(expansion(CLOSED, { type: "outside" })).toBe(CLOSED);
+    expect(expansion(CLOSED, { type: "escape" })).toBe(CLOSED);
+    expect(expansion(CLOSED, { type: "focus", inside: false })).toBe(CLOSED);
+    const open = run({ type: "click" });
+    expect(expansion(open, { type: "menu", open: false })).toBe(open);
+  });
+
   it("a click opens its controls and closes them; a click outside or Esc closes it at once", () => {
     const clicked = run({ type: "click" });
     expect(clicked, "the menu waits for More").toMatchObject({ open: true, menu: false });

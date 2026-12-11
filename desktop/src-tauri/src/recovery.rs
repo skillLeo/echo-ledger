@@ -285,7 +285,10 @@ mod tests {
         let dir = recording(data.path(), "cut-short", 3.0);
         recover(data.path(), Utc::now() + Duration::minutes(2));
         let waiting = DecisionFiles::in_dir(data.path()).load().items;
-        assert_eq!(waiting[0].item().first_line.as_deref(), Some(crate::overlay::pill_life::RECOVERED_NOTE), "on its waiting row");
+        // On its waiting row in the page's own words (English or Urdu), never as a line of English text.
+        let row = serde_json::to_value(waiting[0].item()).unwrap();
+        assert_eq!(row["recovered"], true, "on its waiting row");
+        assert_eq!(row["firstLine"], serde_json::Value::Null);
         let notes = std::fs::read_to_string(dir.join("capture-notes.txt")).unwrap();
         assert!(notes.lines().any(|l| l == crate::overlay::pill_life::RECOVERED_NOTE), "in its folder's notes: {notes}");
     }

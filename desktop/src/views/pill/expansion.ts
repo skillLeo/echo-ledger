@@ -42,7 +42,15 @@ export const CLOSED: Expansion = { open: false, menu: false, clicked: false, ins
 /** Whether something holds the pill open whatever the pointer does. */
 const held = (s: Expansion) => s.menu || s.focus;
 
+/** The next state; the same one when nothing changed (the page then draws nothing again and no timer starts over). */
 export function expansion(state: Expansion, event: ExpansionEvent): Expansion {
+  const next = step(state, event);
+  return same(state, next) ? state : next;
+}
+
+const same = (a: Expansion, b: Expansion) => a.open === b.open && a.menu === b.menu && a.clicked === b.clicked && a.inside === b.inside && a.focus === b.focus;
+
+function step(state: Expansion, event: ExpansionEvent): Expansion {
   switch (event.type) {
     case "enter":
       return { ...state, inside: true };

@@ -448,6 +448,7 @@ export interface Settings {
   installId: string | null; // since v1.6: sent with every sign-in, never exported
   signInId: string | null; // since 2.0.0-p: made at each sign-in, forgotten at sign-out (AppStatus.signIn)
   shortcuts: Partial<Record<ShortcutAction, string>>;
+  shortcutsVersion: number; // the default keys moved so far (the core moves each once)
   captionsOnRecord: boolean;
   autoMode: boolean;
   hideFromSharing: ShareHiding; // since v1.8.1, replaces contentProtection; since v2.0 the other floating windows only
@@ -1534,6 +1535,8 @@ export interface PendingItem {
   screens?: number;
   /** Back in the waiting list because its Delete was still waiting when EchoLedger closed (restored_delete). */
   restoredDelete?: boolean;
+  /** Recovered after a restart or a problem: its row says so (it has no first line yet). */
+  recovered?: boolean;
 }
 
 /** A kept recording in the upload queue. */
@@ -1600,6 +1603,10 @@ export interface RecordingState {
   callChoice?: CallChoice | null;
   /** "Recording this call · Don't record" beside the pill (its first 5 s, "At the start of the call"). */
   startBanner?: boolean;
+  /** A call is taking over from a voice note: nothing records for this moment, and the call comes next in the same pill. */
+  switching?: boolean;
+  /** What happens when it ends if nothing is chosen on the pill: "After a call", or transcribed for a voice note. */
+  defaultChoice?: CallChoice | null;
 }
 
 /** Why screen moments are paused (since v1.5): by the person, the recording paused, the meeting window minimised or
@@ -1934,6 +1941,8 @@ export interface EventPayloads {
   "pill:anchor": PillAnchor;
   /** Reduce transparency was turned on or off: the pill sends its material's shapes again (PILL-07). */
   "pill:material": null;
+  /** Esc was pressed while the pill was open (read by the core: the pill's window never has the keyboard). */
+  "pill:escape": null;
   /** The recording's writer stopped by itself: the pill says "Recording stopped · saved 0:12" before it closes. */
   "pill:stopped": { elapsedMs: number };
   "pending:changed": PendingItem[];
@@ -2286,6 +2295,8 @@ export const api = {
   /** The grouped card: Review (opens the Library) or its ×. */
   callGroupClose: (review: boolean) => invoke<void>("call_group_close", { review }),
   /** The pill's menu or the start banner opened or closed: its window grows for it and gives the screen back after. */
+  /** The pill's Hide from screen shares ›: the main window hidden for one of the menus' times; null: Stop hiding. */
+  pillHideFromShares: (choice: HideFor | null) => invoke<void>("pill_hide_from_shares", { choice }),
   pillExpanded: (expanded: boolean, warning = false) => invoke<PillAnchor | null>("pill_expanded", { expanded, warning }),
   /** Where the pill opens towards (asked when the pointer comes onto it, before it opens). */
   pillAnchor: () => invoke<PillAnchor | null>("pill_anchor"),
