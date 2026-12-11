@@ -1079,7 +1079,7 @@ internal fun AfterShareSection(vm: MainViewModel, settings: AppSettings) {
             SharedNotes.STAY to "Stay in the app I shared from, and notify me quietly when it is ready"
         ).forEach { (value, label) ->
             Row(
-                Modifier.fillMaxWidth().selectable(
+                Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(
                     selected = settings.afterShare == value,
                     role = Role.RadioButton,
                     onClick = { vm.updateSettings { it.copy(afterShare = value) } }

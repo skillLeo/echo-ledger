@@ -1040,8 +1040,11 @@ internal fun ConfirmDialog(text: String, confirmLabel: String, onConfirm: () -> 
  */
 @Composable
 private fun ChoiceRow(selected: Boolean, label: String, help: String?, enabled: Boolean = true, onClick: () -> Unit) {
+    // A 48 dp row a finger can hit (P-031): the radio and words are drawn as before, centred in it.
     Row(
-        Modifier.fillMaxWidth().selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick),
+        Modifier.fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick),
         verticalAlignment = Alignment.CenterVertically
     ) {
         RadioButton(selected = selected, onClick = null, enabled = enabled)
@@ -1084,6 +1087,7 @@ internal fun DecisionTimeoutSection(vm: MainViewModel, settings: AppSettings) {
         SkippedCalls.SHORTER_THAN_CHOICES.forEach { seconds ->
             Row(
                 Modifier.fillMaxWidth()
+                    .heightIn(min = 48.dp)
                     .selectable(
                         selected = settings.skipCallsShorterThanS == seconds,
                         role = Role.RadioButton,
@@ -1104,6 +1108,7 @@ internal fun DecisionTimeoutSection(vm: MainViewModel, settings: AppSettings) {
         com.echoledger.mobile.calls.UndecidedKeepWorker.CHOICES.forEach { (hours, label) ->
             Row(
                 Modifier.fillMaxWidth()
+                    .heightIn(min = 48.dp)
                     .selectable(
                         selected = settings.undecidedKeepHours == hours,
                         role = Role.RadioButton,
@@ -1168,6 +1173,7 @@ internal fun AppLockSection(vm: MainViewModel, settings: AppSettings) {
             LockAfter.choices.forEach { (ms, label) ->
                 Row(
                     Modifier.fillMaxWidth()
+                        .heightIn(min = 48.dp)
                         .selectable(
                             selected = lockAfter == ms,
                             role = Role.RadioButton,

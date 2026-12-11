@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -45,6 +46,7 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -662,12 +664,13 @@ private fun <T> Choices(label: String, options: List<Pair<T, String>>, selected:
 private fun ColourSwatches(label: String, selected: String?, onSelect: (String?) -> Unit) {
     val c = LocalEchoColors.current
     Text(label, color = Brand.Muted, fontSize = 12.sp)
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+    // Each 36 dp swatch answers touches over 48 dp (P-031); that space is the gap between them.
+    Row(modifier = Modifier.horizontalScroll(rememberScrollState())) {
         COLOUR_PRESETS.forEach { hex ->
             val on = hex == selected
             val fill = hex?.let { androidx.compose.ui.graphics.Color(android.graphics.Color.parseColor(it)) } ?: c.accent
             Box(
-                Modifier.size(36.dp).clip(CircleShape).background(fill)
+                Modifier.minimumInteractiveComponentSize().size(36.dp).clip(CircleShape).background(fill)
                     .border(if (on) 2.dp else 1.dp, if (on) c.text else c.border, CircleShape)
                     .selectable(selected = on, role = Role.RadioButton, onClick = { onSelect(hex) })
                     .semantics { contentDescription = COLOUR_NAMES[hex] ?: "Colour" },
@@ -802,7 +805,7 @@ fun CaptureHealthSection(vm: MainViewModel, settings: AppSettings, helperConnect
         Text("Record from", color = Brand.Muted, fontSize = 12.sp)
         (listOf<Pair<String?, String>>(null to "Automatic") + choices.map { it.key to it.label }).forEach { (key, label) ->
             Row(
-                Modifier.fillMaxWidth().selectable(
+                Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(
                     selected = settings.inputDevice == key,
                     role = Role.RadioButton,
                     onClick = { vm.updateSettings { it.copy(inputDevice = key) } }
