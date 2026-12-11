@@ -141,6 +141,18 @@ pub fn dock_lines(recording: bool, mic_note: bool, can_record: bool, hiding: boo
     lines
 }
 
+/// The lines as the system is given them (pure): every label's "&" written "&&" (`native_menu::menu_words`).
+pub fn drawn(lines: &[DockLine]) -> Vec<DockLine> {
+    lines
+        .iter()
+        .map(|line| match line {
+            DockLine::Item { id, label } => DockLine::Item { id, label: crate::native_menu::menu_words(label) },
+            DockLine::Submenu { label, items } => DockLine::Submenu { label: crate::native_menu::menu_words(label), items: drawn(items) },
+            DockLine::Separator => DockLine::Separator,
+        })
+        .collect()
+}
+
 #[cfg(target_os = "macos")]
 pub mod mac {
     use std::sync::OnceLock;
@@ -197,7 +209,7 @@ pub mod mac {
         let settings = state.settings();
         let hiding = crate::privacy::share::main_hidden(settings.main_share_hide.as_ref(), crate::privacy::now_ms());
         let lines = dock_lines(recording.is_some(), mic_note, state.viewer_refusal().is_none(), hiding);
-        let Ok(menu) = build(&lines) else { return std::ptr::null_mut() };
+        let Ok(menu) = build(&super::drawn(&lines)) else { return std::ptr::null_mut() };
         let ns_menu = menu.ns_menu().cast::<AnyObject>();
         SHOWN.with(|shown| *shown.borrow_mut() = Some(menu));
         ns_menu
@@ -287,6 +299,32 @@ mod tests {
         for line in ["1 recording imported", ":count recordings imported", ":count already in the Library", ":count couldn't be imported", "Nothing was imported"] {
             assert!(known.contains(&line.to_string()), "{line:?}");
         }
+    }
+
+    #[test]
+    fn the_dock_menu_shows_its_words_as_written_ampersands_too() {
+        // REC-04: the system takes a lone "&" for a mnemonic marker; the Dock's menu is given "&&" (`drawn`).
+        let shows = |lines: &[DockLine]| -> Vec<String> {
+            drawn(lines)
+                .iter()
+                .flat_map(|l| match l {
+                    DockLine::Item { label, .. } => vec![crate::native_menu::shown(label)],
+                    DockLine::Submenu { label, items } => std::iter::once(crate::native_menu::shown(label))
+                        .chain(items.iter().filter_map(|i| match i { DockLine::Item { label, .. } => Some(crate::native_menu::shown(label)), _ => None }))
+                        .collect(),
+                    DockLine::Separator => vec![],
+                })
+                .collect()
+        };
+        let lines = vec![
+            DockLine::Item { id: "action:live.autoRecord", label: "Auto-record Calls & Meetings".into() },
+            DockLine::Separator,
+            DockLine::Submenu { label: "Q&A".into(), items: vec![DockLine::Item { id: "action:live.hide15", label: "Now & Later".into() }] },
+        ];
+        assert_eq!(shows(&lines), ["Auto-record Calls & Meetings", "Q&A", "Now & Later"]);
+        let menu = dock_lines(false, false, true, true);
+        assert_eq!(shows(&menu), ["New Recording", "New Voice Note", "Start Live Assist…", "Hide from Screen Shares", "For 15 Minutes", "For 1 Hour", "Until I Quit", "Until I Turn It Off", "Stop Hiding"]);
+        assert!(include_str!("dock.rs").contains("let Ok(menu) = build(&super::drawn(&lines))"));
     }
 
     #[test]

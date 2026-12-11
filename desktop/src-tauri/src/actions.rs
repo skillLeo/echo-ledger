@@ -2793,6 +2793,17 @@ mod notice_tests {
         );
         assert_eq!(Target::Account("general").json(), serde_json::json!({"kind": "account", "section": "general"}));
     }
+
+    /// REC-03: Record now with no meeting on pops nothing up; the pill, and the window's live status line for a screen
+    /// reader, say it is recording. Only a call's start says what it records (both sides).
+    #[test]
+    fn record_now_pops_no_message_up_when_no_meeting_is_on() {
+        let source = include_str!("actions.rs");
+        let start = source.find("pub async fn record_now(").expect("record_now");
+        let body = &source[start..start + source[start..].find("\n}\n").expect("its end")];
+        assert!(!body.contains(concat!("\"Recording a ", "voice note")), "no toast: {body}");
+        assert_eq!(body.matches("toast_to(").count(), 1, "the call's alone: {body}");
+    }
 }
 
 #[cfg(test)]
