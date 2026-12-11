@@ -19,7 +19,9 @@ fn the_defaults_are_the_documented_chords() {
         defaults[&Action::ToggleCaptions],
         "CommandOrControl+Shift+Space"
     );
-    assert_eq!(defaults[&Action::ToggleSaving], "CommandOrControl+Alt+Shift+R");
+    // Stop and save from anywhere: ⌃⌥⌘R on a Mac (the plan's keys), Ctrl + Alt + Shift + R elsewhere.
+    let stop = if cfg!(target_os = "macos") { "Control+Alt+Super+R" } else { "CommandOrControl+Alt+Shift+R" };
+    assert_eq!(defaults[&Action::ToggleSaving], stop);
     assert_eq!(defaults[&Action::CopyLast2Min], "CommandOrControl+Alt+Shift+C");
     assert_eq!(defaults[&Action::Dictation], "CommandOrControl+Shift+D");
     assert_eq!(defaults[&Action::Mark], "CommandOrControl+Shift+B");

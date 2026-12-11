@@ -277,9 +277,8 @@ pub struct Settings {
     /// This install's id (v1.6, P3, `identity`): made once, sent with every sign-in; never exported.
     pub install_id: Option<String>,
     pub shortcuts: HashMap<Action, String>,
-    /// The default keys moved so far (`shortcuts::MOVED_KEYS`): each moves once, so keys the person sets back stay. A file
-    /// written before it says none (0), so its keys are moved; a new install starts with the new keys (the latest).
-    #[serde(default)]
+    /// The default keys moved so far (`shortcuts::MOVED_KEYS`): each moves once, so keys the person sets back stay. A new
+    /// install starts with the new keys (the latest); a file written before it has none ([`Settings::from_value`]: 0).
     pub shortcuts_version: u32,
     /// Show live captions automatically when a recording starts.
     pub captions_on_record: bool,
@@ -526,6 +525,8 @@ impl Settings {
         let before_per_window = (file.contains_key("hideFromSharing") || file.contains_key("contentProtection")) && !file.contains_key("shareNotice");
         // v1.5's "Keep automatically" reads as Ask me: the person is told once.
         let kept_automatically = file.get("afterCall").and_then(Value::as_str) == Some("keep");
+        // The default keys moved so far: a file from before the first move has no version (0), so its keys move.
+        let shortcuts_from = file.get("shortcutsVersion").and_then(Value::as_u64).map_or(0, |v| u32::try_from(v).unwrap_or(u32::MAX));
         let Ok(Value::Object(mut merged)) = serde_json::to_value(Self::default()) else { return Self::default() };
         for (key, value) in file {
             let value = match key.as_str() {
@@ -578,8 +579,8 @@ impl Settings {
             }
         }
         // Default keys that moved (Stop and save: ⌃⌥⌘R on a Mac): an old default follows, once; a chosen key stays.
-        if settings.shortcuts_version < crate::shortcuts::SHORTCUTS_VERSION {
-            crate::shortcuts::move_defaults(&mut settings.shortcuts, settings.shortcuts_version);
+        if shortcuts_from < crate::shortcuts::SHORTCUTS_VERSION {
+            crate::shortcuts::move_defaults(&mut settings.shortcuts, shortcuts_from);
             settings.shortcuts_version = crate::shortcuts::SHORTCUTS_VERSION;
         }
         settings
