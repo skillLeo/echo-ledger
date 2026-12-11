@@ -6,7 +6,7 @@ import kotlinx.coroutines.launch
 
 /**
  * ADM-01: when AssemblyAI refuses this phone's live session because the server's account has no credit left, or does not
- * accept its key, the phone tells the server (`POST /api/stt/refusals`, `{"kind", "source": "phone"}`, 204), so the admin
+ * accept its key, the phone tells the server (`POST /api/v1/stt/refusals`, `{"kind", "source": "phone"}`, 204), so the admin
  * console turns red and the admin hears of it before people complain. Only the kind and where it happened: never the
  * provider's words, audio or anything said.
  *

@@ -95,17 +95,17 @@ class SttRefusalsTest {
     fun `the report is the kind and the source only, to stt refusals, and a 404 is an ApiException`() = runBlocking {
         val server = FakeServer()
         try {
-            server.on("POST", "/api/stt/refusals", FakeServer.empty(204))
+            server.on("POST", "/api/v1/stt/refusals", FakeServer.empty(204))
             val api = ApiClient(server.baseUrl, pins = emptyList(), token = "7|eld_0123456789abcdef")
             api.reportSttRefusal(SttRefusals.NO_CREDIT)
-            val request = server.requestsTo("POST", "/api/stt/refusals").single()
+            val request = server.requestsTo("POST", "/api/v1/stt/refusals").single()
             val body = Json.parseToJsonElement(request.bodyText()).jsonObject
             assertEquals(setOf("kind", "source"), body.keys)
             assertEquals("no_credit", body["kind"]!!.jsonPrimitive.content)
             assertEquals("phone", body["source"]!!.jsonPrimitive.content)
             assertEquals("Bearer 7|eld_0123456789abcdef", request.headers["Authorization"])
 
-            server.on("POST", "/api/stt/refusals", FakeServer.json(404, """{"message":"Not found."}"""))
+            server.on("POST", "/api/v1/stt/refusals", FakeServer.json(404, """{"message":"Not found."}"""))
             val refused = runCatching { api.reportSttRefusal(SttRefusals.BAD_KEY) }.exceptionOrNull()
             assertEquals(404, (refused as ApiException).status)
         } finally {

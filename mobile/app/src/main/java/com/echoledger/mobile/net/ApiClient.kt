@@ -553,13 +553,13 @@ class ApiClient(baseUrl: String, pins: List<String>, private val token: String?,
         call(request("usage").post(body).build(), null as KSerializer<Unit>?)
     }
 
-    /** ADM-01: the speech provider refused a live session ([kind] `no_credit` or `bad_key`) → `204`; nothing else is sent. */
+    /** ADM-01 (`POST /api/v1/stt/refusals`): the speech provider refused a live session ([kind] `no_credit` or `bad_key`) → `204`. */
     suspend fun reportSttRefusal(kind: String, source: String = SttRefusals.SOURCE) {
         val body = buildJsonObject {
             put("kind", kind)
             put("source", source)
         }.toString().toRequestBody(jsonType)
-        call(request("stt/refusals").post(body).build(), null as KSerializer<Unit>?)
+        call(request("v1/stt/refusals").post(body).build(), null as KSerializer<Unit>?)
     }
 
     suspend fun postTranscript(sessionId: String, transcript: DeviceTranscript) {
