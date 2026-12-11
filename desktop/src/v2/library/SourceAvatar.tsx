@@ -9,7 +9,7 @@ import { t } from "../../i18n";
 
 /** "WhatsApp, on a phone": the words the mark stands for, in the window's language. */
 export function sourceWords(item: Pick<LibraryItem, "source_app" | "source_app_label" | "source_device">): string {
-  const app = item.source_app === "voice_note" ? t("Voice note") : sourceLabel(item);
+  const app = item.source_app === "voice_note" ? t("Voice note") : item.source_app === "other" ? t("Recording") : sourceLabel(item);
   switch (item.source_device) {
     case "phone": return t(":app, on a phone", { app });
     case "desktop": return t(":app, on a computer", { app });

@@ -193,7 +193,7 @@ pub mod mac {
         let Some(app) = APP.get() else { return std::ptr::null_mut() };
         let state = app.state::<crate::AppState>();
         let recording = state.capture.info();
-        let mic_note = recording.as_ref().is_some_and(|r| r.mode == crate::audio::RecordingMode::MicNote);
+        let mic_note = recording.as_ref().is_some_and(|r| crate::call_guard::is_mic_note(r.mode, &r.source_app));
         let settings = state.settings();
         let hiding = crate::privacy::share::main_hidden(settings.main_share_hide.as_ref(), crate::privacy::now_ms());
         let lines = dock_lines(recording.is_some(), mic_note, state.viewer_refusal().is_none(), hiding);

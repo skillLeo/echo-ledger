@@ -80,7 +80,8 @@ afterEach(async () => {
 describe("the facets' names in Urdu", () => {
   it("the views, the tabs and the sections are read when shown; a view's English name stays for what the server reserves", () => {
     expect(Object.values(LIBRARY_VIEW_NAMES)).toEqual(["تمام ریکارڈنگز", "آپ کی توجہ چاہیے", "نہ پڑھی گئی", "اہم", "صرف آڈیو"]);
-    expect(Object.values(LIBRARY_TAB_NAMES)).toEqual(["سب", "کالز", "میٹنگز", "وائس نوٹس", "دیگر"]);
+    // REC-02: the other kind's tab is Recordings (Record now's recordings in the room).
+    expect(Object.values(LIBRARY_TAB_NAMES)).toEqual(["سب", "کالز", "میٹنگز", "وائس نوٹس", "ریکارڈنگز"]);
     expect(Object.values(SECTION_NAMES)).toEqual(["تاریخ", "ذریعہ", "ڈیوائس", "پروجیکٹ", "زبان", "حالت", "لیبلز", "نشان زد", "بک مارکس"]);
     expect(libraryViewName("unread", "en")).toBe("Unread");
     expect([GROUP_NAMES.app, GROUP_NAMES.none, SORT_NAMES.newest, SORT_NAMES.title]).toEqual(["ذریعہ", "کچھ نہیں", "نئی پہلے", "نام (حروفِ تہجی)"]);

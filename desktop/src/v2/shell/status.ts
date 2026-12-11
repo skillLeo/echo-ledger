@@ -2,6 +2,7 @@
 // words are the window's language (D-255) unless the caller asks for English (a page still in English); the time is
 // digits, and the app's name is the caller's (appLabel).
 import { t, wordsIn, type Lang } from "../../i18n";
+import { isInPerson, isMicNote } from "../../lib/controls";
 
 /** `time`: a recording's length, shown after its words but kept out of the live region (it changes every second). */
 export type ShellStatus = { kind: "ready" | "setup" | "recording"; text: string; time?: string };
@@ -32,6 +33,6 @@ export function shellChip(s: { recording: { mode: string; sourceApp: string } | 
   appLabel: (app: string) => string): ShellStatus {
   const base = shellStatus(s);
   if (!s.recording) return base;
-  const what = s.recording.mode === "mic_note" ? t("voice note") : appLabel(s.recording.sourceApp);
+  const what = isInPerson(s.recording) ? t("in person") : isMicNote(s.recording) ? t("voice note") : appLabel(s.recording.sourceApp);
   return { kind: "recording", text: s.paused ? t("Paused · :what", { what }) : t("Recording · :what", { what }), time: clock(s.elapsedMs) };
 }

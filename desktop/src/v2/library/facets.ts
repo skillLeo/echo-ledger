@@ -38,13 +38,13 @@ export const LIBRARY_VIEW_NAMES: Record<LibraryViewId, string> = namesOf(LIBRARY
 
 /**
  * The Library's page tabs (PLAN_NAV_3_LEVELS §4; contract 2.0.0-q "The Library's kinds"): All, Calls, Meetings, Voice
- * notes and Other, one per kind, ANDed with the filters, so they always add up to All. Other is shown only while it has
- * recordings (or is the open tab).
+ * notes and Recordings (the `other` kind, which holds Record now's recordings in the room, REC-02), one per kind, ANDed
+ * with the filters, so they always add up to All. Recordings is shown only while it has some (or is the open tab).
  */
 export type LibraryTab = "all" | "calls" | "meetings" | "voice_notes" | "other";
 export const LIBRARY_TABS: readonly LibraryTab[] = ["all", "calls", "meetings", "voice_notes", "other"];
 const TAB_NAMES: Record<LibraryTab, (t: Say) => string> = {
-  all: (t) => t("All"), calls: (t) => t("Calls"), meetings: (t) => t("Meetings"), voice_notes: (t) => t("Voice notes"), other: (t) => t("Other"),
+  all: (t) => t("All"), calls: (t) => t("Calls"), meetings: (t) => t("Meetings"), voice_notes: (t) => t("Voice notes"), other: (t) => t("Recordings"),
 };
 /** A tab's name in the window's language, or in English with `lang` "en". */
 export const libraryTabName = (tab: LibraryTab, lang?: Lang): string => TAB_NAMES[tab](wordsIn(lang).t);

@@ -187,7 +187,11 @@ describe("the Record page in Urdu", () => {
     expect(checklist({ permissionsOk: false, ready: false, recordings: 0 })!.map((i) => i.action)).toEqual(["Set up", "Check", "Record"]);
     expect(needsAction({ failed: 2, waiting: 1, untranscribed: 0, missed: 0 }).map((a) => a.title)).toEqual(["2 recordings didn't upload", "1 call waits for your decision"]);
     expect(recordingLine({ recording: { ...CALL, sourceApp: "other" }, paused: false })).toBe("Recording · Other");
+    // REC-02: Record now with no meeting on records the room, not a voice note.
+    const inPerson = { ...CALL, mode: "mic_note" as const, sourceApp: "other" };
+    expect(recordingLine({ recording: inPerson, paused: false })).toBe("Recording · in person");
     await urdu();
+    expect(stripIsolates(recordingLine({ recording: inPerson, paused: false }))).toBe("ریکارڈنگ · آمنے سامنے");
     expect(checklist({ permissionsOk: false, ready: false, recordings: 0 })!.map((i) => i.action)).toEqual(["سیٹ اپ کریں", "جانچیں", "ریکارڈ کریں"]);
     expect(needsAction({ failed: 2, waiting: 1, untranscribed: 0, missed: 0 }).map((a) => stripIsolates(a.title)))
       .toEqual(["2 ریکارڈنگز اپ لوڈ نہیں ہوئیں", "1 کال آپ کے فیصلے کی منتظر ہے"]);

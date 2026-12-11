@@ -191,6 +191,8 @@ describe("the sidebar", () => {
   it("DT-NAV-025: while recording, the status chip says what, paused or not, and for how long; a press opens the Record page", () => {
     expect(shellChip(makeStatus({ recording: CALL, elapsedMs: 134_000 }), sourceAppLabel)).toEqual({ kind: "recording", text: "Recording · Zoom", time: "02:14" });
     expect(shellChip(makeStatus({ recording: { ...CALL, mode: "mic_note" }, paused: true, elapsedMs: 5_000 }), sourceAppLabel)).toMatchObject({ text: "Paused · voice note", time: "00:05" });
+    // REC-02: Record now with no meeting on records the room, not a voice note.
+    expect(shellChip(makeStatus({ recording: { ...CALL, mode: "mic_note", sourceApp: "other" }, elapsedMs: 5_000 }), sourceAppLabel)).toMatchObject({ text: "Recording · in person" });
     expect(shellChip(makeStatus(), sourceAppLabel)).toEqual(ready);
     const onGo = vi.fn();
     const { rerender } = render(<Shell tab="library" onGo={onGo} status={{ kind: "recording", text: "Paused · Zoom", time: "02:14" }} recording><p /></Shell>);

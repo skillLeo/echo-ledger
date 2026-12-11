@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { api, listenTo, type AppStatus, type InputDevice } from "../../lib/ipc";
 import { sourceAppLabel } from "../../lib/format";
+import { isInPerson, isMicNote } from "../../lib/controls";
 import { DISCARD_QUESTION } from "../../lib/pending";
 import { BLUETOOTH_NOTE, bluetoothMic } from "../../lib/microphone";
 import { useWindowShown } from "../../lib/visibility";
@@ -67,7 +68,7 @@ export function RecordView({ status, run, onImport, assistOn = false, projects =
         : null;
   const paused = !!recording && status.paused;
   const [mic, sys] = status.levels;
-  const what = recording ? (recording.mode === "mic_note" ? "voice note" : sourceAppLabel(recording.sourceApp, "en")) : "";
+  const what = recording ? (isInPerson(recording) ? "in person" : isMicNote(recording) ? "voice note" : sourceAppLabel(recording.sourceApp, "en")) : "";
   const bluetooth = useBluetoothMic(recording?.clientRef ?? null);
   // Discard asks first; it discards only the recording it asked about (another may have started meanwhile).
   const recordingNow = useRef(recording?.clientRef ?? null);
@@ -152,8 +153,8 @@ export function RecordView({ status, run, onImport, assistOn = false, projects =
           <div className="row"><MicIcon /><b>Voice notes</b></div>
           <p className="small muted">Voice notes are never recorded automatically. Speak into your microphone, capture audio playing on this computer, or drop an audio file anywhere in this window.</p>
           <div className="card-actions">
-            <button className="btn primary" onClick={() => run(api.toggleMicNote)} disabled={!!recording && recording.mode !== "mic_note"}>
-              <MicIcon size={15} />{recording?.mode === "mic_note" ? "Stop and save voice note" : "Record a voice note"}
+            <button className="btn primary" onClick={() => run(api.toggleMicNote)} disabled={!!recording && !isMicNote(recording)}>
+              <MicIcon size={15} />{isMicNote(recording) ? "Stop and save voice note" : "Record a voice note"}
             </button>
             <button className="btn" onClick={() => run(api.toggleVoiceNote)} disabled={!!recording && recording.mode !== "voice_note"}>
               {recording?.mode === "voice_note" ? "Stop capture" : "Capture audio playing now"}

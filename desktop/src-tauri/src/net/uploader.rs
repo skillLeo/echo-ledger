@@ -465,6 +465,12 @@ pub async fn upload(api: &ApiClient, pending: &PendingUpload) -> AppResult<Strin
     upload_with(api, &config, &mut item, UploadTiming::default(), &|_: &PendingUpload| {}).await.map(|o| o.session_id().to_string())
 }
 
+/// How the server transcribes a recording: a voice note as one voice; anything else, Record now's recording in the room
+/// included (REC-02), with its speakers told apart.
+pub fn use_case(source_app: &str) -> &'static str {
+    if source_app == "voice_note" { "voice_note" } else { "final_transcript" }
+}
+
 /// One upload attempt for `item`, updating it in place (new `client_ref`, cleared client, slots, restarts) and
 /// calling `persist` before each request that depends on such a change, so a crash cannot lose it.
 pub async fn upload_with(
@@ -478,7 +484,7 @@ pub async fn upload_with(
         return check_slots(api, item, timing, persist).await;
     }
 
-    let use_case = if item.source_app == "voice_note" { "voice_note" } else { "final_transcript" };
+    let use_case = use_case(&item.source_app);
     let required = config.required_artifacts(use_case);
     let mut artifacts = vec![primary_artifact(item)?];
     if required.iter().any(|r| r == "channel_1")

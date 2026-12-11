@@ -309,6 +309,13 @@ async fn toggle_note(app: &AppHandle, mode: RecordingMode) -> AppResult<()> {
     if state.capture.is_recording() {
         return stop_recording(app, false).await;
     }
+    start_microphone_or_sound(app, mode, "voice_note")
+}
+
+/// Starts a recording of one side, as `source_app`: a voice note (the microphone, or the sound playing here), or Record
+/// now's recording in the room (the microphone, `call_guard::IN_PERSON_SOURCE`).
+fn start_microphone_or_sound(app: &AppHandle, mode: RecordingMode, source_app: &str) -> AppResult<()> {
+    let state = app.state::<crate::AppState>();
     if !state.is_paired() {
         return Err(AppError::NotPaired);
     }
@@ -320,7 +327,7 @@ async fn toggle_note(app: &AppHandle, mode: RecordingMode) -> AppResult<()> {
     }
     let missing = checked_permissions(&state, mode)?;
     clear_captions(app);
-    let info = state.capture.start(&paths::recordings(&state.data_dir), mode, "voice_note", state.settings().client_id.clone())?;
+    let info = state.capture.start(&paths::recordings(&state.data_dir), mode, source_app, state.settings().client_id.clone())?;
     *state.recording_missing.lock().unwrap_or_else(|p| p.into_inner()) = missing;
     *state.recording_started_at.lock().unwrap() = Some(Instant::now());
     state.auto_started.store(false, Ordering::SeqCst);
@@ -329,8 +336,9 @@ async fn toggle_note(app: &AppHandle, mode: RecordingMode) -> AppResult<()> {
 }
 
 /// Record now (Phase 1C, A4), from the tray, the shortcut and the Record page: stops a running recording; else a meeting
-/// or call on screen is recorded with call capture (both sides), anything else is a voice note into the microphone. It
-/// counts as started by hand: it is never skipped as a short automatic call, and pressing again stops it.
+/// or call on screen is recorded with call capture (both sides), anything else is the people in the room through the
+/// microphone, several speakers (REC-02: a recording, not a voice note). It counts as started by hand: it is never
+/// skipped as a short automatic call, and pressing again stops it.
 pub async fn record_now(app: &AppHandle) -> AppResult<()> {
     use crate::call_guard::RecordNow;
     let state = app.state::<crate::AppState>();
@@ -342,11 +350,8 @@ pub async fn record_now(app: &AppHandle) -> AppResult<()> {
             toast_to(app, "Recording the call, both sides", Target::Page("record"));
             Ok(())
         }
-        RecordNow::VoiceNote => {
-            toggle_mic_note(app).await?;
-            toast_to(app, "Recording a voice note", Target::Page("record"));
-            Ok(())
-        }
+        // No message pops up (REC-03): the pill says Recording, the window's status line Recording · in person.
+        RecordNow::InPerson => start_microphone_or_sound(app, RecordingMode::MicNote, crate::call_guard::IN_PERSON_SOURCE),
     }
 }
 

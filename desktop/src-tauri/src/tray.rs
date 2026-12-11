@@ -436,7 +436,7 @@ fn menu_entries_for(shape: &MenuShape, macos: bool) -> Vec<Entry> {
     }
     entries.push(Entry::Separator);
     if viewer.is_none() {
-        // Record now (Phase 1C): a meeting or call on screen is recorded with both sides, anything else as a voice note.
+        // Record now (Phase 1C): a meeting or call on screen is recorded with both sides, anything else in person (REC-02).
         entries.push(item("record", if shape.recording { w("Stop Recording", "Stop recording") } else { w("New Recording", "New recording") }));
         if shape.recording {
             entries.push(item("pause", if shape.paused { w("Resume Recording", "Resume recording") } else { w("Pause Recording", "Pause recording") }));

@@ -19,7 +19,7 @@ use desktop_lib::net::uploader::{
     AfterAttempt, CallEnd, DiscardQueue, EndQueue, PendingUpload, UNVERIFIABLE, UploadItem, UploadOutcome, UploadQueue,
     UploadTiming, UsageQueue, after_attempt, delete_local_audio, drain_discards, drain_ends, drain_usage,
     effective_ended_at, file_sha256, flac_stream_info, is_final_failure, missing_chunks, mime_for,
-    plan_chunks, states, upload, upload_percent, upload_with,
+    plan_chunks, states, upload, upload_percent, upload_with, use_case,
 };
 
 const SESSION_ID: &str = "01JB8QA0M1X2C3V4B5N6M7K8J9";
@@ -330,6 +330,14 @@ const ACCEPTED: [&str; 10] = [
 ];
 
 // ---- Pure planning helpers -------------------------------------------------------------------------------------
+
+#[test]
+fn a_voice_note_is_transcribed_as_one_voice_and_record_now_s_recording_as_several_speakers() {
+    assert_eq!(use_case("voice_note"), "voice_note");
+    // REC-02: Record now with no meeting on is a recording in the room (Source `other`): its speakers are told apart.
+    assert_eq!(use_case(desktop_lib::call_guard::IN_PERSON_SOURCE), "final_transcript");
+    assert_eq!(use_case("zoom"), "final_transcript");
+}
 
 #[test]
 fn chunk_plans_cover_every_byte_exactly_once() {

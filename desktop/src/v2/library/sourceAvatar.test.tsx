@@ -43,6 +43,8 @@ describe("source logos", () => {
     expect(plain).not.toHaveClass("el-source--logo");
     expect(sourceWords({ source_app: "voice_note", source_app_label: "Voice note", source_device: "web" })).toBe("Voice note, on the web");
     expect(sourceWords({ source_app: undefined, source_app_label: undefined, source_device: undefined })).toBe("Other");
+    // REC-02: Record now's recording in the room (Source "other"; the server names it Other) is a Recording.
+    expect(sourceWords({ source_app: "other", source_app_label: "Other", source_device: "desktop" })).toBe("Recording, on a computer");
   });
 
   it("Library rows carry the marks", async () => {

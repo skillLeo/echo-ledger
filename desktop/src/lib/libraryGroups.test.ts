@@ -38,6 +38,15 @@ describe("Group by", () => {
     ]);
   });
 
+  it("REC-02: Record now's recordings in the room (Source other, which the server names Other) group as Recordings", () => {
+    const apps = [
+      makeItem("r", { source_app: "other", source_app_label: "Other" }),
+      makeItem("r2", { source_app: "other", source_app_label: undefined }),
+      makeItem("v", { source_app: "voice_note", source_app_label: "Voice note" }),
+    ];
+    expect(groupBy(apps, "app", "newest", now).map((g) => [g.label, g.items.map((i) => i.id)])).toEqual([["Recordings", ["r", "r2"]], ["Voice notes", ["v"]]]);
+  });
+
   it("is one headerless group for None, and nothing for nothing", () => {
     expect(groupBy(items, "none", "newest", now)).toEqual([{ key: "none", label: "", items }]);
     expect(groupBy([], "date", "newest", now)).toEqual([]);

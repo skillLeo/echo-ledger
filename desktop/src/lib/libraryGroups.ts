@@ -11,6 +11,8 @@ import { sourceLabel as appWords } from "./controls";
  */
 export function sourceLabel(item: Pick<LibraryItem, "source_app" | "source_app_label">): string {
   if (item.source_app === "voice_note") return "Voice notes";
+  // Record now's recordings in the room (REC-02): the server names their Source Other.
+  if (item.source_app === "other") return "Recordings";
   return item.source_app_label || (item.source_app ? appWords(item.source_app) : "Other");
 }
 

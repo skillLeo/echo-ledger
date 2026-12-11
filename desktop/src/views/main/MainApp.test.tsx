@@ -454,6 +454,13 @@ describe("MainApp sidebar and keys", () => {
     expect(document.querySelector(".palette")).not.toBeNull();
   });
 
+  it("N neither stops nor saves Record now's recording in the room as a voice note (REC-02)", async () => {
+    await renderPaired({ recording: makeRecording({ mode: "mic_note", sourceApp: "other" }) });
+    fireEvent.keyDown(document.body, { key: "n" });
+    expect(callsOf("toggle_mic_note")).toHaveLength(0);
+    expect(screen.getByRole("alert")).toHaveTextContent("A recording is running. Stop it before starting a voice note.");
+  });
+
   it("does not start a voice note over a call that is being recorded", async () => {
     await renderPaired({ recording: makeRecording({ mode: "call" }) });
     fireEvent.keyDown(document.body, { key: "n" });
