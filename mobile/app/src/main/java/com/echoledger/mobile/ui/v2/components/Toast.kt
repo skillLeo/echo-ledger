@@ -85,6 +85,22 @@ class EchoToastState(val clock: () -> Long = System::currentTimeMillis) {
      */
     var lift by mutableIntStateOf(0)
 
+    /** The page whose row set [lift] last ([Modifier.liftsToasts]); null when nothing lifts them. */
+    private var lifter: Any? = null
+
+    /** [page]'s row along the bottom is [height] pixels tall: toasts sit above it. */
+    fun liftFor(page: Any, height: Int) {
+        lifter = page
+        lift = height
+    }
+
+    /** [page]'s row went: toasts come back down, unless another page has lifted them since (it came in first). */
+    fun dropFor(page: Any) {
+        if (lifter !== page) return
+        lifter = null
+        lift = 0
+    }
+
     // One toast at a time; a toast with a deadline is first in line.
     private val lock = Any()
     private var busy = false
@@ -250,6 +266,8 @@ private const val LARGE_TEXT = 1.5f
 @Composable
 fun Modifier.liftsToasts(toasts: EchoToastState?): Modifier {
     if (toasts == null) return this
-    DisposableEffect(toasts) { onDispose { toasts.lift = 0 } }
-    return onSizeChanged { toasts.lift = it.height }
+    // This page's own mark: when it goes, the toasts come down only if no other page has lifted them since.
+    val page = remember { Any() }
+    DisposableEffect(toasts) { onDispose { toasts.dropFor(page) } }
+    return onSizeChanged { toasts.liftFor(page, it.height) }
 }

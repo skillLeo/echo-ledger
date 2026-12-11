@@ -24,8 +24,8 @@
     <string name="v2_rec_pinned">Pinned</string>
     <string name="v2_rec_unpinned">Unpinned</string>
     <string name="v2_rec_kept">Kept forever</string>
-    <string name="v2_rec_marked_important">Marked important</string>
-    <string name="v2_rec_unmarked_important">No longer important</string>
+    <string name="v2_rec_marked_important">Marked as important</string>
+    <string name="v2_rec_unmarked_important">Not important</string>
     <string name="v2_rec_not_kept">No longer kept forever</string>
     <string name="v2_rec_retranscribe">Re-transcribe…</string>
     <string name="v2_rec_retranscribe_title">Re-transcribe as</string>

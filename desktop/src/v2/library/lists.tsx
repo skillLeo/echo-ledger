@@ -126,8 +126,9 @@ const nameWords = (taken: (name: string) => string, reserved: readonly string[])
 });
 
 /**
- * The sidebar's LABELS section: a header that folds (kept on this computer) with "+", each label with its colour dot
- * and its count (muted), the one shown marked, its menu on ⋮ or a right-click, and "+ New label" at the end. The
+ * The sidebar's LABELS section: a header that folds (kept on this computer) with "+" (shown on hover and on keyboard
+ * focus), each label with its colour dot and its count (muted), the one shown marked, its menu on ⋮ or a right-click,
+ * and "+ New label" as a row only while there are none. The
  * dialogs it opens: New label, Rename label and the Delete question (Colour › sets a colour at once).
  */
 export function LabelsNav({ counts, current, onOpen, onGone, say, onLibraryChanged }: {
@@ -265,7 +266,7 @@ export function LabelsNav({ counts, current, onOpen, onGone, say, onLibraryChang
         <button type="button" className="el-nav-section__title el-caption" aria-expanded={!folded} onClick={fold}>
           <Icon icon={folded ? Icons.ChevronEndIcon : Icons.ChevronDownIcon} directional />{words.section}
         </button>
-        <Button size="sm" variant="quiet" icon={Icons.PlusIcon} aria-label={words.add} title={words.add} onClick={() => setCreating(true)} />
+        <Button size="sm" variant="quiet" className="el-nav-section__add" icon={Icons.PlusIcon} aria-label={words.add} title={words.add} onClick={() => setCreating(true)} />
       </div>
       {!folded && (
         <ul className="el-nav-list" aria-label={words.section}>
@@ -282,11 +283,13 @@ export function LabelsNav({ counts, current, onOpen, onGone, say, onLibraryChang
                 onClick={(e) => openMenu(l, menuPointFor(e.currentTarget))} data-index={i} />
             </li>
           ))}
-          <li>
-            <button type="button" className="el-nav-item el-nav-item--row el-nav-item--add" onClick={() => setCreating(true)}>
-              <Icon icon={Icons.PlusIcon} /><span className="el-nav-item__label">{words.add}</span>
-            </button>
-          </li>
+          {all.length === 0 && (
+            <li>
+              <button type="button" className="el-nav-item el-nav-item--row el-nav-item--add" onClick={() => setCreating(true)}>
+                <Icon icon={Icons.PlusIcon} /><span className="el-nav-item__label">{words.add}</span>
+              </button>
+            </li>
+          )}
         </ul>
       )}
       {menu && (() => {

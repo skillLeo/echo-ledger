@@ -479,27 +479,32 @@ fun improveFailedWords(reason: String?): String {
  * What TalkBack hears of the Improve (RTX-01): "Improving transcript…" once as it starts, then that it is ready, that it
  * failed or, after a Cancel here that worked ([ImproveTracker.stopped]), that it stopped; never each step of the percent.
  * Not what the page found as it opened (a run already under way, or one that ended a moment ago), unless the page started
- * or stopped it. Spoken through the view, so nothing is drawn: a swipe meets only the line, never its words twice.
+ * or stopped it. Each job's start and end is said once: a line that hides for a moment (the previous version shown, the
+ * transcript read again) and comes back is not news. Spoken through the view, so nothing is drawn: a swipe meets only
+ * the line, never its words twice.
  */
 @Composable
 fun ImproveAnnouncer(line: ImproveLines.Line?, improver: ImproveTracker) {
-    val words = when {
-        line is ImproveLines.Line.Running -> stringResource(R.string.v2_rec_improving_now)
-        line == ImproveLines.Line.Done -> stringResource(R.string.v2_rec_improved)
-        line is ImproveLines.Line.Failed -> stringResource(R.string.v2_rec_improve_failed)
-        improver.stopped -> stringResource(R.string.v2_rec_improve_stopped)
-        else -> ""
+    val outcome = when {
+        line is ImproveLines.Line.Running -> R.string.v2_rec_improving_now
+        line == ImproveLines.Line.Done -> R.string.v2_rec_improved
+        line is ImproveLines.Line.Failed -> R.string.v2_rec_improve_failed
+        improver.stopped -> R.string.v2_rec_improve_stopped
+        else -> null
     }
+    val words = outcome?.let { stringResource(it) }
+    // What would be said: the job and how it stands. Nothing to say (the line hidden) never wipes what was said.
+    val news = outcome?.let { "${improver.job?.id.orEmpty()}:$it" }
     val view = LocalView.current
     val acted by rememberUpdatedState(improver.acted)
-    var heard by remember { mutableStateOf(words) }
+    // Per recording: another one opened in the same place starts again from what it shows as it opens.
+    var said by remember(improver) { mutableStateOf(news) }
     // Something about the Improve has been on the page this visit: from then on each change is news.
-    var seen by remember { mutableStateOf(words.isNotEmpty()) }
-    LaunchedEffect(words) {
-        if (words == heard) return@LaunchedEffect
-        heard = words
-        if (words.isEmpty()) return@LaunchedEffect
+    var seen by remember(improver) { mutableStateOf(news != null) }
+    LaunchedEffect(news) {
+        if (news == null || words == null || news == said) return@LaunchedEffect
         if (seen || acted) ImproveSpeech.say(view, words)
+        said = news
         seen = true
     }
 }

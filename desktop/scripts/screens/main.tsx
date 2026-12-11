@@ -306,6 +306,7 @@ const SERVER_NOTICES: Record<string, unknown> = {
 };
 
 let accountLanguage = params.get("applang") === "ur" ? "ur" : "en";
+let recordingStarted = false;
 const commands: Record<string, (args: Args) => unknown> = {
   ready_last: () => READY_REPORT,
   ready_check: () => READY_REPORT,
@@ -322,8 +323,11 @@ const commands: Record<string, (args: Args) => unknown> = {
   // v1.6.2: a promo code for Pro, at half price.
   promo_code_check: () => ({ result: "valid", check: { code: "SAVE50", plan: "pro", plan_name: "Pro", percent: 50, price: "Rs 2,999 / month", final_price: "Rs 1,500 / month", free: false, months: 1 } }),
   app_status: () => makeStatus({
-    // "record-recording": Home while a Zoom call records (no capture method, no list of apps; D-013, D-014).
-    recording: screen === "record-recording" ? makeRecording({ sourceApp: "zoom", backend: "core_audio_tap" }) : null,
+    // "record-recording": Home while a Zoom call records (no capture method, no list of apps; D-013, D-014). `&rec=1` (or
+    // `&rec=paused`): any screen while a Zoom call records, 1:40 in (REC-01, Record in the rail); it starts once the
+    // window is drawn, as the design is never switched while a recording runs.
+    recording: screen === "record-recording" || recordingStarted ? makeRecording({ sourceApp: "zoom", backend: "core_audio_tap" }) : null,
+    ...(recordingStarted ? { elapsedMs: 100_000, paused: params.get("rec") === "paused", screensOn: true } : {}),
     levels: screen === "record-recording" ? [0.42, 0.31] : [0, 0],
     callsReady: !notReady,
     readyProblems: notReady ? 2 : 0,
@@ -337,6 +341,8 @@ const commands: Record<string, (args: Args) => unknown> = {
     systemAudioNote: windows10 ? "This Windows version records all sound playing on this computer, not just the call" : null,
     // v1.6 (P2.7): what the server says to every app.
     pendingUploads: screen === "library-maintenance" ? 2 : screen === "library-refused" ? 1 : 0,
+    // "&failed=<n>": uploads that failed and wait for the person (the panel's status line, UX-05).
+    failedUploads: Number(params.get("failed") ?? 0),
     server: SERVER_NOTICES[screen] ?? { appUpdate: null, announcement: null, maintenance: null, waiting: null },
     // "library-banners-mac": a forgotten permission and 80 % of the minutes at once; one banner shows.
     budget: screen === "library-banners-mac" ? "warn" : "ok",
@@ -555,6 +561,7 @@ const commands: Record<string, (args: Args) => unknown> = {
     // "At the start of the call": the banner beside the pill. No choice is made yet: nothing on the menu is ticked.
     startBanner: screen === "controls-banner",
     callChoice: null,
+    defaultChoice: "transcribe",
   }),
   // The after-call window (the call choice), one thing at a time: the card (with its first-time line on
   // "controls-card"), a confirmation, the grouped card, or "Always do this?". Each stays for the picture.
@@ -597,6 +604,18 @@ const commands: Record<string, (args: Args) => unknown> = {
   "plugin:app|version": () => "1.3.0",
 };
 
+// `window.startCall()` (UX-05's pictures of the panel's status line): a Zoom call records from then on, 1:40 in, after
+// the window has its design (a recording at the start would hold the design back: useUiFlags).
+let callFromNow = false;
+const plainStatus = commands.app_status;
+commands.app_status = (args) => (callFromNow
+  ? { ...(plainStatus(args) as object), recording: makeRecording({ sourceApp: "zoom", backend: "core_audio_tap" }), elapsedMs: 100_000 } : plainStatus(args));
+(window as unknown as { startCall: () => Promise<void> }).startCall = async () => {
+  callFromNow = true;
+  const { emit } = await import("@tauri-apps/api/event");
+  await emit("app:status", commands.app_status({}));
+};
+
 mockWindows("main");
 mockIPC((cmd, args) => (commands[cmd] ?? (() => null))((args ?? {}) as Args), { shouldMockEvents: true });
 window.addEventListener("beforeunload", () => clearMocks());
@@ -606,6 +625,13 @@ async function render() {
   if (!controls) {
     const { default: MainApp } = await import("../../src/views/main/MainApp");
     root.render(<React.StrictMode><MainApp /></React.StrictMode>);
+    if (params.get("rec")) {
+      const { emit } = await import("@tauri-apps/api/event");
+      window.setTimeout(() => {
+        recordingStarted = true;
+        void emit("app:status", commands.app_status({}));
+      }, 1500);
+    }
     return;
   }
   if (screen.startsWith("controls-translate")) {
@@ -652,7 +678,7 @@ async function render() {
   const { emit } = await import("@tauri-apps/api/event");
   root.render(
     <div className="screens-canvas">
-      <div className="screens-window" style={{ width: 352, height: 228 }}><PillApp /></div>
+      <div className="screens-window" style={{ width: 352, height: 372 }}><PillApp /></div>
       <div className="screens-window" style={{ width: 360, height: 340 }}><ReviewApp /></div>
       <div className="screens-window" style={{ width: 560, height: 150 }}><OverlayApp /></div>
     </div>,

@@ -77,6 +77,10 @@ class ImproveLinesTest {
         assertEquals(false, ImproveTracker.newer(older, older))
         assertEquals(true, ImproveTracker.newer(older, null))
         assertEquals(false, ImproveTracker.newer(newer, job("failed").copy(id = "")))
+        // A refusal made here has a made-up id ("start-1"): the server's answers never replace it, nor it them.
+        val refused = job("failed").copy(id = ImproveTracker.REFUSED + "1")
+        assertEquals(false, ImproveTracker.newer(newer, refused))
+        assertEquals(false, ImproveTracker.newer(refused, older))
     }
 
     @Test

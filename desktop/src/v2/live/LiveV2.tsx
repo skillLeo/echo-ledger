@@ -1,14 +1,14 @@
-// The Live tab in the new look (ui_v2.live, IA 3): everything during a call or session from one place. Record (now,
-// or a voice note) with the Auto-record calls switch and how calls stand (UX-15, as the phone's Live tab: the same
-// switch as Record's menu), Live Assist (upcoming sessions and a new one, only while live_assist is on), Live Translate,
-// Dictation and Captions; each opens its feature or its one settings home. In the window's language (D-261), the status
-// strip too, beside its buttons.
+// The Live tab in the new look (ui_v2.live, IA 3), the live tools (UX-10): one line on top for Auto-record calls &
+// meetings (On or Off with Change, which opens Calls & meetings; Needs setup with Fix; for a viewer, that recording is
+// off for viewers), then Live Assist (upcoming sessions and a new one, only while live_assist is on), Live Translate,
+// Dictation and Captions; each opens its feature or its one settings home. No Record of its own: Record is the rail's,
+// its menu has the voice note and the Auto-record switch. In the window's language (D-261).
 import { PanelToggle } from "../shell/NavRail";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { api, type AppStatus, type Settings } from "../../lib/ipc";
 import { prettyShortcut } from "../../lib/format";
-import { Button, Card, Icons, List, ListRow, Status, Toggle } from "../components";
-import { shellStatus } from "../shell/status";
+import { Button, Card, Icons, List, ListRow, Status } from "../components";
+import type { StatusKind } from "../components/Badge";
 import type { Prep } from "../assist/adapter";
 import { PrepScreen } from "../assist/PrepScreen";
 import { LiveAssistSection } from "./LiveAssistSection";
@@ -22,28 +22,32 @@ export type LiveV2Props = {
   /** Live Assist is on for this person (live_assist). */
   assistOn: boolean;
   projects: { id: string; name: string }[];
-  onRecord?: () => void;
-  onVoiceNote?: () => void;
   onCaptions: () => void;
-  /** Auto-record calls on or off (status.autoMode), as Record's menu does; none for a role that can't record. */
-  onAutoRecord?: () => void;
   /** A Settings page ("voice", "captions", "calls"). */
   onSettings: (section: string) => void;
+  /** Setup & health, for Auto-record's Fix while calls are not set up. */
+  onSetup?: () => void;
+  /** This person may record (not a viewer): Auto-record's line has its Change and Fix. */
+  canRecord?: boolean;
   /** The app's action runner (a notice on failure), for Live Translate's commands. */
   run: <T>(fn: () => Promise<T>, ok?: string) => Promise<T | undefined>;
 };
 
 /**
- * How calls stand, in the phone's words (UX-15): set up first while the Ready check found a problem, else on or ready;
- * in the window's language.
+ * Auto-record's one line on Live (UX-10), with the status dot the panel's foot uses: Off, with Change (Calls & meetings),
+ * whenever it is off; on, Needs setup with Fix while the Ready check found a problem (the foot's words), else On with
+ * Change. A viewer can't record: recording is off for viewers, with nothing to press. In the window's language.
  */
-export function callsLine(status: Pick<AppStatus, "autoMode" | "callsReady">): string {
-  if (status.callsReady === false) return t("Calls: set up first");
-  return status.autoMode ? t("Calls: auto-record on") : t("Calls: ready");
+export function autoRecordLine(status: Pick<AppStatus, "autoMode" | "callsReady">, canRecord = true): { text: string; action: "fix" | "change" | null; kind: StatusKind } {
+  if (!canRecord) return { text: t("Recording is off for viewers"), action: null, kind: "idle" };
+  if (!status.autoMode) return { text: t("Auto-record calls & meetings: Off"), action: "change", kind: "idle" };
+  if (status.callsReady === false) return { text: t("Auto-record calls & meetings: Needs setup"), action: "fix", kind: "setup" };
+  return { text: t("Auto-record calls & meetings: On"), action: "change", kind: "ready" };
 }
 
-export function LiveV2({ status, assistOn, projects, onRecord, onVoiceNote, onCaptions, onAutoRecord, onSettings, run }: LiveV2Props) {
+export function LiveV2({ status, assistOn, projects, onCaptions, onSettings, onSetup, canRecord = true, run }: LiveV2Props) {
   useLanguage();
+  const lineId = useId();
   const [prep, setPrep] = useState<Prep | "new" | null>(null);
   const [translateOpen, setTranslateOpen] = useState(false);
   const [settings, setSettings] = useState<Settings | null>(null);
@@ -64,8 +68,8 @@ export function LiveV2({ status, assistOn, projects, onRecord, onVoiceNote, onCa
     return <PrepScreen prep={prep === "new" ? null : prep} projects={projects} onBack={() => setPrep(null)} onStarted={() => setPrep(null)} />;
   }
 
-  const strip = shellStatus(status);
-  const key = (action: "dictation" | "toggle_captions" | "voice_note") => {
+  const auto = autoRecordLine(status, canRecord);
+  const key = (action: "dictation" | "toggle_captions") => {
     const k = settings?.shortcuts?.[action];
     return k ? prettyShortcut(k, status.platform) : null;
   };
@@ -74,23 +78,15 @@ export function LiveV2({ status, assistOn, projects, onRecord, onVoiceNote, onCa
     <div className="el-page el-page--narrow" data-v2="live">
       <header className="el-page__head"><PanelToggle /><h1 className="el-title-l">{t("Live")}</h1></header>
 
-      <section className="el-group" aria-label={t("Record")}>
-        <h2 className="el-caption el-body-strong el-group__title">{t("Record")}</h2>
-        <Card className="el-home-strip">
-          <Status kind={strip.kind} live>{strip.text}</Status>
-          <span className="el-page__actions">
-            {onVoiceNote && !status.recording && <Button onClick={onVoiceNote} icon={Icons.MicIcon}>{t("Voice note")}</Button>}
-            {onRecord && <Button variant={status.recording ? "danger" : "primary"} icon={Icons.RecordIcon} onClick={onRecord}>{status.recording ? t("Stop and save") : t("home_context.record")}</Button>}
-          </span>
-        </Card>
-        <Card>
-          <List label={t("Recording")} className="el-group__rows">
-            <ListRow compact icon={Icons.PhoneIcon} iconStyle="plain" title={t("Auto-record calls")} meta={callsLine(status)}
-              control={<Toggle label={t("Auto-record calls")} hideLabel checked={status.autoMode} disabled={!onAutoRecord} onChange={() => onAutoRecord?.()} />} />
-            <ListRow compact icon={Icons.SettingsIcon} iconStyle="plain" title={t("Calls & meetings")} chevron onClick={() => onSettings("calls")} />
-          </List>
-        </Card>
-      </section>
+      {/* Auto-record's one line (UX-10): the switch is Record's menu's; Change opens Calls & meetings, with the rules. The
+          line describes its button, so "Change" and "Fix" say what they change. */}
+      <p className={`el-live-auto el-secondary${auto.kind === "setup" ? " el-live-auto--problem" : ""}`} data-testid="live-auto-record">
+        <Status kind={auto.kind}><span id={lineId} dir="auto">{auto.text}</span></Status>
+        {auto.action && <span aria-hidden="true">{" · "}</span>}
+        {auto.action === "fix"
+          ? <button type="button" className="el-live-auto__action" aria-describedby={lineId} onClick={() => (onSetup ? onSetup() : onSettings("calls"))}>{t("Fix")}</button>
+          : auto.action === "change" ? <button type="button" className="el-live-auto__action" aria-describedby={lineId} onClick={() => onSettings("calls")}>{t("Change")}</button> : null}
+      </p>
 
       {assistOn && <LiveAssistSection onPrep={setPrep} />}
 

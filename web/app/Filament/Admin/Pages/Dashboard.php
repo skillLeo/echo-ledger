@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Filament\Admin\Pages;
 
+use App\Filament\Admin\SttRefusalBanner;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Services\Health\ServerHealth;
@@ -45,6 +46,8 @@ class Dashboard extends FilamentDashboard
         $noMail = $user instanceof User && $user->is_super_admin && ! app(MailSettings::class)->delivers();
 
         return $schema->components([
+            // ADM-01: AssemblyAI refused live sessions for no credit or a bad key in the last 24 hours.
+            ...SttRefusalBanner::components(),
             ...($problems === [] ? [] : [View::make('filament.admin.server-health')->viewData(['problems' => $problems])]),
             ...($noMail ? [View::make('filament.admin.mail-not-set-up')->viewData(['settings' => Settings::getUrl(panel: 'admin')])] : []),
             $this->getWidgetsContentComponent(),

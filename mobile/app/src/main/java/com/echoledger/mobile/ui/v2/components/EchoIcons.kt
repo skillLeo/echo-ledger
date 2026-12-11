@@ -16,11 +16,11 @@ import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AllInclusive
 import androidx.compose.material.icons.outlined.ArrowUpward
+import androidx.compose.material.icons.outlined.AudioFile
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ClosedCaption
 import androidx.compose.material.icons.outlined.ContentCopy
@@ -59,7 +59,9 @@ import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.ManageAccounts
 import androidx.compose.material.icons.outlined.MarkChatUnread
 import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.MicExternalOn
 import androidx.compose.material.icons.outlined.MicOff
+import androidx.compose.material.icons.outlined.MobileFriendly
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Palette
@@ -124,7 +126,12 @@ object EchoIcons {
     val WhatsApp: ImageVector get() = Icons.Outlined.Forum
     val WhatsAppBusiness: ImageVector get() = Icons.Outlined.Storefront
     val Meeting: ImageVector get() = Icons.Outlined.Videocam
-    val VoiceNote: ImageVector get() = Icons.Outlined.Mic
+
+    /** Audio only (a recording kept as sound, no transcript): the audio file, apart from the voice note's microphone (DES-07). */
+    val AudioOnly: ImageVector get() = Icons.Outlined.AudioFile
+
+    // DES-07: a voice note is the hand-held microphone, apart from the microphone setting's (Mic).
+    val VoiceNote: ImageVector get() = Icons.Outlined.MicExternalOn
 
     // Actions
     val Record: ImageVector get() = Icons.Outlined.RadioButtonChecked
@@ -222,7 +229,9 @@ object EchoIcons {
     val SettingsRecording: ImageVector get() = Icons.Outlined.RadioButtonChecked
     val SettingsTranscription: ImageVector get() = Icons.Outlined.Description
     val SettingsAccount: ImageVector get() = Icons.Outlined.Person
-    val SettingsSetup: ImageVector get() = Icons.Outlined.CheckCircle
+
+    // DES-07: this phone, checked; apart from the ticked circle of a done step or a ready state.
+    val SettingsSetup: ImageVector get() = Icons.Outlined.MobileFriendly
     val SettingsAbout: ImageVector get() = Icons.Outlined.Support
     val SettingsVoice: ImageVector get() = Icons.Outlined.GraphicEq
     val SettingsLanguage: ImageVector get() = Icons.Outlined.Translate

@@ -122,8 +122,8 @@ fun transcriptState(item: LibraryItem, loaded: TranscriptDto?, tried: Boolean): 
  * A recording on the v2 components (behind `ui_v2.library`): the title (tap to rename), source and time, the action row
  * Share · Copy · ⋮, the tabs, then the transcript with speakers, or its designed empty, loading and error states, and the
  * player as one row at the bottom of the page. The
- * ⋮ menu has Rename, Move to project, Labels, Pin, Keep forever, Change language & re-transcribe, Skip silences,
- * Export ▸ and Delete (asked, then Undo). Its logic is classic's recording page's ([RecordingPage]).
+ * ⋮ menu has Rename, Move to project, Labels, Pin, Keep forever, Change language & re-transcribe, Skip silence (also
+ * in the player's 1× menu), Export ▸ and Delete (asked, then Undo). Its logic is classic's recording page's ([RecordingPage]).
  * [startAtMs]: opened from a search match, it plays from there once ready; [backToSource]: a voice note shared from
  * another app goes back there.
  */
@@ -142,6 +142,9 @@ fun V2RecordingScreen(
 ) {
     val text = v2Text
     val page = rememberRecordingPage(vm, item, startAtMs)
+    // TalkBack hears an Improve start and end (and a Cancel that worked) once, on any tab, line drawn or not, and while a
+    // screen is open over the page too.
+    ImproveAnnouncer(improveLine(page), page.improver)
     var viewing by remember(item.id) { mutableStateOf<Int?>(null) }
     val segments = page.transcript?.segments.orEmpty()
     CompositionLocalProvider(LocalScreenPictures provides { link -> vm.screenImage(link) }) {
@@ -462,8 +465,6 @@ private fun V2RecordingPage(
             scope = scope
         ) { sheet = RecordingSheet.Delete }
     )
-    // TalkBack hears an Improve start and end (and a Cancel that worked) once, on any tab, line drawn or not.
-    ImproveAnnouncer(improveLine(page), page.improver)
 
     // The page keeps showing the recording as the Library has it now (its labels, pin and project change here).
     val live = library.firstOrNull { it.id == item.id } ?: item

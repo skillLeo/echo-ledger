@@ -467,8 +467,9 @@ describe('after the desktop\'s review', function () {
             ->not->toContain('Fold the sidebar to icons, and back');
         // Ctrl+, (⌘, on a Mac) is one of the frame's keys (frameKey's {do: 'settings'}, tests/js): Settings, unless already there.
         expect($library)->toContain("place: frame.closest('[data-place]')?.dataset.place ?? null,")
-            ->toContain("} else if (act.do === 'settings') {")
-            ->toContain("window.location.href = '".str_replace('/', '\\/', url('/app/settings'))."';");
+            ->toContain("} else if (act.do === 'settings' && frame.dataset.settingsUrl) {")
+            ->toContain('window.location.href = frame.dataset.settingsUrl;')
+            ->toContain('data-settings-url="'.e(url('/app/settings')).'"');
         $shortcuts = ($this->page)('/app/settings/shortcuts');
         expect($shortcuts)->toContain('Hide or show the panel')->toContain('<kbd class="el-kbd">Ctrl ,</kbd>')->not->toContain('Fold the sidebar to icons, and back');
         // The [ key goes to the frame's panel (remembered for the place), not the sidebar store.
