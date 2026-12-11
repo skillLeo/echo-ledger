@@ -888,6 +888,12 @@ button.el-step__head { cursor: pointer; }
 .el-pill__name--error { color: var(--el-role-danger-default); }
 /* "Recording stopped · saved 0:12": the pill's one line for a few seconds, whole. */
 .el-pill__line { padding-inline: var(--el-space-8); white-space: nowrap; }
+/* The pill's dot: red while it records (a gentle pulse), amber with "Paused"; the time in the app's font, even figures. */
+.el-pill__dot { inline-size: var(--el-space-8); block-size: var(--el-space-8); border-radius: var(--el-radius-full); background: var(--el-role-record-default); flex: none; animation: el-pulse var(--el-component-recording-dot-pulse) ease-in-out infinite; }
+.el-pill__dot--paused { background: var(--el-role-warning-default); animation: none; }
+.el-pill__paused { color: var(--el-role-warning-default); }
+.el-pill__time { font-variant-numeric: tabular-nums; direction: ltr; unicode-bidi: isolate; }
+@media (prefers-reduced-motion: reduce) { .el-pill__dot { animation: none; } }
 .el-pill__controls { display: inline-flex; align-items: center; gap: var(--el-space-2); padding-inline-start: var(--el-space-4); border-inline-start: var(--el-border-hairline) solid var(--el-role-border-default); animation: el-pill-open var(--el-motion-fast) var(--el-motion-ease-out) both; }
 .el-pill__controls .el-button[aria-pressed="true"] { background: var(--el-role-accent-soft); color: var(--el-role-accent-text); }
 .el-pill__ask { padding-inline: var(--el-space-8); }
@@ -983,6 +989,12 @@ button.el-step__head { cursor: pointer; }
 .el-pill-menu__mark { display: inline-flex; inline-size: var(--el-space-16); }
 .el-pill-menu--closing { animation: el-pill-close var(--el-motion-fast) var(--el-motion-ease-out) both; pointer-events: none; }
 @media (prefers-reduced-motion: reduce) { .el-pill__controls, .el-pill-menu { animation: none; } }
+.el-pill-menu__sep { display: block; block-size: var(--el-border-hairline); margin-block: var(--el-space-2); background: var(--el-role-border-default); }
+.el-pill-menu__key { margin-inline-start: auto; padding-inline-start: var(--el-space-8); color: var(--el-role-text-secondary); font: inherit; }
+.el-pill-menu__more { margin-inline-start: auto; color: var(--el-role-text-secondary); }
+.el-pill-menu__sub { display: flex; flex-direction: column; gap: var(--el-space-2); }
+.el-pill-menu__back { color: var(--el-role-text-secondary); }
+:root[dir="rtl"] .el-pill-menu__back, :root[dir="rtl"] .el-pill-menu__more { transform: scaleX(-1); }
 /* A waiting recording put back after a Delete that was still waiting when EchoLedger closed: its own line. */
 .el-queue-restored { display: block; color: var(--el-role-warning-default); }
 

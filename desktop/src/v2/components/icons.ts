@@ -62,6 +62,7 @@ export {
   LucideUserRoundPenIcon as UserRoundPenIcon,
   LucideFingerprintIcon as FingerprintIcon,
   LucideCommandIcon as CommandIcon,
+  LucideCameraIcon as CameraIcon,
 } from "../../components/Icons";
 export {
   SourceAppIcon,

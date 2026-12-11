@@ -26,24 +26,29 @@ describe("when the pill opens and closes", () => {
     expect(expansion(back, { type: "left" }).open, "a late timer after it came back").toBe(true);
   });
 
-  it("a click opens it (with its menu) and closes it; a click outside or Esc closes it at once", () => {
+  it("a click opens its controls and closes them; a click outside or Esc closes it at once", () => {
     const clicked = run({ type: "click" });
-    expect(clicked).toMatchObject({ open: true, menu: true });
+    expect(clicked, "the menu waits for More").toMatchObject({ open: true, menu: false });
     expect(expansion(clicked, { type: "click" })).toMatchObject({ open: false, menu: false });
+    const withMenu = expansion(clicked, { type: "menu", open: true });
+    expect(expansion(withMenu, { type: "click" }), "a click on the pill closes its menu with it").toMatchObject({ open: false, menu: false });
     for (const now of [{ type: "outside" } as const, { type: "escape" } as const]) {
+      expect(expansion(withMenu, now), now.type).toMatchObject({ open: false, menu: false });
       expect(expansion(clicked, now), now.type).toMatchObject({ open: false, menu: false });
       expect(expansion(run({ type: "enter" }, { type: "hovered" }), now).open, now.type).toBe(false);
     }
   });
 
-  it("a click on a pill a hover opened opens its menu rather than closing it", () => {
+  it("a click on controls a hover opened keeps them open rather than closing them; the next click closes them", () => {
     const hovered = run({ type: "enter" }, { type: "hovered" });
     expect(hovered).toMatchObject({ open: true, menu: false });
-    expect(expansion(hovered, { type: "click" })).toMatchObject({ open: true, menu: true });
+    const clicked = expansion(hovered, { type: "click" });
+    expect(clicked).toMatchObject({ open: true, menu: false });
+    expect(expansion(clicked, { type: "click" })).toMatchObject({ open: false, menu: false });
   });
 
   it("stays open while its menu is open or the keyboard is inside it, whatever the pointer does", () => {
-    const menu = run({ type: "click" }, { type: "leave" });
+    const menu = run({ type: "click" }, { type: "menu", open: true }, { type: "leave" });
     expect(timerFor(menu), "the menu keeps it open").toBeNull();
     expect(expansion(menu, { type: "left" }).open).toBe(true);
     const focused = run({ type: "enter" }, { type: "hovered" }, { type: "focus", inside: true }, { type: "leave" });
@@ -57,7 +62,7 @@ describe("when the pill opens and closes", () => {
   });
 
   it("an open menu closes on a click outside, never leaving the pill half open", () => {
-    const state: Expansion = run({ type: "click" });
+    const state: Expansion = run({ type: "click" }, { type: "menu", open: true });
     expect(expansion(state, { type: "outside" })).toEqual({ ...CLOSED, inside: false });
   });
 

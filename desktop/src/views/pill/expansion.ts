@@ -1,7 +1,7 @@
 // When the recording pill opens and closes: calmly, like the system's own recording controls. A hover opens its
-// controls after 300 ms (a pointer only passing by does nothing) and a click opens them with the menu; it closes 1.5 s
-// after the pointer leaves, and at once on a click outside or Esc; it stays open while its menu is open or the keyboard
-// is inside it. Pure (tested in expansion.test.ts); RecordingPill runs the timers.
+// controls after 300 ms (a pointer only passing by does nothing) and so does a click; its menu opens from More. It
+// closes 1.5 s after the pointer leaves, and at once on a click outside or Esc; it stays open while its menu is open or
+// the keyboard is inside it. Pure (tested in expansion.test.ts); RecordingPill runs the timers.
 
 /** How long the pointer rests on the pill before its controls open. */
 export const HOVER_OPEN_MS = 300;
@@ -15,6 +15,8 @@ export type Expansion = {
   open: boolean;
   /** The menu shows under (or over) the pill. */
   menu: boolean;
+  /** A click opened the controls (a second click closes them; a click on controls a hover opened keeps them). */
+  clicked: boolean;
   /** The pointer is over the pill. */
   inside: boolean;
   /** The keyboard is inside the pill. */
@@ -28,14 +30,14 @@ export type ExpansionEvent =
   | { type: "hovered" }
   /** The pointer has been away for [LEAVE_CLOSE_MS]. */
   | { type: "left" }
-  /** The pill itself was clicked: opens it with its menu (also when a hover opened it), or closes both. */
+  /** The pill itself was clicked: opens its controls (keeps them when a hover opened them), or closes them and the menu. */
   | { type: "click" }
   | { type: "outside" }
   | { type: "escape" }
   | { type: "menu"; open: boolean }
   | { type: "focus"; inside: boolean };
 
-export const CLOSED: Expansion = { open: false, menu: false, inside: false, focus: false };
+export const CLOSED: Expansion = { open: false, menu: false, clicked: false, inside: false, focus: false };
 
 /** Whether something holds the pill open whatever the pointer does. */
 const held = (s: Expansion) => s.menu || s.focus;
@@ -49,12 +51,12 @@ export function expansion(state: Expansion, event: ExpansionEvent): Expansion {
     case "hovered":
       return state.inside ? { ...state, open: true } : state;
     case "left":
-      return state.inside || held(state) ? state : { ...state, open: false };
+      return state.inside || held(state) ? state : { ...state, open: false, clicked: false };
     case "click":
-      return state.menu ? { ...state, open: false, menu: false } : { ...state, open: true, menu: true };
+      return state.open && (state.clicked || state.menu) ? { ...state, open: false, menu: false, clicked: false } : { ...state, open: true, clicked: true };
     case "outside":
     case "escape":
-      return { ...state, open: false, menu: false };
+      return { ...state, open: false, menu: false, clicked: false };
     case "menu":
       return { ...state, menu: event.open, open: event.open || state.open };
     case "focus":

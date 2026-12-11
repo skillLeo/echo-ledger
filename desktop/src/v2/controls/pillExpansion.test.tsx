@@ -62,6 +62,7 @@ describe("the pill opens and closes calmly", () => {
     await later(1500);
     expect(controls()).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /Show the controls$/ }));
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
     await later(0);
     expect(screen.getByRole("menu")).toBeInTheDocument();
     await emitEvent("pill:outside", null);
@@ -73,6 +74,7 @@ describe("the pill opens and closes calmly", () => {
     render(<RecordingPill model={MODEL} actions={actions()} />);
     const pill = screen.getByTestId("recording-pill-v2");
     fireEvent.click(screen.getByRole("button", { name: /Show the controls$/ }));
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
     await later(0);
     fireEvent.pointerLeave(pill);
     await later(5000);
@@ -87,7 +89,7 @@ describe("the pill opens and closes calmly", () => {
     const pill = screen.getByTestId("recording-pill-v2");
     fireEvent.pointerEnter(pill);
     await later(300);
-    fireEvent.focus(screen.getByRole("button", { name: "Pause" }));
+    fireEvent.focus(screen.getByRole("button", { name: "Pause recording" }));
     fireEvent.pointerLeave(pill);
     await later(3000);
     expect(controls()).not.toBeNull();

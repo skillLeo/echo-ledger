@@ -987,8 +987,70 @@ describe("the pill opens towards the middle of the screen", () => {
     expect(stack, "no menu yet: nothing over it").not.toHaveClass("el-pill-stack--up");
     fireEvent.click(screen.getByRole("button", { name: /Show the controls$/ }));
     await flushAsync();
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    await flushAsync();
     expect(screen.getByRole("menu")).toBeInTheDocument();
     expect(stack).toHaveClass("el-pill-stack--up");
     expect(document.querySelector(".pill-root")).toHaveClass("pill-root--up");
+  });
+});
+
+describe("one layout for every recording (the new look)", () => {
+  beforeEach(() => {
+    resetTauriMock();
+    setWindowLabel("pill");
+    vi.stubGlobal("ResizeObserver", NoopResizeObserver);
+    document.documentElement.dataset.platform = "macos";
+    respondAll({
+      overlay_set_hit_regions: undefined, pill_expanded: undefined, window_ready: null,
+      ui_flags: { ui_flags: { "ui_v2.recording_controls": true } },
+      get_settings: { shortcuts: { toggle_saving: "CommandOrControl+Alt+Shift+R", capture_screen: "CommandOrControl+Alt+S", toggle_captions: "CommandOrControl+Shift+Space" } },
+    });
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    delete document.documentElement.dataset.platform;
+  });
+
+  it("names the person and the app, and every control says its key from Settings", async () => {
+    await renderPill(makeRecordingState({ sourceApp: "whatsapp", callerName: "Muneeb", elapsedMs: 100_000 }));
+    await emitEvent("pill:visibility", true);
+    await flushAsync();
+    const summary = await screen.findByRole("button", { name: /Show the controls$/ });
+    expect(summary).toHaveTextContent("1:40·Muneeb · WhatsApp");
+    fireEvent.click(summary);
+    await flushAsync();
+    expect(screen.getByRole("button", { name: "Stop and save" })).toHaveAttribute("title", "Stop and save (⌘⌥⇧R)");
+    expect(screen.getByRole("button", { name: "Capture screen now" })).toHaveAttribute("title", "Capture screen now (⌘⌥S)");
+    expect(screen.getByRole("button", { name: "Turn captions on" })).toHaveAttribute("title", "Turn captions on (⌘⇧Space)");
+  });
+
+  it("Stop and save says Saving… on the pill until the recording is kept, then it closes", async () => {
+    let finish: (value: unknown) => void = () => undefined;
+    respondWith("stop_recording", () => new Promise((resolve) => (finish = resolve)));
+    await renderPill(makeRecordingState({ sourceApp: "zoom" }));
+    await emitEvent("pill:visibility", true);
+    await flushAsync();
+    fireEvent.click(await screen.findByRole("button", { name: /Show the controls$/ }));
+    await flushAsync();
+    fireEvent.click(screen.getByRole("button", { name: "Stop and save" }));
+    await flushAsync();
+    expect(screen.getByTestId("recording-pill-v2")).toHaveTextContent("Saving…");
+    expect(screen.queryByRole("button", { name: "Stop and save" }), "nothing to press twice").toBeNull();
+    respond("recording_state", makeRecordingState({ active: false }));
+    await act(async () => finish(makeStatus()));
+    await flushAsync();
+    expect(screen.queryByTestId("recording-pill-v2")).toBeNull();
+  });
+
+  it("a voice note follows the same layout, named Voice note", async () => {
+    await renderPill(makeRecordingState({ sourceApp: "voice_note", mode: "mic_note", callerName: null, elapsedMs: 12_000 }));
+    await emitEvent("pill:visibility", true);
+    await flushAsync();
+    const summary = await screen.findByRole("button", { name: /Show the controls$/ });
+    expect(summary).toHaveTextContent("0:12·Voice note");
+    fireEvent.click(summary);
+    await flushAsync();
+    expect([...document.querySelectorAll("#el-pill-controls button")].map((b) => b.getAttribute("aria-label"))).toEqual(["Pause recording", "Stop and save", "More"]);
   });
 });
