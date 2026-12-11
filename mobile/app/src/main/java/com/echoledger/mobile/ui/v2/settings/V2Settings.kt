@@ -275,6 +275,14 @@ fun V2SettingsScreen(
                     )
                 }
 
+                // Profile on its own (the account sheet's Add photo and Edit profile): Back leaves it.
+                "profile" -> com.echoledger.mobile.ui.v2.account.AccountSecurityPage(
+                    serverUrl = settings.serverUrl,
+                    onBack = back,
+                    onSignedOut = { vm.unpair() },
+                    start = com.echoledger.mobile.ui.v2.account.AccountRoute.Profile
+                )
+
                 "devices" -> DevicesPage(r.highlight, back)
 
                 "about" -> {
@@ -334,19 +342,28 @@ fun V2SettingsScreen(
         )
     }
     if (confirmSignOut) {
-        EchoDialog(
-            title = stringResource(R.string.v2_set_sign_out_title),
-            text = stringResource(R.string.v2_set_sign_out_body),
-            confirmLabel = stringResource(R.string.v2_set_sign_out),
+        SignOutDialog(
             onConfirm = {
                 confirmSignOut = false
                 vm.unpair()
             },
-            dismissLabel = v2Text.cancel,
-            onDismiss = { confirmSignOut = false },
-            destructive = true
+            onDismiss = { confirmSignOut = false }
         )
     }
+}
+
+/** "Sign out?" before signing out, from Settings and from the account sheet. */
+@Composable
+fun SignOutDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    EchoDialog(
+        title = stringResource(R.string.v2_set_sign_out_title),
+        text = stringResource(R.string.v2_set_sign_out_body),
+        confirmLabel = stringResource(R.string.v2_set_sign_out),
+        onConfirm = onConfirm,
+        dismissLabel = v2Text.cancel,
+        onDismiss = onDismiss,
+        destructive = true
+    )
 }
 
 /** The root of Settings v2 without the view model (tests and screenshots). */

@@ -2,6 +2,7 @@ package com.echoledger.mobile.ui.v2.shell
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.PhoneCallback
+import androidx.compose.material.icons.outlined.AddAPhoto
 import androidx.compose.material.icons.outlined.AutoDelete
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.runtime.Composable
@@ -14,6 +15,9 @@ import com.echoledger.mobile.ui.v2.components.EchoAvatar
 object PendingIcons {
     /** Allow auto clean-up: the recording may go by the retention rules again. */
     val AutoDelete: ImageVector get() = Icons.Outlined.AutoDelete
+
+    /** Add photo in the account sheet (DES-08), while the account has no picture. */
+    val AddPhoto: ImageVector get() = Icons.Outlined.AddAPhoto
 
     /** The person's avatar when there is no name to take initials from. */
     val Person: ImageVector get() = Icons.Outlined.Person

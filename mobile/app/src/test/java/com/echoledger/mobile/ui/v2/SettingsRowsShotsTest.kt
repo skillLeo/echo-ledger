@@ -147,9 +147,9 @@ class SettingsRowsShotsTest : ScreenTest() {
         return drawn
     }
 
-    /** The avatar's menu › Settings (the full Library's avatar opens its menu). */
+    /** The account sheet › Settings (every avatar opens the account sheet). */
     private fun openSettings() {
-        compose.onNode(hasContentDescription(words(R.string.v2_account_and_settings))).performClick()
+        compose.onNode(hasContentDescription(words(R.string.v2_account))).performClick()
         compose.waitForIdle()
         compose.onAllNodes(hasText(words(R.string.v2_settings))).onFirst().performClick()
         compose.waitUntil(5_000) { compose.onAllNodes(hasText(words(R.string.v2_set_group_recording))).fetchSemanticsNodes().isNotEmpty() }

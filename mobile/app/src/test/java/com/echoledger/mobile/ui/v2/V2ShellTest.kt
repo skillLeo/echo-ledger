@@ -129,8 +129,8 @@ class V2ShellTest : ScreenTest() {
     fun settingsFromTheAvatarOffersClassicLook() {
         seed()
         shell(v2)
-        // The Library's avatar opens its menu (UX-14); Settings is in it.
-        compose.onNodeWithContentDescription("Account and settings").performClick()
+        // The Library's avatar opens the account sheet (DES-08); Settings is in it.
+        compose.onNodeWithContentDescription("Account").performClick()
         compose.onNodeWithText("Settings").performClick()
         compose.onNodeWithText("Switch back to classic").performClick()
         assertEquals(listOf(true), switched)

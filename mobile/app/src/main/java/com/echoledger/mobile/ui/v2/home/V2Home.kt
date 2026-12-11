@@ -2,7 +2,6 @@ package com.echoledger.mobile.ui.v2.home
 
 import android.content.Context
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,7 +25,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import com.echoledger.mobile.R
@@ -220,13 +218,15 @@ fun V2HomeContent(
     val locale = screenLocale()
     Column(modifier.fillMaxSize().background(c.bgCanvas)) {
         EchoTopBar(stringResource(R.string.v2_home_title), large = true) {
-            Box(
-                Modifier
-                    .size(EchoTokens.Layout.controlTouchMin)
-                    .clickable(onClickLabel = text.accountAndSettings, onClick = actions.onAccount)
-                    .semantics { contentDescription = text.accountAndSettings },
-                contentAlignment = Alignment.Center
-            ) { com.echoledger.mobile.ui.v2.shell.PersonAvatar(initials) }
+            // Inside the shell the avatar opens the account sheet; on its own (tests) it calls onAccount.
+            val account = com.echoledger.mobile.ui.v2.shell.LocalAccountEntry.current
+            com.echoledger.mobile.ui.v2.shell.AccountAvatarButton(
+                initials,
+                account?.name,
+                account?.onOpen ?: actions.onAccount,
+                avatarUrl = account?.avatarUrl,
+                avatarVersion = account?.avatarVersion
+            )
         }
         LazyColumn(Modifier.weight(1f)) {
             item { StatusStrip(state.status, actions) }

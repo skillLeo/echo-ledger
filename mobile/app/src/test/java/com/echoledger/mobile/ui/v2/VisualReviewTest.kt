@@ -272,7 +272,6 @@ class VisualReviewTest {
                     compact = false,
                     refreshing = false,
                     onSync = {},
-                    onSelect = {},
                     onPin = {},
                     matches = emptyList(),
                     onOpenAt = {}

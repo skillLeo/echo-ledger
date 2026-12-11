@@ -138,8 +138,8 @@ class V2NavigationTest : ScreenTest() {
         compose.onAllNodesWithText("Home").fetchSemanticsNodes().let { assertTrue(it.isEmpty()) }
         compose.onNodeWithText("Projects").performClick()
         compose.onNodeWithContentDescription("New project").assertExists()
-        // Settings from the avatar on every main screen.
-        compose.onNodeWithContentDescription("Account and settings").assertExists()
+        // The account sheet from the avatar on every main screen ("Account" until the name is known).
+        compose.onNodeWithContentDescription("Account").assertExists()
     }
 
     /** v2.1 FIX-03: the app's messages (an after-call choice's line too) sit just above the bottom bar, never on it. */

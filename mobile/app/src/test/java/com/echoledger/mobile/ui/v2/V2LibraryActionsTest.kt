@@ -8,6 +8,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -23,6 +24,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import com.echoledger.mobile.testsupport.FakeServer
@@ -51,6 +53,7 @@ import org.junit.Test
  */
 class V2LibraryActionsTest : ScreenTest() {
     private var openedAt: Pair<String, Long>? = null
+    private var accountOpened = 0
 
     private fun seed(rows: List<String>? = null) {
         runBlocking { app.pairLocally(server) }
@@ -81,7 +84,7 @@ class V2LibraryActionsTest : ScreenTest() {
                             initials = "AS",
                             onOpen = {},
                             onTrash = {},
-                            onAccount = {},
+                            onAccount = { accountOpened++ },
                             onOpenAt = { item, ms -> openedAt = item.id to ms }
                         )
                         // Where the app's shell puts it, so a toast never covers the top bar here either.
@@ -368,12 +371,13 @@ class V2LibraryActionsTest : ScreenTest() {
     }
 
     @Test
-    fun syncNowAsksTheServerAgain() {
+    fun theAvatarOpensTheAccountAndAPullDownSyncs() {
         seed()
+        // DES-08: the avatar opens the account sheet, with no menu of its own; Sync now is the list's pull down.
+        compose.onNodeWithContentDescription("Account").performClick()
+        assertEquals(1, accountOpened)
         val before = server.requestsTo("GET", "/api/library").size
-        // The avatar's menu (v2.1 UX-14: no ⋮).
-        compose.onNodeWithContentDescription("Account and settings").performClick()
-        click("Sync now")
+        compose.onNode(hasScrollToIndexAction()).performTouchInput { swipeDown(startY = top + 10f, endY = bottom, durationMillis = 400) }
         pumpUntil("synced") { server.requestsTo("GET", "/api/library").size > before }
     }
 

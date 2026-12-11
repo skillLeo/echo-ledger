@@ -1,7 +1,6 @@
 package com.echoledger.mobile.ui.v2.library
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -72,8 +71,6 @@ import com.echoledger.mobile.ui.v2.shell.LocalEchoToasts
 import com.echoledger.mobile.ui.v2.shell.V2Text
 import com.echoledger.mobile.ui.v2.shell.v2Text
 import com.echoledger.mobile.ui.v2.theme.EchoV2
-import com.echoledger.mobile.ui.v2.theme.ProvidePageLook
-import com.echoledger.mobile.ui.v2.theme.rememberPageLook
 import com.echoledger.mobile.ui.v2.theme.screenLocale
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
 import java.time.ZonedDateTime
@@ -713,7 +710,6 @@ fun V2LibraryScreen(
             swipes = settings.librarySwipes,
             refreshing = syncing && vm.hasSynced(),
             onSync = { vm.refresh() },
-            onSelect = { visible.firstOrNull()?.let { picked = setOf(it.id) } },
             onPin = { row -> scope.launch { vm.bulk(listOf(row.id), if (row.item.pinned) "unpin" else "pin") } },
             matches = found,
             onOpenAt = { m ->
@@ -891,7 +887,6 @@ class LibraryTools(
     val compact: Boolean,
     val refreshing: Boolean,
     val onSync: () -> Unit,
-    val onSelect: () -> Unit,
     val onPin: (V2Row) -> Unit,
     val matches: List<TranscriptMatch>,
     val onOpenAt: (TranscriptMatch) -> Unit,
@@ -990,7 +985,6 @@ fun V2LibraryContent(
     var actionsFor by remember { mutableStateOf<V2Row?>(null) }
     var uploadMenu by remember { mutableStateOf<UploadRow?>(null) }
     var deletingUpload by remember { mutableStateOf<UploadRow?>(null) }
-    var menu by remember { mutableStateOf(false) }
     val selecting = tools != null && tools.selected.isNotEmpty()
     var searchFocused by remember { mutableStateOf(false) }
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
@@ -1004,9 +998,6 @@ fun V2LibraryContent(
     // The full Library (v2.1 UX-14): search is the ⌕ in the title row and opens over the page; a query left in keeps it.
     var searchOpen by rememberSaveable { mutableStateOf(query.isNotEmpty()) }
     val compactHeader = tools != null
-
-    // The full Library's avatar opens its menu (Select, Sync now, Settings); the simple page's opens Settings.
-    val onAvatar: () -> Unit = if (compactHeader) ({ menu = true }) else onAccount
 
     fun closeSearch() {
         leaveSearch()
@@ -1035,7 +1026,7 @@ fun V2LibraryContent(
                 )
             } else {
                 // With the full Library the title says what the list shows and opens the menu of places (All recordings ▾);
-                // then search, the bell and the avatar, whose menu has Select, Sync now and Settings (no ⋮).
+                // then search, the bell and the avatar (no ⋮): Select is a long press on a row, Sync now a pull down.
                 EchoTopBar(
                     tools?.title ?: stringResource(R.string.v2_library),
                     large = tools?.onTitle == null,
@@ -1046,47 +1037,15 @@ fun V2LibraryContent(
                     if (tools == null) EchoIconButton(EchoIcons.Delete, text.trash, onTrash)
                     if (tools != null) EchoIconButton(EchoIcons.Search, text.searchRecordings, { searchOpen = true })
                     extras?.actions?.invoke()
-                    // The avatar last, at the top end, as on every main screen.
-                    Box {
-                        Box(
-                            Modifier
-                                .size(EchoTokens.Layout.controlTouchMin)
-                                .then(
-                                    // The full Library's avatar opens a menu: TalkBack says so ("drop-down list, double tap
-                                    // to show choices"); the simple page's opens Settings.
-                                    if (compactHeader) {
-                                        Modifier.clickable(
-                                            onClickLabel = stringResource(R.string.v2_open_menu),
-                                            role = androidx.compose.ui.semantics.Role.DropdownList,
-                                            onClick = onAvatar
-                                        )
-                                    } else {
-                                        Modifier.clickable(onClickLabel = text.accountAndSettings, onClick = onAvatar)
-                                    }
-                                )
-                                .semantics { contentDescription = text.accountAndSettings },
-                            contentAlignment = Alignment.Center
-                        ) { com.echoledger.mobile.ui.v2.shell.PersonAvatar(initials) }
-                        if (tools != null) {
-                            val look = rememberPageLook()
-                            androidx.compose.material3.DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                                ProvidePageLook(look) {
-                                    AvatarItem(stringResource(R.string.v2_lib_select), EchoIcons.SelectAll) {
-                                        menu = false
-                                        tools.onSelect()
-                                    }
-                                    AvatarItem(stringResource(R.string.v2_lib_sync), EchoIcons.Sync) {
-                                        menu = false
-                                        tools.onSync()
-                                    }
-                                    AvatarItem(stringResource(R.string.v2_settings), EchoIcons.Settings) {
-                                        menu = false
-                                        onAccount()
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    // The avatar last, at the top end, as on every main screen: it opens the account sheet (DES-08).
+                    val account = com.echoledger.mobile.ui.v2.shell.LocalAccountEntry.current
+                    com.echoledger.mobile.ui.v2.shell.AccountAvatarButton(
+                        initials,
+                        account?.name,
+                        account?.onOpen ?: onAccount,
+                        avatarUrl = account?.avatarUrl,
+                        avatarVersion = account?.avatarVersion
+                    )
                 }
             }
             // The Calls chip only on the simple page; the full Library says what is wrong in one line inside the list.
@@ -1305,16 +1264,6 @@ fun V2LibraryContent(
 
 @Composable
 private fun SearchHeader(words: String) = EchoSectionHeader(words)
-
-/** One item of the avatar's menu (Select, Sync now, Settings). */
-@Composable
-private fun AvatarItem(words: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit) {
-    androidx.compose.material3.DropdownMenuItem(
-        text = { Text(words, style = EchoV2.type.body) },
-        leadingIcon = { androidx.compose.material3.Icon(icon, null) },
-        onClick = onClick
-    )
-}
 
 /**
  * Search over the page (v2.1 UX-14): ← and the field ("Search in All recordings"), focused as it opens; the list

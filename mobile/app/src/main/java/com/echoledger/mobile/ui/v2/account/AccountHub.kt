@@ -77,9 +77,14 @@ fun AccountSecurityPage(
         if (rules == null) rules = actions.passwordRules()
         loading = false
     }
+    // Back from a page goes to the page this started on; from that page (Profile, opened from the account sheet) it leaves.
     val back: () -> Unit = {
-        route = AccountRoute.Hub
-        reload++
+        if (route == start) {
+            onBack()
+        } else {
+            route = start
+            reload++
+        }
     }
     // Registered before the pages, so a page's own Back (the recovery codes that can't be left unsaved) comes first.
     BackHandler(enabled = route != AccountRoute.Hub) { back() }
@@ -110,7 +115,9 @@ fun AccountSecurityPage(
         }
         return
     }
-    AccountPage(stringResource(R.string.v2_set_page_account), onBack, modifier) {
+    // While the account loads, the page it opens on has its own title (Profile from the account sheet).
+    val title = if (start == AccountRoute.Profile) R.string.v2_acct_profile else R.string.v2_set_page_account
+    AccountPage(stringResource(title), onBack, modifier) {
         when {
             a == null && loading -> EchoSkeletonList(rows = 4)
 

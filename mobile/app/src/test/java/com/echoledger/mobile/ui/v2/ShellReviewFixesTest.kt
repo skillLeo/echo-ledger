@@ -316,8 +316,8 @@ class ShellReviewFixesTest : ScreenTest() {
         seed()
         shell()
         rows()
-        // The Library's avatar opens its menu (UX-14); Settings is in it.
-        compose.onNodeWithContentDescription("Account and settings").performClick()
+        // The Library's avatar opens the account sheet (DES-08); Settings is in it.
+        compose.onNodeWithContentDescription("Account").performClick()
         compose.onNodeWithText("Settings").performClick()
         compose.onNode(hasText("Appearance") and hasClickAction()).performClick()
         compose.onNodeWithText("Text size").assertExists()
@@ -360,12 +360,11 @@ class ShellReviewFixesTest : ScreenTest() {
         compose.onNodeWithText(ur.getString(com.echoledger.mobile.R.string.v2_rs_record_now), useUnmergedTree = true).assertExists()
         androidx.test.espresso.Espresso.pressBack()
         compose.waitForIdle()
-        // And inside a menu's window: the Library avatar's menu (UX-14).
-        compose.onNode(hasContentDescription(ur.getString(com.echoledger.mobile.R.string.v2_account_and_settings)) and hasClickAction())
-            .performClick()
-        val sync = compose.onNodeWithText(ur.getString(com.echoledger.mobile.R.string.v2_lib_sync), useUnmergedTree = true)
-        sync.assertExists()
-        assertEquals(phoneScale * 1.3f, sync.layout().layoutInput.density.fontScale, 0.001f)
+        // And inside the account sheet's window (DES-08).
+        compose.onNode(hasContentDescription(ur.getString(com.echoledger.mobile.R.string.v2_account)) and hasClickAction()).performClick()
+        val theme = compose.onNodeWithText(ur.getString(com.echoledger.mobile.R.string.v2_set_theme), useUnmergedTree = true)
+        theme.assertExists()
+        assertEquals(phoneScale * 1.3f, theme.layout().layoutInput.density.fontScale, 0.001f)
         androidx.test.espresso.Espresso.pressBack()
         compose.waitForIdle()
         compose.waitForIdle()
@@ -414,7 +413,9 @@ class ShellReviewFixesTest : ScreenTest() {
         shell(UiFlags(mapOf("ui_v2.shell" to true)))
         compose.onNodeWithText("Classic library").assertExists()
         compose.onNodeWithContentDescription("Activity").assertExists()
-        compose.onNodeWithContentDescription("Account and settings").performClick()
+        // The avatar opens the account sheet, whose Settings leaves the classic library.
+        compose.onNodeWithContentDescription("Account").performClick()
+        compose.onNodeWithText("Settings").performClick()
         compose.onNodeWithText("Classic library").assertDoesNotExist()
     }
 
@@ -423,7 +424,7 @@ class ShellReviewFixesTest : ScreenTest() {
         seed()
         shell()
         rows()
-        val avatar: Rect = compose.onNodeWithContentDescription("Account and settings").fetchSemanticsNode().boundsInRoot
+        val avatar: Rect = compose.onNodeWithContentDescription("Account").fetchSemanticsNode().boundsInRoot
         // Since v2.1 (UX-14) no ⋮: the avatar comes after search.
         val search: Rect = compose.onNode(hasContentDescription("Search recordings") and hasClickAction()).fetchSemanticsNode().boundsInRoot
         assertTrue("avatar $avatar after search $search", avatar.left >= search.right - 0.5f)
@@ -436,7 +437,7 @@ class ShellReviewFixesTest : ScreenTest() {
         pumpUntil("plan") { vm.settings.value.plan.usedMinutes == 120L }
         shell()
         rows()
-        compose.onNodeWithContentDescription("Account and settings").performClick()
+        compose.onNodeWithContentDescription("Account").performClick()
         compose.onNodeWithText("Settings").performClick()
         val words = "120 of 300 minutes used"
         pumpUntil("the bar") {

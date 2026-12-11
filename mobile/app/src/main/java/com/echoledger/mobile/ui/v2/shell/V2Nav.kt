@@ -238,21 +238,62 @@ fun V2RecordSheetBody(state: RecordSheetState, actions: RecordSheetActions, onDi
     }
 }
 
-/** The person's initials and what their avatar opens (Settings), for every main screen's top bar. */
-class AccountEntry(val initials: String, val onOpen: () -> Unit)
+/**
+ * The person (their initials, their name for "Account, <name>", and their picture while they have one) and what their
+ * avatar opens, the account sheet, for every main screen's top bar.
+ */
+class AccountEntry(
+    val initials: String,
+    val name: String? = null,
+    val avatarUrl: String? = null,
+    val avatarVersion: Long? = null,
+    val onOpen: () -> Unit
+)
 
 val LocalAccountEntry = androidx.compose.runtime.staticCompositionLocalOf<AccountEntry?> { null }
 
-/** The avatar at the top right of a main screen: it opens Settings. Nothing outside the shell. */
+/** The avatar's accessibility name (DES-08): "Account, <name>", or "Account" until the name is known. */
+@Composable
+fun accountLabel(name: String?): String =
+    if (name.isNullOrBlank()) stringResource(R.string.v2_account) else stringResource(R.string.v2_account_named, name)
+
+/** The avatar at the top right of a main screen: it opens the account sheet. Nothing outside the shell. */
 @Composable
 fun AccountButton() {
     val entry = LocalAccountEntry.current ?: return
-    val words = v2Text.accountAndSettings
+    AccountAvatarButton(entry.initials, entry.name, entry.onOpen, avatarUrl = entry.avatarUrl, avatarVersion = entry.avatarVersion)
+}
+
+/**
+ * A top bar's avatar: the person's picture, or their initials on their colour (also while a picture fails to load), in
+ * a 48 dp touch target named "Account, <name>".
+ */
+@Composable
+fun AccountAvatarButton(
+    initials: String,
+    name: String?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    avatarUrl: String? = null,
+    avatarVersion: Long? = null
+) {
+    val words = accountLabel(name)
     Box(
-        Modifier
+        modifier
             .size(EchoTokens.Layout.controlTouchMin)
-            .combinedClickable(role = Role.Button, onClickLabel = words, onClick = entry.onOpen)
+            .combinedClickable(role = Role.Button, onClick = onClick)
             .semantics { contentDescription = words },
         contentAlignment = Alignment.Center
-    ) { PersonAvatar(entry.initials) }
+    ) {
+        if (avatarVersion != null) {
+            com.echoledger.mobile.ui.v2.account.AccountAvatar(
+                name,
+                avatarUrl,
+                avatarVersion,
+                com.echoledger.mobile.account.AvatarCache.personOf(avatarUrl, "me")
+            )
+        } else {
+            PersonAvatar(initials)
+        }
+    }
 }

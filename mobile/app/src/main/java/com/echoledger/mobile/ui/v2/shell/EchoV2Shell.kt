@@ -18,7 +18,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -325,8 +324,16 @@ private fun ShellBody(
             else -> V2Route.Tabs
         }
     }
-    val accountName by produceState<String?>(null) { value = vm.accountQuietly()?.name }
-    val initials = initialsOf(accountName ?: settings.plan.workspace)
+    // The avatar on every main screen opens the account sheet (DES-08, UX-18), whose rows open these pages.
+    val accountSheet = rememberAccountSheet(vm)
+    val account = accountSheet.entry(settings.plan.workspace)
+    val accountRoutes = AccountSheetRoutes(
+        // Profile on its own page with Settings v2; Sign-in & security (where Profile is) with classic Settings.
+        onProfile = { route = V2Route.SettingsPage(if (flags.settings) "profile" else "account") },
+        onPlan = { route = V2Route.SettingsPage("plan") },
+        onSettings = { route = V2Route.Settings },
+        onHelp = { route = V2Route.SettingsPage("help") }
+    )
     fun open(entry: LiveEntry) {
         route = V2Route.Live(entry)
     }
@@ -375,7 +382,7 @@ private fun ShellBody(
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             CompositionLocalProvider(
-                LocalAccountEntry provides AccountEntry(initials) { route = V2Route.Settings },
+                LocalAccountEntry provides account,
                 LocalAvatarColour provides (settings.avatarColor ?: settings.account?.email?.let(::personColour))
             ) {
                 when (val r = route) {
@@ -582,10 +589,10 @@ private fun ShellBody(
                             tabState.SaveableStateProvider(V2Tab.Library.name) {
                                 V2LibraryScreen(
                                     vm = vm,
-                                    initials = initials,
+                                    initials = account.initials,
                                     onOpen = { route = V2Route.Recording(it.id) },
                                     onTrash = { route = V2Route.Trash },
-                                    onAccount = { route = V2Route.Settings },
+                                    onAccount = account.onOpen,
                                     initialViews = libraryViews,
                                     onOpenAt = { item, at -> route = V2Route.Recording(item.id, atMs = at) },
                                     extras = extras,
@@ -596,8 +603,8 @@ private fun ShellBody(
                             }
                         } else {
                             Column(Modifier.fillMaxSize()) {
-                                // Without v2 Library the bell and the avatar still lead to Activity and to Settings
-                                // (where Switch back to classic is).
+                                // Without v2 Library the bell and the avatar still lead to Activity and to the account
+                                // sheet (whose Settings has Switch back to classic).
                                 androidx.compose.foundation.layout.Row(
                                     Modifier.fillMaxWidth().padding(horizontal = com.echoledger.mobile.ui.v2.tokens.EchoTokens.Space.s4),
                                     horizontalArrangement = androidx.compose.foundation.layout.Arrangement.End,
@@ -644,6 +651,7 @@ private fun ShellBody(
                         }
                     }
                 }
+                AccountSheetHost(accountSheet, vm, accountRoutes)
             }
         }
         if (route != V2Route.Tabs) SideEffect { bar.intValue = 0 }

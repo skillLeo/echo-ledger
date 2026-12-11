@@ -2,7 +2,6 @@ package com.echoledger.mobile.ui.v2
 
 import androidx.compose.material3.Text
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -115,7 +114,7 @@ class CompactHeaderTest : ScreenTest() {
     }
 
     @Test
-    fun `no more button and no Calls chip, and the avatar's menu has Select, Sync now and Settings`() {
+    fun `no more button and no Calls chip, and the avatar opens the account sheet`() {
         seed()
         assertTrue("no ⋮", compose.onAllNodes(hasContentDescription("More")).fetchSemanticsNodes().isEmpty())
         assertTrue(
@@ -123,14 +122,10 @@ class CompactHeaderTest : ScreenTest() {
             compose.onAllNodesWithText("Calls: ", substring = true).fetchSemanticsNodes().isEmpty() &&
                 compose.onAllNodesWithText("Not ready", substring = true).fetchSemanticsNodes().isEmpty()
         )
-        // Review of UX-14: TalkBack hears that it opens a menu.
-        compose.onNodeWithContentDescription("Account and settings")
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.DropdownList))
-            .assert(SemanticsMatcher("opens its choices") { it.config[SemanticsActions.OnClick].label == "Show choices" })
-        compose.onNodeWithContentDescription("Account and settings").performClick()
-        listOf("Select", "Sync now", "Settings").forEach { compose.onNodeWithText(it).assertExists() }
-        compose.onNodeWithText("Select").performClick()
-        pumpUntil("selection mode") { compose.onAllNodesWithText("1 selected", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        // DES-08: a button named "Account, <name>" ("Account" until the name is known) that opens the account sheet.
+        compose.onNodeWithContentDescription("Account").assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+        compose.onNodeWithContentDescription("Account").performClick()
+        listOf("Theme", "Settings", "Help").forEach { compose.onNodeWithText(it).assertExists() }
     }
 
     @Test
