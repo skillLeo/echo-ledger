@@ -94,18 +94,23 @@ export function ImproveDialog({ item, offer, onClose, onImprove }: {
     <Dialog open title={t("Improve transcript")} onClose={onClose}
       actions={<><Button onClick={onClose}>{t("Cancel")}</Button>
         <Button variant="primary" onClick={start}>{warned ? t("Re-transcribe anyway") : t("Improve")}</Button></>}>
-      <Select label={t("Language")} options={options} value={language} onChange={(v) => { setLanguage(v); setWarned(false); }} />
-      {language === "auto" && <p className="el-caption el-secondary">{t("Urdu, English, Roman Urdu, Arabic or mixed")}</p>}
-      {warned && <p className="el-caption el-row__error" role="alert" dir={lineDir(warning)}>{warning}</p>}
-      {speakersShown && (
+      {/* Separate fields, spaced as the other sheets' (Import, Request files): Language with its hint, Speakers, the minutes. */}
+      <div className="el-form el-form--flush">
         <div className="el-field">
-          {/* Seen as Language's is; the choices' group carries the same name for a screen reader. */}
-          <span className="el-field__label" aria-hidden="true">{t("Speakers")}</span>
-          <Segmented label={t("Speakers")} value={speakers} onChange={setSpeakers}
-            options={[{ value: "auto", label: t("Auto") }, { value: "2", label: "2" }, { value: "3", label: t("3 or more") }]} />
+          <Select label={t("Language")} options={options} value={language} onChange={(v) => { setLanguage(v); setWarned(false); }} />
+          {language === "auto" && <p className="el-caption el-secondary">{t("Urdu, English, Roman Urdu, Arabic or mixed")}</p>}
+          {warned && <p className="el-caption el-row__error" role="alert" dir={lineDir(warning)}>{warning}</p>}
         </div>
-      )}
-      {uses && <p className="el-caption el-secondary" dir={lineDir(uses)}>{uses}</p>}
+        {speakersShown && (
+          <div className="el-field">
+            {/* Seen as Language's is; the choices' group carries the same name for a screen reader. */}
+            <span className="el-field__label" aria-hidden="true">{t("Speakers")}</span>
+            <Segmented label={t("Speakers")} value={speakers} onChange={setSpeakers}
+              options={[{ value: "auto", label: t("Auto") }, { value: "2", label: "2" }, { value: "3", label: t("3 or more") }]} />
+          </div>
+        )}
+        {uses && <p className="el-caption el-secondary" dir={lineDir(uses)}>{uses}</p>}
+      </div>
     </Dialog>
   );
 }

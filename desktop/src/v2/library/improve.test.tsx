@@ -102,6 +102,9 @@ describe("Improve on the recording page", () => {
     expect(document.body.textContent).not.toMatch(/backup/i);
     expect(screen.queryByText(/^Final transcript/)).toBeNull();
     expect(screen.getByRole("toolbar", { name: "Transcript tools" })).toBeInTheDocument();
+    // As wide as the player: on the page under the header, not in the title's column beside Share and ⋯.
+    expect(banner().closest("header")).toBeNull();
+    expect(banner().parentElement).toHaveClass("el-recording__improve");
   });
 
   it("no line for the preferred engine's transcript, nor while it is still transcribed", async () => {
@@ -125,6 +128,9 @@ describe("Improve on the recording page", () => {
     expect(within(speakers).getByRole("radio", { name: "Auto" })).toBeChecked();
     fireEvent.click(within(speakers).getByRole("radio", { name: "2" }));
     expect(sheet).toHaveTextContent("Uses about 24 min of your plan.");
+    // Separate fields, spaced as the other sheets' (.el-form--flush): Language with its hint, Speakers, the minutes.
+    const form = sheet.querySelector(".el-form.el-form--flush") as HTMLElement;
+    expect([...form.children].map((c) => c.textContent?.slice(0, 8))).toEqual(["Language", "Speakers", "Uses abo"]);
     fireEvent.click(within(sheet).getByRole("button", { name: "Improve" }));
     await act(flushAsync);
     expect(callsOf("session_improve")).toEqual([{ id: "bilal", language: "auto", speakers: 2 }]);

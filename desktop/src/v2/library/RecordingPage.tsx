@@ -947,7 +947,6 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
           )}
           <RecordingStepsV2 item={item} improving={barView !== null && tDetail?.kind === "final"} say={onMessage} />
           {engine && <p className="el-caption el-secondary">{t("Transcribed in :engine", { engine })}</p>}
-          {improveBanner}
           <FiledByLineV2 item={item} />
           {/* What the plan leaves out here, each with the plan that has it (classic's locked chips; none when all are in). */}
           <p className="el-recording__locked el-caption" data-testid="locked-chips">
@@ -965,6 +964,8 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
           <Menu label={t("Recording actions")} items={recordingMenu} button={{ variant: "quiet", icon: Icons.MoreIcon, title: t("More") }} />
         </div>
       </header>
+      {/* RTX-01: the Improve line as wide as the player, not in the title's column beside Share and ⋯. */}
+      {improveBanner && <div className="el-recording__improve">{improveBanner}</div>}
       {screens && screens.length > 0 && <ScreensStrip screens={screens} onOpen={setScreenOpen} />}
       <Card className="el-page__player">
         {detail.state === "loading" ? (
