@@ -4,7 +4,9 @@
 
 pub mod captions;
 pub mod latency;
+pub mod one_stream;
 pub mod protocol;
+pub mod shared;
 pub mod stream;
 
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -99,6 +101,25 @@ impl RunUsage {
 struct Live {
     stops: Vec<watch::Sender<bool>>,
     provider: Option<String>,
+    /// The one stream's run this is (`shared::SharedStream`); 0 for dictation.
+    generation: u64,
+}
+
+/// The PCM senders of a run's sockets, one per channel, to attach to the capture.
+pub type Senders = Vec<(Channel, UnboundedSender<Vec<u8>>)>;
+
+/// What a run of the one stream (PILL-05) adds to its sockets: its number, so a late end or Begin of an older run is
+/// ignored, and its audio gate.
+#[derive(Clone)]
+pub struct RunHooks {
+    pub generation: u64,
+    pub audio: Arc<std::sync::atomic::AtomicBool>,
+}
+
+/// A token's grants for the channels asked for, and the provider (the part of a start before any socket opens).
+struct Granted {
+    provider: Option<String>,
+    grants: Vec<(Channel, crate::net::models::Grant)>,
 }
 
 #[derive(Default)]
@@ -137,68 +158,83 @@ impl LiveCaptions {
         language: Option<String>,
     ) -> AppResult<Vec<(Channel, UnboundedSender<Vec<u8>>)>> {
         self.stop();
-        let state = app.state::<crate::AppState>();
-        let api = state.api()?;
-        let names: Vec<&'static str> = channels.iter().map(|c| c.grant_name()).collect();
-        let client_id = state.settings().client_id.clone();
-        let fetched = crate::net::api::with_client_fallback(client_id, |client| {
-            let (api, names, session, language) = (api.clone(), names.clone(), session_id.clone(), language.clone());
-            let use_case = use_case.to_string();
-            async move { api.stt_token(&use_case, &names, client.as_deref(), session.as_deref(), language.as_deref()).await }
-        })
-        .await;
-        let token = match fetched {
-            Ok((token, cleared)) => {
-                if let Some(client) = cleared {
-                    crate::actions::forget_client(app, &client);
-                }
-                token
-            }
-            Err(e) => {
-                if e.code() == Some("budget_exceeded") {
-                    state.budget_blocked.store(true, Ordering::SeqCst);
-                    crate::actions::emit_status(app);
-                }
-                return Err(token_error(use_case, e));
-            }
+        let granted = grants_for(app, use_case, channels, session_id.as_deref(), language).await.map_err(|e| token_error(use_case, e))?;
+        let provider = granted.provider.clone();
+        let senders = {
+            let mut live = self.live.lock().unwrap_or_else(|p| p.into_inner());
+            let (senders, stops) = self.spawn_sockets(app, use_case, granted, targets, record_turns, base_offset_ms, session_id, None);
+            *live = Some(Live { stops, provider: provider.clone(), generation: 0 });
+            senders
         };
-        if token.mode != "cloud" || token.grants.is_empty() {
-            let message = match token.mode.as_str() {
-                "off" => "Live captions are turned off in admin Settings.",
-                "on_device" => "The selected engine runs on-device; live captions need a cloud engine.",
-                _ => "No live caption credentials were returned.",
-            };
-            return Err(AppError::msg(message));
-        }
+        let state = app.state::<crate::AppState>();
+        app.state::<CaptionHub>().send(targets, CaptionEvent::Status { live: true, recording: state.capture.is_recording(), provider, message: None, retry: false });
+        Ok(senders)
+    }
 
-        let grants: Vec<_> = token
-            .grants
-            .into_iter()
-            .filter_map(|grant| {
-                let channel = match grant.channel.as_str() {
-                    "client" => Channel::System,
-                    _ => Channel::Mic,
-                };
-                channels.contains(&channel).then_some((channel, grant))
-            })
-            .collect();
-        if grants.iter().any(|(_, grant)| stream::Protocol::from_grant(grant).is_none()) {
-            return Err(AppError::msg("This live-caption engine is not supported on desktop yet. Choose AssemblyAI or ElevenLabs for live captions."));
+    /// A run of the one stream (`shared::SharedStream`): live captions' token and sockets, the audio behind `hooks`'
+    /// gate. The provider's Begin and every socket's end go to the stream, never to a window; errors come back as they
+    /// are, for the stream to tell a busy minute from a refusal. A run whose number is no longer the stream's opens
+    /// nothing.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn start_shared(
+        &self,
+        app: &AppHandle,
+        channels: &[Channel],
+        targets: &'static [&'static str],
+        base_offset_ms: u64,
+        session_id: Option<String>,
+        language: Option<String>,
+        hooks: RunHooks,
+    ) -> AppResult<Senders> {
+        let use_case = "live_captions";
+        let granted = grants_for(app, use_case, channels, session_id.as_deref(), language).await?;
+        let stream = &app.state::<crate::AppState>().stream;
+        let mut live = self.live.lock().unwrap_or_else(|p| p.into_inner());
+        // Checked under the lock the stream's Terminate also takes: a run ended meanwhile never registers.
+        if !stream.is_current(hooks.generation) {
+            return Err(AppError::msg(shared::STALE_RUN));
         }
+        if let Some(old) = live.take() {
+            for stop in old.stops {
+                let _ = stop.send(true);
+            }
+        }
+        let provider = granted.provider.clone();
+        let generation = hooks.generation;
+        let (senders, stops) = self.spawn_sockets(app, use_case, granted, targets, true, base_offset_ms, session_id, Some(hooks));
+        *live = Some(Live { stops, provider, generation });
+        Ok(senders)
+    }
 
+    /// Opens one socket per grant and returns their PCM senders and stop switches.
+    #[allow(clippy::too_many_arguments)]
+    fn spawn_sockets(
+        &self,
+        app: &AppHandle,
+        use_case: &str,
+        granted: Granted,
+        targets: &'static [&'static str],
+        record_turns: bool,
+        base_offset_ms: u64,
+        session_id: Option<String>,
+        hooks: Option<RunHooks>,
+    ) -> (Senders, Vec<watch::Sender<bool>>) {
         let run = Arc::new(Mutex::new(RunUsage {
             use_case: use_case.to_string(),
-            provider: token.provider.clone().unwrap_or_default(),
+            provider: granted.provider.clone().unwrap_or_default(),
             session_id,
-            expected: grants.len(),
+            expected: granted.grants.len(),
             done: Vec::new(),
         }));
-        let options = stream::SessionOptions::for_use_case(use_case);
+        let mut options = stream::SessionOptions::for_use_case(use_case);
+        if let Some(hooks) = &hooks {
+            options = options.with_audio_gate(hooks.audio.clone());
+        }
         // Development only (`ECHOLEDGER_LATENCY_PROBE=1` in a debug build): timings of speech to word on screen.
         let probing = latency::enabled() && use_case == "live_captions";
         let mut senders = Vec::new();
         let mut stops = Vec::new();
-        for (channel, grant) in grants {
+        for (channel, grant) in granted.grants {
             let (pcm_tx, pcm_rx) = unbounded_channel::<Vec<u8>>();
             let (stop_tx, stop_rx) = watch::channel(false);
             let handle = app.clone();
@@ -206,16 +242,27 @@ impl LiveCaptions {
             let (run, running, idle) = (run.clone(), self.running.clone(), self.idle.clone());
             let probe = probing.then(latency::Probe::new_registered);
             let options = options.clone().with_probe(probe.clone());
+            let hooks = hooks.clone();
             running.fetch_add(1, Ordering::SeqCst);
             tauri::async_runtime::spawn(async move {
                 let hub_app = handle.clone();
                 let mut usage = SessionUsage::default();
                 let event_probe = probe.clone();
+                let begun = hooks.as_ref().map(|h| h.generation);
                 let result = stream::run_session_into(
                     grant,
                     pcm_rx,
                     stop_rx,
-                    move |event| on_stt_event(&hub_app, channel, targets, record_turns, (base_offset_ms, stream_start), event, event_probe.as_deref()),
+                    move |event| {
+                        if let (Some(generation), SttEvent::Started) = (begun, &event) {
+                            hub_app.state::<crate::AppState>().stream.started(&hub_app, generation);
+                        }
+                        // The one stream says what went wrong in its own words; the provider's never reach a window.
+                        if begun.is_some() && matches!(event, SttEvent::Error(_)) {
+                            return;
+                        }
+                        on_stt_event(&hub_app, channel, targets, record_turns, (base_offset_ms, stream_start), event, event_probe.as_deref())
+                    },
                     options,
                     &mut usage,
                 )
@@ -223,8 +270,12 @@ impl LiveCaptions {
                 if let Some(probe) = probe {
                     eprintln!("[echoledger] {} (channel {})", probe.summary().line(), channel.grant_name());
                 }
-                if let Err(e) = result {
-                    handle.state::<CaptionHub>().send(targets, CaptionEvent::Status { live: false, recording: false, provider: None, message: Some(e) });
+                match (&hooks, result) {
+                    (Some(hooks), result) => handle.state::<crate::AppState>().stream.session_ended(&handle, hooks.generation, result),
+                    (None, Err(e)) => {
+                        handle.state::<CaptionHub>().send(targets, CaptionEvent::Status { live: false, recording: false, provider: None, message: Some(e), retry: false });
+                    }
+                    (None, Ok(())) => {}
                 }
                 let report = run.lock().unwrap_or_else(|p| p.into_inner()).finish_one(usage);
                 if let Some(report) = report
@@ -239,14 +290,26 @@ impl LiveCaptions {
             senders.push((channel, pcm_tx));
             stops.push(stop_tx);
         }
-        *self.live.lock().unwrap_or_else(|p| p.into_inner()) = Some(Live { stops, provider: token.provider.clone() });
-        app.state::<CaptionHub>().send(targets, CaptionEvent::Status { live: true, recording: state.capture.is_recording(), provider: token.provider, message: None });
-        Ok(senders)
+        (senders, stops)
     }
 
     /// Asks every session to terminate (they flush their final turn first).
     pub fn stop(&self) {
         if let Some(live) = self.live.lock().unwrap_or_else(|p| p.into_inner()).take() {
+            for stop in live.stops {
+                let _ = stop.send(true);
+            }
+        }
+    }
+
+    /// The one stream's Terminate: `end` moves the stream's number on (under this lock) and returns the run it ends;
+    /// the run registered here is stopped if it is that one or older, never a newer one.
+    pub fn stop_through(&self, end: impl FnOnce() -> u64) {
+        let mut live = self.live.lock().unwrap_or_else(|p| p.into_inner());
+        let generation = end();
+        if live.as_ref().is_some_and(|l| l.generation <= generation)
+            && let Some(live) = live.take()
+        {
             for stop in live.stops {
                 let _ = stop.send(true);
             }
@@ -266,6 +329,60 @@ impl LiveCaptions {
             }
         }
     }
+}
+
+/// A token from the server for `use_case` and the grants of `channels` (no socket opened yet). A refused token comes
+/// back as the server's error (`budget_exceeded` also blocks captions until the next config read).
+async fn grants_for(app: &AppHandle, use_case: &str, channels: &[Channel], session_id: Option<&str>, language: Option<String>) -> AppResult<Granted> {
+    let state = app.state::<crate::AppState>();
+    let api = state.api()?;
+    let names: Vec<&'static str> = channels.iter().map(|c| c.grant_name()).collect();
+    let client_id = state.settings().client_id.clone();
+    let session_id = session_id.map(str::to_string);
+    let fetched = crate::net::api::with_client_fallback(client_id, |client| {
+        let (api, names, session, language) = (api.clone(), names.clone(), session_id.clone(), language.clone());
+        let use_case = use_case.to_string();
+        async move { api.stt_token(&use_case, &names, client.as_deref(), session.as_deref(), language.as_deref()).await }
+    })
+    .await;
+    let token = match fetched {
+        Ok((token, cleared)) => {
+            if let Some(client) = cleared {
+                crate::actions::forget_client(app, &client);
+            }
+            token
+        }
+        Err(e) => {
+            if e.code() == Some("budget_exceeded") {
+                state.budget_blocked.store(true, Ordering::SeqCst);
+                crate::actions::emit_status(app);
+            }
+            return Err(e);
+        }
+    };
+    if token.mode != "cloud" || token.grants.is_empty() {
+        let message = match token.mode.as_str() {
+            "off" => "Live captions are turned off in admin Settings.",
+            "on_device" => "The selected engine runs on-device; live captions need a cloud engine.",
+            _ => "No live caption credentials were returned.",
+        };
+        return Err(AppError::msg(message));
+    }
+    let grants: Vec<_> = token
+        .grants
+        .into_iter()
+        .filter_map(|grant| {
+            let channel = match grant.channel.as_str() {
+                "client" => Channel::System,
+                _ => Channel::Mic,
+            };
+            channels.contains(&channel).then_some((channel, grant))
+        })
+        .collect();
+    if grants.iter().any(|(_, grant)| stream::Protocol::from_grant(grant).is_none()) {
+        return Err(AppError::msg("This live-caption engine is not supported on desktop yet. Choose AssemblyAI or ElevenLabs for live captions."));
+    }
+    Ok(Granted { provider: token.provider, grants })
 }
 
 /// `stream`: the stream's offset into the recording (ms) and the instant the stream started; `probe`: the latency probe
@@ -296,7 +413,7 @@ pub fn caption_event(channel: Channel, stream: (u64, Instant), event: &SttEvent)
             let (start, end) = captions::turn_times(stream.0, *start_ms, *end_ms, arrived_ms);
             Some(CaptionEvent::Final { speaker, channel: index, text: text.clone(), start_ms: start, end_ms: end })
         }
-        SttEvent::Error(message) => Some(CaptionEvent::Status { live: false, recording: false, provider: None, message: Some(message.clone()) }),
+        SttEvent::Error(message) => Some(CaptionEvent::Status { live: false, recording: false, provider: None, message: Some(message.clone()), retry: false }),
         SttEvent::Started | SttEvent::Terminated => None,
     }
 }

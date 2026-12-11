@@ -144,6 +144,31 @@ describe("caption overlay", () => {
     expect(screen.getByText("Captions")).toBeInTheDocument();
   });
 
+  it("offers Retry while captions reconnect or aren't available, and never shows it while live", async () => {
+    respond("retry_captions", {});
+    await renderOverlay();
+    await pushChannelMessage({ kind: "status", live: false, recording: true, provider: null, message: "Connecting…" });
+    expect(screen.getByText("Connecting…")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+    await pushChannelMessage({ kind: "status", live: false, recording: true, provider: null, message: "Captions paused · reconnecting", retry: true });
+    expect(screen.getByText("Captions paused · reconnecting")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(callsOf("retry_captions")).toHaveLength(1));
+    await pushChannelMessage({ kind: "status", live: true, recording: true, provider: "assemblyai", message: null });
+    expect(screen.queryByText("Captions paused · reconnecting")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+  });
+
+  it("swallows a failing retry_captions call", async () => {
+    fail("retry_captions", "window is gone");
+    await renderOverlay();
+    await pushChannelMessage({ kind: "status", live: false, recording: true, provider: null, message: "Captions aren't available right now. Your recording is safe.", retry: true });
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(callsOf("retry_captions")).toHaveLength(1));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.getByText("Captions aren't available right now. Your recording is safe.")).toBeInTheDocument();
+  });
+
   it("close button calls hide_captions", async () => {
     await renderOverlay();
     fireEvent.click(screen.getByRole("button", { name: "Hide captions" }));

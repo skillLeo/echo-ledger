@@ -9,6 +9,7 @@ use tauri::ipc::Channel as IpcChannel;
 use crate::audio::types::Channel;
 use crate::net::models::SegmentDto;
 
+/// A `Status` with `retry` has the window offer Retry: captions are reconnecting or unavailable (PILL-05).
 /// `Probe` is the latency probe's note (development only: `stt::latency`). The caption just sent carried word `id`
 /// and the window says when it has painted it. Timings only.
 #[derive(Clone, Debug, Serialize)]
@@ -16,7 +17,7 @@ use crate::net::models::SegmentDto;
 pub enum CaptionEvent {
     Partial { speaker: String, channel: u8, text: String },
     Final { speaker: String, channel: u8, text: String, start_ms: u64, end_ms: u64 },
-    Status { live: bool, recording: bool, provider: Option<String>, message: Option<String> },
+    Status { live: bool, recording: bool, provider: Option<String>, message: Option<String>, retry: bool },
     Clear,
     Probe { id: u64 },
 }

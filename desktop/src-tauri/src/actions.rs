@@ -9,7 +9,6 @@ use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 
 use crate::after_call::{AfterCallState, Before, CallChoice, CallDone, CallGroup, Outcome, OutcomeInput};
-use crate::audio::types::Channel;
 use crate::audio::{FinishedRecording, RecordingMode};
 use crate::error::{AppError, AppResult};
 use crate::net::models::{OpenSessionRequest, UsageReport};
@@ -22,8 +21,9 @@ use crate::overlay::{OVERLAY, set_overlay_visible};
 use crate::shortcuts::Action;
 use crate::skipped::{SkipReason, SkippedCall, SkippedFiles, SkippedItem};
 use crate::stt::captions::{CaptionEvent, CaptionHub};
+use crate::stt::one_stream::Feature;
 
-const CAPTION_TARGETS: &[&str] = &[OVERLAY, "main"];
+const CAPTION_TARGETS: &[&str] = crate::stt::shared::TARGETS;
 
 /// "Capture screen now" (the shortcut and the pill): the running recording keeps the screen at its next sample;
 /// `screens:captured` follows once it is kept (the flash). Refused in plain words when nothing can be captured.
@@ -126,10 +126,11 @@ pub fn emit_status(app: &AppHandle) {
 }
 
 /// Live captions on/off. Captions need audio, so turning them on while idle starts a recording (captions on);
-/// turning them off only hides captions — an ongoing recording keeps running and is saved as usual.
+/// turning them off only hides captions — an ongoing recording keeps running and is saved as usual. Either way the
+/// recording's one stream is reused: toggling never opens a new provider session (PILL-05).
 pub async fn toggle_captions(app: &AppHandle) -> AppResult<()> {
     let state = app.state::<crate::AppState>();
-    if state.live.is_live() {
+    if state.stream.captions_on() {
         stop_captions(app);
         return Ok(());
     }
@@ -145,59 +146,38 @@ pub fn clear_captions(app: &AppHandle) {
     app.state::<CaptionHub>().send(CAPTION_TARGETS, CaptionEvent::Clear);
 }
 
+/// Captions off: the window hides and the stream keeps the audio back; the session ends a minute later unless captions
+/// (or Live Assist) want it again.
 pub fn stop_captions(app: &AppHandle) {
     let state = app.state::<crate::AppState>();
-    state.live.stop();
-    state.capture.set_live_sink(Channel::Mic, None);
-    state.capture.set_live_sink(Channel::System, None);
+    state.stream.release(app, Feature::Captions);
     set_overlay_visible(app, OVERLAY, false);
-    app.state::<CaptionHub>().send(CAPTION_TARGETS, CaptionEvent::Status { live: false, recording: state.capture.is_recording(), provider: None, message: None });
+    app.state::<CaptionHub>().send(CAPTION_TARGETS, CaptionEvent::Status { live: false, recording: state.capture.is_recording(), provider: None, message: None, retry: false });
     emit_status(app);
 }
 
+/// Captions on for the running recording: the window shows "Connecting…" until the stream's session has started (a
+/// v1.1 server hands out caption tokens only for an open session of this recording, A5.1; with captions off nothing
+/// reaches the server until Keep). A failure to connect is said in the window, never stops the recording.
 pub async fn start_captions(app: &AppHandle) -> AppResult<()> {
     let state = app.state::<crate::AppState>();
-    let Some(info) = state.capture.info() else {
+    if state.capture.info().is_none() {
         return Err(AppError::msg("Start a recording (or let auto mode detect a call) to see live captions."));
-    };
+    }
     if state.capture.is_paused() {
         state.captions_on_resume.store(true, Ordering::SeqCst);
         return Err(AppError::msg("Resume the recording to turn on live captions."));
     }
     set_overlay_visible(app, OVERLAY, true);
-    let channels = match state.server_caption_channels().as_str() {
-        "client_only" => vec![Channel::System],
-        _ => vec![Channel::Mic, Channel::System],
-    };
-    // A v1.1 server hands out caption tokens only for an open session of this recording (A5.1); with captions off
-    // nothing reaches the server until Keep.
-    let session_id = if state.server_is_v1_1() {
-        match ensure_server_session(app, &info).await {
-            Ok(id) => Some(id),
-            Err(e) => {
-                set_overlay_visible(app, OVERLAY, false);
-                return Err(e);
-            }
-        }
-    } else {
-        None
-    };
-    let base_offset_ms = state.capture.elapsed_ms();
-    let language = state.recording_language(&info.client_ref);
-    let senders = match state.live.start(app, "live_captions", &channels, CAPTION_TARGETS, true, base_offset_ms, session_id, language).await {
-        Ok(senders) => senders,
-        Err(e) => {
-            set_overlay_visible(app, OVERLAY, false);
-            emit_status(app);
-            return Err(e);
-        }
-    };
-    for (channel, sink) in senders {
-        state.capture.set_live_sink(channel, Some(sink));
-    }
+    state.stream.want(app, Feature::Captions);
     emit_status(app);
     emit_recording_state(app);
     Ok(())
+}
+
+/// The caption window's Retry.
+pub fn retry_captions(app: &AppHandle) {
+    app.state::<crate::AppState>().stream.retry(app);
 }
 
 /// The open server session of the running recording, opened on first use (live captions on a v1.1 server).
@@ -449,8 +429,7 @@ fn check_bluetooth_mic(app: &AppHandle, info: &crate::audio::RecordingInfo) {
 async fn end_capture(app: &AppHandle) -> AppResult<Option<(FinishedRecording, Option<String>, Option<String>)>> {
     let state = app.state::<crate::AppState>();
     let provider = state.live.provider();
-    if state.live.is_live() {
-        state.live.stop();
+    if state.stream.end(app) {
         state.live.wait_closed(Duration::from_secs(3)).await; // final turns flush
     }
     state.captions_on_resume.store(false, Ordering::SeqCst);
@@ -1719,9 +1698,9 @@ pub async fn set_recording_language(app: &AppHandle, language: Option<String>) -
         list.push(crate::net::models::LanguageMarkDto { at_ms, language: language.clone() });
     }
     *state.recording_language.lock().unwrap_or_else(|p| p.into_inner()) = Some((info.client_ref.clone(), language));
-    if state.live.is_live() {
-        start_captions(app).await?;
-    }
+    // The stream reopens in the new language once the chip has rested (a few clicks through the languages reopen it
+    // once), within its start window.
+    state.stream.language_changed(app);
     emit_recording_state(app);
     Ok(())
 }
@@ -1786,7 +1765,7 @@ pub async fn pause_recording(app: &AppHandle) -> AppResult<()> {
     if state.capture.is_paused() {
         return Ok(());
     }
-    let captions = state.live.is_live();
+    let captions = state.stream.captions_on();
     if captions {
         stop_captions(app);
     }

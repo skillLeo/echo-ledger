@@ -27,11 +27,13 @@ export interface CaptionState {
   partial: Record<number, string>;
   live: boolean;
   message: string | null;
+  /** Captions are reconnecting or unavailable: the window offers Retry (the recording goes on either way). */
+  retry: boolean;
   /** Id for the next final line (stable React keys while old lines are dropped). */
   nextId: number;
 }
 
-export const initialCaptions: CaptionState = { lines: [], partial: {}, live: false, message: null, nextId: 0 };
+export const initialCaptions: CaptionState = { lines: [], partial: {}, live: false, message: null, retry: false, nextId: 0 };
 
 /** Pure reducer (unit-tested): keeps the last MAX_CAPTION_LINES final lines plus the current partial per speaker. */
 export function captionsReducer(state: CaptionState, event: CaptionEvent): CaptionState {
@@ -53,7 +55,7 @@ export function captionsReducer(state: CaptionState, event: CaptionEvent): Capti
       return { ...state, lines, partial, nextId: state.nextId + 1 };
     }
     case "status":
-      return { ...state, live: event.live, message: event.message };
+      return { ...state, live: event.live, message: event.message, retry: !!event.retry };
     case "clear":
       return initialCaptions;
     case "probe":
@@ -259,7 +261,12 @@ export default function OverlayApp() {
           style={{ maxHeight: `calc(${lines} * var(--caption-line-height))` }}
         >
           {missing && <div className="caption-line small caption-message" data-testid="caption-missing">{missing}</div>}
-          {state.message && <div className="caption-line small caption-message">{state.message}</div>}
+          {state.message && (
+            <div className={`caption-line small caption-message${state.retry ? " caption-trouble" : ""}`}>
+              {state.message}
+              {state.retry && <button type="button" className="caption-retry" onClick={() => api.retryCaptions().catch(() => undefined)}>Retry</button>}
+            </div>
+          )}
           {state.lines.length === 0 && partials.length === 0 && !state.message && <div className="caption-line partial">Listening…</div>}
           {state.lines.map((line) => (
             <div className={`caption-line ch-${line.channel === 2 ? 2 : 1}`} key={line.id}><span className={`who spk-${line.channel === 2 ? 2 : 1}`}>{line.speaker}</span>{line.text}</div>

@@ -424,6 +424,8 @@ pub async fn start(app: &AppHandle, prep_id: Option<String>, mode: Option<String
     let context = first_context(prep.as_ref(), &mode);
     let settings = context.settings.clone().unwrap_or_default();
     handle.send(ClientMessage::ContextUpdate(Box::new(context)));
+    // Live Assist listens to the recording's one stream: captions turned off meanwhile keep it going (PILL-05).
+    state.stream.want(app, crate::stt::one_stream::Feature::Assist);
     state.assist.begin(Running {
         id: started.session_id.clone(),
         handle,
@@ -493,12 +495,12 @@ async fn recording_session(app: &AppHandle, attempt: &mut Attempt) -> AppResult<
     let state = app.state::<crate::AppState>();
     if !state.capture.is_recording() {
         let source = state.detect.meeting().map_or("other", |m| m.app.as_str());
-        let captions_before = state.live.is_live();
+        let captions_before = state.stream.captions_on();
         crate::actions::start_call_recording_with(app, source, false, true).await?;
         attempt.started_recording = state.capture.info().map(|i| i.client_ref);
-        attempt.captions_turned_on |= !captions_before && state.live.is_live();
+        attempt.captions_turned_on |= !captions_before && state.stream.captions_on();
     }
-    if !state.live.is_live() {
+    if !state.stream.captions_on() {
         crate::actions::start_captions(app).await?;
         attempt.captions_turned_on = true;
     }
@@ -605,6 +607,7 @@ fn on_event(app: &AppHandle, id: &str, meeting_type: Option<&str>, event: Assist
                 return;
             }
             let Some(taken) = state.assist.take() else { return };
+            state.stream.release(app, crate::stt::one_stream::Feature::Assist);
             emit(app, &card::ended_message(session::end_word(&reason), session::end_sentence(&reason)));
             let app = app.clone();
             tauri::async_runtime::spawn(async move {
@@ -650,6 +653,7 @@ fn spawn_upkeep(app: &AppHandle, id: String) {
 pub async fn end(app: &AppHandle) -> AppResult<()> {
     let state = app.state::<crate::AppState>();
     let Some(taken) = state.assist.take() else { return Ok(()) };
+    state.stream.release(app, crate::stt::one_stream::Feature::Assist);
     send_last_turns(app, &taken).await;
     let ended = match state.api()?.assist_end(&taken.id).await {
         // Already ended on the server (from another device, or by its time): what was wanted.
@@ -662,7 +666,7 @@ pub async fn end(app: &AppHandle) -> AppResult<()> {
     let plan = at_end(taken.started_recording.as_deref(), running.as_deref(), taken.captions_were_on);
     if plan.stop_recording {
         crate::actions::stop_recording(app, false).await?;
-    } else if plan.captions_off && state.live.is_live() {
+    } else if plan.captions_off && state.stream.captions_on() {
         crate::actions::stop_captions(app);
     }
     ended
@@ -675,6 +679,7 @@ pub async fn end(app: &AppHandle) -> AppResult<()> {
 pub fn end_without_last_turns(app: &AppHandle) {
     let state = app.state::<crate::AppState>();
     let Some(taken) = state.assist.take() else { return };
+    state.stream.release(app, crate::stt::one_stream::Feature::Assist);
     emit(app, &card::ended_message("closed", None));
     crate::lifecycle::hide(app, WINDOW, "assist");
     let Ok(api) = state.api() else { return };

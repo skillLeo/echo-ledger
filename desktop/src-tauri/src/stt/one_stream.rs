@@ -1,0 +1,392 @@
+//! One live speech stream per recording (PILL-05). Live captions and Live Assist subscribe to it; turning either on or
+//! off never opens a new provider session. The session opens when the first feature needs it, keeps its audio back and
+//! stays alive (KeepAlive) for [`LINGER`] after the last one lets go, and ends at once with the recording, on quit, after
+//! sleep or when the connection changes.
+//!
+//! AssemblyAI limits how many NEW streaming sessions an account opens per minute, and refuses the next ones with close
+//! code 1008 and "Unauthorized Connection: Too many concurrent sessions". Only that refusal is retried, after 5, 15, 30
+//! and 60 s; any other 1008 (key, balance, disabled account) is never retried. Starts the person asks for (captions on,
+//! Retry, a language change) are held to [`STARTS_PER_WINDOW`] a minute on top of that. The person never reads the
+//! provider's words: "Connecting…", "Captions paused · reconnecting", then "Captions aren't available right now. Your
+//! recording is safe." The recording never stops because captions failed.
+//!
+//! This file is the plan only (pure, the clock passed in); `stt::shared` carries its steps out.
+
+use std::collections::{BTreeSet, VecDeque};
+use std::time::{Duration, Instant};
+
+/// What needs the live words of the recording.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Feature {
+    Captions,
+    Assist,
+}
+
+/// How a provider session ended, as far as trying again goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ended {
+    /// Too many new sessions this minute (1008 "Too many concurrent sessions"): try again later.
+    TooManySessions,
+    /// The connection went (network, sleep, a provider hiccup, its time limit, inactivity): reconnect.
+    Dropped,
+    /// Refused for good (another 1008: the key, the balance, a disabled account; a malformed message): never retried.
+    Refused,
+}
+
+/// What the plan asks of the stream.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Step {
+    /// Get a token and open the session (one socket per channel of the recording).
+    Open,
+    /// End the session (Terminate, then close).
+    Terminate,
+    /// Let the audio through to the provider, or keep it back (KeepAlive only).
+    Audio(bool),
+}
+
+/// What a feature's window says about the stream.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shown {
+    Off,
+    Connecting,
+    Live,
+    Reconnecting,
+    Unavailable,
+}
+
+pub const CONNECTING: &str = "Connecting…";
+pub const RECONNECTING: &str = "Captions paused · reconnecting";
+pub const UNAVAILABLE: &str = "Captions aren't available right now. Your recording is safe.";
+
+/// The line a caption window shows for `shown` (pure); none while live or off.
+pub fn message(shown: Shown) -> Option<&'static str> {
+    match shown {
+        Shown::Connecting => Some(CONNECTING),
+        Shown::Reconnecting => Some(RECONNECTING),
+        Shown::Unavailable => Some(UNAVAILABLE),
+        Shown::Live | Shown::Off => None,
+    }
+}
+
+/// How long a session with no feature left stays open (audio held back, KeepAlive) before it ends: captions turned
+/// off and on again within it use the same session.
+pub const LINGER: Duration = Duration::from_secs(60);
+
+/// The waits before each new try after a refusal for too many sessions or a dropped connection; then no more.
+pub const BACKOFF: [Duration; 4] = [Duration::from_secs(5), Duration::from_secs(15), Duration::from_secs(30), Duration::from_secs(60)];
+
+/// From this many failures in a row on, the window says captions aren't available (a last try may still follow).
+pub const UNAVAILABLE_AFTER: u32 = 3;
+
+/// Starts the person asks for: at most this many in any [`START_WINDOW`] (each start opens one socket per channel, and
+/// a free AssemblyAI account opens 5 a minute).
+pub const STARTS_PER_WINDOW: usize = 2;
+pub const START_WINDOW: Duration = Duration::from_secs(60);
+
+/// What the stream is doing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Phase {
+    /// No session.
+    Idle,
+    /// A session is being opened (token, connect, waiting for the provider's Begin).
+    Opening,
+    /// A session runs and a feature listens.
+    Open,
+    /// A session runs with no feature left: audio held back, ended at `until`.
+    Lingering { until: Instant },
+    /// No session; the next one opens at `until` (a back-off, the start window, or the server's queue).
+    Waiting { until: Instant },
+    /// No session and no more tries until the person asks (Retry, captions on again).
+    GaveUp,
+}
+
+/// The plan of the one stream (pure).
+#[derive(Clone, Debug)]
+pub struct StreamPlan {
+    wanted: BTreeSet<Feature>,
+    phase: Phase,
+    /// Failed tries in a row (refusals for too many sessions and dropped connections); a session that starts clears it.
+    failures: u32,
+    /// When sessions were started within the last [`START_WINDOW`].
+    starts: VecDeque<Instant>,
+    opened_total: u32,
+}
+
+impl Default for StreamPlan {
+    fn default() -> Self {
+        Self { wanted: BTreeSet::new(), phase: Phase::Idle, failures: 0, starts: VecDeque::new(), opened_total: 0 }
+    }
+}
+
+impl StreamPlan {
+    pub fn phase(&self) -> Phase {
+        self.phase
+    }
+
+    /// Sessions this plan has opened (every [`Step::Open`]).
+    pub fn opened_total(&self) -> u32 {
+        self.opened_total
+    }
+
+    pub fn wants(&self, feature: Feature) -> bool {
+        self.wanted.contains(&feature)
+    }
+
+    /// Some feature listens (the audio may go to the provider).
+    pub fn listening(&self) -> bool {
+        !self.wanted.is_empty()
+    }
+
+    /// A session is open or opening (its sockets exist or are being made).
+    pub fn running(&self) -> bool {
+        matches!(self.phase, Phase::Opening | Phase::Open | Phase::Lingering { .. })
+    }
+
+    /// When the plan next needs a [`StreamPlan::tick`]: a linger or a wait ending.
+    pub fn due(&self) -> Option<Instant> {
+        match self.phase {
+            Phase::Lingering { until } | Phase::Waiting { until } => Some(until),
+            _ => None,
+        }
+    }
+
+    /// What `feature`'s window says.
+    pub fn shown(&self, feature: Feature) -> Shown {
+        if !self.wanted.contains(&feature) {
+            return Shown::Off;
+        }
+        match self.phase {
+            Phase::Open | Phase::Lingering { .. } => Shown::Live,
+            Phase::GaveUp => Shown::Unavailable,
+            Phase::Opening | Phase::Waiting { .. } | Phase::Idle => match self.failures {
+                0 => Shown::Connecting,
+                n if n < UNAVAILABLE_AFTER => Shown::Reconnecting,
+                _ => Shown::Unavailable,
+            },
+        }
+    }
+
+    /// `feature` needs the stream.
+    pub fn want(&mut self, feature: Feature, now: Instant) -> Vec<Step> {
+        let first = self.wanted.is_empty();
+        self.wanted.insert(feature);
+        match self.phase {
+            Phase::Idle => self.begin(now),
+            Phase::GaveUp => self.retry(now),
+            Phase::Lingering { .. } => {
+                self.phase = Phase::Open;
+                vec![Step::Audio(true)]
+            }
+            Phase::Opening if first => vec![Step::Audio(true)],
+            Phase::Opening | Phase::Open | Phase::Waiting { .. } => Vec::new(),
+        }
+    }
+
+    /// `feature` no longer needs the stream. The last one to go keeps the audio back and starts the linger.
+    pub fn release(&mut self, feature: Feature, now: Instant) -> Vec<Step> {
+        if !self.wanted.remove(&feature) || !self.wanted.is_empty() {
+            return Vec::new();
+        }
+        match self.phase {
+            Phase::Open => {
+                self.phase = Phase::Lingering { until: now + LINGER };
+                vec![Step::Audio(false)]
+            }
+            // Opening: it lingers once the provider has started it.
+            Phase::Opening => vec![Step::Audio(false)],
+            Phase::Waiting { .. } | Phase::GaveUp => {
+                self.phase = Phase::Idle;
+                self.failures = 0;
+                Vec::new()
+            }
+            Phase::Idle | Phase::Lingering { .. } => Vec::new(),
+        }
+    }
+
+    /// The provider started the session (its Begin).
+    pub fn started(&mut self, now: Instant) -> Vec<Step> {
+        if self.phase != Phase::Opening {
+            return Vec::new();
+        }
+        self.failures = 0;
+        if self.wanted.is_empty() {
+            self.phase = Phase::Lingering { until: now + LINGER };
+        } else {
+            self.phase = Phase::Open;
+        }
+        Vec::new()
+    }
+
+    /// The session that runs ended without being asked to (an end of one the plan already ended is ignored).
+    pub fn ended(&mut self, how: Ended, now: Instant) -> Vec<Step> {
+        if !self.running() {
+            return Vec::new();
+        }
+        if self.wanted.is_empty() {
+            self.phase = Phase::Idle;
+            self.failures = 0;
+            return vec![Step::Terminate];
+        }
+        match how {
+            Ended::Refused => self.phase = Phase::GaveUp,
+            Ended::TooManySessions | Ended::Dropped => {
+                self.failures += 1;
+                self.phase = match BACKOFF.get(self.failures as usize - 1) {
+                    Some(wait) => Phase::Waiting { until: now + *wait },
+                    None => Phase::GaveUp,
+                };
+            }
+        }
+        vec![Step::Terminate]
+    }
+
+    /// The server's limit on asking (its throttle, `429` with Retry-After) refused the start: a failure as a dropped
+    /// connection is (the window says reconnecting), its wait at least what the server asked for.
+    pub fn throttled(&mut self, now: Instant, wait: Duration) -> Vec<Step> {
+        let steps = self.ended(Ended::Dropped, now);
+        if let Phase::Waiting { until } = self.phase {
+            self.phase = Phase::Waiting { until: until.max(now + wait) };
+        }
+        steps
+    }
+
+    /// The server holds the start back for `wait` (its queue of new sessions): not a failure.
+    pub fn queued(&mut self, now: Instant, wait: Duration) -> Vec<Step> {
+        if !self.running() {
+            return Vec::new();
+        }
+        if self.wanted.is_empty() {
+            self.phase = Phase::Idle;
+            return vec![Step::Terminate];
+        }
+        self.phase = Phase::Waiting { until: now + wait };
+        vec![Step::Terminate]
+    }
+
+    /// The person asked for the stream to stop trying and fail: an error that is no session's (no token, no server).
+    pub fn gave_up(&mut self) -> Vec<Step> {
+        let was_running = self.running();
+        self.phase = if self.wanted.is_empty() { Phase::Idle } else { Phase::GaveUp };
+        if was_running { vec![Step::Terminate] } else { Vec::new() }
+    }
+
+    /// Every second: a linger or a wait that is over.
+    pub fn tick(&mut self, now: Instant) -> Vec<Step> {
+        match self.phase {
+            Phase::Lingering { until } if now >= until => {
+                self.phase = Phase::Idle;
+                vec![Step::Terminate]
+            }
+            Phase::Waiting { until } if now >= until => {
+                if self.wanted.is_empty() {
+                    self.phase = Phase::Idle;
+                    Vec::new()
+                } else {
+                    // The wait already kept to the back-off or the window.
+                    self.open(now)
+                }
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// Retry (the caption window's button, or captions on again after giving up): one more try, within the window.
+    pub fn retry(&mut self, now: Instant) -> Vec<Step> {
+        if self.wanted.is_empty() || self.running() {
+            return Vec::new();
+        }
+        self.failures = 0;
+        self.begin(now)
+    }
+
+    /// The language changed: the session reopens in it once, within the window; a session nobody listens to just ends
+    /// (the next start is in the new language).
+    pub fn restart(&mut self, now: Instant) -> Vec<Step> {
+        if !self.running() {
+            return Vec::new();
+        }
+        if self.wanted.is_empty() {
+            self.phase = Phase::Idle;
+            return vec![Step::Terminate];
+        }
+        let mut steps = vec![Step::Terminate];
+        steps.extend(self.begin(now));
+        steps
+    }
+
+    /// Sleep or a network change: the session ends now; one that is still wanted reopens at the next tick.
+    pub fn interrupt(&mut self, now: Instant) -> Vec<Step> {
+        if !self.running() {
+            return Vec::new();
+        }
+        self.phase = if self.wanted.is_empty() { Phase::Idle } else { Phase::Waiting { until: now } };
+        vec![Step::Terminate]
+    }
+
+    /// The recording ended (stop, discard, quit): the session ends at once and every feature is forgotten.
+    pub fn stop(&mut self) -> Vec<Step> {
+        let was_running = self.running();
+        self.wanted.clear();
+        self.phase = Phase::Idle;
+        self.failures = 0;
+        if was_running { vec![Step::Terminate] } else { Vec::new() }
+    }
+
+    /// A start the person asked for: now if the window allows, else when it does.
+    fn begin(&mut self, now: Instant) -> Vec<Step> {
+        while self.starts.front().is_some_and(|at| now.saturating_duration_since(*at) >= START_WINDOW) {
+            self.starts.pop_front();
+        }
+        if self.starts.len() < STARTS_PER_WINDOW {
+            return self.open(now);
+        }
+        let free_at = self.starts[self.starts.len() - STARTS_PER_WINDOW] + START_WINDOW;
+        self.phase = Phase::Waiting { until: free_at };
+        Vec::new()
+    }
+
+    fn open(&mut self, now: Instant) -> Vec<Step> {
+        self.starts.push_back(now);
+        self.opened_total += 1;
+        self.phase = Phase::Opening;
+        vec![Step::Open]
+    }
+}
+
+/// How a session's end reads for trying again (pure): the reason, not only the code, because AssemblyAI closes with
+/// 1008 both for a busy minute and for a bad key or an empty balance.
+pub fn classify(error: &str) -> Ended {
+    let lower = error.to_ascii_lowercase();
+    if lower.contains("too many concurrent sessions") {
+        return Ended::TooManySessions;
+    }
+    // A token that expired before it was used: a new one fixes it.
+    if lower.contains("signature has expired") {
+        return Ended::Dropped;
+    }
+    match close_code(&lower) {
+        Some(1008) | Some(3007) => return Ended::Refused,
+        Some(3006) if !lower.contains("inactivity") => return Ended::Refused,
+        Some(_) => return Ended::Dropped,
+        None => {}
+    }
+    if lower.contains("unauthorized connection") || lower.contains("http error: 401") || lower.contains("http error: 403") {
+        return Ended::Refused;
+    }
+    Ended::Dropped
+}
+
+/// The close code in a session error ("provider closed the session (1008): …").
+fn close_code(error: &str) -> Option<u16> {
+    let rest = &error[error.find(CLOSED_PREFIX)? + CLOSED_PREFIX.len()..];
+    rest[..rest.find(')')?].trim().parse().ok()
+}
+
+const CLOSED_PREFIX: &str = "provider closed the session (";
+
+/// The session error for a close with `code` (pure): the provider's own error message when it sent one, else the
+/// close reason. Never the session's URL or token.
+pub fn closed_error(code: u16, reason: &str, provider_error: Option<&str>) -> String {
+    let detail = provider_error.filter(|e| !e.trim().is_empty()).unwrap_or(reason).trim();
+    format!("{CLOSED_PREFIX}{code}): {detail}")
+}

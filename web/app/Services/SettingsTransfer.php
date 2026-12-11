@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Services\Usage\StreamingStarts;
 use App\Stt\Drivers\AssemblyAiDriver;
 use App\Support\Brand;
 use InvalidArgumentException;
@@ -71,6 +72,7 @@ final class SettingsTransfer
         'assemblyai.fastest_min_silence_ms',
         'assemblyai.fast_english',
         'assemblyai.async_models',
+        'assemblyai.streaming_starts_per_minute',
         'groq.plan',
         'gemini.model',
         'elevenlabs.base_url',
@@ -136,6 +138,11 @@ final class SettingsTransfer
         if (array_key_exists('assemblyai.streaming_mode', $settings)
             && (! is_string($settings['assemblyai.streaming_mode']) || ! array_key_exists($settings['assemblyai.streaming_mode'], AssemblyAiDriver::STREAMING_MODES))) {
             unset($settings['assemblyai.streaming_mode']);
+        }
+        // New live sessions per minute is a whole number from 1 to the ceiling, or dropped.
+        $starts = $settings[StreamingStarts::SETTING] ?? null;
+        if (array_key_exists(StreamingStarts::SETTING, $settings) && (! is_int($starts) || $starts < 1 || $starts > StreamingStarts::ACCOUNT_MAX)) {
+            unset($settings[StreamingStarts::SETTING]);
         }
         // Fast English captions is a real yes or no: a string ("false") or a number is dropped.
         if (array_key_exists('assemblyai.fast_english', $settings) && ! is_bool($settings['assemblyai.fast_english'])) {
