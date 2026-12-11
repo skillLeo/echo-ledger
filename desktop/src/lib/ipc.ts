@@ -1565,6 +1565,13 @@ export interface ImportSummary {
 }
 
 /** What the recording pill shows; sent on every change and once a second while recording. */
+/** Where the recording pill opens towards (`overlay::geometry::PillAnchor`): its menu over it when it is low on its
+ * display, and its controls growing away from a near side (a pill at the right edge grows to the left). */
+export interface PillAnchor {
+  up: boolean;
+  side: "left" | "centre" | "right";
+}
+
 export interface RecordingState {
   active: boolean;
   /** The recording the pill belongs to; null when nothing records (absent from an older core). */
@@ -2270,7 +2277,9 @@ export const api = {
   /** The grouped card: Review (opens the Library) or its ×. */
   callGroupClose: (review: boolean) => invoke<void>("call_group_close", { review }),
   /** The pill's menu or the start banner opened or closed: its window grows for it and gives the screen back after. */
-  pillExpanded: (expanded: boolean, warning = false) => invoke<void>("pill_expanded", { expanded, warning }),
+  pillExpanded: (expanded: boolean, warning = false) => invoke<PillAnchor | null>("pill_expanded", { expanded, warning }),
+  /** Where the pill opens towards (asked when the pointer comes onto it, before it opens). */
+  pillAnchor: () => invoke<PillAnchor | null>("pill_anchor"),
   /** The pill's menu during a call: Transcribe this call, Save audio only, or Stop and delete. */
   callChoice: (choice: CallChoice) => invoke<AppStatus>("call_choice", { choice }),
   /** Undo on the Saved toast: the recording goes (to Recently deleted once it is uploaded). */

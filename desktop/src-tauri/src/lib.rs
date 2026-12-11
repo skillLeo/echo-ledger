@@ -949,6 +949,7 @@ pub fn run() {
             commands::call_group_close,
             commands::call_choice,
             commands::pill_expanded,
+            commands::pill_anchor,
             commands::pending_delete,
             commands::pending_delete_undo,
             commands::skipped_list,

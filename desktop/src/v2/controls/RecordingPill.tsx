@@ -5,8 +5,9 @@
 // under the pill for 5 s. Captions are off by default (the core's choice). Media controls never mirror. The window
 // never takes focus, so everything works on click; [data-hit] marks what the core keeps clickable.
 import { useEffect, useRef, useState } from "react";
+import { CLOSED, expansion, prefersReducedMotion, shrinkDelay, timerFor, type Expansion, type ExpansionEvent } from "../../views/pill/expansion";
 import { listen } from "@tauri-apps/api/event";
-import type { CallChoice } from "../../lib/ipc";
+import type { CallChoice, PillAnchor } from "../../lib/ipc";
 import { CALL_WORDS, PILL_MENU } from "../../lib/callChoice";
 import { Button, Icons, Status } from "../components";
 import { PauseIcon, PlayIcon } from "../components/icons";
@@ -75,19 +76,78 @@ export function useScreenCaptured(): { count: number; seq: number } | null {
   return captured;
 }
 
-export function RecordingPill({ model, actions, defaultOpen = false, onMenu, beforeOpen }: {
+export function RecordingPill({ model, actions, defaultOpen = false, onMenu, beforeOpen, onPrepare, anchor }: {
   model: PillModel;
   actions: PillActions;
   defaultOpen?: boolean;
-  /** The menu opened or closed (the window grows only while it shows). */
+  /** The menu opened or closed (the window grows only while it shows; it shrinks after the collapse animation). */
   onMenu?: (open: boolean) => void;
   /** Grows the window before the menu is drawn, so it is never clipped for a frame. */
   beforeOpen?: () => Promise<unknown>;
+  /** The pointer came onto the pill, or it is about to open: where it opens towards is asked for now. */
+  onPrepare?: () => Promise<unknown> | void;
+  anchor?: PillAnchor | null;
 }) {
-  const [open, setOpen] = useState(defaultOpen);
+  const [ex, setEx] = useState<Expansion>(() => (defaultOpen ? { ...CLOSED, open: true, menu: true } : CLOSED));
+  const dispatch = (event: ExpansionEvent) => setEx((state) => expansion(state, event));
+  const { open, menu } = ex;
   const reportMenu = useRef(onMenu);
   reportMenu.current = onMenu;
-  useEffect(() => reportMenu.current?.(open), [open]);
+  const onPrepareRef = useRef(onPrepare);
+  onPrepareRef.current = onPrepare;
+  // The hover before it opens, or the time away before it closes.
+  useEffect(() => {
+    const wait = timerFor(ex);
+    if (!wait) return;
+    const timer = window.setTimeout(() => setEx((state) => expansion(state, wait.event)), wait.after);
+    return () => window.clearTimeout(timer);
+  }, [ex]);
+  // The page sees the pointer only while the window takes it: the core says when it comes and goes, and when a press
+  // lands anywhere outside the pill (the window never takes focus, so it hears of no other click).
+  useEffect(() => {
+    let live = true;
+    const subscriptions = [
+      listen<boolean>("pill:pointer", (e) => {
+        if (!live) return;
+        if (e.payload) void onPrepareRef.current?.();
+        setEx((state) => expansion(state, { type: e.payload ? "enter" : "leave" }));
+      }),
+      listen("pill:outside", () => {
+        if (live) setEx((state) => expansion(state, { type: "outside" }));
+      }),
+    ];
+    return () => {
+      live = false;
+      subscriptions.forEach((un) => void un.then((f) => f()).catch(() => undefined));
+    };
+  }, []);
+  // The menu leaves with a short animation, then the window gives the room back (at once under Reduce motion).
+  const [closingMenu, setClosingMenu] = useState(false);
+  const shownMenu = useRef(menu);
+  useEffect(() => {
+    if (menu) {
+      shownMenu.current = true;
+      setClosingMenu(false);
+      reportMenu.current?.(true);
+      return;
+    }
+    if (!shownMenu.current) {
+      reportMenu.current?.(false);
+      return;
+    }
+    shownMenu.current = false;
+    const delay = shrinkDelay(prefersReducedMotion());
+    if (delay === 0) {
+      reportMenu.current?.(false);
+      return;
+    }
+    setClosingMenu(true);
+    const timer = window.setTimeout(() => {
+      setClosingMenu(false);
+      reportMenu.current?.(false);
+    }, delay);
+    return () => window.clearTimeout(timer);
+  }, [menu]);
   const captured = useScreenCaptured();
   const [marked, setMarked] = useState(false);
   useEffect(() => {
@@ -96,32 +156,48 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
     const timer = window.setTimeout(() => setMarked(false), CAPTURE_MARK_MS);
     return () => window.clearTimeout(timer);
   }, [captured]);
-  // Escape closes the menu (when the window has focus, as in a browser).
+  // Escape closes it at once (when the window has the keyboard, as in a browser).
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
+      if (e.key === "Escape") setEx((state) => expansion(state, { type: "escape" }));
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [open]);
+  const enter = () => {
+    void onPrepareRef.current?.();
+    dispatch({ type: "enter" });
+  };
+  const stackClass = `el-pill-stack${anchor?.up ? " el-pill-stack--up" : ""}${anchor && anchor.side !== "centre" ? ` el-pill-stack--${anchor.side}` : ""}`;
   const status = model.paused ? `Paused ${model.elapsed}` : `Recording ${model.elapsed}`;
   const choose = (choice: CallChoice) => {
-    setOpen(false);
+    dispatch({ type: "escape" });
     actions.onChoice(choice);
   };
   const items = PILL_MENU.filter((m) => model.call !== false || m.choice === "delete");
 
   return (
-    <div className="el-pill-stack">
+    <div className={stackClass} onPointerEnter={enter} onPointerLeave={() => dispatch({ type: "leave" })}
+      onFocus={() => dispatch({ type: "focus", inside: true })}
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) dispatch({ type: "focus", inside: false });
+      }}>
       <div className={`el-pill${marked ? " el-pill--captured" : ""}`} data-hit role="toolbar" aria-label="Recording controls" data-testid="recording-pill-v2">
         <span className="el-visually-hidden" role="status">
           {captured ? `Screen kept. ${captured.count} ${captured.count === 1 ? "screen" : "screens"} in this recording.` : model.notice ?? ""}
         </span>
         <button type="button" className="el-pill__summary" aria-expanded={open} aria-controls="el-pill-controls" aria-haspopup="menu"
-          aria-label={`${status}, ${model.name}. ${open ? "Hide" : "Show"} the controls`} onClick={() => {
-            if (open || !beforeOpen) setOpen(!open);
-            else void beforeOpen().finally(() => setOpen(true));
+          aria-label={`${status}, ${model.name}. ${menu ? "Hide" : "Show"} the controls`} onClick={() => {
+            if (menu || (!beforeOpen && !onPrepareRef.current)) {
+              dispatch({ type: "click" });
+              return;
+            }
+            // Where it opens and the room for its menu first, then it is drawn: never clipped for a frame.
+            void Promise.resolve(onPrepareRef.current?.())
+              .then(() => beforeOpen?.())
+              .catch(() => undefined)
+              .finally(() => dispatch({ type: "click" }));
           }}>
           <Status kind={model.paused ? "idle" : "recording"}><span className="el-num">{model.elapsed}</span></Status>
           <span className="el-pill__sep" aria-hidden="true">·</span>
@@ -164,7 +240,7 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
           )}
         </div>
       )}
-      {open ? (
+      {menu ? (
         <div className="el-pill-menu" lang="en" role="menu" aria-label={CALL_WORDS.setting_title} data-hit data-testid="pill-menu">
           {items.map((m) => (
             <button key={m.choice} type="button" role={m.choice === "delete" ? "menuitem" : "menuitemradio"}
@@ -174,6 +250,11 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
               {m.label}
             </button>
           ))}
+        </div>
+      ) : closingMenu ? (
+        // On its way out: drawn for the collapse animation only, never clickable.
+        <div className="el-pill-menu el-pill-menu--closing" lang="en" aria-hidden="true">
+          {items.map((m) => <span key={m.choice} className="el-pill-menu__item">{m.label}</span>)}
         </div>
       ) : model.banner ? (
         <div className="el-pill-banner" lang="en" data-hit role="status" data-testid="start-banner">

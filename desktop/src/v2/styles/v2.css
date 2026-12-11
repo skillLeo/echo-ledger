@@ -888,7 +888,7 @@ button.el-step__head { cursor: pointer; }
 .el-pill__name--error { color: var(--el-role-danger-default); }
 /* "Recording stopped · saved 0:12": the pill's one line for a few seconds, whole. */
 .el-pill__line { padding-inline: var(--el-space-8); white-space: nowrap; }
-.el-pill__controls { display: inline-flex; align-items: center; gap: var(--el-space-2); padding-inline-start: var(--el-space-4); border-inline-start: var(--el-border-hairline) solid var(--el-role-border-default); }
+.el-pill__controls { display: inline-flex; align-items: center; gap: var(--el-space-2); padding-inline-start: var(--el-space-4); border-inline-start: var(--el-border-hairline) solid var(--el-role-border-default); animation: el-pill-open var(--el-motion-fast) var(--el-motion-ease-out) both; }
 .el-pill__controls .el-button[aria-pressed="true"] { background: var(--el-role-accent-soft); color: var(--el-role-accent-text); }
 .el-pill__ask { padding-inline: var(--el-space-8); }
 /* The call choice: the card, a confirmation or the grouped card, next to the pill. A solid surface, radius 16, the
@@ -953,7 +953,16 @@ button.el-step__head { cursor: pointer; }
 /* The pill's menu (Transcribe this call, Save audio only, Stop and delete) and the start banner, under the pill. */
 .el-pill-stack { display: flex; flex-direction: column; align-items: center; gap: var(--el-space-4); max-inline-size: 100%; min-inline-size: 0; flex-shrink: 0; }
 .el-pill-stack > * { flex-shrink: 0; }
+/* Towards the middle of the screen: the menu over a pill low on the screen; the controls grow away from a near edge. */
+.el-pill-stack--up { flex-direction: column-reverse; }
+.el-pill-stack--left { align-items: flex-start; }
+.el-pill-stack--right { align-items: flex-end; }
+:root[dir="rtl"] .el-pill-stack--left { align-items: flex-end; }
+:root[dir="rtl"] .el-pill-stack--right { align-items: flex-start; }
+@keyframes el-pill-open { from { opacity: 0; transform: scale(0.96); } }
+@keyframes el-pill-close { to { opacity: 0; transform: scale(0.96); } }
 .el-pill-menu {
+  animation: el-pill-open var(--el-motion-fast) var(--el-motion-ease-out) both;
   display: flex; flex-direction: column; gap: var(--el-space-2); min-inline-size: calc(var(--el-space-64) * 3);
   padding: var(--el-space-4);
   background: var(--el-role-bg-overlay);
@@ -972,6 +981,8 @@ button.el-step__head { cursor: pointer; }
 .el-pill-menu__item[aria-checked="true"] { color: var(--el-role-accent-text); font-weight: var(--el-text-body-strong-weight); }
 .el-pill-menu__item--danger { color: var(--el-role-danger-default); }
 .el-pill-menu__mark { display: inline-flex; inline-size: var(--el-space-16); }
+.el-pill-menu--closing { animation: el-pill-close var(--el-motion-fast) var(--el-motion-ease-out) both; pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .el-pill__controls, .el-pill-menu { animation: none; } }
 /* A waiting recording put back after a Delete that was still waiting when EchoLedger closed: its own line. */
 .el-queue-restored { display: block; color: var(--el-role-warning-default); }
 

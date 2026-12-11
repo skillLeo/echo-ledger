@@ -385,6 +385,23 @@ pub fn window_facts<R: Runtime>(window: &WebviewWindow<R>, label: &'static str) 
     rx.recv_timeout(Duration::from_secs(2)).ok()
 }
 
+/// Puts a window's top-left at `at` (points, y going down from the primary display's top, as windows are placed) with the
+/// inner `size` (points) in one step (`setFrame:display:`), so it is never drawn at its new size in its old place.
+pub fn set_frame<R: Runtime>(window: &WebviewWindow<R>, at: (i32, i32), size: (f64, f64)) {
+    let target = window.clone();
+    let _ = window.run_on_main_thread(move || {
+        let (Some(mtm), Ok(pointer)) = (MainThreadMarker::new(), target.ns_window()) else { return };
+        // SAFETY: as in `keep_above_everything`.
+        let ns_window: &NSWindow = unsafe { &*(pointer as *const NSWindow) };
+        let Some(primary) = NSScreen::screens(mtm).iter().next().map(|s| s.frame()) else { return };
+        let content = objc2_core_foundation::CGRect::new(objc2_core_foundation::CGPoint::new(0.0, 0.0), objc2_core_foundation::CGSize::new(size.0, size.1));
+        let frame = ns_window.frameRectForContentRect(content);
+        let top = primary.origin.y + primary.size.height - f64::from(at.1);
+        let origin = objc2_core_foundation::CGPoint::new(f64::from(at.0), top - frame.size.height);
+        ns_window.setFrame_display(objc2_core_foundation::CGRect::new(origin, frame.size), true);
+    });
+}
+
 /// Orders a window out (it stays open and keeps its page), or back in front without making it key or bringing
 /// EchoLedger forward (`orderFrontRegardless`): the privacy service's hide and show.
 pub fn order<R: Runtime>(window: &WebviewWindow<R>, front: bool) {

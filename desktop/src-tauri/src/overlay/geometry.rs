@@ -379,6 +379,44 @@ pub fn mac_on_screen(window: &MacRect, screens: &[MacScreen]) -> bool {
     })
 }
 
+/// Which way the pill's controls grow when it opens: away from a near side of its display, or both ways in the middle.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PillSide {
+    Left,
+    Centre,
+    Right,
+}
+
+/// Where the pill opens towards: its menu over it when it is low on its display, its controls growing towards the middle.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct PillAnchor {
+    pub up: bool,
+    pub side: PillSide,
+}
+
+/// Where a pill (`visible`: x, y, w, h) on a display with the usable `area` opens towards (pure): up when its centre is
+/// under the display's middle; it grows to the left from the right third, to the right from the left third.
+pub fn pill_anchor(area: WorkArea, visible: (i32, i32, u32, u32)) -> PillAnchor {
+    let centre = (i64::from(visible.0) + i64::from(visible.2) / 2, i64::from(visible.1) + i64::from(visible.3) / 2);
+    let (x, w) = (i64::from(area.x), i64::from(area.w));
+    let third = w / 3;
+    let side = if centre.0 < x + third {
+        PillSide::Left
+    } else if centre.0 > x + w - third {
+        PillSide::Right
+    } else {
+        PillSide::Centre
+    };
+    PillAnchor { up: centre.1 > i64::from(area.y) + i64::from(area.h) / 2, side }
+}
+
+/// The window's top-left when it changes from `old_h` to `new_h` tall (pure): growing downwards its top stays; growing
+/// upwards (the menu over the pill) its bottom stays, so the pill itself never moves; shrinking back undoes it.
+pub fn grown_origin(pos: (i32, i32), old_h: u32, new_h: u32, up: bool) -> (i32, i32) {
+    if up { (pos.0, pos.1 - (new_h as i32 - old_h as i32)) } else { pos }
+}
+
 /// Caption overlay size (logical px) for the "visible lines" setting: 2 → 118, 3 → 146, 5 → 202 high, 460 wide.
 /// Any other value is treated as 3 (the default).
 pub fn caption_overlay_size(lines: u8) -> (f64, f64) {

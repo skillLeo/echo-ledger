@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import type { AfterCallState, PendingItem, RecordingState } from "../../lib/ipc";
 import { callsOf, emitEvent, fail, flushAsync, resetTauriMock, respond, respondWith } from "../../test/tauri";
 import { RecordingPill, type PillActions, type PillModel } from "./RecordingPill";
+import { COLLAPSE_MS } from "../../views/pill/expansion";
 import { AfterCallCard } from "./AfterCallCard";
 import { AfterCallStack } from "./AfterCallStack";
 import PillApp from "../../views/pill/PillApp";
@@ -104,13 +105,21 @@ describe("the recording pill", () => {
     expect(menuItems(document.body)).toEqual(["Stop and delete"]);
   });
 
-  it("says when its menu opens and closes, so the window grows only while it shows", () => {
-    const onMenu = vi.fn();
-    render(<RecordingPill model={MODEL} actions={actions()} onMenu={onMenu} />);
-    expect(onMenu.mock.calls).toEqual([[false]]);
-    fireEvent.click(screen.getByRole("button", { name: /Show the controls$/ }));
-    fireEvent.click(screen.getByRole("menuitemradio", { name: "Save audio only" }));
-    expect(onMenu.mock.calls).toEqual([[false], [true], [false]]);
+  it("says when its menu opens and closes, so the window grows only while it shows (and shrinks after the menu has left)", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const onMenu = vi.fn();
+      render(<RecordingPill model={MODEL} actions={actions()} onMenu={onMenu} />);
+      expect(onMenu.mock.calls).toEqual([[false]]);
+      fireEvent.click(screen.getByRole("button", { name: /Show the controls$/ }));
+      fireEvent.click(screen.getByRole("menuitemradio", { name: "Save audio only" }));
+      expect(screen.queryByRole("menu"), "closed at once: nothing on its way out can be clicked").toBeNull();
+      expect(onMenu.mock.calls, "the room stays for the collapse animation").toEqual([[false], [true]]);
+      act(() => vi.advanceTimersByTime(COLLAPSE_MS));
+      expect(onMenu.mock.calls).toEqual([[false], [true], [false]]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("carries the not-recorded warning and the menu together, the warning right under the pill", () => {

@@ -3872,8 +3872,15 @@ pub fn call_group_close(app: AppHandle, review: bool) {
 /// it has, so the page draws the menu into the room it needs) and shrinks back after.
 /// `warning`: a warning row (the other side not being recorded) shows under the pill as well.
 #[tauri::command]
-pub async fn pill_expanded(app: AppHandle, expanded: bool, warning: Option<bool>) {
-    crate::overlay::set_pill_expanded(&app, expanded, warning.unwrap_or(false));
+pub async fn pill_expanded(app: AppHandle, expanded: bool, warning: Option<bool>) -> Option<crate::overlay::geometry::PillAnchor> {
+    crate::overlay::set_pill_expanded(&app, expanded, warning.unwrap_or(false))
+}
+
+/// Where the pill opens towards (asked when the pointer comes onto it, before it opens): its menu over it when it is
+/// low on the screen, its controls growing towards the middle.
+#[tauri::command]
+pub async fn pill_anchor(app: AppHandle) -> Option<crate::overlay::geometry::PillAnchor> {
+    crate::overlay::pill_anchor_now(&app)
 }
 
 /// The pill's menu during a call: `transcribe` (Transcribe this call), `audio` (Save audio only) or `delete` (Stop and
