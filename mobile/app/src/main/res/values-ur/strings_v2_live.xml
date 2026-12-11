@@ -13,7 +13,7 @@
     <string name="v2_live_pill_language">زبان: %1$s</string>
     <string name="v2_live_pill_discard">ضائع کریں</string>
     <string name="v2_live_pill_discarded">ضائع کر دی گئی</string>
-    <string name="v2_live_pill_undo">واپس لیں %1$d</string>
+    <string name="v2_live_pill_undo">واپس کریں %1$d</string>
     <string name="v2_live_pill_hide">کنٹرولز چھپائیں</string>
     <string name="v2_live_card_saved">محفوظ ہو گئی</string>
     <string name="v2_live_card_save">آڈیو محفوظ کریں</string>
