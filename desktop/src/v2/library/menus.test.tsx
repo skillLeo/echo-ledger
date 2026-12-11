@@ -87,7 +87,7 @@ describe("the Library's right-click menus (UX-22)", () => {
     const menu = screen.getByRole("menu", { name: "Actions for 2 recordings" });
     expect(menu.querySelector(".el-menu__title")).toHaveTextContent("2 recordings");
     expect(groups(menu)).toEqual([["Transcribe"], ["Pin", "Mark as important", "Mark as unread", "Labels", "Move to project"], ["Export"], ["Move to trash"]]);
-    fireEvent.click(within(menu).getByRole("menuitemcheckbox", { name: "Mark as important" }));
+    fireEvent.click(within(menu).getByRole("menuitem", { name: /^Mark as important/ }));
     await act(flushAsync);
     expect(callsOf("sessions_bulk")).toEqual([{ ids: ["bilal", "voice"], action: "important", clientId: null, label: null }]);
   });
@@ -270,14 +270,14 @@ describe("the Library's right-click menus (UX-22)", () => {
     await show();
     fireEvent.click(row("Bilal Qureshi"), { metaKey: true });
     fireEvent.click(within(screen.getByRole("toolbar", { name: "Selected recordings" })).getByRole("button", { name: "More actions" }));
-    fireEvent.click(within(screen.getByRole("menu", { name: "More actions" })).getByRole("menuitemcheckbox", { name: "Mark as important" }));
+    fireEvent.click(within(screen.getByRole("menu", { name: "More actions" })).getByRole("menuitem", { name: /^Mark as important/ }));
     await act(flushAsync);
     expect(callsOf("sessions_bulk").at(-1)).toEqual({ ids: ["bilal"], action: "important", clientId: null, label: null });
     fireEvent.keyDown(document.body, { key: "Escape" });
     fireEvent.click(row("Usman Chaudhry"));
     await act(flushAsync);
     fireEvent.click(screen.getByRole("button", { name: "Recording actions" }));
-    fireEvent.click(within(screen.getByRole("menu", { name: "Recording actions" })).getByRole("menuitemcheckbox", { name: "Mark as important" }));
+    fireEvent.click(within(screen.getByRole("menu", { name: "Recording actions" })).getByRole("menuitem", { name: /^Mark as important/ }));
     await act(flushAsync);
     expect(callsOf("sessions_bulk").at(-1)).toEqual({ ids: ["usman"], action: "important", clientId: null, label: null });
   });
@@ -354,7 +354,8 @@ describe("the Library's right-click menus (UX-22)", () => {
       "Open", "—", "Pin", "Mark as Important", "Mark as Unread", "Labels", "Move to Project", "—", "Rename…", "Export", "—", "Move to Trash",
     ]);
     expect(call.items.every((i) => !i.accelerator)).toBe(true);
-    expect(call.items.find((i) => i.label === "Mark as Important")).toMatchObject({ checked: false });
+    // PIN-01: an action that says what it does (Not Important once it is), never a tick.
+    expect(call.items.find((i) => i.label === "Mark as Important")).toMatchObject({ checked: null });
     const move = call.items.find((i) => i.label === "Move to Project")!;
     // The app's own words in a Mac's case ("No Project"); a project's name as it is. The menu has a number of its own.
     expect(move.items!.map((i) => [i.label, i.value, i.checked])).toEqual([["No Project", "none", true], ["Qureshi Textiles", "c1", false]]);
