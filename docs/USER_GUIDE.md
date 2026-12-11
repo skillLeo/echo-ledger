@@ -403,9 +403,9 @@ menu, and **Ctrl+Alt+R** on Windows or
 **⌘⌥R** on a Mac; press it again to stop. On a Mac, Safari uses the same keys to reload a page from the server, so while
 EchoLedger runs they record instead; change or clear the shortcut in **Account → Preferences → Global shortcuts**. **Ctrl+Alt+Shift+R**
 (start or stop a call recording) stays as before. On the phone, tap **REC**, or use **Record now** from the
-notification, the **Record** Quick Settings tile, the app icon's long-press menu (**Record**, **Voice note**, **Assist**,
-**Search**), or the home-screen widget. During a call it records both sides (with the capture helper set up), otherwise
-a voice note.
+notification, the **Record** Quick Settings tile, the app icon's long-press menu (**Record**, **Voice note**,
+**Assist**, **Search**), or the home-screen widget. During a call it records both sides (with the capture helper set
+up), otherwise a voice note.
 
 **The phone's widget (since v1.6).** Add **EchoLedger** from the home screen's widget list. A dot next to the name says
 whether calls are recorded: green is ready, red is **Not ready: tap to fix** (a tap opens the Ready check), grey is off.
