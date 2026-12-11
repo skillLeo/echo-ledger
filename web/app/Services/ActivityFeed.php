@@ -143,8 +143,11 @@ final class ActivityFeed
         };
     }
 
-    /** The bell, and since v1.5 an email for people who turned "Email me when a transcript is ready" on. */
-    private function transcriptReady(CaptureSession $session): void
+    /**
+     * The bell, and since v1.5 an email for people who turned "Email me when a transcript is ready" on. Since 2.1 also
+     * when an Improve's run became the transcript (TranscriptImprover::settle).
+     */
+    public function transcriptReady(CaptureSession $session): void
     {
         $this->post($session->user, 'transcript_ready', self::line('Transcript ready'), $session->displayTitle(), $session, 'heroicon-o-document-text');
         if (EmailPreferences::wants($session->user, EmailPreferences::TRANSCRIPTION)) {
