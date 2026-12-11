@@ -130,6 +130,10 @@ pub struct PendingUpload {
     /// it existed are transcribed, as they always were.
     #[serde(default = "transcribe_default")]
     pub transcribe: bool,
+    /// "in_person" for Record now's recording in the room (contract 2.0.0-ag, `call_guard::recording_mode`), sent when
+    /// the session is created; none for anything else.
+    #[serde(default)]
+    pub recording_mode: Option<String>,
 }
 
 fn transcribe_default() -> bool {
@@ -171,6 +175,7 @@ impl Default for PendingUpload {
             owner: None,
             recovered: false,
             transcribe: true,
+            recording_mode: None,
         }
     }
 }
@@ -465,8 +470,8 @@ pub async fn upload(api: &ApiClient, pending: &PendingUpload) -> AppResult<Strin
     upload_with(api, &config, &mut item, UploadTiming::default(), &|_: &PendingUpload| {}).await.map(|o| o.session_id().to_string())
 }
 
-/// How the server transcribes a recording: a voice note as one voice; anything else, Record now's recording in the room
-/// included (REC-02), with its speakers told apart.
+/// How the server transcribes a recording: a voice note as one voice; anything else with its speakers told apart, Record
+/// now's recording in the room included (REC-02: one channel, so it is created with `recording_mode` "in_person").
 pub fn use_case(source_app: &str) -> &'static str {
     if source_app == "voice_note" { "voice_note" } else { "final_transcript" }
 }
@@ -585,6 +590,7 @@ async fn open_slots(
                 let request = CreateSessionRequest {
                     client_ref: item.client_ref.clone(),
                     source_app: item.source_app.clone(),
+                    recording_mode: item.recording_mode.clone(),
                     client_id: item.client_id.clone(),
                     title: item.title.clone(),
                     started_at: item.started_at.clone(),

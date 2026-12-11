@@ -2091,7 +2091,7 @@ export const api = {
   stopRecording: () => invoke<AppStatus>("stop_recording"),
   toggleVoiceNote: () => invoke<AppStatus>("toggle_voice_note"),
   toggleMicNote: () => invoke<AppStatus>("toggle_mic_note"),
-  /** Record now (Phase 1C): the meeting on screen with both sides, else a voice note; again to stop. */
+  /** Record now (Phase 1C): the meeting on screen with both sides, else the people in the room (REC-02); again to stop. */
   recordNow: () => invoke<AppStatus>("record_now"),
   // The Ready check (Phase 1C).
   readyCheck: () => invoke<ReadyReport>("ready_check"),

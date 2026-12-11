@@ -91,7 +91,8 @@ describe("the facets' names in Urdu", () => {
     const source = (app: string) => sourceOf(makeItem(app, { source_app: app })).label;
     expect(["whatsapp", "whatsapp_web", "google_meet", "microsoft_teams", "zoom", "whatsapp_business"].map(source))
       .toEqual(["WhatsApp", "WhatsApp", "Meet", "Teams", "Zoom", "WhatsApp Business"]);
-    expect(["phone_call", "voice_note", "other", "facetime"].map(source)).toEqual(["سم کالز", "وائس نوٹس", "دیگر", "دیگر"]);
+    // REC-02: Source other (and an app the contract doesn't name) is the Library's Recordings.
+    expect(["phone_call", "voice_note", "other", "facetime"].map(source)).toEqual(["سم کالز", "وائس نوٹس", "ریکارڈنگز", "ریکارڈنگز"]);
     expect(sourceOf(makeItem("i"), new Set(["i"])).label).toBe("امپورٹ شدہ");
   });
 

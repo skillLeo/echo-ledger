@@ -9,7 +9,7 @@ import { api, errorMessage, type BulkExportFormat, type ClientFolder, type Expor
 import { defaultViewOf, viewName } from "../../lib/progress";
 export { shownExportView } from "../../lib/progress";
 import { englishOnlyRisk, languageLabel, MAIN_LANGUAGES, menuLabel, MORE_LANGUAGES } from "../../lib/languages";
-import { transcriptText, copiedTranscript, DEFAULT_UNSURE, formatDuration, formatTime, sourceAppLabel } from "../../lib/format";
+import { transcriptText, copiedTranscript, DEFAULT_UNSURE, formatDuration, formatTime, recordingSourceLabel, sourceAppLabel } from "../../lib/format";
 import { speakerName } from "../../lib/player";
 import { projectLabel } from "../../lib/projects";
 import { MAX_LABEL_CHARS } from "../../lib/organise";
@@ -125,7 +125,9 @@ function englishDate(iso: string): string {
  */
 export function aiHeader(item: LibraryItem, people: readonly string[], view: TranscriptView | null = null): string {
   const { t: english } = wordsIn("en");
-  const source = item.source_app_label ?? (item.source_app ? sourceAppLabel(item.source_app, "en") : null);
+  // Source other is a Recording (REC-02), whatever the server calls it.
+  const source = item.source_app === "other" ? recordingSourceLabel("other", "en")
+    : item.source_app_label ?? (item.source_app ? sourceAppLabel(item.source_app, "en") : null);
   const language = view ? viewName(view, "en") : item.language_chip || item.language;
   return [
     `# ${item.title?.trim() || english("Recording")}`,

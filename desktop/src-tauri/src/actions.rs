@@ -210,6 +210,7 @@ pub(crate) async fn ensure_server_session(app: &AppHandle, info: &crate::audio::
     let request = OpenSessionRequest {
         client_ref: info.client_ref.clone(),
         source_app: info.source_app.clone(),
+        recording_mode: crate::call_guard::recording_mode(info.mode, &info.source_app).map(Into::into),
         client_id: info.client_id.clone(),
         title: None,
         started_at: info.started_at.to_rfc3339(),
@@ -306,7 +307,12 @@ pub async fn toggle_mic_note(app: &AppHandle) -> AppResult<()> {
 
 async fn toggle_note(app: &AppHandle, mode: RecordingMode) -> AppResult<()> {
     let state = app.state::<crate::AppState>();
-    if state.capture.is_recording() {
+    if let Some(running) = state.capture.info() {
+        // A voice note stops; a call or Record now's recording in the room is never stopped by a voice note's command
+        // (REC-02): it says to stop that first, as N does.
+        if !crate::call_guard::note_stops(running.mode, &running.source_app) {
+            return Err(AppError::msg(crate::call_guard::STOP_FIRST));
+        }
         return stop_recording(app, false).await;
     }
     start_microphone_or_sound(app, mode, "voice_note")

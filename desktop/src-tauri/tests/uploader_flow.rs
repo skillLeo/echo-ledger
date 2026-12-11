@@ -513,6 +513,30 @@ async fn the_session_request_declares_the_file_it_is_about_to_send() {
 }
 
 #[tokio::test]
+async fn record_now_s_recording_in_the_room_is_created_in_person_and_anything_else_without_the_key() {
+    // Contract 2.0.0-ag (REC-02): "recording_mode": "in_person" asks the server to separate the speakers of its one
+    // channel; absent is null, and an older server ignores the key (it still answers 201).
+    let dir = tempfile::tempdir().unwrap();
+    let primary = write_file(dir.path(), "recording.flac", 4_321, 3);
+    let room = PendingUpload {
+        source_app: desktop_lib::call_guard::IN_PERSON_SOURCE.into(),
+        primary_channels: 1,
+        recording_mode: Some("in_person".into()),
+        ..pending(dir.path(), primary.clone())
+    };
+    let (server, _) = Flow::new(5_000, vec![Slot::fresh("primary", 4_321)]).start();
+    upload(&api(&server), &room).await.unwrap();
+    let request = server.requests_to("POST", "/api/sessions")[0].json();
+    assert_acceptable_to_the_server(&request, &ACCEPTED);
+    assert_eq!((request["source_app"].as_str(), request["recording_mode"].as_str()), (Some("other"), Some("in_person")));
+
+    let (server, _) = Flow::new(5_000, vec![Slot::fresh("primary", 4_321)]).start();
+    upload(&api(&server), &pending(dir.path(), primary)).await.unwrap();
+    let request = server.requests_to("POST", "/api/sessions")[0].json();
+    assert!(request.get("recording_mode").is_none(), "a call sends no key: {request}");
+}
+
+#[tokio::test]
 async fn a_file_that_is_an_exact_multiple_of_the_chunk_size_has_no_empty_trailing_chunk() {
     let dir = tempfile::tempdir().unwrap();
     let primary = write_file(dir.path(), "recording.flac", 3_000, 3);

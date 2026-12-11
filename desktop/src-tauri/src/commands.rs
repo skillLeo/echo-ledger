@@ -1224,7 +1224,7 @@ pub async fn toggle_voice_note(app: AppHandle) -> AppResult<AppStatus> {
     Ok(status(&app))
 }
 
-/// Record now (Phase 1C): the meeting on screen with both sides, else a voice note; again to stop.
+/// Record now (Phase 1C): the meeting on screen with both sides, else the people in the room (REC-02); again to stop.
 #[tauri::command]
 pub async fn record_now(app: AppHandle) -> AppResult<AppStatus> {
     crate::actions::record_now(&app).await?;

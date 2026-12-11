@@ -102,7 +102,7 @@ export function RecordView({ status, run, onImport, assistOn = false, projects =
           {/* The record control (since v1.5, as on the phone): its colour changes over 200 ms, it gives a little under a
               press, and a calm ring breathes around it while it records; Record is a filled dot, a recording shows stop. */}
           <span className={`record-wrap ${recording && !paused ? "live" : ""}`} data-testid="record-wrap">
-            {/* Record now (Phase 1C): the meeting or call on screen with both sides, otherwise a voice note. */}
+            {/* Record now (Phase 1C): the meeting or call on screen with both sides, otherwise the room (REC-02). */}
             <button className={`record-btn ${recording ? "" : "idle"}`} onClick={() => run(recording ? api.stopRecording : api.recordNow)}
               aria-label={recording ? "Stop recording" : "Record now"}>
               <span key={recording ? "stop" : "rec"} className="record-glyph" aria-hidden="true">{recording ? <StopIcon size={18} /> : <RecordDotIcon size={18} />}</span>
@@ -114,7 +114,7 @@ export function RecordView({ status, run, onImport, assistOn = false, projects =
               <span className={`status-dot ${paused ? "paused" : recording ? "live" : ""}`} />
               {recording ? `${paused ? "Paused" : "Recording"} · ${what}` : "Not recording"}
             </div>
-            {!recording && <div className="small muted" data-testid="record-now-hint">Record now: a meeting or call on screen is recorded with both sides, anything else as a voice note. Your microphone is "Me", the other side of the call is "Client".</div>}
+            {!recording && <div className="small muted" data-testid="record-now-hint">Record now: a meeting or call on screen is recorded with both sides, otherwise everyone in the room, with your microphone. Your microphone is "Me", the other side of the call is "Client".</div>}
             {recording && (
               <div className="record-controls">
                 {paused ? (

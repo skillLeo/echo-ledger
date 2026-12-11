@@ -396,8 +396,9 @@ bar and the tray menu say it in two
 words: **Calls: Ready** or **Not ready — Fix** (click it to open the check). The moment it breaks by itself (a permission
 taken away, the microphone unplugged, detection stopped), a notification says so, even in quiet hours.
 
-**Record now.** One button records the right thing: a meeting or call on screen is recorded with both sides, anything
-else as a voice note. It is **REC** on the Record page, **Record now** in the tray menu, and **Ctrl+Alt+R** on Windows or
+**Record now.** One button records the right thing: a meeting or call on screen is recorded with both sides; with none
+on, the computer records everyone in the room with its microphone (it shows under **Recordings** in the Library, not as
+a voice note; **New voice note** is still there for one). It is **REC** on the Record page, **Record now** in the tray menu, and **Ctrl+Alt+R** on Windows or
 **⌘⌥R** on a Mac; press it again to stop. On a Mac, Safari uses the same keys to reload a page from the server, so while
 EchoLedger runs they record instead; change or clear the shortcut in **Account → Preferences → Global shortcuts**. **Ctrl+Alt+Shift+R**
 (start or stop a call recording) stays as before. On the phone, tap **REC**, or use **Record now** from the

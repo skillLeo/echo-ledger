@@ -31,11 +31,11 @@ describe("a recording's status, one of four", () => {
     expect(ITEMS.slice(0, 7).map(statusOf)).toEqual(["transcribed", "transcribed", "transcribed", "not_transcribed", "failed", "processing", "processing"]);
     expect(statusOf(makeItem("u", { status: "uploaded", transcript: none }))).toBe("not_transcribed");
   });
-  it("an app the contract doesn't name is Other, as the server files it; WhatsApp Web is WhatsApp", () => {
-    expect(sourceOf(makeItem("u", { source_app: "facetime", source_app_label: "FaceTime" }))).toEqual({ value: "other", label: "Other" });
-    expect(sourceOf({ ...makeItem("s"), facets: { source: "carrier_pigeon" } } as LibraryItem)).toEqual({ value: "other", label: "Other" });
+  it("an app the contract doesn't name is in Recordings (Source other, REC-02), as the server files it; WhatsApp Web is WhatsApp", () => {
+    expect(sourceOf(makeItem("u", { source_app: "facetime", source_app_label: "FaceTime" }))).toEqual({ value: "other", label: "Recordings" });
+    expect(sourceOf({ ...makeItem("s"), facets: { source: "carrier_pigeon" } } as LibraryItem)).toEqual({ value: "other", label: "Recordings" });
     expect(sourceOf(makeItem("w", { source_app: "whatsapp_web" }))).toEqual({ value: "whatsapp", label: "WhatsApp" });
-    expect(sourceOf(makeItem("n", { source_app: undefined }))).toEqual({ value: "other", label: "Other" });
+    expect(sourceOf(makeItem("n", { source_app: undefined }))).toEqual({ value: "other", label: "Recordings" });
   });
   it("the server's facet when it sends one", () => {
     expect(statusOf({ ...makeItem("s"), facets: { status: "processing" } } as LibraryItem)).toBe("processing");

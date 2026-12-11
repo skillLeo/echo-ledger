@@ -46,6 +46,26 @@ pub fn is_mic_note(mode: RecordingMode, source_app: &str) -> bool {
     mode == RecordingMode::MicNote && source_app != IN_PERSON_SOURCE
 }
 
+/// What a voice note's own command (⇧⌘N, File › New Voice Note, the tray's, the Library's) does to a running recording
+/// (pure): it stops a voice note, and nothing else; a call or Record now's recording in the room is refused, as N
+/// refuses it, with [`STOP_FIRST`].
+pub fn note_stops(mode: RecordingMode, source_app: &str) -> bool {
+    is_mic_note(mode, source_app) || mode == RecordingMode::VoiceNote
+}
+
+/// `recording_mode` of Record now's recording in the room (contract 2.0.0-ag): the server separates the speakers of its one
+/// channel ("Speaker 1", "Speaker 2", …).
+pub const IN_PERSON_MODE: &str = "in_person";
+
+/// The `recording_mode` a recording is created with on the server (pure): "in_person" for Record now's recording in the
+/// room, none (the key left out, null to the server) for anything else. An older server ignores the key.
+pub fn recording_mode(mode: RecordingMode, source_app: &str) -> Option<&'static str> {
+    (mode == RecordingMode::MicNote && source_app == IN_PERSON_SOURCE).then_some(IN_PERSON_MODE)
+}
+
+/// Why a voice note can't start while another recording runs (N's words, MainApp).
+pub const STOP_FIRST: &str = "A recording is running. Stop it before starting a voice note.";
+
 /// The watchdog for one meeting: fires once when the meeting has been detected for [`BACKUP_AFTER_MS`] and nothing
 /// recorded it at any moment since (a recording the person stopped is never started again).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -142,6 +162,24 @@ mod tests {
         assert!(!is_mic_note(RecordingMode::VoiceNote, "voice_note"), "a voice note playing on this computer is captured, not spoken");
         // The server has no Source of its own for it: `other`, the Library's `other` kind, so the tabs still add up.
         assert_eq!(IN_PERSON_SOURCE, "other");
+    }
+
+    #[test]
+    fn only_record_now_s_recording_in_the_room_is_created_in_person() {
+        assert_eq!(recording_mode(RecordingMode::MicNote, IN_PERSON_SOURCE), Some("in_person"));
+        assert_eq!(recording_mode(RecordingMode::MicNote, "voice_note"), None, "a voice note: one voice");
+        assert_eq!(recording_mode(RecordingMode::Call, "other"), None, "a call with no app named: two channels, Me and Client");
+        assert_eq!(recording_mode(RecordingMode::Call, "zoom"), None);
+        assert_eq!(recording_mode(RecordingMode::VoiceNote, "voice_note"), None);
+    }
+
+    #[test]
+    fn a_voice_note_s_command_stops_a_voice_note_and_never_a_recording_in_the_room_or_a_call() {
+        assert!(note_stops(RecordingMode::MicNote, "voice_note"), "New voice note, pressed again");
+        assert!(note_stops(RecordingMode::VoiceNote, "voice_note"), "the voice note of the sound playing here");
+        assert!(!note_stops(RecordingMode::MicNote, IN_PERSON_SOURCE), "Record now's recording in the room");
+        assert!(!note_stops(RecordingMode::Call, "zoom"), "a call");
+        assert_eq!(STOP_FIRST, "A recording is running. Stop it before starting a voice note.");
     }
 
     #[test]

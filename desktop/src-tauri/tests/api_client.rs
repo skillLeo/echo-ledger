@@ -266,6 +266,7 @@ async fn an_open_session_is_a_session_request_without_artifacts() {
         Reply::json(201, fixture("server/sessions_store_201_open.json")),
     ));
     let request = OpenSessionRequest {
+        recording_mode: None,
         client_ref: "3f2b6c1e-8d4a-4d3e-9a51-2c7f0e9b1a22".into(),
         source_app: "google_meet".into(),
         client_id: None,
@@ -556,6 +557,7 @@ async fn create_session_posts_the_request_as_json() {
         Reply::json(201, fixture("session_created.json")),
     ));
     let request = CreateSessionRequest {
+        recording_mode: None,
         transcribe: true,
         markers: vec![],
         pauses: vec![],

@@ -158,7 +158,8 @@ function sourceName(value: string): string {
     case "phone_call": return t("SIM calls");
     case "voice_note": return t("Voice notes");
     case "imported": return t("Imported");
-    case "other": return t("Other");
+    // REC-02: the Library's Recordings (the key stays `other`).
+    case "other": return t("Recordings");
     default: return (SOURCE_APP_LABELS[value] ?? value).replace(/^(Google|Microsoft) /, "");
   }
 }

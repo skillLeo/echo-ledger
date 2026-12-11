@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { DEFAULT_CHOICE, groupBy, groupPick, loadChoice, loadOpened, rememberOpened, saveChoice, toggleGroup } from "./libraryGroups";
+import { DEFAULT_CHOICE, groupBy, groupPick, loadChoice, loadOpened, rememberOpened, saveChoice, sourceOne, toggleGroup } from "./libraryGroups";
 import { sortItems } from "./library";
 import { makeItem } from "../test/fixtures";
 
@@ -24,7 +24,7 @@ describe("Group by", () => {
     expect(groupBy(items, "language", "newest", now).map((g) => g.label)).toEqual(["EN", "UR", "Automatic"]);
   });
 
-  it("groups by app: the server's name, an app without one in words, voice notes together, none as Other, last", () => {
+  it("groups by app: the server's name, an app without one in words, voice notes together, none in Recordings (REC-02)", () => {
     const apps = [
       makeItem("w", { source_app: "whatsapp", source_app_label: "WhatsApp" }),
       makeItem("s", { source_app: "signal_call", source_app_label: undefined }),
@@ -34,7 +34,7 @@ describe("Group by", () => {
       makeItem("v2", { source_app: "voice_note", source_app_label: undefined }),
     ];
     expect(groupBy(apps, "app", "newest", now).map((g) => [g.label, g.items.map((i) => i.id)])).toEqual([
-      ["Signal call", ["s"]], ["Voice notes", ["v", "v2"]], ["WhatsApp", ["w"]], ["Zoom", ["z"]], ["Other", ["n"]],
+      ["Recordings", ["n"]], ["Signal call", ["s"]], ["Voice notes", ["v", "v2"]], ["WhatsApp", ["w"]], ["Zoom", ["z"]],
     ]);
   });
 
@@ -45,6 +45,14 @@ describe("Group by", () => {
       makeItem("v", { source_app: "voice_note", source_app_label: "Voice note" }),
     ];
     expect(groupBy(apps, "app", "newest", now).map((g) => [g.label, g.items.map((i) => i.id)])).toEqual([["Recordings", ["r", "r2"]], ["Voice notes", ["v"]]]);
+  });
+
+  it("REC-02: one recording's Source is singular (the table's App column): a Recording, a Voice note, the app's name", () => {
+    expect(sourceOne(makeItem("r", { source_app: "other", source_app_label: "Other" }))).toBe("Recording");
+    expect(sourceOne(makeItem("n", { source_app: undefined, source_app_label: undefined }))).toBe("Recording");
+    expect(sourceOne(makeItem("v", { source_app: "voice_note", source_app_label: "Voice note" }))).toBe("Voice note");
+    expect(sourceOne(makeItem("w", { source_app: "whatsapp", source_app_label: "WhatsApp" }))).toBe("WhatsApp");
+    expect(sourceOne(makeItem("s", { source_app: "signal_call", source_app_label: undefined }))).toBe("Signal call");
   });
 
   it("is one headerless group for None, and nothing for nothing", () => {
