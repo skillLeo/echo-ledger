@@ -91,6 +91,8 @@ pub struct PendingItem {
     /// Back in the waiting list because its Delete was still waiting when EchoLedger closed: "Deleted just before
     /// EchoLedger closed. Choose again." on its row.
     pub restored_delete: bool,
+    /// Recovered after a restart or a problem: its row says so, in the page's own words (it has no first line yet).
+    pub recovered: bool,
 }
 
 /// The name of who the running recording `client_ref` is with, from the caller noted for it (none for a caller noted
@@ -357,6 +359,7 @@ impl PendingDecision {
             caller_name: self.caller_name().map(str::to_string),
             screens: 0,
             restored_delete: self.restored_delete,
+            recovered: self.is_recovered(),
         }
     }
 

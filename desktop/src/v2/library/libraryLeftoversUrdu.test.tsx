@@ -242,19 +242,19 @@ describe("labels in Urdu", () => {
    */
   const action = (id: string) => document.querySelector<HTMLElement>(`[role^="menuitem"][data-action="${id}"]`)!;
 
-  it("the section, each label by its own name and count, its ⋮, and + New label", async () => {
+  it("the section, each label by its own name and count, its ⋮, and the title's + New label", async () => {
     await show();
     expect(screen.getByRole("region", { name: "لیبلز" })).toBeInTheDocument();
     expect(labels().getAllByRole("button").filter((b) => !b.className.includes("el-nav-row__more")).map((b) => b.getAttribute("aria-label") ?? b.textContent))
-      .toEqual(["Clients, 2", "Home, 1", "Family, 0", "نیا لیبل"]);
+      .toEqual(["Clients, 2", "Home, 1", "Family, 0"]);
     expect(labels().getByRole("button", { name: `${iso("Clients")} کے مزید اختیارات` })).toBeInTheDocument();
-    expect(screen.getAllByRole("button", { name: "نیا لیبل" })).toHaveLength(2);
+    expect(screen.getAllByRole("button", { name: "نیا لیبل" })).toHaveLength(1);
   });
 
   it("New label: its words, the colours' names, and a name in use or a library view's refused, in English or Urdu", async () => {
     respond("list_create", { key: "suppliers", name: "Suppliers", color: "#8e8a80", position: 3, count: 0 });
     await show();
-    fireEvent.click(labels().getByRole("button", { name: "نیا لیبل" }));
+    fireEvent.click(screen.getByRole("button", { name: "نیا لیبل" }));
     const dialog = within(screen.getByRole("dialog", { name: "نیا لیبل" }));
     expect(dialog.getByRole("radiogroup", { name: "رنگ" })).toBeInTheDocument();
     expect(dialog.getAllByRole("radio").map((r) => r.getAttribute("aria-label"))).toEqual(["سرمئی", "سرخ", "نارنجی", "کہربائی", "سبز", "فیروزی", "نیلا", "گلابی"]);
@@ -271,7 +271,7 @@ describe("labels in Urdu", () => {
     fireEvent.click(dialog.getByRole("button", { name: "بنائیں" }));
     await act(flushAsync);
     expect(callsOf("list_create")).toEqual([{ name: "Suppliers", color: "#8e8a80" }]);
-    fireEvent.click(labels().getByRole("button", { name: "نیا لیبل" }));
+    fireEvent.click(screen.getByRole("button", { name: "نیا لیبل" }));
     fireEvent.click(within(screen.getByRole("dialog", { name: "نیا لیبل" })).getByRole("button", { name: "منسوخ کریں" }));
     expect(screen.queryByRole("dialog")).toBeNull();
   });

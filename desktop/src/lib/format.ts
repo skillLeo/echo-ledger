@@ -247,6 +247,8 @@ export function prettyShortcut(accelerator: string | undefined, platform: string
       if (/^(Control|Ctrl)$/i.test(key)) return platform === "macos" ? "⌃" : "Ctrl";
       if (/^Shift$/i.test(key)) return platform === "macos" ? "⇧" : "Shift";
       if (/^(Alt|Option)$/i.test(key)) return platform === "macos" ? "⌥" : "Alt";
+      // Command on a Mac, the Windows key elsewhere (⌃⌥⌘M is "Control+Alt+Super+M").
+      if (/^(Super|Meta|Cmd|Command)$/i.test(key)) return platform === "macos" ? "⌘" : "Win";
       if (/^Space$/i.test(key)) return "Space";
       return key.replace(/^Key/i, "");
     })

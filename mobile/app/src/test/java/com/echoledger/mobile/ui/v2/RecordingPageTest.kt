@@ -6,6 +6,8 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
@@ -185,13 +187,13 @@ class RecordingPageTest : ScreenTest() {
     }
 
     @Test
-    fun aPinnedAndKeptRecordingOffersUnpinAndStopKeeping() {
+    fun aPinnedAndKeptRecordingOffersUnpinAndDeleteWithPlan() {
         open(item(pinned = true, keep = true))
         openMenu()
         press("Unpin")
         pumpUntil("unpinned") { patches().any { it["pinned"]?.jsonPrimitive?.content == "false" } }
         openMenu()
-        press("Stop keeping")
+        press("Delete with plan")
         pumpUntil("not kept") { patches().any { it["keep"]?.jsonPrimitive?.content == "false" } }
     }
 
@@ -352,6 +354,32 @@ class RecordingPageTest : ScreenTest() {
         compose.onAllNodes(hasText(words, substring = true) or hasContentDescription(words, substring = true)).fetchSemanticsNodes().size
 
     private val STOPPED = "Stopped. Your transcript is unchanged."
+
+    /** What TalkBack reads of each live region on the page: its own description and words and those of all inside it. */
+    private fun liveRegionWords(): List<String> {
+        val said = androidx.compose.ui.semantics.SemanticsProperties
+
+        fun words(node: androidx.compose.ui.semantics.SemanticsNode): List<String> =
+            node.config.getOrElse(said.ContentDescription) { emptyList() } +
+                node.config.getOrElse(said.Text) { emptyList() }.map { it.text } +
+                node.children.flatMap { words(it) }
+        return compose.onAllNodes(androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(said.LiveRegion), useUnmergedTree = true)
+            .fetchSemanticsNodes()
+            .map { words(it).joinToString() }
+    }
+
+    /** No live region carries the Improve's sentences: TalkBack hears them only from the announcer, once. */
+    private fun assertNoLiveRegionSaysTheImprove() = liveRegionWords().forEach { words ->
+        assertFalse(words, words.contains("Improving") || words.contains("transcript ready"))
+    }
+
+    /** "How far is it" reads that went out after Improve was pressed. */
+    private fun pollsAfterTheStart(): Int {
+        val improve = Regex("/api/sessions/.+/improve")
+        return server.requests.toList()
+            .dropWhile { !(it.method == "POST" && improve.matches(it.url.encodedPath)) }
+            .count { it.method == "GET" && improve.matches(it.url.encodedPath) }
+    }
 
     @Test
     fun aQuickTranscriptOffersImproveInPlainWordsWithNoBackupServiceAndNoFinalTranscriptLabel() {
@@ -600,11 +628,14 @@ class RecordingPageTest : ScreenTest() {
         awaitText("This is a quick transcript.")
         press("Improve")
         pressLast("Improve")
+        awaitText("Improving transcript… 35%")
         nextPoll()
+        // The page read the cancel: its poll went out after the start, and the quick offer is back.
+        pumpUntil("a poll after the start") { pollsAfterTheStart() > 0 }
         awaitText("This is a quick transcript.")
         compose.waitForIdle()
-        assertFalse(heard.contains(STOPPED))
         assertEquals(0, stopsSaying("Stopped"))
+        assertEquals(listOf("Improving transcript…"), heard.toList())
     }
 
     @Test
@@ -643,6 +674,25 @@ class RecordingPageTest : ScreenTest() {
         assertEquals("cancelled", tracker.job?.status)
         assertTrue(tracker.stopped)
         assertEquals(ImproveLines.Line.Quick, tracker.line(quick = true, shownId = ServerFixtures.TRANSCRIPT_ID))
+    }
+
+    @Test
+    fun aNewerJobAfterACancelIsNotTheStoppedOne() {
+        server.on("POST", "/api/sessions/.+/improve", FakeServer.json(202, job("running", 35)))
+        server.on("DELETE", "/api/sessions/.+/improve", FakeServer.json(200, job("cancelled", 35)))
+        val tracker = ImproveTracker(vm, ServerFixtures.SESSION_ID) { null }
+        runBlocking {
+            tracker.start(null, null)
+            tracker.cancel()
+        }
+        assertTrue(tracker.stopped)
+        // Started again elsewhere: the server's newest job is a newer one.
+        val newer = job("running", 10).replace("01JIMPROVE000000000000000A", "01JIMPROVE000000000000000B")
+        server.on("GET", "/api/sessions/.+/improve", FakeServer.json(200, newer))
+        runBlocking { tracker.refresh() }
+        assertEquals("01JIMPROVE000000000000000B", tracker.job?.id)
+        assertFalse(tracker.stopped)
+        assertEquals(ImproveLines.Line.Running(10), tracker.line(quick = true, shownId = ServerFixtures.TRANSCRIPT_ID))
     }
 
     @Test
@@ -702,6 +752,7 @@ class RecordingPageTest : ScreenTest() {
         awaitText("Improving transcript… 35%")
         pumpUntil("heard") { heard.isNotEmpty() }
         assertEquals(listOf("Improving transcript…"), heard.toList())
+        assertNoLiveRegionSaysTheImprove()
         nextPoll()
         awaitText("Improving transcript… 60%")
         // The percent changed; what TalkBack is told did not.
@@ -716,13 +767,80 @@ class RecordingPageTest : ScreenTest() {
         assertEquals(1, stopsSaying("Better transcript ready"))
         compose.onAllNodes(hasContentDescription("Better transcript ready", substring = true), useUnmergedTree = true)
             .assertCountEquals(0)
-        compose.onAllNodes(
-            androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.LiveRegion)
-        )
-            .fetchSemanticsNodes().forEach { node ->
-                val text = node.config.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.Text) { emptyList() }.joinToString()
-                assertFalse(text, text.contains("transcript ready") || text.contains("Improving"))
-            }
+        assertNoLiveRegionSaysTheImprove()
+    }
+
+    @Test
+    fun aBetterTranscriptIsSaidOnceAcrossThePreviousVersionAndBack() {
+        quick()
+        serveImprove(job("running", 35), job("done", 100))
+        openFromLibrary()
+        awaitText("This is a quick transcript.")
+        press("Improve")
+        pressLast("Improve")
+        awaitText("Improving transcript… 35%")
+        serveTheRunAsTheTranscript()
+        nextPoll()
+        awaitText("Better transcript ready")
+        pumpUntil("heard the end") { heard.size == 2 }
+        // The previous version hides the line; back on the current one it shows again, and is not news.
+        press("Previous")
+        pumpUntil("the previous version") {
+            compose.onAllNodesWithText("Better transcript ready").fetchSemanticsNodes().isEmpty()
+        }
+        press("Current")
+        awaitText("Better transcript ready")
+        compose.waitForIdle()
+        assertEquals(listOf("Improving transcript…", "Better transcript ready"), heard.toList())
+    }
+
+    @Test
+    fun anEndWhileAScreenIsOpenIsHeardOnce() {
+        quick()
+        serveImprove(job("running", 35), job("running", 35))
+        // The server's sample, with its pictures on the test server (a name that does not resolve would hold every request).
+        val sample = java.io.File("../../docs/api-samples/session_screens.json").readText()
+        server.on("GET", "/api/sessions/.+/screens", FakeServer.json(200, sample.replace("https://echoledger.test", server.baseUrl)))
+        openFromLibrary()
+        awaitText("This is a quick transcript.")
+        press("Improve")
+        pressLast("Improve")
+        awaitText("Improving transcript… 35%")
+        pumpUntil("heard the start") { heard.isNotEmpty() }
+        // A screen opens over the page; the Improve ends while it is open.
+        val screen = compose.onAllNodes(hasContentDescription("Screen 1 · 0:05", substring = true) and hasClickAction()).onFirst()
+        runCatching { screen.performScrollTo() }
+        screen.performClick()
+        pumpUntil("the screen open") {
+            compose.onAllNodesWithText("Improving transcript", substring = true).fetchSemanticsNodes().isEmpty()
+        }
+        serveImprove(job("running", 35), job("done", 100))
+        serveTheRunAsTheTranscript()
+        nextPoll()
+        pumpUntil("heard the end while the screen is open") { heard.size == 2 }
+        compose.onNode(hasContentDescription("Back") and hasClickAction()).performClick()
+        awaitText("Better transcript ready")
+        compose.waitForIdle()
+        assertEquals(listOf("Improving transcript…", "Better transcript ready"), heard.toList())
+    }
+
+    @Test
+    fun anImproveThePageFoundRunningIsHeardWhenItEnds() {
+        // Started elsewhere: the page says nothing as it opens on it, then hears the end it watched.
+        serveTranscript(transcriptJson())
+        val finished = java.util.concurrent.atomic.AtomicBoolean(false)
+        server.on("GET", "/api/sessions/.+/improve") { FakeServer.json(200, if (finished.get()) job("done", 100) else job("running", 35)) }
+        openFromLibrary()
+        awaitText("Improving transcript… 35%")
+        compose.waitForIdle()
+        assertEquals(emptyList<String>(), heard.toList())
+        serveTheRunAsTheTranscript()
+        finished.set(true)
+        nextPoll()
+        awaitText("Better transcript ready")
+        pumpUntil("heard the end") { heard.isNotEmpty() }
+        compose.waitForIdle()
+        assertEquals(listOf("Better transcript ready"), heard.toList())
     }
 
     @Test
@@ -980,17 +1098,21 @@ class RecordingPageTest : ScreenTest() {
     }
 
     @Test
-    fun theViewSwitchShowsRomanUrduAtOnceAndCopyFollowsIt() {
+    fun theScriptMenuShowsRomanUrduAtOnceAndCopyFollowsIt() {
         withViews()
         open()
         awaitText("Hi, thanks for calling.")
+        // One line, "Script: Original ▾"; its menu has Original and the views made for this transcript.
+        press("Script: Original")
         compose.onNodeWithText("Original").assertExists()
         compose.onNodeWithText("English").assertExists()
         press("Roman Urdu")
         awaitText("Shukriya call karne ka.")
+        compose.onNodeWithText("Script: Roman Urdu").assertExists()
         compose.onNodeWithText("Roman Urdu view. The transcript itself is unchanged.").assertExists()
         press("Copy text without timestamps")
         pumpUntil("copied in the view") { clipboard()?.contains("Shukriya call karne ka.") == true }
+        press("Script: Roman Urdu")
         press("Original")
         awaitText("Hi, thanks for calling.")
     }
@@ -1086,7 +1208,7 @@ class RecordingPageTest : ScreenTest() {
     private fun content(
         head: com.echoledger.mobile.ui.v2.library.RecordingHead = com.echoledger.mobile.ui.v2.library.RecordingHead(),
         speed: Float = 1f,
-        onSpeed: () -> Unit = {}
+        onSpeed: (Float) -> Unit = {}
     ) = show {
         val segments = Json { ignoreUnknownKeys = true }
             .decodeFromString(com.echoledger.mobile.data.TranscriptDto.serializer(), ServerFixtures.transcript()).segments
@@ -1111,14 +1233,27 @@ class RecordingPageTest : ScreenTest() {
     }
 
     @Test
-    fun theSpeedStepsThroughClassicsSpeeds() {
-        val seen = generateSequence(0.75f) { com.echoledger.mobile.ui.v2.library.nextSpeed(it) }.take(6).toList()
-        assertEquals(listOf(0.75f, 1f, 1.25f, 1.5f, 2f, 0.75f), seen)
+    fun thePlayersSpeedMenuOffersClassicsSpeedsWithTheOnePlayingTicked() {
+        val speeds = mutableListOf<Float>()
+        content(speed = 1.25f, onSpeed = { speeds += it })
+        compose.onNode(androidx.compose.ui.test.hasContentDescription("Playback speed 1.25×")).performClick()
+        compose.waitForIdle()
+        val inMenu = androidx.compose.ui.test.hasAnyAncestor(androidx.compose.ui.test.isPopup())
+        val shown = listOf("0.75×", "1×", "1.25×", "1.5×", "2×")
+        // Classic's speeds, slowest first, and only the one playing is ticked.
+        val tops = shown.map { compose.onNode(hasText(it) and hasClickAction() and inMenu).fetchSemanticsNode().boundsInRoot.top }
+        assertEquals(tops.sorted(), tops)
+        for (s in shown) {
+            val node = compose.onNode(hasText(s) and hasClickAction() and inMenu)
+            if (s == "1.25×") node.assertIsSelected() else node.assertIsNotSelected()
+        }
+        compose.onNode(hasText("1.5×") and hasClickAction() and inMenu).performClick()
+        assertEquals(listOf(1.5f), speeds)
         assertEquals("0.75×", com.echoledger.mobile.ui.v2.library.speedLabel(0.75f))
     }
 
     @Test
-    fun skipSilenceAndTheBookmarksAreUnderThePlayer() {
+    fun skipSilenceIsInThePlayersSpeedMenuAndTheBookmarksUnderTheTitle() {
         val skips = mutableListOf<Boolean>()
         val bookmarks = mutableListOf<Long>()
         content(
@@ -1129,6 +1264,8 @@ class RecordingPageTest : ScreenTest() {
                 onSkipSilence = { skips += it }
             )
         )
+        // Skip silence is in the player's 1× menu, with the speeds.
+        press("Playback speed 1×")
         press("Skip silence")
         assertEquals(listOf(true), skips)
         press("Bookmark at 1:23")

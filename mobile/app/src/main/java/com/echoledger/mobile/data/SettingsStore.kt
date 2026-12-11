@@ -68,6 +68,11 @@ data class AppSettings(
      * read the switch as off once (it was on there only by the old default), and the next write keeps it.
      */
     val liveWordsRule: Int = 2,
+    /**
+     * Since 2.1: the rule above turned this phone's switch off (it was on before the update). Privacy & data says so
+     * until the person puts the line away or changes the switch.
+     */
+    val liveWordsTurnedOff: Boolean = false,
     /** Absent in settings stored before v1.1.1, which also reset the old default "hide content" (on) to off. */
     val settingsVersion: Int = 2,
     /** What happens to a recording nobody decided on within 60 s: "keep", "discard" or "wait" (same as the desktop). */
@@ -401,7 +406,8 @@ class SettingsStore(
         // 2.1 (MOM-02): on Android 14 and older Hide live words starts off, so screenshots work during calls; a phone
         // that had it on by the old default reads it as off once.
         val rule = if (!raw.contains("\"liveWordsRule\"") && !com.echoledger.mobile.core.ShareGuard.detectsShares()) {
-            live.copy(hideLiveWords = false)
+            // Privacy & data says so where it was on: some had turned it on themselves.
+            live.copy(hideLiveWords = false, liveWordsTurnedOff = live.hideLiveWords)
         } else {
             live
         }

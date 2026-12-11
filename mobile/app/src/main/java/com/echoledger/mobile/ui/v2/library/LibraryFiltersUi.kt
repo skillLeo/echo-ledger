@@ -234,7 +234,7 @@ private fun placeIcon(place: LibraryPlace): ImageVector = when (place) {
     LibraryPlace.UNREAD -> EchoIcons.Unread
     LibraryPlace.IMPORTANT -> EchoIcons.Important
     LibraryPlace.NOT_TRANSCRIBED -> EchoIcons.Transcribe
-    LibraryPlace.AUDIO_ONLY -> EchoIcons.VoiceNote
+    LibraryPlace.AUDIO_ONLY -> EchoIcons.AudioOnly
 }
 
 @Composable

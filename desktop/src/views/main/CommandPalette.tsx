@@ -18,6 +18,7 @@ import { featureWords, isLocked, lowestPlan, openUpgradeSheet, useEntitlements }
 import { BadgeMark } from "./Upgrade";
 import { LucideSearchIcon, LucideXIcon } from "../../components/Icons";
 import { ACTIONS, actionLabel, available, canRun, runAction, type ActionContext } from "../../v2/actions/registry";
+import { syncLibrary } from "../../v2/library/syncClock";
 import { t, withParts } from "../../i18n";
 
 export interface PaletteCommand {
@@ -192,7 +193,8 @@ export function paletteCommands(status: AppStatus, actions: {
     ...(extra.newProject ? [{ id: "new-project", ...said("New project"), keywords: "create client folder add", run: extra.newProject }] : []),
     ...(extra.requestLink ? [{ id: "request-link", ...said("Request link"), keywords: "request files send me voice notes upload link", run: extra.requestLink }] : []),
     ...(extra.invite ? [{ id: "invite", ...said("Invite people to the workspace"), keywords: "invite team teammate member add person", feature: "team", run: extra.invite }] : []),
-    { id: "sync", ...said("Sync the library"), keywords: "refresh download", run: () => actions.run(api.refreshLibrary, t("Library synced"), { kind: "library", view: null }) },
+    // Sync now, as the panel's (UX-05): one sync for the window, asked for, so the panel's status line says it too.
+    { id: "sync", ...said("Sync the library"), keywords: "refresh download", run: () => actions.run(() => syncLibrary({ asked: true }), t("Library synced"), { kind: "library", view: null }) },
     { id: "library", ...goTo("Library"), keywords: "recordings transcripts", run: () => actions.go("library") },
     ...(openFolder ? (actions.folders ?? []).map(({ folder, label }) => (
       actions.v2 && V2_FOLDER_WORDS[folder]

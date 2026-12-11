@@ -275,9 +275,9 @@ class V2LibraryParityTest : ScreenTest() {
         compose.onAllNodes(hasContentDescription("Important"), useUnmergedTree = true).assertCountEquals(1)
         compose.onNodeWithText("Rehman and Sons Textiles", substring = true).performTouchInput { longClick() }
         compose.onNodeWithContentDescription("More").performClick()
-        // Only Rehman is selected and it is not important: Mark important, no Unmark.
-        compose.onAllNodesWithText("Unmark important").assertCountEquals(0)
-        compose.onAllNodes(hasText("Mark important") and hasClickAction()).onFirst().performClick()
+        // Only Rehman is selected and it is not important: Mark as important, no Not important.
+        compose.onAllNodesWithText("Not important").assertCountEquals(0)
+        compose.onAllNodes(hasText("Mark as important") and hasClickAction()).onFirst().performClick()
         pumpUntil("marked") {
             server.requestsTo("POST", "/api/sessions/bulk").any {
                 it.bodyText().contains("\"important\"") && it.bodyText().contains("01JB")

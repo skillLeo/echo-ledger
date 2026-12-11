@@ -54,7 +54,7 @@ export const groupedAudio = (count: number): string => tc(":count calls saved as
 /** The seconds the card waits before it saves the audio only (it was 12 s). */
 export const CARD_SECONDS = 8;
 /** The seconds a confirmation and its Undo stay; the choice is applied then. */
-export const CONFIRM_SECONDS = 5;
+export const CONFIRM_SECONDS = 8;
 /** The seconds the start banner stays beside the pill. */
 export const START_BANNER_SECONDS = 5;
 /** How far the card is dragged sideways before letting go saves the audio only ("Swipe away"). */

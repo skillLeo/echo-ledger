@@ -15,6 +15,7 @@ import { makeItem } from "../../test/fixtures";
 import { sections } from "./filters";
 import { DRAWER_BELOW, FILTER_DEBOUNCE_MS, LibraryV2 } from "./LibraryV2";
 import { LibraryFoot } from "./LibraryNav";
+import { PanelStatus } from "../shell/PanelStatus";
 import { resetSyncClock } from "./syncClock";
 import { filterBySource } from "../../test/library";
 
@@ -627,33 +628,50 @@ describe("Find in the Library", () => {
     expect(screen.getByRole("toolbar", { name: "Selected recordings" })).toHaveTextContent("Select recordings");
   });
 
-  it("the sidebar's Synced line syncs now; the Library reads the list again when the core says it changed", async () => {
-    render(<><LibraryFoot trashCurrent={false} onTrash={() => undefined} onSync={() => void import("./syncClock").then((m) => m.syncLibrary())} /><LibraryV2 /></>);
+  it("UX-05: the panel's status line's Sync now syncs; the Library reads the list again when the core says it changed", async () => {
+    // The panel's Sync now is asked for (the app's onSync); the Library's own syncs are not.
+    const sync = () => void import("./syncClock").then((m) => m.syncLibrary({ asked: true }).catch(() => undefined));
+    render(<><LibraryFoot trashCurrent={false} onTrash={() => undefined} />
+      <PanelStatus status={{ kind: "ready", text: "Ready to record" }} auto={true} pending={0} waiting={null} failed={0} onSync={sync} onFix={() => undefined}
+        onRetry={() => undefined} onUpdate={() => undefined} /><LibraryV2 /></>);
     await act(flushAsync);
-    const line = screen.getByTestId("sidebar-synced");
-    const said = screen.getByTestId("sidebar-synced-said");
+    const line = screen.getByTestId("panel-status");
+    const said = screen.getByTestId("panel-status-said");
     expect(said).toHaveAttribute("role", "status");
-    expect(line).toHaveTextContent("Synced just now");
+    // The Trash row is the foot's; the sync's words are the status line's.
+    expect(screen.queryByTestId("sidebar-synced")).toBeNull();
+    expect(line).toHaveTextContent("Synced · Auto-record on");
     // The line is quiet; the Library's own syncs say nothing.
-    expect(line).not.toHaveAttribute("aria-live");
     expect(said).toHaveTextContent("");
     const before = callsOf("library_refresh").length;
     respond("library_refresh", ITEMS.slice(0, 2));
     respond("library_list", ITEMS.slice(0, 2));
-    fireEvent.click(line);
+    fireEvent.click(within(line).getByRole("button", { name: /^Synced/ }));
+    fireEvent.click(within(screen.getByRole("menu", { name: "Status and sync" })).getByRole("menuitem", { name: "Sync now" }));
     await act(flushAsync);
     expect(callsOf("library_refresh").length).toBe(before + 1);
-    // Pressed: how it went is said once.
-    expect(said).toHaveTextContent("Synced just now");
+    expect(line).toHaveTextContent("Synced · Auto-record on");
+    // Pressed: how it went is said once (a frame after the region is emptied).
+    await act(() => new Promise((r) => requestAnimationFrame(() => r(undefined))));
+    expect(said).toHaveTextContent("Synced · Auto-record on");
     await emitEvent("library:updated", 2);
     await act(flushAsync);
     expect(rows()).toEqual(["a", "b"]);
-    // A sync that fails is said, pressed or not.
+    // A sync that fails is said, pressed or not, on the line with Retry, which syncs again; its details say why.
     fail("library_refresh", "The server didn't answer.");
     await act(async () => {
       await import("./syncClock").then((m) => m.syncLibrary().catch(() => undefined));
     });
     await act(flushAsync);
-    expect(said).toHaveTextContent("Couldn't sync: The server didn't answer.");
+    expect(line).toHaveTextContent("Couldn't sync · Retry");
+    await act(() => new Promise((r) => requestAnimationFrame(() => r(undefined))));
+    expect(said).toHaveTextContent("Couldn't sync");
+    fireEvent.click(within(line).getByRole("button", { name: /^Couldn't sync/ }));
+    expect(screen.getByRole("menu", { name: "Status and sync" }).querySelector(".el-menu__title")).toHaveTextContent(/^Couldn't sync: The server didn't answer\.$/);
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+    respond("library_refresh", ITEMS.slice(0, 2));
+    fireEvent.click(within(line).getByRole("button", { name: "Retry" }));
+    await act(flushAsync);
+    expect(line).toHaveTextContent("Synced · Auto-record on");
   });
 });

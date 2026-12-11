@@ -12,7 +12,7 @@ use crate::shortcuts::{Action, default_map};
 /// "After each call" (contract 1.8.0-e; the call choice, docs/v2/copy/call-choice.md): a call is transcribed only with
 /// the person's permission. `ask` (Ask me, default): the card asks, and with no answer within 8 s saves the audio only;
 /// `always_transcribe` (Transcribe every call) and `always_audio` (Save audio only): no question, "Transcribing…" or
-/// "Saved as audio" with Undo for 5 s. Don't record calls is `auto_mode` off ([`AfterEachCall`]).
+/// "Saved as audio" with Undo for 8 s. Don't record calls is `auto_mode` off ([`AfterEachCall`]).
 /// v1.5's "Keep automatically" (`keep`) and "Ask me" both become `ask`: permission first.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -277,6 +277,9 @@ pub struct Settings {
     /// This install's id (v1.6, P3, `identity`): made once, sent with every sign-in; never exported.
     pub install_id: Option<String>,
     pub shortcuts: HashMap<Action, String>,
+    /// The default keys moved so far (`shortcuts::MOVED_KEYS`): each moves once, so keys the person sets back stay. A new
+    /// install starts with the new keys (the latest); a file written before it has none ([`Settings::from_value`]: 0).
+    pub shortcuts_version: u32,
     /// Show live captions automatically when a recording starts.
     pub captions_on_record: bool,
     /// Detect WhatsApp / Zoom / Meet mic use and record automatically.
@@ -345,6 +348,8 @@ pub struct Settings {
     pub caption_lines: u8,
     /// Physical desktop px of the recording pill's top-left corner; set only when the user drags the pill.
     pub pill_position: Option<PillPosition>,
+    /// Where the pill was last left on each display, the newest first (the pill moved to a display goes back there).
+    pub pill_displays: Vec<crate::overlay::geometry::DisplaySpot>,
     /// Where the Live Assist card was dragged to (its top-left corner, like the pill's); none: top-centre.
     pub assist_card_position: Option<PillPosition>,
     /// macOS only: read browser tab addresses through Apple Events to identify call sites; ignored on Windows.
@@ -402,6 +407,7 @@ impl Default for Settings {
             sign_in_id: None,
             install_id: None,
             shortcuts: default_map(),
+            shortcuts_version: crate::shortcuts::SHORTCUTS_VERSION,
             captions_on_record: true,
             auto_mode: true, // recording calls is the core feature; the recording indicator and tray state stay visible
             auto_record_apps: HashMap::new(),
@@ -435,6 +441,7 @@ impl Default for Settings {
             site_rules: Vec::new(),
             caption_lines: DEFAULT_CAPTION_LINES,
             pill_position: None,
+            pill_displays: Vec::new(),
             assist_card_position: None,
             browser_automation: false,
             caption_style: CaptionStyle::default(),
@@ -518,6 +525,8 @@ impl Settings {
         let before_per_window = (file.contains_key("hideFromSharing") || file.contains_key("contentProtection")) && !file.contains_key("shareNotice");
         // v1.5's "Keep automatically" reads as Ask me: the person is told once.
         let kept_automatically = file.get("afterCall").and_then(Value::as_str) == Some("keep");
+        // The default keys moved so far: a file from before the first move has no version (0), so its keys move.
+        let shortcuts_from = file.get("shortcutsVersion").and_then(Value::as_u64).map_or(0, |v| u32::try_from(v).unwrap_or(u32::MAX));
         let Ok(Value::Object(mut merged)) = serde_json::to_value(Self::default()) else { return Self::default() };
         for (key, value) in file {
             let value = match key.as_str() {
@@ -568,6 +577,11 @@ impl Settings {
             if let Some(accelerator) = action.default_accelerator() {
                 settings.shortcuts.entry(action).or_insert_with(|| accelerator.to_string());
             }
+        }
+        // Default keys that moved (Stop and save: ⌃⌥⌘R on a Mac): an old default follows, once; a chosen key stays.
+        if shortcuts_from < crate::shortcuts::SHORTCUTS_VERSION {
+            crate::shortcuts::move_defaults(&mut settings.shortcuts, shortcuts_from);
+            settings.shortcuts_version = crate::shortcuts::SHORTCUTS_VERSION;
         }
         settings
     }

@@ -169,13 +169,14 @@ export function QueueV2({ queue: q, reviewRequest, openWaiting = false, parts = 
               <List label={t("Waiting recordings")}>
                 {pending.map((item) => {
                   const title = pendingTitle(item);
+                  const line = item.firstLine ?? (item.recovered ? t("Recovered after a problem") : null);
                   const isBusy = bulkBusy || busy === item.id;
                   return (
                     <ListRow key={item.id} title={title} strong leading={avatar(item)} metaLines={metaLines()}
                       meta={item.restoredDelete ? <>
-                        {meta(item.sourceApp, item.startedAt, item.durationMs, item.clientName, item.firstLine)}
+                        {meta(item.sourceApp, item.startedAt, item.durationMs, item.clientName, line)}
                         <span className="el-queue-restored" data-testid="restored-delete" dir={lineDir(CALL_WORDS.restored_delete)}>{CALL_WORDS.restored_delete}</span>
-                      </> : meta(item.sourceApp, item.startedAt, item.durationMs, item.clientName, item.firstLine)}
+                      </> : meta(item.sourceApp, item.startedAt, item.durationMs, item.clientName, line)}
                       control={<span className="el-page__actions" role="group" aria-label={title} data-testid={`pending-${item.id}`}>
                         <Menu label={t("More for :title", { title })} items={() => more(item)} button={{ size: "sm", variant: "quiet", icon: Icons.MoreIcon, disabled: isBusy }} />
                         <Button size="sm" disabled={isBusy} onClick={() => void q.discard(item)}>{t("Delete")}</Button>

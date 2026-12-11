@@ -160,7 +160,7 @@ export function SourceAppIcon({ app, ...p }: IconProps & { app?: string }) {
     case "skype":
     case "microsoft_teams": return <VideoIcon {...p} />;
     case "phone_call": return <CallIcon {...p} />;
-    case "voice_note": return <MicIcon {...p} />;
+    case "voice_note": return <LucideMicVocalIcon {...p} />;
     default: return <DotsIcon {...p} />;
   }
 }
@@ -315,6 +315,15 @@ const dot = (cx: number, cy: number) => <circle key={`${cx}-${cy}`} cx={cx} cy={
 
 export const LucidePhoneIcon = L(["M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"]);
 export const LucideMicIcon = L(["M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z", "M19 10v2a7 7 0 0 1-14 0v-2", "M12 19v3"]);
+/** Ask (DES-07): a speech bubble with a question in it, not the bare bubble the chat apps (WhatsApp, Discord) have. */
+export const LucideMessageCircleQuestionIcon = L(["M7.9 20A9 9 0 1 0 4 16.1L2 22Z", "M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3", "M12 17h.01"]);
+/** A voice note (DES-07): the hand-held microphone, apart from the microphone setting's. */
+export const LucideMicVocalIcon = L(["m11 7.601-5.994 8.19a1 1 0 0 0 .1 1.298l.817.818a1 1 0 0 0 1.314.087L15.09 12",
+  "M16.5 21.174C15.5 20.5 14.372 20 13 20c-2.058 0-3.928 2.356-6 2-2.072-.356-2.775-3.369-1.5-4.5"], () => <circle cx="16" cy="7" r="5" />);
+/** Setup & health (DES-07): this computer, checked; apart from the "ready" status's circle and tick. */
+export const LucideMonitorCheckIcon = (p: IconProps) => (
+  <Svg {...p}><path d="m9 10 2 2 4-4" /><rect width="20" height="14" x="2" y="3" rx="2" /><path d="M12 17v4M8 21h8" /></Svg>
+);
 export const LucideCaptionsIcon = (p: IconProps) => (
   <Svg {...p}><rect width="18" height="14" x="3" y="5" rx="2" ry="2" /><path d="M7 15h4M15 15h2M7 11h2M13 11h4" /></Svg>
 );
@@ -457,6 +466,10 @@ export const LucideCalendarIcon = (p: IconProps) => (
 );
 export const LucideCircleCheckIcon = (p: IconProps) => (
   <Svg {...p}><circle cx="12" cy="12" r="10" /><path d="m9 12 2 2 4-4" /></Svg>
+);
+/** Capture screen now on the recording pill (Lucide camera). */
+export const LucideCameraIcon = (p: IconProps) => (
+  <Svg {...p}><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z" /><circle cx="12" cy="13" r="3" /></Svg>
 );
 export const LucideImageIcon = (p: IconProps) => (
   <Svg {...p}><rect width="18" height="18" x="3" y="3" rx="2" ry="2" /><circle cx="9" cy="9" r="2" /><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" /></Svg>

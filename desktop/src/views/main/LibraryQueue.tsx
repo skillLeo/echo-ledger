@@ -446,7 +446,7 @@ export function LibraryQueue({ notify, focus, onFocusHandled }: { notify: Notify
                         <div className="small muted queue-meta">{meta(item.sourceApp, item.startedAt, item.durationMs, item.clientName)}</div>
                       </div>
                     </div>
-                    {item.firstLine && <div className="item-preview">{item.firstLine}</div>}
+                    {item.firstLine ? <div className="item-preview">{item.firstLine}</div> : item.recovered && <div className="item-preview">Recovered after a problem</div>}
                     {item.restoredDelete && <div className="item-preview queue-restored" data-testid="restored-delete" dir="auto">{CALL_WORDS.restored_delete}</div>}
                     {learn?.itemId === item.id && (
                       <div className="queue-learn" role="group" aria-label="Remember the language">
