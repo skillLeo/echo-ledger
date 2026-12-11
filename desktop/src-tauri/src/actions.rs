@@ -342,11 +342,8 @@ pub async fn record_now(app: &AppHandle) -> AppResult<()> {
             toast_to(app, "Recording the call, both sides", Target::Page("record"));
             Ok(())
         }
-        RecordNow::VoiceNote => {
-            toggle_mic_note(app).await?;
-            toast_to(app, "Recording a voice note", Target::Page("record"));
-            Ok(())
-        }
+        // REC-03: nothing pops up; the pill, and the window's live status line for a screen reader, say it records.
+        RecordNow::VoiceNote => toggle_mic_note(app).await,
     }
 }
 
@@ -2787,6 +2784,17 @@ mod notice_tests {
             serde_json::json!({"text": "Uploaded 2 recording(s) for transcription", "target": {"kind": "page", "page": "library"}})
         );
         assert_eq!(Target::Account("general").json(), serde_json::json!({"kind": "account", "section": "general"}));
+    }
+
+    /// REC-03: Record now with no meeting on pops nothing up; the pill, and the window's live status line for a screen
+    /// reader, say it is recording. Only a call's start says what it records (both sides).
+    #[test]
+    fn record_now_pops_no_message_up_when_no_meeting_is_on() {
+        let source = include_str!("actions.rs");
+        let start = source.find("pub async fn record_now(").expect("record_now");
+        let body = &source[start..start + source[start..].find("\n}\n").expect("its end")];
+        assert!(!body.contains(concat!("\"Recording a ", "voice note")), "no toast: {body}");
+        assert_eq!(body.matches("toast_to(").count(), 1, "the call's alone: {body}");
     }
 }
 
