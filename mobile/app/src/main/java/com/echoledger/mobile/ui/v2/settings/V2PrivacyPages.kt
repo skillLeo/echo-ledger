@@ -220,7 +220,7 @@ fun PrivacyPage(
             EchoBanner(
                 stringResource(R.string.cc_live_words_turned_off),
                 EchoBannerKind.Info,
-                Modifier.padding(horizontal = EchoTokens.Space.s8),
+                Modifier.padding(horizontal = EchoTokens.Layout.pagePaddingMobile, vertical = EchoTokens.Space.s8),
                 onClose = { update { it.copy(liveWordsTurnedOff = false) } },
                 closeLabel = stringResource(R.string.v2_close)
             )

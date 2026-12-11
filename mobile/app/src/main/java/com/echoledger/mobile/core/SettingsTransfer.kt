@@ -28,8 +28,6 @@ object SettingsTransfer {
         "librarySwipes",
         "autoRecordArmed",
         "widgetHideTitles",
-        "screenShareMode",
-        "hideLiveWords",
         // Game and Watch translate (since v1.3): the choices travel; box spots are fractions of the screen.
         "liveTranslate",
         "captionsEnabled",
@@ -105,7 +103,11 @@ object SettingsTransfer {
         "lockAfterMs",
         "secureScreen",
         "blockScreens",
-        // Which rule this phone's Hide live words was read with (2.1, MOM-02).
+        // Hide live words, in either form, is this phone's own (2.1, MOM-02): what it does and its first value depend on
+        // the Android version (on Android 14 and older it blocks screenshots), so a file from another phone never sets it.
+        "screenShareMode",
+        "hideLiveWords",
+        // Which rule this phone's Hide live words was read with.
         "liveWordsRule",
         "liveWordsTurnedOff",
         "callChoiceHintShown",
@@ -175,9 +177,6 @@ object SettingsTransfer {
         val decoded = decode(merged) ?: return Result.Rejected(NOT_A_SETTINGS_FILE)
         // A file from before 2.0.5 carries the old choices only: they arrive as the store's migration reads them.
         val settings = decoded.let {
-            val mode = (incoming["screenShareMode"] as? JsonPrimitive)?.contentOrNull
-            if (mode != null && "hideLiveWords" !in incoming) it.copy(hideLiveWords = mode != "show") else it
-        }.let {
             val afterCall = (incoming["afterCall"] as? JsonPrimitive)?.contentOrNull
             val old = afterCall?.takeIf { "afterEachCall" !in incoming }
             if (old != null) it.copy(afterEachCall = com.echoledger.mobile.calls.CallChoice.fromOld(old)) else it

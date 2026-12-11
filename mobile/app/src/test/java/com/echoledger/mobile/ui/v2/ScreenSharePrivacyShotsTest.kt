@@ -12,7 +12,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import com.echoledger.mobile.R
 import com.echoledger.mobile.core.ShareGuard
 import com.echoledger.mobile.data.CaptionStyle
 import com.echoledger.mobile.overlay.CaptionFeed
@@ -21,6 +25,7 @@ import com.echoledger.mobile.overlay.CaptionPanel
 import com.echoledger.mobile.overlay.FloatingWindow
 import com.echoledger.mobile.recording.PillState
 import com.echoledger.mobile.testsupport.ScreenTest
+import com.echoledger.mobile.testsupport.pairLocally
 import com.echoledger.mobile.testsupport.pumpUntil
 import com.echoledger.mobile.ui.v2.components.rememberEchoToastState
 import com.echoledger.mobile.ui.v2.settings.PrivacyPage
@@ -31,6 +36,7 @@ import com.github.takahirom.roborazzi.captureRoboImage
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import java.io.File
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -109,11 +115,28 @@ class ScreenSharePrivacyShotsTest : ScreenTest() {
             val windows = Shadow.extract<ShadowWindowManagerImpl>(app.getSystemService(WindowManager::class.java)).views
             val titles = windows.map { (it.layoutParams as? WindowManager.LayoutParams)?.title?.toString() }
             assertTrue("the captions panel is on screen: $titles", FloatingWindow.CAPTIONS.title in titles)
-            assertTrue("its note is shown", ShareGuard.blocksScreenshots(ShareGuard.hideLive.value, ShareGuard.detectsShares()))
+            val panelWindow = windows.first { window ->
+                (window.layoutParams as? WindowManager.LayoutParams)?.title?.toString() == FloatingWindow.CAPTIONS.title
+            }
+            val words = texts(panelWindow)
+            assertTrue("its note is on screen: $words", app.getString(R.string.cc_captions_no_screenshots) in words)
             captureScreenRoboImage(File(out, "$name.png"))
         } finally {
             panel.hide()
         }
+    }
+
+    /** The words a floating window shows (as PrivateWindowsTest's captionTexts). */
+    private fun texts(window: android.view.View): List<String> {
+        val root = (window as android.view.ViewGroup).getChildAt(0) as androidx.compose.ui.node.RootForTest
+        val texts = mutableListOf<String>()
+        fun walk(node: androidx.compose.ui.semantics.SemanticsNode) {
+            val key = androidx.compose.ui.semantics.SemanticsProperties.Text
+            if (key in node.config) node.config[key].forEach { texts += it.text }
+            node.children.forEach(::walk)
+        }
+        walk(root.semanticsOwner.unmergedRootSemanticsNode)
+        return texts
     }
 
     private val english = listOf(CaptionLine("Omar", "Can you send the proforma today?"), CaptionLine("You", "Yes, before five."))
@@ -131,4 +154,24 @@ class ScreenSharePrivacyShotsTest : ScreenTest() {
         Color(0xFF141416),
         listOf(CaptionLine("عمر", "کیا آپ آج پروفارما بھیج سکتے ہیں؟"), CaptionLine("آپ", "جی، پانچ بجے سے پہلے۔"))
     )
+
+    /** Review of MOM-02: classic's Privacy & data says the same once, light and dark. */
+    @Test
+    fun classicPrivacyOnAndroid14AfterTheUpdate() {
+        runBlocking { app.pairLocally(server) }
+        vm.updateSettings { it.copy(liveWordsTurnedOff = true) }
+        pumpUntil("stored") { vm.settings.value.liveWordsTurnedOff }
+        show {
+            com.echoledger.mobile.ui.EchoLedgerTheme(themeMode = if (dark) "dark" else "light") {
+                com.echoledger.mobile.ui.SettingsScreen(vm, onSetup = {})
+            }
+        }
+        compose.onNodeWithText("Privacy & data").performScrollTo().performClick()
+        compose.onNodeWithText(app.getString(R.string.cc_live_words_turned_off), useUnmergedTree = true).performScrollTo()
+        for (d in listOf(false, true)) {
+            dark = d
+            compose.waitForIdle()
+            compose.onRoot().captureRoboImage(File(out, "classic-privacy-android14-turned-off-${if (d) "dark" else "light"}-en.png"))
+        }
+    }
 }

@@ -76,7 +76,7 @@ Not in tonight's batch:
 1. **A WhatsApp call, 1 minute.**
    - The pill shows; the recording saves; the title is in Roman Urdu if you spoke Urdu.
    - Take a screenshot while the pill shows. Since 20:20 the phone has **2.0.6** (code 26): the screenshot must work, with the pill visible in it. Then check Settings › Privacy & data:
-   - "Hide EchoLedger's live words in screen shares" is on (since 2.1 its name; off by default on Android 14 and older);
+   - "Hide EchoLedger's live words from screenshots and screen shares" is on;
    - "Block screenshots of EchoLedger" is off;
    - "During screen sharing" is gone.
    With live captions on, a screenshot shows a black box where the captions are, or Samsung refuses it; note which.

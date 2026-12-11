@@ -32,4 +32,10 @@
     <string name="v2_cap_lines_name">کیپشن کی لائنیں</string>
     <string name="v2_cap_position_name">کیپشن کی جگہ</string>
     <string name="v2_cap_hide_name">جب کوئی نہ بولے تو کیپشن چھپائیں</string>
+    <!-- The captions panel floating over the call (overlay/ControlPill.kt's CaptionPanel). -->
+    <string name="v2_cap_panel_title">کیپشنز</string>
+    <string name="v2_cap_panel_language">زبان بدلیں</string>
+    <string name="v2_cap_panel_close">کیپشنز بند کریں (ریکارڈنگ جاری رہتی ہے)</string>
+    <string name="v2_cap_panel_empty">لوگ بولیں گے تو کیپشنز یہاں دکھیں گے۔</string>
+    <string name="v2_cap_panel_latest">تازہ ترین پر جائیں</string>
 </resources>
