@@ -450,7 +450,6 @@ fn native_line(app: &AppHandle, item: &NativeItem, depth: usize, menu: Option<u6
 /// opened from the keyboard does, so Enter starts it (Record's menu, REC-01). With `end` it ends at `x` (its right edge
 /// there), as a right-to-left page's own menu does.
 #[tauri::command]
-#[allow(clippy::too_many_arguments)]
 pub async fn native_menu_popup(window: Window, items: Vec<NativeItem>, x: f64, y: f64, menu: Option<u64>, first: Option<bool>, end: Option<bool>) -> Result<(), String> {
     let app = window.app_handle().clone();
     let lines = Menu::new(&app).map_err(|e| e.to_string())?;
