@@ -160,6 +160,15 @@ test('a project: Open · Pin (Unpin while pinned) | Rename… | Delete project�
     assert.deepEqual(shown(core.objectMenu(objects, 'project', { id: '7', state: { pinned: true } })), ['Open', 'Unpin', '| Rename…', '| Delete project…']);
 });
 
+test('a project\'s glyphs: Pin the pin, Unpin the slashed pin (the star is Important\'s), Archive and Unarchive the box', () => {
+    const archiving = { ...objects, runnable: { ...objects.runnable, project: [...objects.runnable.project, 'project.archive'] } };
+    const glyphs = (state) => Object.fromEntries(core.objectMenu(archiving, 'project', { id: '7', state }).items.map((i) => [i.label, i.icon]));
+    assert.equal(glyphs({}).Pin, 'PinIcon');
+    assert.equal(glyphs({}).Archive, 'ArchiveIcon');
+    assert.equal(glyphs({ pinned: true, archived: true }).Unpin, 'PinOffIcon');
+    assert.equal(glyphs({ pinned: true, archived: true }).Unarchive, 'ArchiveIcon');
+});
+
 test('an Activity item: Open · Mark as read | Retry, each only where it fits', () => {
     assert.deepEqual(shown(core.objectMenu(objects, 'activity', { id: 'n1' })), ['Open', 'Mark as read', '| Retry']);
     // Read, about nothing to open, not an upload that failed: no menu at all.
