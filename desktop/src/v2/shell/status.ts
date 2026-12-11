@@ -2,16 +2,13 @@
 // words are the window's language (D-255) unless the caller asks for English (a page still in English); the time is
 // digits, and the app's name is the caller's (appLabel).
 import { t, wordsIn, type Lang } from "../../i18n";
+import { timestamp } from "../../lib/format";
 
 /** `time`: a recording's length, shown after its words but kept out of the live region (it changes every second). */
 export type ShellStatus = { kind: "ready" | "setup" | "recording"; text: string; time?: string };
 
-/** A recording's length as the line shows it: "02:14". */
-function clock(elapsedMs: number): string {
-  const total = Math.floor(elapsedMs / 1000);
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${pad(Math.floor(total / 60))}:${pad(total % 60)}`;
-}
+/** A recording's length as the line shows it, as the pill and the tray do (REC-03): "0:02", "1:40", "1:02:33". */
+const clock = (elapsedMs: number): string => timestamp(elapsedMs);
 
 /**
  * The sidebar's status line from the core's status: recording first, then a Ready check that found problems. In `lang`:
