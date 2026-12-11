@@ -1,6 +1,6 @@
 //! FIX-12 (PLAN_V2_1_POLISH): EchoLedger on Windows' taskbar and in its notification area.
 //!
-//! - The taskbar's right click (Jump List): a fixed Tasks list, New recording · New voice note · Import audio files… ·
+//! - The taskbar's right click (Jump List): a fixed Tasks list, Record now · New voice note · Import audio files… ·
 //!   Start Live Assist, each starting EchoLedger.exe with `--action=…`; the single-instance plugin hands a second start's
 //!   arguments to the running app, a first start reads its own. Each runs as the menu bar's command does
 //!   (`native_menu::picked`), so the core records with the window closed.
@@ -16,7 +16,7 @@ use tauri::{AppHandle, Manager};
 
 /// The Jump List's Tasks, in order: the `--action=` value, Windows' words, and the command it runs.
 pub const JUMP_TASKS: [(&str, &str, &str); 4] = [
-    ("new-recording", "New recording", "file.newRecording"),
+    ("new-recording", "Record now", "file.newRecording"),
     ("new-voice-note", "New voice note", "file.newVoiceNote"),
     ("import", "Import audio files…", "file.importAudio"),
     ("live-assist", "Start Live Assist", "live.startAssist"),
@@ -350,7 +350,7 @@ mod tests {
         assert_eq!(jump_action(&with(&["--action=import", r"C:\Users\me\Call.m4a"])), None);
         assert_eq!(jump_action(&with(&["--autostart", "--action=new-recording"])), None);
         assert_eq!(jump_action(&with(&[])), None);
-        assert_eq!(JUMP_TASKS.map(|(_, title, _)| title), ["New recording", "New voice note", "Import audio files…", "Start Live Assist"]);
+        assert_eq!(JUMP_TASKS.map(|(_, title, _)| title), ["Record now", "New voice note", "Import audio files…", "Start Live Assist"]);
         // Each is a command of the action list, with the menu bar's id; recording ones run in the core.
         for (_, _, action) in JUMP_TASKS {
             assert!(crate::native_menu::item_id(&crate::native_menu::Pick::of(action)).is_some(), "{action}");

@@ -69,7 +69,7 @@ export const MENU_BAR: readonly { title: string; role?: "window" | "help"; items
   {
     title: "Live",
     items: [
-      "live.stopRecording", "live.pauseRecording", LINE,
+      "live.stopRecording", "live.pauseRecording", "live.captureScreen", LINE,
       "live.startAssist", "live.practice", "live.pastReports",
       "live.translate", "live.captions", "live.dictation", LINE,
       "live.autoRecord", LINE,
@@ -108,8 +108,9 @@ export const CORE_ACTIONS: ReadonlySet<string> = new Set(["app.settings", "app.q
  */
 export const CORE_RUNS: readonly string[] = [
   "file.newRecording", "file.newVoiceNote", "live.startAssist",
-  "live.stopRecording", "live.pauseRecording", "live.captions", "live.autoRecord", "live.hideFromShares", "live.hide15",
-  "live.hide60", "live.hideUntilQuit", "live.hideUntilOff", "live.stopHiding", "live.hideWindowsNow", "live.showWindows", "window.pill",
+  "live.stopRecording", "live.pauseRecording", "live.captureScreen", "live.captions", "live.autoRecord", "live.hideFromShares",
+  "live.hide15", "live.hide60", "live.hideUntilQuit", "live.hideUntilOff", "live.stopHiding", "live.hideWindowsNow", "live.showWindows",
+  "window.pill",
 ];
 
 /**
