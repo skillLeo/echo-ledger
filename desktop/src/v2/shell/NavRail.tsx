@@ -54,7 +54,7 @@ const placeShortcut = (place: Place) => [`⌘${RAIL_PLACES.indexOf(place) + 1}`,
 
 /**
  * One place in the rail: its icon (with the selected place's pill behind it), its short name under it, and a number
- * badge (Activity's, the only one) or a dot (Live's red while recording, Setup's when something needs doing). Its
+ * badge (Activity's, the only one) or a dot (Live's red while recording, Settings' when setup needs something). Its
  * tooltip, after 500 ms or on keyboard focus, gives the name and the shortcut ("Library ⌘1").
  */
 export function RailItem({ icon, label, current, onClick, count, countTone, dot, dotLabel, dotKind, shortcut, keys, expanded, place }: {

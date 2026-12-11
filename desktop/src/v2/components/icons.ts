@@ -1,7 +1,7 @@
 // The v2 components draw with the app's one icon family (components/Icons.tsx and ControlIcons.tsx: outline glyphs on
 // a 24-unit grid, one stroke, round ends, currentColor). This file only picks and names them; it draws nothing, so
 // the one-icon rule keeps holding. The size comes from CSS (.el-icon), never from a number here.
-import { ChatIcon, LucideArrowUpDownIcon, LucideCircleHelpIcon, LucideLogOutIcon, LucideSendIcon } from "../../components/Icons";
+import { ChatIcon, LucideArrowUpDownIcon, LucideCircleHelpIcon, LucideLogOutIcon, LucideMessageCircleQuestionIcon, LucideSendIcon } from "../../components/Icons";
 
 export {
   LucideSearchIcon as SearchIcon,
@@ -73,7 +73,10 @@ export {
   RecordIcon,
   SparkleIcon,
   InboxIcon,
-  ChatIcon as AskIcon,
+  // DES-07: Ask has its own bubble (with a question), apart from the chat apps' bare one.
+  LucideMessageCircleQuestionIcon as AskIcon,
+  // DES-07: Setup & health is this computer checked, apart from ReadyIcon, the "ready" status.
+  LucideMonitorCheckIcon as HealthIcon,
   StoreIcon,
   VideoIcon,
   SkipIcon,
@@ -96,8 +99,8 @@ export { LucideMinusIcon as MinusIcon, LucideZoomInIcon as ZoomIcon } from "../.
 
 /**
  * The glyphs that point a way or read as text, mirrored in a right-to-left window like every chevron and arrow (D-231;
- * decided for all three platforms): sort, sign out, send, Ask's speech bubble and help's "?" (Urdu writes ؟
+ * decided for all three platforms): sort, sign out, send, the speech bubbles (Ask's and the chat apps') and help's "?" (Urdu writes ؟
  * the other way round). Icon() gives them .el-icon--directional wherever they are drawn. The media player's skip back
  * and forward never are: time runs left to right in every language.
  */
-export const MIRRORED_IN_RTL: ReadonlySet<unknown> = new Set([LucideArrowUpDownIcon, LucideLogOutIcon, LucideSendIcon, ChatIcon, LucideCircleHelpIcon]);
+export const MIRRORED_IN_RTL: ReadonlySet<unknown> = new Set([LucideArrowUpDownIcon, LucideLogOutIcon, LucideSendIcon, ChatIcon, LucideMessageCircleQuestionIcon, LucideCircleHelpIcon]);

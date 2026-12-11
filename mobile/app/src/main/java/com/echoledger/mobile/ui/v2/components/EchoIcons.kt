@@ -61,6 +61,7 @@ import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.ManageAccounts
 import androidx.compose.material.icons.outlined.MarkChatUnread
 import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.MicExternalOn
 import androidx.compose.material.icons.outlined.MicOff
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Notifications
@@ -121,7 +122,8 @@ object EchoIcons {
     val WhatsApp: ImageVector get() = Icons.Outlined.Forum
     val WhatsAppBusiness: ImageVector get() = Icons.Outlined.Storefront
     val Meeting: ImageVector get() = Icons.Outlined.Videocam
-    val VoiceNote: ImageVector get() = Icons.Outlined.Mic
+    // DES-07: a voice note is the hand-held microphone, apart from the microphone setting's (Mic).
+    val VoiceNote: ImageVector get() = Icons.Outlined.MicExternalOn
 
     // Actions
     val Record: ImageVector get() = Icons.Outlined.RadioButtonChecked

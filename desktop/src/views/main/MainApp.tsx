@@ -1493,7 +1493,8 @@ export default function MainApp() {
                 ask: <Suspense fallback={null}><AskPanelV2 projects={(projects ?? []).map((p) => ({ id: p.id, name: p.name }))} current={askProject.id}
                   onAsk={(id) => setAskProject((a) => ({ id, seq: a.seq + 1 }))} /></Suspense>,
                 activity: <Suspense fallback={null}><ActivityPanelV2 show={activityShow} needs={needsYou} onShow={(next) => { setActivityShow(next); setTab("activity"); }} /></Suspense>,
-                settings: <Suspense fallback={null}><SettingsPanelV2 current={tab === "settings" ? settingsSection?.id ?? null : null} onOpen={openAccount} available={settingsAvailable} /></Suspense>,
+                settings: <Suspense fallback={null}><SettingsPanelV2 current={tab === "settings" ? settingsSection?.id ?? null : null} onOpen={openAccount} available={settingsAvailable}
+                  setup={ui.flags["ui_v2.setup_health"] ? { attention: shellChip(status, (app) => sourceAppLabel(app)).kind === "setup" } : undefined} /></Suspense>,
               },
             }}
             footStart={ui.flags["ui_v2.library"] ? (

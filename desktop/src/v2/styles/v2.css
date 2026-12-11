@@ -756,6 +756,11 @@
   display: none; position: absolute; inset-block-start: var(--el-space-4); inset-inline-end: var(--el-space-8);
   box-shadow: 0 0 0 var(--el-border-strong) var(--el-role-bg-subtle);
 }
+/* A panel row's dot at its end (Setup & health's "needs setup", DES-07): the rail's dot, in the row. */
+.el-nav-item__mark {
+  flex: none; margin-inline-start: auto; inline-size: var(--el-desktop-badge-dot); block-size: var(--el-desktop-badge-dot);
+  border-radius: var(--el-radius-full); background: var(--el-role-accent-default);
+}
 .el-nav-item:hover .el-nav-item__dot { box-shadow: 0 0 0 var(--el-border-strong) var(--el-role-border-default); }
 .el-nav-item[aria-current="page"] .el-nav-item__dot { box-shadow: 0 0 0 var(--el-border-strong) var(--el-role-bg-surface); }
 

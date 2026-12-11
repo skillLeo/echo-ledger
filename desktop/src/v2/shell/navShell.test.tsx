@@ -45,18 +45,19 @@ describe("the three levels", () => {
     window.localStorage.clear();
   });
 
-  it("the rail: Record, the places with their badges and dots, and at its foot Setup, Help, Settings and the avatar (DES-01: no logo, no Search)", () => {
+  it("the rail: Record, the places with their badges and dots, and at its foot Help, Settings (with Setup's dot, DES-07) and the avatar (DES-01: no logo, no Search)", () => {
     setWidth(1440);
     render(<App />);
     const names = rail().getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent);
     expect(names).toEqual([
       "Record", "More ways to record",
       "Library", "Projects", "Live, recording", "Ask", "Activity, 2",
-      "Setup, needs setup", "Help", "Settings", "Account, Ayesha Khan",
+      "Help", "Settings, needs setup", "Account, Ayesha Khan",
     ]);
     // ⌘1…⌘6 said on the places.
     expect(rail().getByRole("button", { name: "Library" })).toHaveAttribute("aria-keyshortcuts", "Meta+1 Control+1");
-    expect(rail().getByRole("button", { name: "Settings" })).toHaveAttribute("aria-keyshortcuts", "Meta+6 Control+6");
+    expect(rail().getByRole("button", { name: "Settings, needs setup" })).toHaveAttribute("aria-keyshortcuts", "Meta+6 Control+6");
+    expect(rail().getByRole("button", { name: "Settings, needs setup" }).querySelector(".el-rail__dot")).not.toBeNull();
     expect(rail().getByRole("button", { name: "Library" })).toHaveAttribute("aria-current", "page");
     // The panel beside the page: the place's name and its views.
     expect(within(panel()!).getByRole("heading", { name: "Library" })).toBeInTheDocument();
@@ -206,25 +207,25 @@ describe("the three levels", () => {
     expect(rail().getByRole("button", { name: "Library" })).toHaveFocus();
   });
 
-  it("in a short window Help and Setup move into the avatar's menu; every place keeps its name under its icon (DES-01)", () => {
+  it("in a short window Help moves into the avatar's menu, Setup's dot stays on Settings; every place keeps its name under its icon (DES-01)", () => {
     setWidth(1440);
-    Object.defineProperty(window, "innerHeight", { value: 640, configurable: true, writable: true });
+    Object.defineProperty(window, "innerHeight", { value: 600, configurable: true, writable: true });
     window.dispatchEvent(new Event("resize"));
     render(<App />);
-    expect(640).toBeLessThan(RAIL_FULL_FROM);
+    expect(600).toBeLessThan(RAIL_FULL_FROM);
     expect(document.querySelector(".el-shell")).toHaveClass("el-shell--short");
-    // Setup's dot moves onto the avatar with Setup: its name says so.
-    for (const name of ["Library", "Activity, 2", "Settings", "Account, Ayesha Khan, needs setup"]) {
+    // Setup's dot stays on Settings (DES-07: Setup & health is in Settings).
+    for (const name of ["Library", "Activity, 2", "Settings, needs setup", "Account, Ayesha Khan"]) {
       expect(rail().getByRole("button", { name })).toBeInTheDocument();
     }
     expect(rail().queryByRole("button", { name: "Help" })).toBeNull();
     expect(rail().queryByRole("button", { name: /^Setup/ })).toBeNull();
     // Every label stays under its icon (no icons-only rail any more).
-    for (const [name, label] of [["Library", "Library"], ["Projects", "Projects"], ["Live, recording", "Live"], ["Ask", "Ask"], ["Activity, 2", "Activity"], ["Settings", "Settings"], ["Account, Ayesha Khan, needs setup", "Account"]]) {
+    for (const [name, label] of [["Library", "Library"], ["Projects", "Projects"], ["Live, recording", "Live"], ["Ask", "Ask"], ["Activity, 2", "Activity"], ["Settings, needs setup", "Settings"], ["Account, Ayesha Khan", "Account"]]) {
       expect(rail().getByRole("button", { name }).querySelector(".el-rail__label")!.textContent).toBe(label);
     }
-    fireEvent.click(rail().getByRole("button", { name: "Account, Ayesha Khan, needs setup" }));
-    expect(within(screen.getByRole("menu", { name: "Account, Ayesha Khan" })).getByRole("menuitem", { name: "Setup & health" })).toBeInTheDocument();
+    fireEvent.click(rail().getByRole("button", { name: "Account, Ayesha Khan" }));
+    expect(within(screen.getByRole("menu", { name: "Account, Ayesha Khan" })).queryByRole("menuitem", { name: "Setup & health" })).toBeNull();
     expect(within(screen.getByRole("menu", { name: "Account, Ayesha Khan" })).getByRole("menuitem", { name: "Help" })).toBeInTheDocument();
     fireEvent.keyDown(screen.getByRole("menu", { name: "Account, Ayesha Khan" }), { key: "Escape" });
     // The panel's foot (the Library's Trash and sync line, the status) is the panel's, under its scrolling list.
@@ -255,7 +256,7 @@ describe("the three levels", () => {
     try {
       render(<App onPlace={onPlace} />);
       const names = rail().getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent);
-      expect(names).toEqual(["Record", "More ways to record", "Library", "More, Activity 2, Live recording", "Settings", "Account, Ayesha Khan, needs setup"]);
+      expect(names).toEqual(["Record", "More ways to record", "Library", "More, Activity 2, Live recording", "Settings, needs setup", "Account, Ayesha Khan"]);
       const more = rail().getByRole("button", { name: /^More, / });
       expect(more.querySelector(".el-rail__label")!.textContent).toBe("More");
       expect(more.querySelector(".el-rail__count")).toHaveAttribute("data-count", "2");
@@ -272,7 +273,7 @@ describe("the three levels", () => {
       expect(stops.map((b) => b.getAttribute("aria-label"))).toEqual(["More, Activity 2, Live recording"]);
       stops[0].focus();
       fireEvent.keyDown(stops[0], { key: "ArrowDown" });
-      expect(rail().getByRole("button", { name: "Settings" })).toHaveFocus();
+      expect(rail().getByRole("button", { name: "Settings, needs setup" })).toHaveFocus();
       expect(screen.queryByRole("menu")).toBeNull();
       fireEvent.keyDown(document.activeElement!, { key: "ArrowUp" });
       expect(rail().getByRole("button", { name: /^More, / })).toHaveFocus();
@@ -300,8 +301,8 @@ describe("the three levels", () => {
       render(<App onPlace={onPlace} />);
       const names = rail().getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent);
       // Its name says the places it holds (changed in review: it used to name only the account).
-      expect(names).toEqual(["Record", "More ways to record", "Settings",
-        "Account, Ayesha Khan, with Library, Projects, Live, Ask and Activity, Activity 2, Live recording, needs setup"]);
+      expect(names).toEqual(["Record", "More ways to record", "Settings, needs setup",
+        "Account, Ayesha Khan, with Library, Projects, Live, Ask and Activity, Activity 2, Live recording"]);
       expect(screen.queryByTestId("rail-more")).toBeNull();
       const me = rail().getByRole("button", { name: /^Account, / });
       // And so does its tooltip.
@@ -314,14 +315,14 @@ describe("the three levels", () => {
       expect(rail().getAllByRole("button").filter((b) => b.tabIndex === 0)).toEqual([me]);
       me.focus();
       fireEvent.keyDown(me, { key: "ArrowUp" });
-      expect(rail().getByRole("button", { name: "Settings" })).toHaveFocus();
+      expect(rail().getByRole("button", { name: "Settings, needs setup" })).toHaveFocus();
       expect(screen.queryByRole("menu")).toBeNull();
       me.focus();
       fireEvent.click(me);
       const menu = screen.getByRole("menu", { name: "Account, Ayesha Khan" });
-      // The places first, then (a hairline) Setup & health and Help (a short window), then the account's own.
+      // The places first, then (a hairline) Help (a short window), then the account's own.
       expect([...menu.querySelectorAll('[role^="menuitem"] .el-menu__label')].map((m) => m.textContent))
-        .toEqual(["Library", "Projects", "Live", "Ask", "Activity", "Setup & health", "Help", "Sign out"]);
+        .toEqual(["Library", "Projects", "Live", "Ask", "Activity", "Help", "Sign out"]);
       expect(within(menu).getByRole("menuitemradio", { name: /^Library/ })).toHaveAttribute("aria-checked", "true");
       fireEvent.click(within(menu).getByRole("menuitemradio", { name: /^Activity/ }));
       expect(onPlace).toHaveBeenLastCalledWith("activity", false);
@@ -363,7 +364,7 @@ describe("the three levels", () => {
     try {
       render(<App tone="danger" />);
       const me = rail().getByRole("button", { name: /^Account, / });
-      expect(me).toHaveAccessibleName("Account, Ayesha Khan, with Library, Projects, Live, Ask and Activity, Activity 2, something failed, Live recording, needs setup");
+      expect(me).toHaveAccessibleName("Account, Ayesha Khan, with Library, Projects, Live, Ask and Activity, Activity 2, something failed, Live recording");
       expect(me.querySelector(".el-rail__count")).toHaveClass("el-rail__count--danger");
       expect(accountTip(["activity"], true)).toBe("Activity; account, theme and settings, something failed");
     } finally {
@@ -385,7 +386,7 @@ describe("the three levels", () => {
       render(<App avatar={false} />);
       expect(screen.queryByTestId("rail-more")).toBeNull();
       const names = rail().getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent);
-      expect(names).toEqual(["Record", "More ways to record", "Settings"]);
+      expect(names).toEqual(["Record", "More ways to record", "Settings, needs setup"]);
     } finally {
       box.mockRestore();
       Object.defineProperty(window, "innerHeight", { value: 900, configurable: true, writable: true });
@@ -413,7 +414,7 @@ describe("the three levels", () => {
     expect(account).toHaveFocus();
     expect(screen.queryByRole("menu")).toBeNull();
     fireEvent.keyDown(account, { key: "ArrowUp" });
-    expect(rail().getByRole("button", { name: "Settings" })).toHaveFocus();
+    expect(rail().getByRole("button", { name: "Settings, needs setup" })).toHaveFocus();
     expect(screen.queryByRole("menu")).toBeNull();
     fireEvent.keyDown(document.activeElement!, { key: "Home" });
     expect(rail().getByRole("button", { name: "Record" })).toHaveFocus();
