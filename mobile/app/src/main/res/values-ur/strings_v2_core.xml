@@ -72,7 +72,7 @@
     <string name="v2_close">بند کریں</string>
     <string name="v2_back_to_top">اوپر واپس</string>
     <string name="v2_loading">لوڈ ہو رہا ہے</string>
-    <string name="v2_undo">واپس لیں</string>
+    <string name="v2_undo">واپس کریں</string>
     <string name="v2_selected">منتخب</string>
     <string name="v2_expanded">کھلا ہوا</string>
     <string name="v2_collapsed">بند</string>
@@ -195,5 +195,4 @@
     <string name="v2_vm_signed_in_to">⁦%1$s⁩ پر سائن اِن ہو گیا</string>
     <string name="v2_vm_sent_many">%1$s لوگوں کو بھیج دی گئی</string>
     <string name="v2_vm_term_added">“%1$s” خاص الفاظ میں شامل ہو گیا</string>
-    <string name="v2_vm_retranscribing">%1$s میں دوبارہ ٹرانسکرپٹ بن رہا ہے۔ نیا تیار ہونے تک موجودہ ٹرانسکرپٹ رہے گا۔</string>
 </resources>

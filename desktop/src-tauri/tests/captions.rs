@@ -67,9 +67,10 @@ fn events_serialise_with_a_kind_tag_and_camel_case_fields() {
             live: true,
             recording: false,
             provider: Some("assemblyai".into()),
-            message: None
+            message: None,
+            retry: false
         }),
-        json!({"kind": "status", "live": true, "recording": false, "provider": "assemblyai", "message": null})
+        json!({"kind": "status", "live": true, "recording": false, "provider": "assemblyai", "message": null, "retry": false})
     );
     assert_eq!(json_of(&CaptionEvent::Clear), json!({"kind": "clear"}));
 }
@@ -217,6 +218,7 @@ fn live() -> CaptionEvent {
         recording: true,
         provider: None,
         message: None,
+        retry: false,
     }
 }
 
@@ -271,6 +273,27 @@ fn a_rebuilt_window_gets_the_newest_lines_up_to_what_the_overlay_keeps() {
     assert_eq!(log.len(), REPLAY_LINES);
     assert_eq!(log[0]["text"], format!("line {}", 26));
     assert_eq!(log[REPLAY_LINES - 1]["text"], "while closed", "nothing sent while it was gone is lost");
+}
+
+// ---- Buffer: one recording's turns ---------------------------------------------------------------------------
+
+#[test]
+fn a_voice_note_s_last_turns_and_the_call_s_first_ones_are_kept_apart() {
+    // A call takes over from a voice note: the note's last turns arrive while the call's captions already run. Each
+    // recording keeps its own, and the note's going leaves the call's.
+    let mut buf = CaptionBuffer::default();
+    buf.push_for("note", turn(10, Channel::Mic, "note says", 1_000, 2_000));
+    buf.push_for("call", turn(20, Channel::System, "call says", 0, 500));
+    buf.push_for("note", turn(30, Channel::Mic, "note's last", 2_000, 3_000));
+    let note: Vec<String> = buf.segments_of("note").into_iter().map(|s| s.text).collect();
+    assert_eq!(note, ["note says", "note's last"], "only the note's, in order");
+    let call: Vec<String> = buf.segments_of("call").into_iter().map(|s| s.text).collect();
+    assert_eq!(call, ["call says"]);
+    buf.forget("note");
+    assert_eq!(buf.len(), 1, "the call's lines stay");
+    assert!(buf.segments_of("note").is_empty());
+    assert_eq!(buf.segments_of("call").len(), 1);
+    assert_eq!(buf.segments().len(), 1, "every recording's together, as before");
 }
 
 // ---- Buffer: windows -------------------------------------------------------------------------------------------

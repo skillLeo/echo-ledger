@@ -6,7 +6,7 @@
     <string name="cc_save_audio_only">صرف آڈیو محفوظ کریں</string>
     <string name="cc_delete">حذف کریں</string>
     <string name="cc_dont_record">ریکارڈ نہ کریں</string>
-    <string name="cc_undo">واپس لیں</string>
+    <string name="cc_undo">واپس کریں</string>
     <string name="cc_setting_title">ہر کال کے بعد</string>
     <string name="cc_setting_ask">مجھ سے پوچھیں</string>
     <string name="cc_setting_ask_help">ہر کال کے بعد ایک چھوٹا کارڈ۔</string>
@@ -43,6 +43,7 @@
     <string name="cc_hide_live_words">EchoLedger کے لائیو الفاظ اسکرین شیئر میں چھپائیں</string>
     <string name="cc_hide_live_words_help">آن: کیپشنز، لائیو اسسٹ اور لائیو ترجمہ اسکرین شیئر اور اسکرین ریکارڈنگ میں کالا ڈبہ دکھتے ہیں۔ اسکرین شاٹس لیے جا سکتے ہیں۔ ریکارڈنگ پِل اور کال کے بعد کا کارڈ ہمیشہ دکھتے ہیں۔ بند: سب کچھ دکھتا ہے۔</string>
     <string name="cc_hide_live_words_help_old">آن: کیپشنز، لائیو اسسٹ اور لائیو ترجمہ اسکرین شیئر اور اسکرین ریکارڈنگ میں کالا ڈبہ دکھتے ہیں، اور جب تک یہ کھلے ہوں اسکرین شاٹس نہیں لیے جا سکتے۔ ریکارڈنگ پِل اور کال کے بعد کا کارڈ ہمیشہ دکھتے ہیں۔ بند: سب کچھ دکھتا ہے۔</string>
+    <string name="cc_live_words_turned_off">اس اپ ڈیٹ میں یہ سیٹنگ بند ہو گئی ہے تاکہ کالز کے دوران اسکرین شاٹس لیے جا سکیں۔ اب کیپشنز، لائیو اسسٹ اور لائیو ترجمہ اسکرین شیئر میں دکھتے ہیں: انہیں چھپانے کے لیے اسے دوبارہ آن کریں۔</string>
     <string name="cc_captions_no_screenshots">کیپشنز کھلے ہوں تو اسکرین شاٹس نہیں لیے جا سکتے</string>
     <string name="cc_ac_saved">%1$s · کال محفوظ ہو گئی</string>
     <string name="cc_ac_hint">صرف آڈیو رکھنے کے لیے ہٹا دیں۔ اسے ترتیبات › ہر کال کے بعد میں بدلیں۔</string>

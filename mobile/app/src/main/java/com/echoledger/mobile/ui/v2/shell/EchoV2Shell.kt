@@ -301,7 +301,7 @@ private fun ShellBody(
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) { vm.refreshBadge() }
     val badgeFromServer by vm.badge.collectAsState()
     val activityItems by vm.activityItems.collectAsState()
-    val bell = ActivityBadge.bell(badgeFromServer, activityItems, missed, pending)
+    val bell = ActivityBadge.bell(badgeFromServer, activityItems, missed, pending, settings.account)
     // A project, Shared with me or request link opened in the app lands on the new pages while Projects is v2.
     val projectsTarget by vm.projectsTarget.collectAsState()
     LaunchedEffect(projectsTarget) {

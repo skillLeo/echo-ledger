@@ -67,10 +67,39 @@ extern "C-unwind" fn never(_panel: *mut AnyObject, _cmd: Sel) -> Bool {
     Bool::NO
 }
 
+/// `NSEventTypeLeftMouseDown`, `NSEventTypeLeftMouseUp` and `NSEventTypeLeftMouseDragged`.
+const LEFT_MOUSE_DOWN: usize = 1;
+const LEFT_MOUSE_UP: usize = 2;
+pub const LEFT_MOUSE_DRAGGED: usize = 6;
+
+/// The panel the pill's drag was asked for (its NSWindow's address; 0: none). AppKit's drag needs the press's own event,
+/// which a request that came through the page no longer has (`drag_window` then finds no current event and does
+/// nothing), so the panel starts it itself at the held press's next move.
+static DRAG_ARMED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// The next move of the press held on `window` starts the system's drag of it.
+pub fn arm_drag<R: Runtime>(window: &WebviewWindow<R>) {
+    if let Ok(pointer) = window.ns_window() {
+        DRAG_ARMED.store(pointer as usize, Ordering::SeqCst);
+    }
+}
+
+/// The press was let go: nothing starts a drag any more.
+pub fn disarm_drag() {
+    DRAG_ARMED.store(0, Ordering::SeqCst);
+}
+
+/// Whether `panel` starts the system's drag at an event of `kind` (pure): the drag was asked for this panel and the
+/// held press moves.
+pub fn drags_now(armed: usize, panel: usize, kind: usize) -> bool {
+    armed != 0 && armed == panel && kind == LEFT_MOUSE_DRAGGED
+}
+
 /// `TaoWindow`'s own `sendEvent:`: a window moved by its background starts the drag on a left mouse down (a web view
-/// would take it otherwise), then the event goes on as usual.
+/// would take it otherwise), and the pill whose drag was asked for starts it at the press's next move (`arm_drag`);
+/// then the event goes on as usual.
 extern "C-unwind" fn send_event(panel: *mut AnyObject, _cmd: Sel, event: *mut AnyObject) {
-    const LEFT_MOUSE_DOWN: usize = 1;
+    let address = panel as usize;
     // SAFETY: AppKit sends `sendEvent:` to one of our panels with an NSEvent, on the main thread.
     let (Some(superclass), Some(panel), Some(event)) = (AnyClass::get(c"NSPanel"), unsafe { panel.as_ref() }, unsafe { event.as_ref() }) else { return };
     // SAFETY: as above.
@@ -79,6 +108,21 @@ extern "C-unwind" fn send_event(panel: *mut AnyObject, _cmd: Sel, event: *mut An
         let movable: bool = msg_send![panel, isMovableByWindowBackground];
         if kind == LEFT_MOUSE_DOWN && movable {
             let _: () = msg_send![panel, performWindowDragWithEvent: event];
+        }
+        if drags_now(DRAG_ARMED.load(Ordering::SeqCst), address, kind) && DRAG_ARMED.compare_exchange(address, 0, Ordering::SeqCst, Ordering::SeqCst).is_ok() {
+            // The drag goes from where the pointer is now, as a press there: the pill does not jump.
+            if let Some(class) = AnyClass::get(c"NSEvent") {
+                let location: objc2_foundation::NSPoint = msg_send![event, locationInWindow];
+                let flags: usize = msg_send![event, modifierFlags];
+                let timestamp: f64 = msg_send![event, timestamp];
+                let number: isize = msg_send![event, windowNumber];
+                let press: *mut AnyObject = msg_send![class, mouseEventWithType: LEFT_MOUSE_DOWN, location: location, modifierFlags: flags, timestamp: timestamp, windowNumber: number, context: std::ptr::null_mut::<AnyObject>(), eventNumber: 0isize, clickCount: 1isize, pressure: 1.0f32];
+                let start = if press.is_null() { event as *const AnyObject } else { press as *const AnyObject };
+                let _: () = msg_send![panel, performWindowDragWithEvent: start];
+            }
+        }
+        if kind == LEFT_MOUSE_UP {
+            let _ = DRAG_ARMED.compare_exchange(address, 0, Ordering::SeqCst, Ordering::SeqCst);
         }
         let _: () = msg_send![super(panel, superclass), sendEvent: event];
     }
@@ -341,6 +385,23 @@ pub fn window_facts<R: Runtime>(window: &WebviewWindow<R>, label: &'static str) 
     rx.recv_timeout(Duration::from_secs(2)).ok()
 }
 
+/// Puts a window's top-left at `at` (points, y going down from the primary display's top, as windows are placed) with the
+/// inner `size` (points) in one step (`setFrame:display:`), so it is never drawn at its new size in its old place.
+pub fn set_frame<R: Runtime>(window: &WebviewWindow<R>, at: (i32, i32), size: (f64, f64)) {
+    let target = window.clone();
+    let _ = window.run_on_main_thread(move || {
+        let (Some(mtm), Ok(pointer)) = (MainThreadMarker::new(), target.ns_window()) else { return };
+        // SAFETY: as in `keep_above_everything`.
+        let ns_window: &NSWindow = unsafe { &*(pointer as *const NSWindow) };
+        let Some(primary) = NSScreen::screens(mtm).iter().next().map(|s| s.frame()) else { return };
+        let content = objc2_core_foundation::CGRect::new(objc2_core_foundation::CGPoint::new(0.0, 0.0), objc2_core_foundation::CGSize::new(size.0, size.1));
+        let frame = ns_window.frameRectForContentRect(content);
+        let top = primary.origin.y + primary.size.height - f64::from(at.1);
+        let origin = objc2_core_foundation::CGPoint::new(f64::from(at.0), top - frame.size.height);
+        ns_window.setFrame_display(objc2_core_foundation::CGRect::new(origin, frame.size), true);
+    });
+}
+
 /// Orders a window out (it stays open and keeps its page), or back in front without making it key or bringing
 /// EchoLedger forward (`orderFrontRegardless`): the privacy service's hide and show.
 pub fn order<R: Runtime>(window: &WebviewWindow<R>, front: bool) {
@@ -406,6 +467,18 @@ mod tests {
         assert!(tao_window_shape(shaped(c"ShapedDealloc", &["dealloc"], &[c"ivars"])).unwrap_err().contains("dealloc"), "a dealloc the panel would skip");
         assert_eq!(tao_window_shape(shaped(c"ShapedDropFlag", &[], &[c"ivars", c"drop_flag"])).unwrap_err(), "its class keeps state that needs cleaning up (ivars, drop_flag)");
         assert_eq!(TAO_WINDOW_METHODS, ["canBecomeKeyWindow", "canBecomeMainWindow", "sendEvent:"], "sorted, as compared");
+    }
+
+    #[test]
+    fn the_pill_whose_drag_was_asked_for_starts_it_at_the_held_press_s_next_move() {
+        let (pill, other) = (0x1000, 0x2000);
+        assert!(drags_now(pill, pill, LEFT_MOUSE_DRAGGED));
+        assert!(!drags_now(0, pill, LEFT_MOUSE_DRAGGED), "no drag asked for: a move is a move");
+        assert!(!drags_now(pill, other, LEFT_MOUSE_DRAGGED), "only the panel it was asked for");
+        assert!(!drags_now(pill, pill, LEFT_MOUSE_DOWN) && !drags_now(pill, pill, LEFT_MOUSE_UP), "only a move of the held press");
+        assert_eq!(objc2_app_kit::NSEventType::LeftMouseDragged.0, LEFT_MOUSE_DRAGGED);
+        assert_eq!(objc2_app_kit::NSEventType::LeftMouseDown.0, LEFT_MOUSE_DOWN);
+        assert_eq!(objc2_app_kit::NSEventType::LeftMouseUp.0, LEFT_MOUSE_UP);
     }
 
     #[test]

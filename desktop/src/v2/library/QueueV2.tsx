@@ -8,7 +8,7 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import type { PendingItem, UploadItem } from "../../lib/ipc";
 import { MAIN_LANGUAGES, MORE_LANGUAGES, menuLabel } from "../../lib/languages";
-import { formatDuration, formatWhen, sourceAppLabel } from "../../lib/format";
+import { formatDuration, formatWhen, recordingSourceLabel, sourceAppLabel } from "../../lib/format";
 import { heldLine, importProgressText, pendingTitle, uploadTitle, waitingLine, waitingSummary } from "../../lib/pending";
 import type { LibraryQueueState } from "../../views/main/LibraryQueue";
 import { Banner, Button, Card, Dialog, Icons, List, ListRow, Progress, Status, TextField } from "../components";
@@ -25,7 +25,7 @@ const MAX_TITLE_CHARS = 200;
  * would otherwise run together left to right); English as always.
  */
 function meta(sourceApp: string, startedAt: string, durationMs: number, ...extra: (string | null | undefined)[]): ReactNode {
-  const parts = [sourceAppLabel(sourceApp), formatWhen(startedAt), formatDuration(durationMs) || "0:00", ...extra].filter((p): p is string => !!p);
+  const parts = [recordingSourceLabel(sourceApp), formatWhen(startedAt), formatDuration(durationMs) || "0:00", ...extra].filter((p): p is string => !!p);
   if (!isRtl()) return parts.join(" · ");
   return <span dir="rtl">{parts.map((part, i) => <Fragment key={i}>{i > 0 && " · "}<bdi>{part}</bdi></Fragment>)}</span>;
 }
@@ -169,13 +169,14 @@ export function QueueV2({ queue: q, reviewRequest, openWaiting = false, parts = 
               <List label={t("Waiting recordings")}>
                 {pending.map((item) => {
                   const title = pendingTitle(item);
+                  const line = item.firstLine ?? (item.recovered ? t("Recovered after a problem") : null);
                   const isBusy = bulkBusy || busy === item.id;
                   return (
                     <ListRow key={item.id} title={title} strong leading={avatar(item)} metaLines={metaLines()}
                       meta={item.restoredDelete ? <>
-                        {meta(item.sourceApp, item.startedAt, item.durationMs, item.clientName, item.firstLine)}
+                        {meta(item.sourceApp, item.startedAt, item.durationMs, item.clientName, line)}
                         <span className="el-queue-restored" data-testid="restored-delete" dir={lineDir(CALL_WORDS.restored_delete)}>{CALL_WORDS.restored_delete}</span>
-                      </> : meta(item.sourceApp, item.startedAt, item.durationMs, item.clientName, item.firstLine)}
+                      </> : meta(item.sourceApp, item.startedAt, item.durationMs, item.clientName, line)}
                       control={<span className="el-page__actions" role="group" aria-label={title} data-testid={`pending-${item.id}`}>
                         <Menu label={t("More for :title", { title })} items={() => more(item)} button={{ size: "sm", variant: "quiet", icon: Icons.MoreIcon, disabled: isBusy }} />
                         <Button size="sm" disabled={isBusy} onClick={() => void q.discard(item)}>{t("Delete")}</Button>

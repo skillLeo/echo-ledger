@@ -41,6 +41,7 @@ function abilityRoutes(): array
         'sharing-bar patterns' => ['GET', '/api/config/share-bars', 'config:read'],
         'clients' => ['GET', '/api/clients', 'library:read'],
         'stt token' => ['POST', '/api/stt/token', 'stt:token'],
+        'a refused live session' => ['POST', '/api/v1/stt/refusals', 'stt:token'],
         'live translate token' => ['POST', '/api/live-translate/token', 'stt:token'],
         'usage report' => ['POST', '/api/usage', 'stt:token'],
         'create session' => ['POST', '/api/sessions', 'sessions:write'],
