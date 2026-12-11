@@ -277,7 +277,7 @@ describe("the shell", () => {
     expect(moduleOf("activity")).toBe("activity");
     expect(moduleOf("projects")).toBe("projects");
     expect(moduleOf("shared")).toBe("library");
-    expect(shellStatus({ recording: {}, elapsedMs: 134_000 })).toEqual({ kind: "recording", text: "Recording 02:14" });
+    expect(shellStatus({ recording: {}, elapsedMs: 134_000 })).toEqual({ kind: "recording", text: "Recording 2:14" });
     expect(shellStatus({ recording: null, elapsedMs: 0, callsReady: false })).toEqual({ kind: "setup", text: "Needs setup" });
     expect(shellStatus({ recording: null, elapsedMs: 0, callsReady: true })).toEqual({ kind: "ready", text: "Ready to record" });
   });
