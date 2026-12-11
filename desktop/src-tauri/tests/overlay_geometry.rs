@@ -792,4 +792,62 @@ mod moving_the_pill {
         assert_eq!(many.len(), 8);
         assert_eq!(many[0].at, PillPosition { x: 11 * 2000, y: 12 });
     }
+
+    mod drawn_against_its_side {
+        use super::MAC;
+        use desktop_lib::overlay::geometry::{PillAnchor, PillPosition, PillSide, pill_offset, pill_origin_scaled, settle_pill, window_anchor};
+
+        /// The pill's window (352 x 84 at 100 %) and the pill in it, closed (180 x 36), 4 px in from its edges.
+        const WINDOW: (u32, u32) = (352, 84);
+        const PILL: (u32, u32) = (180, 36);
+
+        #[test]
+        fn dropped_at_the_right_edge_it_is_drawn_against_it_and_its_window_stays_on_the_display() {
+            // Drawn in the middle of its window, the window hanging 70 px off the display's right, the pill 16 px from it.
+            let window = (1440 - 352 + 70, 300);
+            let settled = settle_pill(MAC, window, WINDOW, (window.0 + 86, window.1 + 4, PILL.0, PILL.1), 4, 24, 12);
+            assert_eq!(settled.anchor, PillAnchor { up: false, side: PillSide::Right });
+            assert!(settled.at.0 >= MAC.x && settled.at.0 + WINDOW.0 as i32 <= MAC.x + MAC.w as i32, "the whole window on the display: {settled:?}");
+            let pill = pill_offset(WINDOW, PILL, settled.anchor, 4);
+            assert_eq!((settled.at.0 + pill.0 + PILL.0 as i32, settled.at.1 + pill.1), (1440 - 12, 304), "the pill 12 px from the edge, at the height it was dropped");
+            assert_eq!(window_anchor(MAC, settled.at, WINDOW), settled.anchor, "the next start reads the same side from the window");
+            // The next start puts it back exactly there: the saved place is on the display.
+            let saved = PillPosition { x: settled.at.0, y: settled.at.1 };
+            assert_eq!(pill_origin_scaled(Some(saved), &[(MAC, 1.0)], 0, WINDOW, 1.0, 12.0), Some(settled.at));
+        }
+
+        #[test]
+        fn at_the_right_edge_it_opens_to_the_left_and_stays_whole() {
+            // Its right edge stays where it is, closed or open (the controls take it to 340 px).
+            let right = PillAnchor { up: false, side: PillSide::Right };
+            let closed = pill_offset(WINDOW, PILL, right, 4);
+            let open = pill_offset(WINDOW, (340, 36), right, 4);
+            assert_eq!(closed.0 + PILL.0 as i32, open.0 + 340, "it grows to the left");
+            assert!(open.0 >= 0, "the open pill fits its window: {open:?}");
+            let left = PillAnchor { up: false, side: PillSide::Left };
+            assert_eq!(pill_offset(WINDOW, PILL, left, 4).0, pill_offset(WINDOW, (340, 36), left, 4).0, "at the left edge it grows to the right");
+        }
+
+        #[test]
+        fn dropped_low_on_the_display_it_sits_at_its_window_s_bottom_and_opens_upwards() {
+            // The window's bottom 24 px under the display's, the pill 20 px over it.
+            let window = (500, 855 - 60);
+            let settled = settle_pill(MAC, window, WINDOW, (window.0 + 86, window.1 + 4, PILL.0, PILL.1), 4, 24, 12);
+            assert_eq!(settled.anchor, PillAnchor { up: true, side: PillSide::Centre });
+            let pill = pill_offset(WINDOW, PILL, settled.anchor, 4);
+            assert_eq!(settled.at.1 + pill.1 + PILL.1 as i32, 855 - 12, "the pill 12 px over the bottom");
+            assert!(settled.at.1 + WINDOW.1 as i32 <= 855, "the window on the display: {settled:?}");
+            assert_eq!(settled.at.0 + pill.0, window.0 + 86, "where it was dropped across");
+            assert_eq!(window_anchor(MAC, settled.at, WINDOW), settled.anchor);
+        }
+
+        #[test]
+        fn dropped_in_the_open_it_stays_and_is_drawn_for_where_it_is() {
+            let window = (540, 300);
+            let settled = settle_pill(MAC, window, WINDOW, (window.0 + 86, window.1 + 4, PILL.0, PILL.1), 4, 24, 12);
+            assert_eq!(settled.glide_to, window, "no glide");
+            assert_eq!(settled.anchor, PillAnchor { up: false, side: PillSide::Centre });
+            assert_eq!(settled.at, window, "drawn as it was: nothing moves");
+        }
+    }
 }

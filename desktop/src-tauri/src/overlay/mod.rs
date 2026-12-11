@@ -69,8 +69,37 @@ pub const REVIEW_MAX_HEIGHT: f64 = 480.0;
 static PILL_OPEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// A warning row shows under the pill as well (the page says so with the menu or banner).
 static PILL_WARNING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-/// The pill window grew upwards for what it shows (its menu over a pill low on the screen): it shrinks back the same way.
-static PILL_GREW_UP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Where the pill is drawn in its window and which way it opens (the page is told, `pill:anchor`): set where the window
+/// is placed (shown, dropped, moved to another display, put back on screen), never from a window grown for its menu.
+static PILL_ANCHOR: std::sync::Mutex<Option<geometry::PillAnchor>> = std::sync::Mutex::new(None);
+
+fn latched_anchor() -> Option<geometry::PillAnchor> {
+    *PILL_ANCHOR.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+/// The pill is drawn for `anchor` from now on: kept, and the page told (it draws the pill against that side of its
+/// window, at its bottom when it opens upwards).
+pub fn latch_anchor<R: Runtime>(app: &AppHandle<R>, anchor: geometry::PillAnchor) {
+    let changed = PILL_ANCHOR.lock().unwrap_or_else(|p| p.into_inner()).replace(anchor) != Some(anchor);
+    if changed {
+        let _ = app.emit_to(PILL, "pill:anchor", anchor);
+    }
+}
+
+/// Where the pill in its window at its place now opens towards, read from the window as a start reads it.
+fn anchor_of_window<R: Runtime>(window: &WebviewWindow<R>) -> Option<geometry::PillAnchor> {
+    let ((x, y), size) = frame_of(window)?;
+    let desk = Desk::read(window)?;
+    let (area, _) = desk.holding(centre((x, y), size));
+    Some(geometry::window_anchor(area, (x, y), size))
+}
+
+/// The pill's window was placed: it is drawn for where it now is.
+fn placed_pill<R: Runtime>(window: &WebviewWindow<R>) {
+    if let Some(anchor) = anchor_of_window(window) {
+        latch_anchor(window.app_handle(), anchor);
+    }
+}
 /// The after-call window's height now (logical px at 100 % text, as f64 bits): it grows before it draws something
 /// taller and keeps that size until it has nothing left to show.
 static REVIEW_HEIGHT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -126,30 +155,25 @@ fn base_now(label: &str) -> Option<(f64, f64)> {
 
 /// The pill page opens or closes its menu or the start banner: the window grows for it (before the page draws it, so
 /// nothing is clipped for a frame; call from an async command), towards the middle of the screen (upwards for a pill
-/// low on it, its bottom staying put), and gives the screen back the same way when it closes; the pill itself never
-/// moves. Says where the pill opens towards, so the page draws the menu on that side.
+/// drawn at its window's bottom, low on the screen, its bottom staying put), and gives the screen back the same way when
+/// it closes; the pill itself never moves. Says where the pill opens towards, so the page draws the menu on that side.
 pub fn set_pill_expanded(app: &AppHandle, open: bool, warning: bool) -> Option<geometry::PillAnchor> {
     use std::sync::atomic::Ordering::SeqCst;
     let anchor = pill_anchor_now(app);
-    if open || warning {
-        PILL_GREW_UP.store(anchor.is_some_and(|a| a.up), SeqCst);
-    }
     PILL_OPEN.store(open, SeqCst);
     PILL_WARNING.store(warning, SeqCst);
     fit_to_text_size(app, PILL);
-    if !open && !warning {
-        PILL_GREW_UP.store(false, SeqCst);
-    }
     anchor
 }
 
-/// Where the pill opens towards now, from where its window is on its display.
+/// Where the pill is drawn and opens towards now: as kept where its window was placed, else read from the window.
 pub fn pill_anchor_now<R: Runtime>(app: &AppHandle<R>) -> Option<geometry::PillAnchor> {
-    let window = app.get_webview_window(PILL)?;
-    let ((x, y), size) = frame_of(&window)?;
-    let desk = Desk::read(&window)?;
-    let (area, _) = desk.holding(centre((x, y), size));
-    Some(geometry::pill_anchor(area, (x, y, size.0, size.1)))
+    if let Some(anchor) = latched_anchor() {
+        return Some(anchor);
+    }
+    let anchor = anchor_of_window(&app.get_webview_window(PILL)?)?;
+    latch_anchor(app, anchor);
+    Some(anchor)
 }
 
 /// A recording starts with the start banner: the pill window is built at its open size, never clipped.
@@ -194,7 +218,7 @@ pub fn fit_to_text_size<R: Runtime>(app: &AppHandle<R>, label: &str) {
         // drawn at the new size in the old place. Frames are in physical pixels on Windows, in points on a Mac.
         let unit = if cfg!(target_os = "macos") { 1.0 } else { scale };
         let x = x - ((wanted.0 - current.0) / 2.0 * unit).round() as i32;
-        let up = label == PILL && PILL_GREW_UP.load(std::sync::atomic::Ordering::SeqCst);
+        let up = label == PILL && latched_anchor().is_some_and(|a| a.up);
         let at = geometry::grown_origin((x, y), height, (wanted.1 * unit).round() as u32, up);
         set_frame(&window, at, wanted);
     } else {
@@ -606,6 +630,7 @@ pub fn move_to_other_display<R: Runtime>(app: &AppHandle<R>) -> Result<(), Strin
             && let Some(at) = remembered
         {
             put(&window, clamp_into(area, (at.x, at.y), geometry::size_at(size, frame_scale(&window), scale)));
+            placed_pill(&window);
             continue;
         }
         let (spot, margin) = match label {
@@ -616,6 +641,9 @@ pub fn move_to_other_display<R: Runtime>(app: &AppHandle<R>) -> Result<(), Strin
         };
         // At the size it will have on that display, which may have another scale than the one it leaves.
         put(&window, spot_on(area, scale, size, frame_scale(&window), spot, margin));
+        if label == PILL {
+            placed_pill(&window);
+        }
     }
     Ok(())
 }
@@ -628,6 +656,7 @@ pub fn place_pill<R: Runtime>(window: &WebviewWindow<R>, saved: Option<PillPosit
     if let Some(at) = pill_origin_scaled(saved, &desk.areas, desk.primary, size, window_scale, PILL_MARGIN_LOGICAL) {
         eprintln!("[echoledger] placing {} at {at:?} ({} display(s); built at scale {window_scale})", window.label(), desk.areas.len());
         put(window, at);
+        placed_pill(window);
     }
 }
 
@@ -654,6 +683,9 @@ fn keep_on_screen<R: Runtime>(app: &AppHandle<R>) {
         {
             eprintln!("[echoledger] the {label} window was off screen at {position:?}: moved back to {at:?}");
             put(&window, at);
+            if label == PILL {
+                placed_pill(&window);
+            }
         }
     }
 }

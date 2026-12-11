@@ -4,8 +4,9 @@
 //! and macOS' drag needs the press's own event, which a request that went through the page no longer has (it silently
 //! did nothing). On Windows the drag is Tauri's `start_dragging`; on a Mac the panel starts it itself at the press's next
 //! move (`macos::arm_drag`). While it is held the click-through poll leaves the pill clickable. Once the button is up,
-//! a pill dropped near an edge or corner glides onto it, anything off its display comes back, and its place is kept
-//! for that display. The window's position is never set while the pointer moves.
+//! a pill dropped near an edge or corner glides onto it, anything off its display comes back, it is drawn against the
+//! side it is near (so it opens towards the middle) with its window wholly on the display, and that place is kept, for
+//! that display too. The window's position is never set while the pointer moves.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -31,6 +32,18 @@ pub fn starts(button_held: bool, dragging: bool) -> bool {
     button_held && !dragging
 }
 
+/// A drag begins: only while its press is held, and only one (taken in one step, so two asks at once start one drag).
+fn begin(button_held: bool) -> bool {
+    button_held && DRAGGING.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst).is_ok()
+}
+
+/// How far in from its window's edges the page draws the pill (pure): the room above it in a window that draws it at
+/// the top, under it in one that draws it at the bottom (`up`). `window` (y, h) and `pill` (y, h) in the same units.
+pub fn inset_of(window: (i32, u32), pill: (i32, u32), up: bool) -> i32 {
+    let gap = if up { (window.0 + window.1 as i32) - (pill.0 + pill.1 as i32) } else { pill.0 - window.0 };
+    gap.max(0)
+}
+
 /// Whether the click-through poll leaves `label` clickable whatever the pointer is over: the pill while it is dragged.
 pub fn holds(label: &str) -> bool {
     label == PILL && DRAGGING.load(Ordering::SeqCst)
@@ -39,10 +52,9 @@ pub fn holds(label: &str) -> bool {
 /// The page asks for the system's drag of its window (a press on the pill's body moved 4 px). Call from an async
 /// command: the drop is watched on a task of its own.
 pub fn start<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<R>) {
-    if window.label() != PILL || !starts(super::pointer::button_held(), DRAGGING.load(Ordering::SeqCst)) {
+    if window.label() != PILL || !begin(super::pointer::button_held()) {
         return;
     }
-    DRAGGING.store(true, Ordering::SeqCst);
     #[cfg(target_os = "macos")]
     super::macos::arm_drag(window);
     #[cfg(not(target_os = "macos"))]
@@ -52,11 +64,23 @@ pub fn start<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<R>) {
         }
     }
     let app = app.clone();
+    #[cfg(windows)]
+    let dragged = window.clone();
     tauri::async_runtime::spawn(async move {
         let started = std::time::Instant::now();
+        let mut held_rounds = 0_u32;
         while super::pointer::button_held() && started.elapsed() < DROP_GIVE_UP {
+            held_rounds += 1;
             tokio::time::sleep(DROP_POLL).await;
         }
+        // Let go before Windows' move loop began (it starts from a posted message): the loop would wait for a release
+        // that already came and the window would stick to the pointer, so it is called off.
+        #[cfg(windows)]
+        if held_rounds == 0 {
+            cancel_move_loop(&dragged);
+        }
+        #[cfg(not(windows))]
+        let _ = held_rounds;
         #[cfg(target_os = "macos")]
         super::macos::disarm_drag();
         // The window server's last move lands first.
@@ -66,45 +90,64 @@ pub fn start<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<R>) {
     });
 }
 
-/// The pill was let go: onto a near edge or corner (a 150 ms glide), back on its display if any of it is off, and its
-/// place kept, for that display too.
+/// The pill was let go: onto a near edge or corner (a 150 ms glide), back on its display if any of it is off, drawn
+/// against the side it is near with its window wholly on the display, and that place kept, for that display too.
 async fn dropped<R: Runtime>(app: &AppHandle<R>) {
     let Some(window) = app.get_webview_window(PILL) else { return };
     let Some(((x, y), size)) = super::frame_of(&window) else { return };
     let Some(desk) = super::Desk::read(&window) else { return };
+    let anchor = super::pill_anchor_now(app).unwrap_or(super::geometry::PillAnchor { up: false, side: super::geometry::PillSide::Centre });
     // The pill itself: the first region its page reported (in CSS px, padded), in the frame's units.
     let unit = super::frame_scale(&window);
     let first = app.state::<super::HitRegions>().0.lock().ok().and_then(|map| map.get(PILL).and_then(|r| r.first().copied()));
+    let at = |v: f64| (v * unit).round() as i32;
+    let len = |v: f64| ((v - 2.0 * HIT_PADDING_CSS).max(1.0) * unit).round() as u32;
     let visible = match first {
-        Some(r) => {
-            let at = |v: f64| (v * unit).round() as i32;
-            let len = |v: f64| ((v - 2.0 * HIT_PADDING_CSS).max(1.0) * unit).round() as u32;
-            (x + at(r.x + HIT_PADDING_CSS), y + at(r.y + HIT_PADDING_CSS), len(r.w), len(r.h))
-        }
+        Some(r) => (x + at(r.x + HIT_PADDING_CSS), y + at(r.y + HIT_PADDING_CSS), len(r.w), len(r.h)),
         None => (x, y, size.0, size.1),
     };
+    let inset = inset_of((y, size.1), (visible.1, visible.3), anchor.up);
     let (area, scale) = desk.holding((visible.0 + visible.2 as i32 / 2, visible.1 + visible.3 as i32 / 2));
     let threshold = super::margin_units(scale, super::geometry::SNAP_LOGICAL);
     let margin = super::margin_units(scale, super::PILL_MARGIN_LOGICAL);
-    let mut at = (x, y);
-    if let Some(to) = super::geometry::snap_pill(area, (x, y), visible, threshold, margin) {
+    let settled = super::geometry::settle_pill(area, (x, y), size, visible, inset, threshold, margin);
+    if settled.glide_to != (x, y) {
         let pause = Duration::from_millis(super::geometry::GLIDE_MS / GLIDE_STEPS as u64);
-        for step in super::geometry::glide_path((x, y), to, GLIDE_STEPS) {
+        for step in super::geometry::glide_path((x, y), settled.glide_to, GLIDE_STEPS) {
             super::put(&window, step);
             tokio::time::sleep(pause).await;
         }
-        at = to;
     }
-    let position = super::geometry::PillPosition { x: at.0, y: at.1 };
-    if let Some(state) = app.try_state::<crate::AppState>() {
-        let saved = state.update_settings(|s| {
-            s.pill_position = Some(position);
-            s.pill_displays = super::geometry::remember_spot(&s.pill_displays, area, position);
-        });
-        if let Ok(settings) = saved {
-            use tauri::Emitter;
-            let _ = app.emit("settings:changed", &settings);
-        }
+    // Drawn against the side it is near now: the page is told and the window takes its place for that in one step.
+    super::latch_anchor(app, settled.anchor);
+    if settled.at != settled.glide_to {
+        super::put(&window, settled.at);
+    }
+    keep_place(app, area, super::geometry::PillPosition { x: settled.at.0, y: settled.at.1 });
+}
+
+/// Where the pill was left is kept: for the next start, and for this display.
+fn keep_place<R: Runtime>(app: &AppHandle<R>, area: super::geometry::WorkArea, position: super::geometry::PillPosition) {
+    let Some(state) = app.try_state::<crate::AppState>() else { return };
+    let saved = state.update_settings(|s| {
+        s.pill_position = Some(position);
+        s.pill_displays = super::geometry::remember_spot(&s.pill_displays, area, position);
+    });
+    if let Ok(settings) = saved {
+        use tauri::Emitter;
+        let _ = app.emit("settings:changed", &settings);
+    }
+}
+
+/// Calls off Windows' move loop for `window` (WM_CANCELMODE, queued after the press that starts it).
+#[cfg(windows)]
+fn cancel_move_loop<R: Runtime>(window: &WebviewWindow<R>) {
+    use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_CANCELMODE};
+    if let Ok(hwnd) = window.hwnd() {
+        let hwnd = HWND(hwnd.0 as isize as *mut _);
+        // SAFETY: a message posted to our own live window; nothing is passed by pointer.
+        let _ = unsafe { PostMessageW(Some(hwnd), WM_CANCELMODE, WPARAM(0), LPARAM(0)) };
     }
 }
 
@@ -127,6 +170,31 @@ mod tests {
         assert!(!holds(super::super::OVERLAY), "the captions follow the pointer as before");
         DRAGGING.store(false, Ordering::SeqCst);
         assert!(!holds(PILL));
+    }
+
+    #[test]
+    fn a_drag_is_taken_in_one_step_and_a_drop_keeps_where_the_pill_was_left() {
+        let code = include_str!("drag.rs");
+        let body = |name: &str| {
+            let at = &code[code.find(name).unwrap()..];
+            at[..at.find("\n}\n").unwrap()].to_string()
+        };
+        assert!(body("fn begin(").contains("DRAGGING.compare_exchange(false, true"), "two asks at once start one drag");
+        let start = body("pub fn start<");
+        assert!(start.contains("!begin(super::pointer::button_held())") && !start.contains("DRAGGING.store(true"));
+        assert!(start.contains("if held_rounds == 0 {\n            cancel_move_loop(&dragged);"), "a release before Windows' move loop calls it off");
+        let drop = body("async fn dropped<");
+        assert!(drop.contains("settle_pill(area, (x, y), size, visible, inset, threshold, margin)"));
+        assert!(drop.contains("keep_place(app, area, super::geometry::PillPosition { x: settled.at.0, y: settled.at.1 })"), "the place kept is the window that shows the pill where it was left");
+        let keep = body("fn keep_place<");
+        assert!(keep.contains("s.pill_position = Some(position);") && keep.contains("remember_spot(&s.pill_displays, area, position)"));
+    }
+
+    #[test]
+    fn the_room_around_the_pill_is_read_from_where_its_page_draws_it() {
+        assert_eq!(inset_of((100, 84), (104, 36), false), 4, "at the top of its window");
+        assert_eq!(inset_of((100, 84), (144, 36), true), 4, "at the bottom of it");
+        assert_eq!(inset_of((100, 84), (98, 36), false), 0, "never less than none");
     }
 
     #[test]

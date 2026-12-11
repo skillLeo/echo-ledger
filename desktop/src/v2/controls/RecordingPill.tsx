@@ -292,7 +292,7 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
         <span className="el-visually-hidden" role="status">
           {captured ? `Screen kept. ${captured.count} ${captured.count === 1 ? "screen" : "screens"} in this recording.` : model.notice ?? ""}
         </span>
-        <button type="button" className="el-pill__summary" aria-expanded={open} aria-controls="el-pill-controls"
+        <button type="button" className="el-pill__summary" data-drag aria-expanded={open} aria-controls="el-pill-controls"
           aria-label={`${status}, ${model.name}. ${hides ? "Hide" : "Show"} the controls`} onClick={press}>
           <span className={`el-pill__dot${model.paused ? " el-pill__dot--paused" : ""}`} aria-hidden="true" />
           {model.paused && <span className="el-pill__paused">Paused</span>}

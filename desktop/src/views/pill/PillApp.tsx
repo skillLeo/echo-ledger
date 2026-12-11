@@ -142,6 +142,8 @@ export default function PillApp() {
   const checking = useRef(false);
   /** Where a press on the pill's body began, and whether it has become the system's drag. */
   const press = useRef<{ x: number; y: number; dragging: boolean } | null>(null);
+  /** The last press became a drag: the click it ends in is not a click on what it started on. */
+  const dragged = useRef(false);
 
   const apply = useCallback((state: RecordingState) => {
     const t = Date.now();
@@ -332,11 +334,18 @@ export default function PillApp() {
   // above them, so the window makes room for it too.
   const warning = shown && !!missing && (!!notRecorded || expanded);
   const sent = useRef("false:false");
-  /** Where the pill opens towards (the core says, from where it is on its display). */
+  /** Where the pill is drawn in its window and opens towards (the core says, from where it placed the window): against
+   * the side of the display it is near, at the window's bottom when it is low on the display. */
   const [opensTo, setOpensTo] = useState<PillAnchor | null>(null);
   const learnAnchor = useCallback((answer: PillAnchor | null | undefined) => {
     if (answer) setOpensTo((was) => (was && was.up === answer.up && was.side === answer.side ? was : answer));
   }, []);
+  useEffect(() => {
+    if (!shown) return;
+    void api.pillAnchor().then(learnAnchor).catch(() => undefined);
+    const un = listenTo("pill:anchor", learnAnchor);
+    return () => void un.then((f) => f()).catch(() => undefined);
+  }, [shown, learnAnchor]);
   const prepare = useCallback(() => api.pillAnchor().then(learnAnchor).catch(() => undefined), [learnAnchor]);
   /** Grows the window first (towards the middle of the screen) and then lets the menu be drawn, never clipped. */
   const growFirst = useCallback(async () => {
@@ -350,8 +359,10 @@ export default function PillApp() {
     sent.current = key;
     api.pillExpanded(expanded, warning).then(learnAnchor).catch(() => undefined);
   }, [expanded, warning, learnAnchor]);
-  // Over the pill, not under it, while the window has grown upwards for what it shows (a pill low on the screen).
-  const up = expanded && !!opensTo?.up;
+  // A pill low on the screen sits at its window's bottom and what it opens goes over it, so the window grows upwards
+  // around it and it never moves; near a side it is drawn against that side and opens towards the middle.
+  const up = !!opensTo?.up;
+  const placed = `${up ? " pill-root--up" : ""}${opensTo && opensTo.side !== "centre" ? ` pill-root--${opensTo.side}` : ""}`;
   const tray = menu && shown ? "menu" : banner ? "start" : notice && shown ? "notice" : mark ? "mark" : deviceNote?.warning ? "device" : missing ? "missing" : farSide && running ? "warn" : deviceNote ? "device" : bluetooth && shown ? "bluetooth" : limitNotice && shown ? "limit" : screensNotice && shown && live?.screens?.on ? "screens" : null;
   const concealed = useConcealed();
   // With the menu or the banner open, the warning keeps its row above them.
@@ -456,12 +467,22 @@ export default function PillApp() {
     void run("hide", () => api.setPillHidden(true));
   };
 
-  // A press on the body (never a button) that moves 4 px asks the core for the system's drag, once: the system moves the
-  // window from there and the core keeps where it is dropped. The window's position is never set from here.
+  // A press on the body or on the pill's face (its summary, `data-drag`; other buttons stay buttons) that moves 4 px asks
+  // the core for the system's drag, once: the system moves the window from there and the core keeps where it is
+  // dropped. The window's position is never set from here. A press that did not move is the face's click.
   const pressBody = (e: MouseEvent<HTMLDivElement>) => {
-    if (e.button !== 0 || (e.target as Element).closest("button")) return;
+    const target = e.target as Element;
+    if (e.button !== 0 || (target.closest("button") && !target.closest("[data-drag]"))) return;
     e.preventDefault();
+    dragged.current = false;
     press.current = { x: e.screenX, y: e.screenY, dragging: false };
+  };
+  /** The click a drag ends in (if the system lets one through) does not open or close anything. */
+  const swallowDragClick = (e: MouseEvent<HTMLDivElement>) => {
+    if (!dragged.current) return;
+    dragged.current = false;
+    e.preventDefault();
+    e.stopPropagation();
   };
 
   useEffect(() => {
@@ -475,6 +496,7 @@ export default function PillApp() {
       }
       if (Math.hypot(e.screenX - held.x, e.screenY - held.y) < DRAG_THRESHOLD_PX) return;
       held.dragging = true;
+      dragged.current = true;
       void api.pillDrag().catch(() => undefined);
     };
     const release = () => {
@@ -512,13 +534,13 @@ export default function PillApp() {
 
   if (v2) {
     return (
-      <div className={`pill-root el-root el-embedded${up ? " pill-root--up" : ""}`} onMouseDown={pressBody}>
+      <div className={`pill-root el-root el-embedded${placed}`} onMouseDown={pressBody} onClickCapture={swallowDragClick}>
         <Suspense fallback={null}>
           <RecordingPillV2
             onMenu={setMenuV2}
             beforeOpen={growFirst}
             onPrepare={prepare}
-            anchor={opensTo && { ...opensTo, up }}
+            anchor={opensTo}
             model={{
               elapsed, name: pillLabel(live), shortcuts: keys, saving, paused, captions: live.captions, language: languageChip(live.language, "en"), error, notice,
               screens: live.screens ? { on: live.screens.on, count: live.screens.count } : null,
@@ -555,10 +577,10 @@ export default function PillApp() {
   ));
 
   return (
-    <div className={`pill-root${up ? " pill-root--up" : ""}`}>
+    <div className={`pill-root${placed}`} onClickCapture={swallowDragClick}>
       <div className={`rec-pill${paused ? " paused" : ""}`} data-hit data-testid="recording-pill" role="toolbar"
         aria-label="Recording controls" onMouseDown={pressBody}>
-        <button type="button" className="rec-choice" data-testid="pill-choice" aria-haspopup="menu" aria-expanded={menu} aria-controls="rec-menu"
+        <button type="button" className="rec-choice" data-testid="pill-choice" data-drag aria-haspopup="menu" aria-expanded={menu} aria-controls="rec-menu"
           aria-label={`${paused ? "Paused" : "Recording"} ${elapsed}. ${menu ? "Hide" : "Show"} what happens to this recording`}
           onClick={() => { if (menu) setMenu(false); else void growFirst().then(() => setMenu(true)); }}>
           <span className="rec-status">

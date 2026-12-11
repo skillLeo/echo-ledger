@@ -413,21 +413,30 @@ describe("recording pill", () => {
     expect(currentWindow.startDragging).not.toHaveBeenCalled();
   });
 
-  it("the new look's pill moves the same way, from its body and never from its buttons", async () => {
-    respondAll({ pill_drag: undefined, ui_flags: { ui_flags: { "ui_v2.recording_controls": true } }, window_ready: null });
+  it("the new look's pill moves from its face (the summary, nearly all of it): 4 px tell a drag from a click", async () => {
+    respondAll({ pill_drag: undefined, pill_anchor: null, ui_flags: { ui_flags: { "ui_v2.recording_controls": true } }, window_ready: null });
     await renderPill();
     await emitEvent("pill:visibility", true);
     await flushAsync();
-    const pillV2 = await screen.findByTestId("recording-pill-v2");
-    fireEvent.mouseDown(screen.getByRole("button", { name: /Show the controls$/ }), { button: 0, buttons: 1, screenX: 10, screenY: 10 });
-    fireEvent.mouseMove(window, { buttons: 1, screenX: 40, screenY: 10 });
-    fireEvent.mouseUp(window, { button: 0, buttons: 0 });
-    await flushAsync();
-    expect(callsOf("pill_drag"), "the summary is a button: a click opens the controls").toHaveLength(0);
-    fireEvent.mouseDown(pillV2, { button: 0, buttons: 1, screenX: 10, screenY: 10 });
+    const summary = await screen.findByRole("button", { name: /Show the controls$/ });
+    fireEvent.mouseDown(summary, { button: 0, buttons: 1, screenX: 10, screenY: 10 });
     fireEvent.mouseMove(window, { buttons: 1, screenX: 16, screenY: 10 });
     await flushAsync();
-    expect(callsOf("pill_drag")).toHaveLength(1);
+    expect(callsOf("pill_drag"), "a press on the summary that moves is the system's drag").toHaveLength(1);
+    fireEvent.mouseUp(window, { button: 0, buttons: 0 });
+    fireEvent.click(summary);
+    await flushAsync();
+    expect(document.getElementById("el-pill-controls"), "the drag's own click opens nothing").toBeNull();
+    fireEvent.mouseDown(summary, { button: 0, buttons: 1, screenX: 10, screenY: 10 });
+    fireEvent.mouseUp(window, { button: 0, buttons: 0 });
+    fireEvent.click(summary);
+    await flushAsync();
+    expect(callsOf("pill_drag"), "a press that did not move is a click").toHaveLength(1);
+    expect(document.getElementById("el-pill-controls"), "and it opens the controls").not.toBeNull();
+    fireEvent.mouseDown(screen.getByRole("button", { name: "Pause recording" }), { button: 0, buttons: 1, screenX: 10, screenY: 10 });
+    fireEvent.mouseMove(window, { buttons: 1, screenX: 40, screenY: 10 });
+    await flushAsync();
+    expect(callsOf("pill_drag"), "the other buttons stay buttons").toHaveLength(1);
   });
 
   it("removes its event listeners on unmount", async () => {
@@ -959,18 +968,23 @@ describe("the pill opens towards the middle of the screen", () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
-  it("a pill low on the screen opens its menu over itself, and only while the window has grown for it", async () => {
+  it("a pill low on the screen near its right edge sits at its window's bottom right from the start, so opening never moves it", async () => {
     await renderPill();
+    await flushAsync();
     const root = document.querySelector(".pill-root")!;
-    expect(root).not.toHaveClass("pill-root--up");
+    expect(callsOf("pill_anchor").length, "asked where it is drawn as soon as it shows").toBeGreaterThan(0);
+    expect(root, "at its window's bottom, against the right").toHaveClass("pill-root--up", "pill-root--right");
     fireEvent.click(screen.getByTestId("pill-choice"));
     await flushAsync();
     expect(screen.getByRole("menu")).toBeInTheDocument();
     expect(callsOf("pill_expanded")[0]).toEqual({ expanded: true, warning: false });
-    expect(root, "the window grew upwards: the pill at its bottom, the menu over it").toHaveClass("pill-root--up");
+    expect(root, "the window grew upwards around it: the menu over it").toHaveClass("pill-root--up", "pill-root--right");
     fireEvent.click(screen.getByTestId("pill-choice"));
     await flushAsync();
-    expect(root).not.toHaveClass("pill-root--up");
+    expect(root, "closed again, still where it was").toHaveClass("pill-root--up", "pill-root--right");
+    await emitEvent("pill:anchor", { up: false, side: "left" });
+    expect(root, "dropped at the top left: drawn there").not.toHaveClass("pill-root--up");
+    expect(root).toHaveClass("pill-root--left");
   });
 
   it("the new look asks where it opens when the pointer comes onto it, and grows towards the middle", async () => {
@@ -979,12 +993,13 @@ describe("the pill opens towards the middle of the screen", () => {
     await emitEvent("pill:visibility", true);
     await flushAsync();
     const pillV2 = await screen.findByTestId("recording-pill-v2");
+    const asked = callsOf("pill_anchor").length;
     fireEvent.pointerEnter(pillV2);
     await flushAsync();
-    expect(callsOf("pill_anchor")).toHaveLength(1);
+    expect(callsOf("pill_anchor"), "asked again as the pointer comes onto it").toHaveLength(asked + 1);
     const stack = document.querySelector(".el-pill-stack")!;
     expect(stack, "at the right edge it grows to the left").toHaveClass("el-pill-stack--right");
-    expect(stack, "no menu yet: nothing over it").not.toHaveClass("el-pill-stack--up");
+    expect(stack, "low on the screen: at its window's bottom from the start, what opens goes over it").toHaveClass("el-pill-stack--up");
     fireEvent.click(screen.getByRole("button", { name: /Show the controls$/ }));
     await flushAsync();
     fireEvent.click(screen.getByRole("button", { name: "More" }));

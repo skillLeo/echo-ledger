@@ -411,6 +411,71 @@ pub fn pill_anchor(area: WorkArea, visible: (i32, i32, u32, u32)) -> PillAnchor 
     PillAnchor { up: centre.1 > i64::from(area.y) + i64::from(area.h) / 2, side }
 }
 
+/// Every place the pill can be drawn against in its window: up or down, then left, middle or right.
+pub const PILL_ANCHORS: [PillAnchor; 6] = [
+    PillAnchor { up: false, side: PillSide::Left },
+    PillAnchor { up: false, side: PillSide::Centre },
+    PillAnchor { up: false, side: PillSide::Right },
+    PillAnchor { up: true, side: PillSide::Left },
+    PillAnchor { up: true, side: PillSide::Centre },
+    PillAnchor { up: true, side: PillSide::Right },
+];
+
+/// Where the pill (`pill`: w, h) sits in its window of `window` (w, h) (pure), as the page draws it for `anchor`:
+/// against the window's left or right edge or in its middle, against its bottom when it opens upwards (its menu over
+/// it) and its top otherwise, `inset` in from those edges (the page's padding). Its top-left inside the window.
+pub fn pill_offset(window: (u32, u32), pill: (u32, u32), anchor: PillAnchor, inset: i32) -> (i32, i32) {
+    let (window_w, window_h) = (window.0 as i32, window.1 as i32);
+    let (w, h) = (pill.0 as i32, pill.1 as i32);
+    let x = match anchor.side {
+        PillSide::Left => inset,
+        PillSide::Centre => (window_w - w) / 2,
+        PillSide::Right => window_w - inset - w,
+    };
+    (x, if anchor.up { window_h - inset - h } else { inset })
+}
+
+/// The window's top-left that shows the pill with its top-left at `at`, drawn for `anchor` (pure).
+pub fn window_for_pill(at: (i32, i32), window: (u32, u32), pill: (u32, u32), anchor: PillAnchor, inset: i32) -> (i32, i32) {
+    let offset = pill_offset(window, pill, anchor, inset);
+    (at.0 - offset.0, at.1 - offset.1)
+}
+
+/// Where the pill opens towards for its window at `at` (`window`: w, h) (pure): read from the window, as the next start
+/// reads it from the saved place, so a pill is drawn the same way after a drop and after a restart.
+pub fn window_anchor(area: WorkArea, at: (i32, i32), window: (u32, u32)) -> PillAnchor {
+    pill_anchor(area, (at.0, at.1, window.0, window.1))
+}
+
+/// Where a dropped pill settles.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Settled {
+    /// The window's top-left that brings the pill onto its edge as it is drawn now (the glide's end).
+    pub glide_to: (i32, i32),
+    /// The window's top-left once the pill is drawn for `anchor`: the window is on the display.
+    pub at: (i32, i32),
+    /// Where the pill is drawn in its window from now on (against the side it is near), and which way it opens.
+    pub anchor: PillAnchor,
+}
+
+/// Where a dropped pill settles (pure). The pill is `visible` (x, y, w, h) inside its window at `window` (`size`),
+/// with `inset` around it. Near an edge (within `threshold`) it glides to `margin` from it and any
+/// part off the display comes back, as [`snap_pill`]. Then it is drawn against the side it is near: the window is
+/// placed for that and kept on the display, and the side read back from the window ([`window_anchor`], as at the next
+/// start) is that side, so the pill reopens where it was left, whole.
+pub fn settle_pill(area: WorkArea, window: (i32, i32), size: (u32, u32), visible: (i32, i32, u32, u32), inset: i32, threshold: i32, margin: i32) -> Settled {
+    let (x, y, w, h) = visible;
+    let glide_to = snap_pill(area, window, visible, threshold, margin).unwrap_or(window);
+    let to = (x + glide_to.0 - window.0, y + glide_to.1 - window.1);
+    let place = |a: PillAnchor| clamp_into(area, window_for_pill(to, size, (w, h), a, inset), size);
+    let near = pill_anchor(area, (to.0, to.1, w, h));
+    let chosen = std::iter::once(near)
+        .chain(PILL_ANCHORS)
+        .find(|a| window_anchor(area, place(*a), size) == *a)
+        .unwrap_or(near);
+    Settled { glide_to, at: place(chosen), anchor: chosen }
+}
+
 /// The window's top-left when it changes from `old_h` to `new_h` tall (pure): growing downwards its top stays; growing
 /// upwards (the menu over the pill) its bottom stays, so the pill itself never moves; shrinking back undoes it.
 pub fn grown_origin(pos: (i32, i32), old_h: u32, new_h: u32, up: bool) -> (i32, i32) {

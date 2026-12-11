@@ -91,6 +91,21 @@ describe("the not-recorded warning under the pill", () => {
     expect(text.overflow).toBe("visible");
     expect(topLevelRule(".pill-root > *")?.style.flexShrink).toBe("0");
   });
+
+  it("draws the pill against the side of its window the core says, 4 px in, the screen's sides in either direction", () => {
+    expect(styleOf("pill-root").padding, "the room the core keeps around the pill (overlay::drag inset)").toBe("4px");
+    expect(styleOf("pill-root").alignItems).toBe("center");
+    expect(styleOf("pill-root pill-root--left").alignItems).toBe("flex-start");
+    expect(styleOf("pill-root pill-root--right").alignItems).toBe("flex-end");
+    expect(styleOf("pill-root pill-root--up").flexDirection, "at its window's bottom, what it opens over it").toBe("column-reverse");
+    document.documentElement.dir = "rtl";
+    try {
+      expect(styleOf("pill-root pill-root--left").alignItems).toBe("flex-end");
+      expect(styleOf("pill-root pill-root--right").alignItems).toBe("flex-start");
+    } finally {
+      document.documentElement.dir = "";
+    }
+  });
 });
 
 describe("after-call styles (the call choice)", () => {

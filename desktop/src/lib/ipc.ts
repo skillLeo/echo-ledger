@@ -1930,6 +1930,8 @@ export interface EventPayloads {
   "pill:visibility": boolean;
   /** Said on the pill for a moment ("Voice note saved": a call that started during a voice note took its pill). */
   "pill:notice": string;
+  /** Where the pill is drawn in its window and which way it opens (the core decides it where it places the window). */
+  "pill:anchor": PillAnchor;
   /** The recording's writer stopped by itself: the pill says "Recording stopped · saved 0:12" before it closes. */
   "pill:stopped": { elapsedMs: number };
   "pending:changed": PendingItem[];

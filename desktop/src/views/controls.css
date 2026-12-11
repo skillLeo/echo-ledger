@@ -51,8 +51,14 @@
 .pill-root { display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: var(--space-1); padding: 4px; font-size: var(--text-xs); }
 /* Nothing under the pill squeezes it: the window grows for what it shows instead (overlay::pill_base). */
 .pill-root > * { flex-shrink: 0; }
-/* A pill low on the screen: the window grew upwards, the pill stays at its bottom and the menu opens over it. */
+/* A pill low on the screen sits at its window's bottom and the menu opens over it (the window grows upwards around it);
+   near a side of the screen it is drawn against that side of its window and opens towards the middle. The sides are
+   the screen's: in a right-to-left window "left" is the end. The 4 px padding is the room the core keeps around it. */
 .pill-root.pill-root--up { flex-direction: column-reverse; }
+.pill-root.pill-root--left { align-items: flex-start; }
+.pill-root.pill-root--right { align-items: flex-end; }
+:root[dir="rtl"] .pill-root.pill-root--left { align-items: flex-end; }
+:root[dir="rtl"] .pill-root.pill-root--right { align-items: flex-start; }
 
 .rec-pill {
   display: flex;
