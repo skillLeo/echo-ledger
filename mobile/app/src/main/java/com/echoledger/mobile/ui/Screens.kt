@@ -96,6 +96,7 @@ import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.toClipEntry
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -103,6 +104,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -144,6 +146,9 @@ import com.echoledger.mobile.ui.design.OutlinedTextField
 import com.echoledger.mobile.ui.design.TextButton
 import com.echoledger.mobile.ui.design.sharedElement
 import com.echoledger.mobile.ui.design.tabular
+import com.echoledger.mobile.ui.v2.library.FollowImprove
+import com.echoledger.mobile.ui.v2.library.ImproveAnnouncer
+import com.echoledger.mobile.ui.v2.library.ImproveTracker
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -193,6 +198,15 @@ fun SessionScreen(
     player.knownMs = item.durationMs ?: 0L
     // The newest version is shown first; the previous one (after Re-transcribe as) is one tap away.
     var version by remember(item.id) { mutableStateOf(TranscriptVersion.CURRENT) }
+    // Improve (RTX-01), as on the new recording page: its line above the transcript says how far it is, no floating message;
+    // once the page saw it done, the Library and the page read the better transcript.
+    val latestItem by androidx.compose.runtime.rememberUpdatedState(item)
+    val improver = remember(item.id) { ImproveTracker(vm, item.id) { latestItem.language } }
+    FollowImprove(improver) {
+        vm.refreshQuietly().join()
+        loaded = false
+        attempt++
+    }
     // The recording's details are read once per load; switching the version reads only the other transcript.
     var detailFor by remember { mutableStateOf<Pair<String, Int>?>(null) }
     // Opening the page counts as opening the recording (the unopened dot goes away here and on the server).
@@ -224,6 +238,13 @@ fun SessionScreen(
     // Since v1.6 (P5.4): Upload · Transcribe · Improve while it is on its way; the page follows it by itself (the
     // Library's live refresh does not run while a recording is open).
     val steps = RecordingSteps.of(item, t.takeIf { version == TranscriptVersion.CURRENT })
+    // A quick transcript (a backup engine wrote it) offers Improve; a running, finished or failed Improve says so (RTX-01).
+    val improveLine = improver.line(
+        t != null && t.backupEngine && t.kind == "final" && t.status == "completed" && version == TranscriptVersion.CURRENT,
+        t?.id
+    )
+    // TalkBack hears its start and end (and a Cancel that worked) once, line drawn or not.
+    ImproveAnnouncer(improveLine, improver)
     val following = steps?.working == true
     LaunchedEffect(item.id, following) {
         while (following) {
@@ -567,7 +588,12 @@ fun SessionScreen(
                             } else if (!retrying) {
                                 retrying = true
                                 retryScope.launch {
-                                    vm.retranscribe(item.id, t.language)
+                                    // Started: the Library and the page read it again, so the failure gives way to the steps.
+                                    if (vm.retranscribe(item.id, item.language)) {
+                                        vm.refreshQuietly().join()
+                                        loaded = false
+                                        attempt++
+                                    }
                                     retrying = false
                                 }
                             }
@@ -647,25 +673,15 @@ fun SessionScreen(
                             }
                         }
                     }
-                    // Since v1.5: made by a backup engine (the preferred one stayed busy or refused it): offer the best one.
-                    if (t.backupEngine && t.kind == "final") {
-                        item(key = "backup-engine") {
-                            val retryScope = rememberCoroutineScope()
-                            var retrying by remember { mutableStateOf(false) }
-                            InlineBanner(
-                                "Made with a backup service. Re-transcribe for the best quality?",
-                                Modifier.padding(horizontal = Space.screen).padding(bottom = Space.s3),
-                                kind = BannerKind.Warning,
-                                action = if (retrying) "Starting…" else "Re-transcribe",
-                                onAction = {
-                                    if (!retrying) {
-                                        retrying = true
-                                        retryScope.launch {
-                                            vm.retranscribe(item.id, t.language)
-                                            retrying = false
-                                        }
-                                    }
-                                }
+                    // Since v1.5 a backup engine may write a quick transcript; Improve makes a better one in the recording's own
+                    // language (RTX-01: never the language the quick run came back in), and its line follows it.
+                    if (improveLine != null) {
+                        item(key = "improve") {
+                            ClassicImproveLine(
+                                improveLine,
+                                improver,
+                                item.language,
+                                Modifier.padding(horizontal = Space.screen).padding(bottom = Space.s3)
                             )
                         }
                     }
@@ -680,7 +696,13 @@ fun SessionScreen(
                         }
                     }
                     item(key = "transcript-head") {
-                        Column(Modifier.padding(horizontal = Space.screen), verticalArrangement = Arrangement.spacedBy(Space.s3)) {
+                        Column(
+                            Modifier
+                                .semantics { testTagsAsResourceId = true }
+                                .testTag(TRANSCRIPT_TAG)
+                                .padding(horizontal = Space.screen),
+                            verticalArrangement = Arrangement.spacedBy(Space.s3)
+                        ) {
                             val available = t.views?.available.orEmpty()
                             // Since v1.6: views not in the plan show its badge; a tap opens the plans.
                             val viewsLock = appSettings.plan.lockFor("views")
@@ -713,17 +735,10 @@ fun SessionScreen(
                             EchoButton("Copy for AI (marks unsure words)", {
                                 copy(withTimestamps = false, forAi = true)
                             }, kind = ButtonKind.Text, maxLines = 2)
-                            Text(
-                                if (t.kind ==
-                                    "final"
-                                ) {
-                                    "Final transcript"
-                                } else {
-                                    "Live captions (final pending)"
-                                },
-                                style = type.labelM,
-                                color = c.textMuted
-                            )
+                            // A finished transcript needs no label (RTX-01 removed "Final transcript"), as on the new page.
+                            if (t.kind != "final") {
+                                Text("Live captions (final pending)", style = type.labelM, color = c.textMuted)
+                            }
                         }
                     }
                     itemsIndexed(segments, key = { i, _ -> "s-$i" }, contentType = { _, _ -> "line" }) { index, s ->
@@ -855,7 +870,9 @@ fun SessionScreen(
                             hasAudio = playbackUrl != null,
                             view = showAs.key.takeIf { shown != null }
                         )
-                        if (item.transcript?.finalStatus != null) RetranscribeRow(vm, item, version) { version = it }
+                        if (item.transcript?.finalStatus != null) {
+                            RetranscribeRow(item, version, onVersion = { version = it }, onRetranscribe = { improver.start(it, null) })
+                        }
                     }
                 }
             }
