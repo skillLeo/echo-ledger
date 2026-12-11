@@ -1450,6 +1450,8 @@ mod tests;
 #[serde(rename_all = "camelCase")]
 pub struct RecordingState {
     pub active: bool,
+    /// The recording the pill belongs to (its client ref); none when nothing records.
+    pub recording_id: Option<String>,
     pub paused: bool,
     pub elapsed_ms: u64,
     pub source_app: Option<String>,
@@ -1498,6 +1500,7 @@ pub fn recording_state_now(app: &AppHandle) -> RecordingState {
     let info = state.capture.info();
     RecordingState {
         active: info.is_some(),
+        recording_id: info.as_ref().map(|i| i.client_ref.clone()),
         paused: state.capture.is_paused(),
         elapsed_ms: state.capture.elapsed_ms(),
         source_app: info.as_ref().map(|i| i.source_app.clone()),
@@ -3753,6 +3756,14 @@ pub async fn resume_recording(app: AppHandle) -> AppResult<AppStatus> {
 pub async fn cancel_recording(app: AppHandle) -> AppResult<AppStatus> {
     crate::actions::cancel_recording(&app, None).await?;
     Ok(status(&app))
+}
+
+/// The pill's own watchdog (it heard nothing from the recorder for 3 s while it showed a recording): the recording as
+/// it stands, after the pill was closed if nothing records.
+#[tauri::command]
+pub fn pill_check(app: AppHandle) -> RecordingState {
+    crate::actions::close_orphan_pill(&app);
+    recording_state_now(&app)
 }
 
 #[tauri::command]

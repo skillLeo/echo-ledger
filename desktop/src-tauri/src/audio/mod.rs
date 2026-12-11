@@ -203,6 +203,12 @@ impl CaptureController {
         self.lock().is_some()
     }
 
+    /// Whether the running recording's writer has stopped by itself (a write failed or it panicked): the recording still
+    /// says it runs, but nothing more is kept (the pill's watchdog ends it).
+    pub fn recorder_stopped(&self) -> bool {
+        self.lock().as_ref().is_some_and(|a| a.thread.is_finished())
+    }
+
     /// True while a recording exists and is paused.
     pub fn is_paused(&self) -> bool {
         self.lock().as_ref().is_some_and(|a| a.backend.is_none())

@@ -309,7 +309,8 @@ impl PendingDecision {
             started_at: started_at.to_rfc3339(),
             ended_at: ended_at.to_rfc3339(),
             duration_ms,
-            first_line: None,
+            // What happened, on its waiting row: there is no transcript line to show yet.
+            first_line: Some(crate::overlay::pill_life::RECOVERED_NOTE.into()),
             created_at,
             dir,
             primary,

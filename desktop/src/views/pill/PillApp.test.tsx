@@ -752,3 +752,153 @@ describe("Screens chip (v1.5)", () => {
     });
   });
 });
+
+describe("one pill, one recording", () => {
+  beforeEach(() => {
+    resetTauriMock();
+    setWindowLabel("pill");
+    vi.stubGlobal("ResizeObserver", NoopResizeObserver);
+    respondAll({ overlay_set_hit_regions: undefined, pill_expanded: undefined, stop_recording: makeStatus() });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  const note = makeRecordingState({ recordingId: "note-1", mode: "mic_note", sourceApp: "voice_note", elapsedMs: 12_000, auto: false });
+  const call = makeRecordingState({ recordingId: "call-1", mode: "call", sourceApp: "whatsapp", elapsedMs: 0 });
+  const stoppedLine = () => screen.queryByTestId("pill-stopped");
+
+  it("a call that starts during a voice note carries on in the same pill, which says the note was saved", async () => {
+    await renderPill(note);
+    expect(screen.getByText("Voice note")).toBeInTheDocument();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    await emitEvent("recording:state", call);
+    await emitEvent("pill:notice", "Voice note saved");
+    expect(screen.getAllByTestId("recording-pill")).toHaveLength(1);
+    expect(screen.getByTestId("pill-timer")).toHaveTextContent("0:00");
+    expect(screen.getByTestId("pill-notice")).toHaveTextContent("Voice note saved");
+    expect(screen.getByTestId("pill-notice")).toHaveAttribute("role", "status");
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3_100);
+    });
+    expect(screen.queryByTestId("pill-notice"), "briefly").not.toBeInTheDocument();
+    expect(screen.getByText("WhatsApp")).toBeInTheDocument();
+    expect(screen.queryByText("Voice note")).not.toBeInTheDocument();
+  });
+
+  it("what was said once for the voice note is said again for the call that took its pill", async () => {
+    await renderPill({ ...note, bluetoothMic: true });
+    fireEvent.click(button("Dismiss notice"));
+    await emitEvent("recording:state", { ...call, bluetoothMic: true });
+    expect(screen.getByTestId("bluetooth-notice"), "a new recording in the same pill").toBeInTheDocument();
+  });
+
+  it("with no word from the recorder for 3 s it asks the core; a recording that stopped says so for 5 s, then the pill closes", async () => {
+    respond("pill_check", makeRecordingState({ active: false, recordingId: null, sourceApp: null, mode: null, elapsedMs: 0 }));
+    // Rendered before the timers are faked (waitFor drains with a real setTimeout); the recording comes after.
+    await renderPill(makeRecordingState({ active: false }));
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "setTimeout", "clearTimeout", "Date"] });
+    await emitEvent("recording:state", note);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2_000);
+    });
+    expect(callsOf("pill_check"), "not before 3 s").toHaveLength(0);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_500);
+    });
+    expect(callsOf("pill_check")).toHaveLength(1);
+    expect(pill()).not.toBeInTheDocument();
+    expect(stoppedLine()).toHaveTextContent("Recording stopped · saved 0:12");
+    expect(stoppedLine()).toHaveAttribute("role", "status");
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5_100);
+    });
+    expect(stoppedLine()).not.toBeInTheDocument();
+    expect(pill()).not.toBeInTheDocument();
+  });
+
+  it("a recording that is still running answers the watchdog and the pill carries on", async () => {
+    respond("pill_check", { ...note, elapsedMs: 15_000 });
+    await renderPill(makeRecordingState({ active: false }));
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "setTimeout", "clearTimeout", "Date"] });
+    await emitEvent("recording:state", note);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3_500);
+    });
+    expect(callsOf("pill_check")).toHaveLength(1);
+    expect(pill()).toBeInTheDocument();
+    expect(stoppedLine()).not.toBeInTheDocument();
+    expect(screen.getByTestId("pill-timer")).toHaveTextContent("0:15");
+  });
+
+  it("a paused recording's timer stands still without the watchdog asking", async () => {
+    respond("pill_check", makeRecordingState({ active: false }));
+    await renderPill(makeRecordingState({ active: false }));
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "setTimeout", "clearTimeout", "Date"] });
+    await emitEvent("recording:state", { ...note, paused: true });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000);
+    });
+    expect(callsOf("pill_check")).toHaveLength(0);
+    expect(pill()).toBeInTheDocument();
+  });
+
+  it("a recording whose writer stopped: the core says so on the pill for 5 s, then it closes", async () => {
+    await renderPill(note);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    await emitEvent("pill:stopped", { elapsedMs: 12_000 });
+    await emitEvent("recording:state", makeRecordingState({ active: false, recordingId: null, sourceApp: null, mode: null }));
+    await emitEvent("pill:visibility", false);
+    expect(pill()).not.toBeInTheDocument();
+    expect(stoppedLine()).toHaveTextContent("Recording stopped · saved 0:12");
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5_100);
+    });
+    expect(stoppedLine()).not.toBeInTheDocument();
+  });
+
+  it("the next recording takes the pill at once, even during the stopped line", async () => {
+    await renderPill(note);
+    await emitEvent("pill:stopped", { elapsedMs: 12_000 });
+    await emitEvent("recording:state", makeRecordingState({ active: false, recordingId: null }));
+    expect(stoppedLine()).toBeInTheDocument();
+    await emitEvent("recording:state", call);
+    await emitEvent("pill:visibility", true);
+    expect(stoppedLine()).not.toBeInTheDocument();
+    expect(screen.getAllByTestId("recording-pill")).toHaveLength(1);
+  });
+
+  it("the new look says the same: the note saved, and a recording that stopped", async () => {
+    respondAll({ ui_flags: { ui_flags: { "ui_v2.recording_controls": true } }, window_ready: null });
+    await renderPill(note);
+    await emitEvent("pill:visibility", true);
+    await flushAsync();
+    expect(await screen.findByTestId("recording-pill-v2")).toBeInTheDocument();
+    await emitEvent("recording:state", call);
+    await emitEvent("pill:notice", "Voice note saved");
+    expect(screen.getAllByTestId("recording-pill-v2")).toHaveLength(1);
+    expect(screen.getByTestId("pill-notice")).toHaveTextContent("Voice note saved");
+    await emitEvent("pill:stopped", { elapsedMs: 12_000 });
+    await emitEvent("recording:state", makeRecordingState({ active: false, recordingId: null }));
+    expect(screen.queryByTestId("recording-pill-v2")).toBeNull();
+    expect(stoppedLine()).toHaveTextContent("Recording stopped · saved 0:12");
+  });
+
+  it("Stop, Stop and delete and Quit close the pill with no stopped line (the person ended it)", async () => {
+    for (const end of ["stop", "quit"] as const) {
+      const view = await renderPill(note);
+      if (end === "stop") {
+        respond("recording_state", makeRecordingState({ active: false }));
+        fireEvent.click(button("Stop recording"));
+        await flushAsync();
+      } else {
+        await emitEvent("pill:visibility", false);
+        await emitEvent("recording:state", makeRecordingState({ active: false }));
+      }
+      expect(pill(), end).not.toBeInTheDocument();
+      expect(stoppedLine(), end).not.toBeInTheDocument();
+      view.unmount();
+    }
+  });
+});

@@ -25,6 +25,8 @@ export type PillModel = {
   screens: { on: boolean; count: number } | null;
   /** A failed action's sentence, shown in place of the name for a moment. */
   error?: string | null;
+  /** A word from the core in place of the name for a moment ("Voice note saved"). */
+  notice?: string | null;
   /** A call (the menu offers Transcribe this call and Save audio only); false for a voice note. */
   call?: boolean;
   /** Chosen on the menu during this call. */
@@ -114,7 +116,7 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
     <div className="el-pill-stack">
       <div className={`el-pill${marked ? " el-pill--captured" : ""}`} data-hit role="toolbar" aria-label="Recording controls" data-testid="recording-pill-v2">
         <span className="el-visually-hidden" role="status">
-          {captured ? `Screen kept. ${captured.count} ${captured.count === 1 ? "screen" : "screens"} in this recording.` : ""}
+          {captured ? `Screen kept. ${captured.count} ${captured.count === 1 ? "screen" : "screens"} in this recording.` : model.notice ?? ""}
         </span>
         <button type="button" className="el-pill__summary" aria-expanded={open} aria-controls="el-pill-controls" aria-haspopup="menu"
           aria-label={`${status}, ${model.name}. ${open ? "Hide" : "Show"} the controls`} onClick={() => {
@@ -123,7 +125,11 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
           }}>
           <Status kind={model.paused ? "idle" : "recording"}><span className="el-num">{model.elapsed}</span></Status>
           <span className="el-pill__sep" aria-hidden="true">·</span>
-          <span className={`el-pill__name${model.error ? " el-pill__name--error" : ""}`} dir="auto">{model.error ?? model.name}</span>
+          {model.notice && !model.error ? (
+            <span className="el-pill__name" dir="auto" data-testid="pill-notice">{model.notice}</span>
+          ) : (
+            <span className={`el-pill__name${model.error ? " el-pill__name--error" : ""}`} dir="auto">{model.error ?? model.name}</span>
+          )}
         </button>
         {open && (
           <div className="el-pill__controls" id="el-pill-controls">

@@ -61,6 +61,15 @@ describe("recording pill styles", () => {
     expect(styleOf("rec-meter", "pill-root").width).toBe("3px");
   });
 
+  it("shows the stopped line whole, though the source label is only for screen readers", () => {
+    const hidden = topLevelRule(".rec-source:not(.rec-error)");
+    expect(hidden?.selectorText).toContain(":not(.rec-notice)");
+    expect(hidden?.style.position).toBe("absolute");
+    const exactly = (selector: string) => [...style.sheet!.cssRules].find((r): r is CSSStyleRule => r instanceof CSSStyleRule && r.selectorText === selector);
+    expect(exactly(".rec-notice")?.style.color).toBe("var(--ctl-text)");
+    expect(exactly(".rec-pill.stopped")?.style.width).toBe("max-content");
+  });
+
   it("pulses the REC dot, but not with reduced motion", () => {
     const ring = [...style.sheet!.cssRules].find((r): r is CSSStyleRule => r instanceof CSSStyleRule && r.selectorText === ".rec-dot::after");
     expect(ring?.style.animationName).toBe("rec-pulse");
