@@ -251,7 +251,7 @@ describe("Live in Urdu", () => {
     expect(screen.queryByRole("button", { name: "روکیں اور محفوظ کریں" })).toBeNull();
     expect(screen.getByRole("button", { name: "آف کریں" })).toBeInTheDocument();
     expect(screen.getByText("اس ریکارڈنگ کے لیے آن")).toBeInTheDocument();
-    expect(screen.getByTestId("live-auto-record")).toHaveTextContent("کالز اور میٹنگز کی خودکار ریکارڈنگ: پہلے سیٹ اپ کریں · ٹھیک کریں");
+    expect(screen.getByTestId("live-auto-record")).toHaveTextContent("کالز اور میٹنگز کی خودکار ریکارڈنگ: سیٹ اپ باقی ہے · ٹھیک کریں");
     expect(latinLines(["⌘⇧D", "⌘⇧Space", "Ctrl + Shift + D", "Ctrl + Shift + Space"])).toEqual([]);
   });
 
@@ -297,12 +297,15 @@ describe("Live in Urdu", () => {
   });
 
   it("the words its helper gives: Auto-record's line, in the window's language", async () => {
-    const lines = () => [autoRecordLine({ autoMode: true, callsReady: true }), autoRecordLine({ autoMode: false, callsReady: true }), autoRecordLine({ autoMode: true, callsReady: false })];
+    const lines = () => [autoRecordLine({ autoMode: true, callsReady: true }), autoRecordLine({ autoMode: false, callsReady: true }), autoRecordLine({ autoMode: true, callsReady: false }),
+      autoRecordLine({ autoMode: false, callsReady: false }), autoRecordLine({ autoMode: true, callsReady: true }, false)];
     expect(lines()).toEqual([
-      { text: "Auto-record calls & meetings: On", action: "change" }, { text: "Auto-record calls & meetings: Off", action: "change" },
-      { text: "Auto-record calls & meetings: set up first", action: "fix" }]);
+      { text: "Auto-record calls & meetings: On", action: "change", kind: "ready" }, { text: "Auto-record calls & meetings: Off", action: "change", kind: "idle" },
+      { text: "Auto-record calls & meetings: Needs setup", action: "fix", kind: "setup" }, { text: "Auto-record calls & meetings: Off", action: "change", kind: "idle" },
+      { text: "Recording is off for viewers", action: null, kind: "idle" }]);
     await urdu();
-    expect(lines().map((l) => l.text)).toEqual(["کالز اور میٹنگز کی خودکار ریکارڈنگ: آن", "کالز اور میٹنگز کی خودکار ریکارڈنگ: آف", "کالز اور میٹنگز کی خودکار ریکارڈنگ: پہلے سیٹ اپ کریں"]);
+    expect(lines().map((l) => l.text)).toEqual(["کالز اور میٹنگز کی خودکار ریکارڈنگ: آن", "کالز اور میٹنگز کی خودکار ریکارڈنگ: آف",
+      "کالز اور میٹنگز کی خودکار ریکارڈنگ: سیٹ اپ باقی ہے", "کالز اور میٹنگز کی خودکار ریکارڈنگ: آف", "ناظرین کے لیے ریکارڈنگ بند ہے"]);
   });
 
   it("English as before: Live, Auto-record's line, Live Assist, During a call", async () => {

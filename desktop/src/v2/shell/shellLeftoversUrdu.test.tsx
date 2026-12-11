@@ -285,11 +285,12 @@ describe("the rail's name, the other places' panels and the zoom, in Urdu", () =
   it("Live's, Ask's and Activity's panels in Urdu; a project's name as it is", async () => {
     await urdu();
     render(<>
-      <LivePanel callRecording onCalls={vi.fn()} onPart={vi.fn()} />
+      <LivePanel onPart={vi.fn()} />
       <AskPanel projects={Array.from({ length: 11 }, (_, i) => ({ id: `p${i}`, name: `Client ${i}` }))} current={null} onAsk={vi.fn()} />
       <ActivityPanel show="all" needs={2} onShow={vi.fn()} />
     </>);
-    expect(screen.getByRole("button", { name: /کال ریکارڈنگ/ })).toHaveTextContent("آن");
+    // Auto-record is the Live page's one line (UX-10), not a second row here.
+    expect(screen.queryByRole("button", { name: /کال ریکارڈنگ|خودکار ریکارڈنگ/ })).toBeNull();
     expect(screen.getByRole("region", { name: "کال کے دوران" })).toHaveTextContent("لائیو اسسٹ");
     expect(screen.getByRole("button", { name: "نیا سوال" })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "کسی پروجیکٹ کے بارے میں" })).toHaveTextContent("Client 0");
