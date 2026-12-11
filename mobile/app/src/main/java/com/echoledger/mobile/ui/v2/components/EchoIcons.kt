@@ -21,7 +21,6 @@ import androidx.compose.material.icons.outlined.AutoDelete
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ClosedCaption
 import androidx.compose.material.icons.outlined.ContentCopy
@@ -62,6 +61,7 @@ import androidx.compose.material.icons.outlined.ManageAccounts
 import androidx.compose.material.icons.outlined.MarkChatUnread
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.MicExternalOn
+import androidx.compose.material.icons.outlined.MobileFriendly
 import androidx.compose.material.icons.outlined.MicOff
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Notifications
@@ -211,7 +211,8 @@ object EchoIcons {
     val SettingsRecording: ImageVector get() = Icons.Outlined.RadioButtonChecked
     val SettingsTranscription: ImageVector get() = Icons.Outlined.Description
     val SettingsAccount: ImageVector get() = Icons.Outlined.Person
-    val SettingsSetup: ImageVector get() = Icons.Outlined.CheckCircle
+    // DES-07: this phone, checked; apart from the ticked circle of a done step or a ready state.
+    val SettingsSetup: ImageVector get() = Icons.Outlined.MobileFriendly
     val SettingsAbout: ImageVector get() = Icons.Outlined.Support
     val SettingsVoice: ImageVector get() = Icons.Outlined.GraphicEq
     val SettingsLanguage: ImageVector get() = Icons.Outlined.Translate
