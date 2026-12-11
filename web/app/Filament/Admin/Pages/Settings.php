@@ -6,6 +6,7 @@ namespace App\Filament\Admin\Pages;
 
 use App\Enums\SttProviderKey;
 use App\Enums\SttUseCase;
+use App\Filament\Admin\SttRefusalBanner;
 use App\Filament\Pages\Security;
 use App\Filament\Resources\Devices\DeviceResource;
 use App\Filament\Support\Notice as Notification;
@@ -603,6 +604,8 @@ class Settings extends Page
     public function content(Schema $schema): Schema
     {
         return $schema->components([
+            // ADM-01: AssemblyAI refused live sessions for no credit or a bad key in the last 24 hours.
+            ...SttRefusalBanner::components(),
             Form::make([EmbeddedSchema::make('form')])
                 ->id('form')
                 ->livewireSubmitHandler('save')

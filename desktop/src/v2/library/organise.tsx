@@ -5,10 +5,9 @@
 // the account's language (src/i18n); what goes to the clipboard for an assistant (Copy for AI's header) stays English,
 // as the web's.
 import { useEffect, useId, useRef, useState } from "react";
-import { api, errorMessage, type BulkExportFormat, type ClientFolder, type ExportView, type LibraryItem, type ExportFormat, type MeetingPackFormat, type TranscribeEstimate, type TranscriptDetail, type TranscriptionLanguage, type TranscriptView, type WhatsAppVoiceOutcome } from "../../lib/ipc";
+import { api, errorMessage, type BulkExportFormat, type ClientFolder, type ExportView, type LibraryItem, type ExportFormat, type MeetingPackFormat, type TranscribeEstimate, type TranscriptDetail, type TranscriptView, type WhatsAppVoiceOutcome } from "../../lib/ipc";
 import { defaultViewOf, viewName } from "../../lib/progress";
 export { shownExportView } from "../../lib/progress";
-import { englishOnlyRisk, languageLabel, MAIN_LANGUAGES, menuLabel, MORE_LANGUAGES } from "../../lib/languages";
 import { transcriptText, copiedTranscript, DEFAULT_UNSURE, formatDuration, formatTime, sourceAppLabel } from "../../lib/format";
 import { speakerName } from "../../lib/player";
 import { projectLabel } from "../../lib/projects";
@@ -546,41 +545,3 @@ export function WhatsAppDialog({ item, text: given, hasAudio: givenAudio, onClos
   );
 }
 
-/**
- * Change language & re-transcribe: the language the recording is in, then a new transcript in it. The current one stays
- * until the new one is ready. "English only" on a recording with Urdu in it is said once (the engine would translate).
- */
-export function LanguageDialog({ item, onClose, say }: { item: LibraryItem; onClose: () => void; say: Say }) {
-  const { t } = useT();
-  const [language, setLanguage] = useState<string>(item.language ?? "");
-  const [warned, setWarned] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const risk = language === "en" && englishOnlyRisk(item.transcript?.final_language, item.transcript?.preview);
-  const options = [
-    ...MAIN_LANGUAGES.map((o) => ({ value: o.value ?? "", label: menuLabel(o) })),
-    ...MORE_LANGUAGES.map((o) => ({ value: o.value ?? "", label: menuLabel(o) })),
-  ];
-  const run = async () => {
-    if (risk && !warned) {
-      setWarned(true);
-      return;
-    }
-    setBusy(true);
-    try {
-      await api.retranscribe(item.id, (language || null) as TranscriptionLanguage | null);
-      say(t("Re-transcribing in :language. The current transcript stays until the new one is ready.", { language: languageLabel(language || null) }));
-      onClose();
-    } catch (e) {
-      sayProblem(say, errorMessage(e));
-      setBusy(false);
-    }
-  };
-  return (
-    <Dialog open title={t("Change language and re-transcribe")} onClose={onClose}
-      description={warned ? t("English only would translate the Urdu in this recording into English. Choose Urdu (with English words) to keep what was said.") : t("The current transcript stays until the new one is ready.")}
-      actions={<><Button onClick={onClose}>{t("Cancel")}</Button>
-        <Button variant="primary" loading={busy} loadingLabel={t("Starting…")} onClick={() => void run()}>{warned ? t("Re-transcribe anyway") : t("Re-transcribe")}</Button></>}>
-      <Select label={t("Language")} options={options} value={language} onChange={(v) => { setLanguage(v); setWarned(false); }} />
-    </Dialog>
-  );
-}

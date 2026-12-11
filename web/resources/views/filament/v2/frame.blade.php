@@ -1,8 +1,8 @@
 {{--
     The console's three levels of navigation (docs/PLAN_NAV_3_LEVELS.md, the desktop's layout): the RAIL (the logo, which
     opens Home; ● Record; Library, Projects, Live, Ask and Activity; at its foot Setup & health, Help, Settings and the
-    avatar), then the PANEL of the place you are in (its views and collections; ⊟ or ⌘\ hides it, and it is remembered
-    for each place), then the page with its own tabs. Under the flyout width (--el-breakpoint-flyout) the panel folds
+    avatar), then the PANEL of the place you are in (its views and collections; ⊟ or ⌘\ hides it, its edge sets its
+    width, and both are remembered for each place), then the page with its own tabs. Under the flyout width (--el-breakpoint-flyout) the panel folds
     away and a rail icon opens it over the page, closing once something is chosen; on a phone the whole frame is the
     menu's drawer. Right to left the rail and the panel are on the right. It keeps Filament's sidebar contract
     (filamentSidebar, $store.sidebar: open = the panel shown beside the page). The keys and the memory are
@@ -19,7 +19,11 @@
     $upload = ConsoleV2Nav::upload();
     $mac = str_contains((string) request()->userAgent(), 'Mac OS X');
     $panels = collect(['library', 'projects', 'live', 'ask', 'activity', 'settings'])->filter(fn (string $key): bool => $places->has($key) && $places[$key]['url'] !== null)->values()->all();
-    $config = ['place' => $here, 'panels' => $panels, 'homes' => $places->map(fn (array $p): ?string => $p['url'])->all(), 'scope' => NavFrame::memoryScope()];
+    // UX-03: the panel's edge, its widths and its name for each place's panel (the flyout may show another place's).
+    $edge = NavFrame::panelEdge();
+    $edges = collect($panels)->mapWithKeys(fn (string $key): array => [$key => __('Resize the :place panel', ['place' => $places[$key]['label']])])->all();
+    $config = ['place' => $here, 'panels' => $panels, 'homes' => $places->map(fn (array $p): ?string => $p['url'])->all(), 'scope' => NavFrame::memoryScope(),
+        'edge' => $edge, 'edges' => $edges];
     // FIX-06: the rail is one Tab stop before any script runs: the place you are on (aria-current), else the logo; the
     // arrows move it (resources/js/a11y-core.cjs, which keeps the same stop after each redraw).
     $railStop = match (true) {
@@ -142,6 +146,14 @@
                         </section>
                     @endforeach
                 </div>
+                {{-- UX-03: the panel's edge sets its width (200 to 360 px, kept for each place): drag it, or ← → (Shift for 32
+                     px; right to left they mirror), Home and End; a double click or Enter puts the usual width back, and let
+                     go below 160 px the panel closes. Drawn while the panel shows, beside the page or as the flyout. --}}
+                <div class="v2-panel-edge" role="separator" aria-orientation="vertical" tabindex="0" aria-controls="v2-panels"
+                    aria-label="{{ $edges[$here] ?? $edges[$panels[0]] }}" x-bind:aria-label="edgeLabel()"
+                    aria-valuemin="{{ $edge['min'] }}" aria-valuemax="{{ $edge['max'] }}" aria-valuenow="{{ $edge['usual'] }}" x-bind:aria-valuenow="width ?? edge.usual"
+                    title="{{ __('Drag to resize. Double-click for the usual width.') }}"
+                    x-on:pointerdown="edgeDown($event)" x-on:dblclick="setWidth(shown(), null)" x-on:keydown="edgeKeys($event)" data-panel-edge></div>
             @endif
         </div>
     </div>

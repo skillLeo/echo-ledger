@@ -47,10 +47,13 @@ describe("the recording page (parity batch 2)", () => {
   it("DT-REC-056: after a failed transcription, Try again uses the same language", async () => {
     respond("session_retranscribe", {});
     await openRecording(item({ status: "failed", transcript: { ...done, final_status: "failed", final_error_code: "provider_unreachable" } }));
+    const reads = callsOf("library_refresh").length;
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await act(flushAsync);
     expect(callsOf("session_retranscribe")).toEqual([{ id: "bilal", language: "ur" }]);
-    expect(screen.getByRole("status", { name: "Notifications" })).toHaveTextContent("The current transcript stays until the new one is ready.");
+    // RTX-01: no floating message; the Library is read again, so the page shows it transcribing, then its lines.
+    expect(screen.queryByRole("status", { name: "Notifications" })?.textContent ?? "").toBe("");
+    expect(callsOf("library_refresh").length).toBeGreaterThan(reads);
   });
 
   it("DT-REC-004: pressing the title opens Rename (tooltip Rename, a button so Enter reaches it); Cancel keeps it, Save renames", async () => {

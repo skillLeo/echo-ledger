@@ -1500,3 +1500,53 @@ data class ListResponse(val data: ListDto)
 /** `DELETE /api/lists/{key}`: the list gone and how many recordings lost its label. */
 @Serializable
 data class ListDeletedAnswer(val key: String, val changed: Int = 0)
+
+/**
+ * Improve a transcript (contract 2.0.0-ac, RTX-01): one job per recording. `status` is waiting, running, done, failed or
+ * cancelled; [progress] 0–100; [language] null = Auto; [speakers] null (Auto), 2 or 3 ("3 or more"); [minutes] the plan
+ * minutes it uses, null when nothing is billed.
+ */
+@Serializable
+data class ImproveJobDto(
+    val id: String,
+    @SerialName("session_id") val sessionId: String,
+    val status: String,
+    val progress: Int = 0,
+    val language: String? = null,
+    val speakers: Int? = null,
+    val minutes: Int? = null,
+    @SerialName("transcript_id") val transcriptId: String? = null,
+    @SerialName("previous_transcript_id") val previousTranscriptId: String? = null,
+    @SerialName("error_code") val errorCode: String? = null,
+    @SerialName("started_at") val startedAt: String? = null,
+    @SerialName("finished_at") val finishedAt: String? = null
+) {
+    val active: Boolean get() = status == "waiting" || status == "running"
+}
+
+/**
+ * `GET /api/sessions/{id}/improve`, the same object as the session's `improve` (2.0.0-ac): the newest job, the plan minutes an Improve would
+ * use now ([estimateMinutes]; null = nothing is billed, so the sheet says nothing) and whether the engine it would run on
+ * takes a speakers hint ([speakersSupported]; the sheet hides Speakers when it does not).
+ */
+@Serializable
+data class ImproveAnswer(
+    val job: ImproveJobDto? = null,
+    @SerialName("estimate_minutes") val estimateMinutes: Int? = null,
+    @SerialName("speakers_supported") val speakersSupported: Boolean = true
+)
+
+/** One version of a recording's transcript (2.0.0-ab): the current one, or an earlier one kept until [keptUntil]. */
+@Serializable
+data class TranscriptVersionDto(
+    @SerialName("transcript_id") val transcriptId: String,
+    val current: Boolean = false,
+    val language: String? = null,
+    val provider: String? = null,
+    @SerialName("provider_label") val providerLabel: String? = null,
+    @SerialName("completed_at") val completedAt: String? = null,
+    @SerialName("kept_until") val keptUntil: String? = null
+)
+
+@Serializable
+data class VersionsAnswer(val versions: List<TranscriptVersionDto> = emptyList())
