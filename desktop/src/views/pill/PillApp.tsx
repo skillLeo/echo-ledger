@@ -48,7 +48,7 @@ export const WATCHDOG_MS = 3000;
 /** How long "Recording stopped · saved 0:12" stays before the pill closes. */
 export const STOPPED_MS = 5000;
 /** How long a word from the core stays on the pill ("Voice note saved"). */
-export const NOTICE_MS = 3000;
+export const NOTICE_MS = 2000;
 
 /** "Recording stopped · saved 0:12": a recording that stopped by itself, and how much of it was kept. */
 export function stoppedLine(elapsedMs: number): string {
@@ -146,6 +146,8 @@ export default function PillApp() {
   const dragged = useRef(false);
 
   const apply = useCallback((state: RecordingState) => {
+    // A call taking over from a voice note: nothing records for this moment, and the call comes next in this pill.
+    if (!state.active && state.switching) return;
     const t = Date.now();
     const id = state.recordingId ?? null;
     const before = heard.current;
@@ -251,6 +253,7 @@ export default function PillApp() {
       };
       api.pillCheck()
         .then((state) => {
+          if (!state.active && state.switching) return quiet();
           if (!state.active && !closing.current) setStopped(last.elapsedMs);
           if (state.active) quiet();
           apply(state);
@@ -363,7 +366,7 @@ export default function PillApp() {
   // around it and it never moves; near a side it is drawn against that side and opens towards the middle.
   const up = !!opensTo?.up;
   const placed = `${up ? " pill-root--up" : ""}${opensTo && opensTo.side !== "centre" ? ` pill-root--${opensTo.side}` : ""}`;
-  const tray = menu && shown ? "menu" : banner ? "start" : notice && shown ? "notice" : mark ? "mark" : deviceNote?.warning ? "device" : missing ? "missing" : farSide && running ? "warn" : deviceNote ? "device" : bluetooth && shown ? "bluetooth" : limitNotice && shown ? "limit" : screensNotice && shown && live?.screens?.on ? "screens" : null;
+  const tray = menu && shown ? "menu" : notice && shown ? "notice" : banner ? "start" : mark ? "mark" : deviceNote?.warning ? "device" : missing ? "missing" : farSide && running ? "warn" : deviceNote ? "device" : bluetooth && shown ? "bluetooth" : limitNotice && shown ? "limit" : screensNotice && shown && live?.screens?.on ? "screens" : null;
   const concealed = useConcealed();
   // With the menu or the banner open, the warning keeps its row above them.
   const warningWithOpen = (menu || banner) && !!missing;

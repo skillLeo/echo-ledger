@@ -888,6 +888,62 @@ describe("one pill, one recording", () => {
     expect(screen.getByTestId("pill-timer")).toHaveTextContent("0:15");
   });
 
+  it("while a call takes over from the voice note the core says it is switching: never \"Recording stopped\", the pill stays for the call", async () => {
+    respond("pill_check", makeRecordingState({ active: false, recordingId: null, sourceApp: null, mode: null, elapsedMs: 0, switching: true }));
+    await renderPill(makeRecordingState({ active: false }));
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "setTimeout", "clearTimeout", "Date"] });
+    await emitEvent("recording:state", note);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3_500);
+    });
+    expect(callsOf("pill_check")).toHaveLength(1);
+    expect(stoppedLine(), "a switch is no stop").not.toBeInTheDocument();
+    expect(pill()).toBeInTheDocument();
+    await emitEvent("recording:state", makeRecordingState({ active: false, recordingId: null, sourceApp: null, mode: null, switching: true }));
+    expect(pill(), "nor does a state sent in between close it").toBeInTheDocument();
+    expect(stoppedLine()).not.toBeInTheDocument();
+    await emitEvent("recording:state", call);
+    expect(screen.getAllByTestId("recording-pill")).toHaveLength(1);
+    expect(screen.getByText("WhatsApp")).toBeInTheDocument();
+  });
+
+  it("the classic look says the note was saved before the call's start banner, then shows the banner", async () => {
+    await renderPill(note);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    await emitEvent("recording:state", { ...call, startBanner: true });
+    await emitEvent("pill:notice", "Voice note saved");
+    expect(screen.getByTestId("pill-notice")).toHaveTextContent("Voice note saved");
+    expect(screen.queryByTestId("start-banner"), "one line at a time").not.toBeInTheDocument();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2_100);
+    });
+    expect(screen.queryByTestId("pill-notice"), "about 2 s").not.toBeInTheDocument();
+    expect(screen.getByTestId("start-banner")).toBeInTheDocument();
+  });
+
+  it("the new look shows \"✓ Voice note saved\" alone (no dot, no timer) for about 2 s, then the call's time and app", async () => {
+    respondAll({ ui_flags: { ui_flags: { "ui_v2.recording_controls": true } }, window_ready: null });
+    await renderPill(note);
+    await emitEvent("pill:visibility", true);
+    await flushAsync();
+    expect(await screen.findByTestId("recording-pill-v2")).toBeInTheDocument();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    await emitEvent("recording:state", call);
+    await emitEvent("pill:notice", "Voice note saved");
+    const summary = screen.getByTestId("recording-pill-v2").querySelector(".el-pill__summary") as HTMLElement;
+    expect(summary).toHaveTextContent(/^Voice note saved$/);
+    expect(within(summary).getByTestId("pill-notice").querySelector("svg"), "with its tick").not.toBeNull();
+    expect(summary.querySelector(".el-pill__dot"), "no dot").toBeNull();
+    expect(summary.querySelector(".el-pill__time"), "no timer").toBeNull();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2_100);
+    });
+    expect(screen.queryByTestId("pill-notice")).toBeNull();
+    expect(summary.querySelector(".el-pill__dot")).not.toBeNull();
+    expect(summary.querySelector(".el-pill__time")).toHaveTextContent(/^0:0\d$/);
+    expect(summary).toHaveTextContent("WhatsApp");
+  });
+
   it("a paused recording's timer stands still without the watchdog asking", async () => {
     respond("pill_check", makeRecordingState({ active: false }));
     await renderPill(makeRecordingState({ active: false }));

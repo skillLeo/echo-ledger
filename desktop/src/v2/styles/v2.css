@@ -886,6 +886,9 @@ button.el-step__head { cursor: pointer; }
 .el-pill__sep { color: var(--el-role-text-secondary); }
 .el-pill__name { max-inline-size: calc(var(--el-space-64) * 2); overflow: hidden; text-overflow: ellipsis; }
 .el-pill__name--error { color: var(--el-role-danger-default); }
+/* "✓ Voice note saved": said alone for a moment (no dot, no time), its tick in the success colour. */
+.el-pill__notice { display: inline-flex; align-items: center; gap: var(--el-space-4); }
+.el-pill__notice > svg { flex: none; inline-size: var(--el-space-12); block-size: var(--el-space-12); color: var(--el-role-success-default); }
 /* "Recording stopped · saved 0:12": the pill's one line for a few seconds, whole. */
 .el-pill__line { padding-inline: var(--el-space-8); white-space: nowrap; }
 /* The pill's dot: red while it records (a gentle pulse), amber with "Paused"; the time in the app's font, even figures. */

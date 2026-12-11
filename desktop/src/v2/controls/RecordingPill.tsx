@@ -294,14 +294,17 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
         </span>
         <button type="button" className="el-pill__summary" data-drag aria-expanded={open} aria-controls="el-pill-controls"
           aria-label={`${status}, ${model.name}. ${hides ? "Hide" : "Show"} the controls`} onClick={press}>
-          <span className={`el-pill__dot${model.paused ? " el-pill__dot--paused" : ""}`} aria-hidden="true" />
-          {model.paused && <span className="el-pill__paused">Paused</span>}
-          <span className="el-pill__time">{model.elapsed}</span>
-          <span className="el-pill__sep" aria-hidden="true">·</span>
           {model.notice && !model.error && !model.saving ? (
-            <span className="el-pill__name" dir="auto" data-testid="pill-notice">{model.notice}</span>
+            // Said alone, for a moment: the time and the dot come back with the recording's name.
+            <span className="el-pill__name el-pill__notice" dir="auto" data-testid="pill-notice"><Icons.CheckIcon aria-hidden="true" />{model.notice}</span>
           ) : (
-            <span className={`el-pill__name${model.error ? " el-pill__name--error" : ""}`} dir="auto">{model.saving ? "Saving…" : model.error ?? model.name}</span>
+            <>
+              <span className={`el-pill__dot${model.paused ? " el-pill__dot--paused" : ""}`} aria-hidden="true" />
+              {model.paused && <span className="el-pill__paused">Paused</span>}
+              <span className="el-pill__time">{model.elapsed}</span>
+              <span className="el-pill__sep" aria-hidden="true">·</span>
+              <span className={`el-pill__name${model.error ? " el-pill__name--error" : ""}`} dir="auto">{model.saving ? "Saving…" : model.error ?? model.name}</span>
+            </>
           )}
         </button>
         {open && !model.saving && (

@@ -955,7 +955,7 @@ mod tests {
         let card = crate::pending::PendingItem {
             id: "a".into(), source_app: "whatsapp".into(), auto: true, mode: crate::audio::RecordingMode::Call, title: None, client_id: None,
             client_name: None, started_at: String::new(), ended_at: String::new(), duration_ms: 44_000, first_line: None,
-            deadline_at: None, language: None, caller_name: None, screens: 0, restored_delete: false,
+            deadline_at: None, language: None, caller_name: None, screens: 0, restored_delete: false, recovered: false,
         };
         assert_eq!(review_base(&AfterCallState { ask: Some(card.clone()), hint: true, ..Default::default() }), (360.0, 240.0), "room for the card and its first-time line");
         let held = vec![CallDone { kind: CallChoice::Delete, ..done.clone() }, done.clone()];

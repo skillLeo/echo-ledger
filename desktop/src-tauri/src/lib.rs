@@ -543,8 +543,6 @@ pub fn run() {
             if smoke_test {
                 tray::create(&handle)?;
                 overlay::spawn_clickthrough_poll(handle.clone());
-            // No pill is left from before with nothing recording.
-            actions::close_orphan_pill(&handle);
                 // As the app itself runs (`app_life`).
                 #[cfg(target_os = "macos")]
                 app.set_activation_policy(tauri::ActivationPolicy::Regular);
@@ -582,6 +580,8 @@ pub fn run() {
             // (lifecycle.rs), so an idle app (in the Dock and the menu bar, or the notification area) runs no web view.
             audio::platform::set_preferred_mic(settings.input_device.clone());
             overlay::spawn_clickthrough_poll(handle.clone());
+            // No pill is left from before with nothing recording.
+            actions::close_orphan_pill(&handle);
             let errors = shortcuts::register_all(&handle, &settings.shortcuts);
             *app.state::<AppState>().shortcut_errors.lock().unwrap() = errors;
             detect::spawn_auto_mode(handle.clone());

@@ -1476,6 +1476,8 @@ pub struct RecordingState {
     pub call_choice: Option<crate::after_call::CallChoice>,
     /// "Recording this call · Don't record" shows beside the pill (its first 5 s, "At the start of the call").
     pub start_banner: bool,
+    /// A call is taking over from a voice note: nothing records for this moment, and the call comes next in the same pill.
+    pub switching: bool,
 }
 
 /// `main:navigate`: which view the main window opens on.
@@ -1517,6 +1519,7 @@ pub fn recording_state_now(app: &AppHandle) -> RecordingState {
         caller_name: info.as_ref().and_then(|i| crate::pending::running_caller_name(state.recording_caller.lock().unwrap_or_else(|p| p.into_inner()).as_ref(), &i.client_ref)),
         call_choice: info.as_ref().and_then(|i| crate::actions::call_choice_of(&state, &i.client_ref)),
         start_banner: info.as_ref().is_some_and(|i| crate::actions::start_banner_shows(&state, &i.client_ref)),
+        switching: info.is_none() && state.recording_switch.load(std::sync::atomic::Ordering::SeqCst),
     }
 }
 

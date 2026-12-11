@@ -1534,6 +1534,8 @@ export interface PendingItem {
   screens?: number;
   /** Back in the waiting list because its Delete was still waiting when EchoLedger closed (restored_delete). */
   restoredDelete?: boolean;
+  /** Recovered after a restart or a problem: its row says so (it has no first line yet). */
+  recovered?: boolean;
 }
 
 /** A kept recording in the upload queue. */
@@ -1600,6 +1602,8 @@ export interface RecordingState {
   callChoice?: CallChoice | null;
   /** "Recording this call · Don't record" beside the pill (its first 5 s, "At the start of the call"). */
   startBanner?: boolean;
+  /** A call is taking over from a voice note: nothing records for this moment, and the call comes next in the same pill. */
+  switching?: boolean;
 }
 
 /** Why screen moments are paused (since v1.5): by the person, the recording paused, the meeting window minimised or
