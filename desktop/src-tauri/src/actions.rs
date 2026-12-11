@@ -364,13 +364,14 @@ async fn stop_note_for_call(app: &AppHandle) -> Option<NoteForCall> {
     let provider = state.live.provider();
     // Its captions stop now; their last turns are its own (kept with it), waited for while the call records.
     let captions = state.live.stop_run();
-    // The call's captions window starts empty; the note's turns stay in the buffer for its keeping.
-    app.state::<CaptionHub>().send(CAPTION_TARGETS, CaptionEvent::Clear);
     state.captions_on_resume.store(false, Ordering::SeqCst);
     let session = state.session_link.lock().unwrap_or_else(|p| p.into_inner()).begin_stop();
     // A note has no screens (they run for calls); none is left running for the call's.
     crate::screens::on_recording_ended(app).await;
     let stopping = state.capture.detach();
+    // The call's captions window starts empty; the note's turns stay in the buffer for its keeping. Only once its
+    // capture stopped: until then a late turn of the note still shows as the recording's own (stt `shows_turn`).
+    app.state::<CaptionHub>().send(CAPTION_TARGETS, CaptionEvent::Clear);
     recording_over(app, PillAfter::Stay);
     stopping.map(|stopping| NoteForCall { stopping, session, provider, captions, auto })
 }
@@ -3487,6 +3488,15 @@ mod pill_tests {
         assert!(kept.contains("!task.inner().is_finished()"), "only while its keeping runs: {kept}");
         let keep = body(code(), "fn keep_note_finishing(");
         assert!(keep.contains("Some((client_ref, task))"), "the note's recording, with its keeping");
+    }
+
+    #[test]
+    fn the_note_s_captions_window_empties_once_its_capture_stopped() {
+        // Its last turns before the capture stops are still its own to show; emptied after, the call's window starts
+        // empty and the note's later turns are not shown (the takeover gap).
+        let note = body(code(), "async fn stop_note_for_call(");
+        let detach = note.find("state.capture.detach()").unwrap();
+        assert!(detach < note.find("CaptionEvent::Clear").expect("emptied"), "{note}");
     }
 
     #[test]
