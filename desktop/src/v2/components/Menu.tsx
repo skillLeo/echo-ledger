@@ -136,6 +136,7 @@ export function MenuList({ label, items, id, className, initial, onBack, onLeave
   const [active, setActive] = useState(initial);
   const [sub, setSub] = useState<number | null>(null);
   const headerId = useId();
+  const titleId = useId();
   // A stepping row's description for assistive tools (its − and + buttons are the pointer's).
   const stepHintId = useId();
   const own = useRef<HTMLUListElement | null>(null);
@@ -308,9 +309,10 @@ export function MenuList({ label, items, id, className, initial, onBack, onLeave
 
   const list = (
     <ul className={`${className}${floating ? " el-menu--floating" : ""}${items.some((i) => i.items) ? " el-menu--has-sub" : ""}`} role="menu" id={id} aria-label={label} ref={setRef}
-      aria-describedby={header ? headerId : undefined}
+      aria-describedby={header ? headerId : title ? titleId : undefined}
       onKeyDown={keyDown} style={fitted} data-flip={fit.flip || undefined} data-up={(floating ? place?.up : fit.up) || undefined}>
-      {title && <li role="presentation" className="el-menu__title el-caption el-body-strong">{title}</li>}
+      {/* The title is no item: the menu is described by it, so a screen reader hears it on opening. */}
+      {title && <li role="presentation" id={titleId} className="el-menu__title el-caption el-body-strong">{title}</li>}
       {header && <li role="none" id={headerId} className="el-menu__header">{header}</li>}
       {runs(items).map(({ group, from, to }) => {
         const rows = items.slice(from, to).map((item, k) => row(item, from + k));

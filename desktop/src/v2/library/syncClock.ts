@@ -1,11 +1,19 @@
 // The Library's sync, and when it last worked (the panel's status line, UX-05: "Synced", and in its details "Synced 2 min
-// ago" and Sync now). One sync at a time for the window; every caller hears how it went.
+// ago" and Sync now). One sync at a time for the window; every caller hears how it went. A sync the person asked for
+// (Sync now: the panel's, the File menu's, ⌘R or F5, the search's) is marked, so the line says "Syncing…" and then how it
+// went; the Library's own syncs are quiet.
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { api, errorMessage, type LibraryItem } from "../../lib/ipc";
 import { t, useLanguage } from "../../i18n";
 
-type Clock = { at: number | null; syncing: boolean; error: string | null };
-let clock: Clock = { at: null, syncing: false, error: null };
+type Clock = {
+  at: number | null; syncing: boolean; error: string | null;
+  /** The sync under way was asked for by the person. */
+  asked: boolean;
+  /** How many syncs the person asked for have ended (each is said once, even when it says what the last one said). */
+  answered: number;
+};
+let clock: Clock = { at: null, syncing: false, error: null, asked: false, answered: 0 };
 let running: Promise<LibraryItem[]> | null = null;
 const listeners = new Set<() => void>();
 const set = (next: Partial<Clock>) => {
@@ -13,15 +21,20 @@ const set = (next: Partial<Clock>) => {
   listeners.forEach((l) => l());
 };
 
-/** Syncs the Library with the server (the core's library_refresh): one at a time; a second call shares the first. */
-export function syncLibrary(): Promise<LibraryItem[]> {
+/**
+ * Syncs the Library with the server (the core's library_refresh): one at a time; a second call shares the first.
+ * `asked`: the person asked for it (Sync now), so its end is said; asked while one runs, that one becomes asked.
+ */
+export function syncLibrary({ asked = false }: { asked?: boolean } = {}): Promise<LibraryItem[]> {
+  if (asked && !clock.asked) set({ asked: true });
   if (running) return running;
   set({ syncing: true });
+  const ended = () => (clock.asked ? { asked: false, answered: clock.answered + 1 } : {});
   running = api.refreshLibrary().then((items) => {
-    set({ at: Date.now(), syncing: false, error: null });
+    set({ at: Date.now(), syncing: false, error: null, ...ended() });
     return items;
   }, (e) => {
-    set({ syncing: false, error: errorMessage(e) });
+    set({ syncing: false, error: errorMessage(e), ...ended() });
     throw e;
   }).finally(() => {
     running = null;
@@ -31,7 +44,7 @@ export function syncLibrary(): Promise<LibraryItem[]> {
 
 /** For tests: forget the last sync. */
 export function resetSyncClock() {
-  clock = { at: null, syncing: false, error: null };
+  clock = { at: null, syncing: false, error: null, asked: false, answered: 0 };
   running = null;
   listeners.forEach((l) => l());
 }

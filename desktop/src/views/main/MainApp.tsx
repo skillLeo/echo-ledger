@@ -872,11 +872,12 @@ export default function MainApp() {
   };
 
   // F5 and ⌘R (Ctrl+R) in a release build (FIX-10, lib/nativeFeel.ts): Sync now, as the search's "Sync the library".
-  // Only in the app itself (unlocked, set up), never behind a dialog; syncLibrary keeps the sidebar's "Synced … ago".
+  // Only in the app itself (unlocked, set up), never behind a dialog. Asked for, as the panel's Sync now: its status
+  // line says "Syncing…", then how it went (UX-05).
   const syncNow = useRef(() => undefined as unknown);
   syncNow.current = () => {
     if (!status?.paired || !restored || lock?.locked || setupDone === false || document.querySelector('[aria-modal="true"]')) return;
-    return syncLibrary().catch((e) => notify(errorMessage(e), true));
+    return syncLibrary({ asked: true }).catch((e) => notify(errorMessage(e), true));
   };
   useEffect(() => {
     const on = () => void syncNow.current();
@@ -1132,7 +1133,7 @@ export default function MainApp() {
       openAccount("about");
       void api.checkForUpdates().catch(() => undefined);
     },
-    // The same as ⌘R (FIX-10): only in the app itself and never behind a dialog; it keeps the sidebar's "Synced … ago".
+    // The same as ⌘R (FIX-10): only in the app itself and never behind a dialog; the panel's status line says it (UX-05).
     "file.syncNow": () => void syncNow.current(),
     "file.newProject": newProject,
     "view.themeLight": () => chooseTheme("light"),
@@ -1491,14 +1492,19 @@ export default function MainApp() {
               setupAttention: shellChip(status, (app) => sourceAppLabel(app)).kind === "setup",
               callRecording: canRecord ? { on: status.autoMode, toggle: toggleAutoRecord } : undefined,
               // UX-05: the panel's one status line. Retry tries the failed uploads again (Activity's Retry all; the line
-              // keeps it off until this ends); Update, while the server holds the uploads until EchoLedger is updated.
+              // keeps it off until this ends); Update, while the server holds the uploads until EchoLedger is updated:
+              // the title row's Restart to update when an update is downloaded (not while recording), else Check for
+              // updates.
               upkeep: {
                 auto: canRecord ? status.autoMode : null, pending: status.pendingUploads, waiting: status.server?.waiting ?? null, failed: status.failedUploads,
-                onSync: () => void syncLibrary().catch((e) => notify(errorMessage(e), true)),
+                onSync: () => void syncLibrary({ asked: true }).catch((e) => notify(errorMessage(e), true)),
                 onRetry: () => run(() => api.activityRetryAll("upload_failed")).then((answer) => {
                   if (answer) notify(retryAllWords(answer), false, { kind: "page", page: "activity" });
                 }),
-                onUpdate: () => menuCommands.current["app.checkUpdates"]?.(),
+                onUpdate: () => void api.updateStatus().catch(() => null).then((update) => {
+                  if (update?.phase === "ready" && !status.recording) return api.installUpdate().catch((e) => notify(errorMessage(e), true));
+                  menuCommands.current["app.checkUpdates"]?.();
+                }),
               },
               account: account ? [
                 // Who it is: the menu's own header (DES-08: the avatar, the name, the email, the plan).

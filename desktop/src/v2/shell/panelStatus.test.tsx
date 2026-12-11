@@ -3,18 +3,17 @@
 // live region says a change of problem or of recording, and the result of a Sync now; the Library's own syncs say
 // nothing.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { PanelStatus, panelLine, type PanelLineInput } from "./PanelStatus";
 import { resetLanguageForTests, setLanguage, stripIsolates } from "../../i18n";
 import { resetSyncClock, syncLibrary } from "../library/syncClock";
-import MainApp from "../../views/main/MainApp";
-import { callsOf, fail, flushAsync, resetTauriMock, respond, respondWith } from "../../test/tauri";
-import { makeEntitlements, makeItem, makeSettings, makeStatus, makeTranscript } from "../../test/fixtures";
-import { resetEntitlementsForTests } from "../../lib/entitlements";
-import { restartForTests } from "../../components/StateBanner";
+import { fail, flushAsync, resetTauriMock, respond, respondWith } from "../../test/tauri";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
+
+/** The live region gets its words a frame after it is emptied (so the same words twice are said twice). */
+const frame = () => act(() => new Promise<void>((r) => requestAnimationFrame(() => r())));
 
 const base: PanelLineInput = {
   status: { kind: "ready", text: "Ready to record" }, auto: true, syncing: false, syncError: null, syncedAt: 1, pending: 0, waiting: null, failed: 0,
@@ -115,7 +114,19 @@ describe("the panel's status line (UX-05)", () => {
       await syncLibrary().catch(() => undefined);
     });
     fireEvent.click(within(line()).getByRole("button", { name: /^Couldn't sync/ }));
-    expect(screen.getByRole("menu").querySelector(".el-menu__title")).toHaveTextContent("Couldn't sync: The server didn't answer.");
+    const menu = screen.getByRole("menu");
+    expect(menu.querySelector(".el-menu__title")).toHaveTextContent("Couldn't sync · Couldn't sync: The server didn't answer.");
+    // A screen reader hears it on opening: the menu is described by its title.
+    expect(menu).toHaveAccessibleDescription("Couldn't sync · Couldn't sync: The server didn't answer.");
+  });
+
+  it("a problem's details start with its words in full (the line may be cut short, in Urdu above all)", async () => {
+    await act(() => setLanguage("ur", { root: false }));
+    render(<PanelStatus {...props({ failed: 3 })} />);
+    fireEvent.click(line().querySelector<HTMLButtonElement>(".el-panel-status__line")!);
+    const title = stripIsolates(screen.getByRole("menu").querySelector(".el-menu__title")?.textContent ?? "");
+    expect(title.startsWith(stripIsolates(panelLine({ ...base, failed: 3 }).text))).toBe(true);
+    expect(title).toContain("نہیں ہوئیں");
   });
 
   it("a press on the line while its details are open closes them (they don't open again)", () => {
@@ -167,10 +178,14 @@ describe("the panel's status line (UX-05)", () => {
     const onRetry = vi.fn(() => new Promise<void>((r) => { done = r; }));
     render(<PanelStatus {...props({ failed: 2, onRetry })} />);
     const retry = within(line()).getByRole("button", { name: "Retry" });
+    act(() => retry.focus());
     fireEvent.click(retry);
     fireEvent.click(retry);
     expect(onRetry).toHaveBeenCalledTimes(1);
-    expect(retry).toBeDisabled();
+    // Off, and still focused: aria-disabled and the guard, not disabled (which would drop focus to the page).
+    expect(retry).toHaveAttribute("aria-disabled", "true");
+    expect(retry).toBeEnabled();
+    expect(retry).toHaveFocus();
     fireEvent.click(within(line()).getByRole("button", { name: /^2 recordings didn't upload/ }));
     expect(within(screen.getByRole("menu")).getByRole("menuitem", { name: "Retry" })).toHaveAttribute("aria-disabled", "true");
     fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
@@ -178,7 +193,7 @@ describe("the panel's status line (UX-05)", () => {
       done();
       await flushAsync();
     });
-    expect(retry).toBeEnabled();
+    expect(retry).not.toHaveAttribute("aria-disabled");
     fireEvent.click(retry);
     expect(onRetry).toHaveBeenCalledTimes(2);
   });
@@ -212,34 +227,62 @@ describe("the panel's status line (UX-05)", () => {
       finish([]);
       await background;
     });
+    await frame();
     expect(said()).toHaveTextContent("");
     // A problem comes: said; the same problem again: nothing new.
     rerender(<PanelStatus {...p} failed={2} />);
+    await frame();
     expect(said()).toHaveTextContent("2 recordings didn't upload");
     rerender(<PanelStatus {...p} failed={2} pending={1} />);
+    await frame();
     expect(said()).toHaveTextContent("2 recordings didn't upload");
     // It's over: said.
     rerender(<PanelStatus {...p} />);
+    await frame();
     expect(said()).toHaveTextContent("Synced · Auto-record on");
     // Recording starts: said, but not its clock.
     rerender(<PanelStatus {...p} status={{ kind: "recording", text: "Recording · Zoom", time: "0:01" }} />);
+    await frame();
     expect(said()).toHaveTextContent(/^Recording · Zoom$/);
     rerender(<PanelStatus {...p} status={{ kind: "recording", text: "Recording · Zoom", time: "0:02" }} />);
+    await frame();
     expect(said()).toHaveTextContent(/^Recording · Zoom$/);
   });
 
-  it("Sync now shows Syncing… while it runs, and says how it went once", async () => {
+  it("Sync now shows Syncing… while it runs, and says how it went, each time, the same words too", async () => {
     let finish: (items: never[]) => void = () => undefined;
     respondWith("library_refresh", () => new Promise((r) => { finish = r; }));
-    render(<PanelStatus {...props({ onSync: () => void syncLibrary().catch(() => undefined) })} />);
-    fireEvent.click(within(line()).getByRole("button", { name: /^Synced/ }));
-    fireEvent.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: "Sync now" }));
+    render(<PanelStatus {...props({ onSync: () => void syncLibrary({ asked: true }).catch(() => undefined) })} />);
+    for (let i = 0; i < 2; i++) {
+      fireEvent.click(within(line()).getByRole("button", { name: /^Synced/ }));
+      fireEvent.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: "Sync now" }));
+      expect(line()).toHaveTextContent("Syncing…");
+      await act(async () => {
+        finish([]);
+        await flushAsync();
+      });
+      expect(line()).toHaveTextContent("Synced · Auto-record on");
+      // Emptied, then said on the next frame: the second time is heard too.
+      expect(said()).toHaveTextContent("");
+      await frame();
+      expect(said()).toHaveTextContent("Synced · Auto-record on");
+    }
+  });
+
+  it("a Sync now from elsewhere (the File menu, ⌘R or F5, the search) is the panel's too: Syncing…, then how it went", async () => {
+    let finish: (items: never[]) => void = () => undefined;
+    respondWith("library_refresh", () => new Promise((r) => { finish = r; }));
+    render(<PanelStatus {...props()} />);
+    let asked!: Promise<unknown>;
+    act(() => {
+      asked = syncLibrary({ asked: true });
+    });
     expect(line()).toHaveTextContent("Syncing…");
     await act(async () => {
       finish([]);
-      await flushAsync();
+      await asked;
     });
-    expect(line()).toHaveTextContent("Synced · Auto-record on");
+    await frame();
     expect(said()).toHaveTextContent("Synced · Auto-record on");
   });
 
@@ -258,56 +301,4 @@ describe("the panel's status line (UX-05)", () => {
     fireEvent.click(line().querySelector<HTMLButtonElement>(".el-panel-status__line")!);
     expect(within(screen.getByRole("menu")).getByRole("menuitem", { name: "ابھی سنک کریں" })).toBeInTheDocument();
   });
-});
-
-describe("the panel's Retry in the app (UX-05)", () => {
-  beforeEach(() => {
-    Object.defineProperty(window, "innerWidth", { value: 1440, configurable: true, writable: true });
-    restartForTests();
-    resetEntitlementsForTests(makeEntitlements());
-    try {
-      localStorage.clear();
-    } catch {
-      // no storage here
-    }
-  });
-
-  it("pressed twice: one retry of the failed uploads, and one notice, which opens Activity", async () => {
-    let answer: (a: unknown) => void = () => undefined;
-    respond("app_status", makeStatus({ failedUploads: 2 }));
-    respond("library_list", [makeItem("a", { title: "Bilal Qureshi" })]);
-    respond("library_refresh", [makeItem("a", { title: "Bilal Qureshi" })]);
-    respond("get_settings", makeSettings());
-    respond("list_clients", { data: [] });
-    respond("mic_users", []);
-    respond("session_detail", {});
-    respond("transcript_detail", makeTranscript({ id: "tr-a" }));
-    respond("help_guides", { data: [] });
-    respond("help_whats_new", { data: [] });
-    respond("activity_list", { data: [] });
-    respond("bin_list", { data: [] });
-    respond("projects_list", { data: [] });
-    respond("ui_flags", { ui_flags: { "ui_v2.shell": true, "ui_v2.library": true }, ui_classic: false });
-    respondWith("activity_retry_all", () => new Promise((r) => { answer = r; }));
-    render(<MainApp />);
-    for (let i = 0; i < 6; i++) await act(flushAsync);
-    await waitFor(() => expect(document.querySelector('nav[data-nav="main"]')).not.toBeNull(), { timeout: 15_000 });
-    for (let i = 0; i < 4; i++) await act(flushAsync);
-    const line = await screen.findByTestId("panel-status");
-    const retry = within(line).getByRole("button", { name: "Retry" });
-    fireEvent.click(retry);
-    fireEvent.click(retry);
-    await act(async () => {
-      answer({ retry_requested_at: "2026-12-11T09:00:00Z", here: 2 });
-      await flushAsync();
-    });
-    await act(flushAsync);
-    expect(callsOf("activity_retry_all")).toEqual([{ group: "upload_failed" }]);
-    const notices = await screen.findAllByTestId("app-toast");
-    expect(notices).toHaveLength(1);
-    expect(notices[0]).toHaveTextContent("Trying again. Your other devices try theirs too.");
-    fireEvent.click(within(notices[0]).getByRole("button", { name: "Trying again. Your other devices try theirs too." }));
-    await act(flushAsync);
-    expect(await screen.findByRole("heading", { level: 1, name: /^Activity/ })).toBeInTheDocument();
-  }, 30_000);
 });

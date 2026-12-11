@@ -4,7 +4,8 @@
 //   details-<lang>-<theme>.png   a press opened its details: when it synced, Sync now, Auto-record calls & meetings
 //   failed-<lang>-<theme>.png    "3 recordings didn't upload · Retry"
 //   waiting-<lang>-<theme>.png   "Server maintenance: 2 waiting", nothing to press (details-waiting-en-light: why)
-//   update-en-light.png          "1 waiting to upload · Update" (the server wants a newer EchoLedger)
+//   update-<lang>-<theme>.png    "1 waiting to upload · Update" (the server wants a newer EchoLedger)
+//   details-failed-ur-light.png  a problem's details start with its words in full (the Urdu line is cut short)
 //   setup-<lang>-<theme>.png     "Calls won't record · Fix"
 //   recording-<lang>-<theme>.png "● Recording · Zoom · 1:40"
 //   shared-by-me-<lang>-<theme>.png  Shared's tabs With me · By me, By me open: My links, then Request links
@@ -110,21 +111,31 @@ for (const [state, screen, extra, want] of STATES) {
     // Uploads the server holds for maintenance: nothing to press, and the details say why.
     if (state === "waiting" && (await page.locator(".el-panel-status__action").count())) problems.push(`${name}: has an action`);
     await shootFoot(page, name);
+    // A problem's details start with its whole sentence: in Urdu the failed line is cut short ("… اپ…").
+    if (state === "failed" && lang === "ur") {
+      const full = strip(await page.locator(".el-panel-status__text").textContent());
+      await page.locator(".el-panel-status__line").click();
+      await page.getByRole("menu").waitFor();
+      await page.waitForTimeout(200);
+      const title = strip(await page.locator(".el-menu__title").textContent());
+      if (!title.startsWith(full) || !title.includes("نہیں ہوئیں")) problems.push(`details-failed-ur-light: its title says "${title}", not "${full}" first`);
+      await shootFoot(page, "details-failed-ur-light");
+    }
     if (state === "waiting" && lang === "en" && theme === "light") {
       await page.locator(".el-panel-status__line").click();
       await page.getByRole("menu").waitFor();
       await page.waitForTimeout(200);
       const title = strip(await page.locator(".el-menu__title").textContent());
-      if (!title.endsWith("2 recordings wait: the server is in maintenance")) problems.push(`details-waiting-en-light: its title says "${title}"`);
+      if (!title.startsWith("Server maintenance: 2 waiting") || !title.endsWith("2 recordings wait: the server is in maintenance")) problems.push(`details-waiting-en-light: its title says "${title}"`);
       await shootFoot(page, "details-waiting-en-light");
     }
     await page.close();
   }
 }
-{
-  const page = await open({ screen: "library-refused" });
-  await checkLine(page, "update-en-light", "1 waiting to upload · Update");
-  await shootFoot(page, "update-en-light");
+for (const [lang, theme] of [["en", "light"], ["en", "dark"], ["ur", "light"]]) {
+  const page = await open({ lang, theme, screen: "library-refused" });
+  await checkLine(page, `update-${lang}-${theme}`, lang === "ur" ? URDU : "1 waiting to upload · Update");
+  await shootFoot(page, `update-${lang}-${theme}`);
   await page.close();
 }
 for (const [lang, theme] of [["en", "light"], ["en", "dark"], ["ur", "light"]]) {

@@ -81,10 +81,9 @@ export function PanelStatus({ status, auto, pending, waiting, failed, syncedAt, 
   onAutoRecord?: () => void;
 }) {
   const clock = useSyncClock();
-  // "Syncing…" only for a Sync now the person asked for (asked, then running), until it ends.
-  const [asked, setAsked] = useState<"asked" | "running" | null>(null);
+  // "Syncing…" only for a Sync now the person asked for (the panel's, the File menu's, ⌘R or F5, the search's).
   const line = panelLine({
-    status, auto, syncing: asked !== null && clock.syncing, syncError: clock.error ?? null, syncedAt: syncedAt === undefined ? clock.at : syncedAt, pending, waiting, failed,
+    status, auto, syncing: clock.asked && clock.syncing, syncError: clock.error ?? null, syncedAt: syncedAt === undefined ? clock.at : syncedAt, pending, waiting, failed,
   });
   const button = useRef<HTMLButtonElement>(null);
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
@@ -100,38 +99,45 @@ export function PanelStatus({ status, auto, pending, waiting, failed, syncedAt, 
       setRetrying(false);
     });
   };
-  const syncNow = () => {
-    setAsked("asked");
-    onSync();
-  };
-  // The live region: empty at first; a change of problem or recording is said, and how a Sync now went.
+  // The live region: empty at first; a change of problem or recording is said, and how a Sync now went. Emptied, then
+  // given its words on the next frame, so the same words twice (two Sync nows that went alike) are said twice.
   const [said, setSaid] = useState("");
+  const frame = useRef(0);
+  const say = (text: string) => {
+    setSaid("");
+    cancelAnimationFrame(frame.current);
+    frame.current = requestAnimationFrame(() => setSaid(text));
+  };
+  useEffect(() => () => cancelAnimationFrame(frame.current), []);
   const key = sayKey(line);
   const lastKey = useRef(key);
+  const lastAnswer = useRef(clock.answered);
   useEffect(() => {
+    if (lastAnswer.current !== clock.answered) {
+      lastAnswer.current = clock.answered;
+      lastKey.current = key;
+      say(line.text);
+      return;
+    }
     if (lastKey.current === key) return;
     lastKey.current = key;
-    setSaid(line.text);
-  }, [key, line.text]);
-  useEffect(() => {
-    if (asked === "asked" && clock.syncing) setAsked("running");
-    if (asked !== "running" || clock.syncing) return;
-    setAsked(null);
-    setSaid(line.text);
-  }, [asked, clock.syncing, line.text]);
-  const act = { fix: onFix, retry, sync: syncNow, update: onUpdate };
+    say(line.text);
+  }, [key, line.text, clock.answered]);
+  const act = { fix: onFix, retry, sync: onSync, update: onUpdate };
   const details: MenuItem[] = [
     ...(line.action === "retry" ? [{ label: t("Retry"), icon: Icons.RefreshIcon, onPick: retry, disabled: retrying }] : []),
     ...(line.action === "update" ? [{ label: t("Update"), icon: Icons.RefreshIcon, onPick: onUpdate }] : []),
     ...(line.action === "fix" ? [{ label: t("Fix"), icon: Icons.ReadyIcon, onPick: onFix }] : []),
-    { label: t("Sync now"), icon: Icons.RefreshIcon, onPick: syncNow, disabled: clock.syncing },
+    { label: t("Sync now"), icon: Icons.RefreshIcon, onPick: onSync, disabled: clock.syncing },
     ...(onAutoRecord && auto !== null ? [{ label: t("Auto-record calls & meetings"), checked: auto, onPick: onAutoRecord, separator: true }] : []),
   ];
-  // The details' title: when it last synced, or why it couldn't; and why uploads wait.
+  // The details' title: a problem's words in full first (the line may be cut short, in Urdu above all), then when it last
+  // synced, or why it couldn't, and why uploads wait.
   const why = pending > 0 && waiting ? tc(":count recording waits: :why|:count recordings wait: :why", pending, {
     why: t(waiting === "maintenance" ? "the server is in maintenance" : "update EchoLedger"),
   }) : null;
-  const title = [clock.error ? t("Couldn't sync: :error", { error: clock.error }) : clock.words, why].filter(Boolean).join(" · ");
+  const title = [line.tone === "problem" ? line.text : null, clock.error ? t("Couldn't sync: :error", { error: clock.error }) : clock.words, why]
+    .filter(Boolean).join(" · ");
   // Its details open above the line, from its start (the right edge in right to left), never over it.
   const open = () => {
     const el = button.current;
@@ -148,18 +154,21 @@ export function PanelStatus({ status, auto, pending, waiting, failed, syncedAt, 
             : line.tone === "busy" ? <span className="el-spinner" />
               : line.tone === "recording" ? <span className="el-status el-status--recording"><span className="el-status__dot" /></span> : null}
         </span>
-        <span className="el-panel-status__text" dir="auto">{line.text}</span>
-        {line.time && (
-          <>
-            <span className="el-panel-status__sep" aria-hidden="true">{" · "}</span>
-            <span className="el-panel-status__time el-num" dir="ltr">{line.time}</span>
-          </>
-        )}
+        <span className="el-panel-status__words">
+          <span className="el-panel-status__text" dir="auto">{line.text}</span>
+          {line.time && (
+            <>
+              <span className="el-panel-status__sep" aria-hidden="true">{" · "}</span>
+              <span className="el-panel-status__time el-num" dir="ltr">{line.time}</span>
+            </>
+          )}
+        </span>
       </button>
       {line.action && (
         <>
           <span className="el-panel-status__sep" aria-hidden="true">{" · "}</span>
-          <button type="button" className="el-panel-status__action" disabled={line.action === "retry" && retrying} onClick={act[line.action]}>
+          {/* Off while Retry runs, focus kept on it (aria-disabled and the guard, not disabled, which would drop it). */}
+          <button type="button" className="el-panel-status__action" aria-disabled={line.action === "retry" && retrying ? true : undefined} onClick={act[line.action]}>
             {t(ACTION_WORDS[line.action])}
           </button>
         </>

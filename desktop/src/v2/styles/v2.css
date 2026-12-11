@@ -2003,7 +2003,7 @@ span.el-projects__fold { cursor: default; }
 .el-nav-section:hover .el-nav-section__add, .el-nav-section__head:focus-within .el-nav-section__add { opacity: 1; }
 @media (hover: none) { .el-nav-section__head .el-nav-section__add { opacity: 1; } }
 .el-nav-row--end { display: none; }
-body.dragging-views .el-nav-row--end { display: block; min-block-size: var(--el-space-8); }
+body.dragging-views .el-nav-row--end { display: block; min-block-size: var(--el-space-32); }
 .el-shell__foot-start { display: flex; flex-direction: column; gap: var(--el-border-hairline); padding-block-end: var(--el-space-4); margin-block-end: var(--el-space-4); border-block-end: var(--el-border-hairline) solid var(--el-role-border-default); }
 .el-library-foot { display: flex; flex-direction: column; gap: var(--el-border-hairline); }
 /* The sidebar with the Library's sections: Record, Live and Ask at the top and the foot (Trash, the sync line, Activity,
@@ -2703,7 +2703,11 @@ button.el-row__label:hover { color: var(--el-role-text-primary); }
   border: 0; padding: var(--el-space-4); border-radius: var(--el-radius-sm); background: transparent; color: inherit; font: inherit; cursor: pointer; text-align: start;
 }
 .el-panel-status__line:hover, .el-panel-status__line[aria-expanded="true"] { background: var(--el-role-border-default); color: var(--el-role-text-primary); }
+/* The words, the " · " and the time, one run without the line's gap; the time in the line's own face, not monospace. */
+.el-panel-status__words { display: flex; align-items: baseline; min-inline-size: 0; }
+.el-panel-status__words .el-panel-status__sep { white-space: pre; }
 .el-panel-status__text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.el-panel-status .el-num { font: inherit; font-variant-numeric: tabular-nums; }
 .el-panel-status__mark { display: inline-flex; flex: none; }
 .el-panel-status--ok .el-panel-status__mark { color: var(--el-role-success-default); }
 .el-panel-status--problem { color: var(--el-role-text-primary); }
@@ -2712,5 +2716,7 @@ button.el-row__label:hover { color: var(--el-role-text-primary); }
 .el-panel-status__sep { flex: none; }
 .el-panel-status__action { flex: none; border: 0; padding: var(--el-space-4); border-radius: var(--el-radius-sm); background: transparent; color: var(--el-role-accent-default); font: inherit; font-weight: 600; cursor: pointer; }
 .el-panel-status__action:hover { text-decoration: underline; text-underline-offset: var(--el-space-2); }
+/* Retry while it runs: off, and still focused (aria-disabled). */
+.el-panel-status__action[aria-disabled="true"] { color: var(--el-role-text-secondary); cursor: default; text-decoration: none; }
 /* Shared › By me: your links, then your request links, each under its title. */
 .el-shared-by-me { display: flex; flex-direction: column; gap: var(--el-space-24); }
