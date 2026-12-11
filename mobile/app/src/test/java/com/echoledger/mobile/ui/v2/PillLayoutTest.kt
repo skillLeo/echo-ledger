@@ -6,6 +6,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -41,9 +42,9 @@ class PillLayoutTest : ScreenTest() {
     private fun shown(words: String) = compose.onAllNodesWithText(words, substring = true).fetchSemanticsNodes().isNotEmpty()
 
     /** The pill's line says [who], a dot and [where], each its own piece in its own face. */
-    private fun says(who: String, where: String): Boolean =
-        compose.onAllNodes(androidx.compose.ui.test.hasText(who) and androidx.compose.ui.test.hasText("·") and androidx.compose.ui.test.hasText(where))
-            .fetchSemanticsNodes().isNotEmpty()
+    private fun says(who: String, where: String): Boolean = compose.onAllNodes(hasText(who) and hasText("·") and hasText(where))
+        .fetchSemanticsNodes()
+        .isNotEmpty()
 
     private fun buttons(): List<String> = BUTTONS.filter { compose.onAllNodesWithContentDescription(it).fetchSemanticsNodes().isNotEmpty() }
 
@@ -140,7 +141,9 @@ class PillLayoutTest : ScreenTest() {
         listOf("ریکارڈنگ روکیں", "بند کریں اور محفوظ کریں", "کیپشنز دکھائیں", "اسکرین شاٹ لیں", "مزید").forEach {
             compose.onNodeWithContentDescription(it).assertExists()
         }
-        listOf("اس کال کو ٹرانسکرائب کریں", "صرف آڈیو محفوظ کریں", "روکیں اور حذف کریں").forEach { compose.onNodeWithText(it).assertExists() }
+        listOf("اس کال کو ٹرانسکرائب کریں", "صرف آڈیو محفوظ کریں", "روکیں اور حذف کریں").forEach {
+            compose.onNodeWithText(it).assertExists()
+        }
         val words = compose.onAllNodes(androidx.compose.ui.test.isRoot()).fetchSemanticsNodes().flatMap { root ->
             fun walk(n: androidx.compose.ui.semantics.SemanticsNode): List<String> =
                 n.config.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.Text) { emptyList() }.map { it.text } +

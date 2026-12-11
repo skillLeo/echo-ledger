@@ -150,8 +150,11 @@ object PillMachine {
 
     private fun step(s: PillState, e: PillEvent): Pair<PillState, List<PillEffect>> = when (e) {
         PillEvent.Tap -> when (s.mode) {
-            PillState.Mode.PILL, PillState.Mode.DOT -> s.copy(mode = PillState.Mode.MENU, stopArmedTicks = null, more = false) to emptyList()
+            PillState.Mode.PILL, PillState.Mode.DOT ->
+                s.copy(mode = PillState.Mode.MENU, stopArmedTicks = null, more = false) to emptyList()
+
             PillState.Mode.MENU -> s.copy(mode = PillState.Mode.PILL, stopArmedTicks = null, more = false) to emptyList()
+
             PillState.Mode.HIDDEN -> s to emptyList()
         }
 
@@ -163,7 +166,8 @@ object PillMachine {
 
         PillEvent.CloseMore -> s.copy(more = false) to emptyList()
 
-        PillEvent.ShrinkToDot -> (if (s.mode == PillState.Mode.HIDDEN) s else s.copy(mode = PillState.Mode.DOT, more = false)) to emptyList()
+        PillEvent.ShrinkToDot ->
+            (if (s.mode == PillState.Mode.HIDDEN) s else s.copy(mode = PillState.Mode.DOT, more = false)) to emptyList()
 
         PillEvent.HideControls -> s.copy(mode = PillState.Mode.HIDDEN, more = false) to emptyList()
 
@@ -241,6 +245,7 @@ object PillMachine {
         // Stop and delete is Discard now; the other two close the menu and are kept for the call's (or voice note's) end.
         is PillEvent.Choose -> when {
             !s.choosable || s.discarding || e.pick == com.echoledger.mobile.calls.CallChoice.Pick.DELETE -> s to emptyList()
+
             else -> s.copy(choice = e.pick.wire, mode = PillState.Mode.PILL, stopArmedTicks = null, more = false) to
                 listOf(PillEffect.Chose(e.pick))
         }

@@ -56,8 +56,8 @@ import com.echoledger.mobile.core.SourceApp
 import com.echoledger.mobile.recording.PillEvent
 import com.echoledger.mobile.recording.PillMachine
 import com.echoledger.mobile.recording.PillState
-import com.echoledger.mobile.ui.v2.components.EchoIcons
 import com.echoledger.mobile.ui.reduceMotion
+import com.echoledger.mobile.ui.v2.components.EchoIcons
 import com.echoledger.mobile.ui.v2.shell.sourceName
 import com.echoledger.mobile.ui.v2.theme.EchoV2
 import com.echoledger.mobile.ui.v2.theme.EchoV2Colors

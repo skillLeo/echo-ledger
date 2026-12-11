@@ -83,7 +83,9 @@ class PillShotsTest : ScreenTest() {
         val line = if (dark) Color(0xFF2A2C31) else Color(0xFFDDE0E5)
         Box(Modifier.fillMaxSize().background(back)) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                repeat(14) { Box(Modifier.fillMaxWidth(if (it % 3 == 2) 0.6f else 1f).height(14.dp).background(line, RoundedCornerShape(4.dp))) }
+                repeat(14) {
+                    Box(Modifier.fillMaxWidth(if (it % 3 == 2) 0.6f else 1f).height(14.dp).background(line, RoundedCornerShape(4.dp)))
+                }
             }
             content()
         }
@@ -103,7 +105,12 @@ class PillShotsTest : ScreenTest() {
                 V2RecordingPill(PillState(elapsedMs = 2_000, source = "voice_note"), 0, null, {})
                 V2RecordingPill(call.copy(mode = PillState.Mode.MENU), 0, null, {})
                 V2RecordingPill(PillState(mode = PillState.Mode.MENU, elapsedMs = 734_000, source = "other", paused = true), 0, null, {})
-                V2RecordingPill(PillState(mode = PillState.Mode.MENU, elapsedMs = 40_000, source = "voice_note", stopArmedTicks = 0), 0, null, {})
+                V2RecordingPill(
+                    PillState(mode = PillState.Mode.MENU, elapsedMs = 40_000, source = "voice_note", stopArmedTicks = 0),
+                    0,
+                    null,
+                    {}
+                )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     V2RecordingPill(call.copy(discardAtMs = 5_000), 1_000, null, {})
                     V2RecordingPill(call.copy(mode = PillState.Mode.DOT), 0, null, {})
@@ -139,7 +146,15 @@ class PillShotsTest : ScreenTest() {
     @Test
     fun call() = shoot("call") { urdu ->
         val who = if (urdu) "منیب" else "Muneeb"
-        val state = PillState(mode = PillState.Mode.MENU, more = true, elapsedMs = 100_000, source = "whatsapp", inCall = true, call = true, who = who)
+        val state = PillState(
+            mode = PillState.Mode.MENU,
+            more = true,
+            elapsedMs = 100_000,
+            source = "whatsapp",
+            inCall = true,
+            call = true,
+            who = who
+        )
         Box(Modifier.fillMaxSize().background(if (dark) Color(0xFF15181C) else Color(0xFF2B3138))) {
             // A call screen: the person, the time, and its buttons at the bottom.
             Column(Modifier.fillMaxWidth().padding(top = 72.dp), horizontalAlignment = Alignment.CenterHorizontally) {

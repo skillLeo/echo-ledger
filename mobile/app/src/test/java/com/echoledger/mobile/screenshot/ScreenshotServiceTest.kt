@@ -10,16 +10,21 @@ import com.echoledger.mobile.recording.RecordingShots
 import com.echoledger.mobile.testsupport.AppTest
 import com.echoledger.mobile.testsupport.pumpUntil
 import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.io.OutputStream
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.GraphicsMode
 
 /**
  * The service that takes the picture Android's dialog allowed. Android's screen capture cannot run here, so the picture
  * comes from a stand-in ([ScreenshotService.grab]); saving, the note for the recording and the answer are the real ones.
+ * Native graphics, so the PNG is really encoded (the legacy ones write nothing).
  */
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ScreenshotServiceTest : AppTest() {
     @After
     fun realScreen() {
@@ -110,10 +115,17 @@ class ScreenshotServiceTest : AppTest() {
         recordingServiceRunning()
         ScreenshotService.grab = ScreenGrab { _, _, _ -> Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888) }
 
-        // No stream for the new picture: the system's media store refused it.
+        // The media store takes the entry but the picture can't be written (storage full).
+        val resolver = shadowOf(app.contentResolver)
+        resolver.setNextDatabaseIdForInserts(8)
+        resolver.registerOutputStream(
+            Uri.parse("content://media/external_primary/images/media/8"),
+            object : OutputStream() {
+                override fun write(b: Int): Unit = throw IOException("no space left")
+            }
+        )
         take()
 
-        val resolver = shadowOf(app.contentResolver)
         assertEquals(1, resolver.insertStatements.size)
         assertEquals("the half-made entry is deleted", 1, resolver.deleteStatements.size)
         assertTrue(RecordingShots.forRecording(request.recordingId).isEmpty())

@@ -160,7 +160,13 @@ class V2LiveTest {
                         V2RecordingPill(PillState(elapsedMs = 60_000, discardAtMs = 5_000), 1_000, name, {})
                         V2RecordingPill(PillState(mode = PillState.Mode.DOT, elapsedMs = 134_000), 0, name, {})
                         V2RecordingPill(
-                            PillState(mode = PillState.Mode.MENU, elapsedMs = 134_000, language = "UR+EN", source = "whatsapp", inCall = true),
+                            PillState(
+                                mode = PillState.Mode.MENU,
+                                elapsedMs = 134_000,
+                                language = "UR+EN",
+                                source = "whatsapp",
+                                inCall = true
+                            ),
                             0,
                             name,
                             {}

@@ -203,7 +203,8 @@ class PillMachineTest {
         val (chosen, effects) = run(note, PillEvent.Choose(com.echoledger.mobile.calls.CallChoice.Pick.AUDIO))
         assertEquals("audio", chosen.choice)
         assertEquals(1, effects.size)
-        assertTrue(run(PillState(mode = PillState.Mode.MENU, source = "other"), PillEvent.Choose(com.echoledger.mobile.calls.CallChoice.Pick.AUDIO)).second.isEmpty())
+        val plain = PillState(mode = PillState.Mode.MENU, source = "other")
+        assertTrue(run(plain, PillEvent.Choose(com.echoledger.mobile.calls.CallChoice.Pick.AUDIO)).second.isEmpty())
     }
 
     @Test

@@ -62,6 +62,7 @@ import com.echoledger.mobile.recording.PillMachine
 import com.echoledger.mobile.recording.PillState
 import com.echoledger.mobile.ui.design.EchoType
 import com.echoledger.mobile.ui.design.tabular
+import com.echoledger.mobile.ui.reduceMotion
 
 /** The pill's own palette: it floats over other apps, so it is always dark whatever the app's theme. */
 private val PILL_BG = Color(0xEB111113)
@@ -72,10 +73,10 @@ private val PILL_BUTTON = Color(0x14FFFFFF)
 internal val PILL_REC = Color(0xFFE5484D)
 private val PILL_WARN = Color(0xFFFFCA16)
 
-/** The 8 dp recording dot: pulses while recording, grey and still while paused or on hold. */
+/** The 8 dp recording dot: pulses while recording (still with Remove animations on), grey and still while paused or on hold. */
 @Composable
 private fun RecDot(live: Boolean) {
-    val alpha = if (live) {
+    val alpha = if (live && !reduceMotion()) {
         val t = rememberInfiniteTransition(label = "rec")
         t.animateFloat(1f, 0.35f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "dot").value
     } else {

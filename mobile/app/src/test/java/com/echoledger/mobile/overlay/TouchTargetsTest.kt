@@ -5,10 +5,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.onAllNodes
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -82,8 +83,9 @@ class TouchTargetsTest : ScreenTest() {
                 PillView(PillState(elapsedMs = 134_000, discardAtMs = now + 5_000), onEvent = { events += it })
             }
         }
-        compose.onNodeWithContentDescription("Tap for the controls", substring = true, useUnmergedTree = true)
-            .assertHeightIsEqualTo(48.dp)
+        compose.onAllNodesWithContentDescription("Tap for the controls", substring = true, useUnmergedTree = true)
+            .assertCountEquals(2)
+            .apply { (0..1).forEach { get(it).assertHeightIsEqualTo(48.dp) } }
         compose.onNodeWithText("Undo", substring = true).assertHeightIsEqualTo(48.dp).performClick()
         assertEquals(listOf<PillEvent>(PillEvent.Undo), events)
     }

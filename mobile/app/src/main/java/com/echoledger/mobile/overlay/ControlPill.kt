@@ -37,7 +37,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -67,7 +66,12 @@ import com.echoledger.mobile.recording.RecordingService
 import com.echoledger.mobile.ui.DarkColors
 import com.echoledger.mobile.ui.Radius
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 
 /** One caption line: who spoke ("Me", "Client", "Speaker") and what was said. */
 data class CaptionLine(val speaker: String, val text: String)
@@ -127,6 +131,9 @@ private abstract class OverlayWindow(protected val context: Context, kind: Float
                 false
             }
         }
+        // Compose looks for its owners from the window's root, so a host around the ComposeView carries them too.
+        root.setViewTreeLifecycleOwner(lifecycleOwner)
+        root.setViewTreeSavedStateRegistryOwner(lifecycleOwner)
         root.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ -> onSized(v) }
         if (!PrivateWindows.add(wm, root, params)) {
             lifecycleOwner.stop()
@@ -216,6 +223,9 @@ class ControlPill(
         private var avoidBelow: Int? = null
         private var host: PillHost? = null
         private var glide: ValueAnimator? = null
+
+        /** Follows the state and Hide EchoLedger windows for the More menu while the pill is open (not from composition). */
+        private var watch: CoroutineScope? = null
         private var fromX = 0
         private var fromY = 0
         private val watchdog = PillWatchdog()
@@ -258,12 +268,27 @@ class ControlPill(
                 watchdog.reset()
                 main.removeCallbacks(looks)
                 main.postDelayed(looks, PillWatchdog.EVERY_MS)
+                watchState()
             }
             if (!busy) place()
             follow(state.value, ShareGuard.hiddenByUser.value)
         }
 
+        /**
+         * The More menu's window opens and closes as the state says, from the main thread and never from inside the pill's
+         * composition: a window added or removed while Compose applies a frame may leave the pill's own recomposition behind.
+         */
+        private fun watchState() {
+            watch?.cancel()
+            watch = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate).also { scope ->
+                scope.launch { state.collect { follow(it, ShareGuard.hiddenByUser.value) } }
+                scope.launch { ShareGuard.hiddenByUser.collect { follow(state.value, it) } }
+            }
+        }
+
         override fun hide() {
+            watch?.cancel()
+            watch = null
             main.removeCallbacks(looks)
             stopGlide()
             menu.hide()
@@ -350,6 +375,7 @@ class ControlPill(
             yFraction = PillPlacement.top(params.y, minY(), maxY()) / screenHeight().toFloat()
             onMoved(edge.wire, yFraction)
             glideTo(PillPlacement.restingLeft(edge, width, screenWidth(), margin()), restingTop())
+            follow(state.value, ShareGuard.hiddenByUser.value)
         }
 
         /**
@@ -394,7 +420,6 @@ class ControlPill(
             // The pill always shows (2.0.5, the owner's decision): only the person's own Hide EchoLedger windows makes it a
             // plain grey dot, no clock, language or buttons, until a tap shows the windows again.
             val private = ShareGuard.hiddenByUser.collectAsState().value
-            SideEffect { follow(s, private) }
             // A drag belongs to the window (PillHost); the classic pill and its toolbar's header take a tap here.
             val tap = Modifier.pointerInput(Unit) { detectTapGestures(onTap = { onEvent(PillEvent.Tap) }) }
             if (private && s.mode != PillState.Mode.HIDDEN) {
@@ -402,11 +427,14 @@ class ControlPill(
                 return
             }
             if (v2) {
-                // Its own clock for the Undo countdown ("Undo · 4 s").
-                val now by androidx.compose.runtime.produceState(System.currentTimeMillis()) {
-                    while (true) {
-                        value = System.currentTimeMillis()
+                // Its own clock for the Undo countdown ("Undo · 4 s"), ticking only while there is one: a pill that ticks
+                // all the time recomposes four times a second for nothing.
+                val discarding = s.discarding
+                val now by androidx.compose.runtime.produceState(System.currentTimeMillis(), discarding) {
+                    value = System.currentTimeMillis()
+                    while (discarding) {
                         kotlinx.coroutines.delay(V2_TICK_MS)
+                        value = System.currentTimeMillis()
                     }
                 }
                 com.echoledger.mobile.ui.v2.shell.OverlayLook(com.echoledger.mobile.ui.v2.shell.overlaySettings(context)) {

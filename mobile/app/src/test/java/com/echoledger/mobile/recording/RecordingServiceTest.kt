@@ -954,6 +954,15 @@ class RecordingServiceTest : AppTest() {
         pumpUntil("the voice note to start") { RecordingService.isRecording && RecordingService.pillState.value.voiceNote }
     }
 
+    /**
+     * Remove animations on in every test: a pill on the screen with a live recording pulses, a pulse asks for frames for
+     * ever, and [pumpUntil] would never see the main looper idle.
+     */
+    @org.junit.Before
+    fun stillPills() {
+        android.provider.Settings.Global.putFloat(app.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 0f)
+    }
+
     @org.junit.After
     fun forgetCallerNamesAndMicrophone() {
         com.echoledger.mobile.core.CallerNames.clear()
