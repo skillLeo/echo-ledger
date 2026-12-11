@@ -32,9 +32,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.viewModelScope
 import com.echoledger.mobile.R
@@ -337,19 +339,24 @@ private fun V2RecordingPage(
         )
 
         // Improve (RTX-01): its banner says how far it is; no floating message.
-        RecordingSheet.Retranscribe -> ImproveSheet(item, onImprove = { language, speakers ->
-            sheet = null
-            scope.launch { page.startImprove(language, speakers) }
-        }, onDismiss = { sheet = null })
+        // The plan minutes and whether Speakers apply are the server's (estimate_minutes, speakers_supported).
+        RecordingSheet.Retranscribe -> ImproveSheet(
+            item,
+            estimateMinutes = page.improver.estimateMinutes,
+            speakersSupported = page.improver.speakersSupported,
+            onImprove = { language, speakers ->
+                sheet = null
+                scope.launch { page.improver.start(language, speakers) }
+            },
+            onDismiss = { sheet = null }
+        )
 
         RecordingSheet.Versions -> VersionsSheet(
             load = { vm.transcriptVersions(item.id) },
             onUse = { id ->
-                vm.useTranscriptVersion(item.id, id).also { used ->
-                    if (used) {
-                        vm.refreshQuietly().join()
-                        page.retry()
-                    }
+                vm.useTranscriptVersion(item.id, id).onSuccess {
+                    vm.refreshQuietly().join()
+                    page.retry()
                 }
             },
             onDismiss = { sheet = null }
@@ -532,7 +539,7 @@ private fun transcriptTop(
     // A quick transcript (a backup engine wrote it) offers Improve; a running, finished or failed Improve says so.
     val quick =
         t.backupEngine && t.kind == "final" && t.status == "completed" && page.version == com.echoledger.mobile.ui.TranscriptVersion.CURRENT
-    val improveLine = ImproveLines.of(page.improve, quick, page.improveWatched)
+    val improveLine = page.improver.line(quick)
     if (!improving && !convertFailed && !retrying && improveLine == null && t.suggestions.isEmpty()) return null
     return {
         Column(verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)) {
@@ -547,7 +554,13 @@ private fun transcriptTop(
                 }
             }
             improveLine?.let { line ->
-                ImproveBanner(line, onImprove = onImprove, onCancel = { page.cancelImprove() }, onTryAgain = { page.improveAgain() })
+                ImproveBanner(
+                    line,
+                    onImprove = onImprove,
+                    onCancel = { page.improver.cancel() },
+                    onTryAgain = { page.improver.again() },
+                    cancelProblem = page.improver.cancelProblem
+                )
             }
             if (t.suggestions.isNotEmpty()) {
                 SuggestedFixesCard(t.suggestions, t.segments, onPlay = { page.playFrom(it) }) { id, accept ->
@@ -890,7 +903,11 @@ fun V2RecordingContent(
                     is TranscriptState.Lines -> {
                         item {
                             Column(
-                                Modifier.padding(horizontal = EchoTokens.Layout.pagePaddingMobile, vertical = EchoTokens.Space.s8),
+                                Modifier
+                                    // The same stable tag as the classic page's transcript, for tests on either page.
+                                    .semantics { testTagsAsResourceId = true }
+                                    .testTag(com.echoledger.mobile.ui.TRANSCRIPT_TAG)
+                                    .padding(horizontal = EchoTokens.Layout.pagePaddingMobile, vertical = EchoTokens.Space.s8),
                                 verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)
                             ) {
                                 tools.version?.let { (version, onVersion) -> VersionSwitch(item, version, onVersion) }

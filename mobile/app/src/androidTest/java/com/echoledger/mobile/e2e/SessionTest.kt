@@ -17,6 +17,7 @@ import com.echoledger.mobile.e2e.support.Library
 import com.echoledger.mobile.e2e.support.SeedData
 import com.echoledger.mobile.e2e.support.SessionPage
 import com.echoledger.mobile.e2e.support.Ui
+import com.echoledger.mobile.ui.TRANSCRIPT_TAG
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -46,7 +47,8 @@ class SessionTest : E2eTest() {
     fun aSessionShowsItsTitleBadgesAndTheFinalTranscriptWithSpeakersAndTimestamps() {
         openGoodSession()
         assertTrue(Ui.has(SeedData.GOOD_ONE))
-        assertTrue(Ui.has("Final transcript"))
+        assertTrue(Ui.hasTag(TRANSCRIPT_TAG))
+        assertFalse("a finished transcript needs no label (RTX-01)", Ui.has("Final transcript"))
         assertFalse("never the engine's name", Ui.hasContaining("AssemblyAI"))
         assertTrue(Ui.has("Desktop") && Ui.has("Zoom"))
         conversation.forEach { (stamp, speaker, text) ->
@@ -130,7 +132,7 @@ class SessionTest : E2eTest() {
         openGoodSession()
         Ui.device.pressBack()
         Ui.awaitText("Library")
-        assertFalse(Ui.hasContaining("Final transcript"))
+        assertFalse(Ui.hasTag(TRANSCRIPT_TAG))
         Ui.clickDescription("Library")
     }
 
@@ -140,7 +142,7 @@ class SessionTest : E2eTest() {
         openGoodSession()
         Ui.device.setOrientationLeft()
         Thread.sleep(2500)
-        assertTrue("session page after rotation", Ui.hasContaining("Final transcript") || Ui.has("Copy text"))
+        assertTrue("session page after rotation", Ui.hasTag(TRANSCRIPT_TAG) || Ui.has("Copy text"))
         Ui.device.setOrientationNatural()
     }
 

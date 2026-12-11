@@ -24,6 +24,7 @@ import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DriveFileRenameOutline
 import androidx.compose.material.icons.outlined.FastForward
 import androidx.compose.material.icons.outlined.FileDownload
+import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Translate
@@ -32,6 +33,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -72,6 +74,7 @@ object RecordingIcons {
     val Pin: ImageVector get() = Icons.Outlined.PushPin
     val Keep: ImageVector get() = Icons.Outlined.AllInclusive
     val Language: ImageVector get() = Icons.Outlined.Translate
+    val Versions: ImageVector get() = Icons.Outlined.History
     val SkipSilence: ImageVector get() = Icons.Outlined.FastForward
     val Export: ImageVector get() = Icons.Outlined.FileDownload
     val Copy: ImageVector get() = Icons.Outlined.ContentCopy
@@ -255,7 +258,7 @@ fun RecordingMenuContent(
         if (canRetranscribe) MenuRow(RecordingIcons.Language, stringResource(R.string.v2_rec_retranscribe), { pick(actions::retranscribe) })
         // RTX-01: switch back to the transcript an Improve replaced (kept 30 days).
         if (canRetranscribe && com.echoledger.mobile.ui.previousVersionId(item) != null) {
-            MenuRow(RecordingIcons.Language, stringResource(R.string.v2_rec_versions), { pick(actions::versions) })
+            MenuRow(RecordingIcons.Versions, stringResource(R.string.v2_rec_versions), { pick(actions::versions) })
         }
         if (hasAudio) {
             MenuRow(
@@ -391,17 +394,25 @@ fun LabelsSheet(labels: List<String>, known: List<String>, onLabels: (List<Strin
 /**
  * Improve transcript (RTX-01; also ⋯ › Re-transcribe…): Language — Auto (recommended) or one picked, starting at the
  * recording's own language, never English by itself, with the warning when English only would translate the Urdu (said
- * once, then "Re-transcribe anyway"); Speakers — Auto · 2 · 3 or more; and the plan minutes it uses.
+ * once, then "Improve anyway"); Speakers — Auto · 2 · 3 or more, when the engine takes the hint; and the plan minutes it
+ * uses, as the server counts them (none when nothing is billed).
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ImproveSheet(item: LibraryItem, onImprove: (language: String?, speakers: Int?) -> Unit, onDismiss: () -> Unit) {
+fun ImproveSheet(
+    item: LibraryItem,
+    /** The plan minutes it would use, as the server counts them; null = nothing is billed, and the sheet says nothing. */
+    estimateMinutes: Int?,
+    /** Whether the engine it would run on takes a speakers hint; Speakers is hidden when not. */
+    speakersSupported: Boolean,
+    onImprove: (language: String?, speakers: Int?) -> Unit,
+    onDismiss: () -> Unit
+) {
     var chosen by remember(item.id) { mutableStateOf(Languages.canonical(item.language)) }
     var speakers by remember(item.id) { mutableStateOf<Int?>(null) }
     var warned by remember(item.id) { mutableStateOf(false) }
     var more by remember(item.id) { mutableStateOf(Languages.MORE.any { it.code == chosen }) }
     val risk = chosen == "en" && Languages.englishOnlyRisk(item.transcript?.finalLanguage, item.transcript?.preview)
-    val minutes = improveMinutes(item.durationMs)
     val c = EchoV2.colors
     EchoBottomSheet(onDismiss = onDismiss, title = stringResource(R.string.v2_rec_improve_title)) {
         Column(
@@ -439,25 +450,29 @@ fun ImproveSheet(item: LibraryItem, onImprove: (language: String?, speakers: Int
             if (risk && warned) {
                 Text(stringResource(R.string.v2_rec_english_only_warning), style = EchoV2.type.meta, color = c.warning)
             }
-            Text(stringResource(R.string.v2_rec_improve_speakers), style = EchoV2.type.bodyStrong, color = c.textPrimary)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)) {
-                listOf(null to R.string.v2_rec_speakers_auto, 2 to R.string.v2_rec_speakers_two, 3 to R.string.v2_rec_speakers_more)
-                    .forEach { (value, words) ->
-                        EchoChip(stringResource(words), selected = speakers == value, onClick = { speakers = value })
-                    }
+            if (speakersSupported) {
+                Text(stringResource(R.string.v2_rec_improve_speakers), style = EchoV2.type.bodyStrong, color = c.textPrimary)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)) {
+                    listOf(null to R.string.v2_rec_speakers_auto, 2 to R.string.v2_rec_speakers_two, 3 to R.string.v2_rec_speakers_more)
+                        .forEach { (value, words) ->
+                            EchoChip(stringResource(words), selected = speakers == value, onClick = { speakers = value })
+                        }
+                }
             }
-            Text(
-                pluralStringResource(R.plurals.v2_rec_improve_uses, minutes, minutes),
-                style = EchoV2.type.meta,
-                color = c.textSecondary
-            )
+            estimateMinutes?.let { minutes ->
+                Text(
+                    pluralStringResource(R.plurals.v2_rec_improve_uses, minutes, minutes),
+                    style = EchoV2.type.meta,
+                    color = c.textSecondary
+                )
+            }
             EchoButton(
-                stringResource(if (risk && warned) R.string.v2_rec_retranscribe_anyway else R.string.v2_rec_improve),
+                stringResource(if (risk && warned) R.string.v2_rec_improve_anyway else R.string.v2_rec_improve),
                 {
                     if (risk && !warned) {
                         warned = true
                     } else {
-                        onImprove(chosen, speakers)
+                        onImprove(chosen, speakers.takeIf { speakersSupported })
                     }
                 },
                 Modifier.fillMaxWidth()
@@ -466,24 +481,29 @@ fun ImproveSheet(item: LibraryItem, onImprove: (language: String?, speakers: Int
     }
 }
 
-/** The plan minutes an Improve uses: the recording's length rounded up, at least one (as the server counts them). */
-internal fun improveMinutes(durationMs: Long?): Int = maxOf(1, ((durationMs ?: 0L) + 59_999L).div(60_000L).toInt())
-
 /**
  * ⋯ › Versions (RTX-01): the transcript and its earlier versions (kept 30 days after an Improve replaced them); "Use this
- * version" makes one the transcript again.
+ * version" makes one the transcript again. Each row says what it is (Quick, Improved) and when it was made; while the list
+ * loads, when it cannot, and when a switch fails, the sheet says so.
  */
 @Composable
 fun VersionsSheet(
     load: suspend () -> List<com.echoledger.mobile.data.TranscriptVersionDto>?,
-    onUse: suspend (String) -> Boolean,
+    onUse: suspend (String) -> Result<Unit>,
     onDismiss: () -> Unit
 ) {
     val c = EchoV2.colors
     val scope = rememberCoroutineScope()
     var versions by remember { mutableStateOf<List<com.echoledger.mobile.data.TranscriptVersionDto>?>(null) }
+    var loading by remember { mutableStateOf(true) }
+    var attempt by remember { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { versions = load() }
+    var useProblem by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(attempt) {
+        loading = true
+        versions = load()
+        loading = false
+    }
     EchoBottomSheet(onDismiss = onDismiss, title = stringResource(R.string.v2_rec_versions)) {
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
@@ -492,42 +512,32 @@ fun VersionsSheet(
         ) {
             val list = versions
             when {
-                list == null -> Unit
+                loading -> Text(stringResource(R.string.v2_rec_versions_loading), style = EchoV2.type.body, color = c.textSecondary)
+
+                list == null -> {
+                    Text(stringResource(R.string.v2_rec_versions_error), style = EchoV2.type.body, color = c.textPrimary)
+                    EchoButton(stringResource(R.string.v2_try_again), { attempt++ }, kind = EchoButtonKind.Secondary)
+                }
 
                 list.none {
                     !it.current
                 } -> Text(stringResource(R.string.v2_rec_versions_none), style = EchoV2.type.body, color = c.textSecondary)
 
-                else -> list.forEach { v ->
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)) {
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                v.language?.let {
-                                    languageWords(it)
-                                } ?: stringResource(R.string.v2_rec_speakers_auto),
-                                style = EchoV2.type.body,
-                                color = c.textPrimary
-                            )
-                            Text(
-                                if (v.current) {
-                                    stringResource(R.string.v2_rec_versions_current)
-                                } else {
-                                    stringResource(R.string.v2_rec_versions_kept, keptDate(v.keptUntil))
-                                },
-                                style = EchoV2.type.meta,
-                                color = c.textSecondary
-                            )
-                        }
-                        if (!v.current) {
-                            EchoButton(stringResource(R.string.v2_rec_versions_use), {
-                                if (!busy) {
-                                    busy = true
-                                    scope.launch {
-                                        if (onUse(v.transcriptId)) onDismiss()
-                                        busy = false
-                                    }
+                else -> {
+                    useProblem?.let { Text(versionUseWords(it), style = EchoV2.type.meta, color = c.danger) }
+                    list.forEach { v ->
+                        VersionRow(v) {
+                            if (!busy) {
+                                busy = true
+                                useProblem = null
+                                scope.launch {
+                                    onUse(v.transcriptId).fold(
+                                        onSuccess = { onDismiss() },
+                                        onFailure = { useProblem = ImproveTracker.codeOf(it) }
+                                    )
+                                    busy = false
                                 }
-                            }, kind = EchoButtonKind.Quiet)
+                            }
                         }
                     }
                 }
@@ -536,9 +546,51 @@ fun VersionsSheet(
     }
 }
 
-/** "12 Jan" for a kept-until time, in the screen's language; empty when there is none. */
+/** One version: "Improved · 11 Dec" (or its language when the server does not say what it is), then the language, Current or how long it is kept. */
 @Composable
-private fun keptDate(iso: String?): String {
+private fun VersionRow(v: com.echoledger.mobile.data.TranscriptVersionDto, onUse: () -> Unit) {
+    val c = EchoV2.colors
+    val kind = when {
+        v.improved == true -> stringResource(R.string.v2_rec_versions_improved)
+        v.quick == true -> stringResource(R.string.v2_rec_versions_quick)
+        else -> null
+    }
+    val made = shortDate(v.completedAt).takeIf { it.isNotEmpty() }
+    val title = listOfNotNull(kind ?: languageWords(v.language), made).joinToString(" · ")
+    val about = listOfNotNull(
+        languageWords(v.language).takeIf { kind != null },
+        when {
+            v.current -> stringResource(R.string.v2_rec_versions_current)
+
+            !v.keptUntil.isNullOrEmpty() -> shortDate(v.keptUntil).takeIf { it.isNotEmpty() }?.let {
+                stringResource(R.string.v2_rec_versions_kept, it)
+            }
+
+            else -> null
+        }
+    ).joinToString(" · ")
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = EchoV2.type.body, color = c.textPrimary)
+            if (about.isNotEmpty()) Text(about, style = EchoV2.type.meta, color = c.textSecondary)
+        }
+        if (!v.current) EchoButton(stringResource(R.string.v2_rec_versions_use), onUse, kind = EchoButtonKind.Quiet)
+    }
+}
+
+/** Why "Use this version" did not switch: an Improve is running, no connection, or try again later. */
+@Composable
+private fun versionUseWords(code: String): String = stringResource(R.string.v2_rec_versions_use_failed) + " " + stringResource(
+    when (code) {
+        "busy" -> R.string.v2_rec_versions_use_busy
+        ImproveTracker.OFFLINE -> R.string.v2_rec_improve_offline
+        else -> R.string.v2_rec_improve_later
+    }
+)
+
+/** "12 Jan" for a time, in the screen's language; empty when there is none. */
+@Composable
+private fun shortDate(iso: String?): String {
     val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
     return iso?.let { runCatching { java.time.OffsetDateTime.parse(it) }.getOrNull() }
         ?.format(java.time.format.DateTimeFormatter.ofPattern("d MMM", locale)).orEmpty()

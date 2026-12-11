@@ -13,6 +13,7 @@ import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
@@ -185,7 +186,9 @@ class SessionScreenTest : ScreenTest() {
         showSession()
         awaitText("Hello there.")
 
-        compose.onNodeWithText("Final transcript").assertIsDisplayed()
+        compose.onNodeWithTag(TRANSCRIPT_TAG).assertIsDisplayed()
+        // RTX-01: a finished transcript needs no label, as on the new page.
+        compose.onAllNodesWithText("Final transcript").assertCountEquals(0)
         compose.onAllNodesWithText("AssemblyAI", substring = true).assertCountEquals(0)
         compose.onNodeWithText("Hello there.").assertIsDisplayed()
         compose.onNodeWithText("Hi, thanks for calling.").assertIsDisplayed()

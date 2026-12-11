@@ -676,9 +676,9 @@ class ApiClient(baseUrl: String, pins: List<String>, private val token: String?,
         )!!.job!!
     }
 
-    /** `GET /api/sessions/{id}/improve`: the newest Improve of the recording, or null. */
-    suspend fun improveJob(sessionId: String): ImproveJobDto? =
-        call(request("sessions/$sessionId/improve").get().build(), com.echoledger.mobile.data.ImproveAnswer.serializer())!!.job
+    /** `GET /api/sessions/{id}/improve`: the newest Improve of the recording (or null), its estimate and whether Speakers apply. */
+    suspend fun improveStatus(sessionId: String): com.echoledger.mobile.data.ImproveAnswer =
+        call(request("sessions/$sessionId/improve").get().build(), com.echoledger.mobile.data.ImproveAnswer.serializer())!!
 
     /** `DELETE /api/sessions/{id}/improve`: stops it; the transcript stays as it was. */
     suspend fun cancelImprove(sessionId: String): ImproveJobDto? =

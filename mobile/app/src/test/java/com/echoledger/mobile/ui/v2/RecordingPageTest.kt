@@ -29,7 +29,7 @@ import com.echoledger.mobile.testsupport.pumpUntil
 import com.echoledger.mobile.ui.v2.components.EchoToastHost
 import com.echoledger.mobile.ui.v2.components.rememberEchoToastState
 import com.echoledger.mobile.ui.v2.library.ExportFormat
-import com.echoledger.mobile.ui.v2.library.RecordingPage
+import com.echoledger.mobile.ui.v2.library.ImproveTracker
 import com.echoledger.mobile.ui.v2.library.V2RecordingScreen
 import com.echoledger.mobile.ui.v2.shell.LocalEchoToasts
 import com.echoledger.mobile.ui.v2.theme.EchoLanguage
@@ -241,7 +241,7 @@ class RecordingPageTest : ScreenTest() {
         pressLast("Improve")
         compose.onNodeWithText("English only makes the engine translate", substring = true).assertExists()
         assertTrue(server.requestsTo("POST", "/api/sessions/.+/improve").isEmpty())
-        press("Re-transcribe anyway")
+        press("Improve anyway")
         pumpUntil("asked") { server.requestsTo("POST", "/api/sessions/.+/improve").isNotEmpty() }
         assertEquals("en", improveBody()["language"]?.jsonPrimitive?.content)
         // RTX-01: no floating message; the banner over the transcript says how far it is.
@@ -252,18 +252,30 @@ class RecordingPageTest : ScreenTest() {
 
     // ---- RTX-01: Improve a transcript ------------------------------------------------------------------------------
 
-    private fun job(status: String, progress: Int, language: String? = "ur", speakers: Int? = null, error: String? = null) = """
+    private fun job(
+        status: String,
+        progress: Int,
+        language: String? = "ur",
+        speakers: Int? = null,
+        error: String? = null,
+        previous: String? = ServerFixtures.TRANSCRIPT_ID
+    ) = """
         {"job":{"id":"01JIMPROVE000000000000000A","session_id":"${ServerFixtures.SESSION_ID}","status":"$status","progress":$progress,
         "language":${language?.let { "\"$it\"" } ?: "null"},"speakers":${speakers ?: "null"},"minutes":43,
-        "transcript_id":"01JRUN0000000000000000000A","previous_transcript_id":"${ServerFixtures.TRANSCRIPT_ID}",
-        "error_code":${error?.let { "\"$it\"" } ?: "null"},"started_at":"2026-12-11T10:00:00+00:00","finished_at":null}}
+        "transcript_id":"01JRUN0000000000000000000A","previous_transcript_id":${previous?.let { "\"$it\"" } ?: "null"},
+        "error_code":${error?.let { "\"$it\"" } ?: "null"},"started_at":"2026-12-11T10:00:00+00:00","finished_at":null},
+        "estimate_minutes":43,"speakers_supported":true}
     """.trimIndent()
 
     /** POST answers with [started]; GET answers with each of [then] in turn, the last one from then on. */
-    private fun serveImprove(started: String, vararg then: String) {
+    private fun serveImprove(
+        started: String,
+        vararg then: String,
+        before: String = """{"job":null,"estimate_minutes":43,"speakers_supported":true}"""
+    ) {
         server.on("POST", "/api/sessions/.+/improve", FakeServer.json(202, started))
         val answers = java.util.concurrent.ConcurrentLinkedQueue(then.toList())
-        var last = """{"job":null}"""
+        var last = before
         server.on("GET", "/api/sessions/.+/improve") {
             if (server.requestsTo("POST", "/api/sessions/.+/improve").isNotEmpty()) {
                 last =
@@ -287,7 +299,7 @@ class RecordingPageTest : ScreenTest() {
     private fun quick() = serveTranscript(transcriptJson(""","backup_engine":true"""))
 
     /** The page's next "how far is it" read (its delay runs on the test's frame clock). */
-    private fun nextPoll() = compose.mainClock.advanceTimeBy(RecordingPage.IMPROVE_POLL_MS + 100)
+    private fun nextPoll() = compose.mainClock.advanceTimeBy(ImproveTracker.POLL_MS + 100)
 
     @Test
     fun aQuickTranscriptOffersImproveInPlainWordsWithNoBackupServiceAndNoFinalTranscriptLabel() {
@@ -362,8 +374,10 @@ class RecordingPageTest : ScreenTest() {
             "/api/sessions/.+/versions",
             FakeServer.json(
                 200,
-                """{"versions":[{"transcript_id":"01JRUN0000000000000000000A","current":true,"language":"ur","kept_until":null},
-                {"transcript_id":"${ServerFixtures.TRANSCRIPT_ID}","current":false,"language":"en","kept_until":"2027-01-10T10:00:00+00:00"}]}"""
+                """{"versions":[{"transcript_id":"01JRUN0000000000000000000A","current":true,"language":"ur","kept_until":null,
+                "completed_at":"2026-12-11T10:05:00+00:00","improved":true,"quick":false},
+                {"transcript_id":"${ServerFixtures.TRANSCRIPT_ID}","current":false,"language":"en","kept_until":"2027-01-10T10:00:00+00:00",
+                "completed_at":"2026-12-10T09:00:00+00:00","improved":false,"quick":true}]}"""
             )
         )
         server.on("POST", "/api/sessions/.+/versions/.+/use", FakeServer.json(200, """{"versions":[]}"""))
@@ -383,6 +397,9 @@ class RecordingPageTest : ScreenTest() {
         pumpUntil("the page reads the better transcript") { server.requestsTo("GET", "/api/library").isNotEmpty() }
         press("More")
         press("Versions")
+        // Each row says what it is and when it was made; the earlier one how long it is kept.
+        awaitText("Improved · 11 Dec")
+        awaitText("Quick · 10 Dec")
         awaitText("Kept until 10 Jan")
         press("Use this version")
         pumpUntil("switched back") {
@@ -401,9 +418,163 @@ class RecordingPageTest : ScreenTest() {
         awaitText("Improving transcript… 10%")
         nextPoll()
         awaitText("Couldn't improve the transcript. Your current transcript is safe.")
+        compose.onAllNodesWithText("Tap Retry", substring = true).assertCountEquals(0)
         press("Try again")
         pumpUntil("asked again") { server.requestsTo("POST", "/api/sessions/.+/improve").size == 2 }
         assertEquals("ur", improveBody()["language"]?.jsonPrimitive?.content)
+    }
+
+    @Test
+    fun theSheetShowsTheServersMinutesAndHidesWhatDoesNotApply() {
+        quick()
+        serveImprove(job("waiting", 0), before = """{"job":null,"estimate_minutes":null,"speakers_supported":false}""")
+        openWithCallbacks()
+        awaitText("This is a quick transcript.")
+        pumpUntil("the estimate read") { server.requestsTo("GET", "/api/sessions/.+/improve").isNotEmpty() }
+        press("Improve")
+        awaitText("Improve transcript")
+        // Nothing billed (own key, Free): no minutes line; an engine that takes no speakers hint: no Speakers.
+        compose.onAllNodesWithText("of your plan", substring = true).assertCountEquals(0)
+        compose.onAllNodesWithText("3 or more").assertCountEquals(0)
+        pressLast("Improve")
+        pumpUntil("asked") { server.requestsTo("POST", "/api/sessions/.+/improve").isNotEmpty() }
+        assertEquals("auto", improveBody()["speakers"]?.jsonPrimitive?.content)
+    }
+
+    @Test
+    fun aRefusedStartSaysWhyAndKeepsTryAgain() {
+        quick()
+        server.on(
+            "POST",
+            "/api/sessions/.+/improve",
+            FakeServer.json(403, """{"message":"Monthly transcription limit reached","code":"budget_exceeded"}""")
+        )
+        server.on(
+            "GET",
+            "/api/sessions/.+/improve",
+            FakeServer.json(200, """{"job":null,"estimate_minutes":43,"speakers_supported":true}""")
+        )
+        openWithCallbacks()
+        awaitText("This is a quick transcript.")
+        press("Improve")
+        pressLast("Improve")
+        awaitText("Couldn't improve the transcript. Your current transcript is safe.")
+        awaitText("This month's transcription limit is reached.")
+        press("Try again")
+        pumpUntil("asked again") { server.requestsTo("POST", "/api/sessions/.+/improve").size == 2 }
+        assertEquals(null, vm.message.value)
+    }
+
+    @Test
+    fun aBusyRecordingSaysAnotherChangeIsBeingMade() {
+        quick()
+        server.on("POST", "/api/sessions/.+/improve", FakeServer.json(409, """{"message":"Busy","code":"busy"}"""))
+        server.on(
+            "GET",
+            "/api/sessions/.+/improve",
+            FakeServer.json(200, """{"job":null,"estimate_minutes":43,"speakers_supported":true}""")
+        )
+        openWithCallbacks()
+        awaitText("This is a quick transcript.")
+        press("Improve")
+        pressLast("Improve")
+        awaitText("Another change to this recording is still being made. Try again in a moment.")
+    }
+
+    @Test
+    fun cancelIsHiddenWhenTheRunIsTheOnlyTranscript() {
+        quick()
+        serveImprove(job("running", 35, previous = null))
+        openWithCallbacks()
+        awaitText("This is a quick transcript.")
+        press("Improve")
+        pressLast("Improve")
+        awaitText("Improving transcript… 35%")
+        compose.onAllNodes(hasText("Cancel") and hasClickAction()).assertCountEquals(0)
+    }
+
+    @Test
+    fun aCancelThatFailsSaysSoAndTheJobRunsOn() {
+        quick()
+        serveImprove(job("running", 35))
+        server.on("DELETE", "/api/sessions/.+/improve", FakeServer.json(409, """{"message":"Nothing runs","code":"not_running"}"""))
+        openWithCallbacks()
+        awaitText("This is a quick transcript.")
+        press("Improve")
+        pressLast("Improve")
+        awaitText("Improving transcript… 35%")
+        press("Cancel")
+        awaitText("Couldn't stop it. Try again in a moment.")
+        compose.onAllNodesWithText("Improving transcript… 35%", substring = true).assertCountEquals(1)
+    }
+
+    @Test
+    fun talkBackHearsTheStartAndTheEndNotEachPercent() {
+        quick()
+        serveImprove(job("running", 35), job("running", 60), job("done", 100))
+        openWithCallbacks()
+        awaitText("This is a quick transcript.")
+        press("Improve")
+        pressLast("Improve")
+        awaitText("Improving transcript… 35%")
+        val said = androidx.compose.ui.semantics.SemanticsProperties
+        val live = androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(said.LiveRegion)
+
+        // What every live region on the page would say: its description, else its words.
+        fun announced() = compose.onAllNodes(live).fetchSemanticsNodes().map { node ->
+            val words = node.config.getOrElse(said.Text) { emptyList() }.map { it.text }
+            (node.config.getOrElse(said.ContentDescription) { emptyList() } + words).joinToString()
+        }.filter { it.isNotBlank() }
+        assertTrue(announced().contains("Improving transcript…"))
+        assertTrue(announced().none { "%" in it })
+        nextPoll()
+        awaitText("Improving transcript… 60%")
+        // The percent changed; what TalkBack is told did not.
+        assertTrue(announced().contains("Improving transcript…"))
+        assertTrue(announced().none { "%" in it })
+        nextPoll()
+        awaitText("Better transcript ready")
+        assertTrue(announced().contains("Better transcript ready"))
+    }
+
+    @Test
+    fun versionsSaysWhileItLoadsWhenItCannotAndWhenASwitchFails() {
+        serveTranscript(transcriptJson())
+        server.on(
+            "GET",
+            "/api/sessions/.+/improve",
+            FakeServer.json(200, """{"job":null,"estimate_minutes":43,"speakers_supported":true}""")
+        )
+        var asked = 0
+        server.on("GET", "/api/sessions/.+/versions") {
+            asked++
+            if (asked == 1) {
+                FakeServer.json(500, """{"message":"Server error"}""")
+            } else {
+                FakeServer.json(
+                    200,
+                    """{"versions":[{"transcript_id":"${ServerFixtures.TRANSCRIPT_ID}","current":true,"language":"ur","kept_until":null},
+                    {"transcript_id":"01JRUN0000000000000000000B","current":false,"language":"ur","kept_until":null}]}"""
+                )
+            }
+        }
+        server.on("POST", "/api/sessions/.+/versions/.+/use", FakeServer.json(409, """{"message":"Busy","code":"busy"}"""))
+        openWithCallbacks(
+            item().let {
+                it.copy(
+                    transcript = it.transcript!!.copy(alternateTranscriptId = "01JRUN0000000000000000000B", alternateStatus = "completed")
+                )
+            }
+        )
+        press("More")
+        press("Versions")
+        awaitText("Couldn't load the versions.")
+        press("Try again")
+        awaitText("Use this version")
+        // No date from the server: no "Kept until" with nothing after it.
+        compose.onAllNodesWithText("Kept until", substring = true).assertCountEquals(0)
+        press("Use this version")
+        awaitText("Couldn't switch to this version. Wait until the transcript is improved, then try again.")
     }
 
     @Test
@@ -417,7 +588,7 @@ class RecordingPageTest : ScreenTest() {
                 }
             }
         }
-        awaitText("یہ فوری ٹرانسکرپٹ ہے۔ اس سے بہتر بنائیں؟")
+        awaitText("یہ فوری ٹرانسکرپٹ ہے۔ بہتر ٹرانسکرپٹ بنائیں؟")
         press("بہتر بنائیں")
         awaitText("ٹرانسکرپٹ بہتر بنائیں")
         awaitText("خودکار (تجویز کردہ)")

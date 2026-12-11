@@ -30,9 +30,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import com.echoledger.mobile.R
 import com.echoledger.mobile.core.RecordingSteps
 import com.echoledger.mobile.core.RowProgress
@@ -368,11 +370,19 @@ fun FailedBanner(t: TranscriptDto, checkKey: Boolean, onRetry: suspend () -> Uni
 
 /**
  * Improve a transcript (RTX-01): the one line over the transcript, worked out by [ImproveLines]. A quick transcript
- * offers Improve (it opens the sheet); while it runs, how far it is with Cancel; then "Better transcript ready" (⋯ ›
- * Versions switches back), or that it failed with Try again. Never a floating message; one press at a time.
+ * offers Improve (it opens the sheet); while it runs, how far it is with Cancel (not when the run is the recording's only
+ * transcript, which the server cannot stop; a Cancel that fails says why); then "Better transcript ready" (⋯ › Versions
+ * switches back), or that it failed, why, and Try again. Never a floating message; one press at a time. TalkBack hears
+ * the start and the end, not each step of the percent.
  */
 @Composable
-fun ImproveBanner(line: ImproveLines.Line, onImprove: () -> Unit, onCancel: suspend () -> Unit, onTryAgain: suspend () -> Unit) {
+fun ImproveBanner(
+    line: ImproveLines.Line,
+    onImprove: () -> Unit,
+    onCancel: suspend () -> Unit,
+    onTryAgain: suspend () -> Unit,
+    cancelProblem: String? = null
+) {
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     fun once(action: suspend () -> Unit) {
@@ -383,31 +393,103 @@ fun ImproveBanner(line: ImproveLines.Line, onImprove: () -> Unit, onCancel: susp
             busy = false
         }
     }
-    when (line) {
-        ImproveLines.Line.Quick -> EchoBanner(
-            stringResource(R.string.v2_rec_quick),
-            EchoBannerKind.Info,
-            actionLabel = stringResource(R.string.v2_rec_improve),
-            onAction = onImprove
-        )
+    Column {
+        ImproveAnnouncer(line)
+        when (line) {
+            ImproveLines.Line.Quick -> EchoBanner(
+                stringResource(R.string.v2_rec_quick),
+                EchoBannerKind.Info,
+                actionLabel = stringResource(R.string.v2_rec_improve),
+                onAction = onImprove
+            )
 
-        is ImproveLines.Line.Running -> EchoBanner(
-            stringResource(R.string.v2_rec_improving, line.progress),
-            EchoBannerKind.Info,
-            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-            actionLabel = stringResource(R.string.v2_rec_improve_cancel),
-            onAction = { once(onCancel) }
-        )
+            is ImproveLines.Line.Running -> EchoBanner(
+                improvingWords(line.progress, cancelProblem),
+                EchoBannerKind.Info,
+                actionLabel = stringResource(R.string.v2_rec_improve_cancel).takeIf { line.cancellable },
+                onAction = { once(onCancel) }
+            )
 
-        ImproveLines.Line.Done -> EchoBanner(stringResource(R.string.v2_rec_improved), EchoBannerKind.Info)
+            ImproveLines.Line.Done -> EchoBanner(stringResource(R.string.v2_rec_improved), EchoBannerKind.Info)
 
-        ImproveLines.Line.Failed -> EchoBanner(
-            stringResource(R.string.v2_rec_improve_failed),
-            EchoBannerKind.Warning,
-            actionLabel = stringResource(if (busy) R.string.v2_rec_starting else R.string.v2_rec_improve_again),
-            onAction = { once(onTryAgain) }
-        )
+            is ImproveLines.Line.Failed -> EchoBanner(
+                improveFailedWords(line.reason),
+                EchoBannerKind.Warning,
+                actionLabel = when {
+                    !ImproveLines.retryable(line.reason) -> null
+                    busy -> stringResource(R.string.v2_rec_starting)
+                    else -> stringResource(R.string.v2_rec_improve_again)
+                },
+                onAction = { once(onTryAgain) }
+            )
+        }
     }
+}
+
+/** "Improving transcript… 35%", and why a Cancel did not stop it ([cancelProblem], an error code). */
+@Composable
+fun improvingWords(progress: Int, cancelProblem: String?): String {
+    val running = stringResource(R.string.v2_rec_improving, progress)
+    if (cancelProblem == null) return running
+    val offline = cancelProblem == ImproveTracker.OFFLINE
+    val why = stringResource(if (offline) R.string.v2_rec_improve_offline else R.string.v2_rec_improve_later)
+    return running + "\n" + stringResource(R.string.v2_rec_improve_cancel_failed) + " " + why
+}
+
+/**
+ * "Couldn't improve the transcript. Your current transcript is safe.", then why in the phone's own words (as a failed
+ * transcript says it, never the engine's): the server's refusal of the start or the job's error code.
+ */
+@Composable
+fun improveFailedWords(reason: String?): String {
+    val why = when (reason) {
+        null -> null
+
+        ImproveTracker.OFFLINE -> R.string.v2_rec_improve_offline
+
+        "busy", "server_busy" -> R.string.v2_rec_improve_busy
+
+        "cannot_retranscribe" -> R.string.v2_rec_improve_cannot
+
+        "rate_limited", "too_many_attempts" -> R.string.v2_rec_improve_rate
+
+        "no_audio" -> R.string.v2_rec_fail_no_audio
+
+        "budget_exceeded" -> R.string.v2_rec_fail_budget
+
+        "provider_not_configured" -> R.string.v2_rec_fail_not_configured
+
+        "recording_missing" -> R.string.v2_rec_fail_missing
+
+        "needs_transcription_key" -> R.string.v2_rec_improve_needs_key
+
+        "own_key_rejected" -> R.string.v2_rec_fail_own_key
+
+        // A passing fault of the engine (unreachable, timed out, interrupted, …): the safe sentence and Try again say it.
+        else -> null
+    }
+    val safe = stringResource(R.string.v2_rec_improve_failed)
+    return if (why == null) safe else safe + "\n" + stringResource(why)
+}
+
+/**
+ * The Improve's own live region (RTX-01): its words change only when an Improve starts and when it ends, so TalkBack says
+ * "Improving transcript…" once and then that it is ready or failed, never each step of the percent.
+ */
+@Composable
+fun ImproveAnnouncer(line: ImproveLines.Line?) {
+    val words = when (line) {
+        is ImproveLines.Line.Running -> stringResource(R.string.v2_rec_improving_now)
+        ImproveLines.Line.Done -> stringResource(R.string.v2_rec_improved)
+        is ImproveLines.Line.Failed -> stringResource(R.string.v2_rec_improve_failed)
+        else -> ""
+    }
+    Box(
+        Modifier.size(1.dp).clearAndSetSemantics {
+            if (words.isNotEmpty()) contentDescription = words
+            liveRegion = LiveRegionMode.Polite
+        }
+    )
 }
 
 /** Which Improve line the page shows (RTX-01); pure, so each case is tested on its own. */
@@ -415,16 +497,21 @@ object ImproveLines {
     sealed interface Line {
         data object Quick : Line
 
-        data class Running(val progress: Int) : Line
+        /** [cancellable]: the run is not the recording's only transcript (the server cannot stop that one). */
+        data class Running(val progress: Int, val cancellable: Boolean = true) : Line
 
         data object Done : Line
 
-        data object Failed : Line
+        /** [reason]: the server's refusal of the start or the job's error code; null when it did not say. */
+        data class Failed(val reason: String? = null) : Line
     }
 
     /** How long "Better transcript ready" and a failure stay after the job ended, when the page did not watch it. */
     private const val RECENT_MS = 10 * 60_000L
     private const val FAILED_MS = 24 * 60 * 60_000L
+
+    /** Try again helps unless there is nothing to transcribe (as for a failed transcript). */
+    fun retryable(reason: String?): Boolean = reason !in setOf("no_audio", "recording_missing")
 
     /**
      * [job] the recording's newest Improve; [quick] the transcript is a quick one (a backup engine wrote it);
@@ -434,8 +521,8 @@ object ImproveLines {
         val ended = job?.finishedAt?.let { runCatching { java.time.OffsetDateTime.parse(it).toInstant().toEpochMilli() }.getOrNull() }
         fun within(ms: Long) = watched || (ended != null && nowMs - ended in 0..ms)
         return when {
-            job?.active == true -> Line.Running(job.progress.coerceIn(0, 99))
-            job?.status == "failed" && within(FAILED_MS) -> Line.Failed
+            job?.active == true -> Line.Running(job.progress.coerceIn(0, 99), cancellable = job.previousTranscriptId != null)
+            job?.status == "failed" && within(FAILED_MS) -> Line.Failed(job.errorCode)
             job?.status == "done" && within(RECENT_MS) -> Line.Done
             quick -> Line.Quick
             else -> null
