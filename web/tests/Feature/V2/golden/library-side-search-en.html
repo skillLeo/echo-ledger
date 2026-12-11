@@ -1942,10 +1942,12 @@
     /**
      * The frame's keys (section 6), on every page. e: {key, code, ctrlKey, metaKey, altKey, shiftKey, defaultPrevented,
      * target}; s: {mac, modal, rail (how many places the rail has, at most 6), items (how many of the panel's first
-     * nine answer a number), flyouts (v21_panel_flyout)}. ⌘1…⌘6 (Ctrl off a Mac) open the rail's places, Alt+1…9 the panel's first nine (saved views
-     * keep these, so the two never clash), ⌘\ hides or shows the panel. Not over a dialog. No number while a field or
-     * an editor has the focus (⌘1 would leave the page and lose what was typed; Alt types letters there on a Mac); ⌘\
-     * works from a field too. Returns {do: 'rail' | 'item' | 'panel', at?} or null.
+     * nine answer a number), place (the place you are in), flyouts (v21_panel_flyout)}. ⌘1…⌘6 (Ctrl off a Mac) open
+     * the rail's places, Alt+1…9 the panel's first nine (saved views keep these, so the two never clash), ⌘\ hides or
+     * shows the panel, ⌘, opens Settings as the apps' Settings… does. Not over a dialog. No number and no ⌘, while a
+     * field or an editor has the focus (they leave the page and lose what was typed; Alt types letters there on a Mac);
+     * ⌘\ works from a field too. In Settings already ⌘, is taken and does nothing, so the open group and what was typed
+     * stay. Returns {do: 'rail' | 'item' | 'panel' | 'settings' | 'none', at?} or null.
      */
     function frameKey(e, s) {
         if (e.defaultPrevented || s.modal || e.shiftKey) return null;
@@ -1955,6 +1957,10 @@
         const digit = /^Digit([1-9])$/.exec(e.code || '') || /^Numpad([1-9])$/.exec(e.code || '');
         if (mod && ! e.altKey) {
             if (e.code === 'Backslash' || e.key === '\\') return { do: 'panel' };
+            if (e.code === 'Comma' || e.key === ',') {
+                if (isField(e.target)) return null;
+                return s.place === 'settings' ? { do: 'none' } : { do: 'settings' };
+            }
             if (digit && ! isField(e.target)) {
                 const at = Number(digit[1]) - 1;
                 return at < Math.min(6, s.rail) ? { do: 'rail', at } : null;
@@ -2462,7 +2468,8 @@
                 : (t.closest('[contenteditable]:not([contenteditable="false"])') !== null ? { editable: true } : (t.closest('input, textarea, select') !== null ? { field: true } : t));
             const act = core.frameKey({ key: e.key, code: e.code, ctrlKey: e.ctrlKey, metaKey: e.metaKey, altKey: e.altKey, shiftKey: e.shiftKey,
                 defaultPrevented: e.defaultPrevented, target: where(e.target) }, {
-                mac, modal: dialogOpen(), rail: rail.length, items: Math.min(9, items.length), flyouts: frame.dataset.flyouts === 'on',
+                mac, modal: dialogOpen(), rail: rail.length, items: Math.min(9, items.length),
+                place: frame.closest('[data-place]')?.dataset.place ?? null, flyouts: frame.dataset.flyouts === 'on',
             });
             if (! act) return;
             e.preventDefault();
@@ -2474,6 +2481,9 @@
                 rail[act.at].dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 }));
             } else if (act.do === 'item' && items[act.at]) {
                 window.location.href = items[act.at].href;
+            } else if (act.do === 'settings' && frame.dataset.settingsUrl) {
+                // ⌘, as the apps' Settings… (a browser that keeps the key for its own settings never passes it here).
+                window.location.href = frame.dataset.settingsUrl;
             }
         });
     })();
@@ -3517,6 +3527,7 @@
         data-place="library"
     >
         <div class="v2-frame-inner" x-data="elV2Frame(JSON.parse('{\u0022place\u0022:\u0022library\u0022,\u0022panels\u0022:[\u0022library\u0022,\u0022projects\u0022,\u0022live\u0022,\u0022ask\u0022,\u0022activity\u0022,\u0022settings\u0022],\u0022homes\u0022:{\u0022library\u0022:\u0022https:\\\/\\\/echoledger.test\\\/app\\\/sessions\u0022,\u0022projects\u0022:\u0022https:\\\/\\\/echoledger.test\\\/app\\\/clients\u0022,\u0022live\u0022:\u0022https:\\\/\\\/echoledger.test\\\/app\\\/live\u0022,\u0022ask\u0022:\u0022https:\\\/\\\/echoledger.test\\\/app\\\/ask\u0022,\u0022activity\u0022:\u0022https:\\\/\\\/echoledger.test\\\/app\\\/activity\u0022,\u0022settings\u0022:\u0022https:\\\/\\\/echoledger.test\\\/app\\\/settings\u0022},\u0022scope\u0022:\u00223ab479b10a73.b7ca28a7\u0022,\u0022edge\u0022:{\u0022min\u0022:200,\u0022max\u0022:360,\u0022close\u0022:160,\u0022usual\u0022:260},\u0022edges\u0022:{\u0022library\u0022:\u0022Resize the Library panel\u0022,\u0022projects\u0022:\u0022Resize the Projects panel\u0022,\u0022live\u0022:\u0022Resize the Live panel\u0022,\u0022ask\u0022:\u0022Resize the Ask panel\u0022,\u0022activity\u0022:\u0022Resize the Activity panel\u0022,\u0022settings\u0022:\u0022Resize the Settings panel\u0022}}'))" x-bind:class="{ 'is-flyout': flyout !== null, 'is-narrow': narrow }"
+            data-settings-url="https://echoledger.test/app/settings"
             x-on:keydown.escape.window="if (flyout !== null && ! inDialog($event.target)) closeFlyout('escape')"
             x-on:click.outside="if (! inDialog($event.target)) closeFlyout('outside')"
             x-on:focusin.window="if (flyout !== null && ! $el.contains($event.target) && ! inDialog($event.target)) closeFlyout('outside')"
@@ -4196,44 +4207,42 @@
     <!--[if BLOCK]><![endif]-->        <li>
             <a href="https://echoledger.test/app/settings/language" class="v2-sb-subitem"  data-settings-group="transcription">
                 <span class="v2-sb-label">Transcription &amp; language</span>
-                <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->            </a>
+            </a>
         </li>
             <li>
             <a href="https://echoledger.test/app/live-assist/settings" class="v2-sb-subitem"  data-settings-group="live">
                 <span class="v2-sb-label">Live &amp; overlays</span>
-                <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->            </a>
+            </a>
         </li>
             <li>
             <a href="https://echoledger.test/app/settings/privacy" class="v2-sb-subitem"  data-settings-group="privacy">
                 <span class="v2-sb-label">Privacy &amp; data</span>
-                <!--[if BLOCK]><![endif]-->                    <span class="v2-sb-subcount">2</span>
-                <!--[if ENDBLOCK]><![endif]-->            </a>
+            </a>
         </li>
             <li>
             <a href="https://echoledger.test/app/settings/notifications" class="v2-sb-subitem"  data-settings-group="notifications">
                 <span class="v2-sb-label">Notifications</span>
-                <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->            </a>
+            </a>
         </li>
             <li>
             <a href="https://echoledger.test/app/settings/appearance" class="v2-sb-subitem"  data-settings-group="appearance">
                 <span class="v2-sb-label">Appearance</span>
-                <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->            </a>
+            </a>
         </li>
             <li>
             <a href="https://echoledger.test/app/settings/profile" class="v2-sb-subitem"  data-settings-group="account">
                 <span class="v2-sb-label">Account &amp; plan</span>
-                <!--[if BLOCK]><![endif]-->                    <span class="v2-sb-subcount">4</span>
-                <!--[if ENDBLOCK]><![endif]-->            </a>
+            </a>
         </li>
             <li>
             <a href="https://echoledger.test/app/settings/shortcuts" class="v2-sb-subitem"  data-settings-group="shortcuts">
                 <span class="v2-sb-label">Shortcuts</span>
-                <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->            </a>
+            </a>
         </li>
             <li>
             <a href="https://echoledger.test/app/settings/help" class="v2-sb-subitem"  data-settings-group="about">
                 <span class="v2-sb-label">About &amp; help</span>
-                <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->            </a>
+            </a>
         </li>
     <!--[if ENDBLOCK]><![endif]--></ul>
                             </div>
@@ -5791,6 +5800,7 @@ Request link</span>
                                                             <div class="el-help-row"><dt><kbd class="el-kbd">Alt 1…9</kbd></dt><dd>The panel&#039;s first nine (the Library&#039;s views, then My views)</dd></div>
                                                             <div class="el-help-row"><dt><kbd class="el-kbd">Ctrl \  [</kbd></dt><dd>Hide or show the panel</dd></div>
                                                             <div class="el-help-row"><dt><kbd class="el-kbd">Ctrl [  Ctrl ]</kbd></dt><dd>Back and forward</dd></div>
+                                                            <div class="el-help-row"><dt><kbd class="el-kbd">Ctrl ,</kbd></dt><dd>Settings</dd></div>
                                                             <div class="el-help-row"><dt><kbd class="el-kbd">?</kbd></dt><dd>This list</dd></div>
                                                             <div class="el-help-row"><dt><kbd class="el-kbd">Esc</kbd></dt><dd>Close a panel, a menu or this list</dd></div>
                                                     </dl>

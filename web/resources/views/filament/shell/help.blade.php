@@ -18,6 +18,7 @@
                 // UX-02 (v21_panel_flyout): ⌃⌘S too, the Mac's own Show/Hide Sidebar.
                 [$mac ? (\App\Filament\Support\ConsoleV2::panelFlyout() ? '⌘ \\  ⌃⌘ S  [' : '⌘ \\  [') : 'Ctrl \\  [', __('Hide or show the panel')],
                 [$mac ? '⌘ [  ⌘ ]' : 'Ctrl [  Ctrl ]', __('Back and forward')],
+                [$mac ? '⌘ ,' : 'Ctrl ,', __('Settings')],
             ] : [['[', __('Fold the sidebar to icons, and back')]]),
             ['?', __('This list')],
             ['Esc', __('Close a panel, a menu or this list')],
