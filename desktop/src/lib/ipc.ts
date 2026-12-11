@@ -1972,6 +1972,8 @@ export interface EventPayloads {
   "assist:message": AssistMessage;
   /** "Capture screen now" kept the screen (the pill's flash); `count`: the recording's screens so far. */
   "screens:captured": { count: number };
+  /** A press of Capture screen now came to nothing after all: what the pill says. */
+  "screens:missed": { text: string };
   /** The words, or (since v1.6.1) the words and where the notice goes (lib/notice.ts NoticePayload). */
   "app:error": string | { text: string; target?: unknown };
   "app:toast": string | { text: string; target?: unknown };
@@ -2536,7 +2538,7 @@ export const api = {
   screensStatus: () => invoke<ScreensStatus>("screens_status"),
   /** The pill's Screens chip: pause or resume screens of the running recording (the recording goes on). */
   screensPause: (paused: boolean) => invoke<RecordingState>("screens_pause", { paused }),
-  /** "Capture now": the running recording keeps the screen at its next sample; `recording:state` then has the count. */
+  /** "Capture screen now": the recording keeps the screen at its next sample; `recording:state` then has the count. */
   screensCaptureNow: () => invoke<RecordingState>("screens_capture_now"),
   /** macOS: asks for Screen Recording, or opens System Settings once it was refused; true when allowed. */
   screensPermission: () => invoke<boolean>("screens_permission"),
