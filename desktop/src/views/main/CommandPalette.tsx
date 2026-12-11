@@ -151,7 +151,7 @@ export interface PaletteSetting {
 /** The commands that make sense right now (recording or not, captions on or off). */
 export function paletteCommands(status: AppStatus, actions: {
   go: (tab: MainTab) => void;
-  run: (fn: () => Promise<unknown>, ok?: string, target?: NoticeTarget) => void;
+  run: (fn: () => Promise<unknown>, ok?: string | (() => string | undefined), target?: NoticeTarget) => void;
   /** The smart folders (since v1.5), here too so they open with the sidebar collapsed. */
   folders?: readonly PaletteFolder[];
   openFolder?: (folder: SmartFolder) => void;
@@ -193,14 +193,12 @@ export function paletteCommands(status: AppStatus, actions: {
     ...(extra.newProject ? [{ id: "new-project", ...said("New project"), keywords: "create client folder add", run: extra.newProject }] : []),
     ...(extra.requestLink ? [{ id: "request-link", ...said("Request link"), keywords: "request files send me voice notes upload link", run: extra.requestLink }] : []),
     ...(extra.invite ? [{ id: "invite", ...said("Invite people to the workspace"), keywords: "invite team teammate member add person", feature: "team", run: extra.invite }] : []),
-    // Sync now, as the panel's (UX-05): one sync for the window, asked for. With the panel's status line in the window,
-    // it says how it went (an error too); without it, a notice does.
-    { id: "sync", ...said("Sync the library"), keywords: "refresh download", run: () => {
-      const line = syncSaid();
-      actions.run(() => syncLibrary({ asked: true }).then(() => undefined, (e) => {
-        if (!line) throw e;
-      }), line ? undefined : t("Library synced"), { kind: "library", view: null });
-    } },
+    // Sync now, as the panel's (UX-05): one sync for the window, asked for. When it ends, a status line that shows it
+    // says how it went (an error too); without one (or one showing a recording, a setup problem or upload trouble),
+    // a notice does.
+    { id: "sync", ...said("Sync the library"), keywords: "refresh download", run: () => actions.run(() => syncLibrary({ asked: true }).then(() => undefined, (e) => {
+      if (!syncSaid()) throw e;
+    }), () => (syncSaid() ? undefined : t("Library synced")), { kind: "library", view: null }) },
     { id: "library", ...goTo("Library"), keywords: "recordings transcripts", run: () => actions.go("library") },
     ...(openFolder ? (actions.folders ?? []).map(({ folder, label }) => (
       actions.v2 && V2_FOLDER_WORDS[folder]
@@ -250,7 +248,7 @@ export function CommandPalette({ status, onClose, onGo, run, onOpenRecording, fo
   status: AppStatus;
   onClose: () => void;
   onGo: (tab: MainTab) => void;
-  run: (fn: () => Promise<unknown>, ok?: string, target?: NoticeTarget) => void;
+  run: (fn: () => Promise<unknown>, ok?: string | (() => string | undefined), target?: NoticeTarget) => void;
   onOpenRecording: (id: string, ms: number) => void;
   /** The Library's smart folders the sidebar lists, and what opens one. */
   folders?: readonly PaletteFolder[];

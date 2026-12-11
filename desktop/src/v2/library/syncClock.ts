@@ -43,22 +43,27 @@ export function syncLibrary({ asked = false }: { asked?: boolean } = {}): Promis
   return running;
 }
 
-/** Status lines in the window that say how an asked sync went (the panel's, UX-05). */
-let speakers = 0;
-/** Marks a status line that says how an asked sync went, while it is in the window. */
-export function useSyncSpeaker() {
+/** Status lines in the window (the panel's, UX-05), each with whether it can show how a sync went now. */
+const speakers = new Map<object, boolean>();
+/**
+ * Marks a status line in the window, and whether it can show how a sync went now (`shows`: nothing above a sync on it,
+ * as a recording, a setup problem or failed or held uploads are).
+ */
+export function useSyncSpeaker(shows: boolean) {
+  const [me] = useState(() => ({}));
   useEffect(() => {
-    speakers += 1;
-    return () => {
-      speakers -= 1;
-    };
-  }, []);
+    speakers.set(me, shows);
+  }, [me, shows]);
+  useEffect(() => () => {
+    speakers.delete(me);
+  }, [me]);
 }
 /**
- * Whether a status line in the window says how an asked sync went: then the one who asked (⌘R, F5, File › Sync now, the
- * search's Sync the library) says nothing of their own, so it is said once. With none (classic, the panel hidden), they do.
+ * Whether a status line in the window shows how an asked sync went, so the one who asked (⌘R, F5, File › Sync now, the
+ * search's Sync the library) says nothing of their own: it is said once. With none, or while the line shows something
+ * above it (a recording, a setup problem, failed or held uploads), they say an error themselves. Read when the sync ends.
  */
-export const syncSaid = () => speakers > 0;
+export const syncSaid = () => [...speakers.values()].some(Boolean);
 
 /** For tests: forget the last sync. */
 export function resetSyncClock() {

@@ -862,10 +862,13 @@ export default function MainApp() {
     }
   };
   const closeImport = useCallback(() => setImportPaths(null), []);
-  const run = async <T,>(fn: () => Promise<T>, ok?: string, target?: NoticeTarget) => {
+  // `ok`: the notice once it worked; a function is read when it ends (the search's Sync the library: none while the
+  // panel's status line shows it).
+  const run = async <T,>(fn: () => Promise<T>, ok?: string | (() => string | undefined), target?: NoticeTarget) => {
     try {
       const result = await fn();
-      if (ok) notify(ok, false, target);
+      const words = typeof ok === "function" ? ok() : ok;
+      if (words) notify(words, false, target);
       refreshStatus();
       return result;
     } catch (e) {
@@ -880,7 +883,8 @@ export default function MainApp() {
   const syncNow = useRef(() => undefined as unknown);
   syncNow.current = () => {
     if (!status?.paired || !restored || lock?.locked || setupDone === false || document.querySelector('[aria-modal="true"]')) return;
-    // The status line says how it went, an error too; without one (classic), a notice says the error.
+    // A status line that shows the sync says how it went, an error too; without one (classic), or while it shows other
+    // news (a recording, a setup problem, upload trouble), a notice says the error.
     return syncLibrary({ asked: true }).catch((e) => {
       if (!syncSaid()) notify(errorMessage(e), true);
     });
@@ -1517,8 +1521,10 @@ export default function MainApp() {
               // updates.
               upkeep: {
                 auto: canRecord ? status.autoMode : null, pending: status.pendingUploads, waiting: status.server?.waiting ?? null, failed: status.failedUploads,
-                // The line itself says how it went (an error too).
-                onSync: () => void syncLibrary({ asked: true }).catch(() => undefined),
+                // The line says how it went, an error too, unless it shows other news then (a notice says the error).
+                onSync: () => void syncLibrary({ asked: true }).catch((e) => {
+                  if (!syncSaid()) notify(errorMessage(e), true);
+                }),
                 onRetry: () => run(() => api.activityRetryAll("upload_failed")).then((answer) => {
                   if (answer) notify(retryAllWords(answer), false, { kind: "page", page: "activity" });
                 }),

@@ -79,7 +79,8 @@ describe("the palette's own commands in Urdu", () => {
     const list = paletteCommands(makeStatus({ recording: makeRecording() }), { go: vi.fn(), run });
     list.find((c) => c.id === "mark")!.run();
     list.find((c) => c.id === "sync")!.run();
-    expect(run.mock.calls.map((c) => c[1])).toEqual(["بُک مارک شدہ", "لائبریری سنک ہو گئی"]);
+    // The sync's notice is read when it ends (none while the panel's status line says it; here there is none).
+    expect(run.mock.calls.map((c) => (typeof c[1] === "function" ? c[1]() : c[1]))).toEqual(["بُک مارک شدہ", "لائبریری سنک ہو گئی"]);
   });
 
   it("found by their Urdu and by their English; Enter runs it", async () => {

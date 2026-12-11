@@ -3,8 +3,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import MainApp from "../../views/main/MainApp";
-import { callsOf, fail, flushAsync, resetTauriMock, respond, respondWith } from "../../test/tauri";
-import { makeEntitlements, makeItem, makePlan, makeSettings, makeStatus, makeTranscript } from "../../test/fixtures";
+import { callsOf, emitEvent, fail, flushAsync, resetTauriMock, respond, respondWith } from "../../test/tauri";
+import { makeEntitlements, makeItem, makePlan, makeRecording, makeSettings, makeStatus, makeTranscript } from "../../test/fixtures";
 import { resetEntitlementsForTests } from "../../lib/entitlements";
 import { restartForTests } from "../../components/StateBanner";
 import { resetSyncClock } from "../library/syncClock";
@@ -131,5 +131,29 @@ describe("the panel's Retry in the app (UX-05)", () => {
     expect(callsOf("library_refresh").length).toBeGreaterThan(0);
     expect(screen.getByTestId("panel-status-said")).toHaveTextContent("Couldn't sync");
     expect(screen.queryAllByTestId("app-toast")).toHaveLength(0);
+  }, 30_000);
+
+  // The line can't show the sync while it shows a recording or failed uploads: a failed ⌘R is then the notice's.
+  it.each([
+    ["during a recording", { recording: makeRecording({ sourceApp: "zoom" }), elapsedMs: 100_000 }],
+    ["with uploads that failed", { failedUploads: 2 }],
+  ])("⌘R's Sync now that fails %s: a notice says why (the line keeps its news)", async (_when, over) => {
+    await app(makeStatus());
+    // The news comes once the window is up (the design is never switched while a recording runs).
+    await act(async () => {
+      await emitEvent("app:status", makeStatus(over));
+      await flushAsync();
+    });
+    expect(screen.getByTestId("panel-status")).not.toHaveTextContent(/^Synced/);
+    fail("library_refresh", "The server didn't answer.");
+    await act(async () => {
+      window.dispatchEvent(new Event(SYNC_NOW_EVENT));
+      await flushAsync();
+    });
+    for (let i = 0; i < 3; i++) await act(flushAsync);
+    const notices = await screen.findAllByTestId("app-toast");
+    expect(notices).toHaveLength(1);
+    expect(notices[0]).toHaveTextContent("The server didn't answer.");
+    expect(screen.getByTestId("panel-status-said")).not.toHaveTextContent("Couldn't sync");
   }, 30_000);
 });
