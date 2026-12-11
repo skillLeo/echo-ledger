@@ -130,8 +130,6 @@ pub fn emit_status(app: &AppHandle) {
 /// turning them off only hides captions — an ongoing recording keeps running and is saved as usual.
 pub async fn toggle_captions(app: &AppHandle) -> AppResult<()> {
     let state = app.state::<crate::AppState>();
-    if state.live.is_live() {
-        stop_captions(app);
         return Ok(());
     }
     if !state.capture.is_recording() {
@@ -148,6 +146,17 @@ pub fn clear_captions(app: &AppHandle) {
 
 pub fn stop_captions(app: &AppHandle) {
     let state = app.state::<crate::AppState>();
+/// A recording is over (after its keeping read its turns): its own turns go and the caption windows empty. Another's
+/// stay: a voice note a call took over may still be being kept while the call stops.
+fn forget_captions(app: &AppHandle, recording: Option<&str>) {
+    if let Some(recording) = recording {
+        app.state::<crate::AppState>().captions.lock().unwrap_or_else(|p| p.into_inner()).forget(recording);
+    }
+    app.state::<CaptionHub>().send(CAPTION_TARGETS, CaptionEvent::Clear);
+}
+
+    // Turned off while a call waits for the voice note it took over: the person's choice, not the call's start, decides.
+    state.captions_for_call.lock().unwrap_or_else(|p| p.into_inner()).take();
     // Turned off while a call waits for the voice note it took over: the person's choice, not the call's start, decides.
     state.captions_for_call.lock().unwrap_or_else(|p| p.into_inner()).take();
     state.live.stop();
@@ -160,6 +169,8 @@ pub fn stop_captions(app: &AppHandle) {
 
 pub async fn start_captions(app: &AppHandle) -> AppResult<()> {
     let state = app.state::<crate::AppState>();
+    // Turned on meanwhile (the shortcut, the tray, the captions window, Live Assist): the call's request is answered.
+    state.captions_for_call.lock().unwrap_or_else(|p| p.into_inner()).take();
     // Turned on meanwhile (the shortcut, the tray, the captions window, Live Assist): the call's request is answered.
     state.captions_for_call.lock().unwrap_or_else(|p| p.into_inner()).take();
     let Some(info) = state.capture.info() else {
@@ -369,7 +380,7 @@ fn keep_note_finishing(state: &crate::AppState, task: tauri::async_runtime::Join
 
 /// The rest of a voice note a call took over, while the call records: its captions' last turns, its files, and its
 /// keeping, as Stop keeps it, without a card; the pill then says it was saved. One whose files could not be finished
-/// waits as recovered, as after any problem. Its turns are its own: a call's captions the person turned on meanwhile
+/// (`captions_for_call`) and none run by now; a paused call has them when it resumes.
 /// are neither waited for, nor kept with it, nor wiped. Then the call's captions start, when it asked for them
 /// (`captions_for_call`) and none run by now; a paused call has them when it resumes.
 async fn finish_note_for_call(app: AppHandle, note: NoteForCall) {
@@ -402,8 +413,6 @@ async fn finish_note_for_call(app: AppHandle, note: NoteForCall) {
     if kept {
         crate::lifecycle::emit(&app, crate::overlay::PILL, "pill:notice", crate::overlay::pill_life::NOTE_SAVED);
     }
-    let wanted = state.captions_for_call.lock().unwrap_or_else(|p| p.into_inner()).take();
-    let call = state.capture.info().map(|i| i.client_ref);
     match call_captions_after_note(wanted.as_deref(), call.as_deref(), state.live.is_live(), state.capture.is_paused()) {
         CallCaptions::Not => {}
         // Paused meanwhile: they start with its resume, as captions on at a pause do; nothing to say now.
@@ -412,6 +421,28 @@ async fn finish_note_for_call(app: AppHandle, note: NoteForCall) {
             if let Err(e) = start_captions(&app).await {
                 let _ = app.emit("app:error", e.to_string());
             }
+        }
+    match call_captions_after_note(wanted.as_deref(), call.as_deref(), state.live.is_live(), state.capture.is_paused()) {
+        CallCaptions::Not => {}
+        // Paused meanwhile: they start with its resume, as captions on at a pause do; nothing to say now.
+/// What happens to the call's captions once the voice note it took over is kept.
+#[derive(Debug, PartialEq, Eq)]
+enum CallCaptions {
+    Start,
+    /// The call is paused: they start when it resumes.
+    OnResume,
+    Not,
+}
+
+/// The call's captions once the voice note it took over is kept (pure): asked for by the call `wanted` (none when the
+/// person turned captions on or off meanwhile), still that call recording, and no captions running (a second session
+/// never starts); a paused call has them when it resumes.
+fn call_captions_after_note(wanted: Option<&str>, call: Option<&str>, live: bool, paused: bool) -> CallCaptions {
+    match (!live && wanted.is_some() && wanted == call, paused) {
+        (false, _) => CallCaptions::Not,
+        (true, true) => CallCaptions::OnResume,
+        (true, false) => CallCaptions::Start,
+    }
         }
     }
 }
@@ -646,10 +677,10 @@ fn keep_capture_notes(state: &crate::AppState, done: &crate::audio::FinishedReco
 /// After each call (Phase 1C, A5): a side that was never heard is said, with why and how to fix it, as Call capture &
 /// readiness, and on the page (`capture:one_sided`).
 fn check_sides(app: &AppHandle, duration_ms: u64, heard: (bool, bool)) {
-    let state = app.state::<crate::AppState>();
+            if running.as_deref().is_some_and(|r| keep_unfinished(app, r)) { Ok(()) } else { Err(e) }
     let whole_system = crate::audio::platform::system_audio_note().is_some();
     let Some(said) = crate::call_guard::one_sided(duration_ms, heard, &state.permissions_now(), whole_system) else { return };
-    let _ = app.emit("capture:one_sided", &said);
+    forget_captions(app, running.as_deref()); // after the decision (it reads the buffered turns)
     crate::notifications::send(app, crate::notifications::Category::CallCapture, said.title, &format!("{} {}", said.reason, said.fix));
 }
 
@@ -707,7 +738,7 @@ pub async fn stop_recording_for_quit(app: &AppHandle) -> AppResult<()> {
 }
 
 /// "Stop and delete" on the pill's menu, and "Don't record" on the start banner: the recording ends and goes as the
-/// card's Delete does, "Deleted · Undo" for 8 s and its files only once that time is over; Undo brings its card back.
+    forget_captions(app, running.as_deref());
 pub async fn stop_and_delete(app: &AppHandle) -> AppResult<()> {
     let state = app.state::<crate::AppState>();
     if !state.capture.is_recording() {
@@ -799,7 +830,7 @@ pub async fn cancel_recording(app: &AppHandle, expected: Option<&str>) -> AppRes
     let state = app.state::<crate::AppState>();
     if !state.capture.is_recording() {
         return Err(AppError::msg("Nothing is recording."));
-    }
+    forget_captions(app, running.as_deref());
     let running = state.capture.info().map(|i| i.client_ref);
     if !discards(expected, running.as_deref()) {
         return Ok(());
@@ -1850,7 +1881,7 @@ async fn stop_for_contact_rule(app: &AppHandle, client_ref: String) {
         return;
     }
     let dir = paths::recordings(&state.data_dir).join(&client_ref);
-    let open = state.session_link.lock().unwrap_or_else(|p| p.into_inner()).session_for(&client_ref);
+    forget_captions(app, Some(client_ref.as_str()));
     if let Err(e) = crate::call_rules::mark_dropped(&state.data_dir, &dir, open.as_slice(), &state.queue_lock) {
         eprintln!("[echoledger] marking a recording a call rule stops: {e}");
     }
@@ -2106,7 +2137,7 @@ fn start_ticker(app: &AppHandle) {
 /// the recording still said it ran. It ends as Stop ends it; what was written is kept (as a restart keeps a recording cut
 /// short, "Recovered after a problem"), and the pill says "Recording stopped · saved 0:12" for a few seconds before it
 /// closes.
-async fn end_after_problem(app: &AppHandle) {
+    forget_captions(app, Some(info.client_ref.as_str()));
     let state = app.state::<crate::AppState>();
     let Some(info) = state.capture.info() else { return };
     let elapsed_ms = state.capture.elapsed_ms();
@@ -3313,24 +3344,46 @@ mod pill_tests {
         assert!(start[call..started].contains("tauri::async_runtime::spawn(finish_note_for_call(app.clone(), note))"), "a call that could not start");
         let finish = body(code(), "async fn finish_note_for_call(");
         assert!(finish.contains("decide_finished(&app, finished, note.session, note.provider, note.auto, false, None)"), "kept as Stop keeps it, without a card");
-        assert!(finish.contains("crate::overlay::pill_life::NOTE_SAVED"), "the same pill says the note was saved");
+        let want = finish.find("call_captions_after_note(").expect("asked once the note is kept");
         assert!(finish.contains("keep_unfinished(&app, &client_ref)"), "one whose files could not be finished waits as recovered");
         let forgot = finish.find(".forget(&client_ref)").expect("its lines go with it");
         assert!(finish.find("decide_finished(").unwrap() < forgot, "the note keeps its own lines");
-        assert!(forgot < finish.find("start_captions(&app)").unwrap(), "the call's captions start without them");
-        // Stop is the same two steps, one after the other.
+        // The person's own captions choice since the switch wins, from every control (the shortcut, the tray, the
+        // captions window, Live Assist): starting or stopping captions takes the call's request.
+        for control in ["pub async fn start_captions(", "pub fn stop_captions("] {
+            assert!(body(code(), control).contains("state.captions_for_call.lock().unwrap_or_else(|p| p.into_inner()).take();"), "{control}");
+        }
+        // The call stops while the note is still being kept: only the call's own turns go, never the note's (they are
+        // read when it is kept). Every way a recording ends forgets that recording's turns, and only those.
+        for stop in ["pub async fn stop_recording(", "pub async fn stop_and_delete(", "pub async fn cancel_recording(", "async fn stop_for_contact_rule(", "async fn end_after_problem("] {
+            let stop = body(code(), stop);
+            assert!(!stop.contains("clear_captions("), "{stop}");
+            assert!(stop.contains("forget_captions(app, "), "{stop}");
+        }
+        let forget = body(code(), "fn forget_captions(");
+        assert!(forget.contains(".forget(") && !forget.contains(".clear()"), "its own turns only");
+        assert!(forget.contains("CaptionEvent::Clear"), "the windows start empty for the next one");
         assert!(include_str!("audio/mod.rs").contains("self.detach().map(Stopping::finish).transpose()"));
     }
 
     #[test]
     fn captions_pressed_while_a_note_is_kept_for_a_call_stay_the_call_s_and_never_start_twice() {
         // The call's captions wait for the note's last turns. CC pressed in that gap starts them at once: the note then
-        // waits for its own sockets only, keeps only its own turns, wipes none of the call's, and no second session starts.
-        let note = body(code(), "async fn stop_note_for_call(");
-        assert!(note.contains("state.live.stop_run()"), "its own run, to wait for");
-        assert!(note.contains("CaptionEvent::Clear"), "the call's captions window starts empty");
+        use super::{CallCaptions, call_captions_after_note};
+        let after = |wanted, call, live| call_captions_after_note(wanted, call, live, false);
+        assert_eq!(after(Some("call"), Some("call"), false), CallCaptions::Start);
+        assert_eq!(after(Some("call"), Some("call"), true), CallCaptions::Not, "turned on meanwhile: never a second session");
+        assert_eq!(after(None, Some("call"), false), CallCaptions::Not, "not asked, or the person turned them off meanwhile");
+        assert_eq!(after(Some("call"), Some("next"), false), CallCaptions::Not, "another recording by now");
+        assert_eq!(after(Some("call"), None, false), CallCaptions::Not, "nothing records");
+        // The call was paused meanwhile: they start with its resume, and nothing is said now (no "Resume the recording").
+        assert_eq!(call_captions_after_note(Some("call"), Some("call"), false, true), CallCaptions::OnResume);
+        assert_eq!(call_captions_after_note(None, Some("call"), false, true), CallCaptions::Not);
         let finish = body(code(), "async fn finish_note_for_call(");
-        assert!(!finish.contains("clear_captions(") && !finish.contains(".clear()"), "never cleared once the call records");
+        let resume = &finish[finish.find("CallCaptions::OnResume =>").expect("paused")..];
+        let resume = &resume[..resume.find("CallCaptions::Start =>").unwrap_or(resume.len())];
+        assert!(resume.contains("state.captions_on_resume.store(true, Ordering::SeqCst)"), "{resume}");
+        assert!(!resume.contains("app:error") && !resume.contains("start_captions("), "nothing said, nothing started");
         assert!(!finish.contains("state.live.wait_closed("), "never waits on the call's captions");
         assert!(finish.contains("closing.wait(Duration::from_secs(3)).await"), "its own last turns");
         let wait = finish.find("closing.wait(").unwrap();
@@ -3381,7 +3434,7 @@ mod pill_tests {
     #[test]
     fn a_note_kept_for_a_call_says_saved_only_when_it_was_kept() {
         // Nothing heard (deleted), or dropped by a rule, or skipped: no "Voice note saved".
-        let decide = body(code(), "fn decide_finished(");
+        assert!(stop.contains("keep_unfinished(app, r)"), "Stop: what was written waits as recovered");
         assert!(decide.contains("-> AppResult<bool>"), "it says whether it kept it");
         assert!(!decide.contains("return Ok(());"), "every way out says which");
         assert!(decide.contains("return Ok(false);"), "gone");
