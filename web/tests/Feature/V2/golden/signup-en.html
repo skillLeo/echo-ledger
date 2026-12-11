@@ -583,13 +583,15 @@
     /**
      * The frame's keys (section 6), on every page. e: {key, code, ctrlKey, metaKey, altKey, shiftKey, defaultPrevented,
      * target}; s: {mac, modal, rail (how many places the rail has, at most 6), items (how many of the panel's first
-     * nine answer a number)}. ⌘1…⌘6 (Ctrl off a Mac) open the rail's places, Alt+1…9 the panel's first nine (saved views
+     * nine answer a number), flyouts (v21_panel_flyout)}. ⌘1…⌘6 (Ctrl off a Mac) open the rail's places, Alt+1…9 the panel's first nine (saved views
      * keep these, so the two never clash), ⌘\ hides or shows the panel. Not over a dialog. No number while a field or
      * an editor has the focus (⌘1 would leave the page and lose what was typed; Alt types letters there on a Mac); ⌘\
      * works from a field too. Returns {do: 'rail' | 'item' | 'panel', at?} or null.
      */
     function frameKey(e, s) {
         if (e.defaultPrevented || s.modal || e.shiftKey) return null;
+        // UX-02 (s.flyouts): ⌃⌘S, the Mac's own Show/Hide Sidebar, as ⌘\ (from a field too); the S key in any layout.
+        if (s.flyouts && s.mac && e.metaKey && e.ctrlKey && ! e.altKey && (e.code === 'KeyS' || String(e.key).toLowerCase() === 's')) return { do: 'panel' };
         const mod = s.mac ? e.metaKey && ! e.ctrlKey : e.ctrlKey && ! e.metaKey;
         const digit = /^Digit([1-9])$/.exec(e.code || '') || /^Numpad([1-9])$/.exec(e.code || '');
         if (mod && ! e.altKey) {
@@ -664,9 +666,41 @@
         return width >= min && width <= max ? width : null;
     }
 
+    /**
+     * UX-02 (v21_panel_flyout), as the desktop's NavShell: from 1200 px the panel is docked beside the page; from 760 to
+     * 1199 px it is a flyout over the page from the rail (docked when pinned there); below 760 px the whole frame is the
+     * menu's drawer. These are CSS pixels, so zooming in can make the panel a flyout.
+     */
+    const DOCK_FROM = 1200;
+    const RAIL_FROM = 760;
+
+    /** How the panel is shown at a window width: 'dock', 'flyout' or 'drawer'. s: {pinned} (pinned in a small window). */
+    function panelMode(width, s) {
+        if (width >= DOCK_FROM) return 'dock';
+        if (width >= RAIL_FROM) return s && s.pinned === true ? 'dock' : 'flyout';
+        return 'drawer';
+    }
+
+    /** Whether the window is small (760 to 1199 px), where the panel's pin shows. */
+    function smallWindow(width) {
+        return width >= RAIL_FROM && width < DOCK_FROM;
+    }
+
+    /**
+     * The ⊟ at the start of the top bar (UX-02): shown while the place's panel is off the screen beside a docked page, and
+     * in a small window whenever the place has a panel (it opens and closes the flyout, saying whether it is open).
+     * s: {mode, hasPanel, open (the panel beside the page), flyout (the place whose flyout is open), place}. Returns
+     * {show, expanded} (expanded null when it says nothing).
+     */
+    function rowToggle(s) {
+        if (! s.hasPanel || s.mode === 'drawer') return { show: false, expanded: null };
+        if (s.mode === 'flyout') return { show: true, expanded: s.flyout === s.place };
+        return { show: ! s.open, expanded: null };
+    }
+
     return {
         isField, railTarget, sameConsole, railFlyout, flyoutFocusBack, focusLost, inDialog, memoryKey, staleMemory, allMemory, panelOpen, frameKey,
-        clampWidth, dragEnd, stepOf, outward, dragWidth, edgeKey, keptWidth,
+        clampWidth, dragEnd, stepOf, outward, dragWidth, edgeKey, keptWidth, DOCK_FROM, RAIL_FROM, panelMode, smallWindow, rowToggle,
     };
 });
 

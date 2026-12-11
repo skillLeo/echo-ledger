@@ -8,10 +8,13 @@
     person's in one workspace (config.scope), anyone else's goes, and the login page forgets it all (forget-places).
     The keys: ⌘1…⌘6 (Ctrl off a Mac) the rail's places, Alt+1…9 the panel's first nine (never in a field), ⌘\ the
     panel. UX-03: the panel's edge sets its width, kept for each place and put on the page before its first paint.
+    UX-02 (config.flyouts, v21_panel_flyout): docked from 1200 px; from 760 to 1199 px the rail stays and the panel is a
+    flyout over a scrim (the page behind it inert) unless pinned there; the top bar's ⊟ while it is off the screen; ⌃⌘S.
     ElFrameCore decides (resources/js/frame-core.cjs, tests/js).
 --}}
 @php
     $edge = \App\Filament\Support\NavFrame::panelEdge();
+    $flyouts = \App\Filament\Support\ConsoleV2::panelFlyout();
 @endphp
 <script>
     {!! file_get_contents(resource_path('js/frame-core.cjs')) !!}
@@ -28,6 +31,18 @@
         } catch (e) { /* a private window keeps nothing */ }
     })();
 </script>
+@if ($flyouts)
+    <script>
+        // UX-02: how the panel shows at this width (docked, a flyout or the phone's drawer; pinned in a small window), on
+        // the root before the first paint, so the rail and the page are drawn in place at once (elV2Frame follows it).
+        (() => {
+            const core = window.ElFrameCore;
+            let pinned = false;
+            try { pinned = localStorage.getItem(core.memoryKey(@js(\App\Filament\Support\NavFrame::memoryScope()), 'pinned', 'small')) === '1'; } catch (e) { /* a private window */ }
+            document.documentElement.dataset.elPanel = core.panelMode(window.innerWidth, { pinned });
+        })();
+    </script>
+@endif
 <script>
     (() => {
         if (window.elV2FrameReady) return;
@@ -58,6 +73,13 @@
             edges: config.edges || {},
             // UX-03: the shown panel's width as its edge set it for that place (null: the usual width).
             width: null,
+            // UX-02 (v21_panel_flyout): how the panel shows ('dock', 'flyout' or 'drawer'), whether the window is small
+            // (760 to 1199 px, where the pin shows) and whether it is pinned there.
+            flyouts: config.flyouts === true,
+            mode: null,
+            small: false,
+            pinned: false,
+            showLabel: config.show ?? null,
             init() {
                 const core = window.ElFrameCore;
                 // This browser's memory is this person's in this workspace: anyone else's (and the unscoped kind) goes.
@@ -65,19 +87,11 @@
                 // The flyout shows another place's panel at that place's width, and the place's own once it closes.
                 this.applyWidth();
                 this.$watch('flyout', () => this.applyWidth());
-                const flyoutAt = window.matchMedia('(min-width: ' + token('--el-breakpoint-flyout', '--el-breakpoint-medium') + ')');
-                const decide = () => {
-                    this.narrow = ! flyoutAt.matches;
-                    this.flyout = null;
-                    const sidebar = window.Alpine.store('sidebar');
-                    // On a computer the panel sits beside the page as this place was left; under the flyout width it folds away.
-                    if (wide()) {
-                        const open = ! this.narrow && core.panelOpen(store.get(this.memory('panel', this.place)), this.hasPanel(this.place));
-                        open ? sidebar.open() : sidebar.close();
-                    }
-                };
-                decide();
-                flyoutAt.addEventListener('change', decide);
+                if (this.flyouts) {
+                    this.initFlyouts();
+                } else {
+                    this.initFolding();
+                }
                 // The place started over from its rail icon under the flyout width: its flyout opens on the new page.
                 const reopen = session.take('el-nav-flyout');
                 if (reopen !== null && reopen === this.place && this.narrow && this.hasPanel(this.place)) {
@@ -93,13 +107,101 @@
                     window.Livewire?.hook?.('commit', ({ succeed }) => succeed(() => setTimeout(save, 0)));
                 }
             },
+            // Without the flyouts (as before UX-02): docked from the flyout width, a flyout down to the medium width.
+            initFolding() {
+                const core = window.ElFrameCore;
+                const flyoutAt = window.matchMedia('(min-width: ' + token('--el-breakpoint-flyout', '--el-breakpoint-medium') + ')');
+                const decide = () => {
+                    this.narrow = ! flyoutAt.matches;
+                    this.flyout = null;
+                    const sidebar = window.Alpine.store('sidebar');
+                    // On a computer the panel sits beside the page as this place was left; under the flyout width it folds away.
+                    if (wide()) {
+                        const open = ! this.narrow && core.panelOpen(store.get(this.memory('panel', this.place)), this.hasPanel(this.place));
+                        open ? sidebar.open() : sidebar.close();
+                    }
+                };
+                decide();
+                flyoutAt.addEventListener('change', decide);
+            },
+            // UX-02: the panel's way at each width (ElFrameCore.panelMode: docked from 1200 px, a flyout from 760 px unless
+            // pinned, the drawer below), on the root for the stylesheet. From 760 px the rail stays, so Filament's sidebar is
+            // told it is not the phone's drawer there (it would make the rail inert and close it). The flyout's scrim keeps
+            // the page behind it inert, and the top bar's ⊟ follows the panel (Alpine store elPanel).
+            initFlyouts() {
+                const core = window.ElFrameCore;
+                this.pinned = store.get(this.memory('pinned', 'small')) === '1';
+                this.decideFlyouts();
+                // Each width the way changes at (the medium one is where Filament's sidebar changes its own). Filament's sidebar
+                // store says it is the phone's drawer again under the medium width as the window crosses it and on each page
+                // (livewire:navigated, the first one too), which makes the rail inert: the frame decides after it.
+                [core.RAIL_FROM + 'px', token('--el-breakpoint-medium', '--el-breakpoint-medium'), core.DOCK_FROM + 'px']
+                    .forEach((width) => window.matchMedia('(min-width: ' + width + ')').addEventListener('change', () => setTimeout(() => this.decideFlyouts())));
+                document.addEventListener('livewire:navigated', () => setTimeout(() => {
+                    if (this.mode !== 'drawer') window.Alpine.store('sidebar').isMobile = false;
+                }));
+                this.$watch('flyout', (key) => document.querySelector('.fi-main')?.toggleAttribute('inert', key !== null && this.mode === 'flyout'));
+            },
+            // The top bar's ⊟ (x-effect on the frame, so it follows the mode, the flyout and the sidebar's store).
+            syncRowToggle() {
+                const row = window.ElFrameCore.rowToggle({ mode: this.mode, hasPanel: this.hasPanel(this.place), open: window.Alpine.store('sidebar').isOpen,
+                    flyout: this.flyout, place: this.place });
+                const toggle = window.Alpine.store('elPanel');
+                toggle.show = row.show;
+                toggle.expanded = row.expanded;
+                toggle.label = this.showLabel;
+            },
+            decideFlyouts() {
+                const core = window.ElFrameCore;
+                this.mode = core.panelMode(window.innerWidth, { pinned: this.pinned });
+                this.small = core.smallWindow(window.innerWidth);
+                this.narrow = this.mode === 'flyout';
+                this.flyout = null;
+                document.documentElement.dataset.elPanel = this.mode;
+                const sidebar = window.Alpine.store('sidebar');
+                if (this.mode === 'drawer') {
+                    // The phone's drawer again: Filament's own, closed until its menu button opens it.
+                    if (! sidebar.isMobile) {
+                        sidebar.isMobile = true;
+                        if (sidebar.isOpen) sidebar.close();
+                    }
+                    return;
+                }
+                sidebar.isMobile = false;
+                const open = ! this.narrow && core.panelOpen(store.get(this.memory('panel', this.place)), this.hasPanel(this.place));
+                open ? sidebar.open() : sidebar.close();
+            },
+            // The pin (a small window): pinned, the panel stays beside the page there (shown, also when this place's was
+            // hidden); unpinned, it is a flyout again, closed, and focus goes to the top bar's ⊟. Kept for small windows.
+            togglePin() {
+                this.pinned = ! this.pinned;
+                store.set(this.memory('pinned', 'small'), this.pinned ? '1' : '0');
+                if (this.pinned && this.hasPanel(this.place)) store.set(this.memory('panel', this.place), 'open');
+                this.decideFlyouts();
+                this.$nextTick(() => (this.pinned
+                    ? this.$root.querySelector('[data-panel="' + this.place + '"] [data-panel-pin]')
+                    : document.querySelector('[data-panel-row-toggle]'))?.focus());
+            },
+            // The top bar's ⊟: in a small window it opens or closes the flyout; beside the page it shows the panel again.
+            rowToggle(e) {
+                const button = e?.detail?.button instanceof HTMLElement ? e.detail.button : null;
+                if (! this.hasPanel(this.place)) return;
+                if (this.folded()) {
+                    // The click is outside the frame, so the frame's click.outside would close a flyout opened now: it
+                    // opens once that click is over.
+                    if (this.flyout !== null) this.closeFlyout('toggle'); else setTimeout(() => this.openFlyout(this.place, button));
+                    return;
+                }
+                this.togglePanel();
+                this.$nextTick(() => this.$root.querySelector('[data-panel="' + this.place + '"] [data-panel-toggle]')?.focus());
+            },
             memory(what, place) { return window.ElFrameCore.memoryKey(this.scope, what, place); },
             hasPanel(key) { return this.panels.includes(key); },
             // A dialog opened from the flyout (⋮ › Rename, + New label) is the flyout's own: a key, a click or the focus in
             // it never closes the flyout, so focus comes back to what opened the dialog when it closes.
             inDialog(target) { return window.ElFrameCore.inDialog(target); },
             shown() { return this.flyout ?? this.place; },
-            folded() { return this.narrow || ! wide(); },
+            folded() { return this.flyouts ? this.narrow || this.mode === 'drawer' : this.narrow || ! wide(); },
             // The rail icon's state for assistive tools while its panel is a flyout: expanded or not, and what it opens.
             expanded(el, key) {
                 if (this.narrow && this.hasPanel(key)) {
@@ -153,12 +255,19 @@
                 if (! this.hasPanel(this.place)) return;
                 sidebar.isOpen ? sidebar.close() : sidebar.open();
                 store.set(this.memory('panel', this.place), sidebar.isOpen ? 'open' : 'closed');
+                // UX-02: hidden, the panel's ⊟ goes with it, so focus goes to the top bar's.
+                if (this.flyouts && ! sidebar.isOpen && this.$root.contains(document.activeElement)) {
+                    this.$nextTick(() => document.querySelector('[data-panel-row-toggle]')?.focus());
+                }
             },
             // A page's "Show groups" (Settings' home): the panel beside the page again, or its flyout.
             showPanel(e) {
                 if (! this.hasPanel(this.place)) return;
                 if (this.folded()) {
-                    if (this.flyout !== this.place) this.openFlyout(this.place, e?.target instanceof HTMLElement ? e.target : null);
+                    if (this.flyout === this.place) return;
+                    const open = () => this.openFlyout(this.place, e?.target instanceof HTMLElement ? e.target : null);
+                    // UX-02: the button is on the page, outside the frame, as the top bar's ⊟ is (rowToggle).
+                    if (this.flyouts) setTimeout(open); else open();
                     return;
                 }
                 const sidebar = window.Alpine.store('sidebar');
@@ -257,7 +366,9 @@
                 });
             },
         }));
-        if (window.Alpine) register(); else document.addEventListener('alpine:init', register);
+        // UX-02: the top bar's ⊟ shows and says expanded as the frame decides (another component, so a store).
+        const registerToggle = () => window.Alpine.store('elPanel', { show: false, expanded: null, label: null });
+        if (window.Alpine) { registerToggle(); register(); } else document.addEventListener('alpine:init', () => { registerToggle(); register(); });
 
         // The frame's keys, on every page (ElFrameCore.frameKey).
         const mac = /mac|iphone|ipad/i.test(navigator.userAgentData?.platform || navigator.platform || '');
@@ -276,7 +387,7 @@
                 : (t.closest('[contenteditable]:not([contenteditable="false"])') !== null ? { editable: true } : (t.closest('input, textarea, select') !== null ? { field: true } : t));
             const act = core.frameKey({ key: e.key, code: e.code, ctrlKey: e.ctrlKey, metaKey: e.metaKey, altKey: e.altKey, shiftKey: e.shiftKey,
                 defaultPrevented: e.defaultPrevented, target: where(e.target) }, {
-                mac, modal: dialogOpen(), rail: rail.length, items: Math.min(9, items.length),
+                mac, modal: dialogOpen(), rail: rail.length, items: Math.min(9, items.length), flyouts: frame.dataset.flyouts === 'on',
             });
             if (! act) return;
             e.preventDefault();
