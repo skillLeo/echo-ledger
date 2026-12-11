@@ -168,8 +168,8 @@ interface RecordingMenuActions {
 
 /**
  * The recording's ⋮ menu (parity plan 4 and 7): Organise (Rename, Move to project, Labels, Pin, Keep forever), Transcript
- * (Change language & re-transcribe, Skip silences), Export ▸ (a second page: every format), Back to the app a voice note
- * came from, and Delete last, in red. Grouped with small headers, nothing deeper than two taps.
+ * (Change language & re-transcribe, Skip silence or Stop skipping silence), Export ▸ (a second page: every format), Back
+ * to the app a voice note came from, and Delete last, in red. Grouped with small headers, nothing deeper than two taps.
  */
 @Composable
 fun RecordingMenuSheet(
