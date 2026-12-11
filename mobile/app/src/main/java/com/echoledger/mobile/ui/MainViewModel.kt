@@ -185,6 +185,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _lists.value = emptyList()
         // One account's Activity number never shows for the next (UX-08): it is read again for it.
         _badge.value = null
+        _badgeReadAt.value = null
         _activityItems.value = null
     }
 
@@ -1783,6 +1784,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      */
     val badge: StateFlow<com.echoledger.mobile.data.BadgeDto?> = _badge.asStateFlow()
 
+    private val _badgeReadAt = MutableStateFlow<java.time.Instant?>(null)
+
+    /**
+     * When [badge] was read: the number counts what the server saw then, so [ActivityBadge.bell] hands a waiting call
+     * over to it only by that time, never by the clock now (an old number is kept while offline).
+     */
+    val badgeReadAt: StateFlow<java.time.Instant?> = _badgeReadAt.asStateFlow()
+
     private val _activityItems = MutableStateFlow<List<com.echoledger.mobile.data.ActivityItemDto>?>(null)
 
     /** The Activity list as last read (for the number counted here when the server's can't be had). */
@@ -1798,8 +1807,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val answer = runCatching { api.badge() }
         withContext(Dispatchers.Main.immediate) {
             if (epoch != graph.accountEpoch.get()) return@withContext
-            answer.onSuccess { _badge.value = it }
-                .onFailure { e -> if (e is com.echoledger.mobile.net.ApiException && e.status == 404) _badge.value = null }
+            answer.onSuccess {
+                _badge.value = it
+                _badgeReadAt.value = java.time.Instant.now()
+            }.onFailure { e ->
+                if (e is com.echoledger.mobile.net.ApiException && e.status == 404) {
+                    _badge.value = null
+                    _badgeReadAt.value = null
+                }
+            }
         }
     }
 
