@@ -60,9 +60,8 @@
       "pill-height": { "$type": "dimension", "$value": "28px" }
     },
     "record": {
-      "width": { "$type": "dimension", "$value": "56px", "$description": "DES-02: the Record split button, a joined pill" },
-      "height": { "$type": "dimension", "$value": "40px" },
-      "chevron": { "$type": "dimension", "$value": "16px" }
+      "width": { "$type": "dimension", "$value": "56px", "$description": "REC-01: the Record button at the top of the rail (one button, one menu)" },
+      "height": { "$type": "dimension", "$value": "40px" }
     },
     "badge": {
       "height": { "$type": "dimension", "$value": "16px", "$description": "DES-01: the number badge (only Activity's), on the icon's top-right corner" },

@@ -34,6 +34,7 @@ export function makeStatus(overrides: Partial<AppStatus> = {}): AppStatus {
     pinned: true,
     recording: null,
     captionsLive: false,
+    screensOn: false,
     dictationActive: false,
     autoMode: true,
     pendingUploads: 0,

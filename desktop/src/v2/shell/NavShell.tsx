@@ -18,7 +18,7 @@ import { FAILED_WORDS, railBadgeLabel } from "../../lib/badge";
 import { t } from "../../i18n";
 import { RecordButton } from "./RecordButton";
 import { useRailKeys } from "./railKeys";
-import { matchesShortcut, menuItems, registerAction, runAction, shortcutOf, type ActionContext } from "../actions/registry";
+import { available, matchesShortcut, menuItems, registerAction, runAction, shortcutOf, type ActionContext } from "../actions/registry";
 import { latinKey } from "../actions/latinKey";
 import type { ShellStatus } from "./status";
 import { WindowButtons } from "./WindowButtons";
@@ -116,7 +116,9 @@ export type NavShellProps = {
   onRecord?: () => unknown;
   /** Pause or resume the running recording (Record's menu, ⌥⌘.). */
   onPause?: () => void;
-  /** Capture the screen now: only while a call or meeting is recorded (Record's menu). */
+  /** The running recording captures screens (a call with screen moments on): Record's menu offers Capture screen now. */
+  screensOn?: boolean;
+  /** Capture the screen now (Record's menu, while `screensOn`). */
   onCapture?: () => void;
   /** Stop and delete the running recording, as the pill's menu does (Deleted · Undo). */
   onDiscard?: () => void;
@@ -145,7 +147,7 @@ export type NavShellProps = {
 };
 
 export function NavShell({ place, onPlace, onHome, status, panels, feet, activityCount, activityTone, liveDot, liveDotWords, setupAttention, onSetupHealth,
-  onHelp, recording, paused = false, onRecord, onPause, onCapture, onDiscard, onUpload, onVoiceNote, callRecording, onSearch, searchKeys, me, account, uploading, notices, banners, panelFlyout = false, layoutFor = null, titleEnd, children }: NavShellProps) {
+  onHelp, recording, paused = false, onRecord, onPause, screensOn = false, onCapture, onDiscard, onUpload, onVoiceNote, callRecording, onSearch, searchKeys, me, account, uploading, notices, banners, panelFlyout = false, layoutFor = null, titleEnd, children }: NavShellProps) {
   const [width, setWidth] = useState(() => (typeof window === "undefined" ? 1440 : window.innerWidth));
   const [height, setHeight] = useState(() => (typeof window === "undefined" ? 900 : window.innerHeight));
   useEffect(() => {
@@ -411,13 +413,14 @@ export function NavShell({ place, onPlace, onHome, status, panels, feet, activit
   const mac = searchKeys?.startsWith("⌘") ?? false;
   // Record's menu (REC-01), every item an action of actions.json (UX-21). Not recording: Record now, New voice note,
   // Import audio files…, the Auto-record tick. While recording: Stop recording, Pause (or Resume) recording, Capture
-  // screen now (a call or meeting only), Stop and delete, then Record now greyed and Import. Home is not in it (it records
+  // screen now (while the recording captures screens: actions.json's screensOn), Stop and delete, then Record now greyed
+  // and Import. Home is not in it (it records
   // nothing): ⌘K and the title row's search have it.
   const recordState = !stops ? "idle" : paused ? "paused" : "recording";
-  const recordCtx: ActionContext = { platform: mac ? "macos" : "windows", state: { canRecord: !!onRecord, recording: stops, paused: stops && paused, autoRecord: !!callRecording?.on } };
+  const recordCtx: ActionContext = { platform: mac ? "macos" : "windows", state: { canRecord: !!onRecord, recording: stops, paused: stops && paused, autoRecord: !!callRecording?.on, screensOn: stops && screensOn } };
   const recordMenu = menuItems([
     ...(stops
-      ? ["live.stopRecording", ...(onPause ? ["live.pauseRecording"] : []), ...(onCapture ? ["live.captureScreen"] : []), ...(onDiscard ? ["live.stopAndDelete"] : []),
+      ? ["live.stopRecording", ...(onPause ? ["live.pauseRecording"] : []), ...(onCapture && available("live.captureScreen", recordCtx) ? ["live.captureScreen"] : []), ...(onDiscard ? ["live.stopAndDelete"] : []),
         "-", "file.newRecording", ...(onUpload ? ["file.importAudio"] : [])]
       : [...(onRecord ? ["file.newRecording"] : []), ...(onVoiceNote ? ["file.newVoiceNote"] : []), ...(onUpload ? ["file.importAudio"] : [])]),
     "-", ...(callRecording ? ["live.autoRecord"] : []),

@@ -132,9 +132,6 @@ const PLACE_KEYS: Readonly<Record<string, string>> = { waiting: "palette_context
 
 /** The pages in words, for a Back link that returns to one ("Library"). */
 const TAB_NAMES: Record<Tab, string> = { record: "Record page", library: "Library", projects: "Projects", activity: "Activity", shared: "Shared", settings: "Settings" };
-/** Capture screen now is for a call or meeting (an app on screen): not a voice note, nor a recording with no app (REC-01). */
-export const capturesScreen = (recording: AppStatus["recording"]): boolean =>
-  !!recording && recording.mode === "call" && !["", "other", "voice_note"].includes(recording.sourceApp);
 /** How long after the library changed the sidebar's project counts are read again (changes come in bursts). */
 const RELOAD_AFTER_CHANGE_MS = 800;
 
@@ -394,6 +391,7 @@ export default function MainApp() {
     themeLight: theme === "light", themeDark: theme === "dark", themeSystem: theme === "system",
     paused: !!status?.paused, captionsShown: !!status?.captionsLive, pillShown: !!status?.recording && !status.pillHidden,
     hiding: privacyNow.hiding, windowsHidden: privacyNow.windowsHidden, hideAllShortcut: privacyNow.hideAllShortcut,
+    screensOn: !!status?.recording && !!status.screensOn,
   } });
   useEffect(() => {
     let alive = true;
@@ -1479,7 +1477,9 @@ export default function MainApp() {
               recordingControls: canRecord && status.recording ? {
                 paused: status.paused,
                 onPause: () => void run(status.paused ? api.resumeRecording : api.pauseRecording),
-                onCapture: capturesScreen(status.recording) ? () => void run(api.screensCaptureNow) : undefined,
+                // Only while the recording captures screens (a call with screen moments on), as the menu bar's.
+                screensOn: !!status.screensOn,
+                onCapture: () => void run(api.screensCaptureNow),
                 onDiscard: () => void run(() => api.callChoice("delete")),
               } : undefined,
               account: account ? [

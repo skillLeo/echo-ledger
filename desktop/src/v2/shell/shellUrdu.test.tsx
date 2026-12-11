@@ -205,7 +205,7 @@ describe("the shell in Urdu", () => {
     expect([...menu.querySelectorAll("kbd")].every((k) => k.getAttribute("dir") === "ltr" && /^[A-Za-z0-9+]+$/.test(k.textContent ?? ""))).toBe(true);
     unmount();
     render(<NavShell place="library" onPlace={() => undefined} onHome={() => undefined} status={{ kind: "recording", text: "", time: "1:40" }} onSetupHealth={() => undefined}
-      recording paused onRecord={() => undefined} onPause={() => undefined} onCapture={() => undefined} onDiscard={() => undefined} searchKeys="Ctrl+K" panels={{}}>
+      recording paused onRecord={() => undefined} onPause={() => undefined} screensOn onCapture={() => undefined} onDiscard={() => undefined} searchKeys="Ctrl+K" panels={{}}>
       <p />
     </NavShell>);
     const paused = rail().getAllByRole("button").find((b) => stripIsolates(b.getAttribute("aria-label") ?? "") === "ریکارڈنگ رکی ہوئی ہے، 1:40");

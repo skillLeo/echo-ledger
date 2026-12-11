@@ -72,7 +72,7 @@ type ListProps = {
 const EDGE = 8;
 /** The gap between a button and its menu. */
 const GAP = 4;
-const rtl = (el: Element | null) => !!el && getComputedStyle(el).direction === "rtl";
+export const rtl = (el: Element | null) => !!el && getComputedStyle(el).direction === "rtl";
 
 type Box = { left: number; top: number; right: number; bottom: number };
 export type MenuPlace = { left: number; top: number; up: boolean; room?: number };
@@ -226,6 +226,11 @@ export function MenuList({ label, items, id, className, initial, onBack, onLeave
   const keyDown = (e: KeyboardEvent<HTMLUListElement>) => {
     // The nearest list handles a key; a sub-menu's keys never reach the menu around it.
     e.stopPropagation();
+    // A held Enter or Space that opened the menu repeats into it: only a fresh press picks.
+    if (e.repeat && (e.key === "Enter" || e.key === " ")) {
+      e.preventDefault();
+      return;
+    }
     const last = items.length - 1;
     const forward = rtl(own.current) ? "ArrowLeft" : "ArrowRight";
     const backward = rtl(own.current) ? "ArrowRight" : "ArrowLeft";

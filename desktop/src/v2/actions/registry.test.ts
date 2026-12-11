@@ -27,9 +27,17 @@ describe("the action list (actions.json)", () => {
     }
   });
 
+  it("Pause recording has the pause glyph, and Resume (its paused state) the play glyph, as Stop has its square", () => {
+    const glyph = (paused: boolean) => menuItems(["live.pauseRecording"], { platform: "windows", state: { recording: true, paused } })[0].icon;
+    expect(glyph(false)).toBe(Icons.PauseIcon);
+    expect(glyph(true)).toBe(Icons.PlayIcon);
+    expect(menuItems(["live.stopRecording"], { platform: "windows", state: { recording: true } })[0].icon).toBe(Icons.StopIcon);
+  });
+
   it("uses only known icons, conditions and kinds", () => {
     for (const a of ACTIONS) {
       if (a.icon) expect(Object.keys(Icons), `${a.id}: ${a.icon}`).toContain(a.icon);
+      if (a.state?.icon) expect(Object.keys(Icons), `${a.id}: ${a.state.icon}`).toContain(a.state.icon);
       for (const c of a.when) expect(Object.keys(CONDITIONS), `${a.id}: ${c}`).toContain(c);
       expect(["none", "one", "many", "oneOrMany"], a.id).toContain(a.appliesTo);
       // "…" means it asks for more before it acts; a destructive one that asks says what.

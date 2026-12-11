@@ -11,6 +11,7 @@ import { NavShell } from "./NavShell";
 import type { Place } from "./NavRail";
 import { checkMenu } from "../actions/registry";
 import { listenToMenuPicks } from "../actions/menuState";
+import { CORE_RUNS } from "../actions/menuBar";
 import { TIP_DELAY_MS } from "../components/Tip";
 import { callsOf, emitEvent, respond, resetTauriMock } from "../../test/tauri";
 
@@ -22,9 +23,9 @@ const props = (over: Partial<Parameters<typeof NavShell>[0]> = {}) => ({
   onRecord: vi.fn(), onVoiceNote: vi.fn(), onUpload: vi.fn(), callRecording: { on: true, toggle: vi.fn() }, searchKeys: "⌘K", panels: {},
   children: <p>The page</p>, ...over,
 });
-/** A call recording 1:40 in, with the pill's controls. */
+/** A call recording 1:40 in, capturing screens, with the pill's controls. */
 const recording = (over: Partial<Parameters<typeof NavShell>[0]> = {}) => props({
-  recording: true, status: { kind: "recording", text: "Recording", time: "1:40" }, onPause: vi.fn(), onCapture: vi.fn(), onDiscard: vi.fn(), ...over,
+  recording: true, status: { kind: "recording", text: "Recording", time: "1:40" }, onPause: vi.fn(), screensOn: true, onCapture: vi.fn(), onDiscard: vi.fn(), ...over,
 });
 const rail = () => within(screen.getByRole("navigation", { name: "Main" }));
 const record = () => rail().getByRole("button", { name: /^Record$|^Recording/ });
@@ -46,7 +47,8 @@ describe("Record, one button and one menu (REC-01)", () => {
     expect(rail().queryByRole("button", { name: "More ways to record" })).toBeNull();
     expect(button.closest(".el-rail__record")!.querySelectorAll("button")).toHaveLength(1);
     expect(button).toHaveAttribute("aria-haspopup", "menu");
-    expect(button).toHaveAttribute("aria-keyshortcuts", "Meta+N");
+    // It opens a menu: ⌘N records without it, so the button names no keys of its own (each item says its own).
+    expect(button).not.toHaveAttribute("aria-keyshortcuts");
     expect(button.closest(".el-rail__record")!.querySelector(".el-rail__label")!.textContent).toBe("Record");
     fireEvent.click(button);
     expect(p.onRecord).not.toHaveBeenCalled();
@@ -87,7 +89,7 @@ describe("Record, one button and one menu (REC-01)", () => {
     render(<NavShell {...p} />);
     fireEvent.click(record());
     expect(words()).toEqual([
-      "Stop Recording⌘.", "Pause Recording⌥⌘.", "Capture Screen Now", "Stop and Delete", "Record Now⌘N", "Import Audio Files…⌘O", "Auto-record Calls & Meetings",
+      "Stop Recording⌘.", "Pause Recording⌥⌘.", "Capture Screen Now⌃⌥⌘M", "Stop and Delete", "Record Now⌘N", "Import Audio Files…⌘O", "Auto-record Calls & Meetings",
     ]);
     expect(items()[0]).toHaveFocus();
     expect(screen.getByRole("menuitem", { name: "Record Now" })).toHaveAttribute("aria-disabled", "true");
@@ -101,8 +103,8 @@ describe("Record, one button and one menu (REC-01)", () => {
     }
   });
 
-  it("Capture screen now only for a call or meeting: a voice note has none", () => {
-    render(<NavShell {...recording({ onCapture: undefined })} />);
+  it("Capture screen now only while the recording captures screens (screensOn): a voice note, or screens off, has none", () => {
+    render(<NavShell {...recording({ screensOn: false })} />);
     fireEvent.click(record());
     expect(words()).toEqual(["Stop Recording⌘.", "Pause Recording⌥⌘.", "Stop and Delete", "Record Now⌘N", "Import Audio Files…⌘O", "Auto-record Calls & Meetings"]);
   });
@@ -155,6 +157,46 @@ describe("Record, one button and one menu (REC-01)", () => {
     expect(screen.queryByRole("menu")).toBeNull();
   });
 
+  it("Windows: Ctrl+Shift+. pauses though the key says '>' (its place, Period, counts); Ctrl+. stops", () => {
+    const p = recording({ searchKeys: "Ctrl+K" });
+    render(<NavShell {...p} />);
+    fireEvent.keyDown(window, { key: ">", code: "Period", ctrlKey: true, shiftKey: true });
+    expect(p.onPause).toHaveBeenCalledTimes(1);
+    expect(p.onRecord).not.toHaveBeenCalled();
+    fireEvent.keyDown(window, { key: ".", code: "Period", ctrlKey: true });
+    expect(p.onRecord).toHaveBeenCalledTimes(1);
+  });
+
+  it("the keys do nothing behind a dialog asking something (an alertdialog)", () => {
+    const p = recording({ recording: false, status: { kind: "ready", text: "Ready to record" } });
+    const { rerender } = render(<NavShell {...p} />);
+    const dialog = document.createElement("div");
+    dialog.setAttribute("role", "alertdialog");
+    document.body.append(dialog);
+    fireEvent.keyDown(window, { key: "n", metaKey: true });
+    fireEvent.keyDown(window, { key: "N", metaKey: true, shiftKey: true });
+    fireEvent.keyDown(window, { key: "o", metaKey: true });
+    rerender(<NavShell {...p} recording status={{ kind: "recording", text: "Recording", time: "0:03" }} />);
+    fireEvent.keyDown(window, { key: ".", metaKey: true });
+    fireEvent.keyDown(window, { key: "≥", code: "Period", metaKey: true, altKey: true });
+    expect([p.onRecord, p.onVoiceNote, p.onUpload, p.onPause].map((f) => (f as ReturnType<typeof vi.fn>).mock.calls.length)).toEqual([0, 0, 0, 0]);
+    dialog.remove();
+    fireEvent.keyDown(window, { key: ".", metaKey: true });
+    expect(p.onRecord).toHaveBeenCalledTimes(1);
+  });
+
+  it("a second ⌘. does nothing while the core still answers the first", () => {
+    let answer: () => void = () => undefined;
+    const p = recording({ onRecord: vi.fn(() => new Promise<void>((done) => { answer = done; })) });
+    render(<NavShell {...p} />);
+    fireEvent.keyDown(window, { key: ".", metaKey: true });
+    fireEvent.keyDown(window, { key: ".", metaKey: true });
+    fireEvent.click(record());
+    fireEvent.click(screen.getByRole("menuitem", { name: "Stop Recording" }));
+    expect(p.onRecord).toHaveBeenCalledTimes(1);
+    act(() => answer());
+  });
+
   it("a second press closes the menu; right-click opens the same menu; Esc closes it", () => {
     render(<NavShell {...props()} />);
     fireEvent.pointerDown(record());
@@ -203,7 +245,7 @@ describe("Record, one button and one menu (REC-01)", () => {
     expect(call.items).toEqual([
       { action: "live.stopRecording", label: "Stop Recording", accelerator: "CmdOrCtrl+.", enabled: true, checked: null },
       { action: "live.pauseRecording", label: "Pause Recording", accelerator: "Alt+CmdOrCtrl+.", enabled: true, checked: null },
-      { action: "live.captureScreen", label: "Capture Screen Now", accelerator: null, enabled: true, checked: null },
+      { action: "live.captureScreen", label: "Capture Screen Now", accelerator: "Ctrl+Alt+CmdOrCtrl+M", enabled: true, checked: null },
       { action: "live.stopAndDelete", label: "Stop and Delete", accelerator: null, enabled: true, checked: null },
       { action: null },
       { action: "file.newRecording", label: "Record Now", accelerator: "CmdOrCtrl+N", enabled: false, checked: null },
@@ -215,10 +257,10 @@ describe("Record, one button and one menu (REC-01)", () => {
     // The pick comes back through the window's one listener (MainApp's, menuState.ts) to the action the shell registered.
     const stop = listenToMenuPicks("macos");
     await emitEvent("menu:action", "live.stopAndDelete");
-    await emitEvent("menu:action", "live.captureScreen");
     stop();
     expect(p.onDiscard).toHaveBeenCalledTimes(1);
-    expect(p.onCapture).toHaveBeenCalledTimes(1);
+    // Stop, Pause and Capture screen now are the core's own (native_menu.rs core_step): it runs them, the page never does.
+    expect(["live.stopRecording", "live.pauseRecording", "live.captureScreen"].every((id) => CORE_RUNS.includes(id))).toBe(true);
   });
 
   it("the menu opens beside the button, not over it, so the time under it stays in sight", async () => {
@@ -231,6 +273,32 @@ describe("Record, one button and one menu (REC-01)", () => {
     fireEvent.click(button);
     await act(async () => undefined);
     const [call] = callsOf("native_menu_popup");
-    expect([call.x, call.y]).toEqual([60, 48]);
+    expect([call.x, call.y, call.end]).toEqual([60, 48, false]);
+  });
+
+  it("right to left (Urdu) the system's menu ends at the button's left, so it covers neither the button nor the time", async () => {
+    document.documentElement.dataset.platform = "macos";
+    respond("native_menu_popup", null);
+    render(<NavShell {...recording()} />);
+    await act(async () => undefined);
+    const button = record();
+    button.style.direction = "rtl";
+    button.getBoundingClientRect = () => ({ left: 1380, right: 1436, top: 48, bottom: 88, width: 56, height: 40, x: 1380, y: 48, toJSON: () => ({}) });
+    fireEvent.click(button);
+    fireEvent.contextMenu(button, { clientX: 1400, clientY: 70 });
+    await act(async () => undefined);
+    expect(callsOf("native_menu_popup").map((c) => [c.x, c.y, c.end])).toEqual([[1380, 48, true], [1400, 70, true]]);
+  });
+
+  it("a held Enter opens the menu and stops there: its repeats never pick the first item", () => {
+    const p = props({ searchKeys: "Ctrl+K" });
+    render(<NavShell {...p} />);
+    fireEvent.click(record(), { detail: 0 });
+    fireEvent.keyDown(items()[0], { key: "Enter", repeat: true });
+    fireEvent.keyDown(items()[0], { key: " ", repeat: true });
+    expect(p.onRecord).not.toHaveBeenCalled();
+    expect(menu()).toBeInTheDocument();
+    fireEvent.keyDown(items()[0], { key: "Enter" });
+    expect(p.onRecord).toHaveBeenCalledTimes(1);
   });
 });

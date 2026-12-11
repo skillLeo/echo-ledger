@@ -164,7 +164,7 @@ export type ShellProps = {
     callRecording?: { on: boolean; toggle: () => void };
     /** Record's menu while recording (REC-01): paused or not, Pause or Resume, Capture screen now (a call or meeting
      * only), Stop and delete. */
-    recordingControls?: { paused: boolean; onPause: () => void; onCapture?: () => void; onDiscard: () => void };
+    recordingControls?: { paused: boolean; onPause: () => void; screensOn?: boolean; onCapture?: () => void; onDiscard: () => void };
     account?: MenuItem[];
   };
   /** Today's page for the current tab. */
@@ -417,7 +417,7 @@ function ShellNav({ tab, onGo, status, me, live, ask, notices, banners, activity
       libraryCount={nav?.libraryCount} activityCount={activity} activityTone={activityTone} liveDot={nav?.liveDot ?? !!recording} liveDotWords={nav?.liveDotWords ?? (recording ? t("shell_context.live_recording") : undefined)}
       setupAttention={nav?.setupAttention ?? status.kind === "setup"} onSetupHealth={onSetup ?? (() => onGo("settings"))} onHelp={onHelp}
       recording={recording} onRecord={onRecord} onUpload={onUpload} onVoiceNote={onVoiceNote} callRecording={nav?.callRecording}
-      paused={nav?.recordingControls?.paused} onPause={nav?.recordingControls?.onPause} onCapture={nav?.recordingControls?.onCapture} onDiscard={nav?.recordingControls?.onDiscard}
+      paused={nav?.recordingControls?.paused} onPause={nav?.recordingControls?.onPause} screensOn={nav?.recordingControls?.screensOn} onCapture={nav?.recordingControls?.onCapture} onDiscard={nav?.recordingControls?.onDiscard}
       onSearch={onSearch} searchKeys={searchKeys} me={me} account={nav?.account} uploading={uploading} notices={notices} banners={banners}>
       {own === "live" && live ? <section className="content page-live">{live}</section>
         : own === "ask" && ask ? <section className="content page-ask">{ask}</section>

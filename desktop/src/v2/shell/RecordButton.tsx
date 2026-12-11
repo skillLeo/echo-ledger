@@ -1,14 +1,15 @@
 // REC-01 (PLAN_BUGS_PILL 3, the owner's decision): Record at the top of the rail is one button with no arrow. A press
 // anywhere on it opens its menu with the first item highlighted (Enter starts it); a right-click opens the same menu.
 // The button says what is happening: a red dot; while recording a red square with the time under it ("1:40"); paused,
-// amber. Its tooltip is "Record (⌘N)": the keys act at once, without the menu (NavShell). The menu is made from
+// amber. Its tooltip is "Record (⌘N)": the keys act at once, without the menu (NavShell); the button opens the menu, so
+// it names no keys of its own to a screen reader (each item names its own). The menu is made from
 // actions.json (UX-21); on a Mac the system draws it (native_menu.rs), elsewhere it is the page's own. Every word is the
 // window's language (D-253).
 import { useRef, useState } from "react";
-import { ContextMenu, menuPointBeside, type MenuItem } from "../components/Menu";
+import { ContextMenu, menuPointBeside, rtl, type MenuItem } from "../components/Menu";
 import { useTip } from "../components/Tip";
 import { api } from "../../lib/ipc";
-import { ariaKeys, nativeItems, shortcutOf, type ActionContext } from "../actions/registry";
+import { nativeItems, shortcutOf, type ActionContext } from "../actions/registry";
 import { isolate, isRtl, t } from "../../i18n";
 
 /** Whether menus are the system's own here: the Mac app (the core marks <html data-platform="macos"> before the page). */
@@ -34,7 +35,8 @@ export function RecordButton({ state, time, menu, ctx, onEmpty }: {
   const open = (point: { x: number; y: number }) => {
     if (!menu.length) return onEmpty?.();
     if (nativeMenus()) {
-      void api.nativeMenuPopup(nativeItems(menu), point.x, point.y, undefined, true).catch(() => setAt(point));
+      // Right to left the system's menu ends at the point (its right edge), as the page's own menu does.
+      void api.nativeMenuPopup(nativeItems(menu), point.x, point.y, undefined, true, rtl(button.current)).catch(() => setAt(point));
       return;
     }
     setAt(point);
@@ -52,7 +54,7 @@ export function RecordButton({ state, time, menu, ctx, onEmpty }: {
   return (
     <div className={`el-rail__record el-rail__record--${state}${state === "idle" ? "" : " el-rail__record--on"}`}>
       <button type="button" ref={button} className="el-record__button" aria-label={name} aria-haspopup="menu" aria-expanded={!!at}
-        aria-keyshortcuts={keys ? ariaKeys(keys) : undefined} {...tip}
+        {...tip}
         onPointerDown={() => {
           wasOpen.current = !!at;
           tip.onPointerDown();
