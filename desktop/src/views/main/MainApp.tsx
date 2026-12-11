@@ -76,14 +76,24 @@ import * as Icons from "../../v2/components/icons";
 import { syncLibrary } from "../../v2/library/syncClock";
 import { lastViewsAccount, rememberViewsAccount, settleViewsAccount, useViewsAccount, viewsAccount, viewsStore } from "../../v2/library/myViews";
 import { sourceAppLabel } from "../../lib/format";
+import { isMicNote } from "../../lib/controls";
 import { retryAllWords } from "../../lib/retryWords";
 import type { HelpTab } from "../../v2/help/HelpV2";
 import { helpV2Reachable } from "../../v2/help/route";
 import { hasV2Page } from "../../v2/settings/pages/route";
 import { entryOf, groupOf } from "../../v2/settings/groups";
 
-// The redesigned screens (docs/API.md "Interface flags"): loaded only when the server turns their flag on.
-const v2 = () => import("../../v2/app");
+// The redesigned screens (docs/API.md "Interface flags"): loaded only when the server turns their flag on, once for all
+// of them: each screen below waits on the same load (one that failed is tried again by the next screen that needs it).
+let v2Load: Promise<typeof import("../../v2/app")> | null = null;
+export function loadV2(): Promise<typeof import("../../v2/app")> {
+  v2Load ??= import("../../v2/app").catch((e: unknown) => {
+    v2Load = null;
+    throw e;
+  });
+  return v2Load;
+}
+const v2 = loadV2;
 const ShellV2 = lazy(() => v2().then((m) => ({ default: m.Shell })));
 const LibraryV2 = lazy(() => v2().then((m) => ({ default: m.LibraryV2 })));
 const LibraryNavV2 = lazy(() => v2().then((m) => ({ default: m.LibraryNav })));
@@ -541,9 +551,9 @@ export default function MainApp() {
       if (e.key.toLowerCase() === "n" && statusRef.current?.paired && !open) {
         const recording = statusRef.current.recording;
         e.preventDefault();
-        // Like the Record page: a call or a captured voice note has to stop first.
-        if (recording && recording.mode !== "mic_note") {
-          showToast("A recording is running. Stop it before starting a voice note.", true, { kind: "page", page: "record" });
+        // Like the Record page: a call, a captured voice note or Record now's recording in the room has to stop first.
+        if (recording && !isMicNote(recording)) {
+          showToast(t("A recording is running. Stop it before starting a voice note."), true, { kind: "page", page: "record" });
           return;
         }
         setTab("record");

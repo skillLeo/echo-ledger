@@ -29,7 +29,7 @@ final class ProjectTree
 {
     public const NAME_TAKEN = 'A project with this name is already in this folder.';
 
-    /** The same clash with an archived project, which the default list leaves out (since 2.0.0-ae). */
+    /** The same clash with an archived project, which the default list leaves out (since 2.0.0-ai). */
     public const NAME_TAKEN_ARCHIVED = 'An archived project has this name. Unarchive it or pick another name.';
 
     public function __construct(private readonly Workspaces $workspaces) {}
@@ -285,7 +285,7 @@ final class ProjectTree
 
     /**
      * `422 validation_failed` on `name` when the folder already has a project of that name; the message says so when
-     * that project is archived (since 2.0.0-ae).
+     * that project is archived (since 2.0.0-ai).
      */
     public function assertNameFree(int $workspaceId, ?string $parentId, string $name, ?string $ignoreId = null, ?int $userId = null): void
     {

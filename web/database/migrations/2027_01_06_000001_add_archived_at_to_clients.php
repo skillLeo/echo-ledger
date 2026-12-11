@@ -7,7 +7,7 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
 
 /*
- * Contract 2.0.0-ae (UX-09): clients.archived_at, when the person archived the project (with every subproject in it);
+ * Contract 2.0.0-ai (UX-09): clients.archived_at, when the person archived the project (with every subproject in it);
  * null for every project until then, so nothing is filled in. Down drops it: the release before shows every project,
  * archived or not, which loses nothing.
  */

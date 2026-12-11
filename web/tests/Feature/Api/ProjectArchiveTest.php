@@ -15,7 +15,7 @@ uses(InteractsWithDeviceApi::class);
 require_once __DIR__.'/../Accounts/Support/account_helpers.php';
 
 /*
- * docs/API.md "Archived projects (since 2.0.0-ae)" (UX-09): a project leaves the default list with its subprojects and
+ * docs/API.md "Archived projects (since 2.0.0-ai)" (UX-09): a project leaves the default list with its subprojects and
  * comes back with them; nothing in it changes, nothing new goes into it, and only the person who made it does either.
  */
 
