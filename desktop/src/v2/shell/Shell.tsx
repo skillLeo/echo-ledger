@@ -594,7 +594,8 @@ function ShellSidebar({ tab, onGo, status, me, live, ask, notices, banners, acti
                 <button type="button" className="el-shell__status-fix" onClick={() => go("record")} aria-describedby="el-shell-chip-hint">
                   {/* Only Recording / Paused and what is said aloud when it changes; the time ticks outside the live region. */}
                   <Status kind={status.kind} live>{status.text}</Status>
-                  {status.time && <span className="el-shell__time el-num" dir="ltr">{` · ${status.time}`}</span>}
+                  {/* The " · " follows the line's direction; only the time reads left to right (Urdu: it sits on its right). */}
+                  {status.time && <span className="el-shell__time">{" · "}<span className="el-num" dir="ltr">{status.time}</span></span>}
                   <span className="el-visually-hidden" id="el-shell-chip-hint">{t("Opens Home")}</span>
                 </button>
               ) : status.kind === "setup" && onSetup ? (

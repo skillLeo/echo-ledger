@@ -7,6 +7,7 @@ import { OPEN_SECTION_EVENT, resetEntitlementsForTests } from "../../lib/entitle
 import type { AppStatus } from "../../lib/ipc";
 import { fakeAnimations, prefersReducedMotion } from "../../test/motion";
 import { answerConfirm } from "../../test/confirm";
+import { resetLanguageForTests, setLanguage, stripIsolates } from "../../i18n";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
@@ -476,6 +477,18 @@ describe("MainApp sidebar and keys", () => {
     fireEvent.keyDown(document.body, { key: "n" });
     expect(callsOf("toggle_mic_note")).toHaveLength(0);
     expect(screen.getByRole("alert")).toHaveTextContent("A recording is running. Stop it before starting a voice note.");
+  });
+
+  it("in an Urdu window N's refusal is in Urdu (REC-02)", async () => {
+    await setLanguage("ur", { root: false });
+    try {
+      await renderPaired({ recording: makeRecording({ mode: "mic_note", sourceApp: "other" }) });
+      fireEvent.keyDown(document.body, { key: "n" });
+      expect(callsOf("toggle_mic_note")).toHaveLength(0);
+      expect(stripIsolates(screen.getByRole("alert").textContent ?? "")).toContain("ایک ریکارڈنگ چل رہی ہے۔ وائس نوٹ شروع کرنے سے پہلے اسے روکیں۔");
+    } finally {
+      resetLanguageForTests();
+    }
   });
 });
 

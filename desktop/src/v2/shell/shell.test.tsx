@@ -211,6 +211,15 @@ describe("the shell", () => {
     expect(within(screen.getByRole("navigation", { name: "Main" })).getByRole("button", { name: "Activity" })).toHaveTextContent(/^Activity$/);
   });
 
+  it("the recording chip's time reads left to right on its own; its \" · \" is the line's, so right to left it sits on the right side", () => {
+    render(<Shell tab="library" onGo={() => undefined} status={{ kind: "recording", text: "Recording · Zoom", time: "1:40" }} recording onRecord={() => undefined}><p /></Shell>);
+    const time = document.querySelector(".el-shell__time")!;
+    expect(time.textContent).toBe(" · 1:40");
+    expect(time).not.toHaveAttribute("dir");
+    const ltr = time.querySelector('[dir="ltr"]')!;
+    expect(ltr.textContent).toBe("1:40");
+  });
+
   it("Record records now (or stops); its menu has a voice note and the Record page; a viewer's Record opens the page", () => {
     const onRecord = vi.fn();
     const onVoiceNote = vi.fn();
