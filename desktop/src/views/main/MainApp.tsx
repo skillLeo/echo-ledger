@@ -986,7 +986,7 @@ export default function MainApp() {
   const activityBadge = railBadge(serverBadge, activityItems, waitingAll, waitingHere);
   const needsYou = activityBadge.count;
   const canRecord = !isViewer(status);
-  /** Auto-record calls on or off: Record's menu and the Live page's switch (UX-15). */
+  /** Auto-record calls on or off: Record's menu's tick (Live's line says which, with Change; UX-10). */
   // One way for every control (the tray's, the core's auto_record_set): while the account's call rules are kept, its
   // After each call; status.autoMode says whether calls record by themselves either way.
   // Its message names it as Live's line and Record's menu do (UX-10: one name).
@@ -1122,7 +1122,8 @@ export default function MainApp() {
   };
   const setupPage = ui.flags["ui_v2.settings"] && ui.flags["ui_v2.setup_health"] ? "setup_health" : "mic";
   // Something to set up (the status line's "Needs setup"): the dot on Settings and on its Setup & health row (DES-07).
-  const setupNeeded = !!status && shellChip(status, (app) => sourceAppLabel(app)).kind === "setup";
+  // A viewer has nothing to set up: recording is off for them (UX-10).
+  const setupNeeded = !!status && shellChip({ ...status, canRecord }, (app) => sourceAppLabel(app)).kind === "setup";
   projectCommands.current = {
     open: (id) => openProject(id),
     requestFiles: (id) => setRequestSheet({ projectId: id }),
@@ -1462,7 +1463,7 @@ export default function MainApp() {
         {!ui.flags["ui_v2.library"] && <div className="el-titlebar" data-tauri-drag-region aria-hidden="true" data-testid="titlebar-strip" />}
         {!ui.flags["ui_v2.library"] && <div className="titlebar-drag" data-tauri-drag-region aria-hidden="true" />}
         <Suspense fallback={null}>
-          <ShellV2 tab={tab} onGo={goTo} status={shellChip(status, (app) => sourceAppLabel(app))}
+          <ShellV2 tab={tab} onGo={goTo} status={shellChip({ ...status, canRecord }, (app) => sourceAppLabel(app))}
             rail={collapsed} onRail={toggleSidebar} width={sidebarWidth} onWidth={resizeSidebar} uploading={uploadingIn()} uploadsWait={!!waitingFor}
             workspace={shellWorkspace} activity={needsYou} activityTone={activityBadge.tone} recording={!!status.recording} onRecord={canRecord ? () => run(status.recording ? api.stopRecording : api.recordNow) : undefined} onVoiceNote={canRecord ? voiceNote : undefined}
             onSetup={() => openAccount(ui.flags["ui_v2.settings"] && ui.flags["ui_v2.setup_health"] ? "setup_health" : "mic")}
