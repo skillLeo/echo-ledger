@@ -32,14 +32,13 @@ class ScreenStore
     /** A picture is at most 3 MB. */
     public const MAX_BYTES = 3 * 1024 * 1024;
 
-    /** A recording keeps at most this many screens (`409 too_many_screens`). */
+    /** A recording keeps at most this many screens (`409 screen_limit_reached` since 2.0.0-af, `too_many_screens`
+     * before, which older apps take as "send no more"). No cap per hour since then (MOM-01b): an hour of slides and
+     * presses is the recording's to keep. */
     public const MAX_PER_RECORDING = 400;
 
     /** Since v1.8 P4.1, 320 px (480 before: those thumbnails stay as they are). */
     public const THUMB_WIDTH = 320;
-
-    /** Since v1.8 P4.1: at most this many screens in any hour of a recording, on top of MAX_PER_RECORDING. */
-    public const MAX_PER_HOUR = 120;
 
     /** A near-duplicate is looked for among the screens this close in time (ScreenSimilarity). */
     public const NEIGHBOUR_MS = 300_000;
@@ -82,7 +81,8 @@ class ScreenStore
 
     /**
      * Keeps a picture of the recording: the same picture (by SHA-256) twice is the screen already kept, not a copy.
-     * `409 too_many_screens` at the cap, and since v1.5 `403 storage_limit_reached` at the plan's storage. The text and
+     * `409 screen_limit_reached` at the cap (that one screen is refused), and since v1.5 `403 storage_limit_reached` at
+     * the plan's storage. The text and
      * description are made afterwards on the queue.
      *
      * @param  array{mime: string, width: int, height: int}  $picture  what sniff() found
@@ -96,7 +96,7 @@ class ScreenStore
         if ($existing instanceof Screen) {
             return [$existing, false];
         }
-        $this->assertRoom($session, (int) $meta['at_ms']);
+        $this->assertRoom($session);
         app(PlanLimits::class)->assertStorage($session->workspace_id, (int) filesize($plainPath), $session->user_id);
 
         $id = (string) Str::ulid();
@@ -129,7 +129,7 @@ class ScreenStore
                 if ($twin instanceof Screen) {
                     return [$twin, false];
                 }
-                $this->assertRoom($session, (int) $meta['at_ms']);
+                $this->assertRoom($session);
                 $screen = new Screen([
                     'workspace_id' => $session->workspace_id,
                     'capture_session_id' => $session->id,
@@ -433,15 +433,12 @@ class ScreenStore
         return $screen instanceof Screen ? $screen : null;
     }
 
-    private function assertRoom(CaptureSession $session, int $atMs): void
+    private function assertRoom(CaptureSession $session): void
     {
-        $screens = fn () => Screen::query()->withoutGlobalScope(WorkspaceScope::class)->where('capture_session_id', $session->id);
-        if ($screens()->count() >= self::MAX_PER_RECORDING) {
-            throw new ApiError(409, 'too_many_screens', 'This recording already keeps '.self::MAX_PER_RECORDING.' screens.');
-        }
-        // Since v1.8 P4.1: at most 120 in the hour of the recording up to this moment.
-        if ($screens()->where('at_ms', '>', $atMs - 3_600_000)->where('at_ms', '<=', $atMs)->count() >= self::MAX_PER_HOUR) {
-            throw new ApiError(409, 'too_many_screens', 'This recording already keeps '.self::MAX_PER_HOUR.' screens in an hour.');
+        $kept = Screen::query()->withoutGlobalScope(WorkspaceScope::class)->where('capture_session_id', $session->id)->count();
+        if ($kept >= self::MAX_PER_RECORDING) {
+            // Its own code, not too_many_screens: apps refuse this one screen only, never the rest of the call.
+            throw new ApiError(409, 'screen_limit_reached', 'This recording already keeps '.self::MAX_PER_RECORDING.' screens.');
         }
     }
 

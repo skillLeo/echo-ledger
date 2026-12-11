@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { AfterCallState, PendingItem, RecordingState } from "../../lib/ipc";
 import { callsOf, emitEvent, fail, flushAsync, resetTauriMock, respond, respondWith } from "../../test/tauri";
 import { RecordingPill, type PillActions, type PillModel } from "./RecordingPill";
@@ -225,6 +225,32 @@ describe("the recording pill", () => {
     expect(a.onAutoSlides).toHaveBeenLastCalledWith(true);
     rerender(<RecordingPill model={{ ...MODEL, screens: null }} actions={a} defaultOpen />);
     expect(screen.queryByRole("menuitemcheckbox")).toBeNull();
+  });
+
+  it("Capture slides automatically has a group of its own, labelled Screens and set apart, and only a tick says it is on", async () => {
+    render(<RecordingPill model={MODEL} actions={actions()} defaultOpen />);
+    const menu = screen.getByRole("menu", { name: "After each call" });
+    const group = within(menu).getByRole("group", { name: "Screens" });
+    expect(group).toHaveTextContent(/^ScreensCapture slides automatically$/);
+    expect(within(group).getAllByRole("menuitemcheckbox").map((i) => i.textContent)).toEqual(["Capture slides automatically"]);
+    expect(within(group).queryByRole("menuitemradio"), "not one of the call's choices").toBeNull();
+    // A separator on each side: the call's choices above, Stop and delete below.
+    const rows = [...menu.children];
+    const at = rows.indexOf(group);
+    expect([rows[at - 1]?.getAttribute("role"), rows[at + 1]?.getAttribute("role")]).toEqual(["separator", "separator"]);
+    expect(rows.at(-1)).toHaveTextContent("Stop and delete");
+    // Ticked, it keeps the menu's text colour and weight: the accent and bold mark the chosen radio only.
+    const { readFileSync } = await import("node:fs");
+    const { dirname, join } = await import("node:path");
+    const { fileURLToPath } = await import("node:url");
+    const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "styles", "v2.css"), "utf8");
+    expect(css).toMatch(/\n\.el-pill-menu__item\[role="menuitemradio"\]\[aria-checked="true"\] \{ color: var\(--el-role-accent-text\); font-weight: var\(--el-text-body-strong-weight\); \}/);
+    expect(css).not.toMatch(/\n\.el-pill-menu__item\[aria-checked="true"\]/);
+    // Without screens there is no group and no separator: the menu is as before.
+    cleanup();
+    render(<RecordingPill model={{ ...MODEL, screens: null }} actions={actions()} defaultOpen />);
+    expect(screen.queryByRole("group")).toBeNull();
+    expect(screen.queryByRole("separator")).toBeNull();
   });
 
   it("paused says so; without screens there is no screens control; an error replaces the name", () => {

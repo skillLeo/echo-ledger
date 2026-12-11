@@ -52,7 +52,7 @@ impl<'a> Sampler<'a> {
         self
     }
 
-    /// Automatic screens on or off for this meeting's app (only "Capture now" keeps one while off).
+    /// Automatic screens on or off for this meeting's app (only "Capture screen now" keeps one while off).
     pub fn set_automatic(&mut self, on: bool) {
         self.detector.set_automatic(on);
     }
@@ -135,6 +135,13 @@ impl<'a> Sampler<'a> {
                 return Sample::Held(reason);
             }
         };
+        // Nothing automatic can be kept (automatic capture off for the meeting's app, or the meeting's 200 kept) and no
+        // press waits: the capture closes (no frames taken, no border, our windows given back); a press opens it.
+        if !self.detector.automatic_possible() && !manual.load(Ordering::SeqCst) {
+            self.close();
+            words.store(false, Ordering::SeqCst);
+            return Sample::Watching;
+        }
         // A new target, or back after a hold: the picture may have jumped, so settling starts again.
         if self.capture.as_ref().is_none_or(|c| c.target() != target) {
             self.capture = None;
@@ -291,7 +298,7 @@ mod tests {
     }
 
     fn facts() -> Facts {
-        Facts { enabled: true, call: true, plan: true, server: true, project: Some(true), supported: true, keychain: true, permission: true, user_paused: false, recording_paused: false, capped: false, limited: false }
+        Facts { enabled: true, call: true, plan: true, server: true, project: Some(true), supported: true, keychain: true, permission: true, user_paused: false, recording_paused: false }
     }
 
     fn zoom() -> MeetingTree {
@@ -333,14 +340,15 @@ mod tests {
         let meeting = zoom();
         let wanted = Wanted { mode: MEETING_WINDOW, meeting: Some(&meeting), excluded: &[], site_rules: &[] };
         let words = AtomicBool::new(false);
-        run(&mut sampler, facts(), &wanted, 0..4, &words);
+        // The first slide is kept at 2 s; words 5 s after it (the gap every automatic screen keeps) over a new slide.
+        run(&mut sampler, facts(), &wanted, 0..7, &words);
         *system.paint.lock().unwrap() = 2;
         words.store(true, Ordering::SeqCst);
-        assert_eq!(run(&mut sampler, facts(), &wanted, 4..5, &words), ["words"]);
+        assert_eq!(run(&mut sampler, facts(), &wanted, 7..8, &words), ["words"]);
         assert!(!words.load(Ordering::SeqCst), "the words were used");
         // Said again over the same screen: nothing new.
         words.store(true, Ordering::SeqCst);
-        assert_eq!(run(&mut sampler, facts(), &wanted, 5..7, &words), ["watch", "watch"]);
+        assert_eq!(run(&mut sampler, facts(), &wanted, 13..15, &words), ["watch", "watch"]);
     }
 
     #[test]
@@ -597,7 +605,7 @@ mod tests {
     }
 
     #[test]
-    fn automatic_screens_stop_at_200_a_meeting_but_the_capture_and_capture_now_go_on() {
+    fn automatic_screens_stop_at_200_a_meeting_then_the_capture_closes_and_a_press_opens_it() {
         let system = system();
         let mut sampler = Sampler::new(&system);
         let meeting = zoom();
@@ -614,8 +622,14 @@ mod tests {
             s += 1;
         }
         assert_eq!(kept, crate::screens::detect::MEETING_CAP);
-        assert!(matches!(sampler.tick(facts(), &wanted, s * 1_000, &words), Sample::Watching), "the capture stays open");
-        assert_eq!(ask(&mut sampler, facts(), &wanted, s + 1, &AtomicBool::new(true)), "manual", "the person's press still keeps one");
+        // Nothing automatic can be kept any more: the capture closes (no frames taken, no border, our windows back).
+        assert!(matches!(sampler.tick(facts(), &wanted, s * 1_000, &words), Sample::Watching));
+        assert!(!sampler.open(), "closed while nothing automatic can be kept");
+        let opened = system.opened.lock().unwrap().len();
+        assert_eq!(ask(&mut sampler, facts(), &wanted, s + 1, &AtomicBool::new(true)), "manual", "the person's press opens it and keeps one");
+        assert_eq!(system.opened.lock().unwrap().len(), opened + 1);
+        assert!(matches!(sampler.tick(facts(), &wanted, (s + 2) * 1_000, &words), Sample::Watching));
+        assert!(!sampler.open(), "and closed again after it");
     }
 
     #[test]
@@ -626,7 +640,15 @@ mod tests {
         let meeting = zoom();
         let wanted = Wanted { mode: MEETING_WINDOW, meeting: Some(&meeting), excluded: &[], site_rules: &[] };
         assert_eq!(run(&mut sampler, facts(), &wanted, 0..6, &AtomicBool::new(false)), ["watch"; 6]);
+        assert!(system.opened.lock().unwrap().is_empty(), "no capture is open while only a press can keep a screen");
         assert_eq!(ask(&mut sampler, facts(), &wanted, 6, &AtomicBool::new(true)), "manual");
+        assert_eq!(*system.opened.lock().unwrap(), vec![Target::Window(7)], "opened for the press");
+        assert_eq!(run(&mut sampler, facts(), &wanted, 7..8, &AtomicBool::new(false)), ["watch"]);
+        assert!(!sampler.open(), "closed after it");
+        // Turned on again: the capture opens and watches.
+        sampler.set_automatic(true);
+        run(&mut sampler, facts(), &wanted, 8..9, &AtomicBool::new(false));
+        assert!(sampler.open());
     }
 
     #[test]

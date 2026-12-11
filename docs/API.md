@@ -3,7 +3,8 @@
 Server: `web/` (Laravel). Clients: `desktop/` (Tauri, all HTTP in Rust) and `mobile/` (Kotlin, OkHttp).
 If implementation and this file disagree, fix one of them in the same change — never leave drift.
 
-**Contract revision: 2.0.0-aa (2026-11-25; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+**Contract revision: 2.0.0-af (2026-12-11; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+2.0.0-af (proposed 2026-12-11, accepted when merged; MOM-01b, built on 2.0.0-ae): `POST /api/sessions/{id}/screens` no longer refuses screens per hour (it refused the 121st of any hour); 400 a recording stays, and its refusal is now `409 screen_limit_reached`, for that one screen only (`too_many_screens` before, which older apps took as "send no more" for the whole recording). Apps refuse the one screen and keep capturing and sending the rest.
 2.0.0-aa (proposed 2026-11-25, accepted when merged; UX-18, avatars in Activity): each item of `GET /api/activity` gains `actor`, the person the item is about, or `null`: `{"id", "name", "avatar_url", "avatar_version", "avatar_color"}`, the same person fields the API gives everywhere else (2.0.0-l, 2.0.0-r §6). It is set only on items about one person (a recording sent to you: its sender; a receipt asked for by staff: that staff member; unusual use: the person), and only in the recipient's own list. The picture's URL is the usual signed, versioned one, given only here where the person is shown. Additions only. **Clients** (Mac, Windows and Android ship together): the desktop and the phone show the actor's picture in the item's icon place, or their initials in `avatar_color` without one, cached by `id` and `avatar_version` like every avatar; with `actor` `null`, the kind's icon as today.
 2.0.0-z (accepted 2026-11-25; decision 20, the badge's waiting calls): a call still being recorded is not waiting. `PATCH /api/sessions/{id}` takes `ended_at` (and `duration_ms`) while the session is still `recording`: the call is over and the person's choice is pending. A call is **waiting** when its session is `recording` and has `ended_at`, or started more than 4 hours ago (older apps that never send it). That one rule is used by the `waiting` view, the badge, Needs you and `facets.state`; a `recording` session that is not waiting has the state `waiting_to_upload`. Additions only. (Built on 2.0.0-w, -x and -y, which land just before it.) **Clients** (Mac, Windows and Android ship together): when a call with an open session ends, both apps send `PATCH /api/sessions/{id}` with `ended_at` and `duration_ms` before they show the choice (the after-call card or notification). It goes through their retry queue; `409 not_recording` and `422` drop it. Both read the waiting rule the same way: the desktop's `facets.ts` and the phone's `LibraryFacets.kt` make a `recording` session `waiting` only with `ended_at` or more than 4 hours after `started_at`, and `waiting_to_upload` otherwise, checked against the shared `web/tests/Fixtures/library-facets.json` (recording 41 has `ended_at`).
 2.0.0-y (accepted 2026-11-25; bulk Mark as read / unread): `POST /api/sessions/opened` and `DELETE /api/sessions/opened` take up to 200 ids and do for each what `POST` and `DELETE /api/sessions/{id}/opened` do for one, in one call: `200 {"done": [...], "not_found": [...]}`, a recording the person cannot read listed back, never an error for the whole batch. Additions only. (Built on 2.0.0-w and -x, which land just before it.) **Clients** (Mac, Windows and Android ship together): Mark as read and Mark as unread on a selection send one `POST` or `DELETE /api/sessions/opened` per 200 ids instead of one request each. Both apps set `opened` on the rows from `done` and drop the ids in `not_found` from the selection without an error. The phone also gains Mark as read and Mark as unread for one recording (2.0.0-t's `DELETE /api/sessions/{id}/opened`), which it lacks (decision 25).
@@ -113,7 +114,7 @@ Every addition below is marked **(since v1.1)**.
 | 404 | `suggestion_not_found` | Since v1.4: the suggested fix is unknown or was already accepted or dismissed | Refresh the transcript |
 | 404 | `rule_not_found` | Since v1.5: the filing rule is unknown or belongs to another project | Refresh the rules |
 | 409 | `rule_exists` | Since v1.5: another project already has a rule with that kind and value | Show which project has it |
-| 409 | `too_many_screens` | Since v1.5: a recording keeps at most 400 screen moments | Stop sending screens for this recording |
+| 409 | `screen_limit_reached` | Since 2.0.0-af: a recording keeps at most 400 screen moments (`too_many_screens` from older servers, also for 120 in an hour) | Drop that one screen; keep sending the others |
 | 401 | `otp_required` | Since v1.5: the account has two-factor sign-in; send `otp` | Ask for the code and send again |
 | 403 | `email_not_verified` | Since v1.5: the account's email is not verified yet | Say so; the console's email has the link |
 | 409 | `owner_of_team` | Since v1.5: the owner of a workspace with other members must hand it over before deleting the account | Open the console's Workspace page |
@@ -1590,10 +1591,11 @@ unless a share link of the recording allows downloads.
   `height`, `trigger` (`change` = the picture changed and settled, `words` = someone said "this page", "click
   here", "yeh dekhein" …, `manual` = the person pressed the button) and `sha256` (of the image; the same image twice
   for one recording is `200` with the existing screen, not a copy). → `201 {"data": <screen>}`. At most 400 screens
-  per recording (`409 too_many_screens`); a recording in the undo bin is `404 session_not_found`. `at_ms` may be at
-  most the recording's length (else its audio's, else the time since it started) plus 60 s; `width` and `height` are
-  1 to 16384; a picture over 25 megapixels is refused (`422`). The server needs PHP's GD with WebP and an upload
-  limit of at least 4 MB (web/DEPLOY.md).
+  per recording (`409 screen_limit_reached` since 2.0.0-af, for that screen only; `too_many_screens` before); a
+  recording in the undo bin is `404 session_not_found`. `at_ms` may be at most the recording's length (else its
+  audio's, else the time since it started) plus 60 s; `width` and `height` are 1 to 16384; a picture over 25
+  megapixels is refused (`422`). The server needs PHP's GD with WebP and an upload limit of at least 4 MB
+  (web/DEPLOY.md).
 - A screen: `{"id": "01JE…", "index": 7, "at_ms": 872000, "width": 1920, "height": 1080, "trigger": "change",
   "ocr_text": "Invoice #2041 …" | null, "description": "The client's invoice page with the Pay button" | null,
   "image_url": "…", "thumb_url": "…", "created_at": "…"}`. `index` numbers the screens of the recording in time
@@ -1631,8 +1633,8 @@ unless a share link of the recording allows downloads.
 - `503 server_busy` (since 2.0.0-f): `POST /sessions/{id}/screens` and `POST /upgrade-requests/{id}/proofs` when the
   server is already decoding as many pictures as it allows. Nothing is kept; `Retry-After: 5`. Apps send the same picture
   again later; it is not a failure of the picture.
-- At most 400 screens a recording and at most 120 in any hour of it; both answer `409 too_many_screens` ("This
-  recording already keeps 120 screens in an hour."). Thumbnails are 320 px wide WebP from v1.8 (480 before; payment
+- At most 400 screens a recording (`409 screen_limit_reached`, "This recording already keeps 400 screens."). Up to
+  2.0.0-ae also at most 120 in any hour of it, and both answered `409 too_many_screens`. Thumbnails are 320 px wide WebP from v1.8 (480 before; payment
   receipts stay 480).
 - `GET /sessions/{id}/pack?format=html|zip|text`. `text`: a plain-text file for an AI (a one-line note, the title and
   facts, then `[mm:ss] Speaker: text` lines with `[Screen N at mm:ss — description]` lines in time order). `zip`: the

@@ -4,7 +4,7 @@
 //! last saved screen is the same screen and is dropped (unless a fifth of its cells moved, which the coarse hash of
 //! one slide template can miss). Pointing words in the captions ("look at this page") keep the current frame at once
 //! when it differs from the last saved one; "Capture screen now" keeps it whatever it shows, unless it is blank.
-//! Automatic screens (changes and pointing words, MOM-01): a change at most every [`AUTO_GAP_MS`], at most
+//! Automatic screens (changes and pointing words, MOM-01): one at most every [`AUTO_GAP_MS`], at most
 //! [`MEETING_CAP`] a meeting, none while automatic capture is off for the meeting's app; "Capture screen now" is never
 //! held by them.
 
@@ -28,7 +28,7 @@ pub const NEAR_BITS: u32 = 5;
 pub const STRONG_SHARE: f32 = 0.20;
 /// How long a changed picture must stay still before it is kept.
 pub const SETTLE_MS: u64 = 2_000;
-/// A settled change is kept at most this often (since the last automatic screen).
+/// A settled change or pointing words keep a screen at most this often (since the last automatic screen).
 pub const AUTO_GAP_MS: u64 = 5_000;
 /// Automatic screens (changes and pointing words) one meeting keeps at most.
 pub const MEETING_CAP: usize = 200;
@@ -188,7 +188,7 @@ pub struct Detector {
     /// Automatic screens kept in this meeting, and when the last one was.
     automatic: usize,
     last_automatic: Option<u64>,
-    /// Automatic capture is off for this meeting's app: only "Capture now" keeps a screen.
+    /// Automatic capture is off for this meeting's app: only "Capture screen now" keeps a screen.
     manual_only: bool,
 }
 
@@ -214,6 +214,12 @@ impl Detector {
         self.automatic
     }
 
+    /// An automatic screen can still be kept: automatic capture is on for the meeting's app and fewer than
+    /// [`MEETING_CAP`] were kept.
+    pub fn automatic_possible(&self) -> bool {
+        !self.manual_only && self.automatic < MEETING_CAP
+    }
+
     /// Looks at one sample. `words`: pointing words were heard since the last sample. `Some` means keep this frame
     /// now (it is remembered as the last saved screen).
     pub fn observe(&mut self, now_ms: u64, frame: &Luma, words: bool) -> Option<Trigger> {
@@ -233,11 +239,11 @@ impl Detector {
         if frame.is_blank() {
             return None;
         }
-        let automatic = !self.manual_only && self.automatic < MEETING_CAP;
+        let automatic = self.automatic_possible();
         let gap_over = self.last_automatic.is_none_or(|at| now_ms.saturating_sub(at) >= AUTO_GAP_MS);
         let trigger = if manual {
             Some(Trigger::Manual)
-        } else if automatic && words && self.differs(frame, hash, WORDS_SHARE) {
+        } else if automatic && gap_over && words && self.differs(frame, hash, WORDS_SHARE) {
             Some(Trigger::Words)
         } else if automatic && gap_over && now_ms.saturating_sub(since) >= SETTLE_MS && self.differs(frame, hash, CHANGE_SHARE) {
             Some(Trigger::Change)
@@ -362,7 +368,7 @@ mod tests {
         // b settles 3 s after a was kept: it waits for the 5 s to pass, and is kept then if it is still showing.
         let kept = run(&mut d, &[(0, &a), (2_000, &a), (3_000, &b), (4_000, &b), (5_000, &b), (6_000, &b), (7_000, &b), (8_000, &c), (9_000, &c), (10_000, &c), (11_000, &c), (12_000, &c)]);
         assert_eq!(kept, vec![(2_000, Trigger::Change), (7_000, Trigger::Change), (12_000, Trigger::Change)]);
-        // Capture now is never held by it.
+        // Capture screen now is never held by it.
         assert_eq!(d.observe_asked(12_500, &c, false, true), Some(Trigger::Manual));
     }
 
@@ -447,17 +453,33 @@ mod tests {
         // At once: no settling needed.
         assert_eq!(d.observe(0, &a, true), Some(Trigger::Words));
         // The same screen again: words keep nothing.
-        assert_eq!(d.observe(1_000, &a, true), None);
+        assert_eq!(d.observe(5_000, &a, true), None);
         // A screen that differs by less than the change bar but more than the words bar (a grey box over 80 cells).
         let edited = Luma::from_fn(|x, y| if (20..22).contains(&y) && (8..48).contains(&x) { 120 } else { a.cell(x, y) });
         let share = a.changed_share(&edited);
         assert!((WORDS_SHARE..CHANGE_SHARE).contains(&share), "share {share}");
         if hamming(a.hash(), edited.hash()) >= NEAR_BITS {
-            assert_eq!(d.observe(2_000, &edited, true), Some(Trigger::Words));
+            assert_eq!(d.observe(10_000, &edited, true), Some(Trigger::Words));
         }
-        // Another slide while the words are heard: kept at once.
+        // Another slide while the words are heard: kept at once (5 s after the last automatic screen).
         let b = slide(30);
-        assert_eq!(d.observe(3_000, &b, true), Some(Trigger::Words));
+        assert_eq!(d.observe(15_000, &b, true), Some(Trigger::Words));
+    }
+
+    #[test]
+    fn pointing_words_wait_for_the_5_s_gap_like_changes() {
+        // Words heard every second over a new slide each second: one screen every 5 s, never one a second.
+        let mut d = Detector::new();
+        let kept: Vec<(u64, Trigger)> = (0..11u32).filter_map(|i| d.observe(u64::from(i) * 1_000, &slide(100 + i), true).map(|t| (u64::from(i) * 1_000, t))).collect();
+        assert_eq!(kept, vec![(0, Trigger::Words), (5_000, Trigger::Words), (10_000, Trigger::Words)]);
+        // After a settled change, words wait out the same gap.
+        let mut d = Detector::new();
+        let (a, b) = (slide(40), slide(41));
+        assert_eq!(run(&mut d, &[(0, &a), (2_000, &a)]), vec![(2_000, Trigger::Change)]);
+        assert_eq!(d.observe(3_000, &b, true), None, "1 s after the change");
+        assert_eq!(d.observe(7_000, &b, true), Some(Trigger::Words));
+        // Capture screen now is never held by it.
+        assert_eq!(d.observe_asked(7_500, &slide(42), true, true), Some(Trigger::Manual));
     }
 
     #[test]

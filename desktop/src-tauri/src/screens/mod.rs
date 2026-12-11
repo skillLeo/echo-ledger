@@ -74,8 +74,6 @@ fn hold_sentence(reason: HoldReason) -> Option<&'static str> {
         HoldReason::RecordingPaused => "Resume the recording to capture the screen.",
         HoldReason::ExcludedApp => "An app you keep out of screens is showing, so nothing was captured.",
         HoldReason::Starting => "Screens are still starting. Try again in a moment.",
-        HoldReason::HourCap => "Enough screens for this hour. Try again in a few minutes.",
-        HoldReason::Limit => "This recording has kept all the screens it can.",
     })
 }
 
@@ -153,8 +151,6 @@ struct Live {
     manual: AtomicBool,
     count: AtomicU32,
     pill: Mutex<Option<ScreensPill>>,
-    /// The server keeps no more screens of this recording (`409 too_many_screens`).
-    limited: AtomicBool,
     /// The last sample found screens off for this recording (Settings, the plan, the server, the project).
     off: AtomicBool,
 }
@@ -279,20 +275,6 @@ impl Screens {
             return None;
         }
         lock(&self.live.pill).clone()
-    }
-
-    /// The server keeps no more screens of these recordings (`409 too_many_screens`): when one is the running
-    /// recording, its capture holds for the rest of it and the pill says why at once.
-    pub fn limit_reached(&self, recordings: &[String]) {
-        let running = lock(&self.running);
-        if !running.as_ref().is_some_and(|r| recordings.contains(&r.recording)) {
-            return;
-        }
-        self.live.limited.store(true, Ordering::SeqCst);
-        if let Some(pill) = lock(&self.live.pill).as_mut() {
-            pill.on = false;
-            pill.reason = Some(HoldReason::Limit);
-        }
     }
 
     /// One tap in the pill: pause or resume screens for this recording.
@@ -423,7 +405,6 @@ pub fn on_recording_started(app: &AppHandle, info: &RecordingInfo) {
     live.words.store(false, Ordering::SeqCst);
     live.manual.store(false, Ordering::SeqCst);
     live.count.store(0, Ordering::SeqCst);
-    live.limited.store(false, Ordering::SeqCst);
     live.off.store(false, Ordering::SeqCst);
     *lock(&live.pill) = None;
     let wake = Arc::new(Wake::default());
@@ -495,7 +476,6 @@ pub async fn send(app: &AppHandle, api: &ApiClient) -> usize {
     }
     let Some(key) = state.screens.key() else { return 0 };
     let drain = upload::drain(api, &store, &key, current.as_ref(), Utc::now()).await;
-    state.screens.limit_reached(&drain.limited);
     // The server was busy decoding pictures: the upload worker comes back after its wait instead of its usual 30 s.
     if let Some(after) = drain.busy_for {
         let app = app.clone();
@@ -581,8 +561,6 @@ fn capture_loop(app: &AppHandle, recording: &str, source_app: &str, live: &Live,
             permission: true,
             user_paused: live.user_paused.load(Ordering::SeqCst),
             recording_paused: state.capture.is_paused(),
-            capped: false,
-            limited: live.limited.load(Ordering::SeqCst),
         };
         let meeting = state.detect.meeting();
         let wanted = platform::Wanted { mode: &settings.screen_target, meeting: meeting.as_ref(), excluded: &settings.screen_excluded_apps, site_rules: &settings.site_rules };
@@ -754,8 +732,6 @@ mod tests {
         assert_eq!(said(HoldReason::RecordingPaused), "Resume the recording to capture the screen.");
         assert_eq!(said(HoldReason::ExcludedApp), "An app you keep out of screens is showing, so nothing was captured.");
         assert_eq!(said(HoldReason::Starting), "Screens are still starting. Try again in a moment.");
-        assert_eq!(said(HoldReason::HourCap), "Enough screens for this hour. Try again in a few minutes.");
-        assert_eq!(said(HoldReason::Limit), "This recording has kept all the screens it can.");
     }
 
     #[test]
@@ -780,20 +756,6 @@ mod tests {
         *lock(&s.live.pill) = Some(ScreensPill { on: false, reason: Some(HoldReason::Minimised), count: 2 });
         s.set_paused(false);
         assert_eq!(lock(&s.live.pill).as_ref().and_then(|p| p.reason), Some(HoldReason::Minimised));
-    }
-
-    #[test]
-    fn the_server_s_limit_holds_the_running_recording_s_capture_only() {
-        let s = screens();
-        s.limit_reached(&["rec-1".into()]);
-        assert!(!s.live.limited.load(Ordering::SeqCst), "no recording runs");
-        *lock(&s.running) = Some(Running { recording: "rec-2".into(), wake: Arc::default(), thread: std::thread::spawn(|| ()) });
-        *lock(&s.live.pill) = Some(ScreensPill { on: true, reason: None, count: 400 });
-        s.limit_reached(&["rec-1".into()]);
-        assert!(!s.live.limited.load(Ordering::SeqCst), "an earlier recording's limit says nothing about this one");
-        s.limit_reached(&["rec-1".into(), "rec-2".into()]);
-        assert!(s.live.limited.load(Ordering::SeqCst));
-        assert_eq!(s.pill(), Some(ScreensPill { on: false, reason: Some(HoldReason::Limit), count: 400 }), "the pill says it at once");
     }
 
     #[test]

@@ -11,7 +11,7 @@
 //   node scripts/screenMoment.mjs
 import { createServer } from "vite";
 import { chromium } from "playwright";
-import { mkdir } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { FLAGS } from "../src/v2/gallery/cases.mjs";
@@ -28,6 +28,10 @@ const browser = await chromium.launch();
 await mkdir(out, { recursive: true });
 await mkdir(outAuto, { recursive: true });
 const problems = [];
+// The pill window's height while its menu shows, as the core sizes it (PILL_OPEN_SIZE), for the menu to fit in.
+const overlay = await readFile(join(desktop, "src-tauri", "src", "overlay", "mod.rs"), "utf8");
+const openHeight = Number(/pub const PILL_OPEN_SIZE: \(f64, f64\) = \([\d.]+, ([\d.]+)\);/.exec(overlay)?.[1]);
+if (!openHeight) problems.push("PILL_OPEN_SIZE not found in overlay/mod.rs");
 
 const open = async (theme, screens, extra = "") => {
   const page = await browser.newPage({ viewport: { width: 1400, height: 900 }, colorScheme: theme, reducedMotion: "reduce", deviceScaleFactor: 2 });
@@ -82,7 +86,10 @@ for (const theme of ["light", "dark"]) {
     else if ((await item.getAttribute("aria-checked")) !== ticked) problems.push(`${theme}: "Capture slides automatically" should be ${ticked === "true" ? "ticked" : "unticked"} (${name})`);
     const box = await page.getByTestId("pill-menu").boundingBox();
     const frame = await pillWindow(page).boundingBox();
-    if (box && frame && box.y + box.height > frame.y + frame.height + 1) problems.push(`${theme}: the pill's menu runs past its window (${name})`);
+    // The menu and its shadow's first pixels, measured from the window's top, within the open window's height.
+    const bottom = box && frame ? Math.ceil(box.y + box.height - frame.y) + 4 : Infinity;
+    console.log(`${theme}: the pill's menu ends ${bottom}px down (${name}); the open window is ${openHeight}px`);
+    if (bottom > openHeight) problems.push(`${theme}: the pill's menu runs past its ${openHeight}px window (${name}, ${bottom}px)`);
     await page.mouse.move(0, 0);
     await page.waitForTimeout(300);
     await pillWindow(page).screenshot({ path: join(outAuto, `${name}-${theme}.png`) });

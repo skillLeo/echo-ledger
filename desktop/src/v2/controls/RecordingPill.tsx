@@ -4,7 +4,7 @@
 // there means no card after the call. With "At the start of the call", "Recording this call · Don't record" shows
 // under the pill for 5 s. Captions are off by default (the core's choice). Media controls never mirror. The window
 // never takes focus, so everything works on click; [data-hit] marks what the core keeps clickable.
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useId, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import type { CallChoice, ScreenHoldReason } from "../../lib/ipc";
 import { CALL_WORDS, PILL_MENU } from "../../lib/callChoice";
@@ -115,6 +115,7 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
     actions.onChoice(choice);
   };
   const items = PILL_MENU.filter((m) => model.call !== false || m.choice === "delete");
+  const screensLabel = useId();
 
   return (
     <div className="el-pill-stack">
@@ -179,12 +180,20 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
         <div className="el-pill-menu" lang="en" role="menu" aria-label={CALL_WORDS.setting_title} data-hit data-testid="pill-menu">
           {items.map((m) => (
             <Fragment key={m.choice}>
+            {/* Not one of the call's choices: a group of its own, set apart, a tick its only mark. */}
             {m.choice === "delete" && model.call !== false && model.screens && (
-              <button type="button" role="menuitemcheckbox" aria-checked={model.screensAuto !== false} className="el-pill-menu__item"
-                onClick={() => { setOpen(false); actions.onAutoSlides?.(model.screensAuto === false); }}>
-                <span className="el-pill-menu__mark" aria-hidden="true">{model.screensAuto !== false ? <Icons.CheckIcon /> : null}</span>
-                Capture slides automatically
-              </button>
+              <>
+                <div role="separator" className="el-pill-menu__separator" />
+                <div role="group" aria-labelledby={screensLabel} className="el-pill-menu__group">
+                  <div id={screensLabel} className="el-pill-menu__label el-caption el-secondary">Screens</div>
+                  <button type="button" role="menuitemcheckbox" aria-checked={model.screensAuto !== false} className="el-pill-menu__item"
+                    onClick={() => { setOpen(false); actions.onAutoSlides?.(model.screensAuto === false); }}>
+                    <span className="el-pill-menu__mark" aria-hidden="true">{model.screensAuto !== false ? <Icons.CheckIcon /> : null}</span>
+                    Capture slides automatically
+                  </button>
+                </div>
+                <div role="separator" className="el-pill-menu__separator" />
+              </>
             )}
             <button type="button" role={m.choice === "delete" ? "menuitem" : "menuitemradio"}
               aria-checked={m.choice === "delete" ? undefined : model.choice === m.choice}

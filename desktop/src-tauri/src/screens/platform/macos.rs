@@ -183,12 +183,12 @@ fn capture_size(width_pt: f64, height_pt: f64, scale: f64, max_long: f64) -> (us
     (w.round().max(1.0) as usize, h.round().max(1.0) as usize)
 }
 
-/// A kept screen's size: the window's real pixel size (points × backing scale), within what the server takes of one
-/// picture (25 megapixels, 16384 px a side), brought down evenly when it is more.
+/// A kept screen's size: the window's real pixel size (points × backing scale), within what is kept without loss
+/// (about 12 megapixels, 16384 px a side; `encode::LOSSLESS_MAX_PIXELS`), brought down evenly when it is more.
 fn full_size(width_pt: f64, height_pt: f64, scale: f64) -> (usize, usize) {
     let (w, h) = capture_size(width_pt, height_pt, scale, crate::screens::encode::MAX_SIDE as f64);
     let pixels = (w * h) as f64;
-    let most = crate::screens::encode::MAX_PIXELS as f64;
+    let most = crate::screens::encode::LOSSLESS_MAX_PIXELS as f64;
     if pixels <= most {
         return (w, h);
     }
@@ -465,11 +465,15 @@ mod tests {
         assert_eq!(capture_size(1512.0, 982.0, 2.0, SAMPLE_LONG_SIDE), (960, 623), "once a second, small");
         assert_eq!(full_size(1512.0, 982.0, 2.0), (3024, 1964), "points × the backing scale");
         assert_eq!(full_size(1280.0, 800.0, 1.0), (1280, 800));
-        assert_eq!(full_size(3008.0, 1692.0, 2.0), (6016, 3384), "a 6K display in full: 20 megapixels");
-        // 8000 × 6000 is more than the server takes of one picture (25 megapixels): brought down evenly.
-        let (w, h) = full_size(4000.0, 3000.0, 2.0);
-        assert!(w * h <= crate::screens::encode::MAX_PIXELS as usize && w * h > 24_900_000, "{w} × {h}");
-        assert!((w as f64 / h as f64 - 4.0 / 3.0).abs() < 0.01);
+        assert_eq!(full_size(1920.0, 1080.0, 2.0), (3840, 2160), "a 4K display in full: 8.3 megapixels");
+        // A 6K display (20 megapixels) or 8000 × 6000: brought down evenly to about 12, where a screen is still kept
+        // without loss (encode::LOSSLESS_MAX_PIXELS).
+        for (wp, hp, ratio) in [(3008.0, 1692.0, 16.0 / 9.0), (4000.0, 3000.0, 4.0 / 3.0)] {
+            let (w, h) = full_size(wp, hp, 2.0);
+            assert!(w * h <= crate::screens::encode::LOSSLESS_MAX_PIXELS as usize && w * h > 11_900_000, "{w} × {h}");
+            assert!((w as f64 / h as f64 - ratio).abs() < 0.01);
+            assert!(crate::screens::encode::lossless_fits(w as u32, h as u32));
+        }
         assert!(full_size(20_000.0, 100.0, 1.0).0 <= crate::screens::encode::MAX_SIDE as usize);
     }
 }

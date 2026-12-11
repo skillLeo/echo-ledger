@@ -971,7 +971,11 @@ button.el-step__head { cursor: pointer; }
   font: inherit; text-align: start; cursor: pointer;
 }
 .el-pill-menu__item:hover { background: var(--el-role-bg-subtle); }
-.el-pill-menu__item[aria-checked="true"] { color: var(--el-role-accent-text); font-weight: var(--el-text-body-strong-weight); }
+/* The chosen call choice in the accent; a ticked checkbox (Capture slides automatically) keeps the text's colour. */
+.el-pill-menu__item[role="menuitemradio"][aria-checked="true"] { color: var(--el-role-accent-text); font-weight: var(--el-text-body-strong-weight); }
+.el-pill-menu__separator { block-size: var(--el-border-hairline); margin-block: var(--el-space-4); background: var(--el-role-border-default); }
+.el-pill-menu__group { display: flex; flex-direction: column; }
+.el-pill-menu__label { padding: var(--el-space-2) var(--el-space-8) 0 calc(var(--el-space-8) * 2 + var(--el-space-16)); }
 .el-pill-menu__item--danger { color: var(--el-role-danger-default); }
 .el-pill-menu__mark { display: inline-flex; inline-size: var(--el-space-16); }
 /* A waiting recording put back after a Delete that was still waiting when EchoLedger closed: its own line. */
