@@ -16,7 +16,7 @@ use Illuminate\Support\Carbon;
  * @property int $id
  * @property Carbon $day
  * @property string $kind no_credit | bad_key | too_many | other
- * @property string $source captions | live_translate | assist | dictation | phone
+ * @property string $source captions | assist | dictation | phone
  * @property string $reporter app | server
  * @property int $total
  * @property Carbon $last_at

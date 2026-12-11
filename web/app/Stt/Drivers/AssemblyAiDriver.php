@@ -22,6 +22,7 @@ use App\Stt\Data\WebhookEnvelope;
 use App\Stt\Data\Word;
 use App\Stt\Exceptions\InvalidWebhookSignature;
 use App\Stt\Exceptions\ProviderJobFailed;
+use App\Stt\Exceptions\ProviderRefused;
 use App\Stt\KeytermPolicy;
 use App\Stt\LanguageChoice;
 use App\Stt\SttRefusals;
@@ -32,6 +33,7 @@ use Illuminate\Http\Client\Response;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
+use Throwable;
 
 /**
  * AssemblyAI: Universal-Streaming v3 temp tokens + async multichannel transcripts with webhooks.
@@ -118,10 +120,17 @@ final class AssemblyAiDriver implements SttProvider
                 'max_session_duration_seconds' => 10800,
             ]);
         // ADM-01: no credit or a key AssemblyAI does not accept is the admin's to fix: counted for the console's alert
-        // (the kind only, never AssemblyAI's words).
+        // (the kind only, never AssemblyAI's words), and answered as any refused request.
         $refusal = $response->failed() ? self::refusalKind($response) : null;
         if ($refusal !== null) {
-            app(SttRefusals::class)->record($refusal, $request->useCase === SttUseCase::Dictation ? 'dictation' : 'captions', SttRefusals::REPORTER_SERVER);
+            try {
+                app(SttRefusals::class)->record($refusal, $request->useCase === SttUseCase::Dictation ? 'dictation' : 'captions', SttRefusals::REPORTER_SERVER);
+            } catch (Throwable $e) {
+                // A count that cannot be written does not change the answer: the app still gets 502 provider_error.
+                report($e);
+            }
+
+            throw new ProviderRefused($response, $refusal);
         }
         $token = (string) $response->throw()->json('token');
         if ($token === '') {

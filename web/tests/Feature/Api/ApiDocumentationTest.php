@@ -6,6 +6,7 @@ use App\Models\Device;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Route as LaravelRoute;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Route;
 
@@ -134,34 +135,36 @@ it('names, in each heading, the ability the route actually enforces', function (
 });
 
 it('states the documented throttles the limiters really apply', function () {
+    // A heading may state more than one (since 2.0.0-ad, refused live sessions: per device and per person).
     $documented = [];
     foreach (documentedEndpoints() as $endpoint) {
-        if (preg_match('/\((\d+)\/min\/(IP|device|person)\)/', $endpoint['rest'], $m) === 1) {
-            $documented[$endpoint['uri']] = [(int) $m[1], $m[2]];
+        preg_match_all('/\((\d+)\/min\/(IP|device|person)\)/', $endpoint['rest'], $found, PREG_SET_ORDER);
+        foreach ($found as $m) {
+            $documented[] = [$endpoint['uri'], (int) $m[1], $m[2]];
         }
     }
     $limiterFor = ['/api/devices/register' => 'pairing', '/api/stt/token' => 'stt-token', '/api/live-translate/token' => 'stt-token', '/api/v1/stt/refusals' => 'stt-refusals', '/api/search' => 'search', '/api/clients/{id}/ask' => 'ask', '/api/sessions/{id}/ask' => 'ask', '/api/ask' => 'ask'];
+    // The limit of [$perMinute] the limiter applies to a request from [$device] (or none: by IP); a limiter may apply several.
+    $limitOf = function (string $uri, int $perMinute, ?Device $device = null) use ($limiterFor): Limit {
+        $request = Request::create($uri, 'POST', server: ['REMOTE_ADDR' => '203.0.113.9']);
+        $request->setUserResolver(fn () => $device);
+        $limit = collect(Arr::wrap(RateLimiter::limiter($limiterFor[$uri])($request)))->first(fn (Limit $limit): bool => $limit->maxAttempts === $perMinute);
+        expect($limit)->toBeInstanceOf(Limit::class, "{$uri} applies {$perMinute} a minute");
+
+        return $limit;
+    };
 
     expect($documented)->not->toBeEmpty();
-    foreach ($documented as $uri => [$perMinute, $by]) {
-        $request = Request::create($uri, 'POST', server: ['REMOTE_ADDR' => '203.0.113.9']);
-        $request->setUserResolver(fn () => null);
-        /** @var Limit $limit */
-        $limit = RateLimiter::limiter($limiterFor[$uri])($request);
+    foreach ($documented as [$uri, $perMinute, $by]) {
+        $limit = $limitOf($uri, $perMinute);
 
-        expect($limit->maxAttempts)->toBe($perMinute)->and($limit->decaySeconds)->toBe(60);
+        expect($limit->decaySeconds)->toBe(60);
         if ($by === 'IP') {
             expect($limit->key)->toContain('203.0.113.9');
         }
         // Per person (since 2.0.0-o for Ask): two devices of one person share a count, another person has their own.
         if ($by === 'person') {
-            $keyFor = function (int $userId) use ($uri, $limiterFor): string {
-                $device = (new Device)->forceFill(['id' => random_int(1, 1_000_000), 'user_id' => $userId]);
-                $request = Request::create($uri, 'POST', server: ['REMOTE_ADDR' => '203.0.113.9']);
-                $request->setUserResolver(fn () => $device);
-
-                return RateLimiter::limiter($limiterFor[$uri])($request)->key;
-            };
+            $keyFor = fn (int $userId): string => (string) $limitOf($uri, $perMinute, (new Device)->forceFill(['id' => random_int(1, 1_000_000), 'user_id' => $userId]))->key;
             expect($keyFor(41))->toBe($keyFor(41))->not->toBe($keyFor(42))->not->toContain('203.0.113.9');
         }
     }

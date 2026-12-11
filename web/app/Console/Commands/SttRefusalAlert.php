@@ -4,17 +4,23 @@ declare(strict_types=1);
 
 namespace App\Console\Commands;
 
+use App\Filament\Admin\Pages\ApiCredentials;
+use App\Filament\Admin\SttRefusalBanner;
 use App\Mail\SttRefusalMail;
 use App\Models\User;
+use App\Services\ActivityFeed;
 use App\Stt\SttRefusals;
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Mail;
 use Throwable;
 
 /**
- * ADM-01: emails the super admins when AssemblyAI refused live sessions for no credit or a bad key, at most once a day
- * and only when a refusal came after the last email (SttRefusals::mailDue). The scheduler runs it every 15 minutes, so
- * the first refusal is known within a quarter of an hour. Never to a fixed address: the super admins' own.
+ * ADM-01: emails the super admins when AssemblyAI refused live sessions for no credit or a bad key, at most once a
+ * calendar day in the console's time zone and only when a refusal came after the last email (SttRefusals::mailDue). The
+ * scheduler runs it every 15 minutes, so the first refusal is known within a quarter of an hour. Never to a fixed
+ * address: the active super admins' own. When no email can be sent it is tried again an hour later, and meanwhile the
+ * super admins find it in their Activity, as a server problem.
  */
 final class SttRefusalAlert extends Command
 {
@@ -22,7 +28,7 @@ final class SttRefusalAlert extends Command
 
     protected $description = 'Emails the super admins, at most once a day, while AssemblyAI refuses live sessions for no credit or a bad key';
 
-    public function handle(SttRefusals $refusals): int
+    public function handle(SttRefusals $refusals, ActivityFeed $activity): int
     {
         $alert = $refusals->mailDue();
         if ($alert === null) {
@@ -30,22 +36,44 @@ final class SttRefusalAlert extends Command
 
             return self::SUCCESS;
         }
-        $format = 'Y-m-d H:i T';
+        // At most one try an hour, claimed: a mailer that fails is not asked every quarter of an hour, and of two runs at
+        // the same moment only one goes on.
+        if (! Cache::add(SttRefusals::MAIL_TRIED, true, now()->addHour())) {
+            $this->line('An email was tried less than an hour ago.');
+
+            return self::SUCCESS;
+        }
+        // The day's email, claimed before it is sent (as CheckServerHealth's hourly one).
+        $day = $refusals->mailDayKey();
+        if (! Cache::add($day, true, now()->addDays(2))) {
+            $this->line('The super admins were emailed today.');
+
+            return self::SUCCESS;
+        }
+        $mail = new SttRefusalMail($alert['kinds'], $alert['server'], count($alert['accounts']), $refusals->shown($alert['since']),
+            $refusals->shown($alert['last_at']), SttRefusals::DASHBOARD_URL, ApiCredentials::getUrl(panel: 'admin'), url('/admin'));
         $sent = false;
-        User::query()->where('is_super_admin', true)->whereNull('suspended_at')->get()->each(function (User $admin) use ($alert, $format, &$sent): void {
+        User::query()->where('is_super_admin', true)->whereNull('suspended_at')->get()->each(function (User $admin) use ($mail, &$sent): void {
             try {
-                Mail::to($admin->email)->send(new SttRefusalMail($alert['kinds'], $alert['since']->format($format), $alert['last_at']->format($format),
-                    SttRefusals::BILLING_URL, url('/admin'), $alert['server']));
+                Mail::to($admin->email)->send(clone $mail);
                 $sent = true;
             } catch (Throwable $e) {
                 report($e);
             }
         });
-        // Only a sent email starts the day's wait: a mailer that failed is tried again on the next run.
-        if ($sent) {
-            $refusals->markMailed();
+        if (! $sent) {
+            // Not mailed: the day stays open for the next try, an hour from now, and the bell says it meanwhile.
+            Cache::forget($day);
+            $activity->sttRefusals(SttRefusalBanner::heading($alert['kinds']),
+                $alert['count'].' live '.($alert['count'] === 1 ? 'session' : 'sessions').' refused since '.$refusals->shown($alert['since'])
+                .'. The email about it could not be sent: check Settings → Email. The alert is on the admin Overview.');
+            $this->line('No email could be sent; it is tried again in an hour.');
+
+            return self::SUCCESS;
         }
-        $this->line($sent ? 'Emailed the super admins.' : 'No email could be sent.');
+        $refusals->markMailed();
+        $activity->sttRefusalsResolved();
+        $this->line('Emailed the super admins.');
 
         return self::SUCCESS;
     }

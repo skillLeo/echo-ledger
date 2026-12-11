@@ -2,32 +2,42 @@
 
 declare(strict_types=1);
 
-use App\Enums\SttUseCase;
 use App\Enums\WorkspaceRole;
+use App\Filament\Admin\Pages\ApiCredentials;
 use App\Filament\Admin\Pages\Dashboard;
 use App\Filament\Admin\Pages\Settings;
+use App\Filament\Admin\Resources\Customers\CustomerResource;
+use App\Filament\Admin\SttRefusalBanner;
 use App\Mail\SttRefusalMail;
+use App\Models\AuditEvent;
+use App\Models\CaptureSession;
 use App\Models\Device;
 use App\Models\StaffRole;
 use App\Models\SttRefusal;
+use App\Models\User;
 use App\Models\Workspace;
+use App\Services\ActivityFeed;
+use App\Services\AuditLog;
 use App\Services\CredentialVault;
-use App\Services\Usage\StreamingGrants;
+use App\Services\SettingsRepository;
 use App\Services\Workspaces\Workspaces;
-use App\Stt\Data\StreamingRequest;
 use App\Stt\Drivers\AssemblyAiDriver;
 use App\Stt\SttRefusals;
 use Filament\Actions\Testing\TestAction;
 use GuzzleHttp\Psr7\Response;
 use Illuminate\Console\Scheduling\Schedule;
-use Illuminate\Http\Client\RequestException;
 use Illuminate\Log\Events\MessageLogged;
+use Illuminate\Mail\Events\MessageSending;
+use Illuminate\Notifications\DatabaseNotification;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Schema;
 use Livewire\Livewire;
+use Symfony\Component\Mailer\Exception\TransportException;
 use Tests\Feature\Security\Support\ApiClient;
 use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 
@@ -39,25 +49,49 @@ uses(ApiClient::class);
 | the admin console shows a red banner for a day, and the super admins get at most one email a day while it goes on.
 */
 
-/** [$n] refusals of [$kind], as an app reports them. */
-function refused(int $n = 1, string $kind = 'no_credit', string $source = 'captions'): void
+/** [$n] refusals of [$kind], as an app reports them; [$by]: the account whose device reported them. */
+function refused(int $n = 1, string $kind = 'no_credit', string $source = 'captions', ?User $by = null): void
 {
     foreach (range(1, $n) as $_) {
-        app(SttRefusals::class)->record($kind, $source);
+        app(SttRefusals::class)->record($kind, $source, SttRefusals::REPORTER_APP, $by?->id);
     }
 }
 
-/** [$device], given a streaming token just now: only such a device's reports count. */
+/** [$device], given an AssemblyAI streaming token just now: only such a device's reports count. */
 function streamed(Device $device): Device
 {
-    app(StreamingGrants::class)->note($device);
+    app(SttRefusals::class)->noteGrant($device);
 
     return $device;
 }
 
-function adminHome(object $test): string
+function adminHome(object $test, ?User $as = null): string
 {
-    return (string) $test->actingAs(Fx::superAdmin(), 'web')->get('/admin')->assertOk()->getContent();
+    return (string) $test->actingAs($as ?? Fx::superAdmin(), 'web')->get('/admin')->assertOk()->getContent();
+}
+
+/** The banner's own HTML in [$page] (the menu names API Credentials too). */
+function bannerOf(string $page): string
+{
+    $start = strpos($page, 'data-stt-refusals');
+
+    return $start === false ? '' : substr($page, $start);
+}
+
+/** Staff with only [$permissions] (two-step sign-in on, as /admin needs). */
+function staffWith(array $permissions): User
+{
+    $role = StaffRole::query()->create(['key' => 'k'.uniqid(), 'name' => 'Role '.uniqid(), 'permissions' => $permissions, 'is_system' => false]);
+    $user = Fx::user();
+    $user->forceFill(['staff_role_id' => $role->id, 'app_authentication_secret' => Fx::STAFF_TOTP_SECRET])->save();
+
+    return $user->fresh();
+}
+
+/** The emails the array mailer took (the tests that need a real send, not Mail::fake()). */
+function sentEmails(): int
+{
+    return app('mail.manager')->mailer('array')->getSymfonyTransport()->messages()->count();
 }
 
 describe('the report', function () {
@@ -76,7 +110,7 @@ describe('the report', function () {
             ->and(Schema::getColumnListing('stt_refusals'))->toEqualCanonicalizing(['id', 'day', 'kind', 'source', 'reporter', 'total', 'last_at', 'created_at', 'updated_at']);
     });
 
-    it('takes only the documented kinds and sources', function () {
+    it('takes only the documented kinds and sources, and not Live Translate, which runs on another engine', function () {
         $token = Fx::token(streamed(Fx::device()));
         foreach ([
             [],
@@ -84,10 +118,12 @@ describe('the report', function () {
             ['source' => 'captions'],
             ['kind' => 'out_of_money', 'source' => 'captions'],
             ['kind' => 'no_credit', 'source' => 'desktop'],
+            ['kind' => 'no_credit', 'source' => 'live_translate'],
             ['kind' => ['no_credit'], 'source' => 'captions'],
         ] as $body) {
             $this->api($token)->postJson('/api/v1/stt/refusals', $body)->assertUnprocessable()->assertJsonPath('code', 'validation_failed');
         }
+        expect(SttRefusals::SOURCES)->toBe(['captions', 'assist', 'dictation', 'phone']);
         foreach (SttRefusals::KINDS as $kind) {
             // A device of its own for each kind: one device may send 12 a minute.
             $device = Fx::token(streamed(Fx::device()));
@@ -113,6 +149,25 @@ describe('the report', function () {
         expect((int) SttRefusal::query()->sum('total'))->toBe(13);
     });
 
+    it('stops one account past 24 a minute, however many devices it signs in', function () {
+        $person = Fx::user();
+        $report = fn (string $token) => $this->api($token)->postJson('/api/v1/stt/refusals', ['kind' => 'no_credit', 'source' => 'phone']);
+        foreach ([Fx::token(streamed(Fx::device($person))), Fx::token(streamed(Fx::device($person)))] as $token) {
+            foreach (range(1, 12) as $_) {
+                $report($token)->assertNoContent();
+            }
+        }
+        // A third device of the same account is past the account's 24, though its own count is still at 0.
+        $report(Fx::token(streamed(Fx::device($person))))->assertTooManyRequests();
+        // Another account has its own count.
+        $report(Fx::token(streamed(Fx::device())))->assertNoContent();
+        expect((int) SttRefusal::query()->sum('total'))->toBe(25);
+
+        // A minute on, the account may report again.
+        $this->travel(61)->seconds();
+        $report(Fx::token(streamed(Fx::device($person))))->assertNoContent();
+    });
+
     it('answers every workspace alike and tells no device anything about another', function () {
         $a = Fx::token(streamed(Fx::device(Fx::user())));
         $b = Fx::token(streamed(Fx::device(Fx::user())));
@@ -125,7 +180,7 @@ describe('the report', function () {
             ->and(SttRefusal::query()->sole()->total)->toBe(2);
     });
 
-    it('counts a report only from a device the server gave a streaming token in this hour or the one before', function () {
+    it('counts a report only from a device the server gave an AssemblyAI streaming token in the last two hours', function () {
         $report = fn (Device $device) => $this->api(Fx::token($device))->postJson('/api/v1/stt/refusals', ['kind' => 'no_credit', 'source' => 'captions']);
 
         // Never given a token: the same 204, nothing counted, so no device can raise the admin's alert on its own.
@@ -138,10 +193,33 @@ describe('the report', function () {
         $report($device)->assertNoContent();
         expect((int) SttRefusal::query()->sum('total'))->toBe(2);
 
-        // Two hours on, the token is long gone.
+        // Two hours after the token, it is long gone.
         $this->travel(2)->hours();
         $report($device)->assertNoContent();
         expect((int) SttRefusal::query()->sum('total'))->toBe(2);
+    });
+
+    it('believes a device after an AssemblyAI token from stt/token, not after a Live Translate token or another engine\'s', function () {
+        app(CredentialVault::class)->put('assemblyai', 'api_key', 'assemblyai_test_key_1234567890');
+        app(CredentialVault::class)->put('soniox', 'api_key', 'soniox_test_key_1234567890');
+        Http::fake(fn () => Http::response(['token' => 't', 'api_key' => 'k', 'expires_at' => now()->addMinutes(5)->toIso8601String()], 200));
+        $report = fn (string $token) => $this->api($token)->postJson('/api/v1/stt/refusals', ['kind' => 'no_credit', 'source' => 'captions'])->assertNoContent();
+
+        $translate = Fx::token(Fx::device());
+        $this->api($translate)->postJson('/api/live-translate/token', ['mode' => 'game', 'target_language' => 'en'])->assertOk()->assertJsonPath('provider', 'soniox');
+        $report($translate);
+        expect(SttRefusal::query()->count())->toBe(0);
+
+        $assembly = Fx::token(Fx::device());
+        $this->api($assembly)->postJson('/api/stt/token', ['use_case' => 'dictation'])->assertOk()->assertJsonPath('provider', 'assemblyai');
+        $report($assembly);
+        expect((int) SttRefusal::query()->sum('total'))->toBe(1);
+
+        app(SettingsRepository::class)->set('provider.dictation', 'whispercpp_local');
+        $local = Fx::token(Fx::device());
+        $this->api($local)->postJson('/api/stt/token', ['use_case' => 'dictation'])->assertOk()->assertJsonPath('provider', 'whispercpp_local');
+        $report($local);
+        expect((int) SttRefusal::query()->sum('total'))->toBe(1);
     });
 
     it('refuses a viewer, who gets no streaming token either', function () {
@@ -163,9 +241,7 @@ describe('the server\'s own token request', function () {
         app(CredentialVault::class)->put('assemblyai', 'api_key', 'assemblyai_test_key_1234567890');
     });
 
-    $grant = fn (SttUseCase $useCase = SttUseCase::LiveCaptions) => app(AssemblyAiDriver::class)->streamingGrant(new StreamingRequest(useCase: $useCase, channels: ['me'], sampleRate: 16000, language: null, keyterms: []));
-
-    it('counts no credit and a bad key as the server\'s, and nothing else', function () use ($grant) {
+    it('counts no credit and a bad key as the server\'s, answers 502 provider_error and keeps AssemblyAI\'s words out of the log', function () {
         $logged = [];
         Event::listen(MessageLogged::class, function (MessageLogged $e) use (&$logged): void {
             $logged[] = $e->message.' '.json_encode($e->context);
@@ -175,20 +251,34 @@ describe('the server\'s own token request', function () {
             ->push(['error' => 'Authentication error, API token missing/invalid'], 401)
             ->push(['error' => 'Internal error'], 500)
             ->push(['token' => 'tok_1'], 200);
+        $device = Fx::device();
+        $token = Fx::token($device);
+        $session = CaptureSession::factory()->open()->create(['user_id' => $device->user_id, 'device_id' => $device->id]);
 
-        foreach ([SttUseCase::LiveCaptions, SttUseCase::Dictation, SttUseCase::LiveCaptions] as $useCase) {
-            expect(fn () => $grant($useCase))->toThrow(RequestException::class);
-        }
-        expect($grant()->provider)->toBe('assemblyai');
+        $this->api($token)->postJson('/api/stt/token', ['use_case' => 'live_captions', 'session_id' => $session->id])
+            ->assertStatus(502)->assertJsonPath('code', 'provider_error');
+        $this->api($token)->postJson('/api/stt/token', ['use_case' => 'dictation'])->assertStatus(502)->assertJsonPath('code', 'provider_error');
+        $this->api($token)->postJson('/api/stt/token', ['use_case' => 'dictation'])->assertStatus(502)->assertJsonPath('code', 'provider_error');
+        $this->api($token)->postJson('/api/stt/token', ['use_case' => 'dictation'])->assertOk()->assertJsonPath('provider', 'assemblyai');
 
         $rows = SttRefusal::query()->orderBy('kind')->get();
         expect($rows->map->only(['kind', 'source', 'reporter', 'total'])->all())->toBe([
             ['kind' => 'bad_key', 'source' => 'dictation', 'reporter' => 'server', 'total' => 1],
             ['kind' => 'no_credit', 'source' => 'captions', 'reporter' => 'server', 'total' => 1],
         ]);
-        foreach ($logged as $line) {
-            expect($line)->not->toContain('balance is negative');
-        }
+        // The refusals were logged (report() in SttTokenController), by their kind only.
+        $all = implode("\n", $logged);
+        expect($all)->toContain('refused the streaming token request (no_credit, HTTP 400)')
+            ->toContain('refused the streaming token request (bad_key, HTTP 401)')
+            ->not->toContain('balance is negative')->not->toContain('top up')->not->toContain('API token missing');
+    });
+
+    it('still answers 502 provider_error when the count cannot be written', function () {
+        Http::fake(['streaming.assemblyai.com/*' => Http::response(['error' => 'Insufficient funds'], 400)]);
+        Schema::drop('stt_refusals');
+
+        $this->api(Fx::token(Fx::device()))->postJson('/api/stt/token', ['use_case' => 'dictation'])
+            ->assertStatus(502)->assertJsonPath('code', 'provider_error');
     });
 
     it('reads AssemblyAI\'s answers as the research notes give them', function () {
@@ -203,6 +293,49 @@ describe('the server\'s own token request', function () {
     });
 });
 
+describe('the alert', function () {
+    it('takes its kinds only from refusals in the last day, though an older one is on the same day', function () {
+        $this->travelTo(Carbon::parse('2026-12-10 08:00:00'));
+        refused(1, 'bad_key');
+        $this->travelTo(Carbon::parse('2026-12-10 12:00:00'));
+        refused(2);
+
+        // 26 hours after the bad key, 22 after no credit.
+        $this->travelTo(Carbon::parse('2026-12-11 10:00:00'));
+        $alert = app(SttRefusals::class)->alert();
+        expect($alert['kinds'])->toBe(['no_credit' => 2])->and($alert['count'])->toBe(2)->and($alert['server'])->toBe([]);
+    });
+
+    it('is none when every refusal it would show was there before it was hidden', function () {
+        $this->travelTo(Carbon::parse('2026-12-10 09:00:00'));
+        refused(2);
+        $row = SttRefusal::query()->sole();
+        // Hidden a second before the refusal's own time, with that count in it already.
+        app(SettingsRepository::class)->set(SttRefusals::CLEARED, ['at' => now()->subSecond()->toIso8601String(),
+            'base' => [$row->day->toDateString().'|no_credit|captions|app' => 2]]);
+
+        expect(app(SttRefusals::class)->alert())->toBeNull()
+            ->and(adminHome($this))->not->toContain('data-stt-refusals');
+    });
+
+    it('shows its times in the console\'s time zone, by its abbreviation or else its name, never as +00:00', function () {
+        app(SettingsRepository::class)->set('display.timezone', 'Asia/Karachi');
+        $this->travelTo(Carbon::parse('2026-12-10 09:00:00'));
+        refused(1);
+        app(SttRefusals::class)->clear();
+        $this->travel(5)->minutes();
+        refused(1);
+
+        $html = adminHome($this);
+        expect($html)->toContain('1 live session refused since Dec 10, 2026, 14:00 PKT')
+            ->toContain('The last one at Dec 10, 2026, 14:05 PKT')
+            ->not->toContain('+00:00')->not->toContain(' UTC');
+
+        app(SettingsRepository::class)->set('display.timezone', 'Asia/Dubai');
+        expect(app(SttRefusals::class)->shown(now()))->toBe('Dec 10, 2026, 13:05 Asia/Dubai');
+    });
+});
+
 describe('the admin\'s banner', function () {
     it('shows on the dashboard and on Settings while there was a no-credit or bad-key refusal in the last day', function () {
         expect(adminHome($this))->not->toContain('data-stt-refusals');
@@ -213,33 +346,96 @@ describe('the admin\'s banner', function () {
         refused(2);
         $html = adminHome($this);
         expect($html)->toContain('data-stt-refusals')->toContain('Live sessions refused: no AssemblyAI credit')
-            ->toContain('2 live sessions refused since')->toContain(SttRefusals::BILLING_URL)->toContain('I&#039;ve added credit');
+            ->toContain('2 live sessions refused since')->toContain(SttRefusals::DASHBOARD_URL)->toContain('Open AssemblyAI dashboard')
+            ->toContain('I&#039;ve added credit')->toContain('Workspace › Settings › Billing');
         expect((string) $this->get(Settings::getUrl(panel: 'admin'))->assertOk()->getContent())->toContain('data-stt-refusals');
 
-        // Reported by the apps only, and said so; once the server is refused too, the banner says that instead.
-        expect($html)->toContain('Only the apps reported it so far')->not->toContain('was refused too');
+        // Only the apps can see no credit (AssemblyAI says it on the live session), and the banner says so; once the
+        // server's own request is refused for it too, the banner says that instead.
+        expect($html)->toContain('The server can&#039;t see this refusal itself')->toContain('code 1008')->not->toContain('was refused too');
         app(SttRefusals::class)->record('no_credit', 'dictation', SttRefusals::REPORTER_SERVER);
-        expect(adminHome($this))->toContain('The server&#039;s own request to AssemblyAI was refused too')->not->toContain('Only the apps reported it');
+        expect(adminHome($this))->toContain('The server&#039;s own request to AssemblyAI was refused too')->not->toContain('can&#039;t see this refusal');
 
         // A day after the last one it goes by itself.
         $this->travel(25)->hours();
         expect(adminHome($this))->not->toContain('data-stt-refusals');
     });
 
-    it('names a bad key and points to API Credentials', function () {
+    it('names a bad key, with API Credentials as its main button', function () {
         refused(1, 'bad_key', 'dictation');
-        $html = adminHome($this);
+        $html = bannerOf(adminHome($this));
         expect($html)->toContain('AssemblyAI does not accept the key')->toContain('1 live session refused since')
-            ->toContain('API Credentials')->toContain('I&#039;ve fixed the key');
+            ->toContain('I&#039;ve fixed the key')->not->toContain('I&#039;ve added credit')
+            ->toContain('Only the apps reported it so far')
+            ->toContain(ApiCredentials::getUrl(panel: 'admin'))
+            // The main button comes first.
+            ->and(strpos($html, ApiCredentials::getUrl(panel: 'admin')))->toBeLessThan(strpos($html, SttRefusals::DASHBOARD_URL));
+
+        app(SttRefusals::class)->record('bad_key', 'dictation', SttRefusals::REPORTER_SERVER);
+        expect(adminHome($this))->toContain('The server&#039;s own request to AssemblyAI was refused too')->not->toContain('Only the apps reported it');
     });
 
-    it('goes with "I\'ve added credit" and comes back with the next refusal, counting from then', function () {
+    it('names both when both are open, with credit first', function () {
+        refused(2);
+        refused(1, 'bad_key', 'dictation');
+        $html = bannerOf(adminHome($this));
+        expect($html)->toContain('Live sessions refused: no AssemblyAI credit, and the key is not accepted')
+            ->toContain('3 live sessions refused (2 for no credit, 1 for the key) since')
+            ->toContain('I&#039;ve added credit and fixed the key')
+            ->and(strpos($html, SttRefusals::DASHBOARD_URL))->toBeLessThan(strpos($html, ApiCredentials::getUrl(panel: 'admin')));
+    });
+
+    it('shows API Credentials only to the staff who manage the credentials', function () {
+        refused(1, 'bad_key');
+        $settingsOnly = staffWith(['settings.manage']);
+
+        $html = adminHome($this, $settingsOnly);
+        expect($html)->toContain('data-stt-refusals')->toContain('Open AssemblyAI dashboard')
+            ->not->toContain(ApiCredentials::getUrl(panel: 'admin'))
+            ->and(adminHome($this, staffWith(['settings.manage', 'credentials.manage'])))->toContain(ApiCredentials::getUrl(panel: 'admin'));
+    });
+
+    it('says how many accounts reported it, and which to a super admin, each a link to its page', function () {
+        $ana = Fx::user(['email' => 'ana@example.test']);
+        $omar = Fx::user(['email' => 'omar@example.test']);
+        foreach ([$ana, $omar, $omar] as $person) {
+            $this->api(Fx::token(streamed(Fx::device($person))))->postJson('/api/v1/stt/refusals', ['kind' => 'no_credit', 'source' => 'phone'])->assertNoContent();
+        }
+        // Too many at once is not this alert's: its account is not counted.
+        $this->api(Fx::token(streamed(Fx::device())))->postJson('/api/v1/stt/refusals', ['kind' => 'too_many', 'source' => 'phone'])->assertNoContent();
+
+        $html = adminHome($this);
+        expect($html)->toContain('Reported by 2 accounts.')
+            ->toContain('ana@example.test')->toContain('omar@example.test')
+            ->toContain(e(CustomerResource::getUrl('view', ['record' => $ana], panel: 'admin')))
+            ->toContain(e(CustomerResource::getUrl('view', ['record' => $omar], panel: 'admin')));
+
+        // Staff who manage settings but are not super admins see the count, not who.
+        expect(adminHome($this, staffWith(['settings.manage', 'customers.view'])))->toContain('Reported by 2 accounts.')
+            ->not->toContain('ana@example.test')->not->toContain('omar@example.test');
+
+        // Hidden, then one more: only that account counts.
+        app(SttRefusals::class)->clear();
+        $this->travel(1)->minutes();
+        $this->api(Fx::token(streamed(Fx::device($ana))))->postJson('/api/v1/stt/refusals', ['kind' => 'no_credit', 'source' => 'phone'])->assertNoContent();
+        expect(adminHome($this))->toContain('Reported by 1 account.')->toContain('ana@example.test')->not->toContain('omar@example.test');
+
+        // The list is kept two days, in the cache only.
+        expect(Cache::get('stt-refusals:reporters:'.now()->toDateString()))->toHaveKeys([$ana->id, $omar->id]);
+    });
+
+    it('goes with "I\'ve added credit", writes it to the activity log, and comes back with the next refusal, counting from then', function () {
         refused(4);
-        $this->actingAs(Fx::superAdmin(), 'web');
+        $admin = Fx::superAdmin();
+        $this->actingAs($admin, 'web');
         Livewire::test(Dashboard::class)
             ->callAction(TestAction::make('sttCreditAdded')->schemaComponent('stt-refusals'))
             ->assertHasNoActionErrors();
         expect(adminHome($this))->not->toContain('data-stt-refusals');
+
+        $event = AuditEvent::query()->where('event', 'stt_refusals_cleared')->sole();
+        expect($event->user_id)->toBe($admin->id)->and($event->summary)->toBe('Hid the refused live sessions alert')
+            ->and(AuditLog::EVENTS['stt_refusals_cleared'])->toBe('Refused live sessions alert hidden');
 
         $this->travel(5)->minutes();
         refused(1);
@@ -251,13 +447,14 @@ describe('the admin\'s banner', function () {
         $support = Fx::user();
         $support->forceFill(['staff_role_id' => StaffRole::query()->where('key', 'support')->value('id'), 'app_authentication_secret' => Fx::STAFF_TOTP_SECRET])->save();
 
-        expect((string) $this->actingAs($support->fresh(), 'web')->get('/admin')->assertOk()->getContent())->not->toContain('data-stt-refusals')
+        expect(adminHome($this, $support->fresh()))->not->toContain('data-stt-refusals')
             ->and(adminHome($this))->toContain('data-stt-refusals');
     });
 });
 
 describe('the email', function () {
-    it('goes to the super admins at most once a day, and only while new refusals come', function () {
+    it('goes to the super admins at most once a calendar day, and only while new refusals come', function () {
+        $this->travelTo(Carbon::parse('2026-12-10 09:00:00'));
         Mail::fake();
         $owner = Fx::superAdmin();
         $other = Fx::superAdmin();
@@ -270,7 +467,7 @@ describe('the email', function () {
         refused(3);
         $run();
         Mail::assertSent(SttRefusalMail::class, 2);
-        Mail::assertSent(SttRefusalMail::class, fn (SttRefusalMail $mail): bool => $mail->hasTo($owner->email)
+        Mail::assertSent(SttRefusalMail::class, fn (SttRefusalMail $mail): bool => $mail->hasTo($owner->email) && ! $mail->hasTo($other->email)
             && $mail->envelope()->subject === config('app.name').': live sessions refused, no AssemblyAI credit');
         Mail::assertSent(SttRefusalMail::class, fn (SttRefusalMail $mail): bool => $mail->hasTo($other->email));
 
@@ -280,32 +477,123 @@ describe('the email', function () {
         $run();
         Mail::assertSent(SttRefusalMail::class, 2);
 
-        // A day after the email, with refusals since it: one more.
-        $this->travel(22)->hours();
+        // The next day, with refusals since the email: one more.
+        $this->travelTo(Carbon::parse('2026-12-11 10:00:00'));
         refused(1);
         $run();
         Mail::assertSent(SttRefusalMail::class, 4);
 
-        // A day later again, with nothing new since: none.
-        $this->travel(25)->hours();
+        // The day after, with nothing new since: none.
+        $this->travelTo(Carbon::parse('2026-12-12 11:00:00'));
         $run();
         Mail::assertSent(SttRefusalMail::class, 4);
     });
 
-    it('says no credit and a bad key in plain words, with the counts and no provider text', function () {
+    it('counts the day in the console\'s time zone, and shows the times in it', function () {
+        app(SettingsRepository::class)->set('display.timezone', 'Asia/Karachi');
+        Mail::fake();
+        Fx::superAdmin();
+
+        // 23:00 in Karachi.
+        $this->travelTo(Carbon::parse('2026-12-10 18:00:00'));
+        refused(1);
+        Artisan::call('stt:refusal-alert');
+        Mail::assertSent(SttRefusalMail::class, fn (SttRefusalMail $mail): bool => $mail->lastAt === 'Dec 10, 2026, 23:00 PKT');
+
+        // 00:30 the next day there (still the 10th in UTC), with a new refusal: that day's email.
+        $this->travelTo(Carbon::parse('2026-12-10 19:30:00'));
+        refused(1);
+        Artisan::call('stt:refusal-alert');
+        Mail::assertSent(SttRefusalMail::class, 2);
+        Mail::assertSent(SttRefusalMail::class, fn (SttRefusalMail $mail): bool => $mail->lastAt === 'Dec 11, 2026, 00:30 PKT'
+            && ! str_contains($mail->render(), '+00:00'));
+    });
+
+    it('goes to no suspended super admin', function () {
+        Mail::fake();
+        $active = Fx::superAdmin();
+        $suspended = Fx::superAdmin();
+        $suspended->forceFill(['suspended_at' => now()])->save();
+        refused(1);
+
+        Artisan::call('stt:refusal-alert');
+        Mail::assertSent(SttRefusalMail::class, 1);
+        Mail::assertSent(SttRefusalMail::class, fn (SttRefusalMail $mail): bool => $mail->hasTo($active->email));
+        Mail::assertNotSent(SttRefusalMail::class, fn (SttRefusalMail $mail): bool => $mail->hasTo($suspended->email));
+    });
+
+    it('does not count a failed send as the day\'s email: tries again an hour later and says it in the super admins\' Activity meanwhile', function () {
+        $this->travelTo(Carbon::parse('2026-12-10 09:00:00'));
+        $admin = Fx::superAdmin();
+        $down = true;
+        Event::listen(MessageSending::class, function () use (&$down): void {
+            if ($down) {
+                throw new TransportException('Connection could not be established with host "smtp.example.test:587"');
+            }
+        });
+        refused(2);
+
+        Artisan::call('stt:refusal-alert');
+        $refusals = app(SttRefusals::class);
+        expect(sentEmails())->toBe(0)->and(Cache::has($refusals->mailDayKey()))->toBeFalse()->and($refusals->mailedAt())->toBeNull();
+        $item = $admin->notifications()->sole();
+        expect(ActivityFeed::kindOf($item))->toBe(ActivityFeed::SERVER_PROBLEM)
+            ->and(htmlspecialchars_decode($item->data['title'], ENT_QUOTES))->toBe('Live sessions refused: no AssemblyAI credit')
+            ->and(htmlspecialchars_decode($item->data['body'], ENT_QUOTES))->toContain('The email about it could not be sent')
+            ->and($item->read_at)->toBeNull();
+
+        // Not again within the hour, even when the mailer is back; the Activity item stays one.
+        $down = false;
+        $this->travel(30)->minutes();
+        Artisan::call('stt:refusal-alert');
+        expect(sentEmails())->toBe(0)->and($admin->notifications()->count())->toBe(1);
+
+        // An hour after the try it goes out, and the Activity item is resolved.
+        $this->travel(31)->minutes();
+        Artisan::call('stt:refusal-alert');
+        expect(sentEmails())->toBe(1)->and(Cache::has($refusals->mailDayKey()))->toBeTrue()->and($refusals->mailedAt())->not->toBeNull()
+            ->and(DatabaseNotification::query()->sole()->getAttribute('resolved_at'))->not->toBeNull();
+    });
+
+    it('sends one email when two runs go at the same moment', function () {
+        Fx::superAdmin();
+        refused(1);
+        $nested = false;
+        // The second run starts while the first is sending.
+        Event::listen(MessageSending::class, function () use (&$nested): void {
+            if (! $nested) {
+                $nested = true;
+                Artisan::call('stt:refusal-alert');
+            }
+        });
+
+        Artisan::call('stt:refusal-alert');
+        expect($nested)->toBeTrue()->and(sentEmails())->toBe(1);
+    });
+
+    it('uses the banner\'s words and button names, with the counts and no provider text', function () {
         refused(2);
         refused(1, 'bad_key', 'phone');
         $alert = app(SttRefusals::class)->alert();
-        $mail = new SttRefusalMail($alert['kinds'], $alert['since']->format('Y-m-d H:i T'), $alert['last_at']->format('Y-m-d H:i T'), SttRefusals::BILLING_URL, url('/admin'));
+        $mail = new SttRefusalMail($alert['kinds'], $alert['server'], 2, 'then', 'now', SttRefusals::DASHBOARD_URL, ApiCredentials::getUrl(panel: 'admin'), url('/admin'));
 
-        $html = $mail->render();
-        expect($mail->envelope()->subject)->toEndWith('live sessions refused, no AssemblyAI credit')
-            ->and($html)->toContain('refused 2 live sessions')->toContain('no credit left')
-            ->toContain('refused 1 live session')->toContain('does not accept the server')
-            ->toContain('Workspace › Settings › Billing')->toContain(SttRefusals::BILLING_URL)
-            ->toContain('Only the apps reported it so far');
-        $confirmed = new SttRefusalMail($alert['kinds'], 'then', 'now', SttRefusals::BILLING_URL, url('/admin'), true);
-        expect($confirmed->render())->toContain('own request to AssemblyAI was refused too')->not->toContain('Only the apps reported it');
+        $html = html_entity_decode($mail->render(), ENT_QUOTES);
+        expect($mail->envelope()->subject)->toEndWith('live sessions refused, no AssemblyAI credit, and the key is not accepted')
+            ->and($html)->toContain('Live sessions refused: no AssemblyAI credit, and the key is not accepted')
+            ->toContain('3 live sessions refused (2 for no credit, 1 for the key) since then')
+            ->toContain('Reported by 2 accounts.')
+            ->toContain('Workspace › Settings › Billing')->toContain(SttRefusals::DASHBOARD_URL)
+            ->toContain(SttRefusalBanner::DASHBOARD)->toContain(SttRefusalBanner::CREDENTIALS)
+            ->toContain('"'.SttRefusalBanner::fixedLabel($alert['kinds']).'"')
+            ->toContain('code 1008')->toContain('Only the apps reported it so far');
+
+        // A bad key only: API Credentials is the main button, as on the banner.
+        $key = new SttRefusalMail(['bad_key' => 1], ['bad_key'], 0, 'then', 'now', SttRefusals::DASHBOARD_URL, ApiCredentials::getUrl(panel: 'admin'), url('/admin'));
+        $html = html_entity_decode($key->render(), ENT_QUOTES);
+        preg_match('/<a href="([^"]+)" class="button button-error"/', $html, $main);
+        expect($main[1] ?? null)->toBe(ApiCredentials::getUrl(panel: 'admin'))
+            ->and($html)->toContain('"I\'ve fixed the key"')->toContain('own request to AssemblyAI was refused too')
+            ->not->toContain('Reported by');
     });
 
     it('sends nothing after the admin said the credit was added, until a new refusal', function () {

@@ -34,19 +34,6 @@ final class StreamingGrants
         });
     }
 
-    /**
-     * Whether the device was given a token in this hour or the one before (only each hour's first grant is kept), as a
-     * device reports a refused live session right after asking for one (SttRefusalController).
-     */
-    public function recent(Device $device): bool
-    {
-        return (bool) $this->change($device, function (array $state, int $now): array {
-            $since = intdiv($now, self::HOUR_SECONDS) - 1;
-
-            return [$state, array_filter($state['grants'], fn (int $at): bool => intdiv($at, self::HOUR_SECONDS) >= $since) === [] ? 0 : 1];
-        });
-    }
-
     /** How much of a report of [$streamedMs] counts, 0 to all of it; what counts is taken from what the device has left. */
     public function take(Device $device, int $streamedMs): int
     {
