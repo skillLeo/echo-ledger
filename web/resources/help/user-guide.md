@@ -462,19 +462,24 @@ last check saw.
   Desktop, or monitoring software on your computer, and it never tries to be: it hides its windows from screen sharing
   only.
 
-**On the phone:** Settings → Privacy & data → **During screen sharing**:
+**On the phone:** Settings → Privacy & data has two switches:
 
-- **Private (black box)** (the default): people watching a screen share or a recording see a black box where
-  EchoLedger's floating windows are: the recording controls, captions, the after-call card and Live Translate. You see
-  them as usual. Screenshots you take show the same black box.
-- **Show**: everyone watching can read them.
+- **Hide EchoLedger's live words in screen shares**: captions, Live Assist and Live Translate show as a black box to
+  people watching a screen share or a screen recording. You see them as usual. The recording pill and the after-call
+  card always show.
+  - **Android 15 and later** (on by default): Android tells EchoLedger when the phone's screen is shared or recorded,
+    so the words are hidden only then. Screenshots you take keep working, with the words in them.
+  - **Android 14 and older** (off by default): Android can't tell EchoLedger about a share, so with the switch on the
+    words are hidden all the time, and screenshots are blocked while one of those windows is open (the captions panel
+    says so). If the switch was on before 2.1, the update turned it off so screenshots work during calls, and Privacy &
+    data says so once under the switch; turn it on again to hide the words.
+  - Each phone keeps its own choice: importing a settings file doesn't change it.
+- **Block screenshots of EchoLedger** (off by default): on, EchoLedger's own screens can't be captured and are hidden
+  in Recents. Screens that show keys or recovery codes are always protected.
 
-Android doesn't tell apps when a floating window is in a screen share, so the black box is always on unless you choose
-**Show**. To take the floating windows off your own screen too, tap **Hide EchoLedger windows**: it's a button on the
-open recording controls and a Quick Settings tile. They shrink to a grey dot; tap the dot, or the tile again, to show
-them (**Show EchoLedger windows**). They stay hidden until you show them again or EchoLedger restarts. In **Private (black
-box)**, on Android 15 and later, while one of EchoLedger's own screens is in a screen share or recording, the floating
-windows also shrink to the grey dot until it ends.
+To take the floating windows off your own screen too, tap **Hide EchoLedger windows**: it's a button on the open
+recording controls and a Quick Settings tile. They shrink to a grey dot; tap the dot, or the tile again, to show them
+(**Show EchoLedger windows**). They stay hidden until you show them again or EchoLedger restarts.
 
 ## 6. After a call
 
