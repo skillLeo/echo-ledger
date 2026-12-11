@@ -6,6 +6,7 @@
 --}}
 @php
     use App\Filament\Resources\Clients\ClientResource;
+    use App\Filament\Support\Shell;
     use App\Services\Workspaces\ConsoleAccess;
 
     $places ??= [];
@@ -25,7 +26,7 @@
                     @if ($placeAction !== null && $p['key'] !== 'shared')
                         <button type="button" @class(['el-col-item', 'el-on' => $on]) @if ($on) aria-current="true" @endif
                             wire:click="{{ $placeAction }}('{{ $p['key'] }}')" data-place="{{ $p['key'] }}">
-                            @svg(($on ? 'heroicon-s-' : 'heroicon-o-').$p['icon'], ['aria-hidden' => 'true'])
+                            @svg(Shell::placeIcon($p['icon'], $on), ['aria-hidden' => 'true'])
                             <span class="el-col-label">{{ __($p['label']) }}</span>
                             @if (($p['count'] ?? 0) > 0)
                                 <span class="el-col-count">{{ number_format($p['count']) }}</span>
@@ -33,7 +34,7 @@
                         </button>
                     @else
                         <a href="{{ $p['url'] }}" @class(['el-col-item', 'el-on' => $on]) @if ($on) aria-current="true" @endif data-place="{{ $p['key'] }}">
-                            @svg(($on ? 'heroicon-s-' : 'heroicon-o-').$p['icon'], ['aria-hidden' => 'true'])
+                            @svg(Shell::placeIcon($p['icon'], $on), ['aria-hidden' => 'true'])
                             <span class="el-col-label">{{ __($p['label']) }}</span>
                             @if (($p['count'] ?? 0) > 0)
                                 <span class="el-col-count">{{ number_format($p['count']) }}</span>

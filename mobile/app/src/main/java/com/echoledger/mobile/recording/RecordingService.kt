@@ -90,6 +90,12 @@ class RecordingService : LifecycleService() {
         const val ACTION_ARM = "com.echoledger.mobile.ARM"
         const val ACTION_DISARM = "com.echoledger.mobile.DISARM"
         const val ACTION_TOGGLE = "com.echoledger.mobile.TOGGLE"
+
+        /** Starts Record now and never stops one (v2.1 UX-24, the app shortcut's Record): nothing when one is running. */
+        const val ACTION_START = "com.echoledger.mobile.START"
+
+        /** Where a start came from that opens the app when Android does not let it record (the shortcut and the tile). */
+        private val OPENS_THE_APP = setOf(com.echoledger.mobile.shortcuts.AppShortcuts.FROM, "Quick Settings tile")
         const val ACTION_STOP = "com.echoledger.mobile.STOP"
         const val ACTION_PAUSE = "com.echoledger.mobile.PAUSE"
         const val ACTION_RESUME = "com.echoledger.mobile.RESUME"
@@ -199,6 +205,9 @@ class RecordingService : LifecycleService() {
             isSaving = value > 0
         }
     private var destroyed = false
+
+    /** Where the last Record now came from ([EXTRA_FROM]); a start Android refuses opens the app for some (v2.1 UX-24). */
+    private var startFrom: String? = null
     private var capture: Capture? = null
     private var pill: ControlPill? = null
     private var panel: CaptionPanel? = null
@@ -349,6 +358,17 @@ class RecordingService : LifecycleService() {
             ACTION_TOGGLE -> if (capture != null) {
                 stopCapture(fromCall = false, reason = "record button (${intent.getStringExtra(EXTRA_FROM) ?: "unknown"})")
             } else {
+                startFrom = intent.getStringExtra(EXTRA_FROM)
+                lifecycleScope.launch {
+                    settings = graph.settings.current()
+                    if (capture == null) startManual()
+                }
+            }
+
+            ACTION_START -> if (capture != null) {
+                settle()
+            } else {
+                startFrom = intent.getStringExtra(EXTRA_FROM)
                 lifecycleScope.launch {
                     settings = graph.settings.current()
                     if (capture == null) startManual()
@@ -781,6 +801,18 @@ class RecordingService : LifecycleService() {
         }
     }
 
+    /**
+     * A Record now from the app shortcut or the tile that cannot record (no microphone permission, Android refusing the
+     * start): the app opens on the voice note page, which asks or says why (v2.1 UX-24). Once per start; best effort.
+     */
+    private fun openTheAppIfAsked() {
+        val from = startFrom ?: return
+        startFrom = null
+        if (from in OPENS_THE_APP) {
+            com.echoledger.mobile.tile.TileTrampolineActivity.openApp(this, com.echoledger.mobile.shortcuts.AppShortcuts.OPEN_VOICE_NOTE)
+        }
+    }
+
     /** A call is going on (an app call or the phone line), so the record button should take both sides. */
     private fun inCallNow(): Boolean {
         val mode = getSystemService(android.media.AudioManager::class.java)?.mode
@@ -811,6 +843,7 @@ class RecordingService : LifecycleService() {
             session.cancel()
             capture = null
             journalFailed(id, MissedReason.PERMISSION, "Android did not let the recording start in the background.")
+            openTheAppIfAsked()
             settle()
             return
         }
@@ -961,6 +994,7 @@ class RecordingService : LifecycleService() {
         if (capture != null) return
         if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             Log.w(TAG, "RECORD_AUDIO not granted")
+            openTheAppIfAsked()
             settle()
             return
         }
@@ -974,6 +1008,7 @@ class RecordingService : LifecycleService() {
             session.cancel()
             capture = null
             journalFailed(id, MissedReason.PERMISSION, "Android did not let the recording start in the background.")
+            openTheAppIfAsked()
             settle()
             return
         }
@@ -1081,6 +1116,9 @@ class RecordingService : LifecycleService() {
         if (BluetoothMic.inUse(this)) session.bluetoothMic = true
         if (session.bluetoothMic) CaptureLog.add(this, "bluetooth mic", BluetoothMic.NOTE)
         isRecording = true
+        startFrom = null
+        // The Quick Settings tile reads "Recording 0:00" from now on (v2.1 UX-24).
+        com.echoledger.mobile.tile.RecordTileService.refresh(this)
         // The pill's look is decided here, at the recording's start, and never changes during it (2.0.0-a).
         pillV2 =
             com.echoledger.mobile.ui.v2.shell.UiFlags(
@@ -1456,6 +1494,7 @@ class RecordingService : LifecycleService() {
         CaptureLog.add(this, "stopped", if (callState is CallState.InCall && !fromCall) "$reason, call still going on" else reason)
         capture = null
         isRecording = false
+        com.echoledger.mobile.tile.RecordTileService.refresh(this)
         AssistHub.recordingSession(null)
         main.removeCallbacks(ticker)
         publish(null)
@@ -1642,6 +1681,10 @@ class RecordingService : LifecycleService() {
                     runCatching { CallEndWorker.enqueue(this, stored.id, sessionId, endedMs, stored.durationMs) }
                 }
             }
+            // v2.1 UX-24: the first voice note finished on this phone; the app then offers the Record tile, once.
+            if (!isCall && stored != null && !silent && skip == null && deleteAtMs == null && !settings.recordedOnce) {
+                graph.scope.launch { runCatching { graph.settings.update { it.copy(recordedOnce = true) } } }
+            }
             val themeMode = settings.themeMode
             main.post {
                 val sim = session.sourceApp == SourceApp.PHONE_CALL.wire
@@ -1693,6 +1736,7 @@ class RecordingService : LifecycleService() {
             session.discarded = true
             capture = null
             isRecording = false
+            com.echoledger.mobile.tile.RecordTileService.refresh(this)
             AssistHub.recordingSession(null)
             main.removeCallbacks(ticker)
             publish(null)
