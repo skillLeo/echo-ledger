@@ -72,6 +72,12 @@ internal object PillPlacement {
         (startY + dy.roundToInt()).coerceIn(0, max(0, screenHeight - height))
     )
 
+    /** The lowest the More menu reaches: above the bottom 20 % of the screen, where a call's answer and hang-up buttons are. */
+    fun menuFloor(screenHeight: Int): Int = (screenHeight * MENU_FLOOR).toInt()
+
+    /** The share of the screen's height the More menu stays above. */
+    const val MENU_FLOOR = 0.8f
+
     /** One step of the glide: [fraction] (0..1, already eased) of the way from [from] to [to]. */
     fun step(from: Int, to: Int, fraction: Float): Int = from + ((to - from) * fraction).roundToInt()
 

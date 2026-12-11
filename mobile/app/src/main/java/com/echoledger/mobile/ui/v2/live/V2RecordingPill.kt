@@ -248,6 +248,11 @@ private fun MenuRow(title: String, icon: ImageVector, onClick: () -> Unit, selec
 
 /** The pill's More menu, drawn in its own window beside the pill. A placeholder until the menu's own design lands. */
 @Composable
-fun V2PillMenu(state: PillState, onEvent: (PillEvent) -> Unit, modifier: Modifier = Modifier) {
+fun V2PillMenu(
+    state: PillState,
+    onEvent: (PillEvent) -> Unit,
+    modifier: Modifier = Modifier,
+    onHideWindows: () -> Unit = { com.echoledger.mobile.core.ShareGuard.setHidden(true) }
+) {
     Column(modifier) { Text("More") }
 }

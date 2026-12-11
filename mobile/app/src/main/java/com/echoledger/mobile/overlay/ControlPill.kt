@@ -66,8 +66,8 @@ import com.echoledger.mobile.recording.PillState
 import com.echoledger.mobile.recording.RecordingService
 import com.echoledger.mobile.ui.DarkColors
 import com.echoledger.mobile.ui.Radius
-import kotlinx.coroutines.flow.StateFlow
 import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.StateFlow
 
 /** One caption line: who spoke ("Me", "Client", "Speaker") and what was said. */
 data class CaptionLine(val speaker: String, val text: String)
@@ -242,12 +242,15 @@ class ControlPill(
             if (!showing) {
                 // Anchored to its edge before the first frame: it opens where it was left, with no move after.
                 place()
-                val opened = attach({ PillContent() }, host = { compose ->
-                    PillHost(context, drag = this, onOutside = ::outside, onConfiguration = ::rotated).also {
-                        it.addView(compose)
-                        host = it
+                val opened = attach(
+                    { PillContent() },
+                    host = { compose ->
+                        PillHost(context, drag = this, onOutside = ::outside, onConfiguration = ::rotated).also {
+                            it.addView(compose)
+                            host = it
+                        }
                     }
-                })
+                )
                 if (!opened) {
                     host = null
                     return
@@ -422,8 +425,9 @@ class ControlPill(
 
     /**
      * The v2 pill's More menu (PILL-08): its own window, on the pill's edge, under the pill when it fits there, else over
-     * it, never off the screen and never taller than its room (it scrolls past that). A touch outside it, but not on the
-     * pill, closes it; the pill's own buttons (More among them) keep working while it is open.
+     * it, never in the bottom 20 % of the screen (a call screen's answer and hang-up buttons) and never taller than its
+     * room (it scrolls past that). A touch outside it, but not on the pill, closes it; the pill's own buttons (More among
+     * them) keep working while it is open.
      */
     private inner class MenuWindow(context: Context) : OverlayWindow(context, FloatingWindow.PILL_MENU) {
         /** The most the menu may grow to (px). */
@@ -435,17 +439,20 @@ class ControlPill(
                 return
             }
             place()
-            attach({ MenuContent() }, host = { compose ->
-                // Shown once it is measured and placed: never a frame in the wrong place.
-                PillHost(context, drag = null, onOutside = ::outside).apply {
-                    addView(compose)
-                    visibility = View.INVISIBLE
+            attach(
+                { MenuContent() },
+                host = { compose ->
+                    // Shown once it is measured and placed: never a frame in the wrong place.
+                    PillHost(context, drag = null, onOutside = ::outside).apply {
+                        addView(compose)
+                        visibility = View.INVISIBLE
+                    }
                 }
-            })
+            )
         }
 
         fun place() {
-            val m = PillPlacement.menu(window.top, window.bottom, view?.height ?: 0, dp(24), screenHeight() - dp(16), dp(8))
+            val m = PillPlacement.menu(window.top, window.bottom, view?.height ?: 0, dp(24), PillPlacement.menuFloor(screenHeight()), dp(8))
             most.intValue = m.maxHeight
             val anchor = PillPlacement.anchored(window.side, dp(8))
             put(anchor.gravity, anchor.x, m.y)
