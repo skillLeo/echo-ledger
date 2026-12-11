@@ -42,11 +42,11 @@ async function app() {
   await act(flushAsync);
   await screen.findByRole("navigation", { name: "Main" });
 }
-/** Home (the Record page), from ⌘K's Go to Record page: Record's menu has no Home (REC-01). */
+/** Home, from ⌘K's Go to Home (its one name): Record's menu has no Home (REC-01). */
 async function goHome() {
   fireEvent.keyDown(window, { key: "k", metaKey: true });
   await act(flushAsync);
-  fireEvent.mouseDown(within(screen.getByRole("dialog", { name: "Command palette" })).getByRole("option", { name: "Go to Record page" }));
+  fireEvent.mouseDown(within(screen.getByRole("dialog", { name: "Command palette" })).getByRole("option", { name: "Go to Home" }));
   await act(flushAsync);
 }
 

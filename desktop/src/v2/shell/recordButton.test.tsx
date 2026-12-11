@@ -4,7 +4,7 @@
 // While recording: Stop recording ⌘., Pause recording ⌥⌘., Capture screen now (calls and meetings), Stop and delete;
 // Record now greyed. The button: an idle red dot; recording, a red square with the time under it; paused, amber. The
 // keys act at once without the menu; the tooltip is "Record (⌘N)". On a Mac the menu is the system's own. Every item
-// is an action of actions.json (UX-21). Home records nothing and is not in it (⌘K has Go to Record page).
+// is an action of actions.json (UX-21). Home records nothing and is not in it (⌘K has Go to Home).
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { NavShell } from "./NavShell";
