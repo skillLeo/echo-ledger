@@ -727,7 +727,8 @@ button.segment.active { background: var(--accent-soft); }
 /* "Captions language: Auto ›": the recording's language, and its choices in place of the lines. */
 .overlay-lang { border: 0; background: transparent; color: inherit; font: inherit; padding: 0 var(--space-1); border-radius: var(--radius-sm); cursor: pointer; white-space: nowrap; }
 .overlay-lang:hover { background: var(--glass-hover, rgba(255, 255, 255, 0.08)); }
-.overlay-languages { display: flex; flex-wrap: wrap; gap: var(--space-1); padding-block: var(--space-1); }
+.overlay-body[hidden] { display: none; }
+.overlay-languages { flex: none; display: flex; flex-wrap: wrap; align-content: flex-start; gap: var(--space-1); padding-block: var(--space-1); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
 .overlay-language { border: 0; border-radius: var(--radius-full); padding: 2px var(--space-2); background: var(--glass-hover, rgba(255, 255, 255, 0.08)); color: inherit; font-size: var(--text-xs); cursor: pointer; }
 .overlay-language[aria-checked="true"] { background: var(--accent-strong); color: var(--on-accent); }
 .overlay-card:hover .overlay-tools { opacity: 1; }

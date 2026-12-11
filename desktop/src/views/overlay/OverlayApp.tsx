@@ -122,6 +122,8 @@ export default function OverlayApp() {
   const [languageError, setLanguageError] = useState<string | null>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const followingRef = useRef(true);
+  const choosingRef = useRef(false);
+  choosingRef.current = choosing;
 
   useEffect(() => {
     let alive = true;
@@ -193,10 +195,11 @@ export default function OverlayApp() {
     setFollowing(value);
   };
 
-  // New text, a different line count or showing the card: stay on the live end unless the user scrolled up.
+  // New text, a different line count or showing the card: stay on the live end unless the user scrolled up. While the
+  // language choices show in their place the captions wait, and come back at the live end.
   useLayoutEffect(() => {
-    if (followingRef.current) scrollToEnd();
-  }, [state, lines, visible]);
+    if (followingRef.current && !choosing) scrollToEnd();
+  }, [state, lines, visible, choosing]);
 
   // Showing the captions again always starts at the live end.
   useLayoutEffect(() => {
@@ -210,7 +213,7 @@ export default function OverlayApp() {
     const body = bodyRef.current;
     if (!body) return;
     const keepEnd = () => {
-      if (followingRef.current) scrollToEnd();
+      if (followingRef.current && !choosingRef.current) scrollToEnd();
     };
     const resize = new ResizeObserver(keepEnd);
     resize.observe(body);
@@ -252,6 +255,7 @@ export default function OverlayApp() {
   };
 
   const partials = Object.entries(state.partial);
+  const picking = choosing && language !== undefined;
   const compact = !!style?.compact;
   const shown = visible && !idle && !concealed;
   return (
@@ -275,23 +279,27 @@ export default function OverlayApp() {
             <button className="icon-btn" title="Hide captions" aria-label="Hide captions" onClick={() => api.hideCaptions().catch(() => undefined)}><CloseIcon size={14} /></button>
           </div>
         </div>
+        {/* The language choices take the captions' place (never inside them, where new lines would scroll them away);
+            the captions wait meanwhile. */}
+        {picking && (
+          <div className="overlay-languages" role="menu" aria-label="Captions language" data-hit={(!idle && !concealed) || undefined}
+            style={{ maxHeight: `calc(${Math.max(lines, 3)} * var(--caption-line-height))` }}>
+            {LANGUAGE_OPTIONS.map((o) => (
+              <button key={o.value ?? "auto"} type="button" role="menuitemradio" aria-checked={o.value === language} className="overlay-language" onClick={() => chooseLanguage(o.value)}>
+                {menuLabel(o, "en")}
+              </button>
+            ))}
+          </div>
+        )}
         <div
           className="overlay-body"
           data-testid="caption-body"
-          data-hit={shown || undefined}
+          data-hit={(shown && !picking) || undefined}
+          hidden={picking}
           ref={bodyRef}
           onScroll={onScroll}
           style={{ maxHeight: `calc(${lines} * var(--caption-line-height))` }}
         >
-          {choosing && language !== undefined && (
-            <div className="overlay-languages" role="menu" aria-label="Captions language">
-              {LANGUAGE_OPTIONS.map((o) => (
-                <button key={o.value ?? "auto"} type="button" role="menuitemradio" aria-checked={o.value === language} className="overlay-language" onClick={() => chooseLanguage(o.value)}>
-                  {menuLabel(o, "en")}
-                </button>
-              ))}
-            </div>
-          )}
           {languageError && <div className="caption-line small caption-message">{languageError}</div>}
           {missing && <div className="caption-line small caption-message" data-testid="caption-missing">{missing}</div>}
           {state.message && <div className="caption-line small caption-message">{state.message}</div>}
@@ -303,7 +311,7 @@ export default function OverlayApp() {
             <div className={`caption-line partial ch-${channel === "2" ? 2 : 1}`} key={`p${channel}`}><span className={`who spk-${channel === "2" ? 2 : 1}`}>{channel === "2" ? "Client" : "Me"}</span>{text}</div>
           ))}
         </div>
-        {shown && !following && (
+        {shown && !following && !picking && (
           <button className="overlay-jump" data-hit onClick={jumpToLive}>Jump to live</button>
         )}
       </div>

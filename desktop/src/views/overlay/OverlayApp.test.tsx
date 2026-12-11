@@ -625,6 +625,41 @@ describe("caption style (B4)", () => {
     expect(screen.getByRole("button", { name: "Captions language: Urdu" })).toBeInTheDocument();
   });
 
+  it("the language choices show outside the scrolling captions, all of them, and the captions wait while choosing (12 lines flowing)", async () => {
+    respond("set_recording_language", undefined);
+    await renderOverlay();
+    await emitEvent("overlay:visibility", true);
+    await emitEvent("recording:state", { active: true, mode: "call", language: null });
+    for (let n = 1; n <= 12; n++) {
+      await act(async () => {
+        await pushChannelMessage(final(n % 2 ? 1 : 2, n % 2 ? "Me" : "Client", `line ${n}`));
+      });
+    }
+    const lines = body();
+    setScrollMetrics(lines, { scrollHeight: 1_200, clientHeight: 90 });
+    await act(async () => {
+      await pushChannelMessage(final(1, "Me", "line 13"));
+    });
+    expect(lines.scrollTop, "following the live end").toBe(1_200);
+    fireEvent.click(screen.getByRole("button", { name: "Captions language: Auto" }));
+    const menu = screen.getByRole("menu", { name: "Captions language" });
+    expect(lines.contains(menu), "not inside the scrolling captions").toBe(false);
+    expect(menu.closest("[data-hit]"), "it takes the pointer").not.toBeNull();
+    expect(within(menu).getAllByRole("menuitemradio").length, "every choice").toBeGreaterThanOrEqual(12);
+    expect(lines, "the captions wait while choosing").not.toBeVisible();
+    // Lines keep coming meanwhile: the captions do not move under the person.
+    lines.scrollTop = 300;
+    await act(async () => {
+      await pushChannelMessage(final(2, "Client", "line 14"));
+    });
+    expect(lines.scrollTop, "following paused while choosing").toBe(300);
+    expect(screen.getByRole("menu", { name: "Captions language" }), "still open as lines flow").toBeInTheDocument();
+    fireEvent.click(within(menu).getByRole("menuitemradio", { name: "English only" }));
+    await waitFor(() => expect(callsOf("set_recording_language")).toEqual([{ language: "en" }]));
+    expect(lines).toBeVisible();
+    expect(lines.scrollTop, "back at the live end once chosen").toBe(1_200);
+  });
+
   it("a language that could not be set is said in the captions window", async () => {
     fail("set_recording_language", "Nothing is recording.");
     await renderOverlay();
