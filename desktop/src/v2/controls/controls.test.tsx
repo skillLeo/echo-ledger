@@ -55,6 +55,12 @@ describe("a kept screen on the pill (screens:captured)", () => {
     } finally {
       vi.useRealTimers();
     }
+    // On the pill's dark HUD in either theme: the HUD's accent, as its other marks, never the page's.
+    const { readFileSync } = await import("node:fs");
+    const { dirname, join } = await import("node:path");
+    const { fileURLToPath } = await import("node:url");
+    const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "styles", "v2.css"), "utf8");
+    expect(css).toMatch(/\n\.el-pill__shot \{ color: var\(--el-role-hud-accent\); \}/);
   });
 
   it("under Reduce motion the mark is a still ring, never a flash (the stylesheet says so)", async () => {

@@ -1102,6 +1102,7 @@ button.el-step__head { cursor: pointer; }
 .el-pill__retry { color: var(--el-role-hud-accent); }
 .el-pill__retry > span { color: var(--el-role-hud-text-secondary); }
 .el-pill__notice > svg { color: var(--el-role-hud-accent); }
+.el-pill__shot { color: var(--el-role-hud-accent); }
 .el-pill__controls {
   position: relative;
   animation-duration: var(--el-component-pill-open);
