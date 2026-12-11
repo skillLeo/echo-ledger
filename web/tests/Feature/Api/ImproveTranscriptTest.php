@@ -308,6 +308,11 @@ it('tells the apps what an Improve would use, as the ledger bills it, and whethe
     $job = $this->postJson("/api/sessions/{$note->id}/improve", [])->assertStatus(202)->json('job');
     expect($job['minutes'])->toBe(3)
         ->and($this->getJson("/api/sessions/{$note->id}/improve")->json('job.id'))->toBe($job['id']);
+    // Whisper on Groq does not tell speakers apart: a one-channel note it writes has no Speakers.
+    app(CredentialVault::class)->put('groq', 'api_key', 'gsk_test_key_1234567890');
+    $groqNote = improvable($this, 'en', transcriptLanguage: 'en', artifact: ['channels' => 1, 'duration_ms' => 150_000]);
+    $this->getJson("/api/sessions/{$groqNote->id}/improve")->assertOk()
+        ->assertExactJson(['job' => null, 'estimate_minutes' => 3, 'speakers_supported' => false]);
 
     // The Free plan, where the person's own key transcribes, bills nothing: no estimate, and the apps hide the line.
     Workspace::query()->whereKey($this->device->workspace_id)->update(['plan_id' => Plan::free()->id]);
@@ -521,7 +526,7 @@ it('ends a job whose failed final transcript will not go to another engine', fun
         ->status->toBe(RetranscribeStatus::Failed)->error_code->toBe('provider_unreachable');
 });
 
-it('ends a job whose failed final transcript waited for the next engine for 15 minutes, as it failed', function () {
+it('hands a failed final transcript on once more after 15 minutes with no next engine, and ends its job when that does not move it either', function () {
     Queue::fake();
     $this->asToken($this->token);
     $session = $this->makeReadySession($this->device, Fixtures::audio(4000), ['language' => 'en', 'status' => 'failed']);
@@ -530,10 +535,18 @@ it('ends a job whose failed final transcript waited for the next engine for 15 m
     $job = $this->postJson("/api/sessions/{$session->id}/improve", [])->assertStatus(202)->json('job');
     app(TranscriptStore::class)->failWith(Transcript::query()->findOrFail($job['transcript_id']), TranscriptErrorCode::ProviderUnreachable);
 
-    // The fallback job never comes (it crashed): running for a while, then failed as the run failed.
+    // The fallback job never comes (it crashed): running for a while, then it is handed on once more, once.
     $this->travel(TranscriptImprover::FALLBACK_WAIT_SECONDS - 60)->seconds();
     expect($this->getJson("/api/sessions/{$session->id}/improve")->json('job.status'))->toBe('running');
+    // Pushed once, when it failed.
+    Queue::assertPushed(EngineFallbackJob::class, 1);
     $this->travel(61)->seconds();
+    expect($this->getJson("/api/sessions/{$session->id}/improve")->json('job.status'))->toBe('running');
+    expect($this->getJson("/api/sessions/{$session->id}/improve")->json('job.status'))->toBe('running');
+    Queue::assertPushed(EngineFallbackJob::class, 2);
+    // That one never ran either: after the same wait again, failed as the run failed.
+    $this->travel(TranscriptImprover::FALLBACK_WAIT_SECONDS + 1)->seconds();
     expect($this->getJson("/api/sessions/{$session->id}/improve")->json('job'))
         ->status->toBe('failed')->error_code->toBe('provider_unreachable');
+    Queue::assertPushed(EngineFallbackJob::class, 2);
 });

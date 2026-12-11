@@ -166,7 +166,7 @@ final class ElevenLabsDriver implements ClipTranscriber, SttProvider
             // Scribe keeps the transcript: its id is the copy deleted once the result is stored.
             $id = (string) ($data['transcription_id'] ?? '');
 
-            return SubmitResult::completed($this->normalize($data), $id, $id !== '' ? $id : null);
+            return SubmitResult::completed($this->normalize($data, $request->separatesSpeakers()), $id, $id !== '' ? $id : null);
         }
 
         return SubmitResult::submitted((string) ($data['request_id'] ?? ''), isset($data['transcription_id']) ? (string) $data['transcription_id'] : null);
@@ -254,7 +254,7 @@ final class ElevenLabsDriver implements ClipTranscriber, SttProvider
                     $transcript->update(['provider_transcript_id' => (string) $transcription['transcription_id']]);
                 }
 
-                return $this->normalize($transcription);
+                return $this->normalize($transcription, FinalJobRequest::asksSpeakers($transcript->captureSession, $transcript));
             }
         }
 
@@ -267,11 +267,15 @@ final class ElevenLabsDriver implements ClipTranscriber, SttProvider
             return null; // still processing
         }
 
-        return $this->normalize((array) $response->throw()->json());
+        return $this->normalize((array) $response->throw()->json(), FinalJobRequest::asksSpeakers($transcript->captureSession, $transcript));
     }
 
-    /** @param array<string, mixed> $data single-channel or multichannel transcription body */
-    public function normalize(array $data): NormalizedTranscript
+    /**
+     * @param  array<string, mixed>  $data  single-channel or multichannel transcription body
+     * @param  bool  $toldApart  the speakers were asked for (diarize): one channel with one speaker is "Speaker 1" then, as
+     *                           on every engine (REC-02)
+     */
+    public function normalize(array $data, bool $toldApart = false): NormalizedTranscript
     {
         $channels = [];
         if (is_array($data['transcripts'] ?? null) && $data['transcripts'] !== []) {
@@ -297,8 +301,10 @@ final class ElevenLabsDriver implements ClipTranscriber, SttProvider
                 $words[] = $word;
                 $speakers[] = [(string) ($w['speaker_id'] ?? ''), $word];
             }
-            // Since 2.1 (REC-02): one channel told apart (diarize), each speaker's turns as "Speaker 1", "Speaker 2", ….
-            if (! $multichannel && count(array_unique(array_filter(array_column($speakers, 0), fn (string $s): bool => $s !== ''))) > 1) {
+            // Since 2.1 (REC-02): one channel told apart (diarize), each speaker's turns as "Speaker 1", "Speaker 2", …; one
+            // speaker found when they were asked for is "Speaker 1" too.
+            $ids = array_unique(array_filter(array_column($speakers, 0), fn (string $s): bool => $s !== ''));
+            if (! $multichannel && (count($ids) > 1 || ($toldApart && $ids !== []))) {
                 array_push($segments, ...TranscriptNormalizer::segmentTurns($speakers, (int) $channel));
 
                 continue;

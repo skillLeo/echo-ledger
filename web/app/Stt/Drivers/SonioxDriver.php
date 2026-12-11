@@ -247,7 +247,8 @@ final class SonioxDriver implements ClipTranscriber, SttProvider
             foreach ($tokens as $token) {
                 $bySpeaker[(string) ($token['speaker'] ?? '')][] = $token;
             }
-            if ($oneChannel && count($bySpeaker) > 1) {
+            // One channel told apart: its turns, "Speaker 1" first, also when it found one speaker (as every engine).
+            if ($oneChannel && (count($bySpeaker) > 1 || array_key_first($bySpeaker) !== '')) {
                 array_push($segments, ...self::turns($tokens));
 
                 continue;

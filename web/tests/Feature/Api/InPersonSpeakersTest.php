@@ -2,15 +2,20 @@
 
 declare(strict_types=1);
 
+use App\Enums\SttProviderKey;
+use App\Enums\SttUseCase;
 use App\Enums\TranscriptKind;
 use App\Enums\TranscriptStatus;
 use App\Jobs\TranscribeFinalJob;
 use App\Models\CaptureSession;
 use App\Models\Transcript;
 use App\Services\CredentialVault;
+use App\Services\FinalTranscriptCoordinator;
+use App\Services\SettingsRepository;
 use App\Stt\Drivers\AssemblyAiDriver;
 use App\Stt\Drivers\ElevenLabsDriver;
 use App\Stt\Drivers\SonioxDriver;
+use App\Stt\LanguageRouter;
 use Illuminate\Http\Client\Request as HttpRequest;
 use Illuminate\Support\Facades\Http;
 use Tests\Feature\Api\Support\Fixtures;
@@ -60,6 +65,44 @@ it('takes in_person on a new recording, keeps it and gives it back; any other mo
     expect($this->postJson('/api/sessions', [...$payload, 'client_ref' => 'note-1', 'source_app' => 'voice_note', 'recording_mode' => null])
         ->assertCreated()->json('session.recording_mode'))->toBeNull();
     $this->postJson('/api/sessions', [...$payload, 'client_ref' => 'room-2', 'recording_mode' => 'conference'])->assertUnprocessable();
+    // An app from before 2.0.0-ag leaves the key out: no mode.
+    $old = $payload;
+    unset($old['recording_mode']);
+    expect($this->postJson('/api/sessions', [...$old, 'client_ref' => 'old-1'])->assertCreated()->json('session.recording_mode'))->toBeNull();
+    // A voice note is one speaker: never in one room.
+    $this->postJson('/api/sessions', [...$payload, 'client_ref' => 'note-2', 'source_app' => 'voice_note'])
+        ->assertUnprocessable()->assertJsonValidationErrors('recording_mode');
+});
+
+it('sends a recording in one room to the first engine that tells speakers apart, Whisper on Groq only after them', function () {
+    // The default routes start with Groq for English and Auto; Soniox, AssemblyAI and ElevenLabs have keys too.
+    app(CredentialVault::class)->put('groq', 'api_key', 'gsk_test_key_1234567890');
+    $this->asToken($this->token);
+    $payload = ['source_app' => 'other', 'language' => 'en', 'started_at' => now()->subMinutes(5)->toAtomString()];
+    $create = fn (string $ref, array $more = []): CaptureSession => CaptureSession::query()->findOrFail(
+        $this->postJson('/api/sessions', [...$payload, 'client_ref' => $ref, ...$more])->assertCreated()->json('session.id'));
+
+    $room = $create('room-r', ['recording_mode' => 'in_person']);
+    $auto = $create('room-auto', ['recording_mode' => 'in_person', 'language' => null]);
+    expect($room->final_provider)->toBe('soniox')->and($auto->final_provider)->toBe('soniox')
+        ->and(app(LanguageRouter::class)->final('en', SttUseCase::FinalTranscript, $room)->provider)->toBe(SttProviderKey::Soniox)
+        ->and(app(FinalTranscriptCoordinator::class)->plan($room)['provider'])->toBe(SttProviderKey::Soniox)
+        // The next engine when it fails: the others that tell speakers apart before Groq.
+        ->and(array_map(fn (SttProviderKey $k): string => $k->value, array_slice(app(LanguageRouter::class)->candidates('en', $room), 0, 4)))
+        ->toBe(['soniox', 'assemblyai', 'elevenlabs', 'groq']);
+    // Without Soniox's key, the next one on the list that tells speakers apart.
+    app(CredentialVault::class)->forget('soniox', 'api_key');
+    expect(app(LanguageRouter::class)->final('en', SttUseCase::FinalTranscript, $room)->provider)->toBe(SttProviderKey::AssemblyAi);
+    app(CredentialVault::class)->put('soniox', 'api_key', 'soniox_test_key_1234567890');
+
+    // A voice note and a call as before: Groq first.
+    expect($create('note-r', ['source_app' => 'voice_note'])->final_provider)->toBe('groq')
+        ->and($create('call-r')->final_provider)->toBe('groq');
+
+    // Switched off in the console (for cost): the list's order, as any recording.
+    app(SettingsRepository::class)->set('routing.in_person_speakers', false);
+    expect($create('room-off', ['recording_mode' => 'in_person'])->final_provider)->toBe('groq')
+        ->and(app(LanguageRouter::class)->final('en', SttUseCase::FinalTranscript, $room)->provider)->toBe(SttProviderKey::Groq);
 });
 
 it('asks AssemblyAI for speaker labels on a recording in one room, and not for a voice note or a call', function () {
@@ -155,7 +198,21 @@ it('labels the speakers of one channel Speaker 1, 2, … in the order they first
         [1, 'Speaker 1', 'Good morning'], [1, 'Speaker 2', 'Morning'], [1, 'Speaker 3', 'Shall'],
     ]);
 
-    // One speaker heard: as before.
+    // One speaker heard when none were asked for: as before.
     $alone = app(ElevenLabsDriver::class)->normalize(['words' => [$word('Note', 0.0, 'speaker_0'), $word('to self.', 0.4, 'speaker_0')]]);
     expect($alone->segments[0]->speaker)->toBe('Speaker');
+});
+
+it('labels one speaker Speaker 1 on every engine when the speakers were asked for', function () {
+    $aai = app(AssemblyAiDriver::class)->normalize(['audio_channels' => 1, 'utterances' => [
+        ['speaker' => 'A', 'start' => 0, 'end' => 900, 'text' => 'Only me here.', 'words' => []],
+    ]]);
+    $word = fn (string $text, float $start): array => ['text' => $text, 'start' => $start, 'end' => $start + 0.3, 'type' => 'word', 'speaker_id' => 'speaker_0'];
+    $eleven = app(ElevenLabsDriver::class)->normalize(['words' => [$word('Only', 0.0), $word('me.', 0.4)]], toldApart: true);
+    $soniox = app(SonioxDriver::class)->normalize([['text' => 'x', 'tokens' => [
+        ['text' => 'Only', 'start_ms' => 0, 'end_ms' => 200, 'speaker' => '2'], ['text' => ' me.', 'start_ms' => 250, 'end_ms' => 500, 'speaker' => '2'],
+    ]]], 'en', oneChannel: true);
+
+    expect([$aai->segments[0]->speaker, $eleven->segments[0]->speaker, $soniox->segments[0]->speaker])->toBe(['Speaker 1', 'Speaker 1', 'Speaker 1'])
+        ->and([$aai->segments[0]->channel, $eleven->segments[0]->channel, $soniox->segments[0]->channel])->toBe([1, 1, 1]);
 });

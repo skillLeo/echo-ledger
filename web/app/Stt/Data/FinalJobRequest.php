@@ -43,13 +43,27 @@ final readonly class FinalJobRequest
      */
     public function separatesSpeakers(): bool
     {
-        return ! $this->isStereo() && ($this->session->recording_mode === CaptureSession::MODE_IN_PERSON || $this->speakers() !== null);
+        return ! $this->isStereo() && self::asksSpeakers($this->session, $this->transcript);
+    }
+
+    /**
+     * The same question when the result comes back, without the request: a recording in one room, or an Improve whose
+     * Speakers was picked. Whether the file has one channel is the engine's answer's to say.
+     */
+    public static function asksSpeakers(?CaptureSession $session, Transcript $transcript): bool
+    {
+        return $session?->recording_mode === CaptureSession::MODE_IN_PERSON || self::speakersOf($transcript) !== null;
     }
 
     /** Improve's Speakers on the run: 2, or 3 for "3 or more"; null for Auto. */
     public function speakers(): ?int
     {
-        $speakers = ($this->transcript->meta ?? [])['speakers'] ?? null;
+        return self::speakersOf($this->transcript);
+    }
+
+    private static function speakersOf(Transcript $transcript): ?int
+    {
+        $speakers = ($transcript->meta ?? [])['speakers'] ?? null;
 
         return in_array($speakers, [2, 3], true) ? $speakers : null;
     }

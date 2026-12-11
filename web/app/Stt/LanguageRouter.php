@@ -113,6 +113,13 @@ final class LanguageRouter
      */
     public const DEFAULT_LIVE_ROUTES = [];
 
+    /**
+     * Engines that tell the speakers on one channel apart (since 2.1, REC-02). A recording of several people in one room
+     * goes to the first of them on its language's list, the others (Whisper on Groq) only after them, unless the console
+     * switches it off (`routing.in_person_speakers`, for cost).
+     */
+    public const SPEAKER_ENGINES = ['assemblyai', 'elevenlabs', 'soniox'];
+
     /** Engines the apps can stream live captions from. */
     private const LIVE_ENGINES = ['assemblyai', 'elevenlabs'];
 
@@ -128,8 +135,11 @@ final class LanguageRouter
             ?? LanguageChoice::normalize($session->client?->language) ?? LanguageChoice::normalize($this->settings->get('default_language'));
     }
 
-    /** The engine for a final transcript (or voice note) in [$language]. */
-    public function final(?string $language, SttUseCase $useCase, ?CaptureSession $session = null): RouteDecision
+    /**
+     * The engine for a final transcript (or voice note) in [$language]. [$recordingMode] is the recording's own
+     * (`in_person`, REC-02) before it is stored; a stored [$session] gives its own.
+     */
+    public function final(?string $language, SttUseCase $useCase, ?CaptureSession $session = null, ?string $recordingMode = null): RouteDecision
     {
         $language = LanguageChoice::normalize($language);
         $default = $this->settings->providerFor($useCase);
@@ -137,6 +147,9 @@ final class LanguageRouter
         // Auto has its own list like every language (Auto checks the language afterwards); the engine chosen for the
         // use case is the last resort when no engine on the list has its key.
         $list = $routes[self::routeKey($language)] ?? [$default->value];
+        if ($this->separatesSpeakers($recordingMode ?? $session?->recording_mode)) {
+            $list = self::speakersFirst($list);
+        }
         $wanted = SttProviderKey::tryFrom($list[0] ?? '') ?? $default;
         foreach ($list as $engine) {
             $key = SttProviderKey::tryFrom($engine);
@@ -174,8 +187,28 @@ final class LanguageRouter
         return new RouteDecision($default, $wanted, $language, $default !== $wanted);
     }
 
+    /** A recording in one room goes to an engine that tells its speakers apart first, unless the console says not to. */
+    private function separatesSpeakers(?string $recordingMode): bool
+    {
+        return $recordingMode === CaptureSession::MODE_IN_PERSON && $this->settings->get('routing.in_person_speakers') !== false;
+    }
+
     /**
-     * Engines that can transcribe [$language] here (key present, language supported), in routing order then the rest:
+     * [$list] with the engines that tell speakers apart first, each group in the list's order.
+     *
+     * @param  list<string>  $list
+     * @return list<string>
+     */
+    public static function speakersFirst(array $list): array
+    {
+        $apart = array_values(array_filter($list, fn (string $e): bool => in_array($e, self::SPEAKER_ENGINES, true)));
+
+        return [...$apart, ...array_values(array_diff($list, $apart))];
+    }
+
+    /**
+     * Engines that can transcribe [$language] here (key present, language supported), in routing order then the rest
+     * (a recording in one room: the engines that tell speakers apart first, as [final]):
      * the choices for "Compare engines" and for "Re-transcribe with …".
      *
      * @return list<SttProviderKey>
@@ -188,6 +221,9 @@ final class LanguageRouter
             if (! in_array($engine, $ordered, true)) {
                 $ordered[] = $engine;
             }
+        }
+        if ($this->separatesSpeakers($session?->recording_mode)) {
+            $ordered = self::speakersFirst($ordered);
         }
         $out = [];
         foreach ($ordered as $engine) {

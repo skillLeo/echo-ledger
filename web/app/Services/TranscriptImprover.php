@@ -11,6 +11,7 @@ use App\Enums\TranscriptErrorCode;
 use App\Enums\TranscriptKind;
 use App\Enums\TranscriptStatus;
 use App\Exceptions\RetranscribeRefused;
+use App\Jobs\EngineFallbackJob;
 use App\Models\CaptureSession;
 use App\Models\RetranscribeJob;
 use App\Models\Transcript;
@@ -55,8 +56,9 @@ final class TranscriptImprover
     public const SETTLE_AFTER_SECONDS = 120;
 
     /**
-     * How long a failed final transcript waits for the next engine (EngineFallbackJob) before its job ends anyway: the
-     * fallback job crashed or never ran (RTX-01 review round 3).
+     * How long a failed final transcript waits for the next engine (EngineFallbackJob) before it is handed on once more,
+     * in case the job that hands it on crashed or never ran; if it has still not moved after the same wait again, the
+     * Improve ends as the run failed.
      */
     public const FALLBACK_WAIT_SECONDS = 900;
 
@@ -302,8 +304,9 @@ final class TranscriptImprover
      * it failed (TranscriptStore commits the row first): its job runs on, at 99% when it finished, until [settle] ends it,
      * or until [SETTLE_AFTER_SECONDS] after the run ended, when the process that should have settled it stopped in
      * between: then a finished second version still due to replace the transcript replaces it first ([promote]). A run
-     * that is gone fails the job (`interrupted`). A failed final transcript that goes to the next engine is running, for
-     * [FALLBACK_WAIT_SECONDS] at most (the fallback job crashed or never ran): then it ends as it failed.
+     * that is gone fails the job (`interrupted`). A failed final transcript that goes to the next engine is running; after
+     * [FALLBACK_WAIT_SECONDS] with no move it is handed on once more ([handOnAgain]), and only if it is still failed on
+     * the same engine after that wait again does the job end as it failed.
      */
     public function refresh(RetranscribeJob $job): RetranscribeJob
     {
@@ -316,8 +319,10 @@ final class TranscriptImprover
 
             return $job->refresh();
         }
-        // A failed final transcript waiting for the next engine has not ended, unless it waited [FALLBACK_WAIT_SECONDS].
-        $stuck = self::fallingBack($run) && $run->updated_at->diffInSeconds(now(), true) >= self::FALLBACK_WAIT_SECONDS;
+        // A failed final transcript waiting for the next engine has not ended, unless it was handed on once more and
+        // still did not move.
+        $stuck = self::fallingBack($run) && $run->updated_at->diffInSeconds(now(), true) >= self::FALLBACK_WAIT_SECONDS
+            && ! $this->handOnAgain($run);
         $ended = in_array($run->status, [TranscriptStatus::Completed, TranscriptStatus::Failed], true) && (! self::fallingBack($run) || $stuck);
         if ($ended && ($run->completed_at ?? $run->updated_at)->diffInSeconds(now(), true) >= self::SETTLE_AFTER_SECONDS) {
             $this->promote($run);
@@ -494,6 +499,27 @@ final class TranscriptImprover
     }
 
     /** A final transcript that failed and goes to the next engine before anyone is told (EngineFallbackJob). */
+    /**
+     * Hands a final transcript that waited [FALLBACK_WAIT_SECONDS] for the next engine to EngineFallbackJob once more,
+     * once per failed engine (`meta.fallback_again`); false when it already was, so the wait is over. Only one of two
+     * refreshes at the same time hands it on: the row's own time decides, and moves on, so the wait starts again.
+     */
+    private function handOnAgain(Transcript $run): bool
+    {
+        $meta = $run->meta ?? [];
+        if (($meta['fallback_again'] ?? null) === $run->provider) {
+            return false;
+        }
+        $moved = Transcript::query()->whereKey($run->id)->where('status', TranscriptStatus::Failed->value)
+            ->where('updated_at', $run->updated_at)
+            ->update(['meta' => json_encode([...$meta, 'fallback_again' => $run->provider]), 'updated_at' => now()]);
+        if ($moved === 1) {
+            EngineFallbackJob::dispatch($run->id);
+        }
+
+        return true;
+    }
+
     private static function fallingBack(Transcript $run): bool
     {
         return $run->kind === TranscriptKind::Final && $run->status === TranscriptStatus::Failed && ActivityFeed::fallsBack($run);

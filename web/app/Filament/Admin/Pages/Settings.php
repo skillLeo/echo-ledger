@@ -140,6 +140,7 @@ class Settings extends Page
             'provider_voice_note' => $all['provider.voice_note'],
             ...self::routingFormState($all['routing.final'] ?? null),
             'urdu_wait_hours' => EngineWait::clampHours($all['routing.urdu_wait_hours'] ?? null),
+            'in_person_speakers' => ($all['routing.in_person_speakers'] ?? true) !== false,
             'captions_channels' => $all['captions.channels'],
             'default_language' => LanguageChoice::normalize($all['default_language']) ?? '',
             'languages_auto_more' => array_values(array_intersect(array_keys(LanguageChoice::MORE), (array) ($all['languages.auto_more'] ?? []))),
@@ -353,6 +354,8 @@ class Settings extends Page
                             TextInput::make('urdu_wait_hours')->label('Urdu waits for its best engine up to (hours)')->numeric()
                                 ->minValue(0)->maxValue(EngineWait::MAX_HOURS)->step(0.5)->required()->columnSpan(2)
                                 ->helperText('When the first engine of the Urdu or Auto list is busy (rate limited) or down, the recording waits for it and it is tried again (after 2, 4, 8, 16, then every 30 minutes) instead of going to a weaker engine. After this long the next engine writes it, marked "Backup engine". 0 hands it on at once, like the other languages. Default 6.'),
+                            Toggle::make('in_person_speakers')->label('Record now (in person): prefer an engine that tells speakers apart')->default(true)->columnSpanFull()
+                                ->helperText('On by default. A recording of several people in one room goes to the first engine on its language\'s list that tells speakers apart (AssemblyAI, ElevenLabs or Soniox), so its transcript says Speaker 1, Speaker 2, …; Whisper on Groq only when none of them has a key. Off: the list\'s order as for any recording, which costs less but writes one Speaker.'),
                             Toggle::make('double_check')->label('Double-check unsure lines with a second engine')->columnSpanFull()
                                 ->helperText('Whisper on Groq (or ElevenLabs Scribe when Whisper wrote the transcript) listens again to up to 12 lines the first engine was not sure of. When they disagree, both are shown; the transcript is never changed. Each line is billed (Groq: at least 10 seconds).'),
                             Toggle::make('double_check_clients')->label('Always double-check recordings filed under a project')->columnSpan(2)
@@ -913,6 +916,7 @@ class Settings extends Page
             'live_translate.watch_speed' => array_key_exists($state['live_translate_watch_speed'] ?? '', self::LIVE_TRANSLATE_SPEEDS) ? $state['live_translate_watch_speed'] : 'balanced',
             'routing.final' => self::routingFromState($state),
             'routing.urdu_wait_hours' => EngineWait::clampHours($state['urdu_wait_hours'] ?? null),
+            'routing.in_person_speakers' => (bool) ($state['in_person_speakers'] ?? true),
             'assist.connection' => isset(AssistTransport::CHOICES[$state['assist_connection'] ?? '']) ? $state['assist_connection'] : AssistTransport::DEFAULT,
             'relay.url' => filled($state['relay_url'] ?? null) && RelayToken::url((string) $state['relay_url']) !== null
                 ? (string) parse_url((string) RelayToken::url((string) $state['relay_url']), PHP_URL_HOST)
