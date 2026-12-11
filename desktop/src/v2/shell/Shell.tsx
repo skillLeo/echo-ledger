@@ -609,7 +609,7 @@ function ShellSidebar({ tab, onGo, status, me, live, ask, notices, banners, acti
             ...(onRecord ? [{ label: stops ? t("Stop recording") : t("Record now"), icon: stops ? Icons.StopIcon : Icons.RecordIcon, onPick: pressRecord }] : []),
             // Import: files can also be dropped anywhere on the window.
             ...(onUpload ? [{ label: t("Import audio files…"), icon: Icons.ShareIcon, onPick: onUpload }] : []),
-            ...(onVoiceNote ? [{ label: t("Voice note"), icon: Icons.MicIcon, onPick: onVoiceNote }] : []),
+            ...(onVoiceNote ? [{ label: t("Voice note"), icon: Icons.VoiceNoteIcon, onPick: onVoiceNote }] : []),
             ...(onNewProject ? [{ label: t("New project…"), icon: Icons.FolderIcon, group: t("Make"), onPick: onNewProject }] : []),
             ...(onRequestLink ? [{ label: t("Request link…"), icon: Icons.LinkIcon, group: t("Make"), onPick: onRequestLink }] : []),
             { label: t("Record page"), icon: Icons.HomeIcon, onPick: () => go("record") },

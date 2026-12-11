@@ -167,7 +167,7 @@ describe("the shell in Urdu", () => {
   // The rail, by its name in Urdu (مرکزی).
   const rail = () => within(screen.getByRole("navigation", { name: "مرکزی" }));
 
-  it("the rail: Record, the places, Setup, Help, Settings and the account, their names and labels in Urdu", async () => {
+  it("the rail: Record, the places, Help, Settings (with Setup's dot) and the account, their names and labels in Urdu", async () => {
     await urdu();
     setWidth(1440);
     render(<App />);
@@ -175,10 +175,10 @@ describe("the shell in Urdu", () => {
     expect(names).toEqual([
       "ریکارڈ", "ریکارڈ کرنے کے مزید طریقے",
       "لائبریری", "پروجیکٹس", "لائیو، ریکارڈنگ ہو رہی ہے", "پوچھیں", "سرگرمی، 2",
-      "سیٹ اپ، سیٹ اپ باقی ہے", "مدد", "ترتیبات", "اکاؤنٹ، Ayesha Khan",
+      "مدد", "ترتیبات، سیٹ اپ باقی ہے", "اکاؤنٹ، Ayesha Khan",
     ]);
     const labels = [...document.querySelectorAll(".el-rail__label")].map((l) => l.textContent);
-    expect(labels).toEqual(["ریکارڈ", "لائبریری", "پروجیکٹس", "لائیو", "پوچھیں", "سرگرمی", "سیٹ اپ", "مدد", "ترتیبات", "اکاؤنٹ"]);
+    expect(labels).toEqual(["ریکارڈ", "لائبریری", "پروجیکٹس", "لائیو", "پوچھیں", "سرگرمی", "مدد", "ترتیبات", "اکاؤنٹ"]);
     // The shortcuts are still the keys' own.
     expect(rail().getByRole("button", { name: "لائبریری" })).toHaveAttribute("aria-keyshortcuts", "Meta+1 Control+1");
     // The panel's head: its name and its buttons.

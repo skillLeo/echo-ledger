@@ -1,5 +1,5 @@
 // The app's frame in three levels (PLAN_NAV_3_LEVELS): the rail (● Record, Library, Projects, Live, Ask, Activity; at
-// its foot Setup & health, Help, Settings and the avatar, labelled Account), the selected place's panel (hidden by ⊟ or
+// its foot Help, Settings and the avatar, labelled Account; Setup & health is in Settings), the selected place's panel (hidden by ⊟ or
 // ⌘\ and remembered per place; in a small window a flyout from the rail that closes once something is chosen), and the
 // page under the one title row (UX-20: ← →, the page's title and count, the search, the status items). The rail and the
 // panel run to the top: on a Mac the window's buttons sit in the rail's top cell. Clicking the selected place again
@@ -42,15 +42,15 @@ function savePinned(account: string | null | undefined, pinned: boolean) {
 }
 /**
  * From this window height the rail has room for all of it (DES-01: the title row's top cell, Record, five places at 56
- * px, Setup, Help, Settings and Account); below it Help and Setup move into the avatar's menu, so the rail never clips
- * and never scrolls (720×560 at the least, FIX-08).
+ * px, Help, Settings and Account; DES-07 took Setup into Settings, 56 px less); below it Help moves into the avatar's
+ * menu, so the rail never clips and never scrolls (720×560 at the least, FIX-08).
  */
-export const RAIL_FULL_FROM = 680;
+export const RAIL_FULL_FROM = 624;
 /**
- * The same for the compact rail (icons only, 44 px items): 126 px less (nine items 12 px shorter, and Record's name and
+ * The same for the compact rail (icons only, 44 px items): 114 px less (eight items 12 px shorter, and Record's name and
  * its 4 px gap), so all of it shows from the least window height (720×560, FIX-08).
  */
-export const RAIL_FULL_FROM_COMPACT = 554;
+export const RAIL_FULL_FROM_COMPACT = 510;
 const PRESS_HOLD_MS = 3000;
 /** The actions whose keys the window answers here (the menu bar's, once FIX-05 draws it, take them first on a Mac). */
 const RECORD_KEYS = ["file.newRecording", "file.newVoiceNote", "file.importAudio", "live.stopRecording"] as const;
@@ -106,7 +106,7 @@ export type NavShellProps = {
   /** Live's red dot: a call is recorded, or call recording is on and listening. */
   liveDot?: boolean;
   liveDotWords?: string;
-  /** Setup & health's dot: something to fix. */
+  /** Something to set up: the dot on Settings (Setup & health is in it, DES-07). */
   setupAttention?: boolean;
   onSetupHealth: () => void;
   onHelp?: () => void;
@@ -511,15 +511,20 @@ export function NavShell({ place, onPlace, onHome, status, panels, feet, activit
   const inMore = toAccount ? [] : moved;
   const inAccount = toAccount && me && account ? moved : [];
   const keeps = fit.keep;
+  // DES-07: Setup & health lives in Settings, not in the rail; when something needs setting up, Settings carries the dot
+  // (and so does its Setup & health row); "Needs setup" in the status line still opens it straight away.
+  const setupDot = !!setupAttention;
   const railPlace = (p: Place) => (
-    <RailItem key={p} place={p} icon={icons[p]} {...railItemProps(p)} current={place === p} count={counts[p]} countTone={p === "activity" ? activityTone : undefined} onClick={() => press(p)}
+    <RailItem key={p} place={p} icon={icons[p]} {...railItemProps(p)} current={place === p} count={counts[p]} countTone={p === "activity" ? activityTone : undefined}
+      onClick={() => press(p)}
       expanded={narrow && panels[p] ? flyout && place === p : undefined}
-      dot={p === "live" ? liveDot : undefined} dotLabel={p === "live" ? liveDotWords : undefined} dotKind={p === "live" ? "live" : undefined} />
+      dot={p === "live" ? liveDot : p === "settings" && setupDot ? true : undefined}
+      dotLabel={p === "live" ? liveDotWords : p === "settings" && setupDot ? t("needs setup") : undefined} dotKind={p === "live" ? "live" : p === "settings" && setupDot ? "attention" : undefined} />
   );
-  // The avatar's menu (DES-08): in a short window Setup and Help come first in it; when not even More fits (UX-07), the
+  // The avatar's menu (DES-08): in a short window Help comes first in it; when not even More fits (UX-07), the
   // places before them, set apart by a hairline.
   const rest: MenuItem[] = [
-    ...(short ? [{ label: t("Setup & health"), icon: Icons.ReadyIcon, onPick: onSetupHealth }, ...(onHelp ? [{ label: t("Help"), icon: Icons.HelpIcon, onPick: onHelp }] : [])] : []),
+    ...(short && onHelp ? [{ label: t("Help"), icon: Icons.HelpIcon, onPick: onHelp }] : []),
     ...(account ?? []),
   ];
   const accountItems: MenuItem[] = inAccount.length
@@ -533,7 +538,7 @@ export function NavShell({ place, onPlace, onHome, status, panels, feet, activit
   const meHere = !!place && inAccount.includes(place);
   const meName = spokenParts([t("Account, :name", { name: me?.name ?? "" }), inAccount.length ? t("with :places", { places: placeList(inAccount) }) : null,
     meCount ? `${placeName("activity")} ${meCount}` : null, meFailed ? t(FAILED_WORDS) : null,
-    inAccount.includes("live") && liveDot && liveDotWords ? `${placeName("live")} ${liveDotWords}` : null, short && setupAttention ? t("needs setup") : null]);
+    inAccount.includes("live") && liveDot && liveDotWords ? `${placeName("live")} ${liveDotWords}` : null]);
   const [meTip, meTipShown] = useTip(accountTip(inAccount, meFailed));
   // FIX-06: the rail is one Tab stop, ↑ ↓ Home End go through it.
   const railRef = useRef<HTMLElement>(null);
@@ -560,7 +565,6 @@ export function NavShell({ place, onPlace, onHome, status, panels, feet, activit
           )}
         </div>
         <div className="el-rail__foot">
-          {!short && <RailItem icon={Icons.ReadyIcon} label={t("Setup")} current={false} onClick={onSetupHealth} dot={setupAttention} dotLabel={t("needs setup")} />}
           {!short && onHelp && <RailItem icon={Icons.HelpIcon} label={t("Help")} current={false} onClick={onHelp} />}
           {railPlace("settings")}
           {me && account && (
@@ -580,8 +584,7 @@ export function NavShell({ place, onPlace, onHome, status, panels, feet, activit
                 button={{ variant: "quiet", className: "el-rail__item el-rail__avatar", "aria-label": meName, "aria-current": meHere ? "page" : undefined, ...meTip,
                   text: <><span className="el-rail__icon"><Avatar initials={initials(me.name, me.email)} size="rail" color={me.color} seed={me.email} photo={me.photo} drawn />
                     {meCount ? <span className={`el-rail__count el-num${meFailed ? " el-rail__count--danger" : ""}`} data-count={railBadgeLabel(meCount) ?? undefined} aria-hidden="true" />
-                      : meLive ? <span className="el-rail__dot el-rail__dot--live" aria-hidden="true" />
-                        : short && setupAttention && <span className="el-rail__dot" aria-hidden="true" />}</span>
+                      : meLive && <span className="el-rail__dot el-rail__dot--live" aria-hidden="true" />}</span>
                     <span className="el-rail__label" aria-hidden="true">{t("Account")}</span></> }} />
               {meTipShown}
             </div>
