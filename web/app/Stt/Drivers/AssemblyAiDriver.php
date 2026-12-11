@@ -6,6 +6,7 @@ namespace App\Stt\Drivers;
 
 use App\Enums\CompletionMode;
 use App\Enums\SttProviderKey;
+use App\Enums\SttUseCase;
 use App\Models\Transcript;
 use App\Services\CredentialVault;
 use App\Services\SettingsRepository;
@@ -23,9 +24,11 @@ use App\Stt\Exceptions\InvalidWebhookSignature;
 use App\Stt\Exceptions\ProviderJobFailed;
 use App\Stt\KeytermPolicy;
 use App\Stt\LanguageChoice;
+use App\Stt\SttRefusals;
 use App\Stt\TranscriptNormalizer;
 use GuzzleHttp\Psr7\Utils;
 use Illuminate\Http\Client\PendingRequest;
+use Illuminate\Http\Client\Response;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
@@ -109,11 +112,18 @@ final class AssemblyAiDriver implements SttProvider
 
     public function streamingGrant(StreamingRequest $request): StreamingGrant
     {
-        $token = (string) $this->http()->timeout(10)
+        $response = $this->http()->timeout(10)
             ->get('https://'.self::STREAM_HOST.'/v3/token', [
                 'expires_in_seconds' => 60,
                 'max_session_duration_seconds' => 10800,
-            ])->throw()->json('token');
+            ]);
+        // ADM-01: no credit or a key AssemblyAI does not accept is the admin's to fix: counted for the console's alert
+        // (the kind only, never AssemblyAI's words).
+        $refusal = $response->failed() ? self::refusalKind($response) : null;
+        if ($refusal !== null) {
+            app(SttRefusals::class)->record($refusal, $request->useCase === SttUseCase::Dictation ? 'dictation' : 'captions', SttRefusals::REPORTER_SERVER);
+        }
+        $token = (string) $response->throw()->json('token');
         if ($token === '') {
             throw new RuntimeException('AssemblyAI returned no streaming token.');
         }
@@ -157,6 +167,23 @@ final class AssemblyAiDriver implements SttProvider
         ], $request->channels);
 
         return new StreamingGrant('assemblyai', 'cloud', $expires, $keyterms, $grants);
+    }
+
+    /**
+     * `no_credit` or `bad_key` when AssemblyAI refused a request for one of those (docs/research/stt-assemblyai.md §5:
+     * 401 for a missing or invalid key, a negative balance or insufficient funds in the error), else null.
+     */
+    public static function refusalKind(Response $response): ?string
+    {
+        $error = mb_strtolower((string) (is_array($response->json()) ? ($response->json()['error'] ?? '') : $response->body()));
+        if ($response->status() === 402 || preg_match('/balance|insufficient|top up|credit|funds/', $error) === 1) {
+            return 'no_credit';
+        }
+        if ($response->status() === 401 || preg_match('/api key is disabled|invalid api key|authentication error/', $error) === 1) {
+            return 'bad_key';
+        }
+
+        return null;
     }
 
     public function submitFinal(FinalJobRequest $request): SubmitResult

@@ -287,6 +287,27 @@ server-wide budget stops transcription for everyone once it is reached, and stre
 A report can no longer claim more than the time since the server granted that device a stream, but a device with a real
 grant can still report up to that time on two channels, so one account can use up a small server-wide budget.
 
+### When AssemblyAI refuses live sessions (since 2.1)
+
+Live captions, dictation, Live Assist and the phone's live sessions all run on the AssemblyAI account. When it has no
+credit left, or does not accept the server's key, every new live session is refused. So you hear of it before people
+complain:
+
+- **The red banner** on **Overview** and on **Settings** (staff who manage settings): "Live sessions refused: no
+  AssemblyAI credit" (or "AssemblyAI does not accept the key"), with how many were refused since when and the last one.
+  It stays while there was such a refusal in the last 24 hours.
+- **Open AssemblyAI billing** opens AssemblyAI's dashboard: add credit under **Workspace › Settings › Billing**. For a
+  key it does not accept, **API Credentials** is where the server's key goes.
+- **I've added credit** (or **I've fixed the key**) hides the banner once it is fixed. It comes back with the next
+  refused session, counting from then. The activity log keeps who pressed it.
+- **The email:** the super admins get "EchoLedger: live sessions refused, no AssemblyAI credit" at most once a day,
+  and only while new refusals come after the last email. It goes to the super admins' own addresses, so it needs mail
+  set up (Settings → Email).
+- Where the counts come from: the apps report each refused live session (no credit, a bad key, too many at once,
+  other), and the server counts its own refused token requests. Only a count per day, kind and source is kept, for 90
+  days: never who it was, their device or AssemblyAI's words. "Too many at once" is counted only: on the Free plan
+  AssemblyAI allows about 5 new live sessions a minute.
+
 ### System pages (since v1.6)
 
 - **Sign-up:** who may sign up (on, off, invite only), the allowed email domains, new accounts a day from one network,
@@ -322,6 +343,8 @@ Next to the ones in [web/DEPLOY.md](../web/DEPLOY.md):
 - `php artisan echoledger:prune-exports` hourly: removes export ZIPs after 24 hours.
 - `php artisan recordings:check-storage`, by hand, only when recordings are moved to a bucket
   ([DEPLOY_VPS.md](DEPLOY_VPS.md)): it tries a write, a read and a delete on the bucket and warns if it keeps old versions.
+- `php artisan stt:refusal-alert` every 15 minutes (since 2.1): emails the super admins, at most once a day, while
+  AssemblyAI refuses live sessions for no credit or a bad key (see "When AssemblyAI refuses live sessions").
 - `php artisan echoledger:health --report` every 5 minutes (since W-INC-1124): checks that PHP has every extension the
   server needs and that recordings can still be encrypted. When it fails, the admin panel's Overview shows a red
   banner naming what is missing (for the web PHP and for the PHP of the scheduled tasks), the log gets one critical
