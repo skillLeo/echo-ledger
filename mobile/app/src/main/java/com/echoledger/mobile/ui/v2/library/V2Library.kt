@@ -1406,7 +1406,9 @@ private fun UploadingRow(up: UploadRow, onRetry: () -> Unit, onDismiss: () -> Un
         // A length never breaks over two lines, at any text size.
         metaEnd = { Text(up.duration, style = EchoV2.type.mono, color = c.textSecondary, maxLines = 1, softWrap = false) },
         status = when {
-            up.failed -> ({ ProblemLine(EchoIcons.Error, stringResource(R.string.v2_lib_upload_failed_row), EchoV2.colors.danger, keep = up.duration) })
+            up.failed -> ({
+                ProblemLine(EchoIcons.Error, stringResource(R.string.v2_lib_upload_failed_row), EchoV2.colors.danger, keep = up.duration)
+            })
             up.state == "uploading" -> ({ com.echoledger.mobile.ui.v2.components.EchoProgressRing(up.percent) })
             else -> null
         },
@@ -1553,7 +1555,9 @@ private fun LibraryRow(
 private fun rowProblem(row: V2Row): (@Composable () -> Unit)? {
     if (row.status != RowStatus.Failed) return null
     val noAudio = row.item.transcript?.finalErrorCode == "no_audio"
-    val marked = row.item.important || row.item.pinned || row.item.labels.isNotEmpty() || (row.item.screenCount ?: 0) > 0
+    // The one mark the row's end shows before the length (see metaEnd): an icon, or else the screens' icon and count.
+    val iconMark = row.item.important || row.item.pinned || row.item.labels.isNotEmpty()
+    val screens = if (iconMark) 0 else row.item.screenCount ?: 0
     return {
         val c = EchoV2.colors
         ProblemLine(
@@ -1561,15 +1565,17 @@ private fun rowProblem(row: V2Row): (@Composable () -> Unit)? {
             stringResource(if (noAudio) R.string.v2_lib_row_no_audio else R.string.v2_lib_row_failed),
             if (noAudio) c.textSecondary else c.danger,
             keep = row.duration,
-            keepMark = marked
+            keepMark = iconMark,
+            keepScreens = screens
         )
     }
 }
 
 /**
  * A row's problem on its second line: the [icon] and the [words], both in [tint] (red for a failure). The line leaves
- * room for what follows it on the row, the length [keep] (and a mark before it when [keepMark]): long words, in Urdu or
- * at the largest text, end in "…" instead of squeezing the length to one letter a line.
+ * room for what follows it on the row, the length [keep] and the mark before it (an icon when [keepMark], else the
+ * screens' icon and count when [keepScreens] > 0): long words, in Urdu or at the largest text, end in "…" instead of
+ * squeezing the length to one letter a line.
  */
 @Composable
 private fun ProblemLine(
@@ -1577,15 +1583,21 @@ private fun ProblemLine(
     words: String,
     tint: androidx.compose.ui.graphics.Color,
     keep: String? = null,
-    keepMark: Boolean = false
+    keepMark: Boolean = false,
+    keepScreens: Int = 0
 ) {
     val measurer = androidx.compose.ui.text.rememberTextMeasurer()
     val mono = EchoV2.type.mono
     val density = androidx.compose.ui.platform.LocalDensity.current
     androidx.compose.foundation.layout.BoxWithConstraints {
         // The row's line puts 8 dp before the (empty) meta and 8 dp before the length.
-        val length = keep?.let { with(density) { measurer.measure(it, mono).size.width.toDp() } + EchoTokens.Space.s8 * 2 }
-        val mark = if (keepMark) EchoTokens.Icon.sm + EchoTokens.Space.s8 else 0.dp
+        fun width(words: String) = with(density) { measurer.measure(words, mono).size.width.toDp() }
+        val length = keep?.let { width(it) + EchoTokens.Space.s8 * 2 }
+        val mark = when {
+            keepMark -> EchoTokens.Icon.sm + EchoTokens.Space.s8
+            keepScreens > 0 -> EchoTokens.Icon.sm + EchoTokens.Space.s2 + width(keepScreens.toString()) + EchoTokens.Space.s8
+            else -> 0.dp
+        }
         val room = (maxWidth - (length ?: 0.dp) - mark).coerceAtLeast(0.dp)
         Row(
             Modifier.widthIn(max = room),
