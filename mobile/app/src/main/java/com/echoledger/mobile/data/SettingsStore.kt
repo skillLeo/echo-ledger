@@ -57,11 +57,17 @@ data class AppSettings(
      */
     val screenShareMode: String = "hide",
     /**
-     * Since 2.0.5, Settings › Privacy & data › "Hide EchoLedger's live words from screenshots and screen shares" (on by
-     * default; [com.echoledger.mobile.core.ShareGuard]): FLAG_SECURE on captions, Live Assist and Live Translate. The pill
-     * and the after-call card never carry it.
+     * Since 2.0.5, Settings › Privacy & data › "Hide EchoLedger's live words in screen shares"
+     * ([com.echoledger.mobile.core.ShareGuard]): captions, Live Assist and Live Translate are a black box in a share. Since
+     * 2.1 (MOM-02) on by default from Android 15, where they carry FLAG_SECURE only while Android reports a share; off by
+     * default before, where on blocks screenshots while they are open. The pill and the after-call card never carry it.
      */
-    val hideLiveWords: Boolean = true,
+    val hideLiveWords: Boolean = com.echoledger.mobile.core.ShareGuard.defaultHideLive(),
+    /**
+     * Since 2.1: the switch above follows MOM-02's rule. Absent in settings stored before; on Android 14 and older those
+     * read the switch as off once (it was on there only by the old default), and the next write keeps it.
+     */
+    val liveWordsRule: Int = 2,
     /** Absent in settings stored before v1.1.1, which also reset the old default "hide content" (on) to off. */
     val settingsVersion: Int = 2,
     /** What happens to a recording nobody decided on within 60 s: "keep", "discard" or "wait" (same as the desktop). */
@@ -392,14 +398,21 @@ class SettingsStore(
         } else {
             unblocked
         }
+        // 2.1 (MOM-02): on Android 14 and older Hide live words starts off, so screenshots work during calls; a phone
+        // that had it on by the old default reads it as off once.
+        val rule = if (!raw.contains("\"liveWordsRule\"") && !com.echoledger.mobile.core.ShareGuard.detectsShares()) {
+            live.copy(hideLiveWords = false)
+        } else {
+            live
+        }
         // 2.0.5: "After a call" (keep or ask) became After each call: Ask me, the default, from either (as on the desktop).
         return if (!raw.contains(
                 "\"afterEachCall\""
             )
         ) {
-            live.copy(afterEachCall = com.echoledger.mobile.calls.CallChoice.fromOld(live.afterCall))
+            rule.copy(afterEachCall = com.echoledger.mobile.calls.CallChoice.fromOld(rule.afterCall))
         } else {
-            live
+            rule
         }
     }
 
