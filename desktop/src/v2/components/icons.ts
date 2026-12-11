@@ -48,6 +48,12 @@ export {
   LucidePencilIcon as RenameIcon,
   LucideTagIcon as LabelIcon,
   LucidePinIcon as PinIcon,
+  LucideBookmarkIcon as BookmarkIcon,
+  // PIN-01: an on/off action's glyph while it is on (Unpin, Not important, Mark as read, Delete with plan).
+  LucidePinOffIcon as PinOffIcon,
+  LucideStarOffIcon as StarOffIcon,
+  LucideMailOpenIcon as MailOpenIcon,
+  LucideInfinityOffIcon as KeepOffIcon,
   LucideFolderInputIcon as MoveIcon,
   LucideInfinityIcon as KeepIcon,
   LucideListChecksIcon as SelectIcon,
@@ -96,9 +102,10 @@ export {
   RequestFilesIcon,
 } from "../../components/Icons";
 export { PlayIcon, PauseIcon, StopIcon, ChevronDownIcon, MoreIcon } from "../../components/ControlIcons";
-// A row's "important" mark in its indicator slot (D12): a flag, drawn in the warning colour; a row never names the
-// glyph, only ImportantIcon.
-export { LucideFlagIcon as ImportantIcon } from "../../components/Icons";
+// A row's "important" mark in its indicator slot (D12): the star, drawn in the warning colour, as the sidebar's Important
+// view and Mark as important draw it (plan 6: important is the star, Not important the star slashed, on all three
+// platforms); a row never names the glyph, only ImportantIcon.
+export { LucideStarIcon as ImportantIcon } from "../../components/Icons";
 // UX-07: the zoom's − beside PlusIcon (the avatar's row, the chip), and its glyph, a magnifier with +.
 export { LucideMinusIcon as MinusIcon, LucideZoomInIcon as ZoomIcon } from "../../components/Icons";
 

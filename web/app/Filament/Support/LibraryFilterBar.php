@@ -241,7 +241,7 @@ final class LibraryFilterBar
         $counts = $facets->libraryCounts($workspaceId, $user->id);
 
         $places = [];
-        $icons = ['all' => 'library', 'needs_you' => 'alert', 'unread' => 'inbox', 'important' => 'flag', 'audio_only' => 'mic'];
+        $icons = ['all' => 'library', 'needs_you' => 'alert', 'unread' => 'mail', 'important' => 'star', 'audio_only' => 'mic'];
         $names = self::placeNames();
         foreach (array_keys($names) as $place) {
             // Audio only counts what its rows say (the engine's `not_transcribed`, LibraryFilters::state).
