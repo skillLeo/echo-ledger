@@ -2,6 +2,7 @@ package com.echoledger.mobile.ui.v2.components
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,15 +29,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.LayoutDirection
 import com.echoledger.mobile.ui.v2.theme.EchoV2
 import com.echoledger.mobile.ui.v2.theme.ProvidePageLook
+import com.echoledger.mobile.ui.v2.theme.largeText
 import com.echoledger.mobile.ui.v2.theme.rememberPageLook
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
 
@@ -104,7 +108,7 @@ fun EchoPlayer(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(Modifier.weight(1f))
-                EchoIconButton(EchoIcons.Back10, labels.back10, onClick = { onSeek((positionMs - 10_000).coerceAtLeast(0)) })
+                EchoIconButton(EchoIcons.Back10, labels.back10, onClick = { onSeek((positionMs - SKIP_MS).coerceAtLeast(0)) })
                 Surface(
                     onClick = onPlayPause,
                     shape = CircleShape,
@@ -125,7 +129,7 @@ fun EchoPlayer(
                 EchoIconButton(
                     EchoIcons.Forward10,
                     labels.forward10,
-                    onClick = { onSeek((positionMs + 10_000).coerceAtMost(durationMs)) }
+                    onClick = { onSeek((positionMs + SKIP_MS).coerceAtMost(durationMs)) }
                 )
                 Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
                     Surface(
@@ -147,9 +151,10 @@ fun EchoPlayer(
 
 /**
  * The recording page's player as one compact row that stays at the bottom of the page while the transcript is read, like
- * a podcast app's mini-player: play or pause, the position, the seek bar (with its [markers]), the length and the speed
- * ("1×"), which opens [menu] (the speeds, Skip silence). Media controls never mirror: the row runs left to right in every
- * language; the menu is in the page's own direction.
+ * a podcast app's mini-player: play or pause, the position, the seek bar (with its [markers]), the length (left to the
+ * seek bar's description at large text sizes) and the speed ("1×"), which opens Back 10 s and Forward 10 s, then [menu]
+ * (the speeds, Skip silence). Media controls never mirror: the row and the seek buttons run left to right in every
+ * language; the rest of the menu is in the page's own direction.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -204,23 +209,46 @@ fun EchoMiniPlayer(
                             stateDescription = clock
                         }
                 )
-                Text(formatClock(durationMs), style = EchoV2.type.mono, color = c.textSecondary, maxLines = 1, softWrap = false)
+                // At large text sizes the row keeps room for 1× and the scrubber: the length is left to the scrubber's
+                // description ("1:23 / 1:04:28").
+                if (!largeText()) {
+                    Text(formatClock(durationMs), style = EchoV2.type.mono, color = c.textSecondary, maxLines = 1, softWrap = false)
+                }
                 Box {
-                    Surface(
-                        onClick = { open = true },
-                        color = c.bgSubtle,
-                        contentColor = c.textPrimary,
-                        shape = RoundedCornerShape(EchoTokens.Component.chipRadius),
-                        modifier = Modifier
+                    Box(
+                        Modifier
                             .defaultMinSize(minWidth = EchoTokens.Layout.controlTouchMin, minHeight = EchoTokens.Layout.controlTouchMin)
+                            .clip(RoundedCornerShape(EchoTokens.Component.chipRadius))
+                            .background(c.bgSubtle)
+                            .clickable(role = Role.DropdownList) { open = true }
                             .semantics { contentDescription = "${labels.speed} $speed" }
+                            .padding(horizontal = EchoTokens.Space.s8),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Box(Modifier.padding(horizontal = EchoTokens.Space.s8), contentAlignment = Alignment.Center) {
-                            Text(speed, style = EchoV2.type.mono, color = c.textPrimary, maxLines = 1, softWrap = false)
-                        }
+                        Text(speed, style = EchoV2.type.mono, color = c.textPrimary, maxLines = 1, softWrap = false)
                     }
                     DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-                        ProvidePageLook(look) { Column { menu { open = false } } }
+                        ProvidePageLook(look) {
+                            Column {
+                                // Back and forward 10 s first (the menu stays open for another step), left to right as
+                                // the timeline runs.
+                                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                    Row(
+                                        Modifier.fillMaxWidth().padding(horizontal = EchoTokens.Space.s8),
+                                        horizontalArrangement = Arrangement.SpaceEvenly
+                                    ) {
+                                        EchoIconButton(EchoIcons.Back10, labels.back10, onClick = {
+                                            onSeek((positionMs - SKIP_MS).coerceAtLeast(0))
+                                        })
+                                        EchoIconButton(EchoIcons.Forward10, labels.forward10, onClick = {
+                                            onSeek((positionMs + SKIP_MS).coerceAtMost(durationMs))
+                                        })
+                                    }
+                                }
+                                EchoDivider()
+                                menu { open = false }
+                            }
+                        }
                     }
                 }
             }
@@ -244,3 +272,6 @@ private fun PlayerTrack(fraction: Float, durationMs: Long, markers: List<Long>) 
         }
     }
 }
+
+/** How far Back 10 s and Forward 10 s go. */
+private const val SKIP_MS = 10_000L

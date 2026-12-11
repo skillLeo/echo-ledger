@@ -5,6 +5,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -66,8 +67,42 @@ class ScaffoldInsetsTest {
         assertEquals("one navigation bar under it", NAVIGATION.toFloat(), root - bottom.bottom, 0.5f)
     }
 
+    /**
+     * A page that makes room for the keyboard (sign-in, setup, upgrade) pads for the navigation bar and the keyboard
+     * itself: under the Scaffold its bottom then sits on the keyboard. Before, the Scaffold's navigation bar padding came
+     * on top of the keyboard's, a gap of that height above the keyboard.
+     */
+    @Test
+    fun aScreenThatMakesRoomForTheKeyboardEndsOnTheKeyboard() {
+        compose.runOnUiThread { WindowCompat.setDecorFitsSystemWindows(compose.activity.window, false) }
+        compose.setContent {
+            Scaffold { padding ->
+                ScaffoldBody(padding) {
+                    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
+                        Box(Modifier.weight(1f))
+                        Box(Modifier.size(10.dp).testTag("bottom"))
+                    }
+                }
+            }
+        }
+        val bars = WindowInsetsCompat.Builder()
+            .setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, STATUS, 0, 0))
+            .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 0, NAVIGATION))
+            .setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, KEYBOARD))
+            .setVisible(WindowInsetsCompat.Type.ime(), true)
+            .build()
+        compose.runOnUiThread {
+            ViewCompat.dispatchApplyWindowInsets(compose.activity.findViewById<ViewGroup>(android.R.id.content), bars)
+        }
+        compose.waitForIdle()
+        val root = compose.activity.findViewById<ViewGroup>(android.R.id.content).height.toFloat()
+        val bottom = compose.onNodeWithTag("bottom").fetchSemanticsNode().boundsInRoot
+        assertEquals("the page ends on the keyboard", KEYBOARD.toFloat(), root - bottom.bottom, 0.5f)
+    }
+
     private companion object {
         const val STATUS = 40
         const val NAVIGATION = 24
+        const val KEYBOARD = 300
     }
 }

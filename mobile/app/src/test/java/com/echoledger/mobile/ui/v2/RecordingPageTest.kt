@@ -5,6 +5,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
@@ -504,9 +506,22 @@ class RecordingPageTest : ScreenTest() {
     }
 
     @Test
-    fun theSpeedStepsThroughClassicsSpeeds() {
-        val seen = generateSequence(0.75f) { com.echoledger.mobile.ui.v2.library.nextSpeed(it) }.take(6).toList()
-        assertEquals(listOf(0.75f, 1f, 1.25f, 1.5f, 2f, 0.75f), seen)
+    fun thePlayersSpeedMenuOffersClassicsSpeedsWithTheOnePlayingTicked() {
+        val speeds = mutableListOf<Float>()
+        content(speed = 1.25f, onSpeed = { speeds += it })
+        compose.onNode(androidx.compose.ui.test.hasContentDescription("Playback speed 1.25×")).performClick()
+        compose.waitForIdle()
+        val inMenu = androidx.compose.ui.test.hasAnyAncestor(androidx.compose.ui.test.isPopup())
+        val shown = listOf("0.75×", "1×", "1.25×", "1.5×", "2×")
+        // Classic's speeds, slowest first, and only the one playing is ticked.
+        val tops = shown.map { compose.onNode(hasText(it) and hasClickAction() and inMenu).fetchSemanticsNode().boundsInRoot.top }
+        assertEquals(tops.sorted(), tops)
+        for (s in shown) {
+            val node = compose.onNode(hasText(s) and hasClickAction() and inMenu)
+            if (s == "1.25×") node.assertIsSelected() else node.assertIsNotSelected()
+        }
+        compose.onNode(hasText("1.5×") and hasClickAction() and inMenu).performClick()
+        assertEquals(listOf(1.5f), speeds)
         assertEquals("0.75×", com.echoledger.mobile.ui.v2.library.speedLabel(0.75f))
     }
 

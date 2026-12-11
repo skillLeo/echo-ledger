@@ -39,7 +39,7 @@
     <string name="v2_rec_english_only_warning">اس ریکارڈنگ میں اردو ہے۔ صرف انگریزی چننے سے اردو کا انگریزی میں ترجمہ ہو جائے گا۔ ہر لفظ رکھنے کے لیے اردو چنیں، یا پھر بھی دوبارہ ٹرانسکرائب کریں دبائیں۔</string>
     <string name="v2_rec_more_languages">مزید زبانیں</string>
     <string name="v2_rec_skip_silences">خاموشی چھوڑ دیں</string>
-    <string name="v2_rec_play_silences">خاموشی بھی چلائیں</string>
+    <string name="v2_rec_play_silences">خاموشی چھوڑنا بند کریں</string>
     <string name="v2_rec_back_to">%1$s پر واپس</string>
     <string name="v2_rec_delete">حذف کریں</string>
     <string name="v2_rec_delete_title">یہ ریکارڈنگ حذف کریں؟</string>

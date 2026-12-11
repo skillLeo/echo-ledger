@@ -71,9 +71,11 @@ import com.echoledger.mobile.ui.v2.components.EchoSkeletonList
 import com.echoledger.mobile.ui.v2.components.EchoStatus
 import com.echoledger.mobile.ui.v2.components.EchoStatusKind
 import com.echoledger.mobile.ui.v2.components.EchoTabs
+import com.echoledger.mobile.ui.v2.components.EchoToastState
 import com.echoledger.mobile.ui.v2.components.EchoTopBar
 import com.echoledger.mobile.ui.v2.components.EchoTranscriptLine
 import com.echoledger.mobile.ui.v2.components.formatClock
+import com.echoledger.mobile.ui.v2.components.liftsToasts
 import com.echoledger.mobile.ui.v2.shell.LocalEchoToasts
 import com.echoledger.mobile.ui.v2.shell.V2Text
 import com.echoledger.mobile.ui.v2.shell.v2Text
@@ -489,15 +491,13 @@ private fun V2RecordingPage(
             showPlayer = hasAudio,
             showShare = !page.noAudio,
             fileBytes = page.fileBytes
-        )
+        ),
+        toasts = toasts
     )
 }
 
 /** Classic's speeds (PLAYER_SPEEDS): 0.75× to 2×. */
 private val SPEEDS = com.echoledger.mobile.ui.PLAYER_SPEEDS
-
-/** The next playback speed: 0.75×, 1×, 1.25×, 1.5×, 2×, then 0.75× again. */
-fun nextSpeed(current: Float): Float = SPEEDS.firstOrNull { it > current + 0.01f } ?: SPEEDS.first()
 
 fun speedLabel(speed: Float): String = java.math.BigDecimal(speed.toString()).stripTrailingZeros().toPlainString() + "×"
 
@@ -683,7 +683,9 @@ fun V2RecordingContent(
     /** The Summary tab (call notes); null: says there is no summary here. */
     summary: (@Composable () -> Unit)? = null,
     /** The Ask tab (since 2.0.0-o, `POST /api/sessions/{id}/ask`); null: no Ask tab. */
-    ask: (@Composable () -> Unit)? = null
+    ask: (@Composable () -> Unit)? = null,
+    /** The page's toasts: they sit above the player while it shows (null: a page drawn on its own). */
+    toasts: EchoToastState? = null
 ) {
     val res = LocalContext.current.resources
     val c = EchoV2.colors
@@ -894,6 +896,7 @@ fun V2RecordingContent(
                 labels = EchoPlayerLabels(text.play, text.pause, text.back10, text.forward10, text.position, text.speed),
                 onPlayPause = onPlayPause,
                 onSeek = onSeek,
+                modifier = Modifier.liftsToasts(toasts),
                 markers = head.bookmarks.map { it.atMs }
             ) { close -> SpeedMenu(speed, onSpeed, head, close) }
         }

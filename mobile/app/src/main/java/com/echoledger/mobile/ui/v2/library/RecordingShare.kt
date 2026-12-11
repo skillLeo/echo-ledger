@@ -2,16 +2,25 @@ package com.echoledger.mobile.ui.v2.library
 
 import android.content.Context
 import android.content.Intent
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -19,8 +28,21 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import com.echoledger.mobile.R
 import com.echoledger.mobile.core.Languages
 import com.echoledger.mobile.core.SourceApp
@@ -32,9 +54,7 @@ import com.echoledger.mobile.data.SegmentDto
 import com.echoledger.mobile.share.WhatsAppShare
 import com.echoledger.mobile.ui.MainViewModel
 import com.echoledger.mobile.ui.SendSheet
-import com.echoledger.mobile.ui.v2.components.EchoActionItem
 import com.echoledger.mobile.ui.v2.components.EchoBottomSheet
-import com.echoledger.mobile.ui.v2.components.EchoIconButton
 import com.echoledger.mobile.ui.v2.components.EchoIcons
 import com.echoledger.mobile.ui.v2.components.EchoSectionHeader
 import com.echoledger.mobile.ui.v2.theme.EchoV2
@@ -119,29 +139,83 @@ object RecordingCopy {
 }
 
 /**
- * Copy on the recording page, in the action row's one style (its icon over its word, no box, as Share and More): a tap
- * copies the text without timestamps at once and the page confirms; the ▾ beside it opens the other ways to copy
- * ([CopyChoices]). In right to left the ▾ is on its left.
+ * Copy on the recording page, one item in the action row's style: its icon over "Copy ⌄", the ⌄ on the word's line in
+ * the word's colour. As on the desktop's split button, a tap on the icon or the word copies the text without timestamps
+ * at once (the page confirms), and a tap from the ⌄ to the item's end opens the other ways to copy ([CopyChoices]). Each
+ * part is its own button for screen readers. In right to left the ⌄ follows the word on its left, and so does its part.
  */
 @Composable
 fun RecordingCopyAction(onCopy: (CopyKind) -> Unit, modifier: Modifier = Modifier) {
     val look = rememberPageLook()
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val density = LocalDensity.current
     var open by remember { mutableStateOf(false) }
-    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-        EchoActionItem(
-            RecordingIcons.Copy,
-            stringResource(R.string.v2_rec_copy),
-            onClick = { onCopy(CopyKind.Text) },
-            description = stringResource(R.string.v2_rec_copy_main)
-        )
-        Box {
-            EchoIconButton(EchoIcons.Expand, stringResource(R.string.v2_rec_copy_more), { open = true }, tint = EchoV2.colors.textSecondary)
-            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-                ProvidePageLook(look) {
-                    CopyChoices(onCopy = {
-                        open = false
-                        onCopy(it)
-                    })
+    // Where the menu's part begins, from the item's start edge: just before the ⌄ (null until laid out).
+    var item by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var chevron by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    val gap = with(density) { EchoTokens.Space.s4.toPx() }
+    val split: Float? = run {
+        val box = item?.takeIf { it.isAttached } ?: return@run null
+        val mark = chevron?.takeIf { it.isAttached } ?: return@run null
+        val at = box.localPositionOf(mark, Offset.Zero).x
+        val fromStart = if (rtl) box.size.width - (at + mark.size.width) else at
+        (fromStart - gap).coerceIn(0f, box.size.width.toFloat())
+    }
+    val main = stringResource(R.string.v2_rec_copy_main)
+    val more = stringResource(R.string.v2_rec_copy_more)
+    Box(
+        modifier
+            .defaultMinSize(minWidth = EchoTokens.Space.s64, minHeight = EchoTokens.Space.s64)
+            .clip(RoundedCornerShape(EchoTokens.Component.buttonRadius))
+            .onGloballyPositioned { item = it }
+    ) {
+        CompositionLocalProvider(LocalContentColor provides EchoV2.colors.textPrimary) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clearAndSetSemantics {}
+                    .padding(horizontal = EchoTokens.Space.s8, vertical = EchoTokens.Space.s8),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4)
+            ) {
+                Icon(RecordingIcons.Copy, contentDescription = null, Modifier.size(EchoTokens.Icon.lg))
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s2)) {
+                    Text(
+                        stringResource(R.string.v2_rec_copy),
+                        style = EchoV2.type.caption,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    Icon(
+                        EchoIcons.Expand,
+                        contentDescription = null,
+                        Modifier.size(EchoTokens.Icon.sm).onGloballyPositioned { chevron = it }
+                    )
+                }
+            }
+        }
+        Row(Modifier.matchParentSize()) {
+            val copyPart = Modifier
+                .fillMaxHeight()
+                .clickable(role = Role.Button) { onCopy(CopyKind.Text) }
+                .semantics { contentDescription = main }
+            if (split != null) Box(copyPart.width(with(density) { split.toDp() })) else Box(copyPart.weight(1f))
+            Box(
+                Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .clickable(role = Role.DropdownList) { open = true }
+                    .semantics { contentDescription = more }
+            ) {
+                DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                    ProvidePageLook(look) {
+                        CopyChoices(onCopy = {
+                            open = false
+                            onCopy(it)
+                        })
+                    }
                 }
             }
         }

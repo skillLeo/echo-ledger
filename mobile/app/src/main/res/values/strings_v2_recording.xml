@@ -38,8 +38,8 @@
     <string name="v2_rec_retranscribe_anyway">Re-transcribe anyway</string>
     <string name="v2_rec_english_only_warning">This recording has Urdu in it. English only makes the engine translate the Urdu into English. Choose Urdu to keep every word, or tap Re-transcribe anyway.</string>
     <string name="v2_rec_more_languages">More languages</string>
-    <string name="v2_rec_skip_silences">Skip silences</string>
-    <string name="v2_rec_play_silences">Play silences</string>
+    <string name="v2_rec_skip_silences">Skip silence</string>
+    <string name="v2_rec_play_silences">Stop skipping silence</string>
     <string name="v2_rec_back_to">Back to %1$s</string>
     <string name="v2_rec_delete">Delete</string>
     <string name="v2_rec_delete_title">Delete this recording?</string>

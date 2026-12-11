@@ -2,13 +2,17 @@ package com.echoledger.mobile.ui.v2
 
 import android.app.Application
 import android.content.res.Configuration
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -16,6 +20,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
@@ -36,6 +41,8 @@ import com.echoledger.mobile.data.NamedRef
 import com.echoledger.mobile.data.SegmentDto
 import com.echoledger.mobile.data.TranscriptSummary
 import com.echoledger.mobile.ui.ShowAs
+import com.echoledger.mobile.ui.v2.components.EchoToastHost
+import com.echoledger.mobile.ui.v2.components.EchoToastState
 import com.echoledger.mobile.ui.v2.components.TabsMore
 import com.echoledger.mobile.ui.v2.components.TabsMoreKey
 import com.echoledger.mobile.ui.v2.library.RecordingHead
@@ -45,6 +52,8 @@ import com.echoledger.mobile.ui.v2.library.V2RecordingContent
 import com.echoledger.mobile.ui.v2.theme.EchoLanguage
 import com.echoledger.mobile.ui.v2.theme.EchoV2Theme
 import kotlin.math.abs
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -96,35 +105,53 @@ class RecordingPageLayoutTest {
     private var speeds = mutableListOf<Float>()
     private var views = mutableListOf<ShowAs>()
 
-    private fun page(tools: TranscriptTools = TranscriptTools(), ask: Boolean = true) = compose.setContent {
+    private var seeks = mutableListOf<Long>()
+    private val toasts = EchoToastState()
+    private var scope: CoroutineScope? = null
+
+    private fun page(
+        tools: TranscriptTools = TranscriptTools(),
+        ask: Boolean = true,
+        positionMs: Long = 0,
+        durationMs: Long = 1_468_000,
+        speed: Float = 1f
+    ) = compose.setContent {
+        scope = rememberCoroutineScope()
         val base = LocalContext.current
         val config = LocalConfiguration.current
         val scaled = remember(scale) { base.createConfigurationContext(Configuration(config).apply { fontScale = scale }) }
         CompositionLocalProvider(LocalDensity provides Density(scaled), LocalConfiguration provides scaled.resources.configuration) {
             EchoV2Theme(darkTheme = false, language = language) {
-                V2RecordingContent(
-                    item = item,
-                    transcript = TranscriptState.Lines(segments),
-                    positionMs = 0,
-                    durationMs = 1_468_000,
-                    playing = false,
-                    speed = 1f,
-                    onPlayPause = {},
-                    onSeek = {},
-                    onSpeed = { speeds += it },
-                    onShare = {},
-                    onDelete = {},
-                    onRetry = {},
-                    onBack = {},
-                    onCopy = {},
-                    onMore = {},
-                    tools = tools,
-                    head = RecordingHead(onSkipSilence = { skips += it }),
-                    ask = if (ask) ({ AskStub() }) else null
-                )
+                Box {
+                    Content(tools, ask, positionMs, durationMs, speed)
+                    EchoToastHost(toasts, Modifier.align(Alignment.BottomCenter))
+                }
             }
         }
     }
+
+    @Composable
+    private fun Content(tools: TranscriptTools, ask: Boolean, positionMs: Long, durationMs: Long, speed: Float) = V2RecordingContent(
+        item = item,
+        transcript = TranscriptState.Lines(segments),
+        positionMs = positionMs,
+        durationMs = durationMs,
+        playing = false,
+        speed = speed,
+        onPlayPause = {},
+        onSeek = { seeks += it },
+        onSpeed = { speeds += it },
+        onShare = {},
+        onDelete = {},
+        onRetry = {},
+        onBack = {},
+        onCopy = {},
+        onMore = {},
+        tools = tools,
+        head = RecordingHead(onSkipSilence = { skips += it }),
+        ask = if (ask) ({ AskStub() }) else null,
+        toasts = toasts
+    )
 
     @Composable
     private fun AskStub() = androidx.compose.material3.Text("Ask about this recording")
@@ -141,7 +168,7 @@ class RecordingPageLayoutTest {
         // One row: the play button, the scrubber and the speed share a line.
         assertTrue("play $play, position $position", abs(play.center.y - position.center.y) < play.height / 2)
         assertTrue("speed $speed, position $position", abs(speed.center.y - position.center.y) < speed.height / 2)
-        // No skip-10-seconds buttons in the compact row.
+        // Back and forward 10 s are in the 1× menu, not in the compact row.
         compose.onAllNodes(hasContentDescription("Back 10 seconds")).fetchSemanticsNodes().let { assertEquals(0, it.size) }
         // At the bottom of the page, and still there once the lines have scrolled.
         assertTrue("play at ${play.bottom} of ${rootHeight()}", play.bottom > rootHeight() * 0.85f)
@@ -150,6 +177,55 @@ class RecordingPageLayoutTest {
         compose.onNodeWithContentDescription("Play").assertIsDisplayed()
         val after = compose.onNodeWithContentDescription("Play").fetchSemanticsNode().boundsInRoot
         assertEquals(play.top, after.top, 1f)
+    }
+
+    @Test
+    fun backAndForward10SecondsAreAtTheTopOfThe1xMenu() {
+        page(positionMs = 83_000)
+        compose.onNodeWithContentDescription("Playback speed 1×").performClick()
+        val back = compose.onNode(hasContentDescription("Back 10 seconds") and hasClickAction())
+        val forward = compose.onNode(hasContentDescription("Forward 10 seconds") and hasClickAction())
+        // Above the speeds, back on the left of forward in every language.
+        val first = compose.onNodeWithText("0.75×").fetchSemanticsNode().boundsInRoot
+        assertTrue(back.fetchSemanticsNode().boundsInRoot.bottom <= first.top)
+        assertTrue(back.fetchSemanticsNode().boundsInRoot.left < forward.fetchSemanticsNode().boundsInRoot.left)
+        back.performClick()
+        forward.performClick()
+        assertEquals(listOf(73_000L, 93_000L), seeks)
+    }
+
+    @Test
+    fun theSeekButtonsStopAtTheStartAndTheEnd() {
+        page(positionMs = 4_000, durationMs = 12_000)
+        compose.onNodeWithContentDescription("Playback speed 1×").performClick()
+        compose.onNode(hasContentDescription("Back 10 seconds") and hasClickAction()).performClick()
+        compose.onNode(hasContentDescription("Forward 10 seconds") and hasClickAction()).performClick()
+        assertEquals(listOf(0L, 12_000L), seeks)
+    }
+
+    @Test
+    fun aToastSitsAbovePlayNotOverIt() {
+        page()
+        compose.runOnIdle { scope!!.launch { toasts.show("Copied") } }
+        compose.waitForIdle()
+        val toast = compose.onNodeWithText("Copied").fetchSemanticsNode().boundsInRoot
+        val play = compose.onNodeWithContentDescription("Play").fetchSemanticsNode().boundsInRoot
+        assertTrue("the toast ends at ${toast.bottom}, Play starts at ${play.top}", toast.bottom <= play.top)
+    }
+
+    @Test
+    fun atTheLargestTextALongRecordingKeepsRoomFor1x() {
+        scale = 2f
+        page(positionMs = 83_000, durationMs = 3_868_000, speed = 1.25f)
+        val chip = compose.onNodeWithContentDescription("Playback speed 1.25×").fetchSemanticsNode()
+        val word = compose.onNodeWithText("1.25×", useUnmergedTree = true).fetchSemanticsNode()
+        // The chip shows its whole word, and nothing is pushed off the row.
+        assertTrue("1.25× is ${word.size.width} px in a ${chip.size.width} px chip", chip.size.width >= word.size.width)
+        assertTrue(chip.boundsInRoot.right <= rootWidth() + 0.5f)
+        // The length is left to the scrubber's description at this size.
+        assertEquals(0, compose.onAllNodesWithText("1:04:28").fetchSemanticsNodes().size)
+        val described = SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "1:23 / 1:04:28")
+        compose.onNodeWithContentDescription("Position").assert(described)
     }
 
     @Test
@@ -175,7 +251,6 @@ class RecordingPageLayoutTest {
     @Test
     fun copyLooksLikeTheOtherActions() {
         page()
-        fun action(m: SemanticsMatcher) = compose.onNode(m and hasClickAction()).fetchSemanticsNode().boundsInRoot
         val share = action(hasText("Share"))
         val copy = action(hasContentDescription("Copy text without timestamps"))
         val more = action(hasText("More"))
@@ -186,6 +261,42 @@ class RecordingPageLayoutTest {
         }
         // Screen readers hear what a tap copies, once ("Copy" itself is not read as well).
         assertEquals(0, compose.onAllNodes(hasText("Copy") and hasClickAction()).fetchSemanticsNodes().size)
+    }
+
+    /** Copy is one item, its ⌄ after the word: its two parts side by side, the menu's at the end, and Share · Copy · More evenly spaced. */
+    private fun copyIsOneEvenlySpacedItem(names: List<String>, rtl: Boolean) {
+        page()
+        val (shareName, copyName, moreName, menuName) = names
+        val share = action(hasText(shareName))
+        val copy = action(hasContentDescription(copyName))
+        val menu = action(hasContentDescription(menuName))
+        val more = action(hasText(moreName))
+        assertEquals("one item: the same top", copy.top, menu.top, 1f)
+        assertEquals("one item: the same height", copy.height, menu.height, 1f)
+        // The ⌄'s part follows the word's: at its end, the left in right to left.
+        if (rtl) assertEquals(copy.left, menu.right, 1f) else assertEquals(copy.right, menu.left, 1f)
+        assertTrue("the ⌄'s part is a finger wide ($menu)", menu.width >= copy.height * 0.5f)
+        val whole = copy.copy(left = minOf(copy.left, menu.left), right = maxOf(copy.right, menu.right))
+        val gaps = listOf(whole.center.x - share.center.x, more.center.x - whole.center.x).map { abs(it) }
+        assertEquals("evenly spaced: $share $whole $more", gaps[0], gaps[1], 2f)
+        // A tap on the word copies; the ⌄ opens the other ways.
+        compose.onNode(hasContentDescription(menuName) and hasClickAction()).performClick()
+        compose.waitForIdle()
+        assertTrue(compose.onAllNodes(hasClickAction() and isPopupItem()).fetchSemanticsNodes().size >= 3)
+    }
+
+    private fun isPopupItem() = androidx.compose.ui.test.hasAnyAncestor(androidx.compose.ui.test.isPopup())
+
+    private fun action(m: SemanticsMatcher) = compose.onNode(m and hasClickAction()).fetchSemanticsNode().boundsInRoot
+
+    @Test
+    fun copyIsOneItemWithItsMenuAfterTheWord() =
+        copyIsOneEvenlySpacedItem(listOf("Share", "Copy text without timestamps", "More", "More ways to copy"), rtl = false)
+
+    @Test
+    fun inUrduCopysMenuFollowsTheWordOnItsLeft() {
+        language = EchoLanguage.Urdu
+        copyIsOneEvenlySpacedItem(listOf("شیئر", "متن وقت کے بغیر کاپی کریں", "مزید", "کاپی کے مزید طریقے"), rtl = true)
     }
 
     private val tab = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
