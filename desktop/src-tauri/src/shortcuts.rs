@@ -49,7 +49,8 @@ impl Action {
     /// is Ctrl / ⌘ + Alt + Shift + P ("private"): three modifiers like Start / stop saving and Copy, so no browser, Office
     /// or system key uses it; not ⌘⌥H (Hide Others on a Mac, one slip from hiding every other app) and not Ctrl+Shift+H
     /// (Live Translate's Hide while it runs). Capture screen now is ⌃⌥⌘M on a Mac and Ctrl + Alt + Shift + M elsewhere
-    /// (MOM-01; Ctrl / ⌘ + Alt + S before), clear of every other default here; it can be changed or cleared in Settings.
+    /// ([`CAPTURE_KEYS`]; Ctrl / ⌘ + Alt + S before), clear of every other default here; it can be changed or cleared
+    /// in Settings.
     /// Its name, as Settings › Keyboard shortcuts says it (`settingsRegistry.ts` SHORTCUT_ACTIONS).
     pub fn title(self) -> &'static str {
         match self {
@@ -70,30 +71,59 @@ impl Action {
     pub fn default_accelerator(self) -> Option<&'static str> {
         match self {
             Action::ToggleCaptions => Some("CommandOrControl+Shift+Space"),
-            Action::ToggleSaving => Some("CommandOrControl+Alt+Shift+R"),
+            Action::ToggleSaving => Some(STOP_KEYS),
             Action::CopyLast2Min => Some("CommandOrControl+Alt+Shift+C"),
             Action::Dictation => Some("CommandOrControl+Shift+D"),
             Action::VoiceNote => None,
             Action::Mark => Some("CommandOrControl+Shift+B"),
             Action::RecordNow => Some("CommandOrControl+Alt+R"),
             Action::HideAll => Some("CommandOrControl+Alt+Shift+P"),
-            Action::CaptureScreen => Some(CAPTURE_SCREEN_KEYS),
+            Action::CaptureScreen => Some(CAPTURE_KEYS),
             Action::TranslateLock => Some("CommandOrControl+Shift+T"),
             Action::TranslateHide => Some("CommandOrControl+Shift+H"),
         }
     }
 }
 
-/// Capture screen now on a Mac (⌃⌥⌘M) and elsewhere (Ctrl + Alt + Shift + M), spelled as Settings' key recorder spells
-/// the same keys (`acceleratorFromEvent`), so one chord has one spelling.
-pub const CAPTURE_SCREEN_MAC: &str = "CommandOrControl+Control+Alt+M";
-pub const CAPTURE_SCREEN_WIN: &str = "CommandOrControl+Alt+Shift+M";
-#[cfg(target_os = "macos")]
-pub const CAPTURE_SCREEN_KEYS: &str = CAPTURE_SCREEN_MAC;
-#[cfg(not(target_os = "macos"))]
-pub const CAPTURE_SCREEN_KEYS: &str = CAPTURE_SCREEN_WIN;
-/// Its default before MOM-01: a settings file that still holds it gets the new keys (one the person chose is kept).
-pub const CAPTURE_SCREEN_BEFORE: &str = "CommandOrControl+Alt+S";
+/// Stop and save from anywhere: ⌃⌥⌘R on a Mac, Ctrl + Alt + Shift + R elsewhere (as before there).
+pub const STOP_KEYS: &str = if cfg!(target_os = "macos") { "Control+Alt+Super+R" } else { "CommandOrControl+Alt+Shift+R" };
+
+/// Capture screen now: ⌃⌥⌘M on a Mac, Ctrl + Alt + Shift + M elsewhere (three modifiers, like Stop and save).
+pub const CAPTURE_KEYS: &str = if cfg!(target_os = "macos") { "Control+Alt+Super+M" } else { "CommandOrControl+Alt+Shift+M" };
+
+/// The shortcuts' version this build writes (`Settings::shortcuts_version`): the default keys that moved up to it have
+/// been moved, once.
+pub const SHORTCUTS_VERSION: u32 = 2;
+
+/// Default keys that moved: from which version, the action, its default before and now.
+pub const MOVED_KEYS: [(u32, Action, &str, &str); 2] = [
+    (1, Action::ToggleSaving, "CommandOrControl+Alt+Shift+R", STOP_KEYS),
+    (2, Action::CaptureScreen, "CommandOrControl+Alt+S", CAPTURE_KEYS),
+];
+
+/// Moves the default keys that moved after version `from` (pure): an action still on its old default takes the new
+/// one; a key the person chose stays, and so does one whose new keys another action already has (both would fire).
+/// Keys are compared as keys, however they are written ("Ctrl" or "Control", in any order).
+pub fn move_defaults(keys: &mut HashMap<Action, String>, from: u32) {
+    for (version, action, before, now) in MOVED_KEYS {
+        if version <= from || same_keys(before, now) || !keys.get(&action).is_some_and(|k| same_keys(k, before)) {
+            continue;
+        }
+        if keys.iter().any(|(other, k)| *other != action && same_keys(k, now)) {
+            continue;
+        }
+        keys.insert(action, now.to_string());
+    }
+}
+
+/// Whether two accelerators are the same keys (pure): parsed, as [`duplicates`] compares them; as written when one
+/// does not parse.
+fn same_keys(a: &str, b: &str) -> bool {
+    match (parse(a), parse(b)) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => a == b,
+    }
+}
 
 pub fn default_map() -> HashMap<Action, String> {
     Action::ALL.iter().filter_map(|a| a.default_accelerator().map(|s| (*a, s.to_string()))).collect()
@@ -108,9 +138,10 @@ pub fn parse(accelerator: &str) -> Result<Shortcut, String> {
     accelerator.parse::<Shortcut>().map_err(|e| format!("Invalid shortcut \"{accelerator}\": {e:?}"))
 }
 
-/// An accelerator as a person reads it (pure): "⌘⌥⇧R" on a Mac, "Ctrl + Alt + Shift + R" elsewhere.
+/// An accelerator as a person reads it (pure): "⌥⇧⌘R" on a Mac (its modifiers in the Mac's order, ⌃⌥⇧⌘), "Ctrl + Alt +
+/// Shift + R" elsewhere (as written).
 pub fn label(accelerator: &str, macos: bool) -> String {
-    let keys: Vec<String> = accelerator
+    let mut keys: Vec<String> = accelerator
         .split('+')
         .map(str::trim)
         .filter(|key| !key.is_empty())
@@ -124,7 +155,12 @@ pub fn label(accelerator: &str, macos: bool) -> String {
             _ => key.strip_prefix("Key").filter(|k| !k.is_empty()).unwrap_or(key).to_string(),
         })
         .collect();
-    keys.join(if macos { "" } else { " + " })
+    if !macos {
+        return keys.join(" + ");
+    }
+    let rank = |key: &String| ["⌃", "⌥", "⇧", "⌘"].iter().position(|m| m == key).unwrap_or(4);
+    keys.sort_by_key(rank);
+    keys.concat()
 }
 
 /// Actions whose accelerators collide with another action (pure).
@@ -246,7 +282,7 @@ mod tests {
         for live_only in [Action::TranslateLock, Action::TranslateHide] {
             assert_ne!(parse(live_only.default_accelerator().unwrap()).unwrap(), parse(&map[&Action::RecordNow]).unwrap());
         }
-        assert_eq!(label(&map[&Action::RecordNow], true), "⌘⌥R");
+        assert_eq!(label(&map[&Action::RecordNow], true), "⌥⌘R");
         assert_eq!(label(&map[&Action::RecordNow], false), "Ctrl + Alt + R");
     }
 
@@ -281,7 +317,7 @@ mod tests {
             assert_ne!(hide, parse(live_only.default_accelerator().unwrap()).unwrap());
         }
         assert!(ADDED_LATER.contains(&Action::HideAll), "a settings file from before gets it");
-        assert_eq!(label(&map[&Action::HideAll], true), "⌘⌥⇧P");
+        assert_eq!(label(&map[&Action::HideAll], true), "⌥⇧⌘P");
         // The conflict check: the same keys as another action are a duplicate.
         let mut clash = map.clone();
         clash.insert(Action::HideAll, map[&Action::Mark].clone());
@@ -289,21 +325,61 @@ mod tests {
     }
 
     #[test]
+    fn a_mac_label_gives_its_modifiers_in_the_mac_s_order_whatever_the_accelerator_s() {
+        // ⌃⌥⇧⌘ then the key, as the Mac's own menus and Settings (`prettyShortcut`) write them.
+        assert_eq!(label("Super+Alt+Control+M", true), "⌃⌥⌘M");
+        assert_eq!(label("Super+Shift+Alt+Control+K", true), "⌃⌥⇧⌘K");
+        assert_eq!(label("CommandOrControl+Shift+Space", true), "⇧⌘Space");
+        assert_eq!(label("Shift+Control+K", true), "⌃⇧K");
+        // Elsewhere the accelerator's own order, in words.
+        assert_eq!(label("CommandOrControl+Alt+Shift+M", false), "Ctrl + Alt + Shift + M");
+    }
+
+    #[test]
     fn capture_screen_now_is_ctrl_alt_cmd_m_on_a_mac_ctrl_alt_shift_m_elsewhere_and_clashes_with_nothing() {
+        // The plan's keys (PILL-04): ⌃⌥⌘M on a Mac, Ctrl + Alt + Shift + M elsewhere; three modifiers like Stop and save.
         let map = default_map();
-        assert_eq!(map[&Action::CaptureScreen], CAPTURE_SCREEN_KEYS);
-        assert_eq!(CAPTURE_SCREEN_KEYS, if cfg!(target_os = "macos") { CAPTURE_SCREEN_MAC } else { CAPTURE_SCREEN_WIN });
+        let capture = if cfg!(target_os = "macos") { "Control+Alt+Super+M" } else { "CommandOrControl+Alt+Shift+M" };
+        assert_eq!(map[&Action::CaptureScreen], capture);
         assert!(duplicates(&map).is_empty(), "{:?}", duplicates(&map));
         assert!(ADDED_LATER.contains(&Action::CaptureScreen), "a settings file from before gets it");
-        for keys in [CAPTURE_SCREEN_MAC, CAPTURE_SCREEN_WIN] {
+        for keys in ["Control+Alt+Super+M", "CommandOrControl+Alt+Shift+M"] {
             parse(keys).unwrap();
             for live_only in [Action::TranslateLock, Action::TranslateHide] {
                 assert_ne!(parse(live_only.default_accelerator().unwrap()).unwrap(), parse(keys).unwrap());
             }
         }
-        assert_eq!(label(CAPTURE_SCREEN_MAC, true), "⌘⌃⌥M");
-        assert_eq!(label(CAPTURE_SCREEN_WIN, false), "Ctrl + Alt + Shift + M");
-        assert_ne!(parse(CAPTURE_SCREEN_BEFORE).unwrap(), parse(CAPTURE_SCREEN_KEYS).unwrap());
+        assert_eq!(label("Control+Alt+Super+M", true), "⌃⌥⌘M");
+        assert_eq!(label("CommandOrControl+Alt+Shift+M", false), "Ctrl + Alt + Shift + M");
         assert_eq!(serde_json::to_value(Action::CaptureScreen).unwrap(), "capture_screen");
+        // Its old default moves once, from the version before this one.
+        assert!(MOVED_KEYS.contains(&(2, Action::CaptureScreen, "CommandOrControl+Alt+S", capture)));
+        assert_eq!(SHORTCUTS_VERSION, 2);
+        let mut keys = map.clone();
+        keys.insert(Action::CaptureScreen, "CommandOrControl+Alt+S".into());
+        move_defaults(&mut keys, 1);
+        assert_eq!(keys[&Action::CaptureScreen], capture);
+        let mut moved_already = map.clone();
+        moved_already.insert(Action::CaptureScreen, "CommandOrControl+Alt+S".into());
+        move_defaults(&mut moved_already, 2);
+        assert_eq!(moved_already[&Action::CaptureScreen], "CommandOrControl+Alt+S", "set back after the move: the person's own");
+    }
+
+    #[test]
+    fn a_default_never_moves_onto_keys_another_action_has_however_they_are_written() {
+        // The same keys written another way ("Ctrl" for "Control", "Cmd" for "Super", in another order) are the same keys.
+        let capture = MOVED_KEYS.iter().find(|m| m.1 == Action::CaptureScreen).unwrap().3;
+        let written_otherwise = if cfg!(target_os = "macos") { "Super+Ctrl+Alt+M" } else { "Shift+Alt+CmdOrCtrl+M" };
+        assert_eq!(parse(written_otherwise).unwrap(), parse(capture).unwrap());
+        let mut keys = default_map();
+        keys.insert(Action::CaptureScreen, "CommandOrControl+Alt+S".into());
+        keys.insert(Action::Mark, written_otherwise.into());
+        move_defaults(&mut keys, 1);
+        assert_eq!(keys[&Action::CaptureScreen], "CommandOrControl+Alt+S", "left as it was: both would fire");
+        // Still on its old default written another way: it moves.
+        let mut keys = default_map();
+        keys.insert(Action::CaptureScreen, "Alt+CmdOrCtrl+S".into());
+        move_defaults(&mut keys, 1);
+        assert_eq!(keys[&Action::CaptureScreen], capture);
     }
 }

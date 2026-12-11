@@ -124,7 +124,11 @@ export function macTitle(label: string): string {
  * Labels whose word means something else elsewhere in the catalogue, with a key of their own (context.ts): the
  * window's Zoom and the avatar's Zoom are not the meeting app's (ur.json's "Zoom" is the brand, Latin in Urdu).
  */
-const LABEL_KEYS: Readonly<Record<string, string>> = { "window.zoom": "actions_context.zoom", "account.zoom": "actions_context.zoom" };
+const LABEL_KEYS: Readonly<Record<string, string>> = {
+  "window.zoom": "actions_context.zoom", "account.zoom": "actions_context.zoom",
+  // The Home page (it records nothing), named as its heading is: Home in English, ریکارڈ کا صفحہ in Urdu (REC-04).
+  "go.recordPage": "home_context.title",
+};
 
 /** Whether words in `lang` are English: "en", or the window's language when it is (wordsIn's reading of `lang`). */
 const inEnglish = (lang?: Lang) => lang === "en" || language() === "en";

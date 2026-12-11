@@ -663,6 +663,7 @@ fun V2LibraryScreen(
                     },
                     onAction = ::act,
                     choices = OrganiseChoices.of(visible.filter { it.id in ticked }),
+                    reads = ReadChoices.of(visible.filter { it.id in ticked }),
                     onAddToList = { addingToList = true },
                     canTranscribe = visible.any { it.id in ticked && LibraryModel.audioOnly(it) }
                 )
@@ -1480,7 +1481,7 @@ private fun LibraryRow(
         titleEnd = row.time,
         metaEnd = {
             // v2.1 UX-16: at most two small things after the line: one mark and the length. The mark is Important's
-            // flag (named with the row's lists too), else the pin (unless the Pinned header above says it), else the
+            // star (named with the row's lists too), else the pin (unless the Pinned header above says it), else the
             // first list's colour dot (named with all its lists), else the screens count.
             val screens = row.item.screenCount ?: 0
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)) {
@@ -1490,7 +1491,7 @@ private fun LibraryRow(
                         EchoIcons.Important,
                         (listOf(important) + row.item.labels).joinToString(", "),
                         Modifier.size(EchoTokens.Icon.sm),
-                        tint = c.danger
+                        tint = c.warning
                     )
 
                     row.item.pinned && !underPinned -> androidx.compose.material3.Icon(

@@ -1,10 +1,11 @@
 // MOM-01a: Capture screen now on the new design's recording pill, in the screens fixture's pill window only, light and
 // dark, saved under docs/design/screens/desktop/mom-01a/:
 //   pill-captured-<theme>.png   the camera and the recording's count beside the name, after a kept screen
-//   pill-allow-<theme>.png      the controls open, held for the macOS permission: "Allow screen capture"
-//   pill-controls-<theme>.png   the controls open with screens on: Capture screen now beside the screens switch
+//   pill-allow-<theme>.png      the controls open, held for the macOS permission: "Allow screen capture", a camera
+//                               with a warning mark
+//   pill-controls-<theme>.png   the controls open with screens on: Capture screen now (a camera, its keys in its tip)
 // MOM-01b, under docs/design/screens/desktop/mom-01b/:
-//   pill-menu-auto-<theme>.png      the pill's menu: "Capture slides automatically" ticked (on by default)
+//   pill-menu-auto-<theme>.png      More: "Capture slides automatically" ticked (on by default)
 //   pill-menu-auto-off-<theme>.png  the same, turned off for this meeting's app
 // It also prints the pill's width with and without the count and with its controls open, and fails when the pill is
 // wider than its window or a button is missing.
@@ -66,12 +67,15 @@ for (const theme of ["light", "dark"]) {
   for (const [screens, name, wanted] of [["permission", "allow", "Allow screen capture"], ["on", "controls", "Capture screen now"]]) {
     page = await open(theme, screens);
     await page.locator(".el-pill__summary").first().click();
-    const button = page.locator("#el-pill-controls").getByTitle(wanted, { exact: true });
+    const button = page.locator("#el-pill-controls").getByRole("button", { name: wanted, exact: true });
     if (!(await button.count())) problems.push(`${theme}: no "${wanted}" in the controls`);
+    const tip = await button.getAttribute("data-tip").catch(() => null);
+    console.log(`${theme}: "${wanted}" tip: ${tip}`);
     const sized = await widths(page);
     if (sized.pill > sized.window) problems.push(`${theme}: the open pill (${name}) is ${sized.pill}px, wider than its ${sized.window}px window`);
     console.log(`${theme}: the open pill (${name}) ${sized.pill}px`);
-    await page.mouse.move(0, 0);
+    // The pointer rests on the pill's time (no tooltip), so the controls stay open for the picture.
+    await page.locator(".el-pill__time").first().hover();
     await page.waitForTimeout(300);
     await pillWindow(page).screenshot({ path: join(out, `pill-${name}-${theme}.png`) });
     await page.close();
@@ -81,6 +85,7 @@ for (const theme of ["light", "dark"]) {
   for (const [extra, name, ticked] of [["", "pill-menu-auto", "true"], ["&screensauto=off", "pill-menu-auto-off", "false"]]) {
     page = await open(theme, "on", extra);
     await page.locator(".el-pill__summary").first().click();
+    await page.locator("#el-pill-controls").getByRole("button", { name: "More", exact: true }).click();
     const item = page.getByTestId("pill-menu").getByRole("menuitemcheckbox", { name: "Capture slides automatically" });
     if (!(await item.count())) problems.push(`${theme}: no "Capture slides automatically" in the pill's menu`);
     else if ((await item.getAttribute("aria-checked")) !== ticked) problems.push(`${theme}: "Capture slides automatically" should be ${ticked === "true" ? "ticked" : "unticked"} (${name})`);
@@ -90,7 +95,7 @@ for (const theme of ["light", "dark"]) {
     const bottom = box && frame ? Math.ceil(box.y + box.height - frame.y) + 4 : Infinity;
     console.log(`${theme}: the pill's menu ends ${bottom}px down (${name}); the open window is ${openHeight}px`);
     if (bottom > openHeight) problems.push(`${theme}: the pill's menu runs past its ${openHeight}px window (${name}, ${bottom}px)`);
-    await page.mouse.move(0, 0);
+    await page.locator(".el-pill__time").first().hover();
     await page.waitForTimeout(300);
     await pillWindow(page).screenshot({ path: join(outAuto, `${name}-${theme}.png`) });
     await page.close();

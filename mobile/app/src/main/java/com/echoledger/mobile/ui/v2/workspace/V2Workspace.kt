@@ -75,6 +75,7 @@ import com.echoledger.mobile.ui.v2.library.LibraryModel
 import com.echoledger.mobile.ui.v2.library.ScreenMoment
 import com.echoledger.mobile.ui.v2.library.ScreenPicture
 import com.echoledger.mobile.ui.v2.library.V2ScreenViewer
+import com.echoledger.mobile.ui.v2.library.actionIcon
 import com.echoledger.mobile.ui.v2.library.screenLabel
 import com.echoledger.mobile.ui.v2.shell.LocalEchoToasts
 import com.echoledger.mobile.ui.v2.shell.v2Text
@@ -834,11 +835,14 @@ private fun ColumnScope.MemoryRow(item: MemoryItemDto, onOpenAt: (String, Long) 
                     )
                 })
             }
+            // A pinned line offers Unpin with the crossed-out pin (PIN-01), in the quiet colour of the line's other actions.
+            val pin = if (item.pinned) EchoIcons.Unpin else EchoIcons.Pin
             EchoIconButton(
-                EchoIcons.Pin,
+                pin,
                 stringResource(if (item.pinned) R.string.v2_ws_unpin else R.string.v2_ws_pin, item.text),
                 onPin,
-                tint = if (item.pinned) c.accentText else c.textSecondary
+                modifier = Modifier.actionIcon(pin),
+                tint = c.textSecondary
             )
             EchoIconButton(EchoIcons.Delete, stringResource(R.string.v2_ws_remove_line, item.text), onRemove, tint = c.textSecondary)
         }

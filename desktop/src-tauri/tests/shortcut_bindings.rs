@@ -13,15 +13,17 @@ fn the_defaults_are_the_documented_chords() {
     let defaults = default_map();
     assert_eq!(defaults.len(), 8);
     assert_eq!(defaults[&Action::RecordNow], "CommandOrControl+Alt+R");
-    // Spelled as the key recorder writes the chord (Settings › Shortcuts), so one chord has one spelling.
-    let capture = if cfg!(target_os = "macos") { "CommandOrControl+Control+Alt+M" } else { "CommandOrControl+Alt+Shift+M" };
-    assert_eq!(defaults[&Action::CaptureScreen], capture, "MOM-01: Capture screen now, ⌃⌥⌘M / Ctrl+Alt+Shift+M");
+    // Capture screen now: ⌃⌥⌘M on a Mac, Ctrl + Alt + Shift + M elsewhere (PILL-04; Ctrl / ⌘ + Alt + S before).
+    let capture = if cfg!(target_os = "macos") { "Control+Alt+Super+M" } else { "CommandOrControl+Alt+Shift+M" };
+    assert_eq!(defaults[&Action::CaptureScreen], capture, "v1.8 P0.1: Capture screen now");
     assert_eq!(defaults[&Action::HideAll], "CommandOrControl+Alt+Shift+P", "v1.8.1: not Hide Others (⌘⌥H)");
     assert_eq!(
         defaults[&Action::ToggleCaptions],
         "CommandOrControl+Shift+Space"
     );
-    assert_eq!(defaults[&Action::ToggleSaving], "CommandOrControl+Alt+Shift+R");
+    // Stop and save from anywhere: ⌃⌥⌘R on a Mac (the plan's keys), Ctrl + Alt + Shift + R elsewhere.
+    let stop = if cfg!(target_os = "macos") { "Control+Alt+Super+R" } else { "CommandOrControl+Alt+Shift+R" };
+    assert_eq!(defaults[&Action::ToggleSaving], stop);
     assert_eq!(defaults[&Action::CopyLast2Min], "CommandOrControl+Alt+Shift+C");
     assert_eq!(defaults[&Action::Dictation], "CommandOrControl+Shift+D");
     assert_eq!(defaults[&Action::Mark], "CommandOrControl+Shift+B");

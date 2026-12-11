@@ -102,7 +102,7 @@ export function SettingsV2({ available, section = null, renderPage, onSignOut, s
   const row = (id: string) => {
     if (id === "setup_health") {
       return setupHealth
-        ? <ListRow key={id} compact icon={Icons.ReadyIcon} iconStyle="plain" title={t("Setup & health")} chevron onClick={() => open("setup_health")} />
+        ? <ListRow key={id} compact icon={Icons.HealthIcon} iconStyle="plain" title={t("Setup & health")} chevron onClick={() => open("setup_health")} />
         : null;
     }
     const entry = SETTINGS.find((e) => e.id === id);

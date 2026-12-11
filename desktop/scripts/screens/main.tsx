@@ -337,6 +337,8 @@ const commands: Record<string, (args: Args) => unknown> = {
     systemAudioNote: windows10 ? "This Windows version records all sound playing on this computer, not just the call" : null,
     // v1.6 (P2.7): what the server says to every app.
     pendingUploads: screen === "library-maintenance" ? 2 : screen === "library-refused" ? 1 : 0,
+    // "&failed=<n>": uploads that failed and wait for the person (the panel's status line, UX-05).
+    failedUploads: Number(params.get("failed") ?? 0),
     server: SERVER_NOTICES[screen] ?? { appUpdate: null, announcement: null, maintenance: null, waiting: null },
     // "library-banners-mac": a forgotten permission and 80 % of the minutes at once; one banner shows.
     budget: screen === "library-banners-mac" ? "warn" : "ok",
@@ -371,7 +373,9 @@ const commands: Record<string, (args: Args) => unknown> = {
     screen === "library-update"
       ? { phase: "ready", current: "1.5.0", version: "1.5.1", notes: "Faster sign-in and the account page.", checkedAt: new Date().toISOString(), message: null, progress: null }
       : { phase: "up_to_date", current: "1.5.0", version: null, notes: null, checkedAt: new Date(Date.now() - 3 * 3_600_000).toISOString(), message: "You have the latest version.", progress: null },
-  get_settings: () => makeSettings({ deviceName: "Work laptop", consentAcknowledged: true, dictationReplacements: [{ from: "echo ledger", to: "EchoLedger" }, { from: "kuraishi", to: "Qureshi" }], dictationSnippets: [{ trigger: "insert signature", text: "Regards, Ayesha" }], onboardingDone: !onboarding, notificationCategories: { sharing: false }, notificationSounds: { usage: false }, hideFromSharing: hiding }),
+  get_settings: () => makeSettings({ deviceName: "Work laptop", consentAcknowledged: true, dictationReplacements: [{ from: "echo ledger", to: "EchoLedger" }, { from: "kuraishi", to: "Qureshi" }], dictationSnippets: [{ trigger: "insert signature", text: "Regards, Ayesha" }], onboardingDone: !onboarding, notificationCategories: { sharing: false }, notificationSounds: { usage: false }, hideFromSharing: hiding,
+    // Capture screen now's default keys (MOM-01).
+    shortcuts: { ...makeSettings().shortcuts, capture_screen: mac ? "Control+Alt+Super+M" : "CommandOrControl+Alt+Shift+M" } }),
   main_view_get: () => JSON.stringify({ tab, recordingId: empty || tab !== "library" || screen === "library-table" ? null : opened, scroll: {} }),
   lock_status: () => ({ enabled: false, locked: false, hasPin: false, osMethod: null, retryAfterSeconds: 0 }),
   library_list: () => (empty ? [] : LISTED),
@@ -560,6 +564,7 @@ const commands: Record<string, (args: Args) => unknown> = {
       : params.get("screens") === "permission" ? { on: false, reason: "permission", count: 0 } : null,
     // `&screensauto=off` (MOM-01b): "Capture slides automatically" turned off for this meeting's app.
     screensAuto: params.get("screensauto") === "off" ? false : undefined,
+    defaultChoice: "transcribe",
   }),
   // The after-call window (the call choice), one thing at a time: the card (with its first-time line on
   // "controls-card"), a confirmation, the grouped card, or "Always do this?". Each stays for the picture.
@@ -600,6 +605,18 @@ const commands: Record<string, (args: Args) => unknown> = {
     captions = onEvent as typeof captions;
   },
   "plugin:app|version": () => "1.3.0",
+};
+
+// `window.startCall()` (UX-05's pictures of the panel's status line): a Zoom call records from then on, 1:40 in, after
+// the window has its design (a recording at the start would hold the design back: useUiFlags).
+let callFromNow = false;
+const plainStatus = commands.app_status;
+commands.app_status = (args) => (callFromNow
+  ? { ...(plainStatus(args) as object), recording: makeRecording({ sourceApp: "zoom", backend: "core_audio_tap" }), elapsedMs: 100_000 } : plainStatus(args));
+(window as unknown as { startCall: () => Promise<void> }).startCall = async () => {
+  callFromNow = true;
+  const { emit } = await import("@tauri-apps/api/event");
+  await emit("app:status", commands.app_status({}));
 };
 
 mockWindows("main");
@@ -659,7 +676,7 @@ async function render() {
   (window as unknown as { fixtureEmit: typeof emit }).fixtureEmit = emit;
   root.render(
     <div className="screens-canvas">
-      <div className="screens-window" style={{ width: 352, height: 228 }}><PillApp /></div>
+      <div className="screens-window" style={{ width: 352, height: 372 }}><PillApp /></div>
       <div className="screens-window" style={{ width: 360, height: 340 }}><ReviewApp /></div>
       <div className="screens-window" style={{ width: 560, height: 150 }}><OverlayApp /></div>
     </div>,

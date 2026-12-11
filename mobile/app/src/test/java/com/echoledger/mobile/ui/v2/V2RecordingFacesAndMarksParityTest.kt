@@ -19,6 +19,7 @@ import com.echoledger.mobile.testsupport.pumpUntil
 import com.echoledger.mobile.ui.design.ArabicNaskh
 import com.echoledger.mobile.ui.design.Inter
 import com.echoledger.mobile.ui.design.UrduNastaliq
+import com.echoledger.mobile.ui.v2.components.EchoMiniPlayer
 import com.echoledger.mobile.ui.v2.components.EchoPlayer
 import com.echoledger.mobile.ui.v2.components.EchoPlayerLabels
 import com.echoledger.mobile.ui.v2.components.rememberEchoToastState
@@ -110,19 +111,25 @@ class V2RecordingFacesAndMarksParityTest : ScreenTest() {
         return runs.map { it.average().toFloat() / map.width }
     }
 
-    private fun player(markers: List<Long>) = show {
+    private fun player(markers: List<Long>, mini: Boolean = false) = show {
         EchoV2Theme(darkTheme = false, language = EchoLanguage.English) {
-            EchoPlayer(
-                positionMs = 0,
-                durationMs = 100_000,
-                playing = false,
-                speed = "1×",
-                labels = EchoPlayerLabels("Play", "Pause", "Back 10 seconds", "Forward 10 seconds", "Position", "Speed"),
-                onPlayPause = {},
-                onSeek = {},
-                onSpeed = {},
-                markers = markers
-            )
+            val labels = EchoPlayerLabels("Play", "Pause", "Back 10 seconds", "Forward 10 seconds", "Position", "Speed")
+            if (mini) {
+                // The recording page's player: one row at the bottom (S7).
+                EchoMiniPlayer(0, 100_000, false, "1×", labels, onPlayPause = {}, onSeek = {}, markers = markers) {}
+            } else {
+                EchoPlayer(
+                    positionMs = 0,
+                    durationMs = 100_000,
+                    playing = false,
+                    speed = "1×",
+                    labels = labels,
+                    onPlayPause = {},
+                    onSeek = {},
+                    onSpeed = {},
+                    markers = markers
+                )
+            }
         }
     }
 
@@ -139,6 +146,23 @@ class V2RecordingFacesAndMarksParityTest : ScreenTest() {
     @Test
     fun aTrackWithoutBookmarksHasNoMarks() {
         player(emptyList())
+        compose.waitForIdle()
+        assertEquals(emptyList<Float>(), marks())
+    }
+
+    @Test
+    fun theMiniPlayersTrackMarksEachBookmarkWhereItIs() {
+        player(listOf(25_000L, 75_000L), mini = true)
+        compose.waitForIdle()
+        val at = marks()
+        assertEquals("two marks: $at", 2, at.size)
+        assertTrue("the first at a quarter: $at", kotlin.math.abs(at[0] - 0.25f) < 0.06f)
+        assertTrue("the second at three quarters: $at", kotlin.math.abs(at[1] - 0.75f) < 0.06f)
+    }
+
+    @Test
+    fun theMiniPlayersTrackWithoutBookmarksHasNoMarks() {
+        player(emptyList(), mini = true)
         compose.waitForIdle()
         assertEquals(emptyList<Float>(), marks())
     }

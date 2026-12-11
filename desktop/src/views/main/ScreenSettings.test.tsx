@@ -48,7 +48,7 @@ describe("Settings › Screen moments", () => {
     expect(foot()).toHaveTextContent("Only the meeting app's window: nothing else on your screen is kept.");
     fireEvent.change(screen.getByLabelText("Capture"), { target: { value: "whole_screen" } });
     await flushAsync();
-    expect(foot()).toHaveTextContent("Meanwhile Windows hides EchoLedger's window from screen sharing too.");
+    expect(foot()).toHaveTextContent("On Windows, EchoLedger's windows (the pill, captions and Live Assist too) are also hidden from your own screen shares for the whole recording.");
     fireEvent.click(keep);
     await flushAsync();
     expect(patches).toEqual([{ screenTarget: "whole_screen" }, { screenMoments: false }]);
