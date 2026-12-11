@@ -944,6 +944,46 @@ export interface ListItem {
   count: number;
 }
 
+/** An Improve of a recording's transcript (contract 2.0.0-ab, RTX-01): nothing of its text. */
+export interface ImproveJob {
+  id: string;
+  session_id: string;
+  status: "waiting" | "running" | "done" | "failed" | "cancelled";
+  /** 0 while waiting, 5–95 while running, 100 when done; it never goes back. */
+  progress: number;
+  /** What it runs in; null is Auto. */
+  language: string | null;
+  /** null is Auto; 3 is "3 or more". */
+  speakers: 2 | 3 | null;
+  /** The plan minutes it was estimated to use when it started; null when it bills nothing (2.0.0-ac). */
+  minutes?: number | null;
+  transcript_id?: string | null;
+  previous_transcript_id?: string | null;
+  error_code?: string | null;
+  started_at?: string | null;
+  finished_at?: string | null;
+}
+
+/** `GET /api/sessions/{id}/improve`, and the session's `improve` (2.0.0-ac): the job and what the sheet offers. */
+export interface ImproveAnswer {
+  job: ImproveJob | null;
+  /** The plan minutes an Improve would use now; null when it bills nothing (no "Uses about N min" then). */
+  estimate_minutes?: number | null;
+  /** Whether the Speakers choice is used (false: Urdu, Arabic, a call's two channels; no Speakers then). */
+  speakers_supported?: boolean;
+}
+
+/** One version of a recording's transcript (2.0.0-ab): the current one, or one kept until `kept_until`. */
+export interface TranscriptVersion {
+  transcript_id: string;
+  current: boolean;
+  language: string | null;
+  provider?: string | null;
+  provider_label?: string | null;
+  completed_at?: string | null;
+  kept_until: string | null;
+}
+
 export interface LibraryItem {
   id: string;
   deleted: boolean;
@@ -1941,6 +1981,8 @@ export interface EventPayloads {
   "pill:notice": string;
   /** Where the pill is drawn in its window and which way it opens (the core decides it where it places the window). */
   "pill:anchor": PillAnchor;
+  /** Reduce transparency was turned on or off: the pill sends its material's shapes again (PILL-07). */
+  "pill:material": null;
   /** Esc was pressed while the pill was open (read by the core: the pill's window never has the keyboard). */
   "pill:escape": null;
   /** The recording's writer stopped by itself: the pill says "Recording stopped · saved 0:12" before it closes. */
@@ -1988,6 +2030,11 @@ export type ServerPage = "terms" | "privacy" | "account/delete" | "downloads" | 
 /** The words the core uses while the server holds this computer's work (error.rs: MAINTENANCE_TEXT, UPDATE_REQUIRED_TEXT). */
 export const MAINTENANCE_TEXT = "The server is in maintenance for a while. Your recordings wait on this computer and upload when it is back.";
 export const UPDATE_REQUIRED_TEXT = "This version of EchoLedger is no longer accepted by the server. Update it: your recordings wait on this computer and upload after the update.";
+
+/** What the pill page draws (PILL-07): "hud" over the Mac's HUD material, or "solid", its own dark surface. */
+export type Material = "hud" | "solid";
+/** A shape the pill page draws on the material, in its CSS pixels from the viewport's top-left corner. */
+export interface MaterialShape { x: number; y: number; width: number; height: number; radius: number }
 
 export const api = {
   status: () => invoke<AppStatus>("app_status"),
@@ -2276,6 +2323,18 @@ export const api = {
   pendingSetLanguage: (id: string, language: TranscriptionLanguage | null) => invoke<PendingItem>("pending_set_language", { id, language }),
   /** "Re-transcribe as <language>": the current transcript stays until the new one is ready (since v1.2). */
   retranscribe: (id: string, language: TranscriptionLanguage | null) => invoke<unknown>("session_retranscribe", { id, language }),
+  /** Improve a transcript (contract 2.0.0-ab, RTX-01): `language` null is the recording's own, "auto" Auto, else the
+   * language picked; `speakers` null is Auto, else 2 or 3 ("3 or more"). One job per recording: a second press gets it. */
+  improve: (id: string, language: string | null, speakers: 2 | 3 | null) => invoke<{ job: ImproveJob }>("session_improve", { id, language, speakers }),
+  /** The recording's Improve: the one waiting or running, else the newest, else null (read every 3 s while one runs),
+   * with what the sheet offers (2.0.0-ac: estimate_minutes, speakers_supported). */
+  improveJob: (id: string) => invoke<ImproveAnswer>("session_improve_job", { id }),
+  /** Stops the Improve; the transcript stays as it was. */
+  cancelImprove: (id: string) => invoke<{ job: ImproveJob }>("session_improve_cancel", { id }),
+  /** ⋯ › Versions: the transcript first, then the earlier versions (kept 30 days after an Improve replaced them). */
+  transcriptVersions: (id: string) => invoke<{ versions: TranscriptVersion[] }>("session_versions", { id }),
+  /** "Use this version": an earlier version becomes the transcript again. */
+  useTranscriptVersion: (id: string, transcriptId: string) => invoke<{ versions: TranscriptVersion[] }>("session_use_version", { id, transcriptId }),
   /** The pill's language chip: live captions reconnect in it; the recording keeps running. */
   setRecordingLanguage: (language: TranscriptionLanguage | null) => invoke<void>("set_recording_language", { language }),
   /** Opens a waiting recording in the main window (from the chip: with its title open); its chip stops counting. */
@@ -2300,6 +2359,8 @@ export const api = {
   pillControls: (open: boolean) => invoke<void>("pill_controls", { open }),
   /** Where the pill opens towards (asked when the pointer comes onto it, before it opens). */
   pillAnchor: () => invoke<PillAnchor | null>("pill_anchor"),
+  /** The shapes the pill page draws on the HUD material (PILL-07): "hud" when the Mac material is under them, else "solid". */
+  pillMaterial: (shapes: MaterialShape[], viewport: [number, number]) => invoke<Material>("pill_material", { shapes, viewport }),
   /** The pill's menu during a call: Transcribe this call, Save audio only, or Stop and delete. */
   callChoice: (choice: CallChoice) => invoke<AppStatus>("call_choice", { choice }),
   /** Undo on the Saved toast: the recording goes (to Recently deleted once it is uploaded). */
