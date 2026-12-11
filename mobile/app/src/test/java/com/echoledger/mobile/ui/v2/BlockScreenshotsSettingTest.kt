@@ -10,6 +10,7 @@ import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.echoledger.mobile.R
@@ -54,6 +55,35 @@ class BlockScreenshotsSettingTest : ScreenTest() {
     }
 
     private fun switch(name: String) = compose.onNode(isToggleable() and hasText(name), useUnmergedTree = false)
+
+    private val turnedOff =
+        "This update turned this setting off, so screenshots work during calls. " +
+            "Captions, Live Assist and Live Translate now show in screen shares: turn it on again to hide them."
+
+    /** 2.1 (MOM-02): where the update turned the switch off, the page says so until it is put away or the switch changes. */
+    @Test
+    fun `on Android 14 a switch the update turned off says so, until put away or changed`() {
+        vm.updateSettings { it.copy(liveWordsTurnedOff = true) }
+        pumpUntil("stored") { vm.settings.value.liveWordsTurnedOff }
+        showPage()
+        compose.onNodeWithText(turnedOff, useUnmergedTree = true).assertExists()
+        compose.onNodeWithContentDescription("Close").performClick()
+        pumpUntil("put away") { !vm.settings.value.liveWordsTurnedOff }
+        compose.onAllNodesWithText(turnedOff, useUnmergedTree = true).assertCountEquals(0)
+
+        vm.updateSettings { it.copy(liveWordsTurnedOff = true) }
+        pumpUntil("said again") { compose.onAllNodesWithText(turnedOff, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        switch(live).performClick()
+        pumpUntil("turned on, and the line put away") { vm.settings.value.hideLiveWords && !vm.settings.value.liveWordsTurnedOff }
+        compose.onAllNodesWithText(turnedOff, useUnmergedTree = true).assertCountEquals(0)
+    }
+
+    @Test
+    fun `nothing is said where the update changed nothing`() {
+        showPage()
+        switch(live).assertExists()
+        compose.onAllNodesWithText(turnedOff, useUnmergedTree = true).assertCountEquals(0)
+    }
 
     @Test
     fun `Block screenshots is off by default, with its plain line, and is saved both ways`() {

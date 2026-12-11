@@ -11,7 +11,7 @@ import type { MainTab } from "../../lib/mainView";
 import { isConfirmOpen } from "../../lib/confirm";
 import { DROP_ATTRIBUTE } from "../../lib/dragMove";
 import { clampSidebar, SIDEBAR_DEFAULT, SIDEBAR_MAX, SIDEBAR_MIN } from "../../lib/shell";
-import { NavShell } from "./NavShell";
+import { NavShell, type NavShellProps } from "./NavShell";
 import { NoProjectDrop, ProjectsPanel, spokenParts, type Place } from "./NavRail";
 import { setProjectsAccount } from "./kept";
 import { keyboardPoint, useProjectMenu } from "./ProjectMenu";
@@ -166,6 +166,8 @@ export type ShellProps = {
      * only), Stop and delete. */
     recordingControls?: { paused: boolean; onPause: () => void; screensOn?: boolean; onCapture?: () => void; onDiscard: () => void };
     account?: MenuItem[];
+    /** The panel's one status line (UX-05): auto-record, uploads (and why the server holds them), failed ones, Sync now, Retry and Update. */
+    upkeep?: NavShellProps["upkeep"];
   };
   /** Today's page for the current tab. */
   children: ReactNode;
@@ -366,7 +368,7 @@ export function Shell(props: ShellProps) {
 
 /** The three levels: Live and Ask are the shell's own pages, as in the sidebar; the rest are MainApp's tabs. */
 function ShellNav({ tab, onGo, status, me, live, ask, notices, banners, activity, activityTone, recording, onRecord, onSetup, onVoiceNote, onUpload, onNewProject, onSearch,
-  searchKeys, onHelp, projectTree, projectId = null, onProject, uploading, library, footStart, nav, children }: ShellProps) {
+  searchKeys, onHelp, projectTree, projectId = null, onProject, library, footStart, nav, children }: ShellProps) {
   const [own, setOwn] = useState<"live" | "ask" | null>(null);
   const [lastTab, setLastTab] = useState(tab);
   if (tab !== lastTab) {
@@ -418,7 +420,7 @@ function ShellNav({ tab, onGo, status, me, live, ask, notices, banners, activity
       setupAttention={nav?.setupAttention ?? status.kind === "setup"} onSetupHealth={onSetup ?? (() => onGo("settings"))} onHelp={onHelp}
       recording={recording} onRecord={onRecord} onUpload={onUpload} onVoiceNote={onVoiceNote} callRecording={nav?.callRecording}
       paused={nav?.recordingControls?.paused} onPause={nav?.recordingControls?.onPause} screensOn={nav?.recordingControls?.screensOn} onCapture={nav?.recordingControls?.onCapture} onDiscard={nav?.recordingControls?.onDiscard}
-      onSearch={onSearch} searchKeys={searchKeys} me={me} account={nav?.account} uploading={uploading} notices={notices} banners={banners}>
+      onSearch={onSearch} searchKeys={searchKeys} me={me} account={nav?.account} upkeep={nav?.upkeep} notices={notices} banners={banners}>
       {own === "live" && live ? <section className="content page-live">{live}</section>
         : own === "ask" && ask ? <section className="content page-ask">{ask}</section>
           : own ? <EmptyState icon={own === "live" ? Icons.RecordIcon : Icons.AskIcon} title={own === "live" ? t("Live is on its way") : t("Ask is on its way")}
@@ -613,7 +615,7 @@ function ShellSidebar({ tab, onGo, status, me, live, ask, notices, banners, acti
             ...(onRecord ? [{ label: stops ? t("Stop recording") : t("Record now"), icon: stops ? Icons.StopIcon : Icons.RecordIcon, onPick: pressRecord }] : []),
             // Import: files can also be dropped anywhere on the window.
             ...(onUpload ? [{ label: t("Import audio files…"), icon: Icons.ShareIcon, onPick: onUpload }] : []),
-            ...(onVoiceNote ? [{ label: t("Voice note"), icon: Icons.MicIcon, onPick: onVoiceNote }] : []),
+            ...(onVoiceNote ? [{ label: t("Voice note"), icon: Icons.VoiceNoteIcon, onPick: onVoiceNote }] : []),
             ...(onNewProject ? [{ label: t("New project…"), icon: Icons.FolderIcon, group: t("Make"), onPick: onNewProject }] : []),
             ...(onRequestLink ? [{ label: t("Request link…"), icon: Icons.LinkIcon, group: t("Make"), onPick: onRequestLink }] : []),
             { label: t("Record page"), icon: Icons.HomeIcon, onPick: () => go("record") },

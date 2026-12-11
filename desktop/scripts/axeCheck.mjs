@@ -41,7 +41,8 @@ const SCREENS = [
   ["ask", "library", place("Ask")],
   ["settings", "settings", place("Settings")],
   ["settings-page", "settings", steps(place("Settings"), async (page) => { await page.getByTestId("nav-panel").getByRole("button", { name: "Recording", exact: true }).click(); await page.waitForTimeout(1200); })],
-  ["setup", "settings-mac", place("Setup")],
+  // Setup & health lives in Settings (DES-07): the panel's row.
+  ["setup", "settings-mac", steps(place("Settings"), async (page) => { await page.getByTestId("nav-panel").getByRole("button", { name: /^Setup & health/ }).click(); await page.waitForTimeout(1200); })],
 ];
 const LANGS = { library: ["en", "ur"], recording: ["en", "ur"] };
 /** The window each screen is checked in: 1280 for all; 1024 with the panel's flyout open, and 1280 at 200%, for these. */

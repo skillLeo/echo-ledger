@@ -44,6 +44,8 @@
     <string name="cc_hide_live_words_help">On: captions, Live Assist and Live Translate show as a black box in screen shares and screen recordings. Screenshots keep working. The recording pill and the after-call card always show. Off: everything shows.</string>
     <!-- Android 14 and older, where nothing reports a screen share (MOM-02). -->
     <string name="cc_hide_live_words_help_old">On: captions, Live Assist and Live Translate show as a black box in screen shares and screen recordings, and screenshots are blocked while they are open. The recording pill and the after-call card always show. Off: everything shows.</string>
+    <!-- Privacy & data, once, on Android 14 and older when 2.1 turned the switch off (MOM-02). -->
+    <string name="cc_live_words_turned_off">This update turned this setting off, so screenshots work during calls. Captions, Live Assist and Live Translate now show in screen shares: turn it on again to hide them.</string>
     <string name="cc_captions_no_screenshots">Screenshots are blocked while captions are open</string>
     <string name="cc_ac_saved">%1$s · call saved</string>
     <string name="cc_ac_hint">Swipe away to keep the audio only. Change this in Settings › After each call.</string>

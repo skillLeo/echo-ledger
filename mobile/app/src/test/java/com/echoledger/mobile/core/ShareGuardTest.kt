@@ -293,10 +293,13 @@ class ShareGuardTest {
     }
 
     @Test
-    fun `the setting resets with the general group and travels in a settings file`() {
-        val changed = com.echoledger.mobile.data.AppSettings(hideLiveWords = false)
-        assertTrue(SettingsReset.reset(SettingsGroup.General, changed).hideLiveWords)
-        assertTrue("hideLiveWords" in SettingsTransfer.PORTABLE)
+    fun `the setting resets with the general group and stays on this phone in a settings file`() {
+        val changed = com.echoledger.mobile.data.AppSettings(hideLiveWords = false, liveWordsTurnedOff = true)
+        val reset = SettingsReset.reset(SettingsGroup.General, changed)
+        assertTrue(reset.hideLiveWords)
+        // Review of MOM-02: the one-time line about 2.1 turning the switch off goes with the switch.
+        assertFalse(reset.liveWordsTurnedOff)
+        assertTrue("hideLiveWords" in SettingsTransfer.NOT_PORTABLE)
     }
 
     private companion object {

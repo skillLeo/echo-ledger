@@ -758,6 +758,12 @@
   display: none; position: absolute; inset-block-start: var(--el-space-4); inset-inline-end: var(--el-space-8);
   box-shadow: 0 0 0 var(--el-border-strong) var(--el-role-bg-subtle);
 }
+/* A panel row's dot at its end (Setup & health's "needs setup", DES-07): the rail's dot, in the row; amber, as the
+   status line's "Needs setup". */
+.el-nav-item__mark {
+  flex: none; margin-inline-start: auto; inline-size: var(--el-desktop-badge-dot); block-size: var(--el-desktop-badge-dot);
+  border-radius: var(--el-radius-full); background: var(--el-role-warning-default);
+}
 .el-nav-item:hover .el-nav-item__dot { box-shadow: 0 0 0 var(--el-border-strong) var(--el-role-border-default); }
 .el-nav-item[aria-current="page"] .el-nav-item__dot { box-shadow: 0 0 0 var(--el-border-strong) var(--el-role-bg-surface); }
 
@@ -2048,10 +2054,16 @@ span.el-projects__fold { cursor: default; }
 .el-nav-row:hover .el-nav-item__count, .el-nav-row:focus-within .el-nav-item__count { visibility: hidden; }
 /* Where a dragged view lands: the soft accent fill dropping on a project shows too. */
 .el-nav-row--drop { background: var(--el-role-accent-soft); border-radius: var(--el-radius-sm); }
+/* A group's "+" in its title (New view, New label): shown on hover of the group and on keyboard focus, as a row's ⋮ (and
+   always where there is no hover); the "+ New …" row is there only while the group is empty. My views' end of the list
+   (to drag a view to last) shows only while a view is dragged. */
+.el-nav-section__head .el-nav-section__add { opacity: 0; }
+.el-nav-section:hover .el-nav-section__add, .el-nav-section__head:focus-within .el-nav-section__add { opacity: 1; }
+@media (hover: none) { .el-nav-section__head .el-nav-section__add { opacity: 1; } }
+.el-nav-row--end { display: none; }
+body.dragging-views .el-nav-row--end { display: block; min-block-size: var(--el-space-32); }
 .el-shell__foot-start { display: flex; flex-direction: column; gap: var(--el-border-hairline); padding-block-end: var(--el-space-4); margin-block-end: var(--el-space-4); border-block-end: var(--el-border-hairline) solid var(--el-role-border-default); }
 .el-library-foot { display: flex; flex-direction: column; gap: var(--el-border-hairline); }
-.el-shell__synced { color: var(--el-role-text-secondary); }
-.el-shell__synced .el-nav-item__label { font-size: var(--el-text-caption-size); }
 /* The sidebar with the Library's sections: Record, Live and Ask at the top and the foot (Trash, the sync line, Activity,
    Settings…) stay on screen at any window height; only the middle scrolls. */
 .el-sidebar__flow { display: contents; }
@@ -2422,6 +2434,8 @@ button.el-row__label:hover { color: var(--el-role-text-primary); }
   background: var(--el-role-accent-default); box-shadow: 0 0 0 var(--el-desktop-badge-ring) var(--el-role-bg-subtle);
 }
 .el-rail__dot--live { background: var(--el-role-danger-default); }
+/* Something to set up (DES-07): amber, as the status line's "Needs setup". */
+.el-rail__dot--attention { background: var(--el-role-warning-default); }
 /* The avatar (DES-08): 28 px in a 40 px click area, labelled Account like every item. */
 .el-rail__me, .el-rail__more { inline-size: 100%; }
 .el-rail__me .el-menu-anchor, .el-rail__more .el-menu-anchor { inline-size: 100%; }
@@ -2736,3 +2750,28 @@ button.el-row__label:hover { color: var(--el-role-text-primary); }
 .el-call-rules .el-row__meta-text { white-space: normal; overflow-wrap: break-word; }
 .el-call-rule-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--el-space-12); padding: var(--el-space-12) var(--el-space-16); }
 .el-call-rule-form > .el-field { flex: 1 1 calc(var(--el-space-64) * 3); min-inline-size: 0; }
+
+/* UX-05: the panel's foot is one 32 px status line ("✓ Synced · Auto-record on"); a problem has its action on the line. */
+.el-panel-status { display: flex; align-items: center; min-block-size: var(--el-space-32); padding-inline: var(--el-space-4); gap: 0; min-inline-size: 0; color: var(--el-role-text-secondary); }
+.el-panel-status__line {
+  display: flex; align-items: center; gap: var(--el-space-8); min-inline-size: 0; flex: 0 1 auto;
+  border: 0; padding: var(--el-space-4); border-radius: var(--el-radius-sm); background: transparent; color: inherit; font: inherit; cursor: pointer; text-align: start;
+}
+.el-panel-status__line:hover, .el-panel-status__line[aria-expanded="true"] { background: var(--el-role-border-default); color: var(--el-role-text-primary); }
+/* The words, the " · " and the time, one run without the line's gap; the time in the line's own face, not monospace. */
+.el-panel-status__words { display: flex; align-items: baseline; min-inline-size: 0; }
+.el-panel-status__words .el-panel-status__sep { white-space: pre; }
+.el-panel-status__text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.el-panel-status .el-num { font: inherit; font-variant-numeric: tabular-nums; }
+.el-panel-status__mark { display: inline-flex; flex: none; }
+.el-panel-status--ok .el-panel-status__mark { color: var(--el-role-success-default); }
+.el-panel-status--problem { color: var(--el-role-text-primary); }
+.el-panel-status--problem .el-panel-status__mark { color: var(--el-role-warning-default); }
+.el-panel-status__time { flex: none; }
+.el-panel-status__sep { flex: none; }
+.el-panel-status__action { flex: none; border: 0; padding: var(--el-space-4); border-radius: var(--el-radius-sm); background: transparent; color: var(--el-role-accent-default); font: inherit; font-weight: 600; cursor: pointer; }
+.el-panel-status__action:hover { text-decoration: underline; text-underline-offset: var(--el-space-2); }
+/* Retry while it runs: off, and still focused (aria-disabled). */
+.el-panel-status__action[aria-disabled="true"] { color: var(--el-role-text-secondary); cursor: default; text-decoration: none; }
+/* Shared › By me: your links, then your request links, each under its title. */
+.el-shared-by-me { display: flex; flex-direction: column; gap: var(--el-space-24); }

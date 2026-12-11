@@ -9,14 +9,17 @@ import { GOAL_GROUPS, entryOf, groupOf, sectionFor } from "../settings/groups";
 import { searchSettings } from "../../lib/settingsIndex";
 import { SETTINGS, titleV2, type SettingEntry } from "../../lib/settingsRegistry";
 import { t } from "../../i18n";
+import { spokenParts } from "./NavRail";
 
-function Row({ icon, label, current, onClick, end, strong }: { icon?: IconType; label: string; current?: boolean; onClick: () => void; end?: ReactNode; strong?: boolean }) {
+/** `mark`: the words of a dot at its end (Setup & health's "needs setup", DES-07), said with its name. */
+function Row({ icon, label, current, onClick, end, strong, mark }: { icon?: IconType; label: string; current?: boolean; onClick: () => void; end?: ReactNode; strong?: boolean; mark?: string }) {
   return (
     <li>
-      <button type="button" className="el-nav-item el-nav-item--row" aria-current={current ? "page" : undefined} onClick={onClick}>
+      <button type="button" className="el-nav-item el-nav-item--row" aria-current={current ? "page" : undefined} aria-label={mark ? spokenParts([label, mark]) : undefined} onClick={onClick}>
         {icon && <Icon icon={icon} />}
         <span className="el-nav-item__label" dir="auto">{label}</span>
         {end !== undefined && end !== null && <>{" "}<span className={`el-nav-item__count el-caption el-num${strong ? " el-nav-item__count--strong" : " el-nav-item__count--quiet"}`}>{end}</span></>}
+        {mark && <span className="el-nav-item__mark" aria-hidden="true" />}
       </button>
     </li>
   );
@@ -84,14 +87,16 @@ export function ActivityPanel({ show, needs, onShow }: { show: ActivityShow; nee
 
 /**
  * Settings: a search over every setting (two letters or more: the matches, each opening its group's page scrolled to
- * it), else its groups; a group opens its page, with all its sections (UX-11: two levels, no inner list).
+ * it), else its groups; a group opens its page, with all its sections (UX-11: two levels, no inner list). Setup &
+ * health is one of them when its page is on (`setup`), with the rail's dot when something needs setting up (DES-07).
  */
-export function SettingsPanel({ current, onOpen, available }: { current: string | null; onOpen: (id: string) => void; available: (entry: SettingEntry) => boolean }) {
+export function SettingsPanel({ current, onOpen, available, setup }: {
+  current: string | null; onOpen: (id: string) => void; available: (entry: SettingEntry) => boolean; setup?: { attention: boolean };
+}) {
   const [find, setFind] = useState("");
   const answer = find.trim().length >= 2 ? searchSettings(find, available) : null;
   const here = current ? groupOf(current) : null;
-  // Setup & health is the rail's own (one home), so not a group here.
-  const groups = GOAL_GROUPS.filter((g) => g.ids.some((id) => id !== "setup_health" && SETTINGS.some((e) => e.id === id && available(e))));
+  const groups = GOAL_GROUPS.filter((g) => g.ids.some((id) => (id === "setup_health" ? !!setup : SETTINGS.some((e) => e.id === id && available(e)))));
   return (
     <>
       <SearchField label={t("Search settings")} value={find} onChange={setFind} className="el-panel__search" />
@@ -103,7 +108,8 @@ export function SettingsPanel({ current, onOpen, available }: { current: string 
       ) : (
         <Group>
           {/* A group's English title is its id; its words are said in the window's language (desktop Urdu, D3). */}
-          {groups.map((g) => <Row key={g.title} icon={g.icon} label={t(g.title)} current={here?.title === g.title} onClick={() => onOpen(entryOf(g))} />)}
+          {groups.map((g) => <Row key={g.title} icon={g.icon} label={t(g.title)} current={here?.title === g.title} onClick={() => onOpen(entryOf(g))}
+            mark={g.ids.includes("setup_health") && setup?.attention ? t("needs setup") : undefined} />)}
         </Group>
       )}
     </>
