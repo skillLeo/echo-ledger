@@ -277,6 +277,31 @@ pub fn protected(kind: Kind, choice: &Choice) -> bool {
     }
 }
 
+/// Whether a window of `kind` is left out of captures now (pure): the policy ([`protected`]), and, while screen moments
+/// capture a whole screen on Windows (`own_hidden`: `screens::hide_own_windows`), every EchoLedger window whatever its
+/// kind (the pill, the captions, the Live Assist card, the main window…), so none of them is in the picture. The Share
+/// Check's control window is the one exception: a capture must show it, or the check would read wrong.
+pub fn capture_hidden(kind: Kind, choice: &Choice, own_hidden: bool) -> bool {
+    shielded(kind, own_hidden) || protected(kind, choice)
+}
+
+/// A window of `kind` is hidden from captures for screen moments' whole-screen capture (pure): every kind but the Share
+/// Check's control window, while `own_hidden`.
+pub fn shielded(kind: Kind, own_hidden: bool) -> bool {
+    own_hidden && kind != Kind::Control
+}
+
+/// Gives each window of `labels` its capture flag (`apply`: none for one that is not built, else whether its flag reads
+/// back as wanted) and says whether every built one does. Each is set even after one failed.
+pub fn apply_each(labels: impl IntoIterator<Item = String>, mut apply: impl FnMut(&str) -> Option<bool>) -> bool {
+    let mut all = true;
+    for label in labels {
+        // `&=`, not `&&`: a later window is set even after one failed.
+        all &= apply(&label).unwrap_or(true);
+    }
+    all
+}
+
 /// Why EchoLedger's windows are off the screen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -636,16 +661,16 @@ fn prepare<'a, R: Runtime, M: Manager<R>>(app: &AppHandle<R>, builder: WebviewWi
     };
     debug_assert!(privacy.kind_of(label) == Some(kind), "the {label} window is not in privacy::KNOWN as {kind:?}");
     privacy.register(label, kind);
-    builder.content_protected(protected(kind, &choice_now(app)))
+    let own_hidden = app.try_state::<crate::AppState>().is_some_and(|s| s.screens.own_hidden());
+    builder.content_protected(capture_hidden(kind, &choice_now(app), own_hidden))
 }
 
-/// Whether `label` is left out of shares now: the setting and the demo, and the main window whatever they say while
-/// screen moments capture a whole screen (Windows, `screens::hide_own_windows`).
+/// Whether `label` is left out of shares now: the setting and the demo, and every window whatever they say while screen
+/// moments capture a whole screen (Windows, `screens::hide_own_windows`): [`capture_hidden`].
 pub fn wanted_for<R: Runtime>(app: &AppHandle<R>, label: &str) -> Option<bool> {
     let (privacy, state) = (app.try_state::<Privacy>()?, app.try_state::<crate::AppState>()?);
     let kind = privacy.kind_of(label)?;
-    let shielded = kind == Kind::Main && state.screens.own_hidden();
-    Some(shielded || protected(kind, &choice_now(app)))
+    Some(capture_hidden(kind, &choice_now(app), state.screens.own_hidden()))
 }
 
 /// After a window was built: Windows sets and reads back its display affinity; a window built while its kind is off
@@ -776,9 +801,9 @@ fn enforce<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<R>, protect: b
         use win::Affinity;
         let Ok(hwnd) = window.hwnd() else { return };
         let hwnd = hwnd.0 as isize;
-        let shielded = window.label() == crate::lifecycle::MAIN && app.try_state::<crate::AppState>().is_some_and(|s| s.screens.own_hidden());
         let kind = app.try_state::<Privacy>().and_then(|p| p.kind_of(window.label()));
-        let wanted = win::affinity(protect, shielded, win::System.build(), old_windows_for(kind, settings.old_windows_sharing));
+        let shield = kind.is_some_and(|k| shielded(k, app.try_state::<crate::AppState>().is_some_and(|s| s.screens.own_hidden())));
+        let wanted = win::affinity(protect, shield, win::System.build(), old_windows_for(kind, settings.old_windows_sharing));
         let (app, label) = (app.clone(), window.label().to_string());
         let _ = window.run_on_main_thread(move || {
             set_and_read_back(&app, &label, hwnd, wanted);
@@ -802,7 +827,7 @@ pub fn mismatch_line(label: &str, read: String, wanted: u32) -> String {
 
 /// Windows, on the main thread: gives `label` the affinity the capture policy wants for it now, derived here from the
 /// table (`affinity_for`), never passed in, and reads it back; true when it reads as wanted. The one way code outside this
-/// module sets a window's flag (screen moments' shield of the main window).
+/// module sets a window's flag (screen moments' shield of every EchoLedger window).
 #[cfg(windows)]
 pub(crate) fn apply_policy<R: Runtime>(app: &AppHandle<R>, label: &str) -> bool {
     let Some(window) = app.get_webview_window(label) else { return false };
@@ -834,9 +859,9 @@ fn affinity_for<R: Runtime>(app: &AppHandle<R>, label: &str) -> Option<u32> {
     use win::Affinity;
     let protect = wanted_for(app, label)?;
     let state = app.try_state::<crate::AppState>()?;
-    let shielded = label == crate::lifecycle::MAIN && state.screens.own_hidden();
     let kind = app.try_state::<Privacy>().and_then(|p| p.kind_of(label));
-    Some(win::affinity(protect, shielded, win::System.build(), old_windows_for(kind, state.settings().old_windows_sharing)))
+    let shield = kind.is_some_and(|k| shielded(k, state.screens.own_hidden()));
+    Some(win::affinity(protect, shield, win::System.build(), old_windows_for(kind, state.settings().old_windows_sharing)))
 }
 
 /// Gives every built window the flag the setting wants now (after a settings change, the demo starting or ending).
@@ -1909,6 +1934,41 @@ mod tests {
         assert!(seal[..seal.find("\n}\n").unwrap()].contains("if seals(objc2::rc::Retained::as_ptr(&window) as usize, &ours, &questions)"));
         let app_life = include_str!("../app_life.rs");
         assert!(app_life.contains("crate::privacy::hide_question(app, &window);") && app_life.contains("crate::privacy::question_closed(app, &window);"));
+    }
+
+    #[test]
+    fn while_screens_capture_a_whole_screen_every_echoledger_window_is_left_out_of_the_picture() {
+        let everything_shown = Choice { hiding: ShareHiding::Off, demo: true, main_hidden: false, show_card: true, show_captions: true };
+        let kinds = [Kind::Main, Kind::Floating, Kind::Controls, Kind::Dictation, Kind::Card, Kind::Captions, Kind::Test];
+        for kind in kinds {
+            assert!(capture_hidden(kind, &everything_shown, true), "{kind:?} is hidden while the whole screen is captured");
+            assert_eq!(capture_hidden(kind, &everything_shown, false), protected(kind, &everything_shown), "{kind:?} follows the setting otherwise");
+        }
+        for (label, kind) in KNOWN {
+            assert_eq!(capture_hidden(kind, &everything_shown, true), kind != Kind::Control, "{label}");
+        }
+        // The Share Check's control window must stay in a capture, or the check would read wrong.
+        assert!(!capture_hidden(Kind::Control, &everything_shown, true));
+        // Each built window is set and read back, even after one failed; a window not built has nothing to set.
+        let mut set = Vec::new();
+        let labels = ["main", "pill", "overlay", "assist", "review"].map(String::from);
+        let all = apply_each(labels.clone(), |label| {
+            set.push(label.to_string());
+            match label {
+                "review" => None,
+                "overlay" => Some(false),
+                _ => Some(true),
+            }
+        });
+        assert!(!all, "one flag did not hold: no screen is captured");
+        assert_eq!(set, labels.to_vec(), "every window is set");
+        assert!(apply_each(labels.clone(), |label| (label != "review").then_some(true)));
+        // The capture thread shields every registered window, not the main window only, and only through the policy.
+        let screens = include_str!("../screens/mod.rs");
+        let shield = &screens[screens.find("fn hide_own_windows(").unwrap()..];
+        let shield = &shield[..shield.find("\n}\n").unwrap()];
+        assert!(shield.contains("p.registered()") && shield.contains("crate::privacy::apply_each(") && shield.contains("crate::privacy::apply_policy(&handle, label)"), "{shield}");
+        assert!(!shield.contains("crate::lifecycle::MAIN"), "not the main window alone");
     }
 
     #[test]

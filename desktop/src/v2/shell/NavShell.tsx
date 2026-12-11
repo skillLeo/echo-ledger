@@ -9,6 +9,7 @@ import { Avatar, Icons } from "../components";
 import { Menu, type MenuItem } from "../components/Menu";
 import { useTip } from "../components/Tip";
 import { initials } from "../settings/initials";
+import { FirstRunTips, tipDone } from "./FirstRunTips";
 import { useMenuPart } from "../actions/menuState";
 import { PageTitleSlot, usePageTitleSlot } from "../pageTitle";
 import { accountTip, PageHistoryContext, PANEL_MAX, PANEL_MIN, PanelToggleContext, PlacePanel, placeList, placeName, RAIL_PLACES, RailItem, panelDefault, placeMenuItems, railFit, railItemProps, RailMore, SHOW_PANEL_EVENT, spokenParts, type FlyoutClose, type PageHistory, type Place } from "./NavRail";
@@ -442,8 +443,15 @@ export function NavShell({ place, onPlace, onHome, status, panels, feet, activit
       registerAction("live.pauseRecording", () => { if (r.current.stops) r.current.onPause?.(); }),
       registerAction("live.captureScreen", () => { if (r.current.stops) r.current.onCapture?.(); }),
       registerAction("live.stopAndDelete", () => { if (r.current.stops) r.current.onDiscard?.(); }),
-      registerAction("file.newVoiceNote", () => r.current.onVoiceNote?.()),
-      registerAction("file.importAudio", () => r.current.onUpload?.()),
+      // A voice note or an import, from wherever it is asked for, is Record's first-run tip used (UX-19).
+      registerAction("file.newVoiceNote", () => {
+        tipDone("record");
+        r.current.onVoiceNote?.();
+      }),
+      registerAction("file.importAudio", () => {
+        tipDone("record");
+        r.current.onUpload?.();
+      }),
       registerAction("live.autoRecord", () => r.current.callRecording?.toggle()),
       registerAction("go.recordPage", () => r.current.onHome()),
     ];
@@ -618,6 +626,9 @@ export function NavShell({ place, onPlace, onHome, status, panels, feet, activit
         </div>
       </nav>
       {scrim && <div className="el-panel-scrim" data-testid="panel-scrim" aria-hidden="true" />}
+      {/* UX-19: one first-run tip a session, from the app's second open (Record's, then the avatar's), right after the
+          rail so its × is the next Tab stop; none while recording, Record's not for someone who can't record. */}
+      <FirstRunTips recording={!!recording} canRecord={!!onRecord} avatar={!!(me && account)} covered={narrow && flyout} />
       {shown && (
         <PlacePanel place={place!} onHide={togglePanel} flyout={narrow} onClose={closeFlyout} pin={pin} width={widths[place!] ?? null}
           resize={{

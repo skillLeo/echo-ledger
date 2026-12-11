@@ -898,6 +898,8 @@ button.el-step__head { cursor: pointer; }
 .el-pill-stack > .el-pill { max-inline-size: 100%; }
 .el-pill__summary { min-inline-size: 0; }
 .el-pill__time { flex: none; }
+/* A kept screen: a camera and the recording's count beside the name for a moment (MOM-01a); it never wraps or shrinks. */
+.el-pill__shot { flex: none; display: inline-flex; align-items: center; gap: var(--el-space-4); color: var(--el-role-accent-default); }
 /* A problem in place of the name: one calm line in amber (the recording goes on), and Retry beside a failed control. */
 .el-pill__name--problem { color: var(--el-role-warning-default); }
 .el-pill__retry { flex: none; border: 0; padding: 0; padding-inline-end: var(--el-space-4); background: transparent; color: var(--el-role-accent-text); font: inherit; cursor: pointer; white-space: nowrap; }
@@ -1102,6 +1104,7 @@ button.el-step__head { cursor: pointer; }
 .el-pill__retry { color: var(--el-role-hud-accent); }
 .el-pill__retry > span { color: var(--el-role-hud-text-secondary); }
 .el-pill__notice > svg { color: var(--el-role-hud-accent); }
+.el-pill__shot { color: var(--el-role-hud-accent); }
 .el-pill__controls {
   position: relative;
   animation-duration: var(--el-component-pill-open);
@@ -2574,6 +2577,25 @@ button.el-row__label:hover { color: var(--el-role-text-primary); }
   font-size: var(--el-text-urdu-caption-size); line-height: var(--el-text-urdu-caption-line);
   padding-block: var(--el-space-8) var(--el-space-4);
 }
+
+/* UX-19: a first-run tip (FirstRunTips.tsx) beside what it points at in the rail: dark, as a tooltip, but it stays until
+   its × or what it points at is pressed. On the menus' layer: dialogs, the palette, drawers and toasts cover it, and so
+   does a menu opened after it. */
+.el-first-tip {
+  position: fixed; z-index: var(--el-layer-menu); translate: 0 -50%; display: flex; align-items: center; gap: var(--el-space-4);
+  max-inline-size: calc(var(--el-space-64) * 6); padding-block: var(--el-space-8); padding-inline: var(--el-space-12) var(--el-space-4);
+  border-radius: var(--el-radius-md); background: var(--el-role-text-primary); color: var(--el-role-bg-canvas); box-shadow: var(--el-shadow-2);
+  font-size: var(--el-desktop-text-body-size); line-height: var(--el-desktop-text-body-line);
+}
+:lang(ur) .el-first-tip { font-size: var(--el-text-urdu-body-size); line-height: var(--el-text-urdu-body-line); }
+.el-first-tip--low { translate: none; }
+.el-first-tip__text { flex: 1; min-inline-size: 0; }
+.el-first-tip__close {
+  display: inline-flex; flex: none; align-items: center; justify-content: center; inline-size: var(--el-space-24); block-size: var(--el-space-24);
+  border: 0; padding: 0; border-radius: var(--el-radius-sm); background: transparent; color: inherit; cursor: pointer;
+}
+.el-first-tip__close:hover { background: color-mix(in srgb, var(--el-role-bg-canvas) 16%, transparent); }
+.el-first-tip__close:focus-visible { outline-color: var(--el-role-bg-canvas); }
 
 /* ---- UX-20: the title row (TitleRow.tsx) ---------------------------------------------------------------------------
    52 px, start to end: ⊟ (while the panel is off the screen), ← →, the page's title 15 px semibold with its count in

@@ -101,10 +101,11 @@
                 <data android:pathPrefix="/p/" />
                 <data android:pathPrefix="/r/" />
             </intent-filter>
-            <!-- Game / Watch translate on and off from the launcher, Samsung Routines or a back tap. -->
-            <meta-data
-                android:name="android.app.shortcuts"
-                android:resource="@xml/shortcuts" />
+            <!-- v2.1 UX-24: a long press on a Quick Settings tile of the app (Record) opens it. The icon's shortcuts are
+                 dynamic (shortcuts/AppShortcuts), in the app's own language. -->
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE_PREFERENCES" />
+            </intent-filter>
         </activity>
 
         <activity

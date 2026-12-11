@@ -1049,7 +1049,7 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
               <ul className="el-bookmarks" aria-label={t("Bookmarks")}>
                 {bookmarks.map((b) => (
                   <li key={b.id}>
-                    <Button size="sm" variant="secondary" icon={Icons.PinIcon} title={b.note ?? undefined} disabled={!(detail.state === "ready" && detail.value.url)}
+                    <Button size="sm" variant="secondary" icon={Icons.BookmarkIcon} title={b.note ?? undefined} disabled={!(detail.state === "ready" && detail.value.url)}
                       onClick={() => { seek(b.at_ms / 1000); void audio.current?.play().catch(() => undefined); }}>
                       {`${timestamp(b.at_ms)}${b.tag ? ` ${b.tag}` : ""}`}
                     </Button>
