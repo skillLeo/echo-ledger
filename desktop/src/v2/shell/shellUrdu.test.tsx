@@ -1,7 +1,7 @@
 // Desktop Urdu, D-253: what D-248 left English, in the account's language. The palette's own commands and their
 // notices, found by their Urdu and their English; the pages MainApp gives it; the hidden line of a locked command; the
-// shell's Record (the rail's split button and the sidebar's) and More ways to record; the rail (its places, More, Setup,
-// Help, the account, their tooltips and spoken names) and the panel's head. Keys stay Latin and left to right; brand
+// shell's Record (the rail's one button and its menu; the sidebar's, with More ways to record); the rail (its places,
+// More, Setup, Help, the account, their tooltips and spoken names) and the panel's head. Keys stay Latin and left to right; brand
 // and plan names stay Latin inside Urdu. English is the shell's and the palette's own tests', unchanged; a few checks
 // here say so too.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -141,6 +141,9 @@ describe("the pages MainApp gives the palette, in Urdu", () => {
     const shown = () => screen.queryAllByRole("option").map((o) => stripIsolates(o.textContent ?? ""));
     fireEvent.change(input, { target: { value: "میرے لنکس" } });
     expect(shown()).toContain("میرے لنکس پر جائیں · شیئر شدہ");
+    // UX-05: Shared's two places, By me holding My links and Request links.
+    fireEvent.change(input, { target: { value: "میری طرف" } });
+    expect(shown()).toContain("میری طرف سے پر جائیں · شیئر شدہ");
     fireEvent.change(input, { target: { value: "my links" } });
     expect(shown()).toContain("میرے لنکس پر جائیں · شیئر شدہ");
     fireEvent.change(input, { target: { value: "help" } });
@@ -173,7 +176,7 @@ describe("the shell in Urdu", () => {
     render(<App />);
     const names = rail().getAllByRole("button").map((b) => stripIsolates(b.getAttribute("aria-label") ?? b.textContent ?? ""));
     expect(names).toEqual([
-      "ریکارڈ", "ریکارڈ کرنے کے مزید طریقے",
+      "ریکارڈ",
       "لائبریری", "پروجیکٹس", "لائیو، ریکارڈنگ ہو رہی ہے", "پوچھیں", "سرگرمی، 2",
       "مدد", "ترتیبات، سیٹ اپ باقی ہے", "اکاؤنٹ، Ayesha Khan",
     ]);
@@ -194,16 +197,24 @@ describe("the shell in Urdu", () => {
     expect(stripIsolates(rail().getByRole("button", { name: /^سرگرمی/ }).getAttribute("aria-label") ?? "")).toBe("سرگرمی، 2، کچھ ناکام ہوا");
   });
 
-  it("Record's menu (More ways to record) in Urdu, with its keys Latin and left to right", async () => {
+  it("Record's menu (REC-01) in Urdu, with its keys Latin and left to right; the button's name while recording", async () => {
     await urdu();
     setWidth(1440);
-    render(<App />);
-    const group = rail().getByRole("group", { name: "ریکارڈ" });
-    fireEvent.click(within(group).getByRole("button", { name: "ریکارڈ کرنے کے مزید طریقے" }));
-    const menu = screen.getByRole("menu", { name: "ریکارڈ کرنے کے مزید طریقے" });
+    const { unmount } = render(<App />);
+    fireEvent.click(rail().getByRole("button", { name: "ریکارڈ" }));
+    const menu = screen.getByRole("menu", { name: "ریکارڈ" });
     const words = [...menu.querySelectorAll('[role^="menuitem"]')].map((m) => m.querySelector(".el-menu__label")?.textContent);
-    expect(words).toEqual(["نئی ریکارڈنگ", "آڈیو فائلیں امپورٹ کریں…", "کالز اور میٹنگز خودکار ریکارڈ کریں", "ریکارڈ کا صفحہ"]);
+    expect(words).toEqual(["ابھی ریکارڈ کریں", "آڈیو فائلیں امپورٹ کریں…", "کالز اور میٹنگز خودکار ریکارڈ کریں"]);
     expect([...menu.querySelectorAll("kbd")].every((k) => k.getAttribute("dir") === "ltr" && /^[A-Za-z0-9+]+$/.test(k.textContent ?? ""))).toBe(true);
+    unmount();
+    render(<NavShell place="library" onPlace={() => undefined} onHome={() => undefined} status={{ kind: "recording", text: "", time: "1:40" }} onSetupHealth={() => undefined}
+      recording paused onRecord={() => undefined} onPause={() => undefined} screensOn onCapture={() => undefined} onDiscard={() => undefined} searchKeys="Ctrl+K" panels={{}}>
+      <p />
+    </NavShell>);
+    const paused = rail().getAllByRole("button").find((b) => stripIsolates(b.getAttribute("aria-label") ?? "") === "ریکارڈنگ رکی ہوئی ہے، 1:40");
+    fireEvent.click(paused!);
+    const recording = [...screen.getByRole("menu", { name: "ریکارڈ" }).querySelectorAll('[role^="menuitem"]')].map((m) => m.querySelector(".el-menu__label")?.textContent);
+    expect(recording).toEqual(["ریکارڈنگ بند کریں", "ریکارڈنگ جاری رکھیں", "ابھی اسکرین کیپچر کریں", "روکیں اور حذف کریں", "ابھی ریکارڈ کریں"]);
   });
 
   it("the sidebar shell's Record and its menu, in Urdu", async () => {

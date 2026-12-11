@@ -67,9 +67,10 @@ fn events_serialise_with_a_kind_tag_and_camel_case_fields() {
             live: true,
             recording: false,
             provider: Some("assemblyai".into()),
-            message: None
+            message: None,
+            retry: false
         }),
-        json!({"kind": "status", "live": true, "recording": false, "provider": "assemblyai", "message": null})
+        json!({"kind": "status", "live": true, "recording": false, "provider": "assemblyai", "message": null, "retry": false})
     );
     assert_eq!(json_of(&CaptionEvent::Clear), json!({"kind": "clear"}));
 }
@@ -217,6 +218,7 @@ fn live() -> CaptionEvent {
         recording: true,
         provider: None,
         message: None,
+        retry: false,
     }
 }
 

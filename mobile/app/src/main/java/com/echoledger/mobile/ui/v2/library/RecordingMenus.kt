@@ -168,8 +168,8 @@ interface RecordingMenuActions {
 
 /**
  * The recording's ⋮ menu (parity plan 4 and 7): Organise (Rename, Move to project, Labels, Pin, Keep forever), Transcript
- * (Change language & re-transcribe, Skip silences), Export ▸ (a second page: every format), Back to the app a voice note
- * came from, and Delete last, in red. Grouped with small headers, nothing deeper than two taps.
+ * (Change language & re-transcribe, Skip silence or Stop skipping silence), Export ▸ (a second page: every format), Back
+ * to the app a voice note came from, and Delete last, in red. Grouped with small headers, nothing deeper than two taps.
  */
 @Composable
 fun RecordingMenuSheet(
@@ -242,7 +242,7 @@ fun RecordingMenuContent(
         MenuRow(reading.icon, stringResource(reading.label), { pick { actions.read(!read) } })
         if (canRetranscribe || hasAudio) MenuGroup(stringResource(R.string.v2_rec_menu_transcript))
         if (canRetranscribe) MenuRow(RecordingIcons.Language, stringResource(R.string.v2_rec_retranscribe), { pick(actions::retranscribe) })
-        // RTX-01: switch back to the transcript an Improve replaced (kept 30 days).
+        // RTX-01: switch back to the transcript an Improve replaced (the server keeps it for a month).
         if (canRetranscribe && com.echoledger.mobile.ui.previousVersionId(item) != null) {
             MenuRow(RecordingIcons.Versions, stringResource(R.string.v2_rec_versions), { pick(actions::versions) })
         }
@@ -468,7 +468,7 @@ fun ImproveSheet(
 }
 
 /**
- * ⋯ › Versions (RTX-01): the transcript and its earlier versions (kept 30 days after an Improve replaced them); "Use this
+ * ⋯ › Versions (RTX-01): the transcript and its earlier versions (kept for a month after an Improve replaced them); "Use this
  * version" makes one the transcript again. The server does not say what each one is, so the phone does where it knows:
  * [improvedId] (the run of the Improve that finished) reads "Improved", [quickId] (a transcript the page knows a backup
  * engine wrote) "Quick", each with the day it was made; any other its language and day. While the list loads, when it

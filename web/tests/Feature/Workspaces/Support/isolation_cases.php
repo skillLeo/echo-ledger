@@ -364,6 +364,9 @@ function isoApiCases(array $b): array
         'api.sessions.unopened.many' => ['DELETE', '/api/sessions/opened', ['ids' => [$s]],
             fn (TestResponse $r): bool => $r->status() === 200 && $r->json('done') === [] && $r->json('not_found') === [$s],
             ['"not_found":["'.$s.'"]']],
+        // Since 2.0.0-ad (ADM-01): a refusal is counted server-wide, with nothing of anyone; the answer has no body.
+        'api.stt.refusals' => ['POST', '/api/v1/stt/refusals', ['kind' => 'no_credit', 'source' => 'captions'],
+            fn (TestResponse $r): bool => $r->status() === 204 && $r->getContent() === ''],
         // Live Translate holds no workspace data; without a Soniox key it says so and leaks nothing of the other one.
         'api.live-translate.token' => ['POST', '/api/live-translate/token', ['mode' => 'game', 'target_language' => 'en'],
             fn (TestResponse $r): bool => $r->status() === 503 && $r->json('code') === 'provider_not_configured'],

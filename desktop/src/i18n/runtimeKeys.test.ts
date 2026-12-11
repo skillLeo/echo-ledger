@@ -27,6 +27,13 @@ describe("the words screens get at run time have their Urdu", () => {
     expect(words.filter((w) => !catalogue[w])).toEqual([]);
   });
 
+  it("the caption window's lines from the core: connecting, reconnecting and unavailable", () => {
+    const rust = readFileSync(join(here, "..", "..", "src-tauri", "src", "stt", "one_stream.rs"), "utf8");
+    const lines = ["CONNECTING", "RECONNECTING", "UNAVAILABLE"].map((name) => new RegExp(`pub const ${name}: &str = "([^"]+)";`).exec(rust)?.[1] ?? name);
+    expect(lines).toEqual(["Connecting…", "Captions paused · reconnecting", "Captions aren't available right now. Your recording is safe."]);
+    expect(lines.filter((l) => !catalogue[l])).toEqual([]);
+  });
+
   it("every heading the server writes on a call note, as the web says it", () => {
     const headings = serverHeadings();
     expect(headings).toEqual(expect.arrayContaining(["Asked for", "Changes", "Decisions", "My action items"]));

@@ -400,10 +400,13 @@ pub fn bring_forward_quietly(app: &AppHandle) {
     }
 }
 
-/// `WindowEvent::Destroyed`: forgets the window's hit regions and caption channel; builds it again when it was asked
-/// for while closing.
+/// `WindowEvent::Destroyed`: forgets the window's hit regions, caption channel and the pill's material; builds it again
+/// when it was asked for while closing.
 pub fn on_destroyed(app: &AppHandle, label: &str) {
     let Some(label) = known(label) else { return };
+    if label == PILL {
+        overlay::hud::forget(app, label);
+    }
     if let Ok(mut regions) = app.state::<overlay::HitRegions>().0.lock() {
         regions.remove(label);
     }
