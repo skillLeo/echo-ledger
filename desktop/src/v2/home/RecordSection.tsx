@@ -105,7 +105,7 @@ export function RecordSection({ status, run, onImport }: { status: AppStatus; ru
             {paused
               ? <Button size="sm" icon={Icons.PlayIcon} onClick={() => void run(api.resumeRecording)}>{t("Resume recording")}</Button>
               : <Button size="sm" icon={Icons.PauseIcon} onClick={() => void run(api.pauseRecording)}>{t("Pause recording")}</Button>}
-            <Button size="sm" icon={Icons.PinIcon} title={t("Marks this moment in the recording")} onClick={() => void run(() => api.markMoment(), t("Bookmarked"))}>{t("Bookmark this moment")}</Button>
+            <Button size="sm" icon={Icons.BookmarkIcon} title={t("Marks this moment in the recording")} onClick={() => void run(() => api.markMoment(), t("Bookmarked"))}>{t("Bookmark this moment")}</Button>
             <Button size="sm" variant="danger" icon={Icons.CloseIcon} onClick={() => void cancel()}>{t("Cancel recording")}</Button>
           </div>
         )}

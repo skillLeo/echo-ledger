@@ -193,16 +193,15 @@ it('draws each menu\'s glyphs from its own set on the Library page', function ()
     $html = (string) $this->get('/app/sessions')->assertOk()->getContent();
     $set = fn (string $name): string => (string) preg_replace('~^.*?<div hidden data-v2-menu-icons="'.$name.'">(.*?)</div>.*$~s', '$1', $html);
 
-    // Pin is the row's star in the recording menu's set, the pin in the objects' set; both on one page.
+    // Two named sets on one page, each with its own glyphs: the row's menu has Not important's slashed star, the
+    // objects' menu Archive; each menu looks only in its own.
     expect(substr_count($html, 'data-v2-menu-icons="recording"'))->toBe(1)
         ->and(substr_count($html, 'data-v2-menu-icons="object"'))->toBeGreaterThanOrEqual(1)
         ->and($html)->not->toContain('data-v2-menu-icons>')
-        ->and($set('recording'))->toContain('data-icon="PinIcon"')->and($set('object'))->toContain('data-icon="PinIcon"')
+        ->and($set('recording'))->toContain('data-icon="PinIcon"')->toContain('data-icon="StarOffIcon"')->not->toContain('data-icon="ArchiveIcon"')
+        ->and($set('object'))->toContain('data-icon="PinIcon"')->toContain('data-icon="ArchiveIcon"')->not->toContain('data-icon="StarOffIcon"')
         ->and($html)->toContain("core.glyph(document, 'recording', name)")->toContain("core.glyph(host, 'object', name)")
         ->not->toContain("document.querySelector('[data-v2-menu-icons]");
-    preg_match('~data-v2-menu-icons="recording">.*?<template data-icon="PinIcon">(.*?)</template>~s', $html, $row);
-    preg_match('~data-v2-menu-icons="object">.*?<template data-icon="PinIcon">(.*?)</template>~s', $html, $object);
-    expect($row[1] ?? '')->not->toBe($object[1] ?? '');
 });
 
 it('refreshes the panel after Archive on the project\'s page, and offers no New subfolder in an archived project', function () {

@@ -132,9 +132,9 @@ describe("organise panel", () => {
     renderPanel();
     const saved = async (count: number) => {
       await waitFor(() => expect(callsOf("session_organise")).toHaveLength(count));
-      await waitFor(() => expect(screen.getByRole("button", { name: "Pinned" })).toBeEnabled());
+      await waitFor(() => expect(screen.getByRole("button", { name: "Unpin" })).toBeEnabled());
     };
-    fireEvent.click(screen.getByRole("button", { name: "Pinned" }));
+    fireEvent.click(screen.getByRole("button", { name: "Unpin" }));
     await saved(1);
     fireEvent.change(screen.getByRole("combobox", { name: "Project" }), { target: { value: "c2" } });
     await saved(2);

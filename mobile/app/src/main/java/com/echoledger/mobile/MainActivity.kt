@@ -73,6 +73,7 @@ import com.echoledger.mobile.data.AppSettings
 import com.echoledger.mobile.data.LibraryItem
 import com.echoledger.mobile.recording.ReadinessWatch
 import com.echoledger.mobile.recording.RecordingService
+import com.echoledger.mobile.shortcuts.AppShortcuts
 import com.echoledger.mobile.ui.ActivityBadge
 import com.echoledger.mobile.ui.ActivityScreen
 import com.echoledger.mobile.ui.AppLockMachine
@@ -121,10 +122,13 @@ import com.echoledger.mobile.ui.v2.shell.ClassicScreens
 import com.echoledger.mobile.ui.v2.shell.Design
 import com.echoledger.mobile.ui.v2.shell.DesignChoice
 import com.echoledger.mobile.ui.v2.shell.EchoV2Shell
+import com.echoledger.mobile.ui.v2.shell.ShellOpen
 import com.echoledger.mobile.ui.v2.shell.UiFlagLatch
 import com.echoledger.mobile.ui.v2.shell.UiFlags
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : FragmentActivity() {
     private val vm: MainViewModel by viewModels()
@@ -241,6 +245,8 @@ class MainActivity : FragmentActivity() {
         // In the v2 shell the calls waiting for Keep or Discard are in Activity (with Rename and Project there).
         var shellActivity by rememberSaveable { mutableIntStateOf(0) }
         var shellLibrary by rememberSaveable { mutableIntStateOf(0) }
+        // An app shortcut's page (v2.1 UX-24), asked of the shell once (not again after a rotation).
+        var shellShortcut by remember { mutableStateOf(ShellOpen()) }
 
         // The tab a Record page was opened from through the New sheet: Back goes there (since v1.8.1, bug P-026).
         var recordReturnTab by rememberSaveable { mutableStateOf<String?>(null) }
@@ -402,6 +408,16 @@ class MainActivity : FragmentActivity() {
                 tab = TAB_LIBRARY
                 shellLibrary++
             }
+            // v2.1 UX-24: the icon's Voice note, Assist and Search shortcuts (Record goes through the tile's trampoline).
+            if (open in AppShortcuts.OPENS) {
+                showItem(null)
+                showSetup = false
+                showWaiting = false
+                // The classic screens' nearest place for each.
+                tab = if (open == AppShortcuts.OPEN_SEARCH) TAB_LIBRARY else TAB_RECORD
+                if (open == AppShortcuts.OPEN_VOICE_NOTE) recordMode = RecordMode.VOICE
+                shellShortcut = ShellOpen(open, shellShortcut.serial + 1)
+            }
             // Since v1.8 (0.3): a settings page (the Phone app's recordings waiting for the person).
             open?.takeIf { it.startsWith(OPEN_SETTINGS_PREFIX) }?.let {
                 showItem(null)
@@ -492,6 +508,15 @@ class MainActivity : FragmentActivity() {
             flagLatch.screenOpened(recording = RecordingService.live.value.active)
         }
         val shellOn = flags.shell
+        // v2.1 UX-24: the icon's shortcuts in the app's language, published at each start and again when the language or
+        // Live Assist changes.
+        val shortcutWords = com.echoledger.mobile.ui.v2.shell.AppLook.choice(settings)
+        val assistOn = flags.isOn(UiFlags.LIVE_ASSIST)
+        // Signed in and set up: the icon's shortcuts; signed out, none (v2.1 UX-24).
+        val shortcutsReady = settings.paired && settings.onboardingDone
+        LaunchedEffect(shortcutWords, assistOn, shortcutsReady) {
+            withContext(Dispatchers.IO) { AppShortcuts.publish(this@MainActivity, shortcutWords, assistOn, shortcutsReady) }
+        }
         var shellPlans by rememberSaveable { mutableStateOf(false) }
         LaunchedEffect(showWaiting, shellOn) {
             if (showWaiting && shellOn) {
@@ -951,7 +976,8 @@ class MainActivity : FragmentActivity() {
                                 showReady = true
                             },
                             openActivity = shellActivity,
-                            openLibrary = shellLibrary
+                            openLibrary = shellLibrary,
+                            openShortcut = shellShortcut
                         )
                     }
                 }
@@ -1031,11 +1057,17 @@ class MainActivity : FragmentActivity() {
      */
     private fun toggleRecording(from: String): Boolean {
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return false
+        // Record now started from the record button or the New sheet: the icon's Record shortcut is ranked by it (v2.1
+        // UX-24); not a stop, nor Live Assist's own record button.
+        if (!RecordingService.isRecording && from in RECORD_NOW_FROM) AppShortcuts.reportUsed(this, AppShortcuts.RECORD)
         runCatching { startForegroundService(RecordingService.intent(this, RecordingService.ACTION_TOGGLE, from = from)) }
         return true
     }
 
     companion object {
+        /** The record button's and the New sheet's Record now ([toggleRecording]'s from), which the Record shortcut ranks by. */
+        private val RECORD_NOW_FROM = setOf("record button", "record button (hold)", "record sheet")
+
         /** Intent extra naming the screen to open; see [OPEN_PENDING]. */
         const val EXTRA_OPEN = "open"
         const val OPEN_LIVE = "live"
