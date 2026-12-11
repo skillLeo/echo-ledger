@@ -22,6 +22,7 @@ import { matchesShortcut, menuItems, registerAction, runAction, shortcutOf, type
 import { latinKey } from "../actions/latinKey";
 import type { ShellStatus } from "./status";
 import { WindowButtons } from "./WindowButtons";
+import { FirstRunTips } from "./FirstRunTips";
 import { BrandMark } from "../../components/BrandMark";
 import { useWinTitlebar } from "../../lib/titlebar";
 import { changePreferences, loadPreferences, PREFERENCES_EVENT, type Preferences } from "../../lib/shell";
@@ -589,6 +590,8 @@ export function NavShell({ place, onPlace, onHome, status, panels, feet, activit
         </div>
       </nav>
       {scrim && <div className="el-panel-scrim" data-testid="panel-scrim" aria-hidden="true" />}
+      {/* UX-19: one first-run tip a session, from the app's second open (Record's, then the avatar's). */}
+      <FirstRunTips />
       {shown && (
         <PlacePanel place={place!} onHide={togglePanel} flyout={narrow} onClose={closeFlyout} pin={pin} width={widths[place!] ?? null}
           resize={{
