@@ -21,12 +21,8 @@
     <string name="v2_rec_add">Add</string>
     <string name="v2_rec_remove_label">Remove label %1$s</string>
     <string name="v2_rec_no_labels">No labels yet.</string>
-    <string name="v2_rec_pin">Pin</string>
-    <string name="v2_rec_unpin">Unpin</string>
     <string name="v2_rec_pinned">Pinned</string>
     <string name="v2_rec_unpinned">Unpinned</string>
-    <string name="v2_rec_keep">Keep forever</string>
-    <string name="v2_rec_stop_keeping">Stop keeping</string>
     <string name="v2_rec_kept">Kept forever</string>
     <string name="v2_rec_marked_important">Marked important</string>
     <string name="v2_rec_unmarked_important">No longer important</string>

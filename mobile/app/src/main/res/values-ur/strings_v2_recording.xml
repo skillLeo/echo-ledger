@@ -21,12 +21,8 @@
     <string name="v2_rec_add">شامل کریں</string>
     <string name="v2_rec_remove_label">لیبل %1$s ہٹائیں</string>
     <string name="v2_rec_no_labels">ابھی کوئی لیبل نہیں۔</string>
-    <string name="v2_rec_pin">پن کریں</string>
-    <string name="v2_rec_unpin">پن ہٹائیں</string>
     <string name="v2_rec_pinned">پن ہو گئی</string>
     <string name="v2_rec_unpinned">پن ہٹ گیا</string>
-    <string name="v2_rec_keep">ہمیشہ رکھیں</string>
-    <string name="v2_rec_stop_keeping">ہمیشہ رکھنا بند کریں</string>
     <string name="v2_rec_kept">ہمیشہ کے لیے رکھ لی گئی</string>
     <string name="v2_rec_marked_important">اہم نشان زد ہو گئی</string>
     <string name="v2_rec_unmarked_important">اب اہم نہیں</string>
