@@ -6,6 +6,7 @@ import {
   prettyShortcut,
   SOURCE_APP_LABELS,
   SOURCE_DEVICE_LABELS,
+  recordingSourceLabel,
   sourceAppLabel,
   timestamp,
   transcriptText,
@@ -123,6 +124,13 @@ describe("shared labels", () => {
     const labels = new Map([...getLabel.matchAll(/self::(\w+) => '([^']+)'/g)].map(([, name, label]) => [name, label]));
     expect(values.map((v) => v.value)).toEqual(expect.arrayContaining(["whatsapp_web", "microsoft_teams"]));
     expect(Object.fromEntries(values.map((v) => [v.value, labels.get(v.name)]))).toEqual(SOURCE_APP_LABELS);
+  });
+
+  it("REC-02: a recording's Source other reads Recording (the Library's Recordings), whatever the server calls it; a site rule's app Other stays", () => {
+    expect(recordingSourceLabel("other")).toBe("Recording");
+    expect(recordingSourceLabel("zoom")).toBe("Zoom");
+    expect(recordingSourceLabel("voice_note")).toBe("Voice note");
+    expect(sourceAppLabel("other")).toBe("Other");
   });
 
   it("fall back to the raw id for an app this version does not know", () => {

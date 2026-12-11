@@ -1795,14 +1795,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         unread
     }
 
-    private val _badge = MutableStateFlow<com.echoledger.mobile.data.BadgeDto?>(null)
+    private val _badge = MutableStateFlow<com.echoledger.mobile.data.BadgeRead?>(null)
 
     /**
-     * Activity's one number from the server (UX-08, `GET /api/badge`: the same on the desktop and the web console);
-     * null before its first read, from a server older than it, and for a new account until its own is read, when the
-     * phone counts by the server's rules ([ActivityBadge.bell]).
+     * Activity's one number from the server (UX-08, `GET /api/badge`: the same on the desktop and the web console), with
+     * when the server worked it out by its own clock: the number counts what the server saw then, so [ActivityBadge.bell]
+     * hands a waiting call over to it only by that time, never by the clock now (an old number is kept while offline).
+     * Null before its first read, from a server older than it, and for a new account until its own is read, when the
+     * phone counts by the server's rules.
      */
-    val badge: StateFlow<com.echoledger.mobile.data.BadgeDto?> = _badge.asStateFlow()
+    val badge: StateFlow<com.echoledger.mobile.data.BadgeRead?> = _badge.asStateFlow()
 
     private val _activityItems = MutableStateFlow<List<com.echoledger.mobile.data.ActivityItemDto>?>(null)
 

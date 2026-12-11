@@ -116,3 +116,20 @@
         window.elSettings.arrive();
     })();
 </script>
+<?php /* With the three-level frame only: classic's pages stay exactly as they were. */ if (\App\Filament\Support\ConsoleV2::frame()): ?>
+<script>
+    // Two levels (UX-11): the address of a group's later page (/app/settings/plan) opens the group's page at that page's
+    // section, its title focused. A search result (?highlight=) goes to its own row instead.
+    (() => {
+        const settings = document.querySelector('.el-settings[data-open-part]');
+        if (! settings || new URLSearchParams(window.location.search).has('highlight')) return;
+        const part = document.getElementById('settings-part-' + settings.dataset.openPart);
+        if (! part) return;
+        const title = part.querySelector('.el-set-part-head') ?? part;
+        setTimeout(() => {
+            part.scrollIntoView({ block: 'start' });
+            title.focus({ preventScroll: true });
+        }, 60);
+    })();
+</script>
+<?php endif; ?>

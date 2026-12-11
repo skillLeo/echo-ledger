@@ -823,7 +823,8 @@ private class BannerRow(private val gap: Dp, private val actionInset: Dp, privat
 }
 
 /**
- * The undo message after a delete or discard: dark, radius 12, 5 s (the caller times it). Since v1.6.1 × and a swipe
+ * The undo message after a delete or discard: dark, radius 12, for as long as its caller says (a call's Delete: 8 s, as
+ * on the desktop; the Library's delete: 5 s). Since v1.6.1 × and a swipe
  * either way close it without undoing ([onDismiss]).
  */
 @Composable

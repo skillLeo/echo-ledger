@@ -1,7 +1,7 @@
 // The v2 components draw with the app's one icon family (components/Icons.tsx and ControlIcons.tsx: outline glyphs on
 // a 24-unit grid, one stroke, round ends, currentColor). This file only picks and names them; it draws nothing, so
 // the one-icon rule keeps holding. The size comes from CSS (.el-icon), never from a number here.
-import { ChatIcon, LucideArrowUpDownIcon, LucideCircleHelpIcon, LucideLogOutIcon, LucideSendIcon } from "../../components/Icons";
+import { ChatIcon, LucideArrowUpDownIcon, LucideCircleHelpIcon, LucideLogOutIcon, LucideMessageCircleQuestionIcon, LucideSendIcon } from "../../components/Icons";
 
 export {
   LucideSearchIcon as SearchIcon,
@@ -32,6 +32,7 @@ export {
   LucideUploadIcon as ShareIcon,
   LucideCircleDashedIcon as PendingIcon,
   LucideClockIcon as ClockIcon,
+  LucideLayersIcon as VersionsIcon,
   LucideLogOutIcon as SignOutIcon,
   LucideCalendarIcon as CalendarIcon,
   LucideCopyIcon as CopyIcon,
@@ -46,6 +47,12 @@ export {
   LucidePencilIcon as RenameIcon,
   LucideTagIcon as LabelIcon,
   LucidePinIcon as PinIcon,
+  LucideBookmarkIcon as BookmarkIcon,
+  // PIN-01: an on/off action's glyph while it is on (Unpin, Not important, Mark as read, Delete with plan).
+  LucidePinOffIcon as PinOffIcon,
+  LucideStarOffIcon as StarOffIcon,
+  LucideMailOpenIcon as MailOpenIcon,
+  LucideInfinityOffIcon as KeepOffIcon,
   LucideFolderInputIcon as MoveIcon,
   LucideInfinityIcon as KeepIcon,
   LucideListChecksIcon as SelectIcon,
@@ -62,6 +69,7 @@ export {
   LucideUserRoundPenIcon as UserRoundPenIcon,
   LucideFingerprintIcon as FingerprintIcon,
   LucideCommandIcon as CommandIcon,
+  LucideCameraIcon as CameraIcon,
 } from "../../components/Icons";
 export {
   SourceAppIcon,
@@ -73,7 +81,12 @@ export {
   RecordIcon,
   SparkleIcon,
   InboxIcon,
-  ChatIcon as AskIcon,
+  // DES-07: Ask has its own bubble (with a question), apart from the chat apps' bare one.
+  LucideMessageCircleQuestionIcon as AskIcon,
+  // DES-07: Setup & health is this computer checked, apart from ReadyIcon, the "ready" status.
+  LucideMonitorCheckIcon as HealthIcon,
+  // DES-07: a voice note is the hand-held microphone, apart from the microphone setting's and Dictation's (MicIcon).
+  LucideMicVocalIcon as VoiceNoteIcon,
   StoreIcon,
   VideoIcon,
   SkipIcon,
@@ -88,16 +101,17 @@ export {
   RequestFilesIcon,
 } from "../../components/Icons";
 export { PlayIcon, PauseIcon, StopIcon, ChevronDownIcon, MoreIcon } from "../../components/ControlIcons";
-// A row's "important" mark in its indicator slot (D12): a flag, drawn in the warning colour; a row never names the
-// glyph, only ImportantIcon.
-export { LucideFlagIcon as ImportantIcon } from "../../components/Icons";
+// A row's "important" mark in its indicator slot (D12): the star, drawn in the warning colour, as the sidebar's Important
+// view and Mark as important draw it (plan 6: important is the star, Not important the star slashed, on all three
+// platforms); a row never names the glyph, only ImportantIcon.
+export { LucideStarIcon as ImportantIcon } from "../../components/Icons";
 // UX-07: the zoom's − beside PlusIcon (the avatar's row, the chip), and its glyph, a magnifier with +.
 export { LucideMinusIcon as MinusIcon, LucideZoomInIcon as ZoomIcon } from "../../components/Icons";
 
 /**
  * The glyphs that point a way or read as text, mirrored in a right-to-left window like every chevron and arrow (D-231;
- * decided for all three platforms): sort, sign out, send, Ask's speech bubble and help's "?" (Urdu writes ؟
+ * decided for all three platforms): sort, sign out, send, the speech bubbles (Ask's and the chat apps') and help's "?" (Urdu writes ؟
  * the other way round). Icon() gives them .el-icon--directional wherever they are drawn. The media player's skip back
  * and forward never are: time runs left to right in every language.
  */
-export const MIRRORED_IN_RTL: ReadonlySet<unknown> = new Set([LucideArrowUpDownIcon, LucideLogOutIcon, LucideSendIcon, ChatIcon, LucideCircleHelpIcon]);
+export const MIRRORED_IN_RTL: ReadonlySet<unknown> = new Set([LucideArrowUpDownIcon, LucideLogOutIcon, LucideSendIcon, ChatIcon, LucideMessageCircleQuestionIcon, LucideCircleHelpIcon]);

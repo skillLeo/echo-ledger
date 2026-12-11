@@ -21,15 +21,11 @@
     <string name="v2_rec_add">Add</string>
     <string name="v2_rec_remove_label">Remove label %1$s</string>
     <string name="v2_rec_no_labels">No labels yet.</string>
-    <string name="v2_rec_pin">Pin</string>
-    <string name="v2_rec_unpin">Unpin</string>
     <string name="v2_rec_pinned">Pinned</string>
     <string name="v2_rec_unpinned">Unpinned</string>
-    <string name="v2_rec_keep">Keep forever</string>
-    <string name="v2_rec_stop_keeping">Stop keeping</string>
     <string name="v2_rec_kept">Kept forever</string>
-    <string name="v2_rec_marked_important">Marked important</string>
-    <string name="v2_rec_unmarked_important">No longer important</string>
+    <string name="v2_rec_marked_important">Marked as important</string>
+    <string name="v2_rec_unmarked_important">Not important</string>
     <string name="v2_rec_not_kept">No longer kept forever</string>
     <string name="v2_rec_retranscribe">Re-transcribe…</string>
     <string name="v2_rec_retranscribe_title">Re-transcribe as</string>
@@ -37,8 +33,8 @@
     <string name="v2_rec_retranscribe_go">Re-transcribe</string>
     <string name="v2_rec_english_only_warning">This recording has Urdu in it. English only makes the engine translate the Urdu into English. Choose Urdu to keep every word, or tap Improve anyway.</string>
     <string name="v2_rec_more_languages">More languages</string>
-    <string name="v2_rec_skip_silences">Skip silences</string>
-    <string name="v2_rec_play_silences">Play silences</string>
+    <string name="v2_rec_skip_silences">Skip silence</string>
+    <string name="v2_rec_play_silences">Stop skipping silence</string>
     <string name="v2_rec_back_to">Back to %1$s</string>
     <string name="v2_rec_delete">Delete</string>
     <string name="v2_rec_delete_title">Delete this recording?</string>
@@ -90,6 +86,8 @@
     <string name="v2_rec_view_ready">%1$s view. The transcript itself is unchanged.</string>
     <string name="v2_rec_view_making">Writing the %1$s view… this takes a minute or two.</string>
     <string name="v2_rec_view_failed">The view could not be made. Try again later.</string>
+    <string name="v2_rec_script">Script: %1$s</string>
+    <string name="v2_rec_script_urdu">Urdu</string>
     <string name="v2_rec_views_locked">Roman Urdu and English views are on a higher plan.</string>
     <string name="v2_rec_see_plans">See plans</string>
     <string name="v2_rec_kept_original">Original words: this line could not be written in the view.</string>

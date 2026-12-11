@@ -20,6 +20,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -663,6 +664,7 @@ fun V2LibraryScreen(
                     },
                     onAction = ::act,
                     choices = OrganiseChoices.of(visible.filter { it.id in ticked }),
+                    reads = ReadChoices.of(visible.filter { it.id in ticked }),
                     onAddToList = { addingToList = true },
                     canTranscribe = visible.any { it.id in ticked && LibraryModel.audioOnly(it) }
                 )
@@ -865,13 +867,15 @@ fun V2LibraryScreen(
 /**
  * What the shell adds to Library (docs/PLAN_V2_PARITY.md section 2): [actions] in the header before the avatar (the
  * Activity bell), [status] under the title (the "Calls: Ready" chip), [top] above the rows (the setup card and the one
- * Needs action banner), and [scrollToTop], which goes up by one each time the Library tab is tapped again.
+ * Needs action banner), [scrollToTop], which goes up by one each time the Library tab is tapped again, and
+ * [openSearch], which goes up by one each time search should open (the icon's Search shortcut, v2.1 UX-24).
  */
 class LibraryExtras(
     val actions: @Composable () -> Unit = {},
     val status: @Composable () -> Unit = {},
     val top: @Composable () -> Unit = {},
-    val scrollToTop: Int = 0
+    val scrollToTop: Int = 0,
+    val openSearch: Int = 0
 )
 
 /** What the full Library adds to [V2LibraryContent]; null keeps the simple page (previews and older tests). */
@@ -1004,6 +1008,20 @@ fun V2LibraryContent(
     // The full Library (v2.1 UX-14): search is the ⌕ in the title row and opens over the page; a query left in keeps it.
     var searchOpen by rememberSaveable { mutableStateOf(query.isNotEmpty()) }
     val compactHeader = tools != null
+    val context = androidx.compose.ui.platform.LocalContext.current
+
+    // Search opened here: the icon's Search shortcut is ranked by it (v2.1 UX-24).
+    fun openSearch() {
+        searchOpen = true
+        com.echoledger.mobile.shortcuts.AppShortcuts.reportUsed(context, com.echoledger.mobile.shortcuts.AppShortcuts.SEARCH)
+    }
+    // Each ask once: the Library coming back (from a recording, another tab) does not open search again.
+    val searchAsked = extras?.openSearch ?: 0
+    var searchAnswered by rememberSaveable { mutableIntStateOf(0) }
+    LaunchedEffect(searchAsked) {
+        if (searchAsked > searchAnswered && compactHeader) searchOpen = true
+        searchAnswered = searchAsked
+    }
 
     // The full Library's avatar opens its menu (Select, Sync now, Settings); the simple page's opens Settings.
     val onAvatar: () -> Unit = if (compactHeader) ({ menu = true }) else onAccount
@@ -1044,7 +1062,7 @@ fun V2LibraryContent(
                 ) {
                     onProjects?.let { EchoIconButton(EchoIcons.Folder, stringResource(R.string.v2_ws_projects), it) }
                     if (tools == null) EchoIconButton(EchoIcons.Delete, text.trash, onTrash)
-                    if (tools != null) EchoIconButton(EchoIcons.Search, text.searchRecordings, { searchOpen = true })
+                    if (tools != null) EchoIconButton(EchoIcons.Search, text.searchRecordings, ::openSearch)
                     extras?.actions?.invoke()
                     // The avatar last, at the top end, as on every main screen.
                     Box {
@@ -1480,7 +1498,7 @@ private fun LibraryRow(
         titleEnd = row.time,
         metaEnd = {
             // v2.1 UX-16: at most two small things after the line: one mark and the length. The mark is Important's
-            // flag (named with the row's lists too), else the pin (unless the Pinned header above says it), else the
+            // star (named with the row's lists too), else the pin (unless the Pinned header above says it), else the
             // first list's colour dot (named with all its lists), else the screens count.
             val screens = row.item.screenCount ?: 0
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)) {
@@ -1490,7 +1508,7 @@ private fun LibraryRow(
                         EchoIcons.Important,
                         (listOf(important) + row.item.labels).joinToString(", "),
                         Modifier.size(EchoTokens.Icon.sm),
-                        tint = c.danger
+                        tint = c.warning
                     )
 
                     row.item.pinned && !underPinned -> androidx.compose.material3.Icon(

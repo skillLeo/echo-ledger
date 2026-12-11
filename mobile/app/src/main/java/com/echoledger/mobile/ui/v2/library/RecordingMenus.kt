@@ -19,14 +19,12 @@ import androidx.compose.material.icons.automirrored.outlined.DriveFileMove
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.Label
 import androidx.compose.material.icons.automirrored.outlined.Send
-import androidx.compose.material.icons.outlined.AllInclusive
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DriveFileRenameOutline
 import androidx.compose.material.icons.outlined.FastForward
 import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Link
-import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -71,8 +69,6 @@ object RecordingIcons {
     val Rename: ImageVector get() = Icons.Outlined.DriveFileRenameOutline
     val Move: ImageVector get() = Icons.AutoMirrored.Outlined.DriveFileMove
     val Label: ImageVector get() = Icons.AutoMirrored.Outlined.Label
-    val Pin: ImageVector get() = Icons.Outlined.PushPin
-    val Keep: ImageVector get() = Icons.Outlined.AllInclusive
     val Language: ImageVector get() = Icons.Outlined.Translate
     val Versions: ImageVector get() = Icons.Outlined.History
     val SkipSilence: ImageVector get() = Icons.Outlined.FastForward
@@ -135,6 +131,7 @@ internal fun MenuRow(
             .defaultMinSize(minHeight = EchoTokens.Layout.controlTouchMin)
             .clickable(enabled = busy == null, role = Role.Button, onClick = onClick)
             .semantics { if (!enabled) disabled() }
+            .actionIcon(icon)
             .padding(horizontal = EchoTokens.Layout.pagePaddingMobile, vertical = EchoTokens.Space.s8),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s16)
@@ -171,8 +168,8 @@ interface RecordingMenuActions {
 
 /**
  * The recording's ⋮ menu (parity plan 4 and 7): Organise (Rename, Move to project, Labels, Pin, Keep forever), Transcript
- * (Change language & re-transcribe, Skip silences), Export ▸ (a second page: every format), Back to the app a voice note
- * came from, and Delete last, in red. Grouped with small headers, nothing deeper than two taps.
+ * (Change language & re-transcribe, Skip silence or Stop skipping silence), Export ▸ (a second page: every format), Back
+ * to the app a voice note came from, and Delete last, in red. Grouped with small headers, nothing deeper than two taps.
  */
 @Composable
 fun RecordingMenuSheet(
@@ -233,30 +230,19 @@ fun RecordingMenuContent(
         MenuRow(RecordingIcons.Rename, stringResource(R.string.v2_rec_rename), { pick(actions::rename) })
         MenuRow(RecordingIcons.Move, stringResource(R.string.v2_rec_move), { pick(actions::move) })
         MenuRow(RecordingIcons.Label, stringResource(R.string.v2_rec_labels), { pick(actions::labels) })
-        MenuRow(
-            RecordingIcons.Pin,
-            stringResource(if (item.pinned) R.string.v2_rec_unpin else R.string.v2_rec_pin),
-            { pick { actions.pin(!item.pinned) } }
-        )
-        MenuRow(
-            RecordingIcons.Keep,
-            stringResource(if (item.keep) R.string.v2_rec_stop_keeping else R.string.v2_rec_keep),
-            { pick { actions.keep(!item.keep) } }
-        )
-        MenuRow(
-            com.echoledger.mobile.ui.v2.components.EchoIcons.Important,
-            stringResource(if (item.important) R.string.v2_lib_unmark_important else R.string.v2_lib_mark_important),
-            { pick { actions.important(!item.important) } }
-        )
+        // PIN-01: each on/off line says what a tap does; the side that undoes a state has the crossed-out icon.
+        val pin = OnOffActions.pin(item.pinned)
+        MenuRow(pin.icon, stringResource(pin.label), { pick { actions.pin(!item.pinned) } })
+        val keep = OnOffActions.keep(item.keep)
+        MenuRow(keep.icon, stringResource(keep.label), { pick { actions.keep(!item.keep) } })
+        val important = OnOffActions.important(item.important)
+        MenuRow(important.icon, stringResource(important.label), { pick { actions.important(!item.important) } })
         val read = item.opened != false
-        MenuRow(
-            if (read) com.echoledger.mobile.ui.v2.components.EchoIcons.Unread else com.echoledger.mobile.ui.v2.components.EchoIcons.Check,
-            stringResource(if (read) R.string.v2_lib_mark_unread else R.string.v2_lib_mark_read),
-            { pick { actions.read(!read) } }
-        )
+        val reading = OnOffActions.read(read)
+        MenuRow(reading.icon, stringResource(reading.label), { pick { actions.read(!read) } })
         if (canRetranscribe || hasAudio) MenuGroup(stringResource(R.string.v2_rec_menu_transcript))
         if (canRetranscribe) MenuRow(RecordingIcons.Language, stringResource(R.string.v2_rec_retranscribe), { pick(actions::retranscribe) })
-        // RTX-01: switch back to the transcript an Improve replaced (kept 30 days).
+        // RTX-01: switch back to the transcript an Improve replaced (the server keeps it for a month).
         if (canRetranscribe && com.echoledger.mobile.ui.previousVersionId(item) != null) {
             MenuRow(RecordingIcons.Versions, stringResource(R.string.v2_rec_versions), { pick(actions::versions) })
         }
@@ -482,7 +468,7 @@ fun ImproveSheet(
 }
 
 /**
- * ⋯ › Versions (RTX-01): the transcript and its earlier versions (kept 30 days after an Improve replaced them); "Use this
+ * ⋯ › Versions (RTX-01): the transcript and its earlier versions (kept for a month after an Improve replaced them); "Use this
  * version" makes one the transcript again. The server does not say what each one is, so the phone does where it knows:
  * [improvedId] (the run of the Improve that finished) reads "Improved", [quickId] (a transcript the page knows a backup
  * engine wrote) "Quick", each with the day it was made; any other its language and day. While the list loads, when it

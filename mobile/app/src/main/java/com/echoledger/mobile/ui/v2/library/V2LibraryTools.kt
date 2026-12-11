@@ -103,7 +103,7 @@ fun exportName(format: String): String = stringResource(
 )
 
 /**
- * Which of Pin / Unpin and Keep forever / Allow auto clean-up the selection's ⋮ offers: only the one that applies, both
+ * Which of Pin / Unpin and Keep forever / Delete with plan the selection's ⋮ offers: only the one that applies, both
  * only when the selection is mixed (some pinned and some not).
  */
 data class OrganiseChoices(
@@ -111,7 +111,7 @@ data class OrganiseChoices(
     val unpin: Boolean,
     val keep: Boolean,
     val unkeep: Boolean,
-    /** Mark important unless all are, Unmark important unless none is (both when mixed). */
+    /** Mark as important unless all are, Not important unless none is (both when mixed). */
     val important: Boolean = false,
     val unimportant: Boolean = false
 ) {
@@ -135,7 +135,7 @@ data class OrganiseChoices(
 
 /**
  * Selection mode's top bar: ✕, "3 selected" on one line, three actions as icons (Move to project, Label, Delete) and
- * the rest in ⋮: Select all or Unselect all, Share; Organise (Pin or Unpin, Keep forever or Allow auto clean-up, as
+ * the rest in ⋮: Select all or Unselect all, Share; Organise (Pin or Unpin, Keep forever or Delete with plan, as
  * [choices] says, and Rename for one); Export ▸ with each format; Delete last.
  */
 @Composable
@@ -150,6 +150,8 @@ fun SelectionBar(
     onSelectAll: (Boolean) -> Unit,
     onAction: (SelectionAction) -> Unit,
     choices: OrganiseChoices = OrganiseChoices.ALL,
+    /** Mark as read and Mark as unread: only what applies to the selection. */
+    reads: ReadChoices = ReadChoices.BOTH,
     /** ⋮ › Add to list (D14 §3), when the person's lists are known. */
     onAddToList: (() -> Unit)? = null,
     /** ⋮ › Transcribe…, when some of the selection is kept as audio only. */
@@ -220,13 +222,18 @@ fun SelectionBar(
                         }
                     }
                     MenuHeader(stringResource(R.string.v2_lib_organise))
-                    MenuItem(EchoIcons.Check, stringResource(R.string.v2_lib_mark_read)) {
-                        close()
-                        onAction(SelectionAction.MarkRead)
+                    // PIN-01: only the side that applies; both when the selection is mixed, each with its own icon.
+                    if (reads.read) {
+                        OnOffItem(OnOffActions.read(read = false)) {
+                            close()
+                            onAction(SelectionAction.MarkRead)
+                        }
                     }
-                    MenuItem(EchoIcons.Unread, stringResource(R.string.v2_lib_mark_unread)) {
-                        close()
-                        onAction(SelectionAction.MarkUnread)
+                    if (reads.unread) {
+                        OnOffItem(OnOffActions.read(read = true)) {
+                            close()
+                            onAction(SelectionAction.MarkUnread)
+                        }
                     }
                     onAddToList?.let { add ->
                         MenuItem(EchoIcons.Label, stringResource(R.string.v2_lists_add_to)) {
@@ -235,37 +242,37 @@ fun SelectionBar(
                         }
                     }
                     if (choices.pin) {
-                        MenuItem(EchoIcons.Pin, stringResource(R.string.v2_lib_pin)) {
+                        OnOffItem(OnOffActions.pin(pinned = false)) {
                             close()
                             onAction(SelectionAction.Pin(true))
                         }
                     }
                     if (choices.unpin) {
-                        MenuItem(EchoIcons.Unpin, stringResource(R.string.v2_lib_unpin)) {
+                        OnOffItem(OnOffActions.pin(pinned = true)) {
                             close()
                             onAction(SelectionAction.Pin(false))
                         }
                     }
                     if (choices.important) {
-                        MenuItem(EchoIcons.Important, stringResource(R.string.v2_lib_mark_important)) {
+                        OnOffItem(OnOffActions.important(important = false)) {
                             close()
                             onAction(SelectionAction.Important(true))
                         }
                     }
                     if (choices.unimportant) {
-                        MenuItem(EchoIcons.Important, stringResource(R.string.v2_lib_unmark_important)) {
+                        OnOffItem(OnOffActions.important(important = true)) {
                             close()
                             onAction(SelectionAction.Important(false))
                         }
                     }
                     if (choices.keep) {
-                        MenuItem(EchoIcons.Keep, stringResource(R.string.v2_lib_keep)) {
+                        OnOffItem(OnOffActions.keep(kept = false)) {
                             close()
                             onAction(SelectionAction.Keep(true))
                         }
                     }
                     if (choices.unkeep) {
-                        MenuItem(com.echoledger.mobile.ui.v2.shell.PendingIcons.AutoDelete, stringResource(R.string.v2_lib_unkeep)) {
+                        OnOffItem(OnOffActions.keep(kept = true)) {
                             close()
                             onAction(SelectionAction.Keep(false))
                         }
@@ -352,9 +359,14 @@ private fun MenuItem(icon: ImageVector, words: String, danger: Boolean = false, 
     DropdownMenuItem(
         text = { Text(words, style = EchoV2.type.body, color = tint) },
         leadingIcon = { Icon(icon, null, tint = tint) },
-        onClick = onClick
+        onClick = onClick,
+        modifier = Modifier.actionIcon(icon)
     )
 }
+
+/** One side of an on/off action ([OnOffActions]): its words and its icon. */
+@Composable
+private fun OnOffItem(action: OnOffAction, onClick: () -> Unit) = MenuItem(action.icon, stringResource(action.label), onClick = onClick)
 
 /** A menu row that opens a sub-menu: its icon, its words and ▸ (mirrored in right-to-left). */
 // TODO-DS: belongs with the shared menu component.
@@ -632,17 +644,12 @@ fun SwipeRow(pinned: Boolean, enabled: Boolean, onPin: () -> Unit, onDelete: () 
                 horizontalArrangement = if (toPin) Arrangement.Start else Arrangement.End
             ) {
                 val ink = if (toPin) c.accentText else c.danger
-                Icon(if (toPin) EchoIcons.Pin else EchoIcons.Delete, null, tint = ink)
+                // Unpin shows the crossed-out pin, as in the menus (PIN-01).
+                val pin = OnOffActions.pin(pinned)
+                val icon = if (toPin) pin.icon else EchoIcons.Delete
+                Icon(icon, null, Modifier.actionIcon(icon), tint = ink)
                 Text(
-                    stringResource(
-                        if (!toPin) {
-                            R.string.v2_lib_delete
-                        } else if (pinned) {
-                            R.string.v2_lib_unpin
-                        } else {
-                            R.string.v2_lib_pin
-                        }
-                    ),
+                    stringResource(if (toPin) pin.label else R.string.v2_lib_delete),
                     style = EchoV2.type.label,
                     color = ink,
                     modifier = Modifier.padding(start = EchoTokens.Space.s8)

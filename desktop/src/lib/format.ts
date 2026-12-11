@@ -42,6 +42,14 @@ export function sourceAppLabel(app: string, lang?: Lang): string {
   }
 }
 
+/**
+ * A recording's Source in words: `other` is a Recording (REC-02: the Library's Recordings, Record now's recordings in
+ * the room), whatever the server calls it; anything else as [`sourceAppLabel`]. A site rule's app `other` stays Other.
+ */
+export function recordingSourceLabel(app: string, lang?: Lang): string {
+  return app === "other" ? wordsIn(lang).t("Recording") : sourceAppLabel(app, lang);
+}
+
 export function formatDuration(ms?: number | null): string {
   if (ms == null || ms <= 0) return "";
   const total = Math.round(ms / 1000);
@@ -239,6 +247,8 @@ export function prettyShortcut(accelerator: string | undefined, platform: string
       if (/^(Control|Ctrl)$/i.test(key)) return platform === "macos" ? "⌃" : "Ctrl";
       if (/^Shift$/i.test(key)) return platform === "macos" ? "⇧" : "Shift";
       if (/^(Alt|Option)$/i.test(key)) return platform === "macos" ? "⌥" : "Alt";
+      // Command on a Mac, the Windows key elsewhere (⌃⌥⌘M is "Control+Alt+Super+M").
+      if (/^(Super|Meta|Cmd|Command)$/i.test(key)) return platform === "macos" ? "⌘" : "Win";
       if (/^Space$/i.test(key)) return "Space";
       return key.replace(/^Key/i, "");
     })

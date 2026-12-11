@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as R
 import type { AfterEachCall, CallChoice, CallDone, PendingItem, RuleOffer, Settings, SettingsPatch } from "./ipc";
 import { sourceAppLabel } from "./format";
 import { reviewDuration } from "./controls";
+import { inPerson } from "./pending";
 import { t, tc } from "../i18n";
 
 /**
@@ -53,15 +54,16 @@ export const groupedAudio = (count: number): string => tc(":count calls saved as
 /** The seconds the card waits before it saves the audio only (it was 12 s). */
 export const CARD_SECONDS = 8;
 /** The seconds a confirmation and its Undo stay; the choice is applied then. */
-export const CONFIRM_SECONDS = 5;
+export const CONFIRM_SECONDS = 8;
 /** The seconds the start banner stays beside the pill. */
 export const START_BANNER_SECONDS = 5;
 /** How far the card is dragged sideways before letting go saves the audio only ("Swipe away"). */
 export const SWIPE_AWAY_PX = 80;
 
-/** The card's name: the recording's title, else who the call was with, else "Call". */
-export function cardName(item: Pick<PendingItem, "title" | "callerName">): string {
-  return item.title?.trim() || item.callerName?.trim() || t("Call");
+/** The card's name: the recording's title, else who the call was with, else "Call" ("Recording" for Record now's
+ * recording in the room, REC-02). */
+export function cardName(item: Pick<PendingItem, "title" | "callerName"> & Partial<Pick<PendingItem, "mode" | "sourceApp">>): string {
+  return item.title?.trim() || item.callerName?.trim() || (inPerson(item) ? t("Recording") : t("Call"));
 }
 
 /** What a confirmation says first. */

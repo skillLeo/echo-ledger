@@ -936,7 +936,16 @@ private fun ScreenShareSection(vm: MainViewModel, settings: AppSettings) {
         androidx.compose.ui.res.stringResource(com.echoledger.mobile.R.string.cc_hide_live_words),
         androidx.compose.ui.res.stringResource(com.echoledger.mobile.ui.v2.settings.hideLiveWordsHelp()),
         settings.hideLiveWords
-    ) { v -> vm.updateSettings { it.copy(hideLiveWords = v) } }
+    ) { v -> vm.updateSettings { it.copy(hideLiveWords = v, liveWordsTurnedOff = false) } }
+    // 2.1 (MOM-02), once: the update turned the switch off on this phone (Android 14 and older).
+    if (settings.liveWordsTurnedOff) {
+        SectionCard {
+            Text(androidx.compose.ui.res.stringResource(com.echoledger.mobile.R.string.cc_live_words_turned_off), fontSize = 13.sp)
+            androidx.compose.material3.TextButton(onClick = { vm.updateSettings { it.copy(liveWordsTurnedOff = false) } }) {
+                Text(androidx.compose.ui.res.stringResource(com.echoledger.mobile.R.string.v2_close))
+            }
+        }
+    }
 }
 
 /** One switch of Privacy & data with its words and line; TalkBack reads the words. */

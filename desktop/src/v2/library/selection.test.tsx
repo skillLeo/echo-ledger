@@ -215,7 +215,8 @@ describe("selection mode", () => {
     fireEvent.click(within(bar()).getByRole("button", { name: "More actions" }));
     const menu = screen.getByRole("menu", { name: "More actions" });
     // …and Mark as unread, both picked being read (contract 2.0.0-y), with the key it answers.
-    expect(within(menu).getAllByRole("menuitem").map((m) => m.textContent)).toEqual(["Pin", "Unpin", "Keep forever", "Mark as unreadCtrl+Shift+U"]);
+    // PIN-01: Mark as important is an action now (Not important once every one is), no longer a tick.
+    expect(within(menu).getAllByRole("menuitem").map((m) => m.textContent)).toEqual(["Pin", "Unpin", "Keep forever", "Mark as importantCtrl+Shift+L", "Mark as unreadCtrl+Shift+U"]);
     expect(within(menu).getByText("Organise")).toBeInTheDocument();
     fireEvent.click(menuItem("Pin"));
     await act(flushAsync);

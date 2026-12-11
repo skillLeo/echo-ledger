@@ -23,6 +23,7 @@ import com.echoledger.mobile.testsupport.ScreenTest
 import com.echoledger.mobile.testsupport.ServerFixtures
 import com.echoledger.mobile.testsupport.pairLocally
 import com.echoledger.mobile.testsupport.pumpUntil
+import com.echoledger.mobile.ui.v2.components.EchoMiniPlayer
 import com.echoledger.mobile.ui.v2.components.EchoPlayer
 import com.echoledger.mobile.ui.v2.components.EchoPlayerLabels
 import com.echoledger.mobile.ui.v2.components.EchoToastHost
@@ -113,18 +114,24 @@ class V2RecordingPageParityTest : ScreenTest() {
         compose.onAllNodesWithText("10 MB").onFirst().assertExists()
     }
 
-    private fun scrubber(language: EchoLanguage, onSeek: (Long) -> Unit) = show {
+    private fun scrubber(language: EchoLanguage, mini: Boolean = false, onSeek: (Long) -> Unit) = show {
         EchoV2Theme(darkTheme = false, language = language) {
-            EchoPlayer(
-                positionMs = 0,
-                durationMs = 100_000,
-                playing = false,
-                speed = "1×",
-                labels = EchoPlayerLabels("Play", "Pause", "Back 10 s", "Forward 10 s", "Position", "Speed"),
-                onPlayPause = {},
-                onSeek = onSeek,
-                onSpeed = {}
-            )
+            val labels = EchoPlayerLabels("Play", "Pause", "Back 10 s", "Forward 10 s", "Position", "Speed")
+            if (mini) {
+                // The recording page's player: one row at the bottom (S7).
+                EchoMiniPlayer(0, 100_000, playing = false, speed = "1×", labels = labels, onPlayPause = {}, onSeek = onSeek) {}
+            } else {
+                EchoPlayer(
+                    positionMs = 0,
+                    durationMs = 100_000,
+                    playing = false,
+                    speed = "1×",
+                    labels = labels,
+                    onPlayPause = {},
+                    onSeek = onSeek,
+                    onSpeed = {}
+                )
+            }
         }
     }
 
@@ -149,6 +156,36 @@ class V2RecordingPageParityTest : ScreenTest() {
         compose.onNode(hasContentDescription("Position")).performTouchInput { click(percentOffset(0.75f, 0.5f)) }
         assertTrue("seeks to $at", at in 70_000L..80_000L)
         assertEquals(true, at > 50_000L)
+    }
+
+    @Test
+    fun theMiniPlayersScrubberMovesOnATapAndFollowsADrag() {
+        var at = -1L
+        scrubber(EchoLanguage.English, mini = true) { at = it }
+        val position = compose.onNode(hasContentDescription("Position"))
+        position.performTouchInput { click(percentOffset(0.75f, 0.5f)) }
+        assertTrue("seeks to $at", at in 70_000L..80_000L)
+        // The mini-player's scrubber is short, so the few dp a finger moves before a drag starts (the system's touch
+        // slop) are a visible share of it; after that the position follows the finger one for one.
+        position.performTouchInput {
+            down(percentOffset(0.2f, 0.5f))
+            moveTo(percentOffset(0.5f, 0.5f))
+        }
+        val halfway = at
+        position.performTouchInput {
+            moveTo(percentOffset(0.7f, 0.5f))
+            up()
+        }
+        assertTrue("drags forward to $halfway", halfway in 20_000L..50_000L)
+        assertTrue("then follows the finger: $halfway to $at", at - halfway in 18_000L..26_000L)
+    }
+
+    @Test
+    fun inUrduTheMiniPlayersTimelineStillRunsLeftToRight() {
+        var at = -1L
+        scrubber(EchoLanguage.Urdu, mini = true) { at = it }
+        compose.onNode(hasContentDescription("Position")).performTouchInput { click(percentOffset(0.75f, 0.5f)) }
+        assertTrue("seeks to $at", at in 70_000L..80_000L)
     }
 
     /** The page's player: "position / length" (its Position's state), in milliseconds. */

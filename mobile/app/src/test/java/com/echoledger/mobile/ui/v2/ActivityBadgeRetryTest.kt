@@ -16,6 +16,7 @@ import com.echoledger.mobile.data.ActivityGroupDto
 import com.echoledger.mobile.data.ActivityItemDto
 import com.echoledger.mobile.data.ActivityResponse
 import com.echoledger.mobile.data.BadgeDto
+import com.echoledger.mobile.data.BadgeRead
 import com.echoledger.mobile.data.LocalRecording
 import com.echoledger.mobile.notify.RetryAllRuns
 import com.echoledger.mobile.testsupport.FakeServer
@@ -33,6 +34,7 @@ import com.echoledger.mobile.ui.v2.shell.LocalEchoToasts
 import com.echoledger.mobile.ui.v2.theme.EchoLanguage
 import com.echoledger.mobile.ui.v2.theme.EchoV2Theme
 import java.io.File
+import java.time.Instant
 import java.time.LocalDate
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -64,11 +66,24 @@ class ActivityBadgeRetryTest : ScreenTest() {
         at = "2026-11-26T09:00:00Z", repeatCount = repeat, group = group, resolved = resolved
     )
 
-    private fun rec(id: String, state: String, session: String? = null, owner: Owner? = null, endPending: Boolean = false) = LocalRecording(
-        id = id, sourceApp = "whatsapp", startedAt = "2026-11-26T08:00:00Z", endedAt = "2026-11-26T08:01:00Z", durationMs = 60_000,
+    private fun rec(
+        id: String,
+        state: String,
+        session: String? = null,
+        owner: Owner? = null,
+        endPending: Boolean = false,
+        startedAt: String = "2026-11-26T08:00:00Z",
+        sessionGone: Boolean = false,
+        serverStartedAt: String? = null
+    ) = LocalRecording(
+        id = id, sourceApp = "whatsapp", startedAt = startedAt, endedAt = "2026-11-26T08:01:00Z", durationMs = 60_000,
         mime = "audio/ogg", codec = "opus", channels = 1, sampleRate = 48_000, plainSize = 1, sha256 = "x", state = state,
-        serverSessionId = session, owner = owner, endPending = endPending
+        serverSessionId = session, owner = owner, endPending = endPending, sessionGone = sessionGone, serverStartedAt = serverStartedAt
     )
+
+    /** The server's number [count] as read at [at] by the server's clock. */
+    private fun read(count: Int, tone: String = "accent", at: Instant = Instant.parse("2026-11-26T12:00:00Z")) =
+        BadgeRead(BadgeDto(count = count, label = "$count", tone = tone), at)
 
     private fun missed(ref: String, serverId: String? = null, read: Boolean = false) = MissedItem(
         ref = ref, app = "whatsapp", startedAtMs = 0, durationS = 60, reason = MissedReason.MIC_BUSY.wire,
@@ -84,11 +99,11 @@ class ActivityBadgeRetryTest : ScreenTest() {
             rec("f1", "failed")
         )
         val missed = listOf(missed("m1"), missed("m2", serverId = "srv-m2"), missed("m3", read = true))
-        val bell = ActivityBadge.bell(BadgeDto(count = 4, label = "4", tone = "accent"), null, missed, pending)
+        val bell = ActivityBadge.bell(read(4), null, missed, pending, account = null)
         // 4 from the server, the waiting call it has no session for, the missed call it was never told of.
         assertEquals(6, bell.count)
         assertFalse(bell.failed)
-        assertTrue(ActivityBadge.bell(BadgeDto(count = 1, label = "1", tone = "danger"), null, emptyList(), emptyList()).failed)
+        assertTrue(ActivityBadge.bell(read(1, tone = "danger"), null, emptyList(), emptyList(), account = null).failed)
     }
 
     @Test
@@ -103,11 +118,11 @@ class ActivityBadgeRetryTest : ScreenTest() {
             item("a6", "transcript_ready", title = "Transcript ready"),
             item("a7", "transcript_failed", read = true, title = "Transcription failed")
         )
-        val bell = ActivityBadge.bell(null, items, emptyList(), listOf(rec("w1", "pending_decision", session = "s-w1")))
+        val bell = ActivityBadge.bell(null, items, emptyList(), listOf(rec("w1", "pending_decision", session = "s-w1")), account = null)
         assertEquals("an unresolved failure, an upgrade answer, a missed call, the server's problem, every waiting call", 5, bell.count)
         assertTrue("a failed upload is a failure", bell.failed)
         // The server's own problem counts, but is not a failure: not red.
-        assertFalse(ActivityBadge.bell(null, listOf(items[4]), emptyList(), emptyList()).failed)
+        assertFalse(ActivityBadge.bell(null, listOf(items[4]), emptyList(), emptyList(), account = null).failed)
         assertEquals("99", ActivityBadge.label(99))
         assertEquals("99+", ActivityBadge.label(100))
     }
@@ -131,19 +146,19 @@ class ActivityBadgeRetryTest : ScreenTest() {
         server.on("*", ".*", FakeServer.json(404, """{"message":"Not found","code":"not_found"}"""))
         server.on("GET", "/api/badge", FakeServer.json(200, """{"count": 7, "label": "7", "tone": "danger"}"""))
         vm.refreshBadge()
-        pumpUntil("read") { vm.badge.value?.count == 7 }
+        pumpUntil("read") { vm.badge.value?.badge?.count == 7 }
         // A blip (the server busy): the last number stays, it never jumps to the count made here.
         server.on("GET", "/api/badge", FakeServer.json(500, """{"message":"x"}"""))
         val blip = vm.refreshBadge()
         pumpUntil("answered") { blip.isCompleted }
-        assertEquals(7, vm.badge.value?.count)
+        assertEquals(7, vm.badge.value?.badge?.count)
         // A server older than the badge: counted here.
         server.on("GET", "/api/badge", FakeServer.json(404, """{"message":"Not found","code":"not_found"}"""))
         vm.refreshBadge()
         pumpUntil("older server") { vm.badge.value == null }
         server.on("GET", "/api/badge", FakeServer.json(200, """{"count": 2, "label": "2", "tone": "accent"}"""))
         vm.refreshBadge()
-        pumpUntil("read again") { vm.badge.value?.count == 2 }
+        pumpUntil("read again") { vm.badge.value?.badge?.count == 2 }
         // Signed out: no account's number shows for the next one.
         vm.unpair()
         pumpUntil("forgotten") { vm.badge.value == null }
@@ -301,15 +316,118 @@ class ActivityBadgeRetryTest : ScreenTest() {
 
     @Test
     fun aWaitingCallIsCountedHereUntilItsEndReachesTheServer() {
-        val none = BadgeDto(count = 0, label = "0", tone = "accent")
-        // Captions opened a session, but the call's end hasn't reached it (offline, held for another account, or just
-        // after the call): the server doesn't count it as waiting yet, so this phone does.
+        val soon = Instant.parse("2026-11-26T08:05:00Z")
+        // Captions opened a session, but the call's end hasn't reached it (offline, or just after the call): the server
+        // doesn't count it as waiting yet, so this phone does.
         val onItsWay = listOf(rec("w1", "pending_decision", session = "s-w1", endPending = true))
-        assertEquals(1, ActivityBadge.bell(none, null, emptyList(), onItsWay).count)
+        assertEquals(1, ActivityBadge.bell(read(0, at = soon), null, emptyList(), onItsWay, account = null).count)
         // The end is there: the server's number has it (read again then), never counted twice.
         val arrived = listOf(rec("w1", "pending_decision", session = "s-w1"))
-        assertEquals(0, ActivityBadge.bell(none, null, emptyList(), arrived).count)
-        assertEquals(1, ActivityBadge.bell(BadgeDto(count = 1, label = "1", tone = "accent"), null, emptyList(), arrived).count)
+        assertEquals(0, ActivityBadge.bell(read(0, at = soon), null, emptyList(), arrived, account = null).count)
+        assertEquals(1, ActivityBadge.bell(read(1, at = soon), null, emptyList(), arrived, account = null).count)
+    }
+
+    /** The server counts a call as waiting once it started 4 hours ago, its end there or not: never counted here too. */
+    @Test
+    fun aCallWhoseEndIsOnItsWayIsLeftToTheServerOnceItStartedFourHoursAgo() {
+        val recent = listOf(rec("w1", "pending_decision", session = "s-w1", endPending = true, startedAt = "2026-11-26T08:01:00Z"))
+        assertEquals(1, ActivityBadge.bell(read(0), null, emptyList(), recent, account = null).count)
+        val old = listOf(rec("w1", "pending_decision", session = "s-w1", endPending = true, startedAt = "2026-11-26T07:59:00Z"))
+        assertEquals("the server's number has it", 1, ActivityBadge.bell(read(1), null, emptyList(), old, account = null).count)
+        // A start written with an offset is the same moment.
+        val offset = listOf(rec("w1", "pending_decision", session = "s-w1", endPending = true, startedAt = "2026-11-26T12:59:00+05:00"))
+        assertEquals(1, ActivityBadge.bell(read(1), null, emptyList(), offset, account = null).count)
+        // With no session on the server it has nothing to count: always counted here.
+        val noSession = listOf(rec("w2", "pending_decision", endPending = true, startedAt = "2026-11-26T07:00:00Z"))
+        assertEquals(1, ActivityBadge.bell(read(0), null, emptyList(), noSession, account = null).count)
+    }
+
+    /** Review of UX-08: the server counts a call only once it started more than 4 hours before: exactly 4 is counted here. */
+    @Test
+    fun aStartExactlyFourHoursBeforeTheReadIsCountedOnceHere() {
+        val exactly = listOf(rec("w1", "pending_decision", session = "s-w1", endPending = true, startedAt = "2026-11-26T08:00:00Z"))
+        assertEquals(1, ActivityBadge.bell(read(0), null, emptyList(), exactly, account = null).count)
+        val justOver = listOf(rec("w1", "pending_decision", session = "s-w1", endPending = true, startedAt = "2026-11-26T07:59:59Z"))
+        assertEquals(1, ActivityBadge.bell(read(1), null, emptyList(), justOver, account = null).count)
+    }
+
+    /**
+     * Review of UX-08: the 4 hours run to when the server's number was read, not to now. A number kept from an hour ago
+     * (offline) didn't count a call that turned 4 hours old since, so it is still counted here.
+     */
+    @Test
+    fun theFourHoursRunToWhenTheServersNumberWasRead() {
+        val call = listOf(rec("w1", "pending_decision", session = "s-w1", endPending = true, startedAt = "2026-11-26T07:30:00Z"))
+        val anHourBefore = read(0, at = Instant.parse("2026-11-26T11:00:00Z"))
+        assertEquals(1, ActivityBadge.bell(anHourBefore, null, emptyList(), call, account = null).count)
+        assertEquals(0, ActivityBadge.bell(read(0), null, emptyList(), call, account = null).count)
+    }
+
+    /**
+     * Review 2 of UX-08: the 4 hours run from the start the server has, the one captions sent, not the recording's own
+     * (the ring cut off makes it later). Here the server counts the call from 07:59:50, so at noon it is the server's.
+     */
+    @Test
+    fun theFourHoursRunFromTheStartCaptionsSent() {
+        val call = listOf(
+            rec(
+                "w1",
+                "pending_decision",
+                session = "s-w1",
+                endPending = true,
+                startedAt = "2026-11-26T08:00:20Z",
+                serverStartedAt = "2026-11-26T07:59:50Z"
+            )
+        )
+        assertEquals("the server's number has it", 1, ActivityBadge.bell(read(1), null, emptyList(), call, account = null).count)
+        // Ten seconds before the server counts it, it is still counted here.
+        val tenSecondsBefore = read(0, at = Instant.parse("2026-11-26T11:59:40Z"))
+        assertEquals(1, ActivityBadge.bell(tenSecondsBefore, null, emptyList(), call, account = null).count)
+    }
+
+    /**
+     * Review of UX-08: a call made under another account is never in this account's number, however old: counted here,
+     * as Activity lists it. One whose session the server lost (404 to its end) is counted here too.
+     */
+    @Test
+    fun aCallTheServerCanNeverCountIsCountedHereHoweverOld() {
+        val me = Owner("https://echoledger.example", "me@example.com")
+        val other = Owner("https://echoledger.example", "other@example.com")
+        val sixAm = "2026-11-26T06:00:00Z"
+        val held = listOf(rec("w1", "pending_decision", session = "s-w1", owner = other, endPending = true, startedAt = sixAm))
+        assertEquals(1, ActivityBadge.bell(read(0), null, emptyList(), held, account = me).count)
+        val heldEnded = listOf(rec("w1", "pending_decision", session = "s-w1", owner = other, startedAt = sixAm))
+        assertEquals(1, ActivityBadge.bell(read(0), null, emptyList(), heldEnded, account = me).count)
+        // This account's own old call is the server's.
+        val mine = listOf(rec("w1", "pending_decision", session = "s-w1", owner = me, endPending = true, startedAt = sixAm))
+        assertEquals(1, ActivityBadge.bell(read(1), null, emptyList(), mine, account = me).count)
+        val gone = listOf(rec("w1", "pending_decision", session = "s-w1", endPending = true, startedAt = sixAm, sessionGone = true))
+        assertEquals(1, ActivityBadge.bell(read(0), null, emptyList(), gone, account = me).count)
+    }
+
+    /**
+     * Review 2 of UX-08: the number's read time is the server's clock (its Date header), however far this phone's is out,
+     * kept with the number in one value, and forgotten with it.
+     */
+    @Test
+    fun theNumbersReadTimeIsTheServersClockKeptWithIt() {
+        runBlocking { app.pairLocally(server) }
+        server.on("*", ".*", FakeServer.json(404, """{"message":"Not found","code":"not_found"}"""))
+        val badge = FakeServer.json(200, """{"count": 3, "label": "3", "tone": "accent"}""")
+        server.on("GET", "/api/badge", badge.newBuilder().addHeader("Date", "Thu, 26 Nov 2026 12:00:00 GMT").build())
+        vm.refreshBadge()
+        pumpUntil("read") { vm.badge.value?.badge?.count == 3 }
+        val noon = Instant.parse("2026-11-26T12:00:00Z")
+        assertEquals(noon, vm.badge.value?.at)
+        // A failed read keeps the number and its time.
+        server.on("GET", "/api/badge", FakeServer.json(503, """{"message":"Busy","code":"busy"}"""))
+        val failed = vm.refreshBadge()
+        pumpUntil("answered") { failed.isCompleted }
+        assertEquals(BadgeRead(BadgeDto(count = 3, label = "3", tone = "accent"), noon), vm.badge.value)
+        // An older server: neither.
+        server.on("GET", "/api/badge", FakeServer.json(404, """{"message":"Not found","code":"not_found"}"""))
+        vm.refreshBadge()
+        pumpUntil("forgotten") { vm.badge.value == null }
     }
 
     @Test
@@ -318,7 +436,7 @@ class ActivityBadgeRetryTest : ScreenTest() {
         server.on("*", ".*", FakeServer.json(404, """{"message":"Not found","code":"not_found"}"""))
         server.on("GET", "/api/badge", FakeServer.json(200, """{"count": 1, "label": "1", "tone": "accent"}"""))
         vm.refreshBadge()
-        pumpUntil("read") { vm.badge.value?.count == 1 }
+        pumpUntil("read") { vm.badge.value?.badge?.count == 1 }
         // Discarded: the server still counts the call until its session is deleted. Its delete runs, and says so.
         server.on("GET", "/api/badge", FakeServer.json(200, """{"count": 0, "label": "0", "tone": "accent"}"""))
         server.on("DELETE", "/api/sessions/s-w1", FakeServer.json(204, ""))
@@ -326,11 +444,11 @@ class ActivityBadgeRetryTest : ScreenTest() {
             .setInputData(androidx.work.workDataOf(com.echoledger.mobile.net.DiscardWorker.KEY_SESSION to "s-w1"))
             .build().startWork()
         pumpUntil("the delete") { future.isDone }
-        pumpUntil("read again") { vm.badge.value?.count == 0 }
+        pumpUntil("read again") { vm.badge.value?.badge?.count == 0 }
         // A kept call's upload, or a call's end, asks the same way.
         server.on("GET", "/api/badge", FakeServer.json(200, """{"count": 3, "label": "3", "tone": "accent"}"""))
         com.echoledger.mobile.notify.BadgeRefresh.ask()
-        pumpUntil("read once more") { vm.badge.value?.count == 3 }
+        pumpUntil("read once more") { vm.badge.value?.badge?.count == 3 }
     }
 
     @Test
@@ -437,6 +555,88 @@ class ActivityBadgeRetryTest : ScreenTest() {
         pumpUntil("the heading focused") {
             compose.onAllNodes(hasText("Needs action") and focused).fetchSemanticsNodes().isNotEmpty()
         }
+    }
+
+    /** TalkBack as a phone has it: accessibility on, and touch exploration (TalkBack's) [on] or off. */
+    private fun talkBack(on: Boolean) {
+        val a11y = org.robolectric.Shadows.shadowOf(app.getSystemService(android.view.accessibility.AccessibilityManager::class.java))
+        a11y.setEnabled(true)
+        a11y.setTouchExplorationEnabled(on)
+    }
+
+    /** With TalkBack on, the move to the heading is said too: input focus alone can leave TalkBack where the line was. */
+    @Test
+    fun withTalkBackOnRetryAllThatEmptiesTheGroupSaysWhereFocusWent() {
+        talkBack(on = true)
+        retryAllEmptiesTheGroup(listOf(item("w", "transcript_failed", title = "Transcription failed")))
+        pumpUntil("the heading said") { "Needs action" in announcements() }
+    }
+
+    /** Retry all as the TalkBack tests run it: the group emptied, with [left] still needing the person or not. */
+    private fun retryAllEmptiesTheGroup(left: List<ActivityItemDto>) {
+        var groups: List<ActivityGroupDto>? = listOf(uploadGroup(count = 2, sessions = listOf("s-a1", "s-a2")))
+        show {
+            EchoV2Theme(darkTheme = false, language = EchoLanguage.English) {
+                CompositionLocalProvider(LocalEchoToasts provides rememberEchoToastState().also { toasts = it }) {
+                    V2ActivityContent(
+                        load = { ActivityResponse(left, left.size) },
+                        markRead = { 0 },
+                        waiting = emptyList(),
+                        failedUploads = emptyList(),
+                        untranscribed = 0,
+                        failedTranscripts = 0,
+                        skipped = emptyList(),
+                        missed = emptyList(),
+                        actions = ActivityActions(onOpenRecording = {}, onFix = {}, onOpenUntranscribed = {}),
+                        onKeep = {},
+                        onDiscard = {},
+                        onRetryUploads = {},
+                        onRestore = {},
+                        onMissedRead = {},
+                        onMissedDismiss = {},
+                        today = today,
+                        loadGroups = { groups },
+                        loadGroup = { emptyList() },
+                        onRetryAll = {
+                            groups = emptyList()
+                            RetryAllOutcome(requestedAt = null, here = 0, offline = false)
+                        }
+                    )
+                }
+            }
+        }
+        await("2 recordings didn't finish uploading")
+        compose.onNodeWithText("2 recordings didn't finish uploading").performClick()
+        compose.onNode(hasText("Retry all uploads") and hasClickAction()).performClick()
+        said("Couldn't reach your other devices. Try again.")
+    }
+
+    private fun announcements(): List<String> {
+        val a11y = app.getSystemService(android.view.accessibility.AccessibilityManager::class.java)
+        return org.robolectric.Shadows.shadowOf(a11y).sentAccessibilityEvents
+            .filter { it.eventType == android.view.accessibility.AccessibilityEvent.TYPE_ANNOUNCEMENT }
+            .map { it.text.joinToString("") }
+    }
+
+    /** Review of UX-08: with TalkBack off (accessibility on for another service) the heading takes focus, and nothing is said. */
+    @Test
+    fun withTalkBackOffTheMoveToTheHeadingIsNotSaid() {
+        talkBack(on = false)
+        retryAllEmptiesTheGroup(listOf(item("w", "transcript_failed", title = "Transcription failed")))
+        val focused = SemanticsMatcher("focused") { it.config.getOrNull(SemanticsProperties.Focused) == true }
+        pumpUntil("the heading focused") { compose.onAllNodes(hasText("Needs action") and focused).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitForIdle()
+        assertEquals(emptyList<String>(), announcements())
+    }
+
+    /** Review of UX-08: when nothing else needs the person there is no heading to go to, and TalkBack is told nothing. */
+    @Test
+    fun withTalkBackOnRetryAllThatLeavesNothingNeededSaysNothing() {
+        talkBack(on = true)
+        retryAllEmptiesTheGroup(emptyList())
+        pumpUntil("the group gone") { compose.onAllNodesWithText("2 recordings didn't finish uploading").fetchSemanticsNodes().isEmpty() }
+        compose.waitForIdle()
+        assertTrue("${announcements()}", "Needs action" !in announcements())
     }
 
     @Test

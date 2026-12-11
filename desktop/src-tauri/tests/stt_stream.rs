@@ -1233,3 +1233,161 @@ async fn stop_s_own_answer_a_second_after_an_earlier_one_is_not_lost() {
     assert_eq!(finals, ["In flight.", "Stop's own."]);
     assert!(took < Duration::from_millis(2_000), "closed after the second answer's grace, well inside the 3 s cap: {took:?}");
 }
+
+// ---- One stream per recording: KeepAlive in silence, the audio gate, refusals with their reason -------------------
+
+/// AssemblyAI-like server with `inactivity_timeout`: Begin, then a 3006 close once nothing (audio or a message) has come
+/// for `timeout`, as the provider does. Logs what it receives; answers Terminate.
+async fn inactive_closing_assemblyai(mut ws: Ws, log: Log, timeout: Duration) {
+    use tokio_tungstenite::tungstenite::protocol::CloseFrame;
+    use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
+    ws.send(Message::text(BEGIN)).await.unwrap();
+    loop {
+        match tokio::time::timeout(timeout, ws.next()).await {
+            Err(_) => {
+                let reason = format!("Session terminated due to inactivity: No messages received for {} seconds", timeout.as_secs());
+                let _ = ws.close(Some(CloseFrame { code: CloseCode::from(3006), reason: reason.into() })).await;
+                return;
+            }
+            Ok(Some(Ok(Message::Text(text)))) => {
+                log.lock().unwrap().push(Frame::Text(text.as_str().to_string()));
+                if text.as_str().contains("Terminate") {
+                    let _ = ws.send(Message::text(TERMINATION)).await;
+                    let _ = ws.close(None).await;
+                    return;
+                }
+            }
+            Ok(Some(Ok(Message::Binary(bytes)))) => log.lock().unwrap().push(Frame::Binary(bytes.to_vec())),
+            Ok(Some(Ok(_))) => {}
+            Ok(_) => return,
+        }
+    }
+}
+
+fn keepalives(log: &Log) -> usize {
+    texts(log).iter().filter(|v| v["type"] == "KeepAlive").count()
+}
+
+fn start_client_with(grant: Grant, options: desktop_lib::stt::stream::SessionOptions) -> Client {
+    let (pcm, pcm_rx) = unbounded_channel();
+    let (stop, stop_rx) = watch::channel(false);
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let sink = events.clone();
+    let task = tokio::spawn(desktop_lib::stt::stream::run_session_with(grant, pcm_rx, stop_rx, move |event| sink.lock().unwrap().push(event), options));
+    Client { pcm, stop, events, task }
+}
+
+#[tokio::test]
+async fn silence_sends_keepalive_so_the_inactivity_timeout_never_ends_the_session() {
+    let log: Log = Arc::default();
+    let server_log = log.clone();
+    let (port, _server) = serve(move |ws| inactive_closing_assemblyai(ws, server_log, Duration::from_millis(900))).await;
+    let options = desktop_lib::stt::stream::SessionOptions::LIVE.with_keepalive(Duration::from_millis(300));
+    let client = start_client_with(grant("assemblyai_v3", port, 50, vec![]), options);
+    // Nobody speaks and no audio comes (a quiet side, or a paused capture) for well past the provider's timeout.
+    tokio::time::sleep(Duration::from_millis(2_500)).await;
+    assert!(!client.task.is_finished(), "the provider ended the session for inactivity (3006)");
+    assert!(keepalives(&log) >= 3, "{:?}", texts(&log));
+    client.finish(Duration::from_secs(5)).await.unwrap();
+}
+
+#[tokio::test]
+async fn keepalive_is_not_sent_while_audio_flows() {
+    let log: Log = Arc::default();
+    let server_log = log.clone();
+    let (port, _server) = serve(move |ws| assemblyai_server(ws, server_log, Duration::ZERO, true, vec![])).await;
+    let options = desktop_lib::stt::stream::SessionOptions::LIVE.with_keepalive(Duration::from_millis(300));
+    let client = start_client_with(grant("assemblyai_v3", port, 50, vec![]), options);
+    let pcm = client.pcm.clone();
+    let feeder = tokio::spawn(async move {
+        for _ in 0..30 {
+            if pcm.send(vec![0u8; 1_600]).is_err() {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    });
+    feeder.await.unwrap();
+    assert_eq!(keepalives(&log), 0, "{:?}", texts(&log));
+    client.finish(Duration::from_secs(5)).await.unwrap();
+}
+
+#[tokio::test]
+async fn while_no_feature_listens_the_audio_is_held_back_and_the_session_kept_alive() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let log: Log = Arc::default();
+    let server_log = log.clone();
+    let (port, _server) = serve(move |ws| inactive_closing_assemblyai(ws, server_log, Duration::from_millis(900))).await;
+    let audio = Arc::new(AtomicBool::new(false));
+    let options = desktop_lib::stt::stream::SessionOptions::LIVE.with_keepalive(Duration::from_millis(300)).with_audio_gate(audio.clone());
+    let client = start_client_with(grant("assemblyai_v3", port, 50, vec![]), options);
+    for _ in 0..30 {
+        client.pcm.send(pcm_bytes(1_600, 7)).unwrap();
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(binaries(&log).is_empty(), "audio went to the provider while nothing listened");
+    assert!(keepalives(&log) >= 2, "{:?}", texts(&log));
+    assert!(!client.task.is_finished());
+    // Captions on again: the same session hears the audio.
+    audio.store(true, Ordering::SeqCst);
+    client.pcm.send(pcm_bytes(3_200, 9)).unwrap();
+    wait_for("audio after the gate opened", Duration::from_secs(3), || !binaries(&log).is_empty()).await;
+    client.finish(Duration::from_secs(5)).await.unwrap();
+}
+
+/// A provider that refuses the session as AssemblyAI does when too many start in a minute: an Error message, then a
+/// close with code 1008 (`reason` as the close reason).
+async fn refusing_assemblyai(mut ws: Ws, error: Option<String>, code: u16, reason: &'static str) {
+    use tokio_tungstenite::tungstenite::protocol::CloseFrame;
+    use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
+    if let Some(error) = error {
+        ws.send(Message::text(error)).await.unwrap();
+    }
+    let _ = ws.close(Some(CloseFrame { code: CloseCode::from(code), reason: reason.into() })).await;
+    while let Some(Ok(_)) = ws.next().await {}
+}
+
+#[tokio::test]
+async fn a_too_many_sessions_refusal_ends_the_session_with_its_reason() {
+    use desktop_lib::stt::one_stream::{Ended, classify};
+    let too_many = "Unauthorized Connection: Too many concurrent sessions";
+    let cases = [
+        (Some(json!({"type": "Error", "error": too_many}).to_string()), "See Error message for details"),
+        (Some(json!({"error": too_many}).to_string()), "See Error message for details"),
+        (None, too_many),
+    ];
+    for (error, reason) in cases {
+        let (port, _server) = serve(move |ws| refusing_assemblyai(ws, error, 1008, reason)).await;
+        let client = start_client(grant("assemblyai_v3", port, 50, vec![]));
+        let result = tokio::time::timeout(Duration::from_secs(5), client.task).await.expect("the session should end").unwrap();
+        let err = result.expect_err("a refused session is an error, never a clean end");
+        assert!(err.contains("1008"), "{err}");
+        assert_eq!(classify(&err), Ended::TooManySessions, "{err}");
+        assert!(!err.contains("short-lived"), "{err}");
+    }
+}
+
+#[tokio::test]
+async fn a_refusal_for_the_key_or_the_balance_is_never_taken_for_a_busy_minute() {
+    use desktop_lib::stt::one_stream::{Ended, classify};
+    let error = json!({"type": "Error", "error": "Unauthorized Connection: Insufficient funds"}).to_string();
+    let (port, _server) = serve(move |ws| refusing_assemblyai(ws, Some(error), 1008, "See Error message for details")).await;
+    let client = start_client(grant("assemblyai_v3", port, 50, vec![]));
+    let err = tokio::time::timeout(Duration::from_secs(5), client.task).await.unwrap().unwrap().unwrap_err();
+    assert_eq!(classify(&err), Ended::Refused, "{err}");
+}
+
+#[tokio::test]
+async fn a_normal_close_after_begin_is_still_a_clean_end() {
+    use tokio_tungstenite::tungstenite::protocol::CloseFrame;
+    use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
+    let (port, _server) = serve(|mut ws| async move {
+        ws.send(Message::text(BEGIN)).await.unwrap();
+        let _ = ws.close(Some(CloseFrame { code: CloseCode::Normal, reason: "".into() })).await;
+        while let Some(Ok(_)) = ws.next().await {}
+    })
+    .await;
+    let client = start_client(grant("assemblyai_v3", port, 50, vec![]));
+    let result = tokio::time::timeout(Duration::from_secs(5), client.task).await.unwrap().unwrap();
+    assert!(result.is_ok(), "{result:?}");
+}

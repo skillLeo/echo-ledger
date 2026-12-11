@@ -21,14 +21,10 @@
     <string name="v2_rec_add">شامل کریں</string>
     <string name="v2_rec_remove_label">لیبل %1$s ہٹائیں</string>
     <string name="v2_rec_no_labels">ابھی کوئی لیبل نہیں۔</string>
-    <string name="v2_rec_pin">پن کریں</string>
-    <string name="v2_rec_unpin">پن ہٹائیں</string>
     <string name="v2_rec_pinned">پن ہو گئی</string>
     <string name="v2_rec_unpinned">پن ہٹ گیا</string>
-    <string name="v2_rec_keep">ہمیشہ رکھیں</string>
-    <string name="v2_rec_stop_keeping">ہمیشہ رکھنا بند کریں</string>
     <string name="v2_rec_kept">ہمیشہ کے لیے رکھ لی گئی</string>
-    <string name="v2_rec_marked_important">اہم نشان زد ہو گئی</string>
+    <string name="v2_rec_marked_important">اہم کا نشان لگ گیا</string>
     <string name="v2_rec_unmarked_important">اب اہم نہیں</string>
     <string name="v2_rec_not_kept">اب ہمیشہ کے لیے نہیں رکھی جائے گی</string>
     <string name="v2_rec_retranscribe">دوبارہ ٹرانسکرائب کریں…</string>
@@ -38,7 +34,7 @@
     <string name="v2_rec_english_only_warning">اس ریکارڈنگ میں اردو ہے۔ صرف انگریزی چننے سے اردو کا انگریزی میں ترجمہ ہو جائے گا۔ ہر لفظ رکھنے کے لیے اردو چنیں، یا پھر بھی بہتر بنائیں دبائیں۔</string>
     <string name="v2_rec_more_languages">مزید زبانیں</string>
     <string name="v2_rec_skip_silences">خاموشی چھوڑ دیں</string>
-    <string name="v2_rec_play_silences">خاموشی بھی چلائیں</string>
+    <string name="v2_rec_play_silences">خاموشی چھوڑنا بند کریں</string>
     <string name="v2_rec_back_to">%1$s پر واپس</string>
     <string name="v2_rec_delete">حذف کریں</string>
     <string name="v2_rec_delete_title">یہ ریکارڈنگ حذف کریں؟</string>
@@ -90,6 +86,8 @@
     <string name="v2_rec_view_ready">%1$s ویو۔ اصل ٹرانسکرپٹ نہیں بدلا۔</string>
     <string name="v2_rec_view_making">%1$s ویو لکھا جا رہا ہے… اس میں ایک دو منٹ لگتے ہیں۔</string>
     <string name="v2_rec_view_failed">ویو نہیں بن سکا۔ بعد میں دوبارہ کوشش کریں۔</string>
+    <string name="v2_rec_script">رسم الخط: %1$s</string>
+    <string name="v2_rec_script_urdu">اردو</string>
     <string name="v2_rec_views_locked">رومن اردو اور انگریزی ویو اوپر والے پلان میں ہیں۔</string>
     <string name="v2_rec_see_plans">پلان دیکھیں</string>
     <string name="v2_rec_kept_original">اصل الفاظ: یہ لائن اس ویو میں نہیں لکھی جا سکی۔</string>
