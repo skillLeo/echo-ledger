@@ -8,10 +8,13 @@ use App\Enums\TranscriptKind;
 use App\Enums\TranscriptStatus;
 use App\Jobs\TranscribeFinalJob;
 use App\Models\CaptureSession;
+use App\Models\Plan;
 use App\Models\Transcript;
+use App\Models\Workspace;
 use App\Services\CredentialVault;
 use App\Services\FinalTranscriptCoordinator;
 use App\Services\SettingsRepository;
+use App\Stt\Audio\AudioPrep;
 use App\Stt\Drivers\AssemblyAiDriver;
 use App\Stt\Drivers\ElevenLabsDriver;
 use App\Stt\Drivers\SonioxDriver;
@@ -95,9 +98,13 @@ it('sends a recording in one room to the first engine that tells speakers apart,
     expect(app(LanguageRouter::class)->final('en', SttUseCase::FinalTranscript, $room)->provider)->toBe(SttProviderKey::AssemblyAi);
     app(CredentialVault::class)->put('soniox', 'api_key', 'soniox_test_key_1234567890');
 
-    // A voice note and a call as before: Groq first.
+    // A voice note and a two-channel call as before: Groq first.
+    $call = $create('call-r', ['source_app' => 'whatsapp', 'artifacts' => [['role' => 'primary', 'mime' => 'audio/ogg', 'codec' => 'opus', 'channels' => 2,
+        'sample_rate' => 48000, 'size_bytes' => 2048, 'sha256' => str_repeat('a', 64), 'duration_ms' => 1000]]]);
     expect($create('note-r', ['source_app' => 'voice_note'])->final_provider)->toBe('groq')
-        ->and($create('call-r')->final_provider)->toBe('groq');
+        ->and($call->final_provider)->toBe('groq')
+        ->and($call->recordings()->where('role', 'primary')->value('channels'))->toBe(2)
+        ->and(app(LanguageRouter::class)->final('en', SttUseCase::FinalTranscript, $call)->provider)->toBe(SttProviderKey::Groq);
 
     // Switched off in the console (for cost): the list's order, as any recording.
     app(SettingsRepository::class)->set('routing.in_person_speakers', false);
@@ -215,4 +222,39 @@ it('labels one speaker Speaker 1 on every engine when the speakers were asked fo
 
     expect([$aai->segments[0]->speaker, $eleven->segments[0]->speaker, $soniox->segments[0]->speaker])->toBe(['Speaker 1', 'Speaker 1', 'Speaker 1'])
         ->and([$aai->segments[0]->channel, $eleven->segments[0]->channel, $soniox->segments[0]->channel])->toBe([1, 1, 1]);
+});
+
+it('keeps a recording in one room made with the person\'s own Groq key on Groq, on Auto too, and never on the server\'s engines', function () {
+    // The Free plan: transcribed only with the person's own Groq key; Soniox, AssemblyAI and ElevenLabs have the server's.
+    Workspace::query()->whereKey($this->device->workspace_id)->update(['plan_id' => Plan::free()->id]);
+    $this->device->user->forceFill(['transcription_key' => 'gsk_own_person_key_ABCDEFGH1234567890_3f9a', 'transcription_key_provider' => 'groq',
+        'transcription_key_last4' => '3f9a'])->save();
+    // No ffmpeg: Groq gets the whole file.
+    app()->instance(AudioPrep::class, new class(app(SettingsRepository::class)) extends AudioPrep
+    {
+        public function available(): bool
+        {
+            return false;
+        }
+    });
+    Http::fake(['api.groq.com/openai/v1/audio/transcriptions' => Http::response(['task' => 'transcribe', 'language' => 'english', 'text' => 'Hello there.',
+        'segments' => [['id' => 0, 'start' => 0.0, 'end' => 2.0, 'text' => 'Hello there.', 'avg_logprob' => -0.2, 'compression_ratio' => 1.2, 'no_speech_prob' => 0.01]],
+        'words' => []], 200)]);
+    $elsewhere = fn (HttpRequest $r): bool => ! str_contains($r->url(), 'api.groq.com');
+
+    // On Auto, Whisper hears English, whose list (in one room) starts with Soniox: it stays on Groq with the own key.
+    $session = $this->makeReadySession($this->device, Fixtures::audio(4000), ['language' => null, 'source_app' => 'other', 'recording_mode' => 'in_person'], ['channels' => 1]);
+    $transcript = app(FinalTranscriptCoordinator::class)->start($session);
+    dispatch_sync(new TranscribeFinalJob($transcript->id));
+    $transcript->refresh();
+    expect($transcript->provider)->toBe('groq')->and($transcript->status)->toBe(TranscriptStatus::Completed)
+        ->and($transcript->meta['own_key'] ?? false)->toBeTrue()->and($transcript->meta)->not->toHaveKey('rerouted_from');
+    Http::assertNotSent($elsewhere);
+
+    // A run marked as the own key's that names another engine still goes to Groq.
+    $other = inRoom($this, 'soniox');
+    $other->update(['meta' => ['own_key' => true]]);
+    dispatch_sync(new TranscribeFinalJob($other->id));
+    expect($other->refresh()->provider)->toBe('groq');
+    Http::assertNotSent($elsewhere);
 });

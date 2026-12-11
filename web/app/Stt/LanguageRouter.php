@@ -136,10 +136,10 @@ final class LanguageRouter
     }
 
     /**
-     * The engine for a final transcript (or voice note) in [$language]. [$recordingMode] is the recording's own
-     * (`in_person`, REC-02) before it is stored; a stored [$session] gives its own.
+     * The engine for a final transcript (or voice note) in [$language]. [$session] may be one not stored yet (its first
+     * choice when it is created): its person's plan and its recording mode count, it has no files to check yet.
      */
-    public function final(?string $language, SttUseCase $useCase, ?CaptureSession $session = null, ?string $recordingMode = null): RouteDecision
+    public function final(?string $language, SttUseCase $useCase, ?CaptureSession $session = null): RouteDecision
     {
         $language = LanguageChoice::normalize($language);
         $default = $this->settings->providerFor($useCase);
@@ -147,7 +147,7 @@ final class LanguageRouter
         // Auto has its own list like every language (Auto checks the language afterwards); the engine chosen for the
         // use case is the last resort when no engine on the list has its key.
         $list = $routes[self::routeKey($language)] ?? [$default->value];
-        if ($this->separatesSpeakers($recordingMode ?? $session?->recording_mode)) {
+        if ($this->separatesSpeakers($session?->recording_mode)) {
             $list = self::speakersFirst($list);
         }
         $wanted = SttProviderKey::tryFrom($list[0] ?? '') ?? $default;
@@ -306,7 +306,8 @@ final class LanguageRouter
             return false;
         }
         $caps = app(SttManager::class)->driver($key)->capabilities();
-        if (! $caps->needsChannelArtifacts) {
+        // A recording not stored yet has no files to check (its first choice, made when it is created).
+        if (! $caps->needsChannelArtifacts || ! $session->exists) {
             return true;
         }
         $roles = $session->recordings()->pluck('role')->map(fn ($r) => $r instanceof RecordingRole ? $r->value : (string) $r)->all();

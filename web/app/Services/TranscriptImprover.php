@@ -169,7 +169,7 @@ final class TranscriptImprover
             'estimate_minutes' => $this->minutesOn($session, $engine),
             // Only on one channel (a call's two channels already tell its sides apart), by an engine that tells speakers
             // apart (since 2.0.0-ag, REC-02, ElevenLabs and Soniox too; not Groq Whisper).
-            'speakers_supported' => $channels < 2 && in_array($engine, [SttProviderKey::AssemblyAi, SttProviderKey::ElevenLabs, SttProviderKey::Soniox], true),
+            'speakers_supported' => $channels < 2 && in_array($engine->value, LanguageRouter::SPEAKER_ENGINES, true),
         ];
     }
 
@@ -498,7 +498,6 @@ final class TranscriptImprover
         return Cache::lock('retranscribe:'.$session->id, 30);
     }
 
-    /** A final transcript that failed and goes to the next engine before anyone is told (EngineFallbackJob). */
     /**
      * Hands a final transcript that waited [FALLBACK_WAIT_SECONDS] for the next engine to EngineFallbackJob once more,
      * once per failed engine (`meta.fallback_again`); false when it already was, so the wait is over. Only one of two
@@ -520,6 +519,7 @@ final class TranscriptImprover
         return true;
     }
 
+    /** A final transcript that failed and goes to the next engine before anyone is told (EngineFallbackJob). */
     private static function fallingBack(Transcript $run): bool
     {
         return $run->kind === TranscriptKind::Final && $run->status === TranscriptStatus::Failed && ActivityFeed::fallsBack($run);
