@@ -988,7 +988,8 @@ export default function MainApp() {
   /** Auto-record calls on or off: Record's menu and the Live page's switch (UX-15). */
   // One way for every control (the tray's, the core's auto_record_set): while the account's call rules are kept, its
   // After each call; status.autoMode says whether calls record by themselves either way.
-  const toggleAutoRecord = () => void run(() => api.autoRecordSet(!status.autoMode), status.autoMode ? "Call recording is off" : "Call recording is on");
+  // Its message names it as Live's line and Record's menu do (UX-10: one name).
+  const toggleAutoRecord = () => void run(() => api.autoRecordSet(!status.autoMode), status.autoMode ? t("Auto-record calls & meetings: Off") : t("Auto-record calls & meetings: On"));
   /** The Library on a smart folder (null: every recording). */
   const openFolder = (folder: SmartFolder | null) => {
     setTab("library");
@@ -1525,7 +1526,7 @@ export default function MainApp() {
                 { label: t("Sign out"), icon: Icons.SignOutIcon, separator: true, onPick: () => void signOut() },
               ] : undefined,
               panels: {
-                live: <Suspense fallback={null}><LivePanelV2 callRecording={status.autoMode} onCalls={() => openAccount("calls")} onPart={showLivePart} /></Suspense>,
+                live: <Suspense fallback={null}><LivePanelV2 onPart={showLivePart} /></Suspense>,
                 ask: <Suspense fallback={null}><AskPanelV2 projects={(projects ?? []).map((p) => ({ id: p.id, name: p.name }))} current={askProject.id}
                   onAsk={(id) => setAskProject((a) => ({ id, seq: a.seq + 1 }))} /></Suspense>,
                 activity: <Suspense fallback={null}><ActivityPanelV2 show={activityShow} needs={needsYou} onShow={(next) => { setActivityShow(next); setTab("activity"); }} /></Suspense>,
@@ -1562,8 +1563,8 @@ export default function MainApp() {
             live={ui.flags["ui_v2.live"] ? (
               <Suspense fallback={null}><div className="el-root el-embedded">
                 <LiveV2 status={status} assistOn={ui.flags.live_assist} projects={(projects ?? []).map((p) => ({ id: p.id, name: p.name }))}
-                  onRecord={canRecord ? record : undefined} onVoiceNote={canRecord ? voiceNote : undefined}
-                  onCaptions={() => void run(api.toggleCaptions)} onAutoRecord={canRecord ? toggleAutoRecord : undefined} onSettings={openAccount} run={run} />
+                  onCaptions={() => void run(api.toggleCaptions)} onSettings={openAccount}
+                  onSetup={() => openAccount(ui.flags["ui_v2.settings"] && ui.flags["ui_v2.setup_health"] ? "setup_health" : "mic")} canRecord={canRecord} run={run} />
               </div></Suspense>
             ) : undefined}
             banners={<NoticeLook.Provider value="v2"><div className="el-root el-embedded el-app-banners" role="status" aria-live="polite" aria-label="Notices" data-testid="app-banners">{banners}</div></NoticeLook.Provider>}>
