@@ -18,6 +18,7 @@ import com.echoledger.mobile.data.FilingRuleDto
 import com.echoledger.mobile.data.FilingRuleResponse
 import com.echoledger.mobile.data.FilingRulesResponse
 import com.echoledger.mobile.data.FinishSessionRequest
+import com.echoledger.mobile.data.ImproveJobDto
 import com.echoledger.mobile.data.LibraryResponse
 import com.echoledger.mobile.data.LiveTranslateToken
 import com.echoledger.mobile.data.OpenSessionRequest
@@ -659,6 +660,39 @@ class ApiClient(baseUrl: String, pins: List<String>, private val token: String?,
         val body = buildJsonObject { put("language", language) }.toString().toRequestBody(jsonType)
         call(request("sessions/$sessionId/retranscribe").post(body).build(), null as KSerializer<Unit>?)
     }
+
+    /**
+     * `POST /api/sessions/{id}/improve` (contract 2.0.0-ab): [language] a code or "auto"; [speakers] 2, 3 or null (Auto).
+     * Answers with the job started, or the one already waiting or running for this recording.
+     */
+    suspend fun improve(sessionId: String, language: String, speakers: Int?): ImproveJobDto {
+        val body = buildJsonObject {
+            put("language", language)
+            if (speakers == null) put("speakers", "auto") else put("speakers", speakers)
+        }.toString().toRequestBody(jsonType)
+        return call(
+            request("sessions/$sessionId/improve").post(body).build(),
+            com.echoledger.mobile.data.ImproveAnswer.serializer()
+        )!!.job!!
+    }
+
+    /** `GET /api/sessions/{id}/improve`: the newest Improve of the recording (or null), its estimate and whether Speakers apply. */
+    suspend fun improveStatus(sessionId: String): com.echoledger.mobile.data.ImproveAnswer =
+        call(request("sessions/$sessionId/improve").get().build(), com.echoledger.mobile.data.ImproveAnswer.serializer())!!
+
+    /** `DELETE /api/sessions/{id}/improve`: stops it; the transcript stays as it was. */
+    suspend fun cancelImprove(sessionId: String): ImproveJobDto? =
+        call(request("sessions/$sessionId/improve").delete().build(), com.echoledger.mobile.data.ImproveAnswer.serializer())!!.job
+
+    /** `GET /api/sessions/{id}/versions`: the transcript and its earlier versions, the current one first. */
+    suspend fun transcriptVersions(sessionId: String): List<com.echoledger.mobile.data.TranscriptVersionDto> =
+        call(request("sessions/$sessionId/versions").get().build(), com.echoledger.mobile.data.VersionsAnswer.serializer())!!.versions
+
+    /** `POST /api/sessions/{id}/versions/{transcript}/use`: that version becomes the transcript again. */
+    suspend fun useTranscriptVersion(sessionId: String, transcriptId: String): List<com.echoledger.mobile.data.TranscriptVersionDto> = call(
+        request("sessions/$sessionId/versions/$transcriptId/use").post("{}".toRequestBody(jsonType)).build(),
+        com.echoledger.mobile.data.VersionsAnswer.serializer()
+    )!!.versions
 
     /** `GET /api/search` (since v1.1): every recording's title and transcript. */
     suspend fun search(query: String, tag: String? = null, bookmarked: Boolean = false): SearchResponse {

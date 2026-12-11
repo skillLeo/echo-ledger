@@ -17,7 +17,7 @@
     { "id": "app.quit", "label": "Quit EchoLedger", "menu": "EchoLedger", "native": "quit", "mac": "⌘Q", "confirm": "A recording is running. Quit and stop it?" },
 
     { "id": "file.newRecording", "label": "New recording", "menu": "File", "icon": "RecordIcon", "mac": "⌘N", "win": "Ctrl+N", "when": ["canRecord", "notRecording"] },
-    { "id": "file.newVoiceNote", "label": "New voice note", "menu": "File", "icon": "MicIcon", "mac": "⇧⌘N", "win": "Ctrl+Shift+N", "when": ["canRecord"] },
+    { "id": "file.newVoiceNote", "label": "New voice note", "menu": "File", "icon": "VoiceNoteIcon", "mac": "⇧⌘N", "win": "Ctrl+Shift+N", "when": ["canRecord"] },
     { "id": "file.newProject", "label": "New project…", "menu": "File", "icon": "FolderIcon" },
     { "id": "file.importAudio", "label": "Import audio files…", "menu": "File", "icon": "DownloadIcon", "mac": "⌘O", "win": "Ctrl+O", "when": ["canRecord"] },
     { "id": "file.openRecent", "label": "Open recent", "menu": "File", "submenu": true },
@@ -80,7 +80,7 @@
     { "id": "go.shared", "label": "Shared", "menu": "Go" },
     { "id": "go.trash", "label": "Trash", "menu": "Go", "icon": "TrashIcon" },
     { "id": "go.myViews", "label": "My views", "menu": "Go", "submenu": true },
-    { "id": "go.recordPage", "label": "Record page", "icon": "HomeIcon" },
+    { "id": "go.recordPage", "label": "Home", "icon": "HomeIcon" },
 
     { "id": "recording.open", "label": "Open", "menu": "Recording", "icon": "TranscriptIcon", "appliesTo": "one", "mac": "↩", "win": "Enter" },
     { "id": "recording.details", "label": "Recording details", "menu": "Recording", "icon": "InfoIcon", "appliesTo": "one", "mac": "⌘I", "win": "Alt+Enter" },
@@ -162,7 +162,7 @@
     { "id": "help.shortcuts", "label": "Keyboard shortcuts", "menu": "Help", "icon": "KeyboardIcon", "mac": "⌘/", "win": "Ctrl+/" },
     { "id": "help.whatsNew", "label": "What's new", "menu": "Help" },
     { "id": "help.tour", "label": "Getting started tour", "menu": "Help" },
-    { "id": "help.setupHealth", "label": "Setup & health…", "menu": "Help", "icon": "ReadyIcon" },
+    { "id": "help.setupHealth", "label": "Setup & health…", "menu": "Help", "icon": "HealthIcon" },
     { "id": "help.reportProblem", "label": "Report a problem…", "menu": "Help", "icon": "LifeBuoyIcon" },
 
     { "id": "project.open", "label": "Open", "appliesTo": "one" },

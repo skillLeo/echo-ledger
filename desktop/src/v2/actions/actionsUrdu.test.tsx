@@ -105,6 +105,8 @@ describe("a command's words (actionLabel) in Urdu", () => {
     expect(actionLabel("recording.unread", { ...mac, state: { unread: true } })).toBe("پڑھی ہوئی کریں");
     // The window's and the avatar's Zoom are a size, not the meeting app (whose name stays Latin).
     expect([actionLabel("window.zoom", win), actionLabel("account.zoom", win), t("Zoom")]).toEqual(["زوم", "زوم", "Zoom"]);
+    // Record's menu names the Home page as its heading does (REC-04: Home in English, it records nothing).
+    expect([actionLabel("go.recordPage", mac), t("home_context.title")]).toEqual(["ریکارڈ کا صفحہ", "ریکارڈ کا صفحہ"]);
     // "Undo <what>" is English's sentence: in Urdu the command alone.
     expect(actionLabel("edit.undo", { ...mac, state: { undoWhat: "Move to trash" } })).toBe("واپس کریں");
   });
@@ -498,7 +500,9 @@ describe("the file itself", () => {
     for (const key of ["File", "Go", "Window", "Script", "actions_context.menu_edit", "actions_context.menu_view", "actions_context.menu_find", "actions_context.zoom"]) {
       expect(keys[key], key).toBeTruthy();
     }
-    // Only the zooms have a key of their own; every other label is its own key.
+    // Only the zooms and Home (the page's heading, REC-04) have a key of their own; every other label is its own key.
     expect(list.actions.filter((a) => a.label === "Zoom").map((a) => a.id)).toEqual(["window.zoom", "account.zoom"]);
+    expect(list.actions.filter((a) => a.label === "Home").map((a) => a.id)).toEqual(["go.recordPage"]);
+    expect(CONTEXT_EN["home_context.title"]).toBe("Home");
   });
 });

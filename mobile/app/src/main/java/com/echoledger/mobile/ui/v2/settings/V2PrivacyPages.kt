@@ -170,9 +170,16 @@ internal val LOCK_REASONS: Map<String, Int> = mapOf(
 )
 
 /**
+ * The line under Hide EchoLedger's live words (2.1, MOM-02): from Android 15 screenshots keep working; before, the switch
+ * blocks them while live words are open.
+ */
+internal fun hideLiveWordsHelp(): Int =
+    if (com.echoledger.mobile.core.ShareGuard.detectsShares()) R.string.cc_hide_live_words_help else R.string.cc_hide_live_words_help_old
+
+/**
  * Privacy & data: recording consent (I understand), Block screenshots of EchoLedger (off by default: the app's own
- * screens), Hide EchoLedger's live words from screenshots and screen shares (on by default: captions, Live Assist and
- * Live Translate; the pill and the after-call card always show), and Export or delete my data (on Sign-in & security,
+ * screens), Hide EchoLedger's live words in screen shares (captions, Live Assist and Live Translate; on by default from
+ * Android 15, off before; the pill and the after-call card always show), and Export or delete my data (on Sign-in & security,
  * [onOpenPage]).
  */
 @Composable
@@ -203,11 +210,21 @@ fun PrivacyPage(
         )
         EchoSwitch(
             checked = settings.hideLiveWords,
-            onCheckedChange = { v -> update { it.copy(hideLiveWords = v) } },
+            onCheckedChange = { v -> update { it.copy(hideLiveWords = v, liveWordsTurnedOff = false) } },
             label = stringResource(R.string.cc_hide_live_words),
-            supporting = stringResource(R.string.cc_hide_live_words_help),
+            supporting = stringResource(hideLiveWordsHelp()),
             modifier = Modifier.highlightedIf(highlight == "privacy.share")
         )
+        // 2.1 (MOM-02), once: the update turned the switch off on this phone (Android 14 and older).
+        if (settings.liveWordsTurnedOff) {
+            EchoBanner(
+                stringResource(R.string.cc_live_words_turned_off),
+                EchoBannerKind.Info,
+                Modifier.padding(horizontal = EchoTokens.Layout.pagePaddingMobile, vertical = EchoTokens.Space.s8),
+                onClose = { update { it.copy(liveWordsTurnedOff = false) } },
+                closeLabel = stringResource(R.string.v2_close)
+            )
+        }
         EchoButton(
             stringResource(R.string.v2_priv_export),
             { onOpenPage("account") },

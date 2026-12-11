@@ -176,7 +176,7 @@ class V2LibraryActionsTest : ScreenTest() {
         compose.onNodeWithContentDescription("More").performClick()
         click("Keep forever")
         bulk("keep")
-        // Now kept on the server: the menu offers Allow auto clean-up, and no longer Keep forever.
+        // Now kept on the server: the menu offers Delete with plan, and no longer Keep forever.
         server.on(
             "GET",
             "/api/library",
@@ -198,7 +198,7 @@ class V2LibraryActionsTest : ScreenTest() {
         select("Bilal Traders")
         compose.onNodeWithContentDescription("More").performClick()
         compose.onNodeWithText("Keep forever").assertDoesNotExist()
-        click("Allow auto clean-up")
+        click("Delete with plan")
         bulk("unkeep")
         select("Bilal Traders")
         compose.onNodeWithContentDescription("More").performClick()

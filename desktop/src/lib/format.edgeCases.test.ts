@@ -115,6 +115,11 @@ describe("prettyShortcut edge cases", () => {
   it("renders every modifier as a macOS symbol", () => {
     expect(prettyShortcut("CommandOrControl+Alt+Shift+K", "macos")).toBe("⌥⇧⌘K");
     expect(prettyShortcut("CmdOrCtrl+Option+KeyK", "macos")).toBe("⌥⌘K");
+    // The plan's keys: ⌃⌥⌘M and ⌃⌥⌘R on a Mac; the Windows key elsewhere.
+    expect(prettyShortcut("Control+Alt+Super+M", "macos")).toBe("⌃⌥⌘M");
+    expect(prettyShortcut("Control+Alt+Super+R", "macos")).toBe("⌃⌥⌘R");
+    expect(prettyShortcut("Control+Alt+Shift+M", "windows")).toBe("Ctrl + Alt + Shift + M");
+    expect(prettyShortcut("Super+K", "windows")).toBe("Win + K");
   });
 
   it("renders words joined with plus signs on Windows", () => {

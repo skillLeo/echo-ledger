@@ -113,10 +113,11 @@ pub fn turn_times(base_offset: u64, start_ms: Option<u64>, end_ms: Option<u64>, 
     }
 }
 
-/// Rolling buffer of final turns (pure; unit-tested).
+/// Rolling buffer of final turns (pure; unit-tested), each with the recording it was heard in: a voice note's last
+/// turns may still arrive while the call that took over from it has its own captions.
 #[derive(Default)]
 pub struct CaptionBuffer {
-    turns: VecDeque<FinalTurn>,
+    turns: VecDeque<(String, FinalTurn)>,
     /// Start time given to the last turn that arrived without provider timing.
     last_untimed_start: Option<u64>,
 }
@@ -124,7 +125,13 @@ pub struct CaptionBuffer {
 impl CaptionBuffer {
     const MAX_TURNS: usize = 5_000;
 
-    pub fn push(&mut self, mut turn: FinalTurn) {
+    /// A turn of no recording in particular.
+    pub fn push(&mut self, turn: FinalTurn) {
+        self.push_for("", turn);
+    }
+
+    /// A turn heard in the recording `recording` (its client_ref).
+    pub fn push_for(&mut self, recording: &str, mut turn: FinalTurn) {
         // A turn without provider timing has no length (ElevenLabs commits carry no word times). Such turns get
         // strictly increasing start times in arrival order, so `segments()` keeps the conversation order across
         // both channels instead of listing all of Me before all of Client (A6.DR11).
@@ -140,7 +147,7 @@ impl CaptionBuffer {
         if self.turns.len() >= Self::MAX_TURNS {
             self.turns.pop_front();
         }
-        self.turns.push_back(turn);
+        self.turns.push_back((recording.to_string(), turn));
     }
 
     /// Plain-text transcript of turns finalized in the last `window_ms`, oldest first ("Me: …" / "Client: …").
@@ -148,17 +155,30 @@ impl CaptionBuffer {
         let cutoff = now_ms.saturating_sub(window_ms);
         self.turns
             .iter()
+            .map(|(_, t)| t)
             .filter(|t| t.wall_ms >= cutoff)
             .map(|t| format!("{}: {}", t.channel.speaker(), t.text))
             .collect::<Vec<_>>()
             .join("\n")
     }
 
-    /// Segments for the `live` transcript upload, sorted by start time.
+    /// Segments for the `live` transcript upload, sorted by start time: every recording's.
     pub fn segments(&self) -> Vec<SegmentDto> {
-        let mut out: Vec<SegmentDto> = self
-            .turns
-            .iter()
+        Self::segments_from(self.turns.iter().map(|(_, t)| t))
+    }
+
+    /// The segments of the recording `recording` alone, sorted by start time.
+    pub fn segments_of(&self, recording: &str) -> Vec<SegmentDto> {
+        Self::segments_from(self.turns.iter().filter(|(r, _)| r == recording).map(|(_, t)| t))
+    }
+
+    /// The recording `recording`'s turns go (it was kept); another's stay.
+    pub fn forget(&mut self, recording: &str) {
+        self.turns.retain(|(r, _)| r != recording);
+    }
+
+    fn segments_from<'a>(turns: impl Iterator<Item = &'a FinalTurn>) -> Vec<SegmentDto> {
+        let mut out: Vec<SegmentDto> = turns
             .map(|t| SegmentDto {
                 channel: (t.channel.index() + 1) as u8,
                 speaker: t.channel.speaker().to_string(),

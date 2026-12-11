@@ -95,13 +95,13 @@ describe("prettyShortcut", () => {
     expect(prettyShortcut("Cmd+KeyK", "macos")).toBe("⌘K");
     expect(prettyShortcut("Command+Alt+K", "macos")).toBe("⌥⌘K");
     expect(prettyShortcut("Super+Shift+K", "windows")).toBe("Win + Shift + K");
-    // Capture screen now's default reads as the key recorder writes the same keys.
-    expect(prettyShortcut("CommandOrControl+Control+Alt+M", "macos")).toBe(prettyShortcut(acceleratorFromEvent({ metaKey: true, ctrlKey: true, altKey: true, shiftKey: false, code: "KeyM" }, "macos")!, "macos"));
-    expect(acceleratorFromEvent({ metaKey: true, ctrlKey: true, altKey: true, shiftKey: false, code: "KeyM" }, "macos")).toBe("CommandOrControl+Control+Alt+M");
+    // Capture screen now's default (Rust's CAPTURE_KEYS) reads as the key recorder's spelling of the same keys does.
     const rust = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../../src-tauri/src/shortcuts.rs"), "utf8");
-    const constant = (name: string) => new RegExp(`pub const ${name}: &str = "([^"]+)";`).exec(rust)?.[1];
-    expect(constant("CAPTURE_SCREEN_MAC")).toBe(acceleratorFromEvent({ metaKey: true, ctrlKey: true, altKey: true, shiftKey: false, code: "KeyM" }, "macos"));
-    expect(constant("CAPTURE_SCREEN_WIN")).toBe(acceleratorFromEvent({ metaKey: false, ctrlKey: true, altKey: true, shiftKey: true, code: "KeyM" }, "windows"));
+    const [, mac, win] = /pub const CAPTURE_KEYS: &str = if cfg!\(target_os = "macos"\) \{ "([^"]+)" \} else \{ "([^"]+)" \};/.exec(rust) ?? [];
+    const recorded = (platform: "macos" | "windows") => acceleratorFromEvent({ metaKey: platform === "macos", ctrlKey: true, altKey: true, shiftKey: platform === "windows", code: "KeyM" }, platform)!;
+    expect(prettyShortcut(mac, "macos")).toBe("⌃⌥⌘M");
+    expect(prettyShortcut(recorded("macos"), "macos")).toBe("⌃⌥⌘M");
+    expect(win).toBe(recorded("windows"));
     expect(prettyShortcut(undefined, "windows")).toBe("Not set");
   });
 
@@ -114,7 +114,7 @@ describe("prettyShortcut", () => {
     expect(prettyShortcut("CommandOrControl+Shift+Space", "macos")).toBe("⇧⌘Space");
     // The same order as Rust's own label (the pill's tooltip, Live Translate's hint).
     const rust = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../../src-tauri/src/shortcuts.rs"), "utf8");
-    expect(rust).toContain('label("CommandOrControl+Control+Alt+M", true), "⌃⌥⌘M"');
+    expect(rust).toContain('label("Super+Alt+Control+M", true), "⌃⌥⌘M"');
     // Windows keeps the accelerator's order, in words.
     expect(prettyShortcut("CommandOrControl+Alt+Shift+M", "windows")).toBe("Ctrl + Alt + Shift + M");
   });

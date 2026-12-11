@@ -12,7 +12,7 @@ use crate::shortcuts::{Action, default_map};
 /// "After each call" (contract 1.8.0-e; the call choice, docs/v2/copy/call-choice.md): a call is transcribed only with
 /// the person's permission. `ask` (Ask me, default): the card asks, and with no answer within 8 s saves the audio only;
 /// `always_transcribe` (Transcribe every call) and `always_audio` (Save audio only): no question, "Transcribing…" or
-/// "Saved as audio" with Undo for 5 s. Don't record calls is `auto_mode` off ([`AfterEachCall`]).
+/// "Saved as audio" with Undo for 8 s. Don't record calls is `auto_mode` off ([`AfterEachCall`]).
 /// v1.5's "Keep automatically" (`keep`) and "Ask me" both become `ask`: permission first.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -242,32 +242,6 @@ fn known_shortcuts(value: Value) -> Value {
         .into()
 }
 
-/// Shortcut defaults that moved: (id, action, the old default, the new one). Each runs once per settings file.
-const SHORTCUT_MOVES: &[(&str, Action, &str, &str)] = &[
-    // Capture screen now: ⌃⌥⌘M on a Mac, Ctrl + Alt + Shift + M elsewhere (MOM-01).
-    ("shortcut.capture_m_2026_12", Action::CaptureScreen, crate::shortcuts::CAPTURE_SCREEN_BEFORE, crate::shortcuts::CAPTURE_SCREEN_KEYS),
-];
-
-/// Applies the run-once changes this file has not had yet and remembers them in `migrations`. A moved shortcut follows
-/// only while it still holds the old default, and never onto keys another action uses; either way it is not tried again,
-/// so keys the person sets later stay as they are.
-fn run_once(settings: &mut Settings) {
-    let same = |a: &str, b: &str| crate::shortcuts::parse(a).ok().is_some_and(|a| crate::shortcuts::parse(b).ok() == Some(a));
-    for (id, action, before, after) in SHORTCUT_MOVES {
-        if settings.migrations.iter().any(|done| done == id) {
-            continue;
-        }
-        settings.migrations.push(id.to_string());
-        let taken = settings.shortcuts.iter().any(|(other, keys)| other != action && same(keys, after));
-        if let Some(keys) = settings.shortcuts.get_mut(action)
-            && same(keys, before)
-            && !taken
-        {
-            *keys = after.to_string();
-        }
-    }
-}
-
 /// Keeps the auto-record switches of call apps this version knows, with a boolean value.
 fn known_app_switches(value: Value) -> Value {
     let Value::Object(map) = value else { return Value::Object(serde_json::Map::new()) };
@@ -303,6 +277,9 @@ pub struct Settings {
     /// This install's id (v1.6, P3, `identity`): made once, sent with every sign-in; never exported.
     pub install_id: Option<String>,
     pub shortcuts: HashMap<Action, String>,
+    /// The default keys moved so far (`shortcuts::MOVED_KEYS`): each moves once, so keys the person sets back stay. A new
+    /// install starts with the new keys (the latest); a file written before it has none ([`Settings::from_value`]: 0).
+    pub shortcuts_version: u32,
     /// Show live captions automatically when a recording starts.
     pub captions_on_record: bool,
     /// Detect WhatsApp / Zoom / Meet mic use and record automatically.
@@ -371,6 +348,8 @@ pub struct Settings {
     pub caption_lines: u8,
     /// Physical desktop px of the recording pill's top-left corner; set only when the user drags the pill.
     pub pill_position: Option<PillPosition>,
+    /// Where the pill was last left on each display, the newest first (the pill moved to a display goes back there).
+    pub pill_displays: Vec<crate::overlay::geometry::DisplaySpot>,
     /// Where the Live Assist card was dragged to (its top-left corner, like the pill's); none: top-centre.
     pub assist_card_position: Option<PillPosition>,
     /// macOS only: read browser tab addresses through Apple Events to identify call sites; ignored on Windows.
@@ -416,8 +395,6 @@ pub struct Settings {
     pub screen_target: String,
     /// Apps never captured, by process or app name; password managers by default.
     pub screen_excluded_apps: Vec<String>,
-    /// The run-once changes already made to this file, by id ([`run_once`]).
-    pub migrations: Vec<String>,
 }
 
 impl Default for Settings {
@@ -430,6 +407,7 @@ impl Default for Settings {
             sign_in_id: None,
             install_id: None,
             shortcuts: default_map(),
+            shortcuts_version: crate::shortcuts::SHORTCUTS_VERSION,
             captions_on_record: true,
             auto_mode: true, // recording calls is the core feature; the recording indicator and tray state stay visible
             auto_record_apps: HashMap::new(),
@@ -463,6 +441,7 @@ impl Default for Settings {
             site_rules: Vec::new(),
             caption_lines: DEFAULT_CAPTION_LINES,
             pill_position: None,
+            pill_displays: Vec::new(),
             assist_card_position: None,
             browser_automation: false,
             caption_style: CaptionStyle::default(),
@@ -486,8 +465,6 @@ impl Default for Settings {
             screen_moments: true,
             screen_target: crate::screens::privacy::MEETING_WINDOW.into(),
             screen_excluded_apps: crate::screens::privacy::DEFAULT_EXCLUDED.iter().map(|s| s.to_string()).collect(),
-            // A new install starts with the new keys: every move is done already.
-            migrations: SHORTCUT_MOVES.iter().map(|(id, ..)| id.to_string()).collect(),
         }
     }
 }
@@ -537,8 +514,6 @@ impl Settings {
     /// outside 2 / 3 / 5 becomes 3.
     pub fn from_value(value: Value) -> Self {
         let Value::Object(file) = value else { return Self::default() };
-        // The run-once changes this file has had: none for a file from before them (or one whose list can't be read).
-        let done: Vec<String> = file.get("migrations").and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default();
         // A file from before the wizard (B19) that is already paired: the person has set EchoLedger up.
         let set_up_before = !file.contains_key("onboardingDone") && file.get("deviceId").is_some_and(|v| !v.is_null());
         // v1.8's "Show during screen share" (`contentProtection: false`) kept the floating windows in shares, and the main
@@ -550,6 +525,8 @@ impl Settings {
         let before_per_window = (file.contains_key("hideFromSharing") || file.contains_key("contentProtection")) && !file.contains_key("shareNotice");
         // v1.5's "Keep automatically" reads as Ask me: the person is told once.
         let kept_automatically = file.get("afterCall").and_then(Value::as_str) == Some("keep");
+        // The default keys moved so far: a file from before the first move has no version (0), so its keys move.
+        let shortcuts_from = file.get("shortcutsVersion").and_then(Value::as_u64).map_or(0, |v| u32::try_from(v).unwrap_or(u32::MAX));
         let Ok(Value::Object(mut merged)) = serde_json::to_value(Self::default()) else { return Self::default() };
         for (key, value) in file {
             let value = match key.as_str() {
@@ -601,8 +578,11 @@ impl Settings {
                 settings.shortcuts.entry(action).or_insert_with(|| accelerator.to_string());
             }
         }
-        settings.migrations = done;
-        run_once(&mut settings);
+        // Default keys that moved (Stop and save: ⌃⌥⌘R on a Mac): an old default follows, once; a chosen key stays.
+        if shortcuts_from < crate::shortcuts::SHORTCUTS_VERSION {
+            crate::shortcuts::move_defaults(&mut settings.shortcuts, shortcuts_from);
+            settings.shortcuts_version = crate::shortcuts::SHORTCUTS_VERSION;
+        }
         settings
     }
 

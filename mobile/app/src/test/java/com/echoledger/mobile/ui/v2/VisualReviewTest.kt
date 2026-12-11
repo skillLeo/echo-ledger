@@ -122,7 +122,7 @@ class VisualReviewTest {
     private fun item(id: String, pinned: Boolean = false, keep: Boolean = false): LibraryItem =
         ApiJson.decodeFromString<LibraryItem>(ServerFixtures.libraryItem(id, title = "Call $id")).copy(pinned = pinned, keep = keep)
 
-    // Point 5: Pin / Unpin and Keep forever / Allow auto clean-up, only what applies.
+    // Point 5: Pin / Unpin and Keep forever / Delete with plan, only what applies.
 
     @Test
     fun noneSelectedPinnedOrKeptOffersPinAndKeepForeverOnly() {
@@ -133,7 +133,7 @@ class VisualReviewTest {
     }
 
     @Test
-    fun allSelectedPinnedAndKeptOffersUnpinAndAllowAutoCleanUpOnly() {
+    fun allSelectedPinnedAndKeptOffersUnpinAndDeleteWithPlanOnly() {
         assertEquals(
             OrganiseChoices(pin = false, unpin = true, keep = false, unkeep = true, important = true, unimportant = false),
             OrganiseChoices.of(listOf(item("a", pinned = true, keep = true), item("b", pinned = true, keep = true)))
@@ -142,7 +142,7 @@ class VisualReviewTest {
 
     @Test
     fun aMixedSelectionOffersBoth() {
-        // None of them is important: Mark important only.
+        // None of them is important: Mark as important only.
         assertEquals(
             OrganiseChoices.ALL.copy(unimportant = false),
             OrganiseChoices.of(listOf(item("a", pinned = true), item("b", keep = true)))
@@ -152,7 +152,7 @@ class VisualReviewTest {
             OrganiseChoices.ALL,
             OrganiseChoices.of(listOf(item("a", pinned = true).copy(important = true), item("b", keep = true)))
         )
-        // All important: Unmark important only.
+        // All important: Not important only.
         assertEquals(
             false,
             OrganiseChoices.of(listOf(item("a").copy(important = true), item("b").copy(important = true))).important
@@ -210,7 +210,7 @@ class VisualReviewTest {
         var selectAll: Boolean? = null
         show { bar(1, OrganiseChoices(pin = true, unpin = false, keep = false, unkeep = true)) { selectAll = it } }
         compose.onNodeWithContentDescription("More").performClick()
-        for (shown in listOf("Select all", "Share", "Pin", "Allow auto clean-up", "Rename", "Export", "Delete")) {
+        for (shown in listOf("Select all", "Share", "Pin", "Delete with plan", "Rename", "Export", "Delete")) {
             compose.onNode(hasText(shown) and hasClickAction()).assertExists()
         }
         // Only what applies: not pinned, so no Unpin; all kept, so no Keep forever.
