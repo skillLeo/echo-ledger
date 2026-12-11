@@ -161,7 +161,7 @@ export function CallGroupCard({ group, busy = false, error = null, lang = "en", 
       <div className="el-aftercall__done">
         <span className="el-aftercall__done-text el-body-strong el-aftercall__headline" dir="auto">{headline}</span>
         <Button variant="quiet" size="sm" disabled={busy} onClick={onReview}>{CALL_WORDS.grouped_review}</Button>
-        <Button variant="quiet" size="sm" icon={Icons.CloseIcon} aria-label="Close" title="Close" disabled={busy} onClick={onClose} />
+        <Button variant="quiet" size="sm" icon={Icons.CloseIcon} aria-label={t("Close")} title={t("Close")} disabled={busy} onClick={onClose} />
       </div>
       <CallRows calls={calls} busy={busy} onUndo={onUndo} onTranscribe={onTranscribe} />
       {error && <p className="el-field__error" role="alert">{error}</p>}

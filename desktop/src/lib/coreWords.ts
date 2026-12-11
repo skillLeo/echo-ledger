@@ -10,14 +10,10 @@ import { t, type Lang } from "../i18n";
 /** The English lines the core says in the window's language (src-tauri/src/words.rs reads the same file). */
 export const CORE_LINES: readonly string[] = CORE_WORDS;
 
-/** Lines the core says where the catalogue has a word of its own for the place (i18n/context.ts): the small after-call
- * card's notification says Undo as the card does. */
-const IN_PLACE: Readonly<Record<string, string>> = { Undo: "call_choice_context.undo" };
-
 /** Each line in `lang` (pure but for the catalogue): none in English, the core's own English then. */
 export function coreWordLines(lang: Lang): Record<string, string> {
   if (lang === "en") return {};
-  return Object.fromEntries(CORE_LINES.map((line) => [line, t(IN_PLACE[line] ?? line)]));
+  return Object.fromEntries(CORE_LINES.map((line) => [line, t(line)]));
 }
 
 /**

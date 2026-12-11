@@ -80,5 +80,7 @@
   "Delete",
   "Undo",
   "Deleted",
-  "Call"
+  "Call",
+  ":count calls saved",
+  "Review"
 ]

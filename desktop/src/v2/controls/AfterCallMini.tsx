@@ -32,7 +32,7 @@ function SavedLine({ item, onOpen, busy }: { item: PendingItem; onOpen: () => vo
   const name = cardName(item);
   const duration = reviewDuration(item.durationMs);
   return (
-    <span className="el-mini__text" dir="auto">
+    <span className="el-mini__text">
       {withParts(t(":name · :duration saved"), {
         name: <button type="button" className="el-mini__name" disabled={busy} onClick={onOpen} title={t("Open")} dir="auto">{name}</button>,
         duration: <span className="el-mini__time">{duration}</span>,
@@ -41,7 +41,8 @@ function SavedLine({ item, onOpen, busy }: { item: PendingItem; onOpen: () => vo
   );
 }
 
-/** The small card's frame: its two lines, the swipe, Esc and the mouse over it. */
+/** The small card's frame: its two lines, the swipe, Esc and the mouse over it. A status the screen reader reads whole
+ * when it comes ("Ali · 2:38 saved"). */
 function Frame({ label, testId, className = "", children, line, swipe, onHover }: {
   label: string;
   testId: string;
@@ -52,7 +53,7 @@ function Frame({ label, testId, className = "", children, line, swipe, onHover }
   onHover?: (over: boolean) => void;
 }) {
   return (
-    <section className={`el-mini ${className}`.trim()} data-hit data-testid={testId} aria-label={label}
+    <section className={`el-mini ${className}`.trim()} data-hit data-testid={testId} role="status" aria-label={label}
       style={swipe?.style} {...swipe?.handlers}
       onPointerEnter={onHover ? () => onHover(true) : undefined} onPointerLeave={onHover ? () => onHover(false) : undefined}>
       {children}
@@ -99,17 +100,17 @@ function AskMini({ item, busy, error, onAnswer, onOpen, now }: {
     if (over.current) void api.callCardHover(item.id, false).catch(() => undefined);
   }, [item.id]);
   const paused = hovered || held;
-  const name = cardName(item);
+  const label = t(":name · :duration saved", { name: cardName(item), duration: reviewDuration(item.durationMs) });
   return (
-    <Frame label={`${name} · ${reviewDuration(item.durationMs)}`} testId="after-call-mini" className={paused ? "el-mini--held" : ""} swipe={swipe} onHover={hover}
+    <Frame label={label} testId="after-call-mini" className={paused ? "el-mini--held" : ""} swipe={swipe} onHover={hover}
       line={<span className="el-mini__line" aria-hidden="true"><span key={line.key} style={line.style} /></span>}>
       <div className="el-mini__row">
         <Logo app={item.sourceApp} />
         {error ? <span className="el-mini__text el-mini__error" role="alert" dir="auto">{error}</span> : <SavedLine item={item} onOpen={onOpen} busy={busy} />}
       </div>
-      <div className="el-mini__row el-mini__actions">
-        <Button variant="quiet" size="sm" disabled={busy} onClick={() => onAnswer("delete")}>{CALL_WORDS.delete}</Button>
+      <div className="el-mini__row el-mini__actions el-mini__actions--choice">
         <Button variant="primary" size="sm" disabled={busy} onClick={() => onAnswer("transcribe")}>{CALL_WORDS.transcribe}</Button>
+        <Button variant="quiet" size="sm" disabled={busy} onClick={() => onAnswer("delete")}>{CALL_WORDS.delete}</Button>
       </div>
     </Frame>
   );
@@ -130,17 +131,18 @@ function DoneMini({ done, busy, error, onUndo, onTranscribe, onAlways, onRuleOff
   const offer = done.offerAlways;
   const rule = offer ? null : done.offerRule;
   return (
-    <Frame label={`${doneText(done)} ${name}`} testId="after-call-mini-done" className="el-mini--done">
+    <Frame label={`${doneText(done)} · ${name}`} testId="after-call-mini-done" className="el-mini--done">
       <div className="el-mini__row">
         <Logo app={done.sourceApp} />
-        <span className="el-mini__text" dir="auto">
-          <span className="el-mini__name el-mini__name--plain" dir="auto">{name}</span>
+        {/* In the window's direction (the name in its own, isolated), so Urdu reads "Ali · 2:38" from the right. */}
+        <span className="el-mini__text">
+          <bdi className="el-mini__name el-mini__name--plain">{name}</bdi>
           {" · "}
           <span className="el-mini__time">{reviewDuration(done.durationMs)}</span>
         </span>
       </div>
       <div className="el-mini__row el-mini__actions">
-        <span className={`el-mini__status${error ? " el-mini__error" : ""}`} role={error ? "alert" : "status"} dir="auto">{error ?? doneText(done)}</span>
+        <span className={`el-mini__status${error ? " el-mini__error" : ""}`} role={error ? "alert" : undefined} dir="auto">{error ?? doneText(done)}</span>
         {done.kind === "audio" && <Button variant="quiet" size="sm" disabled={busy} onClick={onTranscribe}>{CALL_WORDS.transcribe}</Button>}
         <Button variant="quiet" size="sm" disabled={busy} onClick={onUndo}>{CALL_WORDS.undo}</Button>
       </div>

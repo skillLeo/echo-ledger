@@ -64,7 +64,4 @@ export const CONTEXT_EN: Readonly<Record<string, string>> = {
   // D-264: the Live Assist prep field for who the call is with, a label of its own (کس کے ساتھ, "with whom"); ur.json's
   // "With" (کے ساتھ) is the web's, inside a sentence.
   "prep_context.with": "With",
-  // The after-call card's Undo (UX-12: the small card, its grouped card and its notification): the call choice's word
-  // (واپس لیں, as the phone says it); ur.json's "Undo" stays the web's (واپس کریں).
-  "call_choice_context.undo": "Undo",
 };

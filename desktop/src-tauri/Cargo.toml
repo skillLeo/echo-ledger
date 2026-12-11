@@ -64,6 +64,9 @@ qrcodegen = "1.8.0"
 rfd = { version = "0.17.2", default-features = false }
 # The Dock's menu (FIX-11, dock.rs): the menu library Tauri itself draws with, at the version it uses (Cargo.lock).
 muda = { version = "=0.20.0", default-features = false }
+# The small after-call card's notifications (after_call_card.rs), with their buttons and a wait for a click: the library
+# the notification plugin shows with, at the version it uses (Cargo.lock), so the plugin itself follows none.
+notify-rust = "=4.18.2"
 
 [target.'cfg(windows)'.dependencies]
 webview2-com = "0.39.1"

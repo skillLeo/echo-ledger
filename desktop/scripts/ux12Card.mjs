@@ -1,12 +1,13 @@
 // UX-12, the small after-call card, in the screens fixture: the after-call window as before (the interface flag off,
 // in both designs) and with the small card (the core's `compact`, the flag on), each at the window's own size, in the
 // light and the dark theme, in English and in Urdu. After: the card, the card with the mouse over it (its line paused),
-// the card held by the core (its deadline moved on while the mouse rests there), a long name, "Deleted · Undo", and
-// back-to-back calls in the grouped card. Saves docs/design/screens/desktop/ux-12/<before|after>-<state>[-<design>]-
-// <theme>-<lang>.png, and fails (naming the picture) when a text of the card is cut, the card does not fit whole in its
-// window (its foot and its shadow's room; the window grows as the core grows it when the card asks), or, in Urdu, the
-// small card's window isn't right to left. The small card speaks what the main window keeps on this computer (localStorage
-// "echoledger-language"), set here before the page loads; the window as before is English in either language.
+// the card held by the core (its deadline moved on while the mouse rests there), a long name, "Deleted · Undo",
+// back-to-back calls in the grouped card, and the card next to a pill at the left and the right edge of a screen.
+// Saves docs/design/screens/desktop/ux-12/<before|after>-<state>[-<design>]-<theme>-<lang>.png, and fails (naming the
+// picture) when a text of the card is cut, the card does not fit whole in its window (its foot and its shadow's room;
+// the window grows as the core grows it when the card asks), or, in Urdu, the small card's window isn't right to left.
+// The small card speaks what the main window keeps on this computer (localStorage "echoledger-language"), set here
+// before the page loads; the window as before is English in either language.
 //   node scripts/ux12Card.mjs [--only=after-card,before-card]
 import { createServer } from "vite";
 import { chromium } from "playwright";
@@ -29,7 +30,37 @@ const CARD = "[data-testid=after-call-mini]";
 /** The window the core opens for each screen (after_call_card::window_size at 100 %, as scripts/screens/main.tsx draws it). */
 const WINDOW_HEIGHT = { "controls-card": 96, "controls-discarded": 96, "controls-group": 168 };
 
-/** [name, fixture screen and switches, what shows, what to do first] */
+/**
+ * The pill near the left or the right edge of a screen 1100 x 240 (the canvas), the card's window where the core puts
+ * it (after_call_card::card_spot for a pill in an outer third, beside the pill as drawn: its hit region, the [data-hit]
+ * parts padded as hitRegions.ts pads them, not its 352 px window), so the picture shows the card next to the pill.
+ */
+function atEdge(side) {
+  return (page) => page.evaluate((side) => {
+    const [W, H, MARGIN, GAP, ROOM, PAD] = [1100, 240, 8, 4, 12, 6];
+    const desk = document.querySelector(".screens-canvas");
+    const [pill, review, captions] = document.querySelectorAll(".screens-window");
+    captions.style.display = "none";
+    Object.assign(desk.style, { display: "block", position: "relative", width: `${W}px`, height: `${H}px`, padding: "0", boxSizing: "border-box", outline: "1px dashed GrayText", outlineOffset: "-1px" });
+    for (const w of [pill, review]) w.style.position = "absolute";
+    const [px, py] = [side === "left" ? MARGIN : W - pill.offsetWidth - MARGIN, 64];
+    Object.assign(pill.style, { left: `${px}px`, top: `${py}px` });
+    const base = pill.getBoundingClientRect();
+    const rects = [...pill.querySelectorAll("[data-hit]")].map((e) => e.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0);
+    if (!rects.length) throw new Error("the pill draws nothing to stand next to");
+    const left = Math.min(...rects.map((r) => r.left)) - base.left - PAD;
+    const top = Math.min(...rects.map((r) => r.top)) - base.top - PAD;
+    const right = Math.max(...rects.map((r) => r.right)) - base.left + PAD;
+    const bottom = Math.max(...rects.map((r) => r.bottom)) - base.top + PAD;
+    const drawn = { x: px + left, y: py + top, w: right - left, h: bottom - top };
+    const [w, h] = [review.offsetWidth, review.offsetHeight];
+    const x = side === "left" ? drawn.x + drawn.w + GAP - ROOM : drawn.x - w - GAP + ROOM;
+    const y = drawn.y + Math.trunc((drawn.h - h) / 2);
+    Object.assign(review.style, { left: `${Math.min(Math.max(x, 0), W - w)}px`, top: `${Math.min(Math.max(y, 0), H - h)}px` });
+  }, side);
+}
+
+/** [name, fixture screen and switches, what shows, what to do first, the whole canvas in the picture] */
 const SCENES = [
   ["before-card", "controls-card&ux12=0", "[data-testid=keep-chip], [data-testid=after-call-card]"],
   ["after-card", "controls-card&ux12=1", CARD],
@@ -41,6 +72,8 @@ const SCENES = [
   ["after-card-long", "controls-card&ux12=1&long=1", CARD],
   ["after-deleted", "controls-discarded&ux12=1", "[data-testid=after-call-mini-done]"],
   ["after-group", "controls-group&ux12=1", "[data-testid=call-group]"],
+  ["after-card-edge-left", "controls-card&ux12=1", CARD, atEdge("left"), true],
+  ["after-card-edge-right", "controls-card&ux12=1", CARD, atEdge("right"), true],
 ];
 
 const server = await createServer({ root: desktop, logLevel: "error", server: { port: 5212, strictPort: false } });
@@ -50,7 +83,7 @@ const browser = await chromium.launch();
 await mkdir(out, { recursive: true });
 const problems = [];
 try {
-  for (const [scene, screen, shows, prepare] of SCENES) {
+  for (const [scene, screen, shows, prepare, desk] of SCENES) {
     if (only && !only.includes(scene)) continue;
     // Before: the card as each design draws it today; after: the small card, the same in both.
     for (const design of scene.startsWith("before") ? ["classic", "v2"] : ["v2"]) {
@@ -88,7 +121,7 @@ try {
               if (fit.over > 0 || fit.scrolls) problems.push(`${name}: the card is cut off at the window's foot (${fit.over} px past it${fit.scrolls ? ", the window scrolls" : ""})`);
               if (fit.height !== WINDOW_HEIGHT[screen.split("&")[0]]) console.log(`${name}: the window grew to ${fit.height} px`);
             }
-            await window.screenshot({ path: join(out, `${name}.png`) });
+            await (desk ? page.locator(".screens-canvas") : window).screenshot({ path: join(out, `${name}.png`) });
             const { cut } = await cutTexts(page, ".screens-window:nth-child(2)", DATA);
             for (const c of cut) problems.push(`${name}: cut ${c.what} “${c.text}”: ${c.why}`);
             console.log(`${name}.png${cut.length ? ` (${cut.length} cut)` : ""}`);

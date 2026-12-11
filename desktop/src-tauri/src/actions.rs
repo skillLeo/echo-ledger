@@ -757,8 +757,9 @@ fn decide_finished(app: &AppHandle, finished: FinishedRecording, session: Option
             }
         }
         Outcome::Ask if card => {
-            // The first card says where to change it, once.
-            if !settings.card_hint_seen && state.update_settings(|s| s.card_hint_seen = true).is_ok() {
+            // The first card says where to change it, once; the small card has no room for it, so it waits for a larger
+            // card (it is not seen yet).
+            if !settings.card_hint_seen && !crate::after_call_card::compact_now(app) && state.update_settings(|s| s.card_hint_seen = true).is_ok() {
                 // While the account's choices are kept (2.0.0-x), seen here is seen on every device.
                 crate::call_prefs::queue(app, crate::call_prefs::HINT_SEEN, serde_json::Value::Bool(true));
             }
@@ -1112,17 +1113,8 @@ pub fn card_hover(app: &AppHandle, id: &str, over: bool) -> AppResult<()> {
     }
     let now = Utc::now();
     let files = DecisionFiles::in_dir(&state.data_dir);
-    let at = if over {
-        let keep_at = files.load().find(id).filter(|d| d.chosen().is_none()).and_then(PendingDecision::keep_at);
-        let Some(keep_at) = keep_at else { return Ok(()) };
-        if !crate::after_call_card::hover_enter(id, crate::after_call_card::time_left(keep_at, now)) {
-            return Ok(());
-        }
-        now + chrono::Duration::from_std(crate::after_call_card::HOVER_HOLD).unwrap_or_default()
-    } else {
-        let Some(left) = crate::after_call_card::hover_leave(id) else { return Ok(()) };
-        now + chrono::Duration::from_std(left).unwrap_or_default()
-    };
+    let keep_at = if over { files.load().find(id).filter(|d| d.chosen().is_none()).and_then(PendingDecision::keep_at) } else { None };
+    let Some(at) = crate::after_call_card::hover_deadline(id, over, keep_at, now) else { return Ok(()) };
     let held = {
         let _guard = state.queue_lock.lock().unwrap_or_else(|p| p.into_inner());
         files.hold_card(id, at)?
@@ -2957,7 +2949,8 @@ mod call_rules_tests {
         // where it is first shown, the streak and "Always do this?" where the card is answered.
         let code = code();
         let decide = body(code, "fn decide_finished(");
-        assert!(decide.contains("if !settings.card_hint_seen && state.update_settings(|s| s.card_hint_seen = true).is_ok() {"));
+        // Never marked seen by the small card (UX-12), which has no room for it.
+        assert!(decide.contains("if !settings.card_hint_seen && !crate::after_call_card::compact_now(app) && state.update_settings(|s| s.card_hint_seen = true).is_ok() {"));
         assert!(decide.contains("crate::call_prefs::queue(app, crate::call_prefs::HINT_SEEN, serde_json::Value::Bool(true));"));
         let answer = body(code, "pub fn card_answer(");
         assert!(answer.contains("crate::call_prefs::queue(app, crate::call_prefs::STREAK, crate::call_prefs::streak_to_wire(settings.card_streak));"));
@@ -3018,5 +3011,22 @@ mod silence_tests {
         // No files: not withheld either (the plain message).
         assert!(!input_withheld(&dir.path().join("none.wav"), &sys));
         assert_eq!(silent_recording_message(false), NO_SOUND);
+    }
+}
+
+#[cfg(test)]
+mod small_card_tests {
+    use super::applied_after;
+    use crate::after_call::{CallChoice, DISCARD_SLACK};
+    use chrono::{TimeZone, Utc};
+
+    #[test]
+    fn deleted_on_the_small_card_waits_its_eight_seconds_and_the_slack() {
+        let now = Utc.with_ymd_and_hms(2026, 12, 11, 10, 0, 0).unwrap();
+        let after = |seconds: u64, slack: bool| now + chrono::Duration::from_std(std::time::Duration::from_secs(seconds) + if slack { DISCARD_SLACK } else { std::time::Duration::ZERO }).unwrap();
+        assert_eq!(applied_after(now, CallChoice::Delete, true), after(8, true), "Deleted · Undo for 8 s, its files a little later");
+        assert_eq!(applied_after(now, CallChoice::Delete, false), after(5, true), "the larger card keeps its 5 s");
+        assert_eq!(applied_after(now, CallChoice::Transcribe, true), after(5, false), "Transcribing… keeps its 5 s");
+        assert_eq!(applied_after(now, CallChoice::Audio, true), after(5, false));
     }
 }

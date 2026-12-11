@@ -982,6 +982,8 @@ button.el-step__head { cursor: pointer; }
 .el-mini__name--plain:hover { text-decoration: none; }
 .el-mini__time { font-variant-numeric: tabular-nums; }
 .el-mini__actions { justify-content: flex-end; gap: var(--el-space-4); }
+/* The card's choice: [Transcribe] at the start, the quiet Delete at the end. */
+.el-mini__actions--choice { justify-content: space-between; }
 .el-mini__status { flex: 1; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--el-role-text-secondary); }
 .el-mini__error { color: var(--el-role-danger-default); }
 .el-mini .el-button { flex: none; }
@@ -997,9 +999,10 @@ button.el-step__head { cursor: pointer; }
 }
 .el-mini-stack .el-aftercall:lang(ur) .el-aftercall__done-text > * { max-inline-size: calc(100% + var(--el-space-8) * 2); }
 /* The grouped card in Urdu: Nastaliq at urdu.caption, the size its English lines have (14); what was done to a call
-   takes a second line rather than losing its end beside the longer Urdu buttons. */
+   takes a second line rather than losing its end beside the longer Urdu buttons, its words shared evenly between the
+   two lines so none is left alone on the second. */
 .el-mini-stack .el-aftercall:lang(ur) { font-size: var(--el-text-urdu-caption-size); line-height: var(--el-text-urdu-caption-line); }
-.el-mini-stack .el-aftercall:lang(ur) .el-aftercall__done-text > .el-body-strong { white-space: normal; text-overflow: clip; }
+.el-mini-stack .el-aftercall:lang(ur) .el-aftercall__done-text > .el-body-strong { white-space: normal; text-overflow: clip; text-wrap: balance; }
 .el-mini__line { position: absolute; inset-inline: 0; inset-block-end: 0; block-size: var(--el-space-2); background: var(--el-role-bg-subtle); }
 .el-mini__line > span {
   display: block; block-size: 100%; background: var(--el-role-accent-default); transform-origin: left center;

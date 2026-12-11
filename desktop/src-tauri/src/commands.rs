@@ -3911,7 +3911,8 @@ pub async fn pending_open(app: AppHandle, id: String, rename: bool) -> AppResult
 /// What the after-call window shows now (its page reads this when it starts, then follows `aftercall:state`).
 #[tauri::command]
 pub fn after_call_state(app: AppHandle) -> crate::after_call::AfterCallState {
-    crate::actions::after_call_state(&app)
+    // As `refresh_after_call` shows it: the small card's look, and nothing that went in a notification instead.
+    crate::after_call_card::window_state(&app, crate::actions::after_call_state(&app))
 }
 
 /// Undo on the "Saved" toast: the recording goes, from this computer or (once uploaded) to Recently deleted.

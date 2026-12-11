@@ -354,21 +354,30 @@ pub fn place_beside_pill<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<
     let (Some(desk), Some((_, size))) = (Desk::read(window), frame_of(window)) else { return };
     let logical = scaled_size(PILL_SIZE, text_scale());
     let logical = (logical.0 as u32, logical.1 as u32);
-    let pill = match app.get_webview_window(PILL).and_then(|p| frame_of(&p)) {
-        Some(frame) => frame,
+    let (pill, built) = match app.get_webview_window(PILL).and_then(|p| frame_of(&p)) {
+        Some(frame) => (frame, true),
         None => {
             let saved = app.try_state::<crate::AppState>().and_then(|s| s.settings().pill_position);
             let Some(at) = pill_origin_scaled(saved, &desk.areas, desk.primary, logical, 1.0, PILL_MARGIN_LOGICAL) else { return };
-            (at, size_at(logical, 1.0, desk.holding(at).1))
+            ((at, size_at(logical, 1.0, desk.holding(at).1)), false)
         }
     };
     let (area, scale) = desk.holding(centre(pill.0, pill.1));
     let visible = (PILL_VISIBLE_LOGICAL * text_scale().clamp(1.0, TEXT_SCALE_MAX) * scale).round() as u32;
     let size = size_at(size, frame_scale(window), scale);
     let gap = margin_units(scale, 4.0);
-    // The small card: next to the pill, on the side of the middle of the screen.
+    // The small card: next to the pill as it is drawn (what its page marks interactive, not its wider window), on the
+    // side of the middle of the screen.
     let small = review_floor() != REVIEW_SIZE;
-    let spot = if small { crate::after_call_card::card_spot(area, pill.0, pill.1, visible, size, gap) } else { geometry::beside_pill(area, pill.0, pill.1, visible, size, gap) };
+    let spot = if small {
+        let regions = if built { app.state::<HitRegions>().0.lock().ok().and_then(|map| map.get(PILL).cloned()).unwrap_or_default() } else { Vec::new() };
+        // Regions are CSS px: points on a Mac, physical pixels once scaled on Windows (as the click-through poll reads them).
+        let unit = if cfg!(target_os = "macos") { 1.0 } else { scale };
+        let drawn = crate::after_call_card::drawn_pill(pill.0, pill.1, &regions, unit, visible);
+        crate::after_call_card::card_spot(area, drawn, size, gap, margin_units(scale, crate::after_call_card::SHADOW_ROOM))
+    } else {
+        geometry::beside_pill(area, pill.0, pill.1, visible, size, gap)
+    };
     put(window, spot);
 }
 
@@ -683,6 +692,11 @@ pub fn spawn_clickthrough_poll<R: Runtime>(app: AppHandle<R>) {
                 if (resync || ignoring.get(label) != Some(&want_ignore)) && window.set_ignore_cursor_events(want_ignore).is_ok() {
                     ignoring.insert(label, want_ignore);
                 }
+            }
+            // The small card's page sees the pointer only while its window takes it, and a Mac never makes that window
+            // key: the card's hold follows the pointer over its hit region from here (the page's own events as well).
+            if REVIEW_SMALL.load(std::sync::atomic::Ordering::SeqCst) {
+                crate::after_call_card::pointer(regions.contains_key(REVIEW) && ignoring.get(REVIEW) == Some(&false));
             }
         }
     });

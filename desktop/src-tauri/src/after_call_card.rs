@@ -3,24 +3,33 @@
 //! the call choice's own (`after_call`, `actions`: the outcome, the Undo time, the pending decisions); this module only
 //! decides where and how it shows:
 //!
-//! - the card in the after-call window, small, next to the pill toward the middle of the screen ([`card_spot`]);
-//! - with the pill hidden, a notification with Transcribe and Delete instead; with a full-screen app or a presentation in
-//!   front, no card, only the same notification without a sound ([`surface`], [`render`]);
+//! - the card in the after-call window, small, next to the drawn pill toward the middle of the screen ([`card_spot`]);
+//! - with the pill hidden, a notification with Transcribe and Delete instead; with a full-screen app in front, no card,
+//!   only the same notification without a sound ([`surface`], [`render`]); never the window then;
+//! - with EchoLedger's windows hidden (Hide EchoLedger windows, a screen share) or a presentation in front, nothing at
+//!   all: no card and no notification, since either would put the call's name on the shared screen;
 //! - Delete shows "Deleted · Undo" on the same card for 8 s ([`DELETED_SECONDS`]) where the larger card has 5 s;
-//! - the mouse over the card holds its 8 s ([`Hover`]); Esc or doing nothing saves the audio only and the card goes.
+//! - the mouse over the card holds its 8 s ([`Hover`], followed by the click-through poll: [`pointer`]); Esc or doing
+//!   nothing saves the audio only and the card goes.
 //!
 //! What shows is decided once, when the window has something to show after having nothing, and kept until it is empty
-//! again, so a card never turns into a notification under the person. With the flag off the decision is
+//! again, so a card never turns into a notification under the person ([`Showing`]). With the flag off the decision is
 //! [`Surface::Classic`]: the after-call window shows exactly what it showed before.
+//!
+//! The notifications go through their own path ([`post`]): only they are followed for a click, each on a thread that
+//! ends when it is clicked or leaves the notification centre, at most [`MAX_WAITING`] at a time. The notification
+//! plugin gets no action handler, so every other notification of the app is shown and forgotten as before.
 
-use std::sync::Mutex;
+use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
 use tauri::{AppHandle, Manager};
 
 use crate::after_call::{AfterCallState, CallChoice, CallDone};
-use crate::overlay::geometry::{WorkArea, clamp_into};
+use crate::overlay::geometry::{RectPx, WorkArea, clamp_into};
 
 /// The interface flag that turns the small card on (web/app/Services/InterfaceFlags.php).
 pub const FLAG: &str = "v21_aftercall_card";
@@ -36,6 +45,8 @@ pub const DELETED_SECONDS: u64 = 8;
 pub const HOVER_HOLD: Duration = Duration::from_secs(60);
 /// The least time the card has left once the mouse leaves it, so it never goes the moment the mouse does.
 pub const RESUME_FLOOR: Duration = Duration::from_secs(2);
+/// The most call-choice notifications waiting for a click at once; a newer one takes the oldest back.
+pub const MAX_WAITING: usize = 3;
 /// Rows held under the card sit in a surface of their own under it: the gap and that surface's frame.
 const HELD_FRAME: f64 = 32.0;
 
@@ -56,11 +67,15 @@ pub enum Surface {
     Classic,
     /// The small card next to the pill.
     Card,
-    /// The pill is hidden: a notification with Transcribe and Delete.
+    /// The pill is hidden: a notification with Transcribe and Delete, nothing on screen.
     Notification,
-    /// A full-screen app or a presentation is in front: the same notification without a sound, nothing on screen.
+    /// A full-screen app is in front: the same notification without a sound, nothing on screen.
     QuietNotification,
-    /// In front of a full-screen app with notifications off: nothing; the card's time ends in audio only.
+    /// A full-screen app is in front and notifications are off: nothing on screen and no notification, but for a
+    /// Delete's Undo, quietly.
+    Muted,
+    /// EchoLedger's windows are hidden (the person's Hide EchoLedger windows, a screen share) or a presentation is in
+    /// front: nothing at all, no window and no notification; the card's time ends in audio only.
     Silent,
 }
 
@@ -69,12 +84,25 @@ impl Surface {
     pub fn compact(self) -> bool {
         self != Surface::Classic
     }
+
+    /// The call choice goes in notifications.
+    pub fn notifies(self) -> bool {
+        matches!(self, Surface::Notification | Surface::QuietNotification)
+    }
+
+    /// Its notifications make no sound.
+    pub fn quiet(self) -> bool {
+        matches!(self, Surface::QuietNotification | Surface::Muted)
+    }
 }
 
 /// What the decision depends on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SurfaceInput {
     pub flag_on: bool,
+    /// EchoLedger's windows are off the screen now (`privacy::Privacy::concealed`: the person hid them, or a screen
+    /// share was detected).
+    pub concealed: bool,
     /// The person hid the recording pill during the call.
     pub pill_hidden: bool,
     pub front: Front,
@@ -87,10 +115,21 @@ pub fn surface(input: SurfaceInput) -> Surface {
     if !input.flag_on {
         return Surface::Classic;
     }
-    if input.front != Front::Normal {
-        return if input.notifications_on { Surface::QuietNotification } else { Surface::Silent };
+    // Hidden or presenting: the call's name never goes on a shared screen, not even in a notification.
+    if input.concealed || input.front == Front::Presenting {
+        return Surface::Silent;
+    }
+    if input.front == Front::FullScreen {
+        return if input.notifications_on { Surface::QuietNotification } else { Surface::Muted };
     }
     if input.pill_hidden && input.notifications_on { Surface::Notification } else { Surface::Card }
+}
+
+/// The surface kept for what shows now, at the moment it is drawn or sent (pure): EchoLedger hidden or a presentation
+/// in front since it was decided (`private`: a share began) silences its notifications as well. The card itself stays:
+/// its window follows the privacy rules as every window does.
+pub fn kept_private(kept: Surface, private: bool) -> Surface {
+    if private && !matches!(kept, Surface::Classic | Surface::Card) { Surface::Silent } else { kept }
 }
 
 /// A notification in place of the card.
@@ -100,6 +139,8 @@ pub enum Notice {
     Card(String),
     /// "Deleted" with Undo for the call `id`.
     Deleted(String),
+    /// Back-to-back calls ("2 calls saved"), `newest` the last of them: Review.
+    Group { newest: String, count: usize },
 }
 
 /// What one after-call state turns into.
@@ -107,8 +148,8 @@ pub enum Notice {
 pub enum Render {
     /// The after-call window shows it (or goes, when it is empty).
     Window,
-    /// A notification instead, and no window.
-    Notice(Notice),
+    /// Notifications instead (sent once each), and no window.
+    Notices(Vec<Notice>),
     /// No window and no notification.
     Nothing,
 }
@@ -116,31 +157,38 @@ pub enum Render {
 /// What `state` turns into on `surface` (pure). `asked`: the call whose card was shown since the window last had nothing,
 /// whose audio-only confirmation (Esc, a swipe, its 8 s over) is the card going away, not one more thing to read.
 ///
-/// A pending Delete is never out of reach: its confirmation, or a grouped card or rows held under a card with one, use
-/// the window whenever no notification can carry its Undo.
+/// Away from the card, the window never opens: a pending Delete's Undo goes in a notification of its own (with
+/// notifications off too, quietly), whether it is a confirmation, a row held under a card or a row of the grouped card;
+/// back-to-back calls are one notification. Silent sends nothing at all.
 pub fn render(surface: Surface, state: &AfterCallState, asked: Option<&str>) -> Render {
     if state.is_empty() || surface == Surface::Classic {
         return Render::Window;
     }
-    let notifies = matches!(surface, Surface::Notification | Surface::QuietNotification);
+    if surface == Surface::Card {
+        return match &state.done {
+            Some(done) if state.ask.is_none() && state.group.is_none() && done.kind == CallChoice::Audio && asked == Some(done.id.as_str()) => Render::Nothing,
+            _ => Render::Window,
+        };
+    }
+    if surface == Surface::Silent {
+        return Render::Nothing;
+    }
+    let deletes = |calls: &[CallDone]| calls.iter().filter(|c| c.kind == CallChoice::Delete).map(|c| Notice::Deleted(c.id.clone())).collect::<Vec<_>>();
+    let mut notices = Vec::new();
     if let Some(ask) = &state.ask {
-        if surface == Surface::Card || !state.held.is_empty() {
-            return Render::Window;
+        notices.extend(deletes(&state.held));
+        if surface.notifies() {
+            notices.push(Notice::Card(ask.id.clone()));
         }
-        return if notifies { Render::Notice(Notice::Card(ask.id.clone())) } else { Render::Nothing };
+    } else if let Some(group) = &state.group {
+        notices.extend(deletes(&group.calls));
+        if let Some(newest) = group.calls.last().filter(|_| surface.notifies()) {
+            notices.push(Notice::Group { newest: newest.id.clone(), count: group.count.max(group.calls.len()) });
+        }
+    } else if let Some(done) = state.done.as_ref().filter(|d| d.kind == CallChoice::Delete) {
+        notices.push(Notice::Deleted(done.id.clone()));
     }
-    if let Some(group) = &state.group {
-        let deletes = group.calls.iter().any(|c| c.kind == CallChoice::Delete);
-        return if surface == Surface::Card || deletes { Render::Window } else { Render::Nothing };
-    }
-    let Some(done) = &state.done else { return Render::Window };
-    match done.kind {
-        CallChoice::Audio if asked == Some(done.id.as_str()) => Render::Nothing,
-        _ if surface == Surface::Card => Render::Window,
-        CallChoice::Delete if notifies => Render::Notice(Notice::Deleted(done.id.clone())),
-        CallChoice::Delete => Render::Window,
-        _ => Render::Nothing,
-    }
+    if notices.is_empty() { Render::Nothing } else { Render::Notices(notices) }
 }
 
 /// How long a confirmation of `kind` stays (pure): Deleted on the small card 8 s, everything else as before (5 s).
@@ -187,28 +235,46 @@ pub fn front_from_windows(front_pid: Option<i64>, own_pid: i64, windows: &[Liste
     found
 }
 
-/// Where the small card's window goes (pure): next to the pill, on the side of the middle of the screen. A pill in the
-/// middle third across has it under the pill (above it when the pill is in the lower half, or when there is no room
-/// below); a pill in an outer third has it beside the pill toward the middle, level with the pill. Always inside `area`.
-/// `pill` and `pill_size` are the pill window's frame, `pill_visible` how much of its height the pill takes.
-pub fn card_spot(area: WorkArea, pill: (i32, i32), pill_size: (u32, u32), pill_visible: u32, size: (u32, u32), gap: i32) -> (i32, i32) {
+/// The pill as it is drawn (pure): the frame `(x, y, width, height)` of what its page marks interactive (`regions`,
+/// CSS px from the window's corner, `unit` window units each: 1 on a Mac, the scale on Windows) in a pill window at
+/// `origin` of `size`; without any, the top `visible` of the window, as the pill sits at its top.
+pub fn drawn_pill(origin: (i32, i32), size: (u32, u32), regions: &[RectPx], unit: f64, visible: u32) -> (i32, i32, u32, u32) {
+    let unit = if unit.is_finite() && unit > 0.0 { unit } else { 1.0 };
+    let drawn = regions.iter().filter(|r| r.w > 0.0 && r.h > 0.0 && r.x.is_finite() && r.y.is_finite());
+    let (mut left, mut top, mut right, mut bottom) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+    for r in drawn {
+        (left, top, right, bottom) = (left.min(r.x), top.min(r.y), right.max(r.x + r.w), bottom.max(r.y + r.h));
+    }
+    if left >= right || top >= bottom {
+        return (origin.0, origin.1, size.0, visible.min(size.1));
+    }
+    let at = |v: f64| (v * unit).round() as i32;
+    (origin.0 + at(left), origin.1 + at(top), at(right - left).max(1) as u32, at(bottom - top).max(1) as u32)
+}
+
+/// Where the small card's window goes (pure): next to the drawn pill (`pill`: x, y, width, height, see [`drawn_pill`]),
+/// on the side of the middle of the screen, the card itself `gap` from it (its window has `room` for the shadow around
+/// it, which may lie over the pill's edge: it lets clicks through). A pill in the middle third across has it under the
+/// pill (above it when the pill is in the lower half, or when there is no room below); a pill in an outer third has it
+/// beside the pill toward the middle, level with the pill. Always inside `area`.
+pub fn card_spot(area: WorkArea, pill: (i32, i32, u32, u32), size: (u32, u32), gap: i32, room: i32) -> (i32, i32) {
     let (w, h) = (size.0 as i32, size.1 as i32);
-    let visible = pill_visible.min(pill_size.1) as i32;
-    let middle_x = pill.0 + pill_size.0 as i32 / 2;
+    let (x, y, width, height) = (pill.0, pill.1, pill.2 as i32, pill.3 as i32);
+    let gap = gap - room;
+    let middle_x = x + width / 2;
     let third = area.w as i32 / 3;
     let spot = if middle_x < area.x + third {
-        (pill.0 + pill_size.0 as i32 + gap, pill.1 + (visible - h) / 2)
+        (x + width + gap, y + (height - h) / 2)
     } else if middle_x > area.x + area.w as i32 - third {
-        (pill.0 - w - gap, pill.1 + (visible - h) / 2)
+        (x - w - gap, y + (height - h) / 2)
     } else {
-        let x = middle_x - w / 2;
-        let below = pill.1 + visible + gap;
-        let above = pill.1 - h - gap;
-        let low = pill.1 + visible / 2 > area.y + area.h as i32 / 2;
+        let below = y + height + gap;
+        let above = y - h - gap;
+        let low = y + height / 2 > area.y + area.h as i32 / 2;
         let fits_below = below + h <= area.y + area.h as i32;
         let fits_above = above >= area.y;
         let y = if (low && fits_above) || !fits_below { above } else { below };
-        (x, y)
+        (middle_x - w / 2, y)
     };
     clamp_into(area, spot, size)
 }
@@ -291,22 +357,39 @@ impl Hover {
     pub fn holding(&self) -> Option<&str> {
         self.held.as_ref().map(|(id, _)| id.as_str())
     }
+
+    /// The card's new deadline as the mouse comes over it (`over`) or leaves it at `now`: over it, [`HOVER_HOLD`] from
+    /// now (the time it had, from its deadline `keep_at`, kept for later); off it, that time from now. None when nothing
+    /// changes: held already, not held, or nothing to hold.
+    pub fn deadline(&mut self, id: &str, over: bool, keep_at: Option<DateTime<Utc>>, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
+        let after = |wait: Duration| now + chrono::Duration::from_std(wait).unwrap_or_default();
+        if over {
+            let keep_at = keep_at?;
+            self.enter(id, time_left(keep_at, now)).then(|| after(HOVER_HOLD))
+        } else {
+            self.leave(id).map(after)
+        }
+    }
 }
 
 static HOVER: Mutex<Hover> = Mutex::new(Hover { held: None });
 
-/// The mouse came over the card of `id` with `left` to go: true when this starts holding it.
-pub fn hover_enter(id: &str, left: Duration) -> bool {
-    HOVER.lock().unwrap_or_else(|p| p.into_inner()).enter(id, left)
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+/// [`Hover::deadline`] for the card on screen.
+pub fn hover_deadline(id: &str, over: bool, keep_at: Option<DateTime<Utc>>, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
+    lock(&HOVER).deadline(id, over, keep_at, now)
 }
 
 /// The mouse left the card of `id`: the time it counts on from now, when it held it.
 pub fn hover_leave(id: &str) -> Option<Duration> {
-    HOVER.lock().unwrap_or_else(|p| p.into_inner()).leave(id)
+    lock(&HOVER).leave(id)
 }
 
 fn hover_holding(id: &str) -> bool {
-    HOVER.lock().unwrap_or_else(|p| p.into_inner()).holding() == Some(id)
+    lock(&HOVER).holding() == Some(id)
 }
 
 /// While the card of `id` is held, the cursor is checked a few times a second: once it is off the window (the page's
@@ -332,17 +415,91 @@ pub fn watch_hover(app: &AppHandle, id: &str) {
     });
 }
 
-/// What shows since the window last had nothing: decided once, kept until it is empty again.
-#[derive(Clone, Debug, Default)]
-struct Showing {
+/// The pointer was over the small card's hit region at the click-through poll's last look.
+static POINTER: AtomicBool = AtomicBool::new(false);
+/// What the poll's news of the pointer does (the card's hold), set when the small card first shows.
+static ON_POINTER: OnceLock<Box<dyn Fn(bool) + Send + Sync>> = OnceLock::new();
+
+/// Whether `inside` is news after the last look (`last`, which keeps it).
+fn pointer_moved(last: &AtomicBool, inside: bool) -> bool {
+    last.swap(inside, Ordering::SeqCst) != inside
+}
+
+/// The click-through poll's look at the pointer over the small card's hit region (`overlay::spawn_clickthrough_poll`,
+/// about 30 times a second): coming onto it holds the card's time and leaving it counts on, as the page's own pointer
+/// events do where the window gets them (never on a Mac, where it is never the key window).
+pub fn pointer(inside: bool) {
+    if pointer_moved(&POINTER, inside)
+        && let Some(follow) = ON_POINTER.get()
+    {
+        follow(inside);
+    }
+}
+
+/// The card's hold follows the poll's news of the pointer from now on (once, with the app).
+fn follow_pointer(app: &AppHandle) {
+    ON_POINTER.get_or_init(|| {
+        let app = app.clone();
+        Box::new(move |inside: bool| {
+            let card = app.state::<crate::AppState>().after_call.lock().unwrap_or_else(|p| p.into_inner()).card().map(str::to_string);
+            // Leaving a card answered or gone meanwhile still lets go of it.
+            let Some(id) = card.or_else(|| lock(&HOVER).holding().map(str::to_string)) else { return };
+            if let Err(e) = crate::actions::card_hover(&app, &id, inside) {
+                eprintln!("[echoledger] the small card's hover: {e}");
+            }
+        })
+    });
+}
+
+/// What shows since the window last had nothing (pure): decided once, kept until it is empty again.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Showing {
     surface: Option<Surface>,
     /// The call whose card showed meanwhile.
     asked: Option<String>,
 }
 
+impl Showing {
+    /// The surface for `state` (`decide` asked only when nothing showed before) and the call whose card showed; an
+    /// empty state ends it and says what it was.
+    pub fn latch(&mut self, state: &AfterCallState, decide: impl FnOnce() -> Surface) -> (Surface, Option<String>) {
+        if state.is_empty() {
+            let was = std::mem::take(self);
+            return (was.surface.unwrap_or(Surface::Classic), None);
+        }
+        let surface = *self.surface.get_or_insert_with(decide);
+        if let Some(ask) = &state.ask {
+            self.asked = Some(ask.id.clone());
+        }
+        (surface, self.asked.clone())
+    }
+
+    /// The small card is what shows, or what is about to show (decided now when nothing showed, and kept).
+    pub fn compact_now(&mut self, decide: impl FnOnce() -> Surface) -> bool {
+        self.surface.get_or_insert_with(decide).compact()
+    }
+
+    /// The surface kept now, if any.
+    pub fn kept(&self) -> Option<Surface> {
+        self.surface
+    }
+}
+
 static SHOWING: Mutex<Showing> = Mutex::new(Showing { surface: None, asked: None });
 
-/// Where the call choice shows now: the flag, the pill, what is in front and the notification settings.
+/// EchoLedger's windows are off the screen now: the person hid them, or a screen share was detected.
+fn concealed_now(app: &AppHandle) -> bool {
+    app.try_state::<crate::privacy::Privacy>().is_some_and(|p| p.concealed())
+}
+
+/// Nothing of the call may go out now on `kept`, decided earlier: EchoLedger's windows are hidden, or (only asked of
+/// a surface that sends notifications) a presentation came to the front since.
+fn private_now(app: &AppHandle, kept: Surface) -> bool {
+    concealed_now(app) || (matches!(kept, Surface::Notification | Surface::QuietNotification | Surface::Muted) && front_now() == Front::Presenting)
+}
+
+/// Where the call choice shows now: the flag, the privacy state, the pill, what is in front and the notification
+/// settings.
 fn decide_now(app: &AppHandle) -> Surface {
     let state = app.state::<crate::AppState>();
     if !crate::ui_flags::cached(&state).is_on(FLAG) {
@@ -350,77 +507,89 @@ fn decide_now(app: &AppHandle) -> Surface {
     }
     let settings = state.settings();
     let notifications_on = crate::notifications::allowed(&settings, crate::notifications::Category::Recording, crate::notifications::local_minutes());
-    let pill_hidden = state.pill_hidden.load(std::sync::atomic::Ordering::SeqCst);
-    surface(SurfaceInput { flag_on: true, pill_hidden, front: front_now(), notifications_on })
+    let pill_hidden = state.pill_hidden.load(Ordering::SeqCst);
+    let concealed = concealed_now(app);
+    surface(SurfaceInput { flag_on: true, concealed, pill_hidden, front: front_now(), notifications_on })
 }
 
 /// The decision for a state with something in it (made now when nothing showed before), and the call whose card showed;
-/// an empty state ends it.
+/// an empty state ends it, and with it what was sent meanwhile.
 fn latch(app: &AppHandle, state: &AfterCallState) -> (Surface, Option<String>) {
     if state.is_empty() {
-        let was = std::mem::take(&mut *SHOWING.lock().unwrap_or_else(|p| p.into_inner()));
-        return (was.surface.unwrap_or(Surface::Classic), None);
+        lock(&SENT).clear();
     }
-    let known = SHOWING.lock().unwrap_or_else(|p| p.into_inner()).surface;
-    let decided = match known {
-        Some(surface) => surface,
-        None => decide_now(app),
-    };
-    let mut showing = SHOWING.lock().unwrap_or_else(|p| p.into_inner());
-    let surface = *showing.surface.get_or_insert(decided);
-    if let Some(ask) = &state.ask {
-        showing.asked = Some(ask.id.clone());
-    }
-    (surface, showing.asked.clone())
+    lock(&SHOWING).latch(state, || decide_now(app))
 }
 
 /// The small card is what shows, or what is about to show (decided now and kept, so the choice's time and what shows
 /// agree): a confirmation's time follows it ([`confirm_for`]). The next state with nothing in it ends it, as any.
 pub fn compact_now(app: &AppHandle) -> bool {
-    let known = SHOWING.lock().unwrap_or_else(|p| p.into_inner()).surface;
-    let decided = match known {
-        Some(surface) => surface,
-        None => decide_now(app),
-    };
-    SHOWING.lock().unwrap_or_else(|p| p.into_inner()).surface.get_or_insert(decided).compact()
+    lock(&SHOWING).compact_now(|| decide_now(app))
 }
 
-/// Shows `state` where the call choice shows now: the after-call window (small or as before), a notification, or
-/// nothing. Called for every change of what the after-call window would show (`actions::refresh_after_call`).
-pub fn show(app: &AppHandle, mut state: AfterCallState) {
-    let (surface, asked) = latch(app, &state);
+/// What the after-call window draws of `state` on `surface`, and the notifications that go instead (pure).
+pub fn drawn(surface: Surface, mut state: AfterCallState, asked: Option<&str>) -> (AfterCallState, Vec<Notice>) {
     state.compact = surface.compact();
-    match render(surface, &state, asked.as_deref()) {
-        Render::Window => crate::overlay::show_after_call(app, &state),
-        Render::Notice(notice) => {
-            crate::overlay::show_after_call(app, &AfterCallState { compact: true, ..Default::default() });
-            send_notice(app, surface, &state, &notice);
-        }
-        Render::Nothing => crate::overlay::show_after_call(app, &AfterCallState { compact: true, ..Default::default() }),
+    let nothing = AfterCallState { compact: state.compact, ..Default::default() };
+    match render(surface, &state, asked) {
+        Render::Window => (state, Vec::new()),
+        Render::Notices(notices) => (nothing, notices),
+        Render::Nothing => (nothing, Vec::new()),
     }
 }
 
-/// The notifications' action types and the extra values that say a notification is the call choice's.
-const CARD_ACTIONS: &str = "el-after-call-card";
-const DELETED_ACTIONS: &str = "el-after-call-deleted";
-const EXTRA_ID: &str = "elAfterCallId";
-const EXTRA_NOTICE: &str = "elAfterCallNotice";
+/// Shows `state` where the call choice shows now: the after-call window (small or as before), notifications, or
+/// nothing. Called for every change of what the after-call window would show (`actions::refresh_after_call`).
+pub fn show(app: &AppHandle, state: AfterCallState) {
+    let (kept, asked) = latch(app, &state);
+    let surface = kept_private(kept, private_now(app, kept));
+    let (window, notices) = drawn(surface, state.clone(), asked.as_deref());
+    if window.ask.is_some() {
+        follow_pointer(app);
+    }
+    crate::overlay::show_after_call(app, &window);
+    for notice in &notices {
+        send_notice(app, surface, &state, notice);
+    }
+}
+
+/// What the after-call window's page reads when it starts (`commands::after_call_state`): what [`show`] draws of the
+/// same state, the small card's look and nothing that went in a notification instead.
+pub fn window_state(app: &AppHandle, state: AfterCallState) -> AfterCallState {
+    if state.is_empty() {
+        let compact = lock(&SHOWING).kept().is_some_and(Surface::compact);
+        return AfterCallState { compact, ..state };
+    }
+    let (kept, asked) = latch(app, &state);
+    drawn(kept_private(kept, private_now(app, kept)), state, asked.as_deref()).0
+}
+
+/// The notifications' actions.
 const TRANSCRIBE: &str = "transcribe";
 const DELETE: &str = "delete";
 const UNDO: &str = "undo";
+const REVIEW: &str = "review";
 
-/// The notification last sent (the call, its kind and its time), so a state sent again sends nothing.
-static LAST_NOTICE: Mutex<Option<String>> = Mutex::new(None);
-static ACTIONS: std::sync::Once = std::sync::Once::new();
+impl Notice {
+    /// What it is about, for one newer about the same to take its place: the call, or the back-to-back calls.
+    pub fn subject(&self) -> &str {
+        match self {
+            Notice::Card(id) | Notice::Deleted(id) => id,
+            Notice::Group { .. } => "calls",
+        }
+    }
+}
 
-/// The buttons each notification has (pure): the card's Transcribe and Delete, the confirmation's Undo. A Mac shows two
-/// or more actions behind a menu whose name it writes itself ("Options", never translated), so there the card's
-/// notification has Transcribe alone and a click on it opens the call's choice in the main window, Delete included.
+/// The buttons each notification has (pure): the card's Transcribe and Delete, the confirmation's Undo, back-to-back
+/// calls' Review. A Mac shows two or more actions behind a menu whose name it writes itself ("Options", never
+/// translated), so there the card's notification has Transcribe alone and a click on it opens the call's choice in the
+/// main window, Delete included.
 pub fn notice_actions(notice: &Notice, mac: bool) -> Vec<&'static str> {
     match notice {
         Notice::Card(_) if mac => vec![TRANSCRIBE],
         Notice::Card(_) => vec![TRANSCRIBE, DELETE],
         Notice::Deleted(_) => vec![UNDO],
+        Notice::Group { .. } => vec![REVIEW],
     }
 }
 
@@ -430,6 +599,7 @@ fn action_title(action: &str) -> String {
     match action {
         TRANSCRIBE => tr("Transcribe"),
         DELETE => tr("Delete"),
+        REVIEW => tr("Review"),
         _ => tr("Undo"),
     }
 }
@@ -452,86 +622,254 @@ fn app_line(source_app: &str) -> String {
     }
 }
 
-/// Sends the notification for `notice` once (a state sent again with the same call and time sends nothing).
-fn send_notice(app: &AppHandle, surface: Surface, state: &AfterCallState, notice: &Notice) {
-    let (key, title, body) = match notice {
+/// A notification ready to go: what it is about, says and offers.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Outgoing {
+    pub notice: Notice,
+    /// What makes it new for its subject: the same again is not sent twice.
+    pub stamp: String,
+    pub title: String,
+    pub body: String,
+    /// Its buttons: each action and its words.
+    pub actions: Vec<(&'static str, String)>,
+    /// The sound's name; none for a quiet one.
+    pub sound: Option<String>,
+}
+
+/// The notification for `notice` out of `state` (pure but for the language), without a sound; none when `state` no
+/// longer has what it is about.
+pub fn outgoing(notice: &Notice, state: &AfterCallState, mac: bool) -> Option<Outgoing> {
+    let (stamp, title, body) = match notice {
         Notice::Card(id) => {
-            let Some(ask) = state.ask.as_ref().filter(|a| &a.id == id) else { return };
+            let ask = state.ask.as_ref().filter(|a| &a.id == id)?;
             let name = call_name(ask.title.as_deref(), ask.caller_name.as_deref());
-            (format!("card:{id}:{}", ask.deadline_at.as_deref().unwrap_or_default()), saved_line(&name, ask.duration_ms), app_line(&ask.source_app))
+            (format!("card:{}", ask.deadline_at.as_deref().unwrap_or_default()), saved_line(&name, ask.duration_ms), app_line(&ask.source_app))
         }
         Notice::Deleted(id) => {
-            let Some(done) = state.done.as_ref().filter(|d| &d.id == id) else { return };
-            let name = call_name(done.title.as_deref(), done.caller_name.as_deref());
-            (format!("deleted:{id}:{}", done.until), crate::words::tr("Deleted"), name)
+            let grouped = state.group.iter().flat_map(|g| g.calls.iter());
+            let done = state.done.iter().chain(state.held.iter()).chain(grouped).find(|d| &d.id == id && d.kind == CallChoice::Delete)?;
+            ("deleted".to_string(), crate::words::tr("Deleted"), call_name(done.title.as_deref(), done.caller_name.as_deref()))
+        }
+        Notice::Group { newest, count } => {
+            let calls = state.group.as_ref().map(|g| g.calls.as_slice()).unwrap_or_default();
+            let names: Vec<String> = calls.iter().rev().take(3).map(|c| call_name(c.title.as_deref(), c.caller_name.as_deref())).collect();
+            (format!("group:{newest}:{count}"), crate::words::tr_with(":count calls saved", &[("count", &count.to_string())]), names.join(" · "))
         }
     };
-    {
-        let mut last = LAST_NOTICE.lock().unwrap_or_else(|p| p.into_inner());
-        if last.as_deref() == Some(key.as_str()) {
-            return;
+    let actions = notice_actions(notice, mac).into_iter().map(|a| (a, action_title(a))).collect();
+    Some(Outgoing { notice: notice.clone(), stamp, title, body, actions, sound: None })
+}
+
+/// Whether a notification stamped `stamp` about `subject` is new (pure; `sent` keeps the last stamp of each subject).
+pub fn fresh(sent: &mut Vec<(String, String)>, subject: &str, stamp: &str) -> bool {
+    match sent.iter_mut().find(|(s, _)| s == subject) {
+        Some((_, last)) if last == stamp => false,
+        Some((_, last)) => {
+            *last = stamp.to_string();
+            true
         }
-        *last = Some(key);
+        None => {
+            sent.push((subject.to_string(), stamp.to_string()));
+            true
+        }
     }
-    use tauri_plugin_notification::{Action, ActionType, NotificationExt};
-    let notifications = app.notification();
-    let mac = cfg!(target_os = "macos");
-    let types = [(CARD_ACTIONS, Notice::Card(String::new())), (DELETED_ACTIONS, Notice::Deleted(String::new()))]
-        .into_iter()
-        .map(|(type_id, of)| {
-            let actions = notice_actions(&of, mac).into_iter().map(|a| Action::builder(a, action_title(a)).destructive(a == DELETE).build()).collect();
-            ActionType::builder(type_id).actions(actions).build()
-        })
-        .collect();
-    let _ = notifications.register_action_types(types);
-    // Only from the first of these on: a handler makes the plugin follow every notification it shows.
-    ACTIONS.call_once(|| {
-        let handle = app.clone();
-        let _ = app.notification().on_action(move |performed| on_action(&handle, performed.action_id(), performed.notification().map(|n| n.extra().clone())));
-    });
-    let (type_id, id, kind) = match notice {
-        Notice::Card(id) => (CARD_ACTIONS, id, "card"),
-        Notice::Deleted(id) => (DELETED_ACTIONS, id, "deleted"),
-    };
-    let mut builder = notifications.builder().title(title).body(body).action_type_id(type_id).extra(EXTRA_ID, id).extra(EXTRA_NOTICE, kind);
-    if surface == Surface::Notification {
-        let settings = app.state::<crate::AppState>().settings();
-        if let Some(sound) = crate::notifications::sound_name(&settings, crate::notifications::Category::Recording, mac) {
+}
+
+/// What was sent since the window last had nothing.
+static SENT: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
+
+/// The call choice's notifications waiting for a click, oldest first (pure).
+#[derive(Debug, Default)]
+pub struct Waiting {
+    shown: VecDeque<(u64, Outgoing)>,
+    next: u64,
+}
+
+impl Waiting {
+    pub const fn new() -> Self {
+        Self { shown: VecDeque::new(), next: 0 }
+    }
+
+    /// One more goes out: its number, and the ones it takes back (an older one about the same subject, and the oldest
+    /// past [`MAX_WAITING`]).
+    pub fn add(&mut self, notification: Outgoing) -> (u64, Vec<Outgoing>) {
+        let mut gone = Vec::new();
+        let subject = notification.notice.subject().to_string();
+        self.shown.retain(|(_, n)| {
+            let same = n.notice.subject() == subject;
+            if same {
+                gone.push(n.clone());
+            }
+            !same
+        });
+        while self.shown.len() >= MAX_WAITING {
+            let Some((_, oldest)) = self.shown.pop_front() else { break };
+            gone.push(oldest);
+        }
+        self.next += 1;
+        self.shown.push_back((self.next, notification));
+        (self.next, gone)
+    }
+
+    /// The wait of notification `number` ended (a click, or it left the notification centre).
+    pub fn ended(&mut self, number: u64) {
+        self.shown.retain(|(n, _)| *n != number);
+    }
+
+    pub fn len(&self) -> usize {
+        self.shown.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.shown.is_empty()
+    }
+}
+
+static WAITING: Mutex<Waiting> = Mutex::new(Waiting::new());
+
+/// Where the call choice's notifications go.
+pub trait Center: Send + Sync + 'static {
+    /// Shows `notification` and waits, on the calling thread, for a click on it ("tap") or on one of its buttons (that
+    /// action); none once it went without one.
+    fn show_and_wait(&self, notification: &Outgoing) -> Option<String>;
+    /// Takes these back from the notification centre, which ends their waits.
+    fn withdraw(&self, gone: &[Outgoing]);
+}
+
+/// Sends `notification` through `center` on a thread of its own that waits for a click and hands `clicked` its action;
+/// the thread ends with the click or once the notification leaves the centre. An older one about the same subject, and
+/// the oldest past [`MAX_WAITING`], are taken back first, so their threads end too: however many go out in a day, no
+/// more than that many wait.
+pub fn post(center: Arc<dyn Center>, waiting: &'static Mutex<Waiting>, notification: Outgoing, clicked: impl FnOnce(String) + Send + 'static) -> std::io::Result<()> {
+    let (number, gone) = lock(waiting).add(notification.clone());
+    if !gone.is_empty() {
+        center.withdraw(&gone);
+    }
+    std::thread::Builder::new().name("call-choice-notification".into()).spawn(move || {
+        let action = center.show_and_wait(&notification);
+        lock(waiting).ended(number);
+        if let Some(action) = action {
+            clicked(action);
+        }
+    })?;
+    Ok(())
+}
+
+/// The system's notification centre, through notify-rust (the notification plugin's own library, at its version):
+/// a notification shown here is followed, and only these are.
+struct System {
+    app: AppHandle,
+}
+
+impl Center for System {
+    #[cfg(any(windows, target_os = "macos"))]
+    fn show_and_wait(&self, n: &Outgoing) -> Option<String> {
+        let mut notification = notify_rust::Notification::new();
+        notification.summary(&n.title).body(&n.body).auto_icon();
+        for (action, title) in &n.actions {
+            notification.action(action, title);
+        }
+        if let Some(sound) = &n.sound {
+            notification.sound_name(sound);
+        }
+        let identifier = self.app.config().identifier.clone();
+        // As the notification plugin does: the app's own identity once installed (a build run from target/ has none).
+        #[cfg(windows)]
+        {
+            let dir = tauri::utils::platform::current_exe().ok().and_then(|exe| exe.parent().map(|d| d.display().to_string()));
+            if dir.is_some_and(|dir| !(dir.ends_with(r"\target\debug") || dir.ends_with(r"\target\release"))) {
+                notification.app_id(&identifier);
+            }
+        }
+        #[cfg(target_os = "macos")]
+        {
+            let _ = notify_rust::set_application(if tauri::is_dev() { "com.apple.Terminal" } else { &identifier });
+        }
+        let handle = match notification.show() {
+            Ok(handle) => handle,
+            Err(e) => {
+                eprintln!("[echoledger] the call choice's notification: {e}");
+                return None;
+            }
+        };
+        let mut clicked = None;
+        let _ = handle.wait_for_response(|response: &notify_rust::NotificationResponse| {
+            clicked = match response {
+                notify_rust::NotificationResponse::Default => Some("tap".to_string()),
+                notify_rust::NotificationResponse::Action(action) => Some(action.clone()),
+                _ => None,
+            };
+        });
+        clicked
+    }
+
+    /// Elsewhere: the plugin's plain notification, without buttons and not followed.
+    #[cfg(not(any(windows, target_os = "macos")))]
+    fn show_and_wait(&self, n: &Outgoing) -> Option<String> {
+        use tauri_plugin_notification::NotificationExt;
+        let mut builder = self.app.notification().builder().title(&n.title).body(&n.body);
+        if let Some(sound) = &n.sound {
             builder = builder.sound(sound);
         }
+        if let Err(e) = builder.show() {
+            eprintln!("[echoledger] the call choice's notification: {e}");
+        }
+        None
     }
-    if let Err(e) = builder.show() {
+
+    fn withdraw(&self, gone: &[Outgoing]) {
+        #[cfg(target_os = "macos")]
+        mac::withdraw(&self.app, gone.iter().map(|n| (n.title.clone(), n.body.clone())).collect());
+        // Windows: a toast leaves the screen by itself within seconds, and its wait ends with it.
+        #[cfg(not(target_os = "macos"))]
+        let _ = gone;
+    }
+}
+
+/// Sends the notification for `notice` once (the same again, for the same call, sends nothing).
+fn send_notice(app: &AppHandle, surface: Surface, state: &AfterCallState, notice: &Notice) {
+    let mac = cfg!(target_os = "macos");
+    let Some(mut notification) = outgoing(notice, state, mac) else { return };
+    if !fresh(&mut lock(&SENT), notice.subject(), &notification.stamp) {
+        return;
+    }
+    if !surface.quiet() {
+        let settings = app.state::<crate::AppState>().settings();
+        notification.sound = crate::notifications::sound_name(&settings, crate::notifications::Category::Recording, mac).map(str::to_string);
+    }
+    let (handle, about) = (app.clone(), notice.clone());
+    let center: Arc<dyn Center> = Arc::new(System { app: app.clone() });
+    if let Err(e) = post(center, &WAITING, notification, move |action| on_action(&handle, act_for(&action, &about))) {
         eprintln!("[echoledger] the call choice's notification: {e}");
     }
 }
 
-/// What a click on a notification does (pure): the call and what to do for one of ours, none for another one.
+/// What a click on one of these notifications does (pure).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Act {
     Answer(String, CallChoice),
     Undo(String),
+    /// The call's choice in the main window.
     Open(String),
-    /// Not one of the call choice's: shown as any click on a notification is (the main window).
-    Other,
+    /// Back-to-back calls: the Library, as the grouped card's Review.
+    Review,
 }
 
-/// What `action` on a notification with `extra` does (pure).
-pub fn act_for(action: &str, extra: Option<&std::collections::HashMap<String, serde_json::Value>>) -> Act {
-    let Some(id) = extra.and_then(|e| e.get(EXTRA_ID)).and_then(|v| v.as_str()).map(str::to_string) else { return Act::Other };
-    match action {
-        TRANSCRIBE => Act::Answer(id, CallChoice::Transcribe),
-        DELETE => Act::Answer(id, CallChoice::Delete),
-        UNDO => Act::Undo(id),
-        _ => Act::Open(id),
+/// What `action` ("tap" for a click on the notification itself) on the notification for `notice` does (pure).
+pub fn act_for(action: &str, notice: &Notice) -> Act {
+    match notice {
+        Notice::Card(id) => match action {
+            TRANSCRIBE => Act::Answer(id.clone(), CallChoice::Transcribe),
+            DELETE => Act::Answer(id.clone(), CallChoice::Delete),
+            _ => Act::Open(id.clone()),
+        },
+        Notice::Deleted(id) if action == UNDO => Act::Undo(id.clone()),
+        Notice::Deleted(id) => Act::Open(id.clone()),
+        Notice::Group { .. } => Act::Review,
     }
 }
 
-fn on_action(app: &AppHandle, action: &str, extra: Option<std::collections::HashMap<String, serde_json::Value>>) {
-    let act = act_for(action, extra.as_ref());
-    // Another notification's own button (none has one yet): left alone.
-    if act == Act::Other && action != "tap" {
-        return;
-    }
+fn on_action(app: &AppHandle, act: Act) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let asking = |id: &str| app.state::<crate::AppState>().after_call.lock().unwrap_or_else(|p| p.into_inner()).card() == Some(id);
@@ -542,13 +880,12 @@ fn on_action(app: &AppHandle, action: &str, extra: Option<std::collections::Hash
             // A click on the notification itself: the call's choice in the main window (Delete there too).
             Act::Open(id) if asking(id) => crate::actions::pending_open(&app, id, false),
             Act::Undo(id) => crate::actions::call_undo(&app, id),
-            Act::Answer(..) | Act::Open(_) => {
-                crate::actions::navigate(&app, "library", None, false);
+            Act::Review => {
+                crate::actions::group_review(&app);
                 Ok(())
             }
-            // A click on any other notification shows the main window, as it did before any notification was followed.
-            Act::Other => {
-                crate::actions::show_main_from_outside(&app, &[]);
+            Act::Answer(..) | Act::Open(_) => {
+                crate::actions::navigate(&app, "library", None, false);
                 Ok(())
             }
         };
@@ -635,6 +972,35 @@ mod mac {
         Some(out)
     }
 
+    /// Takes the delivered notifications with these title and text back from the Notification Centre (on the main
+    /// thread), which ends notify-rust's wait for each: it watches the centre for them.
+    pub(super) fn withdraw(app: &tauri::AppHandle, gone: Vec<(String, String)>) {
+        let _ = app.run_on_main_thread(move || {
+            use objc2::msg_send;
+            use objc2::rc::Retained;
+            use objc2::runtime::{AnyClass, AnyObject};
+            use objc2_foundation::{NSArray, NSString};
+            let Some(class) = AnyClass::get(c"NSUserNotificationCenter") else { return };
+            // SAFETY: NSUserNotificationCenter's shared centre and its list of delivered notifications, as
+            // mac-notification-sys (under notify-rust) delivers them; each is an NSUserNotification.
+            let center: Option<Retained<AnyObject>> = unsafe { msg_send![class, defaultUserNotificationCenter] };
+            let Some(center) = center else { return };
+            let delivered: Option<Retained<NSArray<AnyObject>>> = unsafe { msg_send![&*center, deliveredNotifications] };
+            let Some(delivered) = delivered else { return };
+            for i in 0..delivered.count() {
+                let item = delivered.objectAtIndex(i);
+                // SAFETY: an NSUserNotification's title and informativeText, both NSString or nil.
+                let title: Option<Retained<NSString>> = unsafe { msg_send![&*item, title] };
+                let text: Option<Retained<NSString>> = unsafe { msg_send![&*item, informativeText] };
+                let (title, text) = (title.map(|t| t.to_string()).unwrap_or_default(), text.map(|t| t.to_string()).unwrap_or_default());
+                if gone.iter().any(|(t, b)| *t == title && *b == text) {
+                    // SAFETY: removes one of this app's delivered notifications from the centre.
+                    let _: () = unsafe { msg_send![&*center, removeDeliveredNotification: &*item] };
+                }
+            }
+        });
+    }
+
     pub(super) fn front() -> Front {
         let front_pid = objc2_app_kit::NSWorkspace::sharedWorkspace().frontmostApplication().map(|app| {
             // SAFETY: `processIdentifier` takes nothing and returns the app's pid_t (an i32 on every Mac).
@@ -653,7 +1019,7 @@ mod tests {
     use crate::audio::RecordingMode;
 
     fn input() -> SurfaceInput {
-        SurfaceInput { flag_on: true, pill_hidden: false, front: Front::Normal, notifications_on: true }
+        SurfaceInput { flag_on: true, concealed: false, pill_hidden: false, front: Front::Normal, notifications_on: true }
     }
 
     fn done(id: &str, kind: CallChoice) -> CallDone {
@@ -693,15 +1059,22 @@ mod tests {
         AfterCallState { ask: Some(item), ..Default::default() }
     }
 
+    fn group(calls: Vec<CallDone>) -> AfterCallState {
+        AfterCallState { group: Some(CallGroup { count: calls.len(), until: String::new(), calls }), ..Default::default() }
+    }
+
+    const NOTIFYING: [Surface; 3] = [Surface::Notification, Surface::QuietNotification, Surface::Muted];
+
     #[test]
     fn with_the_flag_off_everything_is_as_before() {
         for front in [Front::Normal, Front::FullScreen, Front::Presenting] {
-            for pill_hidden in [false, true] {
-                let off = SurfaceInput { flag_on: false, pill_hidden, front, notifications_on: true };
+            for (pill_hidden, concealed) in [(false, false), (true, false), (false, true)] {
+                let off = SurfaceInput { flag_on: false, concealed, pill_hidden, front, notifications_on: true };
                 assert_eq!(surface(off), Surface::Classic);
             }
         }
         assert!(!Surface::Classic.compact());
+        assert_eq!(kept_private(Surface::Classic, true), Surface::Classic, "hidden windows follow the privacy rules as before");
         // Classic always draws the window, whatever it shows.
         for state in [asking("a"), AfterCallState { done: Some(done("a", CallChoice::Audio)), ..Default::default() }, AfterCallState::default()] {
             assert_eq!(render(Surface::Classic, &state, Some("a")), Render::Window);
@@ -715,29 +1088,73 @@ mod tests {
         assert_eq!(surface(input()), Surface::Card, "the pill on screen: the small card next to it");
         assert_eq!(surface(SurfaceInput { pill_hidden: true, ..input() }), Surface::Notification, "the pill hidden: a notification");
         assert_eq!(surface(SurfaceInput { pill_hidden: true, notifications_on: false, ..input() }), Surface::Card, "notifications off: the card all the same");
-        for front in [Front::FullScreen, Front::Presenting] {
-            assert_eq!(surface(SurfaceInput { front, ..input() }), Surface::QuietNotification, "{front:?}: no card, a quiet notification");
-            assert_eq!(surface(SurfaceInput { front, pill_hidden: true, ..input() }), Surface::QuietNotification);
-            assert_eq!(surface(SurfaceInput { front, notifications_on: false, ..input() }), Surface::Silent, "{front:?} with notifications off: nothing");
+        assert_eq!(surface(SurfaceInput { front: Front::FullScreen, ..input() }), Surface::QuietNotification, "full screen: no card, a quiet notification");
+        assert_eq!(surface(SurfaceInput { front: Front::FullScreen, pill_hidden: true, ..input() }), Surface::QuietNotification);
+        assert_eq!(surface(SurfaceInput { front: Front::FullScreen, notifications_on: false, ..input() }), Surface::Muted, "full screen with notifications off");
+        for surface in [Surface::Card, Surface::Notification, Surface::QuietNotification, Surface::Muted, Surface::Silent] {
+            assert!(surface.compact(), "{surface:?}");
         }
-        assert!(Surface::Card.compact() && Surface::Notification.compact() && Surface::QuietNotification.compact() && Surface::Silent.compact());
+        assert!(Surface::Notification.notifies() && Surface::QuietNotification.notifies() && !Surface::Muted.notifies() && !Surface::Card.notifies());
+        assert!(!Surface::Notification.quiet() && Surface::QuietNotification.quiet() && Surface::Muted.quiet());
+    }
+
+    #[test]
+    fn hidden_windows_a_screen_share_or_a_presentation_say_nothing_at_all() {
+        // EchoLedger's windows hidden (the person's Hide EchoLedger windows, or a screen share detected): silent,
+        // whatever else is true; never a notification with the call's name on the shared screen.
+        for front in [Front::Normal, Front::FullScreen, Front::Presenting] {
+            for pill_hidden in [false, true] {
+                for notifications_on in [false, true] {
+                    let concealed = SurfaceInput { concealed: true, front, pill_hidden, notifications_on, ..input() };
+                    assert_eq!(surface(concealed), Surface::Silent, "{concealed:?}");
+                }
+            }
+        }
+        // A presentation in front: silent as well.
+        for pill_hidden in [false, true] {
+            for notifications_on in [false, true] {
+                assert_eq!(surface(SurfaceInput { front: Front::Presenting, pill_hidden, notifications_on, ..input() }), Surface::Silent);
+            }
+        }
+        // Silent sends nothing and opens nothing: the card, "Deleted · Ali", rows held under a card, grouped calls.
+        let states = [
+            asking("a"),
+            AfterCallState { done: Some(done("a", CallChoice::Delete)), ..Default::default() },
+            AfterCallState { held: vec![done("b", CallChoice::Delete)], ..asking("a") },
+            group(vec![done("a", CallChoice::Audio), done("b", CallChoice::Delete)]),
+        ];
+        for state in &states {
+            assert_eq!(render(Surface::Silent, state, Some("a")), Render::Nothing, "{state:?}");
+            assert_eq!(drawn(Surface::Silent, state.clone(), Some("a")), (AfterCallState { compact: true, ..Default::default() }, Vec::new()));
+        }
+        // Hidden, or a presentation in front, after a notification surface was decided (a share began): its
+        // notifications stop too.
+        for kept in NOTIFYING {
+            assert_eq!(kept_private(kept, true), Surface::Silent, "{kept:?}");
+            assert_eq!(kept_private(kept, false), kept);
+        }
+        assert_eq!(kept_private(Surface::Card, true), Surface::Card, "the card's window follows the privacy rules");
+        let code = include_str!("after_call_card.rs");
+        let show = &code[code.find("pub fn show(app: &AppHandle").unwrap()..];
+        let show = &show[..show.find("\n}\n").unwrap()];
+        assert!(show.contains("let surface = kept_private(kept, private_now(app, kept));") && show.find("kept_private").unwrap() < show.find("send_notice(").unwrap(), "{show}");
+        let decide = &code[code.find("fn decide_now(").unwrap()..];
+        assert!(decide[..decide.find("\n}\n").unwrap()].contains("let concealed = concealed_now(app);"));
     }
 
     #[test]
     fn what_each_state_turns_into() {
         let card = asking("a");
         assert_eq!(render(Surface::Card, &card, Some("a")), Render::Window);
-        assert_eq!(render(Surface::Notification, &card, Some("a")), Render::Notice(Notice::Card("a".into())));
-        assert_eq!(render(Surface::QuietNotification, &card, Some("a")), Render::Notice(Notice::Card("a".into())));
-        assert_eq!(render(Surface::Silent, &card, Some("a")), Render::Nothing, "its 8 s end in audio only");
-        let held = AfterCallState { held: vec![done("b", CallChoice::Delete)], ..card.clone() };
-        assert_eq!(render(Surface::Notification, &held, Some("a")), Render::Window, "rows held under it need the window for their Undo");
+        assert_eq!(render(Surface::Notification, &card, Some("a")), Render::Notices(vec![Notice::Card("a".into())]));
+        assert_eq!(render(Surface::QuietNotification, &card, Some("a")), Render::Notices(vec![Notice::Card("a".into())]));
+        assert_eq!(render(Surface::Muted, &card, Some("a")), Render::Nothing, "its 8 s end in audio only");
 
         let deleted = AfterCallState { done: Some(done("a", CallChoice::Delete)), ..Default::default() };
         assert_eq!(render(Surface::Card, &deleted, Some("a")), Render::Window, "Deleted · Undo on the same card");
-        assert_eq!(render(Surface::Notification, &deleted, Some("a")), Render::Notice(Notice::Deleted("a".into())));
-        assert_eq!(render(Surface::QuietNotification, &deleted, Some("a")), Render::Notice(Notice::Deleted("a".into())));
-        assert_eq!(render(Surface::Silent, &deleted, Some("a")), Render::Window, "a Delete's Undo is never out of reach");
+        for surface in NOTIFYING {
+            assert_eq!(render(surface, &deleted, Some("a")), Render::Notices(vec![Notice::Deleted("a".into())]), "{surface:?}: a Delete's Undo is never out of reach");
+        }
 
         let audio = AfterCallState { done: Some(done("a", CallChoice::Audio)), ..Default::default() };
         assert_eq!(render(Surface::Card, &audio, Some("a")), Render::Nothing, "Esc or its time over: the card goes");
@@ -746,12 +1163,57 @@ mod tests {
         let transcribing = AfterCallState { done: Some(done("a", CallChoice::Transcribe)), ..Default::default() };
         assert_eq!(render(Surface::Card, &transcribing, Some("a")), Render::Window, "Transcribing… · Undo on the card");
         assert_eq!(render(Surface::QuietNotification, &transcribing, Some("a")), Render::Nothing);
-
-        let group = |kind| AfterCallState { group: Some(CallGroup { count: 2, until: String::new(), calls: vec![done("a", CallChoice::Audio), done("b", kind)] }), ..Default::default() };
-        assert_eq!(render(Surface::Card, &group(CallChoice::Audio), None), Render::Window);
-        assert_eq!(render(Surface::Notification, &group(CallChoice::Audio), None), Render::Nothing);
-        assert_eq!(render(Surface::QuietNotification, &group(CallChoice::Delete), None), Render::Window, "a Delete among them: its Undo shows");
         assert_eq!(render(Surface::Notification, &AfterCallState::default(), None), Render::Window, "nothing: the window goes");
+    }
+
+    #[test]
+    fn away_from_the_card_the_window_never_opens() {
+        // Rows held under a card with a Delete, a grouped card with a Delete, a Delete with notifications off: each
+        // Delete's Undo in a notification of its own, the card's own after it, and never the window.
+        let held = AfterCallState { held: vec![done("b", CallChoice::Delete), done("c", CallChoice::Audio)], ..asking("a") };
+        assert_eq!(render(Surface::Notification, &held, Some("a")), Render::Notices(vec![Notice::Deleted("b".into()), Notice::Card("a".into())]));
+        assert_eq!(render(Surface::Muted, &held, Some("a")), Render::Notices(vec![Notice::Deleted("b".into())]), "notifications off: only the Undo");
+        let mixed = group(vec![done("a", CallChoice::Delete), done("b", CallChoice::Audio)]);
+        assert_eq!(render(Surface::QuietNotification, &mixed, None), Render::Notices(vec![Notice::Deleted("a".into()), Notice::Group { newest: "b".into(), count: 2 }]));
+        assert_eq!(render(Surface::Muted, &mixed, None), Render::Notices(vec![Notice::Deleted("a".into())]));
+        for surface in NOTIFYING {
+            for state in [&held, &mixed] {
+                let (window, _) = drawn(surface, state.clone(), Some("a"));
+                assert!(window.is_empty() && window.compact, "{surface:?}: no window");
+            }
+        }
+        // Back-to-back calls with no Delete, the pill hidden or full screen: one notification for them ("2 calls saved").
+        let calls = group(vec![done("a", CallChoice::Audio), done("b", CallChoice::Transcribe)]);
+        assert_eq!(render(Surface::Notification, &calls, None), Render::Notices(vec![Notice::Group { newest: "b".into(), count: 2 }]));
+        assert_eq!(render(Surface::QuietNotification, &calls, None), Render::Notices(vec![Notice::Group { newest: "b".into(), count: 2 }]));
+        assert_eq!(render(Surface::Muted, &calls, None), Render::Nothing);
+        assert_eq!(render(Surface::Card, &calls, None), Render::Window, "the card's own grouped card");
+    }
+
+    #[test]
+    fn the_notifications_say_the_card_s_words_and_offer_its_buttons() {
+        let card = outgoing(&Notice::Card("a".into()), &asking("a"), false).unwrap();
+        assert_eq!((card.title.as_str(), card.body.as_str()), ("Ali · 2:38 saved", "WhatsApp"));
+        assert_eq!(card.actions, vec![("transcribe", "Transcribe".to_string()), ("delete", "Delete".to_string())]);
+        assert_eq!(card.sound, None, "the sound is the sender's, by surface");
+        assert_eq!(outgoing(&Notice::Card("a".into()), &asking("a"), true).unwrap().actions, vec![("transcribe", "Transcribe".to_string())]);
+        assert_eq!(outgoing(&Notice::Card("b".into()), &asking("a"), false), None, "not what shows");
+        let held = AfterCallState { held: vec![done("b", CallChoice::Delete)], ..asking("a") };
+        let deleted = outgoing(&Notice::Deleted("b".into()), &held, true).unwrap();
+        assert_eq!((deleted.title.as_str(), deleted.body.as_str()), ("Deleted", "Ali"));
+        assert_eq!(deleted.actions, vec![("undo", "Undo".to_string())]);
+        let calls = group(vec![CallDone { caller_name: Some("Sara".into()), ..done("a", CallChoice::Audio) }, done("b", CallChoice::Transcribe)]);
+        let both = outgoing(&Notice::Group { newest: "b".into(), count: 2 }, &calls, true).unwrap();
+        assert_eq!((both.title.as_str(), both.body.as_str()), ("2 calls saved", "Ali · Sara"));
+        assert_eq!(both.actions, vec![("review", "Review".to_string())]);
+        // Sent once each: the same again sends nothing, a new card for the same call (after Undo) does.
+        let mut sent = Vec::new();
+        assert!(fresh(&mut sent, "a", &card.stamp));
+        assert!(!fresh(&mut sent, "a", &card.stamp));
+        assert!(fresh(&mut sent, "a", "deleted"), "deleted after its card");
+        assert!(fresh(&mut sent, "a", &card.stamp), "asked again after Undo");
+        assert!(fresh(&mut sent, "b", "deleted"));
+        assert!(!fresh(&mut sent, "b", "deleted"), "a Delete grouped later is not sent again");
     }
 
     #[test]
@@ -777,34 +1239,229 @@ mod tests {
         assert_eq!(hover.leave("a"), None, "once");
         assert!(hover.enter("a", Duration::from_millis(300)));
         assert_eq!(hover.leave("a"), Some(RESUME_FLOOR), "never gone the moment the mouse leaves");
-        assert!(HOVER_HOLD >= Duration::from_secs(30), "a card held long enough to read, never for ever");
     }
 
     #[test]
-    fn the_card_sits_next_to_the_pill_toward_the_middle_and_on_screen() {
+    fn a_held_card_waits_sixty_seconds_at_most_and_counts_on_from_where_it_was() {
+        assert_eq!(HOVER_HOLD, Duration::from_secs(60));
+        assert_eq!(RESUME_FLOOR, Duration::from_secs(2));
+        let now = Utc::now();
+        let s = |n: i64| chrono::Duration::seconds(n);
+        let mut hover = Hover::default();
+        // The mouse comes with 5 s left: the card waits 60 s from now, no longer, whatever happens.
+        assert_eq!(hover.deadline("a", true, Some(now + s(5)), now), Some(now + s(60)));
+        assert_eq!(hover.deadline("a", true, Some(now + s(60)), now + s(30)), None, "held already: its 60 s are not renewed");
+        // It leaves 30 s later: the 5 s it had, from then.
+        assert_eq!(hover.deadline("a", false, None, now + s(30)), Some(now + s(35)));
+        assert_eq!(hover.deadline("a", false, None, now + s(31)), None, "not held any more");
+        // Nothing to hold (answered, or no deadline): nothing held.
+        assert_eq!(hover.deadline("b", true, None, now), None);
+        assert_eq!(hover.holding(), None);
+        // Held with under 2 s left: it counts 2 s after the mouse leaves.
+        assert_eq!(hover.deadline("c", true, Some(now + chrono::Duration::milliseconds(400)), now), Some(now + s(60)));
+        assert_eq!(hover.deadline("c", false, None, now + s(10)), Some(now + s(12)));
+        // The poll's news of the pointer: only a change counts.
+        let last = AtomicBool::new(false);
+        assert!(!pointer_moved(&last, false));
+        assert!(pointer_moved(&last, true), "came onto the card");
+        assert!(!pointer_moved(&last, true), "still over it");
+        assert!(pointer_moved(&last, false), "left it");
+    }
+
+    #[test]
+    fn the_hold_follows_the_click_through_poll_as_well_as_the_page() {
+        // A Mac never makes the card's window key, so the page's pointer events may never come: the poll that makes the
+        // window take clicks over the card tells the card's hold too.
+        let poll = include_str!("overlay/mod.rs");
+        let poll = &poll[poll.find("pub fn spawn_clickthrough_poll<").unwrap()..];
+        let poll = &poll[..poll.find("\n}\n").unwrap()];
+        assert!(poll.contains("crate::after_call_card::pointer(regions.contains_key(REVIEW) && ignoring.get(REVIEW) == Some(&false));"), "{poll}");
+        let code = include_str!("after_call_card.rs");
+        let follow = &code[code.find("fn follow_pointer(").unwrap()..];
+        assert!(follow[..follow.find("\n}\n").unwrap()].contains("crate::actions::card_hover(&app, &id, inside)"));
+        let show = &code[code.find("pub fn show(app: &AppHandle").unwrap()..];
+        assert!(show[..show.find("\n}\n").unwrap()].contains("follow_pointer(app);"));
+    }
+
+    #[test]
+    fn what_shows_is_decided_once_until_the_window_is_empty_again() {
+        let mut showing = Showing::default();
+        let asked = std::cell::Cell::new(0);
+        let decide = |surface: Surface| {
+            let asked = &asked;
+            move || {
+                asked.set(asked.get() + 1);
+                surface
+            }
+        };
+        assert_eq!(showing.latch(&asking("a"), decide(Surface::Card)), (Surface::Card, Some("a".into())));
+        // Kept while something shows: the pill hidden meanwhile changes nothing under the person.
+        assert_eq!(showing.latch(&AfterCallState { done: Some(done("a", CallChoice::Delete)), ..Default::default() }, || unreachable!()), (Surface::Card, Some("a".into())));
+        assert!(showing.compact_now(|| unreachable!()));
+        assert_eq!(showing.kept(), Some(Surface::Card));
+        // Empty: it ends, saying what it was; the next is decided anew.
+        assert_eq!(showing.latch(&AfterCallState::default(), || unreachable!()), (Surface::Card, None));
+        assert_eq!(showing, Showing::default());
+        assert_eq!(showing.latch(&AfterCallState::default(), || unreachable!()), (Surface::Classic, None));
+        // A Delete chosen on the pill decides before it shows (its 8 s follow), and that decision is kept for it.
+        assert!(!showing.compact_now(decide(Surface::Classic)));
+        assert_eq!(showing.latch(&AfterCallState { done: Some(done("b", CallChoice::Delete)), ..Default::default() }, || unreachable!()), (Surface::Classic, None));
+        assert_eq!(showing.latch(&AfterCallState::default(), || unreachable!()), (Surface::Classic, None));
+        assert!(showing.compact_now(decide(Surface::Notification)));
+        assert_eq!(asked.get(), 3, "decided three times, each when nothing showed");
+    }
+
+    /// A notification centre whose notifications wait until they are taken back, like a Mac's (a click never comes).
+    #[derive(Default)]
+    struct Held {
+        live: std::sync::atomic::AtomicUsize,
+        taken: Mutex<Vec<String>>,
+        changed: std::sync::Condvar,
+    }
+
+    impl Center for Held {
+        fn show_and_wait(&self, n: &Outgoing) -> Option<String> {
+            self.live.fetch_add(1, Ordering::SeqCst);
+            let mut taken = lock(&self.taken);
+            while !taken.contains(&n.stamp) {
+                taken = self.changed.wait(taken).unwrap();
+            }
+            drop(taken);
+            self.live.fetch_sub(1, Ordering::SeqCst);
+            None
+        }
+
+        fn withdraw(&self, gone: &[Outgoing]) {
+            lock(&self.taken).extend(gone.iter().map(|n| n.stamp.clone()));
+            self.changed.notify_all();
+        }
+    }
+
+    #[test]
+    fn fifty_notifications_leave_no_more_than_three_waiting() {
+        let center = Arc::new(Held::default());
+        let waiting: &'static Mutex<Waiting> = Box::leak(Box::new(Mutex::new(Waiting::new())));
+        let threads = |center: &Held| center.live.load(Ordering::SeqCst);
+        for i in 0..50 {
+            let n = outgoing(&Notice::Card(format!("call-{i}")), &AfterCallState { ask: asking(&format!("call-{i}")).ask.map(|a| crate::pending::PendingItem { deadline_at: Some(format!("t{i}")), ..a }), ..Default::default() }, false).unwrap();
+            let n = Outgoing { stamp: format!("call-{i}"), ..n };
+            post(center.clone(), waiting, n, |_| {}).unwrap();
+        }
+        let until = std::time::Instant::now() + Duration::from_secs(5);
+        while (threads(&center) > MAX_WAITING || lock(waiting).len() > MAX_WAITING) && std::time::Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(threads(&center) <= MAX_WAITING, "{} threads still wait after 50 notifications", threads(&center));
+        assert_eq!(lock(waiting).len(), MAX_WAITING, "the newest three");
+        // A newer one about the same call takes its place: still three.
+        let again = Outgoing { stamp: "call-49-deleted".into(), notice: Notice::Deleted("call-49".into()), ..outgoing(&Notice::Card("call-49".into()), &asking("call-49"), false).unwrap() };
+        post(center.clone(), waiting, again, |_| {}).unwrap();
+        assert_eq!(lock(waiting).len(), MAX_WAITING);
+        lock(waiting).shown.iter().for_each(|(_, n)| assert!(n.stamp != "call-49"));
+        // Every wait ends once its notification is taken back: none left.
+        center.withdraw(&lock(waiting).shown.iter().map(|(_, n)| n.clone()).collect::<Vec<_>>());
+        let until = std::time::Instant::now() + Duration::from_secs(5);
+        while (threads(&center) > 0 || !lock(waiting).is_empty()) && std::time::Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(threads(&center), 0);
+        assert!(lock(waiting).is_empty());
+    }
+
+    #[test]
+    fn only_the_call_choice_s_notifications_are_followed() {
+        // The notification plugin follows every notification once anything listens for actions (an `on_action` handler
+        // or a page's `onAction`): nothing here does, so the app's other notifications are shown and forgotten.
+        fn scan(dir: &std::path::Path, found: &mut Vec<String>) {
+            for entry in std::fs::read_dir(dir).unwrap().flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    if !path.ends_with("node_modules") {
+                        scan(&path, found);
+                    }
+                } else if path.extension().is_some_and(|e| e == "rs" || e == "ts" || e == "tsx") {
+                    let code = std::fs::read_to_string(&path).unwrap_or_default();
+                    let code = code.split("\n#[cfg(test)]").next().unwrap_or_default();
+                    if code.contains(".on_action(") || (code.contains("onAction(") && code.contains("plugin-notification")) {
+                        found.push(path.display().to_string());
+                    }
+                }
+            }
+        }
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut found = Vec::new();
+        scan(&root.join("src"), &mut found);
+        scan(&root.join("../src"), &mut found);
+        assert!(found.is_empty(), "notification actions followed in {found:?}");
+        let code = include_str!("after_call_card.rs");
+        let code = code.split("\n#[cfg(test)]").next().unwrap();
+        assert!(!code.contains("register_action_types") && code.contains("notify_rust::Notification::new()"), "its own path");
+    }
+
+    #[test]
+    fn a_click_does_what_its_button_says() {
+        let card = Notice::Card("rec-1".into());
+        assert_eq!(act_for("transcribe", &card), Act::Answer("rec-1".into(), CallChoice::Transcribe));
+        assert_eq!(act_for("delete", &card), Act::Answer("rec-1".into(), CallChoice::Delete));
+        assert_eq!(act_for("tap", &card), Act::Open("rec-1".into()), "the notification itself: the choice in the main window");
+        let deleted = Notice::Deleted("rec-1".into());
+        assert_eq!(act_for("undo", &deleted), Act::Undo("rec-1".into()));
+        assert_eq!(act_for("tap", &deleted), Act::Open("rec-1".into()));
+        let calls = Notice::Group { newest: "rec-2".into(), count: 2 };
+        assert_eq!(act_for("review", &calls), Act::Review);
+        assert_eq!(act_for("tap", &calls), Act::Review);
+        assert_eq!(notice_actions(&card, false), vec!["transcribe", "delete"], "Windows: Transcribe and Delete");
+        assert_eq!(notice_actions(&card, true), vec!["transcribe"], "a Mac: Transcribe, and a click opens the choice");
+        assert_eq!(notice_actions(&deleted, true), vec!["undo"]);
+        assert_eq!(notice_actions(&calls, false), vec!["review"]);
+    }
+
+    #[test]
+    fn the_card_sits_next_to_the_drawn_pill_toward_the_middle_and_on_screen() {
         let area = WorkArea { x: 0, y: 25, w: 1500, h: 950 };
         let size = (344, 96);
-        let pill_size = (352, 84);
+        // The pill window is 352 wide; the pill drawn in it, 148 wide, centred, 40 tall under 4 px at its top.
+        let regions = [RectPx { x: 102.0, y: 4.0, w: 148.0, h: 40.0 }];
+        let drawn = |at: (i32, i32)| drawn_pill(at, (352, 84), &regions, 1.0, 48);
+        assert_eq!(drawn((8, 400)), (110, 404, 148, 40));
+        // Its regions at twice the scale (Windows at 200 %): physical pixels.
+        assert_eq!(drawn_pill((16, 800), (704, 168), &regions, 2.0, 96), (220, 808, 296, 80));
+        // No regions (not drawn yet): the window's top, as before.
+        assert_eq!(drawn_pill((8, 400), (352, 84), &[], 1.0, 48), (8, 400, 352, 48));
+        assert_eq!(drawn_pill((8, 400), (352, 84), &[RectPx { x: 5.0, y: 5.0, w: 0.0, h: 9.0 }], 1.0, 48), (8, 400, 352, 48));
+        // The card (12 px inside its window) 4 px from the drawn pill.
+        let (gap, room) = (4, 12);
         // The pill at the top centre: under it, centred.
-        let (x, y) = card_spot(area, (574, 33), pill_size, 48, size, 4);
-        assert_eq!((x, y), (574 + 176 - 172, 33 + 48 + 4));
+        let pill = drawn((574, 33));
+        assert_eq!(card_spot(area, pill, size, gap, room), (574 + 176 - 172, 33 + 4 + 40 + 4 - 12));
         // At the bottom centre: above it.
-        let (_, y) = card_spot(area, (574, 880), pill_size, 48, size, 4);
-        assert_eq!(y, 880 - 96 - 4);
-        // On the left edge: to its right, level with it; on the right edge: to its left.
-        let (x, y) = card_spot(area, (8, 400), pill_size, 48, size, 4);
-        assert_eq!((x, y), (8 + 352 + 4, 400 + (48 - 96) / 2));
-        let (x, _) = card_spot(area, (1140, 400), pill_size, 48, size, 4);
-        assert_eq!(x, 1140 - 344 - 4);
+        let pill = drawn((574, 880));
+        assert_eq!(card_spot(area, pill, size, gap, room).1, 880 + 4 - 4 + 12 - 96);
+        // On the left edge: right of the drawn pill, the card 4 px from it (not 4 px from its wider window and a
+        // shadow's room further, 114 px on), level with it.
+        let pill = drawn((8, 400));
+        let (x, y) = card_spot(area, pill, size, gap, room);
+        assert_eq!((x, y), (8 + 102 + 148 + 4 - 12, 404 + (40 - 96) / 2));
+        assert_eq!(x + 12 - (8 + 102 + 148), 4, "the card's own edge");
+        // On the right edge: left of the drawn pill, as close.
+        let pill = drawn((1140, 400));
+        let (x, _) = card_spot(area, pill, size, gap, room);
+        assert_eq!(x, 1140 + 102 - 4 + 12 - 344);
+        assert_eq!((1140 + 102) - (x + 344 - 12), 4);
         // Never off screen, wherever the pill is.
-        for pill in [(-200, -200), (1400, 900), (0, 25), (1148, 891), (700, 2000)] {
-            let (x, y) = card_spot(area, pill, pill_size, 48, size, 4);
-            assert!(x >= area.x && y >= area.y && x + size.0 as i32 <= area.x + area.w as i32 && y + size.1 as i32 <= area.y + area.h as i32, "{pill:?}");
+        for at in [(-200, -200), (1400, 900), (0, 25), (1148, 891), (700, 2000)] {
+            let (x, y) = card_spot(area, drawn(at), size, gap, room);
+            assert!(x >= area.x && y >= area.y && x + size.0 as i32 <= area.x + area.w as i32 && y + size.1 as i32 <= area.y + area.h as i32, "{at:?}");
         }
         // A second display to the right: the card stays on the pill's display.
         let right = WorkArea { x: 1500, y: 0, w: 1920, h: 1080 };
-        let (x, _) = card_spot(right, (1500 + 784, 8), pill_size, 48, size, 4);
+        let (x, _) = card_spot(right, drawn((1500 + 784, 8)), size, gap, room);
         assert!(x >= right.x);
+        // The window's place takes the pill's hit region, as the click-through poll reads it.
+        let place = include_str!("overlay/mod.rs");
+        let place = &place[place.find("pub fn place_beside_pill<").unwrap()..];
+        let place = &place[..place.find("\n}\n").unwrap()];
+        assert!(place.contains("map.get(PILL).cloned()") && place.contains("crate::after_call_card::drawn_pill(pill.0, pill.1, &regions, unit, visible)"), "{place}");
     }
 
     #[test]
@@ -880,33 +1537,26 @@ mod tests {
     }
 
     #[test]
-    fn its_words_and_its_buttons() {
+    fn its_lengths() {
         assert_eq!(duration_text(158_000), "2:38");
         assert_eq!(duration_text(2_000), "0:02");
         assert_eq!(duration_text(100_000), "1:40");
         assert_eq!(duration_text(3_753_400), "1:02:33");
         assert_eq!(duration_text(0), "0:00");
         assert_eq!(duration_text(1_600), "0:02", "rounded as the window rounds");
-        assert_eq!(notice_actions(&Notice::Card("a".into()), false), vec!["transcribe", "delete"], "Windows: Transcribe and Delete");
-        assert_eq!(notice_actions(&Notice::Card("a".into()), true), vec!["transcribe"], "a Mac: Transcribe, and a click opens the choice");
-        assert_eq!(notice_actions(&Notice::Deleted("a".into()), true), vec!["undo"]);
-        let ours = std::collections::HashMap::from([(EXTRA_ID.to_string(), serde_json::json!("rec-1"))]);
-        assert_eq!(act_for("transcribe", Some(&ours)), Act::Answer("rec-1".into(), CallChoice::Transcribe));
-        assert_eq!(act_for("delete", Some(&ours)), Act::Answer("rec-1".into(), CallChoice::Delete));
-        assert_eq!(act_for("undo", Some(&ours)), Act::Undo("rec-1".into()));
-        assert_eq!(act_for("tap", Some(&ours)), Act::Open("rec-1".into()));
-        assert_eq!(act_for("tap", None), Act::Other, "another notification: as before");
-        assert_eq!(act_for("tap", Some(&std::collections::HashMap::new())), Act::Other);
     }
 
     #[test]
     fn its_words_are_the_window_s_lines_in_urdu() {
         let catalogue: std::collections::HashMap<String, String> = serde_json::from_str(include_str!("../../src/i18n/ur.json")).unwrap();
         let known = crate::words::known();
-        for line in [":name · :duration saved", "Transcribe", "Delete", "Undo", "Deleted", "Call"] {
+        for line in [":name · :duration saved", ":count calls saved", "Transcribe", "Delete", "Undo", "Deleted", "Call", "Review"] {
             assert!(known.iter().any(|k| k == line), "{line:?} is a core line");
             assert!(catalogue.contains_key(line), "{line:?} has Urdu");
         }
+        // Undo is the app's واپس کریں; واپس لیں is Revoke in the approved terms.
+        assert_eq!(catalogue["Undo"], "واپس کریں");
+        assert!(!catalogue.contains_key("call_choice_context.undo"));
         let urdu = crate::words::Words { language: "ur".into(), lines: std::collections::HashMap::from([(":name · :duration saved".to_string(), catalogue[":name · :duration saved"].clone())]) };
         assert_eq!(crate::words::tr_with_in(&urdu, ":name · :duration saved", &[("name", "Ali"), ("duration", "2:38")]), "\u{2068}Ali\u{2069} · \u{2068}2:38\u{2069} محفوظ");
     }

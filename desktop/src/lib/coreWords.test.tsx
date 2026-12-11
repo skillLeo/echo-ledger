@@ -41,6 +41,9 @@ describe("the core's own words in the window's language (D-252)", () => {
     expect(lines["Open EchoLedger"]).toBe("EchoLedger کھولیں");
     expect(lines["Recording · :time"]).toBe("ریکارڈنگ · :time");
     expect(lines["Review Recordings (:count)"]).toBe("ریکارڈنگز دیکھیں (:count)");
+    // The small after-call card's notifications (UX-12): the app's own Undo, as the card says it.
+    expect(lines["Undo"]).toBe("واپس کریں");
+    expect(lines[":count calls saved"]).toBe(":count کالز محفوظ");
   });
 
   /** The main window's part that decides its language and sends the core's words (MainApp). */

@@ -62,6 +62,12 @@ describe("the small after-call card", () => {
     expect(card.querySelectorAll(".el-button--primary")).toHaveLength(1);
     expect(card.textContent).not.toMatch(/Close to keep audio only|just now/);
     expect(card).toHaveAttribute("data-hit");
+    // [Transcribe] at the start of its row, the quiet Delete at its end.
+    const buttons = [...card.querySelectorAll(".el-mini__actions button")].map((b) => b.textContent);
+    expect(buttons).toEqual(["Transcribe", "Delete"]);
+    expect(card.querySelector(".el-mini__actions")).toHaveClass("el-mini__actions--choice");
+    // A status read whole when it comes, "saved" included.
+    expect(screen.getByRole("status", { name: "Ali · 2:38 saved" })).toBe(card);
   });
 
   it("times as the window writes them: 0:02, 1:40, 1:02:33", () => {
@@ -127,6 +133,7 @@ describe("the small after-call card", () => {
     const card = screen.getByTestId("after-call-mini-done");
     expect(card).toHaveTextContent("Ali · 2:38");
     expect(card).toHaveTextContent("Deleted");
+    expect(screen.getByRole("status", { name: "Deleted · Ali" })).toBe(card);
     fireEvent.click(screen.getByRole("button", { name: "Undo" }));
     await flushAsync();
     expect(callsOf("call_undo")).toEqual([{ id: "p1" }]);
@@ -154,7 +161,7 @@ describe("the small after-call card", () => {
     expect(container.querySelector("[data-hit]")).toBeNull();
   });
 
-  it("in Urdu (the main window's language): its words from the catalogue, the glossary's Undo, the name and the time Latin", async () => {
+  it("in Urdu (the main window's language): its words from the catalogue, the app's Undo, the name and the time Latin", async () => {
     resetLanguageForTests(UR);
     localStorage.setItem(KEPT_LANGUAGE_KEY, JSON.stringify({ on: true, account: "ur" }));
     const { unmount } = draw(small({ ask: ali() }));
@@ -164,16 +171,24 @@ describe("the small after-call card", () => {
     expect(card.querySelector("bdi"), "the name and the time isolated in the right-to-left line").not.toBeNull();
     expect(screen.getByRole("button", { name: "ٹرانسکرائب کریں" })).toHaveClass("el-button--primary");
     expect(screen.getByRole("button", { name: "حذف کریں" })).toHaveClass("el-button--quiet");
+    expect(card.querySelector(".el-mini__text"), "the line follows the window's right-to-left").not.toHaveAttribute("dir");
     unmount();
     const deleted = draw(small({ done: makeCallDone({ id: "p1", kind: "delete", callerName: "Ali", durationMs: 158_000 }) }));
-    expect(await screen.findByTestId("after-call-mini-done")).toHaveTextContent("حذف ہو گئی");
-    expect(screen.getByRole("button", { name: "واپس لیں" })).toBeInTheDocument();
-    expect(UR["Undo"], "the rest of the app keeps the web's word").toBe("واپس کریں");
+    const done = await screen.findByTestId("after-call-mini-done");
+    expect(done).toHaveTextContent("حذف ہو گئی");
+    // "Ali · 2:38" in the window's direction (dir="auto" took it left to right from the Latin name), the name isolated.
+    expect(done.querySelector(".el-mini__text")).not.toHaveAttribute("dir");
+    expect(done.querySelector(".el-mini__text > bdi")).toHaveTextContent("Ali");
+    // Undo is the app's own word everywhere (واپس لیں is Revoke in the approved terms).
+    expect(screen.getByRole("button", { name: "واپس کریں" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "واپس لیں" })).toBeNull();
+    expect(UR["call_choice_context.undo"], "no word of its own for the call cards").toBeUndefined();
     deleted.unmount();
     draw(small({ group: makeCallGroup([makeCallDone({ id: "p1", kind: "delete", callerName: "Ali" })]) }));
     const group = await screen.findByTestId("call-group");
     expect(group, "the grouped card says it is Urdu, so it gets Nastaliq's sizes").toHaveAttribute("lang", "ur");
-    expect(within(group).getByRole("button", { name: "واپس لیں: Ali" })).toBeInTheDocument();
+    expect(within(group).getByRole("button", { name: "واپس کریں: Ali" })).toBeInTheDocument();
+    expect(within(group).getByRole("button", { name: "بند کریں" }), "its close button speaks Urdu too").toBeInTheDocument();
   });
 });
 
