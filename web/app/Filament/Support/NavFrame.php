@@ -52,6 +52,15 @@ final class NavFrame
     public const SETUP_PAGES = ['devices', '@get-the-apps'];
 
     /**
+     * UX-03: the place's panel's width, set from its edge (filament.v2.frame): 200 to 360 px, 260 usually (the
+     * stylesheet's), closed when let go below 160 px. Kept in this browser for each place (frame-core memoryKey).
+     */
+    public const PANEL_WIDTH = ['min' => 200, 'max' => 360, 'close' => 160, 'usual' => 260];
+
+    /** UX-03: the Library's filters the same way: 280 to 420 px, 320 usually, closed when let go below 160 px. */
+    public const FILTERS_WIDTH = ['min' => 280, 'max' => 420, 'close' => 160, 'usual' => 320];
+
+    /**
      * Settings' groups as the panel lists them (plan section 3), each with the settings pages the web has: a group of
      * one page opens it, a group of more shows them as an inner list on the page. Recording is the apps' own.
      */
@@ -178,6 +187,16 @@ final class NavFrame
         $workspace = substr(hash_hmac('sha256', 'nav-workspace|'.(int) CurrentWorkspace::id(), $key), 0, 8);
 
         return $person.'.'.$workspace;
+    }
+
+    /**
+     * The place's panel's edge (UX-03): its least, most, closing and usual widths, for the frame and its script.
+     *
+     * @return array{min: int, max: int, close: int, usual: int}
+     */
+    public static function panelEdge(): array
+    {
+        return self::PANEL_WIDTH;
     }
 
     /**

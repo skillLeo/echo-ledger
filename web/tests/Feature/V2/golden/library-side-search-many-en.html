@@ -1912,7 +1912,7 @@
     /**
      * This browser's memory of each place (where you left it, whether its panel was folded) belongs to one person in one
      * workspace: scope is an opaque name of both (person.workspace, from the server), so it never carries over to
-     * someone else signing in here, and the login page forgets it all (signing out). what: 'last' | 'panel'.
+     * someone else signing in here, and the login page forgets it all (signing out). what: 'last' | 'panel' | 'width'.
      */
     function memoryKey(scope, what, place) {
         return 'el-nav:' + scope + ':' + what + ':' + place;
@@ -1972,9 +1972,81 @@
         return null;
     }
 
-    return { isField, railTarget, sameConsole, railFlyout, flyoutFocusBack, focusLost, inDialog, memoryKey, staleMemory, allMemory, panelOpen, frameKey };
+    /**
+     * UX-03: a panel's edge sets its width (the place's panel 200 to 360 px, the Library's filters 280 to 420 px), as
+     * the desktop's ResizeEdge does. A width in its range, in whole pixels.
+     */
+    function clampWidth(width, min, max) {
+        return Math.min(max, Math.max(min, Math.round(width)));
+    }
+
+    /** What a drag let go at raw px does: below closeBelow the panel closes ({close: true}), else {width} in range. */
+    function dragEnd(raw, min, max, closeBelow) {
+        return typeof closeBelow === 'number' && raw < closeBelow ? { close: true } : { width: clampWidth(raw, min, max) };
+    }
+
+    /** The keyboard's step: 8 px, 32 px with Shift. */
+    function stepOf(shift) {
+        return shift ? 32 : 8;
+    }
+
+    /**
+     * Which way the pointer widens a panel: 1 when moving right widens it, -1 when moving left does. The place's panel
+     * has its edge at its end ('end'); the filters sit at the page's end, so theirs is their start ('start'). Right to
+     * left mirrors both.
+     */
+    function outward(rtl, side) {
+        return (rtl ? -1 : 1) * (side === 'start' ? -1 : 1);
+    }
+
+    /** The width while dragging: the width at the start, moved by the pointer from x `from` to x `to`. */
+    function dragWidth(start, from, to, rtl, side) {
+        return start + outward(rtl, side) * (to - from);
+    }
+
+    /**
+     * The edge's keys: ← and → move it 8 px (32 px with Shift), the way the edge goes on the screen, so right to left
+     * they mirror with the page; Home and End the least and the most; Enter the usual width. With ⌘, Ctrl or Alt they are
+     * someone else's. e: {key, shiftKey, ctrlKey, metaKey, altKey}; s: {width, min, max, rtl, side}. Returns {width},
+     * {reset: true} or null.
+     */
+    function edgeKey(e, s) {
+        if (e.ctrlKey || e.metaKey || e.altKey) return null;
+        if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+            const way = (e.key === 'ArrowRight' ? 1 : -1) * outward(s.rtl, s.side);
+            return { width: clampWidth(s.width + way * stepOf(e.shiftKey), s.min, s.max) };
+        }
+        if (e.key === 'Home') return { width: s.min };
+        if (e.key === 'End') return { width: s.max };
+        if (e.key === 'Enter') return { reset: true };
+        return null;
+    }
+
+    /** A width this browser kept ('300'): a whole number in range, else null (the usual width). */
+    function keptWidth(value, min, max) {
+        if (typeof value !== 'string' || ! /^\d+$/.test(value)) return null;
+        const width = Number(value);
+        return width >= min && width <= max ? width : null;
+    }
+
+    return {
+        isField, railTarget, sameConsole, railFlyout, flyoutFocusBack, focusLost, inDialog, memoryKey, staleMemory, allMemory, panelOpen, frameKey,
+        clampWidth, dragEnd, stepOf, outward, dragWidth, edgeKey, keptWidth,
+    };
 });
 
+</script>
+<script>
+    // UX-03: the place's panel at the width its edge was given in this browser, set before the page is first drawn, so
+    // the panel and the page beside it never move once shown (elV2Frame keeps it from then on).
+    (() => {
+        const core = window.ElFrameCore;
+        try {
+            const kept = localStorage.getItem(core.memoryKey('3ab479b10a73.b7ca28a7', 'width', 'library'));
+            const width = core.keptWidth(kept, 200, 360);
+            if (width !== null) document.documentElement.style.setProperty('--el-panel-width', width + 'px');
+        } catch (e) { /* a private window keeps nothing */ }
+    })();
 </script>
 <script>
     (() => {
@@ -2002,10 +2074,17 @@
             flyout: null,
             opener: null,
             narrow: false,
+            edge: config.edge || { min: 200, max: 360, close: 160, usual: 260 },
+            edges: config.edges || {},
+            // UX-03: the shown panel's width as its edge set it for that place (null: the usual width).
+            width: null,
             init() {
                 const core = window.ElFrameCore;
                 // This browser's memory is this person's in this workspace: anyone else's (and the unscoped kind) goes.
                 core.staleMemory(keys(), this.scope).forEach((k) => store.drop(k));
+                // The flyout shows another place's panel at that place's width, and the place's own once it closes.
+                this.applyWidth();
+                this.$watch('flyout', () => this.applyWidth());
                 const flyoutAt = window.matchMedia('(min-width: ' + token('--el-breakpoint-flyout', '--el-breakpoint-medium') + ')');
                 const decide = () => {
                     this.narrow = ! flyoutAt.matches;
@@ -2108,6 +2187,77 @@
                     store.set(this.memory('panel', this.place), 'open');
                 }
             },
+            // UX-03: the panel's width on the page (--el-panel-width, the sidebar's and the panel's), from this browser's memory.
+            applyWidth() {
+                const key = this.shown();
+                this.width = key ? window.ElFrameCore.keptWidth(store.get(this.memory('width', key)), this.edge.min, this.edge.max) : null;
+                const root = document.documentElement.style;
+                if (this.width === null) root.removeProperty('--el-panel-width'); else root.setProperty('--el-panel-width', this.width + 'px');
+            },
+            // A place's width kept (null forgets it: the usual width again).
+            setWidth(key, width) {
+                if (! key) return;
+                if (width === null) store.drop(this.memory('width', key)); else store.set(this.memory('width', key), String(width));
+                this.applyWidth();
+            },
+            edgeLabel() { return this.edges[this.shown()] ?? this.edges[this.panels[0]] ?? null; },
+            edgeKeys(e) {
+                const act = window.ElFrameCore.edgeKey(e, { width: this.width ?? this.edge.usual, min: this.edge.min, max: this.edge.max,
+                    rtl: getComputedStyle(e.currentTarget).direction === 'rtl', side: 'end' });
+                if (act === null) return;
+                e.preventDefault();
+                this.setWidth(this.shown(), act.reset ? null : act.width);
+            },
+            // A drag of the edge: the pointer is captured, so its moves and its end are heard off the window too. While it
+            // moves only the page's width changes (nothing is kept); below the closing width the panel fades, and let go
+            // there it closes as ⊟ does, keeping its width. Losing the pointer or the window ends it as a cancel.
+            edgeDown(e) {
+                if (e.button !== 0) return;
+                e.preventDefault();
+                const core = window.ElFrameCore;
+                const edge = e.currentTarget;
+                const panels = this.$root.querySelector('.v2-panels');
+                const key = this.shown();
+                const rtl = getComputedStyle(edge).direction === 'rtl';
+                const { min, max, close } = this.edge;
+                const start = this.width ?? this.edge.usual;
+                const from = e.clientX;
+                let raw = start;
+                const move = (m) => {
+                    raw = core.dragWidth(start, from, m.clientX, rtl, 'end');
+                    const width = core.clampWidth(raw, min, max);
+                    document.documentElement.style.setProperty('--el-panel-width', width + 'px');
+                    panels?.toggleAttribute('data-closing', raw < close);
+                    edge.setAttribute('aria-valuenow', String(width));
+                };
+                const end = (keep) => {
+                    edge.removeEventListener('pointermove', move);
+                    edge.removeEventListener('pointerup', up);
+                    edge.removeEventListener('pointercancel', cancel);
+                    edge.removeEventListener('lostpointercapture', cancel);
+                    window.removeEventListener('blur', cancel);
+                    document.body.classList.remove('el-resizing');
+                    panels?.removeAttribute('data-closing');
+                    edge.setAttribute('aria-valuenow', String(this.width ?? this.edge.usual));
+                    this.applyWidth();
+                    if (! keep) return;
+                    const done = core.dragEnd(raw, min, max, close);
+                    if (done.close) this.edgeClose(); else if (done.width !== start) this.setWidth(key, done.width);
+                };
+                const up = () => end(true);
+                const cancel = () => end(false);
+                try { edge.setPointerCapture(e.pointerId); } catch (err) { /* a pointer already gone */ }
+                document.body.classList.add('el-resizing');
+                edge.addEventListener('pointermove', move);
+                edge.addEventListener('pointerup', up);
+                edge.addEventListener('pointercancel', cancel);
+                edge.addEventListener('lostpointercapture', cancel);
+                window.addEventListener('blur', cancel);
+            },
+            // Let go below the closing width: the flyout closes, the panel beside the page hides (remembered for the place).
+            edgeClose() {
+                if (this.flyout !== null) this.closeFlyout('toggle'); else if (! this.folded()) this.togglePanel();
+            },
             // how: 'escape', 'toggle' (⊟, ⌘\, its rail icon again), 'outside' (a click elsewhere) or 'chosen'.
             closeFlyout(how) {
                 if (this.flyout === null) return;
@@ -2169,10 +2319,18 @@
         window.elV2LibraryShell = true;
         const remembered = () => { try { return localStorage.getItem('el-lib-filters') === 'open'; } catch (e) { return false; } };
         const remember = (open) => { try { localStorage.setItem('el-lib-filters', open ? 'open' : 'closed'); } catch (e) { /* private window */ } };
+        const keptWidth = () => { try { return localStorage.getItem('el-lib-filters-width'); } catch (e) { return null; } };
+        const keepWidth = (width) => {
+            try { if (width === null) localStorage.removeItem('el-lib-filters-width'); else localStorage.setItem('el-lib-filters-width', String(width)); } catch (e) { /* private window */ }
+        };
         const register = () => window.Alpine.data('elV2LibraryShell', (config) => ({
             filtersOpen: false,
             drawer: false,
+            // UX-03: the filters' width as their edge set it (null: the usual 320), read before they first open.
+            filtersWidth: null,
             init() {
+                const widths = config && config.widths;
+                if (widths && window.ElFrameCore) this.filtersWidth = window.ElFrameCore.keptWidth(keptWidth(), widths.min, widths.max);
                 // The design token --el-breakpoint-panel (1280): narrower than it, the panel is a drawer over the list. With
                 // the three levels (config.side) the filters come from the right and stay beside the list from --el-breakpoint-wide.
                 const panel = getComputedStyle(document.documentElement).getPropertyValue((config && config.side) || '--el-breakpoint-panel').trim() || '0';
@@ -2211,6 +2369,64 @@
                 this.filtersOpen = false;
                 if (! this.drawer) remember(false);
                 this.$nextTick(() => this.$el.querySelector('[data-filters-button]')?.focus());
+            },
+            // null forgets the width: the usual one again.
+            setFiltersWidth(width) {
+                this.filtersWidth = width;
+                keepWidth(width);
+            },
+            filtersEdgeKeys(e) {
+                const widths = config.widths;
+                const act = window.ElFrameCore.edgeKey(e, { width: this.filtersWidth ?? widths.usual, min: widths.min, max: widths.max,
+                    rtl: getComputedStyle(e.currentTarget).direction === 'rtl', side: 'start' });
+                if (act === null) return;
+                e.preventDefault();
+                this.setFiltersWidth(act.reset ? null : act.width);
+            },
+            // As the place's panel's edge (filament.v2.frame-script): the pointer captured, only the filters' own width
+            // changing while it moves, fading below the closing width; let go there they close, keeping their width.
+            filtersEdgeDown(e) {
+                if (e.button !== 0) return;
+                e.preventDefault();
+                const core = window.ElFrameCore;
+                const widths = config.widths;
+                const edge = e.currentTarget;
+                const panel = edge.closest('.v2-lib-panel');
+                const rtl = getComputedStyle(edge).direction === 'rtl';
+                const start = this.filtersWidth ?? widths.usual;
+                const before = panel?.style.getPropertyValue('--el-filters-width') ?? '';
+                const from = e.clientX;
+                let raw = start;
+                const move = (m) => {
+                    raw = core.dragWidth(start, from, m.clientX, rtl, 'start');
+                    const width = core.clampWidth(raw, widths.min, widths.max);
+                    panel?.style.setProperty('--el-filters-width', width + 'px');
+                    panel?.toggleAttribute('data-closing', raw < widths.close);
+                    edge.setAttribute('aria-valuenow', String(width));
+                };
+                const end = (keep) => {
+                    edge.removeEventListener('pointermove', move);
+                    edge.removeEventListener('pointerup', up);
+                    edge.removeEventListener('pointercancel', cancel);
+                    edge.removeEventListener('lostpointercapture', cancel);
+                    window.removeEventListener('blur', cancel);
+                    document.body.classList.remove('el-resizing');
+                    panel?.removeAttribute('data-closing');
+                    if (before) panel?.style.setProperty('--el-filters-width', before); else panel?.style.removeProperty('--el-filters-width');
+                    edge.setAttribute('aria-valuenow', String(this.filtersWidth ?? widths.usual));
+                    if (! keep) return;
+                    const done = core.dragEnd(raw, widths.min, widths.max, widths.close);
+                    if (done.close) this.closeFilters(); else if (done.width !== start) this.setFiltersWidth(done.width);
+                };
+                const up = () => end(true);
+                const cancel = () => end(false);
+                try { edge.setPointerCapture(e.pointerId); } catch (err) { /* a pointer already gone */ }
+                document.body.classList.add('el-resizing');
+                edge.addEventListener('pointermove', move);
+                edge.addEventListener('pointerup', up);
+                edge.addEventListener('pointercancel', cancel);
+                edge.addEventListener('lostpointercapture', cancel);
+                window.addEventListener('blur', cancel);
             },
         }));
         if (window.Alpine) register(); else document.addEventListener('alpine:init', register);
@@ -3130,7 +3346,7 @@
         data-style="soft"
         data-place="library"
     >
-        <div class="v2-frame-inner" x-data="elV2Frame(JSON.parse('{\u0022place\u0022:\u0022library\u0022,\u0022panels\u0022:[\u0022library\u0022,\u0022projects\u0022,\u0022live\u0022,\u0022ask\u0022,\u0022activity\u0022,\u0022settings\u0022],\u0022homes\u0022:{\u0022library\u0022:\u0022https:\\\/\\\/echoledger.test\\\/app\\\/sessions\u0022,\u0022projects\u0022:\u0022https:\\\/\\\/echoledger.test\\\/app\\\/clients\u0022,\u0022live\u0022:\u0022https:\\\/\\\/echoledger.test\\\/app\\\/live\u0022,\u0022ask\u0022:\u0022https:\\\/\\\/echoledger.test\\\/app\\\/ask\u0022,\u0022activity\u0022:\u0022https:\\\/\\\/echoledger.test\\\/app\\\/activity\u0022,\u0022settings\u0022:\u0022https:\\\/\\\/echoledger.test\\\/app\\\/settings\u0022},\u0022scope\u0022:\u00223ab479b10a73.b7ca28a7\u0022}'))" x-bind:class="{ 'is-flyout': flyout !== null, 'is-narrow': narrow }"
+        <div class="v2-frame-inner" x-data="elV2Frame(JSON.parse('{\u0022place\u0022:\u0022library\u0022,\u0022panels\u0022:[\u0022library\u0022,\u0022projects\u0022,\u0022live\u0022,\u0022ask\u0022,\u0022activity\u0022,\u0022settings\u0022],\u0022homes\u0022:{\u0022library\u0022:\u0022https:\\\/\\\/echoledger.test\\\/app\\\/sessions\u0022,\u0022projects\u0022:\u0022https:\\\/\\\/echoledger.test\\\/app\\\/clients\u0022,\u0022live\u0022:\u0022https:\\\/\\\/echoledger.test\\\/app\\\/live\u0022,\u0022ask\u0022:\u0022https:\\\/\\\/echoledger.test\\\/app\\\/ask\u0022,\u0022activity\u0022:\u0022https:\\\/\\\/echoledger.test\\\/app\\\/activity\u0022,\u0022settings\u0022:\u0022https:\\\/\\\/echoledger.test\\\/app\\\/settings\u0022},\u0022scope\u0022:\u00223ab479b10a73.b7ca28a7\u0022,\u0022edge\u0022:{\u0022min\u0022:200,\u0022max\u0022:360,\u0022close\u0022:160,\u0022usual\u0022:260},\u0022edges\u0022:{\u0022library\u0022:\u0022Resize the Library panel\u0022,\u0022projects\u0022:\u0022Resize the Projects panel\u0022,\u0022live\u0022:\u0022Resize the Live panel\u0022,\u0022ask\u0022:\u0022Resize the Ask panel\u0022,\u0022activity\u0022:\u0022Resize the Activity panel\u0022,\u0022settings\u0022:\u0022Resize the Settings panel\u0022}}'))" x-bind:class="{ 'is-flyout': flyout !== null, 'is-narrow': narrow }"
             x-on:keydown.escape.window="if (flyout !== null && ! inDialog($event.target)) closeFlyout('escape')"
             x-on:click.outside="if (! inDialog($event.target)) closeFlyout('outside')"
             x-on:focusin.window="if (flyout !== null && ! $el.contains($event.target) && ! inDialog($event.target)) closeFlyout('outside')"
@@ -3853,6 +4069,12 @@
                             </div>
                         </section>
                     <!--[if ENDBLOCK]><![endif]-->                </div>
+                
+                <div class="v2-panel-edge" role="separator" aria-orientation="vertical" tabindex="0" aria-controls="v2-panels"
+                    aria-label="Resize the Library panel" x-bind:aria-label="edgeLabel()"
+                    aria-valuemin="200" aria-valuemax="360" aria-valuenow="260" x-bind:aria-valuenow="width ?? edge.usual"
+                    title="Drag to resize. Double-click for the usual width."
+                    x-on:pointerdown="edgeDown($event)" x-on:dblclick="setWidth(shown(), null)" x-on:keydown="edgeKeys($event)" data-panel-edge></div>
             <!--[if ENDBLOCK]><![endif]-->        </div>
     </div>
     

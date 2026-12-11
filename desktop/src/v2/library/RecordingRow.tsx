@@ -14,7 +14,7 @@ import { sourceWords } from "./SourceAvatar";
 import { t } from "../../i18n";
 import { ScreensMark } from "./screens";
 
-const AVATAR_ICONS = { mic: Icons.MicIcon, calendar: Icons.CalendarIcon, person: Icons.UserIcon, file: Icons.WaveIcon } as const;
+const AVATAR_ICONS = { mic: Icons.VoiceNoteIcon, calendar: Icons.CalendarIcon, person: Icons.UserIcon, file: Icons.WaveIcon } as const;
 
 /** Line 2's words: the first words, or the state (grey; only Failed · Retry is in the danger colour, with its icon). */
 export function RowMetaText({ r }: { r: Pick<RowModel, "meta" | "state" | "converting"> }) {

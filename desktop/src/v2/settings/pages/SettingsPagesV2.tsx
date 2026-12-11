@@ -173,7 +173,7 @@ type Part = { key: string; title: string; body: ReactNode; untitled?: boolean };
 /**
  * A group's page (UX-11, DES-05): each of its pages this computer, account and plan offer, in the group's order, as a
  * section under the page's title (a level-2 heading; its own sections' titles are level 3 under it). With one page only,
- * or the page named as the group (Privacy & data), the group's title is enough. Setup & health is the rail's own.
+ * or the page named as the group (Privacy & data), the group's title is enough. Setup & health has its own page.
  */
 function GroupParts({ group, available, body, settings, onSettings, onHelp }: {
   group: GoalGroup;
