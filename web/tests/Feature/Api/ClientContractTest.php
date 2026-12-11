@@ -373,8 +373,10 @@ describe('sessions and uploads', function () {
 describe('usage reports', function () {
     it('answers a streaming usage report in the documented shape', function () {
         grantStreaming($this->device);
+        // An hour ago: the server keeps a report's time only within its window (an older one counts from its edge).
+        $ended = now()->utc()->subHour()->startOfMinute();
         $body = ['report_id' => '6c0d0b2e-2a4e-4c8e-9a9f-0c3f1f5b7d11', 'use_case' => 'live_captions', 'provider' => 'assemblyai',
-            'session_id' => $this->openSession(), 'streamed_ms' => 61000, 'channels' => 2, 'ended_at' => '2026-10-24T09:43:00Z'];
+            'session_id' => $this->openSession(), 'streamed_ms' => 61000, 'channels' => 2, 'ended_at' => $ended->format('Y-m-d\\TH:i:s\\Z')];
 
         $response = $this->postJson('/api/usage', $body);
 
@@ -387,7 +389,7 @@ describe('usage reports', function () {
             'usage' => usageShape(),
         ])))->toBe([])
             ->and($response->json('report.billed_ms'))->toBe(122000)
-            ->and($response->json('report.occurred_at'))->toBe('2026-10-24T09:43:00+00:00');
+            ->and($response->json('report.occurred_at'))->toBe($ended->toAtomString());
     });
 
     it('refuses a usage report with a malformed body', function () {
