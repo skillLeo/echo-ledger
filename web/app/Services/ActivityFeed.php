@@ -80,6 +80,9 @@ final class ActivityFeed
     /** Set for an hour when a server problem turns unread (W-INC-1125 review): a flapping fault rings once an hour. */
     private const SERVER_PROBLEM_RANG = 'activity:server-problem-rang';
 
+    /** Since 2.0.0-ad (ADM-01): live sessions refused, and the super admins' email about it could not be sent. */
+    private const STT_REFUSALS_KEY = 'server_problem:stt-refusals';
+
     /** Read notifications are kept this long, unread ones twice as long. */
     public const KEEP_DAYS = 90;
 
@@ -424,7 +427,7 @@ final class ActivityFeed
     public static function forgetServerProblemsOfOthers(?User $user = null): void
     {
         try {
-            DatabaseNotification::query()->where('dedupe_key', self::SERVER_PROBLEM_KEY)->where('notifiable_type', (new User)->getMorphClass())
+            DatabaseNotification::query()->whereIn('dedupe_key', [self::SERVER_PROBLEM_KEY, self::STT_REFUSALS_KEY])->where('notifiable_type', (new User)->getMorphClass())
                 ->when($user !== null, fn ($q) => $q->where('notifiable_id', $user?->id))
                 ->whereNotIn('notifiable_id', User::query()->where('is_super_admin', true)->select('id'))
                 ->delete();
@@ -444,6 +447,53 @@ final class ActivityFeed
                 ->each(fn (DatabaseNotification $item) => $item->forceFill(['data' => $data, 'read_at' => $item->read_at ?? now(), 'resolved_at' => now()])->save());
         } catch (Throwable $e) {
             self::reportSafely($e, 'A server problem was not resolved in Activity');
+        }
+    }
+
+    /**
+     * Live sessions are refused for no credit or a bad key, and the email to the super admins could not be sent
+     * (ADM-01, stt:refusal-alert, which tries again at most once an hour): a server problem in each super admin's
+     * Activity instead, so the bell and the apps' badge reach them. One item each: while it is open it only takes the
+     * newest words; one made again after it was resolved is unread, at the top, `repeat_count` one more.
+     */
+    public function sttRefusals(string $title, string $body): void
+    {
+        self::forgetServerProblemsOfOthers();
+        foreach (User::query()->where('is_super_admin', true)->get() as $admin) {
+            try {
+                $data = self::make($title, $body, self::SERVER_PROBLEM, null, null, '/admin')->icon('heroicon-o-exclamation-triangle')->toDatabase()->data;
+                $item = $admin->notifications()->where('dedupe_key', self::STT_REFUSALS_KEY)->first();
+                if (! $item instanceof DatabaseNotification) {
+                    try {
+                        $admin->notifications()->create(['id' => (string) Str::uuid(), 'type' => FilamentDatabaseNotification::class, 'data' => $data,
+                            'read_at' => null, 'dedupe_key' => self::STT_REFUSALS_KEY, 'repeat_count' => 1]);
+                    } catch (UniqueConstraintViolationException) {
+                        // Another run made it a moment ago: it is there.
+                    }
+
+                    continue;
+                }
+                $item->forceFill($item->getAttribute('resolved_at') !== null
+                    ? ['data' => $data, 'read_at' => null, 'resolved_at' => null, 'repeat_count' => (int) $item->getAttribute('repeat_count') + 1,
+                        'created_at' => now(), 'updated_at' => now()]
+                    : ['data' => $data])->save();
+            } catch (Throwable $e) {
+                self::reportSafely($e, 'Refused live sessions were not written to Activity');
+            }
+        }
+    }
+
+    /** The refused live sessions alert was hidden or is over, or its email went out after all: each open item is resolved. */
+    public function sttRefusalsResolved(): void
+    {
+        try {
+            // The super admins' own items only (sttRefusals makes them), so the (type, id, dedupe_key) index is used.
+            $admins = User::query()->where('is_super_admin', true)->pluck('id');
+            DatabaseNotification::query()->where('notifiable_type', (new User)->getMorphClass())->whereIn('notifiable_id', $admins)
+                ->where('dedupe_key', self::STT_REFUSALS_KEY)->whereNull('resolved_at')->get()
+                ->each(fn (DatabaseNotification $item) => $item->forceFill(['read_at' => $item->read_at ?? now(), 'resolved_at' => now()])->save());
+        } catch (Throwable $e) {
+            self::reportSafely($e, 'Refused live sessions were not resolved in Activity');
         }
     }
 
