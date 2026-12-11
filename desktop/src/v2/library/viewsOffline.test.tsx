@@ -99,7 +99,7 @@ describe("My views while the account can't be read", () => {
     expect(callsOf("account_get").length).toBeGreaterThanOrEqual(2);
     expect(callsOf("view_create").at(-1)).toMatchObject({ view: { name: "WhatsApp calls", filters: { source: { op: "is", values: ["whatsapp"] } } } });
     expect(server.map((v) => v.name)).toEqual(["Clients", "WhatsApp calls"]);
-    expect(myViews().getAllByRole("button").filter((b) => !b.className.includes("el-nav-row__more")).map((b) => b.textContent)).toEqual(["Clients", "WhatsApp calls", "New view"]);
+    expect(myViews().getAllByRole("button").filter((b) => !b.className.includes("el-nav-row__more")).map((b) => b.textContent)).toEqual(["Clients", "WhatsApp calls"]);
     expect(JSON.parse(window.localStorage.getItem("echoledger-my-views-account")!)).toEqual({ server: "https://ledger.example.test", signIn: "sign-in-1", account: ACCOUNT, accounts: [ACCOUNT] });
   });
 

@@ -78,7 +78,7 @@ private val GLASS = Color(0xFF1E1F23)
 /**
  * A touchable overlay window that never takes the keyboard: the base of the recording controls and the captions. It
  * opens, moves and closes through [PrivateWindows]: the recording controls never carry FLAG_SECURE, the captions carry it
- * while Hide EchoLedger's live words is on.
+ * as [com.echoledger.mobile.core.ShareGuard.liveSecure] says.
  */
 private abstract class OverlayWindow(protected val context: Context, kind: FloatingWindow) {
     protected val wm: WindowManager = context.getSystemService(WindowManager::class.java)
@@ -313,14 +313,16 @@ class CaptionPanel(
             if (!ShareGuard.textVisible.collectAsState().value) return
             val f by feed.collectAsState()
             val s by language.collectAsState()
-            CaptionPanelBody(f, s.language, style, (screenHeight() * 0.30f / density).dp, ::dragBy, onNextLanguage, onClose)
+            val hideLive by ShareGuard.hideLive.collectAsState()
+            val noScreenshots = ShareGuard.blocksScreenshots(hideLive, ShareGuard.detectsShares())
+            CaptionPanelBody(f, s.language, style, (screenHeight() * 0.30f / density).dp, noScreenshots, ::dragBy, onNextLanguage, onClose)
         }
     }
 }
 
 /**
- * The caption bubble's content: its title row (drag, language, close), then the notice or a hint, then the lines, at most
- * [maxHeight] tall, following the newest line until the person scrolls back.
+ * The caption bubble's content: its title row (drag, language, close), the screenshots line when [noScreenshots], then the
+ * notice or a hint, then the lines, at most [maxHeight] tall, following the newest line until the person scrolls back.
  */
 @Composable
 internal fun CaptionPanelBody(
@@ -328,6 +330,7 @@ internal fun CaptionPanelBody(
     language: String,
     style: CaptionStyle,
     maxHeight: androidx.compose.ui.unit.Dp,
+    noScreenshots: Boolean,
     dragBy: (Float, Float) -> Unit,
     onNextLanguage: () -> Unit,
     onClose: () -> Unit
@@ -358,7 +361,13 @@ internal fun CaptionPanelBody(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text("Captions", color = DarkColors.textMuted, fontSize = 12.sp, modifier = Modifier.weight(1f))
+            Text(
+                androidx.compose.ui.res.stringResource(com.echoledger.mobile.R.string.v2_cap_panel_title),
+                color = DarkColors.textMuted,
+                fontSize = 12.sp,
+                modifier = Modifier.weight(1f)
+            )
+            val changeLanguage = androidx.compose.ui.res.stringResource(com.echoledger.mobile.R.string.v2_cap_panel_language)
             Text(
                 language,
                 color = DarkColors.text,
@@ -366,20 +375,31 @@ internal fun CaptionPanelBody(
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier
                     .border(1.dp, DarkColors.border, RoundedCornerShape(12.dp))
-                    .clickable(role = Role.Button, onClickLabel = "Change the language") { onNextLanguage() }
+                    .clickable(role = Role.Button, onClickLabel = changeLanguage) { onNextLanguage() }
                     .padding(horizontal = 10.dp, vertical = 4.dp)
             )
+            val closeCaptions = androidx.compose.ui.res.stringResource(com.echoledger.mobile.R.string.v2_cap_panel_close)
             Text(
                 "×",
                 color = DarkColors.text,
                 fontSize = 22.sp,
                 modifier = Modifier
                     .size(44.dp)
-                    .clickable(role = Role.Button, onClickLabel = "Close captions (the recording continues)") { onClose() }
+                    .clickable(role = Role.Button, onClickLabel = closeCaptions) { onClose() }
                     .padding(top = 6.dp),
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center
             )
         }
+        // Android 14 and older with Hide live words on: this window blocks screenshots while it is open (MOM-02).
+        if (noScreenshots) {
+            Text(
+                androidx.compose.ui.res.stringResource(com.echoledger.mobile.R.string.cc_captions_no_screenshots),
+                color = DarkColors.textMuted,
+                fontSize = 12.sp,
+                modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 4.dp)
+            )
+        }
+        val waitingWords = androidx.compose.ui.res.stringResource(com.echoledger.mobile.R.string.v2_cap_panel_empty)
         Box {
             LazyColumn(state = list, modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 10.dp)) {
                 f.notice?.let { notice ->
@@ -387,7 +407,7 @@ internal fun CaptionPanelBody(
                     item { Text(notice, color = if (f.calm) DarkColors.textMuted else DarkColors.warning, fontSize = 13.sp) }
                 }
                 if (f.lines.isEmpty() && f.partial == null && f.notice == null) {
-                    item { Text("Captions appear here as people speak.", color = DarkColors.textMuted, fontSize = 13.sp) }
+                    item { Text(waitingWords, color = DarkColors.textMuted, fontSize = 13.sp) }
                 }
                 val shown =
                     bubbleLines(f.lines.map { it.speaker to it.text }, f.partial?.let { it.speaker to it.text }, style.compact)
@@ -395,7 +415,7 @@ internal fun CaptionPanelBody(
             }
             if (!atEnd && count > 0) {
                 Text(
-                    "Jump to latest",
+                    androidx.compose.ui.res.stringResource(com.echoledger.mobile.R.string.v2_cap_panel_latest),
                     color = DarkColors.text,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,

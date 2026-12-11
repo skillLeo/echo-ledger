@@ -38,4 +38,10 @@
     <string name="v2_cap_notice_budget">اس مہینے کی حد پوری ہو گئی۔ اسے ترتیبات میں بڑھائیں</string>
     <string name="v2_cap_notice_ended">لائیو کیپشنز رک گئے۔ ریکارڈنگ جاری ہے۔</string>
     <string name="v2_cap_notice_off">لائیو کیپشنز ترتیبات، کیپشنز میں بند ہیں۔ ریکارڈنگ جاری ہے۔</string>
+    <!-- The captions panel floating over the call (overlay/ControlPill.kt's CaptionPanel). -->
+    <string name="v2_cap_panel_title">کیپشنز</string>
+    <string name="v2_cap_panel_language">زبان بدلیں</string>
+    <string name="v2_cap_panel_close">کیپشنز بند کریں (ریکارڈنگ جاری رہتی ہے)</string>
+    <string name="v2_cap_panel_empty">لوگ بولیں گے تو کیپشنز یہاں دکھیں گے۔</string>
+    <string name="v2_cap_panel_latest">تازہ ترین پر جائیں</string>
 </resources>

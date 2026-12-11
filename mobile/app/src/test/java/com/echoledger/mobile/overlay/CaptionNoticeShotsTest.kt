@@ -70,7 +70,7 @@ class CaptionNoticeShotsTest {
                 Surface {
                     Box(Modifier.testTag("shot").width(393.dp).padding(16.dp)) {
                         if (where == "panel") {
-                            CaptionPanelBody(feed, "EN", CaptionStyle(), 240.dp, { _, _ -> }, {}, {})
+                            CaptionPanelBody(feed, "EN", CaptionStyle(), 240.dp, false, { _, _ -> }, {}, {})
                         } else {
                             LiveTranscript(feed, captionsOn = true)
                         }

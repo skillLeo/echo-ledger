@@ -18,6 +18,7 @@ use crate::net::sync::paths;
 use crate::net::uploader::{
     AfterAttempt, CallEnd, DiscardQueue, EndQueue, PendingUpload, UploadOutcome, UploadQueue, UploadTiming, UsageQueue, after_attempt, delete_local_audio, states,
 };
+use crate::overlay::pill_life::{CallStart, PillAfter};
 use crate::overlay::{OVERLAY, set_overlay_visible};
 use crate::shortcuts::Action;
 use crate::skipped::{SkipReason, SkippedCall, SkippedFiles, SkippedItem};
@@ -145,8 +146,19 @@ pub fn clear_captions(app: &AppHandle) {
     app.state::<CaptionHub>().send(CAPTION_TARGETS, CaptionEvent::Clear);
 }
 
+/// A recording is over (after its keeping read its turns): its own turns go and the caption windows empty. Another's
+/// stay: a voice note a call took over may still be being kept while the call stops.
+fn forget_captions(app: &AppHandle, recording: Option<&str>) {
+    if let Some(recording) = recording {
+        app.state::<crate::AppState>().captions.lock().unwrap_or_else(|p| p.into_inner()).forget(recording);
+    }
+    app.state::<CaptionHub>().send(CAPTION_TARGETS, CaptionEvent::Clear);
+}
+
 pub fn stop_captions(app: &AppHandle) {
     let state = app.state::<crate::AppState>();
+    // Turned off while a call waits for the voice note it took over: the person's choice, not the call's start, decides.
+    state.captions_for_call.lock().unwrap_or_else(|p| p.into_inner()).take();
     state.live.stop();
     state.capture.set_live_sink(Channel::Mic, None);
     state.capture.set_live_sink(Channel::System, None);
@@ -157,6 +169,8 @@ pub fn stop_captions(app: &AppHandle) {
 
 pub async fn start_captions(app: &AppHandle) -> AppResult<()> {
     let state = app.state::<crate::AppState>();
+    // Turned on meanwhile (the shortcut, the tray, the captions window, Live Assist): the call's request is answered.
+    state.captions_for_call.lock().unwrap_or_else(|p| p.into_inner()).take();
     let Some(info) = state.capture.info() else {
         return Err(AppError::msg("Start a recording (or let auto mode detect a call) to see live captions."));
     };
@@ -184,7 +198,7 @@ pub async fn start_captions(app: &AppHandle) -> AppResult<()> {
     };
     let base_offset_ms = state.capture.elapsed_ms();
     let language = state.recording_language(&info.client_ref);
-    let senders = match state.live.start(app, "live_captions", &channels, CAPTION_TARGETS, true, base_offset_ms, session_id, language).await {
+    let senders = match state.live.start(app, "live_captions", &channels, CAPTION_TARGETS, Some(info.client_ref.clone()), base_offset_ms, session_id, language).await {
         Ok(senders) => senders,
         Err(e) => {
             set_overlay_visible(app, OVERLAY, false);
@@ -247,9 +261,12 @@ pub async fn start_call_recording(app: &AppHandle, source_app: &str, auto: bool)
 /// Starts a two-channel recording from a clean slate; `captions` decides whether live captions open with it.
 pub async fn start_call_recording_with(app: &AppHandle, source_app: &str, auto: bool, captions: bool) -> AppResult<()> {
     let state = app.state::<crate::AppState>();
-    if state.capture.is_recording() {
-        return Ok(());
-    }
+    // One recording at a time: a call during a voice note saves the note and carries on in its pill.
+    let switch = match crate::overlay::pill_life::call_start(state.capture.info().map(|i| i.mode)) {
+        CallStart::AlreadyRecording => return Ok(()),
+        CallStart::SaveNoteFirst => true,
+        CallStart::Start => false,
+    };
     if !state.is_paired() {
         return Err(AppError::NotPaired);
     }
@@ -261,8 +278,27 @@ pub async fn start_call_recording_with(app: &AppHandle, source_app: &str, auto: 
     }
     let missing = checked_permissions(&state, RecordingMode::Call)?;
     let client_id = state.settings().client_id.clone();
-    clear_captions(app); // a new recording never inherits the previous one's lines
-    let info = state.capture.start(&paths::recordings(&state.data_dir), RecordingMode::Call, source_app, client_id)?;
+    // Only once the call can start: a call that can't leaves the note recording. The note's capture stops here and the
+    // call's starts at once, so none of the call is lost; the note is finished and kept while the call records.
+    let note = if switch { stop_note_for_call(app).await } else { None };
+    if note.is_none() {
+        clear_captions(app); // a new recording never inherits the previous one's lines (a note's go once it is kept)
+    }
+    let info = match state.capture.start(&paths::recordings(&state.data_dir), RecordingMode::Call, source_app, client_id) {
+        Ok(info) => info,
+        Err(e) => {
+            if switch {
+                // The call could not start: the note is still kept, and its pill closes with nothing recording.
+                state.recording_switch.store(false, Ordering::SeqCst);
+                crate::overlay::set_pill_visible(app, false);
+                emit_recording_state(app);
+            }
+            if let Some(note) = note {
+                keep_note_finishing(&state, tauri::async_runtime::spawn(finish_note_for_call(app.clone(), note)));
+            }
+            return Err(e);
+        }
+    };
     *state.recording_missing.lock().unwrap_or_else(|p| p.into_inner()) = missing;
     *state.system_watch.lock().unwrap_or_else(|p| p.into_inner()) = Default::default();
     *state.recording_started_at.lock().unwrap() = Some(Instant::now());
@@ -276,11 +312,20 @@ pub async fn start_call_recording_with(app: &AppHandle, source_app: &str, auto: 
     let policy = crate::call_rules::Policy::of(&state);
     let banner = crate::after_call::start_banner(policy.after_each_call(&settings, Some(source_app)), policy.ask_when(&settings), auto, RecordingMode::Call);
     *state.start_banner.lock().unwrap_or_else(|p| p.into_inner()) = banner.then(|| (info.client_ref.clone(), Instant::now()));
-    // The pill opens with the banner under it: its window is built with the room for it.
-    crate::overlay::preset_pill_open(banner);
+    state.recording_switch.store(false, Ordering::SeqCst);
     on_recording_started(app, &info);
-    if captions && let Err(e) = start_captions(app).await {
-        let _ = app.emit("app:error", e.to_string());
+    match note {
+        // The call's captions start once the note's last turns are in (never two sessions at once), unless the person
+        // turns captions on or off meanwhile.
+        Some(note) => {
+            *state.captions_for_call.lock().unwrap_or_else(|p| p.into_inner()) = captions.then(|| info.client_ref.clone());
+            keep_note_finishing(&state, tauri::async_runtime::spawn(finish_note_for_call(app.clone(), note)));
+        }
+        None => {
+            if captions && let Err(e) = start_captions(app).await {
+                let _ = app.emit("app:error", e.to_string());
+            }
+        }
     }
     Ok(())
 }
@@ -291,6 +336,112 @@ fn checked_permissions(state: &crate::AppState, mode: RecordingMode) -> AppResul
     match crate::permissions::check_start(mode, &state.permissions_now()) {
         crate::permissions::StartCheck::Go(missing) => Ok(missing),
         crate::permissions::StartCheck::Refuse(sentence) => Err(AppError::Message(sentence)),
+    }
+}
+
+/// A voice note a call took over: its capture stopped, its files and its keeping still to come.
+struct NoteForCall {
+    stopping: crate::audio::Stopping,
+    session: Option<String>,
+    provider: Option<String>,
+    /// Its live captions, closing: their last turns (its own) are waited for before it is kept.
+    captions: Option<crate::stt::Closing>,
+    auto: bool,
+}
+
+/// A call or meeting starts during a voice note (one recording at a time): the note's capture stops now, without
+/// waiting for its captions or its files, so the call's capture can start at once ([`finish_note_for_call`] keeps the
+/// note while the call records). Its pill stays up for the call: `recording_switch` keeps it from hearing "nothing
+/// records" in between (the call's start clears it). None when the note had ended meanwhile.
+async fn stop_note_for_call(app: &AppHandle) -> Option<NoteForCall> {
+    let state = app.state::<crate::AppState>();
+    state.recording_switch.store(true, Ordering::SeqCst);
+    let auto = state.auto_started.load(Ordering::SeqCst);
+    let provider = state.live.provider();
+    // Its captions stop now; their last turns are its own (kept with it), waited for while the call records.
+    let captions = state.live.stop_run();
+    // The call's captions window starts empty; the note's turns stay in the buffer for its keeping.
+    app.state::<CaptionHub>().send(CAPTION_TARGETS, CaptionEvent::Clear);
+    state.captions_on_resume.store(false, Ordering::SeqCst);
+    let session = state.session_link.lock().unwrap_or_else(|p| p.into_inner()).begin_stop();
+    // A note has no screens (they run for calls); none is left running for the call's.
+    crate::screens::on_recording_ended(app).await;
+    let stopping = state.capture.detach();
+    recording_over(app, PillAfter::Stay);
+    stopping.map(|stopping| NoteForCall { stopping, session, provider, captions, auto })
+}
+
+/// A voice note being kept while the call that took over records: Quit waits for it (`save_before_quit`).
+fn keep_note_finishing(state: &crate::AppState, task: tauri::async_runtime::JoinHandle<()>) {
+    *state.note_finishing.lock().unwrap_or_else(|p| p.into_inner()) = Some(task);
+}
+
+/// The rest of a voice note a call took over, while the call records: its captions' last turns, its files, and its
+/// keeping, as Stop keeps it, without a card; the pill then says it was saved. One whose files could not be finished
+/// waits as recovered, as after any problem. Its turns are its own: a call's captions the person turned on meanwhile
+/// are neither waited for, nor kept with it, nor wiped. Then the call's captions start, when it asked for them
+/// (`captions_for_call`) and none run by now; a paused call has them when it resumes.
+async fn finish_note_for_call(app: AppHandle, note: NoteForCall) {
+    let state = app.state::<crate::AppState>();
+    if let Some(closing) = &note.captions {
+        closing.wait(Duration::from_secs(3)).await; // its own final turns flush
+    }
+    let client_ref = note.stopping.info().client_ref.clone();
+    let stopping = note.stopping;
+    let finished = tauri::async_runtime::spawn_blocking(move || stopping.finish())
+        .await
+        .unwrap_or_else(|e| Err(AppError::Audio(format!("finishing the recording: {e}"))));
+    let kept = match finished {
+        Ok(finished) => {
+            keep_capture_notes(&state, &finished);
+            decide_finished(&app, finished, note.session, note.provider, note.auto, false, None)
+        }
+        Err(e) => Err(e),
+    };
+    // After its keeping (it reads them): its turns go; the call's stay.
+    state.captions.lock().unwrap_or_else(|p| p.into_inner()).forget(&client_ref);
+    // Kept, or waiting as recovered; never when it went (nothing heard, a rule): no "Voice note saved" then.
+    let kept = match kept {
+        Ok(kept) => kept,
+        Err(e) => {
+            eprintln!("[echoledger] saving a voice note for a call: {e}");
+            keep_unfinished(&app, &client_ref)
+        }
+    };
+    if kept {
+        crate::lifecycle::emit(&app, crate::overlay::PILL, "pill:notice", crate::overlay::pill_life::NOTE_SAVED);
+    }
+    let wanted = state.captions_for_call.lock().unwrap_or_else(|p| p.into_inner()).take();
+    let call = state.capture.info().map(|i| i.client_ref);
+    match call_captions_after_note(wanted.as_deref(), call.as_deref(), state.live.is_live(), state.capture.is_paused()) {
+        CallCaptions::Not => {}
+        // Paused meanwhile: they start with its resume, as captions on at a pause do; nothing to say now.
+        CallCaptions::OnResume => state.captions_on_resume.store(true, Ordering::SeqCst),
+        CallCaptions::Start => {
+            if let Err(e) = start_captions(&app).await {
+                let _ = app.emit("app:error", e.to_string());
+            }
+        }
+    }
+}
+
+/// What happens to the call's captions once the voice note it took over is kept.
+#[derive(Debug, PartialEq, Eq)]
+enum CallCaptions {
+    Start,
+    /// The call is paused: they start when it resumes.
+    OnResume,
+    Not,
+}
+
+/// The call's captions once the voice note it took over is kept (pure): asked for by the call `wanted` (none when the
+/// person turned captions on or off meanwhile), still that call recording, and no captions running (a second session
+/// never starts); a paused call has them when it resumes.
+fn call_captions_after_note(wanted: Option<&str>, call: Option<&str>, live: bool, paused: bool) -> CallCaptions {
+    match (!live && wanted.is_some() && wanted == call, paused) {
+        (false, _) => CallCaptions::Not,
+        (true, true) => CallCaptions::OnResume,
+        (true, false) => CallCaptions::Start,
     }
 }
 
@@ -342,11 +493,8 @@ pub async fn record_now(app: &AppHandle) -> AppResult<()> {
             toast_to(app, "Recording the call, both sides", Target::Page("record"));
             Ok(())
         }
-        RecordNow::VoiceNote => {
-            toggle_mic_note(app).await?;
-            toast_to(app, "Recording a voice note", Target::Page("record"));
-            Ok(())
-        }
+        // REC-03: nothing pops up; the pill, and the window's live status line for a screen reader, say it records.
+        RecordNow::VoiceNote => toggle_mic_note(app).await,
     }
 }
 
@@ -447,6 +595,11 @@ fn check_bluetooth_mic(app: &AppHandle, info: &crate::audio::RecordingInfo) {
 /// Stops captions (waiting for their final turns) and the capture. Returns the finished files, the server session
 /// that captions opened (if any) and the caption provider.
 async fn end_capture(app: &AppHandle) -> AppResult<Option<(FinishedRecording, Option<String>, Option<String>)>> {
+    end_capture_with(app, PillAfter::Close).await
+}
+
+/// [`end_capture`], keeping the pill up when another recording takes it at once ([`PillAfter::Stay`]).
+async fn end_capture_with(app: &AppHandle, pill: PillAfter) -> AppResult<Option<(FinishedRecording, Option<String>, Option<String>)>> {
     let state = app.state::<crate::AppState>();
     let provider = state.live.provider();
     if state.live.is_live() {
@@ -458,21 +611,33 @@ async fn end_capture(app: &AppHandle) -> AppResult<Option<(FinishedRecording, Op
     // Screens first, while the recording's clock still runs (a screen being written keeps its moment).
     crate::screens::on_recording_ended(app).await;
     let sides = state.capture.sides_heard();
-    let finished = state.capture.stop()?;
-    *state.system_watch.lock().unwrap_or_else(|p| p.into_inner()) = Default::default();
+    let finished = state.capture.stop();
+    // Whatever the stop answers, the recording is over: its captions and pill close with it (one whose files could not
+    // be finished too, so no pill is ever left with nothing recording), unless another recording takes the pill now.
+    recording_over(app, pill);
+    let finished = finished?;
     if let Some(done) = finished.as_ref() {
         keep_capture_notes(&state, done);
     }
     if let (Some(heard), Some(done)) = (sides, finished.as_ref()) {
         check_sides(app, done.output.duration_ms, heard);
     }
+    Ok(finished.map(|f| (f, session, provider)))
+}
+
+/// What a recording that is over leaves behind: its watch, its device notes, the captions overlay and (unless another
+/// recording takes it now) the pill.
+fn recording_over(app: &AppHandle, pill: PillAfter) {
+    let state = app.state::<crate::AppState>();
+    *state.system_watch.lock().unwrap_or_else(|p| p.into_inner()) = Default::default();
     state.bluetooth_mic.store(false, Ordering::SeqCst);
     state.recording_missing.lock().unwrap_or_else(|p| p.into_inner()).clear();
     *state.device_status.lock().unwrap_or_else(|p| p.into_inner()) = Default::default();
     set_overlay_visible(app, OVERLAY, false);
-    crate::overlay::set_pill_visible(app, false);
+    if pill == PillAfter::Close {
+        crate::overlay::set_pill_visible(app, false);
+    }
     *state.recording_started_at.lock().unwrap() = None;
-    Ok(finished.map(|f| (f, session, provider)))
 }
 
 /// What went wrong with a finished recording's capture: in its folder (`capture-notes.txt`, beside its audio) and for
@@ -502,13 +667,20 @@ pub async fn stop_recording(app: &AppHandle, from_auto: bool) -> AppResult<()> {
         return Ok(());
     }
     let auto = state.auto_started.load(Ordering::SeqCst);
-    if let Some((finished, session, provider)) = end_capture(app).await? {
-        decide_finished(app, finished, session, provider, auto, true, None)?;
-    }
-    clear_captions(app); // after the decision (it reads the buffered turns), so the next session starts empty
+    let running = state.capture.info().map(|i| i.client_ref);
+    let ended = match end_capture(app).await {
+        Ok(Some((finished, session, provider))) => decide_finished(app, finished, session, provider, auto, true, None).map(drop),
+        Ok(None) => Ok(()),
+        // Its files could not be finished: what was written waits in the Library as recovered, never lost.
+        Err(e) => {
+            eprintln!("[echoledger] finishing a stopped recording: {e}");
+            if running.as_deref().is_some_and(|r| keep_unfinished(app, r)) { Ok(()) } else { Err(e) }
+        }
+    };
+    forget_captions(app, running.as_deref()); // after the decision (it reads the buffered turns)
     emit_status(app);
     emit_recording_state(app);
-    Ok(())
+    ended
 }
 
 /// Before every quit (the menu bar icon's and the app menu's Quit, ⌘Q; on a Mac also the Dock's Quit, logging out,
@@ -517,11 +689,24 @@ pub async fn stop_recording(app: &AppHandle, from_auto: bool) -> AppResult<()> {
 pub async fn save_before_quit(app: &AppHandle) {
     crate::app_life::quit_save()
         .run(|| async {
+            let started = Instant::now();
             if app.state::<crate::AppState>().capture.is_recording() {
                 let _ = stop_recording_for_quit(app).await;
             }
+            // A voice note a call took over may still be being kept: it is saved, not left to come back as recovered,
+            // in what is left of the quit's time.
+            let finishing = app.state::<crate::AppState>().note_finishing.lock().unwrap_or_else(|p| p.into_inner()).take();
+            if let Some(task) = finishing {
+                let _ = tokio::time::timeout(note_wait(started.elapsed()), task).await;
+            }
         })
         .await;
+}
+
+/// How long Quit waits for a voice note still being kept (pure): what is left of the quit's limit once the call's stop
+/// took `spent`, so a quit never waits longer than a Mac lets it.
+fn note_wait(spent: Duration) -> Duration {
+    crate::app_life::SAVE_LIMIT.saturating_sub(spent)
 }
 
 /// Quit while recording: the recording is stopped and kept, or (Ask me) waits for the next start; never discarded,
@@ -536,17 +721,29 @@ pub async fn stop_recording_for_quit(app: &AppHandle) -> AppResult<()> {
 }
 
 /// "Stop and delete" on the pill's menu, and "Don't record" on the start banner: the recording ends and goes as the
-/// card's Delete does, "Deleted · Undo" for 5 s and its files only once that time is over; Undo brings its card back.
+/// card's Delete does, "Deleted · Undo" for 8 s and its files only once that time is over; Undo brings its card back.
 pub async fn stop_and_delete(app: &AppHandle) -> AppResult<()> {
     let state = app.state::<crate::AppState>();
     if !state.capture.is_recording() {
         return Err(AppError::msg("Nothing is recording."));
     }
     let auto = state.auto_started.load(Ordering::SeqCst);
-    if let Some((finished, session, provider)) = end_capture(app).await? {
-        decide_finished(app, finished, session, provider, auto, true, Some(CallChoice::Delete))?;
+    let running = state.capture.info().map(|i| i.client_ref);
+    match end_capture(app).await {
+        Ok(Some((finished, session, provider))) => {
+            decide_finished(app, finished, session, provider, auto, true, Some(CallChoice::Delete))?;
+        }
+        Ok(None) => {}
+        // Its files could not be finished: what was written goes all the same (it was asked to), as Discard's, so it
+        // never comes back as recovered.
+        Err(e) => {
+            eprintln!("[echoledger] finishing a recording stopped and deleted: {e}");
+            if let Some(client_ref) = running.as_deref() {
+                discard_unfinished(app, client_ref)?;
+            }
+        }
     }
-    clear_captions(app);
+    forget_captions(app, running.as_deref());
     emit_status(app);
     emit_recording_state(app);
     Ok(())
@@ -564,6 +761,18 @@ pub async fn call_choice_now(app: &AppHandle, choice: CallChoice) -> AppResult<(
     *state.start_banner.lock().unwrap_or_else(|p| p.into_inner()) = None;
     emit_recording_state(app);
     Ok(())
+}
+
+/// Which of the pill's two choices happens to the running recording `info` when none is made: the account's rules while
+/// they apply, else this computer's "After a call" (`after_call::by_default`).
+pub fn default_choice(state: &crate::AppState, info: &crate::audio::RecordingInfo) -> Option<CallChoice> {
+    let auto = state.auto_started.load(Ordering::SeqCst);
+    let caller = crate::pending::running_caller_name(state.recording_caller.lock().unwrap_or_else(|p| p.into_inner()).as_ref(), &info.client_ref);
+    let after = match crate::call_rules::Policy::of(state).after(&state.settings(), caller.as_deref(), &info.source_app, rules_apply(state, &info.client_ref, auto)) {
+        crate::call_rules::CallAfter::Choose(after) => Some(after),
+        crate::call_rules::CallAfter::DontRecord => None,
+    };
+    crate::after_call::by_default(info.mode, after)
 }
 
 /// The choice made on the pill for the running recording `client_ref`.
@@ -609,16 +818,38 @@ pub async fn cancel_recording(app: &AppHandle, expected: Option<&str>) -> AppRes
     if !discards(expected, running.as_deref()) {
         return Ok(());
     }
-    if let Some((finished, session, _)) = end_capture(app).await? {
-        let late = state.session_link.lock().unwrap_or_else(|p| p.into_inner()).end_stop(&finished.info.client_ref);
-        pending::discard_recording_files(&state.data_dir, &finished.output.dir, &finished.info.client_ref);
-        for id in session.into_iter().chain(late) {
-            queue_discard(app, id)?;
+    match end_capture(app).await {
+        Ok(Some((finished, session, _))) => {
+            let late = state.session_link.lock().unwrap_or_else(|p| p.into_inner()).end_stop(&finished.info.client_ref);
+            pending::discard_recording_files(&state.data_dir, &finished.output.dir, &finished.info.client_ref);
+            for id in session.into_iter().chain(late) {
+                queue_discard(app, id)?;
+            }
+        }
+        Ok(None) => {}
+        // Its files could not be finished: what was written goes all the same, so it never comes back as recovered.
+        Err(e) => {
+            eprintln!("[echoledger] finishing a discarded recording: {e}");
+            if let Some(client_ref) = running.as_deref() {
+                discard_unfinished(app, client_ref)?;
+            }
         }
     }
-    clear_captions(app);
+    forget_captions(app, running.as_deref());
     emit_status(app);
     emit_recording_state(app);
+    Ok(())
+}
+
+/// A recording to be discarded whose files could not be finished: what was written goes all the same, and the server
+/// session opened while it stopped is queued for deletion.
+fn discard_unfinished(app: &AppHandle, client_ref: &str) -> AppResult<()> {
+    let state = app.state::<crate::AppState>();
+    let late = state.session_link.lock().unwrap_or_else(|p| p.into_inner()).end_stop(client_ref);
+    pending::discard_recording_files(&state.data_dir, &paths::recordings(&state.data_dir).join(client_ref), client_ref);
+    if let Some(id) = late {
+        queue_discard(app, id)?;
+    }
     Ok(())
 }
 
@@ -633,8 +864,10 @@ pub fn discards(expected: Option<&str>, running: Option<&str>) -> bool {
 
 /// What a finished recording does next (the call choice, `after_call::outcome`): the card, a confirmation with Undo, or
 /// kept at once. `interactive` is false when the app quits in the middle of a call: nothing is shown, and a recording
-/// that would be asked about waits in the Library for the next start. `forced` is the pill's Stop and delete.
-fn decide_finished(app: &AppHandle, finished: FinishedRecording, session: Option<String>, provider: Option<String>, auto: bool, interactive: bool, forced: Option<CallChoice>) -> AppResult<()> {
+/// that would be asked about waits in the Library for the next start. `forced` is the pill's Stop and delete. Whether it
+/// was kept (waiting for a choice, or kept): false when it went (nothing heard, a contact's Don't record, a short or
+/// silent automatic call).
+fn decide_finished(app: &AppHandle, finished: FinishedRecording, session: Option<String>, provider: Option<String>, auto: bool, interactive: bool, forced: Option<CallChoice>) -> AppResult<bool> {
     let state = app.state::<crate::AppState>();
     let client_ref = finished.info.client_ref.clone();
     let late = state.session_link.lock().unwrap_or_else(|p| p.into_inner()).end_stop(&client_ref);
@@ -655,11 +888,11 @@ fn decide_finished(app: &AppHandle, finished: FinishedRecording, session: Option
         if pill != Some(CallChoice::Delete) {
             crate::refusal::say(app, silent_recording_message(withheld), crate::refusal::Asked::Other);
         }
-        return Ok(());
+        return Ok(false);
     }
 
     let settings = state.settings();
-    let live_segments = state.captions.lock().unwrap().segments();
+    let live_segments = state.captions.lock().unwrap().segments_of(&client_ref);
     let mode = finished.info.mode;
     let now = Utc::now();
     let mut decision = PendingDecision::from_recording(
@@ -701,13 +934,13 @@ fn decide_finished(app: &AppHandle, finished: FinishedRecording, session: Option
     if end.drops {
         let sessions: Vec<String> = decision.server_session_id().map(str::to_string).into_iter().chain(late).collect();
         drop_for_rule(app, &finished.output.dir, &client_ref, &sessions);
-        return Ok(());
+        return Ok(false);
     }
     // Short or silent automatic calls go quietly, unless the person chose for this one: before every other rule.
     if pill.is_none()
         && let Some(reason) = crate::skipped::reason(end.by_itself, mode, output.duration_ms, end.short_call_seconds, output.speech_ms)
     {
-        return skip_finished(app, decision, late, reason, now);
+        return skip_finished(app, decision, late, reason, now).map(|()| false);
     }
     // A Live Assist session from a prep saves its call without the after-call card (docs/API_ASSIST.md `auto_saved`).
     let assist_saved = take_assist_saved(&state, &client_ref);
@@ -745,7 +978,7 @@ fn decide_finished(app: &AppHandle, finished: FinishedRecording, session: Option
         }
     }
     match outcome {
-        Outcome::KeepNow { transcribe } => return keep_decision_as(app, &id, transcribe),
+        Outcome::KeepNow { transcribe } => return keep_decision_as(app, &id, transcribe).map(|()| true),
         Outcome::Confirm(choice) => {
             let at = applied_at(now, choice);
             if choice == CallChoice::Delete { schedule_discard(app, at) } else { schedule_keep(app, at) }
@@ -773,7 +1006,7 @@ fn decide_finished(app: &AppHandle, finished: FinishedRecording, session: Option
     }
     emit_pending(app);
     refresh_after_call(app);
-    Ok(())
+    Ok(true)
 }
 
 /// Back to back: `newest` needs the window while `before` holds it. Both go into the one grouped card, each call with its
@@ -964,7 +1197,7 @@ fn keep_decision_as(app: &AppHandle, id: &str, transcribe: bool) -> AppResult<()
 }
 
 /// The card's answer: Transcribe, its × / Esc / swipe (Save audio only) or Delete. Chosen now and applied once the
-/// confirmation's 5 s are over, so Undo brings the card back with nothing uploaded or deleted. The same choice three
+/// confirmation's 8 s are over, so Undo brings the card back with nothing uploaded or deleted. The same choice three
 /// times in a row offers "Always do this?" once.
 pub fn card_answer(app: &AppHandle, id: &str, choice: CallChoice) -> AppResult<()> {
     let state = app.state::<crate::AppState>();
@@ -1024,7 +1257,7 @@ fn show_or_group(app: &AppHandle, done: CallDone) {
     }
 }
 
-/// Transcribe on "Saved as audio": it is transcribed instead, with "Transcribing… · Undo" for 5 s.
+/// Transcribe on "Saved as audio": it is transcribed instead, with "Transcribing… · Undo" for 8 s.
 pub fn done_transcribe(app: &AppHandle, id: &str) -> AppResult<()> {
     let state = app.state::<crate::AppState>();
     let now = Utc::now();
@@ -1458,7 +1691,7 @@ pub fn keep_due(app: &AppHandle) {
     }
 }
 
-/// The card on screen whose 8 s are over with no choice: "Saved as audio · Transcribe · Undo" for 5 s, saved as audio
+/// The card on screen whose 8 s are over with no choice: "Saved as audio · Transcribe · Undo" for 8 s, saved as audio
 /// only once that is over. (A card whose time ran out while the app was closed is saved at the next start, quietly.)
 fn time_out_card(app: &AppHandle, now: chrono::DateTime<Utc>) {
     let state = app.state::<crate::AppState>();
@@ -1653,7 +1886,7 @@ async fn stop_for_contact_rule(app: &AppHandle, client_ref: String) {
     let _ = take_call_choice(&state, &client_ref);
     let sessions: Vec<String> = session.into_iter().chain(late).collect();
     drop_for_rule(app, &dir, &client_ref, &sessions);
-    clear_captions(app);
+    forget_captions(app, Some(client_ref.as_str()));
     emit_status(app);
     emit_recording_state(app);
 }
@@ -1830,6 +2063,10 @@ pub fn set_pill_hidden(app: &AppHandle, hidden: bool) {
 }
 
 pub fn emit_recording_state(app: &AppHandle) {
+    // A voice note being saved for a call: the pill hears of the call when it starts, never "nothing records" between.
+    if app.state::<crate::AppState>().recording_switch.load(Ordering::SeqCst) {
+        return;
+    }
     let _ = app.emit("recording:state", crate::commands::recording_state_now(app));
 }
 
@@ -1846,10 +2083,19 @@ fn start_ticker(app: &AppHandle) {
         loop {
             tokio::time::sleep(Duration::from_secs(1)).await;
             let state = app.state::<crate::AppState>();
+            // A voice note being saved for a call: the call's start goes on from here, in the same pill.
+            if state.recording_switch.load(Ordering::SeqCst) {
+                continue;
+            }
             if !state.capture.is_recording() {
                 state.ticker_running.store(false, Ordering::SeqCst);
                 emit_recording_state(&app);
                 break;
+            }
+            // The watchdog: a recording whose writer stopped by itself is ended and kept, and its pill says so.
+            if state.capture.recorder_stopped() {
+                end_after_problem(&app).await;
+                continue;
             }
             ticks = ticks.wrapping_add(1);
             // The menu bar icon's time and its menu's status line (FIX-11).
@@ -1868,6 +2114,68 @@ fn start_ticker(app: &AppHandle) {
             emit_recording_state(&app);
         }
     });
+}
+
+/// The running recording's writer stopped by itself (a write failed, or it panicked): nothing more is being kept, while
+/// the recording still said it ran. It ends as Stop ends it; what was written is kept (as a restart keeps a recording cut
+/// short, "Recovered after a problem"), and the pill says "Recording stopped · saved 0:12" for a few seconds before it
+/// closes.
+async fn end_after_problem(app: &AppHandle) {
+    let state = app.state::<crate::AppState>();
+    let Some(info) = state.capture.info() else { return };
+    let elapsed_ms = state.capture.elapsed_ms();
+    eprintln!("[echoledger] the recording's writer stopped by itself after {elapsed_ms} ms: the recording ends");
+    // Before the pill closes, so its last words are what was saved (a pill the person hid stays hidden).
+    if !state.pill_hidden.load(Ordering::SeqCst) {
+        crate::lifecycle::emit(app, crate::overlay::PILL, "pill:stopped", serde_json::json!({ "elapsedMs": elapsed_ms }));
+    }
+    let auto = state.auto_started.load(Ordering::SeqCst);
+    match end_capture(app).await {
+        Ok(Some((finished, session, provider))) => {
+            if let Err(e) = decide_finished(app, finished, session, provider, auto, true, None) {
+                eprintln!("[echoledger] keeping a recording that stopped by itself: {e}");
+            }
+        }
+        Ok(None) => {}
+        Err(e) => {
+            eprintln!("[echoledger] finishing a recording that stopped by itself: {e}");
+            keep_unfinished(app, &info.client_ref);
+        }
+    }
+    forget_captions(app, Some(info.client_ref.as_str()));
+    emit_status(app);
+    emit_recording_state(app);
+}
+
+/// A recording whose files could not be finished (its writer failed): a server session opened while it stopped goes,
+/// and what was written is kept as a restart keeps a recording cut short ("Recovered after a problem"), waiting in the
+/// Library or kept at once as "After a call" says. True when it is kept.
+fn keep_unfinished(app: &AppHandle, client_ref: &str) -> bool {
+    let state = app.state::<crate::AppState>();
+    let late = state.session_link.lock().unwrap_or_else(|p| p.into_inner()).end_stop(client_ref);
+    if let Some(id) = late {
+        let _ = queue_discard(app, id);
+    }
+    let dir = paths::recordings(&state.data_dir).join(client_ref);
+    let kept = crate::recovery::recover_now(&state.data_dir, &dir, Utc::now());
+    if kept {
+        after_recovery(app, &[client_ref.to_string()]);
+    }
+    kept
+}
+
+/// Closes the pill when nothing records (at start, and when the pill's own watchdog asks): no pill is ever left
+/// without a recording. True when it closed one.
+pub fn close_orphan_pill(app: &AppHandle) -> bool {
+    let state = app.state::<crate::AppState>();
+    let up = app.get_webview_window(crate::overlay::PILL).is_some() || crate::lifecycle::in_use(app, crate::overlay::PILL);
+    let recording = state.capture.is_recording() || state.recording_switch.load(Ordering::SeqCst);
+    if !crate::overlay::pill_life::orphaned(recording, up) {
+        return false;
+    }
+    eprintln!("[echoledger] closing the recording controls: nothing is recording");
+    crate::overlay::set_pill_visible(app, false);
+    true
 }
 
 /// Seconds between looks at what a running recording may use.
@@ -2788,6 +3096,17 @@ mod notice_tests {
         );
         assert_eq!(Target::Account("general").json(), serde_json::json!({"kind": "account", "section": "general"}));
     }
+
+    /// REC-03: Record now with no meeting on pops nothing up; the pill, and the window's live status line for a screen
+    /// reader, say it is recording. Only a call's start says what it records (both sides).
+    #[test]
+    fn record_now_pops_no_message_up_when_no_meeting_is_on() {
+        let source = include_str!("actions.rs");
+        let start = source.find("pub async fn record_now(").expect("record_now");
+        let body = &source[start..start + source[start..].find("\n}\n").expect("its end")];
+        assert!(!body.contains(concat!("\"Recording a ", "voice note")), "no toast: {body}");
+        assert_eq!(body.matches("toast_to(").count(), 1, "the call's alone: {body}");
+    }
 }
 
 #[cfg(test)]
@@ -2965,5 +3284,248 @@ mod silence_tests {
         // No files: not withheld either (the plain message).
         assert!(!input_withheld(&dir.path().join("none.wav"), &sys));
         assert_eq!(silent_recording_message(false), NO_SOUND);
+    }
+}
+
+#[cfg(test)]
+mod pill_tests {
+    fn code() -> &'static str {
+        include_str!("actions.rs").split("\n#[cfg(test)]\nmod ").next().unwrap()
+    }
+
+    fn body<'a>(code: &'a str, start: &str) -> &'a str {
+        let from = &code[code.find(start).unwrap_or_else(|| panic!("{start}"))..];
+        &from[..from.find("\n}\n").unwrap()]
+    }
+
+    #[test]
+    fn the_pill_closes_with_the_recording_even_when_its_files_could_not_be_finished() {
+        // A capture whose writer failed returned from `capture.stop()` before the pill was told to close: its window
+        // stayed asked for, with nothing recording.
+        assert!(body(code(), "async fn end_capture(").contains("end_capture_with(app, PillAfter::Close).await"), "Stop, Stop and delete, Quit and the rest close it");
+        let end = body(code(), "async fn end_capture_with(");
+        let stop = end.find("state.capture.stop()").expect("the capture stops here");
+        let close = end.find("recording_over(app, pill);").expect("the recording is over here, whatever the stop answered");
+        assert!(stop < close, "after the capture");
+        assert!(!end[stop..close].contains("?;") && !end[stop..close].contains("return "), "nothing returns between the stop and the close");
+        let over = body(code(), "fn recording_over(");
+        assert!(over.contains("if pill == PillAfter::Close {\n        crate::overlay::set_pill_visible(app, false);"), "the pill closes here");
+    }
+
+    #[test]
+    fn a_call_starting_during_a_voice_note_starts_at_once_and_the_note_is_kept_while_it_records() {
+        let start = body(code(), "pub async fn start_call_recording_with(");
+        assert!(start.contains("crate::overlay::pill_life::call_start(state.capture.info().map(|i| i.mode))"), "one recording at a time");
+        let stop = start.find("stop_note_for_call(app).await").expect("the note's capture stops");
+        assert!(start.find("checked_permissions(").unwrap() < stop, "a call that can't start leaves the note recording");
+        let call = start.find("state.capture.start(").unwrap();
+        assert!(stop < call, "one capture at a time");
+        // None of the call is lost: nothing of the note is waited for before its capture starts (its captions' last
+        // turns, its files, its keeping).
+        for wait in ["wait_closed", ".finish()", "decide_finished(", "capture.stop()", "save_note_for_call("] {
+            assert!(!start[..call].contains(wait), "{wait} before the call starts");
+        }
+        let note = body(code(), "async fn stop_note_for_call(");
+        assert!(note.contains("state.capture.detach()"), "the note's capture stops now; its writer finishes by itself");
+        for wait in ["wait_closed", ".finish()", "decide_finished(", "capture.stop()"] {
+            assert!(!note.contains(wait), "{wait} while the call waits");
+        }
+        assert!(note.contains("recording_over(app, PillAfter::Stay)"), "the pill stays up for the call");
+        // The note is kept once the call records, in the background; a call that could not start keeps it too.
+        let started = start.find("on_recording_started(app, &info);").unwrap();
+        let kept = start.rfind("tauri::async_runtime::spawn(finish_note_for_call(").expect("kept in the background");
+        assert!(started < kept, "after the call has started");
+        assert!(start[call..started].contains("tauri::async_runtime::spawn(finish_note_for_call(app.clone(), note))"), "a call that could not start");
+        let finish = body(code(), "async fn finish_note_for_call(");
+        assert!(finish.contains("decide_finished(&app, finished, note.session, note.provider, note.auto, false, None)"), "kept as Stop keeps it, without a card");
+        assert!(finish.contains("crate::overlay::pill_life::NOTE_SAVED"), "the same pill says the note was saved");
+        assert!(finish.contains("keep_unfinished(&app, &client_ref)"), "one whose files could not be finished waits as recovered");
+        let forgot = finish.find(".forget(&client_ref)").expect("its lines go with it");
+        assert!(finish.find("decide_finished(").unwrap() < forgot, "the note keeps its own lines");
+        assert!(forgot < finish.find("start_captions(&app)").unwrap(), "the call's captions start without them");
+        // Stop is the same two steps, one after the other.
+        assert!(include_str!("audio/mod.rs").contains("self.detach().map(Stopping::finish).transpose()"));
+    }
+
+    #[test]
+    fn captions_pressed_while_a_note_is_kept_for_a_call_stay_the_call_s_and_never_start_twice() {
+        // The call's captions wait for the note's last turns. CC pressed in that gap starts them at once: the note then
+        // waits for its own sockets only, keeps only its own turns, wipes none of the call's, and no second session starts.
+        let note = body(code(), "async fn stop_note_for_call(");
+        assert!(note.contains("state.live.stop_run()"), "its own run, to wait for");
+        assert!(note.contains("CaptionEvent::Clear"), "the call's captions window starts empty");
+        let finish = body(code(), "async fn finish_note_for_call(");
+        assert!(!finish.contains("clear_captions(") && !finish.contains(".clear()"), "never cleared once the call records");
+        assert!(!finish.contains("state.live.wait_closed("), "never waits on the call's captions");
+        assert!(finish.contains("closing.wait(Duration::from_secs(3)).await"), "its own last turns");
+        let wait = finish.find("closing.wait(").unwrap();
+        assert!(wait < finish.find("decide_finished(").unwrap(), "in before it is kept");
+        let want = finish.find("call_captions_after_note(").expect("asked once the note is kept");
+        assert!(finish.find(".forget(&client_ref)").unwrap() < want && want < finish.find("start_captions(&app)").unwrap());
+        assert!(finish.contains("state.live.is_live()"), "not on a live service");
+        assert!(finish.contains("captions_for_call") && finish.contains(".take()"), "once, for the call that asked");
+        // The person's own captions choice since the switch wins, from every control (the shortcut, the tray, the
+        // captions window, Live Assist): starting or stopping captions takes the call's request.
+        for control in ["pub async fn start_captions(", "pub fn stop_captions("] {
+            assert!(body(code(), control).contains("state.captions_for_call.lock().unwrap_or_else(|p| p.into_inner()).take();"), "{control}");
+        }
+        // The call stops while the note is still being kept: only the call's own turns go, never the note's (they are
+        // read when it is kept). Every way a recording ends forgets that recording's turns, and only those.
+        for stop in ["pub async fn stop_recording(", "pub async fn stop_and_delete(", "pub async fn cancel_recording(", "async fn stop_for_contact_rule(", "async fn end_after_problem("] {
+            let stop = body(code(), stop);
+            assert!(!stop.contains("clear_captions("), "{stop}");
+            assert!(stop.contains("forget_captions(app, "), "{stop}");
+        }
+        let forget = body(code(), "fn forget_captions(");
+        assert!(forget.contains(".forget(") && !forget.contains(".clear()"), "its own turns only");
+        assert!(forget.contains("CaptionEvent::Clear"), "the windows start empty for the next one");
+        assert!(body(code(), "fn decide_finished(").contains(".segments_of(&client_ref)"), "a recording's own turns");
+        assert!(body(code(), "pub async fn start_captions(").contains("Some(info.client_ref.clone())"), "turns are tagged with their recording");
+    }
+
+    #[test]
+    fn the_call_s_captions_start_after_the_note_only_when_asked_for_that_call_and_none_run() {
+        use super::{CallCaptions, call_captions_after_note};
+        let after = |wanted, call, live| call_captions_after_note(wanted, call, live, false);
+        assert_eq!(after(Some("call"), Some("call"), false), CallCaptions::Start);
+        assert_eq!(after(Some("call"), Some("call"), true), CallCaptions::Not, "turned on meanwhile: never a second session");
+        assert_eq!(after(None, Some("call"), false), CallCaptions::Not, "not asked, or the person turned them off meanwhile");
+        assert_eq!(after(Some("call"), Some("next"), false), CallCaptions::Not, "another recording by now");
+        assert_eq!(after(Some("call"), None, false), CallCaptions::Not, "nothing records");
+        // The call was paused meanwhile: they start with its resume, and nothing is said now (no "Resume the recording").
+        assert_eq!(call_captions_after_note(Some("call"), Some("call"), false, true), CallCaptions::OnResume);
+        assert_eq!(call_captions_after_note(None, Some("call"), false, true), CallCaptions::Not);
+        let finish = body(code(), "async fn finish_note_for_call(");
+        let resume = &finish[finish.find("CallCaptions::OnResume =>").expect("paused")..];
+        let resume = &resume[..resume.find("CallCaptions::Start =>").unwrap_or(resume.len())];
+        assert!(resume.contains("state.captions_on_resume.store(true, Ordering::SeqCst)"), "{resume}");
+        assert!(!resume.contains("app:error") && !resume.contains("start_captions("), "nothing said, nothing started");
+    }
+
+    #[test]
+    fn stop_and_delete_whose_files_could_not_be_finished_still_deletes_them_as_discard_does() {
+        // Asked to be deleted, it must never come back as "Recovered after a problem" at the next start.
+        let delete = body(code(), "pub async fn stop_and_delete(");
+        assert!(!delete.contains("end_capture(app).await?"), "never returns before its files go");
+        assert!(delete.contains("discard_unfinished(app, client_ref)"), "what was written goes, its late session too");
+        assert!(body(code(), "pub async fn cancel_recording(").contains("discard_unfinished(app, client_ref)"), "the same as Discard");
+        let gone = body(code(), "fn discard_unfinished(");
+        assert!(gone.contains("pending::discard_recording_files(") && gone.contains("queue_discard(app, id)"));
+    }
+
+    #[test]
+    fn a_note_kept_for_a_call_says_saved_only_when_it_was_kept() {
+        // Nothing heard (deleted), or dropped by a rule, or skipped: no "Voice note saved".
+        let decide = body(code(), "fn decide_finished(");
+        assert!(decide.contains("-> AppResult<bool>"), "it says whether it kept it");
+        assert!(!decide.contains("return Ok(());"), "every way out says which");
+        assert!(decide.contains("return Ok(false);"), "gone");
+        let finish = body(code(), "async fn finish_note_for_call(");
+        assert!(finish.contains("Ok(kept) => kept,"), "the notice follows the answer");
+        let saved = finish.find("if kept {").expect("said only when kept");
+        assert!(saved < finish.find("pill_life::NOTE_SAVED").unwrap());
+    }
+
+    #[test]
+    fn quit_waits_for_a_note_still_being_kept_for_a_call() {
+        // Quit while a call records and the note it took over is still being kept: the note is saved, not recovered.
+        let start = body(code(), "pub async fn start_call_recording_with(");
+        assert_eq!(start.matches("keep_note_finishing(&state, tauri::async_runtime::spawn(finish_note_for_call(").count(), 2, "both ways it is kept");
+        let quit = body(code(), "pub async fn save_before_quit(");
+        assert!(quit.contains("note_finishing") && quit.contains(".await"), "waited for");
+        assert!(quit.find("stop_recording_for_quit(").unwrap() < quit.find("note_finishing").unwrap(), "the call first");
+        // Within the quit's own limit: what the call's stop took comes off the note's wait.
+        assert!(quit.contains("tokio::time::timeout(note_wait(started.elapsed()), task)"), "{quit}");
+        assert!(quit.find("let started = Instant::now();").unwrap() < quit.find("stop_recording_for_quit(").unwrap());
+    }
+
+    #[test]
+    fn quit_waits_for_the_note_only_as_long_as_the_quit_s_limit_leaves() {
+        use super::note_wait;
+        use crate::app_life::SAVE_LIMIT;
+        use std::time::Duration;
+        assert_eq!(note_wait(Duration::ZERO), SAVE_LIMIT, "nothing was recording: the whole limit");
+        assert_eq!(note_wait(Duration::from_secs(5)), SAVE_LIMIT - Duration::from_secs(5));
+        assert_eq!(note_wait(SAVE_LIMIT + Duration::from_secs(1)), Duration::ZERO, "the call's stop took it all");
+    }
+
+    #[test]
+    fn while_a_call_takes_over_from_a_note_the_pill_hears_of_the_switch_not_of_nothing_recording() {
+        let commands = include_str!("commands.rs");
+        let now = &commands[commands.find("pub fn recording_state_now(").unwrap()..];
+        let now = &now[..now.find("\n}\n").unwrap()];
+        assert!(now.contains("switching: info.is_none() && state.recording_switch.load("), "pill_check and recording_state say so");
+        assert!(body(code(), "pub fn close_orphan_pill(").contains("state.recording_switch.load("), "its pill is no orphan meanwhile");
+        assert!(body(code(), "pub fn emit_recording_state(").contains("recording_switch.load("), "no \"nothing records\" is sent");
+    }
+
+    #[test]
+    fn a_recording_whose_files_could_not_be_finished_waits_as_recovered_on_stop_and_goes_on_discard() {
+        let stop = body(code(), "pub async fn stop_recording(");
+        assert!(!stop.contains("end_capture(app).await?"), "Stop never returns before it is kept");
+        assert!(stop.contains("keep_unfinished(app, r)"), "Stop: what was written waits as recovered");
+        let discard = body(code(), "pub async fn cancel_recording(");
+        assert!(!discard.contains("end_capture(app).await?"), "Discard never returns before its files go");
+        let failed = &discard[discard.find("Err(e) =>").expect("its files could not be finished")..];
+        assert!(failed.contains("discard_unfinished(app, client_ref)"), "through the one helper (Stop and delete's too)");
+        let gone = body(code(), "fn discard_unfinished(");
+        assert!(gone.contains("pending::discard_recording_files("), "Discard: its folder goes, so it never comes back as recovered");
+        for kept in [failed, gone] {
+            assert!(!kept.contains("recover_now") && !kept.contains("keep_unfinished"), "never kept");
+        }
+        // One keeping for every recording whose files could not be finished: a session opened while it stopped goes,
+        // and it waits as recovered (or is kept at once, as "After a call" says).
+        let keep = body(code(), "fn keep_unfinished(");
+        for step in ["end_stop(client_ref)", "queue_discard(app, id)", "crate::recovery::recover_now(", "after_recovery(app, "] {
+            assert!(keep.contains(step), "{step}");
+        }
+        assert!(body(code(), "async fn end_after_problem(").contains("keep_unfinished(app, &info.client_ref)"), "the writer that stopped by itself");
+    }
+
+    #[test]
+    fn the_one_line_start_banner_keeps_the_pill_window_at_its_closed_size() {
+        assert!(!body(code(), "pub async fn start_call_recording_with(").contains("preset_pill_open"), "no 300 px window for one line");
+        assert!(!include_str!("overlay/mod.rs").contains("pub fn preset_pill_open("));
+    }
+
+    #[test]
+    fn the_pill_always_marks_which_of_the_two_happens_when_nothing_is_chosen() {
+        let commands = include_str!("commands.rs");
+        let now = &commands[commands.find("pub fn recording_state_now(").unwrap()..];
+        let now = &now[..now.find("\n}\n").unwrap()];
+        assert!(now.contains("default_choice: info.as_ref().and_then(|i| crate::actions::default_choice(&state, i))"));
+        let pick = body(code(), "pub fn default_choice(");
+        assert!(pick.contains("crate::call_rules::Policy::of(state).after("), "the account's rules, else this computer's setting");
+        assert!(pick.contains("crate::after_call::by_default("));
+    }
+
+    #[test]
+    fn the_ticker_ends_a_recording_whose_writer_stopped_and_keeps_what_was_written() {
+        let ticker = body(code(), "fn start_ticker(");
+        assert!(ticker.contains("state.capture.recorder_stopped()"), "checked every second");
+        let ended = body(code(), "async fn end_after_problem(");
+        assert!(ended.contains("\"pill:stopped\""), "the pill says it stopped and what was saved");
+        assert!(ended.contains("end_capture(app).await"), "it closes the pill as Stop does");
+        assert!(ended.contains("keep_unfinished(app, &info.client_ref)"), "what was written is kept, never lost");
+        assert!(body(code(), "fn keep_unfinished(").contains("crate::recovery::recover_now("), "as a restart keeps a recording cut short");
+    }
+
+    #[test]
+    fn at_start_and_on_the_pill_s_own_check_a_pill_with_no_recording_closes() {
+        let lib = include_str!("lib.rs");
+        let setup = &lib[lib.find(".setup(move |app| {").unwrap()..];
+        let close_at = setup.find("actions::close_orphan_pill(&handle);").expect("at start");
+        // On a real start, never only in the smoke test's own block (which returns before the app runs).
+        let smoke = setup.find("if smoke_test {").unwrap();
+        let smoke_end = smoke + setup[smoke..].find("\n                return Ok(());\n            }\n").unwrap();
+        assert!(close_at > smoke_end, "after the smoke test's block");
+        assert!(close_at > setup.rfind("overlay::spawn_clickthrough_poll(handle.clone());").unwrap(), "beside the app's own poll");
+        let close = body(code(), "pub fn close_orphan_pill(");
+        assert!(close.contains("crate::overlay::pill_life::orphaned("));
+        assert!(close.contains("crate::overlay::set_pill_visible(app, false)"));
+        let commands = include_str!("commands.rs");
+        let check = &commands[commands.find("pub fn pill_check(").expect("the pill's watchdog asks the core")..];
+        assert!(check[..check.find("\n}\n").unwrap()].contains("crate::actions::close_orphan_pill(&app)"));
+        assert!(lib.contains("commands::pill_check,"), "registered");
     }
 }

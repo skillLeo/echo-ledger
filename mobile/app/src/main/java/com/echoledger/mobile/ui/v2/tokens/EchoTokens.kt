@@ -68,6 +68,19 @@ object EchoTokens {
         val avatar7 = Color(0xFF475569)
         val avatarText = Color(0xFFFFFFFF)
         val avatarRing = Color(0x14000000)
+        val hudSurface = Color(0xFF2C2C31)
+        val hudVeil = Color(0x1F000000)
+        val hudText = Color(0xEBFFFFFF)
+        val hudTextSecondary = Color(0xA6FFFFFF)
+        val hudBorder = Color(0x1AFFFFFF)
+        val hudSeparator = Color(0x26FFFFFF)
+        val hudHover = Color(0x14FFFFFF)
+        val hudPressed = Color(0x24FFFFFF)
+        val hudSelected = Color(0x3D3FB8AF)
+        val hudAccent = Color(0xFF3FB8AF)
+        val hudRecord = Color(0xFFF97066)
+        val hudWarning = Color(0xFFFDB022)
+        val hudDanger = Color(0xFFFF8A80)
     }
 
     object Dark {
@@ -129,6 +142,19 @@ object EchoTokens {
         val avatar7 = Color(0xFF475569)
         val avatarText = Color(0xFFFFFFFF)
         val avatarRing = Color(0x1FFFFFFF)
+        val hudSurface = Color(0xFF2C2C31)
+        val hudVeil = Color(0x1F000000)
+        val hudText = Color(0xEBFFFFFF)
+        val hudTextSecondary = Color(0xA6FFFFFF)
+        val hudBorder = Color(0x1AFFFFFF)
+        val hudSeparator = Color(0x26FFFFFF)
+        val hudHover = Color(0x14FFFFFF)
+        val hudPressed = Color(0x24FFFFFF)
+        val hudSelected = Color(0x3D3FB8AF)
+        val hudAccent = Color(0xFF3FB8AF)
+        val hudRecord = Color(0xFFF97066)
+        val hudWarning = Color(0xFFFDB022)
+        val hudDanger = Color(0xFFFF8A80)
     }
 
     object Space {
@@ -223,6 +249,20 @@ object EchoTokens {
         val sheetHandleWidth = 32.dp
         val sheetHandleHeight = 4.dp
         val tabsIndicator = 2.dp
+        val pillHeight = 32.dp
+        val pillHeightUrdu = 40.dp
+        val pillButton = 28.dp
+        val pillIcon = 20.dp
+        val pillDot = 8.dp
+        val pillInsetStart = 12.dp
+        val pillInsetEnd = 2.dp
+        val pillGap = 8.dp
+        val pillButtonGap = 2.dp
+        val pillWindowMargin = 8.dp
+        val pillMenuRadius = 8.dp
+        val pillMenuItemHeight = 28.dp
+        val pillMenuWidthMin = 200.dp
+        const val pillOpenMs = 200
     }
 
     object Motion {

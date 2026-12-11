@@ -30,6 +30,8 @@ Schedule::command('assist:sweep')->everyFiveMinutes()->withoutOverlapping(10);
 Schedule::command('assist:relay-check')->everyFiveMinutes()->withoutOverlapping(5);
 
 Schedule::command('stt:reconcile')->everyFiveMinutes()->withoutOverlapping(10);
+// Since ADM-01: AssemblyAI refused live sessions for no credit or a bad key: the super admins are emailed, at most once a day.
+Schedule::command('stt:refusal-alert')->everyFifteenMinutes()->withoutOverlapping(10);
 
 // W-INC-1124: the PHP extensions the server needs and a round trip through the recordings cipher. A failure writes one
 // critical log line, shows on the admin dashboard and emails the super admins once an hour (CheckServerHealth).
@@ -48,6 +50,8 @@ Schedule::command('recordings:retention')->hourly()->withoutOverlapping(30);
 Schedule::command('echoledger:erase-accounts')->hourly()->withoutOverlapping(60);
 Schedule::command('echoledger:prune-exports')->hourly()->withoutOverlapping(30);
 Schedule::command('model:prune')->daily()->withoutOverlapping(60);
+// Since 2.1 (RTX-01): the transcript an Improve replaced is kept 30 days as a version, then removed.
+Schedule::command('transcripts:prune-versions')->daily()->withoutOverlapping(30);
 // Since v1.6: a plan given until a date ends then; the workspace goes back to the default plan.
 Schedule::command('echoledger:end-plans')->hourly()->withoutOverlapping(30);
 // Since v1.7: payment receipts are erased 90 days after their request was decided or cancelled (the rows stay).

@@ -1,11 +1,11 @@
 // The compact rail (Settings › Appearance › Compact rail (icons only), View › Theme › Compact rail) in the screens
 // fixture, saved under docs/design/screens/desktop/compact-rail/:
 //   mac-<lang>-<theme>.png        a Mac window 1280 × 740, English and Urdu, light and dark, the rail compact
-//   mac-short-en-light.png        the least window height (560): all of the compact rail, Help and Setup in it
+//   mac-short-en-light.png        the least window height (560): all of the compact rail, Help and Settings in it
 //   windows-en-light.png          Windows (its own title bar, no top cell)
 //   labels-mac-en-light.png       the same Mac window with the names (the default), to compare
 // The run fails when a compact item is not 44 px, a name is drawn, the rail is not 72 px or clips or scrolls, Help or
-// Setup is missing at 560 px, the window's buttons' spot has anything of ours under it, or the default rail lost a name.
+// Settings is missing at 560 px (Setup & health is in Settings since DES-07), the window's buttons' spot has anything of ours under it, or the default rail lost a name.
 //   node scripts/compactRail.mjs
 import { createServer } from "vite";
 import { chromium } from "playwright";
@@ -102,7 +102,8 @@ try {
     const m = await measure(page);
     say(name, m);
     compactOk(name, m);
-    for (const item of ["Help", "Setup"]) if (!m.names.some((n) => n?.startsWith(item))) problems.push(`${name}: ${item} is not in the rail`);
+    for (const item of ["Help", "Settings"]) if (!m.names.some((n) => n?.startsWith(item))) problems.push(`${name}: ${item} is not in the rail`);
+    if (m.names.some((n) => n?.startsWith("Setup"))) problems.push(`${name}: Setup is in the rail (it lives in Settings, DES-07)`);
     await page.close();
   }
   {

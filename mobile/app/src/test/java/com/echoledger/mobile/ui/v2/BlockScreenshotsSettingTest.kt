@@ -10,6 +10,7 @@ import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.echoledger.mobile.R
@@ -28,10 +29,12 @@ import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.robolectric.annotation.Config
 
 /**
- * Settings › Privacy & data (the owner's decision, 2.0.5): "Block screenshots of EchoLedger" (the app's own screens, off
- * by default) and "Hide EchoLedger's live words from screenshots and screen shares" (on by default), each saved and
+ * Settings › Privacy & data (the owner's decisions, 2.0.5 and 2.1's MOM-02): "Block screenshots of EchoLedger" (the
+ * app's own screens, off by default) and "Hide EchoLedger's live words in screen shares" (on by default from Android 15,
+ * off before, each with its own line), each saved and
  * passed on at once, with no During screen sharing and no Android-version line; and every word of the call choice
  * exactly as docs/v2/copy/call-choice.md has it, in English and Urdu.
  */
@@ -39,9 +42,12 @@ class BlockScreenshotsSettingTest : ScreenTest() {
     private val label = "Block screenshots of EchoLedger"
     private val help = "Off: you can take screenshots of the app, except screens that show keys or recovery codes. " +
         "On: EchoLedger's own screens can't be captured and are hidden in Recents."
-    private val live = "Hide EchoLedger's live words from screenshots and screen shares"
-    private val liveHelp = "On: captions, Live Assist and Live Translate show as a black box in screenshots, screen recordings and " +
-        "screen shares. The recording pill and the after-call card always show. Off: everything shows."
+    private val live = "Hide EchoLedger's live words in screen shares"
+    private val liveHelp = "On: captions, Live Assist and Live Translate show as a black box in screen shares and screen recordings. " +
+        "Screenshots keep working. The recording pill and the after-call card always show. Off: everything shows."
+    private val liveHelpOld = "On: captions, Live Assist and Live Translate show as a black box in screen shares and screen " +
+        "recordings, and screenshots are blocked while they are open. The recording pill and the after-call card always show. " +
+        "Off: everything shows."
 
     private fun showPage() = show {
         val settings by vm.settings.collectAsState()
@@ -49,6 +55,35 @@ class BlockScreenshotsSettingTest : ScreenTest() {
     }
 
     private fun switch(name: String) = compose.onNode(isToggleable() and hasText(name), useUnmergedTree = false)
+
+    private val turnedOff =
+        "This update turned this setting off, so screenshots work during calls. " +
+            "Captions, Live Assist and Live Translate now show in screen shares: turn it on again to hide them."
+
+    /** 2.1 (MOM-02): where the update turned the switch off, the page says so until it is put away or the switch changes. */
+    @Test
+    fun `on Android 14 a switch the update turned off says so, until put away or changed`() {
+        vm.updateSettings { it.copy(liveWordsTurnedOff = true) }
+        pumpUntil("stored") { vm.settings.value.liveWordsTurnedOff }
+        showPage()
+        compose.onNodeWithText(turnedOff, useUnmergedTree = true).assertExists()
+        compose.onNodeWithContentDescription("Close").performClick()
+        pumpUntil("put away") { !vm.settings.value.liveWordsTurnedOff }
+        compose.onAllNodesWithText(turnedOff, useUnmergedTree = true).assertCountEquals(0)
+
+        vm.updateSettings { it.copy(liveWordsTurnedOff = true) }
+        pumpUntil("said again") { compose.onAllNodesWithText(turnedOff, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        switch(live).performClick()
+        pumpUntil("turned on, and the line put away") { vm.settings.value.hideLiveWords && !vm.settings.value.liveWordsTurnedOff }
+        compose.onAllNodesWithText(turnedOff, useUnmergedTree = true).assertCountEquals(0)
+    }
+
+    @Test
+    fun `nothing is said where the update changed nothing`() {
+        showPage()
+        switch(live).assertExists()
+        compose.onAllNodesWithText(turnedOff, useUnmergedTree = true).assertCountEquals(0)
+    }
 
     @Test
     fun `Block screenshots is off by default, with its plain line, and is saved both ways`() {
@@ -64,6 +99,7 @@ class BlockScreenshotsSettingTest : ScreenTest() {
     }
 
     @Test
+    @Config(sdk = [35])
     fun `Hide live words is on by default, with its line, and reaches the floating windows at once`() {
         showPage()
         switch(live).assertIsOn()
@@ -75,6 +111,21 @@ class BlockScreenshotsSettingTest : ScreenTest() {
         pumpUntil("in the floating windows") { !ShareGuard.hideLive.value }
         switch(live).performClick()
         pumpUntil("on again") { vm.settings.value.hideLiveWords && ShareGuard.hideLive.value }
+    }
+
+    @Test
+    fun `on Android 14 Hide live words is off by default, its line says screenshots are blocked, and it reaches the windows`() {
+        showPage()
+        switch(live).assertIsOff()
+        compose.onNodeWithText(liveHelpOld, useUnmergedTree = true).assertExists()
+        compose.onAllNodesWithText(liveHelp, useUnmergedTree = true).assertCountEquals(0)
+        assertTrue(!ShareGuard.hideLive.value)
+
+        switch(live).performClick()
+        pumpUntil("saved") { vm.settings.value.hideLiveWords }
+        pumpUntil("in the floating windows") { ShareGuard.hideLive.value }
+        switch(live).performClick()
+        pumpUntil("off again") { !vm.settings.value.hideLiveWords && !ShareGuard.hideLive.value }
     }
 
     @Test
@@ -95,9 +146,10 @@ class BlockScreenshotsSettingTest : ScreenTest() {
                 PrivacyPage(settings, vm::updateSettings, highlight = null, onOpenPage = {}, onBack = {})
             }
         }
-        listOf(R.string.cc_block_screens, R.string.cc_block_screens_help, R.string.cc_hide_live_words, R.string.cc_hide_live_words_help)
+        // Android 14 (this test's): the line that says screenshots are blocked.
+        listOf(R.string.cc_block_screens, R.string.cc_block_screens_help, R.string.cc_hide_live_words, R.string.cc_hide_live_words_help_old)
             .forEach { id -> compose.onNodeWithText(ur.getString(id), useUnmergedTree = true).assertExists() }
-        assertEquals("EchoLedger کے لائیو الفاظ اسکرین شاٹس اور اسکرین شیئر سے چھپائیں", ur.getString(R.string.cc_hide_live_words))
+        assertEquals("EchoLedger کے لائیو الفاظ اسکرین شیئر میں چھپائیں", ur.getString(R.string.cc_hide_live_words))
     }
 
     @Test

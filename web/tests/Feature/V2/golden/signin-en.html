@@ -547,7 +547,7 @@
     /**
      * This browser's memory of each place (where you left it, whether its panel was folded) belongs to one person in one
      * workspace: scope is an opaque name of both (person.workspace, from the server), so it never carries over to
-     * someone else signing in here, and the login page forgets it all (signing out). what: 'last' | 'panel'.
+     * someone else signing in here, and the login page forgets it all (signing out). what: 'last' | 'panel' | 'width'.
      */
     function memoryKey(scope, what, place) {
         return 'el-nav:' + scope + ':' + what + ':' + place;
@@ -607,7 +607,67 @@
         return null;
     }
 
-    return { isField, railTarget, sameConsole, railFlyout, flyoutFocusBack, focusLost, inDialog, memoryKey, staleMemory, allMemory, panelOpen, frameKey };
+    /**
+     * UX-03: a panel's edge sets its width (the place's panel 200 to 360 px, the Library's filters 280 to 420 px), as
+     * the desktop's ResizeEdge does. A width in its range, in whole pixels.
+     */
+    function clampWidth(width, min, max) {
+        return Math.min(max, Math.max(min, Math.round(width)));
+    }
+
+    /** What a drag let go at raw px does: below closeBelow the panel closes ({close: true}), else {width} in range. */
+    function dragEnd(raw, min, max, closeBelow) {
+        return typeof closeBelow === 'number' && raw < closeBelow ? { close: true } : { width: clampWidth(raw, min, max) };
+    }
+
+    /** The keyboard's step: 8 px, 32 px with Shift. */
+    function stepOf(shift) {
+        return shift ? 32 : 8;
+    }
+
+    /**
+     * Which way the pointer widens a panel: 1 when moving right widens it, -1 when moving left does. The place's panel
+     * has its edge at its end ('end'); the filters sit at the page's end, so theirs is their start ('start'). Right to
+     * left mirrors both.
+     */
+    function outward(rtl, side) {
+        return (rtl ? -1 : 1) * (side === 'start' ? -1 : 1);
+    }
+
+    /** The width while dragging: the width at the start, moved by the pointer from x `from` to x `to`. */
+    function dragWidth(start, from, to, rtl, side) {
+        return start + outward(rtl, side) * (to - from);
+    }
+
+    /**
+     * The edge's keys: ← and → move it 8 px (32 px with Shift), the way the edge goes on the screen, so right to left
+     * they mirror with the page; Home and End the least and the most; Enter the usual width. With ⌘, Ctrl or Alt they are
+     * someone else's. e: {key, shiftKey, ctrlKey, metaKey, altKey}; s: {width, min, max, rtl, side}. Returns {width},
+     * {reset: true} or null.
+     */
+    function edgeKey(e, s) {
+        if (e.ctrlKey || e.metaKey || e.altKey) return null;
+        if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+            const way = (e.key === 'ArrowRight' ? 1 : -1) * outward(s.rtl, s.side);
+            return { width: clampWidth(s.width + way * stepOf(e.shiftKey), s.min, s.max) };
+        }
+        if (e.key === 'Home') return { width: s.min };
+        if (e.key === 'End') return { width: s.max };
+        if (e.key === 'Enter') return { reset: true };
+        return null;
+    }
+
+    /** A width this browser kept ('300'): a whole number in range, else null (the usual width). */
+    function keptWidth(value, min, max) {
+        if (typeof value !== 'string' || ! /^\d+$/.test(value)) return null;
+        const width = Number(value);
+        return width >= min && width <= max ? width : null;
+    }
+
+    return {
+        isField, railTarget, sameConsole, railFlyout, flyoutFocusBack, focusLost, inDialog, memoryKey, staleMemory, allMemory, panelOpen, frameKey,
+        clampWidth, dragEnd, stepOf, outward, dragWidth, edgeKey, keptWidth,
+    };
 });
 
 </script>

@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import type { AfterCallState, PendingItem, RecordingState } from "../../lib/ipc";
 import { callsOf, emitEvent, fail, flushAsync, resetTauriMock, respond, respondWith } from "../../test/tauri";
 import { RecordingPill, type PillActions, type PillModel } from "./RecordingPill";
+import { COLLAPSE_MS } from "../../views/pill/expansion";
 import { AfterCallCard } from "./AfterCallCard";
 import { AfterCallStack } from "./AfterCallStack";
 import PillApp from "../../views/pill/PillApp";
@@ -49,40 +50,46 @@ describe("a kept screen on the pill (screens:captured)", () => {
 });
 
 describe("the recording pill", () => {
-  it("reads '● 02:14 · Omar' and opens its controls and the call choice's menu on a press", () => {
+  it("reads '● 02:14 Omar' and opens its controls on a press, the call's choice under More", () => {
     render(<RecordingPill model={MODEL} actions={actions()} />);
     const summary = screen.getByRole("button", { name: "Recording 02:14, Omar. Show the controls" });
     expect(summary).toHaveAttribute("aria-expanded", "false");
-    expect(summary).toHaveTextContent("02:14·Omar");
-    expect(screen.queryByRole("button", { name: "Captions" })).toBeNull();
+    expect(summary).toHaveTextContent("02:14Omar");
+    expect(screen.queryByRole("button", { name: "Turn captions on" })).toBeNull();
     expect(screen.queryByRole("menu")).toBeNull();
     fireEvent.click(summary);
     expect(summary).toHaveAttribute("aria-expanded", "true");
-    for (const name of ["Captions", "Pause", "Stop and save", "Capture the screen now", "Language: UR+EN. Change"]) {
+    for (const name of ["Pause recording", "Stop and save", "Turn captions on", "Capture screen now", "More"]) {
       expect(screen.getByRole("button", { name })).toBeInTheDocument();
     }
-    expect(screen.getByRole("button", { name: "Captions" })).toHaveAttribute("aria-pressed", "false");
-    expect(screen.getByRole("button", { name: /^Screens on, 3 kept/ })).toHaveAttribute("aria-pressed", "true");
-    const menu = screen.getByRole("menu", { name: "After each call" });
-    expect(menuItems(menu)).toEqual(["Transcribe this call", "Save audio only", "Stop and delete"]);
+    expect(screen.getByRole("button", { name: "Turn captions on" })).toHaveAttribute("aria-pressed", "false");
+    expect(screen.queryByRole("menu"), "the choice waits under More").toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    const menu = screen.getByRole("menu", { name: "More" });
+    expect(menuItems(menu)).toEqual(["Transcribe this call", "Save audio only", "Show captions", "Capture screen now", "Capture slides automatically", "Hide from screen shares ›", "Stop and delete"]);
     expect(menu.textContent).not.toMatch(/\b(Keep|Skip|Discard)\b/);
   });
 
   it("each control runs its action; the menu's choice goes to the core and closes the menu", () => {
     const a = actions();
     render(<RecordingPill model={MODEL} actions={a} defaultOpen />);
-    fireEvent.click(screen.getByRole("button", { name: "Captions" }));
-    fireEvent.click(screen.getByRole("button", { name: "Pause" }));
+    fireEvent.click(screen.getByRole("button", { name: "Turn captions on" }));
+    fireEvent.click(screen.getByRole("button", { name: "Pause recording" }));
     fireEvent.click(screen.getByRole("button", { name: "Stop and save" }));
-    fireEvent.click(screen.getByRole("button", { name: /^Screens on/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Capture the screen now" }));
-    fireEvent.click(screen.getByRole("button", { name: "Language: UR+EN. Change" }));
-    expect([a.onCaptions, a.onPause, a.onStop, a.onScreens, a.onCapture, a.onLanguage].map((f) => (f as ReturnType<typeof vi.fn>).mock.calls.length)).toEqual([1, 1, 1, 1, 1, 1]);
+    fireEvent.click(screen.getByRole("button", { name: "Capture screen now" }));
+    expect([a.onCaptions, a.onPause, a.onStop, a.onCapture].map((f) => (f as ReturnType<typeof vi.fn>).mock.calls.length)).toEqual([1, 1, 1, 1]);
+    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Capture slides automatically" }));
+    expect(a.onScreens).toHaveBeenCalledTimes(1);
+    const more = () => {
+      fireEvent.click(screen.getByRole("button", { name: /Show the controls$/ }));
+      fireEvent.click(screen.getByRole("button", { name: "More" }));
+    };
+    more();
     fireEvent.click(screen.getByRole("menuitemradio", { name: "Transcribe this call" }));
     expect(screen.queryByRole("menu")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: /Show the controls$/ }));
+    more();
     fireEvent.click(screen.getByRole("menuitemradio", { name: "Save audio only" }));
-    fireEvent.click(screen.getByRole("button", { name: /Show the controls$/ }));
+    more();
     fireEvent.click(screen.getByRole("menuitem", { name: "Stop and delete" }));
     expect((a.onChoice as ReturnType<typeof vi.fn>).mock.calls).toEqual([["transcribe"], ["audio"], ["delete"]]);
   });
@@ -90,7 +97,7 @@ describe("the recording pill", () => {
   it("ticks nothing before a choice is made", () => {
     render(<RecordingPill model={{ ...MODEL, choice: null }} actions={actions()} defaultOpen />);
     for (const name of ["Transcribe this call", "Save audio only"]) expect(screen.getByRole("menuitemradio", { name })).toHaveAttribute("aria-checked", "false");
-    expect(document.querySelector(".el-pill-menu__mark svg[data-check], .el-pill-menu [aria-checked=true]")).toBeNull();
+    expect(document.querySelector(".el-pill-menu [role=menuitemradio][aria-checked=true]"), "neither choice is ticked").toBeNull();
   });
 
   it("marks the choice made during the call; Escape closes the menu; a voice note offers only Stop and delete", () => {
@@ -101,16 +108,26 @@ describe("the recording pill", () => {
     expect(screen.queryByRole("menu")).toBeNull();
     unmount();
     render(<RecordingPill model={{ ...MODEL, call: false }} actions={actions()} defaultOpen />);
-    expect(menuItems(document.body)).toEqual(["Stop and delete"]);
+    expect(menuItems(document.body), "a note: its own choice, then Stop and delete").toEqual(["Transcribe", "Save audio only", "Stop and delete"]);
   });
 
-  it("says when its menu opens and closes, so the window grows only while it shows", () => {
-    const onMenu = vi.fn();
-    render(<RecordingPill model={MODEL} actions={actions()} onMenu={onMenu} />);
-    expect(onMenu.mock.calls).toEqual([[false]]);
-    fireEvent.click(screen.getByRole("button", { name: /Show the controls$/ }));
-    fireEvent.click(screen.getByRole("menuitemradio", { name: "Save audio only" }));
-    expect(onMenu.mock.calls).toEqual([[false], [true], [false]]);
+  it("says when its menu opens and closes, so the window grows only while it shows (and shrinks after the menu has left)", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const onMenu = vi.fn();
+      render(<RecordingPill model={MODEL} actions={actions()} onMenu={onMenu} />);
+      expect(onMenu.mock.calls).toEqual([[false]]);
+      fireEvent.click(screen.getByRole("button", { name: /Show the controls$/ }));
+      expect(onMenu.mock.calls, "the controls need no more room").toEqual([[false]]);
+      fireEvent.click(screen.getByRole("button", { name: "More" }));
+      fireEvent.click(screen.getByRole("menuitemradio", { name: "Save audio only" }));
+      expect(screen.queryByRole("menu"), "closed at once: nothing on its way out can be clicked").toBeNull();
+      expect(onMenu.mock.calls, "the room stays for the collapse animation").toEqual([[false], [true]]);
+      act(() => vi.advanceTimersByTime(COLLAPSE_MS));
+      expect(onMenu.mock.calls).toEqual([[false], [true], [false]]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("carries the not-recorded warning and the menu together, the warning right under the pill", () => {
@@ -129,6 +146,20 @@ describe("the recording pill", () => {
     fireEvent.click(within(screen.getByTestId("missing-permission")).getByRole("button", { name: "Dismiss warning" }));
     expect(a.onDismissWarning).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("button", { name: "Open System Settings" })).toBeNull();
+  });
+
+  it("the warning row's tips are the pill's own (after a rest, never the system's title)", () => {
+    const warning = { text: "The other side isn't being recorded", sentence: "Allow System Audio Recording for EchoLedger.", notRecorded: true };
+    const { rerender } = render(<RecordingPill model={{ ...MODEL, warning }} actions={actions()} />);
+    const row = screen.getByTestId("missing-permission");
+    expect(row.querySelectorAll("[title]"), "no system tooltips").toHaveLength(0);
+    expect(row).not.toHaveAttribute("title");
+    expect(row.querySelector(".el-pill-warning__text")).toHaveAttribute("data-tip", "Allow System Audio Recording for EchoLedger.");
+    expect(within(row).getByRole("button", { name: "Open System Settings" })).toHaveAttribute("data-tip", "Allow System Audio Recording for EchoLedger.");
+    rerender(<RecordingPill model={{ ...MODEL, warning: { ...warning, notRecorded: false } }} actions={actions()} />);
+    const dismiss = within(screen.getByTestId("missing-permission")).getByRole("button", { name: "Dismiss warning" });
+    expect(dismiss).toHaveAttribute("data-tip", "Dismiss");
+    expect(screen.getByTestId("missing-permission").querySelectorAll("[title]")).toHaveLength(0);
   });
 
   it("puts the not-recorded sentence on a line of its own, whole (no ellipsis), with its two buttons under it", async () => {
@@ -160,11 +191,14 @@ describe("the recording pill", () => {
     expect((a.onChoice as ReturnType<typeof vi.fn>).mock.calls).toEqual([["delete"]]);
   });
 
-  it("paused says so; without screens there is no screens control; an error replaces the name", () => {
-    render(<RecordingPill model={{ ...MODEL, paused: true, screens: null, error: "The microphone is busy" }} actions={actions()} defaultOpen />);
-    expect(screen.getByRole("button", { name: /^Paused 02:14/ })).toHaveTextContent("The microphone is busy");
-    expect(screen.getByRole("button", { name: "Resume" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Capture the screen now" })).toBeNull();
+  it("paused says so; without screens there is no automatic slide capture; a problem replaces the name, with Retry", () => {
+    const a = { ...actions(), onRetry: vi.fn() };
+    render(<RecordingPill model={{ ...MODEL, paused: true, screens: null, problem: { text: "Couldn't resume", retry: true } }} actions={a} defaultOpen />);
+    expect(screen.getByRole("button", { name: /^Paused 02:14/ })).toHaveTextContent("Couldn't resume");
+    expect(screen.getByRole("button", { name: "Resume recording" })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitemcheckbox", { name: "Capture slides automatically" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(a.onRetry).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -398,6 +432,8 @@ describe("the windows with the flags", () => {
     expect(await screen.findByTestId("missing-permission")).toHaveTextContent("The other side isn't being recorded");
     fireEvent.click(screen.getByRole("button", { name: /Show the controls$/ }));
     await act(flushAsync);
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    await act(flushAsync);
     expect(screen.getByRole("menu")).toBeInTheDocument();
     expect(screen.getByTestId("missing-permission")).toBeInTheDocument();
     expect(callsOf("pill_expanded").at(-1)).toEqual({ expanded: true, warning: true });
@@ -415,6 +451,9 @@ describe("the windows with the flags", () => {
     await act(() => emitEvent("pill:visibility", true));
     await act(flushAsync);
     fireEvent.click(await screen.findByRole("button", { name: /Show the controls$/ }));
+    await act(flushAsync);
+    expect(callsOf("pill_expanded"), "the controls fit the pill's row").toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
     await act(flushAsync);
     expect(callsOf("pill_expanded")).toEqual([{ expanded: true, warning: false }]);
     expect(screen.queryByRole("menu"), "not drawn before the window has room").toBeNull();
