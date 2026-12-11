@@ -372,6 +372,8 @@ describe('sessions and uploads', function () {
 
 describe('usage reports', function () {
     it('answers a streaming usage report in the documented shape', function () {
+        // The server keeps `ended_at` within the last 35 days, so the report is sent shortly after it ended.
+        $this->travelTo(Carbon\Carbon::parse('2026-10-24T09:45:00Z'));
         grantStreaming($this->device);
         // An hour ago: the server keeps a report's time only within its window (an older one counts from its edge).
         $ended = now()->utc()->subHour()->startOfMinute();
