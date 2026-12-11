@@ -32,6 +32,7 @@ final class SettingsTransfer
         'provider.voice_note',
         'routing.final',
         'routing.urdu_wait_hours',
+        'routing.in_person_speakers',
         'captions.channels',
         'default_language',
         'languages.auto_more',

@@ -109,6 +109,10 @@ final class TranscribeFinalJob implements ShouldQueue
             $provider = SttProviderKey::Groq;
             $ownKey = true;
             $transcript->forceFill(['provider' => $provider->value, 'meta' => [...($transcript->meta ?? []), 'own_key' => true]])->save();
+        } elseif ($ownKey && $provider !== SttProviderKey::Groq) {
+            // The person's own key is a Groq key: a transcript made with it never runs on another engine (the server's key).
+            $provider = SttProviderKey::Groq;
+            $transcript->forceFill(['provider' => $provider->value])->save();
         }
         $key = $ownKey ? app(TranscriptionKeys::class)->keyFor($session->user_id) : null;
         if ($ownKey && $key === null) {
