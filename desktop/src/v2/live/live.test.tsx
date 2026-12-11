@@ -342,7 +342,8 @@ describe("the app with ui_v2.live", () => {
     fireEvent.click(rail.getByRole("button", { name: "Live" }));
     await act(flushAsync);
     expect(await screen.findByTestId("live-auto-record")).toHaveTextContent("Auto-record calls & meetings: On · Change");
-    fireEvent.click(rail.getByRole("button", { name: "More ways to record" }));
+    // Record's menu (its arrow now; the one button after REC-01).
+    fireEvent.click(document.querySelector(".el-rail__record button:last-of-type")!);
     fireEvent.click(screen.getByRole("menuitemcheckbox", { name: /^Auto-record calls & meetings/ }));
     await act(flushAsync);
     expect(callsOf("auto_record_set").at(-1)).toEqual({ on: false });
