@@ -22,6 +22,7 @@ use App\Filament\Support\Notice as Notification;
 use App\Filament\Support\NoticeTargets;
 use App\Filament\Support\Shell;
 use App\Filament\Support\V2CopyForAi;
+use App\Filament\Support\V2Glyph;
 use App\Filament\Support\WhatsAppActions;
 use App\Http\Resources\LibraryItemResource;
 use App\Models\CaptureSession;
@@ -407,6 +408,10 @@ final class CaptureSessionsTable
         $icon = fn (BulkAction|BulkActionGroup $action, string $label): BulkAction|BulkActionGroup => $action->label(__($label))->tooltip(__($label))->iconButton()->color('gray')
             ->extraAttributes($inBar, merge: true);
         $heading = fn (string $name, string $label): BulkAction => BulkAction::make($name)->label(__($label))->view('filament.v2.menu-heading');
+        // PIN-01: an on/off pair says and draws what a press does (Unpin with the pin slashed…), each shown only where it
+        // fits by the apps' rule: on unless every selected one is, off unless none is, both when mixed.
+        $toggle = fn (BulkAction $action, string $label, string $glyph): BulkAction => $action->label(__($label))->icon(V2Glyph::html($glyph))
+            ->extraAttributes(['x-show' => "window.elV2Selection && window.elV2Selection.shows('".str_replace('InMenu', '', (string) $action->getName())."', selectedRecords, isTrackingDeselectedRecords)"]);
 
         return [
             $icon($actions['move'], 'Move to project'),
@@ -415,11 +420,11 @@ final class CaptureSessionsTable
             $icon(self::trashBulkAction('trash'), 'Delete')->color('danger')->extraAttributes(['data-selection-delete' => true], merge: true),
             // ⋮ as the desktop and the phone: Organise, Export (one Export ▸ sub-menu, then Copy for AI), and Delete last, red.
             BulkActionGroup::make([
-                BulkActionGroup::make([$heading('organiseHeading', 'Organise'), $menu['pin'], $menu['unpin'],
-                    // Mark unless every selected one is important, Unmark unless none is, both when mixed (the apps' rule).
-                    $menu['important']->extraAttributes(['x-show' => "window.elV2Selection && window.elV2Selection.shows('important', selectedRecords, isTrackingDeselectedRecords)"]),
-                    $menu['unimportant']->extraAttributes(['x-show' => "window.elV2Selection && window.elV2Selection.shows('unimportant', selectedRecords, isTrackingDeselectedRecords)"]),
-                    $menu['keep'], $menu['unkeep'], $menu['move'], $menu['label'], $menu['unlabel'], self::transcribeBulkAction('transcribeInMenu')])
+                BulkActionGroup::make([$heading('organiseHeading', 'Organise'),
+                    $toggle($menu['pin'], 'Pin', 'pin'), $toggle($menu['unpin'], 'Unpin', 'pin-off'),
+                    $toggle($menu['important'], 'Mark as important', 'star'), $toggle($menu['unimportant'], 'Not important', 'star-off'),
+                    $toggle($menu['keep'], 'Keep forever', 'infinity'), $toggle($menu['unkeep'], 'Delete with plan', 'infinity-off'),
+                    $menu['move'], $menu['label'], $menu['unlabel'], self::transcribeBulkAction('transcribeInMenu')])
                     ->dropdown(false),
                 BulkActionGroup::make([$heading('exportHeading', 'Export'),
                     BulkActionGroup::make(self::exportFormatActions('exportInMenu'))->label(__('Export'))->icon(Heroicon::OutlinedArrowDownTray)

@@ -26,6 +26,7 @@ use App\Filament\Support\SharingActions;
 use App\Filament\Support\Shell;
 use App\Filament\Support\StopsSharing;
 use App\Filament\Support\V2CopyForAi;
+use App\Filament\Support\V2Glyph;
 use App\Filament\Support\V2RecordingRow;
 use App\Filament\Support\WhatsAppActions;
 use App\Http\Controllers\AdminMediaController;
@@ -484,14 +485,15 @@ class ViewCaptureSession extends ViewRecord
     }
 
     /**
-     * Mark important (U9, parity plan 4): the flag the Library row and the apps show, set through the same update as
-     * PATCH /api/sessions/{id}; Unmark important when it is already flagged.
+     * Mark as important (U9, parity plan 4): the flag the Library row and the apps show, set through the same update as
+     * PATCH /api/sessions/{id}; Not important, with the star slashed, when it is already flagged (PIN-01: the words and
+     * the glyph of what a press does, as the apps').
      */
     private function importantAction(): Action
     {
         return Action::make('important')
-            ->label(fn (): string => $this->session()->important ? __('Unmark important') : __('Mark important'))
-            ->icon(Heroicon::OutlinedFlag)
+            ->label(fn (): string => $this->session()->important ? __('Not important') : __('Mark as important'))
+            ->icon(fn (): HtmlString => V2Glyph::html($this->session()->important ? 'star-off' : 'star'))
             ->action(function (): void {
                 $this->assertCanChange();
                 $session = app(LibraryOrganiser::class)->update($this->session(), ['important' => ! $this->session()->important]);

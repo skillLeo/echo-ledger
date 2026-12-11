@@ -113,6 +113,12 @@ html[lang='ur'] .fi-wi-stats-overview-stat-value {
     flex: none;
 }
 
+/* One of these glyphs as a Filament action's icon (App\Filament\Support\V2Glyph: Pin, Unpin, Not important…): its box. */
+.fi-icon > .v2-icon {
+    width: 100%;
+    height: 100%;
+}
+
 [dir='rtl'] .v2-icon-flip {
     transform: scaleX(-1);
 }
@@ -1636,6 +1642,18 @@ html.dark .v2-library .fi-ta-record.is-last-opened {
 .v2-row-pin:hover {
     background-color: var(--el-role-bg-subtle);
     color: var(--el-role-text-primary);
+}
+
+/* PIN-01: a pinned row shows the pin at rest; on hover or focus its button shows what a press does, Unpin's slashed pin. */
+.v2-row-pin .v2-row-pin-off,
+.v2-lib-row:hover .v2-row-pin.is-on .v2-row-pin-on,
+.v2-row-pin.is-on:focus-visible .v2-row-pin-on {
+    display: none;
+}
+
+.v2-lib-row:hover .v2-row-pin.is-on .v2-row-pin-off,
+.v2-row-pin.is-on:focus-visible .v2-row-pin-off {
+    display: block;
 }
 
 @media (hover: none) {

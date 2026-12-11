@@ -50,12 +50,13 @@ describe("the recording page", () => {
     play.mockClear();
   });
 
-  it("its ⋮: Rename, Move, Label, Pin, Keep, Change language, Export ▸, Save audio, Copy for AI, WhatsApp, then Delete last", async () => {
+  it("its ⋮: Rename, Move, Label, Pin, Keep, Mark as important, Change language, Export ▸, Save audio, Copy for AI, WhatsApp, then Delete last", async () => {
     await open();
     fireEvent.click(screen.getByRole("button", { name: "Recording actions" }));
     const menu = screen.getByRole("menu", { name: "Recording actions" });
     expect(within(menu).getAllByRole("menuitem").map((m) => m.textContent)).toEqual([
-      "Rename…", "Move to project…", "Label…", "Pin", "Keep forever", "Change language and re-transcribe…",
+      // PIN-01: Mark as important is an action (Not important once it is), no longer a tick.
+      "Rename…", "Move to project…", "Label…", "Pin", "Keep forever", "Mark as importantCtrl+Shift+L", "Change language and re-transcribe…",
       "Export", "Save audio", "Copy for AI", "Send to WhatsApp…", "DeleteDel",
     ]);
     fireEvent.click(menuItem("Export"));

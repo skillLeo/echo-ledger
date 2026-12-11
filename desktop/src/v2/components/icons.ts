@@ -46,6 +46,11 @@ export {
   LucidePencilIcon as RenameIcon,
   LucideTagIcon as LabelIcon,
   LucidePinIcon as PinIcon,
+  // PIN-01: an on/off action's glyph while it is on (Unpin, Not important, Mark as read, Delete with plan).
+  LucidePinOffIcon as PinOffIcon,
+  LucideStarOffIcon as StarOffIcon,
+  LucideMailOpenIcon as MailOpenIcon,
+  LucideInfinityOffIcon as KeepOffIcon,
   LucideFolderInputIcon as MoveIcon,
   LucideInfinityIcon as KeepIcon,
   LucideListChecksIcon as SelectIcon,

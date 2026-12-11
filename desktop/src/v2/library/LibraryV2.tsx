@@ -1058,10 +1058,11 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
     if (lists) {
       add("lists", addToListMenu({ lists, chosen, onToggle: (list, on) => void putInList(ids, list, on), onNew: () => setNewLabel({ ids: [...ids] }) }));
     }
+    // PIN-01: each says and draws what it does: Unpin with the pin slashed, Delete with plan with the infinity slashed.
     if (!all((i) => !!i.pinned)) add("pin", { label: t("Pin"), icon: Icons.PinIcon, group: organise, onPick: () => void bulk(ids, "pin", t("Pinned")) });
-    if (!none((i) => !!i.pinned)) add("unpin", { label: t("Unpin"), icon: Icons.PinIcon, group: organise, onPick: () => void bulk(ids, "unpin", t("Unpinned")) });
+    if (!none((i) => !!i.pinned)) add("unpin", { label: t("Unpin"), icon: Icons.PinOffIcon, group: organise, onPick: () => void bulk(ids, "unpin", t("Unpinned")) });
     if (!all((i) => !!i.keep)) add("keep", { label: t("Keep forever"), icon: Icons.KeepIcon, group: organise, onPick: () => void bulk(ids, "keep", t("Kept forever")) });
-    if (!none((i) => !!i.keep)) add("unkeep", { label: t("Allow auto clean-up"), icon: Icons.KeepIcon, group: organise, onPick: () => void bulk(ids, "unkeep", t("Auto clean-up allowed")) });
+    if (!none((i) => !!i.keep)) add("unkeep", { label: t("Delete with plan"), icon: Icons.KeepOffIcon, group: organise, onPick: () => void bulk(ids, "unkeep", t("Auto clean-up allowed")) });
     // Mark as important (UX-22): actions.json's item, the same as a right-click's (the selection bar's ⋮ and the
     // recording page's menu have it too).
     for (const item of menuItems(["recording.important"], recordingContext(ids))) add("important", { ...item, group: organise });
@@ -1086,7 +1087,8 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
 
   /**
    * A row's actions on hover and keyboard focus (UX-06), in place of when and how long: Transcribe for Audio only, Pin or
-   * Unpin, Label, then ⋯ (the whole menu, as a right-click).
+   * Unpin (PIN-01: Unpin draws the pin slashed, so a pinned row never offers the pin it would pin with), Label, then ⋯
+   * (the whole menu, as a right-click).
    */
   const rowActions = (item: LibraryItem, r: RowModel): ReactNode => (
     <>
@@ -1094,7 +1096,7 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
         <Button size="sm" variant="quiet" icon={Icons.TranscriptIcon} aria-label={t("Transcribe :title", { title: r.title })} title={t("Transcribe")}
           onClick={() => setOrganise({ kind: "transcribe", ids: [item.id] })}>{t("Transcribe")}</Button>
       )}
-      <Button size="sm" variant="quiet" icon={Icons.PinIcon} aria-label={item.pinned ? t("Unpin :title", { title: r.title }) : t("Pin :title", { title: r.title })}
+      <Button size="sm" variant="quiet" icon={item.pinned ? Icons.PinOffIcon : Icons.PinIcon} aria-label={item.pinned ? t("Unpin :title", { title: r.title }) : t("Pin :title", { title: r.title })}
         title={item.pinned ? t("Unpin") : t("Pin")}
         onClick={() => void bulk([item.id], item.pinned ? "unpin" : "pin", item.pinned ? t("Unpinned") : t("Pinned"))} />
       {lists ? (
@@ -1539,7 +1541,9 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
     "recording.open": (c) => { if (c.targets?.[0]) setOpenId(c.targets[0]); },
     "recording.transcribe": (c) => setOrganise({ kind: "transcribe", ids: [...(c.targets ?? [])] }),
     "recording.pin": (c) => void bulk(c.targets ?? [], c.state?.pinned ? "unpin" : "pin", c.state?.pinned ? t("Unpinned") : t("Pinned")),
-    "recording.important": (c) => void bulk(c.targets ?? [], c.state?.important ? "unimportant" : "important", c.state?.important ? t("Not important") : t("Marked as important")),
+    "recording.important": (c) => void bulk(c.targets ?? [], c.state?.important ? "unimportant" : "important", c.state?.important ? t("No longer important") : t("Marked as important")),
+    // Keep forever, or Delete with plan once every one is kept (the menu's word says which).
+    "recording.keepForever": (c) => void bulk(c.targets ?? [], c.state?.keptForever ? "unkeep" : "keep", c.state?.keptForever ? t("Auto clean-up allowed") : t("Kept forever")),
     // Mark as unread, or Mark as read once every one is unread (the menu's word says which); with none named, the
     // recording open now.
     "recording.unread": (c) => {

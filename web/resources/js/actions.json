@@ -1,5 +1,5 @@
 {
-  "$description": "UX-21 (PLAN_V2_1_POLISH 3b): every command once, for every menu (the Mac menu bar, right-click menus, a row's ⋯, Record's menu, the avatar's menu, ⌘K, the menu-bar and tray menu, the Dock menu, the Windows Jump List). Labels are in sentence case; the Mac's Title Case is made from them (registry.ts, with the words in titleCase). '…' means the command asks for more before it acts. appliesTo: what it works on (none, one, many, oneOrMany). when: the states it needs (registry.ts CONDITIONS); greyed in the menu bar, left out of right-click menus. native: a Tauri predefined menu item (macOS draws and runs it). state: a label or a tick that follows the app (on: the label while the state is on; check: ticked while on). Android uses the same ids and labels.",
+  "$description": "UX-21 (PLAN_V2_1_POLISH 3b): every command once, for every menu (the Mac menu bar, right-click menus, a row's ⋯, Record's menu, the avatar's menu, ⌘K, the menu-bar and tray menu, the Dock menu, the Windows Jump List). Labels are in sentence case; the Mac's Title Case is made from them (registry.ts, with the words in titleCase). '…' means the command asks for more before it acts. appliesTo: what it works on (none, one, many, oneOrMany). when: the states it needs (registry.ts CONDITIONS); greyed in the menu bar, left out of right-click menus. native: a Tauri predefined menu item (macOS draws and runs it). state: a label or a tick that follows the app (on: the label while the state is on, onIcon its glyph then, slashed, so an on/off action shows what a press does (PIN-01); check: ticked while on). Android uses the same ids and labels.",
   "titleCase": {
     "lower": ["a", "an", "and", "as", "at", "but", "by", "for", "from", "in", "into", "of", "on", "or", "the", "to", "via", "with"],
     "keep": ["EchoLedger", "Live Assist", "Live Translate", "Urdu", "Roman Urdu", "PDF", "WhatsApp"]
@@ -92,12 +92,12 @@
     { "id": "recording.transcribe", "label": "Transcribe", "menu": "Recording", "icon": "TranscriptIcon", "appliesTo": "oneOrMany", "mac": "⌘T", "win": "Ctrl+T", "state": { "key": "hasTranscript", "on": "Transcribe again…" } },
     { "id": "recording.translate", "label": "Translate", "menu": "Recording", "icon": "LanguagesIcon", "appliesTo": "one", "submenu": true, "when": ["hasTranscript"] },
     { "id": "recording.ask", "label": "Ask about this recording", "menu": "Recording", "icon": "AskIcon", "appliesTo": "one", "when": ["hasTranscript"] },
-    { "id": "recording.pin", "label": "Pin", "menu": "Recording", "icon": "PinIcon", "appliesTo": "oneOrMany", "state": { "key": "pinned", "on": "Unpin" } },
-    { "id": "recording.important", "label": "Mark as important", "menu": "Recording", "icon": "StarIcon", "appliesTo": "oneOrMany", "mac": "⇧⌘L", "win": "Ctrl+Shift+L", "state": { "check": "important" } },
-    { "id": "recording.unread", "label": "Mark as unread", "menu": "Recording", "icon": "MailIcon", "appliesTo": "oneOrMany", "mac": "⇧⌘U", "win": "Ctrl+Shift+U", "state": { "key": "unread", "on": "Mark as read" } },
+    { "id": "recording.pin", "label": "Pin", "menu": "Recording", "icon": "PinIcon", "appliesTo": "oneOrMany", "state": { "key": "pinned", "on": "Unpin", "onIcon": "PinOffIcon" } },
+    { "id": "recording.important", "label": "Mark as important", "menu": "Recording", "icon": "StarIcon", "appliesTo": "oneOrMany", "mac": "⇧⌘L", "win": "Ctrl+Shift+L", "state": { "key": "important", "on": "Not important", "onIcon": "StarOffIcon" } },
+    { "id": "recording.unread", "label": "Mark as unread", "menu": "Recording", "icon": "MailIcon", "appliesTo": "oneOrMany", "mac": "⇧⌘U", "win": "Ctrl+Shift+U", "state": { "key": "unread", "on": "Mark as read", "onIcon": "MailOpenIcon" } },
     { "id": "recording.labels", "label": "Labels", "menu": "Recording", "icon": "LabelIcon", "appliesTo": "oneOrMany", "submenu": true },
     { "id": "recording.moveToProject", "label": "Move to project", "menu": "Recording", "icon": "MoveIcon", "appliesTo": "oneOrMany", "submenu": true },
-    { "id": "recording.keepForever", "label": "Keep forever", "menu": "Recording", "icon": "KeepIcon", "appliesTo": "oneOrMany", "state": { "check": "keptForever" } },
+    { "id": "recording.keepForever", "label": "Keep forever", "menu": "Recording", "icon": "KeepIcon", "appliesTo": "oneOrMany", "state": { "key": "keptForever", "on": "Delete with plan", "onIcon": "KeepOffIcon" } },
     { "id": "recording.copyTranscript", "label": "Copy transcript", "menu": "Recording", "icon": "CopyIcon", "appliesTo": "one", "mac": "⌥⌘C", "win": "Ctrl+Shift+C", "when": ["hasTranscript"] },
     { "id": "recording.saveAudioOnly", "label": "Save audio only", "appliesTo": "oneOrMany" },
     { "id": "recording.select", "label": "Select", "icon": "SelectIcon", "appliesTo": "one" },
@@ -165,7 +165,7 @@
     { "id": "help.reportProblem", "label": "Report a problem…", "menu": "Help", "icon": "LifeBuoyIcon" },
 
     { "id": "project.open", "label": "Open", "appliesTo": "one" },
-    { "id": "project.pin", "label": "Pin", "icon": "PinIcon", "appliesTo": "one", "state": { "key": "pinned", "on": "Unpin" } },
+    { "id": "project.pin", "label": "Pin", "icon": "PinIcon", "appliesTo": "one", "state": { "key": "pinned", "on": "Unpin", "onIcon": "PinOffIcon" } },
     { "id": "project.rename", "label": "Rename…", "icon": "RenameIcon", "appliesTo": "one" },
     { "id": "project.instructions", "label": "Instructions & memory…", "appliesTo": "one" },
     { "id": "project.requestFiles", "label": "Request files…", "icon": "RequestFilesIcon", "appliesTo": "one" },

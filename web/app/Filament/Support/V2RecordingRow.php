@@ -39,7 +39,7 @@ final class V2RecordingRow
     public const MAX_LABEL_DOTS = 3;
 
     /**
-     * @return array{id: string, title: string, icon: string, source: string, line: string, device: string|null, pinned: bool,
+     * @return array{id: string, title: string, icon: string, source: string, line: string, device: string|null, pinned: bool, kept: bool,
      *     time: string, full_time: string, iso: string, app: string, device_kind: string|null, source_words: string, quick_source: string, quick_source_words: string, length: string, status: array{label: string, tone: string, icon: string}|null,
      *     important: bool, unread: bool, snippet: string|null, labels: list<array{name: string, class: string, own: string|null}>, left: array{text: string, days: int, soon: bool}|null,
      *     converting: array{state: string, view: string, label: string, percent: int|null}|null, state: string, project: string|null, label_keys: list<string>, audio: bool}
@@ -70,6 +70,8 @@ final class V2RecordingRow
             'line' => implode(' · ', array_filter([$source, $device, $with, $labels[0] ?? null])),
             'device' => $device,
             'pinned' => (bool) $session->pinned,
+            // PIN-01: kept forever, so the selection's ⋮ offers Delete with plan (data-kept).
+            'kept' => (bool) $session->keep_forever,
             'time' => self::time($at, $zone),
             'full_time' => $at->locale(app()->getLocale())->translatedFormat('j F Y, '.Shell::timeFormat()),
             'iso' => $session->started_at->toIso8601ZuluString(),
