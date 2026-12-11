@@ -6,7 +6,10 @@
 //   waiting-en-light.png         "2 waiting to upload · Retry" (the server in maintenance)
 //   setup-en-light.png           "Calls won't record · Fix"
 //   shared-by-me-<lang>-<theme>.png  Shared's tabs With me · By me, By me open: My links, then Request links
-// The run fails when the foot has a second line, a state says the wrong words, or Shared has other tabs.
+//   group-plus-<lang>-light.png  the sidebar's groups, Labels hovered: its title's one + (New label), no "+ New label"
+//                                row under labels (the row is there only while a group is empty)
+// The run fails when the foot has a second line, a state says the wrong words, Shared has other tabs, a group has a
+// "+ New …" row while it has rows, or a title's + shows without hover or focus, or doesn't on hover or focus.
 //   node scripts/panelStatus.mjs
 import { createServer } from "vite";
 import { chromium } from "playwright";
@@ -101,6 +104,40 @@ for (const [lang, theme] of [["en", "light"], ["en", "dark"], ["ur", "light"]]) 
   console.log(`shared-by-me-${lang}-${theme}: ${names.join(" · ")}; ${titles.join(", ")}`);
   if (titles.length !== 2) problems.push(`shared-by-me-${lang}-${theme}: ${titles.length} sections`);
   await page.screenshot({ path: join(out, `shared-by-me-${lang}-${theme}.png`) });
+  await page.close();
+}
+
+/** Each group with a + in its title (My views, Labels): its rows, whether it has a "+ New …" row, and its +'s opacity. */
+const groups = (page) => page.evaluate(() => [...document.querySelectorAll(".el-nav-section")].filter((s) => s.querySelector(".el-nav-section__add")).map((s) => ({
+  name: s.getAttribute("aria-label"),
+  rows: s.querySelectorAll(".el-nav-list > li.el-nav-row").length,
+  addRow: !!s.querySelector(".el-nav-item--add"),
+  plus: getComputedStyle(s.querySelector(".el-nav-section__add")).opacity,
+})));
+for (const lang of ["en", "ur"]) {
+  const name = `group-plus-${lang}-light`;
+  const page = await open({ lang });
+  const seen = await groups(page);
+  console.log(`${name}: ${seen.map((g) => `${g.name} ${g.rows} rows${g.addRow ? " + row" : ""}, + ${g.plus}`).join("; ")}`);
+  if (seen.length !== 2) problems.push(`${name}: ${seen.length} groups with a + in the title`);
+  for (const g of seen) {
+    if (g.addRow !== (g.rows === 0)) problems.push(`${name}: ${g.name} has ${g.rows} rows and ${g.addRow ? "a" : "no"} "+ New" row`);
+    if (g.plus !== "0") problems.push(`${name}: ${g.name}'s + shows without hover or focus`);
+  }
+  const labels = page.getByRole("region", { name: lang === "ur" ? "لیبلز" : "Labels" });
+  const plus = labels.locator(".el-nav-section__add");
+  // Keyboard: Tab from the title reaches the +, which shows.
+  await labels.locator(".el-nav-section__title").focus();
+  await page.keyboard.press("Tab");
+  const focused = await plus.evaluate((el) => document.activeElement === el && getComputedStyle(el).opacity);
+  if (focused !== "1") problems.push(`${name}: Tab from the title ${focused === false ? "doesn't reach the +" : "reaches a + that doesn't show"}`);
+  await page.evaluate(() => document.activeElement?.blur());
+  await labels.locator(".el-nav-list").hover();
+  await page.waitForTimeout(200);
+  const hovered = await plus.evaluate((el) => getComputedStyle(el).opacity);
+  if (hovered !== "1") problems.push(`${name}: hovering Labels doesn't show its +`);
+  const box = await page.locator('[data-testid="nav-panel"]').boundingBox();
+  await page.screenshot({ path: join(out, `${name}.png`), clip: { x: box.x, y: box.y, width: box.width, height: Math.min(box.height, 560) } });
   await page.close();
 }
 

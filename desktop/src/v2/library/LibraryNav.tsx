@@ -179,8 +179,9 @@ export function LibraryNav({ current, counts, labelCounts, onScope, shared, onNe
 }
 
 /**
- * MY VIEWS: the person's saved views in their order, "+ New view" at the end. Each one's menu (⋮ or a right-click):
- * Rename…, Move up, Move down, Delete view…; dragging one moves it.
+ * MY VIEWS: the person's saved views in their order; "+ New view" as a row only while there are none, else the title's
+ * "+" (shown on hover and on keyboard focus). Each one's menu (⋮ or a right-click): Rename…, Move up, Move down, Delete
+ * view…; dragging one moves it (to last: onto the end of the list, shown while dragging).
  */
 function MyViewsNav({ views, current, onOpen, onGone, onNew, say, shortcut }: {
   views: readonly MyView[]; current: string | null; onOpen: (id: string) => void; onGone: () => void; onNew: () => void;
@@ -245,7 +246,7 @@ function MyViewsNav({ views, current, onOpen, onGone, onNew, say, shortcut }: {
   return (
     <section className="el-nav-section" aria-label={t("My views")}>
       <SectionHead title={t("My views")} folded={folded} onFold={fold}
-        end={<Button size="sm" variant="quiet" icon={Icons.PlusIcon} aria-label={t("New view")} title={t("New view")} onClick={onNew} />} />
+        end={<Button size="sm" variant="quiet" className="el-nav-section__add" icon={Icons.PlusIcon} aria-label={t("New view")} title={t("New view")} onClick={onNew} />} />
       {!folded && <ul className="el-nav-list" aria-label={t("My views")}>
         {views.map((v, i) => (
           <li key={v.id} className={`el-nav-row${over === i ? " el-nav-row--drop" : ""}`} {...{ [REORDER_ATTRIBUTE]: i }}
@@ -256,11 +257,16 @@ function MyViewsNav({ views, current, onOpen, onGone, onNew, say, shortcut }: {
               onClick={(e) => openMenu(v, menuPointFor(e.currentTarget))} />
           </li>
         ))}
-        <li className={over === views.length ? "el-nav-row--drop" : undefined} {...{ [REORDER_ATTRIBUTE]: views.length }}>
-          <button type="button" className="el-nav-item el-nav-item--row el-nav-item--add" onClick={onNew}>
-            <Icon icon={Icons.PlusIcon} /><span className="el-nav-item__label">{t("New view")}</span>
-          </button>
-        </li>
+        {views.length === 0 ? (
+          <li>
+            <button type="button" className="el-nav-item el-nav-item--row el-nav-item--add" onClick={onNew}>
+              <Icon icon={Icons.PlusIcon} /><span className="el-nav-item__label">{t("New view")}</span>
+            </button>
+          </li>
+        ) : (
+          // The end of the list, to drag a view to last: shown only while a view is dragged.
+          <li className={`el-nav-row--end${over === views.length ? " el-nav-row--drop" : ""}`} aria-hidden="true" {...{ [REORDER_ATTRIBUTE]: views.length }} />
+        )}
       </ul>}
       {menu && (() => {
         const i = views.findIndex((v) => v.id === menu.view.id);
