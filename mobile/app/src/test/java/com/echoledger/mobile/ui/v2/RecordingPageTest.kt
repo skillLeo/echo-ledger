@@ -21,6 +21,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
+import com.echoledger.mobile.data.ImproveJobDto
 import com.echoledger.mobile.data.LibraryItem
 import com.echoledger.mobile.data.NamedRef
 import com.echoledger.mobile.data.TranscriptSummary
@@ -32,6 +33,7 @@ import com.echoledger.mobile.testsupport.pumpUntil
 import com.echoledger.mobile.ui.v2.components.EchoToastHost
 import com.echoledger.mobile.ui.v2.components.rememberEchoToastState
 import com.echoledger.mobile.ui.v2.library.ExportFormat
+import com.echoledger.mobile.ui.v2.library.ImproveAnnouncer
 import com.echoledger.mobile.ui.v2.library.ImproveLines
 import com.echoledger.mobile.ui.v2.library.ImproveSpeech
 import com.echoledger.mobile.ui.v2.library.ImproveTracker
@@ -354,6 +356,7 @@ class RecordingPageTest : ScreenTest() {
         compose.onAllNodes(hasText(words, substring = true) or hasContentDescription(words, substring = true)).fetchSemanticsNodes().size
 
     private val STOPPED = "Stopped. Your transcript is unchanged."
+    private val FAILED = "Couldn't improve the transcript. Your current transcript is safe."
 
     /** What TalkBack reads of each live region on the page: its own description and words and those of all inside it. */
     private fun liveRegionWords(): List<String> {
@@ -547,6 +550,27 @@ class RecordingPageTest : ScreenTest() {
         press("Try again")
         pumpUntil("asked again") { server.requestsTo("POST", "/api/sessions/.+/improve").size == 2 }
         assertEquals(null, vm.message.value)
+        // Each refusal is news: TalkBack hears the second one too.
+        pumpUntil("heard twice") { heard.size == 2 }
+        assertEquals(listOf(FAILED, FAILED), heard.toList())
+    }
+
+    @Test
+    fun anotherRecordingInThePagesPlaceStartsAfresh() {
+        // One recording had its Improve on the page; another opens in the same place, already improving: not said.
+        val first = ImproveTracker(vm, "01JSESSIONFIRST00000000000") { null }
+        val second = ImproveTracker(vm, "01JSESSIONSECOND0000000000") { null }
+        second.job = ImproveJobDto(id = "01JIMPROVE000000000000000B", sessionId = second.sessionId, status = "running")
+        var tracker by androidx.compose.runtime.mutableStateOf(first)
+        var line by androidx.compose.runtime.mutableStateOf<ImproveLines.Line?>(ImproveLines.Line.Running(35))
+        show { ImproveAnnouncer(line, tracker) }
+        compose.waitForIdle()
+        tracker = second
+        line = null
+        compose.waitForIdle()
+        line = ImproveLines.Line.Running(35)
+        compose.waitForIdle()
+        assertEquals(emptyList<String>(), heard.toList())
     }
 
     @Test
