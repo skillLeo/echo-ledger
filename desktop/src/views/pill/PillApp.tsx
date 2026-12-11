@@ -50,7 +50,6 @@ export const STOPPED_MS = 5000;
 /** How long a word from the core stays on the pill ("Voice note saved"). */
 export const NOTICE_MS = 2000;
 
-/** "Recording stopped · saved 0:12": a recording that stopped by itself, and how much of it was kept. */
 /** Which of the share menu's times is in force (pure): the one the main window's hide was chosen with, "other" for a
  * time only Settings offers; null while it is not hidden. */
 export function shareHideOf(hide: MainShareHide | null | undefined): PillModel["shareHide"] {
@@ -62,6 +61,7 @@ export function shareHideOf(hide: MainShareHide | null | undefined): PillModel["
   return minutes === 15 ? "minutes15" : minutes === 60 ? "hour1" : "other";
 }
 
+/** "Recording stopped · saved 0:12": a recording that stopped by itself, and how much of it was kept. */
 export function stoppedLine(elapsedMs: number): string {
   return `Recording stopped · saved ${formatTimer(elapsedMs)}`;
 }
@@ -89,6 +89,8 @@ const FAILED: Record<Action, string> = {
   captions: "Captions didn't change", hide: "Couldn't hide the pill", mark: "Couldn't bookmark", language: "Couldn't change the language",
   screens: "Couldn't capture the screen", shares: "Couldn't hide from screen shares",
 };
+/** Stop hiding (from the share menu) that failed: the main window is still hidden. */
+const FAILED_SHOW = "Couldn't show in screen shares";
 /** How long a failed control's line stays when Retry isn't pressed. */
 const FAILED_MS = 8000;
 
@@ -307,11 +309,6 @@ export default function PillApp() {
     return () => window.clearTimeout(timer);
   }, [stopped]);
 
-  useEffect(() => {
-    if (!notice) return;
-    const timer = window.setTimeout(() => setNotice(null), NOTICE_MS);
-    return () => window.clearTimeout(timer);
-  }, [notice]);
 
   useEffect(() => {
     if (!failed) return;
@@ -367,6 +364,13 @@ export default function PillApp() {
   const missing = shown && (!missingDismissed || notRecorded) ? missingShort(live?.missing, live?.mode) : null;
   const deviceNote = shown ? live?.deviceNote ?? null : null;
   const banner = shown && !!live?.startBanner;
+  // A word from the core ("Voice note saved") waits for the start banner's 5 s, so "Don't record" is never hidden for
+  // it; then it shows for its own 2 s.
+  useEffect(() => {
+    if (!notice || banner) return;
+    const timer = window.setTimeout(() => setNotice(null), NOTICE_MS);
+    return () => window.clearTimeout(timer);
+  }, [notice, banner]);
   // The window takes no more of the screen than it shows: it grows while the menu or the start banner shows, and gives
   // the screen back when they close. Said only when it changes (the first state is the closed one).
   // A warning (the other side not being recorded) stays under the pill with the menu or the banner open: the window
@@ -407,7 +411,7 @@ export default function PillApp() {
   // around it and it never moves; near a side it is drawn against that side and opens towards the middle.
   const up = !!opensTo?.up;
   const placed = `${up ? " pill-root--up" : ""}${opensTo && opensTo.side !== "centre" ? ` pill-root--${opensTo.side}` : ""}`;
-  const tray = menu && shown ? "menu" : notice && shown ? "notice" : banner ? "start" : mark ? "mark" : deviceNote?.warning ? "device" : missing ? "missing" : farSide && running ? "warn" : deviceNote ? "device" : bluetooth && shown ? "bluetooth" : limitNotice && shown ? "limit" : screensNotice && shown && live?.screens?.on ? "screens" : null;
+  const tray = menu && shown ? "menu" : banner ? "start" : notice && shown ? "notice" : mark ? "mark" : deviceNote?.warning ? "device" : missing ? "missing" : farSide && running ? "warn" : deviceNote ? "device" : bluetooth && shown ? "bluetooth" : limitNotice && shown ? "limit" : screensNotice && shown && live?.screens?.on ? "screens" : null;
   const concealed = useConcealed();
   // With the menu or the banner open, the warning keeps its row above them.
   const warningWithOpen = (menu || banner) && !!missing;
@@ -589,7 +593,7 @@ export default function PillApp() {
             onPrepare={prepare}
             anchor={opensTo}
             model={{
-              elapsed, name: pillLabel(live), shortcuts: keys, saving, paused, captions: live.captions, language: languageChip(live.language, "en"), notice,
+              elapsed, name: pillLabel(live), shortcuts: keys, saving, paused, captions: live.captions, language: languageChip(live.language, "en"), notice: banner ? null : notice,
               // One calm line: a failed control first (Retry), then what the recording is missing right now.
               problem: failed ? { text: failed.line, retry: true } : deviceNote?.warning ? { text: deviceNote.text, retry: false }
                 : farSide && running ? { text: "Not hearing the other side", retry: false } : null,
@@ -600,7 +604,7 @@ export default function PillApp() {
             actions={{
               onCaptions: toggleCaptions, onPause: togglePause, onStop: stop, onScreens: toggleScreens, onRetry: () => failed?.again(),
               onCapture: () => void run("screens", captureNowV2), onLanguage: cycleLanguage, onChoice: choose,
-              onHideFromShares: (choice) => void run("shares", () => api.pillHideFromShares(choice)),
+              onHideFromShares: (choice) => void run("shares", () => api.pillHideFromShares(choice), choice ? FAILED.shares : FAILED_SHOW),
               onOpenSettings: () => void api.openPrivacySettings("system_audio").catch(() => undefined),
               onRetrySystem: () => void api.captureRetrySystem().catch(() => undefined),
               onDismissWarning: () => setMissingDismissed(true),

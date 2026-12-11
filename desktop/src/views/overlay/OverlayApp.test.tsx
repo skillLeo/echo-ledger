@@ -668,6 +668,27 @@ describe("caption style (B4)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Captions language: Auto" }));
     fireEvent.click(within(screen.getByRole("menu", { name: "Captions language" })).getByRole("menuitemradio", { name: "English only" }));
     expect(await screen.findByText("Nothing is recording.")).toBeInTheDocument();
+    // Gone when the recording ends: the next one never starts with it.
+    await emitEvent("recording:state", { active: false });
+    expect(screen.queryByText("Nothing is recording.")).not.toBeInTheDocument();
+  });
+
+  it("a language that could not be set is said for a few seconds, then goes", async () => {
+    fail("set_recording_language", "Nothing is recording.");
+    await renderOverlay();
+    await emitEvent("overlay:visibility", true);
+    await emitEvent("recording:state", { active: true, mode: "call", language: null });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    fireEvent.click(screen.getByRole("button", { name: "Captions language: Auto" }));
+    fireEvent.click(within(screen.getByRole("menu", { name: "Captions language" })).getByRole("menuitemradio", { name: "English only" }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(screen.getByText("Nothing is recording.")).toBeInTheDocument();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(8_100);
+    });
+    expect(screen.queryByText("Nothing is recording.")).not.toBeInTheDocument();
   });
 
 });

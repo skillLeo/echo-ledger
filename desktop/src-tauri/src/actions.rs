@@ -1128,7 +1128,7 @@ fn keep_decision_as(app: &AppHandle, id: &str, transcribe: bool) -> AppResult<()
 }
 
 /// The card's answer: Transcribe, its × / Esc / swipe (Save audio only) or Delete. Chosen now and applied once the
-/// confirmation's 5 s are over, so Undo brings the card back with nothing uploaded or deleted. The same choice three
+/// confirmation's 8 s are over, so Undo brings the card back with nothing uploaded or deleted. The same choice three
 /// times in a row offers "Always do this?" once.
 pub fn card_answer(app: &AppHandle, id: &str, choice: CallChoice) -> AppResult<()> {
     let state = app.state::<crate::AppState>();

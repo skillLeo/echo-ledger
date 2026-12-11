@@ -148,6 +148,20 @@ describe("the recording pill", () => {
     expect(screen.queryByRole("button", { name: "Open System Settings" })).toBeNull();
   });
 
+  it("the warning row's tips are the pill's own (after a rest, never the system's title)", () => {
+    const warning = { text: "The other side isn't being recorded", sentence: "Allow System Audio Recording for EchoLedger.", notRecorded: true };
+    const { rerender } = render(<RecordingPill model={{ ...MODEL, warning }} actions={actions()} />);
+    const row = screen.getByTestId("missing-permission");
+    expect(row.querySelectorAll("[title]"), "no system tooltips").toHaveLength(0);
+    expect(row).not.toHaveAttribute("title");
+    expect(row.querySelector(".el-pill-warning__text")).toHaveAttribute("data-tip", "Allow System Audio Recording for EchoLedger.");
+    expect(within(row).getByRole("button", { name: "Open System Settings" })).toHaveAttribute("data-tip", "Allow System Audio Recording for EchoLedger.");
+    rerender(<RecordingPill model={{ ...MODEL, warning: { ...warning, notRecorded: false } }} actions={actions()} />);
+    const dismiss = within(screen.getByTestId("missing-permission")).getByRole("button", { name: "Dismiss warning" });
+    expect(dismiss).toHaveAttribute("data-tip", "Dismiss");
+    expect(screen.getByTestId("missing-permission").querySelectorAll("[title]")).toHaveLength(0);
+  });
+
   it("puts the not-recorded sentence on a line of its own, whole (no ellipsis), with its two buttons under it", async () => {
     const warning = { text: "The other side isn't being recorded", sentence: "Allow System Audio Recording for EchoLedger.", notRecorded: true };
     render(<RecordingPill model={{ ...MODEL, warning }} actions={actions()} />);

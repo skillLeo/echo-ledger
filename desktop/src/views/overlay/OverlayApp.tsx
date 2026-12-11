@@ -104,6 +104,9 @@ export function isAtEnd(el: Pick<HTMLElement, "scrollTop" | "scrollHeight" | "cl
  * Translucent caption overlay: never focused. The header (drag, copy, close) never scrolls away; the caption body
  * shows 2, 3 or 5 lines and scrolls. Click-through except the toolbar, the scroll area and "Jump to live".
  */
+/** How long "the language could not be set" stays in the captions window. */
+export const LANGUAGE_ERROR_MS = 6000;
+
 export default function OverlayApp() {
   const [state, dispatch] = useReducer(captionsReducer, initialCaptions);
   const [visible, setVisible] = useState(false);
@@ -169,12 +172,22 @@ export default function OverlayApp() {
     const un = listenTo("recording:state", (state) => {
       setMissing(state.active ? missingShort(state.missing, state.mode) : null);
       setLanguage(state.active ? normalizeLanguage(state.language) : undefined);
-      if (!state.active) setChoosing(false);
+      if (!state.active) {
+        setChoosing(false);
+        setLanguageError(null);
+      }
     });
     return () => {
       un.then((f) => f()).catch(() => undefined);
     };
   }, []);
+
+  // A language that could not be set is said for a few seconds, not for the rest of the recording.
+  useEffect(() => {
+    if (!languageError) return;
+    const timer = window.setTimeout(() => setLanguageError(null), LANGUAGE_ERROR_MS);
+    return () => window.clearTimeout(timer);
+  }, [languageError]);
 
   // Auto-hide: the card fades after the chosen quiet time and comes back with the next caption.
   const autoHide = style?.autoHideSeconds ?? 0;

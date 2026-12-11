@@ -887,7 +887,7 @@ button.el-step__head { cursor: pointer; }
 .el-pill__name { max-inline-size: calc(var(--el-space-64) * 2); overflow: hidden; text-overflow: ellipsis; }
 /* A problem in place of the name: one calm line in amber (the recording goes on), and Retry beside a failed control. */
 .el-pill__name--problem { color: var(--el-role-warning-default); }
-.el-pill__retry { flex: none; border: 0; padding: 0 var(--el-space-4) 0 0; background: transparent; color: var(--el-role-accent-text); font: inherit; cursor: pointer; white-space: nowrap; }
+.el-pill__retry { flex: none; border: 0; padding: 0; padding-inline-end: var(--el-space-4); background: transparent; color: var(--el-role-accent-text); font: inherit; cursor: pointer; white-space: nowrap; }
 .el-pill__retry:hover { text-decoration: underline; }
 .el-pill__retry:focus-visible { outline: var(--el-focus-width) solid var(--el-role-accent-focus); outline-offset: var(--el-space-2); border-radius: var(--el-radius-sm); }
 .el-pill__retry > span { color: var(--el-role-text-secondary); }
@@ -1004,6 +1004,7 @@ button.el-step__head { cursor: pointer; }
 .el-pill-menu__back { color: var(--el-role-text-secondary); }
 /* Hide from screen shares' heading: the way back to More's list, in the secondary colour. */
 .el-pill-menu__heading { color: var(--el-role-text-secondary); }
+.el-pill-menu__note { display: block; padding: 0 var(--el-space-8) var(--el-space-4); color: var(--el-role-text-secondary); font-size: var(--el-text-caption-size, 12px); }
 /* The call's choice: ◉ / ○, which one will happen, never by colour alone. */
 .el-pill-menu__radio {
   display: inline-grid; place-items: center; box-sizing: border-box;
