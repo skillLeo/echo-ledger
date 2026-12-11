@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The v2 Captions settings page. values/ is English, values-ur/ Urdu: keep the keys the same. -->
+<!-- The v2 Captions settings page and the caption notices. values/ is English, values-ur/ Urdu: keep the keys the same. -->
 <resources>
     <string name="v2_cap_on">ریکارڈنگ کے دوران لائیو کیپشنز</string>
     <string name="v2_cap_on_help">کال کے اوپر ایک تیرتی کھڑکی؛ دوسری ایپس کے اوپر دکھانے کی اجازت چاہیے</string>
@@ -32,6 +32,12 @@
     <string name="v2_cap_lines_name">کیپشن کی لائنیں</string>
     <string name="v2_cap_position_name">کیپشن کی جگہ</string>
     <string name="v2_cap_hide_name">جب کوئی نہ بولے تو کیپشن چھپائیں</string>
+    <!-- The caption bubble and the Live view during a recording, in place of captions (never the server's words). -->
+    <string name="v2_cap_notice_connecting">رابطہ ہو رہا ہے…</string>
+    <string name="v2_cap_notice_unavailable">کیپشنز ابھی دستیاب نہیں۔ آپ کی ریکارڈنگ محفوظ ہے۔</string>
+    <string name="v2_cap_notice_budget">اس مہینے کی حد پوری ہو گئی۔ اسے ترتیبات میں بڑھائیں</string>
+    <string name="v2_cap_notice_ended">لائیو کیپشنز رک گئے۔ ریکارڈنگ جاری ہے۔</string>
+    <string name="v2_cap_notice_off">لائیو کیپشنز ترتیبات، کیپشنز میں بند ہیں۔ ریکارڈنگ جاری ہے۔</string>
     <!-- The captions panel floating over the call (overlay/ControlPill.kt's CaptionPanel). -->
     <string name="v2_cap_panel_title">کیپشنز</string>
     <string name="v2_cap_panel_language">زبان بدلیں</string>
