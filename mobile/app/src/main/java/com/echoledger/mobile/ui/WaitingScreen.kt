@@ -93,7 +93,7 @@ fun WaitingSummaryCard(waiting: List<LocalRecording>, onReview: () -> Unit, modi
 
 /**
  * Waiting for you (since 1.3.2): every call waiting for its choice, each with its title, client and language, and Save
- * all as audio only / Delete all for the lot (the copy deck's words since 2.0.5). Delete all can be undone for 5 seconds
+ * all as audio only / Delete all for the lot (the copy deck's words since 2.0.5). Delete all can be undone for 8 seconds
  * before anything is deleted.
  */
 @Composable
@@ -187,4 +187,5 @@ fun WaitingScreen(vm: MainViewModel, onBack: () -> Unit) {
     }
 }
 
-private const val UNDO_MS = 5_000L
+/** Delete and Delete all wait this long for Undo: 8 s, as on the desktop. */
+private const val UNDO_MS = 8_000L

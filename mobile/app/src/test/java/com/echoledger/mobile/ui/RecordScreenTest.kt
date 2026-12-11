@@ -308,11 +308,11 @@ class RecordScreenTest : ScreenTest() {
         awaitText("Deleting 1 call")
         // The screen's clock stands still from here: only the test moves it, so the undo time itself is checked.
         compose.mainClock.autoAdvance = false
-        compose.mainClock.advanceTimeBy(4_700)
+        compose.mainClock.advanceTimeBy(7_700)
         awaitAppIdle()
-        assertNotNull("nothing is deleted while Undo is offered (just before 5 s)", app.peekRecording("call-1"))
+        assertNotNull("nothing is deleted while Undo is offered (just before 8 s, as on the desktop)", app.peekRecording("call-1"))
         compose.mainClock.advanceTimeBy(400)
-        pumpUntil("the recording to be deleted at 5 s") { app.peekRecording("call-1") == null }
+        pumpUntil("the recording to be deleted at 8 s") { app.peekRecording("call-1") == null }
         compose.mainClock.autoAdvance = true
         awaitText("Nothing waiting")
 
@@ -329,7 +329,7 @@ class RecordScreenTest : ScreenTest() {
         compose.onNodeWithText("Delete all").click()
         awaitText("Deleting 2 calls")
         compose.onNodeWithText("Undo").click()
-        compose.mainClock.advanceTimeBy(6_000)
+        compose.mainClock.advanceTimeBy(9_000)
         awaitText("2 calls waiting")
         assertNotNull(app.peekRecording("call-1"))
         assertNotNull(app.peekRecording("call-2"))

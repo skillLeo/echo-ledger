@@ -1195,7 +1195,7 @@ class RecordingService : LifecycleService() {
         pill?.avoid(null)
     }
 
-    /** Discard now, once its 5-second undo has run out: deleted at once, nothing uploaded, the open server session removed. */
+    /** Discard now, once its 8-second undo has run out: deleted at once, nothing uploaded, the open server session removed. */
     private fun discardNow(session: Capture) {
         if (capture !== session) return
         CaptureLog.add(this, "discarded", "by you during the recording")
