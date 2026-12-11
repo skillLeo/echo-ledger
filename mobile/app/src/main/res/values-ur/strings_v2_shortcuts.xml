@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="shortcut_record">ریکارڈ</string>
+    <string name="shortcut_record_long">نئی ریکارڈنگ شروع کریں</string>
+    <string name="shortcut_voice_note">وائس نوٹ</string>
+    <string name="shortcut_voice_note_long">وائس نوٹ ریکارڈ کریں</string>
+    <string name="shortcut_assist">اسسٹ</string>
+    <string name="shortcut_assist_long">لائیو اسسٹ شروع کریں</string>
+    <string name="shortcut_search">تلاش</string>
+    <string name="shortcut_search_long">ریکارڈنگز تلاش کریں</string>
+
+    <string name="v2_tile_offer_title">ریکارڈ ٹائل شامل کریں؟</string>
+    <string name="v2_tile_offer_body">EchoLedger کھولے بغیر فوری ترتیبات سے ریکارڈنگ شروع اور بند کریں۔</string>
+    <string name="v2_tile_offer_add">ٹائل شامل کریں</string>
+    <string name="v2_tile_offer_later">ابھی نہیں</string>
+    <string name="v2_tile_name">ریکارڈ</string>
+
+    <plurals name="v2_share_in_title">
+        <item quantity="one">یہ آڈیو محفوظ کریں</item>
+        <item quantity="other">یہ %1$d آڈیو فائلیں محفوظ کریں</item>
+    </plurals>
+    <string name="v2_share_in_body">ابھی ٹرانسکرائب کریں، یا صرف آڈیو رکھیں اور بعد میں ٹرانسکرائب کریں۔</string>
+    <string name="v2_share_in_transcribe">ٹرانسکرائب کریں</string>
+    <string name="v2_share_in_audio_only">صرف آڈیو</string>
+    <plurals name="v2_share_in_saved_audio">
+        <item quantity="one">وائس نوٹ آڈیو کے طور پر محفوظ ہو گیا۔</item>
+        <item quantity="other">%1$d وائس نوٹ آڈیو کے طور پر محفوظ ہو گئے۔</item>
+    </plurals>
+</resources>

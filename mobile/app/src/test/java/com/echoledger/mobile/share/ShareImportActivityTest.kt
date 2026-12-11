@@ -90,10 +90,18 @@ class ShareImportActivityTest : AppTest() {
     private fun multiple(uris: List<Uri>, mime: String = "audio/ogg") =
         Intent(Intent.ACTION_SEND_MULTIPLE).setType(mime).putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris))
 
-    private fun share(intent: Intent): ShareImportActivity {
-        val controller = buildActivity(ShareImportActivity::class.java, intent).create()
-        val activity = controller.get()
+    /** Shares [intent]; when the sheet asks Transcribe / Audio only (v2.1 UX-24), answers [transcribe]. */
+    private fun share(intent: Intent, transcribe: Boolean = true): ShareImportActivity {
+        val activity = open(intent)
+        if (!activity.isFinishing) activity.choose(transcribe)
         pumpUntil("the share to finish") { activity.isFinishing }
+        return activity
+    }
+
+    /** Shares [intent] up to the question (or the end, when nothing is asked). */
+    private fun open(intent: Intent): ShareImportActivity {
+        val activity = buildActivity(ShareImportActivity::class.java, intent).create().get()
+        pumpUntil("the share to ask or finish") { activity.isFinishing || activity.asking != null }
         return activity
     }
 
@@ -124,6 +132,46 @@ class ShareImportActivityTest : AppTest() {
         assertEquals(sha(bytes), stored.sha256)
         assertEquals(listOf(WorkInfo.State.ENQUEUED), workStates(stored.id))
         assertEquals(MainActivity.OPEN_SHARED_PREFIX + stored.id, opened(activity))
+    }
+
+    @Test
+    fun `it asks Transcribe or Audio only before anything is saved, and Transcribe asks for the transcript`() {
+        pair()
+        val activity = open(single(register("ask1", sampleBytes(100)), "audio/ogg"))
+
+        assertEquals(1, activity.asking?.size)
+        assertTrue("nothing saved until the person chooses", app.graph.recordings.all().isEmpty())
+        activity.choose(true)
+        pumpUntil("the share to finish") { activity.isFinishing }
+        assertEquals(true, app.graph.recordings.all().single().transcribe)
+    }
+
+    @Test
+    fun `Audio only keeps the audio with no transcript started and opens it as any share`() {
+        pair()
+
+        val activity = share(single(register("audio1", sampleBytes(100)), "audio/ogg"), transcribe = false)
+
+        val stored = app.graph.recordings.all().single()
+        assertEquals(false, stored.transcribe)
+        assertEquals("queued", stored.state)
+        assertEquals(listOf(WorkInfo.State.ENQUEUED), workStates(stored.id))
+        assertEquals(MainActivity.OPEN_SHARED_PREFIX + stored.id, opened(activity))
+    }
+
+    @Test
+    fun `Audio only with Stay in the app says it was saved as audio and waits for no transcript`() {
+        pair()
+        runBlocking { app.graph.settings.update { it.copy(afterShare = SharedNotes.STAY) } }
+
+        val activity = share(multiple((1..2).map { register("stay$it", sampleBytes(100)) }), transcribe = false)
+
+        assertNull(opened(activity))
+        assertEquals("Saved 2 voice notes as audio.", ShadowToast.getTextOfLatestToast())
+        app.graph.recordings.all().forEach { stored ->
+            val watch = WorkManager.getInstance(app).getWorkInfosForUniqueWork("shared-notes:${stored.id}").get(10, TimeUnit.SECONDS)
+            assertTrue(watch.isEmpty())
+        }
     }
 
     @Test

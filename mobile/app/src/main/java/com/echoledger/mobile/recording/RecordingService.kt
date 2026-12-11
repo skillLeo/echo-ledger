@@ -1594,6 +1594,10 @@ class RecordingService : LifecycleService() {
                     runCatching { CallEndWorker.enqueue(this, stored.id, sessionId, endedMs, stored.durationMs) }
                 }
             }
+            // v2.1 UX-24: the first recording finished on this phone; the app then offers the Record tile, once.
+            if (stored != null && !silent && skip == null && deleteAtMs == null && !settings.recordedOnce) {
+                graph.scope.launch { runCatching { graph.settings.update { it.copy(recordedOnce = true) } } }
+            }
             val themeMode = settings.themeMode
             main.post {
                 val sim = session.sourceApp == SourceApp.PHONE_CALL.wire

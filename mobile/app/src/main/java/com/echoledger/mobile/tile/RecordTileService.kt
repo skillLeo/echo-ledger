@@ -8,12 +8,20 @@ import android.os.Bundle
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import com.echoledger.mobile.recording.RecordingService
+import kotlinx.coroutines.launch
 
 /**
  * Quick Settings tile. A tile click is not a documented mic-FGS exemption on every release, so the tile opens a
  * translucent trampoline activity (visible → allowed to start the service). VERIFY ON DEVICE.
  */
 class RecordTileService : TileService() {
+    /** Added to Quick Settings (from the app's offer or by hand): the app does not offer it again (v2.1 UX-24). */
+    override fun onTileAdded() {
+        super.onTileAdded()
+        val graph = (application as? com.echoledger.mobile.EchoLedgerApp)?.graph ?: return
+        graph.scope.launch { runCatching { graph.settings.update { it.copy(recordTileAnswered = true) } } }
+    }
+
     override fun onStartListening() {
         qsTile?.apply {
             state = if (RecordingService.isRecording) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE

@@ -794,10 +794,12 @@ class RecordingServiceTest : AppTest() {
 
     @Test
     fun `the app's shortcuts start with Record now, pointing at the trampoline`() {
-        val xml = java.io.File("src/main/res/xml/shortcuts.xml").readText()
-        val first = Regex("""android:shortcutId="([a-z_]+)"""").find(xml)?.groupValues?.get(1)
-        assertEquals("record_now", first)
-        assertTrue(xml.contains("com.echoledger.mobile.tile.TileTrampolineActivity"))
+        // Since v2.1 (UX-24) the shortcuts are published by the app, in its own language (no static shortcuts.xml).
+        val first = com.echoledger.mobile.shortcuts.AppShortcuts.build(app, app.resources, assist = true).first()
+        assertEquals(com.echoledger.mobile.shortcuts.AppShortcuts.RECORD, first.id)
+        assertEquals("com.echoledger.mobile.tile.TileTrampolineActivity", first.intent.component?.className)
+        assertEquals("App shortcut", first.intent.getStringExtra(TileTrampolineActivity.EXTRA_FROM))
+        assertFalse(java.io.File("src/main/res/xml/shortcuts.xml").exists())
     }
 
     /** WhatsApp's ongoing call notification as the notification listener sees it (answered at [atMs]). */

@@ -65,12 +65,18 @@ object Sharing {
         return intent.setType(mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
 
-    /** Opens the system share sheet for [uris] and taps the EchoLedger entry. */
+    /** Opens the system share sheet for [uris], taps the EchoLedger entry, then Transcribe (v2.1 UX-24 asks first). */
     fun shareThroughShareSheet(uris: List<Uri>, mime: String = "audio/wav") {
         Ui.context.startActivity(Intent.createChooser(sendIntent(uris, mime), "Share voice note").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         val entry = Ui.device.wait(androidx.test.uiautomator.Until.findObject(By.text(SHARE_LABEL)), Ui.NORMAL)
             ?: throw AssertionError("EchoLedger is not offered in the share sheet\n${Ui.hierarchySummary()}")
         entry.click()
+        chooseTranscribe()
+    }
+
+    /** Answers the share's question (Transcribe / Audio only) with Transcribe. */
+    fun chooseTranscribe() {
+        Ui.awaitTag(com.echoledger.mobile.share.SHARE_TRANSCRIBE_TAG).click()
     }
 
     /** Sends the intent straight to the app's share receiver (no chooser), for inputs a share sheet would not offer. */

@@ -866,13 +866,15 @@ fun V2LibraryScreen(
 /**
  * What the shell adds to Library (docs/PLAN_V2_PARITY.md section 2): [actions] in the header before the avatar (the
  * Activity bell), [status] under the title (the "Calls: Ready" chip), [top] above the rows (the setup card and the one
- * Needs action banner), and [scrollToTop], which goes up by one each time the Library tab is tapped again.
+ * Needs action banner), [scrollToTop], which goes up by one each time the Library tab is tapped again, and
+ * [openSearch], which goes up by one each time search should open (the icon's Search shortcut, v2.1 UX-24).
  */
 class LibraryExtras(
     val actions: @Composable () -> Unit = {},
     val status: @Composable () -> Unit = {},
     val top: @Composable () -> Unit = {},
-    val scrollToTop: Int = 0
+    val scrollToTop: Int = 0,
+    val openSearch: Int = 0
 )
 
 /** What the full Library adds to [V2LibraryContent]; null keeps the simple page (previews and older tests). */
@@ -1005,6 +1007,15 @@ fun V2LibraryContent(
     // The full Library (v2.1 UX-14): search is the ⌕ in the title row and opens over the page; a query left in keeps it.
     var searchOpen by rememberSaveable { mutableStateOf(query.isNotEmpty()) }
     val compactHeader = tools != null
+    val context = androidx.compose.ui.platform.LocalContext.current
+
+    // Search opened here: the icon's Search shortcut is ranked by it (v2.1 UX-24).
+    fun openSearch() {
+        searchOpen = true
+        com.echoledger.mobile.shortcuts.AppShortcuts.reportUsed(context, com.echoledger.mobile.shortcuts.AppShortcuts.SEARCH)
+    }
+    val searchAsked = extras?.openSearch ?: 0
+    LaunchedEffect(searchAsked) { if (searchAsked > 0 && compactHeader) searchOpen = true }
 
     // The full Library's avatar opens its menu (Select, Sync now, Settings); the simple page's opens Settings.
     val onAvatar: () -> Unit = if (compactHeader) ({ menu = true }) else onAccount
@@ -1045,7 +1056,7 @@ fun V2LibraryContent(
                 ) {
                     onProjects?.let { EchoIconButton(EchoIcons.Folder, stringResource(R.string.v2_ws_projects), it) }
                     if (tools == null) EchoIconButton(EchoIcons.Delete, text.trash, onTrash)
-                    if (tools != null) EchoIconButton(EchoIcons.Search, text.searchRecordings, { searchOpen = true })
+                    if (tools != null) EchoIconButton(EchoIcons.Search, text.searchRecordings, ::openSearch)
                     extras?.actions?.invoke()
                     // The avatar last, at the top end, as on every main screen.
                     Box {
