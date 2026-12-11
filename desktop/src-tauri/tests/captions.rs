@@ -294,6 +294,23 @@ fn a_voice_note_s_last_turns_and_the_call_s_first_ones_are_kept_apart() {
     assert_eq!(buf.segments().len(), 1, "every recording's together, as before");
 }
 
+#[test]
+fn a_new_recording_starts_with_only_the_turns_of_a_note_still_being_kept() {
+    // A call took over from a voice note, then stopped, and a new recording starts while the note is still being kept:
+    // its turns stay (they are read when it is kept); every other recording's go.
+    let mut buf = CaptionBuffer::default();
+    buf.push_for("note", turn(10, Channel::Mic, "note says", 1_000, 2_000));
+    buf.push_for("call", turn(20, Channel::System, "call says", 0, 500));
+    buf.push_for("older", turn(5, Channel::Mic, "long gone", 0, 400));
+    buf.keep_only(Some("note"));
+    let note: Vec<String> = buf.segments_of("note").into_iter().map(|s| s.text).collect();
+    assert_eq!(note, ["note says"]);
+    assert_eq!(buf.len(), 1, "the call's and the older recording's went");
+    // No note being kept: the new recording starts empty.
+    buf.keep_only(None);
+    assert!(buf.is_empty());
+}
+
 // ---- Buffer: windows -------------------------------------------------------------------------------------------
 
 #[test]
