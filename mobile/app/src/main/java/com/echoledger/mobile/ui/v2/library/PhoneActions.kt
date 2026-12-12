@@ -15,6 +15,8 @@ import com.echoledger.mobile.R
  * An action the desktop ticks (Skip silence) names its on side in words, as a phone menu has no ticks.
  */
 enum class PhoneAction(val id: String, @StringRes val label: Int, @StringRes val on: Int? = null, val asksFirst: Boolean = false) {
+    Open("recording.open", R.string.v2_row_open),
+    Ask("recording.ask", R.string.v2_row_ask),
     Rename("file.rename", R.string.v2_act_rename, asksFirst = true),
     MoveToProject("recording.moveToProject", R.string.v2_rec_move),
     Labels("recording.labels", R.string.v2_rec_labels),

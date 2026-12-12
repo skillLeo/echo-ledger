@@ -1074,7 +1074,9 @@ button.el-step__head { cursor: pointer; }
   font: inherit; text-align: start; cursor: pointer;
 }
 .el-pill-menu__item:hover { background: var(--el-role-bg-subtle); }
-.el-pill-menu__item[aria-checked="true"] { color: var(--el-role-accent-text); font-weight: var(--el-text-body-strong-weight); }
+/* The chosen call choice in the accent; a ticked checkbox (Show captions, Capture slides automatically) keeps the text's
+   colour: only its tick says it is on. */
+.el-pill-menu__item[role="menuitemradio"][aria-checked="true"] { color: var(--el-role-accent-text); font-weight: var(--el-text-body-strong-weight); }
 .el-pill-menu__item--danger { color: var(--el-role-danger-default); }
 .el-pill-menu__mark { display: inline-flex; inline-size: var(--el-space-16); }
 .el-pill-menu--closing { animation: el-pill-close var(--el-motion-fast) var(--el-motion-ease-out) both; pointer-events: none; }

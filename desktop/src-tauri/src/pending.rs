@@ -336,6 +336,15 @@ impl PendingDecision {
         }
     }
 
+    /// A recovered recording that was Record now's recording in the room (REC-02, `recovery::IN_PERSON`): kept as that
+    /// recording, its one microphone channel (`primary` is its mono file), created `in_person`, never as a call.
+    pub fn in_the_room(mut self) -> Self {
+        self.mode = RecordingMode::MicNote;
+        self.source_app = crate::call_guard::IN_PERSON_SOURCE.into();
+        self.primary_channels = 1;
+        self
+    }
+
     /// Recovered after a restart; an entry saved before the mark existed is known by its title.
     pub fn is_recovered(&self) -> bool {
         self.recovered || self.title.as_deref() == Some(RECOVERED_TITLE)

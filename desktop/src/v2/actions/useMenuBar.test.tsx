@@ -28,13 +28,14 @@ const item = (bar: NativeMenuBar, title: string, action: string) =>
   bar.menus.find((m) => m.title === title)!.items.find((e) => (e.kind === "item" || e.kind === "native") && e.action === action) as Record<string, unknown>;
 const offs: (() => void)[] = [];
 /** The app's own source (no tests), read from disk, sorted. */
+/** The sources by their path from desktop/, with "/" between folders on every computer (Windows' own is a backslash). */
 function sourceFiles(): Record<string, string> {
   const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
   const out: Record<string, string> = {};
   const walk = (dir: string) => readdirSync(dir).sort().forEach((name) => {
     const path = join(dir, name);
     if (statSync(path).isDirectory()) walk(path);
-    else if (/\.(ts|tsx)$/.test(name) && !/\.test\.(ts|tsx)$/.test(name) && !path.includes(`${join("src", "test")}`)) out[relative(root, path)] = readFileSync(path, "utf8");
+    else if (/\.(ts|tsx)$/.test(name) && !/\.test\.(ts|tsx)$/.test(name) && !path.includes(`${join("src", "test")}`)) out[relative(root, path).split("\\").join("/")] = readFileSync(path, "utf8");
   });
   walk(join(root, "src"));
   return out;

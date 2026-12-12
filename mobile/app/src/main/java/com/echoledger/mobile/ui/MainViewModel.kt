@@ -1316,6 +1316,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         } != null
         ).also { if (it) reloadClients() }
 
+    /** Names a recording's speaker ([key]: "Me", "Client", "Speaker 2"); its speakers' names now, null when it failed. */
+    suspend fun renameSpeaker(sessionId: String, key: String, name: String): Map<String, String>? = withContext(Dispatchers.IO) {
+        runCatching { graph.api()?.renameSpeakers(sessionId, mapOf(key to name.trim())) }.getOrNull()
+    }
+
+    /** Pins a project to the top of Projects, or unpins it (UX-23). */
+    suspend fun pinProject(id: String, pinned: Boolean): Boolean = (
+        workspaceCall("The project could not be pinned.") { it.updateProject(id, pinned = pinned) } != null
+        ).also { if (it) reloadClients() }
+
     /** Moves a project into [parentId], or to the top level when it is null. */
     suspend fun moveProject(id: String, parentId: String?): Boolean =
         (workspaceCall("The project could not be moved.") { it.updateProject(id, parentId = parentId, toTop = parentId == null) } != null)
@@ -2164,7 +2174,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Ends the first-run wizard for good; the consent box of its last step is recorded when ticked. */
     fun finishOnboarding(consent: Boolean = false) = updateSettings {
-        it.copy(onboardingDone = true, consentAcknowledged = it.consentAcknowledged || consent)
+        // Someone new to the app has nothing "new" to be told about (What's New is for an update).
+        it.copy(
+            onboardingDone = true,
+            consentAcknowledged = it.consentAcknowledged || consent,
+            whatsNewSeen = com.echoledger.mobile.ui.v2.shell.WhatsNew.RELEASE
+        )
     }
 
     /** Writes the portable settings (never the pairing, token or lock) to a file the user picked. */

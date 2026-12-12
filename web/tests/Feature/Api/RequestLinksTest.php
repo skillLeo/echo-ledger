@@ -155,6 +155,8 @@ describe('the page', function () {
             ->and($session->primaryRecording->sha256)->toBe(hash('sha256', $bytes))
             ->and($this->asToken($this->token)->getJson('/api/request-links')->json('data.0.received'))->toBe(1)
             ->and($this->getJson('/api/library/views')->json('folders.imported'))->toBe(1);
+        // LIST-07: the sent file's own name for Details; the title made of it is nobody's, so the automatic title wins.
+        expect($session->file_name)->toBe('Ali_voice note 3.wav')->and($session->titleNobodyChose())->toBeTrue();
     });
 
     it('puts sound sent through a link without a project in the Inbox and refuses documents there', function () {

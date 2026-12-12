@@ -113,6 +113,8 @@ function abilityRoutes(): array
         'create client' => ['POST', '/api/clients', 'sessions:write'],
         'update client' => ['PATCH', "/api/clients/{$id}", 'sessions:write'],
         'delete project' => ['DELETE', "/api/clients/{$id}", 'sessions:write'],
+        'archive project' => ['POST', "/api/clients/{$id}/archive", 'sessions:write'],
+        'unarchive project' => ['POST', "/api/clients/{$id}/unarchive", 'sessions:write'],
         'list filing rules' => ['GET', "/api/clients/{$id}/rules", 'library:read'],
         'add filing rule' => ['POST', "/api/clients/{$id}/rules", 'sessions:write'],
         'delete filing rule' => ['DELETE', "/api/clients/{$id}/rules/{$id}", 'sessions:write'],

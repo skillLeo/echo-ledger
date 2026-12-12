@@ -15,6 +15,7 @@ import androidx.lifecycle.lifecycleScope
 import com.echoledger.mobile.EchoLedgerApp
 import com.echoledger.mobile.MainActivity
 import com.echoledger.mobile.R
+import com.echoledger.mobile.core.ReadyFix
 import com.echoledger.mobile.notify.AppWords
 import com.echoledger.mobile.recording.RecordingService
 import com.echoledger.mobile.shortcuts.AppShortcuts
@@ -22,20 +23,19 @@ import com.echoledger.mobile.ui.v2.components.formatClock
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
  * Quick Settings tile. A tile click is not a documented mic-FGS exemption on every release, so the tile opens a
  * translucent trampoline activity (visible → allowed to start the service). VERIFY ON DEVICE.
  *
- * Since v2.1 (UX-24) its words are the app's language, and while a recording runs it reads "Recording 12:04" (the time
- * moves while Quick Settings is open); the recording asks it to update as it starts and stops ([refresh]).
+ * Since v2.1 (UX-24) its words are the app's language, and while a recording runs it reads "Recording 12:04". It is
+ * drawn as Quick Settings opens, and while open it follows the recording ([RecordingService.live]: its start, stop and
+ * time). [refresh] asks Android for a new look when a recording starts or stops; Android may wait for the next opening.
  */
 class RecordTileService : TileService() {
     private var scope = MainScope()
-    private var ticking: Job? = null
+    private var following: Job? = null
 
     /** Added to Quick Settings (from the app's offer or by hand): the app does not offer it again (v2.1 UX-24). */
     override fun onTileAdded() {
@@ -47,19 +47,14 @@ class RecordTileService : TileService() {
         super.onStartListening()
         // Someone who added the tile before the offer existed has answered it too.
         answerTheOffer()
-        show()
-        ticking?.cancel()
-        ticking = scope.launch {
-            while (isActive && RecordingService.isRecording) {
-                delay(1_000)
-                show()
-            }
-        }
+        following?.cancel()
+        // Drawn now, then again each time the recording changes (it starts, stops, or its time moves on).
+        following = scope.launch { RecordingService.live.collect { show() } }
     }
 
     override fun onStopListening() {
-        ticking?.cancel()
-        ticking = null
+        following?.cancel()
+        following = null
         super.onStopListening()
     }
 
@@ -130,9 +125,10 @@ internal data class TileWords(val label: String, val subtitle: String?, val acti
  * A4): a visible activity may start the microphone service. The service decides: a call going on is recorded on both
  * sides through the helper, else a voice note.
  *
- * Since v2.1 (UX-24) it takes the app's own way in when it cannot record from here: no microphone permission, not
- * signed in, the first steps not done, or Android refusing the start (Android 14+) open the app on the voice note page,
- * which asks or says why. The shortcut ([EXTRA_START_ONLY]) never stops a recording: with one running it opens it.
+ * Since v2.1 (UX-24) it takes the app's own way in when it cannot record from here: not signed in, the first steps not
+ * done, or Android refusing the start (Android 14+) open the app on the voice note page, which says why; no microphone
+ * permission opens the Ready check, which asks for it. The widget comes this way too. The shortcut ([EXTRA_START_ONLY])
+ * never stops a recording: with one running it opens it.
  */
 class TileTrampolineActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -146,10 +142,14 @@ class TileTrampolineActivity : ComponentActivity() {
                 // The voice note page: it asks for what is missing, or shows the recording under way.
                 TrampolineStep.OPEN_APP, TrampolineStep.OPEN_RECORDING -> openApp(this@TileTrampolineActivity, AppShortcuts.OPEN_VOICE_NOTE)
 
+                // No microphone permission: the Ready check, which asks for it.
+                TrampolineStep.ASK_MIC -> openApp(this@TileTrampolineActivity, MainActivity.OPEN_READY, fix = ReadyFix.MICROPHONE)
+
                 TrampolineStep.START -> {
                     val action = if (startOnly) RecordingService.ACTION_START else RecordingService.ACTION_TOGGLE
                     // Android 12+ may refuse a foreground start (ForegroundServiceStartNotAllowedException): the app then.
-                    runCatching { startForegroundService(RecordingService.intent(this@TileTrampolineActivity, action, from = from)) }
+                    val start = RecordingService.intent(this@TileTrampolineActivity, action, from = from)
+                    runCatching { startService(this@TileTrampolineActivity, start) }
                         .onFailure { openApp(this@TileTrampolineActivity, AppShortcuts.OPEN_VOICE_NOTE) }
                 }
             }
@@ -163,12 +163,17 @@ class TileTrampolineActivity : ComponentActivity() {
         /** Start a recording, never stop one (the app shortcut's Record). */
         const val EXTRA_START_ONLY = "start_only"
 
-        /** The app on [open] (a MainActivity page). Best effort. */
-        fun openApp(context: Context, open: String) {
+        /** Starts the recording service; a test makes Android refuse it. */
+        @androidx.annotation.VisibleForTesting
+        internal var startService: (Context, Intent) -> Unit = { context, intent -> context.startForegroundService(intent) }
+
+        /** The app on [open] (a MainActivity page), with the Ready check's [fix] to run at once. Best effort. */
+        fun openApp(context: Context, open: String, fix: ReadyFix? = null) {
             runCatching {
                 context.startActivity(
                     Intent(context, MainActivity::class.java)
                         .putExtra(MainActivity.EXTRA_OPEN, open)
+                        .apply { if (fix != null) putExtra(MainActivity.EXTRA_FIX, fix.name) }
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
                 )
             }
@@ -180,13 +185,15 @@ class TileTrampolineActivity : ComponentActivity() {
 internal enum class TrampolineStep {
     START,
     OPEN_APP,
+    ASK_MIC,
     OPEN_RECORDING;
 
     companion object {
         fun of(micAllowed: Boolean, signedIn: Boolean, setUp: Boolean, recording: Boolean, startOnly: Boolean): TrampolineStep = when {
             recording && startOnly -> OPEN_RECORDING
             recording -> START
-            !micAllowed || !signedIn || !setUp -> OPEN_APP
+            !signedIn || !setUp -> OPEN_APP
+            !micAllowed -> ASK_MIC
             else -> START
         }
     }

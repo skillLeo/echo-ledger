@@ -19,7 +19,9 @@ class DeviceTestTextsTest {
         "This is a test of the EchoLedger transcription system." to "the transcript of the test's own audio file",
         "Settings phone" to "the device name the test pairs with",
         "Certificate pinning" to "checked to be absent (P-021: no pins are shown to people)",
-        "AssemblyAI" to "checked to be absent (no engine or vendor names)"
+        "AssemblyAI" to "checked to be absent (no engine or vendor names)",
+        "Hello there." to "the test server's seeded transcript line",
+        "Final transcript" to "checked to be absent (a finished transcript has no label since Improve)"
     )
 
     private val call = Regex("""Ui\.(clickText|awaitText|has|hasContaining)\(\s*"((?:[^"\\]|\\.)*)"""")

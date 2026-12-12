@@ -113,6 +113,22 @@ pub struct OneSided {
     pub fix: &'static str,
 }
 
+/// The after-call check's words as the person reads them: in the window's language (core words, words::tr).
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OneSidedWords {
+    pub title: String,
+    pub reason: String,
+    pub fix: String,
+}
+
+impl OneSided {
+    /// Its title, reason and fix in the window's language.
+    pub fn in_words(&self) -> OneSidedWords {
+        OneSidedWords { title: crate::words::tr(self.title), reason: crate::words::tr(self.reason), fix: crate::words::tr(self.fix) }
+    }
+}
+
 const ONLY_YOU: &str = "Only your voice was recorded";
 const ONLY_THEM: &str = "Only the other side was recorded";
 
@@ -126,7 +142,7 @@ pub fn one_sided(duration_ms: u64, heard: (bool, bool), permissions: &Permission
         (true, false) if permissions.system_audio == Access::Denied => Some(OneSided {
             title: ONLY_YOU,
             reason: "EchoLedger may not record this computer's sound.",
-            fix: "Allow it in System Settings → Privacy & Security → Screen & System Audio Recording, then run the Ready check on the Record page.",
+            fix: "Allow it in System Settings → Privacy & Security → Screen & System Audio Recording, then run the Ready check on Home.",
         }),
         (true, false) if whole_system => Some(OneSided {
             title: ONLY_YOU,
@@ -136,18 +152,30 @@ pub fn one_sided(duration_ms: u64, heard: (bool, bool), permissions: &Permission
         (true, false) => Some(OneSided {
             title: ONLY_YOU,
             reason: "Nothing was heard from the call app: the other side was muted, or the call played through another app or device.",
-            fix: "Play the test sound in Settings → Recording to check the other side, and run the Ready check on the Record page.",
+            fix: "Play the test sound in Settings → Recording to check the other side, and run the Ready check on Home.",
         }),
         (false, true) if permissions.microphone == Access::Denied => Some(OneSided {
             title: ONLY_THEM,
             reason: "EchoLedger may not use the microphone.",
-            fix: "Allow the microphone for EchoLedger in your computer's privacy settings, then run the Ready check on the Record page.",
+            fix: "Allow the microphone for EchoLedger in your computer's privacy settings, then run the Ready check on Home.",
         }),
         (false, true) => Some(OneSided {
             title: ONLY_THEM,
             reason: "Your microphone was silent: it may be muted, or another microphone was used for the call.",
             fix: "Choose the microphone you speak into in Settings → Recording and try the test recording.",
         }),
+        _ => None,
+    }
+}
+
+/// What Record now's start says in a toast: a call's start, what it records (both sides).
+pub const CALL_STARTED: &str = "Recording the call, both sides";
+
+/// The toast once Record now has started (REC-03): only a call's says anything; with no meeting on nothing pops up, as
+/// the pill and the window's live status line already say it records, and a stop says nothing.
+pub fn start_notice(plan: &RecordNow) -> Option<&'static str> {
+    match plan {
+        RecordNow::Call(_) => Some(CALL_STARTED),
         _ => None,
     }
 }
@@ -243,9 +271,60 @@ mod tests {
     }
 
     #[test]
+    fn a_one_sided_call_is_said_in_the_window_s_language() {
+        // Every title, reason and fix is a core word (coreWords.json, with its Urdu), and the call's check says them
+        // through tr (REC-01 follow-up).
+        let denied = |system_audio, microphone| Permissions { system_audio, microphone, ..ALLOWED };
+        let said = [
+            one_sided(60_000, (true, false), &denied(Access::Denied, Access::Allowed), false),
+            one_sided(60_000, (true, false), &ALLOWED, true),
+            one_sided(60_000, (true, false), &ALLOWED, false),
+            one_sided(60_000, (false, true), &denied(Access::Allowed, Access::Denied), false),
+            one_sided(60_000, (false, true), &ALLOWED, false),
+        ]
+        .map(Option::unwrap);
+        let known = crate::words::known();
+        for line in said.iter().flat_map(|s| [s.title, s.reason, s.fix]) {
+            assert!(known.iter().any(|k| k == line), "{line:?} is not in src/i18n/coreWords.json");
+        }
+        let words = said[0].in_words();
+        assert_eq!((words.title.as_str(), words.fix.as_str()), (said[0].title, said[0].fix), "English as written with no window's words");
+        let actions = include_str!("actions.rs").split("#[cfg(test)]").next().unwrap();
+        let check = &actions[actions.find("fn check_sides(").unwrap()..];
+        let check = &check[..check.find("\n}\n").unwrap()];
+        assert!(check.contains(".in_words()") && check.contains("&words.title"), "{check}");
+    }
+
+    #[test]
+    fn the_fixes_send_the_person_to_home_by_its_one_name() {
+        // REC-04: the Record page is Home. Every one-sided fix that sends the person to the Ready check says Home.
+        let denied = |system_audio, microphone| Permissions { system_audio, microphone, ..ALLOWED };
+        let fixes = [
+            one_sided(60_000, (true, false), &denied(Access::Denied, Access::Allowed), false),
+            one_sided(60_000, (true, false), &ALLOWED, true),
+            one_sided(60_000, (true, false), &ALLOWED, false),
+            one_sided(60_000, (false, true), &denied(Access::Allowed, Access::Denied), false),
+            one_sided(60_000, (false, true), &ALLOWED, false),
+        ]
+        .map(|said| said.unwrap().fix);
+        assert!(fixes.iter().all(|fix| !fix.contains("Record page")), "{fixes:?}");
+        assert_eq!(fixes.iter().filter(|fix| fix.contains("run the Ready check on Home")).count(), 3, "{fixes:?}");
+    }
+
+    #[test]
     fn a_call_with_both_sides_or_a_short_one_says_nothing() {
         assert_eq!(one_sided(60_000, (true, true), &ALLOWED, false), None);
         assert_eq!(one_sided(10_000, (true, false), &ALLOWED, false), None);
         assert_eq!(one_sided(60_000, (false, false), &ALLOWED, false), None, "nothing at all is the silent-recording message's");
+    }
+
+    /// REC-03: Record now with no meeting on pops nothing up (the pill, and the window's live status line for a screen
+    /// reader, say it records); only a call's start says what it records, both sides. Stopping says nothing either.
+    #[test]
+    fn record_now_says_only_a_call_s_start() {
+        assert_eq!(start_notice(&record_now(false, Some(SourceApp::Zoom))), Some(CALL_STARTED));
+        assert_eq!(CALL_STARTED, "Recording the call, both sides");
+        assert_eq!(start_notice(&record_now(false, None)), None, "no meeting on: nothing pops up");
+        assert_eq!(start_notice(&record_now(true, Some(SourceApp::Zoom))), None, "pressed again, it stops in silence");
     }
 }
