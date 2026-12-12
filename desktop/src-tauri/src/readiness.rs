@@ -12,6 +12,7 @@ use tauri::{AppHandle, Emitter, Manager};
 
 use crate::error::{AppError, AppResult};
 use crate::permissions::{Access, Kind, Permissions};
+use crate::sentence::Sentence;
 
 /// How often the check runs by itself.
 pub const EVERY: Duration = Duration::from_secs(10);
@@ -54,8 +55,12 @@ pub struct ReadyCheck {
     pub id: &'static str,
     pub label: &'static str,
     pub ok: bool,
-    /// What is wrong, or a note on an ok check ("records all sound playing").
+    /// What is wrong, or a note on an ok check ("records all sound playing"), in English.
     pub detail: Option<String>,
+    /// The detail with values (a list of apps or shortcuts), which the window says in its language; a fixed detail
+    /// has none and the window says `detail` (D-295).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sentence: Option<Sentence>,
     pub fix: Option<Fix>,
     /// Broke by itself (not a choice the person made): its breaking is a Critical notification.
     #[serde(skip)]
@@ -126,11 +131,16 @@ pub enum Protection {
 }
 
 fn ok(id: &'static str, label: &'static str, detail: Option<String>) -> ReadyCheck {
-    ReadyCheck { id, label, ok: true, detail, fix: None, critical: false, advisory: false }
+    ReadyCheck { id, label, ok: true, detail, sentence: None, fix: None, critical: false, advisory: false }
 }
 
 fn problem(id: &'static str, label: &'static str, detail: impl Into<String>, fix: Option<Fix>, critical: bool) -> ReadyCheck {
-    ReadyCheck { id, label, ok: false, detail: Some(detail.into()), fix, critical, advisory: false }
+    ReadyCheck { id, label, ok: false, detail: Some(detail.into()), sentence: None, fix, critical, advisory: false }
+}
+
+/// `check` with a detail that has values: the sentence, and the whole in English as `detail`.
+fn said(check: ReadyCheck, sentence: Sentence) -> ReadyCheck {
+    ReadyCheck { detail: Some(sentence.english()), sentence: Some(sentence), ..check }
 }
 
 /// A check that never makes the computer "Not ready" (calls are recorded whatever it says).
@@ -214,7 +224,8 @@ pub fn evaluate(inputs: &ReadyInputs, now: chrono::DateTime<chrono::Utc>) -> Rea
         problem("detection", "Meetings recorded by themselves", "Meeting detection stopped.", Some(Fix { label: "Start it again", action: FixAction::RestartDetection }), true)
     } else if !inputs.apps_off.is_empty() {
         let fix = Fix { label: "Turn them on", action: FixAction::TurnOnApps };
-        ReadyCheck { fix: Some(fix), ..ok("detection", "Meetings recorded by themselves", Some(format!("Not recorded by themselves: {}.", inputs.apps_off.join(", ")))) }
+        let off = Sentence::new("Not recorded by themselves: :apps.").list("apps", inputs.apps_off.iter().cloned());
+        ReadyCheck { fix: Some(fix), ..said(ok("detection", "Meetings recorded by themselves", None), off) }
     } else {
         ok("detection", "Meetings recorded by themselves", None)
     });
@@ -223,7 +234,8 @@ pub fn evaluate(inputs: &ReadyInputs, now: chrono::DateTime<chrono::Utc>) -> Rea
     checks.push(advisory(if inputs.shortcuts_taken.is_empty() {
         ok("shortcuts", "Shortcuts", None)
     } else {
-        problem("shortcuts", "Shortcuts", format!("Another app holds the keys of: {}. Choose other keys for them.", inputs.shortcuts_taken.join(", ")), Some(shortcuts), false)
+        let taken = Sentence::new("Another app holds the keys of: :shortcuts. Choose other keys for them.").list("shortcuts", inputs.shortcuts_taken.iter().copied());
+        said(problem("shortcuts", "Shortcuts", "", Some(shortcuts), false), taken)
     }));
 
     if let Some(protection) = inputs.protection {
@@ -249,14 +261,25 @@ pub struct ReadyWatch {
 }
 
 impl ReadyWatch {
-    /// The Critical notification's text when a check that breaks by itself has broken since the last report; nothing
-    /// for the first report (the window shows what is wrong at start) or while it stays broken.
+    /// The Critical notification's text, in the window's language, when a check that breaks by itself has broken since
+    /// the last report; nothing for the first report (the window shows what is wrong at start) or while it stays broken.
     pub fn observe(&mut self, report: &ReadyReport) -> Option<(String, String)> {
         let broken: Vec<&'static str> = report.problems().filter(|c| c.critical).map(|c| c.id).collect();
         let before = self.last.replace(broken.clone())?;
         let newly = report.problems().find(|c| c.critical && !before.contains(&c.id))?;
-        Some(("Calls will not be recorded fully".into(), format!("{} Open EchoLedger to fix it.", newly.detail.clone().unwrap_or_default())))
+        Some(alert_in(&crate::words::now(), newly.detail.as_deref().unwrap_or_default()))
     }
+}
+
+/// The Critical notification's title, and its body around what broke: core lines (coreWords.json), as are the details
+/// of the checks that break by themselves.
+pub const ALERT_TITLE: &str = "Calls will not be recorded fully";
+pub const ALERT_BODY: &str = ":problem Open EchoLedger to fix it.";
+
+/// The Critical notification for what broke (`detail`, English) in `words` (pure).
+pub fn alert_in(words: &crate::words::Words, detail: &str) -> (String, String) {
+    let problem = crate::words::tr_in(words, detail);
+    (crate::words::tr_in(words, ALERT_TITLE), crate::words::tr_with_in(words, ALERT_BODY, &[("problem", &problem)]))
 }
 
 /// The inputs on this computer now.
@@ -603,6 +626,94 @@ mod tests {
         assert!(looked_within(Some(now), now + Duration::from_secs(3), DETECTION_STALE));
         assert!(!looked_within(Some(now), now + Duration::from_secs(11), DETECTION_STALE));
         assert!(!looked_within(None, now, DETECTION_STALE));
+    }
+
+    /// The checks for every input that changes what a check says (the viewer's sentence is the core's own, D-252).
+    fn every_report() -> Vec<ReadyReport> {
+        use crate::shortcuts::Action;
+        let mut inputs = Vec::new();
+        for macos in [true, false] {
+            let good = good(macos);
+            inputs.push(good.clone());
+            inputs.push(ReadyInputs { paired: false, ..good.clone() });
+            inputs.push(ReadyInputs { microphones: 0, ..good.clone() });
+            inputs.push(ReadyInputs { chosen_mic_missing: true, ..good.clone() });
+            for access in [Access::Denied, Access::Unknown, Access::Reopen] {
+                let permissions = Permissions { microphone: access, system_audio: access, ..ALLOWED };
+                inputs.push(ReadyInputs { permissions, ..good.clone() });
+                inputs.push(ReadyInputs { permissions, allowed_before: vec![Kind::Microphone, Kind::SystemAudio], ..good.clone() });
+            }
+            inputs.push(ReadyInputs { mac_version: Some((14, 1)), ..good.clone() });
+            inputs.push(ReadyInputs { whole_system_note: Some(crate::audio::platform::WHOLE_SYSTEM_SENTENCE.into()), ..good.clone() });
+            inputs.push(ReadyInputs { auto_mode: false, ..good.clone() });
+            inputs.push(ReadyInputs { detection_alive: false, ..good.clone() });
+            inputs.push(ReadyInputs { apps_off: vec!["Zoom".into()], ..good.clone() });
+            let every_shortcut = Action::ALL.iter().chain(&[Action::TranslateLock, Action::TranslateHide]).map(|a| a.title()).collect();
+            inputs.push(ReadyInputs { shortcuts_taken: every_shortcut, ..good.clone() });
+            for protection in [Protection::Private, Protection::BlackBox, Protection::NotChecked, Protection::Visible, Protection::Off] {
+                inputs.push(ReadyInputs { protection: Some(protection), ..good.clone() });
+            }
+        }
+        inputs.iter().map(|i| evaluate(i, at())).collect()
+    }
+
+    #[test]
+    fn every_line_the_window_shows_has_its_urdu() {
+        let reports = every_report();
+        let mut lines: Vec<&str> = vec!["none"];
+        for check in reports.iter().flat_map(|r| &r.checks) {
+            lines.push(check.label);
+            lines.extend(check.fix.map(|f| f.label));
+            match &check.sentence {
+                Some(sentence) => {
+                    lines.push(sentence.line);
+                    // A list of shortcuts is said item by item, by their Settings names.
+                    for value in sentence.values.values() {
+                        if let crate::sentence::Value::List(items) = value
+                            && sentence.line.contains(":shortcuts")
+                        {
+                            lines.extend(items.iter().map(String::as_str));
+                        }
+                    }
+                }
+                None => lines.extend(check.detail.as_deref()),
+            }
+        }
+        assert!(lines.len() > 40, "{}", lines.len());
+        assert_eq!(crate::sentence::missing_urdu(lines), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_line_with_values_is_sent_as_its_english_line_and_values() {
+        let report = evaluate(&ReadyInputs { apps_off: vec!["Zoom".into(), "Google Meet".into()], ..good(true) }, at());
+        let json = serde_json::to_value(&report.checks[4]).unwrap();
+        assert_eq!(json["detail"], "Not recorded by themselves: Zoom, Google Meet.", "the copied report stays English");
+        assert_eq!(json["sentence"], serde_json::json!({ "line": "Not recorded by themselves: :apps.", "values": { "apps": ["Zoom", "Google Meet"] } }));
+        let fixed = serde_json::to_value(&evaluate(&ReadyInputs { microphones: 0, ..good(true) }, at()).checks[1]).unwrap();
+        assert!(fixed.get("sentence").is_none(), "a fixed line is said from its detail");
+    }
+
+    #[test]
+    fn the_critical_alert_is_said_in_the_window_s_language() {
+        let known = crate::words::known();
+        let critical: Vec<String> = every_report().iter().flat_map(|r| r.checks.clone()).filter(|c| c.critical).filter_map(|c| c.detail).collect();
+        assert!(critical.len() >= 4);
+        let missing: Vec<&String> = critical.iter().filter(|d| !known.contains(d)).collect();
+        assert!(missing.is_empty(), "each detail of a check that breaks by itself is a core line: {missing:?}");
+        assert!(known.iter().any(|k| k == ALERT_TITLE) && known.iter().any(|k| k == ALERT_BODY));
+
+        let detail = "Meeting detection stopped.";
+        let urdu = crate::words::Words {
+            language: "ur".into(),
+            lines: [(ALERT_TITLE, "کالز پوری ریکارڈ نہیں ہوں گی"), (ALERT_BODY, ":problem اسے ٹھیک کرنے کے لیے EchoLedger کھولیں۔"), (detail, "میٹنگ کی پہچان رک گئی۔")]
+                .into_iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect(),
+        };
+        let (title, body) = alert_in(&urdu, detail);
+        assert_eq!(title, "کالز پوری ریکارڈ نہیں ہوں گی");
+        assert_eq!(body, "\u{2068}میٹنگ کی پہچان رک گئی۔\u{2069} اسے ٹھیک کرنے کے لیے EchoLedger کھولیں۔");
+        assert_eq!(alert_in(&crate::words::Words::default(), detail).1, "Meeting detection stopped. Open EchoLedger to fix it.");
     }
 
     #[test]

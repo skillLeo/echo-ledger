@@ -32,7 +32,7 @@ export type HelpV2Props = {
   start?: { tab: HelpTab; seq: number } | null;
   /** A Settings page (Keyboard shortcuts, Screen-share privacy). */
   onSettings?: (page: string) => void;
-  /** Where Back goes, in words ("Library" when "?" was pressed there); Settings by default. */
+  /** Where Back goes, in words already in the window's language ("Library" when "?" was pressed there); Settings by default. */
   backLabel?: string;
 };
 
@@ -49,7 +49,7 @@ export function HelpV2({ platform, onBack, onMacCheck, start = null, onSettings,
   }, [start?.seq]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="el-page el-page--narrow" data-v2="help">
-      <Button variant="quiet" size="sm" icon={Icons.ChevronStartIcon} directional className="el-page__back" onClick={onBack}>{backLabel ? t(backLabel) : t("Settings")}</Button>
+      <Button variant="quiet" size="sm" icon={Icons.ChevronStartIcon} directional className="el-page__back" onClick={onBack}>{backLabel ?? t("Settings")}</Button>
       <header className="el-page__head"><h1 className="el-title-l">{t("Help")}</h1></header>
       <Tabs label={t("Help")} value={tab} onChange={setTab}
         tabs={[{ value: "guides", label: t("Guides") }, { value: "shortcuts", label: t("Shortcuts") }, { value: "whats_new", label: t("What's new") }, { value: "contact", label: t("Contact support") }]}>

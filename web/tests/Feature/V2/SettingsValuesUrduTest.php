@@ -38,6 +38,17 @@ it('says Privacy & data\'s values in Urdu, and in English as before', function (
         ->toContain('10 نومبر 2026 کو پڑھ لیا')->toContain('>آف<');
 });
 
+it('says a time on Privacy & data in Urdu too, never an English am or pm', function () {
+    Carbon::setTestNow(Carbon::parse('2026-11-12 08:00:00', 'UTC'));
+    $this->owner->forceFill(['console_preferences' => ['shell' => ['app_language' => 'ur', 'clock' => '12h']], 'support_access_until' => Carbon::parse('2026-11-14 15:05:00', 'UTC')])->save();
+    app('auth')->forgetGuards();
+    SettingsContext::forget();
+    $urdu = str_replace(["\u{2066}", "\u{2067}", "\u{2068}", "\u{2069}"], '', (string) $this->actingAs($this->owner->fresh(), 'web')->get('/app/settings/privacy')->assertOk()->getContent());
+
+    expect($urdu)->toContain('14 نومبر')->toMatch('/\d{1,2}:05 (صبح|شام)/u')->not->toMatch('/\d:\d\d\s?(am|pm)/i');
+    Carbon::setTestNow();
+});
+
 it('keeps Storage\'s amount in its own order on a right-to-left page', function () {
     expect(settingsValuesPage($this, 'ur'))->toMatch('#<span class="el-set-value" style="max-width:60%"><bdi>[^<]*[KMG]B</bdi></span>#u');
 });
@@ -45,6 +56,12 @@ it('keeps Storage\'s amount in its own order on a right-to-left page', function 
 it('names the recording page\'s view choices in Urdu for a screen reader ("Show as")', function () {
     $html = settingsValuesPage($this, 'ur', $this->pages['recording']);
     expect($html)->toContain('aria-label="بطور دکھائیں"')->not->toContain('aria-label="Show as"');
+});
+
+it('says the recording page\'s meta line in Urdu: edited, and the views being made', function () {
+    $html = settingsValuesPage($this, 'ur', $this->pages['recording']);
+    expect($html)->toContain('· ترمیم شدہ</span>')->toContain('· ویوز بن رہے ہیں…</span>')
+        ->not->toContain('· edited')->not->toContain('making the views');
 });
 
 it('shows where focus is in the transcript\'s Find field (its box takes the ring the field leaves out)', function () {

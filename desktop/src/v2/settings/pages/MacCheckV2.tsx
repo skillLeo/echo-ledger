@@ -4,6 +4,7 @@
 // computer unless Copy report or Send to my admin is pressed.
 import { useEffect, useRef, useState } from "react";
 import { api, errorMessage, listenTo, type AppStatus, type CheckItem, type CheckProgress, type CheckReport } from "../../../lib/ipc";
+import { coreLine } from "../../../lib/coreWords";
 import { formatWhen } from "../../../lib/format";
 import { sendBlocked } from "../../../views/main/MacCheck";
 import { Button, Card, HealthCheckRow, type HealthState } from "../../components";
@@ -33,9 +34,9 @@ function CheckRowV2({ item }: { item: CheckItem }) {
   };
   return (
     <HealthCheckRow state={HEALTH[item.state]} stateLabel={STATE_WORD[item.state]}
-      title={<span data-testid={`check-${item.key}`}>{item.title}{item.state !== "ok" && <span className="el-secondary"> · {STATE_WORD[item.state]}</span>}</span>}
-      detail={<>{item.detail}{refused && <span className="el-row__error" role="alert"> {refused}</span>}</>}
-      action={fix ? <Button size="sm" variant={fix.reopen ? "primary" : "secondary"} onClick={act}>{fix.label}</Button> : undefined} />
+      title={<span data-testid={`check-${item.key}`}>{t(item.title)}{item.state !== "ok" && <span className="el-secondary"> · {STATE_WORD[item.state]}</span>}</span>}
+      detail={<>{coreLine(item.detail, item.sentence)}{refused && <span className="el-row__error" role="alert"> {refused}</span>}</>}
+      action={fix ? <Button size="sm" variant={fix.reopen ? "primary" : "secondary"} onClick={act}>{t(fix.label)}</Button> : undefined} />
   );
 }
 
@@ -114,8 +115,8 @@ export function MacCheckPageV2({ status }: { status: AppStatus }) {
           {report ? t("Run Mac check again") : t("Run Mac check")}
         </Button>
       </div>
-      {running && progress && <p role="status" data-testid="mac-check-progress">{t(":step of :total: :line", { step: progress.index + 1, total: progress.total, line: progress.line })}</p>}
-      {report?.stopped && <p className="el-mac-check__stopped" role="status">{report.stopped}</p>}
+      {running && progress && <p role="status" data-testid="mac-check-progress">{t(":step of :total: :line", { step: progress.index + 1, total: progress.total, line: t(progress.line) })}</p>}
+      {report?.stopped && <p className="el-mac-check__stopped" role="status">{t(report.stopped)}</p>}
       {items.length > 0 && <Card><ul className="el-health-list" aria-label={t("Mac check results")}>{items.map((item) => <CheckRowV2 item={item} key={item.key} />)}</ul></Card>}
       {report && (
         <section className="el-group">

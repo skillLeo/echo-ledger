@@ -345,7 +345,7 @@ fn a_resume_starts_on_fresh_devices_so_an_old_warning_does_not_stay() {
 // ---- the device report ---------------------------------------------------------------------------------------------
 
 fn report() -> CheckReport {
-    let item = |key, state, detail: &str| CheckItem { key, title: "t", state, detail: detail.into(), fix: None };
+    let item = |key, state, detail: &str| CheckItem { key, title: "t", state, detail: detail.into(), sentence: None, fix: None };
     CheckReport {
         items: vec![item("macos_version", CheckState::Ok, "macOS 15.1."), item("microphone_test", CheckState::Limited, "Heard nothing."), item("screen_permission", CheckState::Off, "Off."), item("system_audio_test", CheckState::Failed, "No tone.")],
         stopped: None,

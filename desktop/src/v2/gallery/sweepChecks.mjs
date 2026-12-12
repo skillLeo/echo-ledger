@@ -105,32 +105,52 @@ export function sweepAudit({ scope, keys, skip, layers = [] }) {
   return [...new Set(found)];
 }
 
-/** Runs in the page: where focus is now, whether it can be seen, and whether a ring shows it. */
-export function focusNow() {
+/**
+ * Runs in the page: where focus is now and whether it can be seen, with how the focused control looks (`look`: the
+ * outline, shadow, border and background of it, of the three parts round it, of the first parts in it and of its
+ * ::before and ::after), and marks it. With `{ left: true }`, how the control marked last looks now that focus has left
+ * it (none while it still has focus): a ring is what changes between the two, so a shadow it always has is not one.
+ */
+export function focusNow({ left = false } = {}) {
+  const MARK = "data-sweep-focus";
+  // The look at the end of any transition, never halfway.
+  for (const a of document.getAnimations()) {
+    if (a instanceof CSSTransition) {
+      try {
+        a.finish();
+      } catch {
+        // A transition that can't end (none in practice) is read as it is.
+      }
+    }
+  }
+  const lookOf = (el) => {
+    const parts = [el];
+    for (let p = el.parentElement, n = 0; p && n < 3; p = p.parentElement, n++) parts.push(p);
+    parts.push(...[...el.querySelectorAll("*")].slice(0, 12));
+    const said = (node, pseudo) => {
+      const st = getComputedStyle(node, pseudo);
+      if (pseudo && st.content === "none") return "";
+      // No outline is drawn when its style is none, whatever its width, colour and offset say.
+      const outline = st.outlineStyle === "none" || parseFloat(st.outlineWidth) === 0 ? "none" : [st.outlineStyle, st.outlineWidth, st.outlineColor, st.outlineOffset].join(" ");
+      return [outline, st.boxShadow, st.borderColor, st.backgroundColor].join(" ");
+    };
+    return [...parts.map((p) => said(p)), said(el, "::before"), said(el, "::after")].join(" | ");
+  };
+  if (left) {
+    const was = document.querySelector(`[${MARK}]`);
+    return was && was !== document.activeElement && was.isConnected ? lookOf(was) : null;
+  }
   const el = document.activeElement;
   if (!el || el === document.body || el === document.documentElement) return null;
+  for (const marked of document.querySelectorAll(`[${MARK}]`)) marked.removeAttribute(MARK);
+  el.setAttribute(MARK, "");
   const r = el.getBoundingClientRect();
   const s = getComputedStyle(el);
-  const ring = (s.outlineStyle !== "none" && parseFloat(s.outlineWidth) > 0) || (s.boxShadow && s.boxShadow !== "none");
-  // A ring may be drawn by a wrapper (:focus-within) or a pseudo-element; those count too.
-  let wrapped = false;
-  for (let p = el.parentElement, n = 0; p && n < 3; p = p.parentElement, n++) {
-    const ps = getComputedStyle(p);
-    if ((ps.outlineStyle !== "none" && parseFloat(ps.outlineWidth) > 0) || (ps.boxShadow && ps.boxShadow !== "none" && p.matches(":focus-within"))) wrapped = true;
-  }
-  // …or by a part inside it (the rail draws it round its icon).
-  for (const inner of [...el.querySelectorAll("*")].slice(0, 12)) {
-    const is = getComputedStyle(inner);
-    if ((is.outlineStyle !== "none" && parseFloat(is.outlineWidth) > 0) || (is.boxShadow && is.boxShadow !== "none")) wrapped = true;
-  }
-  const after = getComputedStyle(el, "::after");
-  const before = getComputedStyle(el, "::before");
-  const pseudo = [after, before].some((p) => p.content !== "none" && ((p.outlineStyle !== "none" && parseFloat(p.outlineWidth) > 0) || (p.boxShadow && p.boxShadow !== "none")));
   const t = (el.getAttribute("aria-label") || el.textContent || el.getAttribute("placeholder") || "").trim().replace(/\s+/g, " ").slice(0, 50);
   return {
     name: `${el.tagName.toLowerCase()}.${[...el.classList].slice(0, 2).join(".")} "${t}"`,
     seen: r.width > 1 && r.height > 1 && r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth && s.visibility !== "hidden",
-    ring: ring || wrapped || pseudo,
+    look: lookOf(el),
     x: r.left + r.width / 2,
     y: r.top + r.height / 2,
   };
@@ -138,19 +158,29 @@ export function focusNow() {
 
 /**
  * Presses Tab [count] times from the top of the page and says where focus went that a person can't follow: onto
- * something they can't see, onto something with no ring, or nowhere (stuck).
+ * something they can't see, onto something that looks the same focused as not (no ring), or nowhere (stuck). Each
+ * control's look is judged once focus has left it, against its look while it had focus.
  */
 export async function focusWalk(page, count = 30) {
   const found = [];
   await page.evaluate(() => (document.activeElement instanceof HTMLElement ? document.activeElement.blur() : undefined));
   let last = null;
   let still = 0;
+  /** The control focus was on, while its look without focus is still to be read. */
+  let pending = null;
+  const judge = async () => {
+    if (!pending) return;
+    const after = await page.evaluate(focusNow, { left: true });
+    if (after !== null && after === pending.look) found.push(`focus with no ring: ${pending.name}`);
+    pending = null;
+  };
   for (let i = 0; i < count; i++) {
     await page.keyboard.press("Tab");
-    const now = await page.evaluate(focusNow);
+    await judge();
+    const now = await page.evaluate(focusNow, {});
     if (!now) continue;
     if (!now.seen) found.push(`focus on something not on screen: ${now.name}`);
-    else if (!now.ring) found.push(`focus with no ring: ${now.name}`);
+    else pending = now;
     if (last && now.name === last.name && now.x === last.x && now.y === last.y) {
       if (++still >= 8) {
         found.push(`focus stuck on ${now.name}`);
@@ -161,6 +191,9 @@ export async function focusWalk(page, count = 30) {
     }
     last = now;
   }
+  await page.evaluate(() => (document.activeElement instanceof HTMLElement ? document.activeElement.blur() : undefined));
+  await judge();
+  await page.evaluate(() => document.querySelectorAll("[data-sweep-focus]").forEach((el) => el.removeAttribute("data-sweep-focus")));
   return [...new Set(found)];
 }
 

@@ -1424,7 +1424,7 @@ async fn a_server_that_never_answers_times_out_after_two_minutes() {
 fn device_report() -> desktop_lib::net::models::DeviceReport {
     use desktop_lib::mac_check::{CheckItem, CheckReport, CheckState};
     desktop_lib::net::models::DeviceReport::of_mac_check(&CheckReport {
-        items: vec![CheckItem { key: "macos_version", title: "macOS version", state: CheckState::Ok, detail: "macOS 15.1.".into(), fix: None }],
+        items: vec![CheckItem { key: "macos_version", title: "macOS version", state: CheckState::Ok, detail: "macOS 15.1.".into(), sentence: None, fix: None }],
         stopped: None,
         finished_at: chrono::Utc::now(),
         app_version: "1.5.0".into(),

@@ -104,5 +104,11 @@
   "Call",
   "Review",
   ":count calls saved as audio",
-  ":count calls"
+  ":count calls",
+  "Calls will not be recorded fully",
+  ":problem Open EchoLedger to fix it.",
+  "No microphone is connected.",
+  "EchoLedger may not use the microphone: your voice would be missing.",
+  "EchoLedger may not record this computer's sound: only your voice would be recorded.",
+  "Meeting detection stopped."
 ]

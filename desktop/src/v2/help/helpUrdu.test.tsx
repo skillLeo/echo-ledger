@@ -2,6 +2,8 @@
 // computer's shortcuts (classic's shared list, said through t() here), What's new and Contact support.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { flushAsync, resetTauriMock, respond, respondWith } from "../../test/tauri";
 import { makeSettings } from "../../test/fixtures";
 import { resetLanguageForTests, setLanguage, stripIsolates } from "../../i18n";
@@ -22,6 +24,22 @@ describe("Help in Urdu", () => {
   afterEach(() => {
     cleanup();
     resetLanguageForTests();
+  });
+
+  it("keeps its four tabs on one line in a narrow window: the tabs tighten there (measured by the sweep at 200 %)", () => {
+    const css = readFileSync(join(__dirname, "..", "styles", "v2.css"), "utf8");
+    const narrow = css.match(/@media \(width < 780px\) \{\s*\.el-tabs__list \{[^}]*\}\s*\.el-tab \{([^}]*)\}/)?.[1] ?? "";
+    expect(narrow).toContain("padding-inline: var(--el-space-8)");
+  });
+
+  it("shows Back as the place it goes, which the caller already says in the window's language", async () => {
+    render(<HelpV2 platform="windows" onBack={() => undefined} backLabel="Library" />);
+    await act(flushAsync);
+    expect(document.querySelector(".el-page__back")?.textContent).toBe("Library");
+    cleanup();
+    render(<HelpV2 platform="windows" onBack={() => undefined} />);
+    await act(flushAsync);
+    expect(document.querySelector(".el-page__back")?.textContent).toBe("ترتیبات");
   });
 
   it("says its title, tabs, shortcuts, What's new and Contact support in Urdu", async () => {

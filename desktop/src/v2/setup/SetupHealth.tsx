@@ -2,6 +2,7 @@
 // check, from the data today's app already reads (permissions_status, ready_last / ready_check, mac_check_last).
 import { useEffect, useState } from "react";
 import { api, errorMessage, type CheckItem, type CheckReport, type PermissionKind, type PermissionsStatus } from "../../lib/ipc";
+import { coreLine } from "../../lib/coreWords";
 import { formatWhen } from "../../lib/format";
 import { PERMISSION_STEP, accessOf, stepPlan, usePermissions, type StepAction } from "../../views/main/Permissions";
 import { READY, useReadyReport } from "../../views/main/ReadyCheck";
@@ -27,7 +28,8 @@ const checkWords = (state: CheckItem["state"], t: (key: string) => string): stri
 
 /**
  * In the window's language (FIX-09, D-295): the page's own words, each permission step's and the Ready check's and Mac
- * check's lines, which come from shared English text (Permissions.tsx, the core) and are said through t() here.
+ * check's lines, which come from shared English text (Permissions.tsx, the core) and are said through t() here; a core
+ * line with values (a version, an error, a list of apps) comes as its English line and values (coreLine).
  */
 export function SetupHealth({ platform, onBack }: { platform: PermissionsStatus["platform"]; onBack?: () => void }) {
   const { t, tc } = useT();
@@ -129,7 +131,7 @@ export function SetupHealth({ platform, onBack }: { platform: PermissionsStatus[
           ) : (
             <ul className="el-health-list" aria-label={t("Ready check")}>
               {report.checks.map((c) => (
-                <HealthCheckRow key={c.id} state={c.ok ? "ok" : c.advisory ? "limited" : "problem"} stateLabel={c.ok ? t("OK") : c.advisory ? t("Worth a look") : t("Needs a fix")} title={t(c.label)} detail={c.detail ? t(c.detail) : undefined}
+                <HealthCheckRow key={c.id} state={c.ok ? "ok" : c.advisory ? "limited" : "problem"} stateLabel={c.ok ? t("OK") : c.advisory ? t("Worth a look") : t("Needs a fix")} title={t(c.label)} detail={c.detail ? coreLine(c.detail, c.sentence) : undefined}
                   action={c.fix ? (
                     <Button size="sm" variant={c.ok || c.advisory ? "secondary" : "primary"} loading={busy === c.id} loadingLabel={t("Fixing…")}
                       onClick={() => void doing(c.id, async () => setReport(await api.readyFix(c.fix!.action)))}>{t(c.fix.label)}</Button>
@@ -159,7 +161,7 @@ export function SetupHealth({ platform, onBack }: { platform: PermissionsStatus[
               <>
                 <ul className="el-health-list" aria-label={t("Mac check")}>
                   {mac.items.map((item) => (
-                    <HealthCheckRow key={item.key} state={CHECK_STATE[item.state]} stateLabel={checkWords(item.state, t)} title={t(item.title)} detail={item.detail ? t(item.detail) : item.detail}
+                    <HealthCheckRow key={item.key} state={CHECK_STATE[item.state]} stateLabel={checkWords(item.state, t)} title={t(item.title)} detail={item.detail ? coreLine(item.detail, item.sentence) : item.detail}
                       action={item.fix ? <Button size="sm" onClick={() => void api.openPrivacySettings(item.fix!.settings).catch(() => undefined)}>{t(item.fix.label)}</Button> : undefined} />
                   ))}
                 </ul>

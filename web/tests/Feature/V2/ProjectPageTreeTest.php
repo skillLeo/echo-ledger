@@ -5,9 +5,9 @@ declare(strict_types=1);
 use App\Filament\Support\SettingsContext;
 
 /*
- * FIX-09 (W-244, lead decision): in the new frame a project's page does not repeat the projects tree beside the
- * Projects panel, which is that tree (docs/PLAN_NAV_3_LEVELS.md: never the same thing at two levels); the page shows the
- * project alone. Classic keeps its column of projects.
+ * FIX-09 (W-244): in the new frame a project's page does not repeat the projects tree beside the Projects panel. The
+ * panel is the project list (docs/PLAN_V2_1_POLISH.md UX-09), and the same thing is never at two levels
+ * (docs/PLAN_NAV_3_LEVELS.md), so the page shows the project alone. Classic keeps its column of projects.
  */
 
 require_once __DIR__.'/Support/parity_world.php';

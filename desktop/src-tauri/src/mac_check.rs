@@ -15,6 +15,7 @@ use crate::audio::health::HEARD_LEVEL;
 use crate::audio::types::{AudioChunk, Channel, TARGET_RATE};
 use crate::detect::classify::{classify_macos, is_browser_bundle};
 use crate::permissions::{Access, Kind, Permissions};
+use crate::sentence::Sentence;
 
 #[cfg(target_os = "macos")]
 pub mod native;
@@ -67,7 +68,12 @@ pub struct CheckItem {
     pub key: &'static str,
     pub title: &'static str,
     pub state: CheckState,
+    /// The sentence in English, for Copy report and Send to my admin.
     pub detail: String,
+    /// A sentence with values (a version, a level, an error, a list), which the window says in its language; a fixed
+    /// sentence has none and the window says `detail` (D-295).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sentence: Option<Sentence>,
     pub fix: Option<CheckFix>,
 }
 
@@ -245,8 +251,19 @@ fn version_text(version: (u32, u32, u32)) -> String {
     if version.2 == 0 { format!("{}.{}", version.0, version.1) } else { format!("{}.{}.{}", version.0, version.1, version.2) }
 }
 
+/// "macOS 15.1": the name and the number as one value, so a right-to-left window keeps them in their own order.
+fn macos_named(version: (u32, u32, u32)) -> String {
+    format!("macOS {}", version_text(version))
+}
+
 fn item(key: &'static str, title: &'static str, state: CheckState, detail: impl Into<String>, fix: Option<CheckFix>) -> CheckItem {
-    CheckItem { key, title, state, detail: scrub(&detail.into()), fix }
+    CheckItem { key, title, state, detail: scrub(&detail.into()), sentence: None, fix }
+}
+
+/// A result whose sentence has values: each text value scrubbed, and the whole in English as `detail`.
+fn item_said(key: &'static str, title: &'static str, state: CheckState, sentence: Sentence, fix: Option<CheckFix>) -> CheckItem {
+    let sentence = sentence.map_text(scrub);
+    CheckItem { key, title, state, detail: scrub(&sentence.english()), sentence: Some(sentence), fix }
 }
 
 pub fn check_version(version: Option<(u32, u32, u32)>) -> CheckItem {
@@ -254,12 +271,14 @@ pub fn check_version(version: Option<(u32, u32, u32)>) -> CheckItem {
     const TITLE: &str = "macOS version";
     match version {
         None => item(KEY, TITLE, CheckState::Limited, "macOS did not say which version this is.", None),
-        Some(v) if call_audio_supported(v) => item(KEY, TITLE, CheckState::Ok, format!("macOS {}: call audio works on this version.", version_text(v)), None),
-        Some(v) => item(
+        Some(v) if call_audio_supported(v) => {
+            item_said(KEY, TITLE, CheckState::Ok, Sentence::new(":version: call audio works on this version.").text("version", macos_named(v)), None)
+        }
+        Some(v) => item_said(
             KEY,
             TITLE,
             CheckState::Limited,
-            format!("macOS {}: recording calls needs macOS 14.2 or newer. Your library, transcripts, sharing and file imports still work here.", version_text(v)),
+            Sentence::new(":version: recording calls needs macOS 14.2 or newer. Your library, transcripts, sharing and file imports still work here.").text("version", macos_named(v)),
             fix("software_update"),
         ),
     }
@@ -297,9 +316,11 @@ pub fn check_microphone_test(access: Access, heard: impl FnOnce() -> Result<f32,
         return item(KEY, TITLE, CheckState::Off, "Not tested: the microphone is off for EchoLedger.", fix("microphone"));
     }
     match heard() {
-        Ok(peak) if peak >= HEARD_LEVEL => item(KEY, TITLE, CheckState::Ok, format!("Heard your microphone (loudest about {:.0} dB).", 20.0 * peak.log10()), None),
+        Ok(peak) if peak >= HEARD_LEVEL => {
+            item_said(KEY, TITLE, CheckState::Ok, Sentence::new("Heard your microphone (loudest about :level).").text("level", format!("{:.0} dB", 20.0 * peak.log10())), None)
+        }
         Ok(_) => item(KEY, TITLE, CheckState::Limited, format!("Heard nothing in {MICROPHONE_TEST_SECONDS} seconds. Speak during the test, and check the input device in Sound."), fix("sound")),
-        Err(e) => item(KEY, TITLE, CheckState::Failed, format!("The microphone could not be opened: {e}"), fix("microphone")),
+        Err(e) => item_said(KEY, TITLE, CheckState::Failed, Sentence::new("The microphone could not be opened: :error").text("error", e), fix("microphone")),
     }
 }
 
@@ -344,7 +365,7 @@ pub fn check_tone_test(version: Option<(u32, u32, u32)>, access: Access, capture
         Ok(samples) if tone_heard(&samples) => item(KEY, TITLE, CheckState::Ok, "The tap captured the test tone.", None),
         Ok(_) if access == Access::Unknown => item(KEY, TITLE, CheckState::Limited, "The tap ran but captured no tone. macOS may not have been asked yet: try again after your first recording.", fix("system_audio")),
         Ok(_) => item(KEY, TITLE, CheckState::Failed, "The tap ran but did not capture the test tone, so the other side of a call may be missing.", fix("system_audio")),
-        Err(e) => item(KEY, TITLE, CheckState::Failed, format!("The tap could not start: {e}"), fix("system_audio")),
+        Err(e) => item_said(KEY, TITLE, CheckState::Failed, Sentence::new("The tap could not start: :error").text("error", e), fix("system_audio")),
     }
 }
 
@@ -358,11 +379,11 @@ pub fn check_meeting_apps(installed: impl Fn(&str) -> bool) -> CheckItem {
         }
         if installed(bundle) { here.push(name) } else { not_here.push(name) }
     }
-    let list = |names: &[&str]| if names.is_empty() { "none".to_string() } else { names.join(", ") };
     if !unknown.is_empty() {
-        return item(KEY, TITLE, CheckState::Failed, format!("EchoLedger does not recognise {}.", list(&unknown)), None);
+        return item_said(KEY, TITLE, CheckState::Failed, Sentence::new("EchoLedger does not recognise :apps.").list("apps", unknown), None);
     }
-    item(KEY, TITLE, CheckState::Ok, format!("Installed: {}. Not installed: {}. EchoLedger recognises all of them.", list(&here), list(&not_here)), None)
+    let found = Sentence::new("Installed: :installed. Not installed: :missing. EchoLedger recognises all of them.").list("installed", here).list("missing", not_here);
+    item_said(KEY, TITLE, CheckState::Ok, found, None)
 }
 
 pub fn check_overlay_windows(windows: &[WindowFacts]) -> CheckItem {
@@ -408,7 +429,7 @@ pub fn check_screen_capture(access: Access, reopen_did_not_apply: bool, can_tell
         Err(FrameProblem::Permission) if access == Access::Unknown => item(KEY, TITLE, CheckState::Limited, format!("Not tested. {SCREEN_NOT_ASKED}"), None),
         Err(FrameProblem::Permission) if access == Access::Reopen => reopen_item(KEY, TITLE, "Not tested. ", reopen_did_not_apply),
         Err(FrameProblem::Permission) => item(KEY, TITLE, CheckState::Off, "Screen Recording is off for EchoLedger. Recordings keep their sound without screen moments.", fix("screen")),
-        Err(FrameProblem::Other(e)) => item(KEY, TITLE, CheckState::Failed, format!("No frame came back: {e}"), fix("screen")),
+        Err(FrameProblem::Other(e)) => item_said(KEY, TITLE, CheckState::Failed, Sentence::new("No frame came back: :error").text("error", e), fix("screen")),
     }
 }
 
@@ -1028,6 +1049,65 @@ mod tests {
         assert!(items.len() <= 40);
         assert_eq!(serde_json::to_value(CheckState::Limited).unwrap(), "limited");
         assert_eq!(serde_json::to_value(CheckState::Ok).unwrap(), "ok");
+    }
+
+    #[test]
+    fn every_line_the_window_shows_has_its_urdu() {
+        let versions = [None, Some((13, 6, 0)), Some((14, 6, 0)), Some((15, 2, 0))];
+        let accesses = [Access::Allowed, Access::Denied, Access::Unknown, Access::Reopen];
+        let mut items = Vec::new();
+        for version in versions {
+            items.push(check_version(version));
+            for access in accesses {
+                for (did_not_apply, can_tell) in [(false, false), (false, true), (true, false), (true, true)] {
+                    for kind in [Kind::Microphone, Kind::SystemAudio, Kind::Screen] {
+                        items.push(check_permission(kind, access, version, did_not_apply, can_tell));
+                    }
+                    for frame in [Ok(()), Err(FrameProblem::Permission), Err(FrameProblem::Other("busy".into()))] {
+                        items.push(check_screen_capture(access, did_not_apply, can_tell, || frame));
+                    }
+                }
+                for heard in [Ok(0.5), Ok(0.0), Err("busy".to_string())] {
+                    items.push(check_microphone_test(access, || heard));
+                }
+                for captured in [Ok(sine(TONE_HZ, TONE_LEVEL, 3.0)), Ok(Vec::new()), Err("busy".to_string())] {
+                    items.push(check_tone_test(version, access, || captured));
+                }
+            }
+        }
+        items.push(check_meeting_apps(|_| true));
+        items.push(check_meeting_apps(|_| false));
+        items.push(check_overlay_windows(&[]));
+        items.push(check_overlay_windows(&good_windows()));
+        for at in 0..2 {
+            for broken in 0..6 {
+                let mut windows = good_windows();
+                let w = &mut windows[at];
+                *[&mut w.exists, &mut w.visible, &mut w.on_screen, &mut w.level_ok, &mut w.spaces_ok, &mut w.panel][broken] = false;
+                items.push(check_overlay_windows(&windows));
+            }
+        }
+        let mut lines: Vec<&str> = vec!["none"];
+        for item in &items {
+            lines.push(item.title);
+            lines.push(item.sentence.as_ref().map_or(item.detail.as_str(), |s| s.line));
+            lines.extend(item.fix.as_ref().map(|f| f.label));
+        }
+        lines.extend(STEPS.map(|(_, line)| line));
+        lines.extend([interrupted(true, false), interrupted(false, true)].into_iter().flatten());
+        assert!(lines.len() > 200, "{}", lines.len());
+        assert_eq!(crate::sentence::missing_urdu(lines), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_line_with_values_goes_to_the_window_as_its_english_line_and_values() {
+        let item = check_microphone_test(Access::Allowed, || Err("no device at /Users/ayesha/Library".into()));
+        assert_eq!(item.detail, "The microphone could not be opened: no device at ~/Library", "English for the copied report, scrubbed");
+        let json = serde_json::to_value(&item).unwrap();
+        assert_eq!(json["sentence"], serde_json::json!({ "line": "The microphone could not be opened: :error", "values": { "error": "no device at ~/Library" } }));
+        let apps = serde_json::to_value(check_meeting_apps(|bundle| bundle == "us.zoom.xos")).unwrap();
+        assert_eq!(apps["sentence"]["values"]["installed"], serde_json::json!(["Zoom"]));
+        assert!(serde_json::to_value(check_version(None)).unwrap().get("sentence").is_none(), "a fixed line is said from its detail");
     }
 
     #[test]

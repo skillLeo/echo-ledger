@@ -670,6 +670,12 @@
   border-radius: var(--el-radius-full);
 }
 .el-tab:focus-visible { outline-offset: calc(var(--el-focus-offset) * -1); }
+/* A narrow window (a small one, or 200 % zoom): tighter tabs, so a row of four (Help's, in Urdu too) still fits in one
+   line; wrapping stays the fallback. */
+@media (width < 780px) {
+  .el-tabs__list { gap: var(--el-space-2); }
+  .el-tab { padding-inline: var(--el-space-8); }
+}
 .el-tabs__panel { padding-block-start: var(--el-space-16); }
 .el-segmented {
   display: inline-flex; gap: var(--el-space-2);

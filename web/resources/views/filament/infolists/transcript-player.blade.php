@@ -425,9 +425,9 @@
                 <span x-text="d.kind === 'live' ? {{ Js::from(__('Live captions (final transcript pending)')) }} : {{ Js::from(__('Final transcript')) }}"></span>
                 <span x-show="d.status && d.status !== 'completed'" x-text="'· ' + (d.status || '').replace('_', ' ')"></span>
                 <span x-text="'· ' + d.language"></span>
-                <span x-show="d.edited">· edited</span>
+                <span x-show="d.edited">· {{ __('edited') }}</span>
                 <span x-show="view !== 'original'" x-text="'· ' + ({roman: {{ Js::from(__('Roman Urdu')) }}, english: {{ Js::from(__('English')) }}, urdu: 'اردو'}[view] || '') + {{ Js::from(__(' view')) }}"></span>
-                <span x-show="d.views && d.views.status === 'making'">· making the views…</span>
+                <span x-show="d.views && d.views.status === 'making'">· {{ __('making the views…') }}</span>
             </p>
             {{-- Show as: Roman Urdu · اردو · English · Original. A view not made yet is made when it is chosen. --}}
             <span class="el-views" role="group" aria-label="{{ __('Show as') }}" x-show="d.views && (d.views.available || []).length" x-cloak>

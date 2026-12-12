@@ -2103,5 +2103,7 @@
     "Ready until :date, :time": ":date، :time تک تیار ہے",
     "Couldn't make the export": "ایکسپورٹ نہیں بن سکا",
     "On until :date, :time": ":date، :time تک آن ہے",
-    "Deletes on :date": ":date کو حذف ہوگا"
+    "Deletes on :date": ":date کو حذف ہوگا",
+    "edited": "ترمیم شدہ",
+    "making the views…": "ویوز بن رہے ہیں…"
 }

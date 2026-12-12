@@ -348,6 +348,17 @@ trait ManagesAccountPages
         return ConsoleDates::format($local, 'j M Y', ! $year && $local->year === Formats::local(now())?->year ? 'j F' : 'j F Y');
     }
 
+    /** A time as Privacy & data says it: "3:05 pm" in English, "3:05 شام" in Urdu (Carbon's Urdu, never "pm"). */
+    private static function privacyTime(DateTimeInterface|string|null $at): string
+    {
+        $local = Formats::local($at);
+        if ($local === null || ! ConsoleDates::urdu()) {
+            return Formats::time($at);
+        }
+
+        return ConsoleDates::time($local, Shell::timeFormat());
+    }
+
     /** @return array<string, mixed> Privacy & data */
     public function privacyData(): array
     {
@@ -361,12 +372,12 @@ trait ManagesAccountPages
             'export' => match (true) {
                 $export === null => null,
                 $export->status === 'making' => __('Making your export…'),
-                $export->downloadable() => __('Ready until :date, :time', ['date' => self::privacyDay($export->expires_at), 'time' => Formats::time($export->expires_at)]),
+                $export->downloadable() => __('Ready until :date, :time', ['date' => self::privacyDay($export->expires_at), 'time' => self::privacyTime($export->expires_at)]),
                 $export->status === 'failed' => __("Couldn't make the export"),
                 default => null,
             },
             'exportUrl' => $export?->downloadable() === true ? $export->downloadUrl() : null,
-            'support' => $until !== null && $until->isFuture() ? __('On until :date, :time', ['date' => self::privacyDay($until), 'time' => Formats::time($until)]) : __('Off'),
+            'support' => $until !== null && $until->isFuture() ? __('On until :date, :time', ['date' => self::privacyDay($until), 'time' => self::privacyTime($until)]) : __('Off'),
             'supportOn' => $until !== null && $until->isFuture(),
             'deleting' => $user->deletes_at !== null ? __('Deletes on :date', ['date' => self::privacyDay($user->deletes_at, year: true)]) : null,
             'deleteUrl' => route('account.delete'),

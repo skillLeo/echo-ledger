@@ -144,6 +144,11 @@ pub fn tr_with(english: &str, values: &[(&str, &str)]) -> String {
     }
 }
 
+/// The words spoken now (none before the window sent any: the core's English).
+pub fn now() -> Words {
+    WORDS.read().unwrap_or_else(|p| p.into_inner()).clone().unwrap_or_default()
+}
+
 /// The window's language now ("en" before any was sent).
 pub fn language() -> String {
     WORDS.read().unwrap_or_else(|p| p.into_inner()).as_ref().map_or_else(|| "en".to_string(), |w| w.language.clone())

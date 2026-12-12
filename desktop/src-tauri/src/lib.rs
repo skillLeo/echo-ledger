@@ -48,6 +48,7 @@ pub mod recovery;
 pub mod refusal;
 pub mod screens;
 pub mod secret_copy;
+pub mod sentence;
 pub mod settings;
 pub mod share_sheet;
 pub mod sharing;
