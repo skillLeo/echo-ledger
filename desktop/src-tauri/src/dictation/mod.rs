@@ -6,7 +6,7 @@ pub mod rules;
 
 use std::future::Future;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
 use enigo::{Direction, Enigo, Key, Keyboard, Settings};
@@ -54,14 +54,41 @@ fn emit_state_with(app: &AppHandle, active: bool, permission: Option<&'static st
 }
 
 /// Counts the dictation box's cancels (its × or Esc), so a start or a finish that was still waiting when one came gives
-/// up (PILL-06): the microphone never stays on with no box, and nothing is typed after a cancel.
+/// up (PILL-06): the microphone never stays on with no box, and nothing is typed after a cancel. And whether a start is
+/// still opening: a press then does nothing ([`Cancels::begin`]).
 #[derive(Debug, Default)]
-pub struct Cancels(AtomicU64);
+pub struct Cancels {
+    count: AtomicU64,
+    opening: AtomicBool,
+}
+
+/// A start, from its press until it has opened or given up ([`Cancels::begin`]). While it lasts another press starts
+/// nothing, so this start's own late cancel never stops another's stream or hides another's box. Let go however the
+/// start ends.
+#[derive(Debug)]
+pub struct Begun<'a> {
+    cancels: &'a Cancels,
+    seen: u64,
+}
+
+impl Drop for Begun<'_> {
+    fn drop(&mut self) {
+        self.cancels.opening.store(false, Ordering::SeqCst);
+    }
+}
 
 impl Cancels {
     /// The count now, read where a start or a finish begins.
     pub fn now(&self) -> u64 {
-        self.0.load(Ordering::SeqCst)
+        self.count.load(Ordering::SeqCst)
+    }
+
+    /// A press starts a dictation only when no start is still opening and none runs (`running`, read once this one holds
+    /// the start, so one that kept its microphone a moment ago counts).
+    pub fn begin(&self, running: impl FnOnce() -> bool) -> Option<Begun<'_>> {
+        self.opening.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst).ok()?;
+        let begun = Begun { cancels: self, seen: self.now() };
+        (!running()).then_some(begun)
     }
 
     /// Whether a cancel came since the count `seen` was read.
@@ -72,7 +99,7 @@ impl Cancels {
     /// Cancels: counted first, then the microphone kept in `slot` (if any) is taken out to be stopped. A start that keeps
     /// its microphone does it under the same lock ([`Cancels::keep`]), so one of the two always sees the other.
     pub fn cancel<M>(&self, slot: &Mutex<Option<M>>) -> Option<M> {
-        self.0.fetch_add(1, Ordering::SeqCst);
+        self.count.fetch_add(1, Ordering::SeqCst);
         slot.lock().unwrap_or_else(|p| p.into_inner()).take()
     }
 
@@ -100,16 +127,17 @@ pub enum Opened {
 }
 
 /// A start's steps once its box shows: the stream (`stream`), then the microphone on it (`mic`), then kept in `slot`.
-/// A cancel since `seen` closes what had opened by then (`close_stream`, `stop_mic`), whichever step it lands in.
+/// A cancel since the start `begun` closes what had opened by then (`close_stream`, `stop_mic`), whichever step it
+/// lands in.
 pub async fn open<S, M>(
-    cancels: &Cancels,
-    seen: u64,
+    begun: &Begun<'_>,
     slot: &Mutex<Option<M>>,
     stream: impl Future<Output = AppResult<S>>,
     close_stream: impl Fn(),
     mic: impl FnOnce(S) -> AppResult<Option<M>>,
     stop_mic: impl FnOnce(M),
 ) -> AppResult<Opened> {
+    let (cancels, seen) = (begun.cancels, begun.seen);
     let stream = stream.await;
     if cancels.since(seen) {
         // Cancelled while it opened (which may have ended it with an error): nothing more opens.
@@ -137,11 +165,11 @@ pub async fn open<S, M>(
 
 pub async fn start(app: &AppHandle) -> AppResult<()> {
     let state = app.state::<crate::AppState>();
-    if is_active(app) {
+    // A press while a start is still opening, or while one runs, does nothing. Held until this start is done; a cancel
+    // from the box's × or Esc after this point stops it.
+    let Some(begun) = state.dictation_cancels.begin(|| is_active(app)) else {
         return Ok(());
-    }
-    // Read before anything waits: a cancel from the box's × or Esc after this point stops this start.
-    let seen = state.dictation_cancels.now();
+    };
     // Dictating without the microphone would silently type nothing (Phase 1B). The box says so where the person is
     // typing, and stays with the button that opens the microphone's settings until it is closed (DictationApp).
     if state.permissions_now().microphone == crate::permissions::Access::Denied {
@@ -162,8 +190,7 @@ pub async fn start(app: &AppHandle) -> AppResult<()> {
     // Dictation needs no server session; its streaming period is reported without one (A5.4).
     let level = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
     let opened = open(
-        &state.dictation_cancels,
-        seen,
+        &begun,
         &state.dictation,
         state.dictation_live.start(app, "dictation", &[Channel::Mic], TARGETS, None, 0, None, state.settings().transcription_language),
         || state.dictation_live.stop(),
@@ -377,12 +404,12 @@ mod tests {
     async fn a_cancel_while_the_stream_opens_closes_it_and_never_turns_the_microphone_on() {
         // PILL-06: the box's × (or Esc) before the stream is open; the start then finds the cancel and gives up.
         let (cancels, slot, seen) = (super::Cancels::default(), std::sync::Mutex::new(None), Seen::default());
-        let start = cancels.now();
+        let start = cancels.begin(|| false).expect("a press with nothing opening");
         let stream = async {
             assert_eq!(cancels.cancel(&slot), None, "no microphone to stop yet");
             Ok(())
         };
-        let opened = super::open(&cancels, start, &slot, stream, || seen.closed.set(seen.closed.get() + 1), |()| {
+        let opened = super::open(&start, &slot, stream, || seen.closed.set(seen.closed.get() + 1), |()| {
             seen.opened.set(true);
             Ok(Some(Mic(1)))
         }, |mic: Mic| seen.stopped.set(Some(mic.0)))
@@ -396,8 +423,8 @@ mod tests {
     #[tokio::test]
     async fn a_cancel_while_the_microphone_opens_stops_it_and_a_stream_ended_by_the_cancel_is_no_error() {
         let (cancels, slot, seen) = (super::Cancels::default(), std::sync::Mutex::new(None), Seen::default());
-        let start = cancels.now();
-        let opened = super::open(&cancels, start, &slot, async { Ok(()) }, || seen.closed.set(seen.closed.get() + 1), |()| {
+        let start = cancels.begin(|| false).expect("a press with nothing opening");
+        let opened = super::open(&start, &slot, async { Ok(()) }, || seen.closed.set(seen.closed.get() + 1), |()| {
             assert_eq!(cancels.cancel(&slot), None, "not kept yet");
             Ok(Some(Mic(2)))
         }, |mic: Mic| seen.stopped.set(Some(mic.0)))
@@ -409,12 +436,12 @@ mod tests {
 
         // The cancel's own stop ended the stream with an error: the start was cancelled, it did not fail.
         let (cancels, slot) = (super::Cancels::default(), std::sync::Mutex::new(None::<Mic>));
-        let start = cancels.now();
+        let start = cancels.begin(|| false).expect("a press with nothing opening");
         let stream = async {
             cancels.cancel(&slot);
             Err::<(), _>(crate::error::AppError::msg("closed"))
         };
-        let opened = super::open(&cancels, start, &slot, stream, || {}, |()| Ok(Some(Mic(3))), |_| {}).await;
+        let opened = super::open(&start, &slot, stream, || {}, |()| Ok(Some(Mic(3))), |_| {}).await;
         assert_eq!(opened.unwrap(), super::Opened::Cancelled);
     }
 
@@ -422,15 +449,69 @@ mod tests {
     async fn a_start_with_no_cancel_keeps_its_microphone_for_the_next_cancel_and_an_earlier_cancel_is_not_its_own() {
         let (cancels, slot, seen) = (super::Cancels::default(), std::sync::Mutex::new(None), Seen::default());
         cancels.cancel(&slot); // the box closed before this start began
-        let start = cancels.now();
-        let opened = super::open(&cancels, start, &slot, async { Ok(()) }, || seen.closed.set(seen.closed.get() + 1), |()| Ok(Some(Mic(4))), |mic: Mic| seen.stopped.set(Some(mic.0))).await;
+        let start = cancels.begin(|| false).expect("a press with nothing opening");
+        let opened = super::open(&start, &slot, async { Ok(()) }, || seen.closed.set(seen.closed.get() + 1), |()| Ok(Some(Mic(4))), |mic: Mic| seen.stopped.set(Some(mic.0))).await;
         assert_eq!(opened.unwrap(), super::Opened::Kept);
         assert_eq!((seen.closed.get(), seen.stopped.get()), (0, None));
+        assert!(cancels.begin(|| slot.lock().unwrap().is_some()).is_none(), "a press while it runs starts nothing");
+        drop(start);
+        assert!(cancels.begin(|| slot.lock().unwrap().is_some()).is_none(), "nor once it is done opening");
         assert_eq!(cancels.cancel(&slot), Some(Mic(4)), "the × takes out the microphone to stop it");
         // A stream with no channel for the microphone keeps nothing.
-        let start = cancels.now();
-        let opened = super::open(&cancels, start, &slot, async { Ok(()) }, || {}, |()| Ok(None::<Mic>), |_| {}).await;
+        let start = cancels.begin(|| false).expect("a press with nothing opening");
+        let opened = super::open(&start, &slot, async { Ok(()) }, || {}, |()| Ok(None::<Mic>), |_| {}).await;
         assert_eq!(opened.unwrap(), super::Opened::NoMic);
+    }
+
+    #[tokio::test]
+    async fn a_press_while_a_start_still_opens_does_nothing_so_that_start_s_late_cancel_never_reaches_another() {
+        // PILL-06 review: A's × while A still opens, then a press. Had it started B, A giving up would stop the one
+        // shared stream (B's) and hide B's box, leaving B's microphone on with no box. The press does nothing instead.
+        let (cancels, slot, a_seen) = (super::Cancels::default(), std::sync::Mutex::new(None), Seen::default());
+        let (open_a, a_opens) = tokio::sync::oneshot::channel::<()>();
+        let a = async {
+            let start = cancels.begin(|| slot.lock().unwrap().is_some()).expect("A's press starts it");
+            let stream = async {
+                a_opens.await.ok();
+                Ok(())
+            };
+            super::open(&start, &slot, stream, || a_seen.closed.set(a_seen.closed.get() + 1), |()| {
+                a_seen.opened.set(true);
+                Ok(Some(Mic(1)))
+            }, |mic: Mic| a_seen.stopped.set(Some(mic.0)))
+            .await
+        };
+        let b = async {
+            tokio::task::yield_now().await; // A is opening
+            assert_eq!(cancels.cancel(&slot), None, "A's ×");
+            // The next press, while A still opens: its open() is never reached.
+            let b = cancels.begin(|| slot.lock().unwrap().is_some());
+            assert!(b.is_none(), "a press while a start is opening does nothing");
+            open_a.send(()).unwrap();
+        };
+        let (a, ()) = tokio::join!(a, b);
+        assert_eq!(a.unwrap(), super::Opened::Cancelled);
+        assert_eq!(a_seen.closed.get(), 1, "A closed its own stream, the only one");
+        assert!(!a_seen.opened.get());
+        assert_eq!(*slot.lock().unwrap(), None);
+
+        // Once A is done, the next press starts B, and nothing of A's reaches it.
+        let start = cancels.begin(|| slot.lock().unwrap().is_some()).expect("B's press starts it");
+        let b_seen = Seen::default();
+        let opened = super::open(&start, &slot, async { Ok(()) }, || b_seen.closed.set(b_seen.closed.get() + 1), |()| Ok(Some(Mic(2))), |mic: Mic| b_seen.stopped.set(Some(mic.0))).await;
+        assert_eq!(opened.unwrap(), super::Opened::Kept);
+        assert_eq!((b_seen.closed.get(), b_seen.stopped.get()), (0, None));
+        assert_eq!(*slot.lock().unwrap(), Some(Mic(2)), "B's microphone, kept for its box");
+    }
+
+    #[test]
+    fn a_start_is_let_go_however_it_ends() {
+        let cancels = super::Cancels::default();
+        assert!(cancels.begin(|| true).is_none(), "one runs: nothing starts");
+        let start = cancels.begin(|| false).expect("let go by the refused press");
+        assert!(cancels.begin(|| false).is_none(), "held while it opens");
+        drop(start); // opened, cancelled, failed or refused for the microphone: each returns, and lets go
+        assert!(cancels.begin(|| false).is_some());
     }
 
     #[test]

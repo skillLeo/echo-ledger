@@ -154,8 +154,9 @@ export default function DictationApp() {
             <span style={fillWidth(meterLevel(level))} />
           </div>
         )}
-        {/* A status, so a screen reader says why dictation did not start (or what it says now). */}
-        {message && <div className="caption-line small caption-message" role="status">{message}</div>}
+        {/* A status, so a screen reader says why dictation did not start (or what it says now). The core's lines in the
+            box's language (i18n/runtimeKeys.test.ts lists them), each in its own direction. */}
+        {message && <div className="caption-line small caption-message" role="status" dir="auto">{t(message)}</div>}
         <div ref={textRef} className="caption-line dictation-text" dir="auto">{finals.join(" ")} <span className="partial" style={{ opacity: 0.7 }}>{partial}</span></div>
       </div>
     </div>

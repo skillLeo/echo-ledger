@@ -962,7 +962,7 @@ pub fn on_recording_started(app: &AppHandle, info: &crate::audio::RecordingInfo)
 static MOVES: AtomicU64 = AtomicU64::new(0);
 
 /// Whether the card's next rest ends a drag the person started on its bar ([`CardDrag`]).
-static DRAG: std::sync::Mutex<CardDrag> = std::sync::Mutex::new(CardDrag { pressed: false });
+static DRAG: std::sync::Mutex<CardDrag> = std::sync::Mutex::new(CardDrag { pressed: false, moved: false });
 
 /// Whose the card's moves are (PILL-06). Only a drag the page started on the card's bar (`assist_card_drag`) is the
 /// person's and is saved; every other move is the system's and is not: a display that went away, a rescale, the pill's
@@ -970,6 +970,8 @@ static DRAG: std::sync::Mutex<CardDrag> = std::sync::Mutex::new(CardDrag { press
 #[derive(Debug, Default)]
 pub struct CardDrag {
     pressed: bool,
+    /// The card moved since the press: a click on the bar moves nothing, and is not a drag.
+    moved: bool,
 }
 
 /// What to do once the card has not moved for a moment ([`CardDrag::rested`]).
@@ -986,17 +988,24 @@ pub enum Rest {
 impl CardDrag {
     /// The pointer went down on the card's bar: the native drag starts from there.
     pub fn press(&mut self) {
-        self.pressed = true;
+        (self.pressed, self.moved) = (true, false);
     }
 
-    /// The card came to rest, with the primary button `held` or not: saved once per drag the page started.
+    /// The card's window moved (the system says so).
+    pub fn moved(&mut self) {
+        self.moved |= self.pressed;
+    }
+
+    /// The card came to rest, with the primary button `held` or not: saved once per drag the page started that moved
+    /// it. A press let go with no move (a click on the bar) saves nothing.
     pub fn rested(&mut self, held: bool) -> Rest {
         match (self.pressed, held) {
             (false, _) => Rest::Skip,
             (true, true) => Rest::Wait,
             (true, false) => {
+                let moved = std::mem::take(&mut self.moved);
                 self.pressed = false;
-                Rest::Save
+                if moved { Rest::Save } else { Rest::Skip }
             }
         }
     }
@@ -1006,12 +1015,18 @@ impl CardDrag {
 /// they end at is saved once the card rests.
 pub fn card_drag(app: &AppHandle) {
     DRAG.lock().unwrap_or_else(|p| p.into_inner()).press();
-    card_moved(app);
+    rest_later(app);
 }
 
-/// The card moved, or the person pressed on its bar: once it rests (half a second, the button let go), a drag the person
-/// started is saved for the next session (relative to the pill while the pill is on the screen); other moves are not.
+/// The card's window moved (`WindowEvent::Moved`).
 pub fn card_moved(app: &AppHandle) {
+    DRAG.lock().unwrap_or_else(|p| p.into_inner()).moved();
+    rest_later(app);
+}
+
+/// Once the card rests (half a second, the button let go), a drag the person started that moved it is saved for the next
+/// session (relative to the pill while the pill is on the screen); other moves are not.
+fn rest_later(app: &AppHandle) {
     let generation = MOVES.fetch_add(1, Ordering::SeqCst) + 1;
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
@@ -1062,13 +1077,28 @@ mod tests {
     fn only_a_drag_the_page_started_on_the_card_s_bar_is_saved_and_once() {
         // PILL-06: a display gone, a rescale, the stack or a slow first placement move the card too; none is saved.
         let mut drag = CardDrag::default();
+        drag.moved();
         assert_eq!(drag.rested(false), Rest::Skip, "a move nobody started");
+        drag.moved();
         assert_eq!(drag.rested(true), Rest::Skip, "the button held elsewhere");
         drag.press();
-        assert_eq!(drag.rested(true), Rest::Wait, "pressed, not moved yet (or paused): wait");
-        assert_eq!(drag.rested(true), Rest::Wait);
+        assert_eq!(drag.rested(true), Rest::Wait, "pressed, not moved yet: wait");
+        drag.moved();
+        assert_eq!(drag.rested(true), Rest::Wait, "dragged, paused with the button down: wait");
+        drag.moved();
         assert_eq!(drag.rested(false), Rest::Save, "let go: the place is saved");
+        drag.moved();
         assert_eq!(drag.rested(false), Rest::Skip, "a later move of the system's is not");
+        // A click on the bar: pressed and let go with no move. The stacked spot is not taken for the person's.
+        drag.press();
+        assert_eq!(drag.rested(true), Rest::Wait);
+        assert_eq!(drag.rested(false), Rest::Skip, "a click is not a drag");
+        drag.moved();
+        assert_eq!(drag.rested(false), Rest::Skip, "nor is the system's next move after it");
+        // A system move before the press does not count for the press that follows.
+        drag.moved();
+        drag.press();
+        assert_eq!(drag.rested(false), Rest::Skip);
         // The page tells the core: pointer-down on the bar itself (the drag region), as the captions' grip does.
         let card = include_str!("../../../src/v2/assist/AssistCard.tsx");
         assert!(card.contains("onPointerDown={(e) => dragStart(e, actions)}"), "the bar tells the core");

@@ -182,6 +182,13 @@ describe("dictation box", () => {
       expect(screen.getByRole("button", { name: "ڈکٹیشن منسوخ کریں" })).toBeInTheDocument();
       expect(screen.getByRole("meter", { name: "مائیکروفون کی سطح" })).toBeInTheDocument();
       expect(document.documentElement).toHaveAttribute("dir", "rtl");
+      // The core's line for a dictation that ended, in Urdu too, in its own direction.
+      await act(async () => pushChannelMessage({ kind: "status", live: false, recording: false, provider: null, message: "Dictation lost its connection. Try again." }));
+      expect(screen.getByRole("status")).toHaveTextContent("ڈکٹیشن کا رابطہ ٹوٹ گیا۔ دوبارہ کوشش کریں۔");
+      expect(screen.getByRole("status")).toHaveAttribute("dir", "auto");
+      // One the catalogue doesn't have stays as the core said it.
+      await act(async () => pushChannelMessage({ kind: "status", live: false, recording: false, provider: null, message: "Audio device error 42" }));
+      expect(screen.getByRole("status")).toHaveTextContent("Audio device error 42");
     } finally {
       localStorage.removeItem(KEPT_LANGUAGE_KEY);
       await act(() => setLanguage("en"));

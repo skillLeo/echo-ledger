@@ -191,15 +191,47 @@ fn base_now(label: &str) -> Option<(f64, f64)> {
 pub fn set_pill_expanded(app: &AppHandle, open: bool, warning: bool) -> Option<geometry::PillAnchor> {
     use std::sync::atomic::Ordering::SeqCst;
     let anchor = pill_anchor_now(app);
-    PILL_OPEN.store(open, SeqCst);
+    let was_open = PILL_OPEN.swap(open, SeqCst);
     let was_warning = PILL_WARNING.swap(warning, SeqCst);
     fit_to_text_size(app, PILL);
+    // Its menu opens over the windows attached to it, including one shown after the pill was: the pill comes in front
+    // of them (PILL-06).
+    if open
+        && !was_open
+        && let Some(window) = app.get_webview_window(PILL)
+    {
+        bring_to_front(app, &window);
+    }
     // The menu opens over the windows attached to the pill, which never move for it (PILL-06); the start banner stays
     // under the pill until it is dealt with, so they make room for it.
     if was_warning != warning {
         restack_later(app);
     }
     anchor
+}
+
+/// Brings `window` in front of the other floating windows without activating it or bringing EchoLedger forward. Not while
+/// EchoLedger's windows are hidden (a screen share, or the person hid them): ordering it in would show it.
+fn bring_to_front<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<R>) {
+    if app.try_state::<crate::privacy::Privacy>().is_some_and(|p| p.concealed()) {
+        return;
+    }
+    #[cfg(target_os = "macos")]
+    macos::order(window, true);
+    #[cfg(windows)]
+    {
+        use windows::Win32::Foundation::HWND;
+        use windows::Win32::UI::WindowsAndMessaging::{HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos};
+        if let Ok(hwnd) = window.hwnd() {
+            let hwnd = hwnd.0 as isize;
+            let _ = window.run_on_main_thread(move || {
+                // SAFETY: the window's own handle, on the thread that owns it.
+                let _ = unsafe { SetWindowPos(HWND(hwnd as *mut _), Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE) };
+            });
+        }
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    let _ = window;
 }
 
 /// The pill page's controls show or hide (`pill_controls`): while they show, Esc closes them.
@@ -783,8 +815,10 @@ pub fn floating_frames<R: Runtime>(app: &AppHandle<R>) -> Vec<(&'static str, sta
 }
 
 /// Puts the windows attached to the pill in order, once a burst of shows, hides and moves is over, on a task of its own
-/// (it waits for the main thread): a window shown or hidden, the pill dropped somewhere, opened or closed, the
-/// after-call card placed, the captions resized.
+/// (it waits for the main thread): a window built, shown or hidden; the pill dropped somewhere, or its start banner shown
+/// or gone (never its menu, which opens over the stack); the after-call card placed or grown; the captions resized or
+/// given a corner in Settings; a window moved back onto a display; the pill or an attached window given another scale; a
+/// window the person dragged beside the pill.
 pub fn restack_later<R: Runtime>(app: &AppHandle<R>) {
     use std::sync::atomic::Ordering::SeqCst;
     let generation = RESTACKS.fetch_add(1, SeqCst) + 1;
@@ -1000,12 +1034,13 @@ pub fn spawn_clickthrough_poll<R: Runtime>(app: AppHandle<R>) {
                 }
                 // Esc closes the captions, the Live Assist card or the dictation box while the pointer is over it
                 // (PILL-06), as its × does: the window never takes the keyboard, so the key is read from the system
-                // (it still reaches the app in front), and only then. Over the captions and the card: over what takes
-                // clicks; over a running dictation: anywhere on its box, whose only click is its small ×.
+                // (it still reaches the app in front), only while the window shows something. Over the captions and
+                // the card: over what takes clicks; over a running dictation: anywhere on its box, whose only click is
+                // its small ×, its frame asked of the system only while Esc is held.
                 if CLOSE_ON_ESCAPE.contains(&label) {
-                    let over = regions.contains_key(label) && (!want_ignore || (label == DICTATION && over_window(&window, (cursor.x, cursor.y), cursor_scale).unwrap_or(false)));
-                    let escape = over && pointer::escape_held();
-                    if escape_news(escape_over.get(label).copied().unwrap_or(false), escape, over) {
+                    let held = regions.contains_key(label) && pointer::escape_held();
+                    let escape = held && (!want_ignore || (label == DICTATION && over_window(&window, (cursor.x, cursor.y), cursor_scale).unwrap_or(false)));
+                    if escape_news(escape_over.get(label).copied().unwrap_or(false), escape, held) {
                         let _ = app.emit_to(label, "window:escape", ());
                     }
                     escape_over.insert(label, escape);
@@ -1257,6 +1292,13 @@ mod tests {
         // The pill's menu opens over the stack: only its start banner coming or going moves the windows under it.
         let expand = body("pub fn set_pill_expanded(");
         assert!(expand.contains("if was_warning != warning {\n        restack_later(app);\n    }"), "{expand}");
+        // Over the stack means in front of it: the pill comes in front when its menu opens, without taking focus, and
+        // not while EchoLedger's windows are hidden.
+        assert!(expand.contains("if open\n        && !was_open\n        && let Some(window) = app.get_webview_window(PILL)\n    {\n        bring_to_front(app, &window);"), "{expand}");
+        let front = body("fn bring_to_front<");
+        assert!(front.starts_with("fn bring_to_front<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<R>) {\n    if app.try_state::<crate::privacy::Privacy>().is_some_and(|p| p.concealed()) {\n        return;\n    }"), "{front}");
+        assert!(front.contains("macos::order(window, true);"), "orderFrontRegardless: never key, EchoLedger not activated");
+        assert!(front.contains("SetWindowPos(HWND(hwnd as *mut _), Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE)"));
         assert!(body("fn hub_now<").contains("stack::closed_pill(stack::Frame::new(at, size), closed, anchor.up)"), "the pill closed, its menu not counted");
         let lifecycle = include_str!("../lifecycle.rs");
         for at in ["pub fn show(app: &AppHandle", "pub fn hide(app: &AppHandle"] {
@@ -1270,7 +1312,7 @@ mod tests {
         let snap = &commands[commands.find("pub fn overlay_snap(").unwrap()..];
         assert!(snap[..snap.find("\n}\n").unwrap()].contains("crate::overlay::remember_beside_pill(&app, crate::overlay::OVERLAY)"), "a dragged caption box keeps its place relative to the pill");
         let live = include_str!("../assist/live.rs");
-        let moved = &live[live.find("pub fn card_moved(").unwrap()..];
+        let moved = &live[live.find("fn rest_later(").unwrap()..];
         let moved = &moved[..moved.find("\n}\n").unwrap()];
         assert!(moved.contains("Rest::Skip => return,") && moved.contains("crate::overlay::remember_beside_pill(&app, WINDOW)"), "only the person's drag is kept: {moved}");
         // Only what is on the screen counts (the dictation box kept built while idle does not), and only with the pill.
@@ -1291,11 +1333,11 @@ mod tests {
         let code = include_str!("mod.rs");
         let poll = &code[code.find("pub fn spawn_clickthrough_poll<").unwrap()..];
         let poll = &poll[..poll.find("\n}\n").unwrap()];
+        assert!(poll.contains("let held = regions.contains_key(label) && pointer::escape_held();"), "the key read only while the window shows something");
         assert!(
-            poll.contains("let over = regions.contains_key(label) && (!want_ignore || (label == DICTATION && over_window(&window, (cursor.x, cursor.y), cursor_scale).unwrap_or(false)));"),
-            "over one of its regions, or anywhere on a running dictation's box"
+            poll.contains("let escape = held && (!want_ignore || (label == DICTATION && over_window(&window, (cursor.x, cursor.y), cursor_scale).unwrap_or(false)));"),
+            "over one of its regions, or anywhere on a running dictation's box, asked only while Esc is held"
         );
-        assert!(poll.contains("let escape = over && pointer::escape_held();"), "the keyboard read only then");
         assert!(poll.contains("app.emit_to(label, \"window:escape\", ())"), "to that window alone");
         assert!(escape_news(false, true, true) && !escape_news(true, true, true), "once per press");
         // The pages: Esc does what the × does (useEscape hears the core).
