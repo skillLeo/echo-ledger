@@ -144,8 +144,9 @@ class ScreenStore
                     'bytes' => (int) filesize($plainPath),
                     // Since v1.5 the plan's storage counts what the two encrypted files take.
                     'stored_bytes' => $storedBytes,
-                    // Since 2.1 (MOM-01c): the text the device read on the picture, searchable at once; the server
-                    // reads the picture itself only when none came (ScreenDescriptions).
+                    // Since 2.0.0-ak (MOM-01c): the text the device read on the picture, searchable at once. When
+                    // the server reads the picture itself (Describe screens), its text replaces this one; this one
+                    // stays when that reading has none (ScreenDescriptions).
                     'ocr_text' => $meta['ocr_text'] ?? null,
                     'search_text' => ScreenDescriptions::searchText($meta['ocr_text'] ?? null, null),
                 ]);
