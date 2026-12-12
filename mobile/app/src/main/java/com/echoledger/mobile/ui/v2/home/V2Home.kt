@@ -31,12 +31,12 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import com.echoledger.mobile.R
 import com.echoledger.mobile.calls.Decisions
+import com.echoledger.mobile.core.CallUndo
 import com.echoledger.mobile.core.Readiness
 import com.echoledger.mobile.data.LocalRecording
 import com.echoledger.mobile.recording.PillMachine
 import com.echoledger.mobile.recording.RecordingService
 import com.echoledger.mobile.ui.MainViewModel
-import com.echoledger.mobile.ui.v2.components.EchoAvatar
 import com.echoledger.mobile.ui.v2.components.EchoButton
 import com.echoledger.mobile.ui.v2.components.EchoButtonKind
 import com.echoledger.mobile.ui.v2.components.EchoCard
@@ -53,6 +53,7 @@ import com.echoledger.mobile.ui.v2.components.EchoStatusKind
 import com.echoledger.mobile.ui.v2.components.EchoToastResult
 import com.echoledger.mobile.ui.v2.components.EchoToastState
 import com.echoledger.mobile.ui.v2.components.EchoTopBar
+import com.echoledger.mobile.ui.v2.components.LocalRowAvatar
 import com.echoledger.mobile.ui.v2.components.formatClock
 import com.echoledger.mobile.ui.v2.library.LibraryModel
 import com.echoledger.mobile.ui.v2.live.afterCallTitle
@@ -167,7 +168,10 @@ class DiscardBatch(
     fun discard(id: String) {
         scope.launch {
             val discarding =
-                withContext(Dispatchers.IO) { Decisions.discardLater(context, id, toasts.clock(), undoHere = true) } ?: return@launch
+                withContext(Dispatchers.IO) {
+                    // The phone's one Undo time for a call, and the margin the toast ends before the file goes.
+                    Decisions.discardLater(context, id, toasts.clock(), afterMs = CallUndo.MS + DISCARD_MARGIN_MS, undoHere = true)
+                } ?: return@launch
             vm.reloadLocal()
             val endsAt = runCatching { Instant.parse(discarding.discardAt).toEpochMilli() }.getOrNull() ?: return@launch
             calls += id to endsAt
@@ -464,7 +468,7 @@ private fun WaitingCall(
             // A Delete lost when EchoLedger closed says so (2.0.5): the call is back to choose again.
             meta = stringResource(com.echoledger.mobile.calls.CallChoice.chooseAgainWords(rec) ?: R.string.v2_home_waiting_decision),
             metaEnd = { Text(formatClock(rec.durationMs + 500), style = EchoV2.type.mono, color = c.textSecondary) },
-            leading = { EchoAvatar(icon = LibraryModel.icon(com.echoledger.mobile.core.SourceApp.from(rec.sourceApp))) },
+            leading = { LocalRowAvatar(rec.sourceApp, com.echoledger.mobile.ui.v2.live.localPerson(rec)) },
             tall = true
         )
         Row(

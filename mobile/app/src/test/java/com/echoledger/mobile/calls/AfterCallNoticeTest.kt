@@ -325,6 +325,8 @@ class AfterCallNoticeTest : AppTest() {
         assertEquals(listOf("Undo"), actions(noticeOf()))
         assertEquals(CallChoice.DELETED_MS, noticeOf()!!.timeoutAfter)
         assertTrue("the tap deletes nothing", app.graph.recordings.encryptedFile("call-1").exists())
+        // The delete is scheduled just after the call is marked: waited for, not raced.
+        pumpUntil("the delete scheduled") { work(DiscardLaterWorker.workName("call-1")).isNotEmpty() }
         val delete = work(DiscardLaterWorker.workName("call-1")).single()
         assertTrue("the file waits for the 8 s", delete.initialDelayMillis >= CallChoice.DELETED_MS)
 

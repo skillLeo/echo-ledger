@@ -7,7 +7,7 @@
 // right-click menus no shortcuts. checkMenu() is the test's: a menu with a label, a shortcut or an action that isn't in
 // the file fails.
 import list from "./actions.json";
-import { latinKey } from "./latinKey";
+import { latinKey, punctuationPlace } from "./latinKey";
 import { language, wordsIn, type Lang } from "../../i18n";
 import * as Icons from "../components/icons";
 import type { IconType } from "../components/Button";
@@ -41,8 +41,11 @@ export type Action = {
   submenu: boolean;
   /** A shortcut that works in any app (Settings › Shortcuts). */
   global: boolean;
-  /** key + on: the label while the state is on; check: ticked while it is on; named: "Undo <what>". */
-  state: { key?: string; on?: string; check?: string; named?: string } | null;
+  /**
+   * key + on: the label while the state is on, and onIcon its glyph then (PIN-01: Unpin's pin slashed, so a pinned
+   * recording never shows the pin it would pin with; Resume recording's play); check: ticked while it is on; named: "Undo <what>".
+   */
+  state: { key?: string; on?: string; onIcon?: string; check?: string; named?: string } | null;
 };
 
 type Raw = { id: string; label: string } & Partial<Omit<Action, "id" | "label">>;
@@ -84,6 +87,8 @@ export const CONDITIONS: Readonly<Record<string, (c: ActionContext) => boolean>>
   canRecord: (c) => c.state?.canRecord !== false,
   recording: (c) => !!c.state?.recording,
   notRecording: (c) => !c.state?.recording,
+  /** The recording runs (not paused): Capture screen now keeps nothing from a paused one. */
+  notPaused: (c) => !c.state?.paused,
   hasTranscript: (c) => !!c.state?.hasTranscript,
   hasAudio: (c) => c.state?.hasAudio !== false,
   notTyping: (c) => !c.state?.typing,
@@ -94,6 +99,8 @@ export const CONDITIONS: Readonly<Record<string, (c: ActionContext) => boolean>>
   /** The person's Hide EchoLedger windows is on (the panic hide: the shortcut, the tray, Settings, the menu bar). */
   windowsHidden: (c) => !!c.state?.windowsHidden,
   noPhoto: (c) => !c.state?.photo,
+  /** The running recording captures screens (a call with screen moments on). */
+  screensOn: (c) => !!c.state?.screensOn,
 };
 
 const fits = (applies: AppliesTo, n: number) => (applies === "none" ? true : applies === "one" ? n === 1 : applies === "many" ? n >= 2 : n >= 1);
@@ -124,7 +131,7 @@ export function macTitle(label: string): string {
  */
 const LABEL_KEYS: Readonly<Record<string, string>> = {
   "window.zoom": "actions_context.zoom", "account.zoom": "actions_context.zoom",
-  // The Home page (it records nothing), named as its heading is: Home in English, ریکارڈ کا صفحہ in Urdu (REC-04).
+  // The Home page (it records nothing), named as its heading is (REC-04): Home, ہوم in Urdu.
   "go.recordPage": "home_context.title",
 };
 
@@ -154,13 +161,61 @@ export function actionLabel(id: string, ctx: ActionContext, lang: Lang | undefin
       return ctx.platform === "macos" ? macTitle(label) : label;
     }
   }
-  const on = !!(a.state?.key && a.state.on && ctx.state?.[a.state.key]);
-  return shownWords(a, on ? a.state!.on! : a.label, ctx.platform, lang);
+  return shownWords(a, stateOn(a, ctx) ? a.state!.on! : a.label, ctx.platform, lang);
+}
+
+/** Whether the action's state is on now (Pinned, so Pin says Unpin). */
+const stateOn = (a: Action, ctx: ActionContext) => !!(a.state?.key && a.state.on && ctx.state?.[a.state.key]);
+
+/**
+ * The command's glyph now (PIN-01): its state's while that is on (Unpin's slashed pin, Not important's slashed star,
+ * Mark as read's open envelope, Delete with plan's slashed infinity), else its own; undefined for none.
+ */
+export function actionIcon(id: string, ctx: ActionContext): IconType | undefined {
+  const a = need(id);
+  const name = stateOn(a, ctx) && a.state?.onIcon ? a.state.onIcon : a.icon;
+  return name ? (Icons as unknown as Record<string, IconType>)[name] : undefined;
 }
 
 export function shortcutOf(id: string, platform: Platform): string | null {
   const a = need(id);
   return platform === "macos" ? a.mac : a.win;
+}
+
+/**
+ * The system-wide shortcuts the person sets (Settings › Shortcuts), by the state that carries each (Tauri's form, from
+ * the settings): Hide EchoLedger windows now and Capture screen now.
+ */
+const PERSON_KEYS: Readonly<Record<string, string>> = { "live.hideWindowsNow": "hideAllShortcut", "live.captureScreen": "captureScreenShortcut" };
+/**
+ * A command's keys as the person set them (pure): Tauri's form ("Control+Alt+Super+M"); null when cleared; undefined
+ * when they are not the person's, or not read yet (the file's then).
+ */
+export function personKeys(id: string, ctx: ActionContext): string | null | undefined {
+  const key = PERSON_KEYS[id];
+  const keys = key ? ctx.state?.[key] : undefined;
+  if (keys === undefined) return undefined;
+  return typeof keys === "string" && keys ? keys : null;
+}
+
+const KEY_WORDS: Record<string, string> = { Period: ".", Comma: ",", Slash: "/", Minus: "-", Equal: "=", Backquote: "`" };
+/**
+ * Tauri's form of keys as a menu shows them (pure): "Control+Alt+Super+M" → "⌃⌥⌘M" on a Mac (its order, ⌃⌥⇧⌘),
+ * "CommandOrControl+Alt+Shift+P" → "Ctrl+Alt+Shift+P" on Windows.
+ */
+export function menuShortcut(keys: string, platform: Platform): string {
+  const parts = keys.split("+").map((p) => p.trim()).filter(Boolean);
+  const last = parts.pop() ?? "";
+  const has = (re: RegExp) => parts.some((p) => re.test(p));
+  const cmdOrCtrl = has(/^(CommandOrControl|CmdOrCtrl)$/i);
+  const ctrl = has(/^(Control|Ctrl)$/i);
+  const alt = has(/^(Alt|Option)$/i);
+  const shift = has(/^Shift$/i);
+  const meta = has(/^(Super|Meta|Cmd|Command)$/i);
+  const bare = last.replace(/^(Key|Digit)/i, "");
+  const key = KEY_WORDS[bare] ?? (bare.length === 1 ? bare.toUpperCase() : bare);
+  if (platform === "macos") return `${ctrl ? "⌃" : ""}${alt ? "⌥" : ""}${shift ? "⇧" : ""}${cmdOrCtrl || meta ? "⌘" : ""}${key}`;
+  return [cmdOrCtrl || ctrl ? "Ctrl" : null, alt ? "Alt" : null, shift ? "Shift" : null, meta ? "Win" : null, key].filter(Boolean).join("+");
 }
 
 const MAC_KEYS: Record<string, string> = { "⌃": "Control", "⌥": "Alt", "⇧": "Shift", "⌘": "Meta" };
@@ -252,10 +307,12 @@ export function menuItems(ids: readonly string[], ctx: ActionContext): (MenuItem
     const a = need(id);
     const can = available(id, ctx);
     if (!can && ctx.context) continue;
-    const icon = a.icon ? (Icons as unknown as Record<string, IconType>)[a.icon] : undefined;
+    // A system-wide command's keys are the person's (none once cleared); the others the file's.
+    const own = personKeys(id, ctx);
+    const keys = own === undefined ? shortcutOf(id, ctx.platform) : own && menuShortcut(own, ctx.platform);
     out.push({
-      action: id, label: actionLabel(id, ctx), icon,
-      shortcut: ctx.context && ctx.platform === "macos" ? undefined : shortcutOf(id, ctx.platform) ?? undefined,
+      action: id, label: actionLabel(id, ctx), icon: actionIcon(id, ctx),
+      shortcut: ctx.context && ctx.platform === "macos" ? undefined : keys ?? undefined,
       danger: a.destructive || undefined, disabled: !can || undefined,
       checked: a.state?.check ? !!ctx.state?.[a.state.check] : undefined,
       separator: apart || undefined,
@@ -363,6 +420,10 @@ export function matchesShortcut(e: KeyboardEvent, shortcut: string): boolean {
     shift: mac ? mods.includes("⇧") : mods.includes("Shift"),
   };
   if (e.metaKey !== want.meta || e.ctrlKey !== want.ctrl || e.altKey !== want.alt || e.shiftKey !== want.shift) return false;
+  const name = (KEY_NAMES[key] ?? key).toLowerCase();
+  // Punctuation by its place too: with Shift the key says what Shift types (Ctrl+Shift+. is ">" on Windows).
+  const place = punctuationPlace(name);
+  if (place && e.code === place) return true;
   // A non-Latin layout's letter stands for the Latin key at its place (D-221).
-  return latinKey(e).toLowerCase() === (KEY_NAMES[key] ?? key).toLowerCase();
+  return latinKey(e).toLowerCase() === name;
 }

@@ -11,6 +11,7 @@ import { callsOf, emitEvent, flushAsync, resetTauriMock, respond, respondWith } 
 import { makeItem, makePendingItem, makeUploadItem } from "../../test/fixtures";
 import { answerConfirm } from "../../test/confirm";
 import { LibraryV2 } from "./LibraryV2";
+import { resetLanguageForTests, setLanguage } from "../../i18n";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
@@ -79,6 +80,17 @@ describe("waiting recordings at the top of the v2 Library", () => {
     expect(screen.queryByRole("list", { name: "Waiting recordings" })).toBeNull();
   });
 
+  it("one name per row (REC-02): a call from another app is Other call, from Other; Record now's in the room a Recording", async () => {
+    await show([
+      makePendingItem("p1", { mode: "call", sourceApp: "other", firstLine: null }),
+      makePendingItem("p2", { mode: "mic_note", sourceApp: "other", firstLine: null }),
+    ]);
+    fireEvent.click(review());
+    expect(rowOf("Other call")).toHaveTextContent(/^Other callOther · /);
+    expect(rowOf("Other call")).not.toHaveTextContent("Recording");
+    expect(rowOf("Recording")).toHaveTextContent(/^RecordingRecording · /);
+  });
+
   it("Transcribe sends one with pending_keep; Delete asks first", async () => {
     const confirm = answerConfirm().mockReturnValue(true);
     await show([makePendingItem("p1", { title: "Keep me" }), makePendingItem("p2", { title: "Drop me" })]);
@@ -123,6 +135,21 @@ describe("waiting recordings at the top of the v2 Library", () => {
     expect(within(rowOf("Came back")).getByTestId("restored-delete")).toHaveTextContent("Deleted just before EchoLedger closed. Choose again.");
     expect(within(rowOf("Plain")).queryByTestId("restored-delete")).toBeNull();
     for (const name of ["Transcribe", "Save audio only", "Delete"]) expect(within(rowOf("Came back")).getByRole("button", { name })).toBeInTheDocument();
+  });
+
+  it("a recording recovered after a problem says so on its row in the page's own words, English or Urdu", async () => {
+    await show([makePendingItem("p1", { title: "Came back", recovered: true, firstLine: null }), makePendingItem("p2", { title: "Plain", firstLine: null })]);
+    fireEvent.click(review());
+    expect(within(rowOf("Came back")).getByText(/Recovered after a problem/)).toBeInTheDocument();
+    expect(within(rowOf("Plain")).queryByText(/Recovered after a problem/)).toBeNull();
+    try {
+      await act(() => setLanguage("ur", { root: false }));
+      await act(flushAsync);
+      expect(within(rowOf("Came back")).getByText("ایک مسئلے کے بعد بحال کی گئی")).toBeInTheDocument();
+      expect(within(rowOf("Came back")).queryByText(/Recovered after a problem/)).toBeNull();
+    } finally {
+      resetLanguageForTests();
+    }
   });
 
   it("Save audio only, for one and for all, keeps the audio without a transcript", async () => {

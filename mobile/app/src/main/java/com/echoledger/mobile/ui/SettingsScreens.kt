@@ -936,7 +936,16 @@ private fun ScreenShareSection(vm: MainViewModel, settings: AppSettings) {
         androidx.compose.ui.res.stringResource(com.echoledger.mobile.R.string.cc_hide_live_words),
         androidx.compose.ui.res.stringResource(com.echoledger.mobile.ui.v2.settings.hideLiveWordsHelp()),
         settings.hideLiveWords
-    ) { v -> vm.updateSettings { it.copy(hideLiveWords = v) } }
+    ) { v -> vm.updateSettings { it.copy(hideLiveWords = v, liveWordsTurnedOff = false) } }
+    // 2.1 (MOM-02), once: the update turned the switch off on this phone (Android 14 and older).
+    if (settings.liveWordsTurnedOff) {
+        SectionCard {
+            Text(androidx.compose.ui.res.stringResource(com.echoledger.mobile.R.string.cc_live_words_turned_off), fontSize = 13.sp)
+            androidx.compose.material3.TextButton(onClick = { vm.updateSettings { it.copy(liveWordsTurnedOff = false) } }) {
+                Text(androidx.compose.ui.res.stringResource(com.echoledger.mobile.R.string.v2_close))
+            }
+        }
+    }
 }
 
 /** One switch of Privacy & data with its words and line; TalkBack reads the words. */
@@ -1074,20 +1083,22 @@ internal fun AfterShareSection(vm: MainViewModel, settings: AppSettings) {
     SectionCard {
         Text("After sharing a voice note", fontWeight = FontWeight.SemiBold)
         Text("When you share a voice note or audio file to EchoLedger from WhatsApp or another app", color = Brand.Muted, fontSize = 12.sp)
-        listOf(
-            SharedNotes.OPEN to "Open the voice note (default)",
-            SharedNotes.STAY to "Stay in the app I shared from, and notify me quietly when it is ready"
-        ).forEach { (value, label) ->
-            Row(
-                Modifier.fillMaxWidth().selectable(
-                    selected = settings.afterShare == value,
-                    role = Role.RadioButton,
-                    onClick = { vm.updateSettings { it.copy(afterShare = value) } }
-                ),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                RadioButton(selected = settings.afterShare == value, onClick = null)
-                Text(label, modifier = Modifier.padding(start = 8.dp))
+        Column(Modifier.selectableGroup()) {
+            listOf(
+                SharedNotes.OPEN to "Open the voice note (default)",
+                SharedNotes.STAY to "Stay in the app I shared from, and notify me quietly when it is ready"
+            ).forEach { (value, label) ->
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(
+                        selected = settings.afterShare == value,
+                        role = Role.RadioButton,
+                        onClick = { vm.updateSettings { it.copy(afterShare = value) } }
+                    ),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    RadioButton(selected = settings.afterShare == value, onClick = null)
+                    Text(label, modifier = Modifier.padding(start = 8.dp))
+                }
             }
         }
     }

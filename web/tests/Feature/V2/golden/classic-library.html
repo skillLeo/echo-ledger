@@ -838,9 +838,7 @@
                                                                     <li  data-el-drop="pinned" >
                                         <a href="https://echoledger.test/app/sessions?tab=pinned" class="el-sb-subitem" x-bind:class="{ 'el-on': place === 'pinned' }"
                                             x-bind:aria-current="place === 'pinned' ? 'true' : null">
-                                            <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" aria-hidden="true" data-slot="icon">
-  <path stroke-linecap="round" stroke-linejoin="round" d="M17.593 3.322c1.1.128 1.907 1.077 1.907 2.185V21L12 17.25 4.5 21V5.507c0-1.108.806-2.057 1.907-2.185a48.507 48.507 0 0 1 11.186 0Z"/>
-</svg>                                            <span class="el-sb-label">Pinned</span>
+                                            <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4h6M10 4v5.5L7 13v1.5h10V13l-3-3.5V4M12 14.5V20"/></svg>                                            <span class="el-sb-label">Pinned</span>
                                             <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->                                        </a>
                                     </li>
                                                                     <li >
@@ -2217,9 +2215,7 @@
                     <!--[if ENDBLOCK]><![endif]-->                </li>
                                             <li  data-el-drop="pinned" >
                     <!--[if BLOCK]><![endif]-->                        <button type="button" class="el-col-item"                             wire:click="openPlace('pinned')" data-place="pinned">
-                            <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" aria-hidden="true" data-slot="icon">
-  <path stroke-linecap="round" stroke-linejoin="round" d="M17.593 3.322c1.1.128 1.907 1.077 1.907 2.185V21L12 17.25 4.5 21V5.507c0-1.108.806-2.057 1.907-2.185a48.507 48.507 0 0 1 11.186 0Z"/>
-</svg>                            <span class="el-col-label">Pinned</span>
+                            <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4h6M10 4v5.5L7 13v1.5h10V13l-3-3.5V4M12 14.5V20"/></svg>                            <span class="el-col-label">Pinned</span>
                             <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->                        </button>
                     <!--[if ENDBLOCK]><![endif]-->                </li>
                                             <li >
@@ -2627,9 +2623,11 @@
                                                     
         
         <button                                                role="menuitem" tabindex="-1" type="button" wire:loading.attr="aria-disabled" wire:loading.class="fi-disabled" wire:target="mountAction('pin', {}, JSON.parse('{\u0022table\u0022:true,\u0022bulk\u0022:true}'))" class="fi-ac-grouped-action fi-dropdown-list-item" x-cloak="x-cloak" x-show="getSelectedRecordsCount()" x-on:click="mountAction('pin', {}, JSON.parse('{\u0022table\u0022:true,\u0022bulk\u0022:true}'))"        >
-            <svg wire:loading.remove.delay.default="1" wire:target="mountAction('pin', {}, JSON.parse('{\u0022table\u0022:true,\u0022bulk\u0022:true}'))" class="fi-icon fi-size-md" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" aria-hidden="true" data-slot="icon">
-  <path stroke-linecap="round" stroke-linejoin="round" d="M11.48 3.499a.562.562 0 0 1 1.04 0l2.125 5.111a.563.563 0 0 0 .475.345l5.518.442c.499.04.701.663.321.988l-4.204 3.602a.563.563 0 0 0-.182.557l1.285 5.385a.562.562 0 0 1-.84.61l-4.725-2.885a.562.562 0 0 0-.586 0L6.982 20.54a.562.562 0 0 1-.84-.61l1.285-5.386a.562.562 0 0 0-.182-.557l-4.204-3.602a.562.562 0 0 1 .321-.988l5.518-.442a.563.563 0 0 0 .475-.345L11.48 3.5Z"/>
-</svg>                <svg
+            <span wire:loading.remove.delay.default="" wire:target="mountAction('pin', {}, JSON.parse('{\u0022table\u0022:true,\u0022bulk\u0022:true}'))" class="fi-icon fi-size-md">
+    <svg class="v2-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"
+    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 4h6M10 4v5.5L7 13v1.5h10V13l-3-3.5V4M12 14.5V20"/></svg>
+
+</span>                <svg
         fill="none"
         viewBox="0 0 24 24"
         xmlns="http://www.w3.org/2000/svg"
@@ -2656,9 +2654,11 @@
                                                             
         
         <button                                                role="menuitem" tabindex="-1" type="button" wire:loading.attr="aria-disabled" wire:loading.class="fi-disabled" wire:target="mountAction('unpin', {}, JSON.parse('{\u0022table\u0022:true,\u0022bulk\u0022:true}'))" class="fi-ac-grouped-action fi-dropdown-list-item" x-cloak="x-cloak" x-show="getSelectedRecordsCount()" x-on:click="mountAction('unpin', {}, JSON.parse('{\u0022table\u0022:true,\u0022bulk\u0022:true}'))"        >
-            <svg wire:loading.remove.delay.default="1" wire:target="mountAction('unpin', {}, JSON.parse('{\u0022table\u0022:true,\u0022bulk\u0022:true}'))" class="fi-icon fi-size-md" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" aria-hidden="true" data-slot="icon">
-  <path stroke-linecap="round" stroke-linejoin="round" d="M15 12H9m12 0a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"/>
-</svg>                <svg
+            <span wire:loading.remove.delay.default="" wire:target="mountAction('unpin', {}, JSON.parse('{\u0022table\u0022:true,\u0022bulk\u0022:true}'))" class="fi-icon fi-size-md">
+    <svg class="v2-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"
+    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 4h6M10 4v5.5L7 13v1.5h10V13l-3-3.5V4M12 14.5V20"/><path d="M3 3l18 18"/></svg>
+
+</span>                <svg
         fill="none"
         viewBox="0 0 24 24"
         xmlns="http://www.w3.org/2000/svg"
@@ -5252,9 +5252,11 @@
                                                     
         
         <button                                                role="menuitem" tabindex="-1" type="button" wire:loading.attr="aria-disabled" wire:loading.class="fi-disabled" wire:target="mountAction('pin', {}, JSON.parse('{\u0022table\u0022:true,\u0022bulk\u0022:true}'))" class="fi-ac-grouped-action fi-dropdown-list-item" x-cloak="x-cloak" x-show="getSelectedRecordsCount()" x-on:click="mountAction('pin', {}, JSON.parse('{\u0022table\u0022:true,\u0022bulk\u0022:true}'))"        >
-            <svg wire:loading.remove.delay.default="1" wire:target="mountAction('pin', {}, JSON.parse('{\u0022table\u0022:true,\u0022bulk\u0022:true}'))" class="fi-icon fi-size-md" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" aria-hidden="true" data-slot="icon">
-  <path stroke-linecap="round" stroke-linejoin="round" d="M11.48 3.499a.562.562 0 0 1 1.04 0l2.125 5.111a.563.563 0 0 0 .475.345l5.518.442c.499.04.701.663.321.988l-4.204 3.602a.563.563 0 0 0-.182.557l1.285 5.385a.562.562 0 0 1-.84.61l-4.725-2.885a.562.562 0 0 0-.586 0L6.982 20.54a.562.562 0 0 1-.84-.61l1.285-5.386a.562.562 0 0 0-.182-.557l-4.204-3.602a.562.562 0 0 1 .321-.988l5.518-.442a.563.563 0 0 0 .475-.345L11.48 3.5Z"/>
-</svg>                <svg
+            <span wire:loading.remove.delay.default="" wire:target="mountAction('pin', {}, JSON.parse('{\u0022table\u0022:true,\u0022bulk\u0022:true}'))" class="fi-icon fi-size-md">
+    <svg class="v2-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"
+    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 4h6M10 4v5.5L7 13v1.5h10V13l-3-3.5V4M12 14.5V20"/></svg>
+
+</span>                <svg
         fill="none"
         viewBox="0 0 24 24"
         xmlns="http://www.w3.org/2000/svg"
@@ -5281,9 +5283,11 @@
                                                             
         
         <button                                                role="menuitem" tabindex="-1" type="button" wire:loading.attr="aria-disabled" wire:loading.class="fi-disabled" wire:target="mountAction('unpin', {}, JSON.parse('{\u0022table\u0022:true,\u0022bulk\u0022:true}'))" class="fi-ac-grouped-action fi-dropdown-list-item" x-cloak="x-cloak" x-show="getSelectedRecordsCount()" x-on:click="mountAction('unpin', {}, JSON.parse('{\u0022table\u0022:true,\u0022bulk\u0022:true}'))"        >
-            <svg wire:loading.remove.delay.default="1" wire:target="mountAction('unpin', {}, JSON.parse('{\u0022table\u0022:true,\u0022bulk\u0022:true}'))" class="fi-icon fi-size-md" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" aria-hidden="true" data-slot="icon">
-  <path stroke-linecap="round" stroke-linejoin="round" d="M15 12H9m12 0a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"/>
-</svg>                <svg
+            <span wire:loading.remove.delay.default="" wire:target="mountAction('unpin', {}, JSON.parse('{\u0022table\u0022:true,\u0022bulk\u0022:true}'))" class="fi-icon fi-size-md">
+    <svg class="v2-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"
+    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 4h6M10 4v5.5L7 13v1.5h10V13l-3-3.5V4M12 14.5V20"/><path d="M3 3l18 18"/></svg>
+
+</span>                <svg
         fill="none"
         viewBox="0 0 24 24"
         xmlns="http://www.w3.org/2000/svg"
@@ -5590,13 +5594,15 @@
         <button                        type="button" wire:click.prevent.stop="callTableColumnAction('pinned', 'ULID')" wire:loading.attr="disabled" wire:target="callTableColumnAction('pinned', 'ULID')" class="fi-grid-col    fi-ta-col" style="--col-span-default: span 1 / span 1;"        >
             
         <div class="el-pin fi-ta-icon fi-inline">
-                            <svg x-tooltip="{
+                            <span x-tooltip="{
                             content: 'Pin to the top',
                             theme: $store.theme,
                             allowHTML: false,
-                        }" class="fi-icon fi-size-lg" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" aria-hidden="true" data-slot="icon">
-  <path stroke-linecap="round" stroke-linejoin="round" d="M11.48 3.499a.562.562 0 0 1 1.04 0l2.125 5.111a.563.563 0 0 0 .475.345l5.518.442c.499.04.701.663.321.988l-4.204 3.602a.563.563 0 0 0-.182.557l1.285 5.385a.562.562 0 0 1-.84.61l-4.725-2.885a.562.562 0 0 0-.586 0L6.982 20.54a.562.562 0 0 1-.84-.61l1.285-5.386a.562.562 0 0 0-.182-.557l-4.204-3.602a.562.562 0 0 1 .321-.988l5.518-.442a.563.563 0 0 0 .475-.345L11.48 3.5Z"/>
-</svg><span class="fi-sr-only">Pin to the top</span>                    </div>
+                        }" class="fi-icon fi-size-lg">
+    <svg class="v2-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"
+    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 4h6M10 4v5.5L7 13v1.5h10V13l-3-3.5V4M12 14.5V20"/></svg>
+
+</span><span class="fi-sr-only">Pin to the top</span>                    </div>
 
                 </button>
 
@@ -5803,13 +5809,15 @@
         <button                        type="button" wire:click.prevent.stop="callTableColumnAction('pinned', 'ULID')" wire:loading.attr="disabled" wire:target="callTableColumnAction('pinned', 'ULID')" class="fi-grid-col    fi-ta-col" style="--col-span-default: span 1 / span 1;"        >
             
         <div class="el-pin fi-ta-icon fi-inline">
-                            <svg x-tooltip="{
+                            <span x-tooltip="{
                             content: 'Pin to the top',
                             theme: $store.theme,
                             allowHTML: false,
-                        }" class="fi-icon fi-size-lg" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" aria-hidden="true" data-slot="icon">
-  <path stroke-linecap="round" stroke-linejoin="round" d="M11.48 3.499a.562.562 0 0 1 1.04 0l2.125 5.111a.563.563 0 0 0 .475.345l5.518.442c.499.04.701.663.321.988l-4.204 3.602a.563.563 0 0 0-.182.557l1.285 5.385a.562.562 0 0 1-.84.61l-4.725-2.885a.562.562 0 0 0-.586 0L6.982 20.54a.562.562 0 0 1-.84-.61l1.285-5.386a.562.562 0 0 0-.182-.557l-4.204-3.602a.562.562 0 0 1 .321-.988l5.518-.442a.563.563 0 0 0 .475-.345L11.48 3.5Z"/>
-</svg><span class="fi-sr-only">Pin to the top</span>                    </div>
+                        }" class="fi-icon fi-size-lg">
+    <svg class="v2-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"
+    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 4h6M10 4v5.5L7 13v1.5h10V13l-3-3.5V4M12 14.5V20"/></svg>
+
+</span><span class="fi-sr-only">Pin to the top</span>                    </div>
 
                 </button>
 
@@ -6077,13 +6085,15 @@
         <button                        type="button" wire:click.prevent.stop="callTableColumnAction('pinned', 'ULID')" wire:loading.attr="disabled" wire:target="callTableColumnAction('pinned', 'ULID')" class="fi-grid-col    fi-ta-col" style="--col-span-default: span 1 / span 1;"        >
             
         <div class="el-pin fi-ta-icon fi-inline">
-                            <svg x-tooltip="{
+                            <span x-tooltip="{
                             content: 'Pin to the top',
                             theme: $store.theme,
                             allowHTML: false,
-                        }" class="fi-icon fi-size-lg" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" aria-hidden="true" data-slot="icon">
-  <path stroke-linecap="round" stroke-linejoin="round" d="M11.48 3.499a.562.562 0 0 1 1.04 0l2.125 5.111a.563.563 0 0 0 .475.345l5.518.442c.499.04.701.663.321.988l-4.204 3.602a.563.563 0 0 0-.182.557l1.285 5.385a.562.562 0 0 1-.84.61l-4.725-2.885a.562.562 0 0 0-.586 0L6.982 20.54a.562.562 0 0 1-.84-.61l1.285-5.386a.562.562 0 0 0-.182-.557l-4.204-3.602a.562.562 0 0 1 .321-.988l5.518-.442a.563.563 0 0 0 .475-.345L11.48 3.5Z"/>
-</svg><span class="fi-sr-only">Pin to the top</span>                    </div>
+                        }" class="fi-icon fi-size-lg">
+    <svg class="v2-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"
+    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 4h6M10 4v5.5L7 13v1.5h10V13l-3-3.5V4M12 14.5V20"/></svg>
+
+</span><span class="fi-sr-only">Pin to the top</span>                    </div>
 
                 </button>
 

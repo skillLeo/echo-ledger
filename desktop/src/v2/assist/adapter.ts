@@ -71,6 +71,8 @@ export type AssistMessage =
   | { type: "skip"; suggestion_id?: string | null; turn_id?: string | null }
   | { type: "mode_changed"; from?: LiveMode; to: LiveMode; reason: "budget" | "budget_restored" | "plan" | "assist_time" | "requested"; requested?: AssistMode | null }
   | { type: "error"; code: string; message: string; retry: boolean; suggestion_id: string | null; in_reply_to: number | null; fatal: boolean }
+  /** The core's: the words of the call reach Live Assist again (PILL-05), after an error with a `captions_*` code. */
+  | { type: "hearing" }
   | { type: "turn"; turn_id: string; channel: "me" | "other"; text: string; final: boolean }
   | { type: "budget"; seconds_left: number | null; seconds_total: number | null }
   | { type: "ended"; reason?: string; message?: string | null }

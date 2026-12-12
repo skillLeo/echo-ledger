@@ -597,6 +597,33 @@ class ApiClient(baseUrl: String, pins: List<String>, private val token: String?,
         call(request("sessions/$sessionId/screens/$screenId").delete().build(), null as KSerializer<Unit>?)
     }
 
+    /**
+     * `POST /api/sessions/{id}/screens` (since v1.5): one picture at [atMs] of the recording. The same picture again is the
+     * same screen (the server knows it by [sha256]); 403 `feature_not_in_plan` without screen moments in the plan.
+     */
+    suspend fun uploadScreen(
+        sessionId: String,
+        name: String,
+        mime: String,
+        bytes: ByteArray,
+        atMs: Long,
+        width: Int,
+        height: Int,
+        sha256: String,
+        trigger: String = "manual"
+    ): com.echoledger.mobile.data.ScreenDto {
+        val body = okhttp3.MultipartBody.Builder().setType(okhttp3.MultipartBody.FORM)
+            .addFormDataPart("image", name, bytes.toRequestBody(mime.toMediaType()))
+            .addFormDataPart("at_ms", atMs.toString())
+            .addFormDataPart("width", width.toString())
+            .addFormDataPart("height", height.toString())
+            .addFormDataPart("trigger", trigger)
+            .addFormDataPart("sha256", sha256)
+            .build()
+        val req = request("sessions/$sessionId/screens").post(body).build()
+        return call(req, com.echoledger.mobile.data.ScreenResponse.serializer())!!.data
+    }
+
     /** A screen's picture from its signed link (no token: the link carries its own signature). */
     suspend fun screenImage(url: String): ByteArray = withContext(Dispatchers.IO) {
         http.newCall(Request.Builder().url(url).get().build()).execute().use { resp ->
@@ -1141,8 +1168,13 @@ class ApiClient(baseUrl: String, pins: List<String>, private val token: String?,
         call(request("activity/groups").get().build(), com.echoledger.mobile.data.ActivityGroupsResponse.serializer())!!
 
     /** `GET /api/badge` (since 2.0.0-r): Activity's one number, the same in every app. */
-    suspend fun badge(): com.echoledger.mobile.data.BadgeDto =
-        call(request("badge").get().build(), com.echoledger.mobile.data.BadgeDto.serializer())!!
+    suspend fun badge(): com.echoledger.mobile.data.BadgeRead = withContext(Dispatchers.IO) {
+        http.newCall(request("badge").get().build()).execute().use { resp ->
+            val badge = parse(resp, com.echoledger.mobile.data.BadgeDto.serializer())!!
+            // The server's clock (its Date header): this phone's may be minutes out. Without one, this phone's.
+            com.echoledger.mobile.data.BadgeRead(badge, resp.headers.getDate("Date")?.toInstant() ?: java.time.Instant.now())
+        }
+    }
 
     /** `POST /api/activity/retry-all` (since 2.0.0-r): asks the person's devices to retry their failed uploads. */
     suspend fun retryAll(group: String = "upload_failed"): com.echoledger.mobile.data.RetryAllAnswer {

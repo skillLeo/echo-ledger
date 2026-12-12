@@ -81,8 +81,14 @@ final class Shell
     /** The views shown even when empty (the desktop's three). */
     private const ALWAYS = ['waiting', 'pinned', 'failed'];
 
-    /** @var array<string, string> */
-    public const VIEW_ICONS = ['all' => 'squares-2x2', 'waiting' => 'clock', 'pinned' => 'bookmark', 'failed' => 'exclamation-circle', 'today' => 'calendar', 'this_week' => 'calendar-days', 'bookmarked' => 'flag'];
+    /** @var array<string, string> a Heroicon, or `pin`: the console's own pin (PIN-01), which Heroicons has not */
+    public const VIEW_ICONS = ['all' => 'squares-2x2', 'waiting' => 'clock', 'pinned' => 'pin', 'failed' => 'exclamation-circle', 'today' => 'calendar', 'this_week' => 'calendar-days', 'bookmarked' => 'flag'];
+
+    /** A place's icon by name: its Heroicon, solid for the place you are on, or the console's own pin (`el-pin`). */
+    public static function placeIcon(string $icon, bool $on = false): string
+    {
+        return $icon === 'pin' ? 'el-pin' : ($on ? 'heroicon-s-' : 'heroicon-o-').$icon;
+    }
 
     /** The smart folders in the column, with the desktop's names (Meet, SIM). */
     public const FOLDERS = [

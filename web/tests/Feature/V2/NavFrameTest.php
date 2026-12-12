@@ -214,8 +214,8 @@ describe('the panels', function () {
         expect(array_values(navPanelLinks(($this->page)('/app/activity'), 'activity')))->toBe(['All', 'Needs you 2', 'Done']);
         $settings = navPanelLinks(($this->page)('/app/settings'), 'settings');
         // (A transcription key is for a plan that brings its own: one page here.)
-        // (Setup & health is the rail's own, not one of these.)
-        expect(array_values($settings))->toBe(['Settings', 'Transcription & language', 'Privacy & data 2', 'Notifications', 'Appearance', 'Account & plan 4', 'Shortcuts', 'About & help']);
+        // (Setup & health is the rail's own, not one of these.) Two levels (UX-11): a group is one page, so no count of pages.
+        expect(array_values($settings))->toBe(['Settings', 'Transcription & language', 'Privacy & data', 'Notifications', 'Appearance', 'Account & plan', 'Shortcuts', 'About & help']);
     });
 
     it('shows Projects\' Pinned and Recent, every level of the tree', function () {
@@ -234,14 +234,15 @@ describe('the panels', function () {
         expect(($this->page)('/app/activity'))->toContain('Transcript ready')->toContain('Transcription failed');
     });
 
-    it('gives Settings\' groups of several pages an inner list on the page, keeps its own list out of sight, and searches from the panel', function () {
+    it('opens a Settings group as one page of its pages\' sections, keeps its own list out of sight, and searches from the panel', function () {
         $profile = ($this->page)('/app/settings/profile');
-        expect($profile)->toContain('data-inner-list')->toMatch('~<nav class="el-settings-nav v2-inner-list" aria-label="Account &amp; plan"~')
-            ->toMatch('~class="v2-inner-item is-on"\s+aria-current="page"\s*>Profile</a>~')->toContain('>Plan &amp; billing</a>')->toContain('>Sign-in &amp; security</a>')
+        // Two levels (UX-11): no inner list; the group's pages are sections of its page.
+        expect($profile)->not->toContain('data-inner-list')->not->toContain('v2-inner-item')
+            ->toContain('<h1 class="el-set-h1">Account &amp; plan</h1>')
+            ->toContain('id="settings-part-profile"')->toContain('id="settings-part-plan"')->toContain('id="settings-part-security"')
             ->toMatch('~<nav class="el-settings-nav" aria-label="Settings" hidden>~')
             ->toMatch('~is-on"\s+aria-current="page"\s+data-settings-group="account"~');
-        // One page: no inner list.
-        expect(($this->page)('/app/settings/notifications'))->not->toContain('data-inner-list');
+        expect(($this->page)('/app/settings/notifications'))->not->toContain('data-inner-list')->toContain('id="settings-part-notifications"');
         // The panel's search opens Settings with its words.
         expect(($this->page)('/app/settings?q=theme'))->toContain('data-mode="search"')->toContain('value="theme"');
     });
@@ -459,18 +460,26 @@ describe('after the desktop\'s review', function () {
     });
 
     it('lists the frame\'s keys in Help & shortcuts and Settings › Shortcuts, and [ hides or shows the place\'s panel', function () {
-        $help = (string) preg_replace('~^.*?(<div x-data="\{ open: false \}" x-on:el-help\.window.*?</template>).*$~s', '$1', ($this->page)('/app/sessions'));
+        $library = ($this->page)('/app/sessions');
+        $help = (string) preg_replace('~^.*?(<div x-data="\{ open: false \}" x-on:el-help\.window.*?</template>).*$~s', '$1', $library);
         expect($help)->toContain('Ctrl 1…6')->toContain('Library, Projects, Live, Ask, Activity, Settings')
             ->toContain('Alt 1…9')->toContain('The panel&#039;s first nine (the Library&#039;s views, then My views)')
             ->toContain('Ctrl \\  [')->toContain('Hide or show the panel')->toContain('Ctrl [  Ctrl ]')->toContain('Back and forward')
+            ->toContain('<kbd class="el-kbd">Ctrl ,</kbd></dt><dd>Settings</dd>')
             ->not->toContain('Fold the sidebar to icons, and back');
+        // Ctrl+, (⌘, on a Mac) is one of the frame's keys (frameKey's {do: 'settings'}, tests/js): Settings, unless already there.
+        expect($library)->toContain("place: frame.closest('[data-place]')?.dataset.place ?? null,")
+            ->toContain("} else if (act.do === 'settings' && frame.dataset.settingsUrl) {")
+            ->toContain('window.location.href = frame.dataset.settingsUrl;')
+            ->toContain('data-settings-url="'.e(url('/app/settings')).'"');
         $shortcuts = ($this->page)('/app/settings/shortcuts');
-        expect($shortcuts)->toContain('Hide or show the panel')->not->toContain('Fold the sidebar to icons, and back');
+        expect($shortcuts)->toContain('Hide or show the panel')->toContain('<kbd class="el-kbd">Ctrl ,</kbd>')->not->toContain('Fold the sidebar to icons, and back');
         // The [ key goes to the frame's panel (remembered for the place), not the sidebar store.
         expect(($this->page)('/app/sessions'))->toContain('if (data && typeof data.togglePanel === \'function\') {');
         // Without the three levels Help keeps the sidebar's [ line.
         app(InterfaceFlags::class)->set('ui_v2.library', false, 0, [], [], 'off');
-        expect(($this->page)('/app/sessions'))->toContain('Fold the sidebar to icons, and back')->not->toContain('Library, Projects, Live, Ask, Activity, Settings');
+        expect(($this->page)('/app/sessions'))->toContain('Fold the sidebar to icons, and back')->not->toContain('Library, Projects, Live, Ask, Activity, Settings')
+            ->not->toContain("act.do === 'settings'");
     });
 
     it('keeps Ask\'s panel to + New question while the web has no question history (the project is the page\'s own picker)', function () {

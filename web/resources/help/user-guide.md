@@ -402,13 +402,16 @@ bar and the tray menu say it in two
 words: **Calls: Ready** or **Not ready — Fix** (click it to open the check). The moment it breaks by itself (a permission
 taken away, the microphone unplugged, detection stopped), a notification says so, even in quiet hours.
 
-**Record now.** One button records the right thing: a meeting or call on screen is recorded with both sides, anything
-else as a voice note. It is **REC** on the Record page, **Record now** in the tray menu, and **Ctrl+Alt+R** on Windows or
+**Record now.** One button records the right thing: a meeting or call on screen is recorded with both sides; with none
+on, the computer records everyone in the room with its microphone (it shows under **Recordings** in the Library, not as
+a voice note; **New voice note** is still there for one). It is **REC** on the Record page, **Record now** in the tray
+menu, and **Ctrl+Alt+R** on Windows or
 **⌘⌥R** on a Mac; press it again to stop. On a Mac, Safari uses the same keys to reload a page from the server, so while
 EchoLedger runs they record instead; change or clear the shortcut in **Account → Preferences → Global shortcuts**. **Ctrl+Alt+Shift+R**
 (start or stop a call recording) stays as before. On the phone, tap **REC**, or use **Record now** from the
-notification, the **Record** Quick Settings tile, the app icon's long-press menu, or the home-screen widget. During a
-call it records both sides (with the capture helper set up), otherwise a voice note.
+notification, the **Record** Quick Settings tile, the app icon's long-press menu (**Record**, **Voice note**,
+**Assist**, **Search**), or the home-screen widget. During a call it records both sides (with the capture helper set
+up), otherwise a voice note.
 
 **The phone's widget (since v1.6).** Add **EchoLedger** from the home screen's widget list. A dot next to the name says
 whether calls are recorded: green is ready, red is **Not ready: tap to fix** (a tap opens the Ready check), grey is off.
@@ -466,19 +469,24 @@ last check saw.
   Desktop, or monitoring software on your computer, and it never tries to be: it hides its windows from screen sharing
   only.
 
-**On the phone:** Settings → Privacy & data → **During screen sharing**:
+**On the phone:** Settings → Privacy & data has two switches:
 
-- **Private (black box)** (the default): people watching a screen share or a recording see a black box where
-  EchoLedger's floating windows are: the recording controls, captions, the after-call card and Live Translate. You see
-  them as usual. Screenshots you take show the same black box.
-- **Show**: everyone watching can read them.
+- **Hide EchoLedger's live words in screen shares**: captions, Live Assist and Live Translate show as a black box to
+  people watching a screen share or a screen recording. You see them as usual. The recording pill and the after-call
+  card always show.
+  - **Android 15 and later** (on by default): Android tells EchoLedger when the phone's screen is shared or recorded,
+    so the words are hidden only then. Screenshots you take keep working, with the words in them.
+  - **Android 14 and older** (off by default): Android can't tell EchoLedger about a share, so with the switch on the
+    words are hidden all the time, and screenshots are blocked while one of those windows is open (the captions panel
+    says so). If the switch was on before 2.1, the update turned it off so screenshots work during calls, and Privacy &
+    data says so once under the switch; turn it on again to hide the words.
+  - Each phone keeps its own choice: importing a settings file doesn't change it.
+- **Block screenshots of EchoLedger** (off by default): on, EchoLedger's own screens can't be captured and are hidden
+  in Recents. Screens that show keys or recovery codes are always protected.
 
-Android doesn't tell apps when a floating window is in a screen share, so the black box is always on unless you choose
-**Show**. To take the floating windows off your own screen too, tap **Hide EchoLedger windows**: it's a button on the
-open recording controls and a Quick Settings tile. They shrink to a grey dot; tap the dot, or the tile again, to show
-them (**Show EchoLedger windows**). They stay hidden until you show them again or EchoLedger restarts. In **Private (black
-box)**, on Android 15 and later, while one of EchoLedger's own screens is in a screen share or recording, the floating
-windows also shrink to the grey dot until it ends.
+To take the floating windows off your own screen too, tap **Hide EchoLedger windows**: it's a button on the open
+recording controls and a Quick Settings tile. They shrink to a grey dot; tap the dot, or the tile again, to show them
+(**Show EchoLedger windows**). They stay hidden until you show them again or EchoLedger restarts.
 
 ## 6. After a call
 
@@ -936,8 +944,10 @@ the transcript) know what "this page" or "click here" meant.
   hour.
 - **Privacy:** the monitor button on the recording controls shows whether screens are on and pauses them with one
   tap. Screens pause by themselves while the meeting window is minimised or hidden, and whenever an app on your excluded
-  list is on the screen (password managers are on it from the start). EchoLedger's own window is never in a screen. A
-  project can turn screens off for its meetings. Screens are encrypted on your computer until they are sent, and on your
+  list is on the screen (password managers are on it from the start). EchoLedger's own window is never in a screen. On
+  Windows, choosing **Capture → The whole screen** leaves EchoLedger out by hiding its windows (the pill, captions and
+  Live Assist too) from your own screen shares as well, for the whole recording. A project can turn screens off for its
+  meetings. Screens are encrypted on your computer until they are sent, and on your
   server after that; they are deleted with their recording.
 - **In the transcript:** each screen sits under the line it was shown at ("Screen 7 · 14:32"). Click it to see it
   large, read the text on it, and play from that moment. A project's **Screens** tab collects all of them.
@@ -976,8 +986,7 @@ nothing is recorded or kept unless you switch saving on.
   Watch, the language, then **Start**. Live Translate never takes the mouse; **Ctrl+Shift+T** lets you move it,
   **Ctrl+Shift+H** hides it. It works over borderless or windowed games, not exclusive full screen. A browser is heard
   with all its tabs.
-- **Quick Settings tiles** "Game translate" and "Watch translate", and the app icon's long-press menu, switch it on and
-  off (also from Samsung Routines).
+- **Quick Settings tiles** "Game translate" and "Watch translate" switch it on and off (also from Samsung Routines).
 - **Cost and privacy:** about $0.18 an hour, only while someone speaks (the connection closes when it is quiet). The
   sound goes from your phone or computer straight to Soniox, which does not store it or train on it. Live Translate
   has its own monthly budget (default $10, Game translate → Privacy and budget): a warning at 80%, a pause at 100%,

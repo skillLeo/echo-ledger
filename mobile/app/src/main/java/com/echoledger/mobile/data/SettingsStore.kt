@@ -68,6 +68,11 @@ data class AppSettings(
      * read the switch as off once (it was on there only by the old default), and the next write keeps it.
      */
     val liveWordsRule: Int = 2,
+    /**
+     * Since 2.1: the rule above turned this phone's switch off (it was on before the update). Privacy & data says so
+     * until the person puts the line away or changes the switch.
+     */
+    val liveWordsTurnedOff: Boolean = false,
     /** Absent in settings stored before v1.1.1, which also reset the old default "hide content" (on) to off. */
     val settingsVersion: Int = 2,
     /** What happens to a recording nobody decided on within 60 s: "keep", "discard" or "wait" (same as the desktop). */
@@ -104,6 +109,13 @@ data class AppSettings(
     val appOpens: Int = 0,
     val recordHintShows: Int = 0,
     val recordHintDone: Boolean = false,
+    /**
+     * v2.1 UX-24: a recording was finished on this phone ([recordedOnce]); after the first, the app offers the Quick
+     * Settings Record tile once (Android 13+), and never again once it was answered or the tile was added
+     * ([recordTileAnswered]).
+     */
+    val recordedOnce: Boolean = false,
+    val recordTileAnswered: Boolean = false,
     /** Since v1.5: automatic call recordings shorter than this are skipped (0 = never). */
     val skipCallsShorterThanS: Int = 10,
     /** The server's `api_version` ("1.1") from the last config; null for a v1 server or before the first fetch. */
@@ -401,7 +413,8 @@ class SettingsStore(
         // 2.1 (MOM-02): on Android 14 and older Hide live words starts off, so screenshots work during calls; a phone
         // that had it on by the old default reads it as off once.
         val rule = if (!raw.contains("\"liveWordsRule\"") && !com.echoledger.mobile.core.ShareGuard.detectsShares()) {
-            live.copy(hideLiveWords = false)
+            // Privacy & data says so where it was on: some had turned it on themselves.
+            live.copy(hideLiveWords = false, liveWordsTurnedOff = live.hideLiveWords)
         } else {
             live
         }

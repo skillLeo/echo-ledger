@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import * as Icons from "../components/icons";
 import list from "./actions.json";
 import {
-  ACTIONS, CONDITIONS, MAC_SYSTEM, accelerator, actionLabel, ariaKeys, available, checkMenu, findAction, macTitle, matchesShortcut, menuItems, nativeItems, registerAction, runAction,
+  ACTIONS, CONDITIONS, MAC_SYSTEM, accelerator, actionIcon, actionLabel, ariaKeys, available, checkMenu, findAction, macTitle, matchesShortcut, menuItems, menuShortcut, nativeItems, registerAction, runAction,
   shortcutClashes, shortcutOf,
   type ActionContext,
 } from "./registry";
@@ -27,9 +27,38 @@ describe("the action list (actions.json)", () => {
     }
   });
 
+  it("Pause recording has the pause glyph, and Resume (its paused state) the play glyph, as Stop has its square", () => {
+    const glyph = (paused: boolean) => menuItems(["live.pauseRecording"], { platform: "windows", state: { recording: true, paused } })[0].icon;
+    expect(glyph(false)).toBe(Icons.PauseIcon);
+    expect(glyph(true)).toBe(Icons.PlayIcon);
+    expect(menuItems(["live.stopRecording"], { platform: "windows", state: { recording: true } })[0].icon).toBe(Icons.StopIcon);
+  });
+
+  it("a system-wide command's keys are the person's (Settings › Shortcuts) as a menu shows keys; none when cleared", () => {
+    const keys = (platform: "macos" | "windows", captureScreenShortcut?: string) =>
+      menuItems(["live.captureScreen"], { platform, state: { recording: true, screensOn: true, ...(captureScreenShortcut === undefined ? {} : { captureScreenShortcut }) } })[0].shortcut;
+    expect(keys("macos", "Control+Alt+Super+P")).toBe("⌃⌥⌘P");
+    expect(keys("macos", "CommandOrControl+Shift+Alt+P")).toBe("⌥⇧⌘P");
+    expect(keys("windows", "CommandOrControl+Alt+Shift+P")).toBe("Ctrl+Alt+Shift+P");
+    expect(keys("macos", "")).toBeUndefined();
+    // Until the settings are read: the file's.
+    expect(keys("macos")).toBe("⌃⌥⌘M");
+    expect(keys("windows")).toBe("Ctrl+Alt+Shift+M");
+    expect(menuShortcut("CommandOrControl+Period", "macos")).toBe("⌘.");
+    expect(menuShortcut("Control+Alt+Super+KeyM", "macos")).toBe("⌃⌥⌘M");
+  });
+
+  it("Capture screen now has the pill's camera, and is greyed while the recording is paused (Record now is, while recording)", () => {
+    const capture = (paused: boolean) => menuItems(["live.captureScreen"], { platform: "windows", state: { recording: true, screensOn: true, paused } })[0];
+    expect(capture(false).icon).toBe(Icons.CameraIcon);
+    expect(capture(false).disabled).toBeFalsy();
+    expect(capture(true).disabled).toBe(true);
+  });
+
   it("uses only known icons, conditions and kinds", () => {
     for (const a of ACTIONS) {
       if (a.icon) expect(Object.keys(Icons), `${a.id}: ${a.icon}`).toContain(a.icon);
+      if (a.state?.onIcon) expect(Object.keys(Icons), `${a.id}: ${a.state.onIcon}`).toContain(a.state.onIcon);
       for (const c of a.when) expect(Object.keys(CONDITIONS), `${a.id}: ${c}`).toContain(c);
       expect(["none", "one", "many", "oneOrMany"], a.id).toContain(a.appliesTo);
       // "…" means it asks for more before it acts; a destructive one that asks says what.
@@ -90,6 +119,23 @@ describe("the labels", () => {
     expect(actionLabel("edit.undo", mac)).toBe("Undo");
   });
 
+  it("PIN-01: an on/off action says and draws what it will do (Unpin with the slashed pin, Not important, Mark as read, Delete with plan)", () => {
+    const ids = ["recording.pin", "recording.important", "recording.unread", "recording.keepForever"];
+    const shown = (state: ActionContext["state"]) => menuItems(ids, { ...win, targets: ["r1"], state }).map((i) => [i.label, i.icon, i.checked]);
+    expect(shown({})).toEqual([
+      ["Pin", Icons.PinIcon, undefined], ["Mark as important", Icons.StarIcon, undefined], ["Mark as unread", Icons.MailIcon, undefined], ["Keep forever", Icons.KeepIcon, undefined],
+    ]);
+    // On: the other words and the glyph slashed (an open envelope for Mark as read); an action, never a tick.
+    expect(shown({ pinned: true, important: true, unread: true, keptForever: true })).toEqual([
+      ["Unpin", Icons.PinOffIcon, undefined], ["Not important", Icons.StarOffIcon, undefined], ["Mark as read", Icons.MailOpenIcon, undefined],
+      ["Delete with plan", Icons.KeepOffIcon, undefined],
+    ]);
+    expect(actionIcon("project.pin", { ...win, state: { pinned: true } })).toBe(Icons.PinOffIcon);
+    expect(actionIcon("project.pin", win)).toBe(Icons.PinIcon);
+    expect(actionLabel("recording.important", { ...mac, state: { important: true } })).toBe("Not Important");
+    expect(actionLabel("recording.keepForever", { ...mac, state: { keptForever: true } })).toBe("Delete with Plan");
+  });
+
   it("an unknown id is an error, never a silent label", () => {
     expect(() => actionLabel("file.nope", mac)).toThrow(/not in actions.json/);
     expect(findAction("file.nope")).toBeUndefined();
@@ -127,7 +173,7 @@ describe("one code path: a menu sends the id, the registry runs it", () => {
   it("makes a menu from ids: the label, icon and shortcut from the file; Mac right-click menus show no shortcuts", () => {
     const items = menuItems(["file.newRecording", "file.newVoiceNote", "file.importAudio", "-", "live.autoRecord"], { ...mac, state: { autoRecord: true, canRecord: true } });
     expect(items.map((i) => [i.label, i.shortcut, i.checked, i.separator ?? false])).toEqual([
-      ["New Recording", "⌘N", undefined, false], ["New Voice Note", "⇧⌘N", undefined, false], ["Import Audio Files…", "⌘O", undefined, false],
+      ["Record Now", "⌘N", undefined, false], ["New Voice Note", "⇧⌘N", undefined, false], ["Import Audio Files…", "⌘O", undefined, false],
       ["Auto-record Calls & Meetings", undefined, true, true],
     ]);
     expect(items[0].action).toBe("file.newRecording");
@@ -144,8 +190,8 @@ describe("one code path: a menu sends the id, the registry runs it", () => {
     const good = menuItems(["file.newRecording", "file.importAudio"], mac);
     expect(checkMenu(good, "macos")).toEqual([]);
     expect(checkMenu([{ label: "Record now", onPick: () => undefined }], "macos")).toEqual(['"Record now": no action in actions.json']);
-    expect(checkMenu([{ ...good[0], shortcut: "⇧⌘R" }], "macos")).toEqual(['"New Recording": shortcut ⇧⌘R, actions.json says ⌘N']);
-    expect(checkMenu([{ ...good[0], label: "New Thing" }], "macos")).toEqual(['"New Thing": file.newRecording is "New Recording"']);
+    expect(checkMenu([{ ...good[0], shortcut: "⇧⌘R" }], "macos")).toEqual(['"Record Now": shortcut ⇧⌘R, actions.json says ⌘N']);
+    expect(checkMenu([{ ...good[0], label: "New Thing" }], "macos")).toEqual(['"New Thing": file.newRecording is "Record Now"']);
     expect(checkMenu([{ label: "x", action: "file.nope" }], "macos")).toEqual(['"x": file.nope is not in actions.json']);
   });
 
@@ -157,7 +203,7 @@ describe("one code path: a menu sends the id, the registry runs it", () => {
     expect(accelerator("Ctrl+Shift+N")).toBe("CmdOrCtrl+Shift+N");
     const items = menuItems(["file.newRecording", "-", "live.autoRecord"], { ...mac, state: { autoRecord: false } });
     expect(nativeItems(items)).toEqual([
-      { action: "file.newRecording", label: "New Recording", accelerator: "CmdOrCtrl+N", enabled: true, checked: null },
+      { action: "file.newRecording", label: "Record Now", accelerator: "CmdOrCtrl+N", enabled: true, checked: null },
       { action: null },
       // The core's menus take a single "&" for a mnemonic marker: "&&" draws one.
       { action: "live.autoRecord", label: "Auto-record Calls && Meetings", accelerator: null, enabled: true, checked: false },

@@ -98,10 +98,13 @@ const NO_MICROPHONE: &str = "The microphone is off for EchoLedger: a recording w
 const NO_SYSTEM_AUDIO: &str = "System audio is off for EchoLedger: a recording will have your voice, not the other side of the call.";
 const NO_SCREEN: &str = "Screen Recording is off for EchoLedger: recordings will have their sound but no screen moments.";
 const NOTHING_TO_RECORD: &str = "The microphone and system audio are both off for EchoLedger, so there is nothing to record. Allow them in System Settings.";
-const NO_NOTE_MICROPHONE: &str = "The microphone is off for EchoLedger, so a voice note has nothing to record. Allow it in your computer's privacy settings.";
+/// A recording through the microphone alone: a voice note, or Record now's recording in the room (REC-02).
+const NO_NOTE_MICROPHONE: &str = "The microphone is off for EchoLedger, so there is nothing to record. Allow it in your computer's privacy settings.";
 /// Short enough for the dictation box, which it is shown in.
 pub const NO_DICTATION: &str = "The microphone is off for EchoLedger. Allow it in your computer's privacy settings.";
 const NO_NOTE_SYSTEM_AUDIO: &str = "System audio is off for EchoLedger, so sound playing on this computer cannot be captured. Allow it in System Settings.";
+/// The sentences a start is refused with: the core says them in the window's language (coreWords.json, words::tr).
+pub const REFUSALS: [&str; 3] = [NOTHING_TO_RECORD, NO_NOTE_MICROPHONE, NO_NOTE_SYSTEM_AUDIO];
 
 fn missing(kind: Kind, sentence: &str) -> Missing {
     Missing { kind, sentence: sentence.to_string(), other_side: None }
@@ -555,10 +558,21 @@ mod tests {
         assert!(matches!(call(&neither), StartCheck::Refuse(s) if s.contains("nothing to record")));
         let no_mic = Permissions { microphone: Access::Denied, ..ON };
         assert!(matches!(check_start(RecordingMode::MicNote, &no_mic), StartCheck::Refuse(_)));
+        // The microphone's recordings are voice notes and Record now's recordings in the room (REC-02): the refusal
+        // names neither.
+        assert!(matches!(check_start(RecordingMode::MicNote, &no_mic), StartCheck::Refuse(s) if s.contains("nothing to record") && !s.contains("voice note")));
+        assert!(missing_during(RecordingMode::MicNote, &no_mic).iter().all(|m| !m.sentence.contains("voice note")));
         assert_eq!(check_start(RecordingMode::VoiceNote, &no_mic), StartCheck::Go(Vec::new()), "a capture of this computer's sound needs no microphone");
         let no_system = Permissions { system_audio: Access::Denied, ..ON };
         assert!(matches!(check_start(RecordingMode::VoiceNote, &no_system), StartCheck::Refuse(_)));
         assert_eq!(check_start(RecordingMode::MicNote, &no_system), StartCheck::Go(Vec::new()));
+        // Each refusal is one of REFUSALS, which the core says in the window's language (REC-02 follow-up).
+        for (mode, permissions) in [(RecordingMode::Call, &neither), (RecordingMode::MicNote, &no_mic), (RecordingMode::VoiceNote, &no_system)] {
+            let StartCheck::Refuse(sentence) = check_start(mode, permissions) else { panic!("{mode:?} starts") };
+            assert!(REFUSALS.contains(&sentence.as_str()), "{sentence}");
+        }
+        let actions = include_str!("actions.rs").split("#[cfg(test)]").next().unwrap();
+        assert!(actions.contains("crate::permissions::StartCheck::Refuse(sentence) => Err(AppError::Message(crate::words::tr(&sentence))),"));
     }
 
     #[test]

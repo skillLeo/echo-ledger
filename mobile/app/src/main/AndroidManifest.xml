@@ -14,6 +14,9 @@
     <!-- Since v1.3: the Phone app's own call recordings, imported when the phone line gives the helper no sound. -->
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+    <!-- MOM-03: the phone's screenshots taken during a call, asked for on that call's page (never at start). -->
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
     <uses-permission android:name="android.permission.READ_CONTACTS" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <!-- Android 15+: told when our own screens are in a screen share or recording, to shrink the floating windows to a dot. -->
@@ -101,10 +104,11 @@
                 <data android:pathPrefix="/p/" />
                 <data android:pathPrefix="/r/" />
             </intent-filter>
-            <!-- Game / Watch translate on and off from the launcher, Samsung Routines or a back tap. -->
-            <meta-data
-                android:name="android.app.shortcuts"
-                android:resource="@xml/shortcuts" />
+            <!-- v2.1 UX-24: a long press on a Quick Settings tile of the app (Record) opens it. The icon's shortcuts are
+                 dynamic (shortcuts/AppShortcuts), in the app's own language. -->
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE_PREFERENCES" />
+            </intent-filter>
         </activity>
 
         <activity

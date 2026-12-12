@@ -105,8 +105,8 @@ describe("a command's words (actionLabel) in Urdu", () => {
     expect(actionLabel("recording.unread", { ...mac, state: { unread: true } })).toBe("پڑھی ہوئی کریں");
     // The window's and the avatar's Zoom are a size, not the meeting app (whose name stays Latin).
     expect([actionLabel("window.zoom", win), actionLabel("account.zoom", win), t("Zoom")]).toEqual(["زوم", "زوم", "Zoom"]);
-    // Record's menu names the Home page as its heading does (REC-04: Home in English, it records nothing).
-    expect([actionLabel("go.recordPage", mac), t("home_context.title")]).toEqual(["ریکارڈ کا صفحہ", "ریکارڈ کا صفحہ"]);
+    // One name for Home, the page's heading too (REC-04: it records nothing): Home in English, ہوم in Urdu.
+    expect([actionLabel("go.recordPage", mac), t("home_context.title"), t("Home")]).toEqual(["ہوم", "ہوم", "ہوم"]);
     // "Undo <what>" is English's sentence: in Urdu the command alone.
     expect(actionLabel("edit.undo", { ...mac, state: { undoWhat: "Move to trash" } })).toBe("واپس کریں");
   });
@@ -278,7 +278,7 @@ describe("the Mac menu bar in Urdu", () => {
     bar.menus.forEach((m) => walk(m.items));
     const label = (action: string) => (all.find((e) => (e.kind === "item" || e.kind === "submenu") && e.action === action) as { label: string }).label;
     expect([label("file.newRecording"), label("file.importAudio"), label("recording.unread"), label("recording.important"), label("app.settings")])
-      .toEqual(["نئی ریکارڈنگ", "آڈیو فائلیں امپورٹ کریں…", "پڑھی ہوئی کریں", "اہم نشان لگائیں", "ترتیبات…"]);
+      .toEqual(["ابھی ریکارڈ کریں", "آڈیو فائلیں امپورٹ کریں…", "پڑھی ہوئی کریں", "اہم نشان لگائیں", "ترتیبات…"]);
     // The titled sub-menus: Edit › Find, View › Transcript › Script, View › Theme.
     const titled = all.filter((e): e is Extract<NativeEntry, { kind: "submenu" }> => e.kind === "submenu" && !e.action).map((e) => e.label);
     expect(titled).toEqual(["تلاش", "ٹرانسکرپٹ", "رسم الخط", "تھیم"]);
@@ -355,17 +355,17 @@ describe("the Mac menu bar in Urdu", () => {
       render(<App />);
       await settle();
       expect(lastBar().menus[1].title).toBe("File");
-      expect(newRecording()).toBe("New Recording");
+      expect(newRecording()).toBe("Record Now");
       const drawn = callsOf("app_menu_set").length;
       await urdu();
       await settle();
       expect(callsOf("app_menu_set").length).toBe(drawn + 1);
       expect(lastBar().menus.map((m) => m.title).slice(1, 3)).toEqual(["فائل", "ترمیم"]);
-      expect(newRecording()).toBe("نئی ریکارڈنگ");
+      expect(newRecording()).toBe("ابھی ریکارڈ کریں");
       await act(() => setLanguage("en", { root: false }));
       await settle();
       expect(lastBar().menus[1].title).toBe("File");
-      expect(newRecording()).toBe("New Recording");
+      expect(newRecording()).toBe("Record Now");
       setMenuPart("typing", null);
     });
   });

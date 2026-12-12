@@ -7,6 +7,7 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import com.echoledger.mobile.core.LibraryViewChoice
 import com.echoledger.mobile.testsupport.FakeServer
@@ -14,6 +15,7 @@ import com.echoledger.mobile.testsupport.ScreenTest
 import com.echoledger.mobile.testsupport.ServerFixtures
 import com.echoledger.mobile.testsupport.pairLocally
 import com.echoledger.mobile.testsupport.pumpUntil
+import com.echoledger.mobile.testsupport.storeRecording
 import com.echoledger.mobile.ui.v2.components.ROW_AVATAR_TAG
 import com.echoledger.mobile.ui.v2.components.RowAvatarLook
 import com.echoledger.mobile.ui.v2.components.RowAvatarLookKey
@@ -158,5 +160,45 @@ class LibraryRowsTest : ScreenTest() {
     fun underGroupByNoneAPinnedRowCarriesItsPin() {
         seed(item("01JA", "Bilal Traders", extra = "\"pinned\":true"), item("01JB", "Rehman Textiles"), groupNone = true)
         assertEquals(1, compose.onAllNodes(hasContentDescription("Pinned"), useUnmergedTree = true).fetchSemanticsNodes().size)
+    }
+
+    /**
+     * FIX-07: a failed upload keeps what the phone knew when it recorded: the person's initials with the app's own mark,
+     * as its Library row will have once it is uploaded, and "Upload failed · Tap to retry" in red in place of a badge.
+     */
+    @Test
+    fun aFailedUploadShowsThePersonWithItsAppsMarkAndUploadFailedTapToRetry() {
+        app.storeRecording(id = "bad", state = "failed", sourceApp = "whatsapp", callerName = "Omar Khan", lastError = "timeout")
+        seed(item("01JA", "Bilal Traders"))
+        pumpUntil("the failed upload") { compose.onAllNodes(row("Omar Khan")).fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(RowAvatarLook(initials = "OK", icon = null, badge = true), lookOf("Omar Khan"))
+        assertEquals(listOf("WhatsApp"), avatarOf("Omar Khan").config[androidx.compose.ui.semantics.SemanticsProperties.ContentDescription])
+        val words = compose.onNode(row("Omar Khan")).fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.Text]
+            .map { it.text }
+        assertTrue("$words", "Upload failed · Tap to retry" in words)
+        assertTrue("one problem line, no Failed badge too: $words", "Failed" !in words)
+    }
+
+    /** Review of FIX-07: a tap on one failed upload retries that one only. */
+    @Test
+    fun aTapOnAFailedUploadRetriesThatOneOnly() {
+        app.storeRecording(id = "bad1", state = "failed", sourceApp = "whatsapp", callerName = "Omar Khan", lastError = "timeout")
+        app.storeRecording(id = "bad2", state = "failed", sourceApp = "whatsapp", callerName = "Sana Malik", lastError = "timeout")
+        seed(item("01JA", "Bilal Traders"))
+        pumpUntil("both failed uploads") { compose.onAllNodesWithText("Upload failed", substring = true).fetchSemanticsNodes().size >= 2 }
+        compose.onNode(row("Omar Khan")).performClick()
+        pumpUntil("Omar Khan's upload queued") { app.graph.recordings.get("bad1")?.state == "queued" }
+        assertEquals("failed", app.graph.recordings.get("bad2")?.state)
+    }
+
+    /** FIX-07: one waiting to upload shows its app's mark too; a voice note its mic. */
+    @Test
+    fun anUploadWaitingShowsItsAppsMarkAndAVoiceNoteItsMic() {
+        app.storeRecording(id = "q1", state = "queued", sourceApp = "whatsapp", callerName = "Sana Malik")
+        app.storeRecording(id = "q2", state = "queued", sourceApp = "voice_note", title = "Shopping list")
+        seed(item("01JA", "Bilal Traders"))
+        pumpUntil("both uploads") { compose.onAllNodesWithText("Waiting to upload", substring = true).fetchSemanticsNodes().size >= 2 }
+        assertEquals(RowAvatarLook(initials = "SM", icon = null, badge = true), lookOf("Sana Malik"))
+        assertEquals(RowAvatarLook(initials = null, icon = "mic", badge = false), lookOf("Shopping list"))
     }
 }

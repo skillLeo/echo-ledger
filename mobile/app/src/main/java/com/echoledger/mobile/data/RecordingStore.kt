@@ -97,7 +97,13 @@ data class LocalRecording(
      * UX-08: the server said the session the captions opened is gone (404 to the call's end): it will never count this
      * call, so this phone counts it in Activity's number until the person decides. Its upload makes a new session.
      */
-    val sessionGone: Boolean = false
+    val sessionGone: Boolean = false,
+    /**
+     * UX-08: the `started_at` this phone sent when captions opened the call's server session (its own clock, before the
+     * ring was cut off: [startedAt] can be a few seconds later). The server counts the call as waiting 4 hours after it,
+     * by the server's clock (com.echoledger.mobile.ui.ActivityBadge.bell). Null with no session, and in older recordings.
+     */
+    val serverStartedAt: String? = null
 )
 
 /**

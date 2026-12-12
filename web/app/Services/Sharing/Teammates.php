@@ -348,6 +348,8 @@ final class Teammates
             'client_ref' => (string) Str::uuid(),
             'source_device' => $original->source_device,
             'source_app' => $original->source_app,
+            // A recording in one room stays one: a re-run of its transcript tells its speakers apart (REC-02).
+            'recording_mode' => $original->recording_mode,
             // The stored title and its kind (since 2.0.0-k): the copy works out "Call with …" from the caller fields itself.
             'title' => $original->title,
             'title_auto' => $original->title_auto,

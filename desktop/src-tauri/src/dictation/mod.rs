@@ -62,7 +62,7 @@ pub async fn start(app: &AppHandle) -> AppResult<()> {
         set_overlay_visible(app, DICTATION, true);
         let hub = app.state::<CaptionHub>();
         hub.send(TARGETS, CaptionEvent::Clear);
-        hub.send(TARGETS, CaptionEvent::Status { live: false, recording: false, provider: None, message: Some(crate::permissions::NO_DICTATION.to_string()) });
+        hub.send(TARGETS, CaptionEvent::Status { live: false, recording: false, provider: None, message: Some(crate::permissions::NO_DICTATION.to_string()), retry: false });
         emit_state_with(app, false, Some("microphone"));
         return Ok(());
     }
@@ -74,10 +74,10 @@ pub async fn start(app: &AppHandle) -> AppResult<()> {
     app.state::<CaptionHub>().send(TARGETS, CaptionEvent::Clear);
 
     // Dictation needs no server session; its streaming period is reported without one (A5.4).
-    let senders = match state.dictation_live.start(app, "dictation", &[Channel::Mic], TARGETS, false, 0, None, state.settings().transcription_language).await {
+    let senders = match state.dictation_live.start(app, "dictation", &[Channel::Mic], TARGETS, None, 0, None, state.settings().transcription_language).await {
         Ok(s) => s,
         Err(e) => {
-            app.state::<CaptionHub>().send(TARGETS, CaptionEvent::Status { live: false, recording: false, provider: None, message: Some(e.to_string()) });
+            app.state::<CaptionHub>().send(TARGETS, CaptionEvent::Status { live: false, recording: false, provider: None, message: Some(e.to_string()), retry: false });
             emit_state(app, false);
             return Err(e);
         }
@@ -88,7 +88,7 @@ pub async fn start(app: &AppHandle) -> AppResult<()> {
             Ok(mic) => *state.dictation.lock().unwrap() = Some(mic),
             Err(e) => {
                 state.dictation_live.stop(); // the socket must not stay open without audio
-                app.state::<CaptionHub>().send(TARGETS, CaptionEvent::Status { live: false, recording: false, provider: None, message: Some(e.to_string()) });
+                app.state::<CaptionHub>().send(TARGETS, CaptionEvent::Status { live: false, recording: false, provider: None, message: Some(e.to_string()), retry: false });
                 emit_state(app, false);
                 return Err(e);
             }

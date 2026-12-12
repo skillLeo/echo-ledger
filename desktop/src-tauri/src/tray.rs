@@ -405,7 +405,7 @@ pub fn status_line(shape_recording: bool, paused: bool, calls_ready: Option<bool
 pub const STATUS_ID: &str = "status";
 
 /// The menu bar icon's menu (FIX-11; Windows' tray shows the same, FIX-12), Apple's way: a click shows a menu. In
-/// groups: what EchoLedger is doing (greyed, with Fix… when calls won't record); recording (New Recording or Stop
+/// groups: what EchoLedger is doing (greyed, with Fix… when calls won't record); recording (Record Now or Stop
 /// Recording, Pause or Resume while recording, New Voice Note, Start Live Assist…); Auto-record Calls & Meetings and
 /// hiding (Hide from Screen Shares ›, Hide or Show EchoLedger Windows and what took them off); Open EchoLedger and
 /// Settings…; Quit. A Mac's words are in Title Case, Windows' in sentence case. A viewer's menu has the viewer sentence
@@ -436,8 +436,8 @@ fn menu_entries_for(shape: &MenuShape, macos: bool) -> Vec<Entry> {
     }
     entries.push(Entry::Separator);
     if viewer.is_none() {
-        // Record now (Phase 1C): a meeting or call on screen is recorded with both sides, anything else as a voice note.
-        entries.push(item("record", if shape.recording { w("Stop Recording", "Stop recording") } else { w("New Recording", "New recording") }));
+        // Record now (Phase 1C): a meeting or call on screen is recorded with both sides, anything else in person (REC-02).
+        entries.push(item("record", if shape.recording { w("Stop Recording", "Stop recording") } else { w("Record Now", "Record now") }));
         if shape.recording {
             entries.push(item("pause", if shape.paused { w("Resume Recording", "Resume recording") } else { w("Pause Recording", "Pause recording") }));
         }
@@ -471,9 +471,10 @@ fn menu_entries_for(shape: &MenuShape, macos: bool) -> Vec<Entry> {
                 .collect(),
         });
     }
-    // Hide EchoLedger Windows, and while they are off what took them off and how to bring them back.
+    // Hide EchoLedger windows now (the action's words), and while they are off what took them off and how to bring them
+    // back.
     match shape.hidden {
-        None => entries.push(item("hide_windows", w("Hide EchoLedger Windows", "Hide EchoLedger windows"))),
+        None => entries.push(item("hide_windows", w("Hide EchoLedger Windows Now", "Hide EchoLedger windows now"))),
         Some(Hidden::Person) => entries.push(item("show_windows", w("Show EchoLedger Windows", "Show EchoLedger windows"))),
         Some(Hidden::Share) => {
             entries.push(greyed("hidden_share", tr("Hidden while you share your screen")));
@@ -835,7 +836,7 @@ pub fn follow_settings(app: &AppHandle) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     #[test]
@@ -901,6 +902,29 @@ mod tests {
     }
 
     #[test]
+    fn the_tray_the_dock_and_the_jump_list_record_with_record_s_own_words() {
+        // REC-01: Record's menu, the menu bar and ⌘K say Record now; the core's menus said New recording.
+        let actions: serde_json::Value = serde_json::from_str(include_str!("../../src/v2/actions/actions.json")).unwrap();
+        let record = actions["actions"].as_array().unwrap().iter().find(|a| a["id"] == "file.newRecording").unwrap()["label"].as_str().unwrap();
+        assert_eq!(record, "Record now");
+        let line = |macos: bool| {
+            menu_entries_for(&MenuShape::default(), macos)
+                .into_iter()
+                .find_map(|e| match e {
+                    Entry::Item { id: "record", label, .. } => Some(label),
+                    _ => None,
+                })
+                .unwrap()
+        };
+        assert_eq!(line(false), record);
+        assert_eq!(line(true), "Record Now");
+        let dock = crate::dock::dock_lines(false, false, true, false);
+        assert!(matches!(&dock[0], crate::dock::DockLine::Item { id: "action:file.newRecording", label } if label == "Record Now"));
+        let jump = crate::taskbar::JUMP_TASKS.iter().find(|(_, _, action)| *action == "file.newRecording").unwrap();
+        assert_eq!(jump.1, record);
+    }
+
+    #[test]
     fn every_line_shows_its_words_and_auto_record_shows_actions_json_s() {
         // REC-04: the system takes a lone "&" for a mnemonic marker, so "Auto-record Calls & Meetings" showed
         // "Auto-record Calls  Meetings". The menu is given every line's "&" as "&&" (`drawn`) and shows the words as written.
@@ -945,10 +969,10 @@ mod tests {
         let shape = MenuShape { auto: true, ..MenuShape::default() };
         assert_eq!(
             labels(&shape),
-            ["Ready · Auto-record on", "---", "New recording", "New voice note", "Start Live Assist…", "---", "[x] Auto-record calls & meetings", "Hide EchoLedger windows", "---", "Open EchoLedger", "Settings…", "---", "Quit EchoLedger"]
+            ["Ready · Auto-record on", "---", "Record now", "New voice note", "Start Live Assist…", "---", "[x] Auto-record calls & meetings", "Hide EchoLedger windows now", "---", "Open EchoLedger", "Settings…", "---", "Quit EchoLedger"]
         );
         let mac: Vec<String> = menu_entries_for(&shape, true).into_iter().map(|e| match e { Entry::Item { label, checked: Some(true), .. } => format!("[x] {label}"), Entry::Item { label, .. } => label, Entry::Separator => "---".into(), Entry::Submenu { label, .. } => label }).collect();
-        assert_eq!(mac, ["Ready · Auto-record on", "---", "New Recording", "New Voice Note", "Start Live Assist…", "---", "[x] Auto-record Calls & Meetings", "Hide EchoLedger Windows", "---", "Open EchoLedger", "Settings…", "---", "Quit EchoLedger"]);
+        assert_eq!(mac, ["Ready · Auto-record on", "---", "Record Now", "New Voice Note", "Start Live Assist…", "---", "[x] Auto-record Calls & Meetings", "Hide EchoLedger Windows Now", "---", "Open EchoLedger", "Settings…", "---", "Quit EchoLedger"]);
         // The first line says what EchoLedger is doing; it is not an action. Pause only while recording.
         let first = menu_entries(&shape).into_iter().next().unwrap();
         assert!(matches!(first, Entry::Item { id: STATUS_ID, enabled: false, .. }));
@@ -1038,7 +1062,7 @@ mod tests {
     #[test]
     fn the_first_line_says_when_calls_won_t_record_with_fix_under_it() {
         let ready = labels(&MenuShape { calls_ready: Some(true), auto: true, ..MenuShape::default() });
-        assert_eq!(&ready[..3], ["Ready · Auto-record on", "---", "New recording"]);
+        assert_eq!(&ready[..3], ["Ready · Auto-record on", "---", "Record now"]);
         let broken = MenuShape { calls_ready: Some(false), ..MenuShape::default() };
         assert_eq!(&labels(&broken)[..3], ["⚠ Calls won't record", "Fix…", "---"]);
         let ids: Vec<&str> = menu_entries(&broken).into_iter().filter_map(|e| match e { Entry::Item { id, .. } => Some(id), _ => None }).collect();
@@ -1093,7 +1117,7 @@ mod tests {
     fn the_tray_says_when_the_windows_are_hidden_and_brings_them_back() {
         let person = labels(&MenuShape { hidden: Some(Hidden::Person), ..MenuShape::default() });
         assert!(person.contains(&"Show EchoLedger windows".to_string()));
-        assert!(!person.contains(&"Hide EchoLedger windows".to_string()));
+        assert!(!person.contains(&"Hide EchoLedger windows now".to_string()));
         let share = MenuShape { hidden: Some(Hidden::Share), ..MenuShape::default() };
         let lines = labels(&share);
         let at = lines.iter().position(|l| l == "Hidden while you share your screen").unwrap();
@@ -1158,7 +1182,7 @@ mod tests {
     fn a_viewer_s_menu_offers_no_recording_and_says_why() {
         let sentence = "You are a viewer in Acme team: you can open what is shared with you, not record.";
         let shape = MenuShape { auto: true, review: 1, viewer: Some(sentence.into()), ..MenuShape::default() };
-        assert_eq!(labels(&shape), [sentence, "---", "Hide EchoLedger windows", "---", "Review recordings (1)", "Open EchoLedger", "Settings…", "---", "Quit EchoLedger"]);
+        assert_eq!(labels(&shape), [sentence, "---", "Hide EchoLedger windows now", "---", "Review recordings (1)", "Open EchoLedger", "Settings…", "---", "Quit EchoLedger"]);
         let line = menu_entries(&shape).into_iter().next().unwrap();
         assert!(matches!(line, Entry::Item { id: STATUS_ID, enabled: false, .. }), "the sentence is not an action");
 
@@ -1450,5 +1474,105 @@ mod tests {
         assert_eq!(dot_colour(TrayState::Paused), Some([0xFF, 0xC5, 0x3D, 0xFF]));
         assert_eq!(dot_colour(TrayState::Uploading), Some([0x00, 0x90, 0xFF, 0xFF]));
         assert_eq!(dot_colour(TrayState::Attention), Some([0x3E, 0x63, 0xDD, 0xFF]));
+    }
+
+    /// actions.json's words for an action: its label, or its state's (`on`) when on. The menu bar, ⌘K and Record's menu
+    /// say the same (the window's `actionLabel`).
+    pub(crate) fn action_words(id: &str, on: bool) -> String {
+        let actions: serde_json::Value = serde_json::from_str(include_str!("../../src/v2/actions/actions.json")).unwrap();
+        let action = actions["actions"].as_array().unwrap().iter().find(|a| a["id"] == id).unwrap_or_else(|| panic!("{id} is in actions.json"));
+        let words = if on { &action["state"]["on"] } else { &action["label"] };
+        words.as_str().unwrap_or_else(|| panic!("{id}'s words")).to_string()
+    }
+
+    /// The Mac's Title Case of an action's sentence-case words, as the window makes it (registry.ts macTitle, with
+    /// actions.json's titleCase words): every word capitalised but the short ones in the middle; a hyphen's second half
+    /// stays as it is ("Auto-record").
+    pub(crate) fn mac_title(label: &str) -> String {
+        let actions: serde_json::Value = serde_json::from_str(include_str!("../../src/v2/actions/actions.json")).unwrap();
+        let lower: Vec<&str> = actions["titleCase"]["lower"].as_array().unwrap().iter().filter_map(|w| w.as_str()).collect();
+        let words: Vec<&str> = label.split(' ').collect();
+        let last = words.len().saturating_sub(1);
+        words
+            .iter()
+            .enumerate()
+            .map(|(i, word)| {
+                let bare = word.trim_end_matches(['…', ',', '.', ':', ';', '!', '?']);
+                if i > 0 && i < last && lower.contains(&bare) {
+                    return (*word).to_string();
+                }
+                let mut chars = word.chars();
+                chars.next().map(|first| first.to_uppercase().chain(chars).collect()).unwrap_or_default()
+            })
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
+    #[test]
+    fn the_mac_s_title_case_is_the_window_s() {
+        assert_eq!(mac_title("Auto-record calls & meetings"), "Auto-record Calls & Meetings");
+        assert_eq!(mac_title("Hide from screen shares"), "Hide from Screen Shares");
+        assert_eq!(mac_title("Start Live Assist…"), "Start Live Assist…");
+        assert_eq!(mac_title("Hide EchoLedger windows now"), "Hide EchoLedger Windows Now");
+        assert_eq!(mac_title("Settings…"), "Settings…");
+    }
+
+    /// The action a tray line runs, and whether its state is on; none for a line of the tray's own (the status, Fix…,
+    /// Open EchoLedger) and for Stop Voice Note (New voice note's stop has no words in actions.json).
+    fn action_of<'a>(id: &'a str, shape: &MenuShape) -> Option<(&'a str, bool)> {
+        match id {
+            "record" if shape.recording => Some(("live.stopRecording", false)),
+            "record" => Some(("file.newRecording", false)),
+            "pause" => Some(("live.pauseRecording", shape.paused)),
+            "mic_note" if shape.mic_note => None,
+            "mic_note" => Some(("file.newVoiceNote", false)),
+            "auto" => Some(("live.autoRecord", false)),
+            "show_windows" => Some(("live.showWindows", false)),
+            "hide_windows" => Some(("live.hideWindowsNow", false)),
+            crate::app_menu::SETTINGS => Some(("app.settings", false)),
+            "quit" => Some(("app.quit", false)),
+            _ => id.strip_prefix("action:").map(|action| (action, false)),
+        }
+    }
+
+    #[test]
+    fn every_tray_line_of_an_action_says_the_action_s_words() {
+        // REC-04: each line that runs an action reads as the menu bar's, ⌘K's and Record's menu: Windows' as written, a
+        // Mac's the same in Title Case.
+        let shapes = [
+            MenuShape { main_share: Some(MainShare::Shown), ..MenuShape::default() },
+            MenuShape { recording: true, main_share: Some(MainShare::Hidden("Hidden from screen shares for 15 minutes".into())), hidden: Some(Hidden::Person), ..MenuShape::default() },
+            MenuShape { recording: true, paused: true, mic_note: true, auto: true, ..MenuShape::default() },
+        ];
+        let mut compared = std::collections::BTreeSet::new();
+        for macos in [false, true] {
+            for shape in &shapes {
+                for entry in menu_entries_for(shape, macos) {
+                    let lines = match entry {
+                        Entry::Submenu { label, items } => {
+                            let title = action_words("live.hideFromShares", false);
+                            assert_eq!(label, if macos { mac_title(&title) } else { title }, "macos: {macos}");
+                            items
+                        }
+                        item => vec![item],
+                    };
+                    for line in lines {
+                        let Entry::Item { id, label, .. } = line else { continue };
+                        let Some((action, on)) = action_of(id, shape) else { continue };
+                        let words = action_words(action, on);
+                        assert_eq!(label, if macos { mac_title(&words) } else { words }, "{id} (macos: {macos})");
+                        compared.insert(format!("{action}{}", if on { " (on)" } else { "" }));
+                    }
+                }
+            }
+        }
+        assert_eq!(
+            compared.into_iter().collect::<Vec<_>>(),
+            [
+                "app.quit", "app.settings", "file.newRecording", "file.newVoiceNote", "live.autoRecord", "live.hide15", "live.hide60",
+                "live.hideUntilOff", "live.hideUntilQuit", "live.hideWindowsNow", "live.pauseRecording", "live.pauseRecording (on)",
+                "live.showWindows", "live.startAssist", "live.stopHiding", "live.stopRecording",
+            ]
+        );
     }
 }

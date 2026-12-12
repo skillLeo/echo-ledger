@@ -64,7 +64,7 @@ describe("the Mac menu bar (FIX-05)", () => {
 
   it("File, Edit and View as the plan lists them, Title Case, with their keys", () => {
     expect(labels(menu("File").items)).toEqual([
-      "New Recording", "New Voice Note", "New Project…", "—", "Import Audio Files…", "Open Recent", "Sync Now", "—", "[closeWindow]", "—",
+      "Record Now", "New Voice Note", "New Project…", "—", "Import Audio Files…", "Open Recent", "Sync Now", "—", "[closeWindow]", "—",
       "Rename…", "Share", "Export…", "—", "Print Transcript…",
     ]);
     expect(labels(menu("Edit").items)).toEqual([
@@ -159,11 +159,29 @@ describe("the Mac menu bar (FIX-05)", () => {
     // The shortcut the person set, as it is now; none when it was cleared.
     expect(find(live({ hideAllShortcut: "CommandOrControl+Alt+Shift+P" }), "live.hideWindowsNow")).toMatchObject({ accelerator: "CommandOrControl+Alt+Shift+P", enabled: true });
     expect(find(live({ hideAllShortcut: "" }), "live.hideWindowsNow")).toMatchObject({ accelerator: null });
+    // Capture screen now too: the keys the person set, none when cleared, the file's until the settings are read.
+    const capture = (state: ActionContext["state"]) => find(live({ recording: true, screensOn: true, ...state }), "live.captureScreen");
+    expect(capture({ captureScreenShortcut: "Control+Alt+Super+P" })).toMatchObject({ accelerator: "Control+Alt+Super+P" });
+    expect(capture({ captureScreenShortcut: "" })).toMatchObject({ accelerator: null });
+    expect(capture({})).toMatchObject({ accelerator: "Ctrl+Alt+CmdOrCtrl+M" });
     // Show EchoLedger Windows only while that hide is on; the core keeps it so with no page.
     expect(find(live(), "live.showWindows")).toMatchObject({ enabled: false, core: { when: ["windowsHidden"] } });
     expect(find(live({ windowsHidden: true }), "live.showWindows")).toMatchObject({ enabled: true });
     // No item says "live words" any more: the words say which windows go.
     expect(JSON.stringify(menuBarModel(mac))).not.toMatch(/live words/i);
+  });
+
+  it("Capture screen now: one name, its shortcut on the item, offered only in a recording whose screens are on (MOM-01)", () => {
+    const live = (state: ActionContext["state"] = {}) => menu("Live", { ...mac, state }).items;
+    // A Mac's menu bar title-cases every item, as it does the others.
+    expect(labels(live())).toContain("Capture Screen Now");
+    expect(find(live({ recording: true, screensOn: true, captureScreenShortcut: "CommandOrControl+Control+Alt+M" }), "live.captureScreen"))
+      .toMatchObject({ accelerator: "CommandOrControl+Control+Alt+M", enabled: true, core: { when: ["recording", "screensOn", "notPaused"] } });
+    // Greyed while the recording is paused (REC-01 follow-up), as Record's menu has it.
+    expect(find(live({ recording: true, screensOn: true, paused: true }), "live.captureScreen")).toMatchObject({ enabled: false });
+    expect(find(live({ recording: true, screensOn: false }), "live.captureScreen")).toMatchObject({ enabled: false });
+    expect(find(live({ recording: false, screensOn: true }), "live.captureScreen")).toMatchObject({ enabled: false });
+    expect(find(live({ recording: true, screensOn: true, captureScreenShortcut: "" }), "live.captureScreen")).toMatchObject({ accelerator: null });
   });
 
   it("Hide from Screen Shares is one set in every menu: the menu bar's words are the menu bar icon's and the Dock's (native_menu.rs)", () => {

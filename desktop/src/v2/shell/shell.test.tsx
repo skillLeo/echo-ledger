@@ -70,7 +70,7 @@ describe("the shell", () => {
     fireEvent.click(within(nav).getByRole("button", { name: /Needs setup/ }));
     expect(onSetup).toHaveBeenCalled();
     fireEvent.click(within(nav).getByRole("button", { name: "More ways to record" }));
-    expect(screen.getByRole("menuitem", { name: "Record page" })).not.toHaveAttribute("aria-checked");
+    expect(screen.getByRole("menuitem", { name: "Home" })).not.toHaveAttribute("aria-checked");
   });
 
   it("Search (with its keys) as an icon at the end of the header, Record now and Import audio files in Record's menu, and Help & shortcuts at the foot", () => {
@@ -211,6 +211,15 @@ describe("the shell", () => {
     expect(within(screen.getByRole("navigation", { name: "Main" })).getByRole("button", { name: "Activity" })).toHaveTextContent(/^Activity$/);
   });
 
+  it("the recording chip's time reads left to right on its own; its \" · \" is the line's, so right to left it sits on the right side", () => {
+    render(<Shell tab="library" onGo={() => undefined} status={{ kind: "recording", text: "Recording · Zoom", time: "1:40" }} recording onRecord={() => undefined}><p /></Shell>);
+    const time = document.querySelector(".el-shell__time")!;
+    expect(time.textContent).toBe(" · 1:40");
+    expect(time).not.toHaveAttribute("dir");
+    const ltr = time.querySelector('[dir="ltr"]')!;
+    expect(ltr.textContent).toBe("1:40");
+  });
+
   it("Record records now (or stops); its menu has a voice note and the Record page; a viewer's Record opens the page", () => {
     const onRecord = vi.fn();
     const onVoiceNote = vi.fn();
@@ -223,7 +232,7 @@ describe("the shell", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: "Voice note" }));
     expect(onVoiceNote).toHaveBeenCalled();
     fireEvent.click(within(nav).getByRole("button", { name: "More ways to record" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Record page" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Home" }));
     expect(onGo).toHaveBeenLastCalledWith("record");
     rerender(<Shell tab="library" onGo={onGo} status={{ kind: "recording", text: "Recording 00:04" }} recording onRecord={onRecord}><p /></Shell>);
     fireEvent.click(within(nav).getByRole("button", { name: "Stop recording" }));
@@ -280,6 +289,9 @@ describe("the shell", () => {
     expect(shellStatus({ recording: {}, elapsedMs: 134_000 })).toEqual({ kind: "recording", text: "Recording 2:14" });
     expect(shellStatus({ recording: null, elapsedMs: 0, callsReady: false })).toEqual({ kind: "setup", text: "Needs setup" });
     expect(shellStatus({ recording: null, elapsedMs: 0, callsReady: true })).toEqual({ kind: "ready", text: "Ready to record" });
+    // A viewer records nothing (UX-10): no setup to fix, whatever the Ready check says.
+    expect(shellStatus({ recording: null, elapsedMs: 0, callsReady: false, canRecord: false })).toEqual({ kind: "idle", text: "Recording is off for viewers" });
+    expect(shellStatus({ recording: null, elapsedMs: 0, callsReady: false, canRecord: true })).toEqual({ kind: "setup", text: "Needs setup" });
   });
 });
 
@@ -558,10 +570,10 @@ describe("the app with the flags", () => {
     expect(palette.closest(".el-palette")).not.toBeNull();
     const input = within(palette).getByRole("combobox");
     expect(input).toHaveFocus();
-    // Every group and command classic has; the new design's Record page by its name.
+    // Every group and command classic has; Home by its one name (no "Record page" beside it).
     const labels = () => within(palette).queryAllByRole("option").map((o) => o.textContent);
-    expect(labels()).toEqual(expect.arrayContaining(["Record", "Capture voice note playing now", "Copy the last 2 minutes of captions", "Go to Projects", "Go to Activity", "Go to Shared", "Go to Record page", "Help & shortcuts", "Sync the library"]));
-    expect(labels()).not.toContain("Go to Home");
+    expect(labels()).toEqual(expect.arrayContaining(["Record", "Capture voice note playing now", "Copy the last 2 minutes of captions", "Go to Projects", "Go to Activity", "Go to Shared", "Go to Home", "Help & shortcuts", "Sync the library"]));
+    expect(labels()).not.toContain("Go to Record page");
     fireEvent.change(input, { target: { value: "activ" } });
     expect(within(palette).getAllByRole("option")[0]).toHaveTextContent("Go to Activity");
     fireEvent.keyDown(palette, { key: "ArrowDown" });
