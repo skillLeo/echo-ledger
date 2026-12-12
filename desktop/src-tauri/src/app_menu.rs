@@ -492,7 +492,7 @@ mod mac {
             hiding: crate::privacy::share::main_hidden(settings.main_share_hide.as_ref(), crate::privacy::now_ms()),
             windows_hidden: app.try_state::<crate::privacy::Privacy>().is_some_and(|p| p.hidden_for(crate::privacy::HideReason::Person)),
             can_record: state.viewer_refusal().is_none(),
-            screens_on: recording && state.screens.pill().is_some(),
+            screens_on: recording && state.screens.on(),
         }
     }
 
