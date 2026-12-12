@@ -123,7 +123,7 @@ class TranscriptionPagesParityTest : ScreenTest() {
                 compose.waitForIdle()
             },
             where,
-            search + mapOf("textbox: Add a custom word" to "today's field once typed in (its placeholder gone, named by the line above)"),
+            search + mapOf("textbox: Add to vocabulary" to "today's field once typed in (its placeholder gone, named by the line above)"),
             mapOf(
                 "radio: None of these" to "the v2 picker's way back from a More language to the main ones (today: tap a main chip)"
             )
