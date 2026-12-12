@@ -35,11 +35,12 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.unit.dp
 import com.echoledger.mobile.R
 import com.echoledger.mobile.core.FilterSection
 import com.echoledger.mobile.core.LibraryFacets
@@ -178,7 +179,9 @@ fun V2LibraryScreen(
     /** A call waiting for Transcribe or Delete, listed in Needs you: where the choice is made (Activity). */
     onReviewWaiting: () -> Unit = {},
     /** The tab it opens on, as one kept from before (tests); the person's own choice is kept across a rotation anyway. */
-    initialKind: LibraryKind = LibraryKind.ALL
+    initialKind: LibraryKind = LibraryKind.ALL,
+    /** A row menu's Ask about this recording (UX-23): the recording on its Ask tab; null: not offered. */
+    onAsk: ((LibraryItem) -> Unit)? = null
 ) {
     val text = v2Text
     // U19: each row's snippet comes in its default view (Roman Urdu) once ready (transcript.preview_view says which).
@@ -463,9 +466,11 @@ fun V2LibraryScreen(
             }
         }
     }
-    fun act(action: SelectionAction) {
-        val ids = ticked.toList()
-        val items = visible.filter { it.id in ticked }
+    var rowMenu by remember { mutableStateOf<V2Row?>(null) }
+    var rowMenuPage by remember { mutableStateOf(RowPage.Menu) }
+
+    // The selection's actions; a row's ⋮ (UX-23) does the same to that one recording.
+    fun act(action: SelectionAction, ids: List<String> = ticked.toList(), items: List<LibraryItem> = visible.filter { it.id in ticked }) {
         scope.launch {
             when (action) {
                 is SelectionAction.Move -> vm.bulk(ids, "move", clientId = action.clientId ?: "")
@@ -525,6 +530,33 @@ fun V2LibraryScreen(
                 action is SelectionAction.Transcribe || action == SelectionAction.MarkRead || action == SelectionAction.MarkUnread
             if (!keepsSelection) picked = emptySet()
         }
+    }
+    rowMenu?.let { row ->
+        RowMenuSheet(
+            row.item,
+            row.title,
+            folders,
+            labels,
+            canTranscribe = LibraryModel.audioOnly(row.item),
+            onOpen = { onOpen(row.item) },
+            onAsk = onAsk?.takeIf { row.item.transcript?.finalStatus == "completed" }?.let { ask -> { ask(row.item) } },
+            onAction = { act(it, listOf(row.id), listOf(row.item)) },
+            onDismiss = { rowMenu = null },
+            startPage = rowMenuPage,
+            // Share… is the recording's own share sheet, as on its page; the transcript's text is read when asked for.
+            share = { dismiss ->
+                val transcriptId = row.item.transcript?.finalTranscriptId?.takeIf { row.item.transcript?.finalStatus == "completed" }
+                RecordingShareSheet(
+                    vm,
+                    row.item,
+                    shareText = { transcriptId?.let { vm.export(it, "txt")?.readText() } ?: row.title },
+                    transcriptId = transcriptId,
+                    hasAudio = com.echoledger.mobile.core.ItemStatus.of(row.item) != com.echoledger.mobile.core.ItemStatus.NO_AUDIO,
+                    view = null,
+                    onDismiss = dismiss
+                )
+            }
+        )
     }
     if (sortOpen) {
         SortGroupSheet(choice, { sortOpen = false }) { change ->
@@ -733,7 +765,20 @@ fun V2LibraryScreen(
             title = title,
             onTitle = { menuOpen = true },
             place = place,
-            returnedTo = returnedTo
+            returnedTo = returnedTo,
+            onMenu = {
+                rowMenuPage = RowPage.Menu
+                rowMenu = it
+            },
+            onRowAction = { row, action ->
+                // TalkBack's Delete… asks first, the same question as the ⋮'s Delete….
+                if (action == SelectionAction.Delete) {
+                    rowMenuPage = RowPage.Delete
+                    rowMenu = row
+                } else {
+                    act(action, listOf(row.id), listOf(row.item))
+                }
+            }
         )
     )
     if (menuOpen) {
@@ -919,7 +964,11 @@ class LibraryTools(
     /** Which list this is (the view, its filters, tab and search): each keeps its own scroll position (UX-25). */
     val place: String = "",
     /** The recording come back to: a light tint and accessibility focus, so the person sees where they were. */
-    val returnedTo: String? = null
+    val returnedTo: String? = null,
+    /** A row's ⋮ (UX-23): the one-recording menu; null: rows have none. */
+    val onMenu: ((V2Row) -> Unit)? = null,
+    /** The menu's on/off lines and Delete as a row's TalkBack actions (UX-23). */
+    val onRowAction: ((V2Row, SelectionAction) -> Unit)? = null
 )
 
 /** LibraryGrouping's fixed English names in the screen's language. */
@@ -1263,6 +1312,8 @@ fun V2LibraryContent(
                                                 compact = tools.compact,
                                                 onOpen = { openRow(row) },
                                                 onLongClick = { tools.onToggle(row) },
+                                                onMenu = tools.onMenu?.takeIf { !selecting }?.let { menu -> { menu(row) } },
+                                                onAction = tools.onRowAction?.takeIf { !selecting }?.let { act -> { a -> act(row, a) } },
                                                 underPinned = g.key == PINNED_GROUP,
                                                 returned = back,
                                                 modifier = if (back) Modifier.focusRequester(returnFocus) else Modifier
@@ -1480,7 +1531,11 @@ private fun LibraryRow(
     returned: Boolean = false,
     /** Under the Pinned header (Group by Date): the header says it, so the row needs no pin of its own. */
     underPinned: Boolean = false,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** Its ⋮, the one-recording menu (UX-23): the long-press's visible twin. */
+    onMenu: (() -> Unit)? = null,
+    /** Pin, Important, Read and Delete, offered to TalkBack as the row's actions. */
+    onAction: ((SelectionAction) -> Unit)? = null
 ) {
     val c = EchoV2.colors
     val text = v2Text
@@ -1499,10 +1554,11 @@ private fun LibraryRow(
     val quiet = row.status == RowStatus.Untranscribed &&
         androidx.compose.runtime.remember(row.id) { com.echoledger.mobile.calls.QuietSaved.has(context, row.item.id, row.item.clientRef) }
     val important = stringResource(R.string.v2_lib_important_mark)
+    val talkBack = rowActions(row, onMenu, onAction)
     EchoListRow(
         title = row.title,
         // A selected row is tinted all across, as classic's is; the row come back to is a light neutral grey.
-        modifier = modifier.then(
+        modifier = modifier.then(if (talkBack.isNotEmpty()) Modifier.semantics { customActions = talkBack } else Modifier).then(
             when {
                 selected == true -> Modifier.background(c.accentSoft)
                 returned -> Modifier.background(returnedTint(c)).semantics { this[ReturnedRow] = true }
@@ -1578,7 +1634,10 @@ private fun LibraryRow(
         plainTitle = row.item.opened == true,
         onLongClickLabel = stringResource(R.string.v2_lib_select),
         onLongClick = onLongClick,
-        onClick = onOpen
+        onClick = onOpen,
+        trailing = onMenu?.let { menu ->
+            { EchoIconButton(EchoIcons.More, stringResource(R.string.v2_row_menu, row.title), menu, tint = c.textSecondary) }
+        }
     )
 }
 
@@ -1596,6 +1655,41 @@ private fun endMark(row: V2Row, underPinned: Boolean): EndMark = when {
     row.item.labels.isNotEmpty() -> EndMark.Label
     (row.item.screenCount ?: 0) > 0 -> EndMark.Screens
     else -> EndMark.None
+}
+
+/**
+ * TalkBack's actions for a row (UX-23), so "Actions available" offers what the ⋮ does: its on/off lines as a tap would
+ * say them (PIN-01), Delete… (which asks first, as the ⋮'s does), and the whole menu.
+ */
+@Composable
+private fun rowActions(row: V2Row, onMenu: (() -> Unit)?, onAction: ((SelectionAction) -> Unit)?): List<CustomAccessibilityAction> {
+    val res = androidx.compose.ui.platform.LocalContext.current.resources
+    val item = row.item
+    val read = item.opened != false
+    val menuLabel = stringResource(R.string.v2_row_menu, row.title)
+    return remember(item, onMenu, onAction, res, menuLabel) {
+        listOfNotNull(
+            onAction?.let { act ->
+                CustomAccessibilityAction(res.getString(OnOffActions.pin(item.pinned).label)) {
+                    act(SelectionAction.Pin(!item.pinned)).let { true }
+                }
+            },
+            onAction?.let { act ->
+                CustomAccessibilityAction(res.getString(OnOffActions.important(item.important).label)) {
+                    act(SelectionAction.Important(!item.important)).let { true }
+                }
+            },
+            onAction?.let { act ->
+                CustomAccessibilityAction(res.getString(OnOffActions.read(read).label)) {
+                    act(if (read) SelectionAction.MarkUnread else SelectionAction.MarkRead).let { true }
+                }
+            },
+            onAction?.let { act ->
+                CustomAccessibilityAction(res.getString(R.string.v2_row_delete)) { act(SelectionAction.Delete).let { true } }
+            },
+            onMenu?.let { menu -> CustomAccessibilityAction(menuLabel) { menu().let { true } } }
+        )
+    }
 }
 
 /**
@@ -1676,7 +1770,7 @@ private fun LeaveRoomForLength(
 }
 
 /** The least a row's status or red line keeps, about its dot, "…" and two letters at normal text (FIX-09 review). */
-private val LEAST_ROOM = 48.dp
+private val LEAST_ROOM = EchoTokens.Space.s48
 
 /** The status or red line at the start of a row's second line, for tests. */
 internal const val ROW_START_TAG = "row-start"

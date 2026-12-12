@@ -105,7 +105,9 @@ sealed interface V2Route {
         val id: String,
         val from: V2Route = Tabs,
         val atMs: Long? = null,
-        val item: com.echoledger.mobile.data.LibraryItem? = null
+        val item: com.echoledger.mobile.data.LibraryItem? = null,
+        /** Opened on its Ask tab (a row's Ask about this recording, UX-23). */
+        val ask: Boolean = false
     ) : V2Route
     data object Projects : V2Route
     data class Project(val id: String) : V2Route
@@ -578,6 +580,7 @@ private fun ShellBody(
                                 item,
                                 onBack = { route = r.from },
                                 startAtMs = r.atMs,
+                                startOnAsk = r.ask,
                                 onCaptureTest = { route = V2Route.Setup },
                                 onOpenSettings = { page -> route = V2Route.SettingsPage(page) }
                             )
@@ -667,6 +670,7 @@ private fun ShellBody(
                                     onAccount = { route = V2Route.Settings },
                                     initialViews = libraryViews,
                                     onOpenAt = { item, at -> route = V2Route.Recording(item.id, atMs = at) },
+                                    onAsk = { route = V2Route.Recording(it.id, ask = true) },
                                     extras = extras,
                                     onSharedWithMe = { route = V2Route.Folder(com.echoledger.mobile.ui.SmartFolder.SHARED.key) },
                                     onRequests = { route = V2Route.Requests() },

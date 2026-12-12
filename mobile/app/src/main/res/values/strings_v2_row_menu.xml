@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A recording row's ⋮ (UX-23): the one-recording menu, in the desktop's order. values/ is English, values-ur/ Urdu:
+     keep the keys the same. -->
+<resources>
+    <string name="v2_row_menu">Options for %1$s</string>
+    <string name="v2_row_open">Open</string>
+    <string name="v2_row_ask">Ask about this recording</string>
+    <string name="v2_row_labels">Labels…</string>
+    <string name="v2_row_move">Move to project…</string>
+    <string name="v2_row_rename">Rename…</string>
+    <string name="v2_row_share">Share…</string>
+    <string name="v2_row_export">Export…</string>
+    <!-- The row's Delete asks first (the ⋮ and TalkBack alike), so it has the "…" of the other steps. -->
+    <string name="v2_row_delete">Delete…</string>
+    <string name="v2_proj_delete">Delete project…</string>
+    <string name="v2_proj_delete_title">Delete “%1$s”?</string>
+    <string name="v2_proj_delete_body">Its recordings go to No project, and its folders move up a level.</string>
+    <string name="v2_line_copy_turn">Copy paragraph</string>
+    <string name="v2_line_rename_speaker">Rename speaker…</string>
+    <string name="v2_line_speaker_renamed">Speaker renamed</string>
+    <string name="v2_line_speaker_failed">The speaker could not be renamed. Try again.</string>
+    <string name="v2_line_rename_speaker_title">Rename speaker</string>
+    <string name="v2_line_speaker_name">Name</string>
+    <string name="v2_rec_words_share">Share</string>
+    <string name="v2_rec_words_ask">Ask about this</string>
+    <!-- The Ask tab's question, started from words selected in the transcript; the person writes the rest. -->
+    <string name="v2_ask_about_words">About “%1$s”:</string>
+</resources>

@@ -276,7 +276,8 @@ fun copiedWords(kind: CopyKind): String = stringResource(
 fun RecordingShareSheet(
     vm: MainViewModel,
     item: LibraryItem,
-    shareText: () -> String,
+    /** The transcript as text for Share transcript; it may be read from the server first (the Library's ⋮). */
+    shareText: suspend () -> String,
     transcriptId: String?,
     hasAudio: Boolean,
     view: String?,
@@ -325,8 +326,14 @@ fun RecordingShareSheet(
                 EchoIcons.Share,
                 stringResource(R.string.v2_rec_share_text),
                 idle {
-                    onDismiss()
-                    shareTranscript(context, item.title.orEmpty(), shareText())
+                    // The sheet stays while the text is read (its scope with it), then hands it over.
+                    working = "text"
+                    scope.launch {
+                        val text = shareText()
+                        working = null
+                        onDismiss()
+                        shareTranscript(context, item.title.orEmpty(), text)
+                    }
                 },
                 enabled = free
             )
