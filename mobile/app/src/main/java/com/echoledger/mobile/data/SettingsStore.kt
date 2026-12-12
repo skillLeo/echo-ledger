@@ -110,6 +110,12 @@ data class AppSettings(
     val recordHintShows: Int = 0,
     val recordHintDone: Boolean = false,
     /**
+     * v2.1 UX-19: the avatar's first-run tip ("Your account, theme and settings are here"): in how many sessions it was
+     * shown, and whether it is over for good (its × or the account sheet opened).
+     */
+    val avatarTipShows: Int = 0,
+    val avatarTipDone: Boolean = false,
+    /**
      * v2.1 UX-24: a recording was finished on this phone ([recordedOnce]); after the first, the app offers the Quick
      * Settings Record tile once (Android 13+), and never again once it was answered or the tile was added
      * ([recordTileAnswered]).

@@ -138,7 +138,9 @@ class CallLinesShotsTest : ScreenTest() {
             scale = s
             // The card over the app follows the app's language and the phone's text size, as the shell does.
             app.resources.configuration.fontScale = s
-            runBlocking { app.graph.settings.update { it.copy(appLanguage = if (l == EchoLanguage.Urdu) "ur" else "en") } }
+            // The avatar's first-run tip seen already: each variant is the app opened again.
+            val code = if (l == EchoLanguage.Urdu) "ur" else "en"
+            runBlocking { app.graph.settings.update { it.copy(appLanguage = code, avatarTipDone = true) } }
             round++
             compose.waitForIdle()
             // The Library's page is drawn (its rows may be below the setup card at the largest text).

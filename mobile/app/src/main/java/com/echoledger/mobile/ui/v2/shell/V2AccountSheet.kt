@@ -95,12 +95,13 @@ class AccountSheetState(open: Boolean = false, confirmSignOut: Boolean = false) 
     var confirmSignOut by mutableStateOf(confirmSignOut)
     var account by mutableStateOf<AccountDto?>(null)
 
-    /** What every avatar inside the shell shows and opens: "Account, <name>", the account sheet. */
-    fun entry(fallbackName: String?): AccountEntry = AccountEntry(
+    /** What every avatar inside the shell shows and opens: "Account, <name>", the account sheet; and its [tip] if one shows. */
+    fun entry(fallbackName: String?, tip: AvatarTipUi? = null): AccountEntry = AccountEntry(
         initialsOf(account?.name ?: fallbackName),
         account?.name ?: account?.email,
         account?.avatarUrl,
-        account?.avatarVersion
+        account?.avatarVersion,
+        tip
     ) { open = true }
 
     companion object {

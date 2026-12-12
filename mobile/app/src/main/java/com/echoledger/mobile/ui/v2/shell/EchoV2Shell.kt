@@ -291,6 +291,11 @@ private fun ShellBody(
     var openCounted by rememberSaveable { mutableStateOf(false) }
     var recordHint by rememberSaveable { mutableStateOf(false) }
     var hintAsked by rememberSaveable { mutableStateOf(false) }
+    // v2.1 UX-19: the avatar's tip comes next, once the Record hint is over, in a session the hint did not show in; it is
+    // chosen once a session ([avatarAsked]) and counted once, when first drawn ([avatarTipCounted]).
+    var avatarTip by rememberSaveable { mutableStateOf(false) }
+    var avatarAsked by rememberSaveable { mutableStateOf(false) }
+    var avatarTipCounted by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         if (!openCounted) {
             openCounted = true
@@ -298,10 +303,13 @@ private fun ShellBody(
         }
     }
     LaunchedEffect(settings.appOpens) {
-        if (!hintAsked && RecordHint.due(settings)) {
+        if (!hintAsked && !avatarAsked && RecordHint.due(settings)) {
             hintAsked = true
             recordHint = true
             vm.updateSettings { it.copy(recordHintShows = it.recordHintShows + 1) }
+        } else if (!avatarAsked && AvatarTip.due(settings, recordHintThisSession = hintAsked)) {
+            avatarAsked = true
+            avatarTip = true
         }
     }
     LaunchedEffect(recordHint) {
@@ -369,7 +377,31 @@ private fun ShellBody(
     }
     // The avatar on every main screen opens the account sheet (DES-08, UX-18), whose rows open these pages.
     val accountSheet = rememberAccountSheet(vm)
-    val account = accountSheet.entry(settings.plan.workspace)
+    // Opening the sheet is using what the avatar's tip points at: it never shows again (UX-19).
+    LaunchedEffect(accountSheet.open) {
+        if (accountSheet.open) {
+            avatarTip = false
+            if (!vm.settings.value.avatarTipDone) vm.updateSettings { it.copy(avatarTipDone = true) }
+        }
+    }
+    val avatarTipUi = if (avatarTip && !recording && !accountSheet.open) {
+        AvatarTipUi(
+            onShown = {
+                if (!avatarTipCounted) {
+                    avatarTipCounted = true
+                    vm.updateSettings { it.copy(avatarTipShows = it.avatarTipShows + 1) }
+                }
+            },
+            onClose = {
+                avatarTip = false
+                vm.updateSettings { it.copy(avatarTipDone = true) }
+            },
+            onHide = { avatarTip = false }
+        )
+    } else {
+        null
+    }
+    val account = accountSheet.entry(settings.plan.workspace, avatarTipUi)
     val accountRoutes = AccountSheetRoutes(
         // Profile on its own page with Settings v2; Sign-in & security (where Profile is) with classic Settings.
         onProfile = { route = V2Route.SettingsPage(if (flags.settings) "profile" else "account") },
