@@ -41,9 +41,7 @@ export const SCREEN_HOLD_TEXT: Record<ScreenHoldReason, string> = {
   no_window: "waiting for the meeting window",
   excluded_app: "paused while an excluded app is on screen",
   permission: "paused: macOS needs the Screen Recording permission",
-  hour_cap: "paused: 120 screens this hour",
   starting: "starting",
-  limit: "paused: this recording has reached its limit",
 };
 
 /** With no word from the recorder for this long while the pill shows it running, the pill asks the core (watchdog). */
@@ -73,9 +71,6 @@ export function stoppedLine(elapsedMs: number): string {
 type Heard = { id: string | null | undefined; elapsedMs: number; at: number };
 const NOT_HEARD: Heard = { id: undefined, elapsedMs: -1, at: 0 };
 
-/** Said once under the pill when the server keeps no more screens of the recording (`409 too_many_screens`). */
-export const SCREENS_LIMIT_NOTE = "Screens paused: this recording has reached its limit";
-
 /** "Screens on · 3 kept. Click to pause screens" */
 export function screensChipText(screens: ScreensPill): string {
   const kept = screens.count === 1 ? "1 kept" : `${screens.count} kept`;
@@ -84,13 +79,13 @@ export function screensChipText(screens: ScreensPill): string {
   return `Screens ${SCREEN_HOLD_TEXT[screens.reason ?? "starting"]} · ${kept}. Click to pause screens`;
 }
 
-type Action = "pause" | "stop" | "cancel" | "choice" | "captions" | "hide" | "mark" | "language" | "screens" | "shares";
+type Action = "pause" | "stop" | "cancel" | "choice" | "captions" | "hide" | "mark" | "language" | "screens" | "slides" | "shares";
 
 /** A control that failed, as the new look says it: one calm line with Retry, never the core's own words. */
 const FAILED: Record<Action, string> = {
   pause: "Couldn't pause", stop: "Couldn't stop", cancel: "Couldn't delete", choice: "Couldn't keep your choice",
   captions: "Captions didn't change", hide: "Couldn't hide the pill", mark: "Couldn't bookmark", language: "Couldn't change the language",
-  screens: "Couldn't capture the screen", shares: "Couldn't hide from screen shares",
+  screens: "Couldn't capture the screen", slides: "Couldn't change automatic slides", shares: "Couldn't hide from screen shares",
 };
 /**
  * Why a press of Capture screen now kept nothing, in the core's own words (actions.rs, screens/mod.rs): the new look says
@@ -104,8 +99,6 @@ export const SCREEN_PRESS_WORDS = [
   "Resume the recording to capture the screen.",
   "An app you keep out of screens is showing, so nothing was captured.",
   "Screens are still starting. Try again in a moment.",
-  "Enough screens for this hour. Try again in a few minutes.",
-  "This recording has kept all the screens it can.",
   "Couldn't capture the screen. Try again.",
 ];
 /** The new look's line for a failed press of Capture screen now: the core's sentence when it is one of its own. */
@@ -163,9 +156,6 @@ export default function PillApp() {
   const [screensNotice, setScreensNotice] = useState(false);
   /** "Screens on" was shown for this recording (once each). */
   const screensShown = useRef(false);
-  const [limitNotice, setLimitNotice] = useState(false);
-  /** The screens limit was said for this recording (once each). */
-  const limitShown = useRef(false);
   /** The person dismissed what a missing permission means for this recording. */
   const [missingDismissed, setMissingDismissed] = useState(false);
   /** The keys of Stop and save, Capture screen now and Captions, as this computer writes them, for the tooltips. */
@@ -229,8 +219,6 @@ export default function PillApp() {
       setBluetooth(false);
       screensShown.current = false;
       setScreensNotice(false);
-      limitShown.current = false;
-      setLimitNotice(false);
       setMissingDismissed(false);
     }
     if (!state.active) {
@@ -248,10 +236,6 @@ export default function PillApp() {
     if (state.screens?.on && !screensShown.current) {
       screensShown.current = true;
       setScreensNotice(true);
-    }
-    if (state.screens?.reason === "limit" && !limitShown.current) {
-      limitShown.current = true;
-      setLimitNotice(true);
     }
   }, []);
 
@@ -381,11 +365,6 @@ export default function PillApp() {
     return () => window.clearTimeout(timer);
   }, [screensNotice]);
 
-  useEffect(() => {
-    if (!limitNotice) return;
-    const timer = window.setTimeout(() => setLimitNotice(false), SCREENS_NOTICE_MS);
-    return () => window.clearTimeout(timer);
-  }, [limitNotice]);
 
   // Dismissed is for what was on the line: something new going missing during the recording is said again.
   const missingKinds = (live?.missing ?? []).map((m) => `${m.kind}:${m.sentence}`).join();
@@ -444,7 +423,7 @@ export default function PillApp() {
   // around it and it never moves; near a side it is drawn against that side and opens towards the middle.
   const up = !!opensTo?.up;
   const placed = `${up ? " pill-root--up" : ""}${opensTo && opensTo.side !== "centre" ? ` pill-root--${opensTo.side}` : ""}`;
-  const tray = menu && shown ? "menu" : banner ? "start" : notice && shown ? "notice" : mark ? "mark" : deviceNote?.warning ? "device" : missing ? "missing" : farSide && running ? "warn" : deviceNote ? "device" : bluetooth && shown ? "bluetooth" : limitNotice && shown ? "limit" : screensNotice && shown && live?.screens?.on ? "screens" : null;
+  const tray = menu && shown ? "menu" : banner ? "start" : notice && shown ? "notice" : mark ? "mark" : deviceNote?.warning ? "device" : missing ? "missing" : farSide && running ? "warn" : deviceNote ? "device" : bluetooth && shown ? "bluetooth" : screensNotice && shown && live?.screens?.on ? "screens" : null;
   const concealed = useConcealed();
   // With the menu or the banner open, the warning keeps its row above them.
   const warningWithOpen = (menu || banner) && !!missing;
@@ -634,12 +613,13 @@ export default function PillApp() {
               problem: failed ? { text: failed.line, retry: failed.retry ?? true } : deviceNote?.warning ? { text: deviceNote.text, retry: false }
                 : farSide && running ? { text: "Not hearing the other side", retry: false } : null,
               screens: live.screens ? { on: live.screens.on, count: live.screens.count, reason: live.screens.reason } : null,
-              call: live.mode === "call", choice: live.callChoice ?? null, defaultChoice: live.defaultChoice ?? null, banner, shareHide,
+              call: live.mode === "call", choice: live.callChoice ?? null, defaultChoice: live.defaultChoice ?? null, banner, shareHide, screensAuto: live.screensAuto,
               warning: missing ? { text: missing, sentence: notRecorded?.sentence ?? live.missing?.[0]?.sentence ?? missing, notRecorded: !!notRecorded } : null,
             }}
             actions={{
               onCaptions: toggleCaptions, onPause: togglePause, onStop: stop, onScreens: toggleScreens, onRetry: () => failed?.again(),
               onCapture: () => void run("screens", captureNowV2, screenLine), onLanguage: cycleLanguage, onChoice: choose,
+              onAutoSlides: (on) => void run("slides", () => api.screensSetAutomatic(on)),
               onAllowScreens: () => void api.screensPermission().catch(() => undefined),
               onHideFromShares: (choice) => void run("shares", () => api.pillHideFromShares(choice), choice ? FAILED.shares : FAILED_SHOW),
               onOpenSettings: () => void api.openPrivacySettings("system_audio").catch(() => undefined),
@@ -775,13 +755,6 @@ export default function PillApp() {
           <MonitorIcon size={14} />
           <span className="mark-text">Screens on for this meeting</span>
           <button type="button" className="rec-text-btn" onClick={toggleScreens}>Pause</button>
-        </div>
-      )}
-      {tray === "limit" && (
-        <div className="mark-tray note" data-hit data-testid="screens-limit-notice" role="status">
-          <MonitorIcon size={14} />
-          <span className="mark-text">{SCREENS_LIMIT_NOTE}</span>
-          <button type="button" className="rec-btn" aria-label="Dismiss notice" title="Dismiss" onClick={() => setLimitNotice(false)}><MinimizeIcon size={14} /></button>
         </div>
       )}
       {tray === "bluetooth" && (

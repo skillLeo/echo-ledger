@@ -167,7 +167,7 @@ function produceError(object $test, string $code): TestResponse
             $test->createSession($test->bytes)->assertCreated();
 
             return $test->createSession($test->bytes, ['skip_duplicate' => true]);
-        case 'too_many_screens':
+        case 'screen_limit_reached':
             $session = $test->makeReadySession($test->device, $test->bytes, ['status' => SessionStatus::Completed]);
             $now = now();
             foreach (array_chunk(range(1, ScreenStore::MAX_PER_RECORDING), 200) as $chunk) {

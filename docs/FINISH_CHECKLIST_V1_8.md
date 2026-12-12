@@ -140,7 +140,7 @@ docs/FINISH_CHECKLIST_V1_9.md) runs inside v1.8 and ships as a v1.8.x release; P
   quick theme switch in the avatar menu. **Acceptance:** settings tests per app; screenshots.
 
 ## P4 — Meeting assets for AI
-- [ ] 4.1 WebP ~75, ≤1600 px + 320 px thumbnail, near-duplicates dropped (perceptual hash), ≤ ~120 per hour, typical
+- [ ] 4.1 WebP ~75, ≤1600 px + 320 px thumbnail, near-duplicates dropped (perceptual hash), ≤ 400 per recording, typical
   60–150 KB. **Acceptance:** encoder tests; the real average size per meeting hour reported.
 - [ ] 4.2 Names `S07_14-32_orders-page.webp`; each screen keeps its time, OCR text, a one-line description and what was
   said ±15 s. **Acceptance:** naming + metadata tests.
