@@ -2454,6 +2454,8 @@
             .el-player .el-find .el-i { width: 16px; height: 16px; color: var(--el-muted); flex: none; }
             .el-player .el-find button { display: inline-flex; padding: 4px; border-radius: 999px; color: var(--el-muted); }
             .el-player .el-find button:hover { background: var(--el-btn-hover); color: var(--el-text); }
+            /* The field draws no ring of its own: its box shows where focus is (FIX-09). */
+            .el-player .el-find:focus-within { outline: 2px solid var(--el-focus); outline-offset: 2px; }
             .el-player .el-find-count { font-size: 12px; color: var(--el-muted); font-variant-numeric: tabular-nums; min-width: 3.5rem; text-align: end; }
             .el-player .el-time { font-variant-numeric: tabular-nums; color: var(--el-muted); font-size: 13px; }
             .el-player .el-chips { display: flex; flex-wrap: wrap; gap: 8px; }

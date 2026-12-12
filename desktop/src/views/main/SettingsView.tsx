@@ -26,6 +26,7 @@ import { AccountHeader, StateRow, stateRow } from "./ProfileCard";
 import { MacCheckCard } from "./MacCheck";
 import { ShareCheckPage, SharePrivacyPage, sharePrivacyValue } from "./PrivacySettings";
 import { afterEachCallOf } from "../../lib/callChoice";
+import { tc } from "../../i18n";
 
 /** Root rows that are a single setting but open a page of their own on the desktop (a select needs room). */
 const ROW_PAGES: ReadonlySet<string> = new Set(["transcription.language"]);
@@ -106,12 +107,13 @@ export function settingsPages(available: (entry: SettingEntry) => boolean): { id
     .map((e) => ({ id: `settings-${e.id}`, label: e.title, group: `Settings › ${e.root ?? ""}`.replace(/ › $/, ""), keywords: ["settings", ...(e.keywords ?? [])].join(" "), page: e.id }));
 }
 
-/** "Sign out of this computer?" and, when recordings wait, what happens to them. */
+/**
+ * "Sign out of this computer?" and, when recordings wait, what happens to them, in the window's language (English in
+ * classic; Urdu in the new look's Urdu, FIX-09).
+ */
 export function signOutBody(pending: number): string | null {
   if (pending <= 0) return null;
-  return pending === 1
-    ? "1 recording hasn't uploaded yet. It'll stay on this computer, but nobody else can see it until you sign in again."
-    : `${pending} recordings haven't uploaded yet. They'll stay on this computer, but nobody else can see them until you sign in again.`;
+  return tc(":count recording hasn't uploaded yet. It'll stay on this computer, but nobody else can see it until you sign in again.|:count recordings haven't uploaded yet. They'll stay on this computer, but nobody else can see them until you sign in again.", pending);
 }
 
 /** The width of an element, followed as it changes (wide when it can't be measured). */

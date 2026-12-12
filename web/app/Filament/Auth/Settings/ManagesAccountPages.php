@@ -343,18 +343,19 @@ trait ManagesAccountPages
         $until = $user->support_access_until;
 
         return [
-            'consent' => $user->consent_seen_at !== null ? 'Acknowledged on '.Formats::shortDate($user->consent_seen_at, year: true) : 'Not yet',
+            // In the person's language, as the page around them (FIX-09: these stayed English on an Urdu page).
+            'consent' => $user->consent_seen_at !== null ? __('Acknowledged on :date', ['date' => Formats::shortDate($user->consent_seen_at, year: true)]) : __('Not yet'),
             'export' => match (true) {
                 $export === null => null,
-                $export->status === 'making' => 'Making your export…',
-                $export->downloadable() => 'Ready until '.Formats::shortDate($export->expires_at).', '.Formats::time($export->expires_at),
-                $export->status === 'failed' => "Couldn't make the export",
+                $export->status === 'making' => __('Making your export…'),
+                $export->downloadable() => __('Ready until :date, :time', ['date' => Formats::shortDate($export->expires_at), 'time' => Formats::time($export->expires_at)]),
+                $export->status === 'failed' => __("Couldn't make the export"),
                 default => null,
             },
             'exportUrl' => $export?->downloadable() === true ? $export->downloadUrl() : null,
-            'support' => $until !== null && $until->isFuture() ? 'On until '.Formats::shortDate($until).', '.Formats::time($until) : 'Off',
+            'support' => $until !== null && $until->isFuture() ? __('On until :date, :time', ['date' => Formats::shortDate($until), 'time' => Formats::time($until)]) : __('Off'),
             'supportOn' => $until !== null && $until->isFuture(),
-            'deleting' => $user->deletes_at !== null ? 'Deletes on '.Formats::shortDate($user->deletes_at, year: true) : null,
+            'deleting' => $user->deletes_at !== null ? __('Deletes on :date', ['date' => Formats::shortDate($user->deletes_at, year: true)]) : null,
             'deleteUrl' => route('account.delete'),
             'keepUrl' => AccountBeingDeleted::getUrl(panel: 'app'),
         ];

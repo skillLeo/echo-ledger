@@ -28,7 +28,7 @@
                 @endunless
             </div>
             <div style="display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-4)" x-data="{ copied: null }">
-                <button type="button" class="el-pill" x-on:click="try { await navigator.clipboard.writeText(await $wire.bundle()); copied = 'ok' } catch (e) { copied = 'failed' } setTimeout(() => copied = null, 2000)">
+                <button type="button" class="el-pill" x-on:click="(async () => { try { await navigator.clipboard.writeText(await $wire.bundle()); copied = 'ok' } catch (e) { copied = 'failed' } setTimeout(() => copied = null, 2000) })()">
                     @svg('heroicon-o-clipboard-document', ['aria-hidden' => 'true'])
                     <span x-text="copied === 'ok' ? {{ \Illuminate\Support\Js::from(__('Copied')) }} : (copied === 'failed' ? {{ \Illuminate\Support\Js::from(__('Copy failed')) }} : {{ \Illuminate\Support\Js::from(__('Copy for AI')) }})">{{ __('Copy for AI') }}</span>
                 </button>

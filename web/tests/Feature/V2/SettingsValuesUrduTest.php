@@ -1,0 +1,51 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Filament\Support\SettingsContext;
+use Illuminate\Support\Carbon;
+
+/*
+ * FIX-09: the recording page's "Show as" for a screen reader and its Find field's focus ring, and Settings › Privacy & data's values in the person's language (they stayed English on an Urdu page: "Acknowledged
+ * on 11 Dec 2026", "Off"), and Storage's amount in its own order on a right-to-left page ("4 MB", never "MB 4").
+ */
+
+require_once __DIR__.'/Support/parity_world.php';
+
+beforeEach(function () {
+    [$this->owner, $this->pages] = webParityWorld();
+    webParityDesign(true);
+});
+
+function settingsValuesPage(object $test, string $language, string $path = '/app/settings/privacy'): string
+{
+    $prefs = is_array($test->owner->console_preferences) ? $test->owner->console_preferences : [];
+    $prefs['shell'] = ['app_language' => $language];
+    $test->owner->forceFill(['console_preferences' => $prefs, 'consent_seen_at' => Carbon::parse('2026-11-10 09:00:00', 'UTC'), 'support_access_until' => null])->save();
+    app('auth')->forgetGuards();
+    SettingsContext::forget();
+
+    return (string) $test->actingAs($test->owner->fresh(), 'web')->get($path)->assertOk()->getContent();
+}
+
+it('says Privacy & data\'s values in Urdu, and in English as before', function () {
+    $english = settingsValuesPage($this, 'en');
+    expect($english)->toContain('Acknowledged on')->toContain('>Off<');
+
+    $urdu = settingsValuesPage($this, 'ur');
+    expect($urdu)->not->toContain('Acknowledged on')->not->toContain('>Off<')
+        ->toContain('کو پڑھ لیا')->toContain('>آف<');
+});
+
+it('keeps Storage\'s amount in its own order on a right-to-left page', function () {
+    expect(settingsValuesPage($this, 'ur'))->toMatch('#<span class="el-set-value" style="max-width:60%"><bdi>[^<]*[KMG]B</bdi></span>#u');
+});
+
+it('names the recording page\'s view choices in Urdu for a screen reader ("Show as")', function () {
+    $html = settingsValuesPage($this, 'ur', $this->pages['recording']);
+    expect($html)->toContain('aria-label="بطور دکھائیں"')->not->toContain('aria-label="Show as"');
+});
+
+it('shows where focus is in the transcript\'s Find field (its box takes the ring the field leaves out)', function () {
+    expect(settingsValuesPage($this, 'en', $this->pages['recording']))->toContain('.el-player .el-find:focus-within { outline: 2px solid var(--el-focus)');
+});

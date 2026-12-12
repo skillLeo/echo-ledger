@@ -3,6 +3,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { ConsentNotice } from "./ConsentNotice";
 import { CONSENT_NOTICE, CONSENT_SWITCH, CONSENT_TICK } from "../../lib/consent";
 import { callsOf, flushAsync, resetTauriMock, respond } from "../../test/tauri";
+import { resetLanguageForTests, setLanguage } from "../../i18n";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
@@ -26,5 +27,19 @@ describe("the recording-consent notice", () => {
     fireEvent.click(screen.getByRole("button", { name: "Privacy" }));
     await flushAsync();
     expect(callsOf("server_page_open")).toEqual([{ page: "terms", serverUrl: null }, { page: "privacy", serverUrl: null }]);
+  });
+
+  it("speaks the window's language (FIX-09: on the new look's Urdu Settings it stayed English, its full stops at the wrong end)", async () => {
+    await setLanguage("ur", { root: false });
+    try {
+      render(<ConsentNotice legal />);
+      const notice = screen.getByTestId("consent-notice");
+      // (EchoLedger, the name, stays Latin.)
+      expect((notice.textContent ?? "").replace(/EchoLedger/g, "")).not.toMatch(/[A-Za-z]{3}/);
+      expect(screen.getByRole("button", { name: "شرائط" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "رازداری" })).toBeInTheDocument();
+    } finally {
+      resetLanguageForTests();
+    }
   });
 });

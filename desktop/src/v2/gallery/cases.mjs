@@ -4,7 +4,15 @@
 export const FLAGS = "ui_v2.ask,ui_v2.shell,ui_v2.library,ui_v2.settings,ui_v2.setup_health,ui_v2.home,ui_v2.live,live_assist,ui_v2.recording_controls,ui_v2.after_call";
 export const app = (screen) => `scripts/screens/index.html?screen=${screen}&uiflags=${FLAGS}`;
 export const nav = (name) => async (page) => {
-  await page.locator('nav[data-nav="main"]').getByRole("button", { name, exact: true }).click();
+  const rail = page.locator('nav[data-nav="main"]');
+  const item = rail.getByRole("button", { name, exact: true });
+  if (await item.count()) {
+    await item.first().click();
+  } else {
+    // A narrow window keeps the places that don't fit in the rail's ⋯ More.
+    await rail.getByRole("button", { name: /^More|^مزید/ }).first().click();
+    await page.getByRole("menuitem", { name, exact: true }).first().click();
+  }
   await page.waitForTimeout(1200);
 };
 

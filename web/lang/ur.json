@@ -2082,5 +2082,11 @@
     "Change photo": "تصویر بدلیں",
     "Edit profile": "پروفائل میں ترمیم کریں",
     "Plan & billing": "پلان اور بلنگ",
-    "A payment needs your attention": "ایک ادائیگی پر توجہ درکار ہے"
+    "A payment needs your attention": "ایک ادائیگی پر توجہ درکار ہے",
+    "Acknowledged on :date": ":date کو پڑھ لیا",
+    "Making your export…": "آپ کا ایکسپورٹ بن رہا ہے…",
+    "Ready until :date, :time": ":date، :time تک تیار ہے",
+    "Couldn't make the export": "ایکسپورٹ نہیں بن سکا",
+    "On until :date, :time": ":date، :time تک آن ہے",
+    "Deletes on :date": ":date کو حذف ہوگا"
 }

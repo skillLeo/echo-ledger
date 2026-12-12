@@ -308,6 +308,8 @@
             .el-player .el-find .el-i { width: 16px; height: 16px; color: var(--el-muted); flex: none; }
             .el-player .el-find button { display: inline-flex; padding: 4px; border-radius: 999px; color: var(--el-muted); }
             .el-player .el-find button:hover { background: var(--el-btn-hover); color: var(--el-text); }
+            /* The field draws no ring of its own: its box shows where focus is (FIX-09). */
+            .el-player .el-find:focus-within { outline: 2px solid var(--el-focus); outline-offset: 2px; }
             .el-player .el-find-count { font-size: 12px; color: var(--el-muted); font-variant-numeric: tabular-nums; min-width: 3.5rem; text-align: end; }
             .el-player .el-time { font-variant-numeric: tabular-nums; color: var(--el-muted); font-size: 13px; }
             .el-player .el-chips { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -428,7 +430,7 @@
                 <span x-show="d.views && d.views.status === 'making'">· making the views…</span>
             </p>
             {{-- Show as: Roman Urdu · اردو · English · Original. A view not made yet is made when it is chosen. --}}
-            <span class="el-views" role="group" aria-label="Show as" x-show="d.views && (d.views.available || []).length" x-cloak>
+            <span class="el-views" role="group" aria-label="{{ __('Show as') }}" x-show="d.views && (d.views.available || []).length" x-cloak>
                 <button type="button" x-show="viewOffered('roman')" x-on:click="pickView('roman')" :aria-pressed="view === 'roman'" :data-unmade="viewReady('roman') ? null : ''">{{ __('Roman Urdu') }}</button>
                 <button type="button" lang="ur" x-show="viewOffered('urdu')" x-on:click="pickView('urdu')" :aria-pressed="view === 'urdu'" :data-unmade="viewReady('urdu') ? null : ''">اردو</button>
                 <button type="button" x-show="viewOffered('english')" x-on:click="pickView('english')" :aria-pressed="view === 'english'" :data-unmade="viewReady('english') ? null : ''">{{ __('English') }}</button>

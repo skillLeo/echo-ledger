@@ -2572,5 +2572,9 @@
   "This recording can't be improved yet.": "یہ ریکارڈنگ ابھی بہتر نہیں کی جا سکتی۔",
   "Too many tries. Wait a minute, then try again.": "بہت زیادہ کوششیں ہو گئیں۔ ایک منٹ رکیں، پھر دوبارہ کوشش کریں۔",
   "Check the connection and try again.": "کنکشن چیک کریں اور دوبارہ کوشش کریں۔",
-  "That version is no longer kept.": "یہ ورژن اب رکھا ہوا نہیں ہے۔"
+  "That version is no longer kept.": "یہ ورژن اب رکھا ہوا نہیں ہے۔",
+  "Sign out of this computer?": "اس کمپیوٹر سے سائن آؤٹ کریں؟",
+  ":count recording hasn't uploaded yet. It'll stay on this computer, but nobody else can see it until you sign in again.|:count recordings haven't uploaded yet. They'll stay on this computer, but nobody else can see them until you sign in again.": ":count ریکارڈنگ ابھی اپ لوڈ نہیں ہوئی۔ یہ اس کمپیوٹر پر رہے گی، لیکن جب تک آپ دوبارہ سائن ان نہ کریں کوئی اور اسے نہیں دیکھ سکے گا۔|:count ریکارڈنگز ابھی اپ لوڈ نہیں ہوئیں۔ یہ اس کمپیوٹر پر رہیں گی، لیکن جب تک آپ دوبارہ سائن ان نہ کریں کوئی اور انہیں نہیں دیکھ سکے گا۔",
+  "A red indicator is always shown while EchoLedger records.": "EchoLedger کے ریکارڈ کرتے وقت ہمیشہ ایک سرخ نشان دکھائی دیتا ہے۔",
+  "Your server's Terms and Privacy policy say who handles recordings and for how long.": "آپ کے سرور کی شرائط اور رازداری کی پالیسی بتاتی ہیں کہ ریکارڈنگز کون سنبھالتا ہے اور کب تک۔"
 }

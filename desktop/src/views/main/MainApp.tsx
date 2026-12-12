@@ -1167,7 +1167,7 @@ export default function MainApp() {
     "help.setupHealth": () => openAccount(setupPage),
   };
   const signOut = async () => {
-    if (!(await confirmAction({ title: "Sign out of this computer?", body: signOutBody(status.pendingUploads) ?? undefined, confirm: "Sign out", tone: "danger" }))) return;
+    if (!(await confirmAction({ title: t("Sign out of this computer?"), body: signOutBody(status.pendingUploads) ?? undefined, confirm: t("Sign out"), tone: "danger" }))) return;
     const next = await run(api.unpair);
     if (next) setStatus(next);
   };

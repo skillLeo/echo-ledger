@@ -4,6 +4,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { ResizeEdge, clampWidth, dragEnd } from "./ResizeEdge";
+import { resetLanguageForTests, setLanguage } from "../../i18n";
 
 function Panel({ width, saved, ...handlers }: { width: number; saved?: number; onWidth?: (w: number) => void; onReset?: () => void; onClose?: () => void }) {
   return (
@@ -20,6 +21,13 @@ describe("a panel's edge (UX-03)", () => {
   afterEach(() => {
     cleanup();
     document.documentElement.dir = "";
+    resetLanguageForTests();
+  });
+
+  it("says how to use it in the app's language (FIX-09: its tooltip was English on an Urdu page)", async () => {
+    await setLanguage("ur", { root: false });
+    render(<Panel width={280} />);
+    expect(screen.getByRole("separator")).toHaveAttribute("title", "سائز بدلنے کے لیے کھینچیں۔ معمول کی چوڑائی کے لیے دو بار کلک کریں۔");
   });
 
   it("keeps a width in its range, and a drag let go below the closing width closes the panel", () => {
