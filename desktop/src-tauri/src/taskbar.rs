@@ -631,7 +631,8 @@ mod tests {
         for write in ["write_jump_list(&app, request", "win::add_open_with()", "win::add_context_menu()"] {
             assert!(gate < register.find(write).unwrap(), "{write}");
         }
-        assert!(register.contains("app.config().identifier"), "the Jump List for the app's id");
+        let write = &code[code.find("fn write_jump_list(app: &AppHandle").unwrap()..];
+        assert!(write[..write.find("\n}\n").unwrap()].contains("app.config().identifier"), "the Jump List for the app's id");
         assert!(code.contains("list.SetAppID(&HSTRING::from(app_id))?;"));
         assert!(code.contains("CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()?;"), "uninitialised only once initialised");
         // The uninstaller (an NSIS hook) removes every value Open with wrote, and tells Explorer.
