@@ -8,6 +8,7 @@
         "source_device_icon": "computer-desktop",
         "source_app": "zoom",
         "source_app_label": "Zoom",
+        "recording_mode": null,
         "device": {
             "id": "01m82z8pcng7m77vn369nykh9r",
             "name": "Work laptop"

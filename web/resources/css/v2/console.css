@@ -113,6 +113,12 @@ html[lang='ur'] .fi-wi-stats-overview-stat-value {
     flex: none;
 }
 
+/* One of these glyphs as a Filament action's icon (App\Filament\Support\V2Glyph: Pin, Unpin, Not important…): its box. */
+.fi-icon > .v2-icon {
+    width: 100%;
+    height: 100%;
+}
+
 [dir='rtl'] .v2-icon-flip {
     transform: scaleX(-1);
 }
@@ -1636,6 +1642,18 @@ html.dark .v2-library .fi-ta-record.is-last-opened {
 .v2-row-pin:hover {
     background-color: var(--el-role-bg-subtle);
     color: var(--el-role-text-primary);
+}
+
+/* PIN-01: a pinned row shows the pin at rest; on hover or focus its button shows what a press does, Unpin's slashed pin. */
+.v2-row-pin .v2-row-pin-off,
+.v2-lib-row:hover .v2-row-pin.is-on .v2-row-pin-on,
+.v2-row-pin.is-on:focus-visible .v2-row-pin-on {
+    display: none;
+}
+
+.v2-lib-row:hover .v2-row-pin.is-on .v2-row-pin-off,
+.v2-row-pin.is-on:focus-visible .v2-row-pin-off {
+    display: block;
 }
 
 @media (hover: none) {
@@ -3826,42 +3844,6 @@ button.v2-row-tile:focus-visible,
 
 .v2-tb .v2-tb-panel {
     flex: none;
-}
-
-/* A page's inner list (Settings' groups of several pages): the group's pages, the open one as a card. */
-.v2-inner-list {
-    display: flex;
-    flex-direction: column;
-    gap: var(--el-space-2);
-}
-
-.v2-inner-list-title {
-    margin: 0 0 var(--el-space-4);
-    padding-inline: var(--el-space-12);
-    color: var(--el-role-text-secondary);
-    font-size: var(--el-text-caption-size);
-    font-weight: var(--el-text-body-strong-weight);
-}
-
-.v2-inner-item {
-    display: flex;
-    align-items: center;
-    min-height: var(--el-component-chip-height);
-    padding-inline: var(--el-space-12);
-    border: var(--el-border-hairline) solid transparent;
-    border-radius: var(--el-radius-md);
-    color: var(--el-role-text-secondary);
-}
-
-.v2-inner-item:hover {
-    color: var(--el-role-text-primary);
-}
-
-.v2-inner-item.is-on {
-    border-color: var(--el-role-border-default);
-    background-color: var(--el-role-bg-surface);
-    color: var(--el-role-text-primary);
-    font-weight: var(--el-text-body-strong-weight);
 }
 
 /* A page's top tabs (docs/PLAN_NAV_3_LEVELS.md section 4): the Library's All · Calls · Meetings · Voice notes · Other

@@ -26,7 +26,9 @@ fun EchoLedgerApp.storeRecording(
     clientId: String? = null,
     lastError: String? = null,
     liveSegments: List<SegmentDto> = emptyList(),
-    liveProvider: String? = null
+    liveProvider: String? = null,
+    callerName: String? = null,
+    title: String? = null
 ): LocalRecording = graph.recordings.importStream(
     LocalRecording(
         id = id,
@@ -44,7 +46,9 @@ fun EchoLedgerApp.storeRecording(
         state = state,
         lastError = lastError,
         liveSegments = liveSegments,
-        liveProvider = liveProvider
+        liveProvider = liveProvider,
+        callerName = callerName,
+        title = title
     ),
     ByteArrayInputStream(bytes)
 )

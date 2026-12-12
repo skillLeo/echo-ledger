@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- v2.1 UX-24: the app icon's shortcuts (short labels up to 10 letters, long ones up to 25). -->
+    <string name="shortcut_record">Record</string>
+    <string name="shortcut_record_long">Start a new recording</string>
+    <string name="shortcut_voice_note">Voice note</string>
+    <string name="shortcut_voice_note_long">Record a voice note</string>
+    <string name="shortcut_assist">Assist</string>
+    <string name="shortcut_assist_long">Start Live Assist</string>
+    <string name="shortcut_search">Search</string>
+    <string name="shortcut_search_long">Search recordings</string>
+    <!-- A pinned Assist shortcut while Live Assist is off for the person. -->
+    <string name="shortcut_assist_off">Live Assist isn\'t on for you</string>
+
+    <!-- The one-time offer of the Quick Settings tile, after the first finished recording (Android 13+). -->
+    <string name="v2_tile_offer_title">Add the Record tile?</string>
+    <string name="v2_tile_offer_body">Start and stop recording from Quick Settings, without opening EchoLedger.</string>
+    <string name="v2_tile_offer_add">Add tile</string>
+    <string name="v2_tile_offer_later">Not now</string>
+    <string name="v2_tile_name">Record</string>
+    <!-- The tile while a recording runs: "Recording 12:04", and under it what a tap does. -->
+    <string name="v2_tile_recording">Recording %1$s</string>
+    <string name="v2_tile_tap_to_stop">Tap to stop</string>
+
+    <!-- Audio shared into EchoLedger from another app: what to do with it. -->
+    <plurals name="v2_share_in_title">
+        <item quantity="one">Save this audio</item>
+        <item quantity="other">Save these %1$d audio files</item>
+    </plurals>
+    <plurals name="v2_share_in_body">
+        <item quantity="one">Transcribe it now, or keep only the audio and transcribe it later.</item>
+        <item quantity="other">Transcribe them now, or keep only the audio and transcribe them later.</item>
+    </plurals>
+    <string name="v2_share_in_transcribe">Transcribe</string>
+    <string name="v2_share_in_audio_only">Audio only</string>
+    <plurals name="v2_share_in_saved_audio">
+        <item quantity="one">Saved the voice note as audio.</item>
+        <item quantity="other">Saved %1$d voice notes as audio.</item>
+    </plurals>
+    <plurals name="v2_share_in_sent">
+        <item quantity="one">Sent the voice note for transcription. You\'ll be told when it is ready.</item>
+        <item quantity="other">Sent the %1$d voice notes for transcription. You\'ll be told when it is ready.</item>
+    </plurals>
+    <string name="v2_share_in_none">No audio found to transcribe</string>
+    <string name="v2_share_in_sign_in">Open EchoLedger and sign in on this phone first</string>
+    <string name="v2_share_in_unreadable">Could not read the shared audio</string>
+    <string name="share_label">Save to EchoLedger</string>
+</resources>

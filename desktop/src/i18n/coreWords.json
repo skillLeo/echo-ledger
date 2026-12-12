@@ -93,5 +93,14 @@
   "EchoLedger may not use the microphone.",
   "Allow the microphone for EchoLedger in your computer's privacy settings, then run the Ready check on Home.",
   "Your microphone was silent: it may be muted, or another microphone was used for the call.",
-  "Choose the microphone you speak into in Settings → Recording and try the test recording."
+  "Choose the microphone you speak into in Settings → Recording and try the test recording.",
+  ":name · :duration saved",
+  "Transcribe",
+  "Delete",
+  "Undo",
+  "Deleted",
+  "Call",
+  "Review",
+  ":count calls saved as audio",
+  ":count calls"
 ]

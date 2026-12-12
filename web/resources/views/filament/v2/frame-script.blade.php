@@ -429,7 +429,8 @@
                 : (t.closest('[contenteditable]:not([contenteditable="false"])') !== null ? { editable: true } : (t.closest('input, textarea, select') !== null ? { field: true } : t));
             const act = core.frameKey({ key: e.key, code: e.code, ctrlKey: e.ctrlKey, metaKey: e.metaKey, altKey: e.altKey, shiftKey: e.shiftKey,
                 defaultPrevented: e.defaultPrevented, target: where(e.target) }, {
-                mac, modal: dialogOpen(), rail: rail.length, items: Math.min(9, items.length), flyouts: frame.dataset.flyouts === 'on',
+                mac, modal: dialogOpen(), rail: rail.length, items: Math.min(9, items.length),
+                place: frame.closest('[data-place]')?.dataset.place ?? null, flyouts: frame.dataset.flyouts === 'on',
             });
             if (! act) return;
             e.preventDefault();
@@ -441,6 +442,9 @@
                 rail[act.at].dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 }));
             } else if (act.do === 'item' && items[act.at]) {
                 window.location.href = items[act.at].href;
+            } else if (act.do === 'settings' && frame.dataset.settingsUrl) {
+                // ⌘, as the apps' Settings… (a browser that keeps the key for its own settings never passes it here).
+                window.location.href = frame.dataset.settingsUrl;
             }
         });
     })();

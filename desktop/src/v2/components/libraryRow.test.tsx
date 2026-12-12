@@ -31,7 +31,7 @@ describe("the indicator slot", () => {
       </List>,
     );
     const slot = container.querySelector(".el-row__slot")!;
-    // In order: the dot, the pin, the flag, three label dots (the fourth label isn't drawn).
+    // In order: the dot, the pin, the star, three label dots (the fourth label isn't drawn).
     expect([...slot.children].filter((el) => el.getAttribute("aria-hidden") === "true").map((el) => el.className))
       .toEqual(["el-row__unread", "el-row__ind", "el-row__ind el-row__ind--important", "el-row__dots"]);
     expect(slot.querySelectorAll(".el-row__dots > .el-label-dot")).toHaveLength(3);
@@ -41,6 +41,14 @@ describe("the indicator slot", () => {
     expect(slot.previousElementSibling).toHaveClass("el-row__main");
     // The row's button reads them after the snippet.
     expect(screen.getByRole("button", { name: "Check-in call" })).toHaveAccessibleDescription("Hello, can you hear me now? Unread Pinned Important Acme, Invoice, Paid");
+  });
+
+  it("draws important as the star, as the sidebar's Important view and Mark as important do (plan 6), never a flag", () => {
+    const { container } = render(<ListRow title="x" indicators={{ important: true }} />);
+    const mark = container.querySelector(".el-row__ind--important")!;
+    // Lucide's star (Icons.StarIcon); the flag it used to be is gone.
+    expect(mark.querySelector('svg path[d^="M11.525 2.295"]')).not.toBeNull();
+    expect(mark.querySelector('svg path[d^="M4 15s1-1"]')).toBeNull();
   });
 
   it("takes no room when empty, and the row's button isn't described by a slot that isn't there", () => {
@@ -54,7 +62,7 @@ describe("the indicator slot", () => {
     expect(screen.getByText("پن شدہ اہم")).toHaveClass("el-visually-hidden");
   });
 
-  it("draws 16 px glyphs and 8 px dots, 4 apart, the flag in warning", () => {
+  it("draws 16 px glyphs and 8 px dots, 4 apart, the star in warning", () => {
     expect(rule(".el-row__slot")).toContain("gap: var(--el-space-4)");
     expect(rule(".el-row__ind--important")).toContain("var(--el-role-warning-default)");
     expect(rule(".el-row__unread")).toContain("var(--el-component-status-dot-size)");

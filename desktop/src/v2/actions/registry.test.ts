@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import * as Icons from "../components/icons";
 import list from "./actions.json";
 import {
-  ACTIONS, CONDITIONS, MAC_SYSTEM, accelerator, actionLabel, ariaKeys, available, checkMenu, findAction, macTitle, matchesShortcut, menuItems, menuShortcut, nativeItems, registerAction, runAction,
+  ACTIONS, CONDITIONS, MAC_SYSTEM, accelerator, actionIcon, actionLabel, ariaKeys, available, checkMenu, findAction, macTitle, matchesShortcut, menuItems, menuShortcut, nativeItems, registerAction, runAction,
   shortcutClashes, shortcutOf,
   type ActionContext,
 } from "./registry";
@@ -35,8 +35,8 @@ describe("the action list (actions.json)", () => {
   });
 
   it("a system-wide command's keys are the person's (Settings › Shortcuts) as a menu shows keys; none when cleared", () => {
-    const keys = (platform: "macos" | "windows", captureShortcut?: string) =>
-      menuItems(["live.captureScreen"], { platform, state: { recording: true, screensOn: true, ...(captureShortcut === undefined ? {} : { captureShortcut }) } })[0].shortcut;
+    const keys = (platform: "macos" | "windows", captureScreenShortcut?: string) =>
+      menuItems(["live.captureScreen"], { platform, state: { recording: true, screensOn: true, ...(captureScreenShortcut === undefined ? {} : { captureScreenShortcut }) } })[0].shortcut;
     expect(keys("macos", "Control+Alt+Super+P")).toBe("⌃⌥⌘P");
     expect(keys("macos", "CommandOrControl+Shift+Alt+P")).toBe("⌥⇧⌘P");
     expect(keys("windows", "CommandOrControl+Alt+Shift+P")).toBe("Ctrl+Alt+Shift+P");
@@ -58,7 +58,7 @@ describe("the action list (actions.json)", () => {
   it("uses only known icons, conditions and kinds", () => {
     for (const a of ACTIONS) {
       if (a.icon) expect(Object.keys(Icons), `${a.id}: ${a.icon}`).toContain(a.icon);
-      if (a.state?.icon) expect(Object.keys(Icons), `${a.id}: ${a.state.icon}`).toContain(a.state.icon);
+      if (a.state?.onIcon) expect(Object.keys(Icons), `${a.id}: ${a.state.onIcon}`).toContain(a.state.onIcon);
       for (const c of a.when) expect(Object.keys(CONDITIONS), `${a.id}: ${c}`).toContain(c);
       expect(["none", "one", "many", "oneOrMany"], a.id).toContain(a.appliesTo);
       // "…" means it asks for more before it acts; a destructive one that asks says what.
@@ -117,6 +117,23 @@ describe("the labels", () => {
     expect(actionLabel("recording.transcribe", { ...mac, state: { hasTranscript: true } })).toBe("Transcribe Again…");
     expect(actionLabel("edit.undo", { ...mac, state: { undoWhat: "Move to trash" } })).toBe("Undo Move to Trash");
     expect(actionLabel("edit.undo", mac)).toBe("Undo");
+  });
+
+  it("PIN-01: an on/off action says and draws what it will do (Unpin with the slashed pin, Not important, Mark as read, Delete with plan)", () => {
+    const ids = ["recording.pin", "recording.important", "recording.unread", "recording.keepForever"];
+    const shown = (state: ActionContext["state"]) => menuItems(ids, { ...win, targets: ["r1"], state }).map((i) => [i.label, i.icon, i.checked]);
+    expect(shown({})).toEqual([
+      ["Pin", Icons.PinIcon, undefined], ["Mark as important", Icons.StarIcon, undefined], ["Mark as unread", Icons.MailIcon, undefined], ["Keep forever", Icons.KeepIcon, undefined],
+    ]);
+    // On: the other words and the glyph slashed (an open envelope for Mark as read); an action, never a tick.
+    expect(shown({ pinned: true, important: true, unread: true, keptForever: true })).toEqual([
+      ["Unpin", Icons.PinOffIcon, undefined], ["Not important", Icons.StarOffIcon, undefined], ["Mark as read", Icons.MailOpenIcon, undefined],
+      ["Delete with plan", Icons.KeepOffIcon, undefined],
+    ]);
+    expect(actionIcon("project.pin", { ...win, state: { pinned: true } })).toBe(Icons.PinOffIcon);
+    expect(actionIcon("project.pin", win)).toBe(Icons.PinIcon);
+    expect(actionLabel("recording.important", { ...mac, state: { important: true } })).toBe("Not Important");
+    expect(actionLabel("recording.keepForever", { ...mac, state: { keptForever: true } })).toBe("Delete with Plan");
   });
 
   it("an unknown id is an error, never a silent label", () => {

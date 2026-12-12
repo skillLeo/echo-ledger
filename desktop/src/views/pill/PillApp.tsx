@@ -92,6 +92,27 @@ const FAILED: Record<Action, string> = {
   captions: "Captions didn't change", hide: "Couldn't hide the pill", mark: "Couldn't bookmark", language: "Couldn't change the language",
   screens: "Couldn't capture the screen", shares: "Couldn't hide from screen shares",
 };
+/**
+ * Why a press of Capture screen now kept nothing, in the core's own words (actions.rs, screens/mod.rs): the new look says
+ * these as they are, since each tells the person what to do; any other failure is FAILED.screens.
+ */
+export const SCREEN_PRESS_WORDS = [
+  "Start a recording to capture its screen.",
+  "Screen moments are off for this recording.",
+  "Allow screen capture for EchoLedger in System Settings.",
+  "Screens are paused. Turn them on to capture this screen.",
+  "Resume the recording to capture the screen.",
+  "An app you keep out of screens is showing, so nothing was captured.",
+  "Screens are still starting. Try again in a moment.",
+  "Enough screens for this hour. Try again in a few minutes.",
+  "This recording has kept all the screens it can.",
+  "Couldn't capture the screen. Try again.",
+];
+/** The new look's line for a failed press of Capture screen now: the core's sentence when it is one of its own. */
+const screenLine = (e: unknown) => {
+  const said = errorMessage(e);
+  return SCREEN_PRESS_WORDS.includes(said) ? said : FAILED.screens;
+};
 /** Stop hiding (from the share menu) that failed: the main window is still hidden. */
 const FAILED_SHOW = "Couldn't show in screen shares";
 /** How long a failed control's line stays when Retry isn't pressed. */
@@ -130,8 +151,8 @@ export default function PillApp() {
   /** The new look's menu is open (the pill owns it). */
   const [menuV2, setMenuV2] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  /** The new look's failed control: its line, and Retry. */
-  const [failed, setFailed] = useState<{ line: string; again: () => void } | null>(null);
+  /** The new look's failed control: its line, and Retry (none when the line says what to do instead). */
+  const [failed, setFailed] = useState<{ line: string; again: () => void; retry?: boolean } | null>(null);
   const [mark, setMark] = useState<MarkPayload | null>(null);
   const [markAt, setMarkAt] = useState(0);
   const [tags, setTags] = useState<string[]>([]);
@@ -253,6 +274,11 @@ export default function PillApp() {
         api.markerTags().then(setTags).catch(() => undefined);
       }),
       listenTo("capture:far_side", (payload) => setFarSide(payload.silent ? payload : null)),
+      // A press of Capture screen now that came to nothing after all (the screen could not be read): said, never silent.
+      listenTo("screens:missed", (payload) => {
+        setError(payload.text);
+        setFailed({ line: payload.text, again: () => void run("screens", captureNowV2, screenLine) });
+      }),
       listenTo("pill:visibility", (show) => {
         setVisible(show);
         if (show) void refresh();
@@ -426,7 +452,7 @@ export default function PillApp() {
 
   /** Runs one command at a time; on failure shows the message (the new look: its own line, and Retry runs `again`, else
    * the command once more) and resyncs with the core. */
-  const run = async (action: Action, command: () => Promise<unknown>, line = FAILED[action], again?: () => void) => {
+  const run = async (action: Action, command: () => Promise<unknown>, line: string | ((e: unknown) => string) = FAILED[action], again?: () => void) => {
     if (busy.current) return;
     busy.current = action;
     setFailed(null);
@@ -434,7 +460,10 @@ export default function PillApp() {
       await command();
     } catch (e) {
       setError(errorMessage(e));
-      setFailed({ line, again: again ?? (() => void run(action, command, line)) });
+      const said = typeof line === "string" ? line : line(e);
+      // A sentence that says what to do (resume, turn screens on, allow capture) has no Retry: a press again won't help.
+      const retry = action !== "screens" || said === FAILED.screens || said === SCREEN_PRESS_WORDS[SCREEN_PRESS_WORDS.length - 1];
+      setFailed({ line: said, retry, again: again ?? (() => void run(action, command, line)) });
     } finally {
       busy.current = null;
       closing.current = false;
@@ -602,15 +631,16 @@ export default function PillApp() {
             model={{
               elapsed, name: pillLabel(live), shortcuts: keys, saving, paused, captions: live.captions, language: languageChip(live.language, "en"), notice: banner ? null : notice,
               // One calm line: a failed control first (Retry), then what the recording is missing right now.
-              problem: failed ? { text: failed.line, retry: true } : deviceNote?.warning ? { text: deviceNote.text, retry: false }
+              problem: failed ? { text: failed.line, retry: failed.retry ?? true } : deviceNote?.warning ? { text: deviceNote.text, retry: false }
                 : farSide && running ? { text: "Not hearing the other side", retry: false } : null,
-              screens: live.screens ? { on: live.screens.on, count: live.screens.count } : null,
+              screens: live.screens ? { on: live.screens.on, count: live.screens.count, reason: live.screens.reason } : null,
               call: live.mode === "call", choice: live.callChoice ?? null, defaultChoice: live.defaultChoice ?? null, banner, shareHide,
               warning: missing ? { text: missing, sentence: notRecorded?.sentence ?? live.missing?.[0]?.sentence ?? missing, notRecorded: !!notRecorded } : null,
             }}
             actions={{
               onCaptions: toggleCaptions, onPause: togglePause, onStop: stop, onScreens: toggleScreens, onRetry: () => failed?.again(),
-              onCapture: () => void run("screens", captureNowV2), onLanguage: cycleLanguage, onChoice: choose,
+              onCapture: () => void run("screens", captureNowV2, screenLine), onLanguage: cycleLanguage, onChoice: choose,
+              onAllowScreens: () => void api.screensPermission().catch(() => undefined),
               onHideFromShares: (choice) => void run("shares", () => api.pillHideFromShares(choice), choice ? FAILED.shares : FAILED_SHOW),
               onOpenSettings: () => void api.openPrivacySettings("system_audio").catch(() => undefined),
               onRetrySystem: () => void api.captureRetrySystem().catch(() => undefined),

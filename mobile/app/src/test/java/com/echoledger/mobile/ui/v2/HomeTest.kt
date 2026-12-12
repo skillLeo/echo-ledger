@@ -208,4 +208,20 @@ class HomeTest {
             }
         }
     }
+
+    /** FIX-07: Home's waiting call shows the person and its app's own mark, never a generic glyph. */
+    @Test
+    fun aWaitingCallShowsThePersonWithItsAppsMark() {
+        val state = HomeModel.state(HomeFixtures.facts(pending = listOf(omar)))
+        compose.setContent {
+            EchoV2Theme(darkTheme = false, language = EchoLanguage.English) { Home(state, Taps(), mutableListOf(), mutableListOf()) }
+        }
+        val avatars = compose.onAllNodes(
+            androidx.compose.ui.test.hasTestTag(com.echoledger.mobile.ui.v2.components.ROW_AVATAR_TAG),
+            useUnmergedTree = true
+        ).fetchSemanticsNodes()
+        val omars = avatars.filter { it.config[com.echoledger.mobile.ui.v2.components.RowAvatarLookKey].initials == "OK" }
+        assertEquals("the waiting call's avatar", 1, omars.size)
+        assertEquals(listOf("WhatsApp"), omars.single().config[androidx.compose.ui.semantics.SemanticsProperties.ContentDescription])
+    }
 }

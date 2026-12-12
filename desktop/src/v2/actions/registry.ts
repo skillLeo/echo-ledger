@@ -41,8 +41,11 @@ export type Action = {
   submenu: boolean;
   /** A shortcut that works in any app (Settings › Shortcuts). */
   global: boolean;
-  /** key + on: the label while the state is on (and icon, its glyph then); check: ticked while it is on; named: "Undo <what>". */
-  state: { key?: string; on?: string; icon?: string; check?: string; named?: string } | null;
+  /**
+   * key + on: the label while the state is on, and onIcon its glyph then (PIN-01: Unpin's pin slashed, so a pinned
+   * recording never shows the pin it would pin with; Resume recording's play); check: ticked while it is on; named: "Undo <what>".
+   */
+  state: { key?: string; on?: string; onIcon?: string; check?: string; named?: string } | null;
 };
 
 type Raw = { id: string; label: string } & Partial<Omit<Action, "id" | "label">>;
@@ -158,8 +161,20 @@ export function actionLabel(id: string, ctx: ActionContext, lang: Lang | undefin
       return ctx.platform === "macos" ? macTitle(label) : label;
     }
   }
-  const on = !!(a.state?.key && a.state.on && ctx.state?.[a.state.key]);
-  return shownWords(a, on ? a.state!.on! : a.label, ctx.platform, lang);
+  return shownWords(a, stateOn(a, ctx) ? a.state!.on! : a.label, ctx.platform, lang);
+}
+
+/** Whether the action's state is on now (Pinned, so Pin says Unpin). */
+const stateOn = (a: Action, ctx: ActionContext) => !!(a.state?.key && a.state.on && ctx.state?.[a.state.key]);
+
+/**
+ * The command's glyph now (PIN-01): its state's while that is on (Unpin's slashed pin, Not important's slashed star,
+ * Mark as read's open envelope, Delete with plan's slashed infinity), else its own; undefined for none.
+ */
+export function actionIcon(id: string, ctx: ActionContext): IconType | undefined {
+  const a = need(id);
+  const name = stateOn(a, ctx) && a.state?.onIcon ? a.state.onIcon : a.icon;
+  return name ? (Icons as unknown as Record<string, IconType>)[name] : undefined;
 }
 
 export function shortcutOf(id: string, platform: Platform): string | null {
@@ -171,7 +186,7 @@ export function shortcutOf(id: string, platform: Platform): string | null {
  * The system-wide shortcuts the person sets (Settings › Shortcuts), by the state that carries each (Tauri's form, from
  * the settings): Hide EchoLedger windows now and Capture screen now.
  */
-const PERSON_KEYS: Readonly<Record<string, string>> = { "live.hideWindowsNow": "hideAllShortcut", "live.captureScreen": "captureShortcut" };
+const PERSON_KEYS: Readonly<Record<string, string>> = { "live.hideWindowsNow": "hideAllShortcut", "live.captureScreen": "captureScreenShortcut" };
 /**
  * A command's keys as the person set them (pure): Tauri's form ("Control+Alt+Super+M"); null when cleared; undefined
  * when they are not the person's, or not read yet (the file's then).
@@ -292,14 +307,11 @@ export function menuItems(ids: readonly string[], ctx: ActionContext): (MenuItem
     const a = need(id);
     const can = available(id, ctx);
     if (!can && ctx.context) continue;
-    // Its state's glyph while the state is on (Resume recording's play), else its own.
-    const glyph = a.state?.key && a.state.icon && ctx.state?.[a.state.key] ? a.state.icon : a.icon;
-    const icon = glyph ? (Icons as unknown as Record<string, IconType>)[glyph] : undefined;
     // A system-wide command's keys are the person's (none once cleared); the others the file's.
     const own = personKeys(id, ctx);
     const keys = own === undefined ? shortcutOf(id, ctx.platform) : own && menuShortcut(own, ctx.platform);
     out.push({
-      action: id, label: actionLabel(id, ctx), icon,
+      action: id, label: actionLabel(id, ctx), icon: actionIcon(id, ctx),
       shortcut: ctx.context && ctx.platform === "macos" ? undefined : keys ?? undefined,
       danger: a.destructive || undefined, disabled: !can || undefined,
       checked: a.state?.check ? !!ctx.state?.[a.state.check] : undefined,

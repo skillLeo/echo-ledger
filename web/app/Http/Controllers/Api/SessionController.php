@@ -100,6 +100,9 @@ final class SessionController extends Controller
         $data = $request->validate([
             'client_ref' => ['required', 'string', 'max:64'],
             'source_app' => ['required', Rule::enum(SourceApp::class)],
+            // Since 2.0.0-ag (REC-02): `in_person`, several people in one room on one microphone; never a voice note (one
+            // speaker).
+            'recording_mode' => ['nullable', Rule::in([CaptureSession::MODE_IN_PERSON]), 'prohibited_if:source_app,'.SourceApp::VoiceNote->value],
             'client_id' => ['nullable', 'string', 'size:26'],
             'title' => ['nullable', 'string', 'max:200'],
             'started_at' => ['required', ...self::instantRules()],
