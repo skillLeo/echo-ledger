@@ -237,6 +237,8 @@ class MainActivity : FragmentActivity() {
         var openItemCache by remember { mutableStateOf<LibraryItem?>(null) }
         var openAtMs by rememberSaveable { mutableStateOf<Long?>(null) }
         var openSession by remember { mutableStateOf<String?>(null) }
+        // MOM-03: the call whose pictures the review sheet shows (the after-call notification's Add).
+        var reviewShots by rememberSaveable { mutableStateOf<String?>(null) }
         // A recording a link resolved to, while it is not in this phone's library yet (see the fallback below).
         var linkSession by remember { mutableStateOf<String?>(null) }
         var showSetup by rememberSaveable { mutableStateOf(false) }
@@ -431,6 +433,23 @@ class MainActivity : FragmentActivity() {
                 intent?.removeExtra(EXTRA_FIX)
             }
             open?.takeIf { it.startsWith(OPEN_SESSION_PREFIX) }?.let { openSession = it.removePrefix(OPEN_SESSION_PREFIX) }
+            // MOM-03: a screenshot taken during a call can be anything (a bank app, a private chat), so the
+            // notification's Add never adds unseen. The call's pictures open in the review sheet, over its recording's
+            // page once it is on the server and chosen, else over the calls waiting (Activity in the new design).
+            open?.takeIf { it.startsWith(OPEN_CALL_SHOTS_PREFIX) }?.removePrefix(OPEN_CALL_SHOTS_PREFIX)?.let { id ->
+                reviewShots = id
+                val rec = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    (application as EchoLedgerApp).graph.recordings.get(id)
+                }
+                val session = rec?.serverSessionId?.takeIf { rec.state != "pending_decision" }
+                if (session != null) {
+                    openSession = session
+                } else {
+                    showItem(null)
+                    showSetup = false
+                    showWaiting = true
+                }
+            }
             open?.takeIf { it.startsWith(OPEN_SHARED_PREFIX) }?.let {
                 sharedNotes = it.removePrefix(OPEN_SHARED_PREFIX)
                 sharedFrom = intent?.getStringExtra(EXTRA_SOURCE_APP)
@@ -642,6 +661,21 @@ class MainActivity : FragmentActivity() {
         }
         CompositionLocalProvider(LocalUnlockPrompter provides prompter, com.echoledger.mobile.ui.design.LocalNotices provides notices) {
             upgradeLock?.let { lock -> com.echoledger.mobile.ui.UpgradeSheet(vm, settings.plan, lock) { upgradeLock = null } }
+            // Only over the app itself: never over the app lock, the splash, onboarding or pairing (the request waits).
+            reviewShots?.takeIf { unlocked && settings.onboardingDone && settings.paired }?.let { id ->
+                com.echoledger.mobile.ui.v2.theme.EchoV2Theme(
+                    darkTheme = isDarkTheme(settings.themeMode),
+                    language = com.echoledger.mobile.ui.v2.shell.AppLook.language(
+                        com.echoledger.mobile.ui.v2.shell.AppLook.choice(settings),
+                        com.echoledger.mobile.ui.v2.theme.systemEchoLanguage()
+                    ),
+                    phoneFont = settings.phoneFont
+                ) {
+                    com.echoledger.mobile.ui.v2.shell.AppLook.TextSize(settings.textSize) {
+                        com.echoledger.mobile.ui.v2.library.CallShotsReviewFor(id, onDone = { reviewShots = null })
+                    }
+                }
+            }
             if (showReady) {
                 ReadyCheckSheet(
                     vm,
@@ -1096,6 +1130,12 @@ class MainActivity : FragmentActivity() {
 
         /** `session:<id>` opens that recording (an activity notification was tapped, B18). */
         const val OPEN_SESSION_PREFIX = "session:"
+
+        /**
+         * `call-shots:<local id>`: the after-call notification's Add screenshots (MOM-03). The call's pictures open in the
+         * review sheet to pick from, over the recording's page once it is on the server, else where the call waits.
+         */
+        const val OPEN_CALL_SHOTS_PREFIX = "call-shots:"
 
         /** `shared:<local id>,<local id>`: the voice notes just shared to EchoLedger from another app (since v1.3). */
         const val OPEN_SHARED_PREFIX = "shared:"

@@ -115,7 +115,7 @@ class V2ShellTest : ScreenTest() {
         // A long press starts selection mode (docs/PLAN_V2_PARITY.md 3); Delete asks first.
         compose.onNodeWithText("Bilal Traders", substring = true).performTouchInput { longClick() }
         compose.onNodeWithText("1 selected").assertExists()
-        compose.onNodeWithContentDescription("Delete").performClick()
+        compose.onNodeWithContentDescription("Move to trash…").performClick()
         compose.onNodeWithText("Delete this recording?").assertExists()
         compose.onNodeWithText("Delete 1").performClick()
         // Classic's path (bulk "delete"); Undo shows once it went.

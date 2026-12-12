@@ -27,7 +27,7 @@
     <string name="v2_rec_marked_important">Marked as important</string>
     <string name="v2_rec_unmarked_important">Not important</string>
     <string name="v2_rec_not_kept">No longer kept forever</string>
-    <string name="v2_rec_retranscribe">Re-transcribe…</string>
+    <string name="v2_rec_retranscribe">Transcribe again…</string>
     <string name="v2_rec_retranscribe_title">Re-transcribe as</string>
     <string name="v2_rec_retranscribe_keeps">The current transcript stays until the new one is ready.</string>
     <string name="v2_rec_retranscribe_go">Re-transcribe</string>

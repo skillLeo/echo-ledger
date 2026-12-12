@@ -16,7 +16,7 @@
     <string name="v2_rec_create">بنائیں</string>
     <string name="v2_rec_moved">%1$s میں منتقل ہو گئی</string>
     <string name="v2_rec_moved_out">پروجیکٹ سے نکال دی گئی</string>
-    <string name="v2_rec_labels">لیبل</string>
+    <string name="v2_rec_labels">لیبلز</string>
     <string name="v2_rec_add_label">لیبل شامل کریں</string>
     <string name="v2_rec_add">شامل کریں</string>
     <string name="v2_rec_remove_label">لیبل %1$s ہٹائیں</string>

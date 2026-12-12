@@ -11,12 +11,16 @@ import androidx.compose.ui.test.performClick
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.ViewModelProvider
 import com.echoledger.mobile.MainActivity
+import com.echoledger.mobile.calls.CallPictures
+import com.echoledger.mobile.calls.CallShot
+import com.echoledger.mobile.calls.CallShots
 import com.echoledger.mobile.testsupport.AppTest
 import com.echoledger.mobile.testsupport.FakeServer
 import com.echoledger.mobile.testsupport.ServerFixtures
 import com.echoledger.mobile.testsupport.pairLocally
 import com.echoledger.mobile.testsupport.pumpUntil
 import com.echoledger.mobile.testsupport.simulateBiometrics
+import com.echoledger.mobile.testsupport.storeRecording
 import java.time.Duration
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -243,6 +247,68 @@ class AppLockTest : AppTest() {
         pumpUntil("the lock screen") {
             compose.waitForIdle()
             lockScreenShown()
+        }
+    }
+
+    // ---- the after-call notification's pictures (MOM-03) -------------------------------------------------------------------------
+
+    private fun withCallPictures() {
+        app.storeRecording(id = "call-shots", state = "pending_decision", startedAt = "2026-10-24T09:00:00Z", durationMs = 60_000)
+        val start = java.time.Instant.parse("2026-10-24T09:00:00Z").toEpochMilli()
+        CallPictures.ours = CallShots { id ->
+            if (id == "call-shots") listOf(CallShot(android.net.Uri.parse("file:///shots/1.png"), start + 3_000, 3_000)) else emptyList()
+        }
+    }
+
+    private fun launchForCallPictures(): ActivityController<MainActivity> {
+        val intent = android.content.Intent(app, MainActivity::class.java)
+            .putExtra(MainActivity.EXTRA_OPEN, MainActivity.OPEN_CALL_SHOTS_PREFIX + "call-shots")
+        val controller = buildActivity(MainActivity::class.java, intent).create()
+        controller.get().simulateBiometrics(true)
+        controller.start().postCreate(null).resume().visible()
+        return controller
+    }
+
+    private fun callPicturesShown() = compose.onAllNodesWithText("Screenshots from this call").fetchSemanticsNodes().isNotEmpty()
+
+    @Test
+    fun `the after-call notification's pictures never show over the lock`() {
+        withCallPictures()
+        try {
+            prepare(appLock = true)
+            launchForCallPictures()
+            pumpUntil("the lock screen") {
+                compose.waitForIdle()
+                lockScreenShown()
+            }
+            repeat(5) {
+                org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                compose.waitForIdle()
+            }
+            assertFalse("the pictures wait behind the lock", callPicturesShown())
+        } finally {
+            CallPictures.ours = CallShots { emptyList() }
+        }
+    }
+
+    @Test
+    fun `the after-call notification's pictures wait for the phone to be paired, then show`() {
+        withCallPictures()
+        try {
+            prepare(appLock = false, paired = false)
+            launchForCallPictures()
+            repeat(5) {
+                org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                compose.waitForIdle()
+            }
+            assertFalse("not over pairing", callPicturesShown())
+            runBlocking { app.pairLocally(server) }
+            pumpUntil("the pictures, once paired") {
+                compose.waitForIdle()
+                callPicturesShown()
+            }
+        } finally {
+            CallPictures.ours = CallShots { emptyList() }
         }
     }
 
