@@ -401,7 +401,7 @@ private fun ShellBody(
     } else {
         null
     }
-    val account = accountSheet.entry(settings.plan.workspace, avatarTipUi)
+    val account = accountSheet.entry(settings.account?.email, avatarTipUi)
     val accountRoutes = AccountSheetRoutes(
         // Profile on its own page with Settings v2; Sign-in & security (where Profile is) with classic Settings.
         onProfile = { route = V2Route.SettingsPage(if (flags.settings) "profile" else "account") },

@@ -4,6 +4,7 @@ pub mod account;
 mod actions;
 pub mod activity;
 pub mod after_call;
+pub mod after_call_card;
 pub mod app_life;
 pub mod app_menu;
 pub mod assist;
@@ -961,6 +962,8 @@ pub fn run() {
             commands::after_call_discard_undo,
             commands::call_card_answer,
             commands::call_undo,
+            commands::call_card_hover,
+            commands::call_card_fit,
             commands::call_done_transcribe,
             commands::call_always,
             commands::call_group_close,

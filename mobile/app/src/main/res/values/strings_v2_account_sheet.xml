@@ -5,7 +5,9 @@
     <string name="v2_account_named">Account, %1$s</string>
     <string name="v2_acct_sheet_add_photo">Add photo</string>
     <string name="v2_acct_sheet_edit_profile">Edit profile</string>
-    <string name="v2_acct_sheet_plan_billing">Plan &amp; billing</string>
     <string name="v2_acct_sheet_plan_minutes">%1$s · %2$d of %3$d min used this month</string>
-    <string name="v2_acct_sheet_plan_minutes_unlimited">%1$s · %2$d min used this month</string>
+    <plurals name="v2_acct_sheet_plan_minutes_unlimited">
+        <item quantity="one">%1$s · %2$d minute used this month</item>
+        <item quantity="other">%1$s · %2$d minutes used this month</item>
+    </plurals>
 </resources>

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
@@ -207,11 +208,13 @@ fun SearchResultsSection(results: List<SearchItemDto>, onOpen: (SearchItemDto, L
         results.forEach { result ->
             Text(result.session.title ?: "Untitled", fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 4.dp))
             result.hits.forEach { hit ->
+                // A 48 dp row a finger can hit (P-031), the words centred in it.
                 Row(
-                    Modifier.fillMaxWidth().clickable(onClickLabel = "Play from ${formatDuration(hit.startMs)}") {
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClickLabel = "Play from ${formatDuration(hit.startMs)}") {
                         onOpen(result, hit.startMs)
                     }.padding(vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(formatDuration(hit.startMs), color = Brand.Muted, fontSize = 12.sp)
                     Text(

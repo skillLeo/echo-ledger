@@ -4,15 +4,19 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
 import com.echoledger.mobile.core.PlanState
 import com.echoledger.mobile.testsupport.FakeServer
 import com.echoledger.mobile.testsupport.ScreenTest
@@ -22,6 +26,7 @@ import com.echoledger.mobile.testsupport.pumpUntil
 import com.echoledger.mobile.ui.v2.components.rememberEchoToastState
 import com.echoledger.mobile.ui.v2.home.HomeActions
 import com.echoledger.mobile.ui.v2.home.V2HomeScreen
+import com.echoledger.mobile.ui.v2.shell.ACCOUNT_AVATAR_TAG
 import com.echoledger.mobile.ui.v2.shell.AccountSheetActions
 import com.echoledger.mobile.ui.v2.shell.AccountSheetHost
 import com.echoledger.mobile.ui.v2.shell.AccountSheetPerson
@@ -47,7 +52,7 @@ import org.robolectric.annotation.Config
  * DES-08 / UX-18 on the phone: the header avatar ("Account, <name>", 48 dp) opens the account sheet from the bottom
  * instead of jumping to Settings. The sheet shows the person (40 dp avatar, name, email, "Free · 12 of 30 min used this
  * month") and, in this order, Add photo (only without a picture) or Edit profile, Theme (Light, Dark, System, in place),
- * Plan & billing, Settings, Help and Sign out (with its question), each row 48 dp or taller.
+ * Plan & usage (the page's own name), Settings, Help and Sign out (with its question), each row 48 dp or taller.
  */
 @Config(sdk = [34], qualifiers = "w412dp-h891dp-xxhdpi")
 class AccountSheetTest : ScreenTest() {
@@ -117,8 +122,13 @@ class AccountSheetTest : ScreenTest() {
 
     private fun openSheet() {
         compose.onNode(hasContentDescription("Account, Saif Hassam") and hasClickAction()).performClick()
-        pumpUntil("the sheet") { compose.onAllNodesWithText("Plan & billing").fetchSemanticsNodes().isNotEmpty() }
+        pumpUntil("the sheet") { sheetOpen() }
     }
+
+    /** The sheet is there: TalkBack names it "Account, <name>", like the avatar. */
+    private fun sheetOpen() = compose.onAllNodes(hasPaneTitle("Account, Saif Hassam")).fetchSemanticsNodes().isNotEmpty()
+
+    private fun hasPaneTitle(title: String) = SemanticsMatcher.expectValue(SemanticsProperties.PaneTitle, title)
 
     // The avatar.
 
@@ -144,6 +154,32 @@ class AccountSheetTest : ScreenTest() {
         val min = with(compose.density) { EchoTokens.Layout.controlTouchMin.toPx() }
         assertTrue("touch area ${node.touchBoundsInRoot}", node.touchBoundsInRoot.height >= min - 0.5f)
         assertTrue("touch area ${node.touchBoundsInRoot}", node.touchBoundsInRoot.width >= min - 0.5f)
+    }
+
+    @Test
+    fun theHeadersAvatarIs32dpInsideIts48dpTarget() {
+        seed()
+        shell()
+        val circle = compose.onAllNodes(
+            hasTestTag(ACCOUNT_AVATAR_TAG) and hasAnyAncestor(hasContentDescription("Account, Saif Hassam")),
+            useUnmergedTree = true
+        ).fetchSemanticsNodes().first()
+        val want = with(compose.density) { 32.dp.toPx() }
+        assertEquals(want, circle.boundsInRoot.width, 0.5f)
+        assertEquals(want, circle.boundsInRoot.height, 0.5f)
+    }
+
+    /** With no name the email stands in: its first letter in the header's circle and the sheet's, and its words. */
+    @Test
+    fun withNoNameTheInitialIsTheEmailsFirstLetter() {
+        seed("""{"name": null, "email": "saif@example.com"}""")
+        show { EchoV2Shell(vm, v2, darkTheme = false, classic = classic, onSwitchToClassic = {}, language = EchoLanguage.English) }
+        val avatar = hasContentDescription("Account, saif@example.com") and hasClickAction()
+        pumpUntil("the email") { compose.onAllNodes(avatar).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(hasText("S") and hasAnyAncestor(avatar), useUnmergedTree = true).assertExists()
+        compose.onNode(avatar).performClick()
+        pumpUntil("the sheet") { compose.onAllNodes(hasPaneTitle("Account, saif@example.com")).fetchSemanticsNodes().isNotEmpty() }
+        pumpUntil("both circles") { compose.onAllNodes(hasText("S"), useUnmergedTree = true).fetchSemanticsNodes().size == 2 }
     }
 
     @Test
@@ -197,7 +233,7 @@ class AccountSheetTest : ScreenTest() {
     @Test
     fun theRowsComeInOrderWithAddPhotoWhileThereIsNoPicture() {
         body()
-        val rows = listOf("Add photo", "Theme", "Plan & billing", "Settings", "Help", "Sign out")
+        val rows = listOf("Add photo", "Theme", "Plan & usage", "Settings", "Help", "Sign out")
         val tops = rows.map(::top)
         assertEquals("in order: $rows at $tops", tops.sorted(), tops)
         compose.onNodeWithText("Edit profile").assertDoesNotExist()
@@ -219,7 +255,7 @@ class AccountSheetTest : ScreenTest() {
     @Test
     fun eachRowClosesTheSheetAndOpensItsPage() {
         body()
-        val pages = listOf("Add photo" to "profile", "Plan & billing" to "plan", "Settings" to "settings", "Help" to "help")
+        val pages = listOf("Add photo" to "profile", "Plan & usage" to "plan", "Settings" to "settings", "Help" to "help")
         (pages + ("Sign out" to "sign out")).forEach { (row, page) ->
             went.clear()
             compose.onNodeWithText(row).performClick()
@@ -239,7 +275,7 @@ class AccountSheetTest : ScreenTest() {
     fun everyRowIs48dpOrTaller() {
         body()
         val min = with(compose.density) { EchoTokens.Layout.controlTouchMin.toPx() }
-        listOf("Add photo", "Light", "Dark", "System", "Plan & billing", "Settings", "Help", "Sign out").forEach {
+        listOf("Add photo", "Light", "Dark", "System", "Plan & usage", "Settings", "Help", "Sign out").forEach {
             val height = compose.onNodeWithText(it).fetchSemanticsNode().touchBoundsInRoot.height
             assertTrue("$it is $height px", height >= min - 0.5f)
         }
@@ -250,7 +286,7 @@ class AccountSheetTest : ScreenTest() {
         body(AccountSheetPerson(null, null), signedIn = false)
         compose.onNodeWithText("Not signed in").assertExists()
         listOf("Theme", "Settings", "Help").forEach { compose.onNodeWithText(it).assertExists() }
-        listOf("Add photo", "Edit profile", "Plan & billing", "Sign out").forEach { compose.onNodeWithText(it).assertDoesNotExist() }
+        listOf("Add photo", "Edit profile", "Plan & usage", "Sign out").forEach { compose.onNodeWithText(it).assertDoesNotExist() }
     }
 
     @Test
@@ -260,19 +296,30 @@ class AccountSheetTest : ScreenTest() {
         listOf(
             com.echoledger.mobile.R.string.v2_acct_sheet_add_photo,
             com.echoledger.mobile.R.string.v2_set_theme,
-            com.echoledger.mobile.R.string.v2_acct_sheet_plan_billing,
+            com.echoledger.mobile.R.string.v2_set_page_plan,
             com.echoledger.mobile.R.string.v2_settings,
             com.echoledger.mobile.R.string.v2_set_page_help,
             com.echoledger.mobile.R.string.v2_set_sign_out
         ).forEach { compose.onNodeWithText(ur.getString(it)).assertExists() }
-        compose.onNodeWithText("Free · اس مہینے 30 میں سے 12 منٹ استعمال ہوئے").assertExists()
+        // The plan's name and the email read left to right inside the Urdu lines.
+        compose.onNodeWithText("\u2066Free\u2069 · اس مہینے 30 میں سے 12 منٹ استعمال ہوئے").assertExists()
+        compose.onNodeWithText("\u2066saif@example.com\u2069").assertExists()
+        compose.onNodeWithText("پروفائل میں ترمیم کریں").assertDoesNotExist()
+    }
+
+    @Test
+    fun inUrduEditProfileSaysWhatTheDesktopAndTheWebSay() {
+        body(AccountSheetPerson("Saif Hassam", "saif@example.com", avatarVersion = 3), language = EchoLanguage.Urdu)
+        compose.onNodeWithText("پروفائل میں ترمیم کریں").assertExists()
     }
 
     @Test
     fun thePlanLineSaysTheMinutesOnlyWhenThePlanCountsThem() {
         val res = app.resources
         assertEquals("Free · 12 of 30 min used this month", accountPlanLine(res, plan))
-        assertEquals("Pro · 12 min used this month", accountPlanLine(res, PlanState(name = "Pro", usedMinutes = 12)))
+        // Without a limit, the desktop's words: "12 minutes used this month".
+        assertEquals("Pro · 12 minutes used this month", accountPlanLine(res, PlanState(name = "Pro", usedMinutes = 12)))
+        assertEquals("Pro · 1 minute used this month", accountPlanLine(res, PlanState(name = "Pro", usedMinutes = 1)))
         assertEquals("Free", accountPlanLine(res, PlanState(name = "Free")))
     }
 
@@ -285,16 +332,16 @@ class AccountSheetTest : ScreenTest() {
         openSheet()
         compose.onNodeWithText("Settings").performClick()
         pumpUntil("Settings") { compose.onAllNodesWithText("Recording").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText("Plan & billing").assertDoesNotExist()
+        assertTrue("the sheet closed", !sheetOpen())
     }
 
     @Test
-    fun planAndBillingOpensThePlanPage() {
+    fun planAndUsageOpensThePageOfTheSameName() {
         seed()
         shell()
         openSheet()
-        compose.onNodeWithText("Plan & billing").performClick()
-        pumpUntil("the plan page") { compose.onAllNodesWithText("Plan & usage").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Plan & usage").performClick()
+        pumpUntil("the plan page") { !sheetOpen() && compose.onAllNodesWithText("Plan & usage").fetchSemanticsNodes().isNotEmpty() }
     }
 
     @Test

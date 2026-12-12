@@ -1378,3 +1378,32 @@ fn a_contact_s_dont_record_stops_and_deletes_with_nothing_queued_but_its_deletio
     assert_eq!(drop.matches("refusal::say(").count(), 1);
     assert!(drop.contains("call_rules::drop_recording(") && drop.contains("STOPPED_TEXT"));
 }
+
+/// The small after-call card (UX-12): the mouse over it moves the card's own deadline, and only a card still counting
+/// with no choice made.
+#[test]
+fn a_card_under_the_mouse_keeps_itself_at_a_later_time_only_while_it_still_asks() {
+    let root = tempfile::tempdir().unwrap();
+    let files = DecisionFiles::in_dir(root.path());
+    let now = Utc::now();
+    let card = now + chrono::Duration::seconds(pending::CHIP_SECONDS);
+    files.add(decision(root.path(), "a", None, now).keeping_at(card)).unwrap();
+    let held = now + chrono::Duration::seconds(60);
+    assert!(files.hold_card("a", held).unwrap(), "a card counting with no choice is held");
+    assert_eq!(files.load().find("a").and_then(PendingDecision::keep_at), Some(held));
+    let back = now + chrono::Duration::seconds(5);
+    assert!(files.hold_card("a", back).unwrap(), "and let go: it counts on from what it had");
+    assert_eq!(files.load().find("a").and_then(PendingDecision::keep_at), Some(back));
+    // Answered (Transcribe), or on its way out (Delete): never held, never moved.
+    files.add(decision(root.path(), "b", None, now).keeping_at(card)).unwrap();
+    files.choose("b", desktop_lib::after_call::CallChoice::Transcribe, now + chrono::Duration::seconds(5)).unwrap();
+    assert!(!files.hold_card("b", held).unwrap(), "answered");
+    files.add(decision(root.path(), "c", None, now).keeping_at(card)).unwrap();
+    files.discard_later("c", now + chrono::Duration::seconds(10)).unwrap();
+    assert!(!files.hold_card("c", held).unwrap(), "deleted, its Undo showing");
+    // No card at all (a call waiting in the list), or none by that id.
+    files.add(decision(root.path(), "d", None, now)).unwrap();
+    assert!(!files.hold_card("d", held).unwrap(), "no card counts for it");
+    assert!(!files.hold_card("gone", held).unwrap());
+    assert_eq!(files.load().find("d").and_then(PendingDecision::keep_at), None);
+}

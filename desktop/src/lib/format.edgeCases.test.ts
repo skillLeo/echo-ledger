@@ -113,8 +113,8 @@ describe("transcriptText exact output", () => {
 
 describe("prettyShortcut edge cases", () => {
   it("renders every modifier as a macOS symbol", () => {
-    expect(prettyShortcut("CommandOrControl+Alt+Shift+K", "macos")).toBe("⌘⌥⇧K");
-    expect(prettyShortcut("CmdOrCtrl+Option+KeyK", "macos")).toBe("⌘⌥K");
+    expect(prettyShortcut("CommandOrControl+Alt+Shift+K", "macos")).toBe("⌥⇧⌘K");
+    expect(prettyShortcut("CmdOrCtrl+Option+KeyK", "macos")).toBe("⌥⌘K");
     // The plan's keys: ⌃⌥⌘M and ⌃⌥⌘R on a Mac; the Windows key elsewhere.
     expect(prettyShortcut("Control+Alt+Super+M", "macos")).toBe("⌃⌥⌘M");
     expect(prettyShortcut("Control+Alt+Super+R", "macos")).toBe("⌃⌥⌘R");
@@ -135,7 +135,7 @@ describe("prettyShortcut edge cases", () => {
   // A6.DU8: prettyShortcut prints the macOS Control modifier as the word "Control" ("⌘ControlR").
   it("shows the macOS Control modifier as a symbol rather than the raw word", () => {
     // acceleratorFromEvent produces "Control" for a physical Ctrl press on macOS, so the recorder can display it.
-    expect(prettyShortcut("CommandOrControl+Control+R", "macos")).toBe("⌘⌃R");
+    expect(prettyShortcut("CommandOrControl+Control+R", "macos")).toBe("⌃⌘R");
   });
 
   it("round-trips a recorded macOS Control shortcut and keeps Ctrl on Windows", () => {

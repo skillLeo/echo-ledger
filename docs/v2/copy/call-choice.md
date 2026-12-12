@@ -11,7 +11,7 @@ placeholders; names, apps and numbers inside Urdu lines are isolated (FSI…PDI)
 | save_audio_all | Save all as audio only | سب کی صرف آڈیو محفوظ کریں |
 | delete | Delete | حذف کریں |
 | dont_record | Don't record | ریکارڈ نہ کریں |
-| undo | Undo | واپس لیں |
+| undo | Undo | واپس کریں |
 | setting_title | After each call | ہر کال کے بعد |
 | setting_ask | Ask me | مجھ سے پوچھیں |
 | setting_ask_help | A small card after each call. | ہر کال کے بعد ایک چھوٹا کارڈ۔ |

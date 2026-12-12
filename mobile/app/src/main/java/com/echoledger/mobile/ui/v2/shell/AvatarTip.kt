@@ -22,7 +22,6 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
@@ -118,5 +117,5 @@ internal fun AvatarTipBubble(tip: AvatarTipUi) {
     }
 }
 
-/** The bubble wraps its words past this width (two short lines on a phone). */
-private val TIP_MAX_WIDTH = 280.dp
+/** The bubble wraps its words past this width (280 dp: two short lines on a phone). */
+private val TIP_MAX_WIDTH = EchoTokens.Space.s40 * 7

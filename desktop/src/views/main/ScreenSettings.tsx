@@ -14,8 +14,9 @@ export const TARGET_HINT: Record<ScreenTarget, string> = {
 };
 /** macOS 15's monthly question, in plain words. */
 export const MONTHLY_NOTE = "From macOS 15, macOS asks again about once a month whether EchoLedger may still see your screen. That is normal: choose Allow. If you miss it, screen moments pause and the recording goes on.";
-/** Windows leaves EchoLedger out of a whole screen's picture only by hiding it from every screen capture meanwhile. */
-export const WINDOWS_WHOLE_SCREEN = " Meanwhile Windows hides EchoLedger's window from screen sharing too.";
+/** Windows leaves EchoLedger out of a whole screen's picture only by hiding every one of its windows from every screen
+ * capture meanwhile, the person's own shares included, for as long as the recording's screens are watched. */
+export const WINDOWS_WHOLE_SCREEN = " On Windows, EchoLedger's windows (the pill, captions and Live Assist too) are also hidden from your own screen shares for the whole recording.";
 
 /** A name as the excluded list compares it (the core cleans the list the same way): no capitals, spaces or `.exe`. */
 export function comparableApp(name: string): string {

@@ -42,8 +42,8 @@
     <string name="v2_set_item_voice_share">After sharing a voice note</string>
     <string name="v2_set_item_voice_dictation">Dictation</string>
     <string name="v2_set_item_language_new">Language of new recordings</string>
-    <string name="v2_set_item_language_vocabulary">Add to vocabulary</string>
-    <string name="v2_set_item_words_project">Custom words</string>
+    <string name="v2_set_item_language_vocabulary">Add a custom word</string>
+    <string name="v2_set_item_words_project">A project\'s words</string>
     <string name="v2_set_item_key_groq">Transcription key</string>
     <string name="v2_set_item_games_list">Games and languages</string>
     <string name="v2_set_item_games_box">Box style</string>

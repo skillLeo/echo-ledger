@@ -12,6 +12,7 @@ import { firstRunTipsForTests, nextTip, SHOWINGS, TIPS } from "./FirstRunTips";
 import { runAction } from "../actions/registry";
 import { TIP_DELAY_MS } from "../components/Tip";
 import { resetLanguageForTests, setLanguage } from "../../i18n";
+import { SPEAK_EVENT } from "../../lib/speak";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
@@ -94,8 +95,8 @@ describe("first-run tips (UX-19)", () => {
     expect(tip()).toHaveAttribute("data-tip", "record");
     await open();
     expect(tip()).toHaveAttribute("data-tip", "record");
-    // Record's menu opened (its arrow now; the one button after REC-01): any press on Record.
-    fireEvent.pointerDown(document.querySelector(".el-rail__record button:last-of-type")!);
+    // Record pressed (its one button, REC-01: it opens Record's menu).
+    fireEvent.pointerDown(within(screen.getByRole("navigation", { name: "Main" })).getByRole("button", { name: "Record" }));
     expect(tip()).toBeNull();
     await open();
     expect(tip()).toHaveAttribute("data-tip", "avatar");
@@ -220,21 +221,85 @@ describe("first-run tips (UX-19)", () => {
     }
   });
 
-  it("for assistive tools: what it points at is described by it, and its words are said after it is drawn", async () => {
-    await open();
-    await open();
-    const said = screen.getByTestId("first-tip-said");
-    const text = tip()!.querySelector(".el-first-tip__text")!;
-    for (const button of document.querySelectorAll(".el-rail__record button")) {
-      expect(button.getAttribute("aria-describedby")?.split(" ")).toContain(text.id);
+  it("for assistive tools: what it points at and its × are described by it; its words are said once a session, a moment after it is drawn, by the window's spoken region", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const said: string[] = [];
+    const hear = (e: Event) => said.push((e as CustomEvent<string>).detail);
+    window.addEventListener(SPEAK_EVENT, hear);
+    try {
+      await open();
+      await open();
+      const text = tip()!.querySelector(".el-first-tip__text")!;
+      for (const button of document.querySelectorAll(".el-rail__record button")) {
+        expect(button.getAttribute("aria-describedby")?.split(" ")).toContain(text.id);
+      }
+      expect(screen.getByRole("button", { name: /^Record$/ })).toHaveAccessibleDescription("More ways to record: voice note, import");
+      expect(screen.getByRole("button", { name: "Close tip" })).toHaveAccessibleDescription("More ways to record: voice note, import");
+      // No region of its own: the window's, already there, says it once the tip has settled.
+      expect(screen.queryByTestId("first-tip-said")).toBeNull();
+      expect(said).toEqual([]);
+      act(() => vi.advanceTimersByTime(300));
+      expect(said).toEqual(["Tip: More ways to record: voice note, import"]);
+      // Drawn again the same session (a reload): not said again.
+      cleanup();
+      render(<Shell />);
+      await act(async () => undefined);
+      act(() => vi.advanceTimersByTime(300));
+      expect(said).toHaveLength(1);
+      fireEvent.click(screen.getByRole("button", { name: "Close tip" }));
+      for (const button of document.querySelectorAll(".el-rail__record button")) expect(button).not.toHaveAttribute("aria-describedby");
+    } finally {
+      window.removeEventListener(SPEAK_EVENT, hear);
+      vi.useRealTimers();
     }
-    expect(screen.getByRole("button", { name: /^Record$/ })).toHaveAccessibleDescription("More ways to record: voice note, import");
-    // Not with its words already in it (often not read); a frame later.
-    await frame();
-    expect(said).toHaveTextContent("Tip: More ways to record: voice note, import");
-    fireEvent.click(screen.getByRole("button", { name: "Close tip" }));
-    expect(screen.queryByTestId("first-tip-said")).toBeNull();
-    for (const button of document.querySelectorAll(".el-rail__record button")) expect(button).not.toHaveAttribute("aria-describedby");
+  });
+
+  it("closed from the keyboard, focus goes to what it pointed at; a mouse close leaves focus alone", async () => {
+    await open();
+    await open();
+    const close = screen.getByRole("button", { name: "Close tip" });
+    close.focus();
+    // A keyboard press of a button is a click with no pointer (detail 0).
+    fireEvent.click(close, { detail: 0 });
+    expect(tip()).toBeNull();
+    expect(screen.getByRole("button", { name: "Record" })).toHaveFocus();
+    window.localStorage.clear();
+    await open();
+    await open();
+    screen.getByRole("button", { name: "Close tip" }).focus();
+    fireEvent.keyDown(screen.getByRole("button", { name: "Close tip" }), { key: "Escape" });
+    expect(tip()).toBeNull();
+    expect(screen.getByRole("button", { name: "Record" })).toHaveFocus();
+    window.localStorage.clear();
+    await open();
+    await open();
+    fireEvent.click(screen.getByRole("button", { name: "Close tip" }), { detail: 1 });
+    expect(screen.getByRole("button", { name: "Record" })).not.toHaveFocus();
+  });
+
+  it("Esc is the tip's only when nothing else took it: a key a page or a control handled (defaultPrevented) leaves the tip", async () => {
+    await open();
+    await open();
+    const page = screen.getByText("The page");
+    page.addEventListener("keydown", (e) => e.preventDefault());
+    fireEvent.keyDown(page, { key: "Escape" });
+    expect(tip()).toHaveAttribute("data-tip", "record");
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(tip()).toBeNull();
+  });
+
+  it("in a small window it hides while the panel's flyout is open, and comes back when it closes", async () => {
+    Object.defineProperty(window, "innerWidth", { value: 900, configurable: true, writable: true });
+    await open();
+    await open();
+    expect(tip()).toHaveAttribute("data-tip", "record");
+    fireEvent.click(screen.getByRole("button", { name: "Show the Library panel" }));
+    await act(async () => undefined);
+    expect(tip()).toBeNull();
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    await act(async () => undefined);
+    expect(screen.queryByTestId("nav-panel")).toBeNull();
+    expect(tip()).toHaveAttribute("data-tip", "record");
   });
 
   it("on the menus' layer: dialogs, the palette, drawers and toasts cover it", () => {

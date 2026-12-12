@@ -8,6 +8,7 @@ import { useEffect, useId, useLayoutEffect, useState } from "react";
 import { Icon, Icons } from "../components";
 import { holdTips } from "../components/Tip";
 import { t } from "../../i18n";
+import { speak } from "../../lib/speak";
 
 export type TipId = "record" | "avatar";
 /** The tips in the order they come, one a session. */
@@ -94,17 +95,20 @@ export function sessionTip({ canRecord = true }: { canRecord?: boolean } = {}): 
   }
 }
 
-/** The tip drawn this session: one more session it was shown in (a reload is the same one). */
-function tipSeen(tip: TipId) {
+/** The tip drawn this session: one more session it was shown in (a reload is the same one). True the first time. */
+function tipSeen(tip: TipId): boolean {
   try {
-    if (window.sessionStorage.getItem(SEEN_KEY) === tip) return;
+    if (window.sessionStorage.getItem(SEEN_KEY) === tip) return false;
     window.sessionStorage.setItem(SEEN_KEY, tip);
   } catch {
-    return;
+    return false;
   }
   const kept = read();
   write({ ...kept, seen: { ...kept.seen, [tip]: (kept.seen[tip] ?? 0) + 1 } });
+  return true;
 }
+/** How long after it is drawn its words are said (the window settled: the person hears the page first). */
+const SAY_AFTER_MS = 300;
 
 const doneListeners = new Set<() => void>();
 /** A tip closed, or what it points at used (here, or by its keys or a menu): never shown again. */
@@ -127,17 +131,19 @@ type Props = {
   canRecord?: boolean;
   /** The avatar is in the rail (it is drawn once the account has answered): its tip waits for it. */
   avatar?: boolean;
+  /** Something covers the rail's side (a small window's panel flyout): the tip waits until it closes. */
+  covered?: boolean;
 };
 
 /**
  * This session's tip beside what it points at (the end side: right of the rail, left of it in right to left). It sits
- * right after the rail, so its × is the next Tab stop after it; what it points at is described by its words, and they
- * are said once, through a polite region already there.
+ * right after the rail, so its × is the next Tab stop after it; what it points at and its × are described by its words,
+ * and they are said once a session through the window's spoken region (lib/speak). Closed from the keyboard, focus goes
+ * to what it pointed at. It waits while a small window's panel flyout covers the rail's side.
  */
-export function FirstRunTips({ recording = false, canRecord = true, avatar = true }: Props) {
+export function FirstRunTips({ recording = false, canRecord = true, avatar = true, covered = false }: Props) {
   const [tip, setTip] = useState<TipId | null>(null);
   const [at, setAt] = useState<{ el: HTMLElement; box: DOMRect } | null>(null);
-  const [said, setSaid] = useState("");
   const textId = useId();
   useEffect(() => setTip(sessionTip({ canRecord })), [canRecord]);
   // Done elsewhere (a voice note or an import from the keys or a menu): gone at once.
@@ -148,13 +154,15 @@ export function FirstRunTips({ recording = false, canRecord = true, avatar = tru
       doneListeners.delete(l);
     };
   }, []);
-  const close = () => {
+  /** Closed for good; from the keyboard, focus goes to what it pointed at (the × it was on is gone). */
+  const close = (byKeys: boolean) => {
     if (tip) tipDone(tip);
+    if (byKeys) at?.el.querySelector<HTMLElement>("button")?.focus();
     setTip(null);
   };
   // Where it points, looked up again when the avatar is drawn and when the window changes size.
   useLayoutEffect(() => {
-    if (!tip || recording) {
+    if (!tip || recording || covered) {
       setAt(null);
       return;
     }
@@ -165,11 +173,13 @@ export function FirstRunTips({ recording = false, canRecord = true, avatar = tru
     place();
     window.addEventListener("resize", place);
     return () => window.removeEventListener("resize", place);
-  }, [tip, recording, avatar]);
+  }, [tip, recording, covered, avatar]);
   const target = at?.el ?? null;
   useEffect(() => {
     if (!tip || !target) return;
-    tipSeen(tip);
+    // Said once a session, a moment after it is drawn, through the window's spoken region (always there, so it is read).
+    const first = tipSeen(tip);
+    const saying = first ? window.setTimeout(() => speak(`${t("Tip")}: ${t(WORDS[tip])}`), SAY_AFTER_MS) : 0;
     // What it points at keeps its own tooltip back, and is described by the tip.
     holdTips(target);
     const described = [...target.querySelectorAll("button")].map((b) => {
@@ -177,10 +187,9 @@ export function FirstRunTips({ recording = false, canRecord = true, avatar = tru
       b.setAttribute("aria-describedby", [before, textId].filter(Boolean).join(" "));
       return [b, before] as const;
     });
-    // Said after it is drawn, into the region already there (a region drawn with its words in is often not read).
-    const frame = requestAnimationFrame(() => setSaid(`${t("Tip")}: ${t(WORDS[tip])}`));
-    const finish = () => {
+    const finish = (focusTarget = false) => {
       tipDone(tip);
+      if (focusTarget) target.querySelector<HTMLElement>("button")?.focus();
       setTip(null);
     };
     // Using what it points at, by pointer or by key, is as good as closing it.
@@ -190,12 +199,19 @@ export function FirstRunTips({ recording = false, canRecord = true, avatar = tru
     };
     const keys = (e: KeyboardEvent) => {
       if ((e.key === "Enter" || e.key === " ") && inside(e)) finish();
-      else if (e.key === "Escape" && !theirs(e.target)) finish();
+    };
+    // Esc is the tip's only once nothing else took it (a menu, a dialog, a flyout, a field: they run first and prevent
+    // it); from its ×, focus goes back to what it pointed at.
+    const esc = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented || theirs(e.target)) return;
+      const fromTip = e.target instanceof Element && !!e.target.closest(".el-first-tip");
+      finish(fromTip);
     };
     document.addEventListener("pointerdown", pressed, true);
     document.addEventListener("keydown", keys, true);
+    document.addEventListener("keydown", esc);
     return () => {
-      cancelAnimationFrame(frame);
+      window.clearTimeout(saying);
       holdTips(null);
       for (const [b, before] of described) {
         if (before) b.setAttribute("aria-describedby", before);
@@ -203,12 +219,10 @@ export function FirstRunTips({ recording = false, canRecord = true, avatar = tru
       }
       document.removeEventListener("pointerdown", pressed, true);
       document.removeEventListener("keydown", keys, true);
-      setSaid("");
+      document.removeEventListener("keydown", esc);
     };
   }, [tip, target, textId]);
-  // The region is there from the start of a session with a tip, so its words, added later, are read.
-  const region = tip ? <span className="el-visually-hidden" aria-live="polite" data-testid="first-tip-said">{said}</span> : null;
-  if (!tip || !at) return region;
+  if (!tip || !at) return null;
   const rtl = getComputedStyle(at.el).direction === "rtl";
   // Level with its middle; in the window's lower half (the avatar, at the rail's foot) its bottom with the bottom of
   // what it points at, so two lines never run off the window.
@@ -217,14 +231,13 @@ export function FirstRunTips({ recording = false, canRecord = true, avatar = tru
   const style = rtl ? { ...level, right: window.innerWidth - at.box.left + GAP } : { ...level, left: at.box.right + GAP };
   const words = t(WORDS[tip]);
   return (
-    <>
-      {region}
-      <div className={`el-first-tip${low ? " el-first-tip--low" : ""}`} role="note" aria-label={t("Tip")} data-tip={tip} style={style}>
-        <span className="el-first-tip__text" id={textId}>{words}</span>
-        <button type="button" className="el-first-tip__close" aria-label={t("Close tip")} title={t("Close tip")} onClick={close}>
-          <Icon icon={Icons.CloseIcon} />
-        </button>
-      </div>
-    </>
+    <div className={`el-first-tip${low ? " el-first-tip--low" : ""}`} role="note" aria-label={t("Tip")} data-tip={tip} style={style}>
+      <span className="el-first-tip__text" id={textId}>{words}</span>
+      {/* A press by key is a click with no pointer (detail 0). */}
+      <button type="button" className="el-first-tip__close" aria-label={t("Close tip")} aria-describedby={textId} title={t("Close tip")}
+        onClick={(e) => close(e.detail === 0)}>
+        <Icon icon={Icons.CloseIcon} />
+      </button>
+    </div>
   );
 }

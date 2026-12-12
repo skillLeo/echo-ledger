@@ -151,6 +151,10 @@ pub struct AfterCallState {
     pub held: Vec<CallDone>,
     pub done: Option<CallDone>,
     pub group: Option<CallGroup>,
+    /// The small card (interface flag `v21_aftercall_card`, `after_call_card`): the window draws it at 320 x 72. Left out
+    /// of what is sent while false, so the window's state is as before with the flag off.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub compact: bool,
 }
 
 impl AfterCallState {
@@ -377,10 +381,15 @@ impl Surfaces {
     /// Transcribe). Otherwise what was there is returned and the caller groups it with this one, so a choice made on the
     /// pill while another call's card is up still gets its confirmation and Undo.
     pub fn show_done(&mut self, done: CallDone, now: Instant) -> Before {
+        self.show_done_for(done, now, Duration::from_secs(CONFIRM_SECONDS))
+    }
+
+    /// [`Surfaces::show_done`] for `time` (the small card's "Deleted · Undo" stays 8 s, `after_call_card::confirm_for`).
+    pub fn show_done_for(&mut self, done: CallDone, now: Instant, time: Duration) -> Before {
         let before = self.take_live(now);
         let same = matches!(&before, Before::Done(d) if d.id == done.id);
         if before == Before::Nothing || same {
-            self.shown = Some(Shown::Done { done, until: now + Duration::from_secs(CONFIRM_SECONDS) });
+            self.shown = Some(Shown::Done { done, until: now + time });
             return Before::Nothing;
         }
         before
@@ -808,5 +817,24 @@ mod tests {
         let commands = code("commands.rs");
         let discard = &commands[commands.find("pub fn after_call_discard(").unwrap()..];
         assert!(discard[..discard.find("\n}\n").unwrap()].contains("crate::actions::discard_from_chip(&app, &id)"), "an older window's Delete goes the same way");
+    }
+
+    #[test]
+    fn the_small_card_s_deleted_stays_its_own_time_and_the_old_state_is_sent_as_before() {
+        let mut s = Surfaces::default();
+        let t0 = Instant::now();
+        assert_eq!(s.show_done_for(done("a", CallChoice::Delete), t0, Duration::from_secs(8)), Before::Nothing);
+        assert!(s.done(t0 + Duration::from_millis(7_900)).is_some(), "Deleted · Undo for 8 s");
+        assert!(s.done(t0 + Duration::from_secs(8)).is_none());
+        // The larger card's confirmation: its own CONFIRM_SECONDS (8 s too since every Undo lasts 8 s).
+        let shown = t0 + Duration::from_secs(9);
+        s.show_done(done("b", CallChoice::Delete), shown);
+        assert!(s.done(shown + Duration::from_secs(CONFIRM_SECONDS) - Duration::from_millis(100)).is_some());
+        assert!(s.done(shown + Duration::from_secs(CONFIRM_SECONDS)).is_none(), "the larger card's stays CONFIRM_SECONDS");
+        // With the flag off the window gets exactly the fields it always had.
+        let sent = serde_json::to_value(AfterCallState::default()).unwrap();
+        assert_eq!(sent.as_object().map(|o| o.len()), Some(5));
+        assert!(sent.get("compact").is_none());
+        assert_eq!(serde_json::to_value(AfterCallState { compact: true, ..Default::default() }).unwrap()["compact"], true);
     }
 }

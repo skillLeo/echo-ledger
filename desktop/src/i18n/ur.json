@@ -697,7 +697,7 @@
   "Matches": "نتائج",
   "Matches in transcripts": "ٹرانسکرپٹس میں نتائج",
   "Max": "زیادہ سے زیادہ",
-  "Meanwhile Windows hides EchoLedger's window from screen sharing too.": "اس دوران Windows، EchoLedger کی ونڈو کو اسکرین شیئرنگ سے بھی چھپا دیتا ہے۔",
+  "On Windows, EchoLedger's windows (the pill, captions and Live Assist too) are also hidden from your own screen shares for the whole recording.": "Windows پر EchoLedger کی ونڈوز (پِل، کیپشنز اور لائیو اسسٹ بھی) پوری ریکارڈنگ کے دوران آپ کی اپنی اسکرین شیئرنگ سے بھی چھپی رہتی ہیں۔",
   "Medium": "درمیانہ",
   "Meet": "Meet",
   "Meeting": "میٹنگ",
@@ -2586,5 +2586,6 @@
   "This recording can't be improved yet.": "یہ ریکارڈنگ ابھی بہتر نہیں کی جا سکتی۔",
   "Too many tries. Wait a minute, then try again.": "بہت زیادہ کوششیں ہو گئیں۔ ایک منٹ رکیں، پھر دوبارہ کوشش کریں۔",
   "Check the connection and try again.": "کنکشن چیک کریں اور دوبارہ کوشش کریں۔",
-  "That version is no longer kept.": "یہ ورژن اب رکھا ہوا نہیں ہے۔"
+  "That version is no longer kept.": "یہ ورژن اب رکھا ہوا نہیں ہے۔",
+  ":name · :duration saved": ":name · :duration محفوظ"
 }

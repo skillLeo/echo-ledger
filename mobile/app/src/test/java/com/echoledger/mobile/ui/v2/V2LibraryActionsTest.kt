@@ -5,6 +5,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
@@ -16,6 +17,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -122,6 +124,8 @@ class V2LibraryActionsTest : ScreenTest() {
         compose.onNodeWithContentDescription("Move to project").performClick()
         click("Acme Holdings")
         assertTrue(bulk("move").contains("01JA"))
+        // The ticks clear once the server has answered, not when the request leaves; a long press before that unticks.
+        pumpUntil("the ticks cleared") { compose.onAllNodesWithContentDescription("Move to project").fetchSemanticsNodes().isEmpty() }
         select("Bilal Traders")
         compose.onNodeWithContentDescription("Move to project").performClick()
         click("New project")
@@ -409,6 +413,20 @@ class V2LibraryActionsTest : ScreenTest() {
         val before = server.requestsTo("GET", "/api/library").size
         compose.onNode(hasScrollToIndexAction()).performTouchInput { swipeDown(startY = top + 10f, endY = bottom, durationMillis = 400) }
         pumpUntil("synced") { server.requestsTo("GET", "/api/library").size > before }
+    }
+
+    @Test
+    fun syncNowIsAlsoAnActionOfTheListForTalkBackSwitchAccessAndAKeyboard() {
+        seed()
+        val before = server.requestsTo("GET", "/api/library").size
+        // No pull down needed: the list itself offers "Sync now" (UX-18 review).
+        val list = compose.onNode(hasCustomAction("Sync now")).fetchSemanticsNode()
+        compose.runOnIdle { list.config[SemanticsActions.CustomActions].single { it.label == "Sync now" }.action() }
+        pumpUntil("synced") { server.requestsTo("GET", "/api/library").size > before }
+    }
+
+    private fun hasCustomAction(label: String) = SemanticsMatcher("has the action $label") { node ->
+        node.config.getOrNull(SemanticsActions.CustomActions)?.any { it.label == label } == true
     }
 
     @Test

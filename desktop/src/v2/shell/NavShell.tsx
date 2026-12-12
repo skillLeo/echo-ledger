@@ -628,7 +628,7 @@ export function NavShell({ place, onPlace, onHome, status, panels, feet, activit
       {scrim && <div className="el-panel-scrim" data-testid="panel-scrim" aria-hidden="true" />}
       {/* UX-19: one first-run tip a session, from the app's second open (Record's, then the avatar's), right after the
           rail so its × is the next Tab stop; none while recording, Record's not for someone who can't record. */}
-      <FirstRunTips recording={!!recording} canRecord={!!onRecord} avatar={!!(me && account)} />
+      <FirstRunTips recording={!!recording} canRecord={!!onRecord} avatar={!!(me && account)} covered={narrow && flyout} />
       {shown && (
         <PlacePanel place={place!} onHide={togglePanel} flyout={narrow} onClose={closeFlyout} pin={pin} width={widths[place!] ?? null}
           resize={{

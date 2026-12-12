@@ -42,8 +42,8 @@
     <string name="v2_set_item_voice_share">وائس نوٹ شیئر کرنے کے بعد</string>
     <string name="v2_set_item_voice_dictation">ڈکٹیشن</string>
     <string name="v2_set_item_language_new">نئی ریکارڈنگز کی زبان</string>
-    <string name="v2_set_item_language_vocabulary">خاص الفاظ میں شامل کریں</string>
-    <string name="v2_set_item_words_project">خاص الفاظ</string>
+    <string name="v2_set_item_language_vocabulary">خاص لفظ شامل کریں</string>
+    <string name="v2_set_item_words_project">پروجیکٹ کے الفاظ</string>
     <string name="v2_set_item_key_groq">ٹرانسکرپشن کی کلید</string>
     <string name="v2_set_item_games_list">گیمز اور زبانیں</string>
     <string name="v2_set_item_games_box">باکس کا انداز</string>

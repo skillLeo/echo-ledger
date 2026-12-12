@@ -43,6 +43,20 @@ fn last() -> MutexGuard<'static, Option<Sendable<Retained<SCShareableContent>>>>
     LAST.lock().unwrap_or_else(|p| p.into_inner())
 }
 
+/// The apps the person keeps out of screens, as `find_target` read them last: a screen's picture leaves their windows
+/// out too, as it leaves out EchoLedger's own.
+static EXCLUDED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+fn excluded_now() -> MutexGuard<'static, Vec<String>> {
+    EXCLUDED.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+/// A window a screen's picture leaves out (pure): EchoLedger's own (`own_pid`) and those of an app the person keeps out
+/// of screens, by its name or its bundle id.
+fn left_out(w: &MacWindow, own_pid: i32, excluded: &[String]) -> bool {
+    w.pid == own_pid || is_excluded(&w.app_name, excluded) || is_excluded(&w.bundle, excluded)
+}
+
 /// macOS 14.4 is the app's minimum, which has everything used here.
 pub fn supported() -> bool {
     true
@@ -144,6 +158,7 @@ pub fn find_target(wanted: &Wanted<'_>) -> Result<Target, HoldReason> {
         let snapshot = snapshot_of(windows, &displays, CGMainDisplayID() as isize, std::process::id() as i32, wanted.meeting.map(|m| m.name.as_str()));
         let target = choose(wanted, &snapshot)?;
         *last() = Some(Sendable(content));
+        *excluded_now() = wanted.excluded.to_vec();
         Ok(target)
     })
 }
@@ -179,9 +194,10 @@ impl Screenshots {
             }
             Target::Display(id) => {
                 let display = unsafe { content.displays() }.iter().find(|d| unsafe { d.displayID() } as isize == id).ok_or("The screen is gone.")?;
-                let own = std::process::id() as i32;
+                // EchoLedger's own windows and those of the apps kept out of screens are left out of the picture.
+                let (own, kept_out) = (std::process::id() as i32, excluded_now().clone());
                 let ours: Vec<Retained<SCWindow>> =
-                    unsafe { content.windows() }.iter().filter(|w| unsafe { w.owningApplication() }.is_some_and(|a| unsafe { a.processID() } == own)).collect();
+                    unsafe { content.windows() }.iter().filter(|w| mac_window(w).is_some_and(|m| left_out(&m, own, &kept_out))).collect();
                 let excluded = NSArray::from_retained_slice(&ours);
                 Ok(unsafe { SCContentFilter::initWithDisplay_excludingWindows(SCContentFilter::alloc(), &display, &excluded) })
             }
@@ -282,6 +298,17 @@ mod tests {
 
     fn rect(x: f64, y: f64, w: f64, h: f64) -> CGRect {
         CGRect { origin: CGPoint { x, y }, size: CGSize { width: w, height: h } }
+    }
+
+    #[test]
+    fn a_screens_picture_leaves_out_our_windows_and_those_of_apps_kept_out_of_screens() {
+        let excluded: Vec<String> = DEFAULT_EXCLUDED.iter().map(|s| s.to_string()).collect();
+        let window = |pid: i32, app: &str, bundle: &str| MacWindow { pid, app_name: app.into(), bundle: bundle.into(), ..MacWindow::default() };
+        assert!(left_out(&window(42, "EchoLedger", "com.echoledger.desktop"), 42, &excluded), "our own");
+        assert!(left_out(&window(7, "1Password", "com.1password.1password"), 42, &excluded), "by its name");
+        assert!(left_out(&window(7, "", "com.bitwarden.desktop"), 42, &excluded), "by its bundle id");
+        assert!(!left_out(&window(7, "zoom.us", "us.zoom.xos"), 42, &excluded), "the meeting stays in the picture");
+        assert!(!left_out(&window(7, "1Password", "com.1password.1password"), 42, &[]), "nothing kept out");
     }
 
     /// The built-in display at the origin, an external one to its right.

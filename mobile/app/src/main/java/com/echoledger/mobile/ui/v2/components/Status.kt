@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import com.echoledger.mobile.ui.v2.theme.EchoV2
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
 
@@ -45,7 +46,8 @@ fun EchoStatus(label: String, kind: EchoStatusKind, modifier: Modifier = Modifie
         horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4)
     ) {
         Box(Modifier.size(EchoTokens.Component.statusDotSize).background(ink, CircleShape))
-        Text(label, style = EchoV2.type.captionStrong, color = ink, maxLines = 1)
+        // Given less room than it needs, the word ends in "…".
+        Text(label, style = EchoV2.type.captionStrong, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

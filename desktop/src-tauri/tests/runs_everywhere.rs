@@ -214,8 +214,8 @@ fn the_check_knows_a_window_that_went_off_screen() {
 
 #[test]
 fn the_shortcuts_settings_lists_read_as_a_mac_writes_them() {
-    assert_eq!(shortcuts::label("CommandOrControl+Alt+Shift+R", true), "⌘⌥⇧R");
-    assert_eq!(shortcuts::label("CommandOrControl+Shift+Space", true), "⌘⇧Space");
+    assert_eq!(shortcuts::label("CommandOrControl+Alt+Shift+R", true), "⌥⇧⌘R");
+    assert_eq!(shortcuts::label("CommandOrControl+Shift+Space", true), "⇧⌘Space");
     assert_eq!(shortcuts::label("Control+KeyK", true), "⌃K");
     assert_eq!(shortcuts::label("CommandOrControl+Alt+Shift+R", false), "Ctrl + Alt + Shift + R");
     assert_eq!(shortcuts::label("Alt+Shift+D", false), "Alt + Shift + D");

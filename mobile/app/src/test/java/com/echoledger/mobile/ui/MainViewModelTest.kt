@@ -426,6 +426,18 @@ class MainViewModelTest : AppTest() {
         assertTrue(states.all { it == WorkInfo.State.ENQUEUED || it == WorkInfo.State.CANCELLED })
     }
 
+    /** Review of FIX-07: a second tap, once the first has queued it or the upload has started, changes nothing. */
+    @Test
+    fun `retryUpload leaves an upload already on its way alone`() {
+        app.storeRecording(id = "r1", state = "uploading")
+
+        val job = vm.retryUpload("r1")
+        pumpUntil("retry") { job.isCompleted }
+
+        assertEquals("uploading", app.graph.recordings.get("r1")!!.state)
+        assertTrue(workStates("r1").isEmpty())
+    }
+
     @Test
     fun `retryPending restarts only recordings that are queued`() {
         app.storeRecording(id = "queued", state = "queued", lastError = "timeout")

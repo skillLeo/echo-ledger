@@ -44,4 +44,5 @@
     <string name="v2_share_in_none">No audio found to transcribe</string>
     <string name="v2_share_in_sign_in">Open EchoLedger and sign in on this phone first</string>
     <string name="v2_share_in_unreadable">Could not read the shared audio</string>
+    <string name="share_label">Save to EchoLedger</string>
 </resources>

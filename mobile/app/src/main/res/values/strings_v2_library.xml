@@ -117,6 +117,7 @@
         <item quantity="other">Audio · %d days left</item>
     </plurals>
     <string name="v2_lib_row_failed">Transcription failed · Tap to see why</string>
+    <string name="v2_lib_upload_failed_row">Upload failed · Tap to retry</string>
     <string name="v2_lib_row_no_audio">No audio</string>
     <string name="v2_lib_not_opened">Not opened yet</string>
     <!-- Contract 2.0.0-y: Mark as read and Mark as unread, for a selection, Unread's Mark all as read and one recording. -->
@@ -139,4 +140,6 @@
     <string name="v2_lib_marked_unread_one">Marked as unread</string>
     <string name="v2_lib_read_needs_newer">Mark as read needs a newer EchoLedger server. Ask the person who runs it to update.</string>
     <string name="v2_lib_unread_needs_newer">Mark as unread needs a newer EchoLedger server. Ask the person who runs it to update.</string>
+    <!-- The list's pull down, and its action for TalkBack, Switch Access and a keyboard (UX-18). -->
+    <string name="v2_lib_sync">Sync now</string>
 </resources>

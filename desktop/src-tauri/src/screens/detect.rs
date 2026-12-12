@@ -3,7 +3,7 @@
 //! screen that then stays settled for [`SETTLE_MS`] keeps the frame; a frame whose hash is within [`NEAR_BITS`] of the
 //! last saved screen is the same screen and is dropped (unless a fifth of its cells moved, which the coarse hash of
 //! one slide template can miss). Pointing words in the captions ("look at this page") keep the current frame at once
-//! when it differs from the last saved one; "Capture now" keeps it whatever it shows, unless it is blank. At most
+//! when it differs from the last saved one; "Capture screen now" keeps it whatever it shows, unless it is blank. At most
 //! [`CAP_PER_HOUR`] screens an hour.
 
 use std::collections::VecDeque;
@@ -161,7 +161,7 @@ pub enum Trigger {
     Change,
     /// Someone said "this page", "click here", "yeh dekhein" …
     Words,
-    /// The person pressed "Capture now".
+    /// The person pressed "Capture screen now".
     Manual,
 }
 
@@ -220,7 +220,7 @@ impl Detector {
         self.observe_asked(now_ms, frame, words, false)
     }
 
-    /// [`Self::observe`], and `manual`: the person pressed "Capture now", which keeps this frame whether or not it
+    /// [`Self::observe`], and `manual`: the person pressed "Capture screen now", which keeps this frame whether or not it
     /// changed (a blank frame still keeps nothing).
     pub fn observe_asked(&mut self, now_ms: u64, frame: &Luma, words: bool, manual: bool) -> Option<Trigger> {
         let hash = frame.hash();

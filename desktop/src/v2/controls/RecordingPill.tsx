@@ -9,7 +9,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type FocusEvent, type PointerEvent } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { CLOSED, expansion, prefersReducedMotion, shrinkDelay, timerFor, type Expansion, type ExpansionEvent } from "../../views/pill/expansion";
-import { api, type CallChoice, type HideFor, type PillAnchor } from "../../lib/ipc";
+import { api, type CallChoice, type HideFor, type PillAnchor, type ScreenHoldReason } from "../../lib/ipc";
 import { sourceLabel } from "../../lib/controls";
 import { CALL_WORDS, PILL_MENU } from "../../lib/callChoice";
 import { Button, Icons } from "../components";
@@ -26,8 +26,9 @@ export type PillModel = {
   captions: boolean;
   /** The language chip ("Auto", "UR+EN"). */
   language: string;
-  /** Screen moments: null while they are off for this recording. */
-  screens: { on: boolean; count: number } | null;
+  /** Screen moments: null while they are off for this recording; `reason` says why they wait ("permission": macOS
+   * has not allowed Screen Recording, so Capture screen now asks for it). */
+  screens: { on: boolean; count: number; reason?: ScreenHoldReason | null } | null;
   /** A problem, as one calm line in place of the name and never the system's own words: a control that failed
    * ("Couldn't pause", Retry beside it), or what the recording is missing right now, which the app deals with on its
    * own (a lost device it keeps reopening, the other side not heard). */
@@ -59,6 +60,8 @@ export type PillActions = {
   onStop: () => void;
   onScreens: () => void;
   onCapture: () => void;
+  /** macOS without Screen Recording: "Allow screen capture" opens its System Settings page. */
+  onAllowScreens?: () => void;
   onLanguage: () => void;
   /** The menu's choice; `delete` is Stop and delete (also the banner's Don't record). */
   onChoice: (choice: CallChoice) => void;
@@ -412,6 +415,10 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
               {model.paused && <span className="el-pill__paused">Paused</span>}
               <span className="el-pill__time">{model.elapsed}</span>
               <span className={`el-pill__name${model.problem && !model.saving ? " el-pill__name--problem" : ""}`} dir="auto">{model.saving ? "Saving…" : model.problem?.text ?? model.name}</span>
+              {/* A kept screen: a camera and the recording's count beside the name for a moment, with the flash (no sound). */}
+              {marked && captured && (
+                <span className="el-pill__shot" data-testid="pill-shot" aria-hidden="true"><Icons.CameraIcon /><span className="el-num">{captured.count}</span></span>
+              )}
             </>
           )}
         </button>
@@ -428,7 +435,12 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
               <>
                 <Button size="sm" variant="quiet" icon={Icons.CaptionsIcon} aria-label={model.captions ? "Turn captions off" : "Turn captions on"} aria-pressed={model.captions}
                   {...tipFor(withKey(model.captions ? "Turn captions off" : "Turn captions on", keys.captions))} onClick={actions.onCaptions} />
-                <Button size="sm" variant="quiet" icon={Icons.CameraIcon} aria-label="Capture screen now" {...tipFor(withKey("Capture screen now", keys.capture))} onClick={actions.onCapture} />
+                {/* Without the macOS permission the camera, with a warning mark, asks for it instead (MOM-01a). */}
+                {model.screens?.reason === "permission" ? (
+                  <Button size="sm" variant="quiet" icon={Icons.CameraWarningIcon} aria-label="Allow screen capture" {...tipFor("Allow screen capture")} onClick={actions.onAllowScreens} />
+                ) : (
+                  <Button size="sm" variant="quiet" icon={Icons.CameraIcon} aria-label="Capture screen now" {...tipFor(withKey("Capture screen now", keys.capture))} onClick={actions.onCapture} />
+                )}
               </>
             )}
             <Button size="sm" variant="quiet" icon={MoreIcon} aria-label="More" {...tipFor("More")} aria-haspopup="menu" aria-expanded={more} aria-controls="el-pill-more" onClick={toggleMore} />

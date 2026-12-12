@@ -185,7 +185,7 @@ class AvatarTipTest : ScreenTest() {
         pumpUntil("the tip") { tips().isNotEmpty() }
         pumpUntil("the name") { compose.onAllNodes(hasContentDescription("Account, Saif Hassam")).fetchSemanticsNodes().isNotEmpty() }
         compose.onNode(hasContentDescription("Account, Saif Hassam") and hasClickAction()).performClick()
-        pumpUntil("the sheet") { compose.onAllNodes(hasText("Plan & billing")).fetchSemanticsNodes().isNotEmpty() }
+        pumpUntil("the sheet") { compose.onAllNodes(hasText("Plan & usage")).fetchSemanticsNodes().isNotEmpty() }
         assertTrue(tips().isEmpty())
         pumpUntil("never again") { vm.settings.value.avatarTipDone }
     }
