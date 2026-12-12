@@ -42,11 +42,11 @@ async function app() {
   await act(flushAsync);
   await screen.findByRole("navigation", { name: "Main" });
 }
-/** Home (the Record page), from ⌘K's Go to Record page: Record's menu has no Home (REC-01). */
+/** Home, from ⌘K's Go to Home (its one name): Record's menu has no Home (REC-01). */
 async function goHome() {
   fireEvent.keyDown(window, { key: "k", metaKey: true });
   await act(flushAsync);
-  fireEvent.mouseDown(within(screen.getByRole("dialog", { name: "Command palette" })).getByRole("option", { name: "Go to Record page" }));
+  fireEvent.mouseDown(within(screen.getByRole("dialog", { name: "Command palette" })).getByRole("option", { name: "Go to Home" }));
   await act(flushAsync);
 }
 
@@ -213,7 +213,7 @@ describe("the sidebar", () => {
     rerender(<Shell tab="library" onGo={onGo} status={{ kind: "recording", text: "Paused · Zoom", time: "02:15" }} recording><p /></Shell>);
     expect(within(nav()).getByRole("button", { name: /· 02:15/ })).toBeInTheDocument();
     expect(within(nav()).getByRole("status")).toHaveTextContent(/^Paused · Zoom$/);
-    expect(chip).toHaveAccessibleDescription("Opens the Record page");
+    expect(chip).toHaveAccessibleDescription("Opens Home");
     fireEvent.click(chip);
     expect(onGo).toHaveBeenCalledWith("record");
   });
@@ -267,6 +267,24 @@ describe("Help & shortcuts in the new design", () => {
     await act(flushAsync);
     expect(within(nav()).getByRole("button", { name: "Projects" })).toHaveAttribute("aria-current", "page");
     expect(screen.queryByRole("heading", { level: 1, name: "Help" })).toBeNull();
+  });
+
+  it("DT-NAV-019: Back from Help opened on Home says Home (one name, no Record page)", async () => {
+    backend({ "ui_v2.shell": true, "ui_v2.settings": true });
+    await app();
+    fireEvent.click(within(nav()).getByRole("button", { name: /^Search/ }));
+    const palette = screen.getByRole("dialog", { name: "Command palette" });
+    fireEvent.change(within(palette).getByRole("combobox"), { target: { value: "Go to Home" } });
+    expect(within(palette).getAllByRole("option")[0]).toHaveTextContent("Go to Home");
+    fireEvent.keyDown(palette, { key: "Enter" });
+    await act(flushAsync);
+    fireEvent.keyDown(document.body, { key: "?" });
+    await act(flushAsync);
+    await act(flushAsync);
+    await screen.findByRole("heading", { level: 1, name: "Help" });
+    const back = within(screen.getByRole("main")).getByRole("button", { name: "Home" });
+    expect(back).toHaveClass("el-page__back");
+    expect(document.body.textContent).not.toContain("Record page");
   });
 
   it("DT-NAV-019: Help & shortcuts at the sidebar's foot opens the same tab", async () => {

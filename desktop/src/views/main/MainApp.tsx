@@ -74,7 +74,7 @@ import { noteRecentProject } from "../../v2/shell/recentProjects";
 import { readKept, writeKept } from "../../v2/shell/kept";
 import type { ActivityShow } from "../../v2/shell/PlacePanels";
 import * as Icons from "../../v2/components/icons";
-import { syncLibrary } from "../../v2/library/syncClock";
+import { syncLibrary, syncSaid } from "../../v2/library/syncClock";
 import { lastViewsAccount, rememberViewsAccount, settleViewsAccount, useViewsAccount, viewsAccount, viewsStore } from "../../v2/library/myViews";
 import { sourceAppLabel } from "../../lib/format";
 import { isMicNote } from "../../lib/controls";
@@ -142,8 +142,8 @@ const HELP_GROUP = (() => {
  */
 const PLACE_KEYS: Readonly<Record<string, string>> = { waiting: "palette_context.waiting", inbox: "palette_context.no_project" };
 
-/** The pages in words, for a Back link that returns to one ("Library"). */
-const TAB_NAMES: Record<Tab, string> = { record: "Record page", library: "Library", projects: "Projects", activity: "Activity", shared: "Shared", settings: "Settings" };
+/** The pages in words, for a Back link that returns to one ("Library"); Record's page is Home (one name). */
+const TAB_NAMES: Record<Tab, string> = { record: "Home", library: "Library", projects: "Projects", activity: "Activity", shared: "Shared", settings: "Settings" };
 /** How long after the library changed the sidebar's project counts are read again (changes come in bursts). */
 const RELOAD_AFTER_CHANGE_MS = 800;
 
@@ -877,10 +877,13 @@ export default function MainApp() {
     }
   };
   const closeImport = useCallback(() => setImportPaths(null), []);
-  const run = async <T,>(fn: () => Promise<T>, ok?: string, target?: NoticeTarget) => {
+  // `ok`: the notice once it worked; a function is read when it ends (the search's Sync the library: none while the
+  // panel's status line shows it).
+  const run = async <T,>(fn: () => Promise<T>, ok?: string | (() => string | undefined), target?: NoticeTarget) => {
     try {
       const result = await fn();
-      if (ok) notify(ok, false, target);
+      const words = typeof ok === "function" ? ok() : ok;
+      if (words) notify(words, false, target);
       refreshStatus();
       return result;
     } catch (e) {
@@ -895,7 +898,11 @@ export default function MainApp() {
   const syncNow = useRef(() => undefined as unknown);
   syncNow.current = () => {
     if (!status?.paired || !restored || lock?.locked || setupDone === false || document.querySelector('[aria-modal="true"]')) return;
-    return syncLibrary({ asked: true }).catch((e) => notify(errorMessage(e), true));
+    // A status line that shows the sync says how it went, an error too; without one (classic), or while it shows other
+    // news (a recording, a setup problem, upload trouble), a notice says the error.
+    return syncLibrary({ asked: true }).catch((e) => {
+      if (!syncSaid()) notify(errorMessage(e), true);
+    });
   };
   useEffect(() => {
     const on = () => void syncNow.current();
@@ -1401,7 +1408,7 @@ export default function MainApp() {
                   ? <HelpV2 platform={status.platform} threeLevels={ui.flags["ui_v2.library"]} zoom={ui.flags.v21_zoom} onMacCheck={() => setSettingsSection({ id: "help.mac_check", seq: ++navigations.current })}
                     start={helpStart} onSettings={openAccount}
                     {...(helpStart?.from && settingsSection?.seq === helpStart.seq
-                      ? { onBack: () => setTab(helpStart.from!), backLabel: TAB_NAMES[helpStart.from] }
+                      ? { onBack: () => setTab(helpStart.from!), backLabel: t(TAB_NAMES[helpStart.from]) }
                       // Two levels: back to its group's page (About & help), never to "Settings".
                       : ui.flags["ui_v2.library"] ? { onBack: () => openAccount(HELP_GROUP.entry), backLabel: t(HELP_GROUP.title) } : { onBack: onHome })} />
                   : hasV2Page(section.id, ui.flags["ui_v2.library"])
@@ -1520,6 +1527,7 @@ export default function MainApp() {
                 // Only while the recording captures screens (a call with screen moments on), as the menu bar's.
                 screensOn: !!status.screensOn,
                 onCapture: () => void run(api.screensCaptureNow),
+                captureKeys: privacyNow.captureScreenShortcut,
                 onDiscard: () => void run(() => api.callChoice("delete")),
               } : undefined,
               // UX-05: the panel's one status line. Retry tries the failed uploads again (Activity's Retry all; the line
@@ -1528,7 +1536,10 @@ export default function MainApp() {
               // updates.
               upkeep: {
                 auto: canRecord ? status.autoMode : null, pending: status.pendingUploads, waiting: status.server?.waiting ?? null, failed: status.failedUploads,
-                onSync: () => void syncLibrary({ asked: true }).catch((e) => notify(errorMessage(e), true)),
+                // The line says how it went, an error too, unless it shows other news then (a notice says the error).
+                onSync: () => void syncLibrary({ asked: true }).catch((e) => {
+                  if (!syncSaid()) notify(errorMessage(e), true);
+                }),
                 onRetry: () => run(() => api.activityRetryAll("upload_failed")).then((answer) => {
                   if (answer) notify(retryAllWords(answer), false, { kind: "page", page: "activity" });
                 }),

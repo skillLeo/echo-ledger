@@ -280,10 +280,15 @@ pub fn ready(app: &AppHandle, label: &str) {
     if let Some(latency) = ready.latency {
         eprintln!("[echoledger] {label} window ready {} ms after it was asked for", latency.as_millis());
     }
+    // A floating window is see-through until its page has drawn (a Mac, `overlay::drawn`).
+    if label != MAIN && phase == Phase::Ready {
+        overlay::drawn(app, label);
+    }
     if label == MAIN && phase == Phase::Ready {
         reveal_main(app, quiet_open(app));
-        // FIX-12: a window built while recording shows the taskbar's red dot too (Windows).
+        // FIX-12: a window built while recording shows the taskbar's red dot too (Windows), and its thumbnail buttons.
         crate::taskbar::overlay(app, app.state::<crate::AppState>().capture.is_recording());
+        crate::thumbs::window_ready(app);
     }
     if let Some(generation) = ready.expire {
         schedule_expiry(app, label, generation);

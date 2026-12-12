@@ -268,6 +268,8 @@ function isoApiCases(array $b): array
         'api.clients.store' => ['POST', '/api/clients', ['name' => 'Alice new client'], fn (TestResponse $r): bool => $r->status() === 201],
         'api.clients.update' => ['PATCH', "/api/clients/{$b['client']->id}", ['name' => 'hijacked'], 404],
         'api.clients.destroy' => ['DELETE', "/api/clients/{$b['client']->id}", [], 404],
+        'api.clients.archive' => ['POST', "/api/clients/{$b['client']->id}/archive", [], 404],
+        'api.clients.unarchive' => ['POST', "/api/clients/{$b['client']->id}/unarchive", [], 404],
         'api.clients.rules' => ['GET', "/api/clients/{$b['client']->id}/rules", [], 404],
         'api.clients.rules.store' => ['POST', "/api/clients/{$b['client']->id}/rules", ['kind' => 'title', 'value' => 'hijack'], 404],
         'api.clients.rules.destroy' => ['DELETE', "/api/clients/{$b['client']->id}/rules/1", [], 404],
@@ -309,6 +311,8 @@ function isoApiCases(array $b): array
         'api.clients.send' => ['POST', "/api/clients/{$b['client']->id}/send", ['to' => [$b['bob']->email]], 404],
         // What was sent is the sender's own list: Bob's to someone is not Alice's to read or take back.
         'api.sent' => ['GET', "/api/sent?session_id={$s}", [], fn (TestResponse $r): bool => $r->status() === 200 && $r->json('data') === []],
+        // Since 2.0.0-af: with neither, everything the caller sent in their workspace, and nothing Bob sent.
+        'api.sent.all' => ['GET', '/api/sent', [], 'list'],
         'api.sent.destroy' => ['DELETE', "/api/sent/{$b['sent']->id}", [], 404],
         // Shared with me is the person's own list: nothing of B was sent to A.
         'api.shared' => ['GET', '/api/shared-with-me', [], 'list'],

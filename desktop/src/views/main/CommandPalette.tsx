@@ -18,7 +18,7 @@ import { featureWords, isLocked, lowestPlan, openUpgradeSheet, useEntitlements }
 import { BadgeMark } from "./Upgrade";
 import { LucideSearchIcon, LucideXIcon } from "../../components/Icons";
 import { ACTIONS, actionLabel, available, canRun, runAction, type ActionContext } from "../../v2/actions/registry";
-import { syncLibrary } from "../../v2/library/syncClock";
+import { syncLibrary, syncSaid } from "../../v2/library/syncClock";
 import { t, withParts } from "../../i18n";
 
 export interface PaletteCommand {
@@ -151,12 +151,12 @@ export interface PaletteSetting {
 /** The commands that make sense right now (recording or not, captions on or off). */
 export function paletteCommands(status: AppStatus, actions: {
   go: (tab: MainTab) => void;
-  run: (fn: () => Promise<unknown>, ok?: string, target?: NoticeTarget) => void;
+  run: (fn: () => Promise<unknown>, ok?: string | (() => string | undefined), target?: NoticeTarget) => void;
   /** The smart folders (since v1.5), here too so they open with the sidebar collapsed. */
   folders?: readonly PaletteFolder[];
   openFolder?: (folder: SmartFolder) => void;
   extra?: PaletteExtra;
-  /** The new design's words: its Record page is classic's Home. */
+  /** The new design's commands (its keywords, Live Assist among them). */
   v2?: boolean;
 }): PaletteCommand[] {
   const extra = actions.extra ?? {};
@@ -193,8 +193,12 @@ export function paletteCommands(status: AppStatus, actions: {
     ...(extra.newProject ? [{ id: "new-project", ...said("New project"), keywords: "create client folder add", run: extra.newProject }] : []),
     ...(extra.requestLink ? [{ id: "request-link", ...said("Request link"), keywords: "request files send me voice notes upload link", run: extra.requestLink }] : []),
     ...(extra.invite ? [{ id: "invite", ...said("Invite people to the workspace"), keywords: "invite team teammate member add person", feature: "team", run: extra.invite }] : []),
-    // Sync now, as the panel's (UX-05): one sync for the window, asked for, so the panel's status line says it too.
-    { id: "sync", ...said("Sync the library"), keywords: "refresh download", run: () => actions.run(() => syncLibrary({ asked: true }), t("Library synced"), { kind: "library", view: null }) },
+    // Sync now, as the panel's (UX-05): one sync for the window, asked for. When it ends, a status line that shows it
+    // says how it went (an error too); without one (or one showing a recording, a setup problem or upload trouble),
+    // a notice does.
+    { id: "sync", ...said("Sync the library"), keywords: "refresh download", run: () => actions.run(() => syncLibrary({ asked: true }).then(() => undefined, (e) => {
+      if (!syncSaid()) throw e;
+    }), () => (syncSaid() ? undefined : t("Library synced")), { kind: "library", view: null }) },
     { id: "library", ...goTo("Library"), keywords: "recordings transcripts", run: () => actions.go("library") },
     ...(openFolder ? (actions.folders ?? []).map(({ folder, label }) => (
       actions.v2 && V2_FOLDER_WORDS[folder]
@@ -202,8 +206,8 @@ export function paletteCommands(status: AppStatus, actions: {
         : { id: `folder-${folder}`, ...goTo(label), keywords: "smart folder library recordings", run: () => openFolder(folder) }
     )) : []),
     { id: "projects", ...goTo("Projects"), keywords: "clients folders workspace brief notes files ask", run: () => actions.go("projects") },
-    // "Go to Record page" has a line of its own: Urdu bends the page's name before پر (ریکارڈ کے صفحے پر).
-    { id: "record", ...(actions.v2 ? said("Go to Record page") : goTo("Home")), keywords: actions.v2 ? "home record microphone detection start live assist" : "record microphone detection start", run: () => actions.go("record") },
+    // Home, one name in both designs (REC-04): the page's heading and Record's menu say it too.
+    { id: "record", ...goTo("Home"), keywords: actions.v2 ? "home record microphone detection start live assist" : "record microphone detection start", run: () => actions.go("record") },
     { id: "ready", ...said("Check calls will be recorded"), keywords: "ready check permissions microphone fix readiness", run: () => actions.go("record") },
     { id: "activity", ...goTo("Activity"), keywords: "notifications bell", run: () => actions.go("activity") },
     { id: "shared", ...goTo("Shared"), keywords: "shared with me links request links", run: () => actions.go("shared") },
@@ -244,7 +248,7 @@ export function CommandPalette({ status, onClose, onGo, run, onOpenRecording, fo
   status: AppStatus;
   onClose: () => void;
   onGo: (tab: MainTab) => void;
-  run: (fn: () => Promise<unknown>, ok?: string, target?: NoticeTarget) => void;
+  run: (fn: () => Promise<unknown>, ok?: string | (() => string | undefined), target?: NoticeTarget) => void;
   onOpenRecording: (id: string, ms: number) => void;
   /** The Library's smart folders the sidebar lists, and what opens one. */
   folders?: readonly PaletteFolder[];

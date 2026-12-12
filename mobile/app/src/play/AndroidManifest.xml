@@ -27,6 +27,13 @@
     <uses-permission
         android:name="android.permission.READ_EXTERNAL_STORAGE"
         tools:node="remove" />
+    <!-- Play allows photo access only to apps built around photos: a call's screenshots come from the photo picker. -->
+    <uses-permission
+        android:name="android.permission.READ_MEDIA_IMAGES"
+        tools:node="remove" />
+    <uses-permission
+        android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED"
+        tools:node="remove" />
 
     <application>
         <!-- Caller names and the answer signal come from call notifications: only for call auto-record. -->

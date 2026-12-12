@@ -9,6 +9,7 @@ use App\Models\Transcript;
 use App\Models\User;
 use App\Services\Titles\AutoTitles;
 use App\Services\Titles\GenericTitles;
+use App\Services\Titles\ImportedFileNames;
 use App\Services\Titles\TitleBackfill;
 use Illuminate\Support\Facades\Storage;
 use Tests\Feature\Security\Support\SecurityFixtures as Fx;
@@ -164,4 +165,16 @@ it('gives a shared note named after its file an automatic title from now on', fu
 
     expect($session->fresh())->title->toBe('Kal subah site visit hai')->title_auto->toBeTrue()
         ->and($person->fresh()->title)->toBe('Site visit notes');
+});
+
+it('picks up an import from before file names were kept once the migration kept its name, and leaves a renamed one alone (LIST-07)', function () {
+    $video = titledRecording($this->owner, ['source_app' => 'voice_note', 'origin' => CaptureSession::ORIGIN_IMPORTED, 'title' => 'WhatsApp Video 2026-12-02 at 12.07.41 (1)'], 'Kal subah site visit hai');
+    $renamed = titledRecording($this->owner, ['source_app' => 'voice_note', 'origin' => CaptureSession::ORIGIN_IMPORTED, 'title' => 'VID_20261102_123456', 'title_by_person' => true]);
+    $ids = fn (): array => array_column(app(TitleBackfill::class)->run(true)['changes'], 'id');
+    // Before: the title is not a generic one, and the file's name was not kept.
+    expect($ids())->not->toContain($video->id);
+
+    expect(ImportedFileNames::backfill())->toBe(1);
+    expect($video->fresh()->file_name)->toBe('WhatsApp Video 2026-12-02 at 12.07.41 (1)')->and($renamed->fresh()->file_name)->toBeNull()
+        ->and($ids())->toContain($video->id)->not->toContain($renamed->id);
 });

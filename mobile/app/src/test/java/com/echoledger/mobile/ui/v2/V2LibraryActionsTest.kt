@@ -132,7 +132,7 @@ class V2LibraryActionsTest : ScreenTest() {
     fun labelAddsANewLabel() {
         seed()
         select("Bilal Traders")
-        compose.onNodeWithContentDescription("Label").performClick()
+        compose.onNodeWithContentDescription("Labels").performClick()
         compose.onNode(hasSetTextAction()).performTextInput("Urgent")
         click("Add")
         assertTrue(bulk("label").contains("Urgent"))
@@ -204,7 +204,7 @@ class V2LibraryActionsTest : ScreenTest() {
         bulk("unkeep")
         select("Bilal Traders")
         compose.onNodeWithContentDescription("More").performClick()
-        click("Rename")
+        click("Rename…")
         compose.onNode(hasSetTextAction()).performTextInput(", rate")
         click("Save")
         pumpUntil("renamed") { server.requestsTo("PATCH", "/api/sessions/01JA").isNotEmpty() }
@@ -260,7 +260,7 @@ class V2LibraryActionsTest : ScreenTest() {
         server.on("POST", "/api/sessions/01JB/restore", FakeServer.empty(204))
         select("Bilal Traders")
         compose.onNodeWithText("Rehman and Sons Textiles", substring = true).performClick()
-        compose.onNodeWithContentDescription("Delete").performClick()
+        compose.onNodeWithContentDescription("Move to trash…").performClick()
         click("Delete 2")
         val body = bulk("delete")
         assertTrue(body, body.contains("01JA") && body.contains("01JB"))
@@ -295,7 +295,7 @@ class V2LibraryActionsTest : ScreenTest() {
                 )
             )
         )
-        compose.onNodeWithContentDescription("Delete").performClick()
+        compose.onNodeWithContentDescription("Move to trash…").performClick()
         click("Delete 2")
         bulk("delete")
         pumpUntil("Recording deleted · Undo") { compose.onAllNodesWithText("Recording deleted").fetchSemanticsNodes().isNotEmpty() }
@@ -312,7 +312,7 @@ class V2LibraryActionsTest : ScreenTest() {
         compose.onNodeWithText("Rehman and Sons Textiles", substring = true).performClick()
         // The sync after the delete fails: which one went is not known.
         server.on("GET", "/api/library", FakeServer.json(500, """{"message":"Server error","code":"server_error"}"""))
-        compose.onNodeWithContentDescription("Delete").performClick()
+        compose.onNodeWithContentDescription("Move to trash…").performClick()
         click("Delete 2")
         bulk("delete")
         pumpUntil("Recording deleted") { compose.onAllNodesWithText("Recording deleted").fetchSemanticsNodes().isNotEmpty() }
@@ -339,7 +339,7 @@ class V2LibraryActionsTest : ScreenTest() {
         runBlocking { app.graph.library.refresh() }
         pumpUntil("synced") { compose.onAllNodesWithText("Rehman and Sons Textiles", substring = true).fetchSemanticsNodes().isEmpty() }
         compose.onNodeWithText("1 selected").assertExists()
-        compose.onNodeWithContentDescription("Delete").performClick()
+        compose.onNodeWithContentDescription("Move to trash…").performClick()
         click("Delete 1")
         val body = bulk("delete")
         assertTrue(body, body.contains("01JA") && !body.contains("01JB"))

@@ -17,6 +17,7 @@ use App\Filament\Pages\RecentlyDeleted;
 use App\Filament\Pages\RequestLinksPage;
 use App\Filament\Pages\Search;
 use App\Filament\Pages\Security;
+use App\Filament\Pages\SentByMe;
 use App\Filament\Pages\SharedWithMe;
 use App\Filament\Pages\Shares;
 use App\Filament\Pages\Upload;
@@ -39,6 +40,7 @@ use App\Services\Workspaces\ConsoleAccess;
 use App\Services\Workspaces\CurrentWorkspace;
 use App\Stt\LanguageChoice;
 use Filament\Facades\Filament;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Throwable;
 
@@ -218,16 +220,17 @@ final class Shell
 
     /**
      * The person's projects in the current workspace, top level first with their sub-projects under them, each with
-     * how many recordings it holds.
+     * how many recordings it holds. Archived projects (UX-09) only with [$archived], and then only they: every list
+     * leaves them out but the Projects panel's Archived, folded last, and the projects list's Archived view.
      *
      * @return list<array{id: string, name: string, pinned: bool, depth: int, count: int, url: string}>
      */
-    public static function projects(): array
+    public static function projects(bool $archived = false): array
     {
         if (! ClientResource::canAccess()) {
             return [];
         }
-        $key = 'el.shell.projects';
+        $key = 'el.shell.projects'.($archived ? '.archived' : '');
         $cached = request()->attributes->get($key);
         if (is_array($cached)) {
             /** @var list<array{id: string, name: string, pinned: bool, depth: int, count: int, url: string}> $cached */
@@ -235,37 +238,61 @@ final class Shell
         }
         $workspace = (int) CurrentWorkspace::id();
         $clients = Client::query()->where('workspace_id', $workspace)->where('user_id', CurrentWorkspace::userId())
+            ->when($archived, fn ($q) => $q->whereNotNull('archived_at'), fn ($q) => $q->whereNull('archived_at'))
             ->orderByDesc('pinned')->orderBy('name')->limit(200)->get(['id', 'name', 'pinned', 'parent_id']);
-        $counts = CaptureSession::query()->where('workspace_id', $workspace)->ofPerson()->whereNotNull('client_id')
-            ->select('client_id', DB::raw('COUNT(*) as n'))->groupBy('client_id')->pluck('n', 'client_id');
+        $counts = self::projectCounts($workspace);
         $children = [];
         foreach ($clients as $client) {
             $children[(string) ($client->parent_id ?? '')][] = $client;
         }
-        $ids = $clients->pluck('id')->all();
+        $ids = $clients->pluck('id')->map(fn (mixed $id): string => (string) $id)->all();
         $out = [];
-        $walk = function (string $parent, int $depth) use (&$walk, &$out, $children, $counts): void {
-            foreach ($children[$parent] ?? [] as $client) {
-                $out[] = ['id' => (string) $client->id, 'name' => (string) $client->name, 'pinned' => (bool) $client->pinned, 'depth' => $depth,
-                    'count' => (int) ($counts[$client->id] ?? 0), 'url' => ClientResource::getUrl('view', ['record' => $client])];
-                if ($depth < 3) {
-                    $walk((string) $client->id, $depth + 1);
+        $walk = function (Client $client, int $depth) use (&$walk, &$out, $children, $counts): void {
+            $out[] = ['id' => (string) $client->id, 'name' => (string) $client->name, 'pinned' => (bool) $client->pinned, 'depth' => $depth,
+                'count' => (int) ($counts[$client->id] ?? 0), 'url' => ClientResource::getUrl('view', ['record' => $client])];
+            if ($depth < 3) {
+                foreach ($children[(string) $client->id] ?? [] as $child) {
+                    $walk($child, $depth + 1);
                 }
             }
         };
-        $walk('', 0);
-        // A sub-project whose parent is not listed (another person's, or past the limit) shows at the top level.
+        foreach ($children[''] ?? [] as $client) {
+            $walk($client, 0);
+        }
+        // A sub-project whose parent is not listed (another person's, past the limit, or not archived while it is) is
+        // a top of its own, with its sub-projects under it, as the desktop's panel draws Archived.
         foreach ($children as $parent => $list) {
-            if ($parent !== '' && ! in_array($parent, $ids, true)) {
+            if ($parent !== '' && ! in_array((string) $parent, $ids, true)) {
                 foreach ($list as $client) {
-                    $out[] = ['id' => (string) $client->id, 'name' => (string) $client->name, 'pinned' => (bool) $client->pinned, 'depth' => 0,
-                        'count' => (int) ($counts[$client->id] ?? 0), 'url' => ClientResource::getUrl('view', ['record' => $client])];
+                    $walk($client, 0);
                 }
             }
         }
         request()->attributes->set($key, $out);
 
         return $out;
+    }
+
+    /**
+     * How many of the person's recordings each of their projects holds, by project id: counted once a request, for the
+     * projects and the archived ones alike.
+     *
+     * @return Collection<string, int>
+     */
+    private static function projectCounts(int $workspace): Collection
+    {
+        $key = 'el.shell.project-counts';
+        $cached = request()->attributes->get($key);
+        if ($cached instanceof Collection) {
+            /** @var Collection<string, int> $cached */
+            return $cached;
+        }
+        /** @var Collection<string, int> $counts */
+        $counts = CaptureSession::query()->where('workspace_id', $workspace)->ofPerson()->whereNotNull('client_id')
+            ->select('client_id', DB::raw('COUNT(*) as n'))->groupBy('client_id')->pluck('n', 'client_id');
+        request()->attributes->set($key, $counts);
+
+        return $counts;
     }
 
     /** @return list<array{id: string, name: string, pinned: bool, depth: int, count: int, url: string}> */
@@ -329,6 +356,8 @@ final class Shell
             ['upload', 'Upload', '', Upload::getUrl(panel: 'app'), 'import files add audio video', Upload::canAccess()],
             ['search', 'Search', '', Search::getUrl(panel: 'app'), 'find words transcript', Search::canAccess()],
             ['shared-with-me', 'Shared with me', 'Shared', SharedWithMe::getUrl(panel: 'app'), 'sent teammates received', SharedWithMe::canAccess()],
+            // Reached from Shared's tabs, which only the new frame has (the page opens only there).
+            ['sent-by-me', 'Sent to people', 'Shared', SentByMe::getUrl(panel: 'app'), 'sent by me teammates stop sharing', SentByMe::canAccess()],
             ['links', 'My links', 'Shared', Shares::getUrl(panel: 'app'), 'share links public', Shares::canAccess()],
             ['request-links', 'Request links', 'Shared', RequestLinksPage::getUrl(panel: 'app'), 'ask files upload link', RequestLinksPage::canAccess()],
             ['recently-deleted', 'Recently deleted', 'Library', RecentlyDeleted::getUrl(panel: 'app'), 'trash restore bin', RecentlyDeleted::canAccess()],
@@ -401,7 +430,7 @@ final class Shell
         $section = match ($page) {
             ListCaptureSessions::class, ListClients::class, Activity::class, EditProfile::class => [],
             Upload::class, RecentlyDeleted::class, Search::class => $library !== null ? [$library => 'Library'] : [],
-            SharedWithMe::class, Shares::class, RequestLinksPage::class => $shared !== null ? [$shared => 'Shared'] : [],
+            SharedWithMe::class, SentByMe::class, Shares::class, RequestLinksPage::class => $shared !== null ? [$shared => 'Shared'] : [],
             ListDevices::class, Usage::class, WorkspaceSettings::class => [$profile => 'Settings'],
             GetTheApps::class => [Dashboard::getUrl(panel: 'app') => 'Home'],
             AssistSessions::class, AssistPreps::class, AssistSettings::class => [AssistSessions::getUrl(panel: 'app') => 'Live Assist'],
@@ -412,6 +441,7 @@ final class Shell
         }
         $label = match ($page) {
             SharedWithMe::class => 'With me',
+            SentByMe::class => 'Sent to people',
             Shares::class => 'My links',
             AssistSessions::class => 'Sessions',
             AssistPreps::class => 'Preps',

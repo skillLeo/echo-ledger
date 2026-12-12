@@ -4,8 +4,9 @@
 //   idle-<lang>-<theme>.png        a red dot, "Record" under it
 //   menu-<lang>-<theme>.png        a press opened the menu: Record now highlighted, New voice note, Import, Auto-record
 //   recording-<lang>-<theme>.png   a red square with the time under it ("1:40"), and its menu: Stop recording first
-//   paused-en-<theme>.png          amber, and its menu says Resume recording (the play glyph)
-// The run fails when there is an arrow, the menu's first item is not highlighted, or a state's look is missing.
+//   paused-en-<theme>.png          amber, and its menu says Resume recording (the play glyph); Capture screen now greyed
+// The run fails when there is an arrow, the menu's first item is not highlighted, a state's look is missing, or Capture
+// screen now has another icon than the pill's camera, or is not greyed while paused (and only then).
 //   node scripts/recordButton.mjs
 import { createServer } from "vite";
 import { chromium } from "playwright";
@@ -61,6 +62,16 @@ const check = async (page, name, want) => {
   if (want.under && seen.under !== want.under) problems.push(`${name}: "${seen.under}" under it, not "${want.under}"`);
   console.log(`${name}: ${seen.state}, a ${seen.glyph}, "${seen.under}" under it`);
 };
+/** Capture screen now in the open menu: the pill's camera (its lens), and whether it is greyed. */
+const capture = async (page, name, greyed) => {
+  const seen = await page.evaluate(() => {
+    const item = [...document.querySelectorAll('[role="menu"] [role^="menuitem"]')].find((m) => /Capture screen now/i.test(m.textContent ?? ""));
+    return item ? { camera: !!item.querySelector('svg circle[cx="12"][cy="13"]'), greyed: item.getAttribute("aria-disabled") === "true" } : null;
+  });
+  if (!seen) return problems.push(`${name}: no Capture screen now`);
+  if (!seen.camera) problems.push(`${name}: Capture screen now has another icon than the camera`);
+  if (seen.greyed !== greyed) problems.push(`${name}: Capture screen now ${seen.greyed ? "greyed" : "not greyed"}`);
+};
 const openMenu = async (page, name, first) => {
   await record(page).click();
   await page.getByRole("menu").waitFor();
@@ -81,6 +92,7 @@ for (const [lang, theme] of [["en", "light"], ["en", "dark"], ["ur", "light"]]) 
   const page = await open({ lang, theme, rec: "1" });
   await check(page, `recording-${lang}-${theme}`, { state: "recording", glyph: "square", under: "1:40" });
   await openMenu(page, `recording-${lang}-${theme}`, lang === "ur" ? "ریکارڈنگ بند کریں" : "Stop recording");
+  if (lang === "en") await capture(page, `recording-${lang}-${theme}`, false);
   await shoot(page, `recording-${lang}-${theme}`);
   await page.close();
 }
@@ -88,6 +100,7 @@ for (const theme of ["light", "dark"]) {
   const page = await open({ theme, rec: "paused" });
   await check(page, `paused-en-${theme}`, { state: "paused", glyph: "square", under: "1:40" });
   await openMenu(page, `paused-en-${theme}`, "Stop recording");
+  await capture(page, `paused-en-${theme}`, true);
   await shoot(page, `paused-en-${theme}`);
   await page.close();
 }

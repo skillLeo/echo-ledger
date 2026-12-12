@@ -132,7 +132,7 @@
 
     { "id": "live.stopRecording", "label": "Stop recording", "menu": "Live", "icon": "StopIcon", "mac": "⌘.", "win": "Ctrl+.", "when": ["recording"] },
     { "id": "live.pauseRecording", "label": "Pause recording", "menu": "Live", "icon": "PauseIcon", "mac": "⌥⌘.", "win": "Ctrl+Shift+.", "when": ["recording"], "state": { "key": "paused", "on": "Resume recording", "onIcon": "PlayIcon" } },
-    { "id": "live.captureScreen", "label": "Capture screen now", "menu": "Live", "icon": "ScreenIcon", "global": true, "mac": "⌃⌥⌘M", "win": "Ctrl+Alt+Shift+M", "when": ["recording", "screensOn"] },
+    { "id": "live.captureScreen", "label": "Capture screen now", "menu": "Live", "icon": "CameraIcon", "global": true, "mac": "⌃⌥⌘M", "win": "Ctrl+Alt+Shift+M", "when": ["recording", "screensOn", "notPaused"] },
     { "id": "live.startAssist", "label": "Start Live Assist…", "menu": "Live", "icon": "SparkleIcon" },
     { "id": "live.practice", "label": "Practice…", "menu": "Live" },
     { "id": "live.pastReports", "label": "Past reports", "menu": "Live" },
@@ -172,7 +172,7 @@
     { "id": "project.instructions", "label": "Instructions & memory…", "appliesTo": "one" },
     { "id": "project.requestFiles", "label": "Request files…", "icon": "RequestFilesIcon", "appliesTo": "one" },
     { "id": "project.members", "label": "Members…", "icon": "UsersIcon", "appliesTo": "one" },
-    { "id": "project.archive", "label": "Archive", "appliesTo": "one" },
+    { "id": "project.archive", "label": "Archive", "appliesTo": "one", "state": { "key": "archived", "on": "Unarchive" } },
     { "id": "project.delete", "label": "Delete project…", "icon": "TrashIcon", "appliesTo": "one", "destructive": true, "confirm": "Delete this project? Its recordings stay in the Library, in no project." },
 
     { "id": "account.photo", "label": "Add photo", "icon": "UserIcon", "when": ["noPhoto"] },

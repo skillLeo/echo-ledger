@@ -10,7 +10,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ContextMenu, type MenuItem } from "../components/Menu";
 import { Icon, Icons } from "../components";
-import { useSyncClock } from "../library/syncClock";
+import { useSyncClock, useSyncSpeaker } from "../library/syncClock";
 import { t, tc } from "../../i18n";
 import type { ServerNotices } from "../../lib/ipc";
 import type { ShellStatus } from "./status";
@@ -66,6 +66,14 @@ export function panelLine(s: PanelLineInput): PanelLine {
 
 const ACTION_WORDS = { fix: "Fix", retry: "Retry", sync: "Retry", update: "Update" } as const;
 
+/**
+ * Whether the line can show how a sync went (pure): nothing above a sync on it, as a recording, a setup problem, failed
+ * uploads or uploads the server holds are (panelLine's order).
+ */
+export function lineShowsSync(s: Pick<PanelLineInput, "status" | "failed" | "pending" | "waiting">): boolean {
+  return s.status.kind !== "recording" && s.status.kind !== "setup" && s.failed === 0 && !(s.pending > 0 && !!s.waiting);
+}
+
 /** What the live region says on a change: a problem by its words, a recording by its words (not its clock), else all is well. */
 const sayKey = (line: PanelLine) => (line.tone === "problem" || line.tone === "recording" ? `${line.tone}:${line.text}` : "well");
 
@@ -91,6 +99,10 @@ export function PanelStatus({ status, auto, pending, waiting, failed, syncedAt, 
   const line = panelLine({
     status, auto, syncing: clock.asked && clock.syncing, syncError: clock.error ?? null, syncedAt: syncedAt === undefined ? clock.at : syncedAt, pending, waiting, failed,
   });
+  // How an asked sync went is this line's to show and say while nothing above a sync is on it (syncSaid): no notice
+  // says it again. Otherwise the one who asked says an error.
+  const showsSync = lineShowsSync({ status, failed, pending, waiting });
+  useSyncSpeaker(showsSync);
   const button = useRef<HTMLButtonElement>(null);
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
   // One Retry at a time: a second press while the first runs does nothing.
@@ -119,10 +131,14 @@ export function PanelStatus({ status, auto, pending, waiting, failed, syncedAt, 
   const lastKey = useRef(key);
   const lastAnswer = useRef(clock.answered);
   useEffect(() => {
+    // An asked sync ended: how it went, in its own words. On a line that shows it, the line ("Couldn't sync", "Synced ·
+    // Auto-record on"); on one that shows other news, a success by the clock ("Synced just now") and an error not at all
+    // (a notice says it).
     if (lastAnswer.current !== clock.answered) {
       lastAnswer.current = clock.answered;
       lastKey.current = key;
-      say(line.text);
+      if (line.tone === "ok" || line.action === "sync") say(line.text);
+      else if (!clock.error) say(clock.words);
       return;
     }
     if (lastKey.current === key) return;

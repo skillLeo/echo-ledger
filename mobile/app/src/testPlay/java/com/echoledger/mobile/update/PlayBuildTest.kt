@@ -52,6 +52,10 @@ class PlayBuildTest {
         assertFalse(Manifest.permission.PROCESS_OUTGOING_CALLS in requested)
         assertFalse(Manifest.permission.READ_CONTACTS in requested)
         assertFalse(Manifest.permission.READ_MEDIA_AUDIO in requested)
+        // A call's screenshots come from the photo picker here (MOM-03): no photo access to ask for.
+        assertFalse(Manifest.permission.READ_MEDIA_IMAGES in requested)
+        assertFalse(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED in requested)
+        assertFalse(com.echoledger.mobile.calls.SystemScreenshots.canAsk(context))
         assertFalse(Manifest.permission.BIND_ACCESSIBILITY_SERVICE in requested)
         assertFalse(PhoneCallLog.available)
         assertTrue(PhoneCallLog.permissionsToAsk().isEmpty())

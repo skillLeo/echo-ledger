@@ -17,16 +17,19 @@ const screenLabel = (screen: Pick<ScreenMoment, "index" | "at_ms">) => t("Screen
 const screenAlt = (screen: Pick<ScreenMoment, "index" | "at_ms" | "description">) => screen.description?.trim() || screenLabel(screen);
 /** "1 screen", "3 screens". */
 const screensWord = (count: number) => tc(":count screen|:count screens", count);
+/** "1 screen moment", "3 screen moments": what the row's mark counts. */
+const momentsWord = (count: number) => tc(":count screen moment|:count screen moments", count);
 
-/** The Library row's mark: a screen icon and the count, read as "3 screens". */
+/** The Library row's mark: a camera and the count, its tooltip and words "3 screen moments" (LIST-07). */
 export function ScreensMark({ count }: { count: number }) {
   useT();
   if (count <= 0) return null;
+  const words = momentsWord(count);
   return (
-    <span className="el-screens-mark">
-      <Icon icon={Icons.ScreenIcon} />
+    <span className="el-screens-mark" title={words}>
+      <Icon icon={Icons.CameraIcon} />
       <span className="el-num" aria-hidden="true">{count}</span>
-      <span className="el-visually-hidden">{screensWord(count)}</span>
+      <span className="el-visually-hidden">{words}</span>
     </span>
   );
 }

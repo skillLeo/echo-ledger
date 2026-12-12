@@ -142,7 +142,8 @@ private fun Selects(ur: Boolean) = Gallery {
     } else {
         listOf("Urdu", "English", "Urdu and English", "Punjabi")
     }
-    var chosen by remember { mutableStateOf(options[2]) }
+    // Chosen afresh in each language: the Urdu picture never keeps the English one's choice.
+    var chosen by remember(ur) { mutableStateOf(options[2]) }
     EchoSelect(t(ur, "Transcript language", "ٹرانسکرپٹ کی زبان"), options, chosen, { chosen = it }, { it }, pad)
     EchoSelect(t(ur, "Keep recordings", "ریکارڈنگز کب تک رکھیں"), listOf("90"), "90", {
     }, { t(ur, "$it days", "$it دن") }, pad, enabled = false)

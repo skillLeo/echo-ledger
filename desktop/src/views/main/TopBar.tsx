@@ -14,7 +14,7 @@ import { ReadyChip } from "./ReadyCheck";
 import { BadgeMark, canUpgrade, nextPlan } from "./Upgrade";
 import { Avatar, PlanChip } from "./ProfileCard";
 import { featureWords, isLocked, lowestPlan, openRequest, openUpgradeSheet, planName, useEntitlements } from "../../lib/entitlements";
-import { formatDuration, sourceAppLabel } from "../../lib/format";
+import { sourceAppLabel, timestamp } from "../../lib/format";
 import { isInPerson, isMicNote } from "../../lib/controls";
 
 /** The workspaces the switcher lists: the server's list when it sends one, else the one this computer works in. */
@@ -117,7 +117,7 @@ export function TopBar({ status, account, needsYou, theme, onTheme, onPalette, o
       {recording ? (
         <button type="button" className="ready-chip recording" data-testid="recording-chip" onClick={onReady} title="Open Home to pause or stop it">
           <span className={`status-dot ${status.paused ? "paused" : "live"}`} aria-hidden="true" />
-          <span className="ready-chip-text">{status.paused ? "Paused" : "Recording"} · {what} · {formatDuration(status.elapsedMs) || "0:00"}</span>
+          <span className="ready-chip-text">{status.paused ? "Paused" : "Recording"} · {what} · {timestamp(status.elapsedMs)}</span>
         </button>
       ) : canRecord && <ReadyChip status={status} onOpen={onReady} />}
       {canRecord && (

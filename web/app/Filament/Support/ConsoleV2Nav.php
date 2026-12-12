@@ -28,7 +28,7 @@ final class ConsoleV2Nav
     /** The pages that belong to Library (its level 2 included), so Library is the place you are on them. */
     public const LIBRARY_ROUTES = [
         'filament.app.resources.sessions.*', 'filament.app.resources.clients.*', 'filament.app.pages.shared-with-me',
-        'filament.app.pages.shares', 'filament.app.pages.request-links', 'filament.app.pages.recently-deleted',
+        'filament.app.pages.shared-by-me', 'filament.app.pages.shares', 'filament.app.pages.request-links', 'filament.app.pages.recently-deleted',
         'filament.app.pages.search', 'filament.app.pages.upload',
     ];
 
@@ -119,7 +119,7 @@ final class ConsoleV2Nav
      *
      * @return list<array{id: string, name: string, count: int, url: string, depth: int, active: bool}>
      */
-    public static function projects(int $limit = 6): array
+    public static function projects(int $limit = 6, bool $archived = false): array
     {
         $current = request()->route('record');
         $current = is_object($current) && isset($current->id) ? (string) $current->id : (is_scalar($current) ? (string) $current : null);
@@ -127,7 +127,7 @@ final class ConsoleV2Nav
         $onProject = $routes && request()->routeIs('filament.app.resources.clients.view');
 
         return array_map(fn (array $p): array => ['id' => $p['id'], 'name' => $p['name'], 'count' => $p['count'], 'url' => $p['url'], 'depth' => min(1, $p['depth']),
-            'active' => $onProject && $current === $p['id'], 'pinned' => $p['pinned']], array_slice(Shell::projects(), 0, $limit));
+            'active' => $onProject && $current === $p['id'], 'pinned' => $p['pinned']], array_slice(Shell::projects($archived), 0, $limit));
     }
 
     /**

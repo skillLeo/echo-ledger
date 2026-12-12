@@ -59,11 +59,10 @@ records both sides of a call (Apple menu → **About This Mac** shows your versi
      macOS 15, macOS asks again about once a month whether EchoLedger may still see your screen. That is normal: choose
      **Allow**. If you miss it, screen moments pause and the recording goes on.
 
-**If a permission is off,** nothing crashes and nothing records silently: the Record page, the recording controls and
-the captions say what is missing and what the recording holds without it (only your voice, or only the other side). A
-recording that would hold nothing does not start and says why, even with the window closed: a shortcut or
-**Record now** in the menu bar icon's menu opens the window with the reason, and a meeting that cannot be recorded
-gets a notification.
+**If a permission is off,** nothing crashes and nothing records silently: Home, the recording controls and the captions
+say what is missing and what the recording holds without it (only your voice, or only the other side). A recording that
+would hold nothing does not start and says why, even with the window closed: a shortcut or **Record now** in the menu
+bar icon's menu opens the window with the reason, and a meeting that cannot be recorded gets a notification.
 
 **Updates and permissions (since v1.8.1).** From 1.8.1 the Mac app is signed with its own self-signed certificate, the
 same one every time. The first self-signed build (the update to 1.8.1, or a new install) asks once for the
@@ -298,8 +297,9 @@ from the server's owner shows at the top of the Library until you close it.
 The console in the browser has the computer app's frame.
 
 - **The sidebar** lists **Home**, **Library** (the arrow shows its smart folders with their counts), **Projects** (your
-  pinned ones), **Activity** (its number counts only what needs you), **Shared** (**With me**, **My links**, **Request
-  links**) and **Upload**; **Help & shortcuts**, **Account** and **Collapse sidebar** are at the bottom. Type in **Find
+  pinned ones), **Activity** (its number counts only what needs you), **Shared** and **Upload**; **Help & shortcuts**,
+  **Account** and **Collapse sidebar** are at the bottom. **Shared** is one place with two tabs: **With me** (what
+  others sent you) and **By me**, with **My links**, **Request links** and **Sent to people** under it. Type in **Find
   a page** to jump to any page, smart folder, project or Account tab. Drag its right edge to make it wider or narrower
   (200 to 320 pixels; double-click it for the usual width), press **[** to fold it to icons and back. **Account →
   Preferences → Sidebar style** makes it **Light**, **Dark** or **Soft grey**. The console remembers all of this for
@@ -311,6 +311,11 @@ The console in the browser has the computer app's frame.
   for **Upload files**, **New project** and **Request link**; the bell; help; and the menu under your initials:
   **Account**, **Plan & usage**, **Workspace** (owners and admins), the **Admin panel** (staff only), the theme and
   **Sign out**.
+- **Shared › By me › Sent to people** lists every recording and project you sent to someone in this workspace, newest
+  first: to whom, your note, when, and whether they saved a copy. A title opens the recording or project while it is
+  still there and yours to open (not one in **Recently deleted**). **Stop sharing** is in the row's **⋮** menu, in red.
+  For members and viewers, **By me** is **Sent to people** alone. In **Shared › With me**, **Save to my library** is on
+  the row and **Remove** in its **⋮** menu.
 - **Pages** show where they are above the title (for example **Shared › With me**) and one line about what they hold.
   In the Library a recording opens in a panel on the right (**Esc** closes it) with **Open**, **Send to WhatsApp** and
   **Copy text** (the whole transcript, in the view it opens in) and the start of the transcript. A project's tabs show
@@ -398,14 +403,13 @@ taken away, the microphone unplugged, detection stopped), a notification says so
 
 **Record now.** One button records the right thing: a meeting or call on screen is recorded with both sides; with none
 on, the computer records everyone in the room with its microphone (it shows under **Recordings** in the Library, not as
-a voice note; **New voice note** is still there for one). It is **REC** on the Record page, **Record now** in the tray
-menu, and **Ctrl+Alt+R** on Windows or
-**⌘⌥R** on a Mac; press it again to stop. On a Mac, Safari uses the same keys to reload a page from the server, so while
-EchoLedger runs they record instead; change or clear the shortcut in **Account → Preferences → Global shortcuts**. **Ctrl+Alt+Shift+R**
-(start or stop a call recording) stays as before. On the phone, tap **REC**, or use **Record now** from the
-notification, the **Record** Quick Settings tile, the app icon's long-press menu (**Record**, **Voice note**,
-**Assist**, **Search**), or the home-screen widget. During a call it records both sides (with the capture helper set
-up), otherwise a voice note.
+a voice note; **New voice note** is still there for one). It is **REC** on Home, **Record now** in the tray menu, and
+**Ctrl+Alt+R** on Windows or **⌘⌥R** on a Mac; press it again to stop. On a Mac, Safari uses the same keys to reload a
+page from the server, so while EchoLedger runs they record instead; change or clear the shortcut in **Account →
+Preferences → Global shortcuts**. **Ctrl+Alt+Shift+R** (start or stop a call recording) stays as before. On the phone,
+tap **REC**, or use **Record now** from the notification, the **Record** Quick Settings tile, the app icon's long-press
+menu (**Record**, **Voice note**, **Assist**, **Search**), or the home-screen widget. During a call it records both
+sides (with the capture helper set up), otherwise a voice note.
 
 **The phone's widget (since v1.6).** Add **EchoLedger** from the home screen's widget list. A dot next to the name says
 whether calls are recorded: green is ready, red is **Not ready: tap to fix** (a tap opens the Ready check), grey is off.
@@ -672,7 +676,8 @@ A sent project holds the recordings that were in it when you sent it, while they
 later is not sent until you send the project again; its brief, notes and files stay current.
 
 **Sent to** (in the same menu) lists whom you sent a recording or project to. **Stop sharing** takes it off their list
-and they can no longer open it. A copy they already saved stays theirs.
+and they can no longer open it. A copy they already saved stays theirs. In the web console, **Shared › By me › Sent to
+people** lists everything you sent in the workspace in one place.
 
 **Request files** makes a link anyone can use to send you voice notes, recordings or documents, without an account.
 Choose a project (or the Inbox), when the link stops working, and how many files and megabytes it takes. Audio and
@@ -933,18 +938,24 @@ the transcript) know what "this page" or "click here" meant.
   says when this happened.
 - **What is kept:** only during a meeting EchoLedger detected, or a recording you started, and by default only the
   meeting's window (Zoom, Teams, Google Meet in a browser, WhatsApp). A screen is kept when the picture changes and
-  settles, or at once when someone says "this page", "click here", "yeh dekhein" and the like. At most about 120 an
-  hour.
+  settles, or at once when someone says "this page", "click here", "yeh dekhein" and the like: at most one every
+  5 seconds and 200 a meeting, sharp at the window's own size where it fits. **Capture screen now** on the recording
+  pill keeps the screen whenever you press it, past that too. To keep only the screens you ask for, untick **More (⋯) ›
+  Capture slides automatically** on the pill; it is remembered for that meeting app. A recording keeps at most 400
+  screens.
 - **Privacy:** the monitor button on the recording controls shows whether screens are on and pauses them with one
   tap. Screens pause by themselves while the meeting window is minimised or hidden, and whenever an app on your excluded
-  list is on the screen (password managers are on it from the start). EchoLedger's own window is never in a screen. A
-  project can turn screens off for its meetings. Screens are encrypted on your computer until they are sent, and on your
+  list is on the screen (password managers are on it from the start). EchoLedger's own window is never in a screen. On
+  Windows, choosing **Capture → The whole screen** leaves EchoLedger out by hiding its windows (the pill, captions and
+  Live Assist too) from your own screen shares as well, for the whole recording. A project can turn screens off for its
+  meetings. Screens are encrypted on your computer until they are sent, and on your
   server after that; they are deleted with their recording.
 - **In the transcript:** each screen sits under the line it was shown at ("Screen 7 · 14:32"). Click it to see it
   large, read the text on it, and play from that moment. A project's **Screens** tab collects all of them.
-- **Text and descriptions:** your server reads each screen's text and writes one line about it (with Claude Haiku),
-  so search finds words that were only on a screen. Switch it off in the console: **Settings → Screen moments →
-  Describe screens**.
+- **Text and descriptions:** your computer reads the text on each screen as it is sent (on a Mac and on Windows), so
+  search finds words that were only on a screen, also with Describe screens off. With it on, your server also reads
+  each screen (with Claude Haiku, which reads Urdu too) and writes one line about it. Switch it off in the console:
+  **Settings → Screen moments → Describe screens**.
 - **For your AI:** **Copy for AI** adds a line like "[Screen 7 at 14:32: the invoice page]" at each screen.
   **Export → Meeting pack** makes a PDF (the transcript with each screen at its moment; Claude and ChatGPT read both)
   or a ZIP with the transcript, the pictures and, if you like, the audio.

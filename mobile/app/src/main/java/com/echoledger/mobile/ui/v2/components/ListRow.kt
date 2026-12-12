@@ -132,8 +132,12 @@ fun EchoListRow(
                 titleEnd?.let { EchoRowTime(it) }
             }
             if (meta != null || metaEnd != null || status != null) {
+                // At the largest text sizes the status chip takes a line of its own, so the line's end (the length) is
+                // never cut short by it.
+                val statusApart = status != null && largeText()
+                if (statusApart) status?.invoke()
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)) {
-                    status?.invoke()
+                    if (!statusApart) status?.invoke()
                     Text(
                         meta.orEmpty(),
                         style = type.content(meta.orEmpty(), type.meta),
