@@ -111,8 +111,10 @@ object AfterCallNotice {
         }
         val words = AppWords.resources(context)
         val hint = !settings.callChoiceHintShown
-        val always = CallChoice.alwaysOffer(settings)?.takeIf { !hint }
-        runCatching { manager.notify(rec.id.hashCode(), question(context, words, rec, hint, always, quiet)) }
+        val shots = if (settings.plan.allows(SCREEN_MOMENTS)) shotsOf(context, rec) else null
+        // Three actions at most: Add screenshots takes "Always …"'s place, which is offered after another call.
+        val always = CallChoice.alwaysOffer(settings)?.takeIf { !hint && shots == null }
+        runCatching { manager.notify(rec.id.hashCode(), question(context, words, rec, hint, always, quiet, shots)) }
         return when {
             hint -> { s -> s.copy(callChoiceHintShown = true) }
             always != null -> { s -> s.copy(callChoiceAlwaysOffered = true) }
@@ -126,7 +128,8 @@ object AfterCallNotice {
         rec: LocalRecording,
         hint: Boolean,
         always: Pick?,
-        quiet: Boolean
+        quiet: Boolean,
+        shots: Shots? = null
     ): Notification {
         fun said(text: String) = NoticeWords.drawn(words, text)
         val title = said(words.getString(R.string.cc_ac_saved, callCardTitle(words, rec)))
@@ -162,8 +165,40 @@ object AfterCallNotice {
                 }
             )
         }
-        if (hint) builder.setStyle(NotificationCompat.BigTextStyle().bigText("$meta\n${said(words.getString(R.string.cc_ac_hint))}"))
+        // MOM-03: "2 screenshots from this call", and Add; once tapped, that they will be added.
+        val shotsLine = shots?.let {
+            said(words.getQuantityString(if (it.wanted) R.plurals.call_shots_will_add else R.plurals.call_shots_found, it.count, it.count))
+        }
+        if (shots != null && !shots.wanted) {
+            // A screenshot taken during a call can be anything (a bank app, a private chat), so Add never
+            // adds by itself. Once the phone is unlocked it opens the app with the call's pictures in the review sheet,
+            // where the person picks what goes.
+            builder.addAction(
+                NotificationCompat.Action.Builder(
+                    0,
+                    said(words.getString(R.string.call_shots_add_screenshots)),
+                    open(context, MainActivity.OPEN_CALL_SHOTS_PREFIX + rec.id, rec.id.hashCode() + 9)
+                ).setAuthenticationRequired(true).build()
+            )
+        }
+        val more = listOfNotNull(shotsLine, if (hint) said(words.getString(R.string.cc_ac_hint)) else null)
+        if (more.isNotEmpty()) builder.setStyle(NotificationCompat.BigTextStyle().bigText((listOf(meta) + more).joinToString("\n")))
         return builder.build()
+    }
+
+    /** The pictures of a call (MOM-03): how many, and whether Add was tapped. */
+    private data class Shots(val count: Int, val wanted: Boolean)
+
+    /**
+     * The pictures picked in the review sheet, once Add has kept some (only those will go); before that, [rec]'s own
+     * pictures and, with photo access, the phone's screenshots during it. Null for none. Never asks for access.
+     */
+    private fun shotsOf(context: Context, rec: LocalRecording): Shots? {
+        com.echoledger.mobile.calls.CallShotsStore.wanted(context, rec.id)?.let { return Shots(it.shots.size, wanted = true) }
+        val start = com.echoledger.mobile.calls.CallScreenshots.epochMs(rec.startedAt) ?: return null
+        val count = runCatching { com.echoledger.mobile.calls.CallPictures.of(context, rec.id, start, rec.durationMs).size }.getOrDefault(0)
+        if (count == 0) return null
+        return Shots(count, wanted = false)
     }
 
     private fun grouped(context: Context, calls: List<LocalRecording>, quiet: Boolean): Notification {
@@ -364,6 +399,7 @@ object AfterCallNotice {
     fun scheduleKeep(context: Context, id: String) = DecisionTimeoutWorker.schedule(context, id, CallChoice.NOTICE_MS)
 
     private const val NOTICED = "noticed"
+    private const val SCREEN_MOMENTS = "screen_moments"
     private const val GROUP_LEFT = "group_left"
     private val groupLock = Any()
     private const val GROUP_READY = "group_ready"
