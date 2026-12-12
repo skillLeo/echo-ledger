@@ -3483,7 +3483,7 @@ mod pill_tests {
         assert!(finish.contains("keep_unfinished(&app, &client_ref)"), "one whose files could not be finished waits as recovered");
         let forgot = finish.find(".forget(&client_ref)").expect("its lines go with it");
         assert!(finish.find("decide_finished(").unwrap() < forgot, "the note keeps its own lines");
-        assert!(forgot < finish.find("start_captions(&app)").unwrap(), "the call's captions start without them");
+        assert!(forgot < finish.find("start_captions_or_on_resume(&app)").unwrap(), "the call's captions start without them");
         // Stop is the same two steps, one after the other.
         assert!(include_str!("audio/mod.rs").contains("self.detach().map(Stopping::finish).transpose()"));
     }
@@ -3502,7 +3502,7 @@ mod pill_tests {
         let wait = finish.find("closing.wait(").unwrap();
         assert!(wait < finish.find("decide_finished(").unwrap(), "in before it is kept");
         let want = finish.find("call_captions_after_note(").expect("asked once the note is kept");
-        assert!(finish.find(".forget(&client_ref)").unwrap() < want && want < finish.find("start_captions(&app)").unwrap());
+        assert!(finish.find(".forget(&client_ref)").unwrap() < want && want < finish.find("start_captions_or_on_resume(&app)").unwrap());
         assert!(finish.contains("state.live.is_live()"), "not on a live service");
         assert!(finish.contains("captions_for_call") && finish.contains(".take()"), "once, for the call that asked");
         // The person's own captions choice since the switch wins, from every control (the shortcut, the tray, the
@@ -3610,9 +3610,11 @@ mod pill_tests {
     fn a_new_recording_never_wipes_the_turns_of_a_note_still_being_kept() {
         // The call stopped and a new recording starts (a call, a voice note) while the note the call took over is still
         // being kept: the windows empty, the buffer keeps that note's turns.
-        for start in ["pub async fn start_call_recording_with(", "async fn toggle_note("] {
+        for start in ["pub async fn start_call_recording_with(", "fn start_microphone_or_sound("] {
             assert!(body(code(), start).contains("clear_captions(app);"), "{start}");
         }
+        // A voice note and Record now's recording in the room start through it (REC-02).
+        assert!(body(code(), "async fn toggle_note(").contains("start_microphone_or_sound(app, mode, \"voice_note\")"));
         let clear = body(code(), "pub fn clear_captions(");
         assert!(!clear.contains(".clear()"), "{clear}");
         assert!(clear.contains(".keep_only(&notes_being_kept(&state))") && clear.contains("CaptionEvent::Clear"), "{clear}");
