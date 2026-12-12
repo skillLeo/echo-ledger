@@ -595,6 +595,8 @@ const commands: Record<string, (args: Args) => unknown> = {
     // `&screens=on|permission` (MOM-01a): screen moments on with three kept, or held for the macOS permission.
     screens: params.get("screens") === "on" ? { on: true, reason: null, count: 3 }
       : params.get("screens") === "permission" ? { on: false, reason: "permission", count: 0 } : null,
+    // `&screensauto=off` (MOM-01b): "Capture slides automatically" turned off for this meeting's app.
+    screensAuto: params.get("screensauto") === "off" ? false : undefined,
     defaultChoice: "transcribe",
   }),
   // The after-call window (the call choice), one thing at a time: the card (with its first-time line on

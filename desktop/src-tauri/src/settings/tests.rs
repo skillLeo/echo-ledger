@@ -96,6 +96,7 @@ fn customised() -> Settings {
         screen_moments: false,
         screen_target: "whole_screen".into(),
         screen_excluded_apps: vec!["Signal.exe".into()],
+        screen_auto_off: vec!["zoom".into()],
     }
 }
 // ---- Defaults --------------------------------------------------------------------------------------------------
@@ -219,6 +220,7 @@ fn keys_are_camel_case_and_shortcut_names_snake_case() {
             "quietFrom",
             "quietHours",
             "quietTo",
+            "screenAutoOff",
             "screenExcludedApps",
             "screenMoments",
             "screenTarget",
@@ -235,7 +237,7 @@ fn keys_are_camel_case_and_shortcut_names_snake_case() {
             "trayTipShown"
         ]
     );
-    assert_eq!(keys.len(), 63, "section 4.7 of the IPC contract, with the call choice's four keys, the sign-in id, FIX-11's three (the menu bar icon, its timer, the Dock's number), FIX-12's three (closing, its tip, the tray tip), the pill's place per display and the shortcuts' version");
+    assert_eq!(keys.len(), 64, "section 4.7 of the IPC contract, with the call choice's four keys, the sign-in id, FIX-11's three (the menu bar icon, its timer, the Dock's number), FIX-12's three (closing, its tip, the tray tip), the pill's place per display, the shortcuts' version and the apps whose slides are not captured automatically (MOM-01)");
     assert_eq!(v["mainShareHide"], json!({"until": {"kind": "at", "at_ms": 1_795_000_000_000_i64}, "sinceMs": 1_794_999_100_000_i64}));
     assert_eq!(v["dictationMode"], "push_to_talk");
     assert_eq!(v["dictationReplacements"][0]["to"], "as soon as possible");
@@ -583,6 +585,15 @@ fn the_hide_all_shortcut_is_added_to_an_older_file() {
     assert_eq!(s.shortcuts.get(&Action::HideAll).map(String::as_str), Some("CommandOrControl+Alt+Shift+P"));
     let cleared = Settings::from_value(json!({"shortcuts": {"hide_all": ""}}));
     assert_eq!(cleared.shortcuts.get(&Action::HideAll).map(String::as_str), Some(""), "a cleared one stays cleared");
+}
+
+#[test]
+fn slides_are_captured_automatically_for_every_app_until_turned_off_for_one() {
+    assert!(Settings::default().screen_auto_off.is_empty());
+    let s = Settings::from_value(json!({"screenAutoOff": ["zoom"]}));
+    assert_eq!(s.screen_auto_off, ["zoom"]);
+    let wrong = Settings::from_value(json!({"screenAutoOff": "zoom"}));
+    assert!(wrong.screen_auto_off.is_empty(), "a value of the wrong type keeps the default");
 }
 
 #[test]

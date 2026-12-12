@@ -931,8 +931,11 @@ the transcript) know what "this page" or "click here" meant.
   says when this happened.
 - **What is kept:** only during a meeting EchoLedger detected, or a recording you started, and by default only the
   meeting's window (Zoom, Teams, Google Meet in a browser, WhatsApp). A screen is kept when the picture changes and
-  settles, or at once when someone says "this page", "click here", "yeh dekhein" and the like. At most about 120 an
-  hour.
+  settles, or at once when someone says "this page", "click here", "yeh dekhein" and the like: at most one every
+  5 seconds and 200 a meeting, sharp at the window's own size where it fits. **Capture screen now** on the recording
+  pill keeps the screen whenever you press it, past that too. To keep only the screens you ask for, untick **More (⋯) ›
+  Capture slides automatically** on the pill; it is remembered for that meeting app. A recording keeps at most 400
+  screens.
 - **Privacy:** the monitor button on the recording controls shows whether screens are on and pauses them with one
   tap. Screens pause by themselves while the meeting window is minimised or hidden, and whenever an app on your excluded
   list is on the screen (password managers are on it from the start). EchoLedger's own window is never in a screen. On
