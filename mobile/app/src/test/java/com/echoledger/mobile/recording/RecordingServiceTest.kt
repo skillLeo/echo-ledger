@@ -1021,6 +1021,15 @@ class RecordingServiceTest : AppTest() {
     private fun created(): RecordingService =
         buildService(RecordingService::class.java, Intent(app, RecordingService::class.java)).create().get()
 
+    /**
+     * Records on until the recording holds [ms] of sound: the main looper's clock moves on, so the service's ticks run
+     * and bring the pill's clock (the sound really recorded) up to date, while the microphone gives its tone in real time.
+     */
+    private fun recordFor(ms: Long) = pumpUntil("$ms ms recorded") {
+        org.robolectric.shadows.ShadowLooper.idleMainLooper(100, java.util.concurrent.TimeUnit.MILLISECONDS)
+        RecordingService.pillState.value.elapsedMs >= ms
+    }
+
     /** A voice note recorded by hand with the microphone, from the Record button. */
     private fun startVoiceNote(service: RecordingService, startId: Int) {
         service.onStartCommand(RecordingService.intent(app, RecordingService.ACTION_TOGGLE, from = "test"), 0, startId)
@@ -1079,7 +1088,7 @@ class RecordingServiceTest : AppTest() {
         assertFalse("a voice note offers no screenshot", voiceNote.inCall)
         assertEquals(com.echoledger.mobile.core.SourceApp.VOICE_NOTE.wire, voiceNote.source)
         val pillWindow = pills().single()
-        Thread.sleep(1_500)
+        recordFor(1_500)
 
         helper.listener!!.onCallStarted("com.whatsapp")
         pumpUntil("the call to take over the pill") { RecordingService.pillState.value.source == "whatsapp" }
@@ -1145,7 +1154,7 @@ class RecordingServiceTest : AppTest() {
             val (chosen, transcribe) = choice
             startVoiceNote(service, startId = 10 + n * 2)
             assertTrue("a voice note chooses on its pill", RecordingService.pillState.value.choosable)
-            Thread.sleep(800)
+            recordFor(800)
             if (chosen != null) {
                 service.onPillEvent(PillEvent.Tap)
                 service.onPillEvent(PillEvent.More)
@@ -1189,8 +1198,7 @@ class RecordingServiceTest : AppTest() {
         assertTrue("both sides of the call", pill.inCall)
         assertFalse(pill.voiceNote)
 
-        // The call app's notification names someone else now (a group call renamed, a second line).
-        Thread.sleep(5)
+        // The call app's notification names someone else now (a group call renamed, a second line); on a tie the last wins.
         com.echoledger.mobile.core.CallerNames.record("com.whatsapp", "Sara Ahmed", System.currentTimeMillis())
         org.robolectric.shadows.ShadowLooper.idleMainLooper(1, java.util.concurrent.TimeUnit.SECONDS)
         assertEquals("Sara Ahmed", RecordingService.pillState.value.who)

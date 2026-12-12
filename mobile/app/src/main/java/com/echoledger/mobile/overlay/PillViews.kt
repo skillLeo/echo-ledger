@@ -175,7 +175,7 @@ internal const val SHOW_WINDOWS = "Show EchoLedger windows"
  * The open recording controls: a floating toolbar of 48 dp buttons (Captions · Pause · Stop · Shrink · Hide · Hide
  * EchoLedger windows · Discard) under the clock and the language. A long-press shows a button's name; Stop asks for a
  * second tap, because the toolbar lies over the call app's own buttons. Discard is last, away from Stop, as the
- * computer's Stop and delete is.
+ * computer's Stop and delete is; a call's Stop and delete is the last line, under the buttons past a gap and a rule.
  */
 @Composable
 internal fun PillToolbar(s: PillState, modifier: Modifier = Modifier, header: Modifier = Modifier, onEvent: (PillEvent) -> Unit = {}) {
@@ -249,9 +249,6 @@ internal fun PillToolbar(s: PillState, modifier: Modifier = Modifier, header: Mo
                 ) {
                     onEvent(PillEvent.Choose(com.echoledger.mobile.calls.CallChoice.Pick.AUDIO))
                 }
-                CallChoiceRow(androidx.compose.ui.res.stringResource(com.echoledger.mobile.R.string.cc_pill_stop_delete), false) {
-                    onEvent(PillEvent.DiscardNow(System.currentTimeMillis()))
-                }
             }
         }
         val captionsIcon = if (s.captions) Icons.Rounded.ClosedCaptionDisabled else Icons.Rounded.ClosedCaption
@@ -269,15 +266,25 @@ internal fun PillToolbar(s: PillState, modifier: Modifier = Modifier, header: Mo
                 onEvent(PillEvent.CloseMenu)
                 com.echoledger.mobile.core.ShareGuard.setHidden(true)
             }
-            // Last, away from Stop, in the text colour: a call's Stop and delete is in its choices above.
+            // Last, away from Stop, in the text colour: a call's Stop and delete is the toolbar's last line, below.
             if (!s.call) {
                 PillButton(Icons.Rounded.Delete, "Discard now", showHint) {
                     onEvent(PillEvent.DiscardNow(System.currentTimeMillis()))
                 }
             }
         }
+        // A call's Stop and delete: never next to Stop (P-032), but last, past a gap and a rule under the buttons.
+        if (s.call) {
+            Box(Modifier.padding(top = STOP_DELETE_GAP, bottom = 2.dp).fillMaxWidth().height(1.dp).background(PILL_LINE))
+            CallChoiceRow(androidx.compose.ui.res.stringResource(com.echoledger.mobile.R.string.cc_pill_stop_delete), false) {
+                onEvent(PillEvent.DiscardNow(System.currentTimeMillis()))
+            }
+        }
     }
 }
+
+/** Between the toolbar's buttons and a call's Stop and delete under them. */
+internal val STOP_DELETE_GAP = 12.dp
 
 /** One line of a call's choices in the toolbar: 48 dp high, its words, a check once chosen. */
 @Composable

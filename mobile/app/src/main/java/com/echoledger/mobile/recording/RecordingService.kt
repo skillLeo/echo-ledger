@@ -161,6 +161,10 @@ class RecordingService : LifecycleService() {
         @Volatile var pillV2 = false
             private set
 
+        /** The id of the recording under way; null when none (a screenshot's answer checks it is not being deleted). */
+        @Volatile var liveId: String? = null
+            private set
+
         /** A recording just stopped is still being saved (the missed-recording detector waits for it, since v1.8). */
         @Volatile var isSaving = false
             private set
@@ -242,6 +246,10 @@ class RecordingService : LifecycleService() {
     /** Where the last Record now came from ([EXTRA_FROM]); a start Android refuses opens the app for some (v2.1 UX-24). */
     private var startFrom: String? = null
     private var capture: Capture? = null
+        set(value) {
+            field = value
+            liveId = value?.id
+        }
     private var pill: ControlPill? = null
     private var panel: CaptionPanel? = null
 
@@ -1227,9 +1235,16 @@ class RecordingService : LifecycleService() {
             pillState,
             v2 = pillV2,
             onEvent = { event -> onPillEvent(event) },
-            onMoved = { edge, y -> lifecycleScope.launch { graph.settings.update { it.copy(pillEdge = edge, pillY = y) } } },
+            onMoved = { edge, y, landscape ->
+                lifecycleScope.launch {
+                    graph.settings.update {
+                        if (landscape) it.copy(pillEdge = edge, pillYLandscape = y) else it.copy(pillEdge = edge, pillY = y)
+                    }
+                }
+            },
             edge = settings.pillEdge,
-            yFraction = settings.pillY
+            yFraction = settings.pillY,
+            yFractionLandscape = settings.pillYLandscape
         ).also { pill = it }
         current.show()
     }

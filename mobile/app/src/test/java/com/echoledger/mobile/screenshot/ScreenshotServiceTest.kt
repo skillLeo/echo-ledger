@@ -5,10 +5,12 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import android.provider.MediaStore
+import com.echoledger.mobile.calls.Decisions
 import com.echoledger.mobile.recording.RecordingService
 import com.echoledger.mobile.recording.RecordingShots
 import com.echoledger.mobile.testsupport.AppTest
 import com.echoledger.mobile.testsupport.pumpUntil
+import com.echoledger.mobile.testsupport.storeRecording
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.OutputStream
@@ -144,6 +146,53 @@ class ScreenshotServiceTest : AppTest() {
         assertEquals("the half-made entry is deleted", 1, resolver.deleteStatements.size)
         assertTrue(RecordingShots.forRecording(request.recordingId).isEmpty())
         assertEquals(Screenshots.Outcome.FAILED.wire, answer().getStringExtra(RecordingService.EXTRA_SHOT_OUTCOME))
+    }
+
+    /** A picture of the screen, written to the media store's entry [id] (which takes it). */
+    private fun aPicture(id: Int) {
+        ScreenshotService.grab = ScreenGrab { _, _, _ -> Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888) }
+        nextEntry(id)
+        val entry = Uri.parse("content://media/external_primary/images/media/$id")
+        shadowOf(app.contentResolver).registerOutputStream(entry, ByteArrayOutputStream())
+    }
+
+    /**
+     * A recording being deleted keeps no picture: one whose Stop and delete is counting down (stored, waiting out its
+     * Undo), or one deleted for good while the picture was taken. The picture itself is saved in the gallery as asked.
+     */
+    @Test
+    fun `a picture taken while its recording is being deleted is saved but not kept with the recording`() {
+        recordingServiceRunning()
+        app.storeRecording(id = request.recordingId, state = Decisions.DISCARDING)
+        aPicture(21)
+
+        take()
+
+        assertEquals("the picture is in the gallery", 1, shadowOf(app.contentResolver).insertStatements.size)
+        assertEquals(Screenshots.Outcome.SAVED.wire, answer().getStringExtra(RecordingService.EXTRA_SHOT_OUTCOME))
+        assertTrue("not kept with a recording being deleted", RecordingShots.forRecording(request.recordingId).isEmpty())
+        assertTrue(com.echoledger.mobile.recording.CaptureLog.lines(app).any { it.contains("not kept with its recording") })
+
+        // Deleted for good while the next one was taken: the list does not come back with it.
+        app.graph.recordings.delete(request.recordingId)
+        aPicture(22)
+        take()
+        assertTrue(RecordingShots.forRecording(request.recordingId).isEmpty())
+        RecordingShots.drain()
+        val file = java.io.File(app.filesDir, "recording-shots.json")
+        val written = file.takeIf { it.exists() }?.readText().orEmpty()
+        assertTrue("nothing written for it: $written", request.recordingId !in written)
+    }
+
+    @Test
+    fun `a recording kept as it was still gets its picture`() {
+        recordingServiceRunning()
+        app.storeRecording(id = request.recordingId, state = "pending_decision")
+        aPicture(23)
+
+        take()
+
+        assertEquals(1, RecordingShots.forRecording(request.recordingId).size)
     }
 
     @Test

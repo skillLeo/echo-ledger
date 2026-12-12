@@ -4,6 +4,8 @@ import android.content.Context
 import android.net.Uri
 import com.echoledger.mobile.data.ApiJson
 import java.io.File
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 import kotlinx.serialization.Serializable
 
 /**
@@ -17,9 +19,14 @@ data class Shot(val uri: Uri, val timeMs: Long, val offsetMs: Long)
  * The screenshots taken during each recording (PILL-08). After the call the recording page says "2 screenshots from
  * this call · Add" from this (MOM-03).
  *
+ * Kept by the phone's own id for the recording, which the upload sends as its client reference: MOM-03 looks the
+ * pictures up by that (the phone's recording before it is sent, the server's item's client reference after), never by
+ * the server's session id.
+ *
  * The screenshot service adds to it ([add]) and the recording store forgets a recording deleted for good ([forget]).
  * It holds the pictures' content URIs (never the pictures) in a small JSON file in the app's files. The application
- * attaches its context once at start ([attach]), so [forRecording] needs none. Safe from any thread.
+ * attaches its context once at start ([attach]), so [forRecording] needs none. Safe from any thread; [forget] never
+ * touches the file on the caller's thread (the store deletes on the main thread).
  */
 object RecordingShots {
     @Serializable
@@ -34,26 +41,44 @@ object RecordingShots {
 
     private const val FILE = "recording-shots.json"
 
+    /** The recordings deleted for good that this process still remembers, so a late picture can't bring one back. */
+    private const val MAX_GONE = 200
+
     @Volatile private var app: Context? = null
+
+    /** Recordings deleted for good in this process: their list is gone at once, and a picture that comes after is not kept. */
+    private val gone = LinkedHashSet<String>()
+
+    /** [forget]'s file writes, one at a time and in order, off the caller's thread. */
+    private val disk: ExecutorService = Executors.newSingleThreadExecutor { Thread(it, "el-recording-shots").apply { isDaemon = true } }
 
     /** The application's context, set once as the app starts (EchoLedgerApp.onCreate). */
     fun attach(context: Context) {
-        app = context.applicationContext ?: context
+        synchronized(this) {
+            app = context.applicationContext ?: context
+            // A new start: what was deleted before it is out of the file already.
+            gone.clear()
+        }
     }
 
     /** [id]'s screenshots in the order they were taken; empty when none were taken (or the app has not started). */
     @Synchronized
     fun forRecording(id: String): List<Shot> {
         val context = app ?: return emptyList()
+        if (id in gone) return emptyList()
         return read(context).recordings[id].orEmpty()
             .sortedBy { it.timeMs }
             .mapNotNull { stored -> runCatching { Shot(Uri.parse(stored.uri), stored.timeMs, stored.offsetMs) }.getOrNull() }
     }
 
-    /** Adds [shot] to [recordingId]'s screenshots (the screenshot service, once the picture is saved). */
+    /**
+     * Adds [shot] to [recordingId]'s screenshots (the screenshot service, once the picture is saved). False, and nothing
+     * kept, when the recording was deleted for good meanwhile.
+     */
     @Synchronized
-    fun add(context: Context, recordingId: String, shot: Shot) {
-        if (app == null) attach(context)
+    fun add(context: Context, recordingId: String, shot: Shot): Boolean {
+        if (app == null) app = context.applicationContext ?: context
+        if (recordingId in gone) return false
         val book = read(context)
         val shots = (book.recordings[recordingId].orEmpty() + Stored(shot.uri.toString(), shot.timeMs, shot.offsetMs))
             .takeLast(MAX_PER_RECORDING)
@@ -63,17 +88,31 @@ object RecordingShots {
             .takeLast(MAX_RECORDINGS)
             .associate { it.key to it.value }
         write(context, Book(recordings))
+        return true
     }
 
     /**
      * Forgets [id]'s screenshots (the pictures stay in the gallery): the recording store, when it deletes a recording
-     * for good.
+     * for good. [forRecording] and [add] know at once; the file is written on a thread of its own.
      */
-    @Synchronized
     fun forget(context: Context, id: String) {
-        if (app == null) attach(context)
-        val book = read(context)
-        if (id in book.recordings) write(context, Book(book.recordings - id))
+        val own = context.applicationContext ?: context
+        synchronized(this) {
+            if (app == null) app = own
+            gone += id
+            while (gone.size > MAX_GONE) gone.remove(gone.first())
+        }
+        disk.execute {
+            synchronized(this) {
+                val book = read(own)
+                if (id in book.recordings) write(own, Book(book.recordings - id))
+            }
+        }
+    }
+
+    /** Waits until the file writes asked for so far are done (tests). */
+    internal fun drain() {
+        disk.submit {}.get()
     }
 
     private fun file(context: Context) = File(context.filesDir, FILE)

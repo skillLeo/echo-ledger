@@ -73,6 +73,27 @@ class TouchTargetsTest : ScreenTest() {
         assertTrue(events.single() is PillEvent.DiscardNow)
     }
 
+    /** P-032 on a call: Stop and delete is not next to Stop, but the toolbar's last line, under the buttons past a gap. */
+    @Test
+    fun `a call's Stop and delete is the toolbar's last line, apart from Stop`() {
+        val events = mutableListOf<PillEvent>()
+        show { PillToolbar(PillState(mode = PillState.Mode.MENU, elapsedMs = 134_000, call = true), onEvent = { events += it }) }
+        val stop = compose.onNodeWithContentDescription("Stop").fetchSemanticsNode()
+        val delete = compose.onNodeWithText("Stop and delete").fetchSemanticsNode()
+        val buttons = listOf("Show captions", "Pause", "Stop", "Shrink to a dot", "Hide controls (keeps recording)", HIDE_WINDOWS)
+            .map { compose.onNodeWithContentDescription(it).fetchSemanticsNode().boundsInRoot }
+        val choices = listOf("Transcribe this call", "Save audio only").map { compose.onNodeWithText(it).fetchSemanticsNode().boundsInRoot }
+        for (other in buttons + choices) {
+            assertTrue("Stop and delete is under everything else: $other", delete.boundsInRoot.top >= other.bottom - 0.5f)
+        }
+        assertTrue(
+            "a gap of at least ${STOP_DELETE_GAP.value} dp between Stop and it",
+            stop.dp(delete.boundsInRoot.top - stop.boundsInRoot.bottom) >= STOP_DELETE_GAP.value - 0.5f
+        )
+        compose.onNodeWithText("Stop and delete").performClick()
+        assertTrue(events.single() is PillEvent.DiscardNow)
+    }
+
     @Test
     fun `the collapsed classic pill and its Undo are 48 dp high`() {
         val events = mutableListOf<PillEvent>()

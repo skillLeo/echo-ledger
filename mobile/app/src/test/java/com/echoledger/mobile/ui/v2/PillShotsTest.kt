@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -24,6 +23,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -42,8 +42,8 @@ import org.robolectric.annotation.GraphicsMode
 /**
  * PILL-08's pictures on the narrowest phone (360 dp): the pill over a light and a dark app, English and Urdu. "states"
  * lists every look (small, open for a call, a recording and a voice note, the More menu, paused, Stop's second tap,
- * Stop and delete with Undo, the notices, the screenshot count, the dot); "call" shows it where it rests during a call,
- * on the right edge in the top part of a call screen, open with its menu, clear of the call's own buttons. Written to
+ * Stop and delete with Undo, the notices, the screenshot count, the dot); "call" shows it where its windows put it during
+ * a call, on the right edge in the top part of a call screen, open with its menu, clear of the call's own buttons. Written to
  * docs/design/screens/phone/pill-08 when recording, otherwise only drawn.
  */
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -142,7 +142,11 @@ class PillShotsTest : ScreenTest() {
         }
     }
 
-    /** The pill at rest during a call: the right edge, a quarter down, open with its menu; the call's buttons stay clear. */
+    /**
+     * The pill at rest during a call, as its windows place it ([PlacedPill]): the right edge (in Urdu too), its usual
+     * height, open with its menu, all inside the frame the status bar, the cutout and the navigation bar leave, and above
+     * the 80 % line, so the call's own buttons (the red hang-up too) stay clear.
+     */
     @Test
     fun call() = shoot("call") { urdu ->
         val who = if (urdu) "منیب" else "Muneeb"
@@ -155,8 +159,13 @@ class PillShotsTest : ScreenTest() {
             call = true,
             who = who
         )
+        val frame = phoneFrame(LocalDensity.current.density)
         Box(Modifier.fillMaxSize().background(if (dark) Color(0xFF15181C) else Color(0xFF2B3138))) {
-            // A call screen: the person, the time, and its buttons at the bottom.
+            // The phone's bars and its camera cutout, which the pill's windows keep clear of.
+            Box(Modifier.fillMaxWidth().height(24.dp).background(Color(0xFF0B0D10)))
+            Box(Modifier.align(Alignment.TopCenter).padding(top = 6.dp).size(18.dp).background(Color.Black, CircleShape))
+            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(48.dp).background(Color(0xFF0B0D10)))
+            // A call screen: the person, the time, and its buttons at the bottom, above the navigation bar.
             Column(Modifier.fillMaxWidth().padding(top = 72.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(Modifier.size(96.dp).background(Color(0xFF55606A), CircleShape))
                 Spacer(Modifier.height(12.dp))
@@ -164,21 +173,13 @@ class PillShotsTest : ScreenTest() {
                 Text("01:40", color = Color(0xFFB8C2CA), fontSize = 14.sp)
             }
             Row(
-                Modifier.align(Alignment.BottomCenter).padding(bottom = 48.dp),
+                Modifier.align(Alignment.BottomCenter).padding(bottom = 72.dp),
                 horizontalArrangement = Arrangement.spacedBy(28.dp)
             ) {
                 repeat(3) { Box(Modifier.size(56.dp).background(Color(0xFF33414B), CircleShape)) }
                 Box(Modifier.size(56.dp).background(Color(0xFFE53935), CircleShape))
             }
-            // Where the window puts them: the pill's top at a quarter of the screen, its menu under it, both at the edge.
-            Column(
-                Modifier.align(Alignment.TopEnd).offset(y = 195.dp).padding(end = 8.dp),
-                horizontalAlignment = Alignment.End,
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                V2RecordingPill(state, 0, null, {})
-                V2PillMenu(state, {})
-            }
+            PlacedPill(frame, state)
         }
     }
 }

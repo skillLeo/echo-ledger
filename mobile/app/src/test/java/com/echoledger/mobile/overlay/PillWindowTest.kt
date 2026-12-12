@@ -12,6 +12,7 @@ import com.echoledger.mobile.core.ShareGuard
 import com.echoledger.mobile.recording.PillEvent
 import com.echoledger.mobile.recording.PillState
 import com.echoledger.mobile.testsupport.AppTest
+import com.echoledger.mobile.testsupport.pumpUntil
 import java.time.Duration
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -36,7 +37,8 @@ import org.robolectric.shadows.ShadowWindowManagerImpl
  * outside it and goes when the pill is dragged; a pill without a recording closes by itself.
  *
  * Touches are sent the way Android sends them: the raw position on the screen, the position inside a window that sits
- * where its LayoutParams put it now.
+ * where its LayoutParams put it now. The pill is given the frame a phone has (a 24 dp status bar, a 48 dp navigation
+ * bar; Robolectric has none), and the windows are checked against it.
  */
 @Config(qualifiers = "w411dp-h891dp")
 class PillWindowTest : AppTest() {
@@ -44,14 +46,29 @@ class PillWindowTest : AppTest() {
     private val closers = mutableListOf<() -> Unit>()
     private val events = mutableListOf<PillEvent>()
     private val moved = mutableListOf<Pair<String, Float>>()
+    private val turnedDrops = mutableListOf<Boolean>()
     private val screenWidth get() = app.resources.displayMetrics.widthPixels
     private val screenHeight get() = app.resources.displayMetrics.heightPixels
-    private val margin get() = (8 * app.resources.displayMetrics.density).toInt()
+    private val density get() = app.resources.displayMetrics.density
+    private val margin get() = (8 * density).toInt()
+
+    private fun dp(value: Int) = (value * density).toInt()
+
+    /** This screen upright with a phone's bars: a 24 dp status bar and a 48 dp navigation bar. */
+    private val upright get() = PillFrame.of(Sides(0, 0, screenWidth, screenHeight), Sides(0, dp(24), 0, dp(48)))
+
+    /** This screen turned: the status bar on top, a 30 dp cutout on the left, the navigation bar on the right. */
+    private val turned get() = PillFrame.of(Sides(0, 0, screenHeight, screenWidth), Sides(0, dp(24), 0, 0), Sides(dp(30), 0, dp(48), 0))
+
+    /** The frame the pill is given now (null: the screen's own). */
+    private var frame: PillFrame? = null
+    private val shown: PillFrame get() = checkNotNull(frame)
 
     @Before
     fun allowOverlays() {
         ShadowSettings.setCanDrawOverlays(true)
         ShareGuard.setHidden(false)
+        frame = upright
     }
 
     @After
@@ -62,11 +79,9 @@ class PillWindowTest : AppTest() {
         idle()
     }
 
-    /** The system's animator duration scale (a hidden ValueAnimator call, as the system makes it). */
+    /** Developer options › Animator duration scale, as Remove animations sets it: the phone's own setting. */
     private fun animatorScale(scale: Float) {
-        android.animation.ValueAnimator::class.java.getDeclaredMethod("setDurationScale", java.lang.Float.TYPE)
-            .apply { isAccessible = true }
-            .invoke(null, scale)
+        android.provider.Settings.Global.putFloat(app.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, scale)
     }
 
     private fun idle(ms: Long = 50) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ms))
@@ -83,7 +98,7 @@ class PillWindowTest : AppTest() {
     private fun WindowManager.LayoutParams.anchoredRight() = (gravity and Gravity.HORIZONTAL_GRAVITY_MASK) == Gravity.RIGHT
 
     /** The window's left side on the screen, from its gravity and x. */
-    private fun View.left(): Int = params().let { if (it.anchoredRight()) screenWidth - width - it.x else it.x }
+    private fun View.left(): Int = params().let { if (it.anchoredRight()) (frame?.screenWidth ?: screenWidth) - width - it.x else it.x }
 
     /** Paused unless said otherwise: a live dot's pulse never lets the looper go idle. */
     private fun paused(mode: PillState.Mode = PillState.Mode.PILL, more: Boolean = false) =
@@ -93,8 +108,25 @@ class PillWindowTest : AppTest() {
         state: MutableStateFlow<PillState> = paused(),
         v2: Boolean = false,
         recording: () -> Boolean = { true },
-        saving: () -> Boolean = { false }
-    ) = ControlPill(app, state, { events += it }, { edge, y -> moved += edge to y }, "right", 0.2f, v2, recording, saving).also {
+        saving: () -> Boolean = { false },
+        y: Float = 0.2f,
+        yTurned: Float = 0.1f
+    ) = ControlPill(
+        app,
+        state,
+        { events += it },
+        { edge, at, landscape ->
+            moved += edge to at
+            turnedDrops += landscape
+        },
+        "right",
+        y,
+        yTurned,
+        v2,
+        recording,
+        saving,
+        frame = frame?.let { { checkNotNull(frame) } }
+    ).also {
         it.show()
         closers += { it.hide() }
     }
@@ -107,14 +139,10 @@ class PillWindowTest : AppTest() {
         event.recycle()
     }
 
-    /** The v2 look waits for the settings (read off the main thread) and its clock ticks on a timer: let both run. */
-    private fun waitFor(what: String, condition: () -> Boolean) {
-        repeat(500) {
-            idle(20)
-            if (condition()) return
-            Thread.sleep(5)
-        }
-        throw AssertionError("timed out waiting for $what")
+    /** The v2 look waits for the settings (read off the main thread) and its clock ticks on a timer: the looper turns meanwhile. */
+    private fun waitFor(what: String, condition: () -> Boolean) = pumpUntil(what) {
+        idle(20)
+        condition()
     }
 
     /** Drags [root] by ([dx], [dy]) from its middle: past the slop at once, then still for a while (no fling), then up. */
@@ -225,7 +253,7 @@ class PillWindowTest : AppTest() {
         val before = pillRoot.params()
         assertEquals("anchored before its first frame", Gravity.TOP or Gravity.RIGHT, before.gravity)
         assertEquals(margin, before.x)
-        assertEquals((0.2f * screenHeight).roundToInt(), before.y)
+        assertEquals("a fifth of the way down the frame", shown.top + (0.2f * shown.height).roundToInt(), before.y)
         idle()
         val small = pillRoot.width
         val right = pillRoot.left() + small
@@ -280,7 +308,8 @@ class PillWindowTest : AppTest() {
         send(root, MotionEvent.ACTION_MOVE, x - 250f, y + 40f, 1_000L, 1_300L)
         send(root, MotionEvent.ACTION_UP, x - 250f, y + 40f, 1_000L, 1_400L)
 
-        assertEquals("remembered at the drop", listOf("left" to (top + 40) / screenHeight.toFloat()), moved)
+        assertEquals("remembered at the drop", listOf("left" to PillPlacement.fraction(top + 40, shown, margin)), moved)
+        assertEquals("upright", listOf(false), turnedDrops)
         assertEquals("gliding", Gravity.TOP or Gravity.LEFT, root.params().gravity)
         idle(400)
         assertEquals("anchored to the left edge at the glide's end", Gravity.TOP or Gravity.LEFT, root.params().gravity)
@@ -312,19 +341,31 @@ class PillWindowTest : AppTest() {
     fun `a drop keeps the top out of a call's buttons and under the status bar`() {
         pill()
         idle()
+        val drag = mutableListOf<Int>()
         dragSlowly(pillRoot, 0f, screenHeight.toFloat())
         idle(400)
-        assertEquals((screenHeight * 0.45f).toInt(), pillRoot.params().y)
+        assertEquals("45 % down the frame", shown.top + (shown.height * 0.45f).toInt(), pillRoot.params().y)
         assertEquals("right", moved.last().first)
         assertEquals(Gravity.TOP or Gravity.RIGHT, pillRoot.params().gravity)
         dragSlowly(pillRoot, 0f, -screenHeight.toFloat(), down = 5_000L)
         idle(400)
-        assertEquals((56 * app.resources.displayMetrics.density).toInt(), pillRoot.params().y)
+        assertEquals("under the status bar", dp(24) + margin, pillRoot.params().y)
+        // While it is dragged it never goes under the bars either.
+        val root = pillRoot
+        val x = root.left() + root.width / 2f
+        val y = root.params().y + root.height / 2f
+        send(root, MotionEvent.ACTION_DOWN, x, y, 9_000L, 9_000L)
+        send(root, MotionEvent.ACTION_MOVE, x, y - 1_000f, 9_000L, 9_016L)
+        drag += root.params().y
+        send(root, MotionEvent.ACTION_MOVE, x, y + 5_000f, 9_000L, 9_032L)
+        drag += root.params().y + root.height
+        send(root, MotionEvent.ACTION_UP, x, y + 5_000f, 9_000L, 9_300L)
+        assertEquals(listOf(dp(24), screenHeight - dp(48)), drag)
     }
 
     @Test
     fun `with animations off the pill goes to its edge at once`() {
-        animatorScale(0f) // Developer options › Animator duration scale off, as Remove animations sets it
+        animatorScale(0f)
         pill()
         idle()
         dragSlowly(pillRoot, -300f, 0f)
@@ -343,9 +384,8 @@ class PillWindowTest : AppTest() {
         assertEquals("on the pill's edge", Gravity.TOP or Gravity.RIGHT, p.gravity)
         assertEquals(margin, p.x)
         assertEquals("shown once placed", View.VISIBLE, menu.visibility)
-        val top = (24 * app.resources.displayMetrics.density).toInt()
-        val bottom = (screenHeight * 0.8f).toInt()
-        assertTrue("on the screen, out of the bottom 20 %", p.y >= top && p.y + menu.height <= bottom)
+        val top = PillPlacement.highest(shown, margin)
+        assertTrue("under the status bar, above the 80 % line", p.y >= top && p.y + menu.height <= shown.floor)
         val gap = margin
         val pillTop = pillRoot.params().y
         val pillBottom = pillTop + pillRoot.height
@@ -428,6 +468,78 @@ class PillWindowTest : AppTest() {
         assertFalse("gone as the drag begins", controls.menuShowing)
         assertTrue(events.contains(PillEvent.CloseMore))
         send(root, MotionEvent.ACTION_UP, x - 60f, y + 10f, 3_000L, 3_300L)
+    }
+
+    /**
+     * The menu has no room under or over the pill where it rests: the pill rises just enough, the whole menu sits under
+     * it above the 80 % line (Stop and delete on the screen), and the pill goes back once the menu closes.
+     */
+    @Test
+    fun `a menu with no room under or over the pill raises it, whole above the line, and it goes back when the menu closes`() {
+        val state = MutableStateFlow(PillState(mode = PillState.Mode.MENU, elapsedMs = 61_000, paused = true, call = true))
+        val controls = pill(state, v2 = true, y = 0.4f)
+        waitFor("the open pill drawn") { pillRoot.height > 0 }
+        val resting = pillRoot.params().y
+        assertEquals(PillPlacement.restingTop(shown, 0.4f, margin, null), resting)
+
+        state.value = state.value.copy(more = true)
+        waitFor("the menu drawn and shown") { controls.menuShowing && menuRoot.height > 0 && menuRoot.visibility == View.VISIBLE }
+        val pillTop = pillRoot.params().y
+        val menu = menuRoot.params()
+        assertTrue("room under it: ${shown.floor - resting - pillRoot.height}, the menu: ${menuRoot.height}", pillTop < resting)
+        assertTrue("never under the status bar", pillTop >= PillPlacement.highest(shown, margin))
+        assertEquals("under the pill", pillTop + pillRoot.height + margin, menu.y)
+        assertTrue("whole, above the line", menu.y + menuRoot.height <= shown.floor)
+        assertEquals("on the pill's edge", Gravity.TOP or Gravity.RIGHT, menu.gravity)
+
+        state.value = state.value.copy(more = false)
+        idle()
+        assertFalse(controls.menuShowing)
+        assertEquals("back where it rests", resting, pillRoot.params().y)
+    }
+
+    /**
+     * Turned, the pill rests clear of the cutout and the navigation bar, its glide ends where its anchor holds it, and
+     * the height it is dropped at there is kept for landscape only: upright it goes back to its own.
+     */
+    @Test
+    fun `turned, the pill stays clear of the bars, lands where it glides, and keeps a height of its own`() {
+        frame = turned
+        pill(y = 0.2f, yTurned = 0.1f)
+        idle()
+        assertEquals("the landscape height", PillPlacement.restingTop(turned, 0.1f, margin, null), pillRoot.params().y)
+        assertEquals("clear of the navigation bar", dp(48) + margin, pillRoot.params().x)
+
+        dragSlowly(pillRoot, -2_000f, 60f)
+        idle(400)
+        assertEquals(Gravity.TOP or Gravity.LEFT, pillRoot.params().gravity)
+        assertEquals("clear of the cutout", dp(30) + margin, pillRoot.params().x)
+        val glideEnd = PillPlacement.restingLeft(PillEdge.LEFT, pillRoot.width, turned, margin)
+        assertEquals("the glide ends where the anchor holds it", glideEnd, pillRoot.left())
+        assertEquals(listOf(true), turnedDrops)
+        val turnedTop = pillRoot.params().y
+
+        // Upright again: the height it had there, untouched by the drop in landscape.
+        frame = upright
+        pillRoot.dispatchConfigurationChanged(app.resources.configuration)
+        idle()
+        assertEquals(PillPlacement.restingTop(upright, 0.2f, margin, null), pillRoot.params().y)
+        assertEquals("the edge is kept", margin, pillRoot.params().x)
+        frame = turned
+        pillRoot.dispatchConfigurationChanged(app.resources.configuration)
+        idle()
+        assertEquals("and turned, the one dropped there", turnedTop, pillRoot.params().y)
+    }
+
+    @Test
+    fun `with no frame given the pill reads the screen's own`() {
+        frame = null
+        pill()
+        idle()
+        val p = pillRoot.params()
+        assertEquals(Gravity.TOP or Gravity.RIGHT, p.gravity)
+        assertTrue("anchored inside the screen: ${p.x}", p.x >= margin && p.x < screenWidth / 2)
+        assertTrue("in the top part of the screen: ${p.y}", p.y >= margin && p.y < screenHeight / 2)
     }
 
     @Test

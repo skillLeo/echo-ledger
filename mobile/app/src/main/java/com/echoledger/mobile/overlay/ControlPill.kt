@@ -5,12 +5,14 @@ import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.PixelFormat
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.view.WindowInsets
 import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
 import androidx.compose.foundation.background
@@ -65,7 +67,6 @@ import com.echoledger.mobile.recording.PillState
 import com.echoledger.mobile.recording.RecordingService
 import com.echoledger.mobile.ui.DarkColors
 import com.echoledger.mobile.ui.Radius
-import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -119,6 +120,25 @@ private abstract class OverlayWindow(protected val context: Context, kind: Float
     protected fun screenHeight(): Int = context.resources.displayMetrics.heightPixels
 
     protected fun dp(value: Int): Int = (value * density).toInt()
+
+    /**
+     * The part of the screen the floating windows may use now ([PillFrame]): on Android 11 and later the window's bounds
+     * less the system bars and the display cutout, whether they show or not (a bar that slides in never covers the pill);
+     * before that, the display's size less a status bar of up to 48 dp.
+     */
+    protected fun screenFrame(): PillFrame {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val metrics = wm.currentWindowMetrics
+            val b = metrics.bounds
+            if (!b.isEmpty) {
+                val bars = WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()
+                val i = metrics.windowInsets.getInsetsIgnoringVisibility(bars)
+                return PillFrame.of(Sides(b.left, b.top, b.right, b.bottom), Sides(i.left, i.top, i.right, i.bottom))
+            }
+        }
+        val metrics = context.resources.displayMetrics
+        return PillFrame.of(Sides(0, 0, metrics.widthPixels, metrics.heightPixels), Sides(0, dp(OLD_STATUS_BAR_DP), 0, 0))
+    }
 
     /**
      * Opens the window with [content]. Without a [host] the ComposeView is the window and hears a touch outside it
@@ -188,27 +208,33 @@ private abstract class OverlayWindow(protected val context: Context, kind: Float
 /**
  * The recording controls (since v1.3, replacing the old click-through "Listening" bubble; internally "the pill"): a small
  * pill ("● 02:14") on the right edge in the top part of the screen, away from a call screen's mute and end buttons.
- * Drag it anywhere: it follows the finger and glides to the nearer edge, or the edge it is flung towards, and remembers
- * where (PILL-08). Tap it for the controls, or shrink it to a dot. It is anchored to its edge, so opening and closing
- * grow and shrink it towards the middle of the screen without a jump. The v2 pill's More menu has its own window beside
- * it. A pill whose recording has gone closes by itself after three seconds ([PillWatchdog]). Nothing in it takes the
- * keyboard.
+ * Drag it anywhere on the screen clear of its bars and cutout ([PillFrame]): it follows the finger and glides to the
+ * nearer edge, or the edge it is flung towards, and remembers where, upright and in landscape apart (PILL-08). Tap it
+ * for the controls, or shrink it to a dot. It is anchored to its edge, so opening and closing grow and shrink it towards
+ * the middle of the screen without a jump; open, and with its menu, it stays above the 80 % line ([PillPlacement.arrange]).
+ * The v2 pill's More menu has its own window beside it. A pill whose recording has gone closes by itself after three
+ * seconds ([PillWatchdog]). Nothing in it takes the keyboard.
  */
 class ControlPill(
     context: Context,
     private val state: StateFlow<PillState>,
     private val onEvent: (PillEvent) -> Unit,
-    private val onMoved: (edge: String, yFraction: Float) -> Unit,
+    /** The pill was dropped: its edge, and its height as a share of the screen's, upright or in [landscape]. */
+    private val onMoved: (edge: String, yFraction: Float, landscape: Boolean) -> Unit,
     edge: String,
+    /** Its height upright, and in landscape. */
     yFraction: Float,
+    yFractionLandscape: Float = yFraction,
     /** The v2 pill (`ui_v2.recording_controls`, decided at the recording's start; since 2.0.0-a). */
     private val v2: Boolean = false,
     /** Whether a recording is under way, and whether one is being saved: the watchdog asks once a second. */
     private val recording: () -> Boolean = { RecordingService.isRecording },
-    private val saving: () -> Boolean = { RecordingService.isSaving }
+    private val saving: () -> Boolean = { RecordingService.isSaving },
+    /** The part of the screen it may use; null: the screen's own, less its bars and cutout (tests give their own). */
+    private val frame: (() -> PillFrame)? = null
 ) {
     private val main = Handler(Looper.getMainLooper())
-    private val window = PillWindow(context, PillEdge.of(edge), yFraction)
+    private val window = PillWindow(context, PillEdge.of(edge), yFraction, yFractionLandscape)
     private val menu = MenuWindow(context)
 
     fun show() = window.open()
@@ -225,8 +251,12 @@ class ControlPill(
     /** The More menu's window is on the screen (tests). */
     internal val menuShowing: Boolean get() = menu.showing
 
-    private inner class PillWindow(context: Context, private var edge: PillEdge, private var yFraction: Float) :
-        OverlayWindow(context, FloatingWindow.RECORDING_CONTROLS),
+    private inner class PillWindow(
+        context: Context,
+        private var edge: PillEdge,
+        private var uprightY: Float,
+        private var landscapeY: Float
+    ) : OverlayWindow(context, FloatingWindow.RECORDING_CONTROLS),
         PillHost.Drag {
         private var avoidBelow: Int? = null
         private var host: PillHost? = null
@@ -236,6 +266,9 @@ class ControlPill(
         private var watch: CoroutineScope? = null
         private var fromX = 0
         private var fromY = 0
+
+        /** The frame a drag began in: read once, not at every move. */
+        private var dragFrame: PillFrame? = null
         private val watchdog = PillWatchdog()
         private val looks = object : Runnable {
             override fun run() {
@@ -249,12 +282,13 @@ class ControlPill(
             }
         }
 
-        /** The edge the pill rests on, and its top and bottom (px), for the menu beside it. */
+        /** The edge the pill rests on, for the menu beside it. */
         val side: PillEdge get() = edge
-        val top: Int get() = params.y
-        val bottom: Int get() = params.y + (view?.height ?: 0)
 
         private val busy: Boolean get() = host?.dragging == true || glide != null
+
+        /** The part of the screen the pill and its menu use now. */
+        fun frameNow(): PillFrame = frame?.invoke() ?: screenFrame()
 
         fun open() {
             if (!showing) {
@@ -313,30 +347,41 @@ class ControlPill(
 
         private fun margin() = dp(8)
 
-        private fun minY() = dp(56)
+        /** The height kept for [frame]'s orientation: a move in landscape leaves the upright place as it was. */
+        private fun yFraction(frame: PillFrame) = if (frame.landscape) landscapeY else uprightY
 
-        /** Never lower than 45 % of the screen: a call screen's mute, speaker and end buttons sit below that. */
-        private fun maxY() = (screenHeight() * 0.45f).toInt()
+        /**
+         * Where the pill's top and its menu go in [frame]: from where it rests (where it was left, under the caption panel
+         * while that is open), its height now and the menu's ([menuHeight], null while it is closed).
+         */
+        fun arrangement(frame: PillFrame, menuHeight: Int?): PillPlace = PillPlacement.arrange(
+            frame,
+            PillPlacement.restingTop(frame, yFraction(frame), margin(), avoidBelow),
+            view?.height ?: 0,
+            menuHeight,
+            margin(),
+            dp(MENU_GAP_DP)
+        )
 
-        /** Where the pill's top rests: where it was left, under the caption panel while that is open. */
-        private fun restingTop(): Int {
-            val height = screenHeight()
-            val below = avoidBelow
-            val lowest = if (below != null) (height * 0.62f).toInt() else maxY()
-            return PillPlacement.top((yFraction * height).roundToInt(), minY(), lowest, below?.plus(dp(8)))
+        /** Anchored to its edge, its top where [arrangement] says: never a drag's or glide's business. */
+        fun place() {
+            val frame = frameNow()
+            val anchor = PillPlacement.anchored(edge, frame, margin())
+            put(anchor.gravity, anchor.x, arrangement(frame, if (menu.showing) menu.height else null).pillTop)
         }
 
-        private fun place() {
-            val anchor = PillPlacement.anchored(edge, margin())
-            put(anchor.gravity, anchor.x, restingTop())
+        /** Placed again unless a drag or a glide has it: the drop or the glide's end places it. */
+        fun settle() {
+            if (!busy) place()
         }
 
-        /** The pill grew or shrank (it is anchored, so it stays put): the menu beside it follows. */
+        /** The pill grew or shrank (it is anchored, so it stays put unless the line under it says otherwise): the menu follows. */
         override fun onSized(v: View) {
+            settle()
             if (menu.showing) menu.place()
         }
 
-        /** The screen turned or changed size: the pill and its menu go back to their edge, top kept as a share of the height. */
+        /** The screen turned or changed size: the pill and its menu go back to their edge, at the height kept for it. */
         private fun rotated() {
             main.post {
                 if (!showing || host?.dragging == true) return@post
@@ -355,7 +400,15 @@ class ControlPill(
         /** The More menu shows while the v2 pill is open with More on, and not while it is dragged or hidden. */
         fun follow(s: PillState, hidden: Boolean) {
             val wanted = v2 && !hidden && showing && host?.dragging != true && s.mode == PillState.Mode.MENU && s.more
-            if (wanted) menu.open() else menu.hide()
+            when {
+                wanted -> menu.open()
+
+                menu.showing -> {
+                    menu.hide()
+                    // A pill raised for its menu goes back to where it rests.
+                    if (showing) settle()
+                }
+            }
         }
 
         // ---- the drag (PillHost): from the left with absolute x while it moves, then a glide to an edge ---------------
@@ -365,24 +418,30 @@ class ControlPill(
             menu.hide()
             if (state.value.more) onEvent(PillEvent.CloseMore)
             val width = view?.width ?: return
+            val frame = frameNow().also { dragFrame = it }
             val anchoredRight = (params.gravity and Gravity.HORIZONTAL_GRAVITY_MASK) == Gravity.RIGHT
-            fromX = PillPlacement.leftOf(if (anchoredRight) PillEdge.RIGHT else PillEdge.LEFT, params.x, width, screenWidth())
+            fromX = PillPlacement.leftOf(if (anchoredRight) PillEdge.RIGHT else PillEdge.LEFT, params.x, width, frame)
             fromY = params.y
             put(Gravity.TOP or Gravity.LEFT, fromX, fromY)
         }
 
         override fun onDrag(dx: Float, dy: Float) {
             val v = view ?: return
-            val (x, y) = PillPlacement.dragged(fromX, fromY, dx, dy, v.width, v.height, screenWidth(), screenHeight())
+            val frame = dragFrame ?: frameNow().also { dragFrame = it }
+            val (x, y) = PillPlacement.dragged(fromX, fromY, dx, dy, v.width, v.height, frame)
             put(Gravity.TOP or Gravity.LEFT, x, y)
         }
 
         override fun onDrop(velocityX: Float, velocityY: Float) {
+            val frame = dragFrame ?: frameNow()
+            dragFrame = null
             val width = view?.width ?: return
-            edge = PillPlacement.edge(params.x, width, screenWidth(), velocityX, PillPlacement.FLING_DP_PER_S * density)
-            yFraction = PillPlacement.top(params.y, minY(), maxY()) / screenHeight().toFloat()
-            onMoved(edge.wire, yFraction)
-            glideTo(PillPlacement.restingLeft(edge, width, screenWidth(), margin()), restingTop())
+            edge = PillPlacement.edge(params.x, width, frame, velocityX, PillPlacement.FLING_DP_PER_S * density)
+            val height = PillPlacement.fraction(params.y, frame, margin())
+            if (frame.landscape) landscapeY = height else uprightY = height
+            onMoved(edge.wire, height, frame.landscape)
+            // The glide ends exactly where the edge's anchor holds the pill, so there is no jump at its end.
+            glideTo(PillPlacement.restingLeft(edge, width, frame, margin()), arrangement(frame, null).pillTop)
             follow(state.value, ShareGuard.hiddenByUser.value)
         }
 
@@ -392,7 +451,7 @@ class ControlPill(
          */
         private fun glideTo(x: Int, y: Int) {
             stopGlide()
-            if (!ValueAnimator.areAnimatorsEnabled()) {
+            if (!animated()) {
                 place()
                 return
             }
@@ -415,6 +474,10 @@ class ControlPill(
                 start()
             }
         }
+
+        /** Animations are on: neither the animator nor the phone's own setting (Remove animations, Animator duration scale) is off. */
+        private fun animated(): Boolean = ValueAnimator.areAnimatorsEnabled() &&
+            Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) != 0f
 
         private fun stopGlide() {
             val running = glide ?: return
@@ -461,13 +524,17 @@ class ControlPill(
 
     /**
      * The v2 pill's More menu (PILL-08): its own window, on the pill's edge, under the pill when it fits there, else over
-     * it, never in the bottom 20 % of the screen (a call screen's answer and hang-up buttons) and never taller than its
-     * room (it scrolls past that). A touch outside it, but not on the pill, closes it; the pill's own buttons (More among
-     * them) keep working while it is open.
+     * it, else under the pill raised for it; never under the status bar, never past the 80 % line (a call screen's answer
+     * and hang-up buttons) and never taller than its room (it scrolls past that). A touch outside it, but not on the
+     * pill, closes it; the pill's own buttons (More among them) keep working while it is open.
      */
     private inner class MenuWindow(context: Context) : OverlayWindow(context, FloatingWindow.PILL_MENU) {
-        /** The most the menu may grow to (px). */
+        /** The most the menu may grow to, and its widest (px). */
         private val most = mutableIntStateOf(0)
+        private val widest = mutableIntStateOf(0)
+
+        /** Its height as last measured; 0 before. */
+        val height: Int get() = view?.height ?: 0
 
         fun open() {
             if (showing) {
@@ -488,13 +555,17 @@ class ControlPill(
         }
 
         fun place() {
-            val m = PillPlacement.menu(window.top, window.bottom, view?.height ?: 0, dp(24), PillPlacement.menuFloor(screenHeight()), dp(8))
+            val frame = window.frameNow()
+            val m = window.arrangement(frame, height).menu ?: return
             most.intValue = m.maxHeight
-            val anchor = PillPlacement.anchored(window.side, dp(8))
+            widest.intValue = (frame.width - 2 * dp(8)).coerceAtLeast(0)
+            val anchor = PillPlacement.anchored(window.side, frame, dp(8))
             put(anchor.gravity, anchor.x, m.y)
         }
 
+        /** Measured: the pill rises if the menu needs the room under it, then the menu takes its place. */
         override fun onSized(v: View) {
+            window.settle()
             place()
             if (v.visibility != View.VISIBLE) v.post { if (view === v) v.visibility = View.VISIBLE }
         }
@@ -507,7 +578,7 @@ class ControlPill(
         @Composable
         private fun MenuContent() {
             val s by state.collectAsState()
-            val widest = ((screenWidth() - dp(16)) / density).dp
+            val widest = (widest.intValue / density).dp
             val tallest = (most.intValue / density).dp
             com.echoledger.mobile.ui.v2.shell.OverlayLook(com.echoledger.mobile.ui.v2.shell.overlaySettings(context)) {
                 Box(Modifier.widthIn(max = widest).heightIn(max = tallest)) {
@@ -697,3 +768,9 @@ private fun CaptionText(line: BubbleLine, style: CaptionStyle) {
 
 /** How often the v2 pill reads the clock for its Undo countdown. */
 private const val V2_TICK_MS = 250L
+
+/** The gap between the pill and its More menu. */
+private const val MENU_GAP_DP = 8
+
+/** Before Android 11 the status bar is not asked: the pill keeps under one this tall, as it did. */
+private const val OLD_STATUS_BAR_DP = 48

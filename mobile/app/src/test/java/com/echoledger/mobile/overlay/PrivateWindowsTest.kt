@@ -90,7 +90,7 @@ class PrivateWindowsTest : AppTest() {
             PillState(elapsedMs = 61_000, paused = true, mode = if (menu) PillState.Mode.MENU else PillState.Mode.PILL, more = menu)
         ),
         {},
-        { _, _ -> },
+        { _, _, _ -> },
         "right",
         0.2f,
         v2 = menu,

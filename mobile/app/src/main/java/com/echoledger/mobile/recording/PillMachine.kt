@@ -8,8 +8,8 @@ package com.echoledger.mobile.recording
  * (as on the desktop) has run out; Undo puts things back as they were. Hiding the controls or closing captions never stops the recording.
  *
  * The menu lies over the call app's own buttons, so a stray touch must not end a call recording (since v1.3.1): it
- * closes by itself after [MENU_IDLE_TICKS] seconds without a touch, and Stop takes a second tap within
- * [STOP_CONFIRM_TICKS] seconds ("Tap again to stop recording").
+ * closes by itself after [MENU_IDLE_TICKS] seconds without a touch (never while its More menu is open: someone is
+ * reading it), and Stop takes a second tap within [STOP_CONFIRM_TICKS] seconds ("Tap again to stop recording").
  */
 data class PillState(
     val mode: Mode = Mode.PILL,
@@ -132,7 +132,7 @@ object PillMachine {
     /** Discard now's Undo: the phone's one time for a call's Undo ([com.echoledger.mobile.core.CallUndo]). */
     const val UNDO_MS = com.echoledger.mobile.core.CallUndo.MS
 
-    /** The open menu closes after this many seconds without a touch. */
+    /** The open menu closes after this many seconds without a touch; not while its More menu is open. */
     const val MENU_IDLE_TICKS = 6
 
     /** The second tap on Stop must come within this many seconds. */
@@ -222,7 +222,8 @@ object PillMachine {
                 s.copy(elapsedMs = e.elapsedMs, mode = PillState.Mode.HIDDEN, discardAtMs = null, stopArmedTicks = null, more = false) to
                     listOf(PillEffect.Discard)
             } else {
-                val idle = if (s.mode == PillState.Mode.MENU) s.menuIdleTicks + 1 else 0
+                // The More menu open: someone is reading it (TalkBack reads a line at a time), so the pill waits.
+                val idle = if (s.mode == PillState.Mode.MENU && !s.more) s.menuIdleTicks + 1 else 0
                 val armed = s.stopArmedTicks?.plus(1)?.takeIf { it < STOP_CONFIRM_TICKS }
                 val noticeTicks = if (s.notice != null) s.noticeTicks + 1 else 0
                 val notice = s.notice?.takeIf { noticeTicks < NOTICE_TICKS }

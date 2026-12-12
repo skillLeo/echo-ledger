@@ -3,9 +3,16 @@ package com.echoledger.mobile.ui.v2
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -104,6 +111,73 @@ class PillLayoutTest : ScreenTest() {
         state = state.copy(notice = PillState.Notice.SHOT_FAILED)
         compose.waitForIdle()
         assertTrue(shown("Couldn't take the screenshot"))
+    }
+
+    /** A polite live region: TalkBack says it when it changes, after what it is saying. */
+    private val polite = SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
+
+    /**
+     * TalkBack: the pill's button says the time ("Recording 1:40"); the line it shows is a node of its own, apart from
+     * the time that changes every second, so it is read after the button and said, politely, when it changes.
+     */
+    @Test
+    fun `TalkBack says the line the pill shows, and says it when it changes`() {
+        val base = state
+        draw()
+        val button = hasContentDescription("Recording 1:40", substring = true) and hasClickAction()
+        compose.onNode(button).assertHasClickAction()
+        compose.onNode(button and polite).assertDoesNotExist()
+        compose.onNode(hasText("Muneeb") and hasText("WhatsApp") and polite).assertExists()
+        val lines = listOf(
+            base.copy(paused = true) to "Paused",
+            base.copy(held = true) to "On hold",
+            base.copy(mode = PillState.Mode.MENU, stopArmedTicks = 0) to "Tap again to stop",
+            base.copy(notice = PillState.Notice.SHOT_SAVED) to "Screenshot saved",
+            base.copy(notice = PillState.Notice.VOICE_NOTE_SAVED) to "Voice note saved"
+        )
+        for ((shown, words) in lines) {
+            state = shown
+            compose.waitForIdle()
+            compose.onNode(hasText(words) and polite).assertExists()
+            // Never inside the button, which carries the time.
+            compose.onNode(hasContentDescription("Recording 1:40", substring = true) and hasText(words)).assertDoesNotExist()
+        }
+        // Small, a warning shows only as its sign: the sign carries the words. Open, they are under the buttons.
+        val warning = "Only your side is being recorded"
+        state = base.copy(warning = warning)
+        compose.waitForIdle()
+        compose.onNode(hasContentDescription(warning) and polite).assertExists()
+        state = base.copy(warning = warning, mode = PillState.Mode.MENU)
+        compose.waitForIdle()
+        compose.onNode(hasText(warning) and polite).assertExists()
+        compose.onAllNodes(hasContentDescription(warning)).assertCountEquals(0)
+    }
+
+    @Test
+    fun `as the menu opens, focus goes to its first line`() {
+        val call = state.copy(mode = PillState.Mode.MENU, more = true)
+        show { EchoV2Theme(darkTheme = false, language = language) { V2PillMenu(call, {}) } }
+        compose.onNodeWithText("Transcribe this call").assertIsFocused()
+    }
+
+    @Test
+    fun `a recording's menu, which has no choice, gives the focus to Language`() {
+        val recording = PillState(mode = PillState.Mode.MENU, more = true)
+        show { EchoV2Theme(darkTheme = false, language = language) { V2PillMenu(recording, {}) } }
+        compose.onNodeWithText("Language: Auto").assertIsFocused()
+    }
+
+    @Test
+    fun `a recording being deleted says Deleted, the after-call card's word, in English and Urdu`() {
+        state = state.copy(discardAtMs = 5_000)
+        show { EchoV2Theme(darkTheme = false, language = language) { V2RecordingPill(state, 1_000, null, {}) } }
+        compose.onNodeWithText("Deleted").assertExists()
+        compose.onAllNodesWithText("Discarded").assertCountEquals(0)
+        language = EchoLanguage.Urdu
+        compose.waitForIdle()
+        val deleted = V2Testing.resources(EchoLanguage.Urdu).getString(com.echoledger.mobile.R.string.cc_done_deleted)
+        assertEquals("the after-call card's Urdu word", "حذف ہو گئی", deleted)
+        compose.onNodeWithText(deleted).assertExists()
     }
 
     @Test

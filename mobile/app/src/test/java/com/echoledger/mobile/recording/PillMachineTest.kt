@@ -157,7 +157,23 @@ class PillMachineTest {
         assertFalse(run(more, PillEvent.ShrinkToDot).first.more)
         assertFalse(run(more, PillEvent.HideControls).first.more)
         assertFalse(run(more, PillEvent.DiscardNow(0)).first.more)
-        assertFalse("the idle close takes the menu with it", run(more, *ticks(PillMachine.MENU_IDLE_TICKS)).first.more)
+    }
+
+    @Test
+    fun `the open pill never closes by itself while its More menu is open, and counts again once it closes`() {
+        val more = run(PillState(), PillEvent.Tap, PillEvent.More).first
+        val read = run(more, *ticks(PillMachine.MENU_IDLE_TICKS * 5)).first
+        assertEquals("someone is reading the menu", PillState.Mode.MENU, read.mode)
+        assertTrue(read.more)
+        assertEquals(0, read.menuIdleTicks)
+        // A touch outside the menu closes it; the open pill then waits its 6 s again, from nothing.
+        val closed = run(read, PillEvent.CloseMore).first
+        assertEquals(PillState.Mode.MENU, run(closed, *ticks(PillMachine.MENU_IDLE_TICKS - 1)).first.mode)
+        assertEquals(PillState.Mode.PILL, run(closed, *ticks(PillMachine.MENU_IDLE_TICKS)).first.mode)
+        // Stop's second tap still runs out while the menu is open.
+        val armed = run(more, PillEvent.Stop).first
+        assertTrue(armed.more && armed.stopArmed)
+        assertFalse(run(armed, *ticks(PillMachine.STOP_CONFIRM_TICKS)).first.stopArmed)
     }
 
     @Test

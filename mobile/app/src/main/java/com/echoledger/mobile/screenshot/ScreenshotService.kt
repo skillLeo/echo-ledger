@@ -80,12 +80,21 @@ class ScreenshotService : Service() {
                 CaptureLog.add(context, "screenshot", "the picture could not be saved")
                 return Screenshots.Outcome.FAILED
             }
-            request?.let { RecordingShots.add(context, it.recordingId, Shot(uri, takenAtMs, it.offsetAt(takenAtMs))) }
+            request?.let { keep(context, it, Shot(uri, takenAtMs, it.offsetAt(takenAtMs))) }
             CaptureLog.add(context, "screenshot", "saved (${bitmap.width}×${bitmap.height})")
             return Screenshots.Outcome.SAVED
         } finally {
             bitmap.recycle()
         }
+    }
+
+    /**
+     * Notes [shot] for its recording, unless that recording is being deleted (its Stop and delete counting down, or
+     * deleted for good while the picture was taken): the picture stays in the gallery, the recording's list stays empty.
+     */
+    private fun keep(context: Context, request: Screenshots.Request, shot: Shot) {
+        val kept = !Screenshots.beingDeleted(context, request.recordingId) && RecordingShots.add(context, request.recordingId, shot)
+        if (!kept) CaptureLog.add(context, "screenshot", "not kept with its recording: it is being deleted")
     }
 
     private fun goForeground(): Boolean = runCatching {

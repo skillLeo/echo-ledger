@@ -7,6 +7,7 @@ import com.echoledger.mobile.testsupport.storeRecording
 import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -48,6 +49,36 @@ class RecordingShotsTest : AppTest() {
 
         assertEquals(emptyList<Shot>(), RecordingShots.forRecording("rec-a"))
         assertEquals(listOf(shot(2)), RecordingShots.forRecording("rec-b"))
+    }
+
+    /**
+     * The store deletes on the main thread, so forgetting never touches the file there: the list is gone at once for
+     * anyone who asks, the file follows on a thread of its own, and a picture whose answer comes after is not kept.
+     */
+    @Test
+    fun `forgetting is at once for readers, writes the file off the main thread, and a late picture is not kept`() {
+        RecordingShots.add(app, "rec-a", shot(1))
+        RecordingShots.add(app, "rec-b", shot(2))
+        val file = File(app.filesDir, "recording-shots.json")
+        val before = file.readText()
+        // The file's own thread waits for the list while this one holds it: what forget wrote here would show now.
+        val writtenHere = synchronized(RecordingShots) {
+            RecordingShots.forget(app, "rec-a")
+            file.readText() != before
+        }
+        assertFalse("the file is not written on the caller's thread", writtenHere)
+
+        assertEquals("gone at once", emptyList<Shot>(), RecordingShots.forRecording("rec-a"))
+        assertEquals(listOf(shot(2)), RecordingShots.forRecording("rec-b"))
+        assertFalse("a picture that comes after is not kept", RecordingShots.add(app, "rec-a", shot(3)))
+        assertEquals(emptyList<Shot>(), RecordingShots.forRecording("rec-a"))
+        RecordingShots.drain()
+        val json = file.readText()
+        assertTrue(json, !json.contains("rec-a") && json.contains("rec-b"))
+        // A new start reads the file, where it is gone too.
+        RecordingShots.attach(app)
+        assertEquals(emptyList<Shot>(), RecordingShots.forRecording("rec-a"))
+        assertTrue(RecordingShots.add(app, "rec-c", shot(4)))
     }
 
     @Test

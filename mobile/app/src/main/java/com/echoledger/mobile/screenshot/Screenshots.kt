@@ -89,6 +89,16 @@ object Screenshots {
         return uri
     }
 
+    /**
+     * [recordingId] is being deleted, as the phone has it now: the recording under way with its Stop and delete counting
+     * down, or a stored one waiting out its Undo to be deleted. A picture taken meanwhile is not kept with it.
+     */
+    fun beingDeleted(context: Context, recordingId: String): Boolean {
+        if (RecordingService.liveId == recordingId && RecordingService.pillState.value.discarding) return true
+        val graph = (context.applicationContext as? com.echoledger.mobile.EchoLedgerApp)?.graph ?: return false
+        return graph.recordings.get(recordingId)?.state == com.echoledger.mobile.calls.Decisions.DISCARDING
+    }
+
     /** The recording service hears what came of [request] (only while it runs: otherwise nothing waits for it). */
     fun tell(context: Context, request: Request?, outcome: Outcome) {
         if (!RecordingService.running) return
