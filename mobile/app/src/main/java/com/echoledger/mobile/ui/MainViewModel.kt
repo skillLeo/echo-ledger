@@ -1357,24 +1357,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         return answer.id == id
     }
 
-    /**
-     * Pins a project to the top of Projects, or unpins it (`PATCH /api/clients/{id}`, the desktop's and the web's Pin);
-     * the lists are read again so they are the server's. False, the reason in the message, when it was refused.
-     */
-    suspend fun setProjectPinned(id: String, pinned: Boolean): Boolean {
-        val answer = withContext(Dispatchers.IO) {
-            runCatching { (graph.api() ?: error(com.echoledger.mobile.core.Problems.SIGN_IN)).setProjectPinned(id, pinned) }
-                .onFailure {
-                    _message.value = com.echoledger.mobile.core.Problems.project(
-                        it,
-                        if (pinned) "The project could not be pinned." else "The project could not be unpinned."
-                    )
-                }.getOrNull()
-        } ?: return false
-        reloadClients()
-        return answer.id == id
-    }
-
     /** The Projects list's sort for the account now (UX-09); before the account is known, for this session only. */
     fun setProjectSort(sort: com.echoledger.mobile.ui.v2.workspace.ProjectSort) {
         if (com.echoledger.mobile.ui.v2.workspace.ProjectList.accountKey(settings.value) == null) {
@@ -1436,10 +1418,24 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         runCatching { graph.api()?.renameSpeakers(sessionId, mapOf(key to name.trim())) }.getOrNull()
     }
 
-    /** Pins a project to the top of Projects, or unpins it (UX-23). */
-    suspend fun pinProject(id: String, pinned: Boolean): Boolean = (
-        workspaceCall("The project could not be pinned.") { it.updateProject(id, pinned = pinned) } != null
-        ).also { if (it) reloadClients() }
+    /**
+     * Pins a project to the top of Projects, or unpins it (`PATCH /api/clients/{id}` with `pinned`, the desktop's and the
+     * web's Pin; the list's menu and the project's page): the lists are read again so they are the server's. False, the
+     * reason in the message (archived, a viewer's role, a project gone), when it was refused.
+     */
+    suspend fun pinProject(id: String, pinned: Boolean): Boolean {
+        val answer = withContext(Dispatchers.IO) {
+            runCatching { (graph.api() ?: error(com.echoledger.mobile.core.Problems.SIGN_IN)).updateProject(id, pinned = pinned) }
+                .onFailure {
+                    _message.value = com.echoledger.mobile.core.Problems.project(
+                        it,
+                        if (pinned) "The project could not be pinned." else "The project could not be unpinned."
+                    )
+                }.getOrNull()
+        } ?: return false
+        reloadClients()
+        return answer.id == id
+    }
 
     /** Moves a project into [parentId], or to the top level when it is null. */
     suspend fun moveProject(id: String, parentId: String?): Boolean =

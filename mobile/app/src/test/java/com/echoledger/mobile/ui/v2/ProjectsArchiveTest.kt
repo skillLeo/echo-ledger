@@ -283,6 +283,44 @@ class ProjectsArchiveTest : ScreenTest() {
         listOf("Pin", "Unpin", "Archive", "Unarchive").forEach { compose.onAllNodes(hasText(it)).assertCountEquals(0) }
     }
 
+    private fun listMenu(name: String) {
+        compose.onNode(hasContentDescription("Options for $name")).performClick()
+        compose.waitForIdle()
+    }
+
+    @Test
+    fun theListsMenuHasPinForALiveProjectAndNoneForAnArchivedOneOrAViewer() {
+        serve(canArchive = true)
+        pumpUntil("the projects") { vm.clients.value.size == 2 && vm.archivedClients.value.size == 2 && vm.archiveSupported.value }
+        showProjects()
+        pumpUntil("Archived") { has("Archived · 2") }
+
+        listMenu("Acme")
+        compose.onAllNodes(hasText("Pin") and hasClickAction()).assertCountEquals(1)
+        press("Open")
+        pumpUntil("Acme's page") { compose.onAllNodes(hasContentDescription("Project menu")).fetchSemanticsNodes().isNotEmpty() }
+        page = null
+        compose.waitForIdle()
+
+        // An archived project is unarchived before it is pinned, as on its page.
+        press("Archived · 2")
+        listMenu("Old Co")
+        assertTrue(has("Rename"))
+        compose.onAllNodes(hasText("Pin")).assertCountEquals(0)
+        compose.onAllNodes(hasText("Unpin")).assertCountEquals(0)
+        press("Open")
+        pumpUntil("Old Co's page") { compose.onAllNodes(hasContentDescription("Project menu")).fetchSemanticsNodes().isNotEmpty() }
+        page = null
+        compose.waitForIdle()
+
+        // A viewer pins nothing.
+        vm.updateSettings { it.copy(plan = PlanState(workspace = "Acme team", role = "viewer")) }
+        pumpUntil("a viewer") { vm.settings.value.plan.viewer }
+        listMenu("Acme")
+        assertTrue(has("Rename"))
+        compose.onAllNodes(hasText("Pin")).assertCountEquals(0)
+    }
+
     @Test
     fun aRequestLinkIntoAnArchivedProjectIsNamedForIt() {
         serve(canArchive = true)

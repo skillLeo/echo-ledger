@@ -30,10 +30,11 @@ internal class ProjectActions(
 
 /**
  * A project's ⋮, and its long-press (UX-23), in the desktop's order (UX-22), the items the phone has: Open · Pin |
- * Rename… | Delete project…, which asks first (its recordings go to No project).
+ * Rename… | Delete project…, which asks first (its recordings go to No project). No Pin when [pinnable] is false (an
+ * archived project, a viewer), as on the project's page.
  */
 @Composable
-internal fun ProjectMenuSheet(project: ClientDto, actions: ProjectActions, onDismiss: () -> Unit) {
+internal fun ProjectMenuSheet(project: ClientDto, actions: ProjectActions, onDismiss: () -> Unit, pinnable: Boolean = true) {
     var step by remember(project.id) { mutableStateOf(0) }
     when (step) {
         0 -> EchoBottomSheet(onDismiss = onDismiss, title = project.name) {
@@ -42,11 +43,13 @@ internal fun ProjectMenuSheet(project: ClientDto, actions: ProjectActions, onDis
                     onDismiss()
                     actions.open(project)
                 })
-                val pin = OnOffActions.pin(project.pinned)
-                MenuRow(pin.icon, stringResource(pin.label), {
-                    onDismiss()
-                    actions.pin(project, !project.pinned)
-                })
+                if (pinnable) {
+                    val pin = OnOffActions.pin(project.pinned)
+                    MenuRow(pin.icon, stringResource(pin.label), {
+                        onDismiss()
+                        actions.pin(project, !project.pinned)
+                    })
+                }
                 EchoDivider()
                 MenuRow(RecordingIcons.Rename, stringResource(R.string.v2_row_rename), { step = 1 })
                 EchoDivider()

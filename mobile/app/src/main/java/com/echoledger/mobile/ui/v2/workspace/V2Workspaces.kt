@@ -113,7 +113,9 @@ fun V2WorkspacesScreen(
                 rename = { p, name -> scope.launch { vm.renameProject(p.id, name) } },
                 delete = { p -> scope.launch { vm.deleteProject(p.id) } }
             ),
-            onDismiss = { menuFor = null }
+            onDismiss = { menuFor = null },
+            // An archived project is unarchived before it is pinned; a viewer pins nothing.
+            pinnable = project.archivedAt == null && !settings.plan.viewer
         )
     }
     if (naming) {

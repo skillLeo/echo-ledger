@@ -338,7 +338,7 @@ fun V2WorkspaceScreen(
                         when (item.key) {
                             // Pin and Unpin act at once, and say so: the list it changes is not on this page.
                             PIN, UNPIN -> scope.launch {
-                                if (vm.setProjectPinned(project.id, item.key == PIN)) {
+                                if (vm.pinProject(project.id, item.key == PIN)) {
                                     toasts.show(if (item.key == PIN) pinnedWords else unpinnedWords)
                                 }
                             }

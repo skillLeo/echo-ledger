@@ -244,11 +244,7 @@ class ApiSamplesTest {
         "shared_save.client_id",
         // Since v1.8 (contract 1.8.0-b) only a missed_recording item carries its reason and its row's id.
         "activity.data[0].reason",
-        "activity.data[0].missed_recording_id",
-        // A project's archived_at (contract 2.0.0-ai, UX-09) until the server's samples carry it; missing reads as not archived.
-        "clients.data[0].archived_at",
-        "client_create.data.archived_at",
-        "client_update.data.archived_at"
+        "activity.data[0].missed_recording_id"
     )
 
     @Test
