@@ -512,9 +512,11 @@ class MainActivity : FragmentActivity() {
         // Live Assist changes.
         val shortcutWords = com.echoledger.mobile.ui.v2.shell.AppLook.choice(settings)
         val assistOn = flags.isOn(UiFlags.LIVE_ASSIST)
-        // Signed in and set up: the icon's shortcuts; signed out, none (v2.1 UX-24).
+        // Signed in and set up: the icon's shortcuts; signed out, none (v2.1 UX-24). Only once the settings are read: the
+        // defaults before that would take them away at each start.
         val shortcutsReady = settings.paired && settings.onboardingDone
-        LaunchedEffect(shortcutWords, assistOn, shortcutsReady) {
+        LaunchedEffect(loaded, shortcutWords, assistOn, shortcutsReady) {
+            if (!loaded) return@LaunchedEffect
             withContext(Dispatchers.IO) { AppShortcuts.publish(this@MainActivity, shortcutWords, assistOn, shortcutsReady) }
         }
         var shellPlans by rememberSaveable { mutableStateOf(false) }
@@ -1059,7 +1061,7 @@ class MainActivity : FragmentActivity() {
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return false
         // Record now started from the record button or the New sheet: the icon's Record shortcut is ranked by it (v2.1
         // UX-24); not a stop, nor Live Assist's own record button.
-        if (!RecordingService.isRecording && from in RECORD_NOW_FROM) AppShortcuts.reportUsed(this, AppShortcuts.RECORD)
+        if (!RecordingService.isRecording && reportsRecordNow(from)) AppShortcuts.reportUsed(this, AppShortcuts.RECORD)
         runCatching { startForegroundService(RecordingService.intent(this, RecordingService.ACTION_TOGGLE, from = from)) }
         return true
     }
@@ -1067,6 +1069,9 @@ class MainActivity : FragmentActivity() {
     companion object {
         /** The record button's and the New sheet's Record now ([toggleRecording]'s from), which the Record shortcut ranks by. */
         private val RECORD_NOW_FROM = setOf("record button", "record button (hold)", "record sheet")
+
+        /** A start from [from] is the person's own Record now (not Live Assist's record button, nor a stop). */
+        internal fun reportsRecordNow(from: String): Boolean = from in RECORD_NOW_FROM
 
         /** Intent extra naming the screen to open; see [OPEN_PENDING]. */
         const val EXTRA_OPEN = "open"
