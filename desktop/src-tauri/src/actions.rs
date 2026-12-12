@@ -57,8 +57,6 @@ pub const CAPTURE_NEEDS_RECORDING: &str = "Start a recording to capture its scre
 pub const CAPTURE_PAUSED: &str = "The recording is paused. Resume it to capture its screen.";
 /// Capture screen now while screen moments are off for this recording (Settings, the plan or a voice note).
 pub const CAPTURE_SCREENS_OFF: &str = "Screen moments are off for this recording.";
-/// Capture screen now's refusals: core words (coreWords.json), said in the window's language.
-pub const CAPTURE_REFUSALS: [&str; 3] = [CAPTURE_NEEDS_RECORDING, CAPTURE_PAUSED, CAPTURE_SCREENS_OFF];
 
 pub async fn on_shortcut(app: AppHandle, action: Action, pressed: bool) {
     let result = match (action, pressed) {
@@ -3126,7 +3124,7 @@ async fn poll_activity(app: &AppHandle) -> AppResult<()> {
 
 #[cfg(test)]
 mod capture_tests {
-    use super::{CAPTURE_NEEDS_RECORDING, CAPTURE_PAUSED, capture_refusal};
+    use super::{CAPTURE_NEEDS_RECORDING, CAPTURE_PAUSED, CAPTURE_SCREENS_OFF, capture_refusal};
 
     #[test]
     fn capture_screen_now_is_refused_in_plain_words_with_no_recording_or_a_paused_one() {
@@ -3136,7 +3134,7 @@ mod capture_tests {
         assert_eq!(capture_refusal(true, false), None);
         // Said in the window's language: core words, through tr.
         let known = crate::words::known();
-        for line in super::CAPTURE_REFUSALS {
+        for line in [CAPTURE_NEEDS_RECORDING, CAPTURE_PAUSED, CAPTURE_SCREENS_OFF] {
             assert!(known.iter().any(|k| k == line), "{line}");
         }
         let code = include_str!("actions.rs").split("#[cfg(test)]").next().unwrap();
