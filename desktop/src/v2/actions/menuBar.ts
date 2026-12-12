@@ -7,7 +7,7 @@
 // The menus' and items' words are the window's language (D-248), Title Case in English only; useMenuBar draws the bar
 // again when the language changes. macOS's own items get their words too (the core may draw them with them); every word
 // the core draws has its "&" written "&&" (nativeWords: the core's menus take a single "&" for a mnemonic marker).
-import { ACTIONS, accelerator, actionLabel, available, canRun, findAction, nativeWords, type ActionContext } from "./registry";
+import { ACTIONS, accelerator, actionLabel, available, canRun, findAction, nativeWords, personKeys, type ActionContext } from "./registry";
 import { t } from "../../i18n";
 
 /** One place in the layout: an action, a line, or a sub-menu (its own title, or an action's; its choices from the page). */
@@ -114,16 +114,13 @@ export const CORE_RUNS: readonly string[] = [
 ];
 
 /**
- * A system-wide shortcut the person set (Settings › Shortcuts), shown on its item as it is now: Hide EchoLedger Windows
- * Now carries the hide-all shortcut (Tauri's form, "CommandOrControl+Alt+Shift+P", from the status), Capture screen now
- * its own; none when cleared.
+ * A system-wide shortcut the person set (Settings › Shortcuts), shown on its item as it is now (registry's personKeys,
+ * as Record's menu shows it): Hide EchoLedger Windows Now and Capture Screen Now carry theirs (Tauri's form,
+ * "CommandOrControl+Alt+Shift+P"), none when cleared; the file's until the settings are read.
  */
-const GLOBAL_KEYS: Readonly<Record<string, string>> = { "live.hideWindowsNow": "hideAllShortcut", "live.captureScreen": "captureScreenShortcut" };
-function globalKey(id: string, at: ActionContext): string | null | undefined {
-  const key = GLOBAL_KEYS[id];
-  if (!key) return undefined;
-  const keys = at.state?.[key];
-  return typeof keys === "string" && keys ? keys : null;
+function itemKeys(id: string, mac: string | null, at: ActionContext): string | null {
+  const own = personKeys(id, at);
+  return own === undefined ? menuKey(mac) : own;
 }
 
 /** A core command's look rule for the core (app_menu.rs CoreItem): its conditions, the state its words follow, its tick. */
@@ -156,10 +153,8 @@ export function menuBarModel(ctx: ActionContext, choices: MenuChoices = {}, kind
       if (action.native && !CORE_ACTIONS.has(action.id)) return { kind: "native", action: action.id, native: action.native, label: nativeWords(actionLabel(action.id, at)) };
       const core = CORE_RUNS.includes(action.id);
       const enabled = CORE_ACTIONS.has(action.id) || ((core || runs(action.id)) && available(action.id, at));
-      // A system-wide shortcut shows as the person set it, and none once cleared (never its default instead).
-      const keys = globalKey(action.id, at);
       return {
-        kind: "item", action: action.id, label: nativeWords(actionLabel(action.id, at)), accelerator: keys === undefined ? menuKey(action.mac) : keys, enabled,
+        kind: "item", action: action.id, label: nativeWords(actionLabel(action.id, at)), accelerator: itemKeys(action.id, action.mac, at), enabled,
         checked: action.state?.check ? !!at.state?.[action.state.check] : null,
         ...(core ? { core: coreItem(action.id, at) } : {}),
       };

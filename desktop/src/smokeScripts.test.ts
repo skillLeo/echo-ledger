@@ -175,6 +175,35 @@ describe("the workflows run the smoke test", () => {
     expect(workflow("desktop-windows.yml")).toContain("Remove-Item Env:RUNNER_TEMP");
   });
 
+  it("a Windows step fails when any of its commands fails, not only its last (PowerShell, the default there, goes on)", () => {
+    const windows = workflow("desktop-windows.yml");
+    const step = (name: string) => windows.split("\n      - ").find((s) => s.startsWith(`name: ${name}`)) ?? "";
+    // The tests and their types, the Rust tests and clippy: each command's exit code is checked, all of them run, and
+    // the step fails if any failed (a failing vitest is never hidden by a passing tsc, nor cargo test by clippy).
+    for (const [name, commands] of [
+      ["Front end tests and types", ["npx vitest run", "npx tsc --noEmit"]],
+      ["Rust tests and clippy (Windows code)", ["cargo test --no-fail-fast", "cargo clippy --all-targets -- -D warnings"]],
+    ] as const) {
+      const body = step(name);
+      expect(body, name).toContain("shell: pwsh");
+      const lines = body.split("\n").map((l) => l.trim());
+      for (const command of commands) {
+        const at = lines.findIndex((l) => l.startsWith(command));
+        expect(at, `${name}: ${command}`).toBeGreaterThan(-1);
+        expect(lines[at + 1], `${name}: ${command}'s exit code`).toBe("if ($LASTEXITCODE -ne 0) { $failed = $true }");
+      }
+      expect(body, name).toContain("if ($failed) { exit 1 }");
+    }
+    // Every other step of the build that runs more than one native command checks each, or runs in bash (which stops at
+    // the first failure): none relies on PowerShell's default.
+    const build = windows.slice(windows.indexOf("\n  build:"), windows.indexOf("\n  smoke:"));
+    for (const s of build.split("\n      - ").filter((s) => /\n\s+run: \|/.test(s))) {
+      const lines = s.slice(s.indexOf("run: |")).split("\n").slice(1).map((l) => l.trim()).filter(Boolean);
+      const native = lines.filter((l) => /^(npx|npm|cargo|node) /.test(l));
+      if (native.length > 1) expect(s, s.split("\n")[0]).toMatch(/shell: bash|\$LASTEXITCODE/);
+    }
+  });
+
   it("the Windows build keeps its PDB as an artifact only: never in the installer or a release, no runner path in the exe", () => {
     const windows = workflow("desktop-windows.yml");
     expect(windows).toContain("CARGO_PROFILE_RELEASE_DEBUG: line-tables-only");

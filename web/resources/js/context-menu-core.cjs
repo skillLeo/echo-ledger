@@ -66,6 +66,19 @@
         return !! (s && s.key && s.on && state && state[s.key]);
     }
 
+    /**
+     * A glyph drawn from one named set of the page (data-v2-menu-icons="<set>", its <template data-icon>), looked for
+     * in root (the document, or the component the menu was opened in): the Library row's menu ("recording") and the
+     * panel's object menus ("object") share a page, each with its own glyphs, so never the first set found. Null when
+     * the set has no such glyph.
+     */
+    function glyph(root, set, name) {
+        if (! root || ! set || ! name) return null;
+        const clean = (v) => String(v).replace(/["\\]/g, '');
+        const t = root.querySelector('[data-v2-menu-icons="' + clean(set) + '"] template[data-icon="' + clean(name) + '"]');
+        return t ? t.content.cloneNode(true) : null;
+    }
+
     /** An action's words now: its state's ("Unpin" while pinned), as the file writes them (sentence case). */
     function label(action, state, say) {
         return said(on(action, state) ? action.state.on : action.label, say);
@@ -199,5 +212,5 @@
         return { x: Math.max(0, Math.min(x, W - w - 4)), y: Math.max(0, Math.min(y, H - h - 4)) };
     }
 
-    return { RECORDING_ONE, RECORDING_MANY, SHARE, OBJECTS, menu, choices, title, label, recordingMenu, objectMenu, move, place };
+    return { RECORDING_ONE, RECORDING_MANY, SHARE, OBJECTS, menu, choices, title, label, icon, glyph, recordingMenu, objectMenu, move, place };
 });

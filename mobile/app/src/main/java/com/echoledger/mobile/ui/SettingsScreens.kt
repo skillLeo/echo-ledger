@@ -941,7 +941,7 @@ private fun ScreenShareSection(vm: MainViewModel, settings: AppSettings) {
     if (settings.liveWordsTurnedOff) {
         SectionCard {
             Text(androidx.compose.ui.res.stringResource(com.echoledger.mobile.R.string.cc_live_words_turned_off), fontSize = 13.sp)
-            androidx.compose.material3.TextButton(onClick = { vm.updateSettings { it.copy(liveWordsTurnedOff = false) } }) {
+            TextButton(onClick = { vm.updateSettings { it.copy(liveWordsTurnedOff = false) } }) {
                 Text(androidx.compose.ui.res.stringResource(com.echoledger.mobile.R.string.v2_close))
             }
         }

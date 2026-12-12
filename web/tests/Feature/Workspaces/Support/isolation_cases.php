@@ -268,6 +268,8 @@ function isoApiCases(array $b): array
         'api.clients.store' => ['POST', '/api/clients', ['name' => 'Alice new client'], fn (TestResponse $r): bool => $r->status() === 201],
         'api.clients.update' => ['PATCH', "/api/clients/{$b['client']->id}", ['name' => 'hijacked'], 404],
         'api.clients.destroy' => ['DELETE', "/api/clients/{$b['client']->id}", [], 404],
+        'api.clients.archive' => ['POST', "/api/clients/{$b['client']->id}/archive", [], 404],
+        'api.clients.unarchive' => ['POST', "/api/clients/{$b['client']->id}/unarchive", [], 404],
         'api.clients.rules' => ['GET', "/api/clients/{$b['client']->id}/rules", [], 404],
         'api.clients.rules.store' => ['POST', "/api/clients/{$b['client']->id}/rules", ['kind' => 'title', 'value' => 'hijack'], 404],
         'api.clients.rules.destroy' => ['DELETE', "/api/clients/{$b['client']->id}/rules/1", [], 404],

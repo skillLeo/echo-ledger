@@ -105,8 +105,8 @@ describe("a command's words (actionLabel) in Urdu", () => {
     expect(actionLabel("recording.unread", { ...mac, state: { unread: true } })).toBe("پڑھی ہوئی کریں");
     // The window's and the avatar's Zoom are a size, not the meeting app (whose name stays Latin).
     expect([actionLabel("window.zoom", win), actionLabel("account.zoom", win), t("Zoom")]).toEqual(["زوم", "زوم", "Zoom"]);
-    // Record's menu names the Home page as its heading does (REC-04: Home in English, it records nothing).
-    expect([actionLabel("go.recordPage", mac), t("home_context.title")]).toEqual(["ریکارڈ کا صفحہ", "ریکارڈ کا صفحہ"]);
+    // One name for Home, the page's heading too (REC-04: it records nothing): Home in English, ہوم in Urdu.
+    expect([actionLabel("go.recordPage", mac), t("home_context.title"), t("Home")]).toEqual(["ہوم", "ہوم", "ہوم"]);
     // "Undo <what>" is English's sentence: in Urdu the command alone.
     expect(actionLabel("edit.undo", { ...mac, state: { undoWhat: "Move to trash" } })).toBe("واپس کریں");
   });

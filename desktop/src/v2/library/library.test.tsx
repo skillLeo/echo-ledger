@@ -152,7 +152,8 @@ describe("LibraryV2", () => {
     await show();
     const list = screen.getByRole("list", { name: "Recordings" });
     const row = within(list).getByRole("button", { name: "Bilal Qureshi · Qureshi Textiles" });
-    expect(row).toHaveAccessibleDescription(/^3 screens Payment terms for the March shipment.*11:42 am.*18m 24s/);
+    // LIST-07: the mark counts screen moments, and says so.
+    expect(row).toHaveAccessibleDescription(/^3 screen moments Payment terms for the March shipment.*11:42 am.*18m 24s/);
     // The screens mark only on a recording with screens.
     expect(within(list).getByRole("button", { name: "Voice note" })).not.toHaveAccessibleDescription(/screen/);
     expect(within(list).getByText("Today")).toBeInTheDocument();

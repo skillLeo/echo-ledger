@@ -80,6 +80,17 @@ describe("waiting recordings at the top of the v2 Library", () => {
     expect(screen.queryByRole("list", { name: "Waiting recordings" })).toBeNull();
   });
 
+  it("one name per row (REC-02): a call from another app is Other call, from Other; Record now's in the room a Recording", async () => {
+    await show([
+      makePendingItem("p1", { mode: "call", sourceApp: "other", firstLine: null }),
+      makePendingItem("p2", { mode: "mic_note", sourceApp: "other", firstLine: null }),
+    ]);
+    fireEvent.click(review());
+    expect(rowOf("Other call")).toHaveTextContent(/^Other callOther · /);
+    expect(rowOf("Other call")).not.toHaveTextContent("Recording");
+    expect(rowOf("Recording")).toHaveTextContent(/^RecordingRecording · /);
+  });
+
   it("Transcribe sends one with pending_keep; Delete asks first", async () => {
     const confirm = answerConfirm().mockReturnValue(true);
     await show([makePendingItem("p1", { title: "Keep me" }), makePendingItem("p2", { title: "Drop me" })]);

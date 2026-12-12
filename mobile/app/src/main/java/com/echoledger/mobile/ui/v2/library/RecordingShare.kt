@@ -276,7 +276,11 @@ fun copiedWords(kind: CopyKind): String = stringResource(
 fun RecordingShareSheet(
     vm: MainViewModel,
     item: LibraryItem,
-    shareText: () -> String,
+    /**
+     * The transcript as text for Share transcript; it may be read from the server first (the Library's ⋮). Null: it
+     * could not be read, and nothing is shared (the sheet stays and says so).
+     */
+    shareText: suspend () -> String?,
     transcriptId: String?,
     hasAudio: Boolean,
     view: String?,
@@ -325,9 +329,21 @@ fun RecordingShareSheet(
                 EchoIcons.Share,
                 stringResource(R.string.v2_rec_share_text),
                 idle {
-                    onDismiss()
-                    shareTranscript(context, item.title.orEmpty(), shareText())
+                    // The sheet stays while the text is read (its scope with it), then hands it over; a text that could
+                    // not be read is said, and nothing is shared.
+                    working = "share"
+                    scope.launch {
+                        val text = shareText()
+                        working = null
+                        if (text == null) {
+                            say(context.getString(R.string.v2_rec_share_text_failed))
+                            return@launch
+                        }
+                        onDismiss()
+                        shareTranscript(context, item.title.orEmpty(), text)
+                    }
                 },
+                busy = loading.takeIf { working == "share" },
                 enabled = free
             )
             MenuRow(RecordingIcons.Link, stringResource(R.string.v2_rec_share_link), idle { linkSheet = true }, enabled = free)
@@ -396,7 +412,14 @@ internal suspend fun copyForAi(vm: MainViewModel, context: Context, items: List<
 internal const val COPY_AT_ONCE = 4
 
 /** One recording's part of Copy for AI (header and lines, no note); null without a finished transcript. */
-private suspend fun copyPart(vm: MainViewModel, item: LibraryItem, settings: AppSettings): String? {
+private suspend fun copyPart(vm: MainViewModel, item: LibraryItem, settings: AppSettings): String? =
+    transcriptPart(vm, item, settings, CopyKind.ForAi)
+
+/**
+ * [item]'s finished transcript as [kind]'s text, in its default view (as Copy and Copy for AI give it); null when it has
+ * none or it could not be read.
+ */
+internal suspend fun transcriptPart(vm: MainViewModel, item: LibraryItem, settings: AppSettings, kind: CopyKind): String? {
     run {
         val summary = item.transcript ?: return null
         val id = summary.finalTranscriptId?.takeIf { summary.finalStatus == "completed" } ?: return null
@@ -414,7 +437,7 @@ private suspend fun copyPart(vm: MainViewModel, item: LibraryItem, settings: App
         }
         val screens = if ((item.screenCount ?: 0) > 0) vm.screens(item.id) else emptyList()
         return RecordingCopy.text(
-            CopyKind.ForAi,
+            kind,
             item,
             transcript.segments,
             shown,

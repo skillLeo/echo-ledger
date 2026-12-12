@@ -30,8 +30,10 @@ import com.echoledger.mobile.ui.v2.library.PhoneAction
 import com.echoledger.mobile.ui.v2.library.ReadChoices
 import com.echoledger.mobile.ui.v2.library.RecordingMenuActions
 import com.echoledger.mobile.ui.v2.library.RecordingMenuContent
+import com.echoledger.mobile.ui.v2.library.RowMenuContent
 import com.echoledger.mobile.ui.v2.library.SelectionBar
 import com.echoledger.mobile.ui.v2.library.SwipeRow
+import com.echoledger.mobile.ui.v2.library.rowTalkBack
 import com.echoledger.mobile.ui.v2.theme.EchoLanguage
 import com.echoledger.mobile.ui.v2.theme.EchoV2Theme
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
@@ -118,6 +120,11 @@ class ActionsJsonTest {
             onDone = {},
             backToSource = "WhatsApp" to {}
         )
+    }
+
+    /** A row's ⋮ (UX-23): Transcribe… for audio only ([on] false), else Ask about this recording. */
+    private fun rowMenu(language: EchoLanguage, on: Boolean) = show(language) {
+        RowMenuContent(item(on), canTranscribe = !on, onOpen = {}, onAction = {}, onPage = {}, onAsk = {})
     }
 
     private fun selection(language: EchoLanguage, allSelected: Boolean) {
@@ -229,6 +236,24 @@ class ActionsJsonTest {
             for (all in listOf(false, true)) {
                 selection(language, all)
                 assertTrue("the selection's bar and ⋮ name actions", check("the selection, all picked: $all", language) >= 12)
+            }
+        }
+    }
+
+    @Test
+    fun aRowsMenuAndItsTalkBackActionsSayTheActionsOfActionsJson() {
+        for (language in listOf(EchoLanguage.English, EchoLanguage.Urdu)) {
+            for (on in listOf(false, true)) {
+                rowMenu(language, on)
+                assertTrue("a row's ⋮ names actions", check("a row's ⋮, states on: $on", language) >= 11)
+                // TalkBack's actions on the row say the same words (its Options for … is the row's own ⋮).
+                for (side in rowTalkBack(item(on))) {
+                    val words = res(language).getString(side.label)
+                    assertTrue(
+                        "TalkBack's “$words” for ${side.action.id} ($language), but actions.json says ${wordsOf(side.action.id, language)}",
+                        words in wordsOf(side.action.id, language)
+                    )
+                }
             }
         }
     }

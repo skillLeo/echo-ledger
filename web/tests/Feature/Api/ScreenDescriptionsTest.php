@@ -21,6 +21,7 @@ use Filament\Facades\Filament;
 use GuzzleHttp\Psr7\Response;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Testing\TestResponse;
 use Livewire\Livewire;
 use Psr\Http\Message\RequestInterface;
 use Tests\Feature\Api\Support\Fixtures;
@@ -100,6 +101,95 @@ it('keeps the text and description Claude read and bills the workspace for it', 
     ])->and((float) $row->cost_usd)->toBe(0.00018)->and($row->billable)->toBeTrue();
     $report = app(UsageReport::class)->forMonth($this->session->workspace_id, now(app(SettingsRepository::class)->displayTimezone())->format('Y-m'));
     expect(collect($report['providers'])->firstWhere('provider', 'anthropic'))->toMatchArray(['label' => 'Claude (screen moments)', 'cost_usd' => 0.00018]);
+});
+
+/** A screen sent with the text the device read on it (MOM-01c). */
+function postScreenWithText(object $test, string $sessionId, string $bytes, ?string $text, int $atMs = 872000): TestResponse
+{
+    return $test->post("/api/sessions/{$sessionId}/screens", [
+        'image' => UploadedFile::fake()->createWithContent('screen.webp', $bytes),
+        'at_ms' => $atMs, 'width' => 1920, 'height' => 1080, 'trigger' => 'change', 'sha256' => hash('sha256', $bytes),
+        'ocr_text' => $text,
+    ], ['Accept' => 'application/json']);
+}
+
+it("keeps Claude's reading when it came: the device's text is for search until then, and the fallback", function () {
+    // Claude reads Urdu and what device OCR misses, and is billed for it: its text is the one kept.
+    Queue::fake();
+    $screen = postScreenWithText($this, $this->session->id, screenPicture('png'), "  Q3 roadmap\nLaunch in May  ")->assertCreated()->json('data');
+    $stored = unscoped(fn () => Screen::query()->findOrFail($screen['id']));
+    expect($stored->ocr_text)->toBe("Q3 roadmap\nLaunch in May")->and($stored->search_text)->toContain('q3 roadmap');
+
+    $fake = fakeScreenDescriber();
+    expect(app(ScreenDescriptions::class)->describe($stored))->toBeTrue();
+    expect($fake->calls)->toHaveCount(1);
+    $stored->refresh();
+    expect($stored->ocr_text)->toBe("Invoice #2041\nTotal PKR 85,000")
+        ->and($stored->description)->toBe("The client's invoice page with the Pay button")
+        ->and($stored->search_text)->toContain('invoice #2041')->and($stored->search_text)->not->toContain('q3 roadmap');
+
+    // Claude read no text (a photo, a blank slide): the device's stays, with Claude's description.
+    $other = postScreenWithText($this, $this->session->id, screenPicture(seed: 7), "Team photo\nKarachi office", 900000)->assertCreated()->json('data');
+    $kept = unscoped(fn () => Screen::query()->findOrFail($other['id']));
+    fakeScreenDescriber(['ocr_text' => '', 'description' => 'A team photo in an office', 'input_tokens' => 1500, 'output_tokens' => 20, 'model' => 'claude-haiku-5-5']);
+    expect(app(ScreenDescriptions::class)->describe($kept))->toBeTrue();
+    $kept->refresh();
+    expect($kept->ocr_text)->toBe("Team photo\nKarachi office")->and($kept->description)->toBe('A team photo in an office')
+        ->and($kept->search_text)->toContain('karachi office')->and($kept->search_text)->toContain('a team photo in an office');
+});
+
+it("makes the device's text searchable at once, with Describe screens off or without Claude", function () {
+    Queue::fake();
+    app(SettingsRepository::class)->set(ScreenDescriptions::SETTING, false);
+
+    $screen = postScreenWithText($this, $this->session->id, screenPicture(seed: 3), "Pricing\nStarter PKR 2,500")->assertCreated()->json('data');
+
+    Queue::assertNotPushed(DescribeScreenJob::class);
+    $stored = unscoped(fn () => Screen::query()->findOrFail($screen['id']));
+    expect($stored->ocr_text)->toBe("Pricing\nStarter PKR 2,500")->and($stored->description)->toBeNull()
+        ->and($stored->search_text)->toContain('starter pkr 2,500');
+    expect($this->getJson("/api/sessions/{$this->session->id}/screens")->assertOk()->json('data.0.ocr_text'))->toBe("Pricing\nStarter PKR 2,500");
+});
+
+it("finds a recording by the device's text on a screen through search, with Describe screens off, Urdu words too", function () {
+    Queue::fake();
+    app(SettingsRepository::class)->set(ScreenDescriptions::SETTING, false);
+    $screen = postScreenWithText($this, $this->session->id, screenPicture(seed: 11), "Falcon quotation\nقیمت ۲۵۰۰ PKR", 640_000)
+        ->assertCreated()->json('data');
+
+    Queue::assertNotPushed(DescribeScreenJob::class);
+    foreach (['falcon', 'قیمت'] as $word) {
+        $found = $this->getJson('/api/search?q='.urlencode($word))->assertOk()->json('data');
+        expect($found)->toHaveCount(1)->and($found[0]['session']['id'])->toBe($this->session->id);
+        $hit = $found[0]['hits'][0];
+        expect($hit)->toMatchArray(['kind' => 'screen', 'screen_id' => $screen['id'], 'start_ms' => 640_000])
+            ->and(mb_substr($hit['snippet'], $hit['highlights'][0][0], $hit['highlights'][0][1]))->toBe($word === 'falcon' ? 'Falcon' : $word);
+    }
+});
+
+it("keeps no device text when it is blank, cuts a long one to the server's own limit and refuses one past the upload limit", function () {
+    Queue::fake();
+    $blank = postScreenWithText($this, $this->session->id, screenPicture(seed: 4), "  \n ", 1000)->assertCreated()->json('data');
+    expect(unscoped(fn () => Screen::query()->findOrFail($blank['id']))->ocr_text)->toBeNull();
+
+    $long = postScreenWithText($this, $this->session->id, screenPicture(seed: 5), str_repeat('word ', 2000), 2000)->assertCreated()->json('data');
+    expect(mb_strlen((string) unscoped(fn () => Screen::query()->findOrFail($long['id']))->ocr_text))->toBe(ClaudeScreenDescriber::MAX_TEXT);
+
+    postScreenWithText($this, $this->session->id, screenPicture(seed: 6), str_repeat('x', 20001), 3000)
+        ->assertUnprocessable()->assertJsonValidationErrors('ocr_text');
+});
+
+it("strips control characters and bidi overrides from the device's text, keeping its lines and Urdu", function () {
+    Queue::fake();
+    // A right-to-left override or isolate would flip how a line reads in search results and the console; NUL, bell
+    // and escape are never text. Line breaks and tabs stay; Urdu is kept as it is.
+    $sent = "Invoice\u{202E}0002#\u{202C} due\x00\x07\x1B[31m\r\nقیمت ۲۵۰۰\tPKR\u{2066}x\u{2069}\u{FEFF}";
+    $screen = postScreenWithText($this, $this->session->id, screenPicture(seed: 8), $sent, 4000)->assertCreated()->json('data');
+    $stored = unscoped(fn () => Screen::query()->findOrFail($screen['id']));
+    expect($stored->ocr_text)->toBe("Invoice0002# due[31m\nقیمت ۲۵۰۰\tPKRx");
+    // Only such characters: nothing is kept.
+    $none = postScreenWithText($this, $this->session->id, screenPicture(seed: 9), "\u{202E}\u{2066}\x00", 5000)->assertCreated()->json('data');
+    expect(unscoped(fn () => Screen::query()->findOrFail($none['id']))->ocr_text)->toBeNull();
 });
 
 it('leaves the text and description empty when Claude fails, and still keeps the screen', function () {

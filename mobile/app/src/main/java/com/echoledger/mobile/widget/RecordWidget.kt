@@ -21,7 +21,6 @@ import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.SizeMode
-import androidx.glance.appwidget.action.actionStartService
 import androidx.glance.appwidget.components.CircleIconButton
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
@@ -334,11 +333,14 @@ private fun LastRecording(state: WidgetState) {
 private fun RecordButton(state: WidgetState, size: Dp) {
     if (!state.paired) return
     val context = LocalContext.current
-    val toggle = RecordingService.intent(context, RecordingService.ACTION_TOGGLE, from = "home-screen widget")
+    // Through the tile's trampoline (v2.1 UX-24): it records only when the app could (signed in, set up, microphone
+    // allowed), else opens the app where it asks or says why; it stops a recording under way.
+    val toggle = Intent(context, com.echoledger.mobile.tile.TileTrampolineActivity::class.java)
+        .putExtra(com.echoledger.mobile.tile.TileTrampolineActivity.EXTRA_FROM, "home-screen widget")
     CircleIconButton(
         imageProvider = ImageProvider(if (state.recording) R.drawable.ic_widget_stop else R.drawable.ic_stat_rec),
         contentDescription = LocalWidgetWords.current?.buttonLabel ?: state.buttonLabel,
-        onClick = actionStartService(toggle, isForegroundService = true),
+        onClick = androidx.glance.appwidget.action.actionStartActivity(toggle),
         modifier = GlanceModifier.size(size),
         backgroundColor = if (state.recording) GlanceTheme.colors.error else GlanceTheme.colors.primary,
         contentColor = if (state.recording) GlanceTheme.colors.onError else GlanceTheme.colors.onPrimary

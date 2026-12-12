@@ -283,14 +283,15 @@ final class NavFrame
     }
 
     /**
-     * Projects' panel: All projects, Pinned, Recent, + New project, then the projects as a tree with their counts.
+     * Projects' panel: All projects, Pinned, Recent, + New project, then the projects as a tree with their counts, and
+     * Archived (UX-09) last, open while the page shown is one of its projects or the projects list's Archived view.
      *
-     * @return array{views: list<array<string, mixed>>, create: string|null, projects: list<array<string, mixed>>}
+     * @return array{views: list<array<string, mixed>>, create: string|null, projects: list<array<string, mixed>>, archived: list<array<string, mixed>>, archivedOpen: bool}
      */
     public static function projectsPanel(): array
     {
         if (! ClientResource::canAccess()) {
-            return ['views' => [], 'create' => null, 'projects' => []];
+            return ['views' => [], 'create' => null, 'projects' => [], 'archived' => [], 'archivedOpen' => false];
         }
         $routes = request()->route()?->getName() !== null;
         $onList = $routes && request()->routeIs('filament.app.resources.clients.index');
@@ -302,7 +303,11 @@ final class NavFrame
         }
         $readOnly = ConsoleAccess::readOnly();
 
-        return ['views' => $views, 'create' => ! $readOnly && ClientResource::canCreate() ? ClientResource::getUrl('create') : null, 'projects' => ConsoleV2Nav::projects(500)];
+        // UX-09: the archived projects, folded last (as on the desktop).
+        $archived = ConsoleV2Nav::projects(500, archived: true);
+
+        return ['views' => $views, 'create' => ! $readOnly && ClientResource::canCreate() ? ClientResource::getUrl('create') : null, 'projects' => ConsoleV2Nav::projects(500),
+            'archived' => $archived, 'archivedOpen' => $view === 'archived' || in_array(true, array_column($archived, 'active'), true)];
     }
 
     /**

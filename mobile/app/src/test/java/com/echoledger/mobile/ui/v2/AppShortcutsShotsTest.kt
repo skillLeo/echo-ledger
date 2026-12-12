@@ -124,7 +124,7 @@ class AppShortcutsShotsTest : ScreenTest() {
         round++
         compose.waitForIdle()
         compose.onNodeWithText("Transcribe").performClick()
-        compose.onNodeWithText("Audio only").performClick()
+        compose.onNodeWithText("Save audio only").performClick()
         assertEquals(listOf(true, false), chosen)
     }
 

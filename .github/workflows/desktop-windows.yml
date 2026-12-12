@@ -57,17 +57,30 @@ jobs:
 
       - run: npm ci
 
+      # PowerShell (the default shell here) goes on after a command that fails and the step takes the last one's exit
+      # code: each command's is checked, both run, and the step fails if either failed.
       - name: Front end tests and types
+        shell: pwsh
         run: |
+          $failed = $false
           npx vitest run --maxWorkers=2 --testTimeout=30000
+          if ($LASTEXITCODE -ne 0) { $failed = $true }
           npx tsc --noEmit
+          if ($LASTEXITCODE -ne 0) { $failed = $true }
+          if ($failed) { exit 1 }
 
-      # The Windows-only code is compiled and checked only here (and on a Windows laptop).
+      # The Windows-only code is compiled and checked only here (and on a Windows laptop). As above: a failing test is
+      # never hidden by a clean clippy.
       - name: Rust tests and clippy (Windows code)
         working-directory: desktop/src-tauri
+        shell: pwsh
         run: |
+          $failed = $false
           cargo test --no-fail-fast
+          if ($LASTEXITCODE -ne 0) { $failed = $true }
           cargo clippy --all-targets -- -D warnings
+          if ($LASTEXITCODE -ne 0) { $failed = $true }
+          if ($failed) { exit 1 }
 
       # Authenticode: the certificate (a base64 .pfx) goes into this runner's user store for the build only, and the
       # Tauri bundler signs the app, the installer and the uninstaller with signtool by its thumbprint.

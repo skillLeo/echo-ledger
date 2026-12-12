@@ -63,6 +63,7 @@
     <string name="v2_rec_copied_ai">Copied for AI, with the note on unsure words</string>
     <string name="v2_rec_share">Share</string>
     <string name="v2_rec_share_text">Share the transcript</string>
+    <string name="v2_rec_share_text_failed">The transcript could not be read. Try again.</string>
     <string name="v2_rec_share_link">Share link</string>
     <string name="v2_rec_send">Send to a teammate</string>
     <string name="v2_rec_whatsapp">Send to WhatsApp</string>

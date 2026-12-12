@@ -10,6 +10,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -288,8 +289,16 @@ private fun CitationRow(citation: CitationDto, onOpenAt: (String, Long) -> Unit)
  * transcript stops, said plainly.
  */
 @Composable
-fun V2AskRecording(vm: MainViewModel, sessionId: String, onPlayFrom: (Long) -> Unit, modifier: Modifier = Modifier) {
+fun V2AskRecording(
+    vm: MainViewModel,
+    sessionId: String,
+    onPlayFrom: (Long) -> Unit,
+    modifier: Modifier = Modifier,
+    /** The question's start, from words selected in the transcript (UX-23's Ask about this); the person writes the rest. */
+    about: String? = null
+) {
     var question by rememberSaveable(sessionId) { mutableStateOf("") }
+    LaunchedEffect(about) { about?.let { question = it.take(500) } }
     var state by remember(sessionId) { mutableStateOf<AskState>(AskState.Idle) }
     // The language the app speaks (the account's while signed in), never the phone's own.
     val appLanguage = if (com.echoledger.mobile.ui.v2.account.appLocale().language == "ur") EchoLanguage.Urdu else EchoLanguage.English
