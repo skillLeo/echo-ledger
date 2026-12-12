@@ -84,6 +84,9 @@ const LEFTOVER_FRAME = ['Help & shortcuts', 'Search recordings, transcripts, pag
  * activity, and the project's language is in its Settings, not on the card (docs/PLAN_NAV_3_LEVELS.md section 3).
  */
 const LEFTOVER_FRAMED = ['projects' => ['Automatic' => null, 'Last call Nov 17' => 'Last activity Nov 17'],
+    // FIX-09 (W-244): a project's page has no column of projects in the new frame (the panel is that tree), so no
+    // "+ New project" of its own.
+    'project-recordings' => ['="New project"' => null],
     // UX-18: the plan's page is Plan & billing in the new console, as the account menu says.
     'settings' => ['Plan & usage' => 'Plan & billing']];
 
