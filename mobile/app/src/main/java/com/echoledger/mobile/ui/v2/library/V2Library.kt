@@ -32,11 +32,15 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.dp
 import com.echoledger.mobile.R
 import com.echoledger.mobile.core.FilterSection
 import com.echoledger.mobile.core.LibraryFacets
@@ -44,12 +48,10 @@ import com.echoledger.mobile.core.LibraryFilterSet
 import com.echoledger.mobile.core.LibraryKind
 import com.echoledger.mobile.core.LibraryPlace
 import com.echoledger.mobile.core.ProjectNode
-import com.echoledger.mobile.core.SourceApp
 import com.echoledger.mobile.data.LibraryItem
 import com.echoledger.mobile.data.ListDto
 import com.echoledger.mobile.data.LocalRecording
 import com.echoledger.mobile.ui.MainViewModel
-import com.echoledger.mobile.ui.v2.components.EchoAvatar
 import com.echoledger.mobile.ui.v2.components.EchoBackToTop
 import com.echoledger.mobile.ui.v2.components.EchoBanner
 import com.echoledger.mobile.ui.v2.components.EchoBannerKind
@@ -74,6 +76,7 @@ import com.echoledger.mobile.ui.v2.shell.LocalEchoToasts
 import com.echoledger.mobile.ui.v2.shell.V2Text
 import com.echoledger.mobile.ui.v2.shell.v2Text
 import com.echoledger.mobile.ui.v2.theme.EchoV2
+import com.echoledger.mobile.ui.v2.theme.largeText
 import com.echoledger.mobile.ui.v2.theme.screenLocale
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
 import java.time.ZonedDateTime
@@ -88,7 +91,10 @@ data class UploadRow(
     val id: String,
     val title: String,
     val duration: String,
-    val icon: androidx.compose.ui.graphics.vector.ImageVector,
+    /** The source app as the phone kept it (FIX-07): the row shows its real mark whatever happened to the upload. */
+    val sourceApp: String,
+    /** Who it was with, for the avatar's initials ([com.echoledger.mobile.ui.v2.live.localPerson]). */
+    val person: String,
     val failed: Boolean,
     /** "queued" | "uploading" | "failed" | "duplicate" (classic's upload states), or "waiting" (for Transcribe or Delete). */
     val state: String = if (failed) "failed" else "uploading",
@@ -121,14 +127,14 @@ fun uploadRows(
             (waiting && it.state == "pending_decision")
     }
     .map {
-        val app = SourceApp.from(it.sourceApp)
         UploadRow(
             it.id,
             it.title?.takeIf { t ->
                 t.isNotBlank()
             } ?: it.callerName ?: text.sourceName(it.sourceApp),
             formatClock(it.durationMs + 500),
-            LibraryModel.icon(app),
+            it.sourceApp,
+            com.echoledger.mobile.ui.v2.live.localPerson(it),
             it.state == "failed",
             if (it.state == "pending_decision") "waiting" else it.state,
             sent[it.id]?.takeIf { _ -> it.state == "uploading" }
@@ -959,6 +965,8 @@ fun V2LibraryContent(
     onReviewWaiting: () -> Unit = {}
 ) {
     val c = EchoV2.colors
+    // One text measurer for every row's room (LeaveRoomForLength), not one per row.
+    val rowMeasurer = androidx.compose.ui.text.rememberTextMeasurer()
     // Each list keeps its own place (UX-25), across a recording opened and closed, a rotation and the process made again.
     val listState = rememberSaveable(tools?.place ?: "", saver = androidx.compose.foundation.lazy.LazyListState.Saver) {
         androidx.compose.foundation.lazy.LazyListState()
@@ -1153,6 +1161,7 @@ fun V2LibraryContent(
                         items(state.uploads, key = { "local-" + it.id }) { up ->
                             UploadingRow(
                                 up,
+                                rowMeasurer,
                                 onRetry = { onRetryUpload(up.id) },
                                 onDismiss = { onDismissUpload(up.id) },
                                 onMenu = { uploadMenu = up },
@@ -1184,7 +1193,7 @@ fun V2LibraryContent(
                         }
                         if (tools == null) {
                             items(state.rows, key = { it.id }) { row ->
-                                LibraryRow(row, selected = null, compact = false, onOpen = {
+                                LibraryRow(row, rowMeasurer, selected = null, compact = false, onOpen = {
                                     onOpen(row)
                                 }, onLongClick = { actionsFor = row })
                             }
@@ -1219,6 +1228,7 @@ fun V2LibraryContent(
                                             val back = row.id == tools.returnedTo
                                             LibraryRow(
                                                 row,
+                                                rowMeasurer,
                                                 selected = if (selecting) row.id in tools.selected else null,
                                                 compact = tools.compact,
                                                 onOpen = { openRow(row) },
@@ -1357,17 +1367,26 @@ private fun Modifier.collapsing(chips: ChipsOffset): Modifier = this
     }
 
 /**
- * A recording on its way to the server (classic's UploadingRow): "Waiting to upload", "Uploading 40%", Failed (a tap
- * retries) or "Already in your Library · Tap to dismiss" (a tap removes the row). One that can be deleted has ⋮ and a
- * long press for Retry upload and Delete recording….
+ * A recording on its way to the server (classic's UploadingRow): "Waiting to upload", "Uploading 40%", "Upload failed ·
+ * Tap to retry" in red (a tap retries) or "Already in your Library · Tap to dismiss" (a tap removes the row). One that
+ * can be deleted has ⋮ and a long press for Retry upload and Delete recording…. Its avatar is a Library row's, with the
+ * source app's real mark (FIX-07).
  */
 @Composable
-private fun UploadingRow(up: UploadRow, onRetry: () -> Unit, onDismiss: () -> Unit, onMenu: () -> Unit, onReview: () -> Unit = {}) {
+private fun UploadingRow(
+    up: UploadRow,
+    measurer: TextMeasurer,
+    onRetry: () -> Unit,
+    onDismiss: () -> Unit,
+    onMenu: () -> Unit,
+    onReview: () -> Unit = {}
+) {
     val c = EchoV2.colors
     val text = v2Text
     val duplicate = up.state == "duplicate"
     val waiting = up.state == "waiting"
     val more = stringResource(R.string.v2_lib_upload_more, up.title)
+    val failedWords = stringResource(R.string.v2_lib_upload_failed_row)
     EchoListRow(
         title = up.title,
         meta = when {
@@ -1377,17 +1396,18 @@ private fun UploadingRow(up: UploadRow, onRetry: () -> Unit, onDismiss: () -> Un
             up.state == "queued" -> text.waitingToUpload
             else -> up.percent?.let { stringResource(R.string.v2_lib_uploading_pct, it) } ?: text.uploading
         },
-        metaEnd = { Text(up.duration, style = EchoV2.type.mono, color = c.textSecondary) },
+        // A length never breaks over two lines, at any text size.
+        metaEnd = { Text(up.duration, style = EchoV2.type.mono, color = c.textSecondary, maxLines = 1, softWrap = false) },
         status = when {
-            up.failed -> ({ EchoStatus(text.failed, EchoStatusKind.Danger) })
+            up.failed -> ({ LeaveRoomForLength(measurer, up.duration) { ProblemLine(EchoIcons.Error, failedWords, c.danger) } })
             up.state == "uploading" -> ({ com.echoledger.mobile.ui.v2.components.EchoProgressRing(up.percent) })
             else -> null
         },
-        leading = { EchoAvatar(icon = up.icon) },
+        leading = { com.echoledger.mobile.ui.v2.components.LocalRowAvatar(up.sourceApp, up.person) },
         trailing = if (up.deletable) ({ EchoIconButton(EchoIcons.More, more, onMenu, tint = c.textSecondary) }) else null,
         tall = true,
         onClickLabel = when {
-            up.failed -> text.tryAgain
+            up.failed -> stringResource(R.string.v2_lib_upload_retry)
             waiting -> stringResource(R.string.v2_lib_need_review)
             duplicate -> stringResource(R.string.v2_lib_upload_dismiss)
             else -> null
@@ -1410,6 +1430,8 @@ private fun UploadingRow(up: UploadRow, onRetry: () -> Unit, onDismiss: () -> Un
 @Composable
 private fun LibraryRow(
     row: V2Row,
+    /** The list's one measurer (LeaveRoomForLength). */
+    measurer: TextMeasurer,
     selected: Boolean?,
     compact: Boolean,
     onOpen: () -> Unit,
@@ -1428,7 +1450,8 @@ private fun LibraryRow(
     val stage = if (row.status == RowStatus.Done) com.echoledger.mobile.core.RowProgress.of(row.item) else null
     val converting = stage?.step == com.echoledger.mobile.core.RowProgress.Step.IMPROVING
     val conversion = stage?.let { conversionWords(res, row.item) }
-    val problem = rowProblem(row)
+    val mark = endMark(row, underPinned)
+    val problem = rowProblem(row, mark, measurer)
     // Beside the Transcribing badge: "part 2 of 3 · about 1 min left" (classic's row line).
     val transcribing = if (row.status == RowStatus.Transcribing) transcribingDetails(res, row.item.transcript?.finalProgress) else null
     // A call kept as audio only during quiet hours or Do Not Disturb, when no card asked (the call-choice plan, 2.0.5).
@@ -1460,30 +1483,30 @@ private fun LibraryRow(
             // v2.1 UX-16: at most two small things after the line: one mark and the length. The mark is Important's
             // star (named with the row's lists too), else the pin (unless the Pinned header above says it), else the
             // first list's colour dot (named with all its lists), else the screens count.
-            val screens = row.item.screenCount ?: 0
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)) {
-                val first = row.item.labels.firstOrNull()
-                when {
-                    row.item.important -> androidx.compose.material3.Icon(
+                when (mark) {
+                    EndMark.Important -> androidx.compose.material3.Icon(
                         EchoIcons.Important,
                         (listOf(important) + row.item.labels).joinToString(", "),
                         Modifier.size(EchoTokens.Icon.sm),
                         tint = c.warning
                     )
 
-                    row.item.pinned && !underPinned -> androidx.compose.material3.Icon(
+                    EndMark.Pin -> androidx.compose.material3.Icon(
                         EchoIcons.Pin,
                         pinned,
                         Modifier.size(EchoTokens.Icon.sm),
                         tint = c.textSecondary
                     )
 
-                    first != null -> com.echoledger.mobile.ui.v2.components.EchoLabelDot(
-                        LibraryModel.labelColour(row.item, first),
+                    EndMark.Label -> com.echoledger.mobile.ui.v2.components.EchoLabelDot(
+                        LibraryModel.labelColour(row.item, row.item.labels.first()),
                         Modifier.semantics { contentDescription = row.item.labels.joinToString(", ") }
                     )
 
-                    screens > 0 -> ScreensCountMark(screens)
+                    EndMark.Screens -> ScreensCountMark(row.item.screenCount ?: 0)
+
+                    EndMark.None -> Unit
                 }
                 // A length never breaks over two lines, at any text size.
                 Text(row.duration, style = EchoV2.type.mono, color = c.textSecondary, maxLines = 1, softWrap = false)
@@ -1496,7 +1519,7 @@ private fun LibraryRow(
                 }
                 )
         } else {
-            problem ?: statusBadge(row.status, text)
+            problem ?: rowStatus(row, mark, text, measurer)
         },
         leading = {
             if (selected != null) {
@@ -1519,31 +1542,118 @@ private fun LibraryRow(
     )
 }
 
+/** The one mark a Library row's end shows before its length (v2.1 UX-16). */
+private enum class EndMark { Important, Pin, Label, Screens, None }
+
+/**
+ * Which mark [row] ends with: Important's star, else the pin (unless the Pinned header above it says so, [underPinned]),
+ * else its first list's colour dot, else the screens count. Read once, by the row's end and by its problem line, which
+ * leaves room for it.
+ */
+private fun endMark(row: V2Row, underPinned: Boolean): EndMark = when {
+    row.item.important -> EndMark.Important
+    row.item.pinned && !underPinned -> EndMark.Pin
+    row.item.labels.isNotEmpty() -> EndMark.Label
+    (row.item.screenCount ?: 0) > 0 -> EndMark.Screens
+    else -> EndMark.None
+}
+
 /**
  * A failed row's line, "Transcription failed · Tap to retry" in red with the alert icon (a tap opens the recording,
  * where Try again is), or "No audio" with the muted microphone when nothing was heard; null for every other row.
  */
-private fun rowProblem(row: V2Row): (@Composable () -> Unit)? {
+private fun rowProblem(row: V2Row, mark: EndMark, measurer: TextMeasurer): (@Composable () -> Unit)? {
     if (row.status != RowStatus.Failed) return null
     val noAudio = row.item.transcript?.finalErrorCode == "no_audio"
     return {
         val c = EchoV2.colors
-        val tint = if (noAudio) c.textSecondary else c.danger
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4)) {
-            androidx.compose.material3.Icon(
+        LeaveRoomForLength(row, mark, measurer) {
+            ProblemLine(
                 if (noAudio) EchoIcons.MicOff else EchoIcons.Error,
-                null,
-                Modifier.size(EchoTokens.Icon.sm),
-                tint = tint
-            )
-            Text(
                 stringResource(if (noAudio) R.string.v2_lib_row_no_audio else R.string.v2_lib_row_failed),
-                style = EchoV2.type.meta,
-                color = tint,
-                maxLines = 1,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                if (noAudio) c.textSecondary else c.danger
             )
         }
+    }
+}
+
+/** A Library row's status badge, short enough to leave room for its length and the mark before it (FIX-09). */
+private fun rowStatus(row: V2Row, mark: EndMark, text: V2Text, measurer: TextMeasurer): (@Composable () -> Unit)? =
+    statusBadge(row.status, text)?.let { badge -> { LeaveRoomForLength(row, mark, measurer, badge) } }
+
+/** [LeaveRoomForLength] for a Library [row]: its length, and the [mark] its end shows before it (see metaEnd). */
+@Composable
+private fun LeaveRoomForLength(row: V2Row, mark: EndMark, measurer: TextMeasurer, content: @Composable () -> Unit) {
+    LeaveRoomForLength(
+        measurer,
+        keep = row.duration,
+        keepMark = mark == EndMark.Important || mark == EndMark.Pin || mark == EndMark.Label,
+        keepScreens = if (mark == EndMark.Screens) row.item.screenCount ?: 0 else 0,
+        content = content
+    )
+}
+
+/**
+ * Keeps [content], what starts a row's second line (its problem or its status), narrow enough to leave room for what
+ * follows it: the length [keep] and the mark before it (an icon when [keepMark], else the screens' icon and count when
+ * [keepScreens] > 0). Long words, in Urdu or at the largest text, end in "…" instead of squeezing the length to one
+ * letter a line. It never gets less than its dot, two letters and "…" ([LEAST_ROOM] at least): on the narrowest phone
+ * at the largest text the length gives way before the status or the red line would vanish. [measurer] is the list's.
+ */
+@Composable
+private fun LeaveRoomForLength(
+    measurer: TextMeasurer,
+    keep: String,
+    keepMark: Boolean = false,
+    keepScreens: Int = 0,
+    content: @Composable () -> Unit
+) {
+    val mono = EchoV2.type.mono
+    val meta = EchoV2.type.meta
+    Box(
+        Modifier.testTag(ROW_START_TAG).layout { measurable, constraints ->
+            fun width(words: String, style: TextStyle = mono) = measurer.measure(words, style, density = this).size.width
+            val room = if (constraints.hasBoundedWidth) {
+                // The row's line puts 8 dp before the (empty) meta and 8 dp before the length.
+                val length = width(keep) + (EchoTokens.Space.s8 * 2).roundToPx()
+                val icon = (EchoTokens.Icon.sm + EchoTokens.Space.s8).roundToPx()
+                val mark = when {
+                    keepMark -> icon
+                    keepScreens > 0 -> icon + EchoTokens.Space.s2.roundToPx() + width(keepScreens.toString())
+                    else -> 0
+                }
+                // A status's padding, dot and gap (a red line's icon needs less), then two letters and "…".
+                val chrome = (EchoTokens.Space.s8 * 2 + EchoTokens.Component.statusDotSize + EchoTokens.Space.s4).roundToPx()
+                val least = maxOf(LEAST_ROOM.roundToPx(), chrome + width("Ab…", meta))
+                (constraints.maxWidth - length - mark).coerceAtLeast(least).coerceAtMost(constraints.maxWidth)
+            } else {
+                constraints.maxWidth
+            }
+            val placeable = measurable.measure(constraints.copy(minWidth = 0, maxWidth = room))
+            layout(placeable.width, placeable.height) { placeable.placeRelative(0, 0) }
+        }
+    ) { content() }
+}
+
+/** The least a row's status or red line keeps, about its dot, "…" and two letters at normal text (FIX-09 review). */
+private val LEAST_ROOM = 48.dp
+
+/** The status or red line at the start of a row's second line, for tests. */
+internal const val ROW_START_TAG = "row-start"
+
+/** A row's problem on its second line: the [icon] and the [words], both in [tint] (red for a failure). */
+@Composable
+private fun ProblemLine(icon: androidx.compose.ui.graphics.vector.ImageVector, words: String, tint: androidx.compose.ui.graphics.Color) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4)) {
+        androidx.compose.material3.Icon(icon, null, Modifier.size(EchoTokens.Icon.sm), tint = tint)
+        Text(
+            words,
+            style = EchoV2.type.meta,
+            color = tint,
+            // From 150 % text the words take two lines, as a row's title does, so they say more than a few letters.
+            maxLines = if (largeText()) 2 else 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+        )
     }
 }
 

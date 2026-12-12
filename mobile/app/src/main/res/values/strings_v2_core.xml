@@ -193,5 +193,5 @@
     <string name="v2_vm_many_updated">%1$s recordings updated</string>
     <string name="v2_vm_signed_in_to">Signed in to %1$s</string>
     <string name="v2_vm_sent_many">Sent to %1$s people</string>
-    <string name="v2_vm_term_added">Added “%1$s” to the vocabulary</string>
+    <string name="v2_vm_term_added">Added “%1$s” to your custom words</string>
 </resources>
