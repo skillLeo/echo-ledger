@@ -1013,7 +1013,9 @@ class MainActivity : FragmentActivity() {
                             },
                             openActivity = shellActivity,
                             openLibrary = shellLibrary,
-                            openShortcut = shellShortcut
+                            openShortcut = shellShortcut,
+                            // The Ready check or an upgrade over the shell: What's New and the tile offer wait.
+                            sheetOpen = showReady || upgradeLock != null
                         )
                     }
                 }
