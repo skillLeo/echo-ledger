@@ -1426,7 +1426,7 @@ private fun UploadingRow(up: UploadRow, onRetry: () -> Unit, onDismiss: () -> Un
         // A length never breaks over two lines, at any text size.
         metaEnd = { Text(up.duration, style = EchoV2.type.mono, color = c.textSecondary, maxLines = 1, softWrap = false) },
         status = when {
-            up.failed -> ({ ProblemLine(EchoIcons.Error, failedWords, c.danger, keep = up.duration) })
+            up.failed -> ({ LeaveRoomForLength(up.duration) { ProblemLine(EchoIcons.Error, failedWords, c.danger) } })
             up.state == "uploading" -> ({ com.echoledger.mobile.ui.v2.components.EchoProgressRing(up.percent) })
             else -> null
         },
@@ -1544,7 +1544,7 @@ private fun LibraryRow(
                 }
                 )
         } else {
-            problem ?: statusBadge(row.status, text)
+            problem ?: rowStatus(row, mark, text)
         },
         leading = {
             if (selected != null) {
@@ -1590,65 +1590,68 @@ private fun endMark(row: V2Row, underPinned: Boolean): EndMark = when {
 private fun rowProblem(row: V2Row, mark: EndMark): (@Composable () -> Unit)? {
     if (row.status != RowStatus.Failed) return null
     val noAudio = row.item.transcript?.finalErrorCode == "no_audio"
-    // Room for the one mark the row's end shows before the length (see metaEnd): an icon, or the screens' icon and count.
-    val iconMark = mark == EndMark.Important || mark == EndMark.Pin || mark == EndMark.Label
-    val screens = if (mark == EndMark.Screens) row.item.screenCount ?: 0 else 0
     return {
         val c = EchoV2.colors
-        ProblemLine(
-            if (noAudio) EchoIcons.MicOff else EchoIcons.Error,
-            stringResource(if (noAudio) R.string.v2_lib_row_no_audio else R.string.v2_lib_row_failed),
-            if (noAudio) c.textSecondary else c.danger,
-            keep = row.duration,
-            keepMark = iconMark,
-            keepScreens = screens
-        )
+        LeaveRoomForLength(row, mark) {
+            ProblemLine(
+                if (noAudio) EchoIcons.MicOff else EchoIcons.Error,
+                stringResource(if (noAudio) R.string.v2_lib_row_no_audio else R.string.v2_lib_row_failed),
+                if (noAudio) c.textSecondary else c.danger
+            )
+        }
     }
 }
 
+/** A Library row's status badge, short enough to leave room for its length and the mark before it (FIX-09). */
+private fun rowStatus(row: V2Row, mark: EndMark, text: V2Text): (@Composable () -> Unit)? =
+    statusBadge(row.status, text)?.let { badge -> { LeaveRoomForLength(row, mark, badge) } }
+
+/** [LeaveRoomForLength] for a Library [row]: its length, and the [mark] its end shows before it (see metaEnd). */
+@Composable
+private fun LeaveRoomForLength(row: V2Row, mark: EndMark, content: @Composable () -> Unit) = LeaveRoomForLength(
+    keep = row.duration,
+    keepMark = mark == EndMark.Important || mark == EndMark.Pin || mark == EndMark.Label,
+    keepScreens = if (mark == EndMark.Screens) row.item.screenCount ?: 0 else 0,
+    content = content
+)
+
 /**
- * A row's problem on its second line: the [icon] and the [words], both in [tint] (red for a failure). The line leaves
- * room for what follows it on the row, the length [keep] and the mark before it (an icon when [keepMark], else the
- * screens' icon and count when [keepScreens] > 0): long words, in Urdu or at the largest text, end in "…" instead of
- * squeezing the length to one letter a line.
+ * Keeps [content], what starts a row's second line (its problem or its status), narrow enough to leave room for what
+ * follows it: the length [keep] and the mark before it (an icon when [keepMark], else the screens' icon and count when
+ * [keepScreens] > 0). Long words, in Urdu or at the largest text, end in "…" instead of squeezing the length to one
+ * letter a line.
  */
 @Composable
-private fun ProblemLine(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    words: String,
-    tint: androidx.compose.ui.graphics.Color,
-    keep: String? = null,
-    keepMark: Boolean = false,
-    keepScreens: Int = 0
-) {
+private fun LeaveRoomForLength(keep: String, keepMark: Boolean = false, keepScreens: Int = 0, content: @Composable () -> Unit) {
     val measurer = androidx.compose.ui.text.rememberTextMeasurer()
     val mono = EchoV2.type.mono
     val density = androidx.compose.ui.platform.LocalDensity.current
     androidx.compose.foundation.layout.BoxWithConstraints {
         // The row's line puts 8 dp before the (empty) meta and 8 dp before the length.
         fun width(words: String) = with(density) { measurer.measure(words, mono).size.width.toDp() }
-        val length = keep?.let { width(it) + EchoTokens.Space.s8 * 2 }
+        val length = width(keep) + EchoTokens.Space.s8 * 2
         val mark = when {
             keepMark -> EchoTokens.Icon.sm + EchoTokens.Space.s8
             keepScreens > 0 -> EchoTokens.Icon.sm + EchoTokens.Space.s2 + width(keepScreens.toString()) + EchoTokens.Space.s8
             else -> 0.dp
         }
-        val room = (maxWidth - (length ?: 0.dp) - mark).coerceAtLeast(0.dp)
-        Row(
-            Modifier.widthIn(max = room),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4)
-        ) {
-            androidx.compose.material3.Icon(icon, null, Modifier.size(EchoTokens.Icon.sm), tint = tint)
-            Text(
-                words,
-                style = EchoV2.type.meta,
-                color = tint,
-                // From 150 % text the words take two lines, as a row's title does, so they say more than a few letters.
-                maxLines = if (largeText()) 2 else 1,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-            )
-        }
+        Box(Modifier.widthIn(max = (maxWidth - length - mark).coerceAtLeast(0.dp))) { content() }
+    }
+}
+
+/** A row's problem on its second line: the [icon] and the [words], both in [tint] (red for a failure). */
+@Composable
+private fun ProblemLine(icon: androidx.compose.ui.graphics.vector.ImageVector, words: String, tint: androidx.compose.ui.graphics.Color) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4)) {
+        androidx.compose.material3.Icon(icon, null, Modifier.size(EchoTokens.Icon.sm), tint = tint)
+        Text(
+            words,
+            style = EchoV2.type.meta,
+            color = tint,
+            // From 150 % text the words take two lines, as a row's title does, so they say more than a few letters.
+            maxLines = if (largeText()) 2 else 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+        )
     }
 }
 
