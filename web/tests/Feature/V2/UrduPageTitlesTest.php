@@ -16,7 +16,8 @@ use Livewire\Livewire;
 
 /*
  * W-207: in the new frame the Devices and Request links pages read their title and their header button (with its
- * window) in the console's language, as My links does; English reads as classic, and classic keeps its words.
+ * window) in the console's language, as My links does; English reads as classic, and classic keeps its words. Since
+ * DES-07 the devices list is titled Setup & health in the new frame, as its group, over its Devices tab.
  */
 
 require_once __DIR__.'/Support/parity_world.php';
@@ -39,19 +40,20 @@ function titledPage(object $test, string $page, bool $v2, string $language = 'en
 }
 
 dataset('titled pages', [
-    'devices' => ['devices', 'Devices', 'ڈیوائسز', 'Sign in a device', 'ڈیوائس سائن اِن کریں'],
-    'request links' => ['request-links', 'Request links', 'درخواست کے لنکس', 'New request link', 'نیا درخواست کا لنک'],
+    // The new frame's title, in Urdu, then classic's, then the header button in English and Urdu.
+    'devices' => ['devices', 'Setup & health', 'سیٹ اپ اور صحت', 'Devices', 'Sign in a device', 'ڈیوائس سائن اِن کریں'],
+    'request links' => ['request-links', 'Request links', 'درخواست کے لنکس', 'Request links', 'New request link', 'نیا درخواست کا لنک'],
 ]);
 
-it('titles the page and names its header button in Urdu in the new frame, and in classic\'s English otherwise', function (string $page, string $title, string $urduTitle, string $button, string $urduButton) {
-    $heading = fn (string $words): string => '~<h1[^>]*>\s*'.preg_quote($words, '~').'\s*</h1>~u';
+it('titles the page and names its header button in Urdu in the new frame, and in classic\'s English otherwise', function (string $page, string $title, string $urduTitle, string $classicTitle, string $button, string $urduButton) {
+    $heading = fn (string $words): string => '~<h1[^>]*>\s*'.preg_quote(e($words), '~').'\s*</h1>~u';
     $ur = titledPage($this, $page, true, 'ur');
     expect($ur)->toMatch($heading($urduTitle))->toMatch('~<title>\s*'.preg_quote($urduTitle, '~').'~u')->toContain($urduButton)
         ->not->toMatch($heading($title))->not->toContain('>'.$button.'<');
 
-    foreach ([true, false] as $v2) {
-        $en = titledPage($this, $page, $v2);
-        expect($en)->toMatch($heading($title))->toContain($button)->not->toContain($urduButton);
+    foreach ([true => $title, false => $classicTitle] as $v2 => $shown) {
+        $en = titledPage($this, $page, (bool) $v2);
+        expect($en)->toMatch($heading($shown))->toContain($button)->not->toContain($urduButton);
     }
 })->with('titled pages');
 

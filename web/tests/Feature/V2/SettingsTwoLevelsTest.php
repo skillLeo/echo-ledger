@@ -136,10 +136,10 @@ it('doesn\'t title a group of one page, or the page named as its group, twice', 
     // A group's own title in the panel's words: Keyboard shortcuts is Shortcuts, Help is About & help.
     expect(twoLevelsLevel(twoLevelsHtml($this, '/app/settings/shortcuts'), 1))->toBe(['Shortcuts'])
         ->and(twoLevelsLevel(twoLevelsHtml($this, '/app/settings/help'), 1))->toBe(['About & help']);
-    // Devices is Setup & health's (a group whose pages are its tabs, DES-07): its page as it was, with its tabs, and no
-    // way back either; the panel marks Setup & health.
+    // Devices is Setup & health's (a group whose pages are its tabs, DES-07): titled by the group over its tabs, its page
+    // as it was, and no way back either; the panel marks Setup & health.
     $devices = twoLevelsHtml($this, '/app/settings/devices');
-    expect(twoLevelsLevel($devices, 1))->toBe(['Devices'])->and($devices)->toContain('data-page-tab="devices"')
+    expect(twoLevelsLevel($devices, 1))->toBe(['Setup & health'])->and($devices)->toContain('data-page-tab="devices"')
         ->not->toContain('el-set-back')->not->toContain('class="el-set-part"')
         ->toMatch('~is-on"\s+aria-current="page"\s+data-settings-group="setup"~');
 });
