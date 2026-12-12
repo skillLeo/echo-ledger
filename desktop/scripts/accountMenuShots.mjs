@@ -2,7 +2,7 @@
 // that cannot be read (the initials, Edit profile), in English and Urdu, light and dark; and the avatar's tooltip on
 // the rail. The screens fixture (v2, Free), saved under docs/design/screens/desktop/ux-18/:
 //   menu-<photo|nophoto|broken>-<en|ur>-<theme>.png (a 1280 px window)
-//   menu-nophoto-<en|ur>-light-1024.png (the smallest window the plan names)
+//   menu-nophoto-<en|ur>-<theme>-1024.png (the smallest window the plan names)
 //   rail-tip-<en|ur>-<theme>.png
 // The run fails when the menu is not whole (outside the window, or an item's words cut or covered), when its first
 // item is not the one its photo calls for, or when Sign out is not last.
@@ -51,7 +51,9 @@ for (const lang of ["en", "ur"]) {
     for (const photo of ["photo", "nophoto", "broken"]) runs.push({ lang, theme, photo, width: 1280 });
   }
 }
-for (const lang of ["en", "ur"]) runs.push({ lang, theme: "light", photo: "nophoto", width: 1024 });
+for (const lang of ["en", "ur"]) {
+  for (const theme of ["light", "dark"]) runs.push({ lang, theme, photo: "nophoto", width: 1024 });
+}
 
 try {
   for (const { lang, theme, photo, width } of runs) {
