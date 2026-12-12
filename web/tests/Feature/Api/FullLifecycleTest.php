@@ -89,7 +89,8 @@ describe('a phone call transcribed by AssemblyAI', function () {
             ->and($item['source_device'])->toBe('phone')
             ->and($item['client']['name'])->toBe('Acme Holdings')
             ->and($item['transcript'])->toMatchArray(['final_status' => 'submitted', 'live_available' => true])
-            ->and($item['transcript']['preview'])->toBe('Client: Hello, this is Farah.');
+            // LIST-07: one person spoke so far, so no speaker before their words.
+            ->and($item['transcript']['preview'])->toBe('Hello, this is Farah.');
 
         // 7. AssemblyAI calls back; the transcript is stored and the provider copy is erased.
         $this->flushHeaders()->postJson(
@@ -189,7 +190,8 @@ describe('a voice note transcribed on the device', function () {
         $item = $this->getJson('/api/library')->json('data.0');
         expect($item['status'])->toBe('completed')
             ->and($item['transcript']['final_status'])->toBe('completed')
-            ->and($item['transcript']['preview'])->toBe('Speaker: Remember to send the invoice.');
+            // LIST-07: a voice note has one speaker, so no "Speaker:" before the words.
+            ->and($item['transcript']['preview'])->toBe('Remember to send the invoice.');
         expect(CaptureSession::query()->find($flow['session'])->status)->toBe(SessionStatus::Completed);
         Http::assertNothingSent();
     });
