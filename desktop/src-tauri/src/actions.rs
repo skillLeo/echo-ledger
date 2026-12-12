@@ -142,10 +142,10 @@ pub async fn toggle_captions(app: &AppHandle) -> AppResult<()> {
 }
 
 /// Empties every caption window and the buffer, so a new session never shows the previous one's lines; a voice note a
-/// call took over that is still being kept keeps its turns in the buffer (its keeping reads them).
+/// call took over that is still being kept keeps its turns in the buffer (its keeping reads them), every such note.
 pub fn clear_captions(app: &AppHandle) {
     let state = app.state::<crate::AppState>();
-    state.captions.lock().unwrap_or_else(|p| p.into_inner()).keep_only(note_being_kept(&state).as_deref());
+    state.captions.lock().unwrap_or_else(|p| p.into_inner()).keep_only(&notes_being_kept(&state));
     app.state::<CaptionHub>().send(CAPTION_TARGETS, CaptionEvent::Clear);
 }
 
@@ -352,6 +352,9 @@ async fn stop_note_for_call(app: &AppHandle) -> Option<NoteForCall> {
     // A note has no screens (they run for calls); none is left running for the call's.
     crate::screens::on_recording_ended(app).await;
     let stopping = state.capture.detach();
+    if let Some(stopping) = &stopping {
+        note_save_started(&state, &stopping.info().client_ref);
+    }
     // The call's captions window starts empty; the note's turns stay in the buffer for its keeping. Only once its
     // capture stopped: until then a late turn of the note still shows as the recording's own (stt `shows_turn`).
     app.state::<CaptionHub>().send(CAPTION_TARGETS, CaptionEvent::Clear);
@@ -359,16 +362,27 @@ async fn stop_note_for_call(app: &AppHandle) -> Option<NoteForCall> {
     stopping.map(|stopping| NoteForCall { stopping, session, provider, captions, auto })
 }
 
-/// A voice note being kept while the call that took over records: Quit waits for it (`save_before_quit`), and a new
-/// recording leaves its turns ([`clear_captions`]).
-fn keep_note_finishing(state: &crate::AppState, client_ref: String, task: tauri::async_runtime::JoinHandle<()>) {
-    *state.note_finishing.lock().unwrap_or_else(|p| p.into_inner()) = Some((client_ref, task));
+/// A voice note a call took over is being kept from now on (its capture was just detached), before its keeping runs:
+/// Quit waits for it (`save_before_quit`) and a new recording leaves its turns ([`clear_captions`]).
+fn note_save_started(state: &crate::AppState, client_ref: &str) {
+    state.note_saves.lock().unwrap_or_else(|p| p.into_inner()).push((client_ref.to_string(), None));
 }
 
-/// The voice note a call took over (its client_ref) while its keeping still runs; none once it is done.
-pub fn note_being_kept(state: &crate::AppState) -> Option<String> {
-    let finishing = state.note_finishing.lock().unwrap_or_else(|p| p.into_inner());
-    finishing.as_ref().filter(|(_, task)| !task.inner().is_finished()).map(|(note, _)| note.clone())
+/// The note's keeping runs as `task` (registered at its detach; one that was not is added).
+fn keep_note_finishing(state: &crate::AppState, client_ref: String, task: tauri::async_runtime::JoinHandle<()>) {
+    let mut saves = state.note_saves.lock().unwrap_or_else(|p| p.into_inner());
+    match saves.iter_mut().find(|(note, task)| *note == client_ref && task.is_none()) {
+        Some(save) => save.1 = Some(task),
+        None => saves.push((client_ref, Some(task))),
+    }
+}
+
+/// The voice notes calls took over that are still being kept (their client_refs): registered and not yet running, or
+/// running. The ones done are let go here.
+pub fn notes_being_kept(state: &crate::AppState) -> Vec<String> {
+    let mut saves = state.note_saves.lock().unwrap_or_else(|p| p.into_inner());
+    saves.retain(|(_, task)| task.as_ref().is_none_or(|task| !task.inner().is_finished()));
+    saves.iter().map(|(note, _)| note.clone()).collect()
 }
 
 /// The rest of a voice note a call took over, while the call records: its captions' last turns, its files, and its
@@ -728,15 +742,21 @@ pub async fn save_before_quit(app: &AppHandle) {
             if app.state::<crate::AppState>().capture.is_recording() {
                 let _ = stop_recording_for_quit(app).await;
             }
-            // A voice note a call took over may still be being kept: it is saved, not left to come back as recovered,
+            // Voice notes calls took over may still be being kept: they are saved, not left to come back as recovered,
             // in what is left of the quit's time.
-            let finishing = app.state::<crate::AppState>().note_finishing.lock().unwrap_or_else(|p| p.into_inner()).take();
-            if let Some((_, task)) = finishing {
-                let _ = tokio::time::timeout(note_wait(started.elapsed()), task).await;
-            }
+            let state = app.state::<crate::AppState>();
+            let _ = tokio::time::timeout(note_wait(started.elapsed()), async {
+                while !notes_being_kept(&state).is_empty() {
+                    tokio::time::sleep(NOTE_SAVES_POLL).await;
+                }
+            })
+            .await;
         })
         .await;
 }
+
+/// How often Quit looks whether the voice notes still being kept are done.
+const NOTE_SAVES_POLL: Duration = Duration::from_millis(100);
 
 /// How long Quit waits for a voice note still being kept (pure): what is left of the quit's limit once the call's stop
 /// took `spent`, so a quit never waits longer than a Mac lets it.
@@ -3493,10 +3513,10 @@ mod pill_tests {
         let start = body(code(), "pub async fn start_call_recording_with(");
         assert_eq!(start.matches("keep_note_finishing(&state, note_ref, tauri::async_runtime::spawn(finish_note_for_call(").count(), 2, "both ways it is kept");
         let quit = body(code(), "pub async fn save_before_quit(");
-        assert!(quit.contains("note_finishing") && quit.contains(".await"), "waited for");
-        assert!(quit.find("stop_recording_for_quit(").unwrap() < quit.find("note_finishing").unwrap(), "the call first");
-        // Within the quit's own limit: what the call's stop took comes off the note's wait.
-        assert!(quit.contains("tokio::time::timeout(note_wait(started.elapsed()), task)"), "{quit}");
+        assert!(quit.contains("while !notes_being_kept(&state).is_empty() {") && quit.contains(".await"), "every one waited for");
+        assert!(quit.find("stop_recording_for_quit(").unwrap() < quit.find("notes_being_kept(").unwrap(), "the call first");
+        // Within the quit's own limit: what the call's stop took comes off the notes' wait.
+        assert!(quit.contains("tokio::time::timeout(note_wait(started.elapsed()), async {"), "{quit}");
         assert!(quit.find("let started = Instant::now();").unwrap() < quit.find("stop_recording_for_quit(").unwrap());
     }
 
@@ -3509,11 +3529,19 @@ mod pill_tests {
         }
         let clear = body(code(), "pub fn clear_captions(");
         assert!(!clear.contains(".clear()"), "{clear}");
-        assert!(clear.contains(".keep_only(note_being_kept(&state).as_deref())") && clear.contains("CaptionEvent::Clear"), "{clear}");
-        let kept = body(code(), "pub fn note_being_kept(");
-        assert!(kept.contains("!task.inner().is_finished()"), "only while its keeping runs: {kept}");
+        assert!(clear.contains(".keep_only(&notes_being_kept(&state))") && clear.contains("CaptionEvent::Clear"), "{clear}");
+        // Every note still being kept (a second call may take over again before the first note is kept): registered
+        // when its capture is detached, until its keeping is done.
+        let kept = body(code(), "pub fn notes_being_kept(");
+        assert!(kept.contains("saves.retain(|(_, task)| task.as_ref().is_none_or(|task| !task.inner().is_finished()));"), "{kept}");
+        let note = body(code(), "async fn stop_note_for_call(");
+        let detach = note.find("let stopping = state.capture.detach();").unwrap();
+        let registered = note.find("note_save_started(&state, &stopping.info().client_ref);").expect("registered at its detach");
+        assert!(detach < registered, "{note}");
+        let started = body(code(), "fn note_save_started(");
+        assert!(started.contains(".push((client_ref.to_string(), None));"), "before its keeping runs");
         let keep = body(code(), "fn keep_note_finishing(");
-        assert!(keep.contains("Some((client_ref, task))"), "the note's recording, with its keeping");
+        assert!(keep.contains("Some(save) => save.1 = Some(task),") && keep.contains("None => saves.push((client_ref, Some(task))),"), "{keep}");
     }
 
     #[test]

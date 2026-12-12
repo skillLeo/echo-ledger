@@ -178,14 +178,11 @@ impl CaptionBuffer {
         self.turns.retain(|(r, _)| r != recording);
     }
 
-    /// A new recording starts: only the turns of `recording` stay (a voice note a call took over, still being kept,
-    /// reads them once it is), every other recording's go; with none, the buffer empties. The new recording's untimed
+    /// A new recording starts: only the turns of `recordings` stay (voice notes calls took over, still being kept, read
+    /// theirs once they are), every other recording's go; with none, the buffer empties. The new recording's untimed
     /// turns are placed from its own start.
-    pub fn keep_only(&mut self, recording: Option<&str>) {
-        match recording {
-            Some(kept) => self.turns.retain(|(r, _)| r == kept),
-            None => self.turns.clear(),
-        }
+    pub fn keep_only(&mut self, recordings: &[String]) {
+        self.turns.retain(|(r, _)| recordings.iter().any(|kept| kept == r));
         self.last_untimed_start = None;
     }
 

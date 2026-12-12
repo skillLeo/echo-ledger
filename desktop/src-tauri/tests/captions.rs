@@ -304,12 +304,14 @@ fn a_new_recording_starts_with_only_the_turns_of_a_note_still_being_kept() {
     buf.push_for("note", turn(10, Channel::Mic, "note says", 1_000, 2_000));
     buf.push_for("call", turn(20, Channel::System, "call says", 0, 500));
     buf.push_for("older", turn(5, Channel::Mic, "long gone", 0, 400));
-    buf.keep_only(Some("note"));
+    buf.push_for("second note", turn(30, Channel::Mic, "second says", 0, 300));
+    buf.keep_only(&["note".to_string(), "second note".to_string()]);
     let note: Vec<String> = buf.segments_of("note").into_iter().map(|s| s.text).collect();
     assert_eq!(note, ["note says"]);
-    assert_eq!(buf.len(), 1, "the call's and the older recording's went");
+    assert_eq!(buf.segments_of("second note").len(), 1, "every note still being kept");
+    assert_eq!(buf.len(), 2, "the call's and the older recording's went");
     // No note being kept: the new recording starts empty.
-    buf.keep_only(None);
+    buf.keep_only(&[]);
     assert!(buf.is_empty());
 }
 

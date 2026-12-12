@@ -294,8 +294,8 @@ pub mod mac {
     extern "C-unwind" fn should_terminate(_delegate: &AnyObject, _cmd: Sel, _sender: *mut AnyObject) -> usize {
         let Some(app) = APP.get() else { return NSApplicationTerminateReply::TerminateNow.0 };
         let recording = app.try_state::<crate::AppState>().is_some_and(|s| s.capture.is_recording());
-        // A voice note a call took over, still being kept once the call stopped: waited for like a keeping that runs.
-        let keeping = app.try_state::<crate::AppState>().is_some_and(|s| crate::actions::note_being_kept(&s).is_some());
+        // Voice notes calls took over, still being kept: waited for like a keeping that runs.
+        let keeping = app.try_state::<crate::AppState>().is_some_and(|s| !crate::actions::notes_being_kept(&s).is_empty());
         match terminate_plan(recording, super::quit_save().saving() || keeping, system_quit()) {
             TerminatePlan::Now => return NSApplicationTerminateReply::TerminateNow.0,
             TerminatePlan::Keep => {}
@@ -423,7 +423,7 @@ mod tests {
         }
         // A voice note a call took over, still being kept with nothing recording: the Dock's Quit, logging out and
         // shutting down wait for it too, under the same limit and without a question (as a keeping that runs).
-        assert!(answer.contains("crate::actions::note_being_kept(&s).is_some()"), "{answer}");
+        assert!(answer.contains("!crate::actions::notes_being_kept(&s).is_empty()"), "{answer}");
         assert!(answer.contains("terminate_plan(recording, super::quit_save().saving() || keeping, system_quit())"), "{answer}");
         assert_eq!(terminate_plan(false, true, false), TerminatePlan::Keep, "no question for a keeping");
         assert_eq!(terminate_plan(false, true, true), TerminatePlan::Keep);
