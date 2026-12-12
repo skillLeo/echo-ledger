@@ -64,41 +64,52 @@ pub fn clicked(id: u32, s: ThumbState) -> Option<&'static str> {
     thumbs(s).into_iter().find(|t| t.id == id && t.shown).map(|t| t.action)
 }
 
-/// A button's picture (pure): 16 × 16 RGBA, the recording red for Record and Stop (as Record in the rail), a mid grey
-/// that reads on a light and a dark preview for the others.
-pub fn glyph_rgba(glyph: Glyph) -> Vec<u8> {
-    const SIZE: usize = 16;
+/// A button's picture (pure): `size` × `size` RGBA (the system's small icon size, SM_CXSMICON: 16 at 100 %, 24 at
+/// 150 %), drawn from a 16-unit design with smoothed edges (each pixel's cover sampled 4 × 4 times); the recording red
+/// for Record and Stop (as Record in the rail), a mid grey that reads on a light and a dark preview for the others.
+pub fn glyph_rgba(glyph: Glyph, size: usize) -> Vec<u8> {
+    const SAMPLES: usize = 4;
     let red = crate::tray::dot_colour(crate::tray::TrayState::Recording).unwrap_or([229, 72, 77, 255]);
     let grey = [138, 138, 138, 255];
-    let colour = if matches!(glyph, Glyph::Record | Glyph::Stop) { red } else { grey };
-    let mut rgba = vec![0u8; SIZE * SIZE * 4];
-    for y in 0..SIZE {
-        for x in 0..SIZE {
-            if covers(glyph, x as f32, y as f32) {
-                let at = (y * SIZE + x) * 4;
-                rgba[at..at + 4].copy_from_slice(&colour);
+    let [r, g, b, _] = if matches!(glyph, Glyph::Record | Glyph::Stop) { red } else { grey };
+    let scale = 16.0 / size.max(1) as f32;
+    let mut rgba = vec![0u8; size * size * 4];
+    for y in 0..size {
+        for x in 0..size {
+            let mut hits = 0;
+            for sy in 0..SAMPLES {
+                for sx in 0..SAMPLES {
+                    let ux = (x as f32 + (sx as f32 + 0.5) / SAMPLES as f32) * scale;
+                    let uy = (y as f32 + (sy as f32 + 0.5) / SAMPLES as f32) * scale;
+                    hits += usize::from(covers(glyph, ux, uy));
+                }
+            }
+            if hits > 0 {
+                let at = (y * size + x) * 4;
+                let alpha = (hits * 255 / (SAMPLES * SAMPLES)) as u8;
+                rgba[at..at + 4].copy_from_slice(&[r, g, b, alpha]);
             }
         }
     }
     rgba
 }
 
-/// Whether a pixel of the 16 × 16 picture is drawn (pure).
+/// Whether a point of the picture's 16-unit design is drawn (pure; 0–16 on each side, the centre at 8, 8).
 fn covers(glyph: Glyph, x: f32, y: f32) -> bool {
     match glyph {
         // A dot, as Record's.
-        Glyph::Record => ((x - 7.5).powi(2) + (y - 7.5).powi(2)).sqrt() <= 6.0,
+        Glyph::Record => ((x - 8.0).powi(2) + (y - 8.0).powi(2)).sqrt() <= 6.0,
         // A square, as Stop's.
-        Glyph::Stop => (3.0..=12.0).contains(&x) && (3.0..=12.0).contains(&y),
+        Glyph::Stop => (3.5..=12.5).contains(&x) && (3.5..=12.5).contains(&y),
         // Two bars.
-        Glyph::Pause => (3.0..=12.0).contains(&y) && ((4.0..=6.0).contains(&x) || (9.0..=11.0).contains(&x)),
+        Glyph::Pause => (3.5..=12.5).contains(&y) && ((4.0..=6.75).contains(&x) || (9.25..=12.0).contains(&x)),
         // A triangle pointing at the end (play).
-        Glyph::Resume => (4.0..=12.0).contains(&x) && (y - 7.5).abs() <= (12.0 - x) * 0.6,
+        Glyph::Resume => (4.5..=12.5).contains(&x) && (y - 8.0).abs() <= (12.5 - x) * 0.6,
         // A microphone: its head, the stand and the foot.
         Glyph::VoiceNote => {
-            let head = ((x - 7.5) / 2.5).powi(2) + ((y - 5.5) / 4.0).powi(2) <= 1.0;
-            let stand = (7.0..=8.0).contains(&x) && (10.0..=13.0).contains(&y);
-            let foot = (5.0..=10.0).contains(&x) && (13.0..=14.0).contains(&y);
+            let head = ((x - 8.0) / 2.75).powi(2) + ((y - 6.0) / 4.25).powi(2) <= 1.0;
+            let stand = (7.25..=8.75).contains(&x) && (10.0..=13.5).contains(&y);
+            let foot = (5.0..=11.0).contains(&x) && (13.0..=14.5).contains(&y);
             head || stand || foot
         }
     }
@@ -146,10 +157,10 @@ mod win {
     use windows::Win32::Graphics::Gdi::{CreateBitmap, DeleteObject, HGDIOBJ};
     use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx};
     use windows::Win32::UI::Shell::{
-        DefSubclassProc, ITaskbarList3, SetWindowSubclass, TaskbarList, THB_FLAGS, THB_ICON, THB_TOOLTIP, THBF_DISMISSONCLICK, THBF_ENABLED, THBF_HIDDEN,
+        DefSubclassProc, ITaskbarList3, RemoveWindowSubclass, SetWindowSubclass, TaskbarList, THB_FLAGS, THB_ICON, THB_TOOLTIP, THBF_DISMISSONCLICK, THBF_ENABLED, THBF_HIDDEN,
         THBN_CLICKED, THUMBBUTTON,
     };
-    use windows::Win32::UI::WindowsAndMessaging::{CreateIconIndirect, HICON, ICONINFO, RegisterWindowMessageW, WM_COMMAND};
+    use windows::Win32::UI::WindowsAndMessaging::{CreateIconIndirect, GetSystemMetrics, HICON, ICONINFO, RegisterWindowMessageW, SM_CXSMICON, WM_COMMAND, WM_NCDESTROY};
     use windows::core::w;
 
     use super::{Glyph, ThumbState, glyph_rgba, pressed, thumbs};
@@ -173,10 +184,14 @@ mod win {
         Some(HWND(raw as *mut core::ffi::c_void))
     }
 
-    /// The buttons' pictures, made once (icons live as long as the app).
+    /// The buttons' pictures at the system's small icon size, made once (icons live as long as the app).
     fn icon(glyph: Glyph) -> HICON {
         static ICONS: OnceLock<[isize; 5]> = OnceLock::new();
-        let all = ICONS.get_or_init(|| [Glyph::Record, Glyph::Stop, Glyph::Pause, Glyph::Resume, Glyph::VoiceNote].map(|g| make_icon(&glyph_rgba(g)) as isize));
+        let all = ICONS.get_or_init(|| {
+            // SAFETY: reads a system metric; 16 when it can't be read.
+            let size = usize::try_from(unsafe { GetSystemMetrics(SM_CXSMICON) }).ok().filter(|s| (16..=64).contains(s)).unwrap_or(16);
+            [Glyph::Record, Glyph::Stop, Glyph::Pause, Glyph::Resume, Glyph::VoiceNote].map(|g| make_icon(&glyph_rgba(g, size), size) as isize)
+        });
         let at = match glyph {
             Glyph::Record => 0,
             Glyph::Stop => 1,
@@ -187,15 +202,17 @@ mod win {
         HICON(all[at] as *mut core::ffi::c_void)
     }
 
-    /// A 16 × 16 icon from RGBA (its colour bitmap BGRA with alpha, its mask all shown).
-    fn make_icon(rgba: &[u8]) -> *mut core::ffi::c_void {
+    /// A `size` × `size` icon from RGBA (its colour bitmap BGRA with alpha, its mask all shown).
+    fn make_icon(rgba: &[u8], size: usize) -> *mut core::ffi::c_void {
         let bgra: Vec<u8> = rgba.chunks(4).flat_map(|p| [p[2], p[1], p[0], p[3]]).collect();
-        let mask = vec![0u8; 16 * 16 / 8];
+        // A monochrome bitmap's rows are padded to 16 bits.
+        let mask = vec![0u8; size.div_ceil(16) * 2 * size];
+        let side = size as i32;
         // SAFETY: both bitmaps are made from buffers that outlive the calls, the icon copies them, and they are deleted
         // once it is made.
         unsafe {
-            let colour = CreateBitmap(16, 16, 1, 32, Some(bgra.as_ptr().cast()));
-            let mono = CreateBitmap(16, 16, 1, 1, Some(mask.as_ptr().cast()));
+            let colour = CreateBitmap(side, side, 1, 32, Some(bgra.as_ptr().cast()));
+            let mono = CreateBitmap(side, side, 1, 1, Some(mask.as_ptr().cast()));
             let info = ICONINFO { fIcon: true.into(), xHotspot: 0, yHotspot: 0, hbmMask: mono, hbmColor: colour };
             let made = CreateIconIndirect(&info).map(|h| h.0).unwrap_or(core::ptr::null_mut());
             let _ = DeleteObject(HGDIOBJ(colour.0));
@@ -278,7 +295,19 @@ mod win {
     }
 
     unsafe extern "system" fn on_message(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM, _id: usize, _data: usize) -> LRESULT {
-        if msg == taskbar_created() {
+        if msg == WM_NCDESTROY {
+            // The window goes: its subclass with it, and its buttons are forgotten (a new main window gets its own).
+            // SAFETY: removing this procedure from the window that is being destroyed, on its own thread.
+            let _ = unsafe { RemoveWindowSubclass(hwnd, Some(on_message), SUBCLASS_ID) };
+            let mut done = SUBCLASSED.lock().unwrap_or_else(|p| p.into_inner());
+            if *done == hwnd.0 as isize {
+                *done = 0;
+            }
+            let mut now = NOW.lock().unwrap_or_else(|p| p.into_inner());
+            if now.1 == hwnd.0 as isize {
+                now.1 = 0;
+            }
+        } else if msg == taskbar_created() {
             // The taskbar button is (again) there: the buttons, as the moment is.
             let s = NOW.lock().unwrap_or_else(|p| p.into_inner()).0;
             show(hwnd, s, true);
@@ -335,19 +364,32 @@ mod tests {
     }
 
     #[test]
-    fn its_pictures_are_still_16_by_16_red_to_record_and_stop() {
+    fn its_pictures_are_still_at_the_system_s_small_icon_size_with_smoothed_edges_red_to_record_and_stop() {
         let red = &crate::tray::dot_colour(crate::tray::TrayState::Recording).unwrap()[..3];
-        for glyph in [Glyph::Record, Glyph::Stop, Glyph::Pause, Glyph::Resume, Glyph::VoiceNote] {
-            let rgba = glyph_rgba(glyph);
-            assert_eq!(rgba.len(), 16 * 16 * 4, "{glyph:?}");
-            assert_eq!(rgba[3], 0, "{glyph:?}: a clear corner");
-            assert!(rgba.chunks(4).filter(|p| p[3] == 255).count() > 12, "{glyph:?}: something drawn");
+        for size in [16, 20, 24, 32] {
+            for glyph in [Glyph::Record, Glyph::Stop, Glyph::Pause, Glyph::Resume, Glyph::VoiceNote] {
+                let rgba = glyph_rgba(glyph, size);
+                assert_eq!(rgba.len(), size * size * 4, "{glyph:?} at {size}");
+                assert_eq!(rgba[3], 0, "{glyph:?} at {size}: a clear corner");
+                assert!(rgba.chunks(4).filter(|p| p[3] == 255).count() > size, "{glyph:?} at {size}: something solid");
+            }
+            let centre = |g: Glyph| {
+                let at = ((size / 2) * size + size / 2) * 4;
+                glyph_rgba(g, size)[at..at + 4].to_vec()
+            };
+            assert_eq!(&centre(Glyph::Record)[..3], red, "at {size}");
+            assert_eq!(centre(Glyph::Record)[3], 255);
+            assert_eq!(&centre(Glyph::Stop)[..3], red, "at {size}");
         }
-        let centre = |g: Glyph| glyph_rgba(g)[(8 * 16 + 8) * 4..(8 * 16 + 8) * 4 + 3].to_vec();
-        assert_eq!(centre(Glyph::Record), red);
-        assert_eq!(centre(Glyph::Stop), red);
-        assert_ne!(glyph_rgba(Glyph::Pause), glyph_rgba(Glyph::Resume));
-        assert_ne!(glyph_rgba(Glyph::Record), glyph_rgba(Glyph::Stop));
+        // Smoothed: a round edge has pixels part covered (neither clear nor solid).
+        for glyph in [Glyph::Record, Glyph::Resume, Glyph::VoiceNote] {
+            assert!(glyph_rgba(glyph, 24).chunks(4).any(|p| p[3] > 0 && p[3] < 255), "{glyph:?}");
+        }
+        assert_ne!(glyph_rgba(Glyph::Pause, 16), glyph_rgba(Glyph::Resume, 16));
+        assert_ne!(glyph_rgba(Glyph::Record, 16), glyph_rgba(Glyph::Stop, 16));
+        // Drawn at the system's small icon size.
+        let code = include_str!("thumbs.rs").split("#[cfg(test)]\nmod tests").next().unwrap();
+        assert!(code.contains("GetSystemMetrics(SM_CXSMICON)") && code.contains("make_icon(&glyph_rgba(g, size), size)"));
     }
 
     #[test]
@@ -362,6 +404,10 @@ mod tests {
         assert!(code.contains("RegisterWindowMessageW(w!(\"TaskbarButtonCreated\"))"), "added once the taskbar button exists");
         assert!(code.contains("msg == WM_COMMAND && ((wparam.0 >> 16) & 0xffff) as u32 == THBN_CLICKED"));
         assert!(code.contains("DefSubclassProc(hwnd, msg, wparam, lparam)"), "every other message passes on");
+        // The window going takes its subclass with it, and a new main window is subclassed and given its buttons again.
+        let gone = &code[code.find("if msg == WM_NCDESTROY {").unwrap()..];
+        let gone = &gone[..gone.find("} else if").unwrap()];
+        assert!(gone.contains("RemoveWindowSubclass(hwnd, Some(on_message), SUBCLASS_ID)") && gone.contains("*done = 0;") && gone.contains("now.1 = 0;"));
         assert!(code.contains("crate::words::tr(t.words)"), "the window's language");
     }
 }

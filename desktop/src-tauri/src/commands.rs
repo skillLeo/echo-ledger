@@ -489,6 +489,9 @@ pub async fn unpair(app: AppHandle) -> AppResult<AppStatus> {
     crate::secret_copy::clear_now(&app).await;
     state.token_store.forget().map_err(AppError::Keychain)?;
     *state.token.lock().unwrap() = None;
+    // No recording of the account stays in the Jump List: asked for at once, before a later step can stop the sign-out
+    // here (an older write is left out, and a write reads the token as it writes).
+    crate::taskbar::recent_now(&app);
     state.api_cache.clear();
     state.note_sign_out()?;
     let _ = std::fs::remove_file(paths::library(&state.data_dir));
@@ -497,8 +500,6 @@ pub async fn unpair(app: AppHandle) -> AppResult<AppStatus> {
     // queued at this moment writes them back): never sent with another account's token.
     crate::call_prefs::forget(&state);
     *state.library.lock().await = LibraryCache::default();
-    // No recording of the account stays in the Jump List: written now, after the token went (an older write is left out).
-    crate::taskbar::recent_now(&app);
     Ok(status(&app))
 }
 

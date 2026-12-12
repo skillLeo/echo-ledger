@@ -73,14 +73,26 @@ pub fn opened_files(args: &[String]) -> Vec<PathBuf> {
 pub const TRANSCRIBE_VERB: &str = "EchoLedger.Transcribe";
 pub const TRANSCRIBE_WORDS: &str = "Transcribe with EchoLedger";
 
-/// The registry values that add "Transcribe with EchoLedger" to Explorer's classic right-click menu for each type the
-/// Import button takes, for this user only (pure): the verb under the type's SystemFileAssociations (never its
-/// default handler), its words (`words`, in the window's language), EchoLedger's icon, and its command, which hands
-/// the file over as Open with does (imported, then transcribed).
-pub fn context_menu_values(exe: &str, words: &str) -> Vec<(String, String, String)> {
+/// The types "Transcribe with EchoLedger" is added for (pure): those the Import button takes that already open with
+/// something on this computer (`has_handler`). A type with none would take EchoLedger's verb as its default, so a
+/// double-click would import the file: never.
+pub fn context_menu_types(has_handler: impl Fn(&str) -> bool) -> Vec<&'static str> {
+    crate::files::IMPORT_EXTENSIONS.into_iter().filter(|ext| has_handler(ext)).collect()
+}
+
+/// The registry key of the verb for one type.
+pub fn context_menu_key(ext: &str) -> String {
+    format!(r"Software\Classes\SystemFileAssociations\.{ext}\shell\{TRANSCRIBE_VERB}")
+}
+
+/// The registry values that add "Transcribe with EchoLedger" to Explorer's classic right-click menu for `types`, for
+/// this user only (pure): the verb under the type's SystemFileAssociations (never its default handler), its words
+/// (`words`, in the window's language), EchoLedger's icon, and its command, which hands the file over as Open with
+/// does (imported, then transcribed).
+pub fn context_menu_values(exe: &str, words: &str, types: &[&str]) -> Vec<(String, String, String)> {
     let mut values = Vec::new();
-    for ext in crate::files::IMPORT_EXTENSIONS {
-        let verb = format!(r"Software\Classes\SystemFileAssociations\.{ext}\shell\{TRANSCRIBE_VERB}");
+    for ext in types {
+        let verb = context_menu_key(ext);
         values.push((verb.clone(), String::new(), words.to_string()));
         values.push((verb.clone(), "Icon".into(), format!("\"{exe}\",0")));
         values.push((format!(r"{verb}\command"), String::new(), format!("\"{exe}\" \"%1\"")));
@@ -92,17 +104,29 @@ pub fn context_menu_values(exe: &str, words: &str) -> Vec<(String, String, Strin
 pub const RECENT_TITLE: &str = "Recent recordings";
 pub const RECENT_MAX: usize = 5;
 
+/// How many recent recordings the list shows when Windows has room for `slots` entries (pure): none when it has none.
+pub fn recent_room(slots: u32) -> usize {
+    RECENT_MAX.min(slots as usize)
+}
+
 /// The argument a recent recording's entry starts EchoLedger with.
 pub fn open_recording_arg(id: &str) -> String {
     format!("--open-recording={id}")
 }
 
 /// A recording the start asks to open (pure): `--open-recording=<id>` as the start's one argument (the Jump List's
-/// entry starts `EchoLedger.exe --open-recording=…` and nothing else), with an id of letters, digits, '-' and '_' only.
+/// entry starts `EchoLedger.exe --open-recording=…` and nothing else), with a recording's id: a ULID (26 characters of
+/// Crockford's base 32, either case, the first 0–7).
 pub fn jump_recording(args: &[String]) -> Option<String> {
     let [_, only] = args else { return None };
     let id = only.strip_prefix("--open-recording=")?;
-    (!id.is_empty() && id.len() <= 64 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')).then(|| id.to_string())
+    is_ulid(id).then(|| id.to_string())
+}
+
+/// Whether `id` is a ULID, as the server's recordings have (pure).
+pub fn is_ulid(id: &str) -> bool {
+    const CROCKFORD: &str = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+    id.len() == 26 && id.starts_with(|c: char| ('0'..='7').contains(&c)) && id.chars().all(|c| CROCKFORD.contains(c.to_ascii_uppercase()))
 }
 
 /// The recent recordings the Jump List lists (pure): the newest first (the Library's order), none in Trash or deleted,
@@ -409,23 +433,27 @@ mod win {
     use windows::Win32::Foundation::PROPERTYKEY;
     use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
     use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize};
-    use windows::Win32::System::Registry::{HKEY_CURRENT_USER, REG_SZ, RegSetKeyValueW};
+    use windows::Win32::System::Registry::{HKEY_CLASSES_ROOT, HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_SZ, RegDeleteTreeW, RegGetValueW, RegSetKeyValueW};
     use windows::Win32::UI::Shell::Common::{IObjectArray, IObjectCollection};
     use windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore;
     use windows::Win32::UI::Shell::{DestinationList, EnumerableObjectCollection, ICustomDestinationList, IShellLinkW, SHCNE_ASSOCCHANGED, SHCNF_IDLIST, SHChangeNotify, ShellLink};
-    use windows::core::{GUID, HSTRING, Interface};
+    use windows::core::{GUID, HSTRING, Interface, PCWSTR, w};
 
-    use super::{JUMP_TASKS, RECENT_MAX, RECENT_TITLE, TRANSCRIBE_WORDS, context_menu_values, jump_recording, open_recording_arg, open_with_values, recent_entries};
+    use super::{JUMP_TASKS, RECENT_TITLE, TRANSCRIBE_WORDS, context_menu_key, context_menu_types, context_menu_values, jump_recording, open_recording_arg, open_with_values, recent_entries, recent_room};
 
     /// PKEY_Title, the words a Jump List task shows.
     const PKEY_TITLE: PROPERTYKEY = PROPERTYKEY { fmtid: GUID::from_u128(0xf29f85e0_4ff9_1068_ab91_08002b27b3d9), pid: 2 };
+    /// PKEY_AppUserModel_PreventPinning: the entry offers no "Pin to this list".
+    const PKEY_PREVENT_PINNING: PROPERTYKEY = PROPERTYKEY { fmtid: GUID::from_u128(0x9f4c2855_9f79_4b39_a8d0_e1d42de1d5f3), pid: 9 };
 
     fn exe() -> windows::core::Result<String> {
         std::env::current_exe().map(|p| p.to_string_lossy().into_owned()).map_err(|_| windows::core::Error::from_thread())
     }
 
-    /// A Jump List entry: EchoLedger.exe with one argument, its icon, and its words.
-    fn entry(exe: &str, arg: &str, title: &str) -> windows::core::Result<IShellLinkW> {
+    /// A Jump List entry: EchoLedger.exe with one argument, its icon, and its words. `unpinnable`: "Pin to this list"
+    /// is not offered (a recent recording: a pinned one would keep its title on the taskbar through a sign-out or the
+    /// app lock).
+    fn entry(exe: &str, arg: &str, title: &str, unpinnable: bool) -> windows::core::Result<IShellLinkW> {
         // SAFETY: on the caller's COM thread; the link is owned by its wrapper.
         unsafe {
             let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
@@ -435,6 +463,9 @@ mod win {
             link.SetDescription(&HSTRING::from(title))?;
             let store: IPropertyStore = link.cast()?;
             store.SetValue(&PKEY_TITLE, &PROPVARIANT::from(title))?;
+            if unpinnable {
+                store.SetValue(&PKEY_PREVENT_PINNING, &PROPVARIANT::from(true))?;
+            }
             store.Commit()?;
             Ok(link)
         }
@@ -471,11 +502,11 @@ mod win {
                 let removed: IObjectArray = list.BeginList(&mut slots)?;
                 // The recent recordings first (a group above the Tasks), without the ones the person removed; none while
                 // the app lock is on. A group that can't be added leaves the Tasks as they are.
-                let recent = recent_entries(candidates, &removed_recordings(&removed), RECENT_MAX.min(slots.max(1) as usize), &crate::words::tr("Recording"), app_lock);
+                let recent = recent_entries(candidates, &removed_recordings(&removed), recent_room(slots), &crate::words::tr("Recording"), app_lock);
                 if !recent.is_empty() {
                     let group: IObjectCollection = CoCreateInstance(&EnumerableObjectCollection, None, CLSCTX_INPROC_SERVER)?;
                     for (id, title) in &recent {
-                        group.AddObject(&entry(&exe, &open_recording_arg(id), title)?)?;
+                        group.AddObject(&entry(&exe, &open_recording_arg(id), title, true)?)?;
                     }
                     let group: IObjectArray = group.cast()?;
                     if let Err(e) = list.AppendCategory(&HSTRING::from(crate::words::tr(RECENT_TITLE).as_str()), &group) {
@@ -486,7 +517,7 @@ mod win {
                 for (arg, title, _) in JUMP_TASKS {
                     // In the window's language (D-252, `words`), as last kept.
                     let title = crate::words::tr(title);
-                    tasks.AddObject(&entry(&exe, &format!("--action={arg}"), &title)?)?;
+                    tasks.AddObject(&entry(&exe, &format!("--action={arg}"), &title, false)?)?;
                 }
                 let array: IObjectArray = tasks.cast()?;
                 list.AddUserTasks(&array)?;
@@ -497,10 +528,33 @@ mod win {
         }
     }
 
-    /// "Transcribe with EchoLedger" in Explorer's classic right-click menu (its words in the window's language now).
+    /// "Transcribe with EchoLedger" in Explorer's classic right-click menu (its words in the window's language now), for
+    /// the types that open with something here; a verb left from before for a type that no longer does is removed.
     pub fn add_context_menu() -> windows::core::Result<()> {
         let exe = exe()?;
-        write_values(context_menu_values(&exe, &crate::words::tr(TRANSCRIBE_WORDS)))
+        let types = context_menu_types(has_handler);
+        for ext in crate::files::IMPORT_EXTENSIONS.into_iter().filter(|ext| !types.contains(ext)) {
+            // SAFETY: deletes only EchoLedger's own verb key under this user's hive; a key not there is no error worth
+            // reporting.
+            let _ = unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, &HSTRING::from(context_menu_key(ext).as_str())) };
+        }
+        write_values(context_menu_values(&exe, &crate::words::tr(TRANSCRIBE_WORDS), &types))
+    }
+
+    /// Whether a type opens with something on this computer: a ProgID as its default (HKCR, the machine's and this
+    /// user's), or the person's own choice of app.
+    fn has_handler(ext: &str) -> bool {
+        let default_of = |key: &str| {
+            let mut size = 0u32;
+            // SAFETY: asks only for the value's size (no buffer); a missing key or value is an error, read as none.
+            let found = unsafe { RegGetValueW(HKEY_CLASSES_ROOT, &HSTRING::from(key), PCWSTR::null(), RRF_RT_REG_SZ, None, None, Some(&mut size)) };
+            found.is_ok() && size > 2
+        };
+        let user_choice = format!(r"Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.{ext}\UserChoice");
+        let mut size = 0u32;
+        // SAFETY: as above, under this user's hive.
+        let chosen = unsafe { RegGetValueW(HKEY_CURRENT_USER, &HSTRING::from(user_choice.as_str()), w!("ProgId"), RRF_RT_REG_SZ, None, None, Some(&mut size)) };
+        default_of(&format!(".{ext}")) || (chosen.is_ok() && size > 2)
     }
 
     pub fn add_open_with() -> windows::core::Result<()> {
@@ -652,7 +706,7 @@ mod tests {
             }
         }
         // And the right-click menu's verb, every one of them (only EchoLedger's own key under the type's).
-        for (path, name, _) in context_menu_values(r"C:\EchoLedger.exe", TRANSCRIBE_WORDS) {
+        for (path, name, _) in context_menu_values(r"C:\EchoLedger.exe", TRANSCRIBE_WORDS, &crate::files::IMPORT_EXTENSIONS) {
             if name.is_empty() && !path.ends_with(r"\command") {
                 assert!(uninstall.contains(&format!("DeleteRegKey HKCU \"{path}\"")), "{path}");
             }
@@ -698,7 +752,7 @@ mod tests {
     #[test]
     fn transcribe_with_echoledger_is_in_the_classic_right_click_menu_for_every_audio_and_video_type_import_takes() {
         let exe = r"C:\Users\me\AppData\Local\EchoLedger\EchoLedger.exe";
-        let values = context_menu_values(exe, "Transcribe with EchoLedger");
+        let values = context_menu_values(exe, "Transcribe with EchoLedger", &crate::files::IMPORT_EXTENSIONS);
         assert_eq!(values.len(), crate::files::IMPORT_EXTENSIONS.len() * 3);
         for ext in ["m4a", "mp3", "wav", "mp4", "webm", "oga"] {
             let verb = format!(r"Software\Classes\SystemFileAssociations\.{ext}\shell\EchoLedger.Transcribe");
@@ -712,7 +766,16 @@ mod tests {
         // Open with's, video too.
         assert!(crate::words::known().iter().any(|k| k == TRANSCRIBE_WORDS));
         let code = include_str!("taskbar.rs").split("#[cfg(test)]").next().unwrap();
-        assert!(code.contains("context_menu_values(&exe, &crate::words::tr(TRANSCRIBE_WORDS))"));
+        assert!(code.contains("context_menu_values(&exe, &crate::words::tr(TRANSCRIBE_WORDS), &types)"));
+        // Only for types that already open with something here: on a clean Windows a type with no app would take the
+        // verb as its default, and a double-click would import the file. A verb left from before for such a type goes.
+        let here = |ext: &str| ["mp3", "wav", "mp4"].contains(&ext);
+        assert_eq!(context_menu_types(here), ["mp3", "wav", "mp4"]);
+        assert!(context_menu_types(|_| false).is_empty());
+        let add = &code[code.find("pub fn add_context_menu()").unwrap()..];
+        let add = &add[..add.find("\n    }\n").unwrap()];
+        assert!(add.contains("context_menu_types(has_handler)") && add.contains("RegDeleteTreeW(HKEY_CURRENT_USER, &HSTRING::from(context_menu_key(ext).as_str()))"));
+        assert!(code.contains(r"FileExts\.{ext}\UserChoice"), "the person's own choice counts");
         let again = &code[code.find("pub fn jump_list_again(app: &AppHandle) {").unwrap()..];
         assert!(again[..again.find("\n}\n").unwrap()].contains("win::add_context_menu()"));
         let dir = std::env::temp_dir().join(format!("echoledger-transcribe-with-{}", std::process::id()));
@@ -734,21 +797,32 @@ mod tests {
     fn the_jump_list_lists_the_newest_recordings_each_opening_its_own_never_with_the_app_lock_on() {
         let none = serde_json::json!({});
         let items = vec![
-            item("r1", Some("Call with Bilal"), none.clone()),
-            item("r2", None, none.clone()),
-            item("r3", Some("  "), none.clone()),
-            item("r4", Some("In Trash"), serde_json::json!({ "in_bin": true })),
-            item("r5", Some("Deleted"), serde_json::json!({ "deleted_at": "2026-12-11T09:00:00Z" })),
+            item("01JF8ZK2Q4R5T6V7W8X9Y0Z001", Some("Call with Bilal"), none.clone()),
+            item("01JF8ZK2Q4R5T6V7W8X9Y0Z002", None, none.clone()),
+            item("01JF8ZK2Q4R5T6V7W8X9Y0Z003", Some("  "), none.clone()),
+            item("01JF8ZK2Q4R5T6V7W8X9Y0Z004", Some("In Trash"), serde_json::json!({ "in_bin": true })),
+            item("01JF8ZK2Q4R5T6V7W8X9Y0Z005", Some("Deleted"), serde_json::json!({ "deleted_at": "2026-12-11T09:00:00Z" })),
             item("bad id!", Some("Odd"), none.clone()),
-            item("r6", Some("Budget review"), none.clone()),
-            item("r7", Some("Weekly sync"), none.clone()),
-            item("r8", Some("Sixth"), none.clone()),
+            item("01JF8ZK2Q4R5T6V7W8X9Y0Z006", Some("Budget review"), none.clone()),
+            item("01JF8ZK2Q4R5T6V7W8X9Y0Z007", Some("Weekly sync"), none.clone()),
+            item("01JF8ZK2Q4R5T6V7W8X9Y0Z008", Some("Sixth"), none.clone()),
         ];
         let titles = |removed: &[String], max: usize, lock: bool| recent_entries(&items, removed, max, "Recording", lock).into_iter().map(|(id, title)| format!("{id}:{title}")).collect::<Vec<_>>();
         // The newest first, as the Library; no title is "Recording"; none in Trash, deleted or with an id no argument may carry.
-        assert_eq!(titles(&[], RECENT_MAX, false), ["r1:Call with Bilal", "r2:Recording", "r3:Recording", "r6:Budget review", "r7:Weekly sync"]);
+        assert_eq!(titles(&[], RECENT_MAX, false), ["01JF8ZK2Q4R5T6V7W8X9Y0Z001:Call with Bilal", "01JF8ZK2Q4R5T6V7W8X9Y0Z002:Recording", "01JF8ZK2Q4R5T6V7W8X9Y0Z003:Recording", "01JF8ZK2Q4R5T6V7W8X9Y0Z006:Budget review", "01JF8ZK2Q4R5T6V7W8X9Y0Z007:Weekly sync"]);
+        // As many as Windows has room for: none when it has none.
+        assert_eq!((recent_room(0), recent_room(3), recent_room(10)), (0, 3, RECENT_MAX));
+        assert!(titles(&[], recent_room(0), false).is_empty());
+        let code = include_str!("taskbar.rs").split("#[cfg(test)]").next().unwrap();
+        assert!(code.contains("&removed_recordings(&removed), recent_room(slots),"));
+        // A recent recording can't be pinned to the list (a pinned one would keep its title through a sign-out or the
+        // app lock); the Tasks can.
+        assert!(code.contains("group.AddObject(&entry(&exe, &open_recording_arg(id), title, true)?)?;"));
+        assert!(code.contains("tasks.AddObject(&entry(&exe, &format!(\"--action={arg}\"), &title, false)?)?;"));
+        assert!(code.contains("store.SetValue(&PKEY_PREVENT_PINNING, &PROPVARIANT::from(true))?;"));
+        assert!(code.contains("GUID::from_u128(0x9f4c2855_9f79_4b39_a8d0_e1d42de1d5f3), pid: 9"), "PKEY_AppUserModel_PreventPinning");
         // One the person removed from the list stays out, the next comes in.
-        assert_eq!(titles(&["r2".into()], 3, false), ["r1:Call with Bilal", "r3:Recording", "r6:Budget review"]);
+        assert_eq!(titles(&["01JF8ZK2Q4R5T6V7W8X9Y0Z002".into()], 3, false), ["01JF8ZK2Q4R5T6V7W8X9Y0Z001:Call with Bilal", "01JF8ZK2Q4R5T6V7W8X9Y0Z003:Recording", "01JF8ZK2Q4R5T6V7W8X9Y0Z006:Budget review"]);
         // The app lock on: no title on a locked computer's taskbar.
         assert!(titles(&[], RECENT_MAX, true).is_empty());
         assert!(crate::words::known().iter().any(|k| k == RECENT_TITLE));
@@ -757,12 +831,14 @@ mod tests {
     #[test]
     fn a_recent_recording_s_entry_opens_it_and_nothing_else() {
         let args = |a: &str| vec!["EchoLedger.exe".to_string(), a.to_string()];
-        assert_eq!(jump_recording(&args(&open_recording_arg("01HZY-ab_9"))).as_deref(), Some("01HZY-ab_9"));
-        assert_eq!(jump_recording(&args("--open-recording=")), None);
-        assert_eq!(jump_recording(&args("--open-recording=../../etc")), None);
-        assert_eq!(jump_recording(&args(&format!("--open-recording={}", "a".repeat(65)))), None);
-        assert_eq!(jump_recording(&["EchoLedger.exe".to_string(), open_recording_arg("r1"), "--autostart".into()]), None, "only as the start's one argument");
-        assert_eq!(jump_action(&args(&open_recording_arg("r1"))), None, "never a task");
+        // A recording's id is a ULID (26 characters of Crockford's base 32): either case, nothing else.
+        assert_eq!(jump_recording(&args(&open_recording_arg("01JF8ZK2Q4R5T6V7W8X9Y0Z001"))).as_deref(), Some("01JF8ZK2Q4R5T6V7W8X9Y0Z001"));
+        assert_eq!(jump_recording(&args("--open-recording=01jf8zk2q4r5t6v7w8x9y0z001")).as_deref(), Some("01jf8zk2q4r5t6v7w8x9y0z001"));
+        for bad in ["", "../../etc", "01HZY-ab_9", "01JF8ZK2Q4R5T6V7W8X9Y0Z00", "01JF8ZK2Q4R5T6V7W8X9Y0Z0011", "01JF8ZK2Q4R5T6V7W8X9Y0Z0IL", "81JF8ZK2Q4R5T6V7W8X9Y0Z001", "01JF8ZK2Q4R5T6V7W8X9Y0Z00U"] {
+            assert_eq!(jump_recording(&args(&format!("--open-recording={bad}"))), None, "{bad}");
+        }
+        assert_eq!(jump_recording(&["EchoLedger.exe".to_string(), open_recording_arg("01JF8ZK2Q4R5T6V7W8X9Y0Z001"), "--autostart".into()]), None, "only as the start's one argument");
+        assert_eq!(jump_action(&args(&open_recording_arg("01JF8ZK2Q4R5T6V7W8X9Y0Z001"))), None, "never a task");
         // It opens the main window on the recording (a second start and a first one), and the list follows the Library:
         // each sync that changes its recordings, and a sign-out that empties it.
         let code = include_str!("taskbar.rs").split("#[cfg(test)]").next().unwrap();
@@ -774,7 +850,9 @@ mod tests {
         assert!(refresh[..refresh.find("\n}\n").unwrap()].contains("crate::taskbar::recent_maybe_changed(app, &cache.items);"));
         let unpair = &commands[commands.find("pub async fn unpair(app: AppHandle)").unwrap()..];
         let unpair = &unpair[..unpair.find("\n}\n").unwrap()];
-        assert!(unpair.find("*state.token.lock().unwrap() = None;").unwrap() < unpair.find("crate::taskbar::recent_now(&app);").unwrap(), "after the token went");
+        let (gone, emptied) = (unpair.find("*state.token.lock().unwrap() = None;").unwrap(), unpair.find("crate::taskbar::recent_now(&app);").unwrap());
+        assert!(gone < emptied, "after the token went");
+        assert!(emptied < unpair.find("state.note_sign_out()?;").unwrap(), "before a later step can stop the sign-out");
         // A Library sync that changes none of them writes nothing; the ones the person removed are honoured.
         assert!(code.contains("RECENT_WRITTEN.lock().unwrap_or_else(|p| p.into_inner()).as_ref() == Some(&now)"));
         assert!(code.contains("recent_entries(candidates, &removed_recordings(&removed)"));
@@ -782,7 +860,7 @@ mod tests {
 
     #[test]
     fn the_app_lock_turned_on_empties_the_recent_group_at_once_and_off_brings_it_back() {
-        let items = vec![item("r1", Some("Call with Bilal"), serde_json::json!({}))];
+        let items = vec![item("01JF8ZK2Q4R5T6V7W8X9Y0Z001", Some("Call with Bilal"), serde_json::json!({}))];
         assert!(recent_entries(&items, &[], RECENT_MAX, "Recording", true).is_empty(), "lock on: empty");
         assert_eq!(recent_entries(&items, &[], RECENT_MAX, "Recording", false).len(), 1, "lock off: back");
         // A change of the setting, from Settings or an imported settings file (both go through update_settings), writes
@@ -802,7 +880,7 @@ mod tests {
 
     #[test]
     fn a_sign_out_during_a_write_of_the_library_before_it_leaves_the_recent_group_empty() {
-        let items = vec![item("r1", Some("Call with Bilal"), serde_json::json!({}))];
+        let items = vec![item("01JF8ZK2Q4R5T6V7W8X9Y0Z001", Some("Call with Bilal"), serde_json::json!({}))];
         // A Library sync asks for a write (its titles); a sign-out asks for one after, before the first has run.
         let synced = jump_request();
         let signed_out = jump_request();
