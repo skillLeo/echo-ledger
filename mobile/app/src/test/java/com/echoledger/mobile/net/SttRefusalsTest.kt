@@ -76,6 +76,38 @@ class SttRefusalsTest {
     }
 
     @Test
+    fun `a report the server answered but would not take is dropped, not sent again at the next refusal`() {
+        // 403 (a role that cannot record), 422 (a kind or source it does not take), 429 (too many): as the desktop does.
+        for (status in listOf(403, 422, 429)) {
+            SttRefusals.resetForTest()
+            sent.clear()
+            SttRefusals.clock = { now }
+            SttRefusals.install(CoroutineScope(Dispatchers.Unconfined)) { kind ->
+                failWith?.let { throw it }
+                sent += kind
+            }
+            failWith = ApiException(status, "Refused", "refused")
+            SttRefusals.report(SttRefusals.NO_CREDIT)
+            failWith = null
+            SttRefusals.report(SttRefusals.NO_CREDIT)
+            assertEquals("after $status", emptyList<String>(), sent)
+            // A refusal after the quiet time is a new report, sent as any other.
+            now += SttRefusals.QUIET_MS
+            SttRefusals.report(SttRefusals.NO_CREDIT)
+            assertEquals("after $status and the quiet time", listOf(SttRefusals.NO_CREDIT), sent)
+        }
+    }
+
+    @Test
+    fun `a server problem is tried again with the next refusal`() {
+        failWith = ApiException(500, "Server error", null)
+        SttRefusals.report(SttRefusals.NO_CREDIT)
+        failWith = null
+        SttRefusals.report(SttRefusals.NO_CREDIT)
+        assertEquals(listOf(SttRefusals.NO_CREDIT), sent)
+    }
+
+    @Test
     fun `a report that did not arrive is tried again with the next refusal`() {
         failWith = IOException("offline")
         SttRefusals.report(SttRefusals.NO_CREDIT)

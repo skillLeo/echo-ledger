@@ -11,8 +11,10 @@ import kotlinx.coroutines.launch
  * provider's words, audio or anything said.
  *
  * Once per kind every [QUIET_MS]: a caption stream that reconnects is refused again and again. A server that does not know
- * the call (404, older than the contract) is left alone for the rest of the process; any other failure is dropped (best
- * effort) and the next refusal tries again. The server records the refusals of its own token requests itself.
+ * the call (404, older than the contract) is left alone for the rest of the process. One that answered but will not take
+ * it (403 a role that cannot record, 422, 429 too many) is dropped, as on the desktop: the next refusal in the quiet time
+ * does not send it again. One that did not arrive (no connection, a server problem) is tried again with the next refusal.
+ * The server records the refusals of its own token requests itself.
  */
 object SttRefusals {
     const val NO_CREDIT = "no_credit"
@@ -21,6 +23,9 @@ object SttRefusals {
 
     /** How long one report of a kind stands for every refusal of that kind after it. */
     const val QUIET_MS = 10 * 60_000L
+
+    /** The server's answers that drop a report (the contract's 2.0.0-ad, as the desktop does); 404 is its own case. */
+    private val DROPPED = setOf(403, 422, 429)
 
     /**
      * The kind of refusal in AssemblyAI's Universal-Streaming error (the Error message sent before it closes with 1008):
@@ -67,7 +72,12 @@ object SttRefusals {
         if (before != null && !lastSent.replace(kind, before, now)) return
         to.scope.launch {
             runCatching { to.send(kind) }.onFailure { problem ->
-                if ((problem as? ApiException)?.status == 404) unsupported = true else lastSent.remove(kind, now)
+                when ((problem as? ApiException)?.status) {
+                    404 -> unsupported = true
+                    // Answered and refused: dropped, and its quiet time stands.
+                    in DROPPED -> Unit
+                    else -> lastSent.remove(kind, now)
+                }
             }
         }
     }
