@@ -4,7 +4,7 @@
 // bug bash's checks (as checks.mjs) and the sweep's (sweepChecks.mjs: text over text, English on an Urdu page, Urdu set left
 // to right, where Tab goes). Dark is pictured at 1280 and 100 %, and 1024 and 200 %, where the colours are what changes.
 // In Urdu each case's steps find their controls by the Urdu of their English names (the catalogue).
-//   node src/v2/gallery/sweep.mjs --out=DIR [--case=a-library,a-home] [--langs=en,ur] [--focus=0] [--pages=3]
+//   node src/v2/gallery/sweep.mjs --out=DIR [--case=a-library,s-*] [--langs=en,ur] [--looks=1280-100-light] [--focus=0] [--pages=3]
 import { createServer } from "vite";
 import { chromium } from "playwright";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -23,7 +23,9 @@ const PAGES = Number(arg("pages") ?? 3);
 process.env.ECHOLEDGER_DEFAULT_SERVER ??= "https://ledger.example.com";
 
 /** [width, zoom %, theme]: every width and zoom in light; dark where its colours are what changes. */
-const LOOKS = [[1280, 100, "light"], [1280, 200, "light"], [1024, 100, "light"], [1024, 200, "light"], [1280, 100, "dark"], [1024, 200, "dark"]];
+const ALL_LOOKS = [[1280, 100, "light"], [1280, 200, "light"], [1024, 100, "light"], [1024, 200, "light"], [1280, 100, "dark"], [1024, 200, "dark"]];
+// --looks=1280-100-light,1024-200-dark: a part of them (a second pass over a few screens).
+const LOOKS = arg("looks") ? arg("looks").split(",").map((l) => l.split("-")).map(([w, z, t]) => [Number(w), Number(z), t]) : ALL_LOOKS;
 const HEIGHT = 800;
 /** Words that are people's, never the app's: titles, transcripts, names, snippets. */
 const PEOPLE = [".el-transcript", ".el-segment", ".el-row__title", ".el-row__snippet", ".el-row__sub", ".el-page__title", ".el-recording__title",
