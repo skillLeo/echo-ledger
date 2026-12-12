@@ -173,7 +173,28 @@ pub fn stop_captions(app: &AppHandle) {
 /// Captions on for the running recording: the window shows "Connecting…" until the stream's session has started (a
 /// v1.1 server hands out caption tokens only for an open session of this recording, A5.1; with captions off nothing
 /// reaches the server until Keep). A failure to connect is said in the window, never stops the recording.
+/// What starting the live captions did: they run, or the recording is paused and they start with its resume.
+#[derive(Debug, PartialEq, Eq)]
+pub enum CaptionsStart {
+    Started,
+    OnResume,
+}
+
+/// What a person who turns captions on during a pause is told.
+const RESUME_FOR_CAPTIONS: &str = "Resume the recording to turn on live captions.";
+
+/// Turns the live captions on (the shortcut, the tray, the captions window, Live Assist); during a pause they are left
+/// for the resume and the person is told so.
 pub async fn start_captions(app: &AppHandle) -> AppResult<()> {
+    match start_captions_or_on_resume(app).await? {
+        CaptionsStart::Started => Ok(()),
+        CaptionsStart::OnResume => Err(AppError::msg(RESUME_FOR_CAPTIONS)),
+    }
+}
+
+/// The live captions now, or, while the recording is paused, with its resume: a distinct answer, so a caller with
+/// nothing to say about a pause (a call's captions after the voice note it took over) stays quiet on that alone.
+async fn start_captions_or_on_resume(app: &AppHandle) -> AppResult<CaptionsStart> {
     let state = app.state::<crate::AppState>();
     // Turned on meanwhile (the shortcut, the tray, the captions window, Live Assist): the call's request is answered.
     state.captions_for_call.lock().unwrap_or_else(|p| p.into_inner()).take();
@@ -182,13 +203,13 @@ pub async fn start_captions(app: &AppHandle) -> AppResult<()> {
     }
     if state.capture.is_paused() {
         state.captions_on_resume.store(true, Ordering::SeqCst);
-        return Err(AppError::msg("Resume the recording to turn on live captions."));
+        return Ok(CaptionsStart::OnResume);
     }
     set_overlay_visible(app, OVERLAY, true);
     state.stream.want(app, Feature::Captions);
     emit_status(app);
     emit_recording_state(app);
-    Ok(())
+    Ok(CaptionsStart::Started)
 }
 
 /// The caption window's Retry.
@@ -429,10 +450,8 @@ async fn finish_note_for_call(app: AppHandle, note: NoteForCall) {
         // Paused meanwhile: they start with its resume, as captions on at a pause do; nothing to say now.
         CallCaptions::OnResume => captions_on_resume_of_call(&app).await,
         CallCaptions::Start => {
-            // Paused since the check: start_captions left them for its resume; no "Resume the recording" then.
-            if let Err(e) = start_captions(&app).await
-                && !state.capture.is_paused()
-            {
+            // Paused since the check: left for its resume (a distinct answer), with no "Resume the recording" then.
+            if let Err(e) = start_captions_or_on_resume(&app).await {
                 let _ = app.emit("app:error", e.to_string());
             }
         }
@@ -441,14 +460,13 @@ async fn finish_note_for_call(app: AppHandle, note: NoteForCall) {
 
 /// The paused call's captions start with its resume. The flag its resume reads is set first and the pause checked
 /// again after: a resume in between (it read the flag unset) leaves them to start here. Whichever takes the flag back
-/// starts them, once; nothing is said while it is paused.
+/// starts them, once; paused again by then, they are left for that resume, unsaid.
 async fn captions_on_resume_of_call(app: &AppHandle) {
     let state = app.state::<crate::AppState>();
     state.captions_on_resume.store(true, Ordering::SeqCst);
     if !state.capture.is_paused()
         && state.captions_on_resume.swap(false, Ordering::SeqCst)
-        && let Err(e) = start_captions(app).await
-        && !state.capture.is_paused()
+        && let Err(e) = start_captions_or_on_resume(app).await
     {
         let _ = app.emit("app:error", e.to_string());
     }
@@ -3421,7 +3439,7 @@ mod pill_tests {
         assert!(finish.contains("captions_for_call") && finish.contains(".take()"), "once, for the call that asked");
         // The person's own captions choice since the switch wins, from every control (the shortcut, the tray, the
         // captions window, Live Assist): starting or stopping captions takes the call's request.
-        for control in ["pub async fn start_captions(", "pub fn stop_captions("] {
+        for control in ["async fn start_captions_or_on_resume(", "pub fn stop_captions("] {
             assert!(body(code(), control).contains("state.captions_for_call.lock().unwrap_or_else(|p| p.into_inner()).take();"), "{control}");
         }
         // The call stops while the note is still being kept: only the call's own turns go, never the note's (they are
@@ -3460,9 +3478,9 @@ mod pill_tests {
         assert!(!resume.contains("app:error") && !resume.contains("start_captions("), "nothing said, nothing started");
         let resume = body(code(), "async fn captions_on_resume_of_call(");
         assert!(resume.contains("state.captions_on_resume.store(true, Ordering::SeqCst)"), "{resume}");
-        // Started here only when the call resumed meanwhile; nothing said while it is paused.
-        assert!(resume.find("!state.capture.is_paused()").unwrap() < resume.find("start_captions(").unwrap(), "{resume}");
-        assert!(resume.contains("&& !state.capture.is_paused()\n    {\n        let _ = app.emit(\"app:error\""), "{resume}");
+        // Started here only when the call resumed meanwhile; paused again by then, left for the resume, unsaid.
+        assert!(resume.find("!state.capture.is_paused()").unwrap() < resume.find("start_captions_or_on_resume(app)").unwrap(), "{resume}");
+        assert!(resume.contains("&& let Err(e) = start_captions_or_on_resume(app).await\n    {\n        let _ = app.emit(\"app:error\""), "{resume}");
     }
 
     #[test]
@@ -3557,15 +3575,23 @@ mod pill_tests {
     fn a_call_paused_while_its_note_was_kept_gets_its_captions_on_resume_without_a_word() {
         let finish = body(code(), "async fn finish_note_for_call(");
         let start = &finish[finish.find("CallCaptions::Start =>").unwrap()..];
-        // Paused after the check: start_captions left them for the resume; no "Resume the recording".
-        assert!(start.contains("&& !state.capture.is_paused()"), "{start}");
+        // Paused after the check: left for the resume, a distinct answer, and nothing said on that alone (an error that
+        // happens to come while it is paused is still said).
+        assert!(start.contains("if let Err(e) = start_captions_or_on_resume(&app).await {"), "{start}");
+        assert!(!start.contains("is_paused()"), "never a second read of the pause: {start}");
         assert!(finish.contains("CallCaptions::OnResume => captions_on_resume_of_call(&app).await"), "{finish}");
         let resume = body(code(), "async fn captions_on_resume_of_call(");
         let stored = resume.find("state.captions_on_resume.store(true, Ordering::SeqCst)").expect("for its resume");
         // Resumed between the check and the flag (its resume read it unset): they start now.
         let again = resume.find("state.capture.is_paused()").expect("checked again after");
         let taken = resume.find("state.captions_on_resume.swap(false, Ordering::SeqCst)").expect("taken back once");
-        assert!(stored < again && again < taken && taken < resume.find("start_captions(app)").unwrap(), "{resume}");
+        assert!(stored < again && again < taken && taken < resume.find("start_captions_or_on_resume(app)").unwrap(), "{resume}");
+        // start_captions itself answers a pause with its message; the call's own start sees the distinct answer.
+        let start = body(code(), "pub async fn start_captions(");
+        assert!(start.contains("CaptionsStart::OnResume => Err(AppError::msg(RESUME_FOR_CAPTIONS)),"), "{start}");
+        let inner = body(code(), "async fn start_captions_or_on_resume(");
+        let paused = &inner[inner.find("if state.capture.is_paused() {").expect("a pause")..];
+        assert!(paused[..paused.find("\n    }").unwrap()].contains("return Ok(CaptionsStart::OnResume);"), "{inner}");
     }
 
     #[test]
