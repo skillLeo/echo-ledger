@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A call's screenshots (MOM-03): on the call's recording page and its after-call notification. values/ is English,
+     values-ur/ Urdu: keep the keys the same. -->
+<resources>
+    <plurals name="call_shots_found">
+        <item quantity="one">اس کال کا %1$d اسکرین شاٹ</item>
+        <item quantity="other">اس کال کے %1$d اسکرین شاٹس</item>
+    </plurals>
+    <plurals name="call_shots_will_add">
+        <item quantity="one">%1$d اسکرین شاٹ ریکارڈنگ میں شامل کیا جائے گا</item>
+        <item quantity="other">%1$d اسکرین شاٹس ریکارڈنگ میں شامل کیے جائیں گے</item>
+    </plurals>
+    <plurals name="call_shots_added">
+        <item quantity="one">%1$d اسکرین شاٹ لمحات میں شامل ہو گیا</item>
+        <item quantity="other">%1$d اسکرین شاٹس لمحات میں شامل ہو گئے</item>
+    </plurals>
+    <string name="call_shots_add">شامل کریں</string>
+    <string name="call_shots_add_screenshots">اسکرین شاٹس شامل کریں</string>
+    <string name="call_shots_ask">کیا اس کال کے دوران اسکرین شاٹس لیے تھے؟</string>
+    <string name="call_shots_find">ڈھونڈیں</string>
+    <string name="call_shots_hide">چھپائیں</string>
+    <string name="call_shots_adding">شامل ہو رہے ہیں…</string>
+    <string name="call_shots_none">اس کال کا کوئی اسکرین شاٹ نہیں ملا</string>
+    <string name="call_shots_failed">اسکرین شاٹس شامل نہیں ہو سکے۔ دوبارہ کوشش کریں۔</string>
+    <string name="call_shots_not_in_plan">لمحات میں اسکرین شاٹس آپ کے پلان میں نہیں ہیں۔</string>
+    <string name="call_shots_review_title">اس کال کے اسکرین شاٹس</string>
+    <string name="call_shots_review_hint">جو شامل نہیں کرنا، اس کا نشان ہٹا دیں۔</string>
+    <string name="call_shots_review_at">%1$s پر اسکرین شاٹ</string>
+    <plurals name="call_shots_review_add">
+        <item quantity="one">%1$d اسکرین شاٹ شامل کریں</item>
+        <item quantity="other">%1$d اسکرین شاٹس شامل کریں</item>
+    </plurals>
+</resources>
