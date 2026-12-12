@@ -5,7 +5,7 @@
 import { useEffect } from "react";
 import CORE_WORDS from "../i18n/coreWords.json";
 import { api, type CoreSentence } from "./ipc";
-import { language, t, type Lang } from "../i18n";
+import { PDI, RLI, isolate, language, t, type Lang } from "../i18n";
 
 /** The English lines the core says in the window's language (src-tauri/src/words.rs reads the same file). */
 export const CORE_LINES: readonly string[] = CORE_WORDS;
@@ -34,10 +34,15 @@ export function CoreWords({ decided }: { decided: Lang | null }): null {
   return null;
 }
 
-/** A list in the window's language: each item through the catalogue, joined as the language joins one; "none" empty. */
+/**
+ * A list in the window's language: each item through the catalogue, joined as the language joins one; "none" empty.
+ * In Urdu each item sits in its own isolate and the list in a right-to-left one, so the first item is on the right:
+ * one left-to-right run of Latin names ("Zoom, Google Meet") would put Zoom on the left.
+ */
 function listIn(items: readonly string[]): string {
   if (items.length === 0) return t("none");
-  return items.map((item) => t(item)).join(language() === "ur" ? "، " : ", ");
+  if (language() !== "ur") return items.map((item) => t(item)).join(", ");
+  return `${RLI}${items.map((item) => isolate(t(item))).join("، ")}${PDI}`;
 }
 
 /**

@@ -54,7 +54,7 @@ export function SetupHealth({ platform, onBack }: { platform: PermissionsStatus[
     try {
       await fn();
     } catch (e) {
-      setProblem(errorMessage(e));
+      setProblem(t(errorMessage(e)));
     } finally {
       setBusy(null);
     }

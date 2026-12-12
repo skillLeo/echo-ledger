@@ -106,10 +106,12 @@ export function sweepAudit({ scope, keys, skip, layers = [] }) {
 }
 
 /**
- * Runs in the page: where focus is now and whether it can be seen, with how the focused control looks (`look`: the
- * outline, shadow, border and background of it, of the three parts round it, of the first parts in it and of its
- * ::before and ::after), and marks it. With `{ left: true }`, how the control marked last looks now that focus has left
- * it (none while it still has focus): a ring is what changes between the two, so a shadow it always has is not one.
+ * Runs in the page: where focus is now and whether it can be seen, with how the focused control looks (`look`, part by
+ * part: the outline, shadow, border and background of it, of the three parts round it, of the first parts in it and of
+ * its ::before and ::after), and marks it. With `{ left: true }`, how the control marked last looks now that focus has
+ * left it: a ring is what changes between the two, so a shadow it always has is not one. `holds` marks the parts that
+ * hold the control focus went to (the page round it, a group, a part inside it): one of those may change for that
+ * control, not for this one. `why` instead when it can't be read: the control left the page, or kept focus.
  */
 export function focusNow({ left = false } = {}) {
   const MARK = "data-sweep-focus";
@@ -123,7 +125,7 @@ export function focusNow({ left = false } = {}) {
       }
     }
   }
-  const lookOf = (el) => {
+  const lookOf = (el, into = null) => {
     const parts = [el];
     for (let p = el.parentElement, n = 0; p && n < 3; p = p.parentElement, n++) parts.push(p);
     parts.push(...[...el.querySelectorAll("*")].slice(0, 12));
@@ -134,11 +136,16 @@ export function focusNow({ left = false } = {}) {
       const outline = st.outlineStyle === "none" || parseFloat(st.outlineWidth) === 0 ? "none" : [st.outlineStyle, st.outlineWidth, st.outlineColor, st.outlineOffset].join(" ");
       return [outline, st.boxShadow, st.borderColor, st.backgroundColor].join(" ");
     };
-    return [...parts.map((p) => said(p)), said(el, "::before"), said(el, "::after")].join(" | ");
+    const look = [...parts.map((p) => said(p)), said(el, "::before"), said(el, "::after")];
+    return { look, holds: [...parts, el, el].map((p) => !!into && p.contains(into)) };
   };
   if (left) {
     const was = document.querySelector(`[${MARK}]`);
-    return was && was !== document.activeElement && was.isConnected ? lookOf(was) : null;
+    const now = document.activeElement;
+    if (!was) return { look: null, why: "it left the page" };
+    if (was === now) return { look: null, why: "it kept focus" };
+    const into = now && now !== document.body && now !== document.documentElement ? now : null;
+    return { ...lookOf(was, into), why: null };
   }
   const el = document.activeElement;
   if (!el || el === document.body || el === document.documentElement) return null;
@@ -150,7 +157,7 @@ export function focusNow({ left = false } = {}) {
   return {
     name: `${el.tagName.toLowerCase()}.${[...el.classList].slice(0, 2).join(".")} "${t}"`,
     seen: r.width > 1 && r.height > 1 && r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth && s.visibility !== "hidden",
-    look: lookOf(el),
+    look: lookOf(el).look,
     x: r.left + r.width / 2,
     y: r.top + r.height / 2,
   };
@@ -159,7 +166,9 @@ export function focusNow({ left = false } = {}) {
 /**
  * Presses Tab [count] times from the top of the page and says where focus went that a person can't follow: onto
  * something they can't see, onto something that looks the same focused as not (no ring), or nowhere (stuck). Each
- * control's look is judged once focus has left it, against its look while it had focus.
+ * control's look is judged once focus has left it, against its look while it had focus; a control that can't be judged
+ * so (it left the page, or the only change is in a part that holds the next control) is said as not judged, for a
+ * person to look at.
  */
 export async function focusWalk(page, count = 30) {
   const found = [];
@@ -170,9 +179,17 @@ export async function focusWalk(page, count = 30) {
   let pending = null;
   const judge = async () => {
     if (!pending) return;
-    const after = await page.evaluate(focusNow, { left: true });
-    if (after !== null && after === pending.look) found.push(`focus with no ring: ${pending.name}`);
+    const { look: before, name } = pending;
     pending = null;
+    const after = await page.evaluate(focusNow, { left: true });
+    if (after.look === null) {
+      found.push(`focus ring not judged: ${name} (${after.why})`);
+      return;
+    }
+    const changed = after.look.map((part, i) => part !== before[i]);
+    if (changed.some((c, i) => c && !after.holds[i])) return;
+    // What changed is only in a part that holds the next control: its ring, or this one's, can't be told apart.
+    found.push(changed.some(Boolean) ? `focus ring not judged: ${name} (what changed holds the next control too)` : `focus with no ring: ${name}`);
   };
   for (let i = 0; i < count; i++) {
     await page.keyboard.press("Tab");

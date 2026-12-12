@@ -423,7 +423,7 @@
         <div class="el-head">
             <p class="el-meta-line">
                 <span x-text="d.kind === 'live' ? {{ Js::from(__('Live captions (final transcript pending)')) }} : {{ Js::from(__('Final transcript')) }}"></span>
-                <span x-show="d.status && d.status !== 'completed'" x-text="'· ' + (d.status || '').replace('_', ' ')"></span>
+                <span x-show="d.status && d.status !== 'completed'" x-text="'· ' + (d.status_label || '')"></span>
                 <span x-text="'· ' + d.language"></span>
                 <span x-show="d.edited">· {{ __('edited') }}</span>
                 <span x-show="view !== 'original'" x-text="'· ' + ({roman: {{ Js::from(__('Roman Urdu')) }}, english: {{ Js::from(__('English')) }}, urdu: 'اردو'}[view] || '') + {{ Js::from(__(' view')) }}"></span>

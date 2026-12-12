@@ -30,7 +30,7 @@ function CheckRowV2({ item }: { item: CheckItem }) {
       return;
     }
     setRefused(null);
-    api.quitAndReopen().catch((e) => setRefused(errorMessage(e)));
+    api.quitAndReopen().catch((e) => setRefused(t(errorMessage(e))));
   };
   return (
     <HealthCheckRow state={HEALTH[item.state]} stateLabel={STATE_WORD[item.state]}
@@ -64,7 +64,7 @@ export function MacCheckPageV2({ status }: { status: AppStatus }) {
     try {
       await fn();
     } catch (e) {
-      if (mounted.current) setError(errorMessage(e));
+      if (mounted.current) setError(t(errorMessage(e)));
     }
   };
   const run = async () => {

@@ -503,12 +503,15 @@ pub fn interrupted(recording: bool, dictating: bool) -> Option<&'static str> {
     }
 }
 
+/// Why the check does not run now while a test of the sound runs (the Mac check's or another's).
+pub const TEST_RUNNING: &str = "A test is already running.";
+
 /// Why the check does not run now; none when it may.
 pub fn refusal(recording: bool, dictating: bool, test_running: bool) -> Option<&'static str> {
     if recording || dictating {
         Some("Finish the current recording to run the Mac check.")
     } else if test_running {
-        Some("A test is already running.")
+        Some(TEST_RUNNING)
     } else {
         None
     }
@@ -1093,8 +1096,12 @@ mod tests {
             lines.push(item.sentence.as_ref().map_or(item.detail.as_str(), |s| s.line));
             lines.extend(item.fix.as_ref().map(|f| f.label));
         }
+        // The detector knows every app in MEETING_APPS, so no input reaches this line; it is said all the same.
+        lines.push("EchoLedger does not recognise :apps.");
         lines.extend(STEPS.map(|(_, line)| line));
         lines.extend([interrupted(true, false), interrupted(false, true)].into_iter().flatten());
+        // Why the check or Quit & reopen is refused, shown on the same pages.
+        lines.extend([refusal(true, false, false), refusal(false, false, true), crate::permissions::reopen_refusal(true, false), crate::permissions::reopen_refusal(false, true)].into_iter().flatten());
         assert!(lines.len() > 200, "{}", lines.len());
         assert_eq!(crate::sentence::missing_urdu(lines), Vec::<String>::new());
     }

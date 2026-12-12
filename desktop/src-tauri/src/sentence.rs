@@ -76,9 +76,76 @@ pub fn missing_urdu<'a>(lines: impl IntoIterator<Item = &'a str>) -> Vec<String>
     missing
 }
 
+/// The lines written in a file's code (its tests left out) that a window may show: each string literal that starts with
+/// a capital letter or a placeholder and has a space in it, but no format template (`{…}`: the files' own tests hold
+/// the lines those make, input by input). So a line given through a constant, a helper or a refusal is held too, not
+/// only one written at item(), item_said(), Sentence::new(), problem() or ok().
+#[cfg(test)]
+pub fn written_lines(source: &str) -> Vec<String> {
+    let code = source.split("#[cfg(test)]").next().unwrap_or(source);
+    let mut lines = Vec::new();
+    let mut chars = code.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '/' && chars.peek() == Some(&'/') {
+            chars.by_ref().find(|&c| c == '\n');
+        } else if c == '"' {
+            let mut text = String::new();
+            while let Some(c) = chars.next() {
+                match c {
+                    '"' => break,
+                    '\\' => match chars.next() {
+                        Some('n') => text.push('\n'),
+                        // A line continued on the next: its leading spaces are not part of it.
+                        Some('\n') => {
+                            while chars.next_if(|c| c.is_whitespace()).is_some() {}
+                        }
+                        Some(other) => text.push(other),
+                        None => {}
+                    },
+                    c => text.push(c),
+                }
+            }
+            if text.starts_with(|c: char| c.is_ascii_uppercase() || c == ':') && text.contains(' ') && !text.contains('{') {
+                lines.push(text);
+            }
+        }
+    }
+    lines
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn finds_the_lines_written_in_the_code_and_not_in_comments_templates_or_tests() {
+        let source = "// \"Not this: a comment.\"\nfn a() { item(\"Shown to you.\", \"key_name\", \"Ok\"); tr(\"Two \\\"quoted\\\" words\"); }\n\
+            fn b() { format!(\"Off. {what}\"); s(\":version: works\"); t(\"A line \\\n    continued.\"); }\n#[cfg(test)]\nmod tests { \"Not in the code.\" }";
+        assert_eq!(written_lines(source), ["Shown to you.", "Two \"quoted\" words", ":version: works", "A line continued."]);
+    }
+
+    /// The Ready check's and the Mac check's code, scanned (D-295): every line written there has its Urdu, besides the
+    /// inputs readiness.rs and mac_check.rs try one by one, so a line no input reaches is held too.
+    #[test]
+    fn every_line_written_in_the_check_code_has_its_urdu() {
+        // The parts a line is built from with format!: each whole line is held by mac_check.rs's own test.
+        let pieces = [
+            "Without it a recording has the other side of the call, not your voice.",
+            "Without it a recording has your voice, not the other side of the call.",
+            "Only screen moments need it; recordings keep their sound without it.",
+            "The recording controls",
+            "The captions",
+            "Not tested. ",
+        ];
+        let mac_check = written_lines(include_str!("mac_check.rs"));
+        let readiness = written_lines(include_str!("readiness.rs"));
+        for piece in pieces {
+            assert!(mac_check.iter().any(|line| line == piece), "{piece:?} is no longer in mac_check.rs: take it off the list");
+        }
+        let lines: Vec<&str> = mac_check.iter().chain(&readiness).map(String::as_str).filter(|line| !pieces.contains(line)).collect();
+        assert!(lines.len() > 80, "{}", lines.len());
+        assert_eq!(missing_urdu(lines), Vec::<String>::new());
+    }
 
     #[test]
     fn fills_in_the_english_line_and_says_an_empty_list_as_none() {

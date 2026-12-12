@@ -3,9 +3,9 @@
 // comes as its English line and values (readiness.rs / mac_check.rs, whose tests hold every line to having its Urdu).
 // EchoLedger, macOS and the Mac stay Latin.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { CheckReport, PermissionsStatus, ReadyReport } from "../../lib/ipc";
-import { flushAsync, resetTauriMock, respond } from "../../test/tauri";
+import { fail, flushAsync, resetTauriMock, respond } from "../../test/tauri";
 import { makeStatus } from "../../test/fixtures";
 import { resetLanguageForTests, setLanguage, stripIsolates } from "../../i18n";
 import { MacCheckPageV2 } from "../settings/pages/MacCheckV2";
@@ -50,7 +50,7 @@ const MAC: CheckReport = {
 const MAC_URDU = ["macOS ورژن", "macOS 15.2: اس ورژن پر کال کی آڈیو کام کرتی ہے۔", "مائیکروفون کی اجازت", "اجازت ہے۔", "سسٹم آڈیو کی اجازت",
   "بند ہے۔ اس کے بغیر ریکارڈنگ میں آپ کی آواز ہوتی ہے، کال کی دوسری طرف نہیں۔", "مائیکروفون ٹیسٹ", "مائیکروفون نہیں کھل سکا: device busy",
   "انسٹال ہیں: Zoom۔ انسٹال نہیں: کوئی نہیں۔ EchoLedger ان سب کو پہچانتا ہے۔", "اسکرین پر کیپشنز اور ریکارڈنگ کنٹرولز", "ریکارڈنگ کنٹرولز اسکرین سے باہر ہیں۔",
-  "اسکرین لمحے کا ٹیسٹ", "ایک فریم کیپچر کر کے پھینک دیا گیا۔ کچھ محفوظ نہیں ہوا۔", "System Settings کھولیں", "ریکارڈنگ شروع ہو گئی، اس لیے چیک رک گیا۔"];
+  "اسکرین کے لمحے کا ٹیسٹ", "ایک فریم کیپچر کر کے مٹا دیا گیا۔ کچھ محفوظ نہیں ہوا۔", "System Settings کھولیں", "ریکارڈنگ شروع ہو گئی، اس لیے چیک رک گیا۔"];
 /** The English of the core's lines that must not be left on an Urdu page. */
 const MAC_ENGLISH = /call audio works|Allowed\.|Without it|could not be opened|Installed:|recognises|off screen|thrown away|Microphone test|Meeting apps|Screen moment test|check stopped/;
 
@@ -95,6 +95,34 @@ describe("Setup & health in Urdu", () => {
     const page = stripIsolates(document.body.textContent ?? "");
     for (const words of MAC_URDU) expect(page).toContain(words);
     expect(page).not.toMatch(MAC_ENGLISH);
+  });
+
+  it("says the core's refusals in Urdu: a test already running, and Quit & reopen during a recording", async () => {
+    await setLanguage("ur", { root: false });
+    fail("mac_check_run", "A test is already running.");
+    render(<SetupHealth platform="macos" onBack={() => undefined} />);
+    for (let i = 0; i < 4; i++) await act(flushAsync);
+    fireEvent.click(screen.getByRole("button", { name: "دوبارہ چلائیں" }));
+    for (let i = 0; i < 2; i++) await act(flushAsync);
+    expect(stripIsolates(screen.getByRole("alert").textContent ?? "")).toBe("ایک ٹیسٹ پہلے سے چل رہا ہے۔");
+    cleanup();
+
+    render(<MacCheckPageV2 status={makeStatus()} />);
+    for (let i = 0; i < 4; i++) await act(flushAsync);
+    fireEvent.click(screen.getByRole("button", { name: "Mac چیک دوبارہ چلائیں" }));
+    for (let i = 0; i < 2; i++) await act(flushAsync);
+    expect(stripIsolates(screen.getByRole("alert").textContent ?? "")).toBe("ایک ٹیسٹ پہلے سے چل رہا ہے۔");
+    cleanup();
+
+    const reopen = { key: "screen_permission", title: "Screen Recording permission", state: "limited", detail: "Allowed in System Settings. Quit and reopen EchoLedger to finish.",
+      fix: { label: "Quit & reopen", settings: "screen", reopen: true } } as const;
+    respond("mac_check_last", { ...MAC, items: [reopen] });
+    fail("quit_and_reopen", "Stop the recording first: EchoLedger quits and reopens to finish.");
+    render(<MacCheckPageV2 status={makeStatus()} />);
+    for (let i = 0; i < 4; i++) await act(flushAsync);
+    fireEvent.click(screen.getByRole("button", { name: "بند کر کے دوبارہ کھولیں" }));
+    for (let i = 0; i < 2; i++) await act(flushAsync);
+    expect(stripIsolates(screen.getByRole("alert").textContent ?? "").trim()).toBe("پہلے ریکارڈنگ روکیں: مکمل کرنے کے لیے EchoLedger بند ہو کر دوبارہ کھلتا ہے۔");
   });
 
   it("keeps the core's English in English", async () => {

@@ -16,6 +16,7 @@ use App\Services\Views\TranscriptViews;
 use App\Stt\LanguageChoice;
 use App\Support\UnsureMarkers;
 use Filament\Infolists\Components\Entry;
+use Illuminate\Support\Str;
 
 /**
  * The console's transcript player (v1.1): audio with speeds 0.5-2x, skip silence, auto-follow, the keys
@@ -42,7 +43,7 @@ class TranscriptPlayerEntry extends Entry
      * Everything the player shows; also sent to it after an edit (`el-transcript-updated`).
      *
      * @return array{audio_url: string|null, segments: list<array<string, mixed>>, speaker_names: array<string, string>, kind: string|null,
-     *     status: string|null, editable: bool, edited: bool, language: string, language_code: string|null, markers: list<array{at_ms: int, tag: string|null, note: string|null}>,
+     *     status: string|null, status_label: string|null, editable: bool, edited: bool, language: string, language_code: string|null, markers: list<array{at_ms: int, tag: string|null, note: string|null}>,
      *     pauses: list<array{at_ms: int, paused_ms: int}>, views: array<string, mixed>|null, views_locked: bool, duration_ms: int, audio_bytes: int|null,
      *     suggestions: list<array{id: int, line: int, from: string, to: string, reason: string}>, client: string|null,
      *     screens: list<array{id: string, index: int, at_ms: int, thumb: string, image: string, description: string|null}>}
@@ -50,7 +51,7 @@ class TranscriptPlayerEntry extends Entry
     public static function payload(?CaptureSession $record): array
     {
         if ($record === null) {
-            return ['audio_url' => null, 'segments' => [], 'speaker_names' => [], 'kind' => null, 'status' => null, 'editable' => false,
+            return ['audio_url' => null, 'segments' => [], 'speaker_names' => [], 'kind' => null, 'status' => null, 'status_label' => null, 'editable' => false,
                 'edited' => false, 'language' => LanguageChoice::label(null), 'language_code' => null, 'markers' => [], 'pauses' => [], 'views' => null, 'views_locked' => false, 'duration_ms' => 1,
                 'audio_bytes' => null, 'suggestions' => [], 'client' => null, 'screens' => []];
         }
@@ -93,6 +94,9 @@ class TranscriptPlayerEntry extends Entry
             'speaker_names' => app(TranscriptEditor::class)->speakerNames($record),
             'kind' => $shown?->kind->value,
             'status' => $final?->status->value,
+            // The meta line's word for a transcript still being made, in the console's language and in lower case like
+            // the line's other words ("· processing", "· تیار ہو رہا ہے"); none once it is done.
+            'status_label' => $final !== null && $final->status !== TranscriptStatus::Completed ? Str::lower(__($final->status->getLabel())) : null,
             'editable' => $shown !== null && $shown === $final && $final->status === TranscriptStatus::Completed,
             'edited' => $final?->edited_at !== null,
             'language' => LanguageChoice::label($final->language ?? $record->language),

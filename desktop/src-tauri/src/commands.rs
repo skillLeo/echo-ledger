@@ -3707,7 +3707,7 @@ pub async fn mac_check_run(app: AppHandle) -> AppResult<crate::mac_check::CheckR
             return Err(AppError::msg(refusal));
         }
         if state.capture_test.swap(true, std::sync::atomic::Ordering::SeqCst) {
-            return Err(AppError::msg("A test is already running."));
+            return Err(AppError::msg(crate::mac_check::TEST_RUNNING));
         }
         let runner = app.clone();
         let result = tauri::async_runtime::spawn_blocking(move || {
