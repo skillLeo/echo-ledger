@@ -2620,9 +2620,10 @@ button.el-row__label:hover { color: var(--el-role-text-primary); }
 .el-rail__more .el-rail__item[aria-expanded="true"] .el-rail__icon { background: color-mix(in srgb, var(--el-role-text-primary) 8%, transparent); }
 .el-rail__more .el-rail__item[aria-current="page"][aria-expanded="true"] .el-rail__icon { background: var(--el-role-accent-soft); }
 .el-rail__me .el-rail__icon { inline-size: var(--el-desktop-avatar-rail-hit); block-size: var(--el-desktop-avatar-rail-hit); }
-.el-rail__me .el-rail__item[aria-expanded="true"] .el-avatar { box-shadow: 0 0 0 var(--el-focus-width) var(--el-role-accent-default); }
 .el-rail__me .el-rail__item:hover .el-rail__icon { background: transparent; }
 .el-rail__me .el-rail__item:hover .el-avatar { box-shadow: 0 0 0 var(--el-space-4) color-mix(in srgb, var(--el-role-text-primary) 8%, transparent); }
+/* The open menu's 2 px accent ring, after the hover's tint: it stays while the pointer is on the avatar. */
+.el-rail__me .el-rail__item[aria-expanded="true"] .el-avatar { box-shadow: 0 0 0 var(--el-focus-width) var(--el-role-accent-default); }
 .el-rail__me .el-button.el-rail__item > span, .el-rail__more .el-button.el-rail__item > span { display: contents; }
 /* The account menu's head: the 40 px avatar, the name, the email, the plan. */
 .el-menu__header { list-style: none; padding: var(--el-space-8) var(--el-space-12) var(--el-space-12); margin-block-end: var(--el-space-4); border-block-end: var(--el-border-hairline) solid var(--el-role-border-default); }

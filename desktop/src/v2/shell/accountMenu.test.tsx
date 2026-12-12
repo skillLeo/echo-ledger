@@ -1,5 +1,5 @@
 // UX-18 (DES-08): the avatar's menu on the desktop rail. Its header (a 40 px avatar, the name, the email, the plan with
-// the month's minutes), its items in the plan's order (Add photo or Edit profile · Theme · Zoom | Plan & billing ·
+// the month's minutes), its items in the plan's order (Add photo or Edit profile · Theme · Zoom | Plan & usage ·
 // Settings ⌘, · Keyboard shortcuts ⌘/ · Help | Sign out), what each does, and its words in Urdu; the rail's avatar
 // labelled Account, named "Account, <name>", with no chevron, its menu opening upward.
 import { readFileSync } from "node:fs";
@@ -34,12 +34,12 @@ describe("the avatar's menu (UX-18)", () => {
     resetLanguageForTests();
   });
 
-  it("in the plan's order: Add photo while there is no photo, Theme, Zoom | Plan & billing, Settings ⌘, Keyboard shortcuts ⌘/, Help | Sign out", () => {
+  it("in the plan's order: Add photo while there is no photo, Theme, Zoom | Plan & usage, Settings ⌘, Keyboard shortcuts ⌘/, Help | Sign out", () => {
     const items = accountMenuItems({ platform: "windows", photo: false, theme: "system", zoom: ZOOM, on: actions() });
-    expect(labels(items)).toEqual(["Add photo", "Theme", "Zoom", "Plan & billing", "Settings", "Keyboard shortcuts", "Help", "Sign out"]);
+    expect(labels(items)).toEqual(["Add photo", "Theme", "Zoom", "Plan & usage", "Settings", "Keyboard shortcuts", "Help", "Sign out"]);
     expect(items.map((i) => i.shortcut ?? null)).toEqual([null, null, null, null, "Ctrl+,", "Ctrl+/", null, null]);
-    // Two hairlines: before Plan & billing and before Sign out.
-    expect(items.filter((i) => i.separator).map((i) => i.label)).toEqual(["Plan & billing", "Sign out"]);
+    // Two hairlines: before Plan & usage and before Sign out.
+    expect(items.filter((i) => i.separator).map((i) => i.label)).toEqual(["Plan & usage", "Sign out"]);
     // Theme: Light, Dark and System, one of three, the one in use ticked.
     const theme = items[1].items!;
     expect(labels(theme)).toEqual(["Light", "Dark", "System"]);
@@ -51,7 +51,7 @@ describe("the avatar's menu (UX-18)", () => {
 
   it("with a photo, Edit profile instead of Add photo; no Zoom row without v21_zoom; on a Mac ⌘, and ⌘/ in the Mac's Title Case", () => {
     const items = accountMenuItems({ platform: "macos", photo: true, theme: "dark", on: actions() });
-    expect(labels(items)).toEqual(["Edit Profile", "Theme", "Plan & Billing", "Settings", "Keyboard Shortcuts", "Help", "Sign Out"]);
+    expect(labels(items)).toEqual(["Edit Profile", "Theme", "Plan & Usage", "Settings", "Keyboard Shortcuts", "Help", "Sign Out"]);
     expect(items.find((i) => i.label === "Settings")!.shortcut).toBe("⌘,");
     expect(items.find((i) => i.label === "Keyboard Shortcuts")!.shortcut).toBe("⌘/");
     expect(items[1].items!.find((i) => i.checked)!.label).toBe("Dark");
@@ -61,7 +61,7 @@ describe("the avatar's menu (UX-18)", () => {
     const on = actions();
     const pick = (items: readonly MenuItem[], label: string) => items.find((i) => i.label === label)!.onPick!();
     const none = accountMenuItems({ platform: "windows", photo: false, theme: "light", on });
-    for (const label of ["Add photo", "Plan & billing", "Settings", "Keyboard shortcuts", "Help", "Sign out"]) pick(none, label);
+    for (const label of ["Add photo", "Plan & usage", "Settings", "Keyboard shortcuts", "Help", "Sign out"]) pick(none, label);
     pick(none[1].items!, "Dark");
     pick(accountMenuItems({ platform: "windows", photo: true, theme: "light", on }), "Edit profile");
     for (const fn of Object.values(on)) expect(fn).toHaveBeenCalledTimes(1);
@@ -84,7 +84,7 @@ describe("the avatar's menu (UX-18)", () => {
   it("in Urdu: every item, the theme's choices and the plan's line from the catalogue; the keys stay Latin", async () => {
     await act(async () => void (await setLanguage("ur", { root: false })));
     const items = accountMenuItems({ platform: "windows", photo: false, theme: "system", zoom: ZOOM, on: actions() });
-    expect(labels(items)).toEqual([UR["Add photo"], UR["Theme"], "زوم", UR["Plan & billing"], UR["Settings"], UR["Keyboard shortcuts"], UR["Help"], UR["Sign out"]]);
+    expect(labels(items)).toEqual([UR["Add photo"], UR["Theme"], "زوم", UR["Plan & usage"], UR["Settings"], UR["Keyboard shortcuts"], UR["Help"], UR["Sign out"]]);
     expect(labels(items[1].items!)).toEqual([UR["Light"], UR["Dark"], UR["System"]]);
     expect(labels(accountMenuItems({ platform: "macos", photo: true, theme: "system", on: actions() }))[0]).toBe(UR["Edit profile"]);
     expect(items.find((i) => i.label === UR["Settings"])!.shortcut).toBe("Ctrl+,");
@@ -164,13 +164,13 @@ describe("the avatar's menu in the window (UX-18)", () => {
     const head = menu.querySelector(".el-menu__header")!;
     expect(head.querySelector(".el-avatar")).toHaveClass("el-avatar--menu");
     expect(head.querySelector(".el-account-head__who")!.textContent).toBe("Sara Ahmed sara@example.test Free · 12 of 30 min used this month");
-    expect(menuLabels(menu)).toEqual(["Add photo", "Theme", "Zoom", "Plan & billing", "Settings", "Keyboard shortcuts", "Help",
+    expect(menuLabels(menu)).toEqual(["Add photo", "Theme", "Zoom", "Plan & usage", "Settings", "Keyboard shortcuts", "Help",
       "Acme team · Owner", "Invite people (in Business)", "Switch or manage in the browser", "Sign out"]);
     expect(within(menu).getByRole("menuitem", { name: /^Settings/ })).toHaveTextContent("Ctrl+,");
     expect(within(menu).getByRole("menuitem", { name: /^Keyboard shortcuts/ })).toHaveTextContent("Ctrl+/");
   });
 
-  it("with a photo, Edit profile; the items go where they say: Profile, Plan & billing, Settings, Help's keys and guides, Sign out's question", async () => {
+  it("with a photo, Edit profile; the items go where they say: Profile, Plan & usage, Settings, Help's keys and guides, Sign out's question", async () => {
     app({ avatar_url: "https://ledger.example.test/a.png", avatar_version: 3 });
     await settle();
     let menu = await openMenu();
@@ -187,7 +187,7 @@ describe("the avatar's menu in the window (UX-18)", () => {
     expect(partShown()).toBeNull();
     menu = await openMenu();
     // The same page at Plan & usage (PlanV2).
-    fireEvent.click(within(menu).getByRole("menuitem", { name: "Plan & billing" }));
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "Plan & usage" }));
     await waitFor(() => expect(partShown()).toBe("Plan & usage"));
     expect(screen.getByRole("heading", { name: "Account & plan", level: 1 })).toBeInTheDocument();
     menu = await openMenu();
@@ -204,12 +204,21 @@ describe("the avatar's menu in the window (UX-18)", () => {
   });
 
   it("Add photo opens Settings › Profile at its picture; Theme › Dark changes the window's theme", async () => {
-    app();
+    // A server where the app changes the profile itself (has_password said): the picture's row is on the page.
+    app({ has_password: true });
     await settle();
     let menu = await openMenu();
     fireEvent.click(within(menu).getByRole("menuitem", { name: "Add photo" }));
     expect(await screen.findByRole("heading", { name: "Account & plan", level: 1 })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Profile", level: 2 })).toBeInTheDocument();
+    // It lands on the picture's row: scrolled to, marked and focused, so the next press is the photo.
+    const row = await waitFor(() => {
+      const found = document.getElementById("setting-profile.picture");
+      expect(found).toHaveClass("is-highlighted");
+      return found!;
+    });
+    expect(scrolled).toContain(row);
+    expect(document.activeElement).toBe(row);
     menu = await openMenu();
     fireEvent.click(within(menu).getByRole("menuitem", { name: "Theme" }));
     fireEvent.click(await screen.findByRole("menuitemradio", { name: "Dark" }));

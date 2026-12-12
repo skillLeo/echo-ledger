@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { fireEvent, render } from "@testing-library/react";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { AVATAR_COLOURS, Avatar, avatarColour } from "./layout";
+import { AVATAR_COLOURS, Avatar, avatarColour, forgetBrokenPhotos } from "./layout";
 import { initials } from "../settings/initials";
 
 const css = readFileSync(join(__dirname, "../styles/v2.css"), "utf8");
@@ -79,6 +79,20 @@ describe("the avatar (DES-08)", () => {
     fireEvent.error(img);
     expect(container.querySelector(".el-avatar img")).toBeNull();
     expect(container.querySelector(".el-avatar")!.textContent).toBe("SH");
+  });
+
+  it("a photo that failed is not asked for again while the app runs, also from a new signed address; a new photo is", () => {
+    const first = render(<Avatar initials="SH" photo="https://echoledger.test/api/avatars/7/3?expires=1&signature=a" />);
+    fireEvent.error(first.container.querySelector(".el-avatar img")!);
+    first.unmount();
+    // The account menu opens again, with the account read again (a new signature): the initials at once, no request.
+    const again = render(<Avatar initials="SH" photo="https://echoledger.test/api/avatars/7/3?expires=2&signature=b" />);
+    expect(again.container.querySelector(".el-avatar img")).toBeNull();
+    expect(again.container.querySelector(".el-avatar")!.textContent).toBe("SH");
+    again.unmount();
+    const changed = render(<Avatar initials="SH" photo="https://echoledger.test/api/avatars/7/4?expires=2&signature=c" />);
+    expect(changed.container.querySelector(".el-avatar img")).toBeInTheDocument();
+    forgetBrokenPhotos();
   });
 
   it("comes in the plan's sizes: rail 28, lists 32, the account menu 40, the profile 96", () => {

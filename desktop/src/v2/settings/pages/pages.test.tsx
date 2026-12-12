@@ -586,6 +586,8 @@ describe("Appearance v2", () => {
     window.addEventListener("echoledger:preferences", followed);
     await show("appearance");
     const group = (name: string) => within(screen.getByRole("radiogroup", { name }));
+    // The account menu's order (DES-08): Light, Dark, System.
+    expect(group("Theme").getAllByRole("radio").map((r) => r.textContent)).toEqual(["Light", "Dark", "System"]);
     fireEvent.click(group("Theme").getByRole("radio", { name: "Dark" }));
     fireEvent.click(group("Sidebar style").getByRole("radio", { name: "Soft grey" }));
     fireEvent.click(group("Density").getByRole("radio", { name: "Compact" }));

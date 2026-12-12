@@ -267,7 +267,7 @@ export const SETTINGS: readonly SettingEntry[] = [
   { id: "share_privacy.copy", title: "Copy diagnostics", page: "share_privacy", section: "Diagnostics", kind: "action", keywords: ["diagnostics", "copy", "support"], ru: ["copy karo"], ur: ["کاپی"] },
   { id: "appearance", title: "Appearance", page: null, root: "App", kind: "page", keywords: ["look", "display", "theme"], ru: ["shakal", "rang"], ur: ["ظاہری شکل"] },
   { id: "appearance.theme", title: "Theme", page: "appearance", kind: "segmented", resettable: true,
-    options: opts(["system", "System", true], ["light", "Light"], ["dark", "Dark"]), keywords: ["dark mode", "night mode", "light mode", "black"], ru: ["raat", "andhera", "roshni", "kala"], ur: ["ڈارک", "تھیم"] },
+    options: opts(["light", "Light"], ["dark", "Dark"], ["system", "System", true]), keywords: ["dark mode", "night mode", "light mode", "black"], ru: ["raat", "andhera", "roshni", "kala"], ur: ["ڈارک", "تھیم"] },
   { id: "appearance.sidebar", title: "Sidebar style", page: "appearance", kind: "segmented", resettable: true,
     options: opts(["light", "Light", true], ["dark", "Dark"], ["grey", "Soft grey"]), keywords: ["sidebar colour", "menu"] },
   { id: "appearance.density", title: "Density", page: "appearance", kind: "segmented", resettable: true,

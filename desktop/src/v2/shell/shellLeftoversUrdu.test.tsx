@@ -329,8 +329,8 @@ describe("what MainApp gives the shell, in Urdu", () => {
     fireEvent.click(within(rail).getByRole("button", { name: /^اکاؤنٹ، / }));
     const menu = screen.getByRole("menu");
     const items = [...menu.querySelectorAll('[role^="menuitem"]')].map((m) => m.querySelector(".el-menu__label")?.textContent);
-    // The avatar's menu (UX-18): no photo yet, so Add photo; Plan & billing; Sign out last.
-    expect(items).toEqual(expect.arrayContaining(["تصویر لگائیں", "تھیم", "پلان اور بلنگ", "سائن آؤٹ"]));
+    // The avatar's menu (UX-18): no photo yet, so Add photo; Plan & usage; Sign out last.
+    expect(items).toEqual(expect.arrayContaining(["تصویر لگائیں", "تھیم", "پلان اور استعمال", "سائن آؤٹ"]));
     expect(items[0]).toBe("تصویر لگائیں");
     expect(items[items.length - 1]).toBe("سائن آؤٹ");
   }, 30_000);

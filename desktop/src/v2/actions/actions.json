@@ -175,11 +175,11 @@
     { "id": "project.archive", "label": "Archive", "appliesTo": "one" },
     { "id": "project.delete", "label": "Delete project…", "icon": "TrashIcon", "appliesTo": "one", "destructive": true, "confirm": "Delete this project? Its recordings stay in the Library, in no project." },
 
-    { "id": "account.photo", "label": "Add photo", "icon": "UserIcon", "when": ["noPhoto"] },
+    { "id": "account.photo", "label": "Add photo", "icon": "CameraIcon", "when": ["noPhoto"] },
     { "id": "account.editProfile", "label": "Edit profile", "icon": "UserRoundPenIcon" },
     { "id": "account.theme", "label": "Theme", "icon": "AppearanceIcon", "submenu": true },
     { "id": "account.zoom", "label": "Zoom" },
-    { "id": "account.plan", "label": "Plan & billing", "icon": "PlanIcon" },
+    { "id": "account.plan", "label": "Plan & usage", "icon": "PlanIcon" },
     { "id": "account.signOut", "label": "Sign out", "icon": "SignOutIcon" }
   ]
 }

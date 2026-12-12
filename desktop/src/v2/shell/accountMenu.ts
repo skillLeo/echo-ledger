@@ -1,6 +1,6 @@
 // The avatar's menu (DES-08 + UX-18, PLAN_V2_1_POLISH): under its header (the 40 px avatar, the name, the email and the
 // plan with the month's minutes, NavShell's), Add photo while there is no photo (else Edit profile) · Theme (Light,
-// Dark, System) · the Zoom row (v21_zoom) | Plan & billing · Settings ⌘, · Keyboard shortcuts ⌘/ · Help | the admin
+// Dark, System) · the Zoom row (v21_zoom) | Plan & usage · Settings ⌘, · Keyboard shortcuts ⌘/ · Help | the admin
 // panel and the workspace, where the account has them | Sign out, last and apart. Each item is actions.json's command
 // (its words, icon and keys, UX-21), in the window's language; Settings and Help say the plan's short words, as the web's
 // account menu does.
@@ -17,7 +17,7 @@ export type AccountActions = {
   /** Settings › Profile. */
   editProfile: () => void;
   theme: (choice: ThemeChoice) => void;
-  /** Settings › Plan & billing (the PlanV2 page). */
+  /** Settings › Plan & usage (the PlanV2 page): the item says the page's own name. */
   plan: () => void;
   settings: () => void;
   shortcuts: () => void;
