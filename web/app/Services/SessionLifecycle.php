@@ -239,6 +239,9 @@ final class SessionLifecycle
             // Since 2.1 (REC-02): several people in one room on one microphone; its engines tell the speakers apart.
             'recording_mode' => $data['recording_mode'] ?? null,
             'title' => $data['title'] ?? null,
+            // Since 2.0.0-ah: an import's title is its file's name (the apps send it so); kept for Details, while the
+            // recording gets the automatic title like any other.
+            'file_name' => ! empty($data['skip_duplicate']) && is_string($data['title'] ?? null) && trim($data['title']) !== '' ? mb_substr(trim($data['title']), 0, 255) : null,
             'language' => LanguageChoice::normalize($data['language'] ?? null),
             'started_at' => self::utc($data['started_at']),
             'ended_at' => self::utc($data['ended_at'] ?? null),
