@@ -98,7 +98,7 @@ class TranscriptionPagesParityTest : ScreenTest() {
             put("radio: Language: Arabic (with English words)", "radio: Arabic (with English words)")
             put("radio: More languages", "button: More languages")
             com.echoledger.mobile.core.Languages.MORE.forEach { put("button: ${it.label}", "radio: ${it.label}") }
-            put("textbox: A name or term the engine gets wrong", "textbox: Add to vocabulary")
+            put("textbox: A name or term the engine gets wrong", "textbox: Add a custom word")
             put("button: Add", "button: Add")
             put("button: Reset to defaults", "button: Reset to defaults")
             put("button: Reset", "button: Reset")
@@ -123,7 +123,7 @@ class TranscriptionPagesParityTest : ScreenTest() {
                 compose.waitForIdle()
             },
             where,
-            search + mapOf("textbox: Add to vocabulary" to "today's field once typed in (its placeholder gone, named by the line above)"),
+            search + mapOf("textbox: Add a custom word" to "today's field once typed in (its placeholder gone, named by the line above)"),
             mapOf(
                 "radio: None of these" to "the v2 picker's way back from a More language to the main ones (today: tap a main chip)"
             )
