@@ -898,6 +898,8 @@ button.el-step__head { cursor: pointer; }
 .el-pill-stack > .el-pill { max-inline-size: 100%; }
 .el-pill__summary { min-inline-size: 0; }
 .el-pill__time { flex: none; }
+/* A kept screen: a camera and the recording's count beside the name for a moment (MOM-01a); it never wraps or shrinks. */
+.el-pill__shot { flex: none; display: inline-flex; align-items: center; gap: var(--el-space-4); color: var(--el-role-accent-default); }
 /* A problem in place of the name: one calm line in amber (the recording goes on), and Retry beside a failed control. */
 .el-pill__name--problem { color: var(--el-role-warning-default); }
 .el-pill__retry { flex: none; border: 0; padding: 0; padding-inline-end: var(--el-space-4); background: transparent; color: var(--el-role-accent-text); font: inherit; cursor: pointer; white-space: nowrap; }
@@ -1169,6 +1171,7 @@ button.el-step__head { cursor: pointer; }
 .el-pill__retry { color: var(--el-role-hud-accent); }
 .el-pill__retry > span { color: var(--el-role-hud-text-secondary); }
 .el-pill__notice > svg { color: var(--el-role-hud-accent); }
+.el-pill__shot { color: var(--el-role-hud-accent); }
 .el-pill__controls {
   position: relative;
   animation-duration: var(--el-component-pill-open);

@@ -283,7 +283,7 @@ pub enum CoreStep {
     OpenLive,
     StopRecording,
     TogglePause,
-    /// Live › Capture Screen Moment: as the pill's Capture now and its shortcut (MOM-01).
+    /// Live › Capture screen now: as the pill's Capture screen now and its shortcut (MOM-01).
     CaptureScreen,
     ToggleCaptions,
     ToggleAutoRecord,

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Text
@@ -20,6 +21,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -35,6 +37,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import com.echoledger.mobile.R
 import com.echoledger.mobile.core.FilterSection
 import com.echoledger.mobile.core.LibraryFacets
@@ -42,12 +45,10 @@ import com.echoledger.mobile.core.LibraryFilterSet
 import com.echoledger.mobile.core.LibraryKind
 import com.echoledger.mobile.core.LibraryPlace
 import com.echoledger.mobile.core.ProjectNode
-import com.echoledger.mobile.core.SourceApp
 import com.echoledger.mobile.data.LibraryItem
 import com.echoledger.mobile.data.ListDto
 import com.echoledger.mobile.data.LocalRecording
 import com.echoledger.mobile.ui.MainViewModel
-import com.echoledger.mobile.ui.v2.components.EchoAvatar
 import com.echoledger.mobile.ui.v2.components.EchoBackToTop
 import com.echoledger.mobile.ui.v2.components.EchoBanner
 import com.echoledger.mobile.ui.v2.components.EchoBannerKind
@@ -88,7 +89,10 @@ data class UploadRow(
     val id: String,
     val title: String,
     val duration: String,
-    val icon: androidx.compose.ui.graphics.vector.ImageVector,
+    /** The source app as the phone kept it (FIX-07): the row shows its real mark whatever happened to the upload. */
+    val sourceApp: String,
+    /** Who it was with, for the avatar's initials ([com.echoledger.mobile.ui.v2.live.localPerson]). */
+    val person: String,
     val failed: Boolean,
     /** "queued" | "uploading" | "failed" | "duplicate" (classic's upload states), or "waiting" (for Transcribe or Delete). */
     val state: String = if (failed) "failed" else "uploading",
@@ -121,14 +125,14 @@ fun uploadRows(
             (waiting && it.state == "pending_decision")
     }
     .map {
-        val app = SourceApp.from(it.sourceApp)
         UploadRow(
             it.id,
             it.title?.takeIf { t ->
                 t.isNotBlank()
             } ?: it.callerName ?: text.sourceName(it.sourceApp),
             formatClock(it.durationMs + 500),
-            LibraryModel.icon(app),
+            it.sourceApp,
+            com.echoledger.mobile.ui.v2.live.localPerson(it),
             it.state == "failed",
             if (it.state == "pending_decision") "waiting" else it.state,
             sent[it.id]?.takeIf { _ -> it.state == "uploading" }
@@ -866,13 +870,15 @@ fun V2LibraryScreen(
 /**
  * What the shell adds to Library (docs/PLAN_V2_PARITY.md section 2): [actions] in the header before the avatar (the
  * Activity bell), [status] under the title (the "Calls: Ready" chip), [top] above the rows (the setup card and the one
- * Needs action banner), and [scrollToTop], which goes up by one each time the Library tab is tapped again.
+ * Needs action banner), [scrollToTop], which goes up by one each time the Library tab is tapped again, and
+ * [openSearch], which goes up by one each time search should open (the icon's Search shortcut, v2.1 UX-24).
  */
 class LibraryExtras(
     val actions: @Composable () -> Unit = {},
     val status: @Composable () -> Unit = {},
     val top: @Composable () -> Unit = {},
-    val scrollToTop: Int = 0
+    val scrollToTop: Int = 0,
+    val openSearch: Int = 0
 )
 
 /** What the full Library adds to [V2LibraryContent]; null keeps the simple page (previews and older tests). */
@@ -1005,6 +1011,20 @@ fun V2LibraryContent(
     // The full Library (v2.1 UX-14): search is the ⌕ in the title row and opens over the page; a query left in keeps it.
     var searchOpen by rememberSaveable { mutableStateOf(query.isNotEmpty()) }
     val compactHeader = tools != null
+    val context = androidx.compose.ui.platform.LocalContext.current
+
+    // Search opened here: the icon's Search shortcut is ranked by it (v2.1 UX-24).
+    fun openSearch() {
+        searchOpen = true
+        com.echoledger.mobile.shortcuts.AppShortcuts.reportUsed(context, com.echoledger.mobile.shortcuts.AppShortcuts.SEARCH)
+    }
+    // Each ask once: the Library coming back (from a recording, another tab) does not open search again.
+    val searchAsked = extras?.openSearch ?: 0
+    var searchAnswered by rememberSaveable { mutableIntStateOf(0) }
+    LaunchedEffect(searchAsked) {
+        if (searchAsked > searchAnswered && compactHeader) searchOpen = true
+        searchAnswered = searchAsked
+    }
 
     // The full Library's avatar opens its menu (Select, Sync now, Settings); the simple page's opens Settings.
     val onAvatar: () -> Unit = if (compactHeader) ({ menu = true }) else onAccount
@@ -1045,7 +1065,7 @@ fun V2LibraryContent(
                 ) {
                     onProjects?.let { EchoIconButton(EchoIcons.Folder, stringResource(R.string.v2_ws_projects), it) }
                     if (tools == null) EchoIconButton(EchoIcons.Delete, text.trash, onTrash)
-                    if (tools != null) EchoIconButton(EchoIcons.Search, text.searchRecordings, { searchOpen = true })
+                    if (tools != null) EchoIconButton(EchoIcons.Search, text.searchRecordings, ::openSearch)
                     extras?.actions?.invoke()
                     // The avatar last, at the top end, as on every main screen.
                     Box {
@@ -1380,9 +1400,10 @@ private fun Modifier.collapsing(chips: ChipsOffset): Modifier = this
     }
 
 /**
- * A recording on its way to the server (classic's UploadingRow): "Waiting to upload", "Uploading 40%", Failed (a tap
- * retries) or "Already in your Library · Tap to dismiss" (a tap removes the row). One that can be deleted has ⋮ and a
- * long press for Retry upload and Delete recording….
+ * A recording on its way to the server (classic's UploadingRow): "Waiting to upload", "Uploading 40%", "Upload failed ·
+ * Tap to retry" in red (a tap retries) or "Already in your Library · Tap to dismiss" (a tap removes the row). One that
+ * can be deleted has ⋮ and a long press for Retry upload and Delete recording…. Its avatar is a Library row's, with the
+ * source app's real mark (FIX-07).
  */
 @Composable
 private fun UploadingRow(up: UploadRow, onRetry: () -> Unit, onDismiss: () -> Unit, onMenu: () -> Unit, onReview: () -> Unit = {}) {
@@ -1391,6 +1412,7 @@ private fun UploadingRow(up: UploadRow, onRetry: () -> Unit, onDismiss: () -> Un
     val duplicate = up.state == "duplicate"
     val waiting = up.state == "waiting"
     val more = stringResource(R.string.v2_lib_upload_more, up.title)
+    val failedWords = stringResource(R.string.v2_lib_upload_failed_row)
     EchoListRow(
         title = up.title,
         meta = when {
@@ -1400,13 +1422,14 @@ private fun UploadingRow(up: UploadRow, onRetry: () -> Unit, onDismiss: () -> Un
             up.state == "queued" -> text.waitingToUpload
             else -> up.percent?.let { stringResource(R.string.v2_lib_uploading_pct, it) } ?: text.uploading
         },
-        metaEnd = { Text(up.duration, style = EchoV2.type.mono, color = c.textSecondary) },
+        // A length never breaks over two lines, at any text size.
+        metaEnd = { Text(up.duration, style = EchoV2.type.mono, color = c.textSecondary, maxLines = 1, softWrap = false) },
         status = when {
-            up.failed -> ({ EchoStatus(text.failed, EchoStatusKind.Danger) })
+            up.failed -> ({ ProblemLine(EchoIcons.Error, failedWords, c.danger, keep = up.duration) })
             up.state == "uploading" -> ({ com.echoledger.mobile.ui.v2.components.EchoProgressRing(up.percent) })
             else -> null
         },
-        leading = { EchoAvatar(icon = up.icon) },
+        leading = { com.echoledger.mobile.ui.v2.live.LocalRowAvatar(up.sourceApp, up.person) },
         trailing = if (up.deletable) ({ EchoIconButton(EchoIcons.More, more, onMenu, tint = c.textSecondary) }) else null,
         tall = true,
         onClickLabel = when {
@@ -1549,18 +1572,58 @@ private fun LibraryRow(
 private fun rowProblem(row: V2Row): (@Composable () -> Unit)? {
     if (row.status != RowStatus.Failed) return null
     val noAudio = row.item.transcript?.finalErrorCode == "no_audio"
+    // The one mark the row's end shows before the length (see metaEnd): an icon, or else the screens' icon and count.
+    val iconMark = row.item.important || row.item.pinned || row.item.labels.isNotEmpty()
+    val screens = if (iconMark) 0 else row.item.screenCount ?: 0
     return {
         val c = EchoV2.colors
-        val tint = if (noAudio) c.textSecondary else c.danger
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4)) {
-            androidx.compose.material3.Icon(
-                if (noAudio) EchoIcons.MicOff else EchoIcons.Error,
-                null,
-                Modifier.size(EchoTokens.Icon.sm),
-                tint = tint
-            )
+        ProblemLine(
+            if (noAudio) EchoIcons.MicOff else EchoIcons.Error,
+            stringResource(if (noAudio) R.string.v2_lib_row_no_audio else R.string.v2_lib_row_failed),
+            if (noAudio) c.textSecondary else c.danger,
+            keep = row.duration,
+            keepMark = iconMark,
+            keepScreens = screens
+        )
+    }
+}
+
+/**
+ * A row's problem on its second line: the [icon] and the [words], both in [tint] (red for a failure). The line leaves
+ * room for what follows it on the row, the length [keep] and the mark before it (an icon when [keepMark], else the
+ * screens' icon and count when [keepScreens] > 0): long words, in Urdu or at the largest text, end in "…" instead of
+ * squeezing the length to one letter a line.
+ */
+@Composable
+private fun ProblemLine(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    words: String,
+    tint: androidx.compose.ui.graphics.Color,
+    keep: String? = null,
+    keepMark: Boolean = false,
+    keepScreens: Int = 0
+) {
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+    val mono = EchoV2.type.mono
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    androidx.compose.foundation.layout.BoxWithConstraints {
+        // The row's line puts 8 dp before the (empty) meta and 8 dp before the length.
+        fun width(words: String) = with(density) { measurer.measure(words, mono).size.width.toDp() }
+        val length = keep?.let { width(it) + EchoTokens.Space.s8 * 2 }
+        val mark = when {
+            keepMark -> EchoTokens.Icon.sm + EchoTokens.Space.s8
+            keepScreens > 0 -> EchoTokens.Icon.sm + EchoTokens.Space.s2 + width(keepScreens.toString()) + EchoTokens.Space.s8
+            else -> 0.dp
+        }
+        val room = (maxWidth - (length ?: 0.dp) - mark).coerceAtLeast(0.dp)
+        Row(
+            Modifier.widthIn(max = room),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4)
+        ) {
+            androidx.compose.material3.Icon(icon, null, Modifier.size(EchoTokens.Icon.sm), tint = tint)
             Text(
-                stringResource(if (noAudio) R.string.v2_lib_row_no_audio else R.string.v2_lib_row_failed),
+                words,
                 style = EchoV2.type.meta,
                 color = tint,
                 maxLines = 1,

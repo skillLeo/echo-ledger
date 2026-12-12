@@ -12,6 +12,9 @@ use crate::detect::sites::{SiteRule, SiteVerdict, match_site};
 /// `screenTarget`: the meeting app's window (the default) or the whole screen it is on.
 pub const MEETING_WINDOW: &str = "meeting_window";
 pub const WHOLE_SCREEN: &str = "whole_screen";
+/// Not a setting: the screen a press of "Capture screen now" takes when the meeting window can't be captured
+/// (`platform::choose`).
+pub const PRESS_SCREEN: &str = "press_screen";
 
 /// Apps never captured unless the person takes them off the list: password managers and the system keychains.
 /// 1Password 7 for Mac is its own app name (its bundle id is com.agilebits.onepassword7).

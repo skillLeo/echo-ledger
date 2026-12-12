@@ -911,7 +911,7 @@ private fun WaitingCall(
                 project
             ).joinToString(" · "),
             metaEnd = { Text(formatClock(rec.durationMs + 500), style = EchoV2.type.mono, color = c.textSecondary) },
-            leading = { EchoAvatar(icon = LibraryModel.icon(SourceApp.from(rec.sourceApp))) },
+            leading = { com.echoledger.mobile.ui.v2.live.LocalRowAvatar(rec.sourceApp, com.echoledger.mobile.ui.v2.live.localPerson(rec)) },
             tall = true,
             onClickLabel = stringResource(R.string.v2_lib_rename),
             onClick = { renaming = true }

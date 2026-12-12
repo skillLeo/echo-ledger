@@ -227,14 +227,13 @@ final class AssemblyAiDriver implements SttProvider
             'punctuate' => true,
             'format_text' => true,
         ];
-        // Since 2.1 (RTX-01): Improve's Speakers (2, or 3 for "3 or more") on one channel; a call's two channels already
-        // tell its sides apart, so they are never asked for there.
-        $speakers = ($request->transcript->meta ?? [])['speakers'] ?? null;
-        if (! $request->isStereo() && in_array($speakers, [2, 3], true)) {
+        // Since 2.1: speakers told apart on one channel, for a recording in one room (REC-02) or with Improve's Speakers
+        // (RTX-01: 2, or 3 for "3 or more"); a call's two channels already tell its sides apart, so never there.
+        if ($request->separatesSpeakers()) {
             $body['speaker_labels'] = true;
-            if ($speakers === 2) {
+            if ($request->speakers() === 2) {
                 $body['speakers_expected'] = 2;
-            } else {
+            } elseif ($request->speakers() === 3) {
                 $body['speaker_options'] = ['min_speakers_expected' => 3];
             }
         }
@@ -386,6 +385,7 @@ final class AssemblyAiDriver implements SttProvider
         $channelCount = (int) ($data['audio_channels'] ?? 1);
         $multichannel = $channelCount >= 2;
         $segments = [];
+        $order = [];
 
         $utterances = is_array($data['utterances'] ?? null) ? $data['utterances'] : [];
         if ($utterances !== []) {
@@ -393,8 +393,9 @@ final class AssemblyAiDriver implements SttProvider
                 $channel = max(1, min(2, (int) ($u['channel'] ?? 1))); // channel is a string: "1" = left = Me
                 $words = array_map(fn (array $w): Word => new Word((string) $w['text'], (int) $w['start'], (int) $w['end'],
                     isset($w['confidence']) ? (float) $w['confidence'] : null), array_values((array) ($u['words'] ?? [])));
+                // One channel told apart (A, B, …): "Speaker 1", "Speaker 2", … as every engine's (REC-02).
                 $speaker = $multichannel ? TranscriptNormalizer::speakerFor($channel, 2)
-                    : (isset($u['speaker']) ? 'Speaker '.$u['speaker'] : 'Speaker');
+                    : (isset($u['speaker']) ? TranscriptNormalizer::numberedSpeaker((string) $u['speaker'], $order) : 'Speaker');
                 $segments[] = new Segment($channel, $speaker, (int) $u['start'], (int) $u['end'], trim((string) $u['text']), $words);
             }
         } else {
