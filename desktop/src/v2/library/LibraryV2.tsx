@@ -88,6 +88,25 @@ export const FILTER_DEBOUNCE_MS = 150;
  * test keeps them one). */
 export const DRAWER_BELOW = 1440;
 const PANEL_KEY = "echoledger-library-filters-open";
+/** UX-17: the preview pane shows from this window width (the list keeps 380–440 px, the recording the rest). */
+export const PREVIEW_FROM = 1280;
+const PREVIEW_KEY = "echoledger-v2-library-preview";
+export type PreviewMode = "right" | "off";
+/** Sort & display › Preview pane, kept on this computer: Right unless Off was chosen. */
+export const loadPreview = (): PreviewMode => {
+  try {
+    return window.localStorage.getItem(PREVIEW_KEY) === "off" ? "off" : "right";
+  } catch {
+    return "right";
+  }
+};
+const savePreview = (mode: PreviewMode) => {
+  try {
+    window.localStorage.setItem(PREVIEW_KEY, mode);
+  } catch {
+    // Kept for this session only.
+  }
+};
 /** The menu keys the Library answers through the registry (UX-22); with Open (Enter, the row's own), Move to trash
  * (Delete, ⌘⌫) and Select all (⌘A), the only shortcuts its menus show. */
 const KEYED_HERE = ["file.rename", "recording.transcribe", "recording.important", "recording.unread"] as const;
@@ -232,9 +251,15 @@ export type LibraryV2Props = {
   initialOpen?: string | null;
   /** The open recording changed (null: back to the list), to be kept for the next main window. */
   onOpenChange?: (id: string | null) => void;
+  /**
+   * UX-17 (v21_preview_pane, off until the owner approves): from 1280 px a row opens beside the list, as in WhatsApp's
+   * desktop app and Mail; Enter or a double-click opens the full page; Sort & display › Preview pane: Right / Off. Off,
+   * nothing changes.
+   */
+  previewPane?: boolean;
 };
 
-export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, reviewRequest, scopeRequest, onScope, onPlace, filtersRequest, onItems, top, onOpenProject, folder = null, onFolder, initialOpen = null, onOpenChange }: LibraryV2Props) {
+export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, reviewRequest, scopeRequest, onScope, onPlace, filtersRequest, onItems, top, onOpenProject, folder = null, onFolder, initialOpen = null, onOpenChange, previewPane = false }: LibraryV2Props) {
   // Drawn again in the window's language when it changes (desktop Urdu, D1).
   useLanguage();
   const recovered = useRecovered();
@@ -335,6 +360,18 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
   const [layout, setLayoutNow] = useState<Layout>(loadLayout);
   const [columns, setColumnsNow] = useState<Column[]>(loadColumns);
   const setLayout = (l: Layout) => { setLayoutNow(l); saveLayout(l); };
+  // UX-17: Sort & display › Preview pane, and the recording it shows (the full page is openId's).
+  const [previewMode, setPreviewModeNow] = useState<PreviewMode>(loadPreview);
+  const setPreviewMode = (m: PreviewMode) => { setPreviewModeNow(m); savePreview(m); };
+  const [paneId, setPaneIdNow] = useState<string | null>(null);
+  /** Shows a recording in the preview pane: read here and on every device, as opening it is. */
+  const showInPane = useCallback((id: string) => {
+    setPaneIdNow(id);
+    setLastOpened(null);
+    setOpened(rememberOpened(id));
+    setReadHere((r) => (r.has(id) ? r : new Set(r).add(id)));
+    void api.markOpened(id).catch(() => undefined);
+  }, []);
   const setColumns = (c: Column[]) => { setColumnsNow(c); saveColumns(c); };
   const fold = (key: string) => setCollapsed((c) => { const n = new Set(c); if (n.has(key)) n.delete(key); else n.add(key); return n; });
   const [bin, setBin] = useState<BinItem[] | null>(null);
@@ -461,6 +498,8 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
     return () => window.clearTimeout(timer);
   }, [busyItems]);
   const trash = scope.kind === "trash";
+  // UX-17: the pane beside the list, only with its flag, the list (not the table or Trash) and a window 1280 px or wider.
+  const paneOn = previewPane && previewMode === "right" && layout === "list" && !trash && width >= PREVIEW_FROM;
   useEffect(() => {
     if (trash) void loadBin();
     endSelection();
@@ -1164,6 +1203,7 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
   };
 
   const open = openId ? items?.find((i) => i.id === openId) ?? null : null;
+  const paneItem = paneOn && paneId ? items?.find((i) => i.id === paneId && !i.deleted) ?? null : null;
   const shownIds = useMemo(() => shown.map((i) => i.id), [shown]);
   // A row that leaves the screen (a filter, the search, a folded section, another view) leaves the selection too.
   useEffect(() => {
@@ -1244,6 +1284,8 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
     if (lastOpened?.id !== item.id) setLastOpened(null);
     if (e.shiftKey && anchor.current && shownIds.includes(anchor.current)) pickRange(item.id);
     else if (choosing || e.shiftKey || e.metaKey || e.ctrlKey) toggle(item.id);
+    // UX-17: a click shows it in the preview pane; Enter (a click with no count) or a double-click opens the full page.
+    else if (paneOn && e.detail === 1) showInPane(item.id);
     else setOpenId(item.id);
   };
   const rowMenu = (item: LibraryItem, e: ReactMouseEvent<HTMLElement> | ReactKeyboardEvent<HTMLButtonElement>) => {
@@ -1317,7 +1359,9 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
     // One-letter keys (F, /, J, K, X) answer only while focus is in the Library (WCAG 2.1.4, as the web): never while
     // it is in the sidebar, the player or anywhere else in the window.
     const inside = e.target instanceof Node && !!root.current?.contains(e.target);
-    if (!mod && !e.altKey && ["f", "F", "/", "j", "k", "x"].includes(key) && !inside) return;
+    // UX-17: the preview pane is the recording's, not the list's: its keys are its own.
+    const inPreview = e.target instanceof Element && !!e.target.closest(".el-lib-preview");
+    if (!mod && !e.altKey && ["f", "F", "/", "j", "k", "x"].includes(key) && (!inside || inPreview)) return;
     // Esc closes the open recording and goes back to the list (its row gets focus again).
     if (open && e.key === "Escape" && !e.defaultPrevented) {
       e.preventDefault();
@@ -1384,6 +1428,8 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
       const to = at < 0 ? 0 : Math.max(0, Math.min(rows.length - 1, at + (down ? 1 : -1)));
       rows[to].focus();
       rows[to].scrollIntoView?.({ block: "nearest" });
+      // UX-17: with the preview pane, the row moved to shows in it.
+      if (paneOn && rows[to].dataset.rowId) showInPane(rows[to].dataset.rowId);
     } else if (key === "x" && focused && !mod && !e.altKey) {
       e.preventDefault();
       toggle(focused);
@@ -1754,13 +1800,16 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
     ...SORT_ORDER.map((k: SortKey) => ({ label: SORT_NAMES[k], group: t("Sort"), checked: choice.sort === k, radio: true, onPick: () => setChoice({ ...choice, sort: k }) })),
     ...GROUP_ORDER.map((k) => ({ label: GROUP_NAMES[k], group: t("Group by"), checked: choice.group === k, radio: true, onPick: () => setChoice({ ...choice, group: k }) })),
     ...DENSITIES.map(([d, label]) => ({ label: t(label), group: t("Density"), checked: density === d, radio: true, onPick: () => setDensity(d) })),
+    // UX-17: only with its flag. "Right" is the end side: the left in right to left (its Urdu says so, a context key).
+    ...(previewPane ? (["right", "off"] as const).map((m) => ({ label: m === "right" ? t("library_context.preview_right") : t("Off"), group: t("Preview pane"), checked: previewMode === m, radio: true,
+      onPick: () => setPreviewMode(m) })) : []),
   ];
   const viewEmpty = scope.kind === "view" ? emptyView(scope.view) : undefined;
   const panelShown = panel && !trash && !choosing;
 
   return (
     <div className="el-root el-embedded" data-v2="library" ref={root}>
-      <div className={`el-lib${panelShown && !drawer ? " el-lib--panel" : ""}`} style={{ ["--el-lib-room" as string]: `${height}px` }}>
+      <div className={`el-lib${panelShown && !drawer ? " el-lib--panel" : ""}${paneOn ? " el-lib--preview" : ""}`} style={{ ["--el-lib-room" as string]: `${height}px` }}>
         {panelShown && (
           <FilterPanel spec={spec} onSpec={(next) => setSpec(next, "soon")} counts={counts()} drawer={drawer} onClose={() => setPanel(false)}
             onSaveView={() => setSavingView(true)} canSave={canSave} />
@@ -1967,6 +2016,7 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
                       recovered={recovered.has(item.id) ? <Badge tone="accent">{RECOVERED_CHIP}</Badge> : null}
                       onClick={(e) => rowClick(item, e)} onPointerDown={(e) => rowDrag(item, e)} onContextMenu={(e) => rowMenu(item, e)}
                       onPick={(e) => pickRow(item, e)} last={lastOpened?.id === item.id} unread={item.opened === false && !readHere.has(item.id)}
+                      current={paneOn && paneId === item.id}
                       actions={choosing ? undefined : rowActions(item, r)} />
                   );
                 }),
@@ -1976,6 +2026,19 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
           {/* UX-25: after one screen down, ↑ at the list's bottom end corner (Home, ⌘↑ and Ctrl+Home too). */}
           {items && <BackToTop />}
         </div>
+        {paneOn && (
+          // UX-17: the recording beside the list, with its player, summary and transcript; the list keeps its keys.
+          <section className="el-lib-preview" aria-label={t("Preview")}>
+            {paneItem ? (
+              <RecordingPage key={paneItem.id} item={paneItem} onBack={() => setPaneIdNow(null)} onMessage={say} onOpenProject={onOpenProject}
+                onItemChanged={(r) => setItems((list) => list?.map((i) => (i.id === r.id ? { ...i, ...r } : i)) ?? list)}
+                menu={(own) => menuFor([paneItem.id], new Set(["select", "read", "unread"]), own)} onViews={(v) => rowViews.note(paneItem, v)}
+                inPane={{ onOpenFull: () => setOpenId(paneItem.id) }} />
+            ) : (
+              <EmptyState icon={Icons.LibraryIcon} title={t("Select a recording")} body={t("It opens here. Enter or a double-click opens it on its own page.")} />
+            )}
+          </section>
+        )}
       </div>
       <Dialog open={!!erase} alert title={t("Delete forever?")}
         description={erase ? t('":title" and its transcript are erased from the server. This can\'t be undone.', { title: erase.title || t("Recording") }) : undefined}

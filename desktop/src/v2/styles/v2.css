@@ -2298,6 +2298,21 @@ body.dragging-views .el-nav-row--end { display: block; min-block-size: var(--el-
 .el-lib__main { flex: 1; min-inline-size: 0; order: 1; }
 /* The Library's list rows sit close under its controls (UX-05): no gap of the page's own between them. */
 .el-lib__main.el-page { gap: 0; }
+/* UX-17 (v21_preview_pane): from 1280 px the list keeps 380–440 px on the start side and the recording a row opens fills
+   the rest, beside it, as tall as the window leaves it and scrolling by itself; the filter panel, when beside, goes
+   after it. Right to left it mirrors (the pane on the left). */
+.el-lib--preview .el-lib__main {
+  flex: none; margin-inline: 0;
+  inline-size: clamp(calc(var(--el-space-64) * 6 - var(--el-space-4)), 42%, calc(var(--el-space-64) * 7 - var(--el-space-8)));
+}
+.el-lib-preview {
+  flex: 1; min-inline-size: 0; order: 2;
+  position: sticky; inset-block-start: 0; max-block-size: calc(var(--el-lib-room, 100%) - var(--el-space-64)); overflow-y: auto;
+  padding-inline-start: var(--el-space-24); border-inline-start: var(--el-border-hairline) solid var(--el-role-border-default);
+}
+.el-lib--preview .el-filter { order: 3; }
+.el-lib-preview .el-empty { min-block-size: calc(var(--el-lib-room, 100%) / 2); justify-content: center; }
+.el-page--pane { max-inline-size: none; margin-inline: 0; }
 /* Row 2 (UX-05), 40 px: the kinds on the start side, [Filters n] and Sort & display on the end; the selection bar in its
    place while selecting, its box lined up with the rows' boxes. A hairline under it. */
 .el-lib-row2 {
@@ -2356,6 +2371,8 @@ body.dragging-views .el-nav-row--end { display: block; min-block-size: var(--el-
 .el-rec--compact { block-size: var(--el-layout-row-compact); }
 .el-rec:hover { background: var(--el-role-bg-subtle); }
 .el-rec--selected { background: var(--el-role-accent-soft); }
+/* UX-17: the recording the preview pane shows, in the selection's tint (no tick: it isn't picked). */
+.el-rec--current { background: var(--el-role-accent-soft); }
 /* UX-25: the recording you came back from keeps a quiet neutral grey (Mail's last-viewed row): the text colour at 6%, so
    it is never the accent of a selection and never a tick; it goes when another row is opened or pressed, the view
    changes, or after 60 s. */

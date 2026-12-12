@@ -2609,5 +2609,12 @@
   "Too many tries. Wait a minute, then try again.": "بہت زیادہ کوششیں ہو گئیں۔ ایک منٹ رکیں، پھر دوبارہ کوشش کریں۔",
   "Check the connection and try again.": "کنکشن چیک کریں اور دوبارہ کوشش کریں۔",
   "That version is no longer kept.": "یہ ورژن اب رکھا ہوا نہیں ہے۔",
-  ":name · :duration saved": ":name · :duration محفوظ"
+  ":name · :duration saved": ":name · :duration محفوظ",
+  "library_context.preview_right": "بائیں",
+  "Preview pane": "پیش منظر کا حصہ",
+  "Preview": "پیش منظر",
+  "Open full page": "پورا صفحہ کھولیں",
+  "Open full page (Enter or double-click the row)": "پورا صفحہ کھولیں (Enter، یا قطار پر دو بار کلک)",
+  "Select a recording": "کوئی ریکارڈنگ چنیں",
+  "It opens here. Enter or a double-click opens it on its own page.": "یہ یہیں کھلتی ہے۔ Enter یا دو بار کلک کرنے سے یہ اپنے صفحے پر کھلتی ہے۔"
 }
