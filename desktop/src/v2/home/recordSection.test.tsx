@@ -253,7 +253,7 @@ describe("in the app", () => {
     await act(flushAsync);
     await act(flushAsync);
     fireEvent.click(within(await screen.findByRole("navigation", { name: "Main" })).getByRole("button", { name: "More ways to record" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Record page" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Home" }));
     await act(flushAsync);
     await act(flushAsync);
     fireEvent.click(await screen.findByRole("button", { name: "Upload" }));

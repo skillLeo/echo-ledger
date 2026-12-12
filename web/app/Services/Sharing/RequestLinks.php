@@ -257,6 +257,8 @@ final class RequestLinks
             'source_device' => SourceDevice::Web,
             'source_app' => SourceApp::VoiceNote,
             'title' => ConsoleUploads::titleFromFileName($name),
+            // LIST-07: the sent file's own name for Details; the title made of it counts as nobody's (automatic title).
+            'file_name' => ConsoleUploads::fileName($name),
             'started_at' => now(),
             'ended_at' => now(),
             'status' => SessionStatus::Uploading,
