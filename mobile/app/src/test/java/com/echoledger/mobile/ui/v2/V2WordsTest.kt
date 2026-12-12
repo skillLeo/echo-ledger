@@ -42,6 +42,20 @@ class V2WordsTest {
     }
 
     @Test
+    fun customWordsHaveOneNameNeverVocabularyOrKeyterms() {
+        // P-146: Settings' row is "Custom words" (خاص الفاظ), as on the desktop; the Language page's field, its search
+        // entry, the toast and the project picker say custom words or a project's words, never "vocabulary" (ذخیرۂ الفاظ)
+        // or "keyterms".
+        val en = strings("values").filterValues { Regex("(?i)vocabulary|keyterm").containsMatchIn(it) }
+        val ur = strings("values-ur").filterValues { it.contains("ذخیرۂ الفاظ") }
+        assertEquals(emptyMap<String, String>(), en)
+        assertEquals(emptyMap<String, String>(), ur)
+        assertEquals("Custom words", strings("values").getValue("v2_set_page_words"))
+        assertEquals("Add a custom word", strings("values").getValue("v2_tr_vocab"))
+        assertEquals("خاص لفظ شامل کریں", strings("values-ur").getValue("v2_tr_vocab"))
+    }
+
+    @Test
     fun undoIsWaapasKareinEverywhereAndWaapasLeinStaysRevoke() {
         // The approved terms (desktop and web too): Undo is واپس کریں; واپس لیں is Revoke, for a share link only.
         val en = strings("values")
