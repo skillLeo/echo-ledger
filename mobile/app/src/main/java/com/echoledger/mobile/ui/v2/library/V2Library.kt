@@ -543,13 +543,16 @@ fun V2LibraryScreen(
             onAction = { act(it, listOf(row.id), listOf(row.item)) },
             onDismiss = { rowMenu = null },
             startPage = rowMenuPage,
-            // Share… is the recording's own share sheet, as on its page; the transcript's text is read when asked for.
+            // Share is the recording's own share sheet, as on its page; the transcript's text is read when asked for, in
+            // its default view as Copy gives it (null, said, when it could not be read).
             share = { dismiss ->
                 val transcriptId = row.item.transcript?.finalTranscriptId?.takeIf { row.item.transcript?.finalStatus == "completed" }
                 RecordingShareSheet(
                     vm,
                     row.item,
-                    shareText = { transcriptId?.let { vm.export(it, "txt")?.readText() } ?: row.title },
+                    shareText = {
+                        if (transcriptId == null) row.title else transcriptPart(vm, row.item, vm.settings.value, CopyKind.Text)
+                    },
                     transcriptId = transcriptId,
                     hasAudio = com.echoledger.mobile.core.ItemStatus.of(row.item) != com.echoledger.mobile.core.ItemStatus.NO_AUDIO,
                     view = null,
@@ -1658,34 +1661,33 @@ private fun endMark(row: V2Row, underPinned: Boolean): EndMark = when {
 }
 
 /**
- * TalkBack's actions for a row (UX-23), so "Actions available" offers what the ⋮ does: its on/off lines as a tap would
- * say them (PIN-01), Delete… (which asks first, as the ⋮'s does), and the whole menu.
+ * TalkBack's actions for a row (UX-23), so "Actions available" offers what the ⋮ does, in the ⋮'s words
+ * ([rowTalkBack], actions.json's): its on/off lines as a tap would say them (PIN-01), Move to trash… (which asks
+ * first, as the ⋮'s does), and the whole menu.
  */
 @Composable
 private fun rowActions(row: V2Row, onMenu: (() -> Unit)?, onAction: ((SelectionAction) -> Unit)?): List<CustomAccessibilityAction> {
     val res = androidx.compose.ui.platform.LocalContext.current.resources
     val item = row.item
-    val read = item.opened != false
     val menuLabel = stringResource(R.string.v2_row_menu, row.title)
     return remember(item, onMenu, onAction, res, menuLabel) {
+        val (pin, important, reading, trash) = rowTalkBack(item)
         listOfNotNull(
             onAction?.let { act ->
-                CustomAccessibilityAction(res.getString(OnOffActions.pin(item.pinned).label)) {
-                    act(SelectionAction.Pin(!item.pinned)).let { true }
-                }
+                CustomAccessibilityAction(res.getString(pin.label)) { act(SelectionAction.Pin(!item.pinned)).let { true } }
             },
             onAction?.let { act ->
-                CustomAccessibilityAction(res.getString(OnOffActions.important(item.important).label)) {
+                CustomAccessibilityAction(res.getString(important.label)) {
                     act(SelectionAction.Important(!item.important)).let { true }
                 }
             },
             onAction?.let { act ->
-                CustomAccessibilityAction(res.getString(OnOffActions.read(read).label)) {
-                    act(if (read) SelectionAction.MarkUnread else SelectionAction.MarkRead).let { true }
+                CustomAccessibilityAction(res.getString(reading.label)) {
+                    act(if (reading.stateOn) SelectionAction.MarkRead else SelectionAction.MarkUnread).let { true }
                 }
             },
             onAction?.let { act ->
-                CustomAccessibilityAction(res.getString(R.string.v2_row_delete)) { act(SelectionAction.Delete).let { true } }
+                CustomAccessibilityAction(res.getString(trash.label)) { act(SelectionAction.Delete).let { true } }
             },
             onMenu?.let { menu -> CustomAccessibilityAction(menuLabel) { menu().let { true } } }
         )
@@ -1732,7 +1734,9 @@ private fun LeaveRoomForLength(row: V2Row, mark: EndMark, measurer: TextMeasurer
  * follows it: the length [keep] and the mark before it (an icon when [keepMark], else the screens' icon and count when
  * [keepScreens] > 0). Long words, in Urdu or at the largest text, end in "…" instead of squeezing the length to one
  * letter a line. It never gets less than its dot, two letters and "…" ([LEAST_ROOM] at least): on the narrowest phone
- * at the largest text the length gives way before the status or the red line would vanish. [measurer] is the list's.
+ * at the largest text the length gives way before the status or the red line would vanish. From 150 % the status or
+ * red line has a line of its own (EchoListRow), with no length beside it, so it keeps the whole width. [measurer] is
+ * the list's.
  */
 @Composable
 private fun LeaveRoomForLength(
@@ -1744,10 +1748,11 @@ private fun LeaveRoomForLength(
 ) {
     val mono = EchoV2.type.mono
     val meta = EchoV2.type.meta
+    val ownLine = largeText()
     Box(
         Modifier.testTag(ROW_START_TAG).layout { measurable, constraints ->
             fun width(words: String, style: TextStyle = mono) = measurer.measure(words, style, density = this).size.width
-            val room = if (constraints.hasBoundedWidth) {
+            val room = if (constraints.hasBoundedWidth && !ownLine) {
                 // The row's line puts 8 dp before the (empty) meta and 8 dp before the length.
                 val length = width(keep) + (EchoTokens.Space.s8 * 2).roundToPx()
                 val icon = (EchoTokens.Icon.sm + EchoTokens.Space.s8).roundToPx()

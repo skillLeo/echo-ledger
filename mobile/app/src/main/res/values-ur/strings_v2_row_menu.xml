@@ -5,12 +5,7 @@
     <string name="v2_row_menu">%1$s کے اختیارات</string>
     <string name="v2_row_open">کھولیں</string>
     <string name="v2_row_ask">اس ریکارڈنگ کے بارے میں پوچھیں</string>
-    <string name="v2_row_labels">لیبلز…</string>
-    <string name="v2_row_move">پروجیکٹ میں منتقل کریں…</string>
     <string name="v2_row_rename">نام بدلیں…</string>
-    <string name="v2_row_share">شیئر کریں…</string>
-    <string name="v2_row_export">ایکسپورٹ…</string>
-    <string name="v2_row_delete">حذف کریں…</string>
     <string name="v2_proj_delete">پروجیکٹ حذف کریں…</string>
     <string name="v2_proj_delete_title">“%1$s” حذف کریں؟</string>
     <string name="v2_proj_delete_body">اس کی ریکارڈنگز «کوئی پروجیکٹ نہیں» میں چلی جائیں گی، اور اس کے فولڈرز ایک درجہ اوپر چلے جائیں گے۔</string>

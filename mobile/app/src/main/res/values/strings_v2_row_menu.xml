@@ -5,13 +5,7 @@
     <string name="v2_row_menu">Options for %1$s</string>
     <string name="v2_row_open">Open</string>
     <string name="v2_row_ask">Ask about this recording</string>
-    <string name="v2_row_labels">Labels…</string>
-    <string name="v2_row_move">Move to project…</string>
     <string name="v2_row_rename">Rename…</string>
-    <string name="v2_row_share">Share…</string>
-    <string name="v2_row_export">Export…</string>
-    <!-- The row's Delete asks first (the ⋮ and TalkBack alike), so it has the "…" of the other steps. -->
-    <string name="v2_row_delete">Delete…</string>
     <string name="v2_proj_delete">Delete project…</string>
     <string name="v2_proj_delete_title">Delete “%1$s”?</string>
     <string name="v2_proj_delete_body">Its recordings go to No project, and its folders move up a level.</string>

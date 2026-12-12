@@ -20,6 +20,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
@@ -41,6 +42,7 @@ import com.echoledger.mobile.testsupport.pumpUntil
 import com.echoledger.mobile.ui.v2.components.rememberEchoToastState
 import com.echoledger.mobile.ui.v2.library.LineActionsSheet
 import com.echoledger.mobile.ui.v2.library.LineUi
+import com.echoledger.mobile.ui.v2.library.ROW_START_TAG
 import com.echoledger.mobile.ui.v2.library.TranscriptState
 import com.echoledger.mobile.ui.v2.library.TranscriptTools
 import com.echoledger.mobile.ui.v2.library.V2LibraryScreen
@@ -178,6 +180,39 @@ class LongPressTwinsShotsTest : ScreenTest() {
             assertTrue("$l: 42:10 needs $needs px, has ${length.size.width} px", needs - length.size.width < 1f)
             assertTrue("$l: 42:10 shows $shown of ${length.size.width} px", shown >= length.size.width - 1f)
             assertTrue("$l: 42:10 ($from–$to) runs under the ⋮ ($menuFrom–$menuTo)", to <= menuFrom + 1f || from >= menuTo - 1f)
+        }
+    }
+
+    /**
+     * From 150 % a failed row's red line has a line of its own, so it keeps the whole width (to where the length ends
+     * on the line below), never narrowed for a length that is no longer beside it.
+     */
+    @Test
+    fun atTheLargestTextAFailedRowsLineTakesTheWholeWidth() {
+        runBlocking { app.pairLocally(server) }
+        server.on("*", ".*", FakeServer.json(404, """{"message":"Not found","code":"not_found"}"""))
+        val failed = ServerFixtures.libraryItem("01JD", title = "Mehran Steel", sourceApp = "phone_call", finalStatus = "failed")
+        server.on("GET", "/api/library", FakeServer.json(200, ServerFixtures.libraryPage(listOf(failed))))
+        runBlocking { app.graph.library.refresh() }
+        scale = 2f
+        scaled { V2LibraryScreen(vm, initials = "AS", onOpen = {}, onTrash = {}, onAccount = {}, onOpenAt = { _, _ -> }, onAsk = {}) }
+        for (l in listOf(EchoLanguage.English, EchoLanguage.Urdu)) {
+            language = l
+            round++
+            pumpUntil("$l: the red line") {
+                compose.onAllNodes(hasTestTag(ROW_START_TAG), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() &&
+                    compose.onAllNodesWithText("42:10", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.waitForIdle()
+            val line = compose.onAllNodes(hasTestTag(ROW_START_TAG), useUnmergedTree = true).fetchSemanticsNodes().single()
+            val length = compose.onAllNodesWithText("42:10", useUnmergedTree = true).fetchSemanticsNodes().single()
+            val lineFrom = line.positionInRoot.x
+            val lineTo = lineFrom + line.size.width
+            val lengthFrom = length.positionInRoot.x
+            val lengthTo = lengthFrom + length.size.width
+            println("$l: the red line at $lineFrom–$lineTo, the length at $lengthFrom–$lengthTo")
+            val whole = if (l == EchoLanguage.Urdu) lineFrom <= lengthFrom + 1f else lineTo >= lengthTo - 1f
+            assertTrue("$l: the red line ($lineFrom–$lineTo) stops short of where the length ends ($lengthFrom–$lengthTo)", whole)
         }
     }
 

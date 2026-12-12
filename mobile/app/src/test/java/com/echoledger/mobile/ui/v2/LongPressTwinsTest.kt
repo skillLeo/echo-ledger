@@ -131,20 +131,20 @@ class LongPressTwinsTest : ScreenTest() {
                 "Pin",
                 "Mark as important",
                 "Mark as unread",
-                "Labels…",
-                "Move to project…",
+                "Labels",
+                "Move to project",
                 "Rename…",
-                "Share…",
-                "Export…",
-                "Delete…"
+                "Share",
+                "Export",
+                "Move to trash…"
             ),
             clickable()
         )
     }
 
     /**
-     * Share… is the recording's own share sheet (the transcript as text, a link, Send), never the file
-     * formats, which stay under Export….
+     * Share is the recording's own share sheet (the transcript as text, a link, Send), never the file
+     * formats, which stay under Export.
      */
     @Test
     fun shareOpensTheShareSheetAndExportTheFormats() {
@@ -164,9 +164,9 @@ class LongPressTwinsTest : ScreenTest() {
                 )
             }
         }
-        press("Share…")
+        press("Share")
         awaitText("The share sheet")
-        assertTrue("no formats under Share…", compose.onAllNodesWithText("Copy for AI").fetchSemanticsNodes().isEmpty())
+        assertTrue("no formats under Share", compose.onAllNodesWithText("Copy for AI").fetchSemanticsNodes().isEmpty())
         press("The share sheet")
         assertEquals(1, closed)
     }
@@ -188,7 +188,7 @@ class LongPressTwinsTest : ScreenTest() {
                 )
             }
         }
-        press("Export…")
+        press("Export")
         awaitText("Copy for AI")
         assertTrue(compose.onAllNodesWithText("The share sheet").fetchSemanticsNodes().isEmpty())
     }
@@ -237,11 +237,34 @@ class LongPressTwinsTest : ScreenTest() {
         library()
         compose.onNode(hasContentDescription("Options for Bilal Traders")).performClick()
         compose.waitForIdle()
-        awaitText("Move to project…")
+        awaitText("Move to project")
         compose.onAllNodes(hasText("Pin") and hasClickAction()).onFirst().performClick()
         pumpUntil("pinned") { server.requestsTo("POST", "/api/sessions/bulk").isNotEmpty() }
         val body = server.requestsTo("POST", "/api/sessions/bulk").last().bodyText()
         assertTrue(body, body.contains("\"pin\"") && body.contains("01JA") && !body.contains("01JB"))
+    }
+
+    /**
+     * A row's Share › Share the transcript sends the transcript as Copy gives it; one that cannot be read is said, the
+     * sheet stays, and nothing is shared (never the title alone).
+     */
+    @Test
+    fun aRowsShareSendsTheTranscriptAndSaysSoWhenItCannotBeRead() {
+        library()
+        server.on("GET", "/api/transcripts/.+", FakeServer.json(500, """{"message":"Server error","code":"server_error"}"""))
+        compose.onNode(hasContentDescription("Options for Bilal Traders")).performClick()
+        compose.waitForIdle()
+        press("Share")
+        press("Share the transcript")
+        pumpUntil("said") { vm.message.value == "The transcript could not be read. Try again." }
+        assertNull("nothing shared", org.robolectric.Shadows.shadowOf(app).nextStartedActivity)
+        server.on("GET", "/api/transcripts/.+", FakeServer.json(200, ServerFixtures.transcript()))
+        press("Share the transcript")
+        pumpUntil("shared") { org.robolectric.Shadows.shadowOf(app).peekNextStartedActivity() != null }
+        val chooser = org.robolectric.Shadows.shadowOf(app).nextStartedActivity
+        val sent = chooser.getParcelableExtra(android.content.Intent.EXTRA_INTENT, android.content.Intent::class.java)!!
+        val text = sent.getStringExtra(android.content.Intent.EXTRA_TEXT).orEmpty()
+        assertTrue(text, text.contains("Hello there.") && text.contains("Hi, thanks for calling."))
     }
 
     @Test
@@ -251,12 +274,12 @@ class LongPressTwinsTest : ScreenTest() {
         assertTrue(actions.toString(), actions.containsAll(listOf("Pin", "Mark as important", "Options for Bilal Traders")))
     }
 
-    /** TalkBack's Delete… asks first, the same question as the ⋮'s Delete…: one behaviour for both. */
+    /** TalkBack's Move to trash… asks first, the same question as the ⋮'s Move to trash…: one name, one behaviour. */
     @Test
     fun talkBacksDeleteAsksFirstAsTheMenusDoes() {
         library()
         val row = compose.onAllNodes(hasText("Bilal Traders", substring = true) and hasClickAction()).onFirst().fetchSemanticsNode()
-        val delete = row.config[SemanticsActions.CustomActions].single { it.label == "Delete…" }
+        val delete = row.config[SemanticsActions.CustomActions].single { it.label == "Move to trash…" }
         compose.runOnIdle { delete.action() }
         awaitText("Delete this recording?")
         fun deletes() = server.requestsTo("POST", "/api/sessions/bulk").filter { it.bodyText().contains("\"delete\"") }

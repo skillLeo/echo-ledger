@@ -10,6 +10,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import com.echoledger.mobile.R
 import com.echoledger.mobile.data.ClientDto
@@ -100,30 +101,47 @@ internal fun RowMenuContent(
     onPage: (RowPage) -> Unit,
     onAsk: (() -> Unit)? = null
 ) {
+    // Every line is one of actions.json's commands (UX-21), in its words: the same names as the recording's ⋮ and the
+    // selection's, and the desktop's.
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-        MenuRow(RecordingIcons.Open, stringResource(R.string.v2_row_open), onOpen)
+        Line(RecordingIcons.Open, PhoneAction.Open, onClick = onOpen)
         if (canTranscribe) {
-            MenuRow(EchoIcons.Transcribe, stringResource(R.string.v2_tx_menu), { onAction(SelectionAction.Transcribe) })
+            Line(EchoIcons.Transcribe, PhoneAction.Transcribe) { onAction(SelectionAction.Transcribe) }
         } else {
-            onAsk?.let { MenuRow(EchoIcons.Ask, stringResource(R.string.v2_row_ask), it) }
+            onAsk?.let { Line(EchoIcons.Ask, PhoneAction.Ask, onClick = it) }
         }
         EchoDivider()
-        val pin = OnOffActions.pin(item.pinned)
-        MenuRow(pin.icon, stringResource(pin.label), { onAction(SelectionAction.Pin(!item.pinned)) })
-        val important = OnOffActions.important(item.important)
-        MenuRow(important.icon, stringResource(important.label), { onAction(SelectionAction.Important(!item.important)) })
-        val read = item.opened != false
-        val reading = OnOffActions.read(read)
-        MenuRow(reading.icon, stringResource(reading.label), {
-            onAction(if (read) SelectionAction.MarkUnread else SelectionAction.MarkRead)
-        })
-        MenuRow(RecordingIcons.Label, stringResource(R.string.v2_row_labels), { onPage(RowPage.Labels) })
-        MenuRow(RecordingIcons.Move, stringResource(R.string.v2_row_move), { onPage(RowPage.Move) })
+        val (pin, important, reading) = rowTalkBack(item)
+        OnOff(pin) { onAction(SelectionAction.Pin(!item.pinned)) }
+        OnOff(important) { onAction(SelectionAction.Important(!item.important)) }
+        OnOff(reading) { onAction(if (reading.stateOn) SelectionAction.MarkRead else SelectionAction.MarkUnread) }
+        Line(RecordingIcons.Label, PhoneAction.Labels) { onPage(RowPage.Labels) }
+        Line(RecordingIcons.Move, PhoneAction.MoveToProject) { onPage(RowPage.Move) }
         EchoDivider()
-        MenuRow(RecordingIcons.Rename, stringResource(R.string.v2_row_rename), { onPage(RowPage.Rename) })
-        if (canShare) MenuRow(EchoIcons.Share, stringResource(R.string.v2_row_share), { onPage(RowPage.Share) })
-        MenuRow(RecordingIcons.Export, stringResource(R.string.v2_row_export), { onPage(RowPage.Export) })
+        Line(RecordingIcons.Rename, PhoneAction.Rename) { onPage(RowPage.Rename) }
+        if (canShare) Line(EchoIcons.Share, PhoneAction.Share) { onPage(RowPage.Share) }
+        Line(RecordingIcons.Export, PhoneAction.Export) { onPage(RowPage.Export) }
         EchoDivider()
-        MenuRow(EchoIcons.Delete, stringResource(R.string.v2_row_delete), { onPage(RowPage.Delete) }, danger = true)
+        Line(EchoIcons.Delete, PhoneAction.MoveToTrash, danger = true) { onPage(RowPage.Delete) }
     }
 }
+
+/** A line of the row's ⋮: [action]'s words and its id. */
+@Composable
+private fun Line(icon: ImageVector, action: PhoneAction, danger: Boolean = false, onClick: () -> Unit) =
+    MenuRow(icon, stringResource(action.label), onClick, danger = danger, action = action)
+
+/** One side of an on/off line ([OnOffActions]): its words, its icon and its id. */
+@Composable
+private fun OnOff(side: OnOffAction, onClick: () -> Unit) = MenuRow(side.icon, stringResource(side.label), onClick, action = side.action)
+
+/**
+ * The row's on/off lines and Move to trash…, as its ⋮ says them: TalkBack's actions on the row are these too (and the
+ * whole menu), so a row never has a second name for one command.
+ */
+internal fun rowTalkBack(item: LibraryItem): List<OnOffAction> = listOf(
+    OnOffActions.pin(item.pinned),
+    OnOffActions.important(item.important),
+    OnOffActions.read(item.opened != false),
+    OnOffAction(PhoneAction.MoveToTrash, stateOn = false, icon = EchoIcons.Delete)
+)
