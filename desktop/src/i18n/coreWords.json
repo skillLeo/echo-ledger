@@ -84,5 +84,7 @@
   "Call",
   "Review",
   ":count calls saved as audio",
-  ":count calls"
+  ":count calls",
+  "Recent recordings",
+  "Transcribe with EchoLedger"
 ]

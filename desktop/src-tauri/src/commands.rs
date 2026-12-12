@@ -497,6 +497,8 @@ pub async fn unpair(app: AppHandle) -> AppResult<AppStatus> {
     // queued at this moment writes them back): never sent with another account's token.
     crate::call_prefs::forget(&state);
     *state.library.lock().await = LibraryCache::default();
+    // No recording of the account stays in the Jump List.
+    crate::taskbar::recent_maybe_changed(&app, &[]);
     Ok(status(&app))
 }
 
@@ -1357,6 +1359,8 @@ pub async fn refresh_library_inner(app: &AppHandle) -> AppResult<usize> {
         other => other?,
     };
     cache.save(&paths::library(&state.data_dir))?;
+    // FIX-12 S4: the Jump List's recent recordings follow (Windows; only when they changed).
+    crate::taskbar::recent_maybe_changed(app, &cache.items);
     let _ = app.emit("library:updated", changed);
     Ok(changed)
 }
