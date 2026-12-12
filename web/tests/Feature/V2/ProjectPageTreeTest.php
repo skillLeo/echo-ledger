@@ -16,7 +16,7 @@ beforeEach(function () {
     [$this->owner, $this->pages] = webParityWorld();
 });
 
-function projectPage(object $test, bool $v2): string
+function projectTreePage(object $test, bool $v2): string
 {
     webParityDesign($v2);
     app('auth')->forgetGuards();
@@ -26,11 +26,11 @@ function projectPage(object $test, bool $v2): string
 }
 
 it('shows a project without a second projects tree in the new frame, and with its column in classic', function () {
-    $v2 = projectPage($this, true);
+    $v2 = projectTreePage($this, true);
     expect($v2)->not->toContain('<aside class="el-col"')->not->toContain('el-with-col')
         // The panel's own list of projects is still there.
         ->toContain('data-projects-view=');
 
-    $classic = projectPage($this, false);
+    $classic = projectTreePage($this, false);
     expect($classic)->toContain('<aside class="el-col"')->toContain('el-with-col el-project-with-col');
 });
