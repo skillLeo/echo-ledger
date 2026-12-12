@@ -299,7 +299,8 @@ private fun ShellBody(
         }
     }
     LaunchedEffect(settings.appOpens) {
-        if (!hintAsked && RecordHint.due(settings)) {
+        // Not under What's New: the hint waits for the next opening.
+        if (!hintAsked && RecordHint.due(settings) && !WhatsNew.due(settings)) {
             hintAsked = true
             recordHint = true
             vm.updateSettings { it.copy(recordHintShows = it.recordHintShows + 1) }
@@ -311,6 +312,17 @@ private fun ShellBody(
             recordHint = false
         }
     }
+    // v2.1 What's New: once after the update; closing it either way counts.
+    var whatsNew by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(settings.paired, settings.onboardingDone, settings.whatsNewSeen) {
+        if (WhatsNew.due(settings)) whatsNew = true
+    }
+    if (whatsNew) {
+        WhatsNewSheet {
+            whatsNew = false
+            vm.updateSettings { it.copy(whatsNewSeen = WhatsNew.RELEASE) }
+        }
+    }
     val missed by vm.missed.collectAsState()
     // Only whether a recording runs: the elapsed time ticks every second, and only the strip above the bar reads it.
     val recording by remember { RecordingService.live.map { it.active }.distinctUntilChanged() }
@@ -318,9 +330,10 @@ private fun ShellBody(
     // v2.1 UX-24: "Add the Record tile?" once, after the first recording finished on this phone (Android 13+); Add tile,
     // Not now and closing it all answer it.
     var tileOffer by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(settings.recordedOnce, settings.recordTileAnswered, recording) {
-        // A recording that starts closes it, unanswered: it comes back once that one is over.
-        tileOffer = RecordTileOffer.due(settings, recording)
+    LaunchedEffect(settings.recordedOnce, settings.recordTileAnswered, recording, settings.whatsNewSeen) {
+        // A recording that starts closes it, unanswered: it comes back once that one is over. It waits while What's New
+        // is due (one sheet at a time).
+        tileOffer = RecordTileOffer.due(settings, recording) && !WhatsNew.due(settings)
     }
     if (tileOffer) {
         fun answered() {

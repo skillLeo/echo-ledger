@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="v2_wn_title">EchoLedger 2.1 میں نیا کیا ہے</string>
+    <string name="v2_wn_after_call">کال کے بعد بڑے کارڈ کی جگہ ایک خاموش نوٹیفکیشن، ٹرانسکرائب کریں اور حذف کریں کے ساتھ۔</string>
+    <string name="v2_wn_header">لائبریری کا چھوٹا ہیڈر، ایک ہی تلاش کے ساتھ۔ ریکارڈنگ سے واپس آنے پر آپ کی جگہ وہیں رہتی ہے۔</string>
+    <string name="v2_wn_record">ابھی ریکارڈ کرنے کے لیے ریکارڈ بٹن ٹیپ کریں۔ مزید کے لیے دبائے رکھیں۔</string>
+    <string name="v2_wn_improve">بہتر بنائیں فوری ٹرانسکرپٹ کو بہتر کرتا ہے۔ واپس جانے کے لیے ⋯ میں ورژن کھولیں۔</string>
+    <string name="v2_wn_shortcuts">EchoLedger آئیکن کو دبائے رکھیں: ریکارڈ، وائس نوٹ، اسسٹ اور تلاش۔</string>
+    <string name="v2_wn_rows">صاف ترتیبات اور فہرستیں: اہم کے لیے ستارہ، ریکارڈنگ کو سب سے اوپر رکھنے کے لیے پن۔</string>
+    <string name="v2_wn_done">ٹھیک ہے</string>
+</resources>
