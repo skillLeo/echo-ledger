@@ -66,6 +66,8 @@ export interface AppStatus {
   pinned: boolean;
   recording: RecordingInfo | null;
   captionsLive: boolean;
+  /** The running recording captures screens (a call with screen moments on): Capture screen now is offered. */
+  screensOn: boolean;
   dictationActive: boolean;
   autoMode: boolean;
   pendingUploads: number;
@@ -1523,7 +1525,8 @@ export type ExportFormat = "docx" | "html" | "txt" | "md" | "srt" | "vtt" | "jso
 export type CaptionEvent =
   | { kind: "partial"; speaker: string; channel: number; text: string }
   | { kind: "final"; speaker: string; channel: number; text: string; startMs: number; endMs: number }
-  | { kind: "status"; live: boolean; recording: boolean; provider: string | null; message: string | null }
+  /** `retry`: captions are reconnecting or unavailable and the window offers Retry. */
+  | { kind: "status"; live: boolean; recording: boolean; provider: string | null; message: string | null; retry: boolean }
   | { kind: "clear" }
   /** The latency probe (development only): the caption just sent carried word `id`; say when it is painted. */
   | { kind: "probe"; id: number };
@@ -1600,6 +1603,8 @@ export interface UploadItem {
   progress: number | null;
   /** The account it waits for: it was made while another account was signed in here (since v1.5). */
   heldFor?: string | null;
+  /** "in_person" for Record now's recording in the room (REC-02, contract 2.0.0-ag): its row says Recording. */
+  recordingMode?: string | null;
 }
 
 /** What one import did: files queued, already in the queue, of a type that cannot be imported, or unreadable. */
@@ -1797,6 +1802,8 @@ export interface AfterCallState {
   held: CallDone[];
   done: CallDone | null;
   group: CallGroup | null;
+  /** The small card (interface flag v21_aftercall_card, UX-12): the core sends it only when on. */
+  compact?: boolean;
 }
 
 /** A short or silent automatic call kept on this computer for 24 h (Activity's "Skipped 3 short calls"). Times are RFC 3339 UTC. */
@@ -1970,6 +1977,8 @@ export interface EventPayloads {
   "assist:message": AssistMessage;
   /** "Capture screen now" kept the screen (the pill's flash); `count`: the recording's screens so far. */
   "screens:captured": { count: number };
+  /** A press of Capture screen now came to nothing after all: what the pill says. */
+  "screens:missed": { text: string };
   /** The words, or (since v1.6.1) the words and where the notice goes (lib/notice.ts NoticePayload). */
   "app:error": string | { text: string; target?: unknown };
   "app:toast": string | { text: string; target?: unknown };
@@ -2139,7 +2148,10 @@ export const api = {
   titleDoubleClick: () => invoke<void>("title_double_click"),
   /** A menu drawn by the system (DES-02: Record's on a Mac) at x, y in the window; a pick comes back as `menu:action`. */
   /** `menu`: a right-click menu's number (UX-22), which each of its picks carries as `~<menu>`. */
-  nativeMenuPopup: (items: NativeMenuItem[], x: number, y: number, menu?: number) => invoke<void>("native_menu_popup", { items, x, y, menu: menu ?? null }),
+  /** `first`: the menu opens with its first item highlighted, so Enter starts it (Record's menu, REC-01). */
+  /** `end`: the menu ends at x (its right edge there), right to left, as the page's own menu does. */
+  nativeMenuPopup: (items: NativeMenuItem[], x: number, y: number, menu?: number, first?: boolean, end?: boolean) =>
+    invoke<void>("native_menu_popup", { items, x, y, menu: menu ?? null, first: first ?? false, end: end ?? false }),
   /**
    * The Mac menu bar (FIX-05, v2/actions/menuBar.ts), drawn by the system; a pick comes back as `menu:action`. Null puts
    * classic's own bar back (the new design's shell turned off).
@@ -2166,7 +2178,7 @@ export const api = {
   stopRecording: () => invoke<AppStatus>("stop_recording"),
   toggleVoiceNote: () => invoke<AppStatus>("toggle_voice_note"),
   toggleMicNote: () => invoke<AppStatus>("toggle_mic_note"),
-  /** Record now (Phase 1C): the meeting on screen with both sides, else a voice note; again to stop. */
+  /** Record now (Phase 1C): the meeting on screen with both sides, else the people in the room (REC-02); again to stop. */
   recordNow: () => invoke<AppStatus>("record_now"),
   // The Ready check (Phase 1C).
   readyCheck: () => invoke<ReadyReport>("ready_check"),
@@ -2178,6 +2190,8 @@ export const api = {
   notificationTest: (category: NotificationCategory) => invoke<boolean>("notification_test", { category }),
   notificationSend: (category: NotificationCategory, title: string, body: string) => invoke<boolean>("notification_send", { category, title, body }),
   hideCaptions: () => invoke<AppStatus>("hide_captions"),
+  /** The caption window's Retry: one more try to connect captions (the recording is never affected). */
+  retryCaptions: () => invoke<AppStatus>("retry_captions"),
   micUsers: () => invoke<MicUser[]>("mic_users"),
   /** The last app not recorded since EchoLedger started, and when; null when there was none. */
   micLastNotRecorded: () => invoke<NotRecordedMic | null>("mic_last_not_recorded"),
@@ -2343,6 +2357,11 @@ export const api = {
   callCardAnswer: (id: string, choice: CallChoice) => invoke<void>("call_card_answer", { id, choice }),
   /** Undo on a confirmation: the call is back on its card. */
   callUndo: (id: string) => invoke<void>("call_undo", { id }),
+  /** The mouse over the small after-call card (`over`) or off it: its 8 s stop while it is over it (UX-12). */
+  callCardHover: (id: string, over: boolean) => invoke<void>("call_card_hover", { id, over }),
+  /** The small after-call card drew `needed` CSS px in a view `view` tall (Urdu, a larger text size): its window grows
+   * to hold it (UX-12). */
+  callCardFit: (needed: number, view: number) => invoke<void>("call_card_fit", { needed, view }),
   /** Transcribe on "Saved as audio". */
   callDoneTranscribe: (id: string) => invoke<void>("call_done_transcribe", { id }),
   /** "Always do this?" › Yes. */
@@ -2529,7 +2548,7 @@ export const api = {
   screensStatus: () => invoke<ScreensStatus>("screens_status"),
   /** The pill's Screens chip: pause or resume screens of the running recording (the recording goes on). */
   screensPause: (paused: boolean) => invoke<RecordingState>("screens_pause", { paused }),
-  /** "Capture now": the running recording keeps the screen at its next sample; `recording:state` then has the count. */
+  /** "Capture screen now": the recording keeps the screen at its next sample; `recording:state` then has the count. */
   screensCaptureNow: () => invoke<RecordingState>("screens_capture_now"),
   /** macOS: asks for Screen Recording, or opens System Settings once it was refused; true when allowed. */
   screensPermission: () => invoke<boolean>("screens_permission"),

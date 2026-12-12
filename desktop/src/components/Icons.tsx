@@ -183,6 +183,10 @@ export const SidebarIcon = (p: IconProps) => (
 export const PinIcon = (p: IconProps) => (
   <Svg {...p}><path d="M9 4h6M10 4v5.5L7 13v1.5h10V13l-3-3.5V4M12 14.5V20" /></Svg>
 );
+/** Unpin (PIN-01): the pin, slashed corner to corner, as Lucide's "off" glyphs. */
+export const PinOffIcon = (p: IconProps) => (
+  <Svg {...p}><path d="M9 4h6M10 4v5.5L7 13v1.5h10V13l-3-3.5V4M12 14.5V20" /><path d="m2 2 20 20" /></Svg>
+);
 export const PlusIcon = (p: IconProps) => (
   <Svg {...p}><path d="M12 5v14M5 12h14" /></Svg>
 );
@@ -330,6 +334,8 @@ export const LucideCaptionsIcon = (p: IconProps) => (
 export const LucideMonitorIcon = (p: IconProps) => (
   <Svg {...p}><rect width="20" height="14" x="2" y="3" rx="2" /><path d="M8 21h8" /><path d="M12 17v4" /></Svg>
 );
+/** The camera with a warning mark where its lens is: screen capture needs the system's permission (MOM-01). */
+export const LucideCameraWarningIcon = L(["M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z", "M12 10v3.5", "M12 16.5h.01"]);
 export const LucideAudioLinesIcon = L(["M2 10v3", "M6 6v11", "M10 3v18", "M14 8v7", "M18 5v13", "M22 10v3"]);
 export const LucideLanguagesIcon = L(["m5 8 6 6", "m4 14 6-6 2-3", "M2 5h12", "M7 2h1", "m22 22-5-10-5 10", "M14 18h6"]);
 export const LucideBookAIcon = L(["M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20", "m8 13 4-7 4 7", "M9.1 11h5.7"]);
@@ -407,6 +413,17 @@ export const LucideFolderInputIcon = L(["M2 9V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69
 export const LucideLayersIcon = L(["M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z",
   "M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12", "M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17"]);
 export const LucideInfinityIcon = L(["M12 12c-2-2.67-4-4-6-4a4 4 0 1 0 0 8c2 0 4-1.33 6-4Zm0 0c2 2.67 4 4 6 4a4 4 0 0 0 0-8c-2 0-4 1.33-6 4Z"]);
+/** A bookmark, a moment marked in a recording (Lucide bookmark); never the pin, which is Pin's (PIN-01). */
+export const LucideBookmarkIcon = L(["m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"]);
+/**
+ * PIN-01: what an on/off action does while it is on, so a pinned recording never shows the pin it would pin with: the
+ * glyph slashed corner to corner (Lucide pin-off and star-off; infinity slashed the same way for Delete with plan), and
+ * an open envelope for Mark as read (Lucide mail-open).
+ */
+export const LucidePinOffIcon = L(["M12 17v5", "M15 9.34V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H7.89", "m2 2 20 20", "M9 9v1.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h11"]);
+export const LucideStarOffIcon = L(["M8.34 8.34 2 9.27l5 4.87L5.82 21 12 17.77 18.18 21l-.59-3.43", "M18.42 12.76 22 9.27l-6.91-1L12 2l-1.44 2.91", "m2 2 20 20"]);
+export const LucideInfinityOffIcon = L(["M12 12c-2-2.67-4-4-6-4a4 4 0 1 0 0 8c2 0 4-1.33 6-4Zm0 0c2 2.67 4 4 6 4a4 4 0 0 0 0-8c-2 0-4 1.33-6 4Z", "m2 2 20 20"]);
+export const LucideMailOpenIcon = L(["M21.2 8.4c.5.38.8.97.8 1.6v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V10a2 2 0 0 1 .8-1.6l8-6a2 2 0 0 1 2.4 0l8 6Z", "m22 10-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 10"]);
 export const LucideListChecksIcon = L(["m3 17 2 2 4-4", "m3 7 2 2 4-4", "M13 6h8", "M13 12h8", "M13 18h8"]);
 /** The Library's filters and views (PLAN_LIBRARY_FILTERS): Filters and My views (Lucide list-filter), Important (Lucide
  * star) and Unread (Lucide mail). */

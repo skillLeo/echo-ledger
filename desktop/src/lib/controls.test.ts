@@ -6,6 +6,8 @@ import {
   askSubject,
   elapsedAt,
   formatTimer,
+  isInPerson,
+  isMicNote,
   isTwoChannel,
   meterLevel,
   missingShort,
@@ -86,9 +88,23 @@ describe("labels", () => {
     expect(sourceLabel("voice_note")).toBe("Voice note");
     expect(sourceLabel("whatsapp_web")).toBe("WhatsApp Web");
     expect(sourceLabel("microsoft_teams")).toBe("Microsoft Teams");
-    expect(sourceLabel(null)).toBe("Other");
-    expect(sourceLabel("")).toBe("Other");
+    // REC-02: Record now with no meeting on records the room (Source "other"): the pill calls it a Recording.
+    expect(sourceLabel("other")).toBe("Recording");
+    expect(sourceLabel(null)).toBe("Recording");
+    expect(sourceLabel("")).toBe("Recording");
     expect(sourceLabel("some_new_app")).toBe("Some new app");
+  });
+
+  it("tells Record now's recording in the room from a voice note, though both take the microphone alone (REC-02)", () => {
+    const inPerson = { mode: "mic_note" as const, sourceApp: "other" };
+    const note = { mode: "mic_note" as const, sourceApp: "voice_note" };
+    expect([isInPerson(inPerson), isMicNote(inPerson)]).toEqual([true, false]);
+    expect([isInPerson(note), isMicNote(note)]).toEqual([false, true]);
+    for (const r of [{ mode: "call" as const, sourceApp: "zoom" }, { mode: "call" as const, sourceApp: "other" }, { mode: "voice_note" as const, sourceApp: "voice_note" }, null, undefined]) {
+      expect([isInPerson(r), isMicNote(r)]).toEqual([false, false]);
+    }
+    // One side, the microphone: no Me and Client meters.
+    expect(isTwoChannel(inPerson.mode)).toBe(false);
   });
 
   it("names a recording after a call by its title, the caller, the app, or 'Voice note'", () => {

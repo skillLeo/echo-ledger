@@ -4,6 +4,7 @@ pub mod account;
 mod actions;
 pub mod activity;
 pub mod after_call;
+pub mod after_call_card;
 pub mod app_life;
 pub mod app_menu;
 pub mod assist;
@@ -95,6 +96,8 @@ pub struct AppState {
     pub assist_auto_saved: Mutex<Option<String>>,
     pub capture: audio::CaptureController,
     pub live: stt::LiveCaptions,
+    /// The recording's one live stream (PILL-05): captions and Live Assist subscribe; `live` carries its sockets.
+    pub stream: stt::shared::SharedStream,
     pub dictation_live: stt::LiveCaptions,
     pub captions: Mutex<stt::captions::CaptionBuffer>,
     pub dictation_text: Mutex<Vec<String>>,
@@ -221,6 +224,7 @@ impl AppState {
             assist_auto_saved: Mutex::new(None),
             capture: audio::CaptureController::default(),
             live: stt::LiveCaptions::default(),
+            stream: stt::shared::SharedStream::default(),
             dictation_live: stt::LiveCaptions::default(),
             captions: Mutex::new(stt::captions::CaptionBuffer::default()),
             dictation_text: Mutex::new(Vec::new()),
@@ -756,6 +760,7 @@ pub fn run() {
             commands::notification_send,
             commands::notify_when_ready,
             commands::hide_captions,
+            commands::retry_captions,
             commands::mic_users,
             commands::mic_last_not_recorded,
             commands::quit_and_reopen,
@@ -957,6 +962,8 @@ pub fn run() {
             commands::after_call_discard_undo,
             commands::call_card_answer,
             commands::call_undo,
+            commands::call_card_hover,
+            commands::call_card_fit,
             commands::call_done_transcribe,
             commands::call_always,
             commands::call_group_close,

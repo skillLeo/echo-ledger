@@ -31,6 +31,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -70,6 +71,7 @@ import com.echoledger.mobile.ui.v2.components.EchoSectionHeader
 import com.echoledger.mobile.ui.v2.components.EchoSettingRow
 import com.echoledger.mobile.ui.v2.components.EchoSkeletonList
 import com.echoledger.mobile.ui.v2.components.EchoTopBar
+import com.echoledger.mobile.ui.v2.components.LocalRowAvatar
 import com.echoledger.mobile.ui.v2.components.formatClock
 import com.echoledger.mobile.ui.v2.home.DiscardBatch
 import com.echoledger.mobile.ui.v2.home.DiscardWords
@@ -238,19 +240,6 @@ fun V2ActivityContent(
     var focusHeading by remember { mutableStateOf(false) }
     val view = androidx.compose.ui.platform.LocalView.current
     val needsWords = stringResource(R.string.v2_act_needs)
-    LaunchedEffect(focusHeading) {
-        if (focusHeading) {
-            // The heading is near the top of the list: brought on screen and drawn first, so it can take focus. With
-            // nothing left that needs the person there is no heading: focus stays, and nothing is said.
-            list.scrollToItem(0)
-            androidx.compose.runtime.withFrameNanos { }
-            val moved = runCatching { needsHeading.requestFocus(androidx.compose.ui.focus.FocusDirection.Enter) }.getOrDefault(false)
-            // TalkBack doesn't always follow input focus, and its place went with the line: it is told where focus is now.
-            val talkBack = view.context.getSystemService(android.view.accessibility.AccessibilityManager::class.java)
-            if (moved && talkBack?.isTouchExplorationEnabled == true) view.announceForAccessibility(needsWords)
-            focusHeading = false
-        }
-    }
     LaunchedEffect(scrollToTop) { if (scrollToTop > 0) list.animateScrollToItem(0) }
     LaunchedEffect(attempt) { groups = loadGroups() }
     LaunchedEffect(attempt) {
@@ -343,6 +332,23 @@ fun V2ActivityContent(
     }
     val needs = waiting.isNotEmpty() || uploads != null || localOutside > 0 || problems.isNotEmpty() || localNeeds.isNotEmpty() ||
         untranscribed > 0 || failedTranscripts > 0
+    val needsNow by rememberUpdatedState(needs)
+    LaunchedEffect(focusHeading) {
+        if (focusHeading) {
+            // With nothing left that needs the person there is no heading: the list stays where it is, focus stays, and
+            // nothing is said. Otherwise the heading, near the top of the list, is brought on screen and drawn first, so
+            // it can take focus.
+            val moved = needsNow && run {
+                list.scrollToItem(0)
+                androidx.compose.runtime.withFrameNanos { }
+                runCatching { needsHeading.requestFocus(androidx.compose.ui.focus.FocusDirection.Enter) }.getOrDefault(false)
+            }
+            // TalkBack doesn't always follow input focus, and its place went with the line: it is told where focus is now.
+            val talkBack = view.context.getSystemService(android.view.accessibility.AccessibilityManager::class.java)
+            if (moved && talkBack?.isTouchExplorationEnabled == true) view.announceForAccessibility(needsWords)
+            focusHeading = false
+        }
+    }
     Column(modifier.fillMaxSize().background(c.bgCanvas)) {
         EchoTopBar(stringResource(R.string.v2_act_title), onBack = actions.onBack) {
             if (unread > 0 || localNeeds.isNotEmpty()) {
@@ -906,7 +912,7 @@ private fun WaitingCall(
                 project
             ).joinToString(" · "),
             metaEnd = { Text(formatClock(rec.durationMs + 500), style = EchoV2.type.mono, color = c.textSecondary) },
-            leading = { EchoAvatar(icon = LibraryModel.icon(SourceApp.from(rec.sourceApp))) },
+            leading = { LocalRowAvatar(rec.sourceApp, com.echoledger.mobile.ui.v2.live.localPerson(rec)) },
             tall = true,
             onClickLabel = stringResource(R.string.v2_lib_rename),
             onClick = { renaming = true }

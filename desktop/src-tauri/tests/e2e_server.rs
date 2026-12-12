@@ -630,6 +630,7 @@ async fn caption_session(api: &ApiClient) -> Option<String> {
     }
     let opened = api
         .open_session(&OpenSessionRequest {
+            recording_mode: None,
             client_ref: uuid::Uuid::new_v4().to_string(),
             source_app: "other".into(),
             client_id: None,
@@ -654,6 +655,7 @@ fn pending_voice_note(out: &RecordingOutput) -> PendingUpload {
 
 fn session_request(client_ref: &str, source_app: &str, size: u64) -> CreateSessionRequest {
     CreateSessionRequest {
+        recording_mode: None,
         transcribe: true,
         markers: vec![],
         pauses: vec![],

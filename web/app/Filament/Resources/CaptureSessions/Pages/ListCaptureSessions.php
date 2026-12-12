@@ -297,10 +297,12 @@ class ListCaptureSessions extends ListRecords
         $user = (int) CurrentWorkspace::userId();
         $current = $this->kindSources() !== null ? (string) $this->kind : 'all';
         $tabs = [];
-        foreach (['all' => __('All'), 'calls' => __('Calls'), 'meetings' => __('Meetings'), 'voice_notes' => __('Voice notes'), 'other' => __('Other')] as $key => $label) {
+        // Since 2.0.0-ag (REC-02) the kind `other` reads Recordings on every platform: Record now in a room is one.
+        foreach (['all' => __('All'), 'calls' => __('Calls'), 'meetings' => __('Meetings'), 'voice_notes' => __('Voice notes'), 'other' => __('Recordings')] as $key => $label) {
             $count = $facets->total($ws, $user, $this->filterSet(), (string) $this->tableSearch, null, $this->libraryPlace(),
                 $key === 'all' ? null : LibraryFilters::kindSources(LibraryFilters::KINDS[$key]));
-            // Since 2.0.0-q: Other shows only while it has something (or is the open tab); the kind tabs add up to All.
+            // Since 2.0.0-q: Recordings (`other`) shows only while it has something (or is the open tab); the kind tabs add
+            // up to All.
             if ($key === 'other' && $count === 0 && $current !== 'other') {
                 continue;
             }
@@ -992,10 +994,11 @@ class ListCaptureSessions extends ListRecords
                         View::make('filament.v2.context-menu'),
                     ])->extraAttributes(['class' => 'v2-library el-library']),
                     // Since docs/PLAN_NAV_3_LEVELS.md section 4 (the three levels): the filters come from the right, 320 wide,
-                    // beside the list from --el-breakpoint-wide (1440) and over it below; their edge sets their width (UX-03).
+                    // beside the list from --el-breakpoint-wide (1440) and over it below; their edge sets their width (UX-03),
+                    // kept with the places' memory (one person's in one workspace: the frame's scope).
                 ])->extraAttributes(fn (): array => ['class' => ConsoleV2::frame() ? 'v2-lib-shell is-right' : 'v2-lib-shell',
                     'x-data' => 'elV2LibraryShell({ compose: '.($this->compose === 'view' ? 'true' : 'false').', edit: '.($this->compose === 'filters' ? 'true' : 'false').', side: '.(ConsoleV2::frame() ? "'--el-breakpoint-wide'" : "'--el-breakpoint-panel'")
-                        .(ConsoleV2::frame() ? ', widths: '.Js::from(NavFrame::FILTERS_WIDTH) : '').' })',
+                        .(ConsoleV2::frame() ? ', widths: '.Js::from(NavFrame::FILTERS_WIDTH).', scope: '.Js::from(NavFrame::memoryScope()) : '').' })',
                     'x-bind:class' => "{ 'is-drawer': drawer, 'is-pushing': filtersOpen && ! drawer }"]),
                 View::make('filament.library.detail')->viewData(fn (): array => ['detail' => $this->selectedRecording()]),
             ]);

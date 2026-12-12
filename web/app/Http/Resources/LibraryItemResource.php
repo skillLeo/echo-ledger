@@ -78,6 +78,8 @@ final class LibraryItemResource extends JsonResource
             'source_device_icon' => $session->source_device->iconKey(),
             'source_app' => $session->source_app->value,
             'source_app_label' => $session->source_app->getLabel(),
+            // Since 2.0.0-ag (REC-02): `in_person` or null.
+            'recording_mode' => $session->recording_mode,
             'device' => $session->device ? ['id' => $session->device->id, 'name' => $session->device->name] : null,
             'client' => $session->client ? ['id' => $session->client->id, 'name' => $session->client->name, 'color' => $session->client->color, 'avatar' => $session->client->avatar] : null,
             // Since v1.5: how it got into its project (user, contact, rule), null in the Inbox.

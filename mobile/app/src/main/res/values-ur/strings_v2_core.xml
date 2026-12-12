@@ -9,7 +9,7 @@
     <string name="v2_search_recordings">ریکارڈنگز تلاش کریں</string>
     <string name="v2_account_and_settings">اکاؤنٹ اور ترتیبات</string>
     <string name="v2_today">آج</string>
-    <string name="v2_untranscribed">ٹرانسکرپٹ باقی</string>
+    <string name="v2_untranscribed">بغیر ٹرانسکرپٹ</string>
     <string name="v2_trash">حال ہی میں حذف شدہ</string>
     <string name="v2_yesterday">کل</string>
     <string name="v2_transcribing">ٹرانسکرپٹ بن رہا ہے</string>
@@ -72,7 +72,7 @@
     <string name="v2_close">بند کریں</string>
     <string name="v2_back_to_top">اوپر واپس</string>
     <string name="v2_loading">لوڈ ہو رہا ہے</string>
-    <string name="v2_undo">واپس لیں</string>
+    <string name="v2_undo">واپس کریں</string>
     <string name="v2_selected">منتخب</string>
     <string name="v2_expanded">کھلا ہوا</string>
     <string name="v2_collapsed">بند</string>

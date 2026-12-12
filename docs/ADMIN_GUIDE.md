@@ -287,6 +287,18 @@ server-wide budget stops transcription for everyone once it is reached, and stre
 A report can no longer claim more than the time since the server granted that device a stream, but a device with a real
 grant can still report up to that time on two channels, so one account can use up a small server-wide budget.
 
+**New live sessions per minute.** Settings → AssemblyAI → **New live sessions per minute**: how many live sessions your
+AssemblyAI account may start in a minute, from 2 to 10,000, 200 by default (a paid account's limit).
+
+- A free AssemblyAI account needs **5**. Set what your AssemblyAI dashboard shows; past it, AssemblyAI refuses new
+  sessions for the rest of the minute.
+- Live captions open one session for each side of a call, so one start counts two. One device, or one person, may take
+  half of the minute, so nobody can shut the others out.
+- The count is per clock minute and it is a soft queue, not a hard cap: a start past it waits its turn (the app shows
+  "Connecting…" and asks again when the server says), and nothing fails. Sessions started outside this server, with the
+  same AssemblyAI key, count only at AssemblyAI.
+- The server log keeps the counts only, never anything said.
+
 ### When AssemblyAI refuses live sessions (since 2.1)
 
 Live captions, dictation, Live Assist and the phone's live sessions all run on the AssemblyAI account. When it has no

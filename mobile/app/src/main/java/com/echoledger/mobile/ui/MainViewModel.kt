@@ -185,7 +185,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _lists.value = emptyList()
         // One account's Activity number never shows for the next (UX-08): it is read again for it.
         _badge.value = null
-        _badgeReadAt.value = null
         _activityItems.value = null
     }
 
@@ -1796,22 +1795,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         unread
     }
 
-    private val _badge = MutableStateFlow<com.echoledger.mobile.data.BadgeDto?>(null)
+    private val _badge = MutableStateFlow<com.echoledger.mobile.data.BadgeRead?>(null)
 
     /**
-     * Activity's one number from the server (UX-08, `GET /api/badge`: the same on the desktop and the web console);
-     * null before its first read, from a server older than it, and for a new account until its own is read, when the
-     * phone counts by the server's rules ([ActivityBadge.bell]).
+     * Activity's one number from the server (UX-08, `GET /api/badge`: the same on the desktop and the web console), with
+     * when the server worked it out by its own clock: the number counts what the server saw then, so [ActivityBadge.bell]
+     * hands a waiting call over to it only by that time, never by the clock now (an old number is kept while offline).
+     * Null before its first read, from a server older than it, and for a new account until its own is read, when the
+     * phone counts by the server's rules.
      */
-    val badge: StateFlow<com.echoledger.mobile.data.BadgeDto?> = _badge.asStateFlow()
-
-    private val _badgeReadAt = MutableStateFlow<java.time.Instant?>(null)
-
-    /**
-     * When [badge] was read: the number counts what the server saw then, so [ActivityBadge.bell] hands a waiting call
-     * over to it only by that time, never by the clock now (an old number is kept while offline).
-     */
-    val badgeReadAt: StateFlow<java.time.Instant?> = _badgeReadAt.asStateFlow()
+    val badge: StateFlow<com.echoledger.mobile.data.BadgeRead?> = _badge.asStateFlow()
 
     private val _activityItems = MutableStateFlow<List<com.echoledger.mobile.data.ActivityItemDto>?>(null)
 
@@ -1828,15 +1821,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val answer = runCatching { api.badge() }
         withContext(Dispatchers.Main.immediate) {
             if (epoch != graph.accountEpoch.get()) return@withContext
-            answer.onSuccess {
-                _badge.value = it
-                _badgeReadAt.value = java.time.Instant.now()
-            }.onFailure { e ->
-                if (e is com.echoledger.mobile.net.ApiException && e.status == 404) {
-                    _badge.value = null
-                    _badgeReadAt.value = null
-                }
-            }
+            answer.onSuccess { _badge.value = it }
+                .onFailure { e -> if (e is com.echoledger.mobile.net.ApiException && e.status == 404) _badge.value = null }
         }
     }
 
@@ -2066,7 +2052,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Retries one recording the server refused (e.g. after fixing the cause). */
     fun retryUpload(id: String) = viewModelScope.launch(Dispatchers.IO) {
-        graph.recordings.update(id) { it.copy(state = "queued", lastError = null) }
+        // Only a failed upload is retried, checked in the same step as the change: a second tap, once the first has
+        // queued it or the upload has started, changes nothing and schedules nothing more.
+        var retried = false
+        graph.recordings.update(id) {
+            if (it.state == "failed") it.copy(state = "queued", lastError = null).also { retried = true } else it
+        }
+        if (!retried) return@launch
         UploadWorker.retryNow(getApplication(), id)
         reloadLocal()
     }

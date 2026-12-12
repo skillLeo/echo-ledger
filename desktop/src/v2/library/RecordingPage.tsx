@@ -14,7 +14,7 @@ import { screenSaid, screensByLine } from "../../lib/screens";
 import { useSessionScreens } from "../../views/main/ScreenMoments";
 import { LineScreens, ScreensStrip, ScreenViewerV2 } from "./screens";
 import { itemState } from "../../lib/library";
-import { copiedTranscript, DEFAULT_UNSURE, fileSize, formatDuration, formatWhen, providerName, SOURCE_APP_LABELS, sourceAppLabel, timestamp, type UnsureMarkers } from "../../lib/format";
+import { copiedTranscript, DEFAULT_UNSURE, fileSize, formatDuration, formatWhen, providerName, recordingSourceLabel, SOURCE_APP_LABELS, sourceAppLabel, timestamp, type UnsureMarkers } from "../../lib/format";
 import { playerHint, activeIndex, activeWord, waveformBars, findMatches, KEY_SECONDS, markParts, newTerms, playerKey, playerLength, skipTarget, speakerLabels, speakerName, suggestionSpan, uncertainWord } from "../../lib/player";
 import { CallNotesV2, ConvertingLine, FindBar, HistoryDialog, LineEditor, ReplaceDialog, SpeakersDialog } from "./TranscriptToolsV2";
 import { defaultViewOf, improvingView, transcribingLine, viewName, viewPercent } from "../../lib/progress";
@@ -519,8 +519,10 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
   };
   // The server's label is English: in another language a known app's label is the app's own (sourceAppLabel: a name as
   // it is, "Voice note" in the window's words); in English the server's, as always.
-  const source = item.source_app && lang !== "en" && item.source_app in SOURCE_APP_LABELS ? sourceAppLabel(item.source_app)
-    : item.source_app_label ?? (item.source_app ? sourceAppLabel(item.source_app) : null);
+  // Source other is a Recording (REC-02), whatever the server calls it.
+  const source = item.source_app === "other" ? recordingSourceLabel(item.source_app)
+    : item.source_app && lang !== "en" && item.source_app in SOURCE_APP_LABELS ? sourceAppLabel(item.source_app)
+      : item.source_app_label ?? (item.source_app ? sourceAppLabel(item.source_app) : null);
   // A voice note the server titled "Voice note" (its automatic title) reads in the window's words, as its Library row.
   const title = item.source_app === "voice_note" && item.title?.trim() === "Voice note" ? t("Voice note") : item.title?.trim() || t("Recording");
   // When, how long, then the project (its own button after this line).
@@ -1047,7 +1049,7 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
               <ul className="el-bookmarks" aria-label={t("Bookmarks")}>
                 {bookmarks.map((b) => (
                   <li key={b.id}>
-                    <Button size="sm" variant="secondary" icon={Icons.PinIcon} title={b.note ?? undefined} disabled={!(detail.state === "ready" && detail.value.url)}
+                    <Button size="sm" variant="secondary" icon={Icons.BookmarkIcon} title={b.note ?? undefined} disabled={!(detail.state === "ready" && detail.value.url)}
                       onClick={() => { seek(b.at_ms / 1000); void audio.current?.play().catch(() => undefined); }}>
                       {`${timestamp(b.at_ms)}${b.tag ? ` ${b.tag}` : ""}`}
                     </Button>

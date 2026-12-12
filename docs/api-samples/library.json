@@ -9,6 +9,7 @@
             "source_device_icon": "globe-alt",
             "source_app": "voice_note",
             "source_app_label": "Voice note",
+            "recording_mode": null,
             "device": null,
             "client": null,
             "filed_by": null,
@@ -77,6 +78,7 @@
             "source_device_icon": "device-phone-mobile",
             "source_app": "whatsapp_business",
             "source_app_label": "WhatsApp Business",
+            "recording_mode": null,
             "device": {
                 "id": "01m82z8pc8f06f192sax017vf4",
                 "name": "Galaxy S25 Ultra"
@@ -153,6 +155,7 @@
             "source_device_icon": "computer-desktop",
             "source_app": "google_meet",
             "source_app_label": "Google Meet",
+            "recording_mode": null,
             "device": {
                 "id": "01m82z8pcng7m77vn369nykh9r",
                 "name": "Work laptop"
@@ -224,6 +227,7 @@
             "source_device_icon": "computer-desktop",
             "source_app": "zoom",
             "source_app_label": "Zoom",
+            "recording_mode": null,
             "device": {
                 "id": "01m82z8pcng7m77vn369nykh9r",
                 "name": "Work laptop"
@@ -300,6 +304,7 @@
             "source_device_icon": "device-phone-mobile",
             "source_app": "whatsapp",
             "source_app_label": "WhatsApp",
+            "recording_mode": null,
             "device": {
                 "id": "01m82z8pc8f06f192sax017vf4",
                 "name": "Galaxy S25 Ultra"
