@@ -110,5 +110,7 @@
   "No microphone is connected.",
   "EchoLedger may not use the microphone: your voice would be missing.",
   "EchoLedger may not record this computer's sound: only your voice would be recorded.",
-  "Meeting detection stopped."
+  "Meeting detection stopped.",
+  "Recent recordings",
+  "Transcribe with EchoLedger"
 ]

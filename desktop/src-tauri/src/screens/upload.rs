@@ -6,6 +6,9 @@
 //! busy or unreachable server is tried again later, waiting longer each time. Before the first screen goes, the
 //! session's project is read: one with screens switched off keeps none of them.
 
+use std::collections::HashMap;
+use std::sync::{LazyLock, Mutex, MutexGuard};
+
 use chrono::{DateTime, Duration, Utc};
 
 use super::store::{Manifest, ScreenKey, ScreenStore};
@@ -84,6 +87,74 @@ pub struct Drain {
     pub busy_for: Option<u64>,
     /// Repeats not sent: the server holds the screen they repeat (`repeat`).
     pub repeats: usize,
+}
+
+/// The words read on each screen still waiting to go, for this run of the app (MOM-01c): a screen the server could not
+/// take yet (busy, away) goes again later without being read a second time. A screen leaves it once it is sent or
+/// dropped.
+#[derive(Default)]
+pub struct ReadTexts(Mutex<HashMap<(String, String), Option<String>>>);
+
+/// More waiting screens than a run holds at once: past it the memory starts again (a screen is then read anew).
+pub const READ_TEXTS_MAX: usize = 512;
+
+static READ_TEXTS: LazyLock<ReadTexts> = LazyLock::new(ReadTexts::default);
+
+/// How long a screen's words are waited for: a reading still going after this sends the screen without them.
+pub const OCR_WAIT: std::time::Duration = std::time::Duration::from_secs(15);
+
+impl ReadTexts {
+    fn lock(&self) -> MutexGuard<'_, HashMap<(String, String), Option<String>>> {
+        self.0.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// The screen's words: read with `read`, off the async threads, the first time only, waited for [`OCR_WAIT`] at most.
+    pub async fn text_for(&self, recording: &str, file: &str, picture: &[u8], read: fn(&[u8]) -> Option<String>) -> Option<String> {
+        self.text_within(recording, file, picture, read, OCR_WAIT).await
+    }
+
+    /// [`Self::text_for`], waiting `wait` at most: a reading still going then leaves the screen without words (it
+    /// goes as it is, and is not read again).
+    pub async fn text_within(
+        &self,
+        recording: &str,
+        file: &str,
+        picture: &[u8],
+        read: fn(&[u8]) -> Option<String>,
+        wait: std::time::Duration,
+    ) -> Option<String> {
+        let key = (recording.to_string(), file.to_string());
+        if let Some(text) = self.lock().get(&key) {
+            return text.clone();
+        }
+        let picture = picture.to_vec();
+        let text = match tokio::time::timeout(wait, tokio::task::spawn_blocking(move || read(&picture))).await {
+            Ok(read) => read.ok().flatten(),
+            Err(_) => {
+                eprintln!("[echoledger] screen text: not read within {} s, sent without it", wait.as_secs());
+                None
+            }
+        };
+        let mut texts = self.lock();
+        if texts.len() >= READ_TEXTS_MAX {
+            texts.clear();
+        }
+        texts.insert(key, text.clone());
+        text
+    }
+
+    pub fn forget(&self, recording: &str, file: &str) {
+        self.lock().remove(&(recording.to_string(), file.to_string()));
+    }
+
+    pub fn forget_recording(&self, recording: &str) {
+        self.lock().retain(|(r, _), _| r != recording);
+    }
+
+    #[cfg(test)]
+    fn len(&self) -> usize {
+        self.lock().len()
+    }
 }
 
 /// Does the session's project keep screens? The Inbox does; a project says with its `screens` switch (missing = on).
@@ -172,22 +243,28 @@ async fn send_recording(api: &ApiClient, store: &ScreenStore, key: &ScreenKey, m
                 continue;
             }
         };
-        let upload = ScreenUpload { at_ms: screen.at_ms, width: screen.width, height: screen.height, trigger: screen.trigger.clone(), sha256: screen.sha256.clone() };
+        // The slide's words, read here (MOM-01c), once even when the server takes the screen only later: searchable at
+        // once, and kept unless the server's own reading of the picture has text.
+        let ocr_text = READ_TEXTS.text_for(&manifest.recording, &screen.file, &image, super::ocr::read_picture).await;
+        let upload = ScreenUpload { at_ms: screen.at_ms, width: screen.width, height: screen.height, trigger: screen.trigger.clone(), sha256: screen.sha256.clone(), ocr_text };
         let result = api.upload_screen(session, &upload, &image).await;
         match next_after(&result) {
             Next::Sent => {
                 confirmed = Some(screen.file.clone());
                 let _ = store.update(&manifest.recording, |m| m.last_confirmed = confirmed.clone());
                 let _ = store.remove(&manifest.recording, &screen.file);
+                READ_TEXTS.forget(&manifest.recording, &screen.file);
                 drain.sent += 1;
             }
             Next::DropScreen => {
                 let _ = store.remove(&manifest.recording, &screen.file);
+                READ_TEXTS.forget(&manifest.recording, &screen.file);
                 drain.dropped += 1;
             }
             Next::DropRecording => {
                 drain.dropped += store.count(&manifest.recording);
                 store.forget(&manifest.recording);
+                READ_TEXTS.forget_recording(&manifest.recording);
                 return None;
             }
             Next::Later(after) => {
@@ -255,6 +332,75 @@ mod tests {
         assert_eq!(next_after(&busy(None)), Next::Busy(BUSY_WAIT_SECS));
         assert_eq!(next_after(&busy(Some(0))), Next::Busy(1));
         assert_eq!(next_after(&busy(Some(3_600))), Next::Busy(BUSY_WAIT_MAX_SECS));
+    }
+
+    #[tokio::test]
+    async fn a_screen_the_server_could_not_take_yet_is_not_read_again_when_it_goes_later() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static READS: AtomicUsize = AtomicUsize::new(0);
+        fn read(picture: &[u8]) -> Option<String> {
+            READS.fetch_add(1, Ordering::SeqCst);
+            (!picture.is_empty()).then(|| String::from_utf8_lossy(picture).into_owned())
+        }
+        let texts = ReadTexts::default();
+        assert_eq!(texts.text_for("r1", "a.webp", b"Q3 roadmap", read).await.as_deref(), Some("Q3 roadmap"));
+        // The server was busy or away: the same screen goes again with the same words, not read a second time.
+        assert_eq!(texts.text_for("r1", "a.webp", b"Q3 roadmap", read).await.as_deref(), Some("Q3 roadmap"));
+        assert_eq!(READS.load(Ordering::SeqCst), 1);
+        // A screen with no words is not read again either.
+        assert_eq!(texts.text_for("r1", "blank.webp", b"", read).await, None);
+        assert_eq!(texts.text_for("r1", "blank.webp", b"", read).await, None);
+        assert_eq!(READS.load(Ordering::SeqCst), 2);
+        // Another recording's screen of the same name is its own.
+        assert_eq!(texts.text_for("r2", "a.webp", b"Invoice", read).await.as_deref(), Some("Invoice"));
+        assert_eq!(READS.load(Ordering::SeqCst), 3);
+        // Sent or dropped, a screen leaves the memory; a recording whose screens all went leaves with them.
+        texts.forget("r1", "a.webp");
+        texts.text_for("r1", "a.webp", b"Q3 roadmap", read).await;
+        assert_eq!(READS.load(Ordering::SeqCst), 4);
+        texts.forget_recording("r1");
+        texts.text_for("r1", "blank.webp", b"", read).await;
+        texts.text_for("r2", "a.webp", b"Invoice", read).await;
+        assert_eq!(READS.load(Ordering::SeqCst), 5, "r2 kept");
+        assert!(texts.len() <= READ_TEXTS_MAX);
+    }
+
+    #[tokio::test]
+    async fn a_reading_that_takes_too_long_sends_the_screen_without_its_words() {
+        fn slow(_: &[u8]) -> Option<String> {
+            std::thread::sleep(std::time::Duration::from_millis(400));
+            Some("too late".into())
+        }
+        let texts = ReadTexts::default();
+        let started = std::time::Instant::now();
+        let text = texts.text_within("r1", "a.webp", b"x", slow, std::time::Duration::from_millis(50)).await;
+        assert_eq!(text, None, "the screen goes without its words");
+        assert!(started.elapsed() < std::time::Duration::from_millis(300), "it never waits for the reading");
+        // Not read again on the next try: the screen goes as it is.
+        assert_eq!(texts.text_within("r1", "a.webp", b"x", slow, std::time::Duration::from_secs(5)).await, None);
+        assert_eq!(OCR_WAIT, std::time::Duration::from_secs(15));
+    }
+
+    #[tokio::test]
+    async fn the_memory_of_read_words_never_grows_past_its_limit() {
+        fn read(_: &[u8]) -> Option<String> {
+            Some("words".into())
+        }
+        let texts = ReadTexts::default();
+        for i in 0..READ_TEXTS_MAX + 40 {
+            texts.text_for("r1", &format!("{i}.webp"), b"x", read).await;
+        }
+        assert!(texts.len() <= READ_TEXTS_MAX);
+    }
+
+    #[test]
+    fn each_screen_is_read_through_the_memory_and_leaves_it_once_it_went() {
+        let code = include_str!("upload.rs");
+        let send = &code[code.find("async fn send_recording(").unwrap()..code.find("fn wait(store").unwrap()];
+        assert!(send.contains("READ_TEXTS.text_for(&manifest.recording, &screen.file, &image, super::ocr::read_picture)"));
+        assert!(!send.contains("spawn_blocking"), "never read outside the memory");
+        assert_eq!(send.matches("READ_TEXTS.forget(&manifest.recording, &screen.file)").count(), 2, "sent, and dropped");
+        assert!(send.contains("READ_TEXTS.forget_recording(&manifest.recording)"), "the recording's screens dropped");
     }
 
     #[test]

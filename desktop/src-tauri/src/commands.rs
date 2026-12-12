@@ -489,6 +489,9 @@ pub async fn unpair(app: AppHandle) -> AppResult<AppStatus> {
     crate::secret_copy::clear_now(&app).await;
     state.token_store.forget().map_err(AppError::Keychain)?;
     *state.token.lock().unwrap() = None;
+    // No recording of the account stays in the Jump List: asked for at once, before a later step can stop the sign-out
+    // here (an older write is left out, and a write reads the token as it writes).
+    crate::taskbar::recent_now(&app);
     state.api_cache.clear();
     state.note_sign_out()?;
     let _ = std::fs::remove_file(paths::library(&state.data_dir));
@@ -1099,7 +1102,12 @@ pub fn update_settings(app: AppHandle, patch: SettingsPatch) -> AppResult<Settin
     }
     let state = app.state::<AppState>();
     let hiding_before = state.settings().hide_from_sharing;
+    let lock_before = state.settings().app_lock;
     let updated = state.update_settings(|s| patch.apply(s))?;
+    // FIX-12 S4: the app lock on, no recording's title stays in the Jump List; off, they come back (Windows).
+    if updated.app_lock != lock_before {
+        crate::taskbar::recent_now(&app);
+    }
     // Hide EchoLedger's live words follows the account while its choices are kept (2.0.0-x): a change here goes.
     if let Some(hide) = crate::call_prefs::hide_live_words_changed(hiding_before, updated.hide_from_sharing) {
         crate::call_prefs::queue(&app, crate::call_prefs::HIDE_LIVE_WORDS, serde_json::Value::Bool(hide));
@@ -1357,6 +1365,8 @@ pub async fn refresh_library_inner(app: &AppHandle) -> AppResult<usize> {
         other => other?,
     };
     cache.save(&paths::library(&state.data_dir))?;
+    // FIX-12 S4: the Jump List's recent recordings follow (Windows; only when they changed).
+    crate::taskbar::recent_maybe_changed(app, &cache.items);
     let _ = app.emit("library:updated", changed);
     Ok(changed)
 }

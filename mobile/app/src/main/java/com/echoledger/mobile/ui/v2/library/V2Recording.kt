@@ -135,6 +135,8 @@ fun V2RecordingScreen(
     modifier: Modifier = Modifier,
     startAtMs: Long? = null,
     backToSource: Pair<String, () -> Unit>? = null,
+    /** Opens on the Ask tab once it is there (a row's Ask about this recording). */
+    startOnAsk: Boolean = false,
     /** No audio's Run capture test. */
     onCaptureTest: () -> Unit = {},
     /** Opens a Settings page by its id ("Check your key" opens the Transcription key page). */
@@ -162,7 +164,7 @@ fun V2RecordingScreen(
             )
             return@CompositionLocalProvider
         }
-        V2RecordingPage(vm, page, text, { viewing = it }, onBack, modifier, backToSource, onCaptureTest, onOpenSettings)
+        V2RecordingPage(vm, page, text, { viewing = it }, onBack, modifier, backToSource, onCaptureTest, onOpenSettings, startOnAsk)
     }
 }
 
@@ -179,7 +181,8 @@ private fun V2RecordingPage(
     modifier: Modifier,
     backToSource: Pair<String, () -> Unit>?,
     onCaptureTest: () -> Unit,
-    onOpenSettings: (String) -> Unit
+    onOpenSettings: (String) -> Unit,
+    startOnAsk: Boolean
 ) {
     val context = LocalContext.current
     val toasts = LocalEchoToasts.current
@@ -418,11 +421,28 @@ private fun V2RecordingPage(
     }
     val found = if (finding) findHits.getOrNull(findAt.coerceIn(0, (findHits.size - 1).coerceAtLeast(0))) else null
     var lineActions by remember(item.id) { mutableStateOf<LineUi?>(null) }
+    // UX-23: the speaker named from a line's menu (its key: "Me", "Client", "Speaker 2").
+    var naming by remember(item.id) { mutableStateOf<LineUi?>(null) }
+    // UX-23: the Ask tab's question, started from words selected in the transcript.
+    var askAbout by remember(item.id) { mutableStateOf<String?>(null) }
     lineActions?.let { line ->
         LineActionsSheet(line, player.ready, onCopy = { words ->
             copyToClipboard(context, "EchoLedger line", words)
             say(res.getString(R.string.v2_rec_line_copied))
-        }, onPlay = { page.playFrom(it) }, onDismiss = { lineActions = null })
+        }, onPlay = { page.playFrom(it) }, onDismiss = { lineActions = null }, onCopyTurn = {
+            copyToClipboard(context, "EchoLedger paragraph", LineMenu.turnText(segments, shown, line.index, line.speaker))
+            say(res.getString(R.string.v2_rec_copied))
+        }, onRenameSpeaker = if (library.any { it.id == item.id }) ({ naming = line }) else null)
+    }
+    naming?.let { line ->
+        SpeakerNameSheet(line.speaker, onSave = { name ->
+            naming = null
+            scope.launch {
+                val names = vm.renameSpeaker(item.id, line.segment.speaker, name)
+                if (names != null) page.speakerNames = names
+                say(res.getString(if (names != null) R.string.v2_line_speaker_renamed else R.string.v2_line_speaker_failed))
+            }
+        }, onDismiss = { naming = null })
     }
     // Views not in the plan: said, with the plans one tap away (classic's plan badge).
     val viewsLock = settings.plan.lockFor("views")
@@ -450,6 +470,8 @@ private fun V2RecordingPage(
         canPlay = player.ready,
         onPlay = { player.seekTo(it) },
         onLineActions = { lineActions = it },
+        onShareWords = if (page.canCopy) ({ words -> shareText(context, words) }) else null,
+        onAskAbout = { words -> askAbout = res.getString(R.string.v2_ask_about_words, words.take(ASK_WORDS_MAX)) + " " },
         onFind = if (page.canCopy) ({ finding = true }) else null,
         finding = finding && page.canCopy,
         findQuery = findQuery,
@@ -500,13 +522,14 @@ private fun V2RecordingPage(
         onCopy = if (page.canCopy) ::copy else null,
         onMore = { sheet = RecordingSheet.Menu },
         onRename = { sheet = RecordingSheet.Rename },
+        startOnAsk = startOnAsk,
         tools = tools,
         // Ask about the person's own recordings with a finished transcript (a teammate's, opened from Shared with me, is
         // not theirs to ask about); a plan without AI notes gets Summary's lock and See plans.
         ask = if (library.any { it.id == item.id } && finalReady) {
             {
                 if (settings.plan.aiNotes) {
-                    com.echoledger.mobile.ui.v2.ask.V2AskRecording(vm, item.id, onPlayFrom = { page.playFrom(it) })
+                    com.echoledger.mobile.ui.v2.ask.V2AskRecording(vm, item.id, onPlayFrom = { page.playFrom(it) }, about = askAbout)
                 } else {
                     AskLocked(onPlans = { upgrading = "ai_notes" })
                 }
@@ -707,6 +730,10 @@ data class TranscriptTools(
     val canPlay: Boolean = false,
     val onPlay: (Long) -> Unit = {},
     val onLineActions: (LineUi) -> Unit = {},
+    /** Selected words' Share (UX-23); null: words can't be selected (the line's long press opens its menu). */
+    val onShareWords: ((String) -> Unit)? = null,
+    /** Selected words' Ask about this: the Ask tab, its question started with them. */
+    val onAskAbout: ((String) -> Unit)? = null,
     val onFind: (() -> Unit)? = null,
     val finding: Boolean = false,
     val findQuery: String = "",
@@ -757,7 +784,9 @@ fun V2RecordingContent(
     /** The Ask tab (since 2.0.0-o, `POST /api/sessions/{id}/ask`); null: no Ask tab. */
     ask: (@Composable () -> Unit)? = null,
     /** The page's toasts: they sit above the player while it shows (null: a page drawn on its own). */
-    toasts: EchoToastState? = null
+    toasts: EchoToastState? = null,
+    /** Opens on the Ask tab once there is one (a row's Ask about this recording). */
+    startOnAsk: Boolean = false
 ) {
     val res = LocalContext.current.resources
     val c = EchoV2.colors
@@ -765,6 +794,14 @@ fun V2RecordingContent(
     val locale = screenLocale()
     val row = remember(item, text, locale) { LibraryModel.row(item, ZonedDateTime.now(), text, locale) }
     var tab by remember { mutableIntStateOf(0) }
+    // Asked for from a row's menu: the Ask tab once the page can ask (its transcript is in), and only that once.
+    var askedFor by remember { mutableStateOf(startOnAsk) }
+    LaunchedEffect(askedFor && ask != null) {
+        if (askedFor && ask != null) {
+            tab = TAB_ASK
+            askedFor = false
+        }
+    }
     Column(modifier.fillMaxSize().background(c.bgCanvas)) {
         val list = rememberLazyListState()
         // The title moves into the bar once the page's head has scrolled away (classic's collapsing title).
@@ -953,7 +990,24 @@ fun V2RecordingContent(
                         itemsIndexed(kept, key = { _, line -> "line-${line.index}" }) { _, line ->
                             val i = line.index
                             Column {
-                                TranscriptRow(line, tools.canPlay, tools.onPlay, onActions = { tools.onLineActions(line) })
+                                TranscriptRow(
+                                    line,
+                                    tools.canPlay,
+                                    tools.onPlay,
+                                    onActions = { tools.onLineActions(line) },
+                                    words = tools.onShareWords?.let { share ->
+                                        WordsActions(
+                                            share = share,
+                                            ask = tools.onAskAbout?.takeIf { ask != null }?.let { about ->
+                                                { words: String ->
+                                                    about(words)
+                                                    tab = TAB_ASK
+                                                }
+                                            },
+                                            playFrom = tools.onPlay.takeIf { tools.canPlay }
+                                        )
+                                    }
+                                )
                                 screensAfter[i].orEmpty().forEach { screen ->
                                     ScreenInline(screen, onOpen = { onOpenScreen(screens.indexOf(screen)) })
                                 }
@@ -1016,6 +1070,18 @@ private const val SPEED_TOLERANCE = 0.01f
 private const val TAB_TRANSCRIPT = 0
 private const val TAB_SUMMARY = 1
 private const val TAB_ASK = 2
+
+/** At most this much of the selected words starts Ask's question (its box takes 500 characters). */
+private const val ASK_WORDS_MAX = 300
+
+/** The system's share sheet for [words] (selected words in the transcript). */
+private fun shareText(context: android.content.Context, words: String) {
+    val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
+        .putExtra(android.content.Intent.EXTRA_TEXT, words)
+    context.startActivity(
+        android.content.Intent.createChooser(send, null).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+    )
+}
 private const val TAB_MOMENTS = 3
 private const val TAB_DETAILS = 4
 

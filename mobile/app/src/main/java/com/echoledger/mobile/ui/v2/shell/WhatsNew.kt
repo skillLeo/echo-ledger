@@ -80,7 +80,12 @@ fun ColumnScope.WhatsNewBody(items: List<WhatsNew.Item>, onDone: () -> Unit) {
                 verticalAlignment = Alignment.Top,
                 horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s12)
             ) {
-                Icon(item.icon, contentDescription = null, tint = c.accent, modifier = Modifier.padding(top = EchoTokens.Space.s2).size(EchoTokens.Space.s20))
+                Icon(
+                    item.icon,
+                    contentDescription = null,
+                    tint = c.accent,
+                    modifier = Modifier.padding(top = EchoTokens.Space.s2).size(EchoTokens.Space.s20)
+                )
                 Text(stringResource(item.words), style = EchoV2.type.body, color = c.textPrimary, modifier = Modifier.weight(1f))
             }
         }

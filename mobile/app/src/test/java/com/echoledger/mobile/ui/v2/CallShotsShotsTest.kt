@@ -214,6 +214,8 @@ class CallShotsShotsTest {
         page()
         each("review") {
             val add = if (language == EchoLanguage.Urdu) "شامل کریں" else "Add"
+            // Each round draws the page afresh and reads the call's pictures off the main thread, so its Add comes a moment later.
+            compose.waitUntil(5_000) { compose.onAllNodes(hasText(add) and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
             compose.onAllNodes(hasText(add) and hasClickAction()).onFirst().performClick()
             compose.waitForIdle()
             val second = if (language == EchoLanguage.Urdu) "1:35 پر اسکرین شاٹ" else "Screenshot at 1:35"
