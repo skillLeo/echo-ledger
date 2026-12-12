@@ -139,8 +139,9 @@ pub struct AppState {
     /// The call (its client_ref) whose captions start once the voice note it took over is kept; cleared when the
     /// person turns captions on or off meanwhile.
     pub captions_for_call: Mutex<Option<String>>,
-    /// A voice note a call took over, still being kept while the call records: Quit waits for it.
-    pub note_finishing: Mutex<Option<tauri::async_runtime::JoinHandle<()>>>,
+    /// The voice notes calls took over that are still being kept (each one's client_ref, and its keeping once it runs),
+    /// registered when its capture is detached: Quit waits for them, and a new recording leaves their caption turns.
+    pub note_saves: Mutex<Vec<(String, Option<tauri::async_runtime::JoinHandle<()>>)>>,
     /// A test recording (B5) is running.
     pub capture_test: AtomicBool,
     /// App lock (B16): locked at start when the lock is on.
@@ -250,7 +251,7 @@ impl AppState {
             ticker_running: AtomicBool::new(false),
             recording_switch: AtomicBool::new(false),
             captions_for_call: Mutex::new(None),
-            note_finishing: Mutex::new(None),
+            note_saves: Mutex::new(Vec::new()),
             capture_test: AtomicBool::new(false),
             lock: lock::Lock::new(settings_locked),
             notified: Mutex::new(None),
