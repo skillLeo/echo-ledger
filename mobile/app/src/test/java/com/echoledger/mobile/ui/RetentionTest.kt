@@ -71,6 +71,19 @@ class RetentionTest : ScreenTest() {
         assertNull(storage.diskTotalBytes)
     }
 
+    /** Erased for good, what the phone kept about the recording's call pictures (MOM-03) goes too. */
+    @Test
+    fun `erasing a recording forgets its call pictures`() {
+        runBlocking { app.pairLocally(server) }
+        val id = ServerFixtures.SESSION_ID
+        server.on("DELETE", "/api/bin/$id", FakeServer.empty(204))
+        com.echoledger.mobile.calls.CallShotsStore.markAdded(app, id, listOf("file:///shots/1.png"))
+        com.echoledger.mobile.calls.CallShotsStore.dismiss(app, id)
+        assertTrue(runBlocking { vm.eraseNow(id) })
+        assertEquals(emptySet<String>(), com.echoledger.mobile.calls.CallShotsStore.added(app, id))
+        assertFalse(com.echoledger.mobile.calls.CallShotsStore.dismissed(app, id))
+    }
+
     @Test
     fun `recently deleted restores and erases after a second tap`() {
         val items = mutableListOf(

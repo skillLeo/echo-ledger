@@ -192,6 +192,15 @@ private fun V2RecordingPage(
     val clients by vm.clients.collectAsState()
     var sheet by remember(item.id) { mutableStateOf<RecordingSheet?>(null) }
     val hasAudio = page.playbackUrl != null && !page.noAudio
+    // MOM-03: the call's screenshots; the added ones are read again with the recording's screens.
+    val shots = rememberCallShots(
+        item,
+        own = library.any { it.id == item.id },
+        here = recordedHere(item, settings.deviceId),
+        allowed = settings.plan.allows("screen_moments")
+    ) {
+        page.screens = vm.screens(item.id).sortedBy { it.atMs }
+    }
     val res = LocalContext.current.resources
     fun say(words: String) {
         scope.launch { toasts.show(words) }
@@ -280,6 +289,8 @@ private fun V2RecordingPage(
             sheet = RecordingSheet.Delete
         }
     }
+    // The call's screenshots before any goes (MOM-03): one sheet for the line's Add and Moments' Add screenshots.
+    shots?.review?.invoke()
     when (sheet) {
         RecordingSheet.Menu -> RecordingMenuSheet(
             item = item,
@@ -521,7 +532,9 @@ private fun V2RecordingPage(
             onSkipSilence = if (hasAudio) ({ player.changeSkipSilence(it) }) else null,
             showPlayer = hasAudio,
             showShare = !page.noAudio,
-            fileBytes = page.fileBytes
+            fileBytes = page.fileBytes,
+            callShots = shots?.line,
+            addShots = shots?.add
         ),
         toasts = toasts
     )
@@ -763,7 +776,7 @@ fun V2RecordingContent(
             FindBar(tools.findQuery, tools.onFindQuery, tools.findAt, tools.findTotal, tools.onFindStep, tools.onFindClose)
         }
         // The find match in view: the lines come after the head, the actions, the screens, the tabs and the toolbar.
-        val firstLine = 4 + (if (screens.isNotEmpty()) 1 else 0)
+        val firstLine = 4 + (if (screens.isNotEmpty()) 1 else 0) + (if (head.callShots != null) 1 else 0)
         // A line of a skipped language is not on screen: the match is scrolled to among the lines shown.
         val lineSegments = (transcript as? TranscriptState.Lines)?.segments.orEmpty()
         fun hidden(i: Int) = lineSegments.getOrNull(i)?.language.let { it != null && it in tools.skipped }
@@ -849,6 +862,7 @@ fun V2RecordingContent(
                     }
                 }
             }
+            head.callShots?.let { line -> item { line() } }
             if (screens.isNotEmpty()) {
                 item { ScreensStrip(screens, onOpen = onOpenScreen, modifier = Modifier.padding(bottom = EchoTokens.Space.s8)) }
             }
@@ -874,6 +888,7 @@ fun V2RecordingContent(
             } else if (tab == TAB_ASK && ask != null) {
                 item { ask() }
             } else if (tab == TAB_MOMENTS) {
+                head.addShots?.let { add -> item { add() } }
                 item { MomentsPane(head.bookmarks, screens, head.onBookmark, onOpenScreen) }
             } else if (tab == TAB_DETAILS) {
                 item { DetailRows(item, row, text, head) }
@@ -1088,5 +1103,9 @@ data class RecordingHead(
     /** Share shows unless nothing was heard (classic). */
     val showShare: Boolean = true,
     /** The recording file's size (Details), null until read. */
-    val fileBytes: Long? = null
+    val fileBytes: Long? = null,
+    /** The call's screenshots under the actions, "2 screenshots from this call · Add" (MOM-03); null: none. */
+    val callShots: (@Composable () -> Unit)? = null,
+    /** Moments' Add screenshots (MOM-03); null: none. */
+    val addShots: (@Composable () -> Unit)? = null
 )
