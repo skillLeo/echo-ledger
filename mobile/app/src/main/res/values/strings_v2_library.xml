@@ -6,10 +6,12 @@
     <string name="v2_lib_select_all">Select all</string>
     <string name="v2_lib_unselect_all">Unselect all</string>
     <string name="v2_lib_move">Move to project</string>
-    <string name="v2_lib_label">Label</string>
+    <!-- UX-21: actions.json's words for file.rename and recording.moveToTrash; "…" where the phone asks first. -->
+    <string name="v2_act_rename">Rename…</string>
+    <string name="v2_act_move_to_trash">Move to trash</string>
+    <string name="v2_act_move_to_trash_ask">Move to trash…</string>
     <string name="v2_lib_export">Share or export</string>
     <string name="v2_lib_share">Share</string>
-    <string name="v2_lib_delete">Delete</string>
     <string name="v2_lib_more">More</string>
     <string name="v2_lib_organise">Organise</string>
     <string name="v2_lib_export_header">Export</string>

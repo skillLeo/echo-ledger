@@ -302,16 +302,16 @@ class RecordingParityShotsTest : ScreenTest() {
     @Test
     fun deleteDialog() = everyVariant("delete-dialog", {
         press("More")
-        press("Delete")
+        press("Move to trash…")
     }, {
         press(if (urdu) "مزید" else "More")
-        press(if (urdu) "حذف کریں" else "Delete")
+        press(if (urdu) "ردی میں ڈالیں…" else "Move to trash…")
     })
 
     @Test
     fun undoToast() = everyVariant("undo-toast", {}, {
         press(if (urdu) "مزید" else "More")
-        press(if (urdu) "حذف کریں" else "Delete")
+        press(if (urdu) "ردی میں ڈالیں…" else "Move to trash…")
         val deletes = compose.onAllNodes(hasText(if (urdu) "حذف کریں" else "Delete") and hasClickAction())
         deletes[deletes.fetchSemanticsNodes().size - 1].performClick()
         compose.waitForIdle()
