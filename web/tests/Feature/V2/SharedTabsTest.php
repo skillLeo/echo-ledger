@@ -194,6 +194,21 @@ it('With me: the title opens it, Save is the one action on the row, Remove is in
     expect(SentItem::query()->find($item->id))->toBeNull();
 });
 
+it('Sent to people: the note cell is With me\'s, two lines with the whole note as its title, its own direction in Urdu', function () {
+    $note = trim(str_repeat('Everything for the Bilal account. ', 6));
+    $this->sent->forceFill(['note' => $note])->save();
+    sharedTabsAs($this->me, 'ur');
+    $html = sharedTabsPage($this, '/app/shared-by-me');
+
+    // Two lines at most (Filament's line clamp, no cut at 80 letters) and the whole note on hover.
+    expect($html)->toContain('title="'.e($note).'"')
+        ->toMatch('~title="'.preg_quote(e($note), '~').'"[^>]*>.*?<li[^>]*--line-clamp: 2[^>]*>\s*'.preg_quote(e($note), '~').'\s*</li>~s');
+    // A line-clamped cell is a list item, which takes its own direction from its first letter in Urdu: an English note
+    // keeps its full stop at its end.
+    expect((string) file_get_contents(resource_path('css/v2/console.css')))
+        ->toMatch("~html\\[dir='rtl'\\] \\.fi-body :is\\(p, h1, h2, h3, h4, li,[^{]*\\{\\s*unicode-bidi: plaintext;~");
+});
+
 it('links a sent title only to what is still there and the person may open: not a deleted recording, not a member\'s project', function () {
     $kept = Fx::session($this->me, Fx::device($this->me), ['title' => 'Supplier call']);
     app(Teammates::class)->send($this->me, $kept, ['farah@example.com'], null);

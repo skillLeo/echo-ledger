@@ -79,7 +79,10 @@ class SentByMe extends Page implements HasTable
                     ->description(fn (SentItem $item): string => $item->kind === 'project' ? __('Project') : __('Recording'))
                     ->url(fn (SentItem $item): ?string => self::openUrl($item, $opens)),
                 TextColumn::make('recipient.name')->label(__('Sent to'))->formatStateUsing(fn (SentItem $item): HtmlString => PersonAvatar::cell($item->recipient, $item->recipient->email)),
-                TextColumn::make('note')->label(__('Note'))->placeholder('—')->limit(80)->wrap(),
+                // As on With me: two lines at most, the whole note as the cell's title, and each line in its own
+                // direction, so an English note keeps its full stop at its end in Urdu.
+                TextColumn::make('note')->label(__('Note'))->placeholder('—')->wrap()->lineClamp(2)
+                    ->extraAttributes(fn (SentItem $item): array => filled($item->note) ? ['title' => $item->note] : []),
                 TextColumn::make('sent_at')->label(__('Sent'))->since()->sortable(),
                 // A copy they saved stays theirs after Stop sharing.
                 TextColumn::make('saved_at')->label(__('Saved'))->since()->placeholder(__('Not yet')),
