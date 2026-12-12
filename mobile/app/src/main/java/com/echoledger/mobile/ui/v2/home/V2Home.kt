@@ -53,6 +53,7 @@ import com.echoledger.mobile.ui.v2.components.EchoStatusKind
 import com.echoledger.mobile.ui.v2.components.EchoToastResult
 import com.echoledger.mobile.ui.v2.components.EchoToastState
 import com.echoledger.mobile.ui.v2.components.EchoTopBar
+import com.echoledger.mobile.ui.v2.components.LocalRowAvatar
 import com.echoledger.mobile.ui.v2.components.formatClock
 import com.echoledger.mobile.ui.v2.library.LibraryModel
 import com.echoledger.mobile.ui.v2.live.afterCallTitle
@@ -467,7 +468,7 @@ private fun WaitingCall(
             // A Delete lost when EchoLedger closed says so (2.0.5): the call is back to choose again.
             meta = stringResource(com.echoledger.mobile.calls.CallChoice.chooseAgainWords(rec) ?: R.string.v2_home_waiting_decision),
             metaEnd = { Text(formatClock(rec.durationMs + 500), style = EchoV2.type.mono, color = c.textSecondary) },
-            leading = { com.echoledger.mobile.ui.v2.live.LocalRowAvatar(rec.sourceApp, com.echoledger.mobile.ui.v2.live.localPerson(rec)) },
+            leading = { LocalRowAvatar(rec.sourceApp, com.echoledger.mobile.ui.v2.live.localPerson(rec)) },
             tall = true
         )
         Row(
