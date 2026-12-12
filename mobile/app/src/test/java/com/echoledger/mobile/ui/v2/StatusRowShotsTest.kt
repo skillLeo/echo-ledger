@@ -24,14 +24,14 @@ import org.robolectric.annotation.GraphicsMode
 /**
  * FIX-09's pictures (docs/design/screens/phone/fix-09), at the S25's size: Library rows with a status ("Untranscribed",
  * "Transcribing") and a mark before the length (the screens count, Important's star), at the largest text in English,
- * and in Urdu at 130 % and at the largest text.
+ * and in Urdu at 130 % and at the largest text; light, and dark at the largest text.
  */
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w411dp-h891dp-420dpi")
 class StatusRowShotsTest : ScreenTest() {
     private val out = File(File(System.getProperty("screenshots.dir") ?: "build/screenshots"), "phone/fix-09")
 
-    private fun library(file: String, scale: Float, language: EchoLanguage) {
+    private fun library(file: String, scale: Float, language: EchoLanguage, dark: Boolean = false) {
         RuntimeEnvironment.setFontScale(scale)
         val screens = "\"screen_count\":14,\"updated_at\""
         val rows = listOf(
@@ -47,7 +47,7 @@ class StatusRowShotsTest : ScreenTest() {
         server.on("GET", "/api/library", FakeServer.json(200, ServerFixtures.libraryPage(rows)))
         runBlocking { app.graph.library.refresh() }
         show {
-            EchoV2Theme(darkTheme = false, language = language) {
+            EchoV2Theme(darkTheme = dark, language = language) {
                 CompositionLocalProvider(LocalEchoToasts provides rememberEchoToastState()) {
                     V2LibraryScreen(vm, initials = "AS", onOpen = {}, onTrash = {}, onAccount = {})
                 }
@@ -71,4 +71,11 @@ class StatusRowShotsTest : ScreenTest() {
     @Test
     @Config(qualifiers = "+ur-ldrtl")
     fun largestTextUrdu() = library("library-status-largest-ur.png", 2f, EchoLanguage.Urdu)
+
+    @Test
+    fun largestTextEnglishDark() = library("library-status-largest-en-dark.png", 2f, EchoLanguage.English, dark = true)
+
+    @Test
+    @Config(qualifiers = "+ur-ldrtl")
+    fun largestTextUrduDark() = library("library-status-largest-ur-dark.png", 2f, EchoLanguage.Urdu, dark = true)
 }
