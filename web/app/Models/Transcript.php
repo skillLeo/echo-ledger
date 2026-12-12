@@ -95,9 +95,79 @@ class Transcript extends Model
         return $this->status === TranscriptStatus::Failed ? TranscriptErrorCode::plainWords(TranscriptErrorCode::tryFrom((string) $this->error_code)) : null;
     }
 
-    public function preview(int $length = 160): string
+    /**
+     * The start of what was said for a Library row (LIST-07): nobody named when one person spoke, else each line starts
+     * with the speaker's name where it is known ([$names], label => name, TranscriptEditor::speakerNames).
+     *
+     * @param  array<string, string>  $names
+     */
+    public function preview(int $length = 160, array $names = []): string
     {
-        return mb_strimwidth(trim((string) $this->text), 0, $length, '…');
+        return self::previewOf((string) $this->text, $names, $length);
+    }
+
+    /** A speaker's label at the start of a stored line ("Speaker", "Speaker 2", "Speaker A", "Me", "Client"). */
+    private const SPEAKER_LABEL = '/^(Speaker(?: [A-Za-z0-9]{1,3})?|Me|Client)$/';
+
+    /**
+     * How much of a transcript's text a Library row reads (characters): the console's Library loads only this much
+     * (CaptureSessionsTable), so the API reads the same start and both count the same speakers.
+     */
+    public const PREVIEW_HEAD_CHARS = 600;
+
+    /**
+     * preview() of a transcript's [$text] ("Label: words" lines, TranscriptEditor::plainText). Only a known label or a
+     * named one at a line's start is a speaker; any other colon is words.
+     *
+     * @param  array<string, string>  $names
+     */
+    public static function previewOf(string $text, array $names = [], int $length = 160): string
+    {
+        $head = self::speakerLines($text, $names);
+        $said = [];
+        foreach ($head['lines'] as [$label, $words]) {
+            if ($words !== '') {
+                $said[] = self::spokenBy($label, $words, $head['speakers'], $names);
+            }
+        }
+
+        return mb_strimwidth(trim(implode("\n", $said)), 0, $length, '…');
+    }
+
+    /**
+     * The start of [$text] (its first PREVIEW_HEAD_CHARS characters) as one [label, words] a stored line, in order, so
+     * line i is the transcript's line i (a view's line i too); the label is null where no speaker starts the line. And
+     * how many speakers those lines name: a row names nobody when one spoke.
+     *
+     * @param  array<string, string>  $names
+     * @return array{lines: list<array{0: string|null, 1: string}>, speakers: int}
+     */
+    public static function speakerLines(string $text, array $names = []): array
+    {
+        $lines = [];
+        foreach (preg_split('/\R/u', mb_substr($text, 0, self::PREVIEW_HEAD_CHARS)) ?: [] as $line) {
+            $line = trim($line);
+            $label = preg_match('/^([^:\n]{1,60}): (.*)$/u', $line, $m) === 1 && (preg_match(self::SPEAKER_LABEL, $m[1]) === 1 || array_key_exists($m[1], $names)) ? $m[1] : null;
+            $lines[] = [$label, $label !== null ? trim($m[2]) : $line];
+        }
+
+        return ['lines' => $lines, 'speakers' => count(array_unique(array_filter(array_column($lines, 0), fn (?string $l): bool => $l !== null)))];
+    }
+
+    /**
+     * One line of a row's preview: the words alone when one person spoke or the line names nobody, else "Name: words"
+     * with the speaker's name where known ([$names]), or the label.
+     *
+     * @param  array<string, string>  $names
+     */
+    public static function spokenBy(?string $label, string $words, int $speakers, array $names = []): string
+    {
+        if ($label === null || $speakers < 2) {
+            return $words;
+        }
+        $name = trim((string) ($names[$label] ?? ''));
+
+        return ($name !== '' ? $name : $label).': '.$words;
     }
 
     /** @return Builder<static> */

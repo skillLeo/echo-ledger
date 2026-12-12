@@ -11,6 +11,7 @@ use App\Filament\Support\ConsoleV2;
 use App\Filament\Support\Notice as Notification;
 use App\Filament\Support\NoticeTargets;
 use App\Filament\Support\ObjectMenus;
+use App\Filament\Support\ProjectArchive;
 use App\Filament\Support\Shell;
 use App\Filament\Support\V2RecordingRow;
 use App\Models\Client;
@@ -166,13 +167,13 @@ class Sidebar extends FilamentSidebar
     /**
      * UX-22 3b: what the panel's objects' right-click menus (and a view's or a label's ⋯) can do here: a view (Open,
      * Rename…, Edit filters…, Duplicate, Move up / down, Delete view…), a label (Show recordings, Rename…, Colour ›,
-     * Delete label…), a project (Open, Pin, Rename…, Delete project…; the web keeps no archive, members or requests from
+     * Delete label…), a project (Open, Pin, Rename…, Archive or Unarchive, Delete project…; no members or requests from
      * the panel) and Trash (Empty trash…). Opening is the object's own link.
      */
     public const OBJECT_ACTIONS = [
         'view' => ['place.open', 'file.rename', 'view.editFilters', 'view.duplicate', 'view.moveUp', 'view.moveDown', 'view.delete'],
         'label' => ['label.showRecordings', 'file.rename', 'label.colour', 'label.delete'],
-        'project' => ['project.open', 'project.pin', 'project.rename', 'project.delete'],
+        'project' => ['project.open', 'project.pin', 'project.rename', 'project.archive', 'project.delete'],
         'trash' => ['trash.empty'],
     ];
 
@@ -238,6 +239,7 @@ class Sidebar extends FilamentSidebar
             match ($action) {
                 'project.pin' => $project->update(['pinned' => ! $project->pinned]),
                 'project.rename' => $this->mountAction('renameProject', ['id' => $id]),
+                'project.archive' => ProjectArchive::toggle($project),
                 'project.delete' => $this->mountAction('deleteProject', ['id' => $id]),
                 default => null,
             };

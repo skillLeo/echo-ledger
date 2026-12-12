@@ -164,13 +164,13 @@ class RecordingPageTest : ScreenTest() {
         open()
         openMenu()
         val rows = listOf(
-            "Organise", "Rename", "Move to project", "Labels", "Pin", "Keep forever",
-            "Transcript", "Re-transcribe…", "Export", "Delete"
+            "Organise", "Rename…", "Move to project", "Labels", "Pin", "Keep forever",
+            "Transcript", "Transcribe again…", "Export", "Move to trash…"
         )
         rows.forEach { compose.onAllNodesWithText(it).onFirst().assertExistsSafely(it) }
         // Delete is the last line of the menu.
         val tops = rows.associateWith { compose.onAllNodesWithText(it).fetchSemanticsNodes().last().boundsInRoot.top }
-        assertTrue(tops.toString(), tops.getValue("Delete") >= tops.values.max())
+        assertTrue(tops.toString(), tops.getValue("Move to trash…") >= tops.values.max())
     }
 
     private fun androidx.compose.ui.test.SemanticsNodeInteraction.assertExistsSafely(what: String) =
@@ -203,7 +203,7 @@ class RecordingPageTest : ScreenTest() {
     fun renameFromTheMenuOrTheTitle() {
         open()
         openMenu()
-        press("Rename")
+        press("Rename…")
         compose.onNode(hasSetTextAction()).performTextReplacement("Acme pricing")
         press("Save")
         pumpUntil("renamed") { patches().any { it["title"]?.jsonPrimitive?.content == "Acme pricing" } }
@@ -256,7 +256,7 @@ class RecordingPageTest : ScreenTest() {
         serveImprove(job("running", 35, language = "en"))
         open(item().let { it.copy(transcript = it.transcript!!.copy(finalLanguage = "ur", preview = "جی بالکل")) })
         openMenu()
-        press("Re-transcribe…")
+        press("Transcribe again…")
         press("English only")
         pressLast("Improve")
         compose.onNodeWithText("English only makes the engine translate", substring = true).assertExists()
@@ -1042,7 +1042,7 @@ class RecordingPageTest : ScreenTest() {
             }
         }
         openMenu()
-        press("Delete")
+        press("Move to trash…")
         compose.onNodeWithText("Delete this recording?").assertExists()
         assertTrue(server.requestsTo("DELETE", "/api/sessions/.+").isEmpty())
         // The dialog's own Delete (the last one on screen) confirms.
@@ -1168,7 +1168,8 @@ class RecordingPageTest : ScreenTest() {
         )
         open()
         awaitText("Omar")
-        compose.onNodeWithText("Hi, thanks for calling.").performTouchInput { longClick() }
+        // UX-23: the speaker's name opens the line's menu (a long press on the words selects them).
+        compose.onAllNodesWithText("Omar").onFirst().performTouchInput { longClick() }
         compose.waitForIdle()
         press("Copy line")
         pumpUntil("line copied") { clipboard() == "Omar: Hi, thanks for calling." }
@@ -1341,7 +1342,7 @@ class RecordingPageTest : ScreenTest() {
         compose.onAllNodes(hasContentDescription("Play")).assertCountEquals(0)
         compose.onAllNodes(hasText("Share") and hasClickAction()).assertCountEquals(0)
         press("More")
-        compose.onAllNodesWithText("Re-transcribe…").assertCountEquals(0)
+        compose.onAllNodesWithText("Transcribe again…").assertCountEquals(0)
         androidx.test.espresso.Espresso.pressBack()
         compose.waitForIdle()
         press("Run capture test")

@@ -86,6 +86,7 @@ object SettingsTransfer {
         // The Record tile was offered after this phone's first recording, or added to its Quick Settings (v2.1).
         "recordedOnce",
         "recordTileAnswered",
+        "whatsNewSeen",
         // Where the control pill sits belongs to this phone's screen.
         "pillEdge",
         "pillY",

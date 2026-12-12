@@ -83,6 +83,7 @@ fun V2WorkspacesScreen(
     val recentNow by vm.recentProjectsNow.collectAsState()
     val scope = rememberCoroutineScope()
     var naming by remember { mutableStateOf(false) }
+    var menuFor by remember { mutableStateOf<ClientDto?>(null) }
     // The server's folder counts (imported, shared), read once as the list opens; this phone's folders follow the Library.
     var serverCounts by remember { mutableStateOf<Map<String, Int>?>(null) }
     LaunchedEffect(Unit) { vm.folderCounts()?.let { serverCounts = it } }
@@ -100,8 +101,21 @@ fun V2WorkspacesScreen(
         sort = ProjectList.sort(settings) ?: sortNow,
         recent = ProjectList.recent(settings) ?: recentNow,
         onSort = vm::setProjectSort,
-        onRequestNew = onRequestNew
+        onRequestNew = onRequestNew,
+        onProjectMenu = { menuFor = it }
     )
+    menuFor?.let { project ->
+        ProjectMenuSheet(
+            project,
+            ProjectActions(
+                open = { onOpen(it.id) },
+                pin = { p, on -> scope.launch { vm.pinProject(p.id, on) } },
+                rename = { p, name -> scope.launch { vm.renameProject(p.id, name) } },
+                delete = { p -> scope.launch { vm.deleteProject(p.id) } }
+            ),
+            onDismiss = { menuFor = null }
+        )
+    }
     if (naming) {
         NewProjectSheet(onDismiss = { naming = false }) { name ->
             naming = false
@@ -129,7 +143,9 @@ fun V2WorkspacesContent(
     /** The projects opened lately, newest first (Recent). */
     recent: List<String> = emptyList(),
     onSort: (ProjectSort) -> Unit = {},
-    onRequestNew: () -> Unit = onRequests
+    onRequestNew: () -> Unit = onRequests,
+    /** A project's ⋮ and long-press (UX-23); null: none. */
+    onProjectMenu: ((ClientDto) -> Unit)? = null
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     var archivedOpen by rememberSaveable { mutableStateOf(false) }
@@ -152,7 +168,8 @@ fun V2WorkspacesContent(
             folders = line.folders,
             onOpen = { onOpen(project.id) },
             // As classic: when the project's last call was ("Last call 10:42", "Yesterday", "Oct 20").
-            lastCall = line.last?.let { LibraryModel.time(it, now, text, locale) }?.takeIf { it.isNotEmpty() }
+            lastCall = line.last?.let { LibraryModel.time(it, now, text, locale) }?.takeIf { it.isNotEmpty() },
+            onMenu = onProjectMenu?.let { menu -> { menu(project) } }
         )
     }
     Column(modifier.fillMaxSize().background(EchoV2.colors.bgCanvas)) {

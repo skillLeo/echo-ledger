@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A recording row's ⋮ (UX-23): the one-recording menu, in the desktop's order. values/ is English, values-ur/ Urdu:
+     keep the keys the same. -->
+<resources>
+    <string name="v2_row_menu">%1$s کے اختیارات</string>
+    <string name="v2_row_open">کھولیں</string>
+    <string name="v2_row_ask">اس ریکارڈنگ کے بارے میں پوچھیں</string>
+    <string name="v2_row_rename">نام بدلیں…</string>
+    <string name="v2_proj_delete">پروجیکٹ حذف کریں…</string>
+    <string name="v2_proj_delete_title">“%1$s” حذف کریں؟</string>
+    <string name="v2_proj_delete_body">اس کی ریکارڈنگز «کوئی پروجیکٹ نہیں» میں چلی جائیں گی، اور اس کے فولڈرز ایک درجہ اوپر چلے جائیں گے۔</string>
+    <string name="v2_line_copy_turn">پیراگراف کاپی کریں</string>
+    <string name="v2_line_rename_speaker">بولنے والے کا نام بدلیں…</string>
+    <string name="v2_line_speaker_renamed">بولنے والے کا نام بدل گیا</string>
+    <string name="v2_line_speaker_failed">بولنے والے کا نام نہیں بدل سکا۔ دوبارہ کوشش کریں۔</string>
+    <string name="v2_line_rename_speaker_title">بولنے والے کا نام بدلیں</string>
+    <string name="v2_line_speaker_name">نام</string>
+    <string name="v2_rec_words_share">شیئر کریں</string>
+    <string name="v2_rec_words_ask">اس کے بارے میں پوچھیں</string>
+    <string name="v2_ask_about_words">“%1$s” کے بارے میں:</string>
+</resources>

@@ -20,13 +20,14 @@ use App\Filament\Support\FailedUpload;
 use App\Filament\Support\LibraryView;
 use App\Filament\Support\Notice as Notification;
 use App\Filament\Support\NoticeTargets;
+use App\Filament\Support\ProjectArchive;
 use App\Filament\Support\Shell;
 use App\Filament\Support\V2CopyForAi;
 use App\Filament\Support\V2Glyph;
 use App\Filament\Support\WhatsAppActions;
 use App\Http\Resources\LibraryItemResource;
 use App\Models\CaptureSession;
-use App\Models\Client;
+use App\Models\Transcript;
 use App\Models\User;
 use App\Services\FinalTranscriptCoordinator;
 use App\Services\Library\LibraryFacets;
@@ -740,7 +741,7 @@ final class CaptureSessionsTable
     {
         // error_code: a failure with nothing heard says No audio (V2RecordingRow::status), and has nothing to share (UX-22).
         $final->select(['id', 'capture_session_id', 'kind', 'status', 'error_code', 'language', 'provider', 'completed_at', 'edited_at', 'updated_at'])
-            ->selectRaw('SUBSTR(text, 1, 600) AS text')
+            ->selectRaw('SUBSTR(text, 1, '.Transcript::PREVIEW_HEAD_CHARS.') AS text')
             ->selectRaw("CASE WHEN meta LIKE '%\"making\"%' OR meta LIKE '%\"failed\"%' THEN meta ELSE NULL END AS meta")
             ->selectRaw("CASE WHEN JSON_VALID(meta) THEN (CASE WHEN JSON_EXTRACT(meta, '$.views') IS NOT NULL THEN 1 ELSE 0 END) ELSE 0 END AS has_views")
             // Since U19 the snippet is in the view the recording opens in once made: the views' state and the start of
@@ -838,7 +839,8 @@ final class CaptureSessionsTable
         return [
             BulkAction::make('move')->label(__('Move to project'))->icon(Heroicon::OutlinedFolder)->modalHeading(__('Move to project'))
                 ->schema([Select::make('client_id')->label(__('Project'))->placeholder(__('No project'))
-                    ->options(fn (): array => Client::query()->where('workspace_id', CurrentWorkspace::id())->where('user_id', CurrentWorkspace::userId())->orderByDesc('pinned')->orderBy('name')->pluck('name', 'id')->all())])
+                    // Never an archived project (UX-09): nothing new goes into one.
+                    ->options(fn (): array => ProjectArchive::fileUnderOptions((int) CurrentWorkspace::id(), CurrentWorkspace::userId()))])
                 ->action(fn (Collection $records, array $data) => $run($records, 'move', $data['client_id'] ?? null))
                 ->deselectRecordsAfterCompletion(),
             BulkAction::make('label')->label(__('Add label'))->icon(Heroicon::OutlinedTag)

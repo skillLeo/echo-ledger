@@ -401,7 +401,7 @@ class Settings extends Page
                         ->description('The desktop keeps what was on the shared screen at each moment of a meeting, encrypted with the recording and erased with it. A project can turn them off on its Settings.')
                         ->schema([
                             Toggle::make('screens_describe')->label('Describe screens')
-                                ->helperText('Claude Haiku reads the text on each screen and writes one line about it (key on API Credentials → Anthropic), so screens are found by search and placed in Copy for AI and the meeting pack. Billed to AI usage: well under a tenth of a US cent a screen. Off: screens are kept without text.'),
+                                ->helperText('Claude Haiku reads the text on each screen and writes one line about it (key on API Credentials → Anthropic), so screens are found by search and placed in Copy for AI and the meeting pack. Billed to AI usage: well under a tenth of a US cent a screen. Off: screens keep only the text the person\'s Mac or Windows computer read on them (no Claude, no cost).'),
                         ]),
                     $this->section('assemblyai')->collapsible()->columns(2)->schema([
                         Select::make('assemblyai_region')->label('Data region')->options(['us' => 'US (default)', 'eu' => 'EU'])->required(),

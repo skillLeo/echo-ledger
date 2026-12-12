@@ -173,6 +173,52 @@ test('a project: Open · Pin (Unpin while pinned) | Rename… | Delete project�
     assert.deepEqual(shown(core.objectMenu(objects, 'project', { id: '7', state: { pinned: true } })), ['Open', 'Unpin', '| Rename…', '| Delete project…']);
 });
 
+test('a glyph is the action list\'s, as the desktop registry reads it: state.onIcon while the state is on, else icon', () => {
+    const list = [
+        { id: 'project.pin', label: 'Pin', icon: 'PinIcon', appliesTo: 'one', state: { key: 'pinned', on: 'Unpin', onIcon: 'PinOffIcon' } },
+        { id: 'project.archive', label: 'Archive', icon: 'ArchiveIcon', appliesTo: 'one', state: { key: 'archived', on: 'Unarchive' } },
+        { id: 'project.rename', label: 'Rename…', appliesTo: 'one' },
+    ];
+    const glyphs = (state) => Object.fromEntries(core.menu(list, ['project.pin', 'project.archive', 'project.rename'],
+        { targets: ['7'], state, runnable: list.map((a) => a.id) }).map((i) => [i.label, i.icon]));
+    assert.deepEqual(glyphs({}), { Pin: 'PinIcon', Archive: 'ArchiveIcon', 'Rename…': null });
+    assert.deepEqual(glyphs({ pinned: true, archived: true }), { Unpin: 'PinOffIcon', Unarchive: 'ArchiveIcon', 'Rename…': null });
+    // The console's own list: every glyph is the one it names, nothing the web makes up.
+    for (const a of objects.actions) {
+        assert.equal(core.icon(a, {}), a.icon || null, a.id);
+        if (a.state && a.state.key && a.state.on) assert.equal(core.icon(a, { [a.state.key]: true }), a.state.onIcon || a.icon || null, a.id);
+    }
+});
+
+test('a menu draws its glyphs from its own set, never from the other set on the page', () => {
+    // The Library page: the panel's object menus come first, the row's menu after, each set with glyphs of its own
+    // (here the same name drawn two ways, so a lookup in the wrong set shows).
+    const sets = [
+        { set: 'object', icons: { PinIcon: 'pin', PinOffIcon: 'pin-off', check: 'check' } },
+        { set: 'recording', icons: { PinIcon: 'star', PinOffIcon: 'star', check: 'check' } },
+    ];
+    const asked = [];
+    const page = {
+        querySelector(selector) {
+            asked.push(selector);
+            const m = /^\[data-v2-menu-icons(?:="([^"]*)")?\] template\[data-icon="([^"]*)"\]$/.exec(selector);
+            const found = m && sets.find((s) => (m[1] === undefined || s.set === m[1]) && s.icons[m[2]]);
+            return found ? { content: { cloneNode: () => found.icons[m[2]] } } : null;
+        },
+    };
+    assert.equal(core.glyph(page, 'recording', 'PinIcon'), 'star');
+    assert.equal(core.glyph(page, 'recording', 'PinOffIcon'), 'star');
+    assert.equal(core.glyph(page, 'object', 'PinIcon'), 'pin');
+    assert.equal(core.glyph(page, 'object', 'PinOffIcon'), 'pin-off');
+    assert.equal(core.glyph(page, 'recording', 'ArchiveIcon'), null);
+    assert.equal(core.glyph(page, 'object', null), null);
+    assert.equal(core.glyph(null, 'object', 'PinIcon'), null);
+    // Every lookup names its set, and a quote in a name cannot reach out of the selector.
+    core.glyph(page, 'object', 'Pin"] *[x="');
+    assert.ok(asked.every((q) => /^\[data-v2-menu-icons="(object|recording)"\] /.test(q)), asked.join(' '));
+    assert.equal(asked.at(-1), '[data-v2-menu-icons="object"] template[data-icon="Pin] *[x="]');
+});
+
 test('an Activity item: Open · Mark as read | Retry, each only where it fits', () => {
     assert.deepEqual(shown(core.objectMenu(objects, 'activity', { id: 'n1' })), ['Open', 'Mark as read', '| Retry']);
     // Read, about nothing to open, not an upload that failed: no menu at all.

@@ -1167,6 +1167,7 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
             <dt>{t("Recorded")}</dt><dd>{formatWhen(item.started_at) || t("Unknown")}</dd>
             <dt>{t("Length")}</dt><dd>{formatDuration(item.duration_ms) ? <span className="el-num">{formatDuration(item.duration_ms)}</span> : t("Unknown")}</dd>
             {source && <><dt>{t("Source")}</dt><dd><span dir="auto">{source}</span></dd></>}
+            {item.file_name && <><dt>{t("File name")}</dt><dd><span dir="auto">{item.file_name}</span></dd></>}
             {item.source_device && <><dt>{t("Recorded on")}</dt><dd>{deviceWords(item.source_device)}</dd></>}
             {item.device?.name && <><dt>{t("Device")}</dt><dd><span dir="auto">{item.device.name}</span></dd></>}
             {item.client?.name && <><dt>{t("Project")}</dt><dd><span dir="auto">{item.client.name}</span></dd></>}

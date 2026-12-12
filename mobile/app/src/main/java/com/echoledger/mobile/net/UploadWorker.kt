@@ -90,6 +90,8 @@ class UploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                     com.echoledger.mobile.calls.PhoneAppRecordings.uploaded(applicationContext, id)
                     // Sent from its after-call notification (v2.1): that notification will say "Transcript ready".
                     session?.let { com.echoledger.mobile.notify.AfterCallNotice.uploaded(applicationContext, id, it) }
+                    // Its screenshots, when the after-call notification's Add asked for them (MOM-03).
+                    session?.let { com.echoledger.mobile.calls.AddScreenshotsWorker.uploaded(applicationContext, id, it) }
                     runCatching { graph.library.refresh() }
                     WidgetStateStore.refresh(applicationContext)
                     // A kept call no longer waits on the server: Activity's number is read again (UX-08).

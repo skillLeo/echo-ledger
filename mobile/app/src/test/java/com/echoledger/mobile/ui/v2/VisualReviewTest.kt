@@ -190,7 +190,11 @@ class VisualReviewTest {
                 compose.waitForIdle()
                 val title = compose.onNodeWithText(words("$n selected", "$n منتخب"), useUnmergedTree = true)
                 assertEquals("$at, $n selected", 1, title.layout().lineCount)
-                val names = listOf(words("Move to project", "پروجیکٹ میں منتقل کریں"), words("Label", "لیبل"), words("Delete", "حذف کریں"))
+                val names = listOf(
+                    words("Move to project", "پروجیکٹ میں منتقل کریں"),
+                    words("Labels", "لیبلز"),
+                    words("Move to trash…", "ردی میں ڈالیں…")
+                )
                 val width = rootWidth()
                 for (name in names + words("More", "مزید")) {
                     val icon = compose.onNode(hasContentDescription(name) and hasClickAction())
@@ -210,7 +214,7 @@ class VisualReviewTest {
         var selectAll: Boolean? = null
         show { bar(1, OrganiseChoices(pin = true, unpin = false, keep = false, unkeep = true)) { selectAll = it } }
         compose.onNodeWithContentDescription("More").performClick()
-        for (shown in listOf("Select all", "Share", "Pin", "Delete with plan", "Rename", "Export", "Delete")) {
+        for (shown in listOf("Select all", "Share", "Pin", "Delete with plan", "Rename…", "Export", "Move to trash…")) {
             compose.onNode(hasText(shown) and hasClickAction()).assertExists()
         }
         // Only what applies: not pinned, so no Unpin; all kept, so no Keep forever.

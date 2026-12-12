@@ -108,6 +108,15 @@ export function inPerson(item: { mode?: PendingItem["mode"] | "in_person"; sourc
   return item.recordingMode === "in_person" || item.mode === "in_person" || (item.mode === "mic_note" && item.sourceApp === "other");
 }
 
+/**
+ * A waiting or uploading recording's Source in words, by the rule its title follows (REC-02): Record now's recording in
+ * the room is a Recording; any other is its app's name, a call from another app "Other" (its title "Other call"), so
+ * one row never names it two ways.
+ */
+export function queueSource(item: { mode?: PendingItem["mode"] | "in_person"; sourceApp: string; recordingMode?: string | null }, lang?: Lang): string {
+  return inPerson(item) ? wordsIn(lang).t("Recording") : sourceAppLabel(item.sourceApp, lang);
+}
+
 /** The title when set, else "Call with <name>" when the meeting app named the other side, else `<Label> call`; voice
  * notes read `Voice note`, a phone call `Phone call` (never "Phone call call"), and Record now's recording in the room
  * `Recording` (REC-02: neither a voice note nor a call). */

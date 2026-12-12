@@ -3660,6 +3660,11 @@ button.v2-row-tile:focus-visible,
     padding-inline-start: var(--el-space-8);
 }
 
+/* Projects and Archived share one "Find a project": the wrapper adds no box of its own to the panel's column. */
+.v2-sb-projects {
+    display: contents;
+}
+
 .v2-panel-foot {
     margin-block-start: auto;
     padding-block-start: var(--el-space-8);

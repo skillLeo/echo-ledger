@@ -161,7 +161,7 @@ class AppShortcutsTest : AppTest() {
             TrampolineStep.of(mic, signedIn, setUp, recording, startOnly)
         for (startOnly in listOf(true, false)) {
             assertEquals(TrampolineStep.START, step(startOnly = startOnly))
-            assertEquals("no microphone", TrampolineStep.OPEN_APP, step(mic = false, startOnly = startOnly))
+            assertEquals("no microphone: the Ready check asks", TrampolineStep.ASK_MIC, step(mic = false, startOnly = startOnly))
             assertEquals("signed out", TrampolineStep.OPEN_APP, step(signedIn = false, startOnly = startOnly))
             assertEquals("first steps not done", TrampolineStep.OPEN_APP, step(setUp = false, startOnly = startOnly))
         }
@@ -179,5 +179,12 @@ class AppShortcutsTest : AppTest() {
         service.onStartListening()
         pumpUntil("answered again") { runBlocking { app.graph.settings.current().recordTileAnswered } }
         service.onStopListening()
+    }
+
+    @Test
+    fun `only the person's own Record now ranks the Record shortcut`() {
+        listOf("record button", "record button (hold)", "record sheet").forEach { assertTrue(it, MainActivity.reportsRecordNow(it)) }
+        // Live Assist's own record button, the recording strip's Stop: not the person asking for Record now.
+        listOf("live assist", "recording strip").forEach { assertFalse(it, MainActivity.reportsRecordNow(it)) }
     }
 }
