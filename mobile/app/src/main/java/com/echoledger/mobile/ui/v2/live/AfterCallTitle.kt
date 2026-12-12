@@ -23,19 +23,3 @@ private fun leftToRight(res: Resources, number: String): String =
  * caller's name; empty when nobody is known (a number only: the avatar shows the person icon).
  */
 fun localPerson(rec: LocalRecording): String = rec.title?.takeIf { it.isNotBlank() } ?: rec.callerName?.takeIf { it.isNotBlank() }.orEmpty()
-
-/**
- * The avatar of a recording still on this phone (FIX-07), as a Library row's: the person's initials with the source
- * app's real mark as its badge, from what the phone kept when the recording was made ([sourceApp], [person]), so a
- * waiting, uploading or failed one never falls back to a generic glyph. TalkBack hears the app.
- */
-@androidx.compose.runtime.Composable
-fun LocalRowAvatar(sourceApp: String, person: String) {
-    val res = androidx.compose.ui.platform.LocalContext.current.resources
-    com.echoledger.mobile.ui.v2.components.EchoRowAvatar(
-        com.echoledger.mobile.core.SourceApp.from(sourceApp),
-        person,
-        com.echoledger.mobile.core.LibraryKind.fromSource(sourceApp),
-        label = sourceName(res, sourceApp)
-    )
-}

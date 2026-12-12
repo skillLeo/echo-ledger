@@ -7,6 +7,7 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import com.echoledger.mobile.core.LibraryViewChoice
 import com.echoledger.mobile.testsupport.FakeServer
@@ -176,6 +177,18 @@ class LibraryRowsTest : ScreenTest() {
             .map { it.text }
         assertTrue("$words", "Upload failed · Tap to retry" in words)
         assertTrue("one problem line, no Failed badge too: $words", "Failed" !in words)
+    }
+
+    /** Review of FIX-07: a tap on one failed upload retries that one only. */
+    @Test
+    fun aTapOnAFailedUploadRetriesThatOneOnly() {
+        app.storeRecording(id = "bad1", state = "failed", sourceApp = "whatsapp", callerName = "Omar Khan", lastError = "timeout")
+        app.storeRecording(id = "bad2", state = "failed", sourceApp = "whatsapp", callerName = "Sana Malik", lastError = "timeout")
+        seed(item("01JA", "Bilal Traders"))
+        pumpUntil("both failed uploads") { compose.onAllNodesWithText("Upload failed", substring = true).fetchSemanticsNodes().size >= 2 }
+        compose.onNode(row("Omar Khan")).performClick()
+        pumpUntil("Omar Khan's upload queued") { app.graph.recordings.get("bad1")?.state == "queued" }
+        assertEquals("failed", app.graph.recordings.get("bad2")?.state)
     }
 
     /** FIX-07: one waiting to upload shows its app's mark too; a voice note its mic. */
