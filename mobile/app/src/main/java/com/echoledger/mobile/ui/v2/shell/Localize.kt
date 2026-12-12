@@ -44,6 +44,8 @@ object VmMessages {
         com.echoledger.mobile.core.Problems.PROJECT_NOT_FOUND to R.string.v2_vm_project_not_found,
         "The project could not be archived." to R.string.v2_vm_project_not_archived,
         "The project could not be unarchived." to R.string.v2_vm_project_not_unarchived,
+        "The project could not be pinned." to R.string.v2_vm_project_not_pinned,
+        "The project could not be unpinned." to R.string.v2_vm_project_not_unpinned,
         "The design could not be changed. Try again." to R.string.v2_vm_design_failed,
         "Could not sign in" to R.string.v2_vm_could_not_sign_in,
         "Could not start the capture helper through Shizuku." to R.string.v2_vm_shizuku_start_failed,

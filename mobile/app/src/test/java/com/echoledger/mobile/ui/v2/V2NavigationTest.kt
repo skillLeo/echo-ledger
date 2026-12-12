@@ -137,7 +137,8 @@ class V2NavigationTest : ScreenTest() {
         // No Home tab.
         compose.onAllNodesWithText("Home").fetchSemanticsNodes().let { assertTrue(it.isEmpty()) }
         compose.onNodeWithText("Projects").performClick()
-        compose.onNodeWithContentDescription("New project").assertExists()
+        // No project yet: New project is the empty state's (UX-09), not the top bar's too.
+        compose.onNode(hasText("New project") and hasClickAction()).assertExists()
         // Settings from the avatar on every main screen.
         compose.onNodeWithContentDescription("Account and settings").assertExists()
     }

@@ -506,6 +506,15 @@ class ApiClient(baseUrl: String, pins: List<String>, private val token: String?,
         ClientResponse.serializer()
     )!!.data
 
+    /**
+     * `PATCH /api/clients/{id}` with `pinned` (since v1.1, B15; the desktop's and the web's Pin): a pinned project is
+     * listed first, under Pinned. `404 client_not_found` for one the person did not make, `403 not_allowed` for a viewer.
+     */
+    suspend fun setProjectPinned(id: String, pinned: Boolean): ClientDto {
+        val body = buildJsonObject { put("pinned", pinned) }.toString().toRequestBody(jsonType)
+        return call(request("clients/${segment(id)}").patch(body).build(), ClientResponse.serializer())!!.data
+    }
+
     suspend fun sttToken(
         useCase: String,
         channels: List<String>,

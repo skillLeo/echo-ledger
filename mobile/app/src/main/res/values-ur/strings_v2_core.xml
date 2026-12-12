@@ -201,4 +201,6 @@
     <string name="v2_vm_project_not_found">یہ پروجیکٹ اب موجود نہیں، یا اسے صرف وہی بدل سکتا ہے جس نے اسے بنایا۔</string>
     <string name="v2_vm_project_not_archived">پروجیکٹ آرکائیو نہیں ہو سکا۔</string>
     <string name="v2_vm_project_not_unarchived">پروجیکٹ آرکائیو سے نہیں نکل سکا۔</string>
+    <string name="v2_vm_project_not_pinned">پروجیکٹ پن نہیں ہو سکا۔</string>
+    <string name="v2_vm_project_not_unpinned">پروجیکٹ کا پن نہیں ہٹ سکا۔</string>
 </resources>

@@ -161,7 +161,8 @@ fun MembersContent(
                 verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)
             ) {
                 EchoButton(stringResource(R.string.v2_ws_share), onShare, kind = EchoButtonKind.Secondary, icon = EchoIcons.Share)
-                EchoButton(stringResource(R.string.v2_ws_mem_send), onSend, kind = EchoButtonKind.Secondary)
+                // One label for Send, here and in the project menu, with its own icon (not Share's).
+                EchoButton(stringResource(R.string.v2_ws_m_send), onSend, kind = EchoButtonKind.Secondary, icon = EchoIcons.Send)
             }
         }
     }

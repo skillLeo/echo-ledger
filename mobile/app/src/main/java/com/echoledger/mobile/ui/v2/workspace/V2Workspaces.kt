@@ -34,7 +34,6 @@ import com.echoledger.mobile.R
 import com.echoledger.mobile.data.ClientDto
 import com.echoledger.mobile.data.LibraryItem
 import com.echoledger.mobile.ui.MainViewModel
-import com.echoledger.mobile.ui.ProjectTree
 import com.echoledger.mobile.ui.SmartFolder
 import com.echoledger.mobile.ui.v2.components.EchoBottomSheet
 import com.echoledger.mobile.ui.v2.components.EchoButton
@@ -54,7 +53,6 @@ import com.echoledger.mobile.ui.v2.shell.v2Text
 import com.echoledger.mobile.ui.v2.theme.EchoV2
 import com.echoledger.mobile.ui.v2.theme.screenLocale
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
-import java.time.OffsetDateTime
 import java.time.ZonedDateTime
 import kotlinx.coroutines.launch
 
@@ -64,7 +62,7 @@ import kotlinx.coroutines.launch
  * from a client). Otherwise the project list as a chat app's channels: Pinned first, then the rest under Projects
  * (sorted by Name or Recent, each account's own), then Archived, folded, at the bottom (a server of 2.0.0-ai or later);
  * a search box from 11 projects. Then the smart folders (No project, each app, Imported, Shared with me) with their
- * counts. New project and Request files are in the top bar.
+ * counts. New project and Request files are in the top bar once there is a project (before, in the empty state only).
  */
 @Composable
 fun V2WorkspacesScreen(
@@ -144,26 +142,26 @@ fun V2WorkspacesContent(
     val text = v2Text
     val locale = screenLocale()
     val now = remember(library) { ZonedDateTime.now() }
+    // Every row's count, last call and folders, worked out once for the list (not by each row).
+    val lines = remember(everything, library) { ProjectList.lines(everything, library) }
     val row: @Composable (ClientDto) -> Unit = { project ->
-        val mine = ProjectTree.recordings(everything, library, project.id, nested = true)
-        // As classic: when the project's last call was ("Last call 10:42", "Yesterday", "Oct 20"). The newest by the
-        // moment it began, whatever offset each was written with.
-        val last = mine.mapNotNull { item ->
-            runCatching { OffsetDateTime.parse(item.startedAt).toInstant() }.getOrNull()?.let { item to it }
-        }.maxByOrNull { it.second }?.first
+        val line = lines[project.id] ?: ProjectLine()
         ProjectRow(
             project,
-            recordings = if (mine.isNotEmpty()) mine.size else project.sessionCount,
-            // Its folders in its own state (2.0.0-ai's children_count): a live project's archived ones are under Archived.
-            folders = ProjectTree.children(if (project.archivedAt == null) all else archived, project.id).size,
+            recordings = if (line.recordings > 0) line.recordings else project.sessionCount,
+            folders = line.folders,
             onOpen = { onOpen(project.id) },
-            lastCall = last?.let { LibraryModel.time(it, now, text, locale) }?.takeIf { it.isNotEmpty() }
+            // As classic: when the project's last call was ("Last call 10:42", "Yesterday", "Oct 20").
+            lastCall = line.last?.let { LibraryModel.time(it, now, text, locale) }?.takeIf { it.isNotEmpty() }
         )
     }
     Column(modifier.fillMaxSize().background(EchoV2.colors.bgCanvas)) {
         EchoTopBar(stringResource(R.string.v2_ws_all_projects), onBack = onBack, large = onBack == null) {
-            EchoIconButton(EchoIcons.Link, stringResource(R.string.v2_req_title), onRequests)
-            EchoIconButton(EchoIcons.Add, stringResource(R.string.v2_ws_new_project), onNew)
+            // With no project, the empty state has both ways to start: the bar doesn't say them twice.
+            if (everything.isNotEmpty()) {
+                EchoIconButton(EchoIcons.RequestFiles, stringResource(R.string.v2_req_title), onRequests)
+                EchoIconButton(EchoIcons.Add, stringResource(R.string.v2_ws_new_project), onNew)
+            }
             if (onBack == null) AccountButton()
         }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {

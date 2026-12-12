@@ -3,8 +3,11 @@ package com.echoledger.mobile.ui.v2.workspace
 import com.echoledger.mobile.R
 import com.echoledger.mobile.data.AppSettings
 import com.echoledger.mobile.data.ClientDto
+import com.echoledger.mobile.data.LibraryItem
 import com.echoledger.mobile.data.SentItemDto
 import com.echoledger.mobile.data.ShareLinkDto
+import java.time.Instant
+import java.time.OffsetDateTime
 
 /**
  * How the projects are listed (UX-09, as the desktop's projectSort.ts): by name, or the ones opened lately first
@@ -20,6 +23,13 @@ enum class ProjectSort(val wire: String, val label: Int) {
     }
 }
 
+/**
+ * What a project's row says: how many recordings it has with its folders' ([recordings]), its last call (the newest by
+ * the moment it began, whatever offset each was written with; null without one) and how many folders it has in its own
+ * state ([folders]: a live project's archived folders are under Archived).
+ */
+data class ProjectLine(val recordings: Int = 0, val last: LibraryItem? = null, val folders: Int = 0)
+
 /** The Projects list's parts, top to bottom (UX-09): Pinned, then the rest, then Archived. A project is in one only. */
 data class ProjectSections(val pinned: List<ClientDto>, val rest: List<ClientDto>, val archived: List<ClientDto>)
 
@@ -32,11 +42,12 @@ object ProjectList {
     const val RECENT_KEEP = 8
 
     /**
-     * Whose sort and Recent these are: the server, the email and the workspace (the desktop's account key); null while
-     * the account isn't known, when nothing is kept.
+     * Whose sort and Recent these are: the server, the email and the workspace's id (the desktop's account key), so a
+     * renamed workspace keeps them and two workspaces of one name don't share them; null while the account isn't known,
+     * when nothing is kept. A server without workspaces has one key per person.
      */
     fun accountKey(settings: AppSettings): String? = settings.account?.let { owner ->
-        listOf(owner.server, owner.email.orEmpty(), settings.plan.workspace.orEmpty()).joinToString("|")
+        listOf(owner.server, owner.email.orEmpty(), settings.plan.workspaceId?.toString().orEmpty()).joinToString("|")
     }
 
     /** The account's sort, or null while the account isn't known. */
@@ -75,6 +86,34 @@ object ProjectList {
             rest = live.filter { !it.pinned && (it.parentId == null || it.parentId !in liveIds) }.sortedWith(order),
             archived = archived.filter { it.parentId == null || it.parentId !in archivedIds }.sortedWith(order)
         )
+    }
+
+    /**
+     * Every project's [ProjectLine] at once (UX-09), for the rows to look up: one pass over the Library, each recording
+     * counted for its project and every project above it, and one over the projects for their folders.
+     */
+    fun lines(projects: List<ClientDto>, library: List<LibraryItem>): Map<String, ProjectLine> {
+        val byId = projects.associateBy { it.id }
+        val counts = HashMap<String, Int>()
+        val newest = HashMap<String, Pair<LibraryItem, Instant>>()
+        library.forEach { item ->
+            if (item.deleted) return@forEach
+            val began = runCatching { OffsetDateTime.parse(item.startedAt).toInstant() }.getOrNull()
+            // Its project, then every one above it; a cycle in bad data ends the walk.
+            val seen = HashSet<String>()
+            var at = item.client?.id
+            while (at != null && seen.add(at)) {
+                counts[at] = (counts[at] ?: 0) + 1
+                if (began != null && newest[at]?.second?.isBefore(began) != false) newest[at] = item to began
+                at = byId[at]?.parentId
+            }
+        }
+        val folders = HashMap<String, Int>()
+        projects.forEach { p ->
+            val parent = p.parentId?.let(byId::get) ?: return@forEach
+            if ((parent.archivedAt == null) == (p.archivedAt == null)) folders[parent.id] = (folders[parent.id] ?: 0) + 1
+        }
+        return projects.associate { it.id to ProjectLine(counts[it.id] ?: 0, newest[it.id]?.first, folders[it.id] ?: 0) }
     }
 
     /** Whether the list has its search box: more than 10 projects, every level and the archived ones counted. */

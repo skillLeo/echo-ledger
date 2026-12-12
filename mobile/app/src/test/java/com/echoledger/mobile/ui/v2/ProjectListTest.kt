@@ -4,6 +4,8 @@ import com.echoledger.mobile.core.Owner
 import com.echoledger.mobile.core.PlanState
 import com.echoledger.mobile.data.AppSettings
 import com.echoledger.mobile.data.ClientDto
+import com.echoledger.mobile.data.LibraryItem
+import com.echoledger.mobile.data.NamedRef
 import com.echoledger.mobile.data.SenderDto
 import com.echoledger.mobile.data.SentItemDto
 import com.echoledger.mobile.data.ShareLinkDto
@@ -100,7 +102,10 @@ class ProjectListTest {
         assertNull(ProjectList.sort(nobody))
         assertNull(ProjectList.recent(nobody))
 
-        val ayesha = AppSettings(account = Owner("https://echo.example.com", "ayesha@bilal.pk"), plan = PlanState(workspace = "Bilal"))
+        val ayesha = AppSettings(
+            account = Owner("https://echo.example.com", "ayesha@bilal.pk"),
+            plan = PlanState(workspace = "Bilal", workspaceId = 7)
+        )
         val kept = ProjectList.withRecent(ProjectList.withSort(ayesha, ProjectSort.Recent), "p1")
         assertEquals(ProjectSort.Recent, ProjectList.sort(kept))
         assertEquals(listOf("p1"), ProjectList.recent(kept))
@@ -108,10 +113,54 @@ class ProjectListTest {
         val omar = kept.copy(account = Owner("https://echo.example.com", "omar@bilal.pk"))
         assertEquals(ProjectSort.Name, ProjectList.sort(omar))
         assertEquals(emptyList<String>(), ProjectList.recent(omar))
-        val elsewhere = kept.copy(plan = PlanState(workspace = "Rehman"))
+        val elsewhere = kept.copy(plan = PlanState(workspace = "Rehman", workspaceId = 9))
         assertEquals(ProjectSort.Name, ProjectList.sort(elsewhere))
+        // Keyed by the workspace's id, not its name: renamed, it keeps them; another of the same name has its own.
+        val renamed = kept.copy(plan = PlanState(workspace = "Bilal Traders", workspaceId = 7))
+        assertEquals(ProjectSort.Recent, ProjectList.sort(renamed))
+        assertEquals(listOf("p1"), ProjectList.recent(renamed))
+        val sameName = kept.copy(plan = PlanState(workspace = "Bilal", workspaceId = 8))
+        assertEquals(ProjectSort.Name, ProjectList.sort(sameName))
+        assertEquals(emptyList<String>(), ProjectList.recent(sameName))
         // Back to the first: theirs again.
         assertEquals(ProjectSort.Recent, ProjectList.sort(omar.copy(account = kept.account)))
+        // The id comes with the server's config.
+        val config = com.echoledger.mobile.data.ConfigWorkspaceDto(id = 7, name = "Bilal", role = "owner")
+        assertEquals(7L, PlanState.from(null, config).workspaceId)
+    }
+
+    @Test
+    fun everyRowsCountLastCallAndFoldersAreWorkedOutOnce() {
+        val projects = listOf(
+            p("acme"),
+            p("march", parent = "acme"),
+            p("april", parent = "march"),
+            p("q4", parent = "acme", archived = true),
+            p("zed")
+        )
+        fun rec(id: String, project: String?, at: String, deleted: Boolean = false) =
+            LibraryItem(id, deleted = deleted, client = project?.let { NamedRef(it, it) }, startedAt = at)
+        val library = listOf(
+            rec("r1", "acme", "2026-12-01T09:00:00Z"),
+            // Its folder's folder: counted for every project above it. 10:30 in Karachi is 05:30 UTC, before r3.
+            rec("r2", "april", "2026-12-01T10:30:00+05:00"),
+            rec("r3", "march", "2026-12-01T08:00:00Z"),
+            rec("r4", "acme", "2026-12-03T08:00:00Z", deleted = true),
+            rec("r5", null, "2026-12-03T08:00:00Z")
+        )
+        val lines = ProjectList.lines(projects, library)
+        assertEquals(3, lines.getValue("acme").recordings)
+        assertEquals("r1", lines.getValue("acme").last?.id)
+        assertEquals(2, lines.getValue("march").recordings)
+        // The newest by the moment it began, not by how it is written.
+        assertEquals("r3", lines.getValue("march").last?.id)
+        assertEquals("r2", lines.getValue("april").last?.id)
+        assertEquals(0, lines.getValue("zed").recordings)
+        assertNull(lines.getValue("zed").last)
+        // Folders in the project's own state: acme's archived q4 is under Archived.
+        assertEquals(1, lines.getValue("acme").folders)
+        assertEquals(1, lines.getValue("march").folders)
+        assertEquals(0, lines.getValue("q4").folders)
     }
 
     @Test

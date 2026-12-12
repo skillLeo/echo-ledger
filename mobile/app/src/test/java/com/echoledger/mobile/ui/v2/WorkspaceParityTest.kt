@@ -201,7 +201,7 @@ class WorkspaceParityTest : ScreenTest() {
         "button: Rename" to at(r, "Rename", State.Menu),
         "button: Move" to at(r, "Move", State.Menu),
         "button: Share link" to at(r, "Share"),
-        "button: Send to a teammate" to at(r, "Send to a teammate", State.Menu),
+        "button: Send to a teammate" to at(r, "Send to a teammate…", State.Menu),
         "button: Filing rules" to at(r, "Add rule"),
         "button: Delete project" to at(r, "Delete project", State.Menu),
         "button: March order" to at(r, "March order"),

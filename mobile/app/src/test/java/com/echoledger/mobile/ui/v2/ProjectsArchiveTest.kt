@@ -14,6 +14,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import com.echoledger.mobile.core.PlanState
 import com.echoledger.mobile.core.Problems
 import com.echoledger.mobile.testsupport.FakeServer
 import com.echoledger.mobile.testsupport.ScreenTest
@@ -28,6 +29,7 @@ import com.echoledger.mobile.ui.v2.shell.LocalEchoToasts
 import com.echoledger.mobile.ui.v2.shell.VmMessages
 import com.echoledger.mobile.ui.v2.theme.EchoLanguage
 import com.echoledger.mobile.ui.v2.theme.EchoV2Theme
+import com.echoledger.mobile.ui.v2.workspace.V2RequestsPage
 import com.echoledger.mobile.ui.v2.workspace.V2WorkspaceScreen
 import com.echoledger.mobile.ui.v2.workspace.V2WorkspacesScreen
 import java.util.concurrent.CopyOnWriteArraySet
@@ -39,10 +41,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Archived projects (UX-09, contract 2.0.0-ai) on the phone: with a server that can archive, the list asks for
- * `?archived=1`, keeps the archived ones under Archived at its end, and a project's menu has Archive or Unarchive
- * (`POST /api/clients/{id}/archive|unarchive`); a server without `archived_at` has neither, and nothing breaks. A
- * refused change says why (403 not_allowed, 404 client_not_found, 409 project_archived), in English and Urdu.
+ * Pinned and archived projects (UX-09) on the phone. Pin or Unpin in a project's menu (`PATCH /api/clients/{id}` with
+ * `pinned`, on every server) moves it under Pinned. Archived projects (contract 2.0.0-ai): with a server that can
+ * archive, the list asks for `?archived=1`, keeps the archived ones under Archived at its end, and a project's menu has
+ * Archive or Unarchive (`POST /api/clients/{id}/archive|unarchive`); a server without `archived_at` has neither, and
+ * nothing breaks. A refused change says why (403 not_allowed, 404 client_not_found, 409 project_archived), in English
+ * and Urdu. A viewer has neither Pin nor Archive; a request link into an archived project still names it.
  */
 class ProjectsArchiveTest : ScreenTest() {
     private companion object {
@@ -65,10 +69,13 @@ class ProjectsArchiveTest : ScreenTest() {
     /** What the server has archived: the project and every one below it. */
     private val archived = CopyOnWriteArraySet(listOf(OLD, OLD_SUB))
 
+    /** What the server has pinned. */
+    private val pinned = CopyOnWriteArraySet<String>()
+
     private fun below(id: String): List<String> = listOf(id) + projects.filter { it.parent == id }.flatMap { below(it.id) }
 
     private fun json(p: Project, canArchive: Boolean): String = buildString {
-        append("""{"id":"${p.id}","name":"${p.name}","session_count":0""")
+        append("""{"id":"${p.id}","name":"${p.name}","session_count":0,"pinned":${p.id in pinned}""")
         p.parent?.let { append(""","parent_id":"$it"""") }
         if (canArchive) append(""","archived_at":${if (p.id in archived) "\"$AT\"" else "null"}""")
         append("}")
@@ -83,6 +90,12 @@ class ProjectsArchiveTest : ScreenTest() {
             val all = !canArchive || request.url.queryParameter("archived") == "1"
             val listed = projects.filter { all || it.id !in archived }
             FakeServer.json(200, """{"data":[${listed.joinToString(",") { json(it, canArchive) }}]}""")
+        }
+        // Pin and Unpin, on every server.
+        server.on("PATCH", "/api/clients/[^/]+") { request ->
+            val id = request.url.encodedPath.substringAfterLast("/")
+            if (request.bodyText().contains("\"pinned\":true")) pinned += id else pinned -= id
+            FakeServer.json(200, """{"data":${json(projects.first { it.id == id }, canArchive)}}""")
         }
         if (canArchive) {
             server.on("POST", "/api/clients/[^/]+/(archive|unarchive)") { request ->
@@ -180,8 +193,9 @@ class ProjectsArchiveTest : ScreenTest() {
 
         menu()
         compose.onAllNodes(hasText("Archive")).assertCountEquals(0)
-        // An archived project takes nothing new: no folder inside it until it is unarchived.
+        // An archived project takes nothing new: no folder inside it, and no Pin, until it is unarchived.
         compose.onAllNodes(hasText("New folder inside")).assertCountEquals(0)
+        compose.onAllNodes(hasText("Pin")).assertCountEquals(0)
         press("Unarchive")
         pumpUntil("the unarchive") { server.requestsTo("POST", "/api/clients/$ACME/unarchive").isNotEmpty() }
         pumpUntil("the toast") { has("Project unarchived") }
@@ -211,6 +225,83 @@ class ProjectsArchiveTest : ScreenTest() {
         assertTrue(has("Delete project"))
         compose.onAllNodes(hasText("Archive")).assertCountEquals(0)
         compose.onAllNodes(hasText("Unarchive")).assertCountEquals(0)
+        // Pinning is older than archiving: there either way.
+        compose.onAllNodes(hasText("Pin") and hasClickAction()).assertCountEquals(1)
+    }
+
+    private fun top(text: String): Float = compose.onAllNodes(hasText(text)).fetchSemanticsNodes().first().positionInRoot.y
+
+    private fun openPage(name: String) {
+        press(name)
+        pumpUntil("$name's page") { compose.onAllNodes(hasContentDescription("Project menu")).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test
+    fun pinAndUnpinAreInTheProjectMenuAndPinnedIsListedFirst() {
+        serve(canArchive = true)
+        pumpUntil("the projects") { vm.clients.value.size == 2 && vm.archiveSupported.value }
+        showProjects()
+        pumpUntil("the list") { has("Zed Exports") }
+        compose.onAllNodes(hasText("Pinned")).assertCountEquals(0)
+
+        openPage("Zed Exports")
+        menu()
+        compose.onAllNodes(hasText("Unpin")).assertCountEquals(0)
+        press("Pin")
+        val path = "/api/clients/$ZED"
+        pumpUntil("the pin") { server.requestsTo("PATCH", path).isNotEmpty() }
+        assertEquals("""{"pinned":true}""", server.requestsTo("PATCH", path).last().bodyText())
+        // Said at once, the name kept in its own direction: the list it changes is not on this page.
+        pumpUntil("the toast") { has("“\u2068Zed Exports\u2069” is pinned at the top of Projects.") }
+        pumpUntil("the lists read again") { vm.clients.value.first { it.id == ZED }.pinned }
+
+        page = null
+        compose.waitForIdle()
+        pumpUntil("Pinned") { compose.onAllNodes(hasText("Pinned")).fetchSemanticsNodes().isNotEmpty() }
+        assertTrue("Zed Exports under Pinned, before Acme", top("Pinned") < top("Zed Exports") && top("Zed Exports") < top("Acme"))
+
+        openPage("Zed Exports")
+        menu()
+        compose.onAllNodes(hasText("Pin")).assertCountEquals(0)
+        press("Unpin")
+        pumpUntil("the unpin") { server.requestsTo("PATCH", path).size == 2 }
+        assertEquals("""{"pinned":false}""", server.requestsTo("PATCH", path).last().bodyText())
+        pumpUntil("the lists read again") { !vm.clients.value.first { it.id == ZED }.pinned }
+    }
+
+    @Test
+    fun aViewerHasNeitherPinNorArchive() {
+        serve(canArchive = true)
+        pumpUntil("the projects") { vm.clients.value.size == 2 && vm.archiveSupported.value }
+        vm.updateSettings { it.copy(plan = PlanState(workspace = "Acme team", role = "viewer")) }
+        pumpUntil("a viewer") { vm.settings.value.plan.viewer }
+        showProjects()
+        pumpUntil("the list") { has("Acme") }
+        openPage("Acme")
+        menu()
+        assertTrue(has("Rename"))
+        listOf("Pin", "Unpin", "Archive", "Unarchive").forEach { compose.onAllNodes(hasText(it)).assertCountEquals(0) }
+    }
+
+    @Test
+    fun aRequestLinkIntoAnArchivedProjectIsNamedForIt() {
+        serve(canArchive = true)
+        server.on(
+            "GET",
+            "/api/request-links",
+            FakeServer.json(200, """{"data":[{"id":"r1","title":"Old Co's files","client_id":"$OLD","received":2}]}""")
+        )
+        pumpUntil("the projects") { vm.archivedClients.value.any { it.id == OLD } }
+        show {
+            EchoV2Theme(darkTheme = false, language = EchoLanguage.English) {
+                val toasts = rememberEchoToastState()
+                CompositionLocalProvider(LocalEchoToasts provides toasts) { V2RequestsPage(vm, onBack = {}) }
+            }
+        }
+        pumpUntil("the link") { has("Old Co's files") }
+        // Its project by name, archived as it is; not No project.
+        assertTrue(has("Old Co · 2 files received"))
+        assertFalse(has("No project"))
     }
 
     @Test

@@ -36,6 +36,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -90,23 +91,37 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * The project menu on the v2 page: today's items, less Share link (the Share button) and Filing rules (on Recordings);
- * Archive (Unarchive for an archived project) before Delete when the server can archive (UX-09, 2.0.0-ai). An archived
- * project takes nothing new, so it has no New folder inside: it is unarchived first.
+ * The project menu on the v2 page: today's items, less Share link (the Share button) and Filing rules (on Recordings),
+ * each with its icon. Pin or Unpin first (the desktop's and the web's), and Archive (Unarchive for an archived project)
+ * before Delete when the server can archive (UX-09, 2.0.0-ai); a viewer, whom the server lets change neither, has
+ * neither. An archived project takes nothing new, so it has no New folder inside and no Pin: it is unarchived first.
  */
-private fun menu(archive: Boolean, archived: Boolean): List<Pair<String, Int>> = listOfNotNull(
-    ("subfolder" to R.string.v2_ws_m_subfolder).takeIf { !archived },
-    "rename" to R.string.v2_ws_m_rename,
-    "move" to R.string.v2_ws_m_move,
-    "send" to R.string.v2_ws_m_send,
-    when {
-        !archive -> null
-        archived -> UNARCHIVE to R.string.v2_ws_m_unarchive
-        else -> ARCHIVE to R.string.v2_ws_m_archive
-    },
-    "delete" to R.string.v2_ws_m_delete
-)
+private fun menu(project: ClientDto, archive: Boolean, viewer: Boolean): List<MenuItem> {
+    val archived = project.archivedAt != null
+    return listOfNotNull(
+        when {
+            viewer || archived -> null
+            project.pinned -> MenuItem(UNPIN, R.string.v2_lib_unpin, EchoIcons.Unpin)
+            else -> MenuItem(PIN, R.string.v2_lib_pin, EchoIcons.Pin)
+        },
+        MenuItem("subfolder", R.string.v2_ws_m_subfolder, EchoIcons.NewFolder).takeIf { !archived },
+        MenuItem("rename", R.string.v2_ws_m_rename, EchoIcons.Rename),
+        MenuItem("move", R.string.v2_ws_m_move, EchoIcons.Move),
+        MenuItem("send", R.string.v2_ws_m_send, EchoIcons.Send),
+        when {
+            !archive || viewer -> null
+            archived -> MenuItem(UNARCHIVE, R.string.v2_ws_m_unarchive, EchoIcons.Unarchive)
+            else -> MenuItem(ARCHIVE, R.string.v2_ws_m_archive, EchoIcons.Archive)
+        },
+        MenuItem("delete", R.string.v2_ws_m_delete, EchoIcons.Delete)
+    )
+}
 
+/** A project menu item: what it does ([key]), its words and its icon. */
+private class MenuItem(val key: String, val label: Int, val icon: ImageVector)
+
+private const val PIN = "pin"
+private const val UNPIN = "unpin"
 private const val ARCHIVE = "archive"
 private const val UNARCHIVE = "unarchive"
 
@@ -121,8 +136,8 @@ private const val UNARCHIVE = "unarchive"
  * - Ask: about this project only (when the plan has AI notes);
  * - Members: who can open it (you, the teammates it was sent to, whoever its links let in), with Share and Send;
  * and Request files (into this project) in its header, Share (the v2 Share link sheet), Copy for AI and the project
- * menu, whose dialogs stay today's (ProjectMenuDialogs), with Archive or Unarchive when the server can archive. An
- * archived project opens as any other (its recordings stay in Library and search).
+ * menu, whose dialogs stay today's (ProjectMenuDialogs), with Pin or Unpin, and Archive or Unarchive when the server
+ * can archive. An archived project opens as any other (its recordings stay in Library and search).
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -235,7 +250,7 @@ fun V2WorkspaceScreen(
                             stringResource(R.string.v2_req_title),
                             { request(project.id) },
                             kind = EchoButtonKind.Secondary,
-                            icon = EchoIcons.Link
+                            icon = EchoIcons.RequestFiles
                         )
                     }
                     EchoButton(stringResource(R.string.v2_ws_copy_ai), {
@@ -293,7 +308,7 @@ fun V2WorkspaceScreen(
                     else -> {
                         MemoryTab(vm, project, w, aiNotesInPlan, onOpenAt, { workspace = it }, { reload++ })
                         // The notes written after its calls (once a tab of their own), while AI notes are on.
-                        if (aiNotesInPlan && w.client.aiNotes) {
+                        if (WorkspaceTab.notesShown(aiNotesInPlan, aiNotesOn = w.client.aiNotes)) {
                             EchoSectionHeader(stringResource(R.string.v2_ws_tab_notes))
                             NotesTab(project, w.notes, onOpenAt)
                         }
@@ -307,23 +322,32 @@ fun V2WorkspaceScreen(
     }
     val archivedWords = stringResource(R.string.v2_ws_archived_done, com.echoledger.mobile.account.AccountFormat.isolate(project.name))
     val unarchivedWords = stringResource(R.string.v2_ws_unarchived_done)
+    val pinnedWords = stringResource(R.string.v2_ws_pinned_done, com.echoledger.mobile.account.AccountFormat.isolate(project.name))
+    val unpinnedWords = stringResource(R.string.v2_ws_unpinned_done)
     if (menuOpen) {
         EchoBottomSheet(onDismiss = { menuOpen = false }, title = project.name) {
-            menu(archive = canArchive, archived = archived).forEach { (key, label) ->
+            menu(project, archive = canArchive, viewer = settings.plan.viewer).forEach { item ->
                 EchoSettingRow(
-                    stringResource(label),
-                    icon = if (key == "delete") EchoIcons.Delete else null,
+                    stringResource(item.label),
+                    icon = item.icon,
                     onClick = {
                         menuOpen = false
-                        when (key) {
-                            // Archive and Unarchive act at once, and say where the project is now.
-                            ARCHIVE, UNARCHIVE -> scope.launch {
-                                if (vm.setProjectArchived(project.id, key == ARCHIVE)) {
-                                    toasts.show(if (key == ARCHIVE) archivedWords else unarchivedWords)
+                        when (item.key) {
+                            // Pin and Unpin act at once, and say so: the list it changes is not on this page.
+                            PIN, UNPIN -> scope.launch {
+                                if (vm.setProjectPinned(project.id, item.key == PIN)) {
+                                    toasts.show(if (item.key == PIN) pinnedWords else unpinnedWords)
                                 }
                             }
 
-                            else -> sheet = key
+                            // Archive and Unarchive act at once, and say where the project is now.
+                            ARCHIVE, UNARCHIVE -> scope.launch {
+                                if (vm.setProjectArchived(project.id, item.key == ARCHIVE)) {
+                                    toasts.show(if (item.key == ARCHIVE) archivedWords else unarchivedWords)
+                                }
+                            }
+
+                            else -> sheet = item.key
                         }
                     }
                 )

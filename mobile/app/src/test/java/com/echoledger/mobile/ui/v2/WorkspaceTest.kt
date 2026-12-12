@@ -10,6 +10,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
@@ -38,6 +39,7 @@ import com.echoledger.mobile.ui.v2.workspace.WorkspaceTab
 import com.github.takahirom.roborazzi.captureRoboImage
 import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -101,6 +103,23 @@ class WorkspaceTest : ScreenTest() {
             listOf(WorkspaceTab.Recordings, WorkspaceTab.Files, WorkspaceTab.Memory, WorkspaceTab.Members),
             WorkspaceTab.shown(aiNotesInPlan = false)
         )
+        // The project's AI notes: its call notes (under Memory & instructions) only while they are on, and the plan has them.
+        assertTrue(WorkspaceTab.notesShown(aiNotesInPlan = true, aiNotesOn = true))
+        assertFalse(WorkspaceTab.notesShown(aiNotesInPlan = true, aiNotesOn = false))
+        assertFalse(WorkspaceTab.notesShown(aiNotesInPlan = false, aiNotesOn = true))
+        assertFalse(WorkspaceTab.notesShown(aiNotesInPlan = false, aiNotesOn = false))
+    }
+
+    @Test
+    fun aProjectWithItsAiNotesOffHasNoCallNotesUnderMemory() {
+        // The project's AI notes turned off: Memory & instructions keeps its lines, the call notes go.
+        val path = "/api/clients/${WorkspaceFixtures.PROJECT}/workspace"
+        server.on("GET", path, FakeServer.json(200, WorkspaceFixtures.workspaceJson(aiNotes = false)))
+        open()
+        press("Memory & instructions")
+        waitFor("Which bank opens the LC?")
+        compose.onAllNodes(hasText("Call notes")).assertCountEquals(0)
+        assertFalse(has("40% advance"))
     }
 
     @Test

@@ -299,7 +299,10 @@ fun V2RequestsPage(vm: MainViewModel, onBack: () -> Unit, startNew: Boolean = fa
     val scope = rememberCoroutineScope()
     val toasts = LocalEchoToasts.current
     val clients by vm.clients.collectAsState()
+    val archivedClients by vm.archivedClients.collectAsState()
+    // New links go into a project in use; a link's line names its project archived or not.
     val projects = remember(clients) { ProjectTree.flatten(clients).map { it.first } }
+    val linkProjects = remember(clients, archivedClients) { clients + archivedClients }
     var links by remember { mutableStateOf<List<RequestLinkDto>?>(null) }
     var reload by remember { mutableIntStateOf(0) }
     var creating by remember { mutableStateOf(startNew || projectId != null) }
@@ -415,7 +418,7 @@ fun V2RequestsPage(vm: MainViewModel, onBack: () -> Unit, startNew: Boolean = fa
                 else -> list.forEach { link ->
                     EchoListRow(
                         title = link.title ?: stringResource(R.string.v2_req_link),
-                        meta = requestMeta(link, projects),
+                        meta = requestMeta(link, linkProjects),
                         leading = { EchoAvatar(icon = EchoIcons.Link) },
                         trailing = if (link.revokedAt == null) {
                             {

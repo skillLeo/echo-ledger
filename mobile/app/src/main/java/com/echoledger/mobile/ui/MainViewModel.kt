@@ -43,6 +43,7 @@ import kotlinx.coroutines.CompletableJob
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -1342,6 +1343,24 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         return answer.id == id
     }
 
+    /**
+     * Pins a project to the top of Projects, or unpins it (`PATCH /api/clients/{id}`, the desktop's and the web's Pin);
+     * the lists are read again so they are the server's. False, the reason in the message, when it was refused.
+     */
+    suspend fun setProjectPinned(id: String, pinned: Boolean): Boolean {
+        val answer = withContext(Dispatchers.IO) {
+            runCatching { (graph.api() ?: error(com.echoledger.mobile.core.Problems.SIGN_IN)).setProjectPinned(id, pinned) }
+                .onFailure {
+                    _message.value = com.echoledger.mobile.core.Problems.project(
+                        it,
+                        if (pinned) "The project could not be pinned." else "The project could not be unpinned."
+                    )
+                }.getOrNull()
+        } ?: return false
+        reloadClients()
+        return answer.id == id
+    }
+
     /** The Projects list's sort for the account now (UX-09); before the account is known, for this session only. */
     fun setProjectSort(sort: com.echoledger.mobile.ui.v2.workspace.ProjectSort) {
         if (com.echoledger.mobile.ui.v2.workspace.ProjectList.accountKey(settings.value) == null) {
@@ -1374,12 +1393,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 } catch (e: ApiException) {
                     if (e.status == 404) missing else throw e
                 }
-                val links = orIfMissing(null) { api.projectShares(clientId).data }
-                val sent = (listOf<ClientDto?>(null) + within).flatMap { from ->
-                    orIfMissing(emptyList()) { api.sentOf(null, from?.id ?: clientId) }
-                        .map { com.echoledger.mobile.ui.v2.workspace.SentMember(it, from) }
+                // The links and every Sent read (this project's, then each one it sits in) at once, kept in that order.
+                kotlinx.coroutines.coroutineScope {
+                    val links = async { orIfMissing(null) { api.projectShares(clientId).data } }
+                    val sent = (listOf<ClientDto?>(null) + within).map { from ->
+                        async {
+                            orIfMissing(emptyList()) { api.sentOf(null, from?.id ?: clientId) }
+                                .map { com.echoledger.mobile.ui.v2.workspace.SentMember(it, from) }
+                        }
+                    }
+                    com.echoledger.mobile.ui.v2.workspace.ProjectMembers(links.await(), sent.awaitAll().flatten())
                 }
-                com.echoledger.mobile.ui.v2.workspace.ProjectMembers(links, sent)
             }.getOrNull()
         }
 

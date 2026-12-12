@@ -14,6 +14,7 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onFirst
@@ -117,6 +118,9 @@ class ProjectsUx09Test : ScreenTest() {
         assertEquals(1, made)
         assertEquals(1, asked)
         assertEquals(0, listed)
+        // The two ways to start are said once, in the empty state: not again in the top bar.
+        compose.onAllNodes(hasContentDescription("New project")).assertCountEquals(0)
+        compose.onAllNodes(hasContentDescription("Request files")).assertCountEquals(0)
         // Nothing to sort, search or fold yet; the smart folders stay under it.
         compose.onAllNodes(hasSetTextAction()).assertCountEquals(0)
         listOf("Sort: Name", "Pinned", "Projects").forEach { none(it) }
@@ -140,6 +144,9 @@ class ProjectsUx09Test : ScreenTest() {
         list({ live }, { archived })
         compose.onNodeWithText("All projects").assertExists()
         inOrder("Pinned", "Bilal Traders", "March order", "Projects", "Acme", "Zed Exports", "Archived · 2", "Folders")
+        // With a project, New project and Request files are in the top bar.
+        compose.onAllNodes(hasContentDescription("New project") and hasClickAction()).assertCountEquals(1)
+        compose.onAllNodes(hasContentDescription("Request files") and hasClickAction()).assertCountEquals(1)
         // A pinned folder is under Pinned only, a folder that isn't is inside its project; Archived is folded.
         compose.onAllNodes(hasText("March order")).assertCountEquals(1)
         listOf("April order", "Gone Co", "Gone sub").forEach { none(it) }

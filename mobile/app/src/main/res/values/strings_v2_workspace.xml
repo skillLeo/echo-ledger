@@ -25,7 +25,7 @@
     <string name="v2_ws_m_rename">Rename</string>
     <string name="v2_ws_m_move">Move</string>
     <string name="v2_ws_m_share">Share link</string>
-    <string name="v2_ws_m_send">Send to a teammate</string>
+    <string name="v2_ws_m_send">Send to a teammate…</string>
     <string name="v2_ws_m_delete">Delete project</string>
     <string name="v2_ws_folders">Folders</string>
     <string name="v2_ws_include_folders">Include its folders</string>
@@ -152,6 +152,8 @@
     <string name="v2_ws_m_unarchive">Unarchive</string>
     <string name="v2_ws_archived_done">“%1$s” and its subfolders are under Archived, at the end of Projects.</string>
     <string name="v2_ws_unarchived_done">Project unarchived</string>
+    <string name="v2_ws_pinned_done">“%1$s” is pinned at the top of Projects.</string>
+    <string name="v2_ws_unpinned_done">Project unpinned</string>
     <string name="v2_ws_mem_title">Who can open it</string>
     <string name="v2_ws_mem_you_named">%1$s (you)</string>
     <string name="v2_ws_mem_you">You</string>
@@ -164,6 +166,5 @@
     <string name="v2_ws_mem_private_note">Only you can open %1$s: a project is private until you share it, even in a team.</string>
     <string name="v2_ws_mem_legacy">Sharing a project needs a newer EchoLedger server.</string>
     <string name="v2_ws_mem_links">Share links</string>
-    <string name="v2_ws_mem_send">Send to a teammate…</string>
     <string name="v2_ws_mem_failed">Who can open it didn\'t load</string>
 </resources>

@@ -20,6 +20,9 @@ enum class WorkspaceTab(val label: Int) {
     companion object {
         /** Ask only when the plan has AI notes (as on the desktop). */
         fun shown(aiNotesInPlan: Boolean): List<WorkspaceTab> = entries.filter { it != Ask || aiNotesInPlan }
+
+        /** The call notes, under Memory & instructions: only while the plan has AI notes and the project's are on. */
+        fun notesShown(aiNotesInPlan: Boolean, aiNotesOn: Boolean): Boolean = aiNotesInPlan && aiNotesOn
     }
 }
 
