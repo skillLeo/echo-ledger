@@ -312,16 +312,10 @@ fun SelectionBar(
         }
 
         "export" -> EchoBottomSheet(onDismiss = { sheet = null }, title = stringResource(R.string.v2_lib_export_as)) {
-            SELECTION_EXPORTS.forEach { format ->
-                EchoSettingRow(exportName(format), icon = EchoIcons.Export, onClick = {
-                    sheet = null
-                    onAction(SelectionAction.Export(format))
-                })
-            }
-            EchoSettingRow(stringResource(R.string.v2_rec_copy_ai), icon = RecordingIcons.Copy, onClick = {
+            ExportChoices {
                 sheet = null
-                onAction(SelectionAction.CopyForAi)
-            })
+                onAction(it)
+            }
         }
 
         "rename" -> SelectionRenameSheet(oneTitle.orEmpty(), { sheet = null }) {
@@ -414,7 +408,7 @@ private fun SubMenuHeader(words: String, onBack: () -> Unit) {
 }
 
 @Composable
-private fun MoveSheet(folders: List<ClientDto>, onDismiss: () -> Unit, onAction: (SelectionAction) -> Unit) {
+internal fun MoveSheet(folders: List<ClientDto>, onDismiss: () -> Unit, onAction: (SelectionAction) -> Unit) {
     var naming by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("") }
     EchoBottomSheet(onDismiss = onDismiss, title = stringResource(R.string.v2_lib_move_to)) {
@@ -442,7 +436,7 @@ private fun MoveSheet(folders: List<ClientDto>, onDismiss: () -> Unit, onAction:
 }
 
 @Composable
-private fun LabelSheet(labels: List<String>, onDismiss: () -> Unit, onAction: (SelectionAction) -> Unit) {
+internal fun LabelSheet(labels: List<String>, onDismiss: () -> Unit, onAction: (SelectionAction) -> Unit) {
     var label by remember { mutableStateOf("") }
     EchoBottomSheet(onDismiss = onDismiss, title = stringResource(R.string.v2_lib_labels)) {
         Row(
@@ -483,7 +477,7 @@ private fun LabelSheet(labels: List<String>, onDismiss: () -> Unit, onAction: (S
 }
 
 @Composable
-private fun SelectionRenameSheet(title: String, onDismiss: () -> Unit, onSave: (String) -> Unit) {
+internal fun SelectionRenameSheet(title: String, onDismiss: () -> Unit, onSave: (String) -> Unit) {
     var words by remember { mutableStateOf(title) }
     EchoBottomSheet(onDismiss = onDismiss, title = stringResource(R.string.v2_lib_rename)) {
         Column(
@@ -678,4 +672,13 @@ fun SwipeRow(pinned: Boolean, enabled: Boolean, onPin: () -> Unit, onDelete: () 
             }
         }
     ) { Box(Modifier.background(c.bgCanvas)) { content() } }
+}
+
+/** Every export format, then Copy for AI: the selection's Share and a row's Share and Export (UX-23). */
+@Composable
+internal fun ExportChoices(onAction: (SelectionAction) -> Unit) {
+    SELECTION_EXPORTS.forEach { format ->
+        EchoSettingRow(exportName(format), icon = EchoIcons.Export, onClick = { onAction(SelectionAction.Export(format)) })
+    }
+    EchoSettingRow(stringResource(R.string.v2_rec_copy_ai), icon = RecordingIcons.Copy, onClick = { onAction(SelectionAction.CopyForAi) })
 }

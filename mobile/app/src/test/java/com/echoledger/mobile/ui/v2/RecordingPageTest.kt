@@ -1168,7 +1168,8 @@ class RecordingPageTest : ScreenTest() {
         )
         open()
         awaitText("Omar")
-        compose.onNodeWithText("Hi, thanks for calling.").performTouchInput { longClick() }
+        // UX-23: the speaker's name opens the line's menu (a long press on the words selects them).
+        compose.onAllNodesWithText("Omar").onFirst().performTouchInput { longClick() }
         compose.waitForIdle()
         press("Copy line")
         pumpUntil("line copied") { clipboard() == "Omar: Hi, thanks for calling." }
