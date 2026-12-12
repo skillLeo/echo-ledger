@@ -921,9 +921,25 @@ it('M4 lists what you sent, newest first, in the documented shape', function () 
     $data = $this->api($w['anaToken'])->getJson("/api/sent?client_id={$w['project']->id}")->assertOk()->json('data');
 
     expect(array_column(array_column($data, 'to'), 'email'))->toBe(['carol@corp.test', 'bob@corp.test'])
-        ->and(array_keys($data[0]))->toBe(['id', 'kind', 'to', 'title', 'note', 'sent_at', 'saved_at'])
+        ->and(array_keys($data[0]))->toBe(['id', 'kind', 'to', 'title', 'note', 'sent_at', 'saved_at', 'session_id', 'client_id'])
+        ->and($data[0])->toMatchArray(['session_id' => null, 'client_id' => $w['project']->id])
         ->and($data[0])->toMatchArray(['kind' => 'project', 'to' => ['name' => 'Carol', 'email' => 'carol@corp.test', 'avatar_url' => null, 'avatar_version' => null, 'avatar_color' => $carol->avatarColor()], 'title' => 'Acme', 'note' => 'For tomorrow', 'saved_at' => null]);
-    $this->api($w['anaToken'])->getJson('/api/sent')->assertUnprocessable();
+    // Since 2.0.0-af: with neither, everything Ana sent in the workspace (Shared › By me), newest first. Bob sent
+    // something of his own here, and Ana sent something from a second workspace of hers: neither is on her list.
+    $bobCall = reviewSession($w['bob'], $w['team']->id, ['title' => 'Bob call']);
+    $this->api($w['bobToken'])->postJson("/api/sessions/{$bobCall->id}/send", ['to' => ['carol@corp.test']])->assertCreated();
+    $second = app(Workspaces::class)->createFor($w['ana'], 'Second', Plan::personal());
+    app(Teammates::class)->send($w['ana'], reviewSession($w['ana'], $second->id, ['title' => 'Elsewhere']), ['carol@corp.test'], null);
+    $bobs = SentItem::query()->where('from_user_id', $w['bob']->id)->pluck('id')->all();
+    $elsewhere = SentItem::query()->where('from_user_id', $w['ana']->id)->where('workspace_id', $second->id)->pluck('id')->all();
+    expect($bobs)->toHaveCount(1)->and($elsewhere)->toHaveCount(1);
+
+    $all = array_column($this->api($w['anaToken'])->getJson('/api/sent')->assertOk()->json('data'), 'id');
+    expect($all)->toBe(SentItem::query()->where('from_user_id', $w['ana']->id)->where('workspace_id', $w['team']->id)->orderByDesc('sent_at')->orderByDesc('id')->pluck('id')->all())
+        ->and($all)->toHaveCount(2)
+        ->and(array_intersect($all, [...$bobs, ...$elsewhere]))->toBe([]);
+    // Bob's list is his one item: nothing Ana sent, here or elsewhere.
+    expect(array_column($this->api($w['bobToken'])->getJson('/api/sent')->assertOk()->json('data'), 'id'))->toBe($bobs);
     // What someone else sent, and another recording: nothing.
     expect($this->api($w['bobToken'])->getJson("/api/sent?client_id={$w['project']->id}")->assertOk()->json('data'))->toBe([])
         ->and($this->api($w['anaToken'])->getJson("/api/sent?session_id={$w['before']->id}")->assertOk()->json('data'))->toBe([]);

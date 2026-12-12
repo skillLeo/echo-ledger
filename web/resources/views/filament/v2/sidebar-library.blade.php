@@ -1,14 +1,13 @@
 {{--
     The Library's part of the v2.0 sidebar (docs/PLAN_LIBRARY_FILTERS.md section 1, contract 2.0.0-p): LIBRARY (All,
-    Needs you, Unread, Important, Audio only, then Shared, which opens to Shared with me, My links and
-    Request links), MY VIEWS (the person's saved views and + New view; each one's ⋯ renames, moves or deletes it, and
+    Needs you, Unread, Important, Audio only, then Shared, whose pages are its tabs With me · By me since UX-05),
+    MY VIEWS (the person's saved views and + New view; each one's ⋯ renames, moves or deletes it, and
     a drag reorders them) and LABELS (the person's lists with their colours, + New label). Counts are quiet; only Needs
     you and Unread are strong. The first nine places answer ⌘1…⌘9 (Alt+1…9 where the browser keeps ⌘ for its tabs).
 --}}
 @php
     $nav = \App\Filament\Support\LibraryFilterBar::sidebar($this->here ?? null);
     $readOnly = \App\Services\Workspaces\ConsoleAccess::readOnly();
-    $sharedOpen = collect($nav['shared'])->contains('active', true);
 @endphp
 @if ($nav['places'] !== [])
     <div class="v2-sb-lib" data-sidebar-library>
@@ -29,31 +28,18 @@
                     </a>
                 </li>
             @endforeach
-            @if ($nav['shared'] !== [])
-                {{-- Shared opens to Shared with me, My links and Request links (open until folded). --}}
+            @foreach ($nav['shared'] as $item)
+                {{-- Shared (UX-05): one place; With me · By me are the tabs of its pages. --}}
                 <li>
-                    {{-- Folded until one of its pages is open, so the groups below stay in view. --}}
-                    <details class="v2-sb-fold" @if ($sharedOpen) open @endif>
-                        <summary class="v2-sb-subitem" data-place="shared-group">
-                            <x-el.v2.icon name="users" />
-                            <span class="v2-sb-label">{{ __('Shared') }}</span>
-                            <x-el.v2.icon name="chevron-down" class="v2-sb-caret" />
-                        </summary>
-                        <ul class="v2-sb-sub is-nested" id="v2-sb-shared">
-                            @foreach ($nav['shared'] as $item)
-                                <li>
-                                    <a href="{{ $item['url'] }}" @class(['v2-sb-subitem', 'is-on' => $item['active']]) @if ($item['active']) aria-current="page" @endif data-place="{{ $item['key'] }}">
-                                        <span class="v2-sb-label">{{ $item['label'] }}</span>
-                                        @if ($item['count'] > 0)
-                                            <span class="v2-sb-subcount">{{ \Illuminate\Support\Number::format($item['count']) }}</span>
-                                        @endif
-                                    </a>
-                                </li>
-                            @endforeach
-                        </ul>
-                    </details>
+                    <a href="{{ $item['url'] }}" @class(['v2-sb-subitem', 'is-on' => $item['active']]) @if ($item['active']) aria-current="page" @endif data-place="{{ $item['key'] }}">
+                        <x-el.v2.icon name="users" />
+                        <span class="v2-sb-label">{{ $item['label'] }}</span>
+                        @if ($item['count'] > 0)
+                            <span class="v2-sb-subcount">{{ \Illuminate\Support\Number::format($item['count']) }}</span>
+                        @endif
+                    </a>
                 </li>
-            @endif
+            @endforeach
         </ul>
 
         {{-- MY VIEWS and LABELS fold (native disclosures, open until folded); + sits beside each heading. --}}

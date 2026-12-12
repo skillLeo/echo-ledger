@@ -204,7 +204,9 @@ describe('the panels', function () {
 
     it('lists the Library\'s Views, My views, Labels and Trash; Projects\' views and projects; Live\'s, Ask\'s and Activity\'s; Settings\' groups', function () {
         $library = navPanelLinks(($this->page)('/app/sessions'), 'library');
-        expect(array_values($library))->toContain('All recordings', 'Needs you 1', 'Unread 5', 'Important', 'Shared with me', 'My links', 'Request links', 'Zoom calls 1', 'Clients 1', 'Trash')
+        expect(array_values($library))->toContain('All recordings', 'Needs you 1', 'Unread 5', 'Important', 'Shared', 'Zoom calls 1', 'Clients 1', 'Trash')
+            // Since v2.1 Shared is one place, its pages tabs on it (UX-05).
+            ->not->toContain('Shared with me', 'My links', 'Request links')
             // Since v2.1 Not transcribed is Audio only, counting what its rows say (docs/PLAN_V2_1_POLISH.md section 1).
             ->and(implode(' | ', $library))->toMatch('~Audio only( \d+)?~')->not->toContain('Not transcribed');
         $projects = navPanelLinks(($this->page)('/app/clients'), 'projects');

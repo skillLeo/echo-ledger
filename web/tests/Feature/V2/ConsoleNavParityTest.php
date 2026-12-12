@@ -75,17 +75,18 @@ it('puts the logo (Home) and ● Record at the top of the rail, then Library, Pr
         ->and(navSidebar(navPage($this, $this->owner, $this->pages['library'])))->toMatch('~class="v2-panel-foot"><a href="[^"]*/app/recently-deleted"[^>]*data-place="trash">~');
 });
 
-it('lists the projects in the Projects panel with their counts, and My links and Request links in the Library panel', function () {
+it('lists the projects in the Projects panel with their counts, and Shared in the Library panel', function () {
     $projects = navSidebar(navPage($this, $this->owner, $this->pages['projects']));
     // Qureshi Textiles holds two of the person's recordings (the third was deleted); its name is isolated on its <bdi>
     // alone, so a Latin name keeps the panel's side in Urdu.
     expect($projects)->toMatch('~data-project="[^"]+"><span class="v2-sb-label"><bdi>Qureshi Textiles</bdi></span><span class="v2-sb-subcount">2</span>~')
         ->toMatch('~<section class="v2-panel" data-panel="projects" aria-label="Projects" x-bind:hidden~');
     $side = navSidebar(navPage($this, $this->owner, $this->pages['library']));
-    expect($side)->toContain('data-place="links"')->toContain('data-place="requests"')
-        ->toContain('href="https://echoledger.test/app/shares"')->toContain('href="https://echoledger.test/app/request-links"');
-    // On My links, that place is the one you are on, in the Library's panel.
-    expect(navSidebar(navPage($this, $this->owner, $this->pages['shares'])))->toMatch('~is-on" aria-current="page" data-place="links"~');
+    // Since UX-05 one Shared: My links and Request links are tabs of its By me (SharedTabsTest).
+    expect($side)->toContain('data-place="shared"')->toContain('href="https://echoledger.test/app/shared-with-me"')
+        ->not->toContain('data-place="links"')->not->toContain('data-place="requests"');
+    // On My links, Shared is the place you are on, in the Library's panel.
+    expect(navSidebar(navPage($this, $this->owner, $this->pages['shares'])))->toMatch('~is-on" aria-current="page" data-place="shared"~');
 });
 
 it('shows Activity in the rail with what needs you as its badge, and the Library with its needs-you count', function () {
