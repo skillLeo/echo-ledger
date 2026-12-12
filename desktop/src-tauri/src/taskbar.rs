@@ -270,11 +270,10 @@ pub fn register(app: &AppHandle) {
         if !std::env::current_exe().is_ok_and(|exe| installed_release(cfg!(debug_assertions), &exe)) {
             return;
         }
-        let app_id = app.config().identifier.clone();
+        let request = jump_request();
         let app = app.clone();
         std::thread::spawn(move || {
-            let (candidates, app_lock) = recent_candidates(&app);
-            write_jump_list(&app_id, &candidates, app_lock);
+            write_jump_list(&app, request, &recent_candidates(&app));
             if let Err(e) = win::add_open_with() {
                 eprintln!("[echoledger] Open with was not registered: {e}");
             }
@@ -295,11 +294,10 @@ pub fn jump_list_again(app: &AppHandle) {
         if !std::env::current_exe().is_ok_and(|exe| installed_release(cfg!(debug_assertions), &exe)) {
             return;
         }
-        let app_id = app.config().identifier.clone();
+        let request = jump_request();
         let app = app.clone();
         std::thread::spawn(move || {
-            let (candidates, app_lock) = recent_candidates(&app);
-            write_jump_list(&app_id, &candidates, app_lock);
+            write_jump_list(&app, request, &recent_candidates(&app));
             let _ = win::add_context_menu();
         });
     }
@@ -312,8 +310,28 @@ pub fn jump_list_again(app: &AppHandle) {
 #[cfg(windows)]
 static RECENT_WRITTEN: std::sync::Mutex<Option<Vec<(String, String)>>> = std::sync::Mutex::new(None);
 
-/// The Library changed (a sync, a sign-out; `items` as it is now, newest first): the Jump List again when its recent
-/// recordings did (Windows; the installed app only). Called with the Library's lock held: nothing here waits.
+/// Each Jump List write asked for has a number, given when it is asked for: a write finds a newer one asked for since and
+/// leaves the list to it, so an older Library's titles never come back after a sign-out or the app lock.
+static JUMP_REQUESTS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// A new Jump List write is asked for: its number.
+pub fn jump_request() -> u64 {
+    JUMP_REQUESTS.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1
+}
+
+/// Whether the write asked for as `request` still goes (pure): none newer was asked for since.
+pub fn still_latest(request: u64, latest: u64) -> bool {
+    request == latest
+}
+
+/// The recent recordings a write lists (pure): none while signed out or with the app lock on, whatever the Library it
+/// was handed held.
+pub fn recent_listed(items: &[crate::net::models::LibraryItem], signed_in: bool) -> &[crate::net::models::LibraryItem] {
+    if signed_in { items } else { &[] }
+}
+
+/// The Library changed (a sync; `items` as it is now, newest first): the Jump List again when its recent recordings did
+/// (Windows; the installed app only). Called with the Library's lock held: nothing here waits.
 pub fn recent_maybe_changed(app: &AppHandle, items: &[crate::net::models::LibraryItem]) {
     #[cfg(windows)]
     {
@@ -325,38 +343,62 @@ pub fn recent_maybe_changed(app: &AppHandle, items: &[crate::net::models::Librar
         if RECENT_WRITTEN.lock().unwrap_or_else(|p| p.into_inner()).as_ref() == Some(&now) {
             return;
         }
+        let request = jump_request();
         let candidates: Vec<_> = items.iter().take(RECENT_CANDIDATES).cloned().collect();
-        let app_id = app.config().identifier.clone();
-        std::thread::spawn(move || write_jump_list(&app_id, &candidates, app_lock));
+        let app = app.clone();
+        std::thread::spawn(move || write_jump_list(&app, request, &candidates));
     }
     #[cfg(not(windows))]
     let _ = (app, items);
+}
+
+/// The recent recordings must change now, whatever was written last: the app lock turned on or off, a sign-out
+/// (Windows; the installed app only). A write asked for before is left to this one.
+pub fn recent_now(app: &AppHandle) {
+    #[cfg(windows)]
+    {
+        if !std::env::current_exe().is_ok_and(|exe| installed_release(cfg!(debug_assertions), &exe)) {
+            return;
+        }
+        *RECENT_WRITTEN.lock().unwrap_or_else(|p| p.into_inner()) = None;
+        let request = jump_request();
+        let app = app.clone();
+        std::thread::spawn(move || write_jump_list(&app, request, &recent_candidates(&app)));
+    }
+    #[cfg(not(windows))]
+    let _ = app;
 }
 
 /// How many of the newest recordings the recent group may pick from (more than it shows, for the ones removed).
 #[cfg_attr(not(windows), allow(dead_code))]
 const RECENT_CANDIDATES: usize = RECENT_MAX * 4;
 
-/// The newest recordings the recent group may list, and whether the app lock is on: on a thread of its own (never a
-/// runtime's: it waits for the Library's lock).
+/// The newest recordings the recent group may pick from: on a thread of its own (never a runtime's: it waits for the
+/// Library's lock).
 #[cfg_attr(not(windows), allow(dead_code))]
-fn recent_candidates(app: &AppHandle) -> (Vec<crate::net::models::LibraryItem>, bool) {
+fn recent_candidates(app: &AppHandle) -> Vec<crate::net::models::LibraryItem> {
     let state = app.state::<crate::AppState>();
-    let app_lock = state.settings().app_lock;
-    let items = tauri::async_runtime::block_on(async { state.library.lock().await.items.iter().take(RECENT_CANDIDATES).cloned().collect() });
-    (items, app_lock)
+    tauri::async_runtime::block_on(async { state.library.lock().await.items.iter().take(RECENT_CANDIDATES).cloned().collect() })
 }
 
-/// One Jump List write at a time (the start's, a language change's, a Library change's), each reading the words and
-/// the recent recordings as it writes (`win::set_jump_list` puts each title through words::tr): whichever writes last
-/// writes the moment now.
+/// One Jump List write at a time (the start's, a language change's, a Library change's, the app lock's, a sign-out's);
+/// one asked for before a newer one is left out. Whether the person is signed in and the app lock are read as it writes
+/// (`win::set_jump_list` puts each title through words::tr): whichever writes last writes the moment now.
 #[cfg(windows)]
 static JUMP_LIST: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 #[cfg(windows)]
-fn write_jump_list(app_id: &str, candidates: &[crate::net::models::LibraryItem], app_lock: bool) {
+fn write_jump_list(app: &AppHandle, request: u64, candidates: &[crate::net::models::LibraryItem]) {
     let _one = JUMP_LIST.lock().unwrap_or_else(|p| p.into_inner());
-    match win::set_jump_list(app_id, candidates, app_lock) {
+    if !still_latest(request, JUMP_REQUESTS.load(std::sync::atomic::Ordering::SeqCst)) {
+        return;
+    }
+    let state = app.state::<crate::AppState>();
+    let app_lock = state.settings().app_lock;
+    let signed_in = state.token.lock().unwrap_or_else(|p| p.into_inner()).is_some();
+    let candidates = recent_listed(candidates, signed_in);
+    let app_id = app.config().identifier.clone();
+    match win::set_jump_list(&app_id, candidates, app_lock) {
         Ok(()) => *RECENT_WRITTEN.lock().unwrap_or_else(|p| p.into_inner()) = Some(recent_entries(candidates, &[], RECENT_MAX, "", app_lock)),
         Err(e) => eprintln!("[echoledger] the taskbar's Jump List was not set: {e}"),
     }
@@ -490,12 +532,16 @@ mod tests {
         // D-252: the start's write and a language change's never interleave, and the last one writes the words now.
         let code = include_str!("taskbar.rs").split("#[cfg(test)]\nmod tests").next().unwrap();
         assert_eq!(code.matches("win::set_jump_list(").count(), 1, "only write_jump_list calls it");
-        let write = &code[code.find("fn write_jump_list(app_id: &str, candidates: &[crate::net::models::LibraryItem], app_lock: bool) {").unwrap()..];
+        let write = &code[code.find("fn write_jump_list(app: &AppHandle, request: u64, candidates: &[crate::net::models::LibraryItem]) {").unwrap()..];
+        let write = &write[..write.find("\n}\n").unwrap()];
         let lock = write.find("JUMP_LIST.lock()").expect("the lock");
-        assert!(lock < write.find("win::set_jump_list(app_id, candidates, app_lock)").unwrap());
-        for caller in ["pub fn register(app: &AppHandle) {", "pub fn jump_list_again(app: &AppHandle) {", "pub fn recent_maybe_changed(app: &AppHandle"] {
+        assert!(lock < write.find("still_latest(request,").unwrap() && write.find("still_latest(request,").unwrap() < write.find("win::set_jump_list(&app_id, candidates, app_lock)").unwrap());
+        for caller in ["pub fn register(app: &AppHandle) {", "pub fn jump_list_again(app: &AppHandle) {", "pub fn recent_maybe_changed(app: &AppHandle", "pub fn recent_now(app: &AppHandle) {"] {
             let body = &code[code.find(caller).unwrap()..];
-            assert!(body[..body.find("\n}\n").unwrap()].contains("write_jump_list(&app_id, &candidates, app_lock)"), "{caller}");
+            let body = &body[..body.find("\n}\n").unwrap()];
+            // The number is taken when the write is asked for, before its thread runs.
+            let asked = body.find("let request = jump_request();").unwrap_or_else(|| panic!("{caller}"));
+            assert!(asked < body.find("write_jump_list(&app, request,").unwrap_or_else(|| panic!("{caller}")), "{caller}");
         }
         let set = &code[code.find("pub fn set_jump_list(app_id: &str,").unwrap()..];
         let lines = set.find("for (arg, title, _) in JUMP_TASKS {").unwrap();
@@ -582,7 +628,7 @@ mod tests {
         let register = &code[code.find("pub fn register(app: &AppHandle)").unwrap()..];
         let register = &register[..register.find("\n}\n").unwrap()];
         let gate = register.find("installed_release(cfg!(debug_assertions), &exe)").expect("gated");
-        for write in ["write_jump_list(&app_id", "win::add_open_with()", "win::add_context_menu()"] {
+        for write in ["write_jump_list(&app, request", "win::add_open_with()", "win::add_context_menu()"] {
             assert!(gate < register.find(write).unwrap(), "{write}");
         }
         assert!(register.contains("app.config().identifier"), "the Jump List for the app's id");
@@ -726,9 +772,49 @@ mod tests {
         let refresh = &commands[commands.find("pub async fn refresh_library_inner(").unwrap()..];
         assert!(refresh[..refresh.find("\n}\n").unwrap()].contains("crate::taskbar::recent_maybe_changed(app, &cache.items);"));
         let unpair = &commands[commands.find("pub async fn unpair(app: AppHandle)").unwrap()..];
-        assert!(unpair[..unpair.find("\n}\n").unwrap()].contains("crate::taskbar::recent_maybe_changed(&app, &[]);"));
+        let unpair = &unpair[..unpair.find("\n}\n").unwrap()];
+        assert!(unpair.find("*state.token.lock().unwrap() = None;").unwrap() < unpair.find("crate::taskbar::recent_now(&app);").unwrap(), "after the token went");
         // A Library sync that changes none of them writes nothing; the ones the person removed are honoured.
         assert!(code.contains("RECENT_WRITTEN.lock().unwrap_or_else(|p| p.into_inner()).as_ref() == Some(&now)"));
         assert!(code.contains("recent_entries(candidates, &removed_recordings(&removed)"));
+    }
+
+    #[test]
+    fn the_app_lock_turned_on_empties_the_recent_group_at_once_and_off_brings_it_back() {
+        let items = vec![item("r1", Some("Call with Bilal"), serde_json::json!({}))];
+        assert!(recent_entries(&items, &[], RECENT_MAX, "Recording", true).is_empty(), "lock on: empty");
+        assert_eq!(recent_entries(&items, &[], RECENT_MAX, "Recording", false).len(), 1, "lock off: back");
+        // A change of the setting, from Settings or an imported settings file (both go through update_settings), writes
+        // the list now, whatever was written last; the lock is read as the list is written.
+        let commands = include_str!("commands.rs");
+        let update = &commands[commands.find("pub fn update_settings(app: AppHandle, patch: SettingsPatch)").unwrap()..];
+        let update = &update[..update.find("\n}\n").unwrap()];
+        assert!(update.contains("if updated.app_lock != lock_before {\n        crate::taskbar::recent_now(&app);"));
+        let import = &commands[commands.find("pub fn settings_import(app: AppHandle").unwrap()..];
+        assert!(import[..import.find("\n}\n").unwrap()].contains("update_settings(app.clone(), patch)?"));
+        let code = include_str!("taskbar.rs").split("#[cfg(test)]").next().unwrap();
+        let now = &code[code.find("pub fn recent_now(app: &AppHandle) {").unwrap()..];
+        assert!(now[..now.find("\n}\n").unwrap()].contains("*RECENT_WRITTEN.lock().unwrap_or_else(|p| p.into_inner()) = None;"), "never skipped as unchanged");
+        let write = &code[code.find("fn write_jump_list(app: &AppHandle").unwrap()..];
+        assert!(write[..write.find("\n}\n").unwrap()].contains("let app_lock = state.settings().app_lock;"));
+    }
+
+    #[test]
+    fn a_sign_out_during_a_write_of_the_library_before_it_leaves_the_recent_group_empty() {
+        let items = vec![item("r1", Some("Call with Bilal"), serde_json::json!({}))];
+        // A Library sync asks for a write (its titles); a sign-out asks for one after, before the first has run.
+        let synced = jump_request();
+        let signed_out = jump_request();
+        let latest = JUMP_REQUESTS.load(std::sync::atomic::Ordering::SeqCst);
+        assert!(!still_latest(synced, latest), "the older write is left out");
+        assert!(still_latest(signed_out, latest));
+        // And the sign-out's own write lists nothing, whatever Library it was handed: no token, no titles.
+        assert!(recent_listed(&items, false).is_empty());
+        assert_eq!(recent_listed(&items, true).len(), 1);
+        let code = include_str!("taskbar.rs").split("#[cfg(test)]").next().unwrap();
+        let write = &code[code.find("fn write_jump_list(app: &AppHandle").unwrap()..];
+        let write = &write[..write.find("\n}\n").unwrap()];
+        assert!(write.contains("let signed_in = state.token.lock().unwrap_or_else(|p| p.into_inner()).is_some();"));
+        assert!(write.find("recent_listed(candidates, signed_in)").unwrap() < write.find("win::set_jump_list(").unwrap());
     }
 }

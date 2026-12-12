@@ -497,8 +497,8 @@ pub async fn unpair(app: AppHandle) -> AppResult<AppStatus> {
     // queued at this moment writes them back): never sent with another account's token.
     crate::call_prefs::forget(&state);
     *state.library.lock().await = LibraryCache::default();
-    // No recording of the account stays in the Jump List.
-    crate::taskbar::recent_maybe_changed(&app, &[]);
+    // No recording of the account stays in the Jump List: written now, after the token went (an older write is left out).
+    crate::taskbar::recent_now(&app);
     Ok(status(&app))
 }
 
@@ -1101,7 +1101,12 @@ pub fn update_settings(app: AppHandle, patch: SettingsPatch) -> AppResult<Settin
     }
     let state = app.state::<AppState>();
     let hiding_before = state.settings().hide_from_sharing;
+    let lock_before = state.settings().app_lock;
     let updated = state.update_settings(|s| patch.apply(s))?;
+    // FIX-12 S4: the app lock on, no recording's title stays in the Jump List; off, they come back (Windows).
+    if updated.app_lock != lock_before {
+        crate::taskbar::recent_now(&app);
+    }
     // Hide EchoLedger's live words follows the account while its choices are kept (2.0.0-x): a change here goes.
     if let Some(hide) = crate::call_prefs::hide_live_words_changed(hiding_before, updated.hide_from_sharing) {
         crate::call_prefs::queue(&app, crate::call_prefs::HIDE_LIVE_WORDS, serde_json::Value::Bool(hide));
