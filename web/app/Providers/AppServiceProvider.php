@@ -57,6 +57,7 @@ use App\Services\Workspaces\Workspaces;
 use App\Stt\SttManager;
 use App\Support\Brand;
 use App\Support\Translation\IsolatingTranslator;
+use BladeUI\Icons\Factory as IconFactory;
 use Filament\Actions\Action;
 use Filament\Auth\Http\Requests\BlockEmailChangeVerificationRequest;
 use Filament\Auth\Http\Requests\EmailChangeVerificationRequest;
@@ -108,6 +109,14 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(BlockEmailChangeVerificationRequest::class, BlockEmailChangeRequest::class);
         // Since the security review of 2.0.0-l: a change confirmed by the console's link tells the old address too.
         $this->app->bind(EmailChangeVerificationRequest::class, ConfirmEmailChangeRequest::class);
+        // PIN-01: the console's own pin as an icon by name (`el-pin`), for what takes only a name (an empty table's
+        // icon, a place). The same path as <x-el.v2.icon name="pin"> (PinGlyphsTest keeps them one).
+        // Once: the factory may be resolved again (a test booting the app anew), and a second "el" set is refused.
+        $this->callAfterResolving(IconFactory::class, function (IconFactory $icons): void {
+            if (! array_key_exists('el', $icons->all())) {
+                $icons->add('el', ['path' => resource_path('svg/el'), 'prefix' => 'el']);
+            }
+        });
         // Scoped = fresh per request and per queued job (no stale settings/secrets across jobs).
         $this->app->scoped(SettingsRepository::class);
         $this->app->scoped(CredentialVault::class);
@@ -269,6 +278,16 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('assist-relay', fn (Request $request) => Limit::perMinute(3000)->by('assist-relay:'.$request->ip()));
         RateLimiter::for('uploads', fn (Request $request) => Limit::perMinute(600)->by('upload:'.($request->user()?->getAuthIdentifier() ?? $request->ip())));
         RateLimiter::for('stt-token', fn (Request $request) => Limit::perMinute(30)->by('stt:'.($request->user()?->getAuthIdentifier() ?? $request->ip())));
+        // ADM-01: a device reports a refused live session once per attempt; past 12 a minute for one device, or 24 for one
+        // account however many devices it signs in, its reports are dropped (429).
+        RateLimiter::for('stt-refusals', function (Request $request): array {
+            $device = $request->user();
+
+            return [
+                Limit::perMinute(12)->by('stt-refusals:'.($device?->getAuthIdentifier() ?? $request->ip())),
+                Limit::perMinute(24)->by('stt-refusals-account:'.($device instanceof Device ? $device->user_id : $request->ip())),
+            ];
+        });
         // Since v1.8 (contract 1.8.0-e): "Transcribe" on one audio-only recording, 30 a minute per device.
         RateLimiter::for('transcribe', fn (Request $request) => Limit::perMinute(30)->by('transcribe:'.($request->user()?->getAuthIdentifier() ?? $request->ip())));
         // A device check is sent by hand; ten an hour is plenty for one device.

@@ -13,7 +13,8 @@ use Livewire\Livewire;
  *  - control: a control with that text in one scope of the page (main: the page's own content, outside its navs and the
  *    settings menu; or the sidebar, top bar, avatar menu, workspace switcher, player, recording tabs), drawn shown;
  *    a menu's items are read as parts of its button ("menuitem|<button> › <item>");
- *  - controls: every one of a list of such controls (a menu with its items, a page's controls as they were);
+ *  - controls: every one of a list of such controls (a menu with its items, a page's controls as they were), and every
+ *    given string when it has some (`contains`: a Settings page's group in the panel, marked as the one open);
  *  - controlmatch: a control whose key matches a pattern (a part of every row, whose id differs);
  *  - html: the page's HTML has every given string (the frame's key handler and its target, a marker class);
  *  - selected: the page as it draws once something is selected (the selection bar's own x-show is true then): every
@@ -41,7 +42,8 @@ function webParityHolds(array $check, string $html): bool
 {
     return match ($check['type']) {
         'control' => array_key_exists($check['key'], webParityControls($html, $check['scope'])),
-        'controls' => $check['keys'] !== [] && array_diff($check['keys'], array_keys(webParityControls($html, $check['scope']))) === [],
+        'controls' => $check['keys'] !== [] && array_diff($check['keys'], array_keys(webParityControls($html, $check['scope']))) === []
+            && webParityHolds(['type' => 'html', 'contains' => $check['contains'] ?? []], $html),
         'controlmatch' => preg_grep('~'.$check['pattern'].'~u', array_keys(webParityControls($html, $check['scope']))) !== [],
         'html' => collect($check['contains'])->every(fn (string $needle): bool => str_contains($html, $needle)),
         'selected' => webParityHolds(['type' => 'controls', 'scope' => $check['scope'], 'keys' => $check['keys']], webParitySelected($html))
@@ -113,6 +115,8 @@ it('fails a check when the control is taken away (the checks are not empty match
     webParityDesign(true);
     $this->actingAs($owner->fresh(), 'web');
     $html = (string) $this->get($pages['recording'])->getContent();
+    SettingsContext::forget();
+    $profile = (string) $this->get($pages['settings-profile'])->getContent();
     $revoke = collect($checks)->first(fn (array $c): bool => $c['type'] === 'control' && $c['page'] === 'recording' && $c['key'] === 'menuitem|actions › revoke');
 
     expect(webParityHolds($revoke, $html))->toBeTrue();
@@ -138,7 +142,11 @@ it('fails a check when the control is taken away (the checks are not empty match
         ->and(webParityHolds(['type' => 'controls', 'scope' => 'panel', 'keys' => $checks['WEB-LIB-013']['keys']], $library))->toBeFalse()
         ->and(webParityHolds($checks['WEB-LIB-013'], str_replace('data-section="status"', 'data-section="gone"', preg_replace('~<label class="v2-lib-opt" for="lf-status-[^"]*">.*?</label>~s', '', $library) ?? '')))->toBeFalse()
         // A control in the settings menu is not one of the page's own.
-        ->and(webParityHolds(['type' => 'control', 'scope' => 'main', 'key' => 'a|appearance'], (string) $this->get($pages['settings-appearance'])->getContent()))->toBeFalse();
+        ->and(webParityHolds(['type' => 'control', 'scope' => 'main', 'key' => 'a|appearance'], (string) $this->get($pages['settings-appearance'])->getContent()))->toBeFalse()
+        // A Settings page's check holds on its group's page only (Account & plan for Profile), and Shortcuts' on its own.
+        ->and(webParityHolds($checks['WEB-SET-008'], $profile))->toBeTrue()
+        ->and(webParityHolds($checks['WEB-SET-008'], str_replace('aria-current="page"  data-settings-group="account"', 'data-settings-group="account"', $profile)))->toBeFalse()
+        ->and(webParityHolds($checks['WEB-SET-007'], $profile))->toBeFalse();
 });
 
 it('keeps the sheet and the checks in step, and every done web row tested', function () {

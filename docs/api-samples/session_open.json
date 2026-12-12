@@ -8,6 +8,7 @@
         "source_device_icon": "device-phone-mobile",
         "source_app": "whatsapp",
         "source_app_label": "WhatsApp",
+        "recording_mode": null,
         "device": {
             "id": "01m82z8pzq6avqrnhk9jpd5n6m",
             "name": "Sample phone"
@@ -17,6 +18,7 @@
         "title": "WhatsApp call",
         "title_auto": false,
         "title_source": "app",
+        "file_name": null,
         "caller": null,
         "started_at": "2026-10-24T09:00:00+00:00",
         "ended_at": null,

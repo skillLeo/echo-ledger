@@ -175,6 +175,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         newAccount()
         graph.library.clear()
         graph.views.clear()
+        com.echoledger.mobile.calls.CallShotsStore.clearAccount(getApplication())
     }
 
     /** Another account from now on (a sign-out, or a sign-in's start): its projects and lists go. Main thread only. */
@@ -719,6 +720,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** The last sync could not reach the server (C6): the library shows a banner with Retry. */
     val offline: StateFlow<Boolean> = _offline.asStateFlow()
 
+    /** What the phone kept about call pictures (MOM-03) goes for recordings gone from the Library and the phone. */
+    private fun pruneCallShots() {
+        if (!graph.library.hasSynced()) return
+        val items = graph.library.items.value
+        val local = runCatching { graph.recordings.all().mapTo(HashSet()) { it.id } }.getOrNull() ?: return
+        com.echoledger.mobile.calls.CallShotsStore.prune(
+            getApplication(),
+            sessions = items.mapTo(HashSet()) { it.id },
+            localIds = local + items.mapNotNull { it.clientRef }
+        )
+    }
+
     /** Whether this phone has finished at least one library sync since it was paired. */
     fun hasSynced(): Boolean = graph.library.hasSynced()
 
@@ -790,6 +803,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val epoch = graph.accountEpoch.get()
                 runCatching { graph.api()?.account() }.getOrNull()?.let { keepAccount(it, turn, epoch) }
                 graph.library.refresh()
+                pruneCallShots()
                 // The calls waiting for Keep or Discard on any device, which the sync leaves out (Needs you lists them).
                 waitingReadAt = android.os.SystemClock.elapsedRealtime()
                 runCatching { graph.library.refreshWaiting() }
@@ -824,16 +838,37 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * "Re-transcribe as <language>" (null = Auto, since v1.2): the current transcript stays until the new one is
-     * ready, then the new one is shown and the old one is kept as the previous version.
+     * Retry of a failed transcript (since RTX-01 the only caller; Re-transcribe as is an Improve): the page's own steps say
+     * it started, so only a request that fails says so here.
      */
     suspend fun retranscribe(sessionId: String, language: String?): Boolean = withContext(Dispatchers.IO) {
         runCatching { graph.api()?.retranscribe(sessionId, language) ?: error("This phone is not paired.") }
-            .onSuccess {
-                _message.value = "Re-transcribing in ${Languages.label(language)}. The current transcript stays until the new one is ready."
-            }
             .onFailure { _message.value = com.echoledger.mobile.core.Problems.text(it, "The recording could not be re-transcribed.") }
             .isSuccess
+    }
+
+    /**
+     * Improve a transcript (RTX-01): starts it, or answers with the one already running. A refusal or a request that does
+     * not arrive is a failure whose error code the page words (never a floating message).
+     */
+    suspend fun improve(sessionId: String, language: String?, speakers: Int?): Result<com.echoledger.mobile.data.ImproveJobDto> =
+        withContext(Dispatchers.IO) { runCatching { graph.api()?.improve(sessionId, language ?: "auto", speakers) ?: error("not paired") } }
+
+    /** The newest Improve of the recording with its estimate; null when it cannot be read now. */
+    suspend fun improveStatus(sessionId: String): com.echoledger.mobile.data.ImproveAnswer? =
+        withContext(Dispatchers.IO) { runCatching { graph.api()?.improveStatus(sessionId) }.getOrNull() }
+
+    /** Stops the running Improve; the transcript stays as it was. A failure says why (its error code). */
+    suspend fun cancelImprove(sessionId: String): Result<com.echoledger.mobile.data.ImproveJobDto?> =
+        withContext(Dispatchers.IO) { runCatching { (graph.api() ?: error("not paired")).cancelImprove(sessionId) } }
+
+    /** The transcript's versions, the current one first; null when they cannot be read now. */
+    suspend fun transcriptVersions(sessionId: String): List<com.echoledger.mobile.data.TranscriptVersionDto>? =
+        withContext(Dispatchers.IO) { runCatching { graph.api()?.transcriptVersions(sessionId) }.getOrNull() }
+
+    /** Makes [transcriptId] the recording's transcript again; a failure says why (`busy` while an Improve runs). */
+    suspend fun useTranscriptVersion(sessionId: String, transcriptId: String): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching { graph.api()?.useTranscriptVersion(sessionId, transcriptId) ?: error("not paired") }.map { }
     }
 
     /** Show as (since v1.2): the Roman Urdu and English views and their state; null when they cannot be read now. */
@@ -1774,14 +1809,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         unread
     }
 
-    private val _badge = MutableStateFlow<com.echoledger.mobile.data.BadgeDto?>(null)
+    private val _badge = MutableStateFlow<com.echoledger.mobile.data.BadgeRead?>(null)
 
     /**
-     * Activity's one number from the server (UX-08, `GET /api/badge`: the same on the desktop and the web console);
-     * null before its first read, from a server older than it, and for a new account until its own is read, when the
-     * phone counts by the server's rules ([ActivityBadge.bell]).
+     * Activity's one number from the server (UX-08, `GET /api/badge`: the same on the desktop and the web console), with
+     * when the server worked it out by its own clock: the number counts what the server saw then, so [ActivityBadge.bell]
+     * hands a waiting call over to it only by that time, never by the clock now (an old number is kept while offline).
+     * Null before its first read, from a server older than it, and for a new account until its own is read, when the
+     * phone counts by the server's rules.
      */
-    val badge: StateFlow<com.echoledger.mobile.data.BadgeDto?> = _badge.asStateFlow()
+    val badge: StateFlow<com.echoledger.mobile.data.BadgeRead?> = _badge.asStateFlow()
 
     private val _activityItems = MutableStateFlow<List<com.echoledger.mobile.data.ActivityItemDto>?>(null)
 
@@ -1866,7 +1903,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Erases a binned recording now. */
     suspend fun eraseNow(id: String): Boolean = withContext(Dispatchers.IO) {
         runCatching { graph.api()?.eraseFromBin(id) ?: error("Not signed in") }
-            .onSuccess { _message.value = "Erased" }
+            .onSuccess {
+                // Gone for good: what the phone kept about its call's pictures (MOM-03) goes too.
+                com.echoledger.mobile.calls.CallShotsStore.forget(getApplication(), null, id)
+                _message.value = "Erased"
+            }
             .onFailure { _message.value = com.echoledger.mobile.core.Problems.text(it, "The recording could not be erased.") }.isSuccess
     }
 
@@ -2029,7 +2070,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Retries one recording the server refused (e.g. after fixing the cause). */
     fun retryUpload(id: String) = viewModelScope.launch(Dispatchers.IO) {
-        graph.recordings.update(id) { it.copy(state = "queued", lastError = null) }
+        // Only a failed upload is retried, checked in the same step as the change: a second tap, once the first has
+        // queued it or the upload has started, changes nothing and schedules nothing more.
+        var retried = false
+        graph.recordings.update(id) {
+            if (it.state == "failed") it.copy(state = "queued", lastError = null).also { retried = true } else it
+        }
+        if (!retried) return@launch
         UploadWorker.retryNow(getApplication(), id)
         reloadLocal()
     }
@@ -2117,7 +2164,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Ends the first-run wizard for good; the consent box of its last step is recorded when ticked. */
     fun finishOnboarding(consent: Boolean = false) = updateSettings {
-        it.copy(onboardingDone = true, consentAcknowledged = it.consentAcknowledged || consent)
+        // Someone new to the app has nothing "new" to be told about (What's New is for an update).
+        it.copy(
+            onboardingDone = true,
+            consentAcknowledged = it.consentAcknowledged || consent,
+            whatsNewSeen = com.echoledger.mobile.ui.v2.shell.WhatsNew.RELEASE
+        )
     }
 
     /** Writes the portable settings (never the pairing, token or lock) to a file the user picked. */

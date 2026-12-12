@@ -40,8 +40,13 @@
     <string name="cc_not_deleted_yet">Not deleted yet. Choose again.</string>
     <string name="cc_block_screens">Block screenshots of EchoLedger</string>
     <string name="cc_block_screens_help">Off: you can take screenshots of the app, except screens that show keys or recovery codes. On: EchoLedger\'s own screens can\'t be captured and are hidden in Recents.</string>
-    <string name="cc_hide_live_words">Hide EchoLedger\'s live words from screenshots and screen shares</string>
-    <string name="cc_hide_live_words_help">On: captions, Live Assist and Live Translate show as a black box in screenshots, screen recordings and screen shares. The recording pill and the after-call card always show. Off: everything shows.</string>
+    <string name="cc_hide_live_words">Hide EchoLedger\'s live words in screen shares</string>
+    <string name="cc_hide_live_words_help">On: captions, Live Assist and Live Translate show as a black box in screen shares and screen recordings. Screenshots keep working. The recording pill and the after-call card always show. Off: everything shows.</string>
+    <!-- Android 14 and older, where nothing reports a screen share (MOM-02). -->
+    <string name="cc_hide_live_words_help_old">On: captions, Live Assist and Live Translate show as a black box in screen shares and screen recordings, and screenshots are blocked while they are open. The recording pill and the after-call card always show. Off: everything shows.</string>
+    <!-- Privacy & data, once, on Android 14 and older when 2.1 turned the switch off (MOM-02). -->
+    <string name="cc_live_words_turned_off">This update turned this setting off, so screenshots work during calls. Captions, Live Assist and Live Translate now show in screen shares: turn it on again to hide them.</string>
+    <string name="cc_captions_no_screenshots">Screenshots are blocked while captions are open</string>
     <string name="cc_ac_saved">%1$s · call saved</string>
     <string name="cc_ac_hint">Swipe away to keep the audio only. Change this in Settings › After each call.</string>
     <string name="cc_ac_grouped">%1$d calls saved</string>

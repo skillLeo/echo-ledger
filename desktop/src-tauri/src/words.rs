@@ -87,7 +87,11 @@ pub fn tr_in(words: &Words, english: &str) -> String {
 /// `:count` never eats `:counted`; in a right-to-left language each value is isolated (FSI … PDI), so a Latin name or a
 /// time keeps its own order inside the sentence.
 pub fn tr_with_in(words: &Words, english: &str, values: &[(&str, &str)]) -> String {
-    let mut line = tr_in(words, english);
+    fill_in(words, tr_in(words, english), values)
+}
+
+/// `line` with its values in place, as [`tr_with_in`] puts them (pure).
+fn fill_in(words: &Words, mut line: String, values: &[(&str, &str)]) -> String {
     let mut values: Vec<&(&str, &str)> = values.iter().collect();
     values.sort_by_key(|(name, _)| std::cmp::Reverse(name.len()));
     let isolate = rtl(&words.language);
@@ -96,6 +100,32 @@ pub fn tr_with_in(words: &Words, english: &str, values: &[(&str, &str)]) -> Stri
         line = line.replace(&format!(":{name}"), &value);
     }
     line
+}
+
+/// A line's form for `count` (pure), as the window's tc() picks it for English and Urdu (Laravel's trans_choice, its
+/// forms without conditions): "one|other", the first for 1, the second for any other number; a line of one form is
+/// that form.
+pub fn form_for(line: &str, count: usize) -> &str {
+    let mut forms = line.split('|');
+    let one = forms.next().unwrap_or(line);
+    match forms.next() {
+        Some(other) if count != 1 => other,
+        _ => one,
+    }
+}
+
+/// `english` for `count` in `words` (pure): its form for the number, then `:count` in place as [`tr_with_in`] puts it.
+pub fn tr_count_in(words: &Words, english: &str, count: usize) -> String {
+    let line = tr_in(words, english);
+    fill_in(words, form_for(&line, count).to_string(), &[("count", &count.to_string())])
+}
+
+/// `english` for `count` in the window's language now (the window's tc()).
+pub fn tr_count(english: &str, count: usize) -> String {
+    match WORDS.read().unwrap_or_else(|p| p.into_inner()).as_ref() {
+        Some(words) => tr_count_in(words, english, count),
+        None => tr_count_in(&Words::default(), english, count),
+    }
 }
 
 /// `english` in the window's language now.
@@ -222,6 +252,16 @@ mod tests {
     }
 
     #[test]
+    fn a_count_takes_its_form_as_the_window_s_tc_does() {
+        let words = urdu(&[(":count calls", ":count کال|:count کالز")]);
+        assert_eq!(tr_count_in(&words, ":count calls", 2), "\u{2068}2\u{2069} کالز");
+        assert_eq!(tr_count_in(&words, ":count calls", 1), "\u{2068}1\u{2069} کال");
+        assert_eq!(tr_count_in(&Words::default(), ":count calls", 3), "3 calls", "English: the key, one form");
+        assert_eq!(form_for("one|other", 0), "other");
+        assert_eq!(form_for("only", 5), "only");
+    }
+
+    #[test]
     fn what_was_kept_comes_back_through_the_same_rules() {
         let dir = tempfile::tempdir().unwrap();
         assert_eq!(load(dir.path()), None);
@@ -246,9 +286,10 @@ mod tests {
             ("account.rs", include_str!("account.rs")),
             ("privacy/mod.rs", include_str!("privacy/mod.rs")),
             ("privacy/share.rs", include_str!("privacy/share.rs")),
+            ("after_call_card.rs", include_str!("after_call_card.rs")),
         ];
-        // tr("…") and tr_with("…", …), and the tray's w("Mac", "Windows") pairs.
-        let called = regex::Regex::new(r#"\btr(?:_with)?\("((?:[^"\\]|\\.)*)""#).unwrap();
+        // tr("…"), tr_with("…", …) and tr_count("…", …), and the tray's w("Mac", "Windows") pairs.
+        let called = regex::Regex::new(r#"\btr(?:_with|_count)?\("((?:[^"\\]|\\.)*)""#).unwrap();
         let pair = regex::Regex::new(r#"\bw\("((?:[^"\\]|\\.)*)", "((?:[^"\\]|\\.)*)"\)"#).unwrap();
         let mut found = 0;
         for (file, source) in sources {
@@ -276,6 +317,10 @@ mod tests {
             crate::taskbar::STILL_RUNNING.1,
             crate::taskbar::TRAY_TIP.0,
             crate::taskbar::TRAY_TIP.1,
+            crate::call_guard::STOP_FIRST,
+            crate::permissions::REFUSALS[0],
+            crate::permissions::REFUSALS[1],
+            crate::permissions::REFUSALS[2],
             "Review Recordings (:count)",
             "Review recordings (:count)",
             "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun",

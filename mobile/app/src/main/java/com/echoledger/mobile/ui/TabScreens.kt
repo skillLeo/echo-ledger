@@ -433,22 +433,23 @@ object ActivityBadge {
 
     /**
      * Activity's number (UX-08, BE-04): the server's ([server], `GET /api/badge`, the same on the desktop and the web
-     * console; it counts the waiting calls whose end it has and the missed recordings it was told of), plus what only
-     * this phone knows: calls waiting with no session on the server or whose end hasn't reached it yet (offline, held
-     * for another account, just after the call), missed recordings not reported yet. Without the server's number (never
-     * read, or an older server): counted here by the server's rules from the list [items].
+     * console; it counts the missed recordings it was told of and the waiting calls it can see), plus what only this
+     * phone knows: the waiting calls the server's number leaves out ([serverLeavesOut]) and the missed recordings not
+     * reported yet. [account] is the account signed in. Without the server's number (never read, or an older server):
+     * counted here by the server's rules from the list [items].
      */
     fun bell(
-        server: com.echoledger.mobile.data.BadgeDto?,
+        server: com.echoledger.mobile.data.BadgeRead?,
         items: List<ActivityItemDto>?,
         missed: List<MissedItem>,
-        pending: List<LocalRecording>
+        pending: List<LocalRecording>,
+        account: com.echoledger.mobile.core.Owner?
     ): Bell {
         val waiting = pending.filter { it.state == "pending_decision" }
         val missedHere = missed.filter { !it.read && !it.dismissed }
         if (server != null) {
-            val onlyHere = waiting.count { it.serverSessionId == null || it.endPending } + missedHere.count { it.serverId == null }
-            return Bell(server.count.coerceAtLeast(0) + onlyHere, server.tone == "danger")
+            val onlyHere = waiting.count { serverLeavesOut(it, account, server.at) } + missedHere.count { it.serverId == null }
+            return Bell(server.badge.count.coerceAtLeast(0) + onlyHere, server.badge.tone == "danger")
         }
         val mine = missed.mapNotNull { it.serverId }.toSet()
         val counted = items.orEmpty().filter { needsAction(it) && it.missedRecordingId !in mine }
@@ -472,6 +473,36 @@ object ActivityBadge {
 
     /** Informational items not read yet: marked read once the Activity list has shown them. */
     fun seen(items: List<ActivityItemDto>?): List<String> = items.orEmpty().filter { !it.read && !it.isProblem() }.map { it.id }
+
+    /**
+     * Whether the server's number, read at [readAt] (the server's clock) for [account], leaves out the waiting [call], so
+     * [bell] counts it here. The server counts a call as waiting once it has the call's end, or once the call started
+     * more than [SERVER_WAITING_HOURS] hours before it worked the number out, its end there or not
+     * (LibraryFilters::whereWaiting, a strict "before"). It never counts:
+     * - a call with no session on the server, or whose session the server no longer has ([LocalRecording.sessionGone]);
+     * - a call made under another account ([com.echoledger.mobile.core.Owner.heldFor]): only that account's number has it.
+     * A call whose end is still on its way (offline, or refused: a phone clock minutes fast has its end refused for good)
+     * is counted here until it started [SERVER_WAITING_HOURS] hours before [readAt].
+     */
+    private fun serverLeavesOut(call: LocalRecording, account: com.echoledger.mobile.core.Owner?, readAt: java.time.Instant): Boolean =
+        when {
+            call.serverSessionId == null || call.sessionGone -> true
+            com.echoledger.mobile.core.Owner.heldFor(call.owner, account) != null -> true
+            call.endPending -> !startedHoursBefore(call, readAt)
+            else -> false
+        }
+
+    /**
+     * Whether [call] started more than [SERVER_WAITING_HOURS] hours before [at] (strictly, as the server compares), by
+     * the start the server has: the one this phone sent when captions opened the session ([LocalRecording.serverStartedAt],
+     * before the ring was cut off, on this phone's clock as the server keeps it). Older recordings have only their own.
+     */
+    private fun startedHoursBefore(call: LocalRecording, at: java.time.Instant): Boolean =
+        runCatching { java.time.OffsetDateTime.parse(call.serverStartedAt ?: call.startedAt).toInstant() }.getOrNull()
+            ?.isBefore(at.minus(java.time.Duration.ofHours(SERVER_WAITING_HOURS))) == true
+
+    /** LibraryFilters::WAITING_FALLBACK_HOURS on the server. */
+    private const val SERVER_WAITING_HOURS = 4L
 
     /** The number as the server's `label` writes it: up to 99, then "99+". */
     fun label(count: Int): String = if (count > 99) "99+" else count.toString()

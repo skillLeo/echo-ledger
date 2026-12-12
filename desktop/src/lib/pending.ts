@@ -100,12 +100,31 @@ export function waitingSummary(items: readonly PendingItem[], timeZone?: string,
   return [waitingCount(items, lang), when, total].filter(Boolean).join(" · ");
 }
 
+/**
+ * Whether a recording is Record now's recording in the room (REC-02): the microphone alone with Source `other` while it
+ * waits (call_guard::IN_PERSON_SOURCE), `in_person` once it is an upload. The one rule its titles follow.
+ */
+export function inPerson(item: { mode?: PendingItem["mode"] | "in_person"; sourceApp?: string; recordingMode?: string | null }): boolean {
+  return item.recordingMode === "in_person" || item.mode === "in_person" || (item.mode === "mic_note" && item.sourceApp === "other");
+}
+
+/**
+ * A waiting or uploading recording's Source in words, by the rule its title follows (REC-02): Record now's recording in
+ * the room is a Recording; any other is its app's name, a call from another app "Other" (its title "Other call"), so
+ * one row never names it two ways.
+ */
+export function queueSource(item: { mode?: PendingItem["mode"] | "in_person"; sourceApp: string; recordingMode?: string | null }, lang?: Lang): string {
+  return inPerson(item) ? wordsIn(lang).t("Recording") : sourceAppLabel(item.sourceApp, lang);
+}
+
 /** The title when set, else "Call with <name>" when the meeting app named the other side, else `<Label> call`; voice
- * notes read `Voice note`, and a phone call `Phone call` (never "Phone call call"). */
-export function recordingTitle(title: string | null | undefined, sourceApp: string, mode: PendingItem["mode"] = "call", callerName?: string | null, lang?: Lang): string {
+ * notes read `Voice note`, a phone call `Phone call` (never "Phone call call"), and Record now's recording in the room
+ * `Recording` (REC-02: neither a voice note nor a call). */
+export function recordingTitle(title: string | null | undefined, sourceApp: string, mode: PendingItem["mode"] | "in_person" = "call", callerName?: string | null, lang?: Lang): string {
   const own = title?.trim();
   if (own) return own;
   const { t } = wordsIn(lang);
+  if (inPerson({ mode, sourceApp })) return t("Recording");
   if (mode !== "call" || sourceApp === "voice_note") return t("Voice note");
   const caller = callerName?.trim();
   if (caller) return t("Call with :name", { name: caller });
@@ -115,7 +134,7 @@ export function recordingTitle(title: string | null | undefined, sourceApp: stri
 }
 
 export const pendingTitle = (item: PendingItem, lang?: Lang): string => recordingTitle(item.title, item.sourceApp, item.mode, item.callerName, lang);
-export const uploadTitle = (item: UploadItem, lang?: Lang): string => recordingTitle(item.title, item.sourceApp, "call", null, lang);
+export const uploadTitle = (item: UploadItem, lang?: Lang): string => recordingTitle(item.title, item.sourceApp, inPerson(item) ? "in_person" : "call", null, lang);
 
 const ours = (items: readonly UploadItem[]): UploadItem[] => items.filter((i) => !i.heldFor);
 

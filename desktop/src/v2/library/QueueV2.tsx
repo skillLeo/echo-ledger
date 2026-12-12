@@ -9,7 +9,7 @@ import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import type { PendingItem, UploadItem } from "../../lib/ipc";
 import { MAIN_LANGUAGES, MORE_LANGUAGES, menuLabel } from "../../lib/languages";
 import { formatDuration, formatWhen, sourceAppLabel } from "../../lib/format";
-import { heldLine, importProgressText, pendingTitle, uploadTitle, waitingLine, waitingSummary } from "../../lib/pending";
+import { heldLine, importProgressText, pendingTitle, queueSource, uploadTitle, waitingLine, waitingSummary } from "../../lib/pending";
 import type { LibraryQueueState } from "../../views/main/LibraryQueue";
 import { Banner, Button, Card, Dialog, Icons, List, ListRow, Progress, Status, TextField } from "../components";
 import { Menu, type MenuItem } from "../components/Menu";
@@ -24,8 +24,9 @@ const MAX_TITLE_CHARS = 200;
  * dots. In Urdu the pieces read right to left from the first, each in its own isolate (a Latin app name and a number
  * would otherwise run together left to right); English as always.
  */
-function meta(sourceApp: string, startedAt: string, durationMs: number, ...extra: (string | null | undefined)[]): ReactNode {
-  const parts = [sourceAppLabel(sourceApp), formatWhen(startedAt), formatDuration(durationMs) || "0:00", ...extra].filter((p): p is string => !!p);
+function meta(item: PendingItem | UploadItem, startedAt: string, durationMs: number, ...extra: (string | null | undefined)[]): ReactNode {
+  // Its Source as its title names it (one name per row, REC-02).
+  const parts = [queueSource(item), formatWhen(startedAt), formatDuration(durationMs) || "0:00", ...extra].filter((p): p is string => !!p);
   if (!isRtl()) return parts.join(" · ");
   return <span dir="rtl">{parts.map((part, i) => <Fragment key={i}>{i > 0 && " · "}<bdi>{part}</bdi></Fragment>)}</span>;
 }
@@ -169,13 +170,14 @@ export function QueueV2({ queue: q, reviewRequest, openWaiting = false, parts = 
               <List label={t("Waiting recordings")}>
                 {pending.map((item) => {
                   const title = pendingTitle(item);
+                  const line = item.firstLine ?? (item.recovered ? t("Recovered after a problem") : null);
                   const isBusy = bulkBusy || busy === item.id;
                   return (
                     <ListRow key={item.id} title={title} strong leading={avatar(item)} metaLines={metaLines()}
                       meta={item.restoredDelete ? <>
-                        {meta(item.sourceApp, item.startedAt, item.durationMs, item.clientName, item.firstLine)}
+                        {meta(item, item.startedAt, item.durationMs, item.clientName, line)}
                         <span className="el-queue-restored" data-testid="restored-delete" dir={lineDir(CALL_WORDS.restored_delete)}>{CALL_WORDS.restored_delete}</span>
-                      </> : meta(item.sourceApp, item.startedAt, item.durationMs, item.clientName, item.firstLine)}
+                      </> : meta(item, item.startedAt, item.durationMs, item.clientName, line)}
                       control={<span className="el-page__actions" role="group" aria-label={title} data-testid={`pending-${item.id}`}>
                         <Menu label={t("More for :title", { title })} items={() => more(item)} button={{ size: "sm", variant: "quiet", icon: Icons.MoreIcon, disabled: isBusy }} />
                         <Button size="sm" disabled={isBusy} onClick={() => void q.discard(item)}>{t("Delete")}</Button>
@@ -205,7 +207,7 @@ export function QueueV2({ queue: q, reviewRequest, openWaiting = false, parts = 
       {needs && failed.length > 0 && (
         <Section title={t("Uploads that need you")} heading={tc("Uploads that need you · :count", failed.length)}>
           {failed.map((item) => (
-            <UploadRow key={item.id} item={item} meta={meta(item.sourceApp, item.startedAt, item.durationMs, item.lastError)}
+            <UploadRow key={item.id} item={item} meta={meta(item, item.startedAt, item.durationMs, item.lastError)}
               control={<span className="el-page__actions">
                 <Button size="sm" variant="primary" disabled={busy === item.id} onClick={() => void q.retry(item)}>{t("Retry")}</Button>
                 <Button size="sm" disabled={busy === item.id} onClick={() => void q.discardUpload(item)}>{t("Discard")}</Button>
@@ -218,7 +220,7 @@ export function QueueV2({ queue: q, reviewRequest, openWaiting = false, parts = 
           label={t("Waiting for :account", { account })} testId="held-uploads" note={heldLine(account, items.length)}
           end={items.length > 1 && <Button size="sm" disabled={bulkBusy} onClick={() => void q.discardHeld(items)}>{tc("Discard all :count", items.length)}</Button>}>
           {items.map((item) => (
-            <UploadRow key={item.id} item={item} meta={meta(item.sourceApp, item.startedAt, item.durationMs)}
+            <UploadRow key={item.id} item={item} meta={meta(item, item.startedAt, item.durationMs)}
               control={<Button size="sm" variant="quiet" disabled={bulkBusy || busy === item.id} onClick={() => void q.discardUpload(item)}>{t("Discard")}</Button>} />
           ))}
         </Section>
@@ -226,7 +228,7 @@ export function QueueV2({ queue: q, reviewRequest, openWaiting = false, parts = 
       {progress && verifying.length > 0 && (
         <List label={t("Checking uploads")}>
           {verifying.map((item) => (
-            <UploadRow key={item.id} item={item} meta={meta(item.sourceApp, item.startedAt, item.durationMs)}
+            <UploadRow key={item.id} item={item} meta={meta(item, item.startedAt, item.durationMs)}
               control={<Status kind="setup">{t("Checking upload…")}</Status>} />
           ))}
         </List>

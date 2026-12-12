@@ -11,7 +11,7 @@ placeholders; names, apps and numbers inside Urdu lines are isolated (FSI…PDI)
 | save_audio_all | Save all as audio only | سب کی صرف آڈیو محفوظ کریں |
 | delete | Delete | حذف کریں |
 | dont_record | Don't record | ریکارڈ نہ کریں |
-| undo | Undo | واپس لیں |
+| undo | Undo | واپس کریں |
 | setting_title | After each call | ہر کال کے بعد |
 | setting_ask | Ask me | مجھ سے پوچھیں |
 | setting_ask_help | A small card after each call. | ہر کال کے بعد ایک چھوٹا کارڈ۔ |
@@ -56,8 +56,11 @@ placeholders; names, apps and numbers inside Urdu lines are isolated (FSI…PDI)
 | ac_bar | Show a small bar on screen | اسکرین پر ایک چھوٹی پٹی دکھائیں |
 | ac_bar_help | One small line at the top of the screen for 6 seconds, as well as the notification. Needs the permission to display over other apps. | نوٹیفکیشن کے ساتھ اسکرین کے اوپر 6 سیکنڈ کے لیے ایک چھوٹی لائن۔ دوسری ایپس کے اوپر دکھانے کی اجازت چاہیے۔ |
 | ac_setting_ask_help | A quiet notification after each call. | ہر کال کے بعد ایک خاموش نوٹیفکیشن۔ |
-| hide_live_words | Hide EchoLedger's live words from screenshots and screen shares | EchoLedger کے لائیو الفاظ اسکرین شاٹس اور اسکرین شیئر سے چھپائیں |
-| hide_live_words_help | On: captions, Live Assist and Live Translate show as a black box in screenshots, screen recordings and screen shares. The recording pill and the after-call card always show. Off: everything shows. | آن: کیپشنز، لائیو اسسٹ اور لائیو ترجمہ اسکرین شاٹس، اسکرین ریکارڈنگ اور اسکرین شیئر میں کالا ڈبہ دکھتے ہیں۔ ریکارڈنگ پِل اور کال کے بعد کا کارڈ ہمیشہ دکھتے ہیں۔ بند: سب کچھ دکھتا ہے۔ |
+| hide_live_words | Hide EchoLedger's live words in screen shares | EchoLedger کے لائیو الفاظ اسکرین شیئر میں چھپائیں |
+| hide_live_words_help | On: captions, Live Assist and Live Translate show as a black box in screen shares and screen recordings. Screenshots keep working. The recording pill and the after-call card always show. Off: everything shows. | آن: کیپشنز، لائیو اسسٹ اور لائیو ترجمہ اسکرین شیئر اور اسکرین ریکارڈنگ میں کالا ڈبہ دکھتے ہیں۔ اسکرین شاٹس لیے جا سکتے ہیں۔ ریکارڈنگ پِل اور کال کے بعد کا کارڈ ہمیشہ دکھتے ہیں۔ بند: سب کچھ دکھتا ہے۔ |
+| hide_live_words_help_old | On: captions, Live Assist and Live Translate show as a black box in screen shares and screen recordings, and screenshots are blocked while they are open. The recording pill and the after-call card always show. Off: everything shows. | آن: کیپشنز، لائیو اسسٹ اور لائیو ترجمہ اسکرین شیئر اور اسکرین ریکارڈنگ میں کالا ڈبہ دکھتے ہیں، اور جب تک یہ کھلے ہوں اسکرین شاٹس نہیں لیے جا سکتے۔ ریکارڈنگ پِل اور کال کے بعد کا کارڈ ہمیشہ دکھتے ہیں۔ بند: سب کچھ دکھتا ہے۔ |
+| live_words_turned_off | This update turned this setting off, so screenshots work during calls. Captions, Live Assist and Live Translate now show in screen shares: turn it on again to hide them. | اس اپ ڈیٹ میں یہ سیٹنگ بند ہو گئی ہے تاکہ کالز کے دوران اسکرین شاٹس لیے جا سکیں۔ اب کیپشنز، لائیو اسسٹ اور لائیو ترجمہ اسکرین شیئر میں دکھتے ہیں: انہیں چھپانے کے لیے اسے دوبارہ آن کریں۔ |
+| captions_no_screenshots | Screenshots are blocked while captions are open | کیپشنز کھلے ہوں تو اسکرین شاٹس نہیں لیے جا سکتے |
 
 Confirmations (one line at a time, 5 s, never two at once, never on top of the card):
 - after Transcribe: `done_transcribing` + `undo`;

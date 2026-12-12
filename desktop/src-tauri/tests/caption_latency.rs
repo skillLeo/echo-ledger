@@ -451,6 +451,7 @@ async fn real_grant() -> (Grant, Option<LatencySession>) {
     let api = desktop_lib::net::api::ApiClient::new(&server, &[], Some(token)).expect("client");
     // As the app opens a recording's session for its captions (actions::ensure_server_session).
     let request = desktop_lib::net::models::OpenSessionRequest {
+        recording_mode: None,
         client_ref: uuid::Uuid::new_v4().to_string(),
         source_app: "voice_note".into(),
         client_id: None,

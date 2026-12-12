@@ -7,6 +7,7 @@
 import { useRef } from "react";
 import { api, type AppStatus } from "../../lib/ipc";
 import { sourceAppLabel } from "../../lib/format";
+import { isInPerson, isMicNote } from "../../lib/controls";
 import { BLUETOOTH_NOTE } from "../../lib/microphone";
 import { confirmAction } from "../../lib/confirm";
 import { fillWidth } from "../../lib/motion";
@@ -30,7 +31,7 @@ export type Run = <T>(fn: () => Promise<T>, ok?: string) => Promise<T | undefine
 export function recordingLine(status: Pick<AppStatus, "recording" | "paused">): string {
   const r = status.recording;
   if (!r) return t("Not recording");
-  const what = r.mode === "mic_note" ? t("voice note") : sourceAppLabel(r.sourceApp);
+  const what = isInPerson(r) ? t("in person") : isMicNote(r) ? t("voice note") : sourceAppLabel(r.sourceApp);
   return status.paused ? t("Paused · :what", { what }) : t("Recording · :what", { what });
 }
 
@@ -88,7 +89,8 @@ export function RecordSection({ status, run, onImport }: { status: AppStatus; ru
     if (recordingNow.current === asked) await run(api.cancelRecording);
   };
   const [mic, sys] = status.levels ?? [0, 0];
-  const voiceNote = recording?.mode === "mic_note";
+  // Record now's recording in the room takes the microphone too, but it is no voice note (REC-02).
+  const voiceNote = isMicNote(recording);
   const capture = recording?.mode === "voice_note";
   const bluetoothNote = t(BLUETOOTH_NOTE);
   return (
@@ -103,7 +105,7 @@ export function RecordSection({ status, run, onImport }: { status: AppStatus; ru
             {paused
               ? <Button size="sm" icon={Icons.PlayIcon} onClick={() => void run(api.resumeRecording)}>{t("Resume recording")}</Button>
               : <Button size="sm" icon={Icons.PauseIcon} onClick={() => void run(api.pauseRecording)}>{t("Pause recording")}</Button>}
-            <Button size="sm" icon={Icons.PinIcon} title={t("Marks this moment in the recording")} onClick={() => void run(() => api.markMoment(), t("Bookmarked"))}>{t("Bookmark this moment")}</Button>
+            <Button size="sm" icon={Icons.BookmarkIcon} title={t("Marks this moment in the recording")} onClick={() => void run(() => api.markMoment(), t("Bookmarked"))}>{t("Bookmark this moment")}</Button>
             <Button size="sm" variant="danger" icon={Icons.CloseIcon} onClick={() => void cancel()}>{t("Cancel recording")}</Button>
           </div>
         )}
@@ -130,7 +132,7 @@ export function RecordSection({ status, run, onImport }: { status: AppStatus; ru
           <h2 className="el-body-strong">{t("Voice notes")}</h2>
           <p className="el-caption el-secondary">{t("Never recorded automatically. Speak into your microphone, or capture audio playing on this computer.")}</p>
           <div className="el-record__actions">
-            <Button size="sm" variant="primary" icon={Icons.MicIcon} disabled={!!recording && !voiceNote} onClick={() => void run(api.toggleMicNote)}>
+            <Button size="sm" variant="primary" icon={Icons.VoiceNoteIcon} disabled={!!recording && !voiceNote} onClick={() => void run(api.toggleMicNote)}>
               {voiceNote ? t("Stop and save voice note") : t("Record a voice note")}
             </Button>
             <Button size="sm" icon={Icons.WaveIcon} disabled={!!recording && !capture} onClick={() => void run(api.toggleVoiceNote)}>

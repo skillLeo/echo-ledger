@@ -29,6 +29,7 @@ describe("api wrappers", () => {
     ["toggleVoiceNote", () => api.toggleVoiceNote(), "toggle_voice_note", undefined],
     ["toggleMicNote", () => api.toggleMicNote(), "toggle_mic_note", undefined],
     ["hideCaptions", () => api.hideCaptions(), "hide_captions", undefined],
+    ["retryCaptions", () => api.retryCaptions(), "retry_captions", undefined],
     ["micUsers", () => api.micUsers(), "mic_users", undefined],
     ["micLastNotRecorded", () => api.micLastNotRecorded(), "mic_last_not_recorded", undefined],
     ["quitAndReopen", () => api.quitAndReopen(), "quit_and_reopen", undefined],

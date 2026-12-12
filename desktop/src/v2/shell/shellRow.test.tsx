@@ -257,23 +257,23 @@ describe("the rail (DES-01) and the avatar (DES-08)", () => {
     window.localStorage.clear();
   });
 
-  it("no logo and no Search: Record, the places, then Setup, Help, Settings and Account; only Activity has a number", () => {
+  it("no logo and no Search: Record, the places, then Help, Settings (with Setup's dot) and Account; only Activity has a number", () => {
     setSize(1440);
     render(<App />);
     const names = rail().getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent);
     expect(names).toEqual([
-      "Record", "More ways to record",
+      "Record",
       "Library", "Projects", "Live, recording", "Ask", "Activity, 12",
-      "Setup, needs setup", "Help", "Settings", "Account, Ayesha Khan",
+      "Help", "Settings, needs setup", "Account, Ayesha Khan",
     ]);
     const activity = rail().getByRole("button", { name: "Activity, 12" });
     expect(activity.querySelector(".el-rail__count")).toHaveAttribute("data-count", "12");
     // Drawn from data-count (FIX-06, label in name): the rule that writes it.
     expect(V2_CSS).toContain(".el-rail__count::before { content: attr(data-count); }");
     expect(rail().getByRole("button", { name: "Library" }).querySelector(".el-rail__count, .el-rail__dot")).toBeNull();
-    // Dots: Live's (red, recording) and Setup's (something to do).
+    // Dots: Live's (red, recording) and Setup's on Settings (something to do; DES-07).
     expect(rail().getByRole("button", { name: "Live, recording" }).querySelector(".el-rail__dot--live")).not.toBeNull();
-    expect(rail().getByRole("button", { name: "Setup, needs setup" }).querySelector(".el-rail__dot")).not.toBeNull();
+    expect(rail().getByRole("button", { name: "Settings, needs setup" }).querySelector(".el-rail__dot")).not.toBeNull();
     // Every item keeps its name under its icon; the selected one has its pill.
     expect(rail().getByRole("button", { name: "Library" }).querySelector(".el-rail__label")!.textContent).toBe("Library");
     expect(rail().getByRole("button", { name: "Library" }).querySelector(".el-rail__icon")).not.toBeNull();
@@ -321,16 +321,17 @@ describe("the rail (DES-01) and the avatar (DES-08)", () => {
     expect([...menu.querySelectorAll('[role^="menuitem"]')].map((m) => m.textContent)).toEqual(["Theme", "Sign out"]);
   });
 
-  it("a short window: Help and Setup move into the avatar's menu, every label stays and nothing scrolls", () => {
+  it("a short window: Help moves into the avatar's menu, every label stays and nothing scrolls", () => {
     setSize(1440, RAIL_FULL_FROM - 1);
     render(<App />);
     expect(rail().queryByRole("button", { name: "Help" })).toBeNull();
     expect(rail().queryByRole("button", { name: /^Setup/ })).toBeNull();
     expect(rail().getByRole("button", { name: "Library" }).querySelector(".el-rail__label")).toBeVisible();
-    // Setup's dot sits on the avatar now, and its name says so.
-    fireEvent.click(rail().getByRole("button", { name: "Account, Ayesha Khan, needs setup" }));
+    // Setup's dot stays on Settings (DES-07).
+    expect(rail().getByRole("button", { name: "Settings, needs setup" })).toBeInTheDocument();
+    fireEvent.click(rail().getByRole("button", { name: "Account, Ayesha Khan" }));
     const items = [...screen.getByRole("menu", { name: "Account, Ayesha Khan" }).querySelectorAll('[role^="menuitem"]')].map((m) => m.textContent);
-    expect(items).toEqual(["Setup & health", "Help", "Theme", "Sign out"]);
+    expect(items).toEqual(["Help", "Theme", "Sign out"]);
     fireEvent.keyDown(screen.getByRole("menu", { name: "Account, Ayesha Khan" }), { key: "Escape" });
     act(() => setSize(1440, RAIL_FULL_FROM));
     expect(rail().getByRole("button", { name: "Help" })).toBeInTheDocument();
@@ -381,18 +382,18 @@ describe("the rail (DES-01) and the avatar (DES-08)", () => {
     act(() => void changePreferences({ clock: "12" }));
   });
 
-  it("a compact rail fits a shorter window: Help and Setup stay in it down to 554 px", () => {
-    expect(RAIL_FULL_FROM_COMPACT).toBe(RAIL_FULL_FROM - 9 * 12 - 18);
+  it("a compact rail fits a shorter window: Help stays in it down to 510 px", () => {
+    expect(RAIL_FULL_FROM_COMPACT).toBe(RAIL_FULL_FROM - 8 * 12 - 18);
     expect(RAIL_FULL_FROM_COMPACT).toBeLessThanOrEqual(560);
     changePreferences({ compactRail: true });
     try {
       setSize(1440, RAIL_FULL_FROM_COMPACT);
       render(<App />);
       expect(rail().getByRole("button", { name: "Help" })).toBeInTheDocument();
-      expect(rail().getByRole("button", { name: /^Setup/ })).toBeInTheDocument();
+      expect(rail().getByRole("button", { name: "Settings, needs setup" })).toBeInTheDocument();
       act(() => setSize(1440, RAIL_FULL_FROM_COMPACT - 1));
       expect(rail().queryByRole("button", { name: "Help" })).toBeNull();
-      expect(rail().getByRole("button", { name: "Account, Ayesha Khan, needs setup" })).toBeInTheDocument();
+      expect(rail().getByRole("button", { name: "Account, Ayesha Khan" })).toBeInTheDocument();
     } finally {
       act(() => void changePreferences({ compactRail: false }));
     }

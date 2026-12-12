@@ -8,6 +8,7 @@
         "source_device_icon": "computer-desktop",
         "source_app": "zoom",
         "source_app_label": "Zoom",
+        "recording_mode": null,
         "device": {
             "id": "01m82z8pcng7m77vn369nykh9r",
             "name": "Work laptop"
@@ -22,6 +23,7 @@
         "title": "Telehealth rollout",
         "title_auto": false,
         "title_source": "own",
+        "file_name": null,
         "caller": null,
         "started_at": "2026-11-20T11:15:00+00:00",
         "ended_at": "2026-11-20T11:15:18+00:00",

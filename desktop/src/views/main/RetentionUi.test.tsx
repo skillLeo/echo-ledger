@@ -26,6 +26,24 @@ describe("keep, the undo bin and storage (B17)", () => {
     expect(fileSize(1023.7 * 1024)).toBe("1 MB");
   });
 
+  it("PIN-01: a pinned recording offers Unpin with the slashed pin and a kept one Delete with plan; the others Pin and Keep forever", async () => {
+    respondWith("session_organise", () => ({ data: {} }));
+    const slashed = (el: Element) => !!el.querySelector('svg path[d="m2 2 20 20"]');
+    const { unmount } = render(<OrganisePanel item={makeItem("a", { pinned: true, keep: true })} clients={[]} knownLabels={[]} notify={vi.fn()} onClientCreated={vi.fn()} />);
+    expect(screen.queryByRole("button", { name: "Pinned" })).toBeNull();
+    expect(slashed(screen.getByRole("button", { name: "Unpin" }))).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Unpin" }));
+    await waitFor(() => expect(callsOf("session_organise")).toEqual([{ id: "a", patch: { pinned: false } }]));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Delete with plan" })).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: "Delete with plan" }));
+    await waitFor(() => expect(callsOf("session_organise").at(-1)).toEqual({ id: "a", patch: { keep: false } }));
+    unmount();
+    render(<OrganisePanel item={makeItem("b", { pinned: false, keep: false })} clients={[]} knownLabels={[]} notify={vi.fn()} onClientCreated={vi.fn()} />);
+    expect(slashed(screen.getByRole("button", { name: "Pin" }))).toBe(false);
+    expect(screen.getByRole("button", { name: "Keep forever" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Delete with plan" })).toBeNull();
+  });
+
   it("keeps a recording forever and back", async () => {
     respondWith("session_organise", () => ({ data: {} }));
     render(<OrganisePanel item={makeItem("a", { keep: false })} clients={[]} knownLabels={[]} notify={vi.fn()} onClientCreated={vi.fn()} />);
@@ -38,7 +56,7 @@ describe("keep, the undo bin and storage (B17)", () => {
     render(<BulkBar ids={["a", "b"]} clients={[]} knownLabels={[]} notify={vi.fn()} onDone={vi.fn()} onClientCreated={vi.fn()} />);
     fireEvent.click(screen.getByRole("button", { name: "Keep forever" }));
     await waitFor(() => expect(callsOf("sessions_bulk")).toHaveLength(1));
-    fireEvent.click(screen.getByRole("button", { name: "Stop keeping" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete with plan" }));
     await waitFor(() => expect(callsOf("sessions_bulk").map((c) => c.action)).toEqual(["keep", "unkeep"]));
     expect(screen.getByRole("button", { name: "Delete" })).toBeInTheDocument();
   });

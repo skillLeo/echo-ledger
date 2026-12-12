@@ -16,6 +16,7 @@ use App\Services\Library\LibraryFilters;
 use App\Services\LibraryOrganiser;
 use App\Services\RetentionPolicy;
 use App\Services\TranscribeLater;
+use App\Services\TranscriptEditor;
 use App\Services\Views\TranscriptViews;
 use App\Services\Workspaces\CurrentWorkspace;
 use App\Stt\LanguageChoice;
@@ -62,7 +63,11 @@ final class LibraryItemResource extends JsonResource
         $final = $transcripts->first(fn (Transcript $t) => $t->kind === TranscriptKind::Final);
         /** @var Transcript|null $live */
         $live = $transcripts->first(fn (Transcript $t) => $t->kind === TranscriptKind::Live);
-        $other = $transcripts->first(fn (Transcript $t) => $t->kind === TranscriptKind::Alternate);
+        // The second version, else (since 2.1, RTX-01) the newest earlier version an Improve kept.
+        $other = $transcripts->first(fn (Transcript $t) => $t->kind === TranscriptKind::Alternate)
+            ?? $transcripts->filter(fn (Transcript $t) => $t->kind === TranscriptKind::Previous)->sortByDesc(fn (Transcript $t) => $t->completed_at?->getTimestamp() ?? 0)->first();
+        // Who spoke, by name where the person named them (the snippet's speakers).
+        $names = app(TranscriptEditor::class)->speakerNames($session);
 
         return [
             'id' => $session->id,
@@ -73,6 +78,8 @@ final class LibraryItemResource extends JsonResource
             'source_device_icon' => $session->source_device->iconKey(),
             'source_app' => $session->source_app->value,
             'source_app_label' => $session->source_app->getLabel(),
+            // Since 2.0.0-ag (REC-02): `in_person` or null.
+            'recording_mode' => $session->recording_mode,
             'device' => $session->device ? ['id' => $session->device->id, 'name' => $session->device->name] : null,
             'client' => $session->client ? ['id' => $session->client->id, 'name' => $session->client->name, 'color' => $session->client->color, 'avatar' => $session->client->avatar] : null,
             // Since v1.5: how it got into its project (user, contact, rule), null in the Inbox.
@@ -83,6 +90,9 @@ final class LibraryItemResource extends JsonResource
             // meaning, written from what was said, so older apps badge only those.
             'title_auto' => ($source = $session->titleSource()) === 'auto',
             'title_source' => $source,
+            // Since 2.0.0-ah: the name of the file it was imported as, for Details; null when it was not imported, and for
+            // anyone but the person whose recording it is (a teammate's Shared with me never learns their file names).
+            'file_name' => $session->file_name !== null && self::asksOwner($request, $session) ? $session->file_name : null,
             // Since v1.2: who the recording was with (name, number, where the device saw it), or null.
             'caller' => SessionController::caller($session),
             'started_at' => $session->started_at->toAtomString(),
@@ -99,7 +109,8 @@ final class LibraryItemResource extends JsonResource
                 'live_transcript_id' => $live?->id,
                 // Since 2.0.0-n (U19): in the view the recording opens in once it is made (Roman Urdu for Urdu calls), and
                 // `preview_view` says which ("roman", "urdu", "english" or "original"), so rows need not read the views.
-                'preview' => ($rowPreview = TranscriptViews::rowPreview($final))['text'] ?? (($final?->text ? $final->preview() : $live?->preview()) ?: null),
+                // LIST-07: no speaker when one spoke, else the speakers' names where known.
+                'preview' => ($rowPreview = TranscriptViews::rowPreview($final, names: $names))['text'] ?? (($final?->text ? $final->preview(names: $names) : $live?->preview(names: $names)) ?: null),
                 'preview_view' => $rowPreview['view'] ?? 'original',
                 // Since v1.1.2: which language and engine produced the final transcript, and a wrong-script warning.
                 'final_language' => $final?->language,

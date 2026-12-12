@@ -80,7 +80,7 @@ export function AfterCallCard({ item, hint = false, held = [], screens = 0, busy
 }
 
 /** A grouped list's rows: every Delete with its Undo, always, and the newest others; the rest as "+N more". */
-function CallRows({ calls, busy, onUndo, onTranscribe }: { calls: CallDone[]; busy: boolean; onUndo: (id: string) => void; onTranscribe: (id: string) => void }) {
+export function CallRows({ calls, busy, onUndo, onTranscribe }: { calls: CallDone[]; busy: boolean; onUndo: (id: string) => void; onTranscribe: (id: string) => void }) {
   const { shown, more } = visibleRows(calls);
   return (
     <>
@@ -106,7 +106,7 @@ function DoneLine({ done, busy, onUndo, onTranscribe, testId, named = false }: {
   );
 }
 
-/** One confirmation with Undo for 5 s: "Transcribing…", "Saved as audio · Transcribe", "Deleted"; once, "Always do
+/** One confirmation with Undo for 8 s: "Transcribing…", "Saved as audio · Transcribe", "Deleted"; once, "Always do
  * this? Transcribe every call" [Yes] under it. */
 export function CallDoneCard({ done, busy = false, error = null, onUndo, onTranscribe, onAlways, onRuleOffer }: {
   done: CallDone;
@@ -143,10 +143,14 @@ export function CallDoneCard({ done, busy = false, error = null, onUndo, onTrans
 
 /** Back-to-back calls in one card, never a stack: "3 calls saved as audio · Review", and each call (the newest three)
  * with what happens to it and its Undo, so a choice made just before is never lost. */
-export function CallGroupCard({ group, busy = false, error = null, onReview, onClose, onUndo, onTranscribe }: {
+export function CallGroupCard({ group, busy = false, error = null, lang = "en", announce = true, onReview, onClose, onUndo, onTranscribe }: {
   group: CallGroup;
   busy?: boolean;
   error?: string | null;
+  /** Its words' language: English, or the main window's on the small card (UX-12), which speaks it. */
+  lang?: string;
+  /** Whether it is a status itself; the small card's window says it in its one status region instead. */
+  announce?: boolean;
   onReview: () => void;
   onClose: () => void;
   onUndo: (id: string) => void;
@@ -155,11 +159,11 @@ export function CallGroupCard({ group, busy = false, error = null, onReview, onC
   const calls = group.calls ?? [];
   const headline = groupHeadline(calls);
   return (
-    <section className="el-aftercall el-aftercall--done" lang="en" data-hit role="status" aria-label={headline} data-testid="call-group">
+    <section className="el-aftercall el-aftercall--done" lang={lang} data-hit role={announce ? "status" : undefined} aria-label={headline} data-testid="call-group">
       <div className="el-aftercall__done">
         <span className="el-aftercall__done-text el-body-strong el-aftercall__headline" dir="auto">{headline}</span>
         <Button variant="quiet" size="sm" disabled={busy} onClick={onReview}>{CALL_WORDS.grouped_review}</Button>
-        <Button variant="quiet" size="sm" icon={Icons.CloseIcon} aria-label="Close" title="Close" disabled={busy} onClick={onClose} />
+        <Button variant="quiet" size="sm" icon={Icons.CloseIcon} aria-label={t("Close")} title={t("Close")} disabled={busy} onClick={onClose} />
       </div>
       <CallRows calls={calls} busy={busy} onUndo={onUndo} onTranscribe={onTranscribe} />
       {error && <p className="el-field__error" role="alert">{error}</p>}
