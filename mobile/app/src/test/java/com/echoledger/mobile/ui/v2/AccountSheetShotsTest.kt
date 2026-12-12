@@ -6,15 +6,19 @@ import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Shader
 import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.Density
 import com.echoledger.mobile.R
 import com.echoledger.mobile.account.AvatarCache
 import com.echoledger.mobile.testsupport.FakeServer
@@ -31,6 +35,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.robolectric.annotation.Config
@@ -39,8 +44,9 @@ import org.robolectric.annotation.GraphicsMode
 /**
  * DES-08 / UX-18 on the phone, drawn: the account sheet the header avatar opens over the Library, light and dark,
  * English and Urdu, for an account with no picture (initials on its colour, Add photo), with a picture (in the header
- * and the sheet, Edit profile) and with a picture that fails to load (a 403: the initials, never a broken image). Written to
- * docs/design/screens/phone/ux-18 when recording, otherwise only drawn.
+ * and the sheet, Edit profile) and with a picture that fails to load (a 403: the initials, never a broken image, and the
+ * picture asked for once, not on each open); and at the largest text. Written to docs/design/screens/phone/ux-18 when
+ * recording, otherwise only drawn.
  */
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w360dp-h780dp-xhdpi")
@@ -51,6 +57,7 @@ class AccountSheetShotsTest : ScreenTest() {
     private var dark by mutableStateOf(false)
     private var language by mutableStateOf(EchoLanguage.English)
     private var round by mutableIntStateOf(0)
+    private var scale by mutableFloatStateOf(1f)
 
     private val classic = ClassicScreens(
         home = { Text("") },
@@ -127,11 +134,17 @@ class AccountSheetShotsTest : ScreenTest() {
 
     private fun words(id: Int) = V2Testing.resources(language).getString(id)
 
-    private fun shoot(look: Look): List<String> {
+    private fun shoot(look: Look, largest: Boolean = false): List<String> {
         server.on("GET", "/api/account", FakeServer.json(200, account(look)))
-        show { key(round) { EchoV2Shell(vm, v2, darkTheme = dark, classic = classic, onSwitchToClassic = {}, language = language) } }
+        scale = if (largest) LARGEST_TEXT else 1f
+        show {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = scale)) {
+                key(round) { EchoV2Shell(vm, v2, darkTheme = dark, classic = classic, onSwitchToClassic = {}, language = language) }
+            }
+        }
         val drawn = mutableListOf<String>()
-        for ((d, l) in variants) {
+        for ((d, l) in if (largest) variants.filter { !it.first } else variants) {
             dark = d
             language = l
             speak(l)
@@ -159,9 +172,15 @@ class AccountSheetShotsTest : ScreenTest() {
             // The account has a picture even while it fails to load: Edit profile, not Add photo.
             val first = if (look == Look.NoPhoto) R.string.v2_acct_sheet_add_photo else R.string.v2_acct_sheet_edit_profile
             assertEquals(1, compose.onAllNodes(hasText(words(first))).fetchSemanticsNodes().size)
-            val variant = "${if (d) "dark" else "light"}-${if (l == EchoLanguage.Urdu) "ur" else "en"}"
+            val variant = "${if (largest) "largest-" else ""}${if (d) "dark" else "light"}-${if (l == EchoLanguage.Urdu) "ur" else "en"}"
             if (record) captureScreenRoboImage(File(out, "sheet-${look.file}-$variant.png").path)
             drawn += variant
+        }
+        if (look == Look.Broken) {
+            // Four opens, the header's circle and the sheet's: the refused picture is asked for once (twice at most, when
+            // both circles ask at the same moment), never again on each open.
+            val asked = server.requestsTo("GET", "/api/avatars/8/5").size
+            assertTrue("asked $asked times", asked in 1..2)
         }
         return drawn
     }
@@ -176,4 +195,13 @@ class AccountSheetShotsTest : ScreenTest() {
 
     @Test
     fun withABrokenPhoto() = assertEquals(all, shoot(Look.Broken))
+
+    /** The largest text: the rows scroll and keep their words whole. */
+    @Test
+    fun atTheLargestText() = assertEquals(listOf("largest-light-en", "largest-light-ur"), shoot(Look.NoPhoto, largest = true))
+
+    private companion object {
+        /** Android's largest text size. */
+        const val LARGEST_TEXT = 2f
+    }
 }

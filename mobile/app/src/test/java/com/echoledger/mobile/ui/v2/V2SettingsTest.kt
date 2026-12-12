@@ -182,4 +182,21 @@ class V2SettingsTest {
         compose.onNodeWithText("Dark").performClick()
         assertEquals("dark", settings.themeMode)
     }
+
+    /** The theme comes in the account sheet's order (DES-08): Light, Dark, System. */
+    @Test
+    fun appearanceOffersTheThemeInTheAccountSheetsOrder() {
+        compose.setContent {
+            EchoV2Theme(darkTheme = false, language = EchoLanguage.English) {
+                val toasts = com.echoledger.mobile.ui.v2.components.rememberEchoToastState()
+                androidx.compose.runtime.CompositionLocalProvider(com.echoledger.mobile.ui.v2.shell.LocalEchoToasts provides toasts) {
+                    AppearancePage(AppSettings(), {}, UiFlags.Off, {}, "appearance.theme", {})
+                }
+            }
+        }
+        val starts = listOf("Light", "Dark", "System").map { compose.onNodeWithText(it).fetchSemanticsNode().boundsInRoot.left }
+        assertEquals("left to right: $starts", starts.sorted(), starts)
+        // Nothing chosen yet: System, as before.
+        compose.onNode(androidx.compose.ui.test.hasText("System") and androidx.compose.ui.test.isSelected()).assertExists()
+    }
 }

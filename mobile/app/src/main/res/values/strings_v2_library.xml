@@ -139,4 +139,6 @@
     <string name="v2_lib_marked_unread_one">Marked as unread</string>
     <string name="v2_lib_read_needs_newer">Mark as read needs a newer EchoLedger server. Ask the person who runs it to update.</string>
     <string name="v2_lib_unread_needs_newer">Mark as unread needs a newer EchoLedger server. Ask the person who runs it to update.</string>
+    <!-- The list's pull down, and its action for TalkBack, Switch Access and a keyboard (UX-18). -->
+    <string name="v2_lib_sync">Sync now</string>
 </resources>

@@ -33,7 +33,9 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import com.echoledger.mobile.R
 import com.echoledger.mobile.core.FilterSection
@@ -1102,6 +1104,7 @@ fun V2LibraryContent(
                     )
                 }
             }
+            val syncNow = stringResource(R.string.v2_lib_sync)
             when (state) {
                 LibraryState.Loading -> EchoSkeletonList(7, Modifier.weight(1f))
 
@@ -1112,7 +1115,15 @@ fun V2LibraryContent(
                 is LibraryState.Ready -> androidx.compose.material3.pulltorefresh.PullToRefreshBox(
                     isRefreshing = tools?.refreshing == true,
                     onRefresh = { tools?.onSync?.invoke() ?: onRetry() },
-                    modifier = Modifier.weight(1f)
+                    // Sync now is the pull down, and the same as an action for TalkBack, Switch Access and a keyboard.
+                    modifier = Modifier.weight(1f).semantics {
+                        customActions = listOf(
+                            CustomAccessibilityAction(syncNow) {
+                                tools?.onSync?.invoke() ?: onRetry()
+                                true
+                            }
+                        )
+                    }
                 ) {
                     LazyColumn(Modifier.fillMaxSize(), state = listState) {
                         if (extras != null && !selecting) item(key = "extras-top") { extras.top() }

@@ -91,8 +91,8 @@ fun SampleLibraryScreen(
             Box(
                 Modifier
                     .size(EchoTokens.Layout.controlTouchMin)
-                    .clickable(onClickLabel = content.accountAndSettings) {}
-                    .semantics { contentDescription = content.accountAndSettings },
+                    .clickable(onClickLabel = content.account) {}
+                    .semantics { contentDescription = content.account },
                 contentAlignment = Alignment.Center
             ) {
                 EchoAvatar(initials = content.profileName.initials())

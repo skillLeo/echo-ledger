@@ -369,7 +369,7 @@ private fun ShellBody(
     }
     // The avatar on every main screen opens the account sheet (DES-08, UX-18), whose rows open these pages.
     val accountSheet = rememberAccountSheet(vm)
-    val account = accountSheet.entry(settings.plan.workspace)
+    val account = accountSheet.entry(settings.account?.email)
     val accountRoutes = AccountSheetRoutes(
         // Profile on its own page with Settings v2; Sign-in & security (where Profile is) with classic Settings.
         onProfile = { route = V2Route.SettingsPage(if (flags.settings) "profile" else "account") },

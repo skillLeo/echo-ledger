@@ -190,6 +190,24 @@ class AvatarEncoderTest {
     }
 
     @Test
+    fun `a picture that could not be had is not asked for again until the next sign-in, a new one is`(): Unit = runBlocking {
+        val cache = AvatarCache(Files.createTempDirectory("avatars").toFile(), "https://broken.example:443")
+        var asks = 0
+        val refused: suspend () -> ByteArray? = {
+            asks++
+            null
+        }
+        assertNull(cache.load("5", 3, refused))
+        assertNull(cache.load("5", 3, refused))
+        assertEquals("one try while the app runs", 1, asks)
+        // A new picture (its own version) is asked for; the refused one again after a sign-in or sign-out.
+        assertArrayEquals(byteArrayOf(7), cache.load("5", 4) { byteArrayOf(7) })
+        AvatarCache.clearAll(org.robolectric.RuntimeEnvironment.getApplication())
+        assertNull(cache.load("5", 3, refused))
+        assertEquals(2, asks)
+    }
+
+    @Test
     fun `the camera's photo is gone before each launch and after the camera answers`() {
         val photo = File(Files.createTempDirectory("cache").toFile(), "camera/profile.jpg")
         photo.parentFile!!.mkdirs()

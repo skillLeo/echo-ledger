@@ -138,4 +138,6 @@
     <string name="v2_lib_marked_unread_one">نہ پڑھی گئی نشان زد ہو گئی</string>
     <string name="v2_lib_read_needs_newer">پڑھی ہوئی کرنے کے لیے EchoLedger کا نیا سرور چاہیے۔ اسے چلانے والے سے اپ ڈیٹ کرنے کو کہیں۔</string>
     <string name="v2_lib_unread_needs_newer">نہ پڑھی گئی کرنے کے لیے EchoLedger کا نیا سرور چاہیے۔ اسے چلانے والے سے اپ ڈیٹ کرنے کو کہیں۔</string>
+    <!-- The list's pull down, and its action for TalkBack, Switch Access and a keyboard (UX-18). -->
+    <string name="v2_lib_sync">ابھی سنک کریں</string>
 </resources>

@@ -1,6 +1,7 @@
 package com.echoledger.mobile.ui.v2.shell
 
 import android.content.res.Resources
+import android.view.View
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -23,12 +24,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.LayoutDirection
 import com.echoledger.mobile.R
+import com.echoledger.mobile.account.AccountFormat
 import com.echoledger.mobile.account.AvatarCache
 import com.echoledger.mobile.core.PlanState
 import com.echoledger.mobile.data.AccountDto
@@ -53,8 +57,12 @@ data class AccountSheetPerson(
     val hasPhoto: Boolean get() = avatarVersion != null
 
     companion object {
-        fun of(account: AccountDto?, email: String?): AccountSheetPerson =
-            AccountSheetPerson(account?.name, account?.email ?: email, account?.avatarUrl, account?.avatarVersion)
+        fun of(account: AccountDto?, email: String?): AccountSheetPerson = AccountSheetPerson(
+            account?.name?.takeIf { it.isNotBlank() },
+            account?.email ?: email,
+            account?.avatarUrl,
+            account?.avatarVersion
+        )
     }
 }
 
@@ -74,14 +82,20 @@ class AccountSheetRoutes(val onProfile: () -> Unit, val onPlan: () -> Unit, val 
 /** The theme choices in the sheet's order (DES-08: Light, Dark, System), as Settings keeps them. */
 val AccountSheetThemes = listOf("light", "dark", "system")
 
-/** "Free · 12 of 30 min used this month": the plan, and this month's minutes when the plan counts them. */
+/**
+ * "Free · 12 of 30 min used this month": the plan, and this month's minutes when the plan counts them ("12 minutes used
+ * this month" without a limit, as on the desktop). The plan's name is the server's ("Free"), kept whole left to right in
+ * an Urdu line.
+ */
 fun accountPlanLine(res: Resources, plan: PlanState): String {
-    val used = plan.usedMinutes ?: return plan.displayName
+    val rtl = res.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL
+    val name = if (rtl) AccountFormat.ltr(plan.displayName) else plan.displayName
+    val used = plan.usedMinutes?.toInt() ?: return name
     val monthly = plan.monthlyMinutes
     return if (monthly != null) {
-        res.getString(R.string.v2_acct_sheet_plan_minutes, plan.displayName, used.toInt(), monthly.toInt())
+        res.getString(R.string.v2_acct_sheet_plan_minutes, name, used, monthly.toInt())
     } else {
-        res.getString(R.string.v2_acct_sheet_plan_minutes_unlimited, plan.displayName, used.toInt())
+        res.getQuantityString(R.plurals.v2_acct_sheet_plan_minutes_unlimited, used, name, used)
     }
 }
 
@@ -95,13 +109,14 @@ class AccountSheetState(open: Boolean = false, confirmSignOut: Boolean = false) 
     var confirmSignOut by mutableStateOf(confirmSignOut)
     var account by mutableStateOf<AccountDto?>(null)
 
-    /** What every avatar inside the shell shows and opens: "Account, <name>", the account sheet. */
-    fun entry(fallbackName: String?): AccountEntry = AccountEntry(
-        initialsOf(account?.name ?: fallbackName),
-        account?.name ?: account?.email,
-        account?.avatarUrl,
-        account?.avatarVersion
-    ) { open = true }
+    /**
+     * What every avatar inside the shell shows and opens: "Account, <name>", the account sheet. With no name the email
+     * stands in (its first letter is the initial), the account's or else the phone's [fallbackEmail].
+     */
+    fun entry(fallbackEmail: String?): AccountEntry {
+        val who = account?.name?.takeIf { it.isNotBlank() } ?: account?.email ?: fallbackEmail
+        return AccountEntry(initialsOf(who), who, account?.avatarUrl, account?.avatarVersion) { open = true }
+    }
 
     companion object {
         /** The sheet and its question stay open across a rotation; the account is read again. */
@@ -163,9 +178,11 @@ fun V2AccountSheet(
     actions: AccountSheetActions,
     onDismiss: () -> Unit
 ) {
+    val title = accountLabel(person.name ?: person.email)
     EchoBottomSheet(onDismiss = onDismiss) {
-        // The rows scroll: on a small phone with large text they are taller than the screen.
-        Column(Modifier.verticalScroll(rememberScrollState())) {
+        // The rows scroll: on a small phone with large text they are taller than the screen. TalkBack names the sheet
+        // "Account, <name>", like the avatar that opened it.
+        Column(Modifier.semantics { paneTitle = title }.verticalScroll(rememberScrollState())) {
             V2AccountSheetBody(person, plan, signedIn, themeMode, actions, onDismiss)
         }
     }
@@ -173,7 +190,7 @@ fun V2AccountSheet(
 
 /**
  * The sheet's content (also drawn on its own in tests): a 40 dp avatar with the name, the email and the plan; then Add
- * photo (only while there is no picture) or Edit profile, Theme (Light, Dark, System, chosen in place), Plan & billing,
+ * photo (only while there is no picture) or Edit profile, Theme (Light, Dark, System, chosen in place), Plan & usage,
  * Settings, Help and Sign out. Each row is at least 48 dp high.
  */
 @Composable
@@ -216,7 +233,9 @@ fun V2AccountSheetBody(
                 overflow = TextOverflow.Ellipsis
             )
             person.email?.takeIf { person.name != null }?.let {
-                Text(it, style = EchoV2.type.metaLatin, color = c.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                // An address reads left to right, also in an Urdu line.
+                val email = if (LocalLayoutDirection.current == LayoutDirection.Rtl) AccountFormat.ltr(it) else it
+                Text(email, style = EchoV2.type.metaLatin, color = c.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             if (signedIn) Text(accountPlanLine(res, plan), style = EchoV2.type.meta, color = c.textSecondary)
         }
@@ -230,7 +249,8 @@ fun V2AccountSheetBody(
     }
     ThemeChoice(themeMode, actions.onTheme)
     if (signedIn) {
-        EchoSettingRow(stringResource(R.string.v2_acct_sheet_plan_billing), icon = EchoIcons.SettingsPlan, onClick = go(actions.onPlan))
+        // The page's own name, so the row and the page it opens say the same.
+        EchoSettingRow(stringResource(R.string.v2_set_page_plan), icon = EchoIcons.SettingsPlan, onClick = go(actions.onPlan))
     }
     EchoSettingRow(text.settings, icon = EchoIcons.Settings, onClick = go(actions.onSettings))
     EchoSettingRow(stringResource(R.string.v2_set_page_help), icon = EchoIcons.Help, onClick = go(actions.onHelp))
@@ -265,4 +285,4 @@ private fun ThemeChoice(themeMode: String, onTheme: (String) -> Unit) {
 }
 
 /** The avatar in the sheet's header (DES-08: 40 in the account menu). */
-private val HEADER_AVATAR = 40.dp
+private val HEADER_AVATAR = EchoTokens.Component.avatarSize
