@@ -90,6 +90,11 @@ pub trait Grab {
     fn target(&self) -> Target;
     /// The newest frame since the capture opened; `None` until the system delivered one.
     fn grab(&mut self) -> Result<Option<Frame>, String>;
+    /// A screen being kept, at the target's full pixel size, where [`Grab::grab`] samples it smaller (macOS); `None`:
+    /// the sample is already full size (Windows) and is kept as it is.
+    fn grab_full(&mut self) -> Result<Option<Frame>, String> {
+        Ok(None)
+    }
 }
 
 /// The system's screen capture. The capture thread reaches Windows.Graphics.Capture and ScreenCaptureKit only through

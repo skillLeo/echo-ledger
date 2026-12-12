@@ -116,6 +116,8 @@ data class AppSettings(
      */
     val recordedOnce: Boolean = false,
     val recordTileAnswered: Boolean = false,
+    /** The release whose What's New this phone has shown or skipped (v2.1: "2.1"); null before any. */
+    val whatsNewSeen: String? = null,
     /** Since v1.5: automatic call recordings shorter than this are skipped (0 = never). */
     val skipCallsShorterThanS: Int = 10,
     /** The server's `api_version` ("1.1") from the last config; null for a v1 server or before the first fetch. */

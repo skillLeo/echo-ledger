@@ -3,7 +3,11 @@
 Server: `web/` (Laravel). Clients: `desktop/` (Tauri, all HTTP in Rust) and `mobile/` (Kotlin, OkHttp).
 If implementation and this file disagree, fix one of them in the same change — never leave drift.
 
-**Contract revision: 2.0.0-ag (2026-12-11; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+**Contract revision: 2.0.0-ak (2026-12-11; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+2.0.0-ak (proposed 2026-12-11, accepted when merged; MOM-01c, built on 2.0.0-aj): `POST /api/sessions/{id}/screens` takes an optional `ocr_text`, the text the device read on the picture (at most 20000 characters; kept without control characters or bidi overrides, trimmed to 4000, searchable at once). The server's own reading replaces it when it has text; the device's is the fallback.
+2.0.0-aj (proposed 2026-12-11, accepted when merged; MOM-01b, built on 2.0.0-ah): `POST /api/sessions/{id}/screens` no longer refuses screens per hour (it refused the 121st of any hour); 400 a recording stays, and its refusal is now `409 screen_limit_reached`, for that one screen only (`too_many_screens` before, which older apps took as "send no more" for the whole recording). Apps refuse the one screen and keep capturing and sending the rest.
+2.0.0-ai (proposed 2026-12-12, accepted when merged; UX-09, archived projects, built on 2.0.0-ah; lands after 2.0.0-aj, which it leaves as it is): every project object gains `archived_at` (ISO-8601 or `null`). `POST /api/clients/{id}/archive` archives a project with every subproject in it; `POST /api/clients/{id}/unarchive` brings it back with its subprojects and any archived project above it. Both answer `200 {"data": <client>}`, are idempotent and are for the person who made the project only, like `PATCH`. `GET /api/clients` leaves archived projects out, and `?archived=1` lists them with the rest. Making or moving a project into an archived one is `409 project_archived`, and a name taken by an archived project in the same folder is the usual `422 validation_failed` with its own message. `nested_session_count` counts every recording below a project, archived subfolders' included (what `include_subfolders=1` lists); `children_count` counts only the subfolders listed under it. See "Archived projects (since 2.0.0-ai)". Additions only: an older app does not show archived projects in its list. **Clients** (Mac, Windows and Android ship together): the desktop's Projects panel asks `GET /api/clients?archived=1` and folds the archived ones last; the project menu's Archive and Unarchive send the two routes. The phone shows the default list, with Archived (`?archived=1`, the rows with `archived_at`) at its end.
+2.0.0-ah (proposed 2026-12-11, accepted when merged; LIST-07, imported files and the row's snippet): an imported file (`skip_duplicate`, the console's Upload, or a file sent through a request link) gets the automatic title like any recording, as its file's name is not a title anybody chose; the name is kept in the new `file_name` of Library items and `GET /api/sessions/{id}` (null when the recording was not imported), for Details. The apps send the name as the `title`, as before. A rename still always wins. A Library item's `transcript.preview` names no speaker when one person spoke ("Remember to send the invoice.", not "Speaker: Remember…"), and the speakers by their names where the person named them when more did ("Me: Hello.\nOmar Khan: Hi."). Only an addition and a change of words: older apps show the new title and snippet as they are, and ignore `file_name`.
 2.0.0-ag (proposed 2026-12-11, accepted when merged; REC-02, a recording of several people in one room): `POST /api/sessions` takes `recording_mode`, `"in_person"` or `null` (absent = `null`): several people in one room on one microphone, the desktop's Record now with no meeting (Source `other`). Its final transcript tells the speakers apart on one channel (AssemblyAI speaker labels, ElevenLabs diarize, Soniox speaker diarization; Groq Whisper cannot, and keeps one speaker), each line on channel 1 as `Speaker 1`, `Speaker 2`, … in the order they first speak, the same on every engine (AssemblyAI's `Speaker A` before is `Speaker 1` now). A library item carries `recording_mode`. A voice note, and any recording without the mode, stays one speaker. Improve's Speakers (2.0.0-ab) applies to the same three engines on one channel, so `speakers_supported` is true for a one-channel recording whose engine is AssemblyAI, ElevenLabs or Soniox (it was AssemblyAI only). A recording in one room goes to the first engine on its language's list that tells speakers apart and has its key (Groq Whisper only after them; the console can switch this off for cost, on by default); the Free plan's own Groq key stays Groq. `recording_mode` on a voice note is a `422`. The Library's kind `other` is labelled **Recordings** on every platform; the kind, the address word and the facets stay `other`. Additions, and two changes to what was there: one channel's speakers are `Speaker 1`, `Speaker 2`, … on every engine (AssemblyAI's were `Speaker A`, `Speaker B`; one speaker found when they were asked for is `Speaker 1`), and `speakers_supported` is true for ElevenLabs and Soniox too. **Clients** (Mac, Windows and Android ship together): the desktop's Record now with no meeting sends `"source_app": "other", "recording_mode": "in_person"`; every app labels the `other` tab Recordings (Urdu ریکارڈنگز).
 2.0.0-ae (proposed 2026-12-11, accepted when merged; PILL-05, built on 2.0.0-ad, which lands just before it): `POST /api/stt/token` for AssemblyAI live captions answers `429 streaming_busy` (with `Retry-After`) when a new live session would take more than this device's or this person's share of the account's new sessions this minute (half the limit, at least 2) or more than the account allows (Admin › Settings › AssemblyAI › New live sessions per minute: 200 by default, 5 for a free account); one session is counted per channel and a grant that fails is given back. Also answered, with `Retry-After: 2`, when the server is too busy to count within 3 s. Nothing was started. **Clients** (Mac, Windows and Android ship together): show a calm "Connecting…" (never an error, never stopping the recording) and ask again after `Retry-After`; the desktop keeps one live stream per recording for captions and Live Assist. The refusal reports of 2.0.0-ad come from AssemblyAI sessions only, each kind once a recording; Live Translate (Soniox) sends none.
 2.0.0-ad (proposed 2026-12-11, accepted when merged; ADM-01, the no-credit alert): `POST /api/v1/stt/refusals` `{"kind": "no_credit" | "bad_key" | "too_many" | "other", "source": "captions" | "assist" | "dictation" | "phone"}` → `204`, with `stt:token`, 12 a minute per device and 24 a minute per person, counted only from a device the server gave an AssemblyAI streaming token (`stt/token`) in the last 4 hours and a minute, as long as a recording may still get one and longer than the 3 hours one token's live session lasts (`403 not_allowed` for a role that cannot record). The server counts refusals per day, kind and source (nothing about the device or the provider's words), and its own AssemblyAI token requests refused for no credit or a bad key count too; for `no_credit` and `bad_key` it also keeps, for two days, which accounts reported one. One report can raise the alert: the admin console shows a red banner while there was a `no_credit` or `bad_key` refusal in the last 24 hours, with how many accounts reported it (and which, for super admins), and the super admins get at most one email a calendar day while new ones come; while it cannot be sent, a `server_problem` Activity item instead. See "Refused live sessions (since 2.0.0-ad)". Additions only. **Clients** (Mac, Windows and Android ship together): when AssemblyAI closes or refuses a live session for no credit (insufficient funds, a negative balance), a key it does not accept, or too many sessions at once, send one report per refused session (not per retry) through the usual queue, and drop it on `403`, `404` (a server before this one), `422` and `429`. Live Translate's refusals are not reported: it runs on another engine.
@@ -118,7 +122,7 @@ Every addition below is marked **(since v1.1)**.
 | 404 | `suggestion_not_found` | Since v1.4: the suggested fix is unknown or was already accepted or dismissed | Refresh the transcript |
 | 404 | `rule_not_found` | Since v1.5: the filing rule is unknown or belongs to another project | Refresh the rules |
 | 409 | `rule_exists` | Since v1.5: another project already has a rule with that kind and value | Show which project has it |
-| 409 | `too_many_screens` | Since v1.5: a recording keeps at most 400 screen moments | Stop sending screens for this recording |
+| 409 | `screen_limit_reached` | Since 2.0.0-aj: a recording keeps at most 400 screen moments (`too_many_screens` from older servers, also for 120 in an hour) | Drop that one screen; keep sending the others |
 | 401 | `otp_required` | Since v1.5: the account has two-factor sign-in; send `otp` | Ask for the code and send again |
 | 403 | `email_not_verified` | Since v1.5: the account's email is not verified yet | Say so; the console's email has the link |
 | 409 | `owner_of_team` | Since v1.5: the owner of a workspace with other members must hand it over before deleting the account | Open the console's Workspace page |
@@ -128,6 +132,7 @@ Every addition below is marked **(since v1.1)**.
 | 429 | `too_many_attempts` | Since v1.5: sign-in locked for a while after failures | Wait for `Retry-After` |
 | 422 | `invalid_parent` | Since v1.5: a project cannot go under itself or one of its own subfolders | Pick another folder |
 | 422 | `too_deep` | Since v1.5: projects nest at most 4 levels | Pick a higher folder |
+| 409 | `project_archived` | Since 2.0.0-ai: a project cannot be made in or moved into an archived project | Unarchive it first |
 | 405 | `method_not_allowed` | Wrong HTTP method | Permanent |
 | 409 | `upload_complete` | Chunk sent after the recording started assembling | Stop sending chunks; poll `GET /api/recordings/{id}` |
 | 409 | `session_not_recording` | `stt/token`: the session is not in status `recording`, or is 4 hours old or older | Captions are unavailable for this recording; keep recording |
@@ -827,8 +832,8 @@ so nothing changes for anyone who does not choose.
 ### `GET /api/clients` — `library:read`
 `200 {"data": [{"id": "01JB…", "name": "Acme Holdings", "color": "#8B5CF6", "avatar": "AH", "pinned": true, "retention_days": null, "keyterm_count": 12, "session_count": 40, "updated_at": "…"}]}`
 
-Pinned folders come first, then by name. `avatar` (one emoji or up to two letters), `pinned` and `session_count`
-are since v1.1; client folders are created and changed with `POST /api/clients` and `PATCH /api/clients/{id}`
+Pinned folders come first, then by name. Archived projects only with `?archived=1` (since 2.0.0-ai; see "Archived
+projects"). `avatar` (one emoji or up to two letters), `pinned` and `session_count` are since v1.1; client folders are created and changed with `POST /api/clients` and `PATCH /api/clients/{id}`
 (see "Organising the library").
 
 ---
@@ -1154,7 +1159,7 @@ when `status=recording`, `view=waiting` or, since 2.0.0-p, `view=needs_you` is g
     "source_app": "zoom", "source_app_label": "Zoom", "recording_mode": null,
     "device": {"id": "01JB…", "name": "Work laptop"},
     "client": {"id": "01JB…", "name": "Acme Holdings", "color": "#8B5CF6", "avatar": "AH"},
-    "title": "Zoom call", "started_at": "…", "ended_at": "…", "duration_ms": 2530000, "status": "completed",
+    "title": "Zoom call", "file_name": null, "started_at": "…", "ended_at": "…", "duration_ms": 2530000, "status": "completed",
     "transcript": {"final_status": "completed", "final_transcript_id": "01JB…", "live_available": true,
                    "live_transcript_id": "01JB…", "preview": "first 160 characters…", "preview_view": "roman"},
     "marker_count": 2, "tags": ["Budget"], "pinned": false, "keep": false, "labels": ["Invoice"], "opened": false,
@@ -1165,6 +1170,16 @@ when `status=recording`, `view=waiting` or, since 2.0.0-p, `view=needs_you` is g
  ],
  "next_cursor": null, "server_time": "2026-10-24T09:05:00+00:00", "views_version": 4}
 ```
+`file_name` (since 2.0.0-ah): for Details, the name an imported recording came in under: for an app's import the
+`title` the app sent with `skip_duplicate` as it is (the apps send the file's name without its extension, so this is
+that title, not the file's full name), and for a file uploaded on the console or sent through a request link the file's
+own name with its extension. Null for every other recording, and for anyone but the person whose recording it is (a
+teammate's Shared with me). Imports from before 2.0.0-ah have it only where their title still looks like a file's name
+(a phone's or recorder's name such as "WhatsApp Video 2026-12-02 at 12.07.41 (1)" or "VID_20261102_123456", or one with
+a sound or video extension) and nobody renamed them. `transcript.preview` (since 2.0.0-ah): the first lines of what was
+said with no speaker when one person spoke, else each line starting with the speaker's name where the person named them
+(`speaker_names`), else the speaker's label ("Speaker 2", "Client"); the same in the view a recording opens in
+(`preview_view`). Who spoke is read from the start of the transcript (its first 600 characters), as the console does.
 `facets` (since 2.0.0-p): the recording's value in the Library's Source, Status and Language filters, worked out by the
 server as "Library filters" says; the apps count with these instead of working them out again. Since 2.0.0-q also `kind`,
 the recording's one kind (`call`, `meeting`, `voice_note` or `other`, see "The Library's kinds"). `processing_since`
@@ -1527,7 +1542,7 @@ project can sit inside another one (subfolders, at most 4 levels), and recording
 - Client objects (in `GET /api/clients`, `POST`/`PATCH /api/clients…` answers) gain `parent_id` (string or `null` =
   top level), `path` (the ancestors from the top: `[{"id": "01JB…", "name": "Acme"}]`, empty at the top),
   `children_count` and `nested_session_count` (recordings in it and its subfolders; `session_count` stays the
-  recordings directly in it).
+  recordings directly in it). Since 2.0.0-ai see "Archived projects" for what each counts.
 - `POST /api/clients` and `PATCH /api/clients/{id}` accept `parent_id` (a project of the same workspace, or `null`).
   A move under itself or one of its own subfolders is `422 invalid_parent`; deeper than 4 levels is `422 too_deep`.
 - `DELETE /api/clients/{id}` — `sessions:write`: deletes the project. Its recordings go to the Inbox (nothing is
@@ -1541,6 +1556,36 @@ project can sit inside another one (subfolders, at most 4 levels), and recording
   of its subfolders. `GET /api/library/views` gains `folders`: `{"inbox": 4, "whatsapp": 31, …, "shared": 1}`.
 - Library items gain `filed_by`: `user` (moved by hand or chosen when recording), `contact` (the caller is one of the
   project's contacts), `rule` (a filing rule) or `null` (Inbox).
+
+### Archived projects (since 2.0.0-ai)
+A person archives a project they are done with (UX-09): it leaves the default list with every subproject in it, and
+nothing in it changes. Its recordings stay in the Library, in search and in their place; its files, brief, notes,
+memory, filing rules and links stay as they are; `PATCH` (rename, pin, colour) still works on it.
+
+- Every project object (`GET /api/clients`, the `POST` / `PATCH /api/clients…` answers and the two below) carries
+  `archived_at`: when it was archived (ISO-8601), or `null`.
+- `GET /api/clients` leaves archived projects out, and with them their subprojects. `GET /api/clients?archived=1`
+  lists every project, the archived ones included.
+- `nested_session_count` counts the recordings in the project and in every subfolder below it, archived subfolders
+  included: the same recordings `GET /api/library?client_id=…&include_subfolders=1` lists. `children_count` counts only
+  the subfolders listed under it, those in the same state as it: a project that is not archived leaves its archived
+  subfolders out (they are under Archived), and an archived one counts all of its own (they are all archived). The
+  same holds in `GET /api/clients`, with or without `?archived=1`, and in the `POST` / `PATCH` answers.
+- Making a project inside an archived one, or moving one into it, is `409 project_archived` ("That project is
+  archived. Unarchive it first."). A project already in it keeps its place through a rename.
+- A name is unique in its folder whether or not the project with it is archived. When only an archived project has
+  it, the `422 validation_failed` on `name` says "An archived project has this name. Unarchive it or pick another
+  name." instead of "A project with this name is already in this folder."
+
+### `POST /api/clients/{id}/archive` — `sessions:write` (since 2.0.0-ai)
+No body → `200 {"data": <client>}`. Archives the project and every subproject in it, at one time. Already archived:
+`200`, and nothing changes (each keeps its `archived_at`). Like `PATCH`: `404 client_not_found` for a project the
+person did not make (another person's or another workspace's), `403 not_allowed` for a viewer.
+
+### `POST /api/clients/{id}/unarchive` — `sessions:write` (since 2.0.0-ai)
+No body → `200 {"data": <client>}`. Brings the project back with every subproject in it and every archived project
+above it, so a project in the default list never sits inside an archived one. Not archived: `200`, and nothing
+changes. The same `404` and `403` as archive.
 
 ### Filing rules (since v1.5)
 A recording that ends without a project is filed by the first match: the caller is one of a project's contacts
@@ -1646,10 +1691,15 @@ unless a share link of the recording allows downloads.
   `height`, `trigger` (`change` = the picture changed and settled, `words` = someone said "this page", "click
   here", "yeh dekhein" …, `manual` = the person pressed the button) and `sha256` (of the image; the same image twice
   for one recording is `200` with the existing screen, not a copy). → `201 {"data": <screen>}`. At most 400 screens
-  per recording (`409 too_many_screens`); a recording in the undo bin is `404 session_not_found`. `at_ms` may be at
-  most the recording's length (else its audio's, else the time since it started) plus 60 s; `width` and `height` are
-  1 to 16384; a picture over 25 megapixels is refused (`422`). The server needs PHP's GD with WebP and an upload
-  limit of at least 4 MB (web/DEPLOY.md).
+  per recording (`409 screen_limit_reached` since 2.0.0-aj, for that screen only; `too_many_screens` before); a
+  recording in the undo bin is `404 session_not_found`. `at_ms` may be at most the recording's length (else its
+  audio's, else the time since it started) plus 60 s; `width` and `height` are 1 to 16384; a picture over 25
+  megapixels is refused (`422`). The server needs PHP's GD with WebP and an upload limit of at least 4 MB
+  (web/DEPLOY.md). Since 2.0.0-ak (MOM-01c) an optional `ocr_text`: the text the device read on the picture (Apple
+  Vision, Windows OCR), at most 20000 characters (`422` past it), kept without control characters (line breaks and
+  tabs stay) or bidi embeddings, overrides and isolates, trimmed to 4000, and searchable at once. When the server reads
+  the picture itself (Describe screens) its text replaces the device's (it reads Urdu, which device OCR does not); the
+  device's stays when the server's reading has no text or Describe screens is off.
 - A screen: `{"id": "01JE…", "index": 7, "at_ms": 872000, "width": 1920, "height": 1080, "trigger": "change",
   "ocr_text": "Invoice #2041 …" | null, "description": "The client's invoice page with the Pay button" | null,
   "image_url": "…", "thumb_url": "…", "created_at": "…"}`. `index` numbers the screens of the recording in time
@@ -1687,9 +1737,9 @@ unless a share link of the recording allows downloads.
 - `503 server_busy` (since 2.0.0-f): `POST /sessions/{id}/screens` and `POST /upgrade-requests/{id}/proofs` when the
   server is already decoding as many pictures as it allows. Nothing is kept; `Retry-After: 5`. Apps send the same picture
   again later; it is not a failure of the picture.
-- At most 400 screens a recording and at most 120 in any hour of it; both answer `409 too_many_screens` ("This
-  recording already keeps 120 screens in an hour."). Thumbnails are 320 px wide WebP from v1.8 (480 before; payment
-  receipts stay 480).
+- At most 400 screens a recording (`409 screen_limit_reached`, "This recording already keeps 400 screens."). Before
+  2.0.0-aj also at most 120 in any hour of it, and both answered `409 too_many_screens`. Thumbnails are 320 px wide WebP
+  from v1.8 (480 before; payment receipts stay 480).
 - `GET /sessions/{id}/pack?format=html|zip|text`. `text`: a plain-text file for an AI (a one-line note, the title and
   facts, then `[mm:ss] Speaker: text` lines with `[Screen N at mm:ss — description]` lines in time order). `zip`: the
   pictures in `screens/` (was `images/`) under their `file_name`, a `screens.md` table (`# | Time | File | Description |
@@ -2938,12 +2988,14 @@ the usage ledger:
   Roman Urdu when that view is made (never a title a person gave). English and Arabic titles stay in their language. Library
   items and `GET /api/sessions/{id}` carry `title_auto: true` for such a title, and only for such a title (since 2.0.0-k
   it is `title_source == "auto"`). A title set by a person (`PATCH` with `title`, or a title an app sent at upload that is
-  not generic) is never replaced. Setting `title` to `null` asks for the automatic one again.
+  not generic) is never replaced. Setting `title` to `null` asks for the automatic one again. Since 2.0.0-ah an imported
+  file's name is not such a title: an import gets the automatic title too, and keeps the name in `file_name`.
 - **Title from the person** (since 2.0.0-k). Every `title` the API gives to the person and their workspace (Library
   items, `GET /api/sessions/{id}`, search, Shared with me, activity, call notes) follows one order:
   1. a title the person chose: any title given by renaming (`PATCH` with `title`, the console's Rename), even an app's
      generic name ("WhatsApp call"); or a title an app sent at upload that is not a generic name ("WhatsApp call",
-     "Voice note", a file name such as "PTT-20261108-WA0012"). It always wins, and a transcript never changes it;
+     "Voice note", a file name such as "PTT-20261108-WA0012") and, since 2.0.0-ah, not an imported file's own name
+     (`file_name`). It always wins, and a transcript never changes it;
   2. the person called, unless it is a voice note: "Call with <name>" from `caller.name` (a `window_title` or `calendar`
      name as it is), or, without a name, "Call with <number>" from `caller.number`, for every call app. A name that is
      only an app's label ("WhatsApp", "WhatsApp call", "Unknown", "Private number") counts as no name;

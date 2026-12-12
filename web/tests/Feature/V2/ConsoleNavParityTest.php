@@ -77,8 +77,9 @@ it('puts the logo (Home) and ● Record at the top of the rail, then Library, Pr
 
 it('lists the projects in the Projects panel with their counts, and My links and Request links in the Library panel', function () {
     $projects = navSidebar(navPage($this, $this->owner, $this->pages['projects']));
-    // Qureshi Textiles holds two of the person's recordings (the third was deleted).
-    expect($projects)->toMatch('~data-project="[^"]+"><span class="v2-sb-label" dir="auto"><bdi>Qureshi Textiles</bdi></span><span class="v2-sb-subcount">2</span>~')
+    // Qureshi Textiles holds two of the person's recordings (the third was deleted); its name is isolated on its <bdi>
+    // alone, so a Latin name keeps the panel's side in Urdu.
+    expect($projects)->toMatch('~data-project="[^"]+"><span class="v2-sb-label"><bdi>Qureshi Textiles</bdi></span><span class="v2-sb-subcount">2</span>~')
         ->toMatch('~<section class="v2-panel" data-panel="projects" aria-label="Projects" x-bind:hidden~');
     $side = navSidebar(navPage($this, $this->owner, $this->pages['library']));
     expect($side)->toContain('data-place="links"')->toContain('data-place="requests"')

@@ -76,6 +76,8 @@
   "Keep EchoLedger's icon in view",
   "Windows hides new icons: drag EchoLedger's icon from ^ onto the taskbar to always see when it records.",
   "A recording is running. Stop it before starting a voice note.",
+  "Voice note saved",
+  "Recording saved",
   "The microphone and system audio are both off for EchoLedger, so there is nothing to record. Allow them in System Settings.",
   "The microphone is off for EchoLedger, so there is nothing to record. Allow it in your computer's privacy settings.",
   "System audio is off for EchoLedger, so sound playing on this computer cannot be captured. Allow it in System Settings.",
@@ -102,5 +104,7 @@
   "Call",
   "Review",
   ":count calls saved as audio",
-  ":count calls"
+  ":count calls",
+  "Recent recordings",
+  "Transcribe with EchoLedger"
 ]
