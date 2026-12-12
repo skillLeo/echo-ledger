@@ -215,7 +215,7 @@ private abstract class OverlayWindow(protected val context: Context, kind: Float
  * The v2 pill's More menu has its own window beside it. A pill whose recording has gone closes by itself after three
  * seconds ([PillWatchdog]). Nothing in it takes the keyboard.
  */
-class ControlPill(
+class ControlPill internal constructor(
     context: Context,
     private val state: StateFlow<PillState>,
     private val onEvent: (PillEvent) -> Unit,

@@ -37,14 +37,7 @@ internal data class Sides(val left: Int, val top: Int, val right: Int, val botto
  * the window's bounds less the system bars and the display cutout ([of]). The pill is dragged, anchored and its menu
  * placed within it, so neither goes under the status bar, a cutout or the navigation bar, in either orientation.
  */
-internal data class PillFrame(
-    val screenWidth: Int,
-    val screenHeight: Int,
-    val left: Int,
-    val top: Int,
-    val right: Int,
-    val bottom: Int
-) {
+internal data class PillFrame(val screenWidth: Int, val screenHeight: Int, val left: Int, val top: Int, val right: Int, val bottom: Int) {
     val width: Int get() = right - left
     val height: Int get() = bottom - top
 

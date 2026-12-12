@@ -250,9 +250,13 @@ private fun LabelRow(state: PillState, nowMs: Long, who: String?, open: Boolean,
         }
         state.warning?.let { warning ->
             // Open, the words are under the buttons; small, only the sign shows, so it carries them.
-            val said = if (open) Modifier else Modifier.semantics(mergeDescendants = true) {
-                contentDescription = warning
-                liveRegion = LiveRegionMode.Polite
+            val said = if (open) {
+                Modifier
+            } else {
+                Modifier.semantics(mergeDescendants = true) {
+                    contentDescription = warning
+                    liveRegion = LiveRegionMode.Polite
+                }
             }
             Icon(EchoIcons.Warning, null, Modifier.size(EchoTokens.Icon.md).then(said), tint = c.warning)
         }
