@@ -30,7 +30,8 @@ final class ConfigController extends Controller
         /** @var Device $device */
         $device = $request->user();
 
-        return response()->json(['data' => $projects->payloads($device->workspace_id, $device->user_id)]);
+        // Since 2.0.0-ai (UX-09): archived projects only with ?archived=1, which lists them with the rest.
+        return response()->json(['data' => $projects->payloads($device->workspace_id, $device->user_id, $request->boolean('archived'))]);
     }
 
     /**
@@ -57,6 +58,8 @@ final class ConfigController extends Controller
             'transcribe_calls' => $client->transcribe_calls === 'always' ? 'always' : 'ask',
             'keyterm_count' => (int) $client->getAttribute('keyterms_count'),
             'session_count' => (int) $client->getAttribute('capture_sessions_count'),
+            // Since 2.0.0-ai (UX-09): when it was archived; null while it is not.
+            'archived_at' => $client->archived_at?->toAtomString(),
             'updated_at' => $client->updated_at?->toAtomString(),
         ];
     }

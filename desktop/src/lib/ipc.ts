@@ -506,6 +506,7 @@ export interface Settings {
   screenMoments: boolean;
   screenTarget: ScreenTarget;
   screenExcludedApps: string[];
+  screenAutoOff: string[];
 }
 
 /** What screen moments capture (since v1.5): the meeting app's window, or the whole screen it is on. */
@@ -1641,6 +1642,8 @@ export interface RecordingState {
   bluetoothMic: boolean;
   /** Screen moments of the recording (v1.5); null while they are off for it. */
   screens: ScreensPill | null;
+  /** "Capture slides automatically" for this meeting's app (MOM-01): on unless turned off for that app. */
+  screensAuto?: boolean;
   /** What the system does not let this recording use (since v1.5). */
   missing?: MissingPermission[];
   /** One of its devices is gone, or changed a moment ago (since v1.5). */
@@ -1658,9 +1661,9 @@ export interface RecordingState {
 }
 
 /** Why screen moments are paused (since v1.5): by the person, the recording paused, the meeting window minimised or
- * hidden, no meeting window, an excluded app showing, macOS permission missing, 120 this hour, the project being read,
- * or (since v2.0) the server keeping no more screens of this recording (`409 too_many_screens`). */
-export type ScreenHoldReason = "you" | "recording_paused" | "minimised" | "no_window" | "excluded_app" | "permission" | "hour_cap" | "starting" | "limit";
+ * hidden, no meeting window, an excluded app showing, macOS permission missing, or the project being read. No cap an
+ * hour, and the server's limit refuses one screen without pausing the rest (MOM-01b). */
+export type ScreenHoldReason = "you" | "recording_paused" | "minimised" | "no_window" | "excluded_app" | "permission" | "starting";
 
 /** The recording pill's Screens chip: on, or paused and why, and how many screens were kept. */
 export interface ScreensPill {
@@ -2550,6 +2553,8 @@ export const api = {
   screensPause: (paused: boolean) => invoke<RecordingState>("screens_pause", { paused }),
   /** "Capture screen now": the recording keeps the screen at its next sample; `recording:state` then has the count. */
   screensCaptureNow: () => invoke<RecordingState>("screens_capture_now"),
+  /** The pill's "Capture slides automatically" for the running meeting's app, remembered for its next calls. */
+  screensSetAutomatic: (on: boolean) => invoke<RecordingState>("screens_set_automatic", { on }),
   /** macOS: asks for Screen Recording, or opens System Settings once it was refused; true when allowed. */
   screensPermission: () => invoke<boolean>("screens_permission"),
   /** A recording's screens in time order; null on a server without screen moments. */

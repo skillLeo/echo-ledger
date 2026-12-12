@@ -74,8 +74,6 @@ fn hold_sentence(reason: HoldReason) -> Option<&'static str> {
         HoldReason::RecordingPaused => "Resume the recording to capture the screen.",
         HoldReason::ExcludedApp => "An app you keep out of screens is showing, so nothing was captured.",
         HoldReason::Starting => "Screens are still starting. Try again in a moment.",
-        HoldReason::HourCap => "Enough screens for this hour. Try again in a few minutes.",
-        HoldReason::Limit => "This recording has kept all the screens it can.",
     })
 }
 
@@ -153,8 +151,6 @@ struct Live {
     manual: AtomicBool,
     count: AtomicU32,
     pill: Mutex<Option<ScreensPill>>,
-    /// The server keeps no more screens of this recording (`409 too_many_screens`).
-    limited: AtomicBool,
     /// The last sample found screens off for this recording (Settings, the plan, the server, the project).
     off: AtomicBool,
 }
@@ -281,20 +277,6 @@ impl Screens {
         lock(&self.live.pill).clone()
     }
 
-    /// The server keeps no more screens of these recordings (`409 too_many_screens`): when one is the running
-    /// recording, its capture holds for the rest of it and the pill says why at once.
-    pub fn limit_reached(&self, recordings: &[String]) {
-        let running = lock(&self.running);
-        if !running.as_ref().is_some_and(|r| recordings.contains(&r.recording)) {
-            return;
-        }
-        self.live.limited.store(true, Ordering::SeqCst);
-        if let Some(pill) = lock(&self.live.pill).as_mut() {
-            pill.on = false;
-            pill.reason = Some(HoldReason::Limit);
-        }
-    }
-
     /// One tap in the pill: pause or resume screens for this recording.
     pub fn set_paused(&self, paused: bool) {
         self.live.user_paused.store(paused, Ordering::SeqCst);
@@ -392,6 +374,20 @@ where
     }
 }
 
+/// "Capture slides automatically" for a meeting in `app` (pure): on unless the person turned it off for that app.
+pub fn automatic_for(off: &[String], app: &str) -> bool {
+    !off.iter().any(|a| a == app)
+}
+
+/// The apps with automatic slides off after the pill's switch for `app` (pure).
+pub fn with_automatic(off: &[String], app: &str, on: bool) -> Vec<String> {
+    let mut list: Vec<String> = off.iter().filter(|a| a.as_str() != app).cloned().collect();
+    if !on {
+        list.push(app.to_string());
+    }
+    list
+}
+
 /// A call recording started: its capture thread starts too (it keeps nothing until the rules allow it). Voice notes and
 /// dictation never capture. The sound tests never come here, and a real call that starts during one keeps its moments.
 pub fn on_recording_started(app: &AppHandle, info: &RecordingInfo) {
@@ -409,7 +405,6 @@ pub fn on_recording_started(app: &AppHandle, info: &RecordingInfo) {
     live.words.store(false, Ordering::SeqCst);
     live.manual.store(false, Ordering::SeqCst);
     live.count.store(0, Ordering::SeqCst);
-    live.limited.store(false, Ordering::SeqCst);
     live.off.store(false, Ordering::SeqCst);
     *lock(&live.pill) = None;
     let wake = Arc::new(Wake::default());
@@ -423,8 +418,8 @@ pub fn on_recording_started(app: &AppHandle, info: &RecordingInfo) {
     }
     let recording = info.client_ref.clone();
     let thread = {
-        let (app, recording, wake) = (app.clone(), recording.clone(), wake.clone());
-        std::thread::Builder::new().name("el-screens".into()).spawn(move || capture_loop(&app, &recording, &live, &project, &wake))
+        let (app, recording, wake, source) = (app.clone(), recording.clone(), wake.clone(), info.source_app.clone());
+        std::thread::Builder::new().name("el-screens".into()).spawn(move || capture_loop(&app, &recording, &source, &live, &project, &wake))
     };
     match thread {
         Ok(thread) => *running = Some(Running { recording, wake, thread }),
@@ -481,7 +476,6 @@ pub async fn send(app: &AppHandle, api: &ApiClient) -> usize {
     }
     let Some(key) = state.screens.key() else { return 0 };
     let drain = upload::drain(api, &store, &key, current.as_ref(), Utc::now()).await;
-    state.screens.limit_reached(&drain.limited);
     // The server was busy decoding pictures: the upload worker comes back after its wait instead of its usual 30 s.
     if let Some(after) = drain.busy_for {
         let app = app.clone();
@@ -537,7 +531,7 @@ fn missed(app: &AppHandle, trigger: detect::Trigger) {
 }
 
 /// The capture thread of one recording: once a second the sampler, and a kept frame encoded and sealed on disk.
-fn capture_loop(app: &AppHandle, recording: &str, live: &Live, project: &AtomicU8, wake: &Wake) {
+fn capture_loop(app: &AppHandle, recording: &str, source_app: &str, live: &Live, project: &AtomicU8, wake: &Wake) {
     let state = app.state::<crate::AppState>();
     let system = state.screens.system();
     system.thread_init();
@@ -555,6 +549,7 @@ fn capture_loop(app: &AppHandle, recording: &str, live: &Live, project: &AtomicU
     let mut base: Option<(repeat::Fingerprint, String)> = None;
     while !wake.wait(SAMPLE_EVERY) {
         let settings = state.settings();
+        sampler.set_automatic(automatic_for(&settings.screen_auto_off, source_app));
         let facts = Facts {
             enabled: settings.screen_moments,
             call: true,
@@ -566,8 +561,6 @@ fn capture_loop(app: &AppHandle, recording: &str, live: &Live, project: &AtomicU
             permission: true,
             user_paused: live.user_paused.load(Ordering::SeqCst),
             recording_paused: state.capture.is_paused(),
-            capped: false,
-            limited: live.limited.load(Ordering::SeqCst),
         };
         let meeting = state.detect.meeting();
         let wanted = platform::Wanted { mode: &settings.screen_target, meeting: meeting.as_ref(), excluded: &settings.screen_excluded_apps, site_rules: &settings.site_rules };
@@ -606,7 +599,7 @@ fn capture_loop(app: &AppHandle, recording: &str, live: &Live, project: &AtomicU
         if let Some(key) = key.as_ref()
             && !wake.stopped()
         {
-            match encode::encode(&frame.bgra, frame.width, frame.height, frame.stride) {
+            match encode::encode_kept(&frame.bgra, frame.width, frame.height, frame.stride) {
                 Ok(encoded) if encoded.webp.len() <= encode::MAX_BYTES => {
                     match store.add(recording, key, &encoded.webp, at_ms, encoded.width, encoded.height, trigger.as_str(), Utc::now()) {
                         Ok(stored) if repeat_of.is_some() => {
@@ -739,8 +732,6 @@ mod tests {
         assert_eq!(said(HoldReason::RecordingPaused), "Resume the recording to capture the screen.");
         assert_eq!(said(HoldReason::ExcludedApp), "An app you keep out of screens is showing, so nothing was captured.");
         assert_eq!(said(HoldReason::Starting), "Screens are still starting. Try again in a moment.");
-        assert_eq!(said(HoldReason::HourCap), "Enough screens for this hour. Try again in a few minutes.");
-        assert_eq!(said(HoldReason::Limit), "This recording has kept all the screens it can.");
     }
 
     #[test]
@@ -765,20 +756,6 @@ mod tests {
         *lock(&s.live.pill) = Some(ScreensPill { on: false, reason: Some(HoldReason::Minimised), count: 2 });
         s.set_paused(false);
         assert_eq!(lock(&s.live.pill).as_ref().and_then(|p| p.reason), Some(HoldReason::Minimised));
-    }
-
-    #[test]
-    fn the_server_s_limit_holds_the_running_recording_s_capture_only() {
-        let s = screens();
-        s.limit_reached(&["rec-1".into()]);
-        assert!(!s.live.limited.load(Ordering::SeqCst), "no recording runs");
-        *lock(&s.running) = Some(Running { recording: "rec-2".into(), wake: Arc::default(), thread: std::thread::spawn(|| ()) });
-        *lock(&s.live.pill) = Some(ScreensPill { on: true, reason: None, count: 400 });
-        s.limit_reached(&["rec-1".into()]);
-        assert!(!s.live.limited.load(Ordering::SeqCst), "an earlier recording's limit says nothing about this one");
-        s.limit_reached(&["rec-1".into(), "rec-2".into()]);
-        assert!(s.live.limited.load(Ordering::SeqCst));
-        assert_eq!(s.pill(), Some(ScreensPill { on: false, reason: Some(HoldReason::Limit), count: 400 }), "the pill says it at once");
     }
 
     #[test]
@@ -846,6 +823,18 @@ mod tests {
         s.server_missing.store(true, Ordering::SeqCst);
         s.note_config(&updated);
         assert!(!s.on_server());
+    }
+
+    #[test]
+    fn slides_are_captured_automatically_unless_turned_off_for_the_meeting_s_app() {
+        let off: Vec<String> = Vec::new();
+        assert!(automatic_for(&off, "zoom"), "on by default");
+        let off = with_automatic(&off, "zoom", false);
+        assert_eq!(off, ["zoom"]);
+        assert!(!automatic_for(&off, "zoom"));
+        assert!(automatic_for(&off, "google_meet"), "remembered per app");
+        assert_eq!(with_automatic(&off, "zoom", false), ["zoom"], "never twice");
+        assert!(with_automatic(&off, "zoom", true).is_empty());
     }
 
     #[test]
