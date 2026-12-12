@@ -173,7 +173,9 @@ fun EchoV2Shell(
     /** Goes up by one each time the Library should open (the after-call card's Review). */
     openLibrary: Int = 0,
     /** The page an app shortcut asks for (v2.1 UX-24): Voice note, Live Assist's start, or the Library's search. */
-    openShortcut: ShellOpen = ShellOpen()
+    openShortcut: ShellOpen = ShellOpen(),
+    /** A sheet the activity shows over the shell (the Ready check, an upgrade): the shell's own one-time sheets wait. */
+    sheetOpen: Boolean = false
 ) {
     val settings by vm.settings.collectAsState()
     val shown = AppLook.language(AppLook.choice(settings), language)
@@ -198,6 +200,7 @@ fun EchoV2Shell(
                         openActivity,
                         openLibrary,
                         openShortcut,
+                        sheetOpen,
                         bar
                     )
                     EchoToastHost(toasts, Modifier.align(Alignment.BottomCenter).aboveBar(bar.intValue))
@@ -266,6 +269,7 @@ private fun ShellBody(
     openActivity: Int = 0,
     openLibrary: Int = 0,
     openShortcut: ShellOpen = ShellOpen(),
+    sheetOpen: Boolean = false,
     /** Set to the bottom bar's height while it shows, 0 while it doesn't. */
     bar: MutableIntState = mutableIntStateOf(0)
 ) {
@@ -299,7 +303,8 @@ private fun ShellBody(
         }
     }
     LaunchedEffect(settings.appOpens) {
-        if (!hintAsked && RecordHint.due(settings)) {
+        // Not under What's New: the hint waits for the next opening.
+        if (!hintAsked && RecordHint.due(settings) && !WhatsNew.due(settings)) {
             hintAsked = true
             recordHint = true
             vm.updateSettings { it.copy(recordHintShows = it.recordHintShows + 1) }
@@ -317,10 +322,28 @@ private fun ShellBody(
         .collectAsState(RecordingService.live.value.active)
     // v2.1 UX-24: "Add the Record tile?" once, after the first recording finished on this phone (Android 13+); Add tile,
     // Not now and closing it all answer it.
+    // v2.1 What's New: once after the update; closing it either way counts. Not over a recording or another sheet (the
+    // Ready check, an upgrade): it waits, and a recording that starts closes it without counting it as seen.
+    var whatsNew by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(settings.paired, settings.onboardingDone, settings.whatsNewSeen, recording, sheetOpen) {
+        whatsNew = WhatsNew.due(settings) && !recording && !sheetOpen
+    }
+    if (whatsNew) {
+        val items = WhatsNew.items(
+            afterCallNotice = com.echoledger.mobile.calls.CallChoice.notifies(settings),
+            library = flags.library,
+            assist = flags.isOn(UiFlags.LIVE_ASSIST)
+        )
+        WhatsNewSheet(items) {
+            whatsNew = false
+            vm.updateSettings { it.copy(whatsNewSeen = WhatsNew.RELEASE) }
+        }
+    }
     var tileOffer by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(settings.recordedOnce, settings.recordTileAnswered, recording) {
-        // A recording that starts closes it, unanswered: it comes back once that one is over.
-        tileOffer = RecordTileOffer.due(settings, recording)
+    LaunchedEffect(settings.recordedOnce, settings.recordTileAnswered, recording, settings.whatsNewSeen, sheetOpen) {
+        // A recording that starts closes it, unanswered: it comes back once that one is over. It waits while What's New
+        // is due, or another sheet is open (one sheet at a time).
+        tileOffer = RecordTileOffer.due(settings, recording) && !WhatsNew.due(settings) && !sheetOpen
     }
     if (tileOffer) {
         fun answered() {

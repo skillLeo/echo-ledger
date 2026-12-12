@@ -39,7 +39,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.unit.dp
 import com.echoledger.mobile.R
 import com.echoledger.mobile.core.FilterSection
 import com.echoledger.mobile.core.LibraryFacets
@@ -1676,7 +1675,7 @@ private fun LeaveRoomForLength(
 }
 
 /** The least a row's status or red line keeps, about its dot, "…" and two letters at normal text (FIX-09 review). */
-private val LEAST_ROOM = 48.dp
+private val LEAST_ROOM = EchoTokens.Space.s48
 
 /** The status or red line at the start of a row's second line, for tests. */
 internal const val ROW_START_TAG = "row-start"
