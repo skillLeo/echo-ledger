@@ -14,6 +14,7 @@ use App\Filament\Support\ConsoleV2;
 use App\Filament\Support\Notice as Notification;
 use App\Filament\Support\NoticeTargets;
 use App\Filament\Support\PersonAvatar;
+use App\Filament\Support\V2Tables;
 use App\Models\CaptureSession;
 use App\Models\SentItem;
 use App\Models\Transcript;
@@ -86,43 +87,63 @@ class SharedWithMe extends Page implements HasTable
             ->description(__('Recordings and projects others sent you. Save one to keep your own copy in this workspace.'))
             ->columns([
                 TextColumn::make('title')->label(__('Title'))->limit(60)->searchable()
-                    ->description(fn (SentItem $item): string => $item->kind === 'project' ? __('Project') : __('Recording')),
+                    ->description(fn (SentItem $item): string => $item->kind === 'project' ? __('Project') : __('Recording'))
+                    // In the new console the title opens it (design review of UX-05), so the row needs no Open of its own.
+                    ->action(ConsoleV2::any() ? $this->openAction() : null),
                 // DES-08: in the new console the sender's avatar is beside their name, their email under it. "From" is the
                 // person who shared it, a word of its own (lang/*/shared_context.php), not ur.json's "From" (a source).
                 ConsoleV2::any()
                     ? TextColumn::make('sender.name')->label(__('shared_context.col_from'))->formatStateUsing(fn (SentItem $item): HtmlString => PersonAvatar::cell($item->sender, $item->sender->email))
                     : TextColumn::make('sender.name')->label(__('shared_context.col_from'))->description(fn (SentItem $item): string => $item->sender->email),
-                TextColumn::make('note')->label(__('Note'))->placeholder('—')->limit(80)->wrap(),
+                ConsoleV2::any()
+                    // Two lines at most, the whole note as the cell's title.
+                    ? TextColumn::make('note')->label(__('Note'))->placeholder('—')->wrap()->lineClamp(2)
+                        ->extraAttributes(fn (SentItem $item): array => filled($item->note) ? ['title' => $item->note] : [])
+                    : TextColumn::make('note')->label(__('Note'))->placeholder('—')->limit(80)->wrap(),
                 TextColumn::make('sent_at')->label(__('Sent'))->since()->sortable(),
                 TextColumn::make('saved_at')->label(__('Saved'))->since()->placeholder(__('Not yet')),
             ])
-            ->recordActions([
-                Action::make('open')->label(__('Open'))->icon(Heroicon::OutlinedEye)->color('gray')
-                    ->modalHeading(fn (SentItem $item): string => $item->title)
-                    ->modalSubmitAction(false)->modalCancelActionLabel(__('Close'))
-                    ->modalContent(fn (SentItem $item): View => view('filament.pages.shared-preview', $this->preview($item))),
-                Action::make('save')->label(__('Save to my library'))->icon(Heroicon::OutlinedArrowDownTray)
-                    // Since v1.5 a viewer opens what is shared with them and keeps no library.
-                    ->visible(fn (): bool => app(Workspaces::class)->roleOf($this->person(), (int) CurrentWorkspace::id())?->records() === true)
-                    ->requiresConfirmation()
-                    ->modalHeading(__('Save a copy?'))
-                    ->modalDescription(fn (SentItem $item): string => $item->kind === 'project'
-                        ? __('The project and its recordings are copied into this workspace. Your copy stays when the sender deletes theirs.')
-                        : (ConsoleV2::library()
-                            ? __('The recording, its audio and transcript are copied into this workspace\'s recordings, with no project. Your copy stays when the sender deletes theirs.')
-                            : __('The recording, its audio and transcript are copied into this workspace\'s Inbox. Your copy stays when the sender deletes theirs.')))
-                    ->modalSubmitActionLabel(__('Save'))
-                    ->action(fn (SentItem $item) => $this->save($item)),
-                Action::make('remove')->label(__('Remove'))->icon(Heroicon::OutlinedXMark)->color('danger')
-                    ->requiresConfirmation()->modalDescription(__('It goes off your list. The sender keeps theirs.'))
-                    ->action(function (SentItem $item): void {
-                        app(Teammates::class)->remove($item);
-                        Notification::make()->title(__('Removed from Shared with me'))->success()->send();
-                    }),
-            ])
+            ->recordActions(ConsoleV2::any()
+                // One action shown, Save; Remove in the row's ⋮ menu, as on Sent to people, My links and Request links.
+                ? [$this->saveAction(), ...V2Tables::actions([$this->removeAction()])]
+                : [$this->openAction(), $this->saveAction(), $this->removeAction()])
             ->emptyStateIcon(Heroicon::OutlinedUsers)
             ->emptyStateHeading(__('Nothing shared with you yet'))
             ->emptyStateDescription(__('When a teammate sends you a recording or a project, it appears here.'));
+    }
+
+    private function openAction(): Action
+    {
+        return Action::make('open')->label(__('Open'))->icon(Heroicon::OutlinedEye)->color('gray')
+            ->modalHeading(fn (SentItem $item): string => $item->title)
+            ->modalSubmitAction(false)->modalCancelActionLabel(__('Close'))
+            ->modalContent(fn (SentItem $item): View => view('filament.pages.shared-preview', $this->preview($item)));
+    }
+
+    private function saveAction(): Action
+    {
+        return Action::make('save')->label(__('Save to my library'))->icon(Heroicon::OutlinedArrowDownTray)
+                    // Since v1.5 a viewer opens what is shared with them and keeps no library.
+            ->visible(fn (): bool => app(Workspaces::class)->roleOf($this->person(), (int) CurrentWorkspace::id())?->records() === true)
+            ->requiresConfirmation()
+            ->modalHeading(__('Save a copy?'))
+            ->modalDescription(fn (SentItem $item): string => $item->kind === 'project'
+                ? __('The project and its recordings are copied into this workspace. Your copy stays when the sender deletes theirs.')
+                : (ConsoleV2::library()
+                    ? __('The recording, its audio and transcript are copied into this workspace\'s recordings, with no project. Your copy stays when the sender deletes theirs.')
+                    : __('The recording, its audio and transcript are copied into this workspace\'s Inbox. Your copy stays when the sender deletes theirs.')))
+            ->modalSubmitActionLabel(__('Save'))
+            ->action(fn (SentItem $item) => $this->save($item));
+    }
+
+    private function removeAction(): Action
+    {
+        return Action::make('remove')->label(__('Remove'))->icon(Heroicon::OutlinedXMark)->color('danger')
+            ->requiresConfirmation()->modalDescription(__('It goes off your list. The sender keeps theirs.'))
+            ->action(function (SentItem $item): void {
+                app(Teammates::class)->remove($item);
+                Notification::make()->title(__('Removed from Shared with me'))->success()->send();
+            });
     }
 
     private function save(SentItem $item): void

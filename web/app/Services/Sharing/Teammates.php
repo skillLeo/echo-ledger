@@ -119,9 +119,12 @@ final class Teammates
             ->where('status', '!=', SessionStatus::Recording->value);
     }
 
+    /** At most this many rows of everything the person sent (`GET /api/sent` with no recording or project). */
+    public const SENT_LIMIT = 200;
+
     /**
      * What the person sent of a recording or a project in the workspace, newest first (`GET /api/sent`, the console's
-     * Sent to).
+     * Sent to); with neither, everything they sent there, the newest SENT_LIMIT (2.0.0-af, Shared › By me).
      *
      * @return Collection<int, SentItem>
      */
@@ -130,6 +133,7 @@ final class Teammates
         return SentItem::query()->where('from_user_id', $sender->id)->where('workspace_id', $workspaceId)
             ->when($sessionId !== null, fn (Builder $q) => $q->where('kind', 'session')->where('capture_session_id', $sessionId))
             ->when($projectId !== null, fn (Builder $q) => $q->where('kind', 'project')->where('client_id', $projectId))
+            ->when($sessionId === null && $projectId === null, fn (Builder $q) => $q->limit(self::SENT_LIMIT))
             ->with('recipient')->orderByDesc('sent_at')->orderByDesc('id')->get();
     }
 
@@ -153,6 +157,9 @@ final class Teammates
             'note' => $item->note,
             'sent_at' => $item->sent_at->toAtomString(),
             'saved_at' => $item->saved_at?->toAtomString(),
+            // Since 2.0.0-af: what it is, for a list of everything sent (Shared › By me).
+            'session_id' => $item->kind === 'session' ? $item->capture_session_id : null,
+            'client_id' => $item->kind === 'project' ? $item->client_id : null,
         ];
     }
 
@@ -201,12 +208,15 @@ final class Teammates
         $items = SentItem::query()->where('to_user_id', $person->id)->get(['kind', 'capture_session_id', 'client_id', 'session_ids']);
         $sessionIds = $items->where('kind', 'session')->pluck('capture_session_id')->filter()->values()->all();
         $projects = Client::acrossPeople()->whereIn('id', $items->where('kind', 'project')->pluck('client_id')->filter())->get()->keyBy('id');
+        // Every tree the sent projects sit in, read once (not once per project): this runs on every console page.
+        $trees = $this->projects->treesOf($projects->values()->all());
         // One condition per sent project: a recording moved between two of them is in neither one's list and tree at once.
         $sent = [];
         foreach ($items->where('kind', 'project') as $item) {
             $project = $projects->get($item->client_id);
             if ($project instanceof Client) {
-                $sent[] = [$project->user_id, $this->projects->withDescendants($project), $item->session_ids ?? []];
+                $folders = [$project->id, ...ProjectTree::below($project->id, $trees[$project->workspace_id][$project->user_id] ?? [])];
+                $sent[] = [$project->user_id, $folders, $item->session_ids ?? []];
             }
         }
 

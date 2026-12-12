@@ -2097,5 +2097,13 @@
     "Archived projects": "آرکائیو شدہ پروجیکٹس",
     "Archived (:n)": "آرکائیو شدہ (:n)",
     "No archived projects": "کوئی آرکائیو شدہ پروجیکٹ نہیں",
-    "File name": "فائل کا نام"
+    "File name": "فائل کا نام",
+    "By me": "میری طرف سے",
+    "Sent to people": "لوگوں کو بھیجا",
+    "Stop sharing?": "شیئر کرنا بند کریں؟",
+    "Stopped sharing": "شیئر کرنا بند کر دیا",
+    "Nothing sent yet": "ابھی کچھ نہیں بھیجا",
+    "Recordings and projects you sent to people in this workspace. Stop sharing and they can no longer open it.": "وہ ریکارڈنگز اور پروجیکٹ جو آپ نے اس ورک اسپیس میں لوگوں کو بھیجے۔ شیئر کرنا بند کریں تو وہ اسے مزید نہیں کھول سکیں گے۔",
+    "It goes off their list and they can no longer open it. A copy they already saved stays theirs.": "یہ ان کی فہرست سے ہٹ جائے گا اور وہ اسے مزید نہیں کھول سکیں گے۔ جو کاپی وہ محفوظ کر چکے ہیں وہ ان کی رہے گی۔",
+    "When you send a recording or a project to someone in this workspace, it appears here.": "جب آپ اس ورک اسپیس میں کسی کو ریکارڈنگ یا پروجیکٹ بھیجیں گے تو وہ یہاں نظر آئے گا۔"
 }

@@ -364,7 +364,8 @@ describe('the sidebar', function () {
         // Since v2.1 Not transcribed is Audio only (docs/PLAN_V2_1_POLISH.md section 1).
         expect($html)->not->toContain('data-place="not_transcribed"')->not->toContain('Not transcribed');
         expect($html)->toMatch('~data-place="needs_you".*?<span class="v2-sb-subcount is-strong">2</span>~s')
-            ->toContain('data-place="shared"')->toContain('data-place="links"')->toContain('data-place="requests"')
+            // Since UX-05 Shared is one place; My links and Request links are tabs of its By me.
+            ->toContain('data-place="shared"')->not->toContain('data-place="links"')->not->toContain('data-place="requests"')
             ->toMatch('~data-view="[0-9A-Za-z]{26}".*?Zoom calls.*?<span class="v2-sb-subcount">1</span>~s')
             ->toContain('data-label="clients"')->toContain('v2-label-dot--red')
             ->toContain('data-place="trash"')->toContain('data-record-menu')->toContain('data-import')->toContain('Import audio files')
