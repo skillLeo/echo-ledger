@@ -49,6 +49,9 @@ class ScreenshotServiceTest : AppTest() {
         return controller.get()
     }
 
+    /** The media store's next entry is number [id] (Robolectric hands out the number after the one it is given). */
+    private fun nextEntry(id: Int) = shadowOf(app.contentResolver).setNextDatabaseIdForInserts(id - 1)
+
     private fun answer(): Intent {
         val told = shadowOf(app).nextStartedService
         assertEquals(RecordingService.ACTION_SCREENSHOT, told.action)
@@ -63,7 +66,7 @@ class ScreenshotServiceTest : AppTest() {
             Bitmap.createBitmap(6, 4, Bitmap.Config.ARGB_8888).takeIf { code == Activity.RESULT_OK }
         }
         val resolver = shadowOf(app.contentResolver)
-        resolver.setNextDatabaseIdForInserts(7)
+        nextEntry(7)
         val png = ByteArrayOutputStream()
         resolver.registerOutputStream(Uri.parse("content://media/external_primary/images/media/7"), png)
 
@@ -117,7 +120,7 @@ class ScreenshotServiceTest : AppTest() {
 
         // The media store takes the entry but the picture can't be written (storage full).
         val resolver = shadowOf(app.contentResolver)
-        resolver.setNextDatabaseIdForInserts(8)
+        nextEntry(8)
         resolver.registerOutputStream(
             Uri.parse("content://media/external_primary/images/media/8"),
             object : OutputStream() {

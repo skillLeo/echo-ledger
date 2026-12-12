@@ -325,6 +325,8 @@ class AfterCallNoticeTest : AppTest() {
         assertEquals(listOf("Undo"), actions(noticeOf()))
         assertEquals(CallChoice.DELETED_MS, noticeOf()!!.timeoutAfter)
         assertTrue("the tap deletes nothing", app.graph.recordings.encryptedFile("call-1").exists())
+        // The store says "on its way out" a moment before the delete is queued (another thread).
+        pumpUntil("the delete queued") { work(DiscardLaterWorker.workName("call-1")).isNotEmpty() }
         val delete = work(DiscardLaterWorker.workName("call-1")).single()
         assertTrue("the file waits for the 8 s", delete.initialDelayMillis >= CallChoice.DELETED_MS)
 
