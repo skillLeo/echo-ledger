@@ -2147,7 +2147,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Retries one recording the server refused (e.g. after fixing the cause). */
     fun retryUpload(id: String) = viewModelScope.launch(Dispatchers.IO) {
-        graph.recordings.update(id) { it.copy(state = "queued", lastError = null) }
+        // Only a failed upload is retried, checked in the same step as the change: a second tap, once the first has
+        // queued it or the upload has started, changes nothing and schedules nothing more.
+        var retried = false
+        graph.recordings.update(id) {
+            if (it.state == "failed") it.copy(state = "queued", lastError = null).also { retried = true } else it
+        }
+        if (!retried) return@launch
         UploadWorker.retryNow(getApplication(), id)
         reloadLocal()
     }

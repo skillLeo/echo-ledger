@@ -8,6 +8,7 @@ import com.echoledger.mobile.ui.v2.theme.EchoLanguage
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -201,6 +202,17 @@ class V2WordsTest {
             assertTrue("no key: $english", english in VmMessages.known)
             val urdu = VmMessages.localize(ur, english)
             assertTrue("not in Urdu: $english -> $urdu", urdu != english && urdu.any { it in '\u0600'..'\u06FF' })
+        }
+    }
+
+    @Test
+    fun untranscribedAndTranscribingStartWithDifferentWords() {
+        // P-150: a status cut to "…" on a narrow row at the largest text still says which it is, in either language.
+        // Urdu: بغیر ٹرانسکرپٹ (as on the desktop) and ٹرانسکرپٹ بن رہا ہے.
+        for (folder in listOf("values", "values-ur")) {
+            val words = strings(folder)
+            val first = { key: String -> words.getValue(key).trim().split(" ").first() }
+            assertNotEquals(folder, first("v2_untranscribed"), first("v2_transcribing"))
         }
     }
 }
