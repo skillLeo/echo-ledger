@@ -406,6 +406,14 @@ describe("Keep running", () => {
     expect(screen.queryByRole("button", { name: "End it and start this one" })).toBeNull();
   });
 
+  it("Esc over the card hides it, as its × does: the core reads the key for a window that never takes it (PILL-06)", async () => {
+    await ask();
+    await act(() => emitEvent("window:escape", null));
+    await act(flushAsync);
+    expect(callsOf("assist_card_hide")).toHaveLength(1);
+    expect(callsOf("assist_keep_running")).toHaveLength(1);
+  });
+
   it("closing the card while it asks counts as Keep running", async () => {
     await ask();
     fireEvent.click(screen.getByRole("button", { name: "Hide the card" }));

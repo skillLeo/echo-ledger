@@ -761,6 +761,7 @@ pub fn run() {
             commands::notification_send,
             commands::notify_when_ready,
             commands::hide_captions,
+            commands::dictation_cancel,
             commands::retry_captions,
             commands::mic_users,
             commands::mic_last_not_recorded,

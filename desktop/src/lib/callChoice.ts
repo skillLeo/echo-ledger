@@ -2,6 +2,7 @@
 // designs' after-call card, the pill's menu and Settings. The words are said in the window's language (getters through
 // t(), English as before: desktop Urdu, D3c); names and numbers stay isolated so a right-to-left window reads them right.
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
+import { listen } from "@tauri-apps/api/event";
 import type { AfterEachCall, CallChoice, CallDone, PendingItem, RuleOffer, Settings, SettingsPatch } from "./ipc";
 import { sourceAppLabel } from "./format";
 import { reviewDuration } from "./controls";
@@ -155,8 +156,9 @@ export function progressStyle(deadlineAt: string | null, now: number): CSSProper
 }
 
 /**
- * Esc on the card: Save audio only (the window cannot take focus, so it reaches it when it has focus, as in a browser;
- * the × is always there).
+ * Esc on a floating window: what its × does (the after-call card: Save audio only). The window never takes the
+ * keyboard, so the core reads Esc while the pointer is over the window and says so (`window:escape`, PILL-06); with
+ * focus, as in a browser and the tests, the key itself works too.
  */
 export function useEscape(on: boolean, action: () => void) {
   const latest = useRef(action);
@@ -167,7 +169,11 @@ export function useEscape(on: boolean, action: () => void) {
       if (e.key === "Escape") latest.current();
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    const heard = listen("window:escape", () => latest.current()).catch(() => undefined);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      void heard.then((unlisten) => unlisten?.());
+    };
   }, [on]);
 }
 

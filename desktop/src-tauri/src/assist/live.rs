@@ -959,6 +959,11 @@ pub fn card_moved(app: &AppHandle) {
             return;
         }
         let Some(window) = app.get_webview_window(WINDOW) else { return };
+        // Put there by the pill's stack, not by the person (PILL-06); or dragged with the pill on the screen, kept
+        // relative to the pill.
+        if crate::overlay::where_stacked(&window) || crate::overlay::remember_beside_pill(&app, WINDOW) {
+            return;
+        }
         let Some(position) = crate::overlay::pill_position(&window) else { return };
         if let Ok(settings) = app.state::<crate::AppState>().update_settings(|s| s.assist_card_position = Some(position)) {
             let _ = app.emit("settings:changed", &settings);

@@ -27,9 +27,9 @@ function settingsLabel(): string {
  * two buttons are its only regions while they show, and none once they are gone.
  *
  * Keyboard: the dictation window is built unfocusable (`.focusable(false)`, overlay/mod.rs), so the person keeps typing
- * in their own app. The button's focus and Esc therefore work only where the page has focus (a plain browser, the tests),
- * never in the app; there the box is closed with the ×. From the keyboard the same fix is in the main window, Settings ›
- * Microphone & audio › Permissions, as with the after-call card.
+ * in their own app. The button's focus works only where the page has focus (a plain browser, the tests); Esc closes the
+ * box while the pointer is over it (the core reads it, PILL-06), as the × does. From the keyboard the same fix is in the
+ * main window, Settings › Microphone & audio › Permissions, as with the after-call card.
  */
 function RefusedActions({ permission, onClose }: { permission: PermissionKind; onClose: () => void }) {
   const open = useRef<HTMLButtonElement | null>(null);
@@ -45,6 +45,25 @@ function RefusedActions({ permission, onClose }: { permission: PermissionKind; o
       <button type="button" className="icon-btn" data-hit title="Close" aria-label="Close" onClick={onClose}><CloseIcon size={14} /></button>
     </span>
   );
+}
+
+/**
+ * The × of a dictation that runs (PILL-06): it ends without typing anything, as Esc over the box does. Its only region,
+ * so the rest of the box lets clicks through to the app being typed into.
+ */
+function CancelAction() {
+  useHitRegions([]);
+  useEscape(true, cancel);
+  useEffect(() => () => void api.setHitRegions([]).catch(() => undefined), []);
+  return (
+    <span className="overlay-tools dictation-actions">
+      <button type="button" className="icon-btn" data-hit title="Cancel dictation" aria-label="Cancel dictation" onClick={cancel}><CloseIcon size={14} /></button>
+    </span>
+  );
+}
+
+function cancel() {
+  void api.dictationCancel().catch(() => undefined);
 }
 
 /**
@@ -123,7 +142,8 @@ export default function DictationApp() {
           {/* No privacy badge (FIX-01, decision 8): the box is shown in screen shares, so a lock here would say the opposite. */}
           {!ended && <span className="listening"><span /><span /><span /></span>}
           <span>{ended ? "Dictation did not start" : holding ? "Dictating — let go of the shortcut to insert" : "Dictating — press the shortcut again to insert"}</span>
-          {visible && refused && <RefusedActions permission={refused} onClose={() => setVisible(false)} />}
+          {visible && refused && <RefusedActions permission={refused} onClose={() => { setVisible(false); void api.dictationCancel().catch(() => undefined); }} />}
+          {visible && !ended && <CancelAction />}
         </div>
         {!ended && (
           <div className="flow-bar" role="meter" aria-label="Microphone level" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(meterLevel(level) * 100)}>

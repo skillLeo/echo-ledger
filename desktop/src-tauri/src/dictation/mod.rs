@@ -121,6 +121,24 @@ pub fn compose_text(turns: &[String], settings: &crate::settings::Settings) -> S
     rules::apply(&cleaned, &settings.dictation_replacements, &settings.dictation_snippets)
 }
 
+/// Ends a dictation without typing anything, from its box's × or Esc over it (PILL-06), or closes the box that says why
+/// one could not start.
+pub fn cancel(app: &AppHandle) {
+    let state = app.state::<crate::AppState>();
+    let mic = state.dictation.lock().unwrap_or_else(|p| p.into_inner()).take();
+    let was_active = mic.is_some();
+    if let Some(mic) = mic {
+        mic.stop();
+    }
+    state.dictation_live.stop();
+    state.dictation_text.lock().unwrap_or_else(|p| p.into_inner()).clear();
+    state.dictation_stop_requested.store(false, Ordering::SeqCst);
+    set_overlay_visible(app, DICTATION, false);
+    if was_active {
+        emit_state(app, false);
+    }
+}
+
 /// Stops streaming, waits briefly for the final turn, then types (or copies) the cleaned text.
 pub async fn finish(app: &AppHandle) -> AppResult<String> {
     let state = app.state::<crate::AppState>();
@@ -203,6 +221,46 @@ fn paste() -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::DictationState;
+
+    /// Every Rust file under src/, test modules left out.
+    fn app_code() -> Vec<(String, String)> {
+        fn walk(dir: &std::path::Path, out: &mut Vec<(String, String)>) {
+            for entry in std::fs::read_dir(dir).unwrap().flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    walk(&path, out);
+                } else if path.extension().is_some_and(|e| e == "rs") {
+                    let text = std::fs::read_to_string(&path).unwrap();
+                    let code = text.split("\n#[cfg(test)]\nmod tests").next().unwrap().to_string();
+                    out.push((path.display().to_string(), code));
+                }
+            }
+        }
+        let mut out = Vec::new();
+        walk(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut out);
+        out
+    }
+
+    #[test]
+    fn dictation_starts_only_when_the_person_presses_its_shortcut_never_by_itself_during_a_call() {
+        // PILL-06: nothing a call does (auto mode, the pill, captions, Live Assist) starts it; its shortcut's press does.
+        let starts: Vec<String> = app_code().iter().filter(|(_, code)| code.contains("dictation::start(")).map(|(file, _)| file.clone()).collect();
+        assert_eq!(starts.len(), 1, "{starts:?}");
+        assert!(starts[0].ends_with("actions.rs"), "{starts:?}");
+        let actions = include_str!("../actions.rs");
+        let press = &actions[actions.find("(Action::Dictation, true) => {").expect("its shortcut's press")..];
+        let press = &press[..press.find("(Action::Dictation, false) =>").unwrap()];
+        assert!(press.contains("crate::dictation::start(&app).await"), "{press}");
+        // Kept built while its shortcut is bound, the box only waits there: building it never opens the microphone.
+        let lifecycle = include_str!("../lifecycle.rs");
+        let warm = &lifecycle[lifecycle.find("pub fn keep_dictation_warm(").unwrap()..];
+        assert!(!warm[..warm.find("\n}\n").unwrap()].contains("dictation::"), "warm is not started");
+        // Its × and Esc end it without typing anything.
+        let cancel = include_str!("mod.rs");
+        let cancel = &cancel[cancel.find("pub fn cancel(").unwrap()..];
+        let cancel = &cancel[..cancel.find("\n}\n").unwrap()];
+        assert!(cancel.contains(".clear();") && !cancel.contains("type_text(") && !cancel.contains("paste("), "{cancel}");
+    }
 
     #[test]
     fn the_box_hears_which_permission_kept_dictation_from_starting() {

@@ -32,6 +32,8 @@ pub const EXIT_TIMED_OUT: i32 = 3;
 pub const EXIT_MAC_APP: i32 = 7;
 /// Windows: a window's display affinity is not the capture policy's (`windows_capture_problem`).
 pub const EXIT_CAPTURE_POLICY: i32 = 10;
+/// Two floating windows cover each other with room for them all on the display (`stack_problem`, PILL-06).
+pub const EXIT_STACK: i32 = 11;
 /// The async runtime (where windows are built and the pages' commands run) made no progress for [`STALL`].
 pub const EXIT_STALLED: i32 = 8;
 /// How long the async runtime may make no progress before the test says it stalled.
@@ -82,6 +84,20 @@ pub fn mac_app_problem(answers_quits: bool, main: &crate::mac_check::WindowFacts
     std::iter::once(main).chain(windows).find_map(|w| {
         let read = w.exists.then(|| if w.hidden_from_capture() { crate::privacy::share::Read::Hidden } else { crate::privacy::share::Read::Shown });
         crate::privacy::policy_problem(w.label, read, &defaults).map(|problem| format!("{problem} ({})", w.line()))
+    })
+}
+
+/// Two floating windows that cover each other, if any (pure; PILL-06): with room for them all on the display (`fits`),
+/// the captions, the dictation box and the Live Assist card never cover the pill, the after-call card or each other.
+/// The after-call card goes right under the pill's drawn shape, inside its window's clear lower part, by its own rule
+/// (`after_call_card::card_spot`): that pair is not counted.
+pub fn stack_problem(fits: bool, frames: &[(&str, overlay::stack::Frame)]) -> Option<String> {
+    if !fits {
+        return None;
+    }
+    let counted = |a: &str, b: &str| !matches!((a, b), (overlay::PILL, overlay::REVIEW) | (overlay::REVIEW, overlay::PILL));
+    frames.iter().enumerate().find_map(|(i, (a, fa))| {
+        frames[i + 1..].iter().find(|(b, fb)| counted(a, b) && fa.overlaps(fb)).map(|(b, fb)| format!("the {a} and {b} windows cover each other ({fa:?}, {fb:?})"))
     })
 }
 
@@ -347,6 +363,17 @@ pub fn drive(app: tauri::AppHandle) {
                 finish(&dir, EXIT_PERMISSIONS_HUNG);
             }
         }
+        // The floating windows stay in order around the pill (PILL-06): none covers another, where there is room.
+        let frames = overlay::floating_frames(&app);
+        if let Some(problem) = stack_problem(overlay::stack_fits(), &frames) {
+            say(&format!("failed: {problem}"));
+            finish(&dir, EXIT_STACK);
+        }
+        if overlay::stack_fits() {
+            say(&format!("ok: the floating windows are in order around the pill ({} on the screen, none covers another)", frames.len()));
+        } else {
+            say("ok: this display has no room for every floating window beside the pill; their order is checked on a larger one");
+        }
         // A Mac: the app runs as a normal one, its quit answer is in and the floating windows are panels.
         #[cfg(target_os = "macos")]
         {
@@ -493,6 +520,29 @@ impl KeySource for NoKeys {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_smoke_test_fails_when_two_floating_windows_cover_each_other_with_room_for_all() {
+        use overlay::stack::Frame;
+        let pill = Frame::new((544, 37), (352, 84));
+        // The after-call card right under the pill's drawn shape, inside its window's clear part: its own rule.
+        let card = Frame::new((540, 89), (360, 168));
+        let captions = Frame::new((400, 265), (640, 150));
+        let ok = [("pill", pill), ("review", card), ("overlay", captions)];
+        assert_eq!(stack_problem(true, &ok), None);
+        let onto = [("pill", pill), ("overlay", Frame::new((400, 100), (640, 150)))];
+        assert!(stack_problem(true, &onto).unwrap().starts_with("the pill and overlay windows cover each other"));
+        let assist = [("review", card), ("assist", Frame::new((440, 200), (560, 440)))];
+        assert!(stack_problem(true, &assist).unwrap().starts_with("the review and assist windows cover each other"));
+        // A display too small for them all: said, not failed.
+        assert_eq!(stack_problem(false, &onto), None);
+        assert!(![EXIT_WINDOW_FAILED, EXIT_TIMED_OUT, EXIT_MAC_APP, EXIT_STALLED, EXIT_PERMISSIONS_HUNG, EXIT_CAPTURE_POLICY, EXIT_CHECK_FAILED, EXIT_CHECK_SKIPPED, EXIT_CHECK_BROKEN].contains(&EXIT_STACK));
+        // Checked in every smoke run, on a Mac and on Windows, after the windows are ready.
+        let code = include_str!("smoke.rs");
+        let run = &code[..code.find("\n#[cfg(test)]\nmod tests").unwrap()];
+        let check = run.find("stack_problem(overlay::stack_fits(), &frames)").expect("checked");
+        assert!(run.find("ok: {} windows ready in").unwrap() < check && check < run.find("#[cfg(target_os = \"macos\")]\n        {").unwrap_or(run.len()));
+    }
 
     #[test]
     fn the_mac_smoke_test_fails_on_a_floating_window_that_shows_a_box_before_its_page_drew() {

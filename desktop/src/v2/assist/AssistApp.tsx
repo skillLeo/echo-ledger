@@ -7,6 +7,7 @@ import { useHitRegions } from "../../lib/hitRegions";
 import { useConcealed } from "../../lib/privacy";
 import { WindowShareBadge } from "../../components/ShareVisibility";
 import { announceReady } from "../../lib/ipc";
+import { useEscape } from "../../lib/callChoice";
 import { t, useLanguage } from "../../i18n";
 // This window speaks the main window's language (i18n/language.ts' useKeptLanguage, as the Live Translate overlay).
 import { useKeptLanguage } from "../../i18n/language";
@@ -117,7 +118,19 @@ export default function AssistApp() {
     run(() => assist.start(prepId, null, clientRef));
   };
 
-  if (concealed || (!fixture && readFor === null) || !on || (state.ended && !state.offer)) return <div className="el-root el-embedded el-assist-root" />;
+  const onHide = () => {
+    // Closing the card while it asks about a running session keeps that session.
+    if (state.sessionActive && state.pendingStart) {
+      dispatch({ type: "session_active_dismissed" });
+      run(() => assist.keepRunning());
+    }
+    run(() => assist.hideCard());
+  };
+  const showing = !(concealed || (!fixture && readFor === null) || !on || (state.ended && !state.offer));
+  // Esc over the card hides it, as its × does (PILL-06).
+  useEscape(showing, onHide);
+
+  if (!showing) return <div className="el-root el-embedded el-assist-root" />;
   return (
     <div className="el-root el-embedded el-assist-root">
       <h1 className="el-visually-hidden">{t("Live Assist")}</h1>
@@ -132,14 +145,7 @@ export default function AssistApp() {
             setNow(Date.now());
             run(() => assist.set({ muted_seconds: 60 }));
           },
-          onHide: () => {
-            // Closing the card while it asks about a running session keeps that session.
-            if (state.sessionActive && state.pendingStart) {
-              dispatch({ type: "session_active_dismissed" });
-              run(() => assist.keepRunning());
-            }
-            run(() => assist.hideCard());
-          },
+          onHide,
           onCopyConsent: () => run(() => navigator.clipboard.writeText(CONSENT_LINE)),
           onStartOffer: () => state.offer && start(state.offer.prepId, state.offer.clientRef),
           onDismissOffer: () => dispatch({ type: "offer_dismissed" }),

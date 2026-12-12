@@ -1127,7 +1127,12 @@ pub fn update_settings(app: AppHandle, patch: SettingsPatch) -> AppResult<Settin
     } else if let Some(corner) = patch.overlay_corner
         && let Some(w) = app.get_webview_window(crate::overlay::OVERLAY)
     {
-        redock(&w, corner);
+        // With the pill on the screen the captions stay in its stack (PILL-06); the corner is theirs without it.
+        if crate::lifecycle::on_screen(&app, crate::overlay::PILL) {
+            crate::overlay::restack_later(&app);
+        } else {
+            redock(&w, corner);
+        }
     }
     crate::actions::emit_status(&app);
     Ok(updated)
@@ -1195,6 +1200,10 @@ pub fn overlay_set_hit_regions(window: WebviewWindow, regions: Vec<RectPx>, scal
 /// After the user drags the overlay: snap to the nearest corner of its monitor's work area and remember it.
 #[tauri::command]
 pub fn overlay_snap(app: AppHandle, window: WebviewWindow) -> AppResult<()> {
+    // Dragged with the pill on the screen: the captions keep that place relative to the pill (PILL-06), not a corner.
+    if window.label() == crate::overlay::OVERLAY && crate::overlay::remember_beside_pill(&app, crate::overlay::OVERLAY) {
+        return Ok(());
+    }
     let Some(corner) = crate::overlay::nearest_corner_of(&window) else { return Ok(()) };
     redock(&window, corner);
     if window.label() == crate::overlay::OVERLAY {
@@ -1300,6 +1309,13 @@ pub async fn ask_answer(app: AppHandle, id: String, answer: String) -> AppResult
 pub fn retry_captions(app: AppHandle) -> AppStatus {
     crate::actions::retry_captions(&app);
     status(&app)
+}
+
+/// The dictation box's × (and Esc over it): the dictation ends without typing anything, or the box that says why it could
+/// not start closes.
+#[tauri::command]
+pub fn dictation_cancel(app: AppHandle) {
+    crate::dictation::cancel(&app);
 }
 
 /// The overlay's close button: always hides captions, whatever state they are in (a recording keeps running).

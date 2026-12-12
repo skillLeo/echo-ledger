@@ -483,6 +483,8 @@ export interface Settings {
   pillPosition: PillPosition | null;
   pillDisplays: { display: [number, number, number, number]; at: PillPosition }[]; // the pill's last place per display (its usable area x, y, w, h), newest first
   assistCardPosition: PillPosition | null;
+  assistCardOffset: PillPosition | null; // where the person left the Live Assist card relative to the pill (logical px; PILL-06)
+  captionOffset: PillPosition | null; // the same for the captions
   browserAutomation: boolean;
   autoRecordApps: Record<string, boolean>;
   captionStyle: CaptionStyle;
@@ -2500,6 +2502,8 @@ export const api = {
   revokeShare: (id: string) => invoke<void>("share_revoke", { id }),
   addToVocabulary: (term: string, clientId: string | null) => invoke<{ keyterms: string[] }>("vocabulary_add", { term, clientId }),
   dictationHistory: () => invoke<DictationHistoryEntry[]>("dictation_history"),
+  /** The dictation box's × and Esc: the dictation ends without typing anything (or the refused box closes). */
+  dictationCancel: () => invoke<void>("dictation_cancel"),
   lockStatus: () => invoke<LockStatus>("lock_status"),
   lockNow: () => invoke<LockStatus>("lock_now"),
   lockTouch: () => invoke<void>("lock_touch"),

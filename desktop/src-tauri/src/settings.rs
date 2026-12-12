@@ -350,8 +350,14 @@ pub struct Settings {
     pub pill_position: Option<PillPosition>,
     /// Where the pill was last left on each display, the newest first (the pill moved to a display goes back there).
     pub pill_displays: Vec<crate::overlay::geometry::DisplaySpot>,
-    /// Where the Live Assist card was dragged to (its top-left corner, like the pill's); none: top-centre.
+    /// Where the Live Assist card was dragged to (its top-left corner, like the pill's); none: top-centre. Used while no
+    /// pill is on the screen; with the pill, [`Self::assist_card_offset`].
     pub assist_card_position: Option<PillPosition>,
+    /// Where the person left the Live Assist card relative to the pill's window (its top-left from the pill's, logical
+    /// px; PILL-06, `overlay::stack`); none: in the pill's stack.
+    pub assist_card_offset: Option<PillPosition>,
+    /// The same for the captions; none: in the pill's stack (with no pill, `overlay_corner`).
+    pub caption_offset: Option<PillPosition>,
     /// macOS only: read browser tab addresses through Apple Events to identify call sites; ignored on Windows.
     pub browser_automation: bool,
     /// Size, width, opacity, compact mode, auto-hide and speaker colours of the caption overlay.
@@ -446,6 +452,8 @@ impl Default for Settings {
             pill_position: None,
             pill_displays: Vec::new(),
             assist_card_position: None,
+            assist_card_offset: None,
+            caption_offset: None,
             browser_automation: false,
             caption_style: CaptionStyle::default(),
             input_device: None,

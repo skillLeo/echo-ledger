@@ -124,6 +124,8 @@ async fn dropped<R: Runtime>(app: &AppHandle<R>) {
         super::put(&window, settled.at);
     }
     keep_place(app, area, super::geometry::PillPosition { x: settled.at.0, y: settled.at.1 });
+    // The windows attached to it follow it to its new place (PILL-06).
+    super::restack_later(app);
 }
 
 /// Where the pill was left is kept: for the next start, and for this display.
