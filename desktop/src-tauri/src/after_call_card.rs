@@ -1847,7 +1847,7 @@ mod tests {
         assert_eq!(numbers, vec![48, 49, 50]);
         // Its time on screen over (or never shown, under Do not disturb): until a click from the Action Centre is
         // proven to arrive, it is over, unanswered, and taken out of the Action Centre.
-        assert!(!ACTION_CENTRE_ANSWERS);
+        const { assert!(!ACTION_CENTRE_ANSWERS) };
         center.answer(48, None, Some(ToastGone::TimedOut));
         assert_eq!(lock(waiting).len(), 2);
         assert!(lock(&clicks).is_empty());
@@ -2008,7 +2008,7 @@ mod tests {
     fn a_mac_keeps_one_button_until_its_menu_has_run_on_a_mac() {
         // The menu (two or more actions behind one button) sets private NSUserNotification keys: off until a real Mac
         // run, so a Mac's notification has Transcribe alone and its own click opens the choice, Delete included.
-        assert!(!MAC_MENU);
+        const { assert!(!MAC_MENU) };
         assert_eq!(ONE_BUTTON, cfg!(target_os = "macos"));
         let mac = include_str!("after_call_card.rs");
         let mac = &mac[mac.find("pub(super) fn show(app: &tauri::AppHandle").unwrap()..];
