@@ -74,6 +74,7 @@ import com.echoledger.mobile.ui.v2.shell.V2Text
 import com.echoledger.mobile.ui.v2.shell.v2Text
 import com.echoledger.mobile.ui.v2.theme.EchoV2
 import com.echoledger.mobile.ui.v2.theme.ProvidePageLook
+import com.echoledger.mobile.ui.v2.theme.largeText
 import com.echoledger.mobile.ui.v2.theme.rememberPageLook
 import com.echoledger.mobile.ui.v2.theme.screenLocale
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
@@ -1429,11 +1430,11 @@ private fun UploadingRow(up: UploadRow, onRetry: () -> Unit, onDismiss: () -> Un
             up.state == "uploading" -> ({ com.echoledger.mobile.ui.v2.components.EchoProgressRing(up.percent) })
             else -> null
         },
-        leading = { com.echoledger.mobile.ui.v2.live.LocalRowAvatar(up.sourceApp, up.person) },
+        leading = { com.echoledger.mobile.ui.v2.components.LocalRowAvatar(up.sourceApp, up.person) },
         trailing = if (up.deletable) ({ EchoIconButton(EchoIcons.More, more, onMenu, tint = c.textSecondary) }) else null,
         tall = true,
         onClickLabel = when {
-            up.failed -> text.tryAgain
+            up.failed -> stringResource(R.string.v2_lib_upload_retry)
             waiting -> stringResource(R.string.v2_lib_need_review)
             duplicate -> stringResource(R.string.v2_lib_upload_dismiss)
             else -> null
@@ -1474,7 +1475,8 @@ private fun LibraryRow(
     val stage = if (row.status == RowStatus.Done) com.echoledger.mobile.core.RowProgress.of(row.item) else null
     val converting = stage?.step == com.echoledger.mobile.core.RowProgress.Step.IMPROVING
     val conversion = stage?.let { conversionWords(res, row.item) }
-    val problem = rowProblem(row)
+    val mark = endMark(row, underPinned)
+    val problem = rowProblem(row, mark)
     // Beside the Transcribing badge: "part 2 of 3 · about 1 min left" (classic's row line).
     val transcribing = if (row.status == RowStatus.Transcribing) transcribingDetails(res, row.item.transcript?.finalProgress) else null
     // A call kept as audio only during quiet hours or Do Not Disturb, when no card asked (the call-choice plan, 2.0.5).
@@ -1506,30 +1508,29 @@ private fun LibraryRow(
             // v2.1 UX-16: at most two small things after the line: one mark and the length. The mark is Important's
             // star (named with the row's lists too), else the pin (unless the Pinned header above says it), else the
             // first list's colour dot (named with all its lists), else the screens count.
-            val screens = row.item.screenCount ?: 0
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)) {
-                val first = row.item.labels.firstOrNull()
-                when {
-                    row.item.important -> androidx.compose.material3.Icon(
+                when (mark) {
+                    EndMark.Important -> androidx.compose.material3.Icon(
                         EchoIcons.Important,
                         (listOf(important) + row.item.labels).joinToString(", "),
                         Modifier.size(EchoTokens.Icon.sm),
                         tint = c.warning
                     )
 
-                    row.item.pinned && !underPinned -> androidx.compose.material3.Icon(
+                    EndMark.Pin -> androidx.compose.material3.Icon(
                         EchoIcons.Pin,
                         pinned,
                         Modifier.size(EchoTokens.Icon.sm),
                         tint = c.textSecondary
                     )
 
-                    first != null -> com.echoledger.mobile.ui.v2.components.EchoLabelDot(
-                        LibraryModel.labelColour(row.item, first),
+                    EndMark.Label -> com.echoledger.mobile.ui.v2.components.EchoLabelDot(
+                        LibraryModel.labelColour(row.item, row.item.labels.first()),
                         Modifier.semantics { contentDescription = row.item.labels.joinToString(", ") }
                     )
 
-                    screens > 0 -> ScreensCountMark(screens)
+                    EndMark.Screens -> ScreensCountMark(row.item.screenCount ?: 0)
+                    EndMark.None -> Unit
                 }
                 // A length never breaks over two lines, at any text size.
                 Text(row.duration, style = EchoV2.type.mono, color = c.textSecondary, maxLines = 1, softWrap = false)
@@ -1565,16 +1566,32 @@ private fun LibraryRow(
     )
 }
 
+/** The one mark a Library row's end shows before its length (v2.1 UX-16). */
+private enum class EndMark { Important, Pin, Label, Screens, None }
+
+/**
+ * Which mark [row] ends with: Important's star, else the pin (unless the Pinned header above it says so, [underPinned]),
+ * else its first list's colour dot, else the screens count. Read once, by the row's end and by its problem line, which
+ * leaves room for it.
+ */
+private fun endMark(row: V2Row, underPinned: Boolean): EndMark = when {
+    row.item.important -> EndMark.Important
+    row.item.pinned && !underPinned -> EndMark.Pin
+    row.item.labels.isNotEmpty() -> EndMark.Label
+    (row.item.screenCount ?: 0) > 0 -> EndMark.Screens
+    else -> EndMark.None
+}
+
 /**
  * A failed row's line, "Transcription failed · Tap to retry" in red with the alert icon (a tap opens the recording,
  * where Try again is), or "No audio" with the muted microphone when nothing was heard; null for every other row.
  */
-private fun rowProblem(row: V2Row): (@Composable () -> Unit)? {
+private fun rowProblem(row: V2Row, mark: EndMark): (@Composable () -> Unit)? {
     if (row.status != RowStatus.Failed) return null
     val noAudio = row.item.transcript?.finalErrorCode == "no_audio"
-    // The one mark the row's end shows before the length (see metaEnd): an icon, or else the screens' icon and count.
-    val iconMark = row.item.important || row.item.pinned || row.item.labels.isNotEmpty()
-    val screens = if (iconMark) 0 else row.item.screenCount ?: 0
+    // Room for the one mark the row's end shows before the length (see metaEnd): an icon, or the screens' icon and count.
+    val iconMark = mark == EndMark.Important || mark == EndMark.Pin || mark == EndMark.Label
+    val screens = if (mark == EndMark.Screens) row.item.screenCount ?: 0 else 0
     return {
         val c = EchoV2.colors
         ProblemLine(
@@ -1626,7 +1643,8 @@ private fun ProblemLine(
                 words,
                 style = EchoV2.type.meta,
                 color = tint,
-                maxLines = 1,
+                // From 150 % text the words take two lines, as a row's title does, so they say more than a few letters.
+                maxLines = if (largeText()) 2 else 1,
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
             )
         }
