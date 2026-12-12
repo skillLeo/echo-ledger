@@ -502,9 +502,13 @@ fn start_microphone_or_sound(app: &AppHandle, mode: RecordingMode, source_app: &
     *state.recording_missing.lock().unwrap_or_else(|p| p.into_inner()) = missing;
     *state.recording_started_at.lock().unwrap() = Some(Instant::now());
     state.auto_started.store(false, Ordering::SeqCst);
-    // Record now's recording in the room is the person's, as a call started by hand is (decision 28).
+    // Record now's recording in the room is the person's, as a call started by hand is (decision 28), and after a crash
+    // it comes back as that recording, never as a call.
     if crate::call_guard::by_hand(mode, source_app, false) {
         crate::recovery::mark_by_hand(&paths::recordings(&state.data_dir).join(&info.client_ref));
+    }
+    if crate::call_guard::recording_mode(mode, source_app).is_some() {
+        crate::recovery::mark_in_person(&paths::recordings(&state.data_dir).join(&info.client_ref));
     }
     on_recording_started(app, &info);
     Ok(())
@@ -3475,6 +3479,12 @@ mod pill_tests {
         assert!(finish.contains("crate::overlay::PILL, \"pill:notice\", crate::words::tr(saved)"), "{finish}");
         assert!(finish.contains("decide_finished(&app, finished, note.session, note.provider, note.auto, false, None)"), "kept as Stop keeps it");
     }
+
+    #[test]
+    fn record_now_s_recording_in_the_room_is_marked_so_a_crash_brings_it_back_as_one() {
+        let start = body(code(), "fn start_microphone_or_sound(");
+        let mark = start.find("if crate::call_guard::recording_mode(mode, source_app).is_some() {\n        crate::recovery::mark_in_person(").expect("marked in its folder");
+        assert!(start.find("state.capture.start(").unwrap() < mark, "its folder is there by then: {start}");
     }
 
     #[test]
