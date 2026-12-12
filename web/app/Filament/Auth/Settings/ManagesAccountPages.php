@@ -6,6 +6,7 @@ namespace App\Filament\Auth\Settings;
 
 use App\Exceptions\ApiError;
 use App\Filament\Pages\AccountBeingDeleted;
+use App\Filament\Support\ConsoleDates;
 use App\Filament\Support\ConsoleV2;
 use App\Filament\Support\InitialsAvatarProvider;
 use App\Filament\Support\Notice as Notification;
@@ -30,6 +31,7 @@ use App\Support\Formats;
 use App\Support\RecordingConsent;
 use chillerlan\QRCode\QRCode;
 use Closure;
+use DateTimeInterface;
 use Filament\Actions\Action;
 use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Select;
@@ -335,6 +337,17 @@ trait ManagesAccountPages
         Notification::make()->title($done ? 'App disconnected' : 'That app was already disconnected')->success()->send();
     }
 
+    /** A day as Privacy & data says it: "11 Dec 2026" in English, "11 دسمبر 2026" in Urdu (Urdu month names). */
+    private static function privacyDay(DateTimeInterface|string|null $at, bool $year = false): string
+    {
+        $local = Formats::local($at);
+        if ($local === null || ! ConsoleDates::urdu()) {
+            return Formats::shortDate($at, $year);
+        }
+
+        return ConsoleDates::format($local, 'j M Y', ! $year && $local->year === Formats::local(now())?->year ? 'j F' : 'j F Y');
+    }
+
     /** @return array<string, mixed> Privacy & data */
     public function privacyData(): array
     {
@@ -344,18 +357,18 @@ trait ManagesAccountPages
 
         return [
             // In the person's language, as the page around them (FIX-09: these stayed English on an Urdu page).
-            'consent' => $user->consent_seen_at !== null ? __('Acknowledged on :date', ['date' => Formats::shortDate($user->consent_seen_at, year: true)]) : __('Not yet'),
+            'consent' => $user->consent_seen_at !== null ? __('Acknowledged on :date', ['date' => self::privacyDay($user->consent_seen_at, year: true)]) : __('Not yet'),
             'export' => match (true) {
                 $export === null => null,
                 $export->status === 'making' => __('Making your export…'),
-                $export->downloadable() => __('Ready until :date, :time', ['date' => Formats::shortDate($export->expires_at), 'time' => Formats::time($export->expires_at)]),
+                $export->downloadable() => __('Ready until :date, :time', ['date' => self::privacyDay($export->expires_at), 'time' => Formats::time($export->expires_at)]),
                 $export->status === 'failed' => __("Couldn't make the export"),
                 default => null,
             },
             'exportUrl' => $export?->downloadable() === true ? $export->downloadUrl() : null,
-            'support' => $until !== null && $until->isFuture() ? __('On until :date, :time', ['date' => Formats::shortDate($until), 'time' => Formats::time($until)]) : __('Off'),
+            'support' => $until !== null && $until->isFuture() ? __('On until :date, :time', ['date' => self::privacyDay($until), 'time' => Formats::time($until)]) : __('Off'),
             'supportOn' => $until !== null && $until->isFuture(),
-            'deleting' => $user->deletes_at !== null ? __('Deletes on :date', ['date' => Formats::shortDate($user->deletes_at, year: true)]) : null,
+            'deleting' => $user->deletes_at !== null ? __('Deletes on :date', ['date' => self::privacyDay($user->deletes_at, year: true)]) : null,
             'deleteUrl' => route('account.delete'),
             'keepUrl' => AccountBeingDeleted::getUrl(panel: 'app'),
         ];

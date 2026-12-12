@@ -32,9 +32,10 @@ it('says Privacy & data\'s values in Urdu, and in English as before', function (
     $english = settingsValuesPage($this, 'en');
     expect($english)->toContain('Acknowledged on')->toContain('>Off<');
 
-    $urdu = settingsValuesPage($this, 'ur');
+    // (The date in its own direction marks, as every value with digits.)
+    $urdu = str_replace(["\u{2066}", "\u{2067}", "\u{2068}", "\u{2069}"], '', settingsValuesPage($this, 'ur'));
     expect($urdu)->not->toContain('Acknowledged on')->not->toContain('>Off<')
-        ->toContain('کو پڑھ لیا')->toContain('>آف<');
+        ->toContain('10 نومبر 2026 کو پڑھ لیا')->toContain('>آف<');
 });
 
 it('keeps Storage\'s amount in its own order on a right-to-left page', function () {
