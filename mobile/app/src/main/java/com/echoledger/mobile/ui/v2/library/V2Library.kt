@@ -1530,6 +1530,7 @@ private fun LibraryRow(
                     )
 
                     EndMark.Screens -> ScreensCountMark(row.item.screenCount ?: 0)
+
                     EndMark.None -> Unit
                 }
                 // A length never breaks over two lines, at any text size.
