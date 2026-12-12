@@ -47,7 +47,7 @@ final class TitleBackfill
             if ($limit !== null && count($changes) >= $limit) {
                 break;
             }
-            if (! GenericTitles::is($session->title)) {
+            if (! $session->titleNobodyChose()) {
                 continue;
             }
             $plan = $this->plan($session);
