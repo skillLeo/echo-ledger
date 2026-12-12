@@ -7,6 +7,7 @@
 
 pub mod detect;
 pub mod encode;
+pub mod ocr;
 pub mod platform;
 pub mod privacy;
 pub mod repeat;

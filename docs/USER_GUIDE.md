@@ -945,9 +945,10 @@ the transcript) know what "this page" or "click here" meant.
   server after that; they are deleted with their recording.
 - **In the transcript:** each screen sits under the line it was shown at ("Screen 7 · 14:32"). Click it to see it
   large, read the text on it, and play from that moment. A project's **Screens** tab collects all of them.
-- **Text and descriptions:** your server reads each screen's text and writes one line about it (with Claude Haiku),
-  so search finds words that were only on a screen. Switch it off in the console: **Settings → Screen moments →
-  Describe screens**.
+- **Text and descriptions:** your computer reads the text on each screen as it is sent (on a Mac and on Windows), so
+  search finds words that were only on a screen, also with Describe screens off. With it on, your server also reads
+  each screen (with Claude Haiku, which reads Urdu too) and writes one line about it. Switch it off in the console:
+  **Settings → Screen moments → Describe screens**.
 - **For your AI:** **Copy for AI** adds a line like "[Screen 7 at 14:32: the invoice page]" at each screen.
   **Export → Meeting pack** makes a PDF (the transcript with each screen at its moment; Claude and ChatGPT read both)
   or a ZIP with the transcript, the pictures and, if you like, the audio.

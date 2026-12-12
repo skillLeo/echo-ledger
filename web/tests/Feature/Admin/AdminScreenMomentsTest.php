@@ -201,7 +201,9 @@ describe('the project page', function () {
 describe('settings', function () {
     it('switches Describe screens off and on under Screen moments', function () {
         $page = $this->panelComponent(Settings::class)->set('activeTab', 'recording')->assertSee('Screen moments')->assertSee('Describe screens')
-            ->assertSet('data.screens_describe', true);
+            ->assertSet('data.screens_describe', true)
+            // Off, screens still have the text the person's computer read on them (since 2.0.0-ak): never "without text".
+            ->assertSee('Off: screens keep only the text')->assertDontSee('kept without text');
 
         $page->set('data.screens_describe', false)->call('save')->assertHasNoFormErrors();
         expect(app(SettingsRepository::class)->get(ScreenDescriptions::SETTING))->toBeFalse();
