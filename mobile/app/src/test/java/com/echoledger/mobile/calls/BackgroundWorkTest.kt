@@ -249,6 +249,8 @@ class BackgroundWorkTest : AppTest() {
         assertEquals(listOf("Undo"), discarded.actions.map { it.title.toString() })
         assertEquals(com.echoledger.mobile.overlay.DecisionPopup.DISCARDED_MS, discarded.timeoutAfter)
 
+        // The store says "on its way out" a moment before the delete is queued (another thread).
+        pumpUntil("the delete queued") { discardWork("call-1").isNotEmpty() }
         val work = discardWork("call-1").single()
         androidx.work.testing.WorkManagerTestInitHelper.getTestDriver(app)!!.setInitialDelayMet(work.id)
         pumpUntil("the call to be deleted") { app.peekRecording("call-1") == null }

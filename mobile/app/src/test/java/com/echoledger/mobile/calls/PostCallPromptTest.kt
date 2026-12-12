@@ -407,6 +407,8 @@ class PostCallPromptTest : AppTest() {
         assertEquals(DecisionPopup.Mode.DELETED, DecisionPopup.showingMode)
         pumpUntil("call-3 on its way out") { app.peekRecording("call-3")?.state == Decisions.DISCARDING }
         assertEquals(Decisions.PROCESS, app.peekRecording("call-3")?.undoIn)
+        // Its delete is queued a moment after the store says so (another thread).
+        pumpUntil("call-3's delete queued") { discardWork("call-3").isNotEmpty() }
         assertTrue(discardWork("call-3").single().initialDelayMillis >= 3_000)
     }
 

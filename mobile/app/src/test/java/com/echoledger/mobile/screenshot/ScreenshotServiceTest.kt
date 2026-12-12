@@ -15,9 +15,11 @@ import java.io.OutputStream
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowContentResolver
 
 /**
  * The service that takes the picture Android's dialog allowed. Android's screen capture cannot run here, so the picture
@@ -26,6 +28,15 @@ import org.robolectric.annotation.GraphicsMode
  */
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ScreenshotServiceTest : AppTest() {
+    /**
+     * Robolectric answers media URIs with its own media store, which numbers entries itself; here the media store is the
+     * bare stand-in, so a test picks the entry's number and can watch its picture being written, or make that fail.
+     */
+    @Before
+    fun standInMediaStore() {
+        ShadowContentResolver.registerProviderInternal(MediaStore.AUTHORITY, null)
+    }
+
     @After
     fun realScreen() {
         ScreenshotService.grab = ProjectionGrab
