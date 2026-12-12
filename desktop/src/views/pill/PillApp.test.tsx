@@ -856,6 +856,17 @@ describe("one pill, one recording", () => {
     expect(screen.queryByText("Voice note")).not.toBeInTheDocument();
   });
 
+  it("the core's notice is said in the window's language: an Urdu line is not marked English and reads right to left", async () => {
+    await renderPill(note);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    await emitEvent("recording:state", call);
+    await emitEvent("pill:notice", "ریکارڈنگ محفوظ ہو گئی");
+    const notice = screen.getByTestId("pill-notice");
+    expect(notice).toHaveTextContent("ریکارڈنگ محفوظ ہو گئی");
+    expect(notice).not.toHaveAttribute("lang", "en");
+    expect(notice.querySelector(".mark-text")).toHaveAttribute("dir", "auto");
+  });
+
   it("what was said once for the voice note is said again for the call that took its pill", async () => {
     await renderPill({ ...note, bluetoothMic: true });
     fireEvent.click(button("Dismiss notice"));

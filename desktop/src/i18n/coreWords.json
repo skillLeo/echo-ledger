@@ -75,5 +75,7 @@
   "It stays in the notification area so calls are still recorded. To quit, right-click its icon and choose Quit.",
   "Keep EchoLedger's icon in view",
   "Windows hides new icons: drag EchoLedger's icon from ^ onto the taskbar to always see when it records.",
-  "A recording is running. Stop it before starting a voice note."
+  "A recording is running. Stop it before starting a voice note.",
+  "Voice note saved",
+  "Recording saved"
 ]

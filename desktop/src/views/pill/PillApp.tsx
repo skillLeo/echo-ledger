@@ -709,9 +709,10 @@ export default function PillApp() {
         </div>
       )}
       {tray === "notice" && (
-        <div className="mark-tray note" lang="en" data-testid="pill-notice" role="status">
+        <div className="mark-tray note" data-testid="pill-notice" role="status">
           <CheckIcon size={14} />
-          <span className="mark-text">{notice}</span>
+          {/* The core says it in the window's language (words.rs): Urdu reads right to left. */}
+          <span className="mark-text" dir="auto">{notice}</span>
         </div>
       )}
       {tray === "mark" && mark && (

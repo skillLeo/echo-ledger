@@ -382,6 +382,8 @@ async fn finish_note_for_call(app: AppHandle, note: NoteForCall) {
         closing.wait(Duration::from_secs(3)).await; // its own final turns flush
     }
     let client_ref = note.stopping.info().client_ref.clone();
+    // A voice note's, or Record now's recording in the room's (REC-02: "Recording saved").
+    let saved = crate::overlay::pill_life::saved_notice(note.stopping.info().mode, &note.stopping.info().source_app);
     let stopping = note.stopping;
     let finished = tauri::async_runtime::spawn_blocking(move || stopping.finish())
         .await
@@ -399,12 +401,12 @@ async fn finish_note_for_call(app: AppHandle, note: NoteForCall) {
     let kept = match kept {
         Ok(kept) => kept,
         Err(e) => {
-            eprintln!("[echoledger] saving a voice note for a call: {e}");
+            eprintln!("[echoledger] saving the recording a call took over: {e}");
             keep_unfinished(&app, &client_ref)
         }
     };
     if kept {
-        crate::lifecycle::emit(&app, crate::overlay::PILL, "pill:notice", crate::overlay::pill_life::NOTE_SAVED);
+        crate::lifecycle::emit(&app, crate::overlay::PILL, "pill:notice", crate::words::tr(saved));
     }
     let wanted = state.captions_for_call.lock().unwrap_or_else(|p| p.into_inner()).take();
     let call = state.capture.info().map(|i| i.client_ref);
@@ -3367,7 +3369,7 @@ mod pill_tests {
         assert!(start[call..started].contains("tauri::async_runtime::spawn(finish_note_for_call(app.clone(), note))"), "a call that could not start");
         let finish = body(code(), "async fn finish_note_for_call(");
         assert!(finish.contains("decide_finished(&app, finished, note.session, note.provider, note.auto, false, None)"), "kept as Stop keeps it, without a card");
-        assert!(finish.contains("crate::overlay::pill_life::NOTE_SAVED"), "the same pill says the note was saved");
+        assert!(finish.contains("crate::overlay::pill_life::saved_notice("), "the same pill says the note was saved");
         assert!(finish.contains("keep_unfinished(&app, &client_ref)"), "one whose files could not be finished waits as recovered");
         let forgot = finish.find(".forget(&client_ref)").expect("its lines go with it");
         assert!(finish.find("decide_finished(").unwrap() < forgot, "the note keeps its own lines");
@@ -3460,7 +3462,19 @@ mod pill_tests {
         let finish = body(code(), "async fn finish_note_for_call(");
         assert!(finish.contains("Ok(kept) => kept,"), "the notice follows the answer");
         let saved = finish.find("if kept {").expect("said only when kept");
-        assert!(saved < finish.find("pill_life::NOTE_SAVED").unwrap());
+        assert!(saved < finish.find("\"pill:notice\"").unwrap());
+    }
+
+    #[test]
+    fn a_recording_in_the_room_a_call_took_over_is_said_saved_as_a_recording_in_the_window_s_language() {
+        // REC-02: Record now's recording in the room is no voice note; an auto call that takes its pill says
+        // "Recording saved" (Urdu in an Urdu window), and keeps it as Stop does, in its in-person mode.
+        let finish = body(code(), "async fn finish_note_for_call(");
+        let kind = finish.find("let saved = crate::overlay::pill_life::saved_notice(note.stopping.info().mode, &note.stopping.info().source_app);").expect("its own kind");
+        assert!(kind < finish.find("let stopping = note.stopping;").unwrap(), "read before it is finished");
+        assert!(finish.contains("crate::overlay::PILL, \"pill:notice\", crate::words::tr(saved)"), "{finish}");
+        assert!(finish.contains("decide_finished(&app, finished, note.session, note.provider, note.auto, false, None)"), "kept as Stop keeps it");
+    }
     }
 
     #[test]
