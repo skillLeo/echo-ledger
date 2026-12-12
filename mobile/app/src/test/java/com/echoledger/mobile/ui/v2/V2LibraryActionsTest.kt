@@ -419,7 +419,7 @@ class V2LibraryActionsTest : ScreenTest() {
     fun syncNowIsAlsoAnActionOfTheListForTalkBackSwitchAccessAndAKeyboard() {
         seed()
         val before = server.requestsTo("GET", "/api/library").size
-        // No pull down needed: the list itself offers "Sync now" (UX-18 review).
+        // No pull down needed: the list itself offers "Sync now".
         val list = compose.onNode(hasCustomAction("Sync now")).fetchSemanticsNode()
         compose.runOnIdle { list.config[SemanticsActions.CustomActions].single { it.label == "Sync now" }.action() }
         pumpUntil("synced") { server.requestsTo("GET", "/api/library").size > before }
