@@ -155,9 +155,7 @@ final class SettingsRegistry
             $e('security.activity', 'Sign-in activity', 'security', 'link', ['requires' => ['full_console' => true], 'keywords' => ['audit log', 'recent activity', 'history']]),
             $e('security.signout_all', 'Sign out everywhere', 'security', 'action', ['keywords' => ['log out all devices', 'logout everywhere'], 'ru' => ['sab se logout']]),
 
-            // In the new frame Devices is Setup & health's first tab (DES-07): found by the group's name too.
-            $e('devices', 'Devices', 'devices', 'page', ['section' => 'Account', 'keywords' => ['phone', 'laptop', 'computer', 'paired', 'signed in', 'setup', 'set up', 'health', 'setup & health'],
-                'ru' => ['mobile', 'laptop', 'setup', 'sehat'], 'ur' => ['ڈیوائس', 'سیٹ اپ', 'صحت', 'سیٹ اپ اور صحت']]),
+            $e('devices', 'Devices', 'devices', 'page', ['section' => 'Account', 'keywords' => ['phone', 'laptop', 'computer', 'paired', 'signed in'], 'ru' => ['mobile', 'laptop'], 'ur' => ['ڈیوائس']]),
             $e('devices.pair', 'Sign in a device', 'devices', 'action', ['keywords' => ['qr', 'pair', 'add device']]),
             $e('devices.item.reauth', 'Sign in again', 'devices', 'action', ['anchor' => 'devices', 'keywords' => ['expired device', 'reconnect', 'qr']]),
             $e('devices.item.forget', 'Remove from list', 'devices', 'action', ['anchor' => 'devices', 'keywords' => ['forget device', 'old device', 'signed out']]),
@@ -177,8 +175,7 @@ final class SettingsRegistry
 
             // Support
             $e('help', 'Help', 'help', 'page', ['section' => 'Support', 'keywords' => ['support', 'help', 'problem', 'not working'], 'ru' => ['madad', 'masla'], 'ur' => ['مدد']]),
-            $e('help.apps', 'Get the apps', 'help', 'link', ['keywords' => ['download', 'install', 'phone app', 'computer app', 'record', 'setup', 'set up'],
-                'ru' => ['setup'], 'ur' => ['سیٹ اپ']]),
+            $e('help.apps', 'Get the apps', 'help', 'link', ['keywords' => ['download', 'install', 'phone app', 'computer app', 'record']]),
 
             // The root's own row
             $e('signout', 'Sign out', null, 'action', ['keywords' => ['log out', 'logout', 'sign off', 'exit', 'unpair'], 'ru' => ['logout', 'bahar niklo'], 'ur' => ['لاگ آؤٹ']]),

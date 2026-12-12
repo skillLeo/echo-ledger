@@ -184,7 +184,7 @@ final class SettingsContext
         $out = [];
         foreach (SettingsRegistry::entries() as $entry) {
             if ($this->available($entry)) {
-                $out[] = $entry;
+                $out[] = NavFrame::withSetupWords($entry);
             }
         }
         foreach ($this->dynamicEntries() as $entry) {

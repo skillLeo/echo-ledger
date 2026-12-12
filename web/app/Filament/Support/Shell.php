@@ -365,7 +365,8 @@ final class Shell
             ['assist-preps', 'Preps', 'Live Assist', AssistPreps::getUrl(panel: 'app'), 'live assist prepare meeting interview schedule', AssistPreps::canAccess()],
             ['assist-settings', 'Live Assist settings', 'Live Assist', AssistSettings::getUrl(panel: 'app'), 'live assist defaults mode hints language', AssistSettings::canAccess()],
             ['help', 'Help', '', Help::getUrl(panel: 'app'), 'guide support contact whats new questions', Help::canAccess()],
-            ['get-the-apps', 'Get the apps', '', GetTheApps::getUrl(panel: 'app'), 'download install phone computer record setup health', true],
+            // In the new frame Get the apps is a tab of Settings' Setup & health (DES-07), found by its name too.
+            ['get-the-apps', 'Get the apps', '', GetTheApps::getUrl(panel: 'app'), 'download install phone computer record'.(ConsoleV2::frame() ? ' setup health' : ''), true],
             ['usage', 'Usage details', 'Settings', Usage::getUrl(panel: 'app'), 'minutes cost budget usage', Usage::canAccess()],
             ['security-activity', 'Sign-in activity', 'Settings', Security::getUrl(panel: 'app'), 'audit log sign ins history', Security::canAccess()],
             ['admin', 'Admin panel', 'Staff', AdminDashboard::getUrl(panel: 'admin'), 'staff customers plans', StaffAccess::isStaff()],
@@ -381,7 +382,7 @@ final class Shell
         if ($context !== null) {
             $pages[] = ['id' => 'settings', 'label' => 'Settings', 'group' => '', 'url' => EditProfile::settingsUrl(), 'words' => 'account preferences options'];
             foreach (SettingsRegistry::PAGES as $page => $id) {
-                $entry = SettingsRegistry::byId()[$id];
+                $entry = NavFrame::withSetupWords(SettingsRegistry::byId()[$id]);
                 if ($context->available($entry)) {
                     $pages[] = ['id' => 'settings-'.$page, 'label' => (string) $entry['title'], 'group' => 'Settings', 'url' => $context->url($entry),
                         'words' => implode(' ', array_map('strval', [...(array) $entry['keywords'], ...(array) $entry['aliases']]))];

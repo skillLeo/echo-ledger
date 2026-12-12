@@ -21,7 +21,6 @@ use App\Livewire\Shell\Sidebar;
 use App\Models\CaptureSession;
 use App\Models\LabelList;
 use App\Models\SentItem;
-use App\Services\Accounts\SettingsIndex;
 use App\Services\Accounts\SettingsRegistry;
 use App\Services\ActivityFeed;
 use App\Services\InterfaceFlags;
@@ -516,14 +515,25 @@ describe('after the desktop\'s review', function () {
         expect($title($classic))->toBe('Get the apps')->and($classic)->not->toContain('Setup &amp; health')->not->toContain('data-page-tabs');
     });
 
-    it('finds Setup & health in Settings\' search and ⌘K by its name, in English and Urdu', function () {
-        $index = new SettingsIndex(SettingsRegistry::entries());
+    it('finds Setup & health in Settings\' search and ⌘K by its name, in English and Urdu; classic, which has none, as before', function () {
+        $first = function (string $words): ?string {
+            SettingsContext::forget();
+            $hits = SettingsContext::current()?->index()->search($words)['settings'] ?? [];
+
+            return isset($hits[0]) ? (string) $hits[0]['entry']['id'] : null;
+        };
+        $setup = fn (): array => collect(Shell::pages())->filter(fn (array $page): bool => str_contains($page['words'], 'setup') && str_contains($page['words'], 'health'))->pluck('id')->all();
         foreach (['setup', 'health', 'setup & health', 'سیٹ اپ', 'صحت', 'سیٹ اپ اور صحت'] as $words) {
-            $found = array_map(fn (array $hit): string => (string) $hit['entry']['id'], $index->search($words)['settings']);
-            expect($found[0] ?? null)->toBe('devices', $words);
+            expect($first($words))->toBe('devices', $words);
         }
-        $palette = collect(Shell::pages())->filter(fn (array $page): bool => str_contains($page['words'], 'setup') && str_contains($page['words'], 'health'))->pluck('id')->all();
-        expect($palette)->toContain('get-the-apps')->toContain('settings-devices');
+        expect($setup())->toContain('get-the-apps')->toContain('settings-devices');
+        // Classic keeps Devices under Account, and its words as they were.
+        foreach (InterfaceFlags::UI_V2 as $flag) {
+            app(InterfaceFlags::class)->set($flag, false, 0, [], [], 'off');
+        }
+        expect($first('health'))->not->toBe('devices')
+            ->and($setup())->toBe([])
+            ->and(NavFrame::withSetupWords(SettingsRegistry::byId()['devices']))->toBe(SettingsRegistry::byId()['devices']);
     });
 
     it('says Settings\' dot and Setup & health\'s mark in Urdu', function () {

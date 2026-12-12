@@ -174,6 +174,28 @@ final class NavFrame
         return array_values(array_map(fn (array $step): array => ['id' => $step['id'], 'title' => $step['title'], 'url' => $step['url']], $open));
     }
 
+    /** Setup & health's own words for search (DES-07), on its pages' entries: the group's name, in English and Urdu. */
+    public const SETUP_WORDS = ['keywords' => ['setup', 'set up', 'health', 'setup & health'], 'ru' => ['setup', 'sehat'], 'ur' => ['سیٹ اپ', 'صحت', 'سیٹ اپ اور صحت']];
+
+    /**
+     * A Settings entry as the new frame searches it: Setup & health's pages (Devices, and Get the apps on Help) are found
+     * by the group's name too, as they are its tabs there. Classic has no Setup & health and gets the entry as it is.
+     *
+     * @param  array<string, mixed>  $entry
+     * @return array<string, mixed>
+     */
+    public static function withSetupWords(array $entry): array
+    {
+        if (! in_array($entry['id'] ?? null, ['devices', 'help.apps'], true) || ! ConsoleV2::frame()) {
+            return $entry;
+        }
+        foreach (self::SETUP_WORDS as $key => $words) {
+            $entry[$key] = [...(array) ($entry[$key] ?? []), ...$words];
+        }
+
+        return $entry;
+    }
+
     /** Setup & health's title, over its tabs on each of its pages (DES-07, the desktop's; UX-11: a group's page is titled by its group). */
     public static function setupTitle(): string
     {
