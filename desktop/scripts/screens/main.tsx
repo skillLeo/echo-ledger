@@ -7,7 +7,7 @@
 // "-mac" is a Mac, "-windows10" a Windows without per-app capture, "onboarding-mac" the guided permissions,
 // "record-permission-mac" a permission off, "library-lost-mac" a permission macOS forgot, "settings-mac-check" the check's
 // results, "controls-permission", "controls-nothing" and "controls-device" what the pill says, "controls-dictation-refused"
-// the dictation box with the microphone off).
+// the dictation box with the microphone off, "controls-dictation-running" one listening, with its ×).
 import React from "react";
 import { LABEL_COLOURS } from "../../src/v2/components/Label";
 import ReactDOM from "react-dom/client";
@@ -711,6 +711,22 @@ async function render() {
       void emit("overlay:visibility", true);
       captions?.onmessage({ kind: "status", live: false, recording: false, provider: null, message: "The microphone is off for EchoLedger. Allow it in your computer's privacy settings." });
       void emit("dictation:state", { active: false, sounds: false, mode: "toggle", permission: "microphone" });
+    }, 300);
+    return;
+  }
+  if (screen === "controls-dictation-running") {
+    // The dictation box while it listens (PILL-06): its words, its meter and the × that cancels it, at its window's size.
+    // "&lang=ur": the main window keeps Urdu, so the box speaks it, right to left.
+    if (params.get("lang") === "ur") localStorage.setItem("echoledger-language", JSON.stringify({ on: true, account: "ur" }));
+    const { default: DictationApp } = await import("../../src/views/dictation/DictationApp");
+    const { emit } = await import("@tauri-apps/api/event");
+    root.render(<div className="screens-canvas"><div className="screens-window" style={{ width: 420, height: 110 }}><DictationApp /></div></div>);
+    window.setTimeout(() => {
+      void emit("overlay:visibility", true);
+      void emit("dictation:state", { active: true, sounds: false, mode: "toggle", permission: null });
+      void emit("dictation:level", 0.4);
+      captions?.onmessage({ kind: "final", text: "Please send the signed proforma by Thursday," });
+      captions?.onmessage({ kind: "partial", text: "and copy Bilal on it" });
     }, 300);
     return;
   }

@@ -144,6 +144,12 @@ pub fn tr_with(english: &str, values: &[(&str, &str)]) -> String {
     }
 }
 
+/// Whether the window's language now reads right to left (the floating windows' stack goes beside the pill on its left
+/// first, `overlay::stack`).
+pub fn reads_right_to_left() -> bool {
+    rtl(&language())
+}
+
 /// The window's language now ("en" before any was sent).
 pub fn language() -> String {
     WORDS.read().unwrap_or_else(|p| p.into_inner()).as_ref().map_or_else(|| "en".to_string(), |w| w.language.clone())

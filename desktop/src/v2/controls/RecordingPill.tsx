@@ -12,6 +12,7 @@ import { CLOSED, expansion, prefersReducedMotion, shrinkDelay, timerFor, type Ex
 import { api, type CallChoice, type HideFor, type PillAnchor, type ScreenHoldReason } from "../../lib/ipc";
 import { sourceLabel } from "../../lib/controls";
 import { CALL_WORDS, PILL_MENU } from "../../lib/callChoice";
+import { t } from "../../i18n";
 import { Button, Icons } from "../components";
 import { TIP_DELAY_MS } from "../components/Tip";
 import { MoreIcon, PauseIcon, PlayIcon } from "../components/icons";
@@ -51,6 +52,8 @@ export type PillModel = {
   saving?: boolean;
   /** The keys of Stop and save, Capture screen now and Captions as this computer writes them ("⌃⌥⌘M"); none when unset. */
   shortcuts?: { stop?: string; capture?: string; captions?: string };
+  /** A Live Assist session runs and its card is hidden: More offers "Show Live Assist card" (PILL-06). */
+  assistHidden?: boolean;
   /** What the system keeps out of this recording (2.0.6): the short line, its full sentence, and whether the other side
    * isn't being recorded (Open System Settings and Try again, never dismissed) or only not heard (dismissable). */
   warning?: { text: string; sentence: string; notRecorded: boolean } | null;
@@ -77,6 +80,8 @@ export type PillActions = {
   onOpenSettings?: () => void;
   onRetrySystem?: () => void;
   onDismissWarning?: () => void;
+  /** More › Show Live Assist card. */
+  onShowAssist?: () => void;
 };
 
 /** Who and where, as the pill names a recording: the person, then the app ("Muneeb · WhatsApp"); the app alone; "Voice
@@ -376,6 +381,12 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
               <button type="button" role="menuitemcheckbox" aria-checked={model.captions} className="el-pill-menu__item" onClick={pick(actions.onCaptions)}>
                 <span className="el-pill-menu__mark" aria-hidden="true">{model.captions ? <Icons.CheckIcon /> : null}</span>Show captions
               </button>
+              {/* Each floating window opens from the pill (PILL-06): the running session's card, once hidden. */}
+              {model.assistHidden && (
+                <button type="button" role="menuitem" className="el-pill-menu__item" onClick={pick(() => actions.onShowAssist?.())}>
+                  <span className="el-pill-menu__mark" aria-hidden="true" />{t("Show Live Assist card")}
+                </button>
+              )}
               <button type="button" role="menuitem" className="el-pill-menu__item" onClick={pick(actions.onCapture)}>
                 <span className="el-pill-menu__mark" aria-hidden="true" />Capture screen now{keys.capture ? <> <kbd className="el-pill-menu__key">{keys.capture}</kbd></> : null}
               </button>

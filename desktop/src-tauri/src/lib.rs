@@ -104,6 +104,8 @@ pub struct AppState {
     pub dictation_text: Mutex<Vec<String>>,
     pub dictation: Mutex<Option<audio::MicStream>>,
     pub dictation_stop_requested: AtomicBool,
+    /// The dictation box's cancels, which a start or a finish still waiting checks (PILL-06).
+    pub dictation_cancels: dictation::Cancels,
     pub auto_started: AtomicBool,
     pub recording_started_at: Mutex<Option<Instant>>,
     pub library: tokio::sync::Mutex<LibraryCache>,
@@ -232,6 +234,7 @@ impl AppState {
             dictation_text: Mutex::new(Vec::new()),
             dictation: Mutex::new(None),
             dictation_stop_requested: AtomicBool::new(false),
+            dictation_cancels: dictation::Cancels::default(),
             auto_started: AtomicBool::new(false),
             recording_started_at: Mutex::new(None),
             library: tokio::sync::Mutex::new(library),
@@ -764,6 +767,7 @@ pub fn run() {
             commands::notification_send,
             commands::notify_when_ready,
             commands::hide_captions,
+            commands::dictation_cancel,
             commands::retry_captions,
             commands::mic_users,
             commands::mic_last_not_recorded,
@@ -788,6 +792,8 @@ pub fn run() {
             commands::assist_feedback,
             commands::assist_shown,
             commands::assist_card_hide,
+            commands::assist_card_show,
+            commands::assist_card_drag,
             commands::assist_state,
             commands::ask_answer,
             commands::import_voice_notes,
@@ -1053,8 +1059,10 @@ fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
         }
         #[cfg(not(windows))]
         WindowEvent::CloseRequested { .. } if window.label() == lifecycle::MAIN => lifecycle::main_closing(window.app_handle()),
-        // The Live Assist card was dragged: its place is kept for the next session.
+        // The Live Assist card moved: a drag the person started on its bar is kept for the next session.
         WindowEvent::Moved(_) if window.label() == assist::live::WINDOW => assist::live::card_moved(window.app_handle()),
+        // A window attached to the pill (or the pill) got another scale, its size with it: put in order again (PILL-06).
+        WindowEvent::ScaleFactorChanged { .. } if window.label() == overlay::PILL || overlay::ATTACHED.contains(&window.label()) => overlay::restack_later(window.app_handle()),
         WindowEvent::Destroyed => {
             privacy::destroyed(window.app_handle(), window.label());
             lifecycle::on_destroyed(window.app_handle(), window.label());
