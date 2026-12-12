@@ -14,6 +14,7 @@ use App\Filament\Resources\CaptureSessions\CaptureSessionResource;
 use App\Filament\Resources\CaptureSessions\Tables\CaptureSessionsTable;
 use App\Filament\Resources\Clients\ClientResource;
 use App\Filament\Support\ConsoleDates;
+use App\Filament\Support\ConsoleV2;
 use App\Filament\Support\Notice as Notification;
 use App\Filament\Support\NoticeTargets;
 use App\Filament\Support\PlanLock;
@@ -166,12 +167,17 @@ class ViewClient extends ViewRecord
 
     public function content(Schema $schema): Schema
     {
-        // Since v1.6 (P4.2): the projects in a column beside the project, as in the desktop app.
+        // Since v1.6 (P4.2): the projects in a column beside the project, as in the desktop app. In the new frame the
+        // Projects panel is that tree (docs/PLAN_NAV_3_LEVELS.md: never the same thing at two levels), so the page shows
+        // the project alone (FIX-09, W-244); classic keeps its column.
+        $frame = ConsoleV2::frame();
+
         return $schema->components([
             Group::make([
-                View::make('filament.shell.column')->viewData(fn (): array => ['projects' => Shell::projects(), 'currentProject' => (string) $this->client()->id]),
+                View::make('filament.shell.column')->visible(! $frame)
+                    ->viewData(fn (): array => ['projects' => Shell::projects(), 'currentProject' => (string) $this->client()->id]),
                 View::make('filament.clients.workspace')->viewData(fn (): array => $this->workspaceData()),
-            ])->extraAttributes(['class' => 'el-with-col el-project-with-col']),
+            ])->extraAttributes(['class' => $frame ? 'el-project-with-col' : 'el-with-col el-project-with-col']),
         ]);
     }
 
