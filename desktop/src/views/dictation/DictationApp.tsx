@@ -8,6 +8,8 @@ import { fillWidth } from "../../lib/motion";
 import { playTone } from "../../lib/sounds";
 import { useConcealed } from "../../lib/privacy";
 import { CloseIcon } from "../../components/Icons";
+import { t } from "../../i18n";
+import { useKeptLanguage } from "../../i18n/language";
 
 /**
  * How long the box stays when a dictation ended while it was still shown (it could not start: not paired, the
@@ -41,8 +43,8 @@ function RefusedActions({ permission, onClose }: { permission: PermissionKind; o
   }, []);
   return (
     <span className="overlay-tools dictation-actions">
-      <button ref={open} type="button" className="overlay-action" data-hit onClick={() => void api.openPrivacySettings(permission).catch(() => undefined)}>{settingsLabel()}</button>
-      <button type="button" className="icon-btn" data-hit title="Close" aria-label="Close" onClick={onClose}><CloseIcon size={14} /></button>
+      <button ref={open} type="button" className="overlay-action" data-hit onClick={() => void api.openPrivacySettings(permission).catch(() => undefined)}>{t(settingsLabel())}</button>
+      <button type="button" className="icon-btn" data-hit title={t("Close")} aria-label={t("Close")} onClick={onClose}><CloseIcon size={14} /></button>
     </span>
   );
 }
@@ -57,7 +59,7 @@ function CancelAction() {
   useEffect(() => () => void api.setHitRegions([]).catch(() => undefined), []);
   return (
     <span className="overlay-tools dictation-actions">
-      <button type="button" className="icon-btn" data-hit title="Cancel dictation" aria-label="Cancel dictation" onClick={cancel}><CloseIcon size={14} /></button>
+      <button type="button" className="icon-btn" data-hit title={t("Cancel dictation")} aria-label={t("Cancel dictation")} onClick={cancel}><CloseIcon size={14} /></button>
     </span>
   );
 }
@@ -71,6 +73,8 @@ function cancel() {
  * app when you finish. Plays the start and stop sounds when they are on.
  */
 export default function DictationApp() {
+  // The box speaks the main window's language (as the Live Assist card does): Urdu right to left.
+  useKeptLanguage();
   const [visible, setVisible] = useState(false);
   const [finals, setFinals] = useState<string[]>([]);
   const [partial, setPartial] = useState("");
@@ -141,18 +145,18 @@ export default function DictationApp() {
         <div className="overlay-head">
           {/* No privacy badge (FIX-01, decision 8): the box is shown in screen shares, so a lock here would say the opposite. */}
           {!ended && <span className="listening"><span /><span /><span /></span>}
-          <span>{ended ? "Dictation did not start" : holding ? "Dictating — let go of the shortcut to insert" : "Dictating — press the shortcut again to insert"}</span>
+          <span>{ended ? t("Dictation did not start") : holding ? t("Dictating — let go of the shortcut to insert") : t("Dictating — press the shortcut again to insert")}</span>
           {visible && refused && <RefusedActions permission={refused} onClose={() => { setVisible(false); void api.dictationCancel().catch(() => undefined); }} />}
           {visible && !ended && <CancelAction />}
         </div>
         {!ended && (
-          <div className="flow-bar" role="meter" aria-label="Microphone level" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(meterLevel(level) * 100)}>
+          <div className="flow-bar" role="meter" aria-label={t("Microphone level")} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(meterLevel(level) * 100)}>
             <span style={fillWidth(meterLevel(level))} />
           </div>
         )}
         {/* A status, so a screen reader says why dictation did not start (or what it says now). */}
         {message && <div className="caption-line small caption-message" role="status">{message}</div>}
-        <div ref={textRef} className="caption-line dictation-text">{finals.join(" ")} <span className="partial" style={{ opacity: 0.7 }}>{partial}</span></div>
+        <div ref={textRef} className="caption-line dictation-text" dir="auto">{finals.join(" ")} <span className="partial" style={{ opacity: 0.7 }}>{partial}</span></div>
       </div>
     </div>
   );

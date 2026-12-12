@@ -106,6 +106,18 @@ describe("the card", () => {
     expect(within(card).getByRole("note")).toHaveTextContent(INTERVIEW_NOTE);
   });
 
+  it("a press on its bar tells the core a drag starts, so only the person's drag is saved; a press on a button does not (PILL-06)", () => {
+    const a = { ...actions(), onDragStart: vi.fn() };
+    const { container } = render(<AssistCard state={play(FIXTURE_SESSION)} hint="outline" muted={false} actions={a} />);
+    const bar = container.querySelector("[data-tauri-drag-region]")!;
+    expect(bar).toHaveClass("el-assist__bar");
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Hide the card" }), { button: 0 });
+    fireEvent.pointerDown(bar, { button: 2 });
+    expect(a.onDragStart).not.toHaveBeenCalled();
+    fireEvent.pointerDown(bar, { button: 0 });
+    expect(a.onDragStart).toHaveBeenCalledTimes(1);
+  });
+
   it("the in-call controls: help now, regenerate, shorter, formal, Urdu; mode, hints, mute, hide", () => {
     const a = actions();
     render(<AssistCard state={play(FIXTURE_SESSION)} hint="outline" muted={false} actions={a} />);
@@ -184,6 +196,19 @@ describe("the assist window", () => {
     await act(flushAsync);
     expect(await screen.findByText("Ask for the LC copy.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /^Hints: Keywords/ })).toBeInTheDocument();
+  });
+
+  it("a press on the card's bar asks the core to save the drag that follows, and only that (PILL-06)", async () => {
+    respond("ui_flags", { ui_flags: { live_assist: true, "ui_v2.live": true } });
+    respond("assist_state", { messages: [READY, start("s1"), token("s1", "Ask for the LC copy.")], hint_level: "keywords", paused: false, muted_until: null });
+    respond("assist_card_drag", null);
+    const { container } = render(<AssistApp />);
+    await act(flushAsync);
+    await screen.findByText("Ask for the LC copy.");
+    expect(callsOf("assist_card_drag")).toHaveLength(0);
+    fireEvent.pointerDown(container.querySelector(".el-assist__bar[data-tauri-drag-region]")!, { button: 0 });
+    await act(flushAsync);
+    expect(callsOf("assist_card_drag")).toHaveLength(1);
   });
 });
 

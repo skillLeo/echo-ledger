@@ -157,7 +157,8 @@ export function progressStyle(deadlineAt: string | null, now: number): CSSProper
 
 /**
  * Esc on a floating window: what its × does (the after-call card: Save audio only). The window never takes the
- * keyboard, so the core reads Esc while the pointer is over the window and says so (`window:escape`, PILL-06); with
+ * keyboard, so the core reads Esc while the pointer is over the captions, the Live Assist card or the dictation box and
+ * says so (`window:escape`, PILL-06); never for the after-call card, since the key also reaches the app in front. With
  * focus, as in a browser and the tests, the key itself works too.
  */
 export function useEscape(on: boolean, action: () => void) {

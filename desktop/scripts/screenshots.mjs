@@ -307,6 +307,9 @@ const SCREENS = [
   ["controls-nothing", "controls-nothing", async (page) => page.waitForSelector("[data-testid=missing-permission]")],
   ["controls-device", "controls-device", async (page) => page.waitForSelector("[data-testid=device-notice]")],
   ["controls-dictation-refused", "controls-dictation-refused", async (page) => page.getByText("Dictation did not start").waitFor()],
+  // PILL-06: a running dictation's box with the × that cancels it (Esc over the box does the same), in English and Urdu.
+  ["controls-dictation-running", "controls-dictation-running", async (page) => page.getByRole("button", { name: "Cancel dictation" }).waitFor()],
+  ["controls-dictation-running-urdu", "controls-dictation-running&lang=ur", async (page) => page.getByRole("button", { name: "ڈکٹیشن منسوخ کریں" }).waitFor()],
   ["record-permission-mac", "record-permission-mac", async (page) => page.waitForSelector("[data-testid=permission-banner]")],
   ["record-windows10", "record-windows10", async (page) => page.waitForSelector("[data-testid=whole-system-note]")],
   ["library-lost-mac", "library-lost-mac", async (page) => {

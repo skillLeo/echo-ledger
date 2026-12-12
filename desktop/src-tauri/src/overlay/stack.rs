@@ -63,15 +63,22 @@ pub struct Placed {
     pub free: bool,
 }
 
-/// The pill as the stack sees it: its window when closed (`pill`), which side of it the pill is drawn against
-/// (`side`), whether it opens upwards (`up`: it is low on its display), and its window now (`taken`: grown for its
-/// menu or the start banner, the stack keeps clear of that too).
+/// The pill as the stack sees it: its window when closed (`pill`, [`closed_pill`]), which side of it the pill is drawn
+/// against (`side`), and whether it opens upwards (`up`: it is low on its display).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Hub {
     pub pill: Frame,
-    pub taken: Frame,
     pub side: PillSide,
     pub up: bool,
+}
+
+/// The pill as the stack sees it in its `window` now (pure): its closed frame, `closed` tall, at the top of the window,
+/// or at its bottom when it opens upwards. The menu opens over the stack: grown for it, the window is taller, and the
+/// stack never moves for that, so the captions do not jump while someone reads them (PILL-06).
+pub fn closed_pill(window: Frame, closed: u32, up: bool) -> Frame {
+    let closed = closed.min(window.h);
+    let y = if up { window.y + (window.h - closed) as i32 } else { window.y };
+    Frame::new((window.x, y), (window.w, closed))
 }
 
 /// Where a window the person moved is, relative to the pill (pure): the offset kept for it.
@@ -83,7 +90,7 @@ pub fn offset_of(pill: Frame, at: (i32, i32)) -> (i32, i32) {
 /// after-call card) that the stack keeps clear of; `gap` is the room between two windows; `rtl`: the window's language
 /// reads right to left.
 pub fn stack(area: WorkArea, hub: Hub, others: &[Frame], items: &[Item], gap: i32, rtl: bool) -> Vec<Placed> {
-    let mut taken: Vec<Frame> = vec![hub.pill, hub.taken];
+    let mut taken: Vec<Frame> = vec![hub.pill];
     taken.extend_from_slice(others);
     let mut placed = Vec::with_capacity(items.len());
     for item in items {
@@ -104,7 +111,7 @@ pub fn stack(area: WorkArea, hub: Hub, others: &[Frame], items: &[Item], gap: i3
             // No free place on this display: under (or over) the pill, kept on the display.
             None => {
                 let lined = lined_up(hub, window);
-                (clamp(area, lined.at(lined.x, start(hub, &taken, window, !hub.up, gap))), false)
+                (clamp(area, lined.at(lined.x, start(hub, window, !hub.up, gap))), false)
             }
         };
         taken.push(frame);
@@ -123,20 +130,15 @@ fn lined_up(hub: Hub, window: Frame) -> Frame {
     window.at(x, hub.pill.y)
 }
 
-/// Where the stack starts on one side of the pill: just past the pill (and its grown window) under it (`down`) or over it.
-fn start(hub: Hub, taken: &[Frame], window: Frame, down: bool, gap: i32) -> i32 {
-    let pill = &taken[..2];
-    if down {
-        pill.iter().map(Frame::bottom).max().unwrap_or(hub.pill.bottom()) + gap
-    } else {
-        pill.iter().map(|f| f.y).min().unwrap_or(hub.pill.y) - gap - window.h as i32
-    }
+/// Where the stack starts on one side of the pill: just past it, under it (`down`) or over it.
+fn start(hub: Hub, window: Frame, down: bool, gap: i32) -> i32 {
+    if down { hub.pill.bottom() + gap } else { hub.pill.y - gap - window.h as i32 }
 }
 
 /// Under (`down`) or over the pill, lined up with it, past anything already there; none when it runs off the display.
 fn along(area: WorkArea, hub: Hub, taken: &[Frame], window: Frame, down: bool, gap: i32) -> Option<Frame> {
     let lined = lined_up(hub, window);
-    let first = clamp_x(area, lined.at(lined.x, start(hub, taken, window, down, gap)));
+    let first = clamp_x(area, lined.at(lined.x, start(hub, window, down, gap)));
     slide(area, taken, first, down, gap)
 }
 
@@ -202,7 +204,7 @@ mod tests {
 
     fn hub(at: (i32, i32), side: PillSide, up: bool) -> Hub {
         let pill = Frame::new(at, PILL);
-        Hub { pill, taken: pill, side, up }
+        Hub { pill, side, up }
     }
 
     fn item(size: (u32, u32)) -> Item {
@@ -215,7 +217,7 @@ mod tests {
 
     /// Nothing covers anything: the pill, the others, and every placed window, each within the display.
     fn in_order(area: WorkArea, hub: Hub, others: &[Frame], placed: &[Placed], items: &[Item]) {
-        let mut all = vec![("pill", hub.taken), ("pill closed", hub.pill)];
+        let mut all = vec![("pill", hub.pill)];
         all.extend(others.iter().map(|o| ("other", *o)));
         let mine = frames(placed, items);
         for (i, f) in mine.iter().enumerate() {
@@ -350,13 +352,17 @@ mod tests {
     }
 
     #[test]
-    fn the_pill_s_open_menu_pushes_the_stack_past_it() {
-        // While the menu shows, the pill's window is 300 tall under it: the stack keeps clear of all of it.
-        let pill = Frame::new((544, 37), PILL);
-        let open = Hub { pill, taken: Frame::new((544, 37), (352, 300)), side: PillSide::Centre, up: false };
+    fn the_pill_s_menu_opens_over_the_stack_which_never_moves_for_it() {
+        // While the menu shows, the pill's window is 300 tall: under the pill, or over a pill low on its display. The
+        // stack sees the pill closed either way, so the captions stay where they are under it.
+        let closed = Frame::new((544, 37), PILL);
+        assert_eq!(closed_pill(Frame::new((544, 37), (352, 300)), PILL.1, false), closed);
+        assert_eq!(closed_pill(closed, PILL.1, false), closed, "closed, the same");
+        assert_eq!(closed_pill(Frame::new((544, 500), (352, 300)), PILL.1, true), Frame::new((544, 716), PILL), "its bottom");
         let items = [item(CAPTIONS)];
+        let open = Hub { pill: closed_pill(Frame::new((544, 37), (352, 300)), PILL.1, false), side: PillSide::Centre, up: false };
         let placed = stack(AREA, open, &[], &items, GAP, false);
-        assert_eq!(placed[0].at.1, 37 + 300 + GAP);
+        assert_eq!(placed[0].at.1, 37 + 84 + GAP, "right under the closed pill, menu or not");
         in_order(AREA, open, &[], &placed, &items);
     }
 

@@ -146,6 +146,7 @@ export default function AssistApp() {
             run(() => assist.set({ muted_seconds: 60 }));
           },
           onHide,
+          onDragStart: () => void assist.dragCard().catch(() => undefined),
           onCopyConsent: () => run(() => navigator.clipboard.writeText(CONSENT_LINE)),
           onStartOffer: () => state.offer && start(state.offer.prepId, state.offer.clientRef),
           onDismissOffer: () => dispatch({ type: "offer_dismissed" }),

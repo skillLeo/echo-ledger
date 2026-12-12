@@ -1010,7 +1010,8 @@ impl SettingsPatch {
         if let Some(v) = &self.dictation_output && (v == "type" || v == "clipboard") { s.dictation_output = v.clone(); }
         if let Some(v) = &self.client_id { s.client_id = v.clone(); }
         if let Some(v) = self.consent_acknowledged { s.consent_acknowledged = v; }
-        if let Some(v) = self.overlay_corner { s.overlay_corner = v; }
+        // A corner picked in Settings is where the captions go: a place kept beside the pill is forgotten (PILL-06).
+        if let Some(v) = self.overlay_corner { s.overlay_corner = v; s.caption_offset = None; }
         if let Some(v) = self.ask_unknown_apps { s.ask_unknown_apps = v; }
         if let Some(v) = &self.site_rules { s.site_rules = v.clone(); }
         if let Some(v) = self.browser_automation { s.browser_automation = v; }
@@ -1557,6 +1558,8 @@ pub struct RecordingState {
     pub default_choice: Option<crate::after_call::CallChoice>,
     /// A call is taking over from a voice note: nothing records for this moment, and the call comes next in the same pill.
     pub switching: bool,
+    /// A Live Assist session runs and its card is hidden: the pill's More menu offers "Show Live Assist card" (PILL-06).
+    pub assist_card_hidden: bool,
 }
 
 /// `main:navigate`: which view the main window opens on.
@@ -1601,6 +1604,7 @@ pub fn recording_state_now(app: &AppHandle) -> RecordingState {
         start_banner: info.as_ref().is_some_and(|i| crate::actions::start_banner_shows(&state, &i.client_ref)),
         default_choice: info.as_ref().and_then(|i| crate::actions::default_choice(&state, i)),
         switching: info.is_none() && state.recording_switch.load(std::sync::atomic::Ordering::SeqCst),
+        assist_card_hidden: info.is_some() && crate::assist::live::card_offered(state.assist.session_id().is_some(), crate::lifecycle::on_screen(app, crate::privacy::ASSIST)),
     }
 }
 
@@ -3636,6 +3640,18 @@ pub async fn assist_shown(app: AppHandle, suggestion_id: String, render_ms: u64)
 #[tauri::command]
 pub fn assist_card_hide(app: AppHandle) {
     crate::assist::live::hide_card(&app);
+}
+
+/// The pointer went down on the card's bar: the drag that follows is the person's, and is saved (PILL-06).
+#[tauri::command]
+pub fn assist_card_drag(app: AppHandle) {
+    crate::assist::live::card_drag(&app);
+}
+
+/// The pill's More › Show Live Assist card: the running session's card comes back (PILL-06).
+#[tauri::command]
+pub fn assist_card_show(app: AppHandle) {
+    crate::assist::live::show_card(&app);
 }
 
 /// The card's state for a window opened mid-session (with the prep's `meeting_type`); `null` when none runs.

@@ -4,7 +4,9 @@
 pub mod cleanup;
 pub mod rules;
 
-use std::sync::atomic::Ordering;
+use std::future::Future;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use enigo::{Direction, Enigo, Key, Keyboard, Settings};
@@ -51,11 +53,95 @@ fn emit_state_with(app: &AppHandle, active: bool, permission: Option<&'static st
     crate::lifecycle::emit(app, DICTATION, "dictation:state", DictationState::new(active, &settings, permission));
 }
 
+/// Counts the dictation box's cancels (its × or Esc), so a start or a finish that was still waiting when one came gives
+/// up (PILL-06): the microphone never stays on with no box, and nothing is typed after a cancel.
+#[derive(Debug, Default)]
+pub struct Cancels(AtomicU64);
+
+impl Cancels {
+    /// The count now, read where a start or a finish begins.
+    pub fn now(&self) -> u64 {
+        self.0.load(Ordering::SeqCst)
+    }
+
+    /// Whether a cancel came since the count `seen` was read.
+    pub fn since(&self, seen: u64) -> bool {
+        self.now() != seen
+    }
+
+    /// Cancels: counted first, then the microphone kept in `slot` (if any) is taken out to be stopped. A start that keeps
+    /// its microphone does it under the same lock ([`Cancels::keep`]), so one of the two always sees the other.
+    pub fn cancel<M>(&self, slot: &Mutex<Option<M>>) -> Option<M> {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        slot.lock().unwrap_or_else(|p| p.into_inner()).take()
+    }
+
+    /// Keeps the microphone a start opened in `slot`, unless a cancel came since `seen`: then it is handed back to be
+    /// stopped.
+    pub fn keep<M>(&self, seen: u64, slot: &Mutex<Option<M>>, mic: M) -> Result<(), M> {
+        let mut kept = slot.lock().unwrap_or_else(|p| p.into_inner());
+        if self.since(seen) {
+            return Err(mic);
+        }
+        *kept = Some(mic);
+        Ok(())
+    }
+}
+
+/// How a start's stream and microphone ended up ([`open`]).
+#[derive(Debug, PartialEq, Eq)]
+pub enum Opened {
+    /// The microphone is on and kept, for its shortcut (or the box) to finish or cancel.
+    Kept,
+    /// The stream gave no channel for the microphone.
+    NoMic,
+    /// Cancelled while it opened: what had opened is closed again.
+    Cancelled,
+}
+
+/// A start's steps once its box shows: the stream (`stream`), then the microphone on it (`mic`), then kept in `slot`.
+/// A cancel since `seen` closes what had opened by then (`close_stream`, `stop_mic`), whichever step it lands in.
+pub async fn open<S, M>(
+    cancels: &Cancels,
+    seen: u64,
+    slot: &Mutex<Option<M>>,
+    stream: impl Future<Output = AppResult<S>>,
+    close_stream: impl Fn(),
+    mic: impl FnOnce(S) -> AppResult<Option<M>>,
+    stop_mic: impl FnOnce(M),
+) -> AppResult<Opened> {
+    let stream = stream.await;
+    if cancels.since(seen) {
+        // Cancelled while it opened (which may have ended it with an error): nothing more opens.
+        close_stream();
+        return Ok(Opened::Cancelled);
+    }
+    let stream = stream?;
+    let mic = match mic(stream) {
+        Ok(Some(mic)) => mic,
+        Ok(None) => return Ok(Opened::NoMic),
+        Err(e) => {
+            close_stream(); // the socket must not stay open without audio
+            return Err(e);
+        }
+    };
+    match cancels.keep(seen, slot, mic) {
+        Ok(()) => Ok(Opened::Kept),
+        Err(mic) => {
+            stop_mic(mic);
+            close_stream();
+            Ok(Opened::Cancelled)
+        }
+    }
+}
+
 pub async fn start(app: &AppHandle) -> AppResult<()> {
     let state = app.state::<crate::AppState>();
     if is_active(app) {
         return Ok(());
     }
+    // Read before anything waits: a cancel from the box's × or Esc after this point stops this start.
+    let seen = state.dictation_cancels.now();
     // Dictating without the microphone would silently type nothing (Phase 1B). The box says so where the person is
     // typing, and stays with the button that opens the microphone's settings until it is closed (DictationApp).
     if state.permissions_now().microphone == crate::permissions::Access::Denied {
@@ -74,26 +160,31 @@ pub async fn start(app: &AppHandle) -> AppResult<()> {
     app.state::<CaptionHub>().send(TARGETS, CaptionEvent::Clear);
 
     // Dictation needs no server session; its streaming period is reported without one (A5.4).
-    let senders = match state.dictation_live.start(app, "dictation", &[Channel::Mic], TARGETS, None, 0, None, state.settings().transcription_language).await {
-        Ok(s) => s,
+    let level = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
+    let opened = open(
+        &state.dictation_cancels,
+        seen,
+        &state.dictation,
+        state.dictation_live.start(app, "dictation", &[Channel::Mic], TARGETS, None, 0, None, state.settings().transcription_language),
+        || state.dictation_live.stop(),
+        |senders| senders.into_iter().next().map(|(_, sink)| MicStream::start_with_level(sink, level.clone())).transpose(),
+        |mic| mic.stop(),
+    )
+    .await;
+    match opened {
+        Ok(Opened::Kept) => spawn_level_meter(app.clone(), level),
+        Ok(Opened::NoMic) => {}
+        Ok(Opened::Cancelled) => {
+            // The box's × or Esc while it opened: closed again, and the box with it.
+            set_overlay_visible(app, DICTATION, false);
+            emit_state(app, false);
+            return Ok(());
+        }
         Err(e) => {
             app.state::<CaptionHub>().send(TARGETS, CaptionEvent::Status { live: false, recording: false, provider: None, message: Some(e.to_string()), retry: false });
             emit_state(app, false);
             return Err(e);
         }
-    };
-    if let Some((_, sink)) = senders.into_iter().next() {
-        let level = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
-        match MicStream::start_with_level(sink, level.clone()) {
-            Ok(mic) => *state.dictation.lock().unwrap() = Some(mic),
-            Err(e) => {
-                state.dictation_live.stop(); // the socket must not stay open without audio
-                app.state::<CaptionHub>().send(TARGETS, CaptionEvent::Status { live: false, recording: false, provider: None, message: Some(e.to_string()), retry: false });
-                emit_state(app, false);
-                return Err(e);
-            }
-        }
-        spawn_level_meter(app.clone(), level);
     }
     // Hold to talk: the shortcut may have been released while the stream was still opening.
     if state.settings().dictation_mode == "push_to_talk" && state.dictation_stop_requested.swap(false, Ordering::SeqCst) {
@@ -121,11 +212,18 @@ pub fn compose_text(turns: &[String], settings: &crate::settings::Settings) -> S
     rules::apply(&cleaned, &settings.dictation_replacements, &settings.dictation_snippets)
 }
 
+/// What a finish types once its wait for the last phrase is over: nothing when the box was cancelled meanwhile (a phrase
+/// that came late is dropped with the rest), else [`compose_text`].
+pub fn to_insert(cancels: &Cancels, seen: u64, turns: &[String], settings: &crate::settings::Settings) -> String {
+    if cancels.since(seen) { String::new() } else { compose_text(turns, settings) }
+}
+
 /// Ends a dictation without typing anything, from its box's × or Esc over it (PILL-06), or closes the box that says why
 /// one could not start.
 pub fn cancel(app: &AppHandle) {
     let state = app.state::<crate::AppState>();
-    let mic = state.dictation.lock().unwrap_or_else(|p| p.into_inner()).take();
+    // Counted first: a start or a finish still waiting gives up when it sees it.
+    let mic = state.dictation_cancels.cancel(&state.dictation);
     let was_active = mic.is_some();
     if let Some(mic) = mic {
         mic.stop();
@@ -142,6 +240,7 @@ pub fn cancel(app: &AppHandle) {
 /// Stops streaming, waits briefly for the final turn, then types (or copies) the cleaned text.
 pub async fn finish(app: &AppHandle) -> AppResult<String> {
     let state = app.state::<crate::AppState>();
+    let seen = state.dictation_cancels.now();
     let mic = state.dictation.lock().unwrap().take();
     if let Some(mic) = mic {
         mic.stop();
@@ -150,7 +249,7 @@ pub async fn finish(app: &AppHandle) -> AppResult<String> {
     tokio::time::sleep(Duration::from_millis(900)).await; // let the provider flush the last turn
     let turns = state.dictation_text.lock().unwrap().clone();
     let settings = state.settings();
-    let text = compose_text(&turns, &settings);
+    let text = to_insert(&state.dictation_cancels, seen, &turns, &settings);
     set_overlay_visible(app, DICTATION, false);
     emit_state(app, false);
     if text.is_empty() {
@@ -260,6 +359,90 @@ mod tests {
         let cancel = &cancel[cancel.find("pub fn cancel(").unwrap()..];
         let cancel = &cancel[..cancel.find("\n}\n").unwrap()];
         assert!(cancel.contains(".clear();") && !cancel.contains("type_text(") && !cancel.contains("paste("), "{cancel}");
+    }
+
+    /// A microphone in the behaviour tests: which one, so the one kept is the one handed back.
+    #[derive(Debug, PartialEq)]
+    struct Mic(u8);
+
+    /// What [`super::open`] did to the stream and the microphone.
+    #[derive(Default)]
+    struct Seen {
+        closed: std::cell::Cell<u8>,
+        opened: std::cell::Cell<bool>,
+        stopped: std::cell::Cell<Option<u8>>,
+    }
+
+    #[tokio::test]
+    async fn a_cancel_while_the_stream_opens_closes_it_and_never_turns_the_microphone_on() {
+        // PILL-06: the box's × (or Esc) before the stream is open; the start then finds the cancel and gives up.
+        let (cancels, slot, seen) = (super::Cancels::default(), std::sync::Mutex::new(None), Seen::default());
+        let start = cancels.now();
+        let stream = async {
+            assert_eq!(cancels.cancel(&slot), None, "no microphone to stop yet");
+            Ok(())
+        };
+        let opened = super::open(&cancels, start, &slot, stream, || seen.closed.set(seen.closed.get() + 1), |()| {
+            seen.opened.set(true);
+            Ok(Some(Mic(1)))
+        }, |mic: Mic| seen.stopped.set(Some(mic.0)))
+        .await;
+        assert_eq!(opened.unwrap(), super::Opened::Cancelled);
+        assert_eq!(seen.closed.get(), 1, "the stream is closed again");
+        assert!(!seen.opened.get(), "the microphone is never turned on");
+        assert_eq!(*slot.lock().unwrap(), None, "nothing is kept with no box");
+    }
+
+    #[tokio::test]
+    async fn a_cancel_while_the_microphone_opens_stops_it_and_a_stream_ended_by_the_cancel_is_no_error() {
+        let (cancels, slot, seen) = (super::Cancels::default(), std::sync::Mutex::new(None), Seen::default());
+        let start = cancels.now();
+        let opened = super::open(&cancels, start, &slot, async { Ok(()) }, || seen.closed.set(seen.closed.get() + 1), |()| {
+            assert_eq!(cancels.cancel(&slot), None, "not kept yet");
+            Ok(Some(Mic(2)))
+        }, |mic: Mic| seen.stopped.set(Some(mic.0)))
+        .await;
+        assert_eq!(opened.unwrap(), super::Opened::Cancelled);
+        assert_eq!(seen.stopped.get(), Some(2), "the microphone just opened is stopped again");
+        assert_eq!(seen.closed.get(), 1);
+        assert_eq!(*slot.lock().unwrap(), None);
+
+        // The cancel's own stop ended the stream with an error: the start was cancelled, it did not fail.
+        let (cancels, slot) = (super::Cancels::default(), std::sync::Mutex::new(None::<Mic>));
+        let start = cancels.now();
+        let stream = async {
+            cancels.cancel(&slot);
+            Err::<(), _>(crate::error::AppError::msg("closed"))
+        };
+        let opened = super::open(&cancels, start, &slot, stream, || {}, |()| Ok(Some(Mic(3))), |_| {}).await;
+        assert_eq!(opened.unwrap(), super::Opened::Cancelled);
+    }
+
+    #[tokio::test]
+    async fn a_start_with_no_cancel_keeps_its_microphone_for_the_next_cancel_and_an_earlier_cancel_is_not_its_own() {
+        let (cancels, slot, seen) = (super::Cancels::default(), std::sync::Mutex::new(None), Seen::default());
+        cancels.cancel(&slot); // the box closed before this start began
+        let start = cancels.now();
+        let opened = super::open(&cancels, start, &slot, async { Ok(()) }, || seen.closed.set(seen.closed.get() + 1), |()| Ok(Some(Mic(4))), |mic: Mic| seen.stopped.set(Some(mic.0))).await;
+        assert_eq!(opened.unwrap(), super::Opened::Kept);
+        assert_eq!((seen.closed.get(), seen.stopped.get()), (0, None));
+        assert_eq!(cancels.cancel(&slot), Some(Mic(4)), "the × takes out the microphone to stop it");
+        // A stream with no channel for the microphone keeps nothing.
+        let start = cancels.now();
+        let opened = super::open(&cancels, start, &slot, async { Ok(()) }, || {}, |()| Ok(None::<Mic>), |_| {}).await;
+        assert_eq!(opened.unwrap(), super::Opened::NoMic);
+    }
+
+    #[test]
+    fn a_finish_cancelled_during_its_wait_types_nothing_not_even_a_phrase_that_came_late() {
+        let (cancels, slot) = (super::Cancels::default(), std::sync::Mutex::new(None::<Mic>));
+        let settings = crate::settings::Settings::default();
+        let turns = vec!["please send the file".to_string()];
+        let finish = cancels.now();
+        assert!(!super::to_insert(&cancels, finish, &turns, &settings).is_empty(), "not cancelled: typed");
+        cancels.cancel(&slot); // during the 900 ms wait for the last phrase
+        let late = vec!["please send the file".to_string(), "and the late phrase".to_string()];
+        assert_eq!(super::to_insert(&cancels, finish, &late, &settings), "");
     }
 
     #[test]

@@ -4,7 +4,7 @@
 // screen sharing like the other panels, with the privacy badge; [data-hit] marks what stays clickable. The app's words
 // are in the window's language (D-264); the suggestions, the captions and the consent line (said to the other side,
 // English in every language) are shown as they are.
-import { useState, type ReactNode } from "react";
+import { useState, type PointerEvent, type ReactNode } from "react";
 import { isRtl, lineDir, t, tc, useLanguage, wordsIn, type Lang } from "../../i18n";
 import { Button, Icons, Progress } from "../components";
 import { CONSENT_LINE, type AssistMode, type HintLevel, type SendKind } from "./adapter";
@@ -44,6 +44,8 @@ export type AssistCardActions = {
   onHint: (level: HintLevel) => void;
   onMute: () => void;
   onHide: () => void;
+  /** A press on the card's bar, where the window is dragged from: only the person's drag is saved (PILL-06). */
+  onDragStart?: () => void;
   onCopyConsent: () => void;
   /** The core's offer: Start (with the call's client_ref) or Not now. */
   onStartOffer: () => void;
@@ -52,6 +54,11 @@ export type AssistCardActions = {
   onEndAndStart: () => void;
   onKeepRunning: () => void;
 };
+
+/** A primary press on the bar itself (its buttons are not where the window drags from) tells the core a drag starts. */
+function dragStart(e: PointerEvent, actions: AssistCardActions) {
+  if (e.button === 0 && e.target === e.currentTarget) actions.onDragStart?.();
+}
 
 function Bold({ text }: { text: string }) {
   return <>{boldParts(text).map((p, i) => (p.bold ? <strong key={i}>{p.text}</strong> : <span key={i}>{p.text}</span>))}</>;
@@ -123,7 +130,7 @@ export function AssistCard({ state, hint, muted, badge, actions }: {
   const minutesLeft = state.budget.left != null ? Math.round(state.budget.left / 60) : 0;
   return (
     <section className="el-assist" data-hit aria-label={t("Live Assist")} data-testid="assist-card">
-      <div className="el-assist__bar" data-tauri-drag-region>
+      <div className="el-assist__bar" data-tauri-drag-region onPointerDown={(e) => dragStart(e, actions)}>
         {badge}
         <Button size="sm" variant="quiet" disabled={!nextMode}
           aria-label={nextMode ? t("Mode: :mode. Change to :next", { mode, next: modeLabel(nextMode) }) : t("Mode: :mode", { mode })}

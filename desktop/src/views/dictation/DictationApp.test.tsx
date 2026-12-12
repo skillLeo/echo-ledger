@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import DictationApp, { ENDED_MESSAGE_MS } from "./DictationApp";
+import { language, setLanguage } from "../../i18n";
+import { KEPT_LANGUAGE_KEY } from "../../i18n/language";
 import { callsOf, emitEvent, listenerCount, pushChannelMessage, resetTauriMock, respond } from "../../test/tauri";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
@@ -167,6 +169,23 @@ describe("dictation box", () => {
     // The window never takes the keyboard: the core reads Esc while the pointer is over it.
     await emitEvent("window:escape", null);
     await waitFor(() => expect(callsOf("dictation_cancel")).toHaveLength(2));
+  });
+
+  it("speaks the main window's language: Urdu, right to left, the × too", async () => {
+    localStorage.setItem(KEPT_LANGUAGE_KEY, JSON.stringify({ on: true, account: "ur" }));
+    try {
+      await renderDictation();
+      await waitFor(() => expect(language()).toBe("ur"));
+      await emitEvent("overlay:visibility", true);
+      await emitEvent("dictation:state", { active: true, sounds: false, mode: "toggle" });
+      expect(screen.getByText("ڈکٹیشن جاری ہے — لکھنے کے لیے شارٹ کٹ دوبارہ دبائیں")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "ڈکٹیشن منسوخ کریں" })).toBeInTheDocument();
+      expect(screen.getByRole("meter", { name: "مائیکروفون کی سطح" })).toBeInTheDocument();
+      expect(document.documentElement).toHaveAttribute("dir", "rtl");
+    } finally {
+      localStorage.removeItem(KEPT_LANGUAGE_KEY);
+      await act(() => setLanguage("en"));
+    }
   });
 
   it("removes its visibility listener on unmount", async () => {

@@ -780,6 +780,18 @@ pub fn snapshot(app: &AppHandle) -> Option<Snapshot> {
     app.state::<crate::AppState>().assist.with_current(|r| r.card.snapshot(Utc::now()))
 }
 
+/// The pill's More › Show Live Assist card (PILL-06): the card of the session that runs comes back on the screen.
+pub fn show_card(app: &AppHandle) {
+    if app.state::<crate::AppState>().assist.session_id().is_some() {
+        crate::lifecycle::show(app, WINDOW, "assist");
+    }
+}
+
+/// Whether the pill's More menu offers the card (pure): a session runs, and its card is not on the screen.
+pub fn card_offered(running: bool, shown: bool) -> bool {
+    running && !shown
+}
+
 /// The card hides; the session goes on.
 pub fn hide_card(app: &AppHandle) {
     crate::lifecycle::hide(app, WINDOW, "assist");
@@ -949,19 +961,74 @@ pub fn on_recording_started(app: &AppHandle, info: &crate::audio::RecordingInfo)
 
 static MOVES: AtomicU64 = AtomicU64::new(0);
 
-/// The card was dragged: its place is saved once it rests (half a second), for the next session.
+/// Whether the card's next rest ends a drag the person started on its bar ([`CardDrag`]).
+static DRAG: std::sync::Mutex<CardDrag> = std::sync::Mutex::new(CardDrag { pressed: false });
+
+/// Whose the card's moves are (PILL-06). Only a drag the page started on the card's bar (`assist_card_drag`) is the
+/// person's and is saved; every other move is the system's and is not: a display that went away, a rescale, the pill's
+/// stack, a first placement after a slow start.
+#[derive(Debug, Default)]
+pub struct CardDrag {
+    pressed: bool,
+}
+
+/// What to do once the card has not moved for a moment ([`CardDrag::rested`]).
+#[derive(Debug, PartialEq, Eq)]
+pub enum Rest {
+    /// Not the person's move: nothing is saved.
+    Skip,
+    /// The person still holds the button (a drag not begun yet, or paused): wait for the next rest.
+    Wait,
+    /// The person's drag ended here: save the place.
+    Save,
+}
+
+impl CardDrag {
+    /// The pointer went down on the card's bar: the native drag starts from there.
+    pub fn press(&mut self) {
+        self.pressed = true;
+    }
+
+    /// The card came to rest, with the primary button `held` or not: saved once per drag the page started.
+    pub fn rested(&mut self, held: bool) -> Rest {
+        match (self.pressed, held) {
+            (false, _) => Rest::Skip,
+            (true, true) => Rest::Wait,
+            (true, false) => {
+                self.pressed = false;
+                Rest::Save
+            }
+        }
+    }
+}
+
+/// The page's pointer-down on the card's bar (`assist_card_drag`): the moves that follow are the person's, and the place
+/// they end at is saved once the card rests.
+pub fn card_drag(app: &AppHandle) {
+    DRAG.lock().unwrap_or_else(|p| p.into_inner()).press();
+    card_moved(app);
+}
+
+/// The card moved, or the person pressed on its bar: once it rests (half a second, the button let go), a drag the person
+/// started is saved for the next session (relative to the pill while the pill is on the screen); other moves are not.
 pub fn card_moved(app: &AppHandle) {
     let generation = MOVES.fetch_add(1, Ordering::SeqCst) + 1;
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        tokio::time::sleep(Duration::from_millis(500)).await;
-        if MOVES.load(Ordering::SeqCst) != generation {
-            return;
+        loop {
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            if MOVES.load(Ordering::SeqCst) != generation {
+                return;
+            }
+            let rest = DRAG.lock().unwrap_or_else(|p| p.into_inner()).rested(crate::overlay::pointer::button_held());
+            match rest {
+                Rest::Skip => return,
+                Rest::Wait => continue,
+                Rest::Save => break,
+            }
         }
         let Some(window) = app.get_webview_window(WINDOW) else { return };
-        // Put there by the pill's stack, not by the person (PILL-06); or dragged with the pill on the screen, kept
-        // relative to the pill.
-        if crate::overlay::where_stacked(&window) || crate::overlay::remember_beside_pill(&app, WINDOW) {
+        if crate::overlay::remember_beside_pill(&app, WINDOW) {
             return;
         }
         let Some(position) = crate::overlay::pill_position(&window) else { return };
@@ -975,6 +1042,38 @@ pub fn card_moved(app: &AppHandle) {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn the_pill_s_more_menu_shows_the_card_again_while_its_session_runs_with_the_card_hidden() {
+        // PILL-06: each floating window opens from the pill.
+        assert!(card_offered(true, false));
+        assert!(!card_offered(true, true), "already on the screen");
+        assert!(!card_offered(false, false), "no session runs");
+        let commands = include_str!("../commands.rs");
+        assert!(commands.contains("assist_card_hidden: info.is_some() && crate::assist::live::card_offered(state.assist.session_id().is_some(), crate::lifecycle::on_screen(app, crate::privacy::ASSIST)),"));
+        let live = include_str!("live.rs");
+        let show = &live[live.find("pub fn show_card(").unwrap()..];
+        let show = &show[..show.find("\n}\n").unwrap()];
+        assert!(show.contains("assist.session_id().is_some()") && show.contains("crate::lifecycle::show(app, WINDOW, \"assist\");"), "only a running session's card: {show}");
+        assert!(include_str!("../lib.rs").contains("commands::assist_card_show,"), "registered");
+    }
+
+    #[test]
+    fn only_a_drag_the_page_started_on_the_card_s_bar_is_saved_and_once() {
+        // PILL-06: a display gone, a rescale, the stack or a slow first placement move the card too; none is saved.
+        let mut drag = CardDrag::default();
+        assert_eq!(drag.rested(false), Rest::Skip, "a move nobody started");
+        assert_eq!(drag.rested(true), Rest::Skip, "the button held elsewhere");
+        drag.press();
+        assert_eq!(drag.rested(true), Rest::Wait, "pressed, not moved yet (or paused): wait");
+        assert_eq!(drag.rested(true), Rest::Wait);
+        assert_eq!(drag.rested(false), Rest::Save, "let go: the place is saved");
+        assert_eq!(drag.rested(false), Rest::Skip, "a later move of the system's is not");
+        // The page tells the core: pointer-down on the bar itself (the drag region), as the captions' grip does.
+        let card = include_str!("../../../src/v2/assist/AssistCard.tsx");
+        assert!(card.contains("onPointerDown={(e) => dragStart(e, actions)}"), "the bar tells the core");
+        assert!(include_str!("../lib.rs").contains("commands::assist_card_drag,"), "registered");
+    }
 
     fn frame(message: ClientMessage) -> serde_json::Value {
         serde_json::from_str(&message.frame(1)).unwrap()

@@ -249,7 +249,9 @@ pub fn in_use(app: &AppHandle, label: &str) -> bool {
     slots(app).in_use(label)
 }
 
-/// Whether `label` is asked for on the screen now ([`Slots::on_screen`]); false while the lifecycle's lock is held.
+/// Whether `label` is asked for on the screen now ([`Slots::on_screen`]); false with no lifecycle (a test's app). It
+/// waits for the lifecycle's lock, so it is never called with that lock held (a show or a hide asks for the stack
+/// after letting it go).
 pub fn on_screen<R: tauri::Runtime>(app: &tauri::AppHandle<R>, label: &str) -> bool {
     app.try_state::<WindowLifecycle>().is_some_and(|l| l.inner().slots.lock().unwrap_or_else(|p| p.into_inner()).on_screen(label))
 }
