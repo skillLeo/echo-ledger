@@ -36,6 +36,9 @@ import com.echoledger.mobile.ui.v2.theme.EchoV2Theme
 import com.github.takahirom.roborazzi.captureRoboImage
 import java.io.File
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -44,9 +47,9 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * What's New for v2.1 on the phone (PLAN_V2_1_POLISH §9): once after the update, for a phone set up before it; never for
- * someone new to the app; in the app's language. Light and dark English and Urdu shots in
- * docs/design/screens/phone/whats-new when recording.
+ * What's New for v2.1 on the phone: once after the update, for a phone set up before it; never for someone new to the
+ * app; only the lines true on this phone; never over a recording or another sheet; in the app's language. Light and
+ * dark English and Urdu shots in docs/design/screens/phone/whats-new when recording.
  */
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w393dp-h852dp-xhdpi")
@@ -75,9 +78,20 @@ class WhatsNewTest : ScreenTest() {
         server.on("GET", "/api/activity", FakeServer.json(200, """{"data": [], "unread_count": 0}"""))
     }
 
-    private fun shell(language: EchoLanguage = EchoLanguage.English) = show {
-        EchoV2Shell(vm, v2, darkTheme = false, classic = classic, onSwitchToClassic = {}, language = language)
+    private var sheetOpen by mutableStateOf(false)
+
+    @org.junit.After
+    fun noRecording() {
+        com.echoledger.mobile.recording.RecordingService.live.value = com.echoledger.mobile.recording.LiveRecording()
     }
+
+    private fun shell(language: EchoLanguage = EchoLanguage.English) = show {
+        EchoV2Shell(vm, v2, darkTheme = false, classic = classic, onSwitchToClassic = {}, language = language, sheetOpen = sheetOpen)
+    }
+
+    private fun gone(words: String) = compose.onAllNodesWithText(words, substring = true).fetchSemanticsNodes().isEmpty()
+
+    private val TITLE = "What's new in EchoLedger 2.1"
 
     private fun awaitText(words: String) = pumpUntil("\"$words\"") {
         compose.onAllNodesWithText(words, substring = true, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
@@ -106,7 +120,8 @@ class WhatsNewTest : ScreenTest() {
         updatedPhone()
         shell()
         awaitText("What's new in EchoLedger 2.1")
-        awaitText("Long-press the EchoLedger icon for Record, Voice note, Assist and Search.")
+        // Live Assist is off for this person: the icon's shortcuts are said without it.
+        awaitText("Long-press the EchoLedger icon for Record, Voice note and Search.")
         compose.onNodeWithText("Got it").performClick()
         pumpUntil("seen") { vm.settings.value.whatsNewSeen == WhatsNew.RELEASE }
         pumpUntil("closed") { compose.onAllNodesWithText("What's new in EchoLedger 2.1").fetchSemanticsNodes().isEmpty() }
@@ -141,7 +156,106 @@ class WhatsNewTest : ScreenTest() {
         assertEquals("EchoLedger 2.1 میں نیا کیا ہے", ur.getString(R.string.v2_wn_title))
         // Every line is written in Urdu too (none falls back to English).
         val en = AppWords.resources(app, "en")
-        WhatsNew.items.forEach { item -> assertTrue(ur.getString(item.words) != en.getString(item.words)) }
+        (WhatsNew.items(afterCallNotice = true, library = true, assist = true) + WhatsNew.items(false, false, false))
+            .forEach { item -> assertTrue(ur.getString(item.words) != en.getString(item.words)) }
+    }
+
+    @Test
+    fun onlyWhatThisPhoneShowsIsListed() {
+        val all = WhatsNew.items(afterCallNotice = true, library = true, assist = true).map { it.words }
+        assertEquals(
+            listOf(
+                R.string.v2_wn_after_call,
+                R.string.v2_wn_header,
+                R.string.v2_wn_record,
+                R.string.v2_wn_improve,
+                R.string.v2_wn_shortcuts,
+                R.string.v2_wn_rows
+            ),
+            all
+        )
+        // The after-call notification still off for the person, the classic Library, Live Assist off.
+        assertEquals(
+            listOf(R.string.v2_wn_record, R.string.v2_wn_improve, R.string.v2_wn_shortcuts_no_assist, R.string.v2_wn_rows),
+            WhatsNew.items(afterCallNotice = false, library = false, assist = false).map { it.words }
+        )
+        // The star leads its line, with its own icon.
+        assertEquals(com.echoledger.mobile.ui.v2.components.EchoIcons.Important, WhatsNew.items(false, false, false).last().icon)
+    }
+
+    @Test
+    fun theAfterCallLineOnlyWhileTheNotificationIsOnForThePerson() {
+        updatedPhone()
+        shell()
+        awaitText(TITLE)
+        assertTrue(gone("After a call, a quiet notification"))
+    }
+
+    @Test
+    fun neverOverARecordingAndARecordingThatStartsClosesItUnseen() {
+        updatedPhone()
+        com.echoledger.mobile.recording.RecordingService.live.value = com.echoledger.mobile.recording.LiveRecording(active = true)
+        shell()
+        awaitText("All recordings")
+        compose.waitForIdle()
+        assertTrue(gone(TITLE))
+        // Once the recording is over, it shows.
+        com.echoledger.mobile.recording.RecordingService.live.value = com.echoledger.mobile.recording.LiveRecording()
+        awaitText(TITLE)
+        // A recording that starts over it closes it, not counted as seen.
+        com.echoledger.mobile.recording.RecordingService.live.value = com.echoledger.mobile.recording.LiveRecording(active = true)
+        pumpUntil("closed") { gone(TITLE) }
+        assertEquals(null, vm.settings.value.whatsNewSeen)
+    }
+
+    @Test
+    fun itWaitsWhileAnotherSheetIsOpen() {
+        updatedPhone()
+        sheetOpen = true
+        shell()
+        awaitText("All recordings")
+        compose.waitForIdle()
+        assertTrue(gone(TITLE))
+        sheetOpen = false
+        awaitText(TITLE)
+    }
+
+    @Test
+    fun closingItWithTheCrossCountsToo() {
+        updatedPhone()
+        shell()
+        awaitText(TITLE)
+        compose.onNode(androidx.compose.ui.test.hasContentDescription("Close") and androidx.compose.ui.test.hasClickAction()).performClick()
+        pumpUntil("seen") { vm.settings.value.whatsNewSeen == WhatsNew.RELEASE }
+    }
+
+    @Test
+    fun theRecordHintWaitsForTheNextOpening() {
+        updatedPhone()
+        // The second opening of the app, when the hint would show.
+        runBlocking { app.graph.settings.update { it.copy(appOpens = 1) } }
+        shell()
+        awaitText(TITLE)
+        compose.waitForIdle()
+        assertTrue(gone("Tap to record · Hold for more"))
+    }
+
+    @Test
+    fun signingOutAndImportingSettingsLeaveItAsItWas() {
+        runBlocking {
+            app.pairLocally(server)
+            app.graph.settings.clearPairing()
+            assertEquals("signed out, still seen", WhatsNew.RELEASE, app.graph.settings.current().whatsNewSeen)
+        }
+        // A settings file is never written with it; one made by hand with it does not bring it back.
+        val file = com.echoledger.mobile.core.SettingsTransfer.export(AppSettings(captionsEnabled = false))
+        assertFalse(file.contains("whatsNewSeen"))
+        val doc = com.echoledger.mobile.data.ApiJson.parseToJsonElement(file).jsonObject
+        val forged = JsonObject(doc + ("settings" to JsonObject(doc.getValue("settings").jsonObject + ("whatsNewSeen" to JsonNull))))
+        val imported = com.echoledger.mobile.core.SettingsTransfer.import(forged.toString(), AppSettings(whatsNewSeen = WhatsNew.RELEASE))
+        val settings = (imported as com.echoledger.mobile.core.SettingsTransfer.Result.Applied).settings
+        assertEquals("the file's own settings arrive", false, settings.captionsEnabled)
+        assertEquals(WhatsNew.RELEASE, settings.whatsNewSeen)
     }
 
     private var dark by mutableStateOf(false)
@@ -156,7 +270,9 @@ class WhatsNewTest : ScreenTest() {
                     Box(Modifier.fillMaxSize().background(EchoV2.colors.bgCanvas)) {
                         Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.32f)))
                         Box(Modifier.align(Alignment.BottomCenter)) {
-                            EchoSheetContent(stringResource(R.string.v2_wn_title), onClose = {}) { WhatsNewBody(onDone = {}) }
+                            EchoSheetContent(stringResource(R.string.v2_wn_title), onClose = {}) {
+                                WhatsNewBody(WhatsNew.items(afterCallNotice = true, library = true, assist = true), onDone = {})
+                            }
                         }
                     }
                 }
