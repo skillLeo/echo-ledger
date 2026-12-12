@@ -78,6 +78,12 @@ final class Formats
         return Shell::preferences()['clock'] === '24h' ? $date->format('H:i') : strtolower($date->format('g:i a'));
     }
 
+    /** "6m ago" in rows; in Urdu its words, "6 منٹ قبل" (Carbon has no short Urdu units: "6m قبل" otherwise). */
+    public static function ago(DateTimeInterface $at): string
+    {
+        return Carbon::instance($at)->diffForHumans(short: ! app()->isLocale('ur'));
+    }
+
     public static function local(DateTimeInterface|string|null $at): ?Carbon
     {
         if ($at === null || $at === '') {

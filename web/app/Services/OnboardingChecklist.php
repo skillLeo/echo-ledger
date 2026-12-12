@@ -61,7 +61,22 @@ final class OnboardingChecklist
     /** Whether the card is shown: a super admin, not dismissed, something left to do. */
     public function visibleTo(?User $user): bool
     {
-        return $user instanceof User && $user->is_super_admin && ! $this->dismissed() && ! $this->complete($user);
+        return $this->shownStatus($user) !== null;
+    }
+
+    /**
+     * The steps' status while the card is shown to [$user] (see visibleTo), null while it isn't: read once for both.
+     *
+     * @return array<string, bool>|null
+     */
+    public function shownStatus(?User $user): ?array
+    {
+        if (! $user instanceof User || ! $user->is_super_admin || $this->dismissed()) {
+            return null;
+        }
+        $status = $this->status($user);
+
+        return in_array(false, $status, true) ? $status : null;
     }
 
     private function hasProviderKey(): bool

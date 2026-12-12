@@ -6,13 +6,18 @@ use App\Enums\SessionStatus;
 use App\Enums\SourceApp;
 use App\Enums\TranscriptKind;
 use App\Enums\TranscriptStatus;
+use App\Enums\WorkspaceRole;
+use App\Filament\Auth\EditProfile;
 use App\Filament\Pages\Activity;
+use App\Filament\Pages\GetTheApps;
 use App\Filament\Pages\LiveAssist\AssistSessions;
 use App\Filament\Pages\RequestLinksPage;
 use App\Filament\Pages\SharedWithMe;
 use App\Filament\Resources\CaptureSessions\Pages\ListCaptureSessions;
 use App\Filament\Resources\Clients\Pages\ListClients;
 use App\Filament\Resources\Clients\Pages\ViewClient;
+use App\Filament\Resources\Devices\DeviceResource;
+use App\Filament\Resources\Devices\Pages\ListDevices;
 use App\Filament\Support\NavFrame;
 use App\Filament\Support\SettingsContext;
 use App\Filament\Support\Shell;
@@ -21,13 +26,16 @@ use App\Livewire\Shell\Sidebar;
 use App\Models\CaptureSession;
 use App\Models\LabelList;
 use App\Models\SentItem;
+use App\Models\Workspace;
 use App\Services\Accounts\SettingsRegistry;
 use App\Services\ActivityFeed;
 use App\Services\InterfaceFlags;
 use App\Services\Library\LibraryFilters;
 use App\Services\Library\SavedViews;
 use App\Services\OnboardingChecklist;
+use App\Services\SettingsRepository;
 use App\Services\Workspaces\CurrentWorkspace;
+use App\Services\Workspaces\Workspaces;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\Select;
 use Illuminate\Support\Carbon;
@@ -463,7 +471,7 @@ describe('after the desktop\'s review', function () {
         expect($as($admin, '/app/settings/devices'))->not->toContain('data-setup-steps');
     });
 
-    it('reads whether something needs setting up once a request, for the rail\'s dot and the panel\'s mark both', function () {
+    it('reads the setup steps\' state once a request, for the rail\'s dot, the panel\'s mark and the list of open steps', function () {
         $admin = Fx::superAdmin(['name' => 'Server Owner'], twoFactor: false);
         // How many times a request reads the steps' state (each read asks for the person's passkeys once).
         $reads = function () use ($admin): array {
@@ -471,22 +479,111 @@ describe('after the desktop\'s review', function () {
             SettingsContext::forget();
             DB::flushQueryLog();
             DB::enableQueryLog();
-            $html = (string) $this->actingAs($admin->fresh(), 'web')->get('/app/settings')->assertOk()->getContent();
+            $html = (string) $this->actingAs($admin->fresh(), 'web')->get('/app/settings/devices')->assertOk()->getContent();
             $passkeys = collect(DB::getQueryLog())->filter(fn (array $query): bool => str_contains((string) $query['query'], '"passkeys"'))->count();
             DB::disableQueryLog();
 
             return [$passkeys, $html];
         };
         [$open, $html] = $reads();
-        expect($html)->toContain('v2-rail-dot')->toContain('v2-sb-mark');
+        expect($html)->toContain('v2-rail-dot')->toContain('data-setup-steps')
+            ->and(substr_count($html, 'v2-sb-mark'))->toBe(2, 'the panel\'s mark and the list\'s heading');
         // Dismissed, the state is not read at all; the rest of the page reads the same.
         app(OnboardingChecklist::class)->dismiss();
-        [$dismissed] = $reads();
-        expect($open - $dismissed)->toBe(1);
-        // Setup & health's tabs are kept for the request too: the rail's dot, the panel's group and the page's tabs.
-        $this->actingAs($admin->fresh(), 'web')->get('/app/settings/devices')->assertOk();
-        expect(request()->attributes->get('el.nav.setup-tabs.'.$admin->id))->toBe(NavFrame::setupTabs())
-            ->and(array_column(NavFrame::setupTabs(), 'key'))->toBe(['devices', 'get-the-apps']);
+        [$dismissed, $html] = $reads();
+        expect($html)->not->toContain('v2-rail-dot')->not->toContain('data-setup-steps')
+            ->and($open - $dismissed)->toBe(1);
+    });
+
+    it('keeps Setup & health\'s open tab on a Livewire update (the pairing poll, a refresh), from the page drawn', function () {
+        $on = fn (string $key): string => '~class="v2-tab is-on"\s+aria-current="page"\s+data-page-tab="'.$key.'"~';
+        $list = Livewire::test(ListDevices::class);
+        expect($list->html())->toMatch($on('devices'))
+            ->and($list->call('pairingStatus')->html())->toMatch($on('devices'))->not->toMatch($on('get-the-apps'))
+            ->and($list->call('$refresh')->html())->toMatch($on('devices'));
+        expect(Livewire::test(EditProfile::class, ['subpage' => 'devices'])->call('pairingStatus')->html())->toMatch($on('devices'))->not->toMatch($on('get-the-apps'))
+            ->and(Livewire::test(GetTheApps::class)->call('$refresh')->html())->toMatch($on('get-the-apps'))->not->toMatch($on('devices'));
+    });
+
+    it('shows the dot, the mark and the open steps to the server\'s owner only, never to the people of the workspace', function (string $role) {
+        $admin = Fx::superAdmin(['name' => 'Server Owner'], twoFactor: false);
+        $person = withoutWorkspace(Fx::user(['name' => 'Team Person']));
+        app(Workspaces::class)->addMember(Workspace::query()->findOrFail($admin->current_workspace_id), $person, WorkspaceRole::from($role));
+        $as = function (object $who, string $url): string {
+            app('auth')->forgetGuards();
+            SettingsContext::forget();
+
+            return (string) $this->actingAs($who->fresh(), 'web')->get($url)->assertOk()->getContent();
+        };
+        foreach (['/app/settings', '/app/settings/devices'] as $url) {
+            expect($as($admin, $url))->toContain('v2-rail-dot')->toContain('v2-sb-mark')->toContain('needs setup');
+            expect($as($person, $url))->toContain('data-place="settings"')
+                ->not->toContain('v2-rail-dot')->not->toContain('v2-sb-mark')->not->toContain('data-setup-steps')->not->toContain('needs setup');
+        }
+        expect($as($admin, '/app/settings/devices'))->toContain('data-setup-steps');
+    })->with(['admin', 'member', 'viewer']);
+
+    it('dismisses the open steps from Setup & health as Home\'s card does: the list, the dots and Home\'s card go', function () {
+        $admin = Fx::superAdmin(['name' => 'Server Owner'], twoFactor: false);
+        $as = function (string $url) use ($admin): string {
+            app('auth')->forgetGuards();
+            SettingsContext::forget();
+
+            return (string) $this->actingAs($admin->fresh(), 'web')->get($url)->assertOk()->getContent();
+        };
+        $steps = (string) preg_replace('~^.*?(<section class="v2-setup-steps".*?</section>).*$~s', '$1', $as('/app/settings/devices'));
+        expect($steps)->toMatch('~<button[^>]*wire:click="dismissSetupChecklist"[^>]*>\s*(<[^>]+>\s*)*Dismiss~');
+        $this->actingAs($admin->fresh(), 'web');
+        $undo = function (): void {
+            app(SettingsRepository::class)->set(OnboardingChecklist::DISMISSED_KEY, false);
+            NavFrame::forgetSetup();
+        };
+        foreach ([[EditProfile::class, ['subpage' => 'devices'], EditProfile::settingsUrl('devices')], [GetTheApps::class, [], GetTheApps::getUrl()], [ListDevices::class, [], DeviceResource::getUrl()]] as [$page, $with, $back]) {
+            $undo();
+            Livewire::test($page, $with)->call('dismissSetupChecklist')->assertRedirect($back);
+            expect(app(OnboardingChecklist::class)->dismissed())->toBeTrue($page);
+        }
+        expect($as('/app/settings/devices'))->not->toContain('data-setup-steps')->not->toContain('v2-rail-dot')->not->toContain('v2-sb-mark')
+            ->and($as('/app'))->not->toContain('Finish setting up');
+        // Someone with nothing to set up dismisses nothing.
+        $undo();
+        $this->actingAs($this->owner->fresh(), 'web');
+        Livewire::test(EditProfile::class, ['subpage' => 'devices'])->call('dismissSetupChecklist')->assertRedirect(EditProfile::settingsUrl('devices'));
+        expect(app(OnboardingChecklist::class)->dismissed())->toBeFalse();
+    });
+
+    it('leads "Sign in your first device" to Setup & health\'s Devices tab in the new frame; classic to the devices list', function () {
+        $admin = Fx::superAdmin(['name' => 'Server Owner'], twoFactor: false);
+        $this->actingAs($admin->fresh(), 'web');
+        SettingsContext::forget();
+        $link = fn (): string => collect(OnboardingChecklistWidget::stepsFor($admin->fresh()))->firstWhere('id', 'first_device')['url'];
+        expect($link())->toBe(NavFrame::setupTabs()[0]['url'])->toBe(EditProfile::settingsUrl('devices'));
+        foreach (InterfaceFlags::UI_V2 as $flag) {
+            app(InterfaceFlags::class)->set($flag, false, 0, [], [], 'off');
+        }
+        expect($link())->toBe(DeviceResource::getUrl());
+    });
+
+    it('lays Get the apps out as Settings › Devices in the new frame: the same title, tabs and width, "Your account is ready" under the tabs', function () {
+        $ready = 'Your account is ready. Record calls on your phone and meetings on your computer: sign in there with the same email.';
+        $layout = '~<div class="el-settings-wrap">\s*<div class="el-settings is-framed" data-mode="page" data-page="(?:devices|get-the-apps)"[^>]*>.*?<main class="el-settings-main" id="el-set-content">\s*(?:<!--.*?-->\s*)*<h1 class="el-set-h1">Setup &amp; health</h1>\s*<nav class="v2-tabs v2-page-tabs"~s';
+        $apps = ($this->page)('/app/get-the-apps');
+        expect(($this->page)('/app/settings/devices'))->toMatch($layout)
+            ->and($apps)->toMatch($layout)->not->toContain('fi-header-heading')->not->toContain('fi-header-subheading')
+            ->toMatch('~</nav>\s*(?:<!--.*?-->\s*)*<p class="v2-setup-ready" data-apps-ready>'.preg_quote(e($ready), '~').'</p>~')
+            ->toContain('fi-width-full');
+        // While setup steps are open they say what's next instead.
+        $admin = Fx::superAdmin(['name' => 'Server Owner'], twoFactor: false);
+        app('auth')->forgetGuards();
+        SettingsContext::forget();
+        $html = (string) $this->actingAs($admin->fresh(), 'web')->get('/app/get-the-apps')->assertOk()->getContent();
+        expect($html)->toContain('data-setup-steps')->not->toContain('data-apps-ready');
+        // Classic: the page's own heading and the line under it, as before.
+        foreach (InterfaceFlags::UI_V2 as $flag) {
+            app(InterfaceFlags::class)->set($flag, false, 0, [], [], 'off');
+        }
+        $classic = ($this->page)('/app/get-the-apps');
+        expect($classic)->toContain('fi-header-heading')->toContain(e($ready))->not->toContain('el-settings-wrap');
     });
 
     it('titles Setup & health\'s pages by the group over its tabs, Devices · Get the apps, with no trail, as on the desktop', function () {

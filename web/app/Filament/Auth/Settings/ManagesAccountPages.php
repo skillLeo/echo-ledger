@@ -208,9 +208,10 @@ trait ManagesAccountPages
                 'name' => $d->readableName(),
                 'computer' => in_array($d->platform->value, ['windows', 'macos', 'linux', 'desktop'], true),
                 'status' => $d->status(),
+                // In the console's language, the time too (English reads exactly as before).
                 'value' => match ($d->status()) {
-                    Device::ACTIVE => $d->last_seen_at !== null ? 'Active '.$d->last_seen_at->diffForHumans(short: true) : 'Signed in',
-                    default => Device::STATUS_LABELS[$d->status()],
+                    Device::ACTIVE => $d->last_seen_at !== null ? __('Active :when', ['when' => Formats::ago($d->last_seen_at)]) : __('Signed in'),
+                    default => __(Device::STATUS_LABELS[$d->status()]),
                 },
             ])->all(),
             'connectorLocked' => ! PlanLock::allows('connector'),
@@ -219,7 +220,7 @@ trait ManagesAccountPages
             'apps' => app(ConnectedApps::class)->forUser($this->account())->map(fn (ConnectedApp $app): array => [
                 'id' => $app->id,
                 'name' => ConnectedApps::name($app->client_id),
-                'value' => $app->last_used_at !== null ? 'Used '.$app->last_used_at->diffForHumans(short: true) : 'Connected '.Formats::shortDate($app->created_at->copy()->setTimezone($timezone)),
+                'value' => $app->last_used_at !== null ? __('Used :when', ['when' => Formats::ago($app->last_used_at)]) : 'Connected '.Formats::shortDate($app->created_at->copy()->setTimezone($timezone)),
             ])->all(),
         ];
     }

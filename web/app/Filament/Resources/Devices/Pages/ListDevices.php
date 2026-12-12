@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Filament\Resources\Devices\Pages;
 
 use App\Exceptions\ApiError;
+use App\Filament\Concerns\DismissesSetupChecklist;
 use App\Filament\Concerns\WatchesPairing;
 use App\Filament\Resources\Devices\DeviceResource;
 use App\Filament\Support\ConsoleV2;
@@ -23,6 +24,7 @@ use Illuminate\Validation\ValidationException;
 
 class ListDevices extends ListRecords
 {
+    use DismissesSetupChecklist;
     use WatchesPairing;
 
     protected static string $resource = DeviceResource::class;

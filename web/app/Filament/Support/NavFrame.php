@@ -15,6 +15,7 @@ use App\Filament\Pages\LiveAssist\AssistSessions;
 use App\Filament\Pages\LiveAssist\AssistSettings;
 use App\Filament\Resources\CaptureSessions\CaptureSessionResource;
 use App\Filament\Resources\Clients\ClientResource;
+use App\Filament\Resources\Devices\Pages\ListDevices;
 use App\Filament\Widgets\OnboardingChecklistWidget;
 use App\Models\User;
 use App\Services\Accounts\SettingsRegistry;
@@ -141,20 +142,10 @@ final class NavFrame
 
     /**
      * Whether setting up has a step open (Home's checklist shows then): the dot on Settings and on its Setup & health.
-     * Read once per request for the person, as the rail, the panel and the page each ask.
      */
     public static function needsSetup(): bool
     {
-        $user = auth()->user();
-        if (! $user instanceof User) {
-            return false;
-        }
-        $key = 'el.nav.needs-setup.'.$user->id;
-        if (! request()->attributes->has($key)) {
-            request()->attributes->set($key, app(OnboardingChecklist::class)->visibleTo($user));
-        }
-
-        return (bool) request()->attributes->get($key);
+        return self::setupChecklist()['open'];
     }
 
     /**
@@ -165,13 +156,47 @@ final class NavFrame
      */
     public static function setupOpenSteps(): array
     {
-        $user = auth()->user();
-        if (! $user instanceof User || ! self::needsSetup()) {
-            return [];
-        }
-        $open = array_filter(OnboardingChecklistWidget::stepsFor($user), fn (array $step): bool => ! $step['done']);
+        return self::setupChecklist()['steps'];
+    }
 
-        return array_values(array_map(fn (array $step): array => ['id' => $step['id'], 'title' => $step['title'], 'url' => $step['url']], $open));
+    /**
+     * Home's checklist as Settings shows it, read once per request for the person (its steps' status included): the
+     * rail, the panel and the page each ask.
+     *
+     * @return array{open: bool, steps: list<array{id: string, title: string, url: string}>}
+     */
+    private static function setupChecklist(): array
+    {
+        $user = auth()->user();
+        if (! $user instanceof User) {
+            return ['open' => false, 'steps' => []];
+        }
+        $key = 'el.nav.setup.'.$user->id;
+        $cached = request()->attributes->get($key);
+        if (is_array($cached)) {
+            /** @var array{open: bool, steps: list<array{id: string, title: string, url: string}>} $cached */
+            return $cached;
+        }
+        $status = app(OnboardingChecklist::class)->shownStatus($user);
+        $steps = [];
+        foreach ($status === null ? [] : OnboardingChecklistWidget::stepsFor($user, $status) as $step) {
+            if (! $step['done']) {
+                $steps[] = ['id' => $step['id'], 'title' => $step['title'], 'url' => $step['url']];
+            }
+        }
+        $checklist = ['open' => $status !== null, 'steps' => $steps];
+        request()->attributes->set($key, $checklist);
+
+        return $checklist;
+    }
+
+    /** Reads the checklist again in this request, once it has changed (dismissed from Setup & health). */
+    public static function forgetSetup(): void
+    {
+        $user = auth()->user();
+        if ($user instanceof User) {
+            request()->attributes->remove('el.nav.setup.'.$user->id);
+        }
     }
 
     /** Setup & health's own words for search (DES-07), on its pages' entries: the group's name, in English and Urdu. */
@@ -210,37 +235,57 @@ final class NavFrame
 
     /**
      * Setup & health's pages as its tabs: Devices (signed in here and on your phone and computers) and Get the apps.
+     * The open one is worked out from [$page], the page being drawn, as a Livewire update (Sign in a device, the
+     * pairing poll, the table's sorting and paging) has no address of its own; with none, from the address (the frame).
      *
      * @return list<array{key: string, label: string, url: string, active: bool}>
      */
-    public static function setupTabs(): array
+    public static function setupTabs(mixed $page = null): array
     {
         $context = SettingsContext::current();
         if ($context === null) {
             return [];
         }
-        // Read once per request for the person: the rail's dot, the panel's group and the page's tabs each ask.
+        // The tabs are read once per request for the person: the rail's dot, the panel's group and the page each ask.
         $key = 'el.nav.setup-tabs.'.$context->user->id;
-        $cached = request()->attributes->get($key);
-        if (is_array($cached)) {
-            /** @var list<array{key: string, label: string, url: string, active: bool}> $cached */
-            return $cached;
-        }
-        $routes = request()->route()?->getName() !== null;
-        $subpage = $routes && request()->routeIs('filament.app.auth.profile') ? (string) (request()->route('subpage') ?? '') : null;
-        $tabs = [];
-        foreach (self::SETUP_PAGES as $page) {
-            $item = $page === '@get-the-apps'
-                ? ['label' => __('Get the apps'), 'url' => GetTheApps::getUrl(), 'active' => $routes && request()->routeIs('filament.app.pages.get-the-apps')]
-                : self::settingsPage($context, $page, $subpage);
-            if ($item !== null) {
-                $tabs[] = ['key' => ltrim($page, '@'), 'label' => $item['label'], 'url' => $item['url'],
-                    'active' => $item['active'] || ($page === 'devices' && $routes && request()->routeIs('filament.app.resources.devices.*'))];
+        $tabs = request()->attributes->get($key);
+        if (! is_array($tabs)) {
+            $tabs = [];
+            foreach (self::SETUP_PAGES as $slug) {
+                $item = $slug === '@get-the-apps' ? ['label' => __('Get the apps'), 'url' => GetTheApps::getUrl()] : self::settingsPage($context, $slug, null);
+                if ($item !== null) {
+                    $tabs[] = ['key' => ltrim($slug, '@'), 'label' => $item['label'], 'url' => $item['url']];
+                }
             }
+            request()->attributes->set($key, $tabs);
         }
-        request()->attributes->set($key, $tabs);
+        /** @var list<array{key: string, label: string, url: string}> $tabs */
+        $on = self::setupTabOf($page);
 
-        return $tabs;
+        return array_map(fn (array $tab): array => [...$tab, 'active' => $tab['key'] === $on], $tabs);
+    }
+
+    /** Which of Setup & health's tabs [$page] is (null for none); with no page, the address's. */
+    private static function setupTabOf(mixed $page): ?string
+    {
+        if ($page !== null) {
+            return match (true) {
+                $page instanceof GetTheApps => 'get-the-apps',
+                $page instanceof ListDevices => 'devices',
+                $page instanceof EditProfile => in_array($page->subpage, self::SETUP_PAGES, true) ? $page->subpage : null,
+                default => null,
+            };
+        }
+        if (request()->route()?->getName() === null) {
+            return null;
+        }
+
+        return match (true) {
+            request()->routeIs('filament.app.pages.get-the-apps') => 'get-the-apps',
+            request()->routeIs('filament.app.resources.devices.*') => 'devices',
+            request()->routeIs('filament.app.auth.profile') && in_array((string) (request()->route('subpage') ?? ''), self::SETUP_PAGES, true) => (string) request()->route('subpage'),
+            default => null,
+        };
     }
 
     /**

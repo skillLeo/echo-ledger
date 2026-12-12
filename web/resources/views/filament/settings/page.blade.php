@@ -20,7 +20,7 @@
     $partAttribute = $openPart !== null ? ' data-open-part="'.e($openPart).'"' : '';
     // Setup & health (Devices here, a group of Settings since DES-07): its pages are its tabs, not sections of one page.
     $setupTabs = $mode === 'page' && \App\Filament\Support\NavFrame::isSetupPage($this->subpage)
-        ? view('filament.v2.setup-tabs', ['tabs' => \App\Filament\Support\NavFrame::setupTabs(), 'steps' => \App\Filament\Support\NavFrame::setupOpenSteps()])->render() : '';
+        ? view('filament.v2.setup-tabs', ['tabs' => \App\Filament\Support\NavFrame::setupTabs($this), 'steps' => \App\Filament\Support\NavFrame::setupOpenSteps()])->render() : '';
     // Settings' home lists no groups of its own (the panel does): when the panel is folded away, a way to it.
     $showGroups = $framed && $mode === 'overview'
         ? '<button type="button" class="v2-chip el-set-show-groups" x-data x-on:click="$dispatch(\'el-nav-show-panel\')" data-show-groups>'.e(__('Show groups')).'</button>' : '';

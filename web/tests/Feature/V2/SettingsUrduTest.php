@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Filament\Auth\EditProfile;
 use App\Filament\Support\CommandPalette;
 use App\Filament\Support\SettingsContext;
+use App\Models\Device;
 use App\Models\Plan;
 use App\Models\Workspace;
 use App\Services\Accounts\SettingsIndex;
@@ -272,6 +273,24 @@ it('words the values beside the Settings rows in Urdu, and keeps their English',
 
     settingsUrduAs($this, 'en');
     expect(settingsUrduHtml($this, '/app/settings'))->toContain('Two-step off')->toMatch('/\d+ of \d+ emails on/')->not->toContain('دو مرحلوں');
+});
+
+it('says when each device was last active in Urdu, its time too, and keeps its English', function () {
+    $device = Device::query()->where('user_id', $this->owner->id)->where('name', 'Galaxy S25')->firstOrFail();
+    $device->forceFill(['last_seen_at' => now()->subMinutes(6)])->save();
+    $value = function (string $html) use ($device): ?string {
+        $doc = new DOMDocument;
+        @$doc->loadHTML('<?xml encoding="utf-8"?>'.$html);
+        $node = (new DOMXPath($doc))->query('//*[@id="setting-devices.item.'.$device->id.'"]//*[contains(@class, "el-set-value")]')->item(0);
+
+        return $node !== null ? trim($node->textContent) : null;
+    };
+
+    settingsUrduAs($this, 'ur');
+    expect($value(settingsUrduHtml($this, '/app/settings/devices')))->toBe('فعال 6 منٹ قبل');
+
+    settingsUrduAs($this, 'en');
+    expect($value(settingsUrduHtml($this, '/app/settings/devices')))->toBe('Active 6m ago');
 });
 
 it('shows a settings hit in the command palette with its Urdu title and path, and its English unchanged', function () {

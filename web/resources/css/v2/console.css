@@ -3913,13 +3913,21 @@ button.v2-row-tile:focus-visible,
 }
 
 /* Setup & health (DES-07): under its tabs while Settings carries the amber dot, the setup steps still open, each a link
-   to where it is done; the same dot heads them. */
+   to where it is done; the same dot heads them, Dismiss at their top. */
 .v2-setup-steps {
     margin-block: var(--el-space-8) var(--el-space-16);
     padding: var(--el-space-12) var(--el-space-16);
     border: var(--el-border-hairline) solid var(--el-role-border-default);
     border-radius: var(--el-radius-md);
     background-color: var(--el-role-bg-surface);
+}
+
+/* Its heading, and Dismiss at the line's end (as on Home's checklist card). */
+.v2-setup-steps-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--el-space-12);
 }
 
 .v2-setup-steps-head {
@@ -3937,6 +3945,13 @@ button.v2-row-tile:focus-visible,
     gap: var(--el-space-4) var(--el-space-16);
     margin-block-start: var(--el-space-8);
     font-size: var(--el-text-body-size);
+}
+
+/* Get the apps under Setup & health's tabs: "Your account is ready…", while no setup step is open. */
+.v2-setup-ready {
+    margin-block: var(--el-space-8) var(--el-space-16);
+    font-size: var(--el-text-body-size);
+    color: var(--el-role-text-secondary);
 }
 
 /* Shared (UX-05): under By me, its kinds as quiet chips (My links · Request links · Sent to people). */

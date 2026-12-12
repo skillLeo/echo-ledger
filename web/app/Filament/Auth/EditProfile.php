@@ -8,6 +8,7 @@ use App\Filament\Auth\Settings\ManagesAccountPages;
 use App\Filament\Auth\Settings\ManagesAppPages;
 use App\Filament\Auth\Settings\ManagesPlanPage;
 use App\Filament\Auth\Settings\ManagesSecurityPages;
+use App\Filament\Concerns\DismissesSetupChecklist;
 use App\Filament\Concerns\WatchesPairing;
 use App\Filament\Pages\WorkspaceSettings;
 use App\Filament\Support\ConsoleV2;
@@ -40,6 +41,7 @@ use Livewire\Attributes\Locked;
  */
 class EditProfile extends BaseEditProfile
 {
+    use DismissesSetupChecklist;
     use ManagesAccountPages;
     use ManagesAppPages;
     use ManagesPlanPage;
