@@ -489,6 +489,9 @@ pub async fn unpair(app: AppHandle) -> AppResult<AppStatus> {
     crate::secret_copy::clear_now(&app).await;
     state.token_store.forget().map_err(AppError::Keychain)?;
     *state.token.lock().unwrap() = None;
+    // No recording of the account stays in the Jump List: asked for at once, before a later step can stop the sign-out
+    // here (an older write is left out, and a write reads the token as it writes).
+    crate::taskbar::recent_now(&app);
     state.api_cache.clear();
     state.note_sign_out()?;
     let _ = std::fs::remove_file(paths::library(&state.data_dir));
@@ -1099,7 +1102,12 @@ pub fn update_settings(app: AppHandle, patch: SettingsPatch) -> AppResult<Settin
     }
     let state = app.state::<AppState>();
     let hiding_before = state.settings().hide_from_sharing;
+    let lock_before = state.settings().app_lock;
     let updated = state.update_settings(|s| patch.apply(s))?;
+    // FIX-12 S4: the app lock on, no recording's title stays in the Jump List; off, they come back (Windows).
+    if updated.app_lock != lock_before {
+        crate::taskbar::recent_now(&app);
+    }
     // Hide EchoLedger's live words follows the account while its choices are kept (2.0.0-x): a change here goes.
     if let Some(hide) = crate::call_prefs::hide_live_words_changed(hiding_before, updated.hide_from_sharing) {
         crate::call_prefs::queue(&app, crate::call_prefs::HIDE_LIVE_WORDS, serde_json::Value::Bool(hide));
@@ -1357,6 +1365,8 @@ pub async fn refresh_library_inner(app: &AppHandle) -> AppResult<usize> {
         other => other?,
     };
     cache.save(&paths::library(&state.data_dir))?;
+    // FIX-12 S4: the Jump List's recent recordings follow (Windows; only when they changed).
+    crate::taskbar::recent_maybe_changed(app, &cache.items);
     let _ = app.emit("library:updated", changed);
     Ok(changed)
 }
@@ -1524,6 +1534,8 @@ pub struct RecordingState {
     pub bluetooth_mic: bool,
     /// Screen moments of the recording (v1.5): on, or paused and why, and how many were kept; none while off.
     pub screens: Option<crate::screens::ScreensPill>,
+    /// "Capture slides automatically" for this meeting's app (MOM-01; remembered per app, on by default).
+    pub screens_auto: bool,
     /// What the system does not let this recording use, and what it holds without it (Phase 1B).
     pub missing: Vec<crate::permissions::Missing>,
     /// One of its devices is gone, or changed a moment ago (Phase 1B).
@@ -1575,6 +1587,7 @@ pub fn recording_state_now(app: &AppHandle) -> RecordingState {
         language: info.as_ref().and_then(|i| state.recording_language(&i.client_ref)),
         bluetooth_mic: info.is_some() && state.bluetooth_mic.load(std::sync::atomic::Ordering::SeqCst),
         screens: info.as_ref().and_then(|_| state.screens.pill()),
+        screens_auto: info.as_ref().is_none_or(|i| crate::screens::automatic_for(&state.settings().screen_auto_off, &i.source_app)),
         missing: if info.is_some() { state.recording_missing.lock().unwrap_or_else(|p| p.into_inner()).clone() } else { Vec::new() },
         device_note: if info.is_some() { state.device_status.lock().unwrap_or_else(|p| p.into_inner()).note(std::time::Instant::now()) } else { None },
         caller_name: info.as_ref().and_then(|i| crate::pending::running_caller_name(state.recording_caller.lock().unwrap_or_else(|p| p.into_inner()).as_ref(), &i.client_ref)),
@@ -2987,6 +3000,18 @@ pub fn screens_capture_now(app: AppHandle) -> AppResult<RecordingState> {
     let now = recording_state_now(&app);
     let _ = app.emit("recording:state", &now);
     asked.map(|()| now)
+}
+
+/// The pill's "Capture slides automatically": on or off for the running meeting's app, remembered for its next calls.
+#[tauri::command]
+pub fn screens_set_automatic(app: AppHandle, on: bool) -> AppResult<RecordingState> {
+    let state = app.state::<AppState>();
+    let Some(info) = state.capture.info() else { return Err(AppError::msg("No recording is running.")) };
+    let settings = state.update_settings(|s| s.screen_auto_off = crate::screens::with_automatic(&s.screen_auto_off, &info.source_app, on))?;
+    let _ = app.emit("settings:changed", &settings);
+    let now = recording_state_now(&app);
+    let _ = app.emit("recording:state", &now);
+    Ok(now)
 }
 
 /// macOS: asks for Screen Recording (the system asks once; after that only System Settings changes it, which opens

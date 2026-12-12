@@ -125,6 +125,13 @@ describe("Waiting recordings", () => {
     expect(row("p4").textContent).not.toMatch(/Voice note|Other/);
   });
 
+  it("REC-02: a call from another app keeps one name on its row: Other call, from Other", async () => {
+    await renderLibrary([makePendingItem("p5", { mode: "call", sourceApp: "other", startedAt: local(7), durationMs: 65_000, firstLine: null })]);
+    expect(within(row("p5")).getByText("Other call")).toBeInTheDocument();
+    expect(within(row("p5")).getByText("Other · Today · 7:00 AM · 1:05")).toBeInTheDocument();
+    expect(row("p5").textContent).not.toMatch(/Recording/);
+  });
+
   it("keeps a recording: calls pending_keep with its id, removes the row and confirms", async () => {
     const { notify } = await renderLibrary([makePendingItem("p1"), makePendingItem("p2")]);
     fireEvent.click(within(row("p1")).getByRole("button", { name: "Transcribe" }));

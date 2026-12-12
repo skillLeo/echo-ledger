@@ -326,7 +326,11 @@ pub fn core_step(action: &str) -> Option<CoreStep> {
 async fn run_core(app: &AppHandle, step: CoreStep) -> crate::error::AppResult<()> {
     let state = app.state::<crate::AppState>();
     match step {
-        CoreStep::NewRecording if state.capture.is_recording() => Ok(()),
+        // One runs (the Jump List can't grey Record now): its pill comes back, hidden or not.
+        CoreStep::NewRecording if state.capture.is_recording() => {
+            crate::actions::set_pill_hidden(app, false);
+            Ok(())
+        }
         CoreStep::NewRecording => crate::actions::record_now(app).await,
         CoreStep::NewVoiceNote => crate::actions::toggle_mic_note(app).await,
         CoreStep::OpenLive => {
@@ -460,8 +464,9 @@ pub async fn native_menu_popup(window: Window, items: Vec<NativeItem>, x: f64, y
     }
     #[cfg(target_os = "macos")]
     {
-        // On the main thread, where the menu is measured and `popup_menu_at` runs at once (until the menu closes).
-        let (tx, rx) = std::sync::mpsc::channel();
+        // On the main thread, where the menu is measured and `popup_menu_at` runs at once (until the menu closes); the
+        // command awaits its end without holding one of the runtime's threads.
+        let (tx, rx) = tokio::sync::oneshot::channel();
         let shown = window.clone();
         app.run_on_main_thread(move || {
             let x = if end == Some(true) { x - mac::width(&items) } else { x };
@@ -470,7 +475,7 @@ pub async fn native_menu_popup(window: Window, items: Vec<NativeItem>, x: f64, y
             let _ = tx.send(shown.popup_menu_at(&lines, LogicalPosition::new(x, y)).map_err(|e| e.to_string()));
         })
         .map_err(|e| e.to_string())?;
-        rx.recv().map_err(|e| e.to_string())?
+        rx.await.map_err(|e| e.to_string())?
     }
     #[cfg(not(target_os = "macos"))]
     {
@@ -647,6 +652,28 @@ mod tests {
         assert!(body.contains("crate::privacy::show_main_in_shares(&app, None)"), "and Stop hiding");
         assert!(body.contains("crate::overlay::PILL"), "the pill may call it");
         assert!(include_str!("lib.rs").contains("commands::pill_hide_from_shares,"), "registered");
+    }
+
+    #[test]
+    fn record_now_while_recording_brings_its_pill_back() {
+        // The Jump List can't grey Record now (its tasks are fixed): while a recording runs it shows that recording's pill,
+        // hidden or not, and starts nothing.
+        let source = include_str!("native_menu.rs").split("#[cfg(test)]\nmod tests").next().unwrap();
+        let step = &source[source.find("CoreStep::NewRecording if state.capture.is_recording() =>").unwrap()..];
+        let step = &step[..step.find("CoreStep::NewRecording =>").unwrap()];
+        assert!(step.contains("crate::actions::set_pill_hidden(app, false);"), "{step}");
+        assert!(!step.contains("record_now"), "{step}");
+    }
+
+    #[test]
+    fn the_popup_waits_for_the_main_thread_without_holding_a_runtime_thread() {
+        // An async command awaits the menu's end; a blocking receive would hold one of the runtime's threads meanwhile.
+        let source = include_str!("native_menu.rs").split("#[cfg(test)]\nmod tests").next().unwrap();
+        let popup = &source[source.find("pub async fn native_menu_popup(").unwrap()..];
+        let popup = &popup[..popup.find("\n}\n").unwrap()];
+        assert!(popup.contains("tokio::sync::oneshot::channel()"), "a oneshot");
+        assert!(popup.contains("rx.await"), "awaited");
+        assert!(!popup.contains("mpsc") && !popup.contains(".recv()"), "no blocking receive");
     }
 
     #[test]

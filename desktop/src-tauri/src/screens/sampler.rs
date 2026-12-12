@@ -15,6 +15,11 @@ pub type Shield<'a> = Box<dyn FnMut(bool) -> bool + 'a>;
 /// A press of "Capture screen now" whose capture fails this many times in a row is given up (the pill says so).
 pub const PRESS_TRIES: u8 = 2;
 
+/// A capture opened for a press is looked at again this often, at most [`FIRST_FRAME_LOOKS`] times, until its first
+/// frame came: Windows' capture delivers it a moment after it opens, so the press keeps the screen in the same second.
+const FIRST_FRAME_STEP: std::time::Duration = std::time::Duration::from_millis(50);
+const FIRST_FRAME_LOOKS: u32 = 10;
+
 /// What one second came to.
 pub enum Sample {
     /// Nothing is captured for this recording (screens off, not in the plan, the project's switch…).
@@ -50,6 +55,11 @@ impl<'a> Sampler<'a> {
     pub fn with_shield(mut self, shield: Shield<'a>) -> Self {
         self.shield = Some(shield);
         self
+    }
+
+    /// Automatic screens on or off for this meeting's app (only "Capture screen now" keeps one while off).
+    pub fn set_automatic(&mut self, on: bool) {
+        self.detector.set_automatic(on);
     }
 
     /// The capture is open now.
@@ -102,7 +112,7 @@ impl<'a> Sampler<'a> {
     }
 
     /// One sample at `now_ms` (any monotonic clock). `facts` comes from the app; the system's support and permission
-    /// and the hour's cap are filled in here. `words`: pointing words were heard since the last frame (taken when a
+    /// are filled in here. `words`: pointing words were heard since the last frame (taken when a
     /// frame is looked at, dropped while the capture holds).
     pub fn tick(&mut self, facts: Facts, wanted: &Wanted<'_>, now_ms: u64, words: &AtomicBool) -> Sample {
         self.tick_asked(facts, wanted, now_ms, words, &AtomicBool::new(false))
@@ -111,7 +121,7 @@ impl<'a> Sampler<'a> {
     /// [`Self::tick`], and `manual`: "Capture screen now" was pressed since the last frame. It keeps the next frame looked at;
     /// a press while the capture is off or holds is dropped, so it never fires later by surprise.
     pub fn tick_asked(&mut self, facts: Facts, wanted: &Wanted<'_>, now_ms: u64, words: &AtomicBool, manual: &AtomicBool) -> Sample {
-        let facts = Facts { supported: self.system.supported(), permission: self.system.permission(), capped: self.detector.capped(now_ms), ..facts };
+        let facts = Facts { supported: self.system.supported(), permission: self.system.permission(), ..facts };
         let target = match gate(&facts) {
             Gate::Off(reason) => {
                 self.close();
@@ -135,8 +145,16 @@ impl<'a> Sampler<'a> {
                 return Sample::Held(reason);
             }
         };
+        // Nothing automatic can be kept (automatic capture off for the meeting's app, or the meeting's 200 kept) and no
+        // press waits: the capture closes (no frames taken, no border, our windows given back); a press opens it.
+        if !self.detector.automatic_possible() && !manual.load(Ordering::SeqCst) {
+            self.close();
+            words.store(false, Ordering::SeqCst);
+            return Sample::Watching;
+        }
         // A new target, or back after a hold: the picture may have jumped, so settling starts again.
-        if self.capture.as_ref().is_none_or(|c| c.target() != target) {
+        let opened = self.capture.as_ref().is_none_or(|c| c.target() != target);
+        if opened {
             self.capture = None;
             self.detector.restart();
             // A whole screen is captured only once EchoLedger's own windows are hidden from it.
@@ -155,7 +173,18 @@ impl<'a> Sampler<'a> {
             }
         }
         let Some(capture) = self.capture.as_mut() else { return Sample::Watching };
-        let frame = match capture.grab() {
+        let mut grabbed = capture.grab();
+        // Opened just now for a press: its first frame may not have come yet, so it is waited for a moment.
+        if opened && manual.load(Ordering::SeqCst) {
+            for _ in 1..FIRST_FRAME_LOOKS {
+                if !matches!(grabbed, Ok(None)) {
+                    break;
+                }
+                std::thread::sleep(FIRST_FRAME_STEP);
+                grabbed = capture.grab();
+            }
+        }
+        let frame = match grabbed {
             Ok(Some(frame)) => frame,
             Ok(None) => {
                 self.press_failed(manual);
@@ -173,7 +202,16 @@ impl<'a> Sampler<'a> {
         let manual = manual.swap(false, Ordering::SeqCst);
         let kept = Luma::from_bgra(&frame.bgra, frame.width as usize, frame.height as usize, frame.stride).and_then(|luma| self.detector.observe_asked(now_ms, &luma, words, manual));
         match kept {
-            Some(trigger) => Sample::Keep { frame, trigger },
+            // Looked at small once a second; the screen kept is taken again at the window's full size where the
+            // system can (macOS), else the sample is it (Windows samples at full size).
+            Some(trigger) => match capture.grab_full() {
+                Ok(Some(full)) => Sample::Keep { frame: full, trigger },
+                Ok(None) => Sample::Keep { frame, trigger },
+                Err(e) => {
+                    eprintln!("[echoledger] screen capture at full size: {e}");
+                    Sample::Keep { frame, trigger }
+                }
+            },
             None => Sample::Watching,
         }
     }
@@ -205,12 +243,16 @@ mod tests {
         opened: Mutex<Vec<Target>>,
         /// How many of the next grabs fail.
         failing: Arc<Mutex<u32>>,
+        /// How many grabs of each capture opened from now on find no frame yet (Windows' capture delivers its first
+        /// frame a moment after it opens).
+        late: Mutex<u32>,
     }
 
     struct FakeGrab {
         target: Target,
         paint: Arc<Mutex<u8>>,
         failing: Arc<Mutex<u32>>,
+        late: u32,
     }
 
     impl Grab for FakeGrab {
@@ -226,6 +268,10 @@ mod tests {
                     return Err("the capture failed".into());
                 }
             }
+            if self.late > 0 {
+                self.late -= 1;
+                return Ok(None);
+            }
             let v = *self.paint.lock().unwrap();
             let (width, height) = (320u32, 180u32);
             // A "slide": text bars whose place depends on the paint, so each paint is a different screen.
@@ -239,7 +285,15 @@ mod tests {
             }
             Ok(Some(Frame { width, height, stride: width as usize * 4, bgra }))
         }
+
+        fn grab_full(&mut self) -> Result<Option<Frame>, String> {
+            let (width, height) = FULL;
+            Ok(Some(Frame { width, height, stride: width as usize * 4, bgra: vec![200u8; (width * height * 4) as usize] }))
+        }
     }
+
+    /// The window's full size, which a kept screen is taken again at (the samples are smaller).
+    const FULL: (u32, u32) = (1280, 720);
 
     impl ScreenSystem for FakeSystem {
         fn supported(&self) -> bool {
@@ -259,7 +313,7 @@ mod tests {
         }
         fn open(&self, target: Target) -> Result<Box<dyn Grab>, String> {
             self.opened.lock().unwrap().push(target);
-            Ok(Box::new(FakeGrab { target, paint: self.paint.clone(), failing: self.failing.clone() }))
+            Ok(Box::new(FakeGrab { target, paint: self.paint.clone(), failing: self.failing.clone(), late: *self.late.lock().unwrap() }))
         }
     }
 
@@ -274,7 +328,7 @@ mod tests {
     }
 
     fn facts() -> Facts {
-        Facts { enabled: true, call: true, plan: true, server: true, project: Some(true), supported: true, keychain: true, permission: true, user_paused: false, recording_paused: false, capped: false, limited: false }
+        Facts { enabled: true, call: true, plan: true, server: true, project: Some(true), supported: true, keychain: true, permission: true, user_paused: false, recording_paused: false }
     }
 
     fn zoom() -> MeetingTree {
@@ -316,14 +370,15 @@ mod tests {
         let meeting = zoom();
         let wanted = Wanted { mode: MEETING_WINDOW, meeting: Some(&meeting), excluded: &[], site_rules: &[] };
         let words = AtomicBool::new(false);
-        run(&mut sampler, facts(), &wanted, 0..4, &words);
+        // The first slide is kept at 2 s; words 5 s after it (the gap every automatic screen keeps) over a new slide.
+        run(&mut sampler, facts(), &wanted, 0..7, &words);
         *system.paint.lock().unwrap() = 2;
         words.store(true, Ordering::SeqCst);
-        assert_eq!(run(&mut sampler, facts(), &wanted, 4..5, &words), ["words"]);
+        assert_eq!(run(&mut sampler, facts(), &wanted, 7..8, &words), ["words"]);
         assert!(!words.load(Ordering::SeqCst), "the words were used");
         // Said again over the same screen: nothing new.
         words.store(true, Ordering::SeqCst);
-        assert_eq!(run(&mut sampler, facts(), &wanted, 5..7, &words), ["watch", "watch"]);
+        assert_eq!(run(&mut sampler, facts(), &wanted, 13..15, &words), ["watch", "watch"]);
     }
 
     #[test]
@@ -603,7 +658,7 @@ mod tests {
     }
 
     #[test]
-    fn the_hour_cap_holds_the_capture() {
+    fn automatic_screens_stop_at_200_a_meeting_then_the_capture_closes_and_a_press_opens_it() {
         let system = system();
         let mut sampler = Sampler::new(&system);
         let meeting = zoom();
@@ -611,15 +666,78 @@ mod tests {
         let words = AtomicBool::new(false);
         let mut kept = 0;
         let mut s = 0u64;
-        // A new slide every 3 seconds for half an hour: the cap stops it at 120.
-        while s < 1_800 {
-            *system.paint.lock().unwrap() = (s / 3 % 3) as u8;
+        // A new slide every 6 seconds for 25 minutes: 250 slides, 200 kept.
+        while s < 1_500 {
+            *system.paint.lock().unwrap() = (s / 6 % 3) as u8;
             if let Sample::Keep { .. } = sampler.tick(facts(), &wanted, s * 1_000, &words) {
                 kept += 1;
             }
             s += 1;
         }
-        assert_eq!(kept, crate::screens::detect::CAP_PER_HOUR);
-        assert!(matches!(sampler.tick(facts(), &wanted, s * 1_000, &words), Sample::Held(HoldReason::HourCap)));
+        assert_eq!(kept, crate::screens::detect::MEETING_CAP);
+        // Nothing automatic can be kept any more: the capture closes (no frames taken, no border, our windows back).
+        assert!(matches!(sampler.tick(facts(), &wanted, s * 1_000, &words), Sample::Watching));
+        assert!(!sampler.open(), "closed while nothing automatic can be kept");
+        let opened = system.opened.lock().unwrap().len();
+        assert_eq!(ask(&mut sampler, facts(), &wanted, s + 1, &AtomicBool::new(true)), "manual", "the person's press opens it and keeps one");
+        assert_eq!(system.opened.lock().unwrap().len(), opened + 1);
+        assert!(matches!(sampler.tick(facts(), &wanted, (s + 2) * 1_000, &words), Sample::Watching));
+        assert!(!sampler.open(), "and closed again after it");
+    }
+
+    #[test]
+    fn with_automatic_capture_off_only_a_press_keeps_a_screen() {
+        let system = system();
+        let mut sampler = Sampler::new(&system);
+        sampler.set_automatic(false);
+        let meeting = zoom();
+        let wanted = Wanted { mode: MEETING_WINDOW, meeting: Some(&meeting), excluded: &[], site_rules: &[] };
+        assert_eq!(run(&mut sampler, facts(), &wanted, 0..6, &AtomicBool::new(false)), ["watch"; 6]);
+        assert!(system.opened.lock().unwrap().is_empty(), "no capture is open while only a press can keep a screen");
+        assert_eq!(ask(&mut sampler, facts(), &wanted, 6, &AtomicBool::new(true)), "manual");
+        assert_eq!(*system.opened.lock().unwrap(), vec![Target::Window(7)], "opened for the press");
+        assert_eq!(run(&mut sampler, facts(), &wanted, 7..8, &AtomicBool::new(false)), ["watch"]);
+        assert!(!sampler.open(), "closed after it");
+        // Turned on again: the capture opens and watches.
+        sampler.set_automatic(true);
+        run(&mut sampler, facts(), &wanted, 8..9, &AtomicBool::new(false));
+        assert!(sampler.open());
+    }
+
+    #[test]
+    fn a_press_that_opens_the_capture_waits_for_its_first_frame() {
+        let system = system();
+        let mut sampler = Sampler::new(&system);
+        sampler.set_automatic(false);
+        let meeting = zoom();
+        let wanted = Wanted { mode: MEETING_WINDOW, meeting: Some(&meeting), excluded: &[], site_rules: &[] };
+        // The capture opened for the press has no frame for its first two looks: the press still keeps this screen now.
+        *system.late.lock().unwrap() = 2;
+        let manual = AtomicBool::new(true);
+        assert_eq!(ask(&mut sampler, facts(), &wanted, 0, &manual), "manual");
+        assert!(!manual.load(Ordering::SeqCst), "kept, not left waiting");
+        // A first frame later than the wait: the press is not given up, it waits for the next second's look.
+        run(&mut sampler, facts(), &wanted, 1..2, &AtomicBool::new(false));
+        assert!(!sampler.open(), "closed again while only a press keeps a screen");
+        *system.late.lock().unwrap() = 1_000;
+        manual.store(true, Ordering::SeqCst);
+        assert_eq!(ask(&mut sampler, facts(), &wanted, 2, &manual), "watch");
+        assert!(manual.load(Ordering::SeqCst), "still waiting");
+    }
+
+    #[test]
+    fn a_kept_screen_is_taken_again_at_full_size() {
+        let system = system();
+        let mut sampler = Sampler::new(&system);
+        let meeting = zoom();
+        let wanted = Wanted { mode: MEETING_WINDOW, meeting: Some(&meeting), excluded: &[], site_rules: &[] };
+        let words = AtomicBool::new(false);
+        let mut sizes = Vec::new();
+        for s in 0..3 {
+            if let Sample::Keep { frame, .. } = sampler.tick(facts(), &wanted, s * 1_000, &words) {
+                sizes.push((frame.width, frame.height));
+            }
+        }
+        assert_eq!(sizes, vec![(FULL.0, FULL.1)], "sampled small, kept at the window's full size");
     }
 }

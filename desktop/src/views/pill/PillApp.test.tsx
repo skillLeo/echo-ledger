@@ -679,7 +679,7 @@ describe("Screens chip (v1.5)", () => {
     expect(callsOf("screens_pause")).toEqual([{ paused: true }, { paused: false }]);
   });
 
-  it("says why screens wait: a minimised meeting window, an excluded app, the permission, the hour's cap", async () => {
+  it("says why screens wait: a minimised meeting window, an excluded app, the permission", async () => {
     await renderPill(makeRecordingState({ screens: { on: false, reason: "minimised", count: 1 } }));
     expect(chip()).toHaveAccessibleName("Screens paused while the meeting window is minimised or hidden · 1 kept. Click to pause screens");
     expect(chip()).toHaveClass("held");
@@ -687,26 +687,6 @@ describe("Screens chip (v1.5)", () => {
     expect(chip()).toHaveAccessibleName("Screens paused while an excluded app is on screen · 1 kept. Click to pause screens");
     await emitEvent("recording:state", makeRecordingState({ screens: { on: false, reason: "permission", count: 0 } }));
     expect(chip()).toHaveAccessibleName("Screens paused: macOS needs the Screen Recording permission · 0 kept. Click to pause screens");
-    await emitEvent("recording:state", makeRecordingState({ screens: { on: false, reason: "hour_cap", count: 120 } }));
-    expect(chip()).toHaveAccessibleName("Screens paused: 120 screens this hour · 120 kept. Click to pause screens");
-    await emitEvent("recording:state", makeRecordingState({ screens: { on: false, reason: "limit", count: 400 } }));
-    expect(chip()).toHaveAccessibleName("Screens paused: this recording has reached its limit · 400 kept. Click to pause screens");
-  });
-
-  it("says once under the pill that the recording has reached its screens limit", async () => {
-    const limited = (count: number) => makeRecordingState({ screens: { on: false, reason: "limit", count } });
-    await renderPill(on(399));
-    await emitEvent("recording:state", limited(400));
-    expect(screen.getByTestId("screens-limit-notice")).toHaveTextContent("Screens paused: this recording has reached its limit");
-    fireEvent.click(within(screen.getByTestId("screens-limit-notice")).getByRole("button", { name: "Dismiss notice" }));
-    expect(screen.queryByTestId("screens-limit-notice")).not.toBeInTheDocument();
-    // The next once-a-second states say the same: it is not said again.
-    await emitEvent("recording:state", limited(400));
-    expect(screen.queryByTestId("screens-limit-notice")).not.toBeInTheDocument();
-    // A new recording can reach its own limit.
-    await emitEvent("recording:state", makeRecordingState({ active: false }));
-    await emitEvent("recording:state", limited(400));
-    expect(screen.getByTestId("screens-limit-notice")).toBeInTheDocument();
   });
 
   it("says Screens on under the pill once per recording, with Pause", async () => {
@@ -854,6 +834,17 @@ describe("one pill, one recording", () => {
     expect(screen.queryByTestId("pill-notice"), "briefly").not.toBeInTheDocument();
     expect(screen.getByText("WhatsApp")).toBeInTheDocument();
     expect(screen.queryByText("Voice note")).not.toBeInTheDocument();
+  });
+
+  it("the core's notice is said in the window's language: an Urdu line is not marked English and reads right to left", async () => {
+    await renderPill(note);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    await emitEvent("recording:state", call);
+    await emitEvent("pill:notice", "ریکارڈنگ محفوظ ہو گئی");
+    const notice = screen.getByTestId("pill-notice");
+    expect(notice).toHaveTextContent("ریکارڈنگ محفوظ ہو گئی");
+    expect(notice).not.toHaveAttribute("lang", "en");
+    expect(notice.querySelector(".mark-text")).toHaveAttribute("dir", "auto");
   });
 
   it("what was said once for the voice note is said again for the call that took its pill", async () => {
@@ -1214,6 +1205,28 @@ describe("one layout for every recording (the new look)", () => {
     expect(callsOf("pause_recording")).toHaveLength(2);
     expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
     expect(pill).not.toHaveTextContent("Couldn't pause");
+  });
+
+  it("automatic slides that didn't change say so in their own line, with Retry, never as a failed capture", async () => {
+    fail("screens_set_automatic", "settings: disk full");
+    await renderPill(makeRecordingState({ sourceApp: "zoom", screens: { on: true, reason: null, count: 3 } }));
+    await emitEvent("pill:visibility", true);
+    await flushAsync();
+    fireEvent.click(await screen.findByRole("button", { name: /Show the controls$/ }));
+    await flushAsync();
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    await flushAsync();
+    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Capture slides automatically" }));
+    await flushAsync();
+    const pill = screen.getByTestId("recording-pill-v2");
+    expect(pill).toHaveTextContent("Couldn't change automatic slides");
+    expect(pill).not.toHaveTextContent("Couldn't capture the screen");
+    expect(pill).not.toHaveTextContent("disk full");
+    respond("screens_set_automatic", makeRecordingState({ sourceApp: "zoom", screens: { on: true, reason: null, count: 3 } }));
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await flushAsync();
+    expect(callsOf("screens_set_automatic")).toEqual([{ on: false }, { on: false }]);
+    expect(pill).not.toHaveTextContent("Couldn't change automatic slides");
   });
 
   it("a lost device is said on the pill in the core's calm words, with no button (it is reopened on its own)", async () => {

@@ -142,7 +142,8 @@ private fun Selects(ur: Boolean) = Gallery {
     } else {
         listOf("Urdu", "English", "Urdu and English", "Punjabi")
     }
-    var chosen by remember { mutableStateOf(options[2]) }
+    // Chosen afresh in each language: the Urdu picture never keeps the English one's choice.
+    var chosen by remember(ur) { mutableStateOf(options[2]) }
     EchoSelect(t(ur, "Transcript language", "ٹرانسکرپٹ کی زبان"), options, chosen, { chosen = it }, { it }, pad)
     EchoSelect(t(ur, "Keep recordings", "ریکارڈنگز کب تک رکھیں"), listOf("90"), "90", {
     }, { t(ur, "$it days", "$it دن") }, pad, enabled = false)
@@ -189,7 +190,7 @@ private fun ListRows(ur: Boolean) = Gallery {
 private fun FilterBars(ur: Boolean) = Gallery {
     val filters = listOf(
         EchoFilter("today", t(ur, "Today", "آج")),
-        EchoFilter("untranscribed", t(ur, "Untranscribed", "ٹرانسکرپٹ باقی")),
+        EchoFilter("untranscribed", t(ur, "Untranscribed", "بغیر ٹرانسکرپٹ")),
         EchoFilter("starred", t(ur, "Starred", "پسندیدہ")),
         EchoFilter("voice", t(ur, "Voice notes", "وائس نوٹس"))
     )
@@ -246,7 +247,7 @@ private fun Statuses(ur: Boolean) = Gallery {
         EchoStatus(t(ur, "Recording 02:14", "ریکارڈنگ 02:14"), EchoStatusKind.Recording)
         EchoStatus(t(ur, "Failed", "ناکام"), EchoStatusKind.Danger)
         EchoStatus(t(ur, "Starter plan", "اسٹارٹر پلان"), EchoStatusKind.Accent)
-        EchoStatus(t(ur, "Untranscribed", "ٹرانسکرپٹ باقی"), EchoStatusKind.Neutral)
+        EchoStatus(t(ur, "Untranscribed", "بغیر ٹرانسکرپٹ"), EchoStatusKind.Neutral)
         EchoCountBadge(3, t(ur, "3 untranscribed", "3 ٹرانسکرپٹ باقی"))
     }
 }

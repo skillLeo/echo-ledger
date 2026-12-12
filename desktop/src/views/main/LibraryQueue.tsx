@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, errorMessage, listenTo, type PendingItem, type TranscriptionLanguage, type UploadItem } from "../../lib/ipc";
 import { MAIN_LANGUAGES, MORE_LANGUAGES, languageLabel, learnPrompt, menuLabel, type LanguageChoice } from "../../lib/languages";
-import { formatDuration, formatWhen, recordingSourceLabel } from "../../lib/format";
+import { formatDuration, formatWhen } from "../../lib/format";
 import { fillWidth } from "../../lib/motion";
 import {
   bulkNotice,
@@ -15,6 +15,7 @@ import {
   importProgressText,
   importingUploads,
   pendingTitle,
+  queueSource,
   uploadTitle,
   verifyingUploads,
   waitingItems,
@@ -47,8 +48,9 @@ type Client = { id: string; name: string };
 const HIGHLIGHT_MS = 4000;
 const asList = <T,>(value: unknown): T[] => (Array.isArray(value) ? (value as T[]) : []);
 
-const meta = (sourceApp: string, startedAt: string, durationMs: number, extra?: string | null) =>
-  [recordingSourceLabel(sourceApp, "en"), formatWhen(startedAt), formatDuration(durationMs) || "0:00", extra].filter(Boolean).join(" · ");
+// Its Source as its title names it, in English (one name per row, REC-02).
+const meta = (item: PendingItem | UploadItem, startedAt: string, durationMs: number, extra?: string | null) =>
+  [queueSource(item, "en"), formatWhen(startedAt), formatDuration(durationMs) || "0:00", extra].filter(Boolean).join(" · ");
 
 /**
  * The top of the Library list: recordings waiting for Keep / Discard (A2.5), imported files on their way up (with
@@ -443,7 +445,7 @@ export function LibraryQueue({ notify, focus, onFocusHandled }: { notify: Notify
                         ) : (
                           <div className="queue-title" dir="auto">{title}</div>
                         )}
-                        <div className="small muted queue-meta">{meta(item.sourceApp, item.startedAt, item.durationMs, item.clientName)}</div>
+                        <div className="small muted queue-meta">{meta(item, item.startedAt, item.durationMs, item.clientName)}</div>
                       </div>
                     </div>
                     {item.firstLine ? <div className="item-preview">{item.firstLine}</div> : item.recovered && <div className="item-preview">Recovered after a problem</div>}
@@ -543,7 +545,7 @@ export function LibraryQueue({ notify, focus, onFocusHandled }: { notify: Notify
                   <span className={`avatar desktop small app-${appKind(item.sourceApp)}`}><AppTileIcon app={item.sourceApp} size={18} /></span>
                   <div className="item-main">
                     <div className="queue-title" dir="auto">{title}</div>
-                    <div className="small muted queue-meta">{meta(item.sourceApp, item.startedAt, item.durationMs)}</div>
+                    <div className="small muted queue-meta">{meta(item, item.startedAt, item.durationMs)}</div>
                   </div>
                 </div>
                 {item.lastError && <div className="small error-text queue-error">{item.lastError}</div>}
@@ -572,7 +574,7 @@ export function LibraryQueue({ notify, focus, onFocusHandled }: { notify: Notify
                   <span className={`avatar desktop small app-${appKind(item.sourceApp)}`}><AppTileIcon app={item.sourceApp} size={18} /></span>
                   <div className="item-main">
                     <div className="queue-title" dir="auto">{title}</div>
-                    <div className="small muted queue-meta">{meta(item.sourceApp, item.startedAt, item.durationMs)}</div>
+                    <div className="small muted queue-meta">{meta(item, item.startedAt, item.durationMs)}</div>
                   </div>
                   <button type="button" className="btn ghost compact" disabled={bulkBusy || busy === item.id} onClick={() => void discardUpload(item)}>Discard</button>
                 </div>
@@ -592,7 +594,7 @@ export function LibraryQueue({ notify, focus, onFocusHandled }: { notify: Notify
             <span className={`avatar desktop small app-${appKind(item.sourceApp)}`}><AppTileIcon app={item.sourceApp} size={18} /></span>
             <div className="item-main">
               <div className="queue-title" dir="auto">{uploadTitle(item, "en")}</div>
-              <div className="small muted queue-meta">{meta(item.sourceApp, item.startedAt, item.durationMs)}</div>
+              <div className="small muted queue-meta">{meta(item, item.startedAt, item.durationMs)}</div>
             </div>
             <span className="queue-status"><span className="spinner" aria-hidden="true" />Checking upload…</span>
           </div>

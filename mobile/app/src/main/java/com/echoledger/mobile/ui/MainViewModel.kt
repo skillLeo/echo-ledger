@@ -175,6 +175,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         newAccount()
         graph.library.clear()
         graph.views.clear()
+        com.echoledger.mobile.calls.CallShotsStore.clearAccount(getApplication())
     }
 
     /** Another account from now on (a sign-out, or a sign-in's start): its projects and lists go. Main thread only. */
@@ -719,6 +720,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** The last sync could not reach the server (C6): the library shows a banner with Retry. */
     val offline: StateFlow<Boolean> = _offline.asStateFlow()
 
+    /** What the phone kept about call pictures (MOM-03) goes for recordings gone from the Library and the phone. */
+    private fun pruneCallShots() {
+        if (!graph.library.hasSynced()) return
+        val items = graph.library.items.value
+        val local = runCatching { graph.recordings.all().mapTo(HashSet()) { it.id } }.getOrNull() ?: return
+        com.echoledger.mobile.calls.CallShotsStore.prune(
+            getApplication(),
+            sessions = items.mapTo(HashSet()) { it.id },
+            localIds = local + items.mapNotNull { it.clientRef }
+        )
+    }
+
     /** Whether this phone has finished at least one library sync since it was paired. */
     fun hasSynced(): Boolean = graph.library.hasSynced()
 
@@ -790,6 +803,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val epoch = graph.accountEpoch.get()
                 runCatching { graph.api()?.account() }.getOrNull()?.let { keepAccount(it, turn, epoch) }
                 graph.library.refresh()
+                pruneCallShots()
                 // The calls waiting for Keep or Discard on any device, which the sync leaves out (Needs you lists them).
                 waitingReadAt = android.os.SystemClock.elapsedRealtime()
                 runCatching { graph.library.refreshWaiting() }
@@ -1300,6 +1314,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         workspaceCall("The project could not be renamed.") {
             it.updateProject(id, name = name.trim())
         } != null
+        ).also { if (it) reloadClients() }
+
+    /** Names a recording's speaker ([key]: "Me", "Client", "Speaker 2"); its speakers' names now, null when it failed. */
+    suspend fun renameSpeaker(sessionId: String, key: String, name: String): Map<String, String>? = withContext(Dispatchers.IO) {
+        runCatching { graph.api()?.renameSpeakers(sessionId, mapOf(key to name.trim())) }.getOrNull()
+    }
+
+    /** Pins a project to the top of Projects, or unpins it (UX-23). */
+    suspend fun pinProject(id: String, pinned: Boolean): Boolean = (
+        workspaceCall("The project could not be pinned.") { it.updateProject(id, pinned = pinned) } != null
         ).also { if (it) reloadClients() }
 
     /** Moves a project into [parentId], or to the top level when it is null. */
@@ -1889,7 +1913,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Erases a binned recording now. */
     suspend fun eraseNow(id: String): Boolean = withContext(Dispatchers.IO) {
         runCatching { graph.api()?.eraseFromBin(id) ?: error("Not signed in") }
-            .onSuccess { _message.value = "Erased" }
+            .onSuccess {
+                // Gone for good: what the phone kept about its call's pictures (MOM-03) goes too.
+                com.echoledger.mobile.calls.CallShotsStore.forget(getApplication(), null, id)
+                _message.value = "Erased"
+            }
             .onFailure { _message.value = com.echoledger.mobile.core.Problems.text(it, "The recording could not be erased.") }.isSuccess
     }
 
@@ -2052,7 +2080,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Retries one recording the server refused (e.g. after fixing the cause). */
     fun retryUpload(id: String) = viewModelScope.launch(Dispatchers.IO) {
-        graph.recordings.update(id) { it.copy(state = "queued", lastError = null) }
+        // Only a failed upload is retried, checked in the same step as the change: a second tap, once the first has
+        // queued it or the upload has started, changes nothing and schedules nothing more.
+        var retried = false
+        graph.recordings.update(id) {
+            if (it.state == "failed") it.copy(state = "queued", lastError = null).also { retried = true } else it
+        }
+        if (!retried) return@launch
         UploadWorker.retryNow(getApplication(), id)
         reloadLocal()
     }
@@ -2140,7 +2174,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Ends the first-run wizard for good; the consent box of its last step is recorded when ticked. */
     fun finishOnboarding(consent: Boolean = false) = updateSettings {
-        it.copy(onboardingDone = true, consentAcknowledged = it.consentAcknowledged || consent)
+        // Someone new to the app has nothing "new" to be told about (What's New is for an update).
+        it.copy(
+            onboardingDone = true,
+            consentAcknowledged = it.consentAcknowledged || consent,
+            whatsNewSeen = com.echoledger.mobile.ui.v2.shell.WhatsNew.RELEASE
+        )
     }
 
     /** Writes the portable settings (never the pairing, token or lock) to a file the user picked. */

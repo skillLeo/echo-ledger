@@ -16,6 +16,7 @@ const CALL: PillModel = {
 const NOTE: PillModel = { ...CALL, name: "Voice note", call: false, screens: null };
 const actions = (): PillActions => ({
   onCaptions: vi.fn(), onPause: vi.fn(), onStop: vi.fn(), onScreens: vi.fn(), onCapture: vi.fn(), onLanguage: vi.fn(), onChoice: vi.fn(),
+  onAutoSlides: vi.fn(),
 });
 const open = () => fireEvent.click(screen.getByRole("button", { name: /Show the controls$/ }));
 const buttonNames = () => [...document.querySelectorAll("#el-pill-controls button")].map((b) => b.getAttribute("aria-label"));
@@ -183,8 +184,10 @@ describe("one layout for every recording", () => {
     const last = [...menu.querySelectorAll("[role^=menuitem]")].at(-1)!;
     expect(last).toHaveTextContent("Stop and delete");
     expect(last).toHaveClass("el-pill-menu__item--danger");
+    // For this meeting's app (MOM-01b), never the recording's pause of screens.
     fireEvent.click(within(menu).getByRole("menuitemcheckbox", { name: "Capture slides automatically" }));
-    expect(a.onScreens).toHaveBeenCalledTimes(1);
+    expect(a.onAutoSlides).toHaveBeenCalledWith(false);
+    expect(a.onScreens).not.toHaveBeenCalled();
   });
 
   it("Hide from screen shares offers the menus' times in place of its list, the one in force ticked, and the way back", () => {

@@ -9,7 +9,7 @@
     <string name="v2_search_recordings">ریکارڈنگز تلاش کریں</string>
     <string name="v2_account_and_settings">اکاؤنٹ اور ترتیبات</string>
     <string name="v2_today">آج</string>
-    <string name="v2_untranscribed">ٹرانسکرپٹ باقی</string>
+    <string name="v2_untranscribed">بغیر ٹرانسکرپٹ</string>
     <string name="v2_trash">حال ہی میں حذف شدہ</string>
     <string name="v2_yesterday">کل</string>
     <string name="v2_transcribing">ٹرانسکرپٹ بن رہا ہے</string>
@@ -171,6 +171,7 @@
     <string name="v2_vm_ws_the_notes_could_not_be_started">نوٹس شروع نہیں ہو سکے۔</string>
     <string name="v2_vm_ws_the_project_could_not_be_deleted">پروجیکٹ حذف نہیں ہو سکا۔</string>
     <string name="v2_vm_ws_the_project_could_not_be_moved">پروجیکٹ منتقل نہیں ہو سکا۔</string>
+    <string name="v2_vm_ws_the_project_could_not_be_pinned">پروجیکٹ پن نہیں ہو سکا۔</string>
     <string name="v2_vm_ws_the_project_could_not_be_renamed">پروجیکٹ کا نام نہیں بدل سکا۔</string>
     <string name="v2_vm_ws_the_project_s_workspace_could_not_be_loa">پروجیکٹ لوڈ نہیں ہو سکا۔</string>
     <string name="v2_vm_ws_the_report_could_not_be_sent">رپورٹ بھیجی نہیں جا سکی۔</string>

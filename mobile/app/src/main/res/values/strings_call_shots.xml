@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A call's screenshots (MOM-03): on the call's recording page and its after-call notification. values/ is English,
+     values-ur/ Urdu: keep the keys the same. -->
+<resources>
+    <plurals name="call_shots_found">
+        <item quantity="one">%1$d screenshot from this call</item>
+        <item quantity="other">%1$d screenshots from this call</item>
+    </plurals>
+    <plurals name="call_shots_will_add">
+        <item quantity="one">%1$d screenshot will be added to the recording</item>
+        <item quantity="other">%1$d screenshots will be added to the recording</item>
+    </plurals>
+    <plurals name="call_shots_added">
+        <item quantity="one">Added %1$d screenshot to Moments</item>
+        <item quantity="other">Added %1$d screenshots to Moments</item>
+    </plurals>
+    <string name="call_shots_add">Add</string>
+    <string name="call_shots_add_screenshots">Add screenshots</string>
+    <string name="call_shots_ask">Took screenshots during this call?</string>
+    <string name="call_shots_find">Find them</string>
+    <string name="call_shots_hide">Hide</string>
+    <string name="call_shots_adding">Adding…</string>
+    <string name="call_shots_none">No screenshots from this call</string>
+    <string name="call_shots_failed">The screenshots couldn\'t be added. Try again.</string>
+    <string name="call_shots_not_in_plan">Screenshots in Moments are not in your plan.</string>
+    <string name="call_shots_review_title">Screenshots from this call</string>
+    <string name="call_shots_review_hint">Untick any you don\'t want to add.</string>
+    <string name="call_shots_review_at">Screenshot at %1$s</string>
+    <plurals name="call_shots_review_add">
+        <item quantity="one">Add %1$d screenshot</item>
+        <item quantity="other">Add %1$d screenshots</item>
+    </plurals>
+</resources>

@@ -171,6 +171,7 @@
     <string name="v2_vm_ws_the_notes_could_not_be_started">The notes could not be started.</string>
     <string name="v2_vm_ws_the_project_could_not_be_deleted">The project could not be deleted.</string>
     <string name="v2_vm_ws_the_project_could_not_be_moved">The project could not be moved.</string>
+    <string name="v2_vm_ws_the_project_could_not_be_pinned">The project could not be pinned.</string>
     <string name="v2_vm_ws_the_project_could_not_be_renamed">The project could not be renamed.</string>
     <string name="v2_vm_ws_the_project_s_workspace_could_not_be_loa">The project could not be loaded.</string>
     <string name="v2_vm_ws_the_report_could_not_be_sent">The report could not be sent.</string>
@@ -194,5 +195,5 @@
     <string name="v2_vm_many_updated">%1$s recordings updated</string>
     <string name="v2_vm_signed_in_to">Signed in to %1$s</string>
     <string name="v2_vm_sent_many">Sent to %1$s people</string>
-    <string name="v2_vm_term_added">Added “%1$s” to the vocabulary</string>
+    <string name="v2_vm_term_added">Added “%1$s” to your custom words</string>
 </resources>
