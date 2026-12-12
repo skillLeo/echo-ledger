@@ -62,8 +62,13 @@ class StatusRowLengthTest : ScreenTest() {
     /** One row whose transcript is [finalStatus] (null: none yet) with [marks] (the item's JSON fields), at [scale]. */
     private fun row(language: EchoLanguage, scale: Float, finalStatus: String?, marks: String, status: Int) {
         RuntimeEnvironment.setFontScale(scale)
-        val item = ServerFixtures.libraryItem("01JA", title = "Al-Noor Logistics weekly", sourceApp = "google_meet", finalStatus = finalStatus)
-            .replace("\"updated_at\"", "$marks,\"updated_at\"")
+        val meeting = ServerFixtures.libraryItem(
+            "01JA",
+            title = "Al-Noor Logistics weekly",
+            sourceApp = "google_meet",
+            finalStatus = finalStatus
+        )
+        val item = meeting.replace("\"updated_at\"", "$marks,\"updated_at\"")
         runBlocking { app.pairLocally(server) }
         server.on("*", ".*", FakeServer.json(404, """{"message":"Not found","code":"not_found"}"""))
         server.on("GET", "/api/library", FakeServer.json(200, ServerFixtures.libraryPage(listOf(item))))
