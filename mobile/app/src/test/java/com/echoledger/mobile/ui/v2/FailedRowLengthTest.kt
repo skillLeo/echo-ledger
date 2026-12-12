@@ -87,8 +87,11 @@ class FailedRowLengthTest : ScreenTest() {
      */
     @Test
     @Config(qualifiers = "+ur-ldrtl")
-    fun atTheLargestTextInUrduAPinnedFailedTranscriptWithScreensKeepsItsLengthWhole() =
+    fun atTheLargestTextInUrduAPinnedFailedTranscriptWithScreensKeepsItsLengthWhole() {
         failedTranscript("\"pinned\":true,\"screen_count\":14")
+        val header = compose.onAllNodesWithText(app.getString(R.string.v2_lib_pinned), substring = true, useUnmergedTree = true)
+        assertTrue("no Pinned header above the row", header.fetchSemanticsNodes().isNotEmpty())
+    }
 
     /** A failed transcript with [marks] (the item's JSON fields), in Urdu at the largest text. */
     private fun failedTranscript(marks: String) {
