@@ -74,8 +74,10 @@ object SttRefusals {
             runCatching { to.send(kind) }.onFailure { problem ->
                 when ((problem as? ApiException)?.status) {
                     404 -> unsupported = true
+
                     // Answered and refused: dropped, and its quiet time stands.
                     in DROPPED -> Unit
+
                     else -> lastSent.remove(kind, now)
                 }
             }
