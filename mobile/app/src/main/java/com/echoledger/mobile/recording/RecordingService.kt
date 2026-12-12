@@ -94,8 +94,8 @@ class RecordingService : LifecycleService() {
         /** Starts Record now and never stops one (v2.1 UX-24, the app shortcut's Record): nothing when one is running. */
         const val ACTION_START = "com.echoledger.mobile.START"
 
-        /** Where a start came from that opens the app when Android does not let it record (the shortcut and the tile). */
-        private val OPENS_THE_APP = setOf(com.echoledger.mobile.shortcuts.AppShortcuts.FROM, "Quick Settings tile")
+        /** Where a start came from that opens the app when it cannot record (the shortcut, the tile and the widget). */
+        private val OPENS_THE_APP = setOf(com.echoledger.mobile.shortcuts.AppShortcuts.FROM, "Quick Settings tile", "home-screen widget")
         const val ACTION_STOP = "com.echoledger.mobile.STOP"
         const val ACTION_PAUSE = "com.echoledger.mobile.PAUSE"
         const val ACTION_RESUME = "com.echoledger.mobile.RESUME"
@@ -206,8 +206,6 @@ class RecordingService : LifecycleService() {
         }
     private var destroyed = false
 
-    /** Where the last Record now came from ([EXTRA_FROM]); a start Android refuses opens the app for some (v2.1 UX-24). */
-    private var startFrom: String? = null
     private var capture: Capture? = null
     private var pill: ControlPill? = null
     private var panel: CaptionPanel? = null
@@ -358,20 +356,20 @@ class RecordingService : LifecycleService() {
             ACTION_TOGGLE -> if (capture != null) {
                 stopCapture(fromCall = false, reason = "record button (${intent.getStringExtra(EXTRA_FROM) ?: "unknown"})")
             } else {
-                startFrom = intent.getStringExtra(EXTRA_FROM)
+                val from = intent.getStringExtra(EXTRA_FROM)
                 lifecycleScope.launch {
                     settings = graph.settings.current()
-                    if (capture == null) startManual()
+                    if (capture == null) startManual(from)
                 }
             }
 
             ACTION_START -> if (capture != null) {
                 settle()
             } else {
-                startFrom = intent.getStringExtra(EXTRA_FROM)
+                val from = intent.getStringExtra(EXTRA_FROM)
                 lifecycleScope.launch {
                     settings = graph.settings.current()
-                    if (capture == null) startManual()
+                    if (capture == null) startManual(from)
                 }
             }
 
@@ -786,7 +784,7 @@ class RecordingService : LifecycleService() {
      * note from the phone's own microphone (since 1.3.2: it went through the call path, whose pairer waits for the
      * other side, so the timer stayed at 0:00, the voice was quiet and the note was filed as "other").
      */
-    private fun startManual() {
+    private fun startManual(from: String? = null) {
         // Since v1.5: a viewer records nothing (the server would refuse the upload too).
         if (settings.plan.viewer) {
             Toast.makeText(this, com.echoledger.mobile.core.PlanState.viewerText(settings.plan.workspace), Toast.LENGTH_LONG).show()
@@ -795,20 +793,26 @@ class RecordingService : LifecycleService() {
         }
         val id = UUID.randomUUID().toString()
         if (Build.VERSION.SDK_INT >= 34 && graph.helper.helper != null && inCallNow()) {
-            startHelperCapture(SourceApp.OTHER.wire, id, fromCall = false)
+            startHelperCapture(SourceApp.OTHER.wire, id, fromCall = false, from = from)
         } else {
-            startMicCapture(id, SourceApp.VOICE_NOTE.wire)
+            startMicCapture(id, SourceApp.VOICE_NOTE.wire, from = from)
         }
     }
 
     /**
-     * A Record now from the app shortcut or the tile that cannot record (no microphone permission, Android refusing the
-     * start): the app opens on the voice note page, which asks or says why (v2.1 UX-24). Once per start; best effort.
+     * A Record now from the app shortcut, the tile or the widget ([from]) that cannot record: without the microphone
+     * permission ([noMic]) the app opens on the Ready check, which asks for it; when Android refuses the start, on the
+     * voice note page, which says why (v2.1 UX-24). Never for anything else (an automatic call has no [from]). Best effort.
      */
-    private fun openTheAppIfAsked() {
-        val from = startFrom ?: return
-        startFrom = null
-        if (from in OPENS_THE_APP) {
+    private fun openTheAppIfAsked(from: String?, noMic: Boolean = false) {
+        if (from !in OPENS_THE_APP) return
+        if (noMic) {
+            com.echoledger.mobile.tile.TileTrampolineActivity.openApp(
+                this,
+                com.echoledger.mobile.MainActivity.OPEN_READY,
+                fix = com.echoledger.mobile.core.ReadyFix.MICROPHONE
+            )
+        } else {
             com.echoledger.mobile.tile.TileTrampolineActivity.openApp(this, com.echoledger.mobile.shortcuts.AppShortcuts.OPEN_VOICE_NOTE)
         }
     }
@@ -820,7 +824,7 @@ class RecordingService : LifecycleService() {
             mode == android.media.AudioManager.MODE_IN_COMMUNICATION
     }
 
-    private fun startHelperCapture(sourceApp: String, id: String, fromCall: Boolean, note: String? = null) {
+    private fun startHelperCapture(sourceApp: String, id: String, fromCall: Boolean, note: String? = null, from: String? = null) {
         if (capture != null) return
         val helper = graph.helper.helper
         if (helper == null) {
@@ -829,7 +833,7 @@ class RecordingService : LifecycleService() {
                 journalFailed(id, MissedReason.HELPER_NOT_ARMED)
                 settle()
             } else {
-                startMicCapture(id)
+                startMicCapture(id, from = from)
             }
             return
         }
@@ -843,7 +847,7 @@ class RecordingService : LifecycleService() {
             session.cancel()
             capture = null
             journalFailed(id, MissedReason.PERMISSION, "Android did not let the recording start in the background.")
-            openTheAppIfAsked()
+            openTheAppIfAsked(from)
             settle()
             return
         }
@@ -990,11 +994,11 @@ class RecordingService : LifecycleService() {
     }
 
     @SuppressLint("MissingPermission")
-    private fun startMicCapture(id: String, sourceApp: String = SourceApp.OTHER.wire) {
+    private fun startMicCapture(id: String, sourceApp: String = SourceApp.OTHER.wire, from: String? = null) {
         if (capture != null) return
         if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             Log.w(TAG, "RECORD_AUDIO not granted")
-            openTheAppIfAsked()
+            openTheAppIfAsked(from, noMic = true)
             settle()
             return
         }
@@ -1008,7 +1012,7 @@ class RecordingService : LifecycleService() {
             session.cancel()
             capture = null
             journalFailed(id, MissedReason.PERMISSION, "Android did not let the recording start in the background.")
-            openTheAppIfAsked()
+            openTheAppIfAsked(from)
             settle()
             return
         }
@@ -1116,7 +1120,6 @@ class RecordingService : LifecycleService() {
         if (BluetoothMic.inUse(this)) session.bluetoothMic = true
         if (session.bluetoothMic) CaptureLog.add(this, "bluetooth mic", BluetoothMic.NOTE)
         isRecording = true
-        startFrom = null
         // The Quick Settings tile reads "Recording 0:00" from now on (v2.1 UX-24).
         com.echoledger.mobile.tile.RecordTileService.refresh(this)
         // The pill's look is decided here, at the recording's start, and never changes during it (2.0.0-a).

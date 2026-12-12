@@ -122,7 +122,13 @@ class ShareImportActivity : ComponentActivity() {
         val graph = (application as EchoLedgerApp).graph
         val app = applicationContext
         val import = Import(
-            graph.scope.async(Dispatchers.IO) { shared.mapNotNull { audio -> importOne(app, audio, settings, transcribe) } },
+            graph.scope.async(Dispatchers.IO) {
+                val ids = shared.mapNotNull { audio -> importOne(app, audio, settings, transcribe) }
+                // Staying in the app shared from: the quiet watch says when each transcript is ready, whatever this
+                // screen does meanwhile.
+                if (transcribe && settings.afterShare == SharedNotes.STAY && ids.isNotEmpty()) SharedNotesWorker.enqueue(app, ids)
+                ids
+            },
             transcribe,
             settings.afterShare
         )
@@ -163,7 +169,6 @@ class ShareImportActivity : ComponentActivity() {
                 }
 
                 import.afterShare == SharedNotes.STAY -> {
-                    SharedNotesWorker.enqueue(this@ShareImportActivity, ids)
                     Toast.makeText(
                         this@ShareImportActivity,
                         words.getQuantityString(R.plurals.v2_share_in_sent, ids.size, ids.size),

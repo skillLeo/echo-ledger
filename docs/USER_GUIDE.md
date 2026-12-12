@@ -59,11 +59,10 @@ records both sides of a call (Apple menu → **About This Mac** shows your versi
      macOS 15, macOS asks again about once a month whether EchoLedger may still see your screen. That is normal: choose
      **Allow**. If you miss it, screen moments pause and the recording goes on.
 
-**If a permission is off,** nothing crashes and nothing records silently: the Record page, the recording controls and
-the captions say what is missing and what the recording holds without it (only your voice, or only the other side). A
-recording that would hold nothing does not start and says why, even with the window closed: a shortcut or
-**Record now** in the menu bar icon's menu opens the window with the reason, and a meeting that cannot be recorded
-gets a notification.
+**If a permission is off,** nothing crashes and nothing records silently: Home, the recording controls and the captions
+say what is missing and what the recording holds without it (only your voice, or only the other side). A recording that
+would hold nothing does not start and says why, even with the window closed: a shortcut or **Record now** in the menu
+bar icon's menu opens the window with the reason, and a meeting that cannot be recorded gets a notification.
 
 **Updates and permissions (since v1.8.1).** From 1.8.1 the Mac app is signed with its own self-signed certificate, the
 same one every time. The first self-signed build (the update to 1.8.1, or a new install) asks once for the
@@ -398,14 +397,13 @@ taken away, the microphone unplugged, detection stopped), a notification says so
 
 **Record now.** One button records the right thing: a meeting or call on screen is recorded with both sides; with none
 on, the computer records everyone in the room with its microphone (it shows under **Recordings** in the Library, not as
-a voice note; **New voice note** is still there for one). It is **REC** on the Record page, **Record now** in the tray
-menu, and **Ctrl+Alt+R** on Windows or
-**⌘⌥R** on a Mac; press it again to stop. On a Mac, Safari uses the same keys to reload a page from the server, so while
-EchoLedger runs they record instead; change or clear the shortcut in **Account → Preferences → Global shortcuts**. **Ctrl+Alt+Shift+R**
-(start or stop a call recording) stays as before. On the phone, tap **REC**, or use **Record now** from the
-notification, the **Record** Quick Settings tile, the app icon's long-press menu (**Record**, **Voice note**,
-**Assist**, **Search**), or the home-screen widget. During a call it records both sides (with the capture helper set
-up), otherwise a voice note.
+a voice note; **New voice note** is still there for one). It is **REC** on Home, **Record now** in the tray menu, and
+**Ctrl+Alt+R** on Windows or **⌘⌥R** on a Mac; press it again to stop. On a Mac, Safari uses the same keys to reload a
+page from the server, so while EchoLedger runs they record instead; change or clear the shortcut in **Account →
+Preferences → Global shortcuts**. **Ctrl+Alt+Shift+R** (start or stop a call recording) stays as before. On the phone,
+tap **REC**, or use **Record now** from the notification, the **Record** Quick Settings tile, the app icon's long-press
+menu (**Record**, **Voice note**, **Assist**, **Search**), or the home-screen widget. During a call it records both
+sides (with the capture helper set up), otherwise a voice note.
 
 **The phone's widget (since v1.6).** Add **EchoLedger** from the home screen's widget list. A dot next to the name says
 whether calls are recorded: green is ready, red is **Not ready: tap to fix** (a tap opens the Ready check), grey is off.
@@ -935,9 +933,9 @@ the transcript) know what "this page" or "click here" meant.
   meeting's window (Zoom, Teams, Google Meet in a browser, WhatsApp). A screen is kept when the picture changes and
   settles, or at once when someone says "this page", "click here", "yeh dekhein" and the like: at most one every
   5 seconds and 200 a meeting, sharp at the window's own size where it fits. **Capture screen now** on the recording
-  pill keeps the screen whenever you press it, past that too. To keep only the screens you ask for, untick **Screens →
-  Capture slides automatically** in the pill's menu; it is remembered for that meeting app. A recording keeps at most
-  400 screens.
+  pill keeps the screen whenever you press it, past that too. To keep only the screens you ask for, untick **More (⋯) ›
+  Capture slides automatically** on the pill; it is remembered for that meeting app. A recording keeps at most 400
+  screens.
 - **Privacy:** the monitor button on the recording controls shows whether screens are on and pauses them with one
   tap. Screens pause by themselves while the meeting window is minimised or hidden, and whenever an app on your excluded
   list is on the screen (password managers are on it from the start). EchoLedger's own window is never in a screen. On
