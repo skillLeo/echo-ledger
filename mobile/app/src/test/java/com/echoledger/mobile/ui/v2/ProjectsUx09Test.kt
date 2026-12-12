@@ -139,14 +139,15 @@ class ProjectsUx09Test : ScreenTest() {
         )
         list({ live }, { archived })
         compose.onNodeWithText("All projects").assertExists()
-        inOrder("Pinned", "Bilal Traders", "March order", "Projects", "Acme", "Zed Exports", "Archived · 1", "Folders")
+        inOrder("Pinned", "Bilal Traders", "March order", "Projects", "Acme", "Zed Exports", "Archived · 2", "Folders")
         // A pinned folder is under Pinned only, a folder that isn't is inside its project; Archived is folded.
         compose.onAllNodes(hasText("March order")).assertCountEquals(1)
         listOf("April order", "Gone Co", "Gone sub").forEach { none(it) }
-        compose.onNode(hasText("Archived · 1") and clickLabel("Show the archived projects")).performScrollTo().performClick()
-        inOrder("Archived · 1", "Gone Co", "Folders")
+        compose.onNode(hasText("Archived · 2") and clickLabel("Show the archived projects")).performScrollTo().performClick()
+        // Its row is the top-level one; the count is every archived project, its subfolder too (as on the desktop).
+        inOrder("Archived · 2", "Gone Co", "Folders")
         none("Gone sub")
-        compose.onNode(hasText("Archived · 1") and clickLabel("Hide the archived projects")).performClick()
+        compose.onNode(hasText("Archived · 2") and clickLabel("Hide the archived projects")).performClick()
         none("Gone Co")
     }
 

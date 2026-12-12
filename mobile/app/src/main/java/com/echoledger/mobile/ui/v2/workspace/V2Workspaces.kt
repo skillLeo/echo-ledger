@@ -212,7 +212,8 @@ fun V2WorkspacesContent(
                     ProjectsHeader(sort) { sorting = true }
                     sections.rest.forEach { row(it) }
                     if (sections.archived.isNotEmpty()) {
-                        ArchivedHeader(sections.archived.size, archivedOpen) { archivedOpen = !archivedOpen }
+                        // Counted as on the desktop and the web: every archived project, its subfolders too.
+                        ArchivedHeader(archived.count { it.archivedAt != null }, archivedOpen) { archivedOpen = !archivedOpen }
                         if (archivedOpen) sections.archived.forEach { row(it) }
                     }
                     Folders(library, serverCounts, onFolder)

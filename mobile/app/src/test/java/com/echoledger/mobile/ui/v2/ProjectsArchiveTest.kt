@@ -153,9 +153,9 @@ class ProjectsArchiveTest : ScreenTest() {
         assertTrue(server.requestsTo("GET", "/api/clients").all { it.url.queryParameter("archived") == "1" })
         assertEquals(listOf("Acme", "Zed Exports"), vm.clients.value.map { it.name })
         showProjects()
-        pumpUntil("Archived") { has("Archived · 1") }
+        pumpUntil("Archived") { has("Archived · 2") }
         assertFalse(has("Old Co"))
-        press("Archived · 1")
+        press("Archived · 2")
         assertTrue(has("Old Co"))
         // Its folder is inside it, not a row of its own.
         assertFalse(has("Old sub"))
@@ -165,6 +165,7 @@ class ProjectsArchiveTest : ScreenTest() {
         compose.onAllNodes(hasText("Request files") and hasClickAction()).assertCountEquals(1)
         menu()
         compose.onAllNodes(hasText("Unarchive")).assertCountEquals(0)
+        compose.onAllNodes(hasText("New folder inside")).assertCountEquals(1)
         press("Archive")
         pumpUntil("the archive") { server.requestsTo("POST", "/api/clients/$ACME/archive").isNotEmpty() }
         // The name kept in its own direction (isolated), as the web says it.
@@ -179,6 +180,8 @@ class ProjectsArchiveTest : ScreenTest() {
 
         menu()
         compose.onAllNodes(hasText("Archive")).assertCountEquals(0)
+        // An archived project takes nothing new: no folder inside it until it is unarchived.
+        compose.onAllNodes(hasText("New folder inside")).assertCountEquals(0)
         press("Unarchive")
         pumpUntil("the unarchive") { server.requestsTo("POST", "/api/clients/$ACME/unarchive").isNotEmpty() }
         pumpUntil("the toast") { has("Project unarchived") }
@@ -188,7 +191,7 @@ class ProjectsArchiveTest : ScreenTest() {
 
         page = null
         compose.waitForIdle()
-        pumpUntil("the list") { has("Archived · 1") }
+        pumpUntil("the list") { has("Archived · 2") }
     }
 
     @Test

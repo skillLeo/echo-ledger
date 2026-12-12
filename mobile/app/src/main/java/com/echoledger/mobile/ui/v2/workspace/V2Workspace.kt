@@ -91,10 +91,11 @@ import kotlinx.coroutines.launch
 
 /**
  * The project menu on the v2 page: today's items, less Share link (the Share button) and Filing rules (on Recordings);
- * Archive (Unarchive for an archived project) before Delete when the server can archive (UX-09, 2.0.0-ai).
+ * Archive (Unarchive for an archived project) before Delete when the server can archive (UX-09, 2.0.0-ai). An archived
+ * project takes nothing new, so it has no New folder inside: it is unarchived first.
  */
 private fun menu(archive: Boolean, archived: Boolean): List<Pair<String, Int>> = listOfNotNull(
-    "subfolder" to R.string.v2_ws_m_subfolder,
+    ("subfolder" to R.string.v2_ws_m_subfolder).takeIf { !archived },
     "rename" to R.string.v2_ws_m_rename,
     "move" to R.string.v2_ws_m_move,
     "send" to R.string.v2_ws_m_send,
