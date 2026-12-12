@@ -115,9 +115,10 @@ export const CORE_RUNS: readonly string[] = [
 
 /**
  * A system-wide shortcut the person set (Settings › Shortcuts), shown on its item as it is now: Hide EchoLedger Windows
- * Now carries the hide-all shortcut (Tauri's form, "CommandOrControl+Alt+Shift+P", from the status), none when cleared.
+ * Now carries the hide-all shortcut (Tauri's form, "CommandOrControl+Alt+Shift+P", from the status), Capture screen now
+ * its own; none when cleared.
  */
-const GLOBAL_KEYS: Readonly<Record<string, string>> = { "live.hideWindowsNow": "hideAllShortcut" };
+const GLOBAL_KEYS: Readonly<Record<string, string>> = { "live.hideWindowsNow": "hideAllShortcut", "live.captureScreen": "captureScreenShortcut" };
 function globalKey(id: string, at: ActionContext): string | null | undefined {
   const key = GLOBAL_KEYS[id];
   if (!key) return undefined;
@@ -155,8 +156,10 @@ export function menuBarModel(ctx: ActionContext, choices: MenuChoices = {}, kind
       if (action.native && !CORE_ACTIONS.has(action.id)) return { kind: "native", action: action.id, native: action.native, label: nativeWords(actionLabel(action.id, at)) };
       const core = CORE_RUNS.includes(action.id);
       const enabled = CORE_ACTIONS.has(action.id) || ((core || runs(action.id)) && available(action.id, at));
+      // A system-wide shortcut shows as the person set it, and none once cleared (never its default instead).
+      const keys = globalKey(action.id, at);
       return {
-        kind: "item", action: action.id, label: nativeWords(actionLabel(action.id, at)), accelerator: globalKey(action.id, at) ?? menuKey(action.mac), enabled,
+        kind: "item", action: action.id, label: nativeWords(actionLabel(action.id, at)), accelerator: keys === undefined ? menuKey(action.mac) : keys, enabled,
         checked: action.state?.check ? !!at.state?.[action.state.check] : null,
         ...(core ? { core: coreItem(action.id, at) } : {}),
       };

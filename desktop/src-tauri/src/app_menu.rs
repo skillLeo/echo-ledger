@@ -486,13 +486,13 @@ mod mac {
         CoreState {
             recording,
             paused: recording && state.capture.is_paused(),
-            captions: state.live.is_live(),
+            captions: state.stream.captions_on(),
             pill_shown: recording && !state.pill_hidden.load(std::sync::atomic::Ordering::SeqCst),
             auto_record: crate::call_rules::records_by_themselves(&state, &settings),
             hiding: crate::privacy::share::main_hidden(settings.main_share_hide.as_ref(), crate::privacy::now_ms()),
             windows_hidden: app.try_state::<crate::privacy::Privacy>().is_some_and(|p| p.hidden_for(crate::privacy::HideReason::Person)),
             can_record: state.viewer_refusal().is_none(),
-            screens_on: recording && state.screens.pill().is_some(),
+            screens_on: recording && state.screens.on(),
         }
     }
 

@@ -665,6 +665,10 @@ class RecordingServiceTest : AppTest() {
         assertEquals("phone_call", call.app)
         assertTrue(call.reached(CallJournal.Stage.BOTH_AUDIO))
         assertEquals(emptyList<LongRange>(), com.echoledger.mobile.calls.PendingImports.waiting(app))
+        // A call is not the voice note the Record tile's offer follows (v2.1 UX-24).
+        Thread.sleep(300)
+        org.robolectric.shadows.ShadowLooper.idleMainLooper()
+        assertFalse(settings().recordedOnce)
     }
 
     @Test
@@ -706,6 +710,7 @@ class RecordingServiceTest : AppTest() {
         assertTrue("never changed during it", RecordingService.pillV2)
         controller.get().onStartCommand(toggle, 0, 2)
         pumpUntil("the recording to be saved") { !RecordingService.isRecording && app.graph.recordings.all().isNotEmpty() }
+        pumpUntil("the first recording by hand counted") { settings().recordedOnce }
 
         // The next recording reads the flags again.
         controller.get().onStartCommand(toggle, 0, 3)
@@ -769,35 +774,149 @@ class RecordingServiceTest : AppTest() {
         )
     }
 
+    /** Signed in, set up and with the microphone: what the trampoline needs to record (v2.1 UX-24). */
+    private fun readyToRecord() {
+        shadowOf(app).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
+        runBlocking {
+            app.graph.settings.update { it.copy(serverUrl = "https://echo.example", deviceId = "01JDEVICE", onboardingDone = true) }
+        }
+    }
+
+    /** What the trampoline opened in the app (MainActivity's page), or null. */
+    private fun openedPage(): String? = shadowOf(app).nextStartedActivity?.takeIf {
+        it.component?.className == com.echoledger.mobile.MainActivity::class.java.name
+    }?.getStringExtra(com.echoledger.mobile.MainActivity.EXTRA_OPEN)
+
     @Test
     fun `the quick settings trampoline starts a toggle and closes at once`() {
+        readyToRecord()
         val controller = buildActivity(TileTrampolineActivity::class.java).create()
+        pumpUntil("closed") { controller.get().isFinishing }
 
         val started = shadowOf(app).nextStartedService
         assertEquals(RecordingService.ACTION_TOGGLE, started.action)
         assertEquals("Quick Settings tile", started.getStringExtra(RecordingService.EXTRA_FROM))
-        assertTrue(controller.get().isFinishing)
     }
 
     @Test
-    fun `the Record now app shortcut starts the same toggle and says where it came from (Phase 1C A4)`() {
-        val shortcut = android.content.Intent(
-            app,
-            TileTrampolineActivity::class.java
-        ).putExtra(TileTrampolineActivity.EXTRA_FROM, "App shortcut")
-        buildActivity(TileTrampolineActivity::class.java, shortcut).create()
+    fun `the Record now app shortcut only starts, and says where it came from (Phase 1C A4)`() {
+        readyToRecord()
+        val shortcut = com.echoledger.mobile.shortcuts.AppShortcuts.build(app, app.resources, assist = true)
+            .first { it.id == com.echoledger.mobile.shortcuts.AppShortcuts.RECORD }.intent
+        val controller = buildActivity(TileTrampolineActivity::class.java, shortcut).create()
+        pumpUntil("closed") { controller.get().isFinishing }
 
         val started = shadowOf(app).nextStartedService
-        assertEquals(RecordingService.ACTION_TOGGLE, started.action)
+        assertEquals(RecordingService.ACTION_START, started.action)
         assertEquals("App shortcut", started.getStringExtra(RecordingService.EXTRA_FROM))
     }
 
     @Test
+    fun `the shortcut and the tile open the app when it could not record from them`() {
+        val tile = android.content.Intent(app, TileTrampolineActivity::class.java)
+        // Not signed in.
+        shadowOf(app).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
+        buildActivity(TileTrampolineActivity::class.java, tile).create().also { c -> pumpUntil("closed") { c.get().isFinishing } }
+        assertEquals(com.echoledger.mobile.shortcuts.AppShortcuts.OPEN_VOICE_NOTE, openedPage())
+        assertNull(shadowOf(app).nextStartedService)
+        // Signed in and set up, but no microphone permission: the Ready check, which asks for it.
+        readyToRecord()
+        shadowOf(app).denyPermissions(android.Manifest.permission.RECORD_AUDIO)
+        buildActivity(TileTrampolineActivity::class.java, tile).create().also { c -> pumpUntil("closed") { c.get().isFinishing } }
+        assertOpenedTheReadyCheckForTheMicrophone()
+        assertNull(shadowOf(app).nextStartedService)
+    }
+
+    private fun assertOpenedTheReadyCheckForTheMicrophone() {
+        val opened = shadowOf(app).nextStartedActivity
+        assertEquals(com.echoledger.mobile.MainActivity::class.java.name, opened?.component?.className)
+        assertEquals(com.echoledger.mobile.MainActivity.OPEN_READY, opened?.getStringExtra(com.echoledger.mobile.MainActivity.EXTRA_OPEN))
+        assertEquals(
+            com.echoledger.mobile.core.ReadyFix.MICROPHONE.name,
+            opened?.getStringExtra(com.echoledger.mobile.MainActivity.EXTRA_FIX)
+        )
+    }
+
+    @Test
+    @org.robolectric.annotation.Config(sdk = [34])
+    fun `when Android refuses the start, the shortcut opens the voice note page`() {
+        readyToRecord()
+        val refusing = TileTrampolineActivity.startService
+        TileTrampolineActivity.startService = { _, _ -> throw android.app.ForegroundServiceStartNotAllowedException("not now") }
+        try {
+            val shortcut = com.echoledger.mobile.shortcuts.AppShortcuts.build(app, app.resources, assist = true)
+                .first { it.id == com.echoledger.mobile.shortcuts.AppShortcuts.RECORD }.intent
+            buildActivity(TileTrampolineActivity::class.java, shortcut).create().also { c -> pumpUntil("closed") { c.get().isFinishing } }
+            assertEquals(com.echoledger.mobile.shortcuts.AppShortcuts.OPEN_VOICE_NOTE, openedPage())
+        } finally {
+            TileTrampolineActivity.startService = refusing
+        }
+    }
+
+    @Test
+    fun `a start from the shortcut that cannot record opens the app, and nothing else does`() {
+        shadowOf(app).denyPermissions(android.Manifest.permission.RECORD_AUDIO)
+        // The microphone permission went between the trampoline's check and the service's: the Ready check asks.
+        val service = start(null)
+        service.onStartCommand(RecordingService.intent(app, RecordingService.ACTION_START, from = "App shortcut"), 0, 2)
+        pumpUntil("the app opened") { shadowOf(app).peekNextStartedActivity() != null }
+        assertOpenedTheReadyCheckForTheMicrophone()
+        // A start with no such origin (the app's own button, which asks itself) opens nothing.
+        service.onStartCommand(RecordingService.intent(app, RecordingService.ACTION_TOGGLE, from = "record button"), 0, 3)
+        Thread.sleep(300)
+        org.robolectric.shadows.ShadowLooper.idleMainLooper()
+        assertNull(shadowOf(app).nextStartedActivity)
+    }
+
+    /** A recording under way (the helper's, as the pill's tests). */
+    private fun recordingUnderWay(): RecordingService {
+        app.graph.helper.attach(OneTrackHelper(seconds = 4), source = "adb")
+        app.getSystemService(android.media.AudioManager::class.java).mode = android.media.AudioManager.MODE_IN_COMMUNICATION
+        val service = start(RecordingService.ACTION_TOGGLE)
+        pumpUntil("the recording to start") { RecordingService.isRecording }
+        return service
+    }
+
+    @Test
+    @org.robolectric.annotation.Config(sdk = [34])
+    fun `a start-only Record over a recording under way stops nothing`() {
+        readyToRecord()
+        val service = recordingUnderWay()
+
+        service.onStartCommand(RecordingService.intent(app, RecordingService.ACTION_START, from = "App shortcut"), 0, 2)
+        org.robolectric.shadows.ShadowLooper.idleMainLooper()
+
+        assertTrue(RecordingService.isRecording)
+        service.onStartCommand(RecordingService.intent(app, RecordingService.ACTION_STOP), 0, 3)
+        pumpUntil("stopped") { !RecordingService.isRecording }
+    }
+
+    @Test
+    @org.robolectric.annotation.Config(sdk = [34])
+    fun `the shortcut over a recording under way opens it instead`() {
+        readyToRecord()
+        val service = recordingUnderWay()
+        shadowOf(app).clearStartedServices()
+
+        val shortcut = com.echoledger.mobile.shortcuts.AppShortcuts.build(app, app.resources, assist = true)
+            .first { it.id == com.echoledger.mobile.shortcuts.AppShortcuts.RECORD }.intent
+        buildActivity(TileTrampolineActivity::class.java, shortcut).create().also { c -> pumpUntil("closed") { c.get().isFinishing } }
+
+        assertEquals(com.echoledger.mobile.shortcuts.AppShortcuts.OPEN_VOICE_NOTE, openedPage())
+        assertNull(shadowOf(app).nextStartedService)
+        assertTrue(RecordingService.isRecording)
+        service.onStartCommand(RecordingService.intent(app, RecordingService.ACTION_STOP), 0, 3)
+        pumpUntil("stopped") { !RecordingService.isRecording }
+    }
+
+    @Test
     fun `the app's shortcuts start with Record now, pointing at the trampoline`() {
-        val xml = java.io.File("src/main/res/xml/shortcuts.xml").readText()
-        val first = Regex("""android:shortcutId="([a-z_]+)"""").find(xml)?.groupValues?.get(1)
-        assertEquals("record_now", first)
-        assertTrue(xml.contains("com.echoledger.mobile.tile.TileTrampolineActivity"))
+        // Since v2.1 (UX-24) the shortcuts are published by the app, in its own language (no static shortcuts.xml).
+        val first = com.echoledger.mobile.shortcuts.AppShortcuts.build(app, app.resources, assist = true).first()
+        assertEquals(com.echoledger.mobile.shortcuts.AppShortcuts.RECORD, first.id)
+        assertEquals("com.echoledger.mobile.tile.TileTrampolineActivity", first.intent.component?.className)
+        assertEquals("App shortcut", first.intent.getStringExtra(TileTrampolineActivity.EXTRA_FROM))
+        assertFalse(java.io.File("src/main/res/xml/shortcuts.xml").exists())
     }
 
     /** WhatsApp's ongoing call notification as the notification listener sees it (answered at [atMs]). */

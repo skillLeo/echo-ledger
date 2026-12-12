@@ -4,6 +4,8 @@ import { readFileSync } from "node:fs";
 import OverlayApp, { captionFontPx, captionStyleVars, isIdle } from "./OverlayApp";
 import { callsOf, currentWindow, emitEvent, fail, listen, listenerCount, pushChannelMessage, resetTauriMock, respond, respondWith } from "../../test/tauri";
 import { makeSettings } from "../../test/fixtures";
+import { language, resetLanguageForTests } from "../../i18n";
+import { KEPT_LANGUAGE_KEY } from "../../i18n/language";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
@@ -142,6 +144,72 @@ describe("caption overlay", () => {
     expect(screen.getByText("Listening…")).toBeInTheDocument();
     expect(container.querySelectorAll(".caption-line")).toHaveLength(1);
     expect(screen.getByText("Captions")).toBeInTheDocument();
+  });
+
+  it("offers Retry while captions reconnect or aren't available, and never shows it while live", async () => {
+    respond("retry_captions", {});
+    await renderOverlay();
+    await pushChannelMessage({ kind: "status", live: false, recording: true, provider: null, message: "Connecting…" });
+    expect(screen.getByText("Connecting…")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+    await pushChannelMessage({ kind: "status", live: false, recording: true, provider: null, message: "Captions paused · reconnecting", retry: true });
+    expect(screen.getByText("Captions paused · reconnecting")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(callsOf("retry_captions")).toHaveLength(1));
+    await pushChannelMessage({ kind: "status", live: true, recording: true, provider: "assemblyai", message: null });
+    expect(screen.queryByText("Captions paused · reconnecting")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+  });
+
+  it("connecting, reconnecting and unavailable are all calm lines, never the error red", async () => {
+    await renderOverlay();
+    for (const [message, retry] of [["Connecting…", false], ["Captions paused · reconnecting", true], ["Captions aren't available right now. Your recording is safe.", true]] as const) {
+      await pushChannelMessage({ kind: "status", live: false, recording: true, provider: null, message, retry });
+      const line = screen.getByTestId("caption-stream");
+      expect(line).toHaveTextContent(message);
+      expect(line).toHaveClass("caption-calm");
+    }
+    const css = readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/../../styles.css`, "utf8");
+    // The caption window is dark glass in both themes: its own muted text, not the page's.
+    expect(css).toMatch(/\.caption-message\.caption-calm \{ color: var\(--glass-muted\);/);
+  });
+
+  it("says where the stream stands in the main window's language (Urdu), and keeps the captions' own layout", async () => {
+    localStorage.setItem(KEPT_LANGUAGE_KEY, JSON.stringify({ on: true, account: "ur" }));
+    try {
+      await renderOverlay();
+      await waitFor(() => expect(language()).toBe("ur"));
+      // The phone's words for the same lines.
+      for (const [message, urdu] of [
+        ["Connecting…", "رابطہ ہو رہا ہے…"],
+        ["Captions paused · reconnecting", "کیپشنز رکے ہوئے ہیں · دوبارہ رابطہ ہو رہا ہے"],
+        ["Captions aren't available right now. Your recording is safe.", "کیپشنز ابھی دستیاب نہیں۔ آپ کی ریکارڈنگ محفوظ ہے۔"],
+      ] as const) {
+        await pushChannelMessage({ kind: "status", live: false, recording: true, provider: null, message, retry: true });
+        const line = screen.getByTestId("caption-stream");
+        expect(line).toHaveTextContent(urdu);
+        expect(line).toHaveAttribute("dir", "auto");
+        expect(screen.getByRole("button", { name: "دوبارہ کوشش کریں" })).toBeInTheDocument();
+      }
+      // A sentence of the server's own is shown as it came.
+      await pushChannelMessage({ kind: "status", live: false, recording: true, provider: null, message: "Monthly limit reached", retry: false });
+      expect(screen.getByTestId("caption-stream")).toHaveTextContent("Monthly limit reached");
+      // The window keeps its own direction: the captions are laid out as before.
+      expect(document.documentElement).not.toHaveAttribute("dir", "rtl");
+    } finally {
+      localStorage.removeItem(KEPT_LANGUAGE_KEY);
+      resetLanguageForTests();
+    }
+  });
+
+  it("swallows a failing retry_captions call", async () => {
+    fail("retry_captions", "window is gone");
+    await renderOverlay();
+    await pushChannelMessage({ kind: "status", live: false, recording: true, provider: null, message: "Captions aren't available right now. Your recording is safe.", retry: true });
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(callsOf("retry_captions")).toHaveLength(1));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.getByText("Captions aren't available right now. Your recording is safe.")).toBeInTheDocument();
   });
 
   it("close button calls hide_captions", async () => {

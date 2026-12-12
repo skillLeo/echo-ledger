@@ -5,7 +5,7 @@
 use crate::detect::classify::SourceApp;
 use crate::detect::sites::SiteRule;
 
-use super::privacy::{HoldReason, Pick, WHOLE_SCREEN, WindowFacts, is_excluded, pick_meeting_window};
+use super::privacy::{HoldReason, PRESS_SCREEN, Pick, WHOLE_SCREEN, WindowFacts, is_excluded, pick_meeting_window};
 
 #[cfg(target_os = "macos")]
 pub mod macos;
@@ -249,11 +249,16 @@ pub fn choose(wanted: &Wanted<'_>, snapshot: &Snapshot) -> Result<Target, HoldRe
             let facts: Vec<WindowFacts> = tree.iter().map(|w| w.facts.clone()).collect();
             match pick_meeting_window(m.app, m.browser, &facts, wanted.site_rules) {
                 Pick::Window(i) => Some(tree[i]),
+                // A press with no meeting window to capture: the screen of a window of the meeting app that shows (its
+                // largest), else the main one.
+                Pick::Hold(HoldReason::NoWindow | HoldReason::Minimised) if wanted.mode == PRESS_SCREEN => {
+                    tree.iter().filter(|w| w.facts.showing()).max_by_key(|w| w.facts.area).copied()
+                }
                 Pick::Hold(reason) => return Err(reason),
             }
         }
     };
-    if wanted.mode != WHOLE_SCREEN {
+    if wanted.mode != WHOLE_SCREEN && wanted.mode != PRESS_SCREEN {
         return meeting_window.map(|w| Target::Window(w.id)).ok_or(HoldReason::NoWindow);
     }
     let display = meeting_window.and_then(|w| w.displays.first().copied()).or(snapshot.main).ok_or(HoldReason::NoWindow)?;
@@ -352,6 +357,30 @@ mod tests {
         // No meeting known: the main screen.
         assert_eq!(choose(&wanted(WHOLE_SCREEN, None, &excluded()), &windows_desktop()), Ok(Target::Display(1)));
         assert_eq!(choose(&wanted(WHOLE_SCREEN, None, &excluded()), &Snapshot::default()), Err(HoldReason::NoWindow));
+    }
+
+    #[test]
+    fn a_press_with_no_meeting_window_takes_the_screen_of_a_meeting_window_that_shows_else_the_main_one() {
+        let zoom = tree(SourceApp::Zoom, "Zoom.exe", false);
+        let mut desktop = windows_desktop();
+        desktop.main = Some(1);
+        // The meeting window is minimised; a window of Zoom that is not one to capture (its floating controls, no
+        // title) shows on monitor 2.
+        desktop.windows[1].facts.minimised = true;
+        desktop.windows[0].facts.title = String::new();
+        desktop.windows[0].displays = vec![2];
+        desktop.windows[2].facts.minimised = true;
+        assert_eq!(choose(&wanted(MEETING_WINDOW, Some(&zoom), &excluded()), &desktop), Err(HoldReason::Minimised), "screens hold as before");
+        assert_eq!(choose(&wanted(PRESS_SCREEN, Some(&zoom), &excluded()), &desktop), Ok(Target::Display(2)), "the meeting app's screen first");
+        // An excluded app shows there: held, never captured.
+        desktop.windows[2].facts.minimised = false;
+        assert_eq!(choose(&wanted(PRESS_SCREEN, Some(&zoom), &excluded()), &desktop), Err(HoldReason::ExcludedApp));
+        // No window of the meeting app shows: the main screen.
+        desktop.windows[0].facts.minimised = true;
+        assert_eq!(choose(&wanted(PRESS_SCREEN, Some(&zoom), &excluded()), &desktop), Ok(Target::Display(1)));
+        // No meeting known: the main screen too; and the meeting window itself when it shows.
+        assert_eq!(choose(&wanted(PRESS_SCREEN, None, &excluded()), &desktop), Ok(Target::Display(1)));
+        assert_eq!(choose(&wanted(PRESS_SCREEN, Some(&zoom), &excluded()), &windows_desktop()), Ok(Target::Display(1)));
     }
 
     #[test]

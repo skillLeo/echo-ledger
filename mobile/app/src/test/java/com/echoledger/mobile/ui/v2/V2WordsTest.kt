@@ -8,6 +8,7 @@ import com.echoledger.mobile.ui.v2.theme.EchoLanguage
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -38,6 +39,32 @@ class V2WordsTest {
         assertTrue(en.size > 100)
         assertEquals(en.keys, ur.keys)
         for ((key, text) in en) assertEquals(key, args(text), args(ur.getValue(key)))
+    }
+
+    @Test
+    fun customWordsHaveOneNameNeverVocabularyOrKeyterms() {
+        // P-146: Settings' row is "Custom words" (خاص الفاظ), as on the desktop; the Language page's field, its search
+        // entry, the toast and the project picker say custom words or a project's words, never "vocabulary" (ذخیرۂ الفاظ)
+        // or "keyterms".
+        val en = strings("values").filterValues { Regex("(?i)vocabulary|keyterm").containsMatchIn(it) }
+        val ur = strings("values-ur").filterValues { it.contains("ذخیرۂ الفاظ") }
+        assertEquals(emptyMap<String, String>(), en)
+        assertEquals(emptyMap<String, String>(), ur)
+        assertEquals("Custom words", strings("values").getValue("v2_set_page_words"))
+        assertEquals("Add a custom word", strings("values").getValue("v2_tr_vocab"))
+        assertEquals("خاص لفظ شامل کریں", strings("values-ur").getValue("v2_tr_vocab"))
+    }
+
+    @Test
+    fun undoIsWaapasKareinEverywhereAndWaapasLeinStaysRevoke() {
+        // The approved terms (desktop and web too): Undo is واپس کریں; واپس لیں is Revoke, for a share link only.
+        val en = strings("values")
+        val ur = strings("values-ur")
+        val undo = en.filterValues { Regex("""^Undo\b""").containsMatchIn(it) }.keys
+        assertTrue(undo.containsAll(listOf("cc_undo", "v2_undo", "n_undo", "v2_live_pill_undo", "n_undo_discard", "v2_vn_undo")))
+        for (key in undo) assertTrue("$key: ${ur.getValue(key)}", ur.getValue(key).contains("واپس کریں"))
+        val revoke = ur.filterValues { it.contains("واپس لیں") }.keys
+        assertEquals(setOf("v2_share_revoke", "v2_share_revoke_title"), revoke)
     }
 
     @Test
@@ -189,6 +216,17 @@ class V2WordsTest {
             assertTrue("no key: $english", english in VmMessages.known)
             val urdu = VmMessages.localize(ur, english)
             assertTrue("not in Urdu: $english -> $urdu", urdu != english && urdu.any { it in '\u0600'..'\u06FF' })
+        }
+    }
+
+    @Test
+    fun untranscribedAndTranscribingStartWithDifferentWords() {
+        // P-150: a status cut to "…" on a narrow row at the largest text still says which it is, in either language.
+        // Urdu: بغیر ٹرانسکرپٹ (as on the desktop) and ٹرانسکرپٹ بن رہا ہے.
+        for (folder in listOf("values", "values-ur")) {
+            val words = strings(folder)
+            val first = { key: String -> words.getValue(key).trim().split(" ").first() }
+            assertNotEquals(folder, first("v2_untranscribed"), first("v2_transcribing"))
         }
     }
 }

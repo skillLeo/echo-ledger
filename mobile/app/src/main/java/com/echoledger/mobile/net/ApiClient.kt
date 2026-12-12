@@ -597,6 +597,33 @@ class ApiClient(baseUrl: String, pins: List<String>, private val token: String?,
         call(request("sessions/$sessionId/screens/$screenId").delete().build(), null as KSerializer<Unit>?)
     }
 
+    /**
+     * `POST /api/sessions/{id}/screens` (since v1.5): one picture at [atMs] of the recording. The same picture again is the
+     * same screen (the server knows it by [sha256]); 403 `feature_not_in_plan` without screen moments in the plan.
+     */
+    suspend fun uploadScreen(
+        sessionId: String,
+        name: String,
+        mime: String,
+        bytes: ByteArray,
+        atMs: Long,
+        width: Int,
+        height: Int,
+        sha256: String,
+        trigger: String = "manual"
+    ): com.echoledger.mobile.data.ScreenDto {
+        val body = okhttp3.MultipartBody.Builder().setType(okhttp3.MultipartBody.FORM)
+            .addFormDataPart("image", name, bytes.toRequestBody(mime.toMediaType()))
+            .addFormDataPart("at_ms", atMs.toString())
+            .addFormDataPart("width", width.toString())
+            .addFormDataPart("height", height.toString())
+            .addFormDataPart("trigger", trigger)
+            .addFormDataPart("sha256", sha256)
+            .build()
+        val req = request("sessions/$sessionId/screens").post(body).build()
+        return call(req, com.echoledger.mobile.data.ScreenResponse.serializer())!!.data
+    }
+
     /** A screen's picture from its signed link (no token: the link carries its own signature). */
     suspend fun screenImage(url: String): ByteArray = withContext(Dispatchers.IO) {
         http.newCall(Request.Builder().url(url).get().build()).execute().use { resp ->

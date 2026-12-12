@@ -414,6 +414,8 @@ object Decisions {
         val gone =
             graph.recordings.deleteIf(recordingId) { it.state == DISCARDING && (it.undoIn == null || it.undoIn == PROCESS) } ?: return
         Notifications.cancelDecision(context, recordingId)
+        // Its pictures' Add (MOM-03) and what was kept for its session go with it.
+        CallShotsStore.forget(context, recordingId, gone.serverSessionId)
         // Nothing was uploaded; a server session that captions opened is deleted, so no transcript is ever made.
         gone.serverSessionId?.let { DiscardWorker.enqueue(context, recordingId, it) }
         // One of back-to-back calls sent with Transcribe all, deleted before it was sent: done for their notification.

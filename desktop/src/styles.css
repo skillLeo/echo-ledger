@@ -756,6 +756,11 @@ html[data-window="dictation"] .overlay-root { justify-content: flex-start; }
 .overlay-root.compact .caption-line.ch-2 { color: var(--caption-client, var(--client)); }
 .overlay-idle .overlay-card { opacity: 0; pointer-events: none; }
 .caption-message { color: var(--danger); }
+/* Where the live stream stands (connecting, reconnecting, unavailable): a calm line, never the danger red, with Retry
+   beside it when it helps. */
+.caption-message.caption-calm { color: var(--glass-muted); display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+.caption-retry { border: 0; background: transparent; color: var(--accent-text); font: inherit; font-weight: 600; padding: 0; cursor: pointer; }
+.caption-retry:hover { text-decoration: underline; }
 .dictation-card { display: block; min-height: 64px; }
 /* A permission kept dictation from starting: the settings button (the pill's text button on the same glass) and the
    close, at the end of the box's head and at full strength. */
@@ -1197,7 +1202,8 @@ audio.player { display: none; }
 .memory-text { flex: 1; min-width: 0; overflow-wrap: anywhere; line-height: 1.5; }
 .memory-date { flex: none; font-size: var(--text-xs); color: var(--text-faint); font-variant-numeric: tabular-nums; }
 .memory-line .btn.icon-only { opacity: 0.6; }
-.memory-line:hover .btn.icon-only, .memory-line .btn.icon-only[aria-pressed="true"] { opacity: 1; }
+.memory-line:hover .btn.icon-only { opacity: 1; }
+.memory-pinned { flex: none; display: inline-flex; color: var(--warning); }
 .memory-add { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-3); }
 .memory-add select { width: 160px; flex: none; }
 .memory-add input { flex: 1; min-width: 180px; width: auto; }

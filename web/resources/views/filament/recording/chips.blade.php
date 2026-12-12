@@ -13,6 +13,20 @@
     $backup = $final?->status === \App\Enums\TranscriptStatus::Completed ? \App\Services\EngineWait::fields($final) : null;
     // Since v1.5 members and viewers read the console only: the chips say what is set, and change nothing.
     $readOnly = \App\Services\Workspaces\ConsoleAccess::readOnly();
+    // PIN-01: on the new console Pin and Keep forever say and draw what a press does, as the apps: Unpin with the pin
+    // slashed while pinned, Delete with plan with the infinity slashed while kept. Classic keeps its pressed chips, Pin
+    // drawn as the pin (never the star, which is important's) and lit while pinned.
+    $v2 = \App\Filament\Support\ConsoleV2::library();
+    $glyph = fn (string $name) => \App\Filament\Support\V2Glyph::html($name);
+    $pin = $v2
+        ? ['pressed' => '', 'glyph' => $glyph($session->pinned ? 'pin-off' : 'pin'), 'words' => $session->pinned ? __('Unpin') : __('Pin')]
+        : ['pressed' => ' aria-pressed="'.($session->pinned ? 'true' : 'false').'"', 'glyph' => $glyph('pin'), 'words' => $session->pinned ? __('Pinned') : __('Pin')];
+    $keep = $v2
+        ? ['pressed' => '', 'glyph' => $glyph($session->keep_forever ? 'infinity-off' : 'infinity'), 'words' => $session->keep_forever ? __('Delete with plan') : __('Keep forever'),
+            'tip' => $session->keep_forever ? __('Lets your plan delete it after the usual time') : __('Kept recordings are never deleted automatically')]
+        : ['pressed' => ' aria-pressed="'.($session->keep_forever ? 'true' : 'false').'"',
+            'glyph' => svg($session->keep_forever ? 'heroicon-s-lock-closed' : 'heroicon-o-lock-open', ['aria-hidden' => 'true']), 'words' => __('Keep forever'),
+            'tip' => __('Kept recordings are never deleted automatically')];
 @endphp
 <div class="el-recording-chips" style="display: flex; flex-direction: column; gap: var(--space-3)">
     @if ($readOnly)
@@ -44,12 +58,11 @@
             <button type="button" class="el-chip" wire:click="mountAction('labels')">
                 @svg('heroicon-o-plus', ['aria-hidden' => 'true'])<span>{{ $labels === [] ? __('Labels') : __('Label') }}</span>
             </button>
-            <button type="button" class="el-chip" wire:click="togglePin" aria-pressed="{{ $session->pinned ? 'true' : 'false' }}">
-                @svg($session->pinned ? 'heroicon-s-star' : 'heroicon-o-star', ['aria-hidden' => 'true'])<span>{{ $session->pinned ? __('Pinned') : __('Pin') }}</span>
+            <button type="button" @class(['el-chip', 'el-on' => ! $v2 && $session->pinned]) wire:click="togglePin"{!! $pin['pressed'] !!}>
+                {{ $pin['glyph'] }}<span>{{ $pin['words'] }}</span>
             </button>
-            <button type="button" class="el-chip" wire:click="toggleKeep" aria-pressed="{{ $session->keep_forever ? 'true' : 'false' }}"
-                title="{{ __('Kept recordings are never deleted automatically') }}">
-                @svg($session->keep_forever ? 'heroicon-s-lock-closed' : 'heroicon-o-lock-open', ['aria-hidden' => 'true'])<span>{{ __('Keep forever') }}</span>
+            <button type="button" class="el-chip" wire:click="toggleKeep"{!! $keep['pressed'] !!} title="{{ $keep['tip'] }}">
+                {{ $keep['glyph'] }}<span>{{ $keep['words'] }}</span>
             </button>
         </div>
     @endif

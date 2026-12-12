@@ -36,6 +36,7 @@ import { useAvatar } from "./AccountFlows";
 import { forgetPersonPictures } from "../../v2/activity/ActorAvatar";
 import { minutesLine } from "../../v2/settings/AccountCard";
 import { SYNC_NOW_EVENT } from "../../lib/nativeFeel";
+import { SPEAK_EVENT } from "../../lib/speak";
 import { LibraryView } from "./LibraryView";
 import type { PendingFocus } from "./LibraryQueue";
 import { SettingsView } from "./SettingsView";
@@ -76,6 +77,7 @@ import * as Icons from "../../v2/components/icons";
 import { syncLibrary } from "../../v2/library/syncClock";
 import { lastViewsAccount, rememberViewsAccount, settleViewsAccount, useViewsAccount, viewsAccount, viewsStore } from "../../v2/library/myViews";
 import { sourceAppLabel } from "../../lib/format";
+import { isMicNote } from "../../lib/controls";
 import { retryAllWords } from "../../lib/retryWords";
 import type { HelpTab } from "../../v2/help/HelpV2";
 import { helpV2Reachable } from "../../v2/help/route";
@@ -379,6 +381,12 @@ export default function MainApp() {
     const id = window.setTimeout(() => setSpoken(""), MESSAGE_MS);
     return () => window.clearTimeout(id);
   }, [spoken]);
+  // What the page has said for a screen reader only (lib/speak: a first-run tip, UX-19).
+  useEffect(() => {
+    const said = (e: Event) => setSpoken((e as CustomEvent<string>).detail);
+    window.addEventListener(SPEAK_EVENT, said);
+    return () => window.removeEventListener(SPEAK_EVENT, said);
+  }, []);
   const toastSeq = useRef(0);
   // The server holding the work (maintenance, a refused version) is news, never a failure (v1.6, P2.7).
   const showToast = useCallback((text: string, error = false, target?: NoticeTarget) => {
@@ -404,12 +412,12 @@ export default function MainApp() {
   const [projectTab, setProjectTab] = useState<{ id: string; tab: "memory" | "members"; seq: number } | null>(null);
   // What Live's hiding items follow, as the core works it out (privacy_status): the main window hidden from screen
   // shares now (an expired 15 minutes is not), the person's Hide EchoLedger windows, and its shortcut.
-  const [privacyNow, setPrivacyNow] = useState({ hiding: false, windowsHidden: false, hideAllShortcut: "" });
+  const [privacyNow, setPrivacyNow] = useState({ hiding: false, windowsHidden: false, hideAllShortcut: "", captureScreenShortcut: "" });
   useMenuPart({ state: {
     themeLight: theme === "light", themeDark: theme === "dark", themeSystem: theme === "system",
     paused: !!status?.paused, captionsShown: !!status?.captionsLive, pillShown: !!status?.recording && !status.pillHidden,
     hiding: privacyNow.hiding, windowsHidden: privacyNow.windowsHidden, hideAllShortcut: privacyNow.hideAllShortcut,
-    screensOn: !!status?.recording && !!status.screensOn,
+    screensOn: !!status?.recording && !!status.screensOn, captureScreenShortcut: privacyNow.captureScreenShortcut,
   } });
   useEffect(() => {
     let alive = true;
@@ -417,7 +425,7 @@ export default function MainApp() {
     const read = () => {
       void Promise.all([api.privacyStatus(), api.settings()]).then(([p, s]) => {
         if (!alive) return;
-        setPrivacyNow({ hiding: !!p.mainHide, windowsHidden: !!p.hiddenByShortcut, hideAllShortcut: s.shortcuts?.hide_all ?? "" });
+        setPrivacyNow({ hiding: !!p.mainHide, windowsHidden: !!p.hiddenByShortcut, hideAllShortcut: s.shortcuts?.hide_all ?? "", captureScreenShortcut: s.shortcuts?.capture_screen ?? "" });
         // A hide for a time is read again when its time comes.
         window.clearTimeout(expiry);
         const until = p.mainHide?.until;
@@ -550,9 +558,9 @@ export default function MainApp() {
       if (e.key.toLowerCase() === "n" && statusRef.current?.paired && !open) {
         const recording = statusRef.current.recording;
         e.preventDefault();
-        // Like the Record page: a call or a captured voice note has to stop first.
-        if (recording && recording.mode !== "mic_note") {
-          showToast("A recording is running. Stop it before starting a voice note.", true, { kind: "page", page: "record" });
+        // Like the Record page: a call, a captured voice note or Record now's recording in the room has to stop first.
+        if (recording && !isMicNote(recording)) {
+          showToast(t("A recording is running. Stop it before starting a voice note."), true, { kind: "page", page: "record" });
           return;
         }
         setTab("record");

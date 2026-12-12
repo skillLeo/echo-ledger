@@ -28,7 +28,7 @@ beforeEach(function () {
     $this->actingAs($this->owner->fresh(), 'web');
 });
 
-it('gives the new Library its swipe, on the rows, with the row\'s own Delete and the star\'s Pin', function () {
+it('gives the new Library its swipe, on the rows, with the row\'s own Delete and the pin\'s Pin or Unpin', function () {
     foreach (InterfaceFlags::UI_V2 as $flag) {
         app(InterfaceFlags::class)->set($flag, true, 0, [], [], 'everyone');
     }
@@ -86,4 +86,16 @@ it('lets go of a swipe\'s own click after a moment, so the next real tap still o
     $html = (string) $this->get('/app/sessions')->assertOk()->getContent();
     expect($html)->toContain("setTimeout(() => row.removeEventListener('click', block, { capture: true }), core.CLICK_HOLD_MS)")
         ->toContain('CLICK_HOLD_MS = 400');
+});
+
+it('says Pin or Unpin under a swipe from the row\'s data-pinned, never the pin button\'s aria-pressed (PIN-01 dropped it)', function () {
+    foreach (InterfaceFlags::UI_V2 as $flag) {
+        app(InterfaceFlags::class)->set($flag, true, 0, [], [], 'everyone');
+    }
+    CaptureSession::query()->where('user_id', $this->owner->id)->update(['pinned' => true]);
+    $html = (string) $this->get('/app/sessions')->assertOk()->getContent();
+    $from = (int) strpos($html, 'window.elV2LibrarySwipe = true');
+    $script = substr($html, $from, (int) strpos($html, '</script>', $from) - $from);
+    expect($script)->toContain("drag.row.dataset.pinned === '1'")->not->toContain('aria-pressed')
+        ->and($html)->toContain('data-pinned="1"');
 });

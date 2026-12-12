@@ -60,10 +60,20 @@
         return (say && Object.prototype.hasOwnProperty.call(say, words) && say[words]) || words;
     }
 
+    /** Whether an action's state is on now (pinned, so Pin says Unpin). */
+    function on(action, state) {
+        const s = action.state || null;
+        return !! (s && s.key && s.on && state && state[s.key]);
+    }
+
     /** An action's words now: its state's ("Unpin" while pinned), as the file writes them (sentence case). */
     function label(action, state, say) {
-        const s = action.state || null;
-        return said(s && s.key && s.on && state && state[s.key] ? s.on : action.label, say);
+        return said(on(action, state) ? action.state.on : action.label, say);
+    }
+
+    /** PIN-01: an action's glyph now: its state's while that is on (Unpin's slashed pin, Not important's slashed star). */
+    function icon(action, state) {
+        return (on(action, state) && action.state.onIcon) || action.icon || null;
     }
 
     /**
@@ -84,7 +94,7 @@
             for (const id of group) {
                 const a = byId.get(id);
                 if (! a || ! fits(a.appliesTo, n) || ! runnable.has(id)) continue;
-                const item = { action: id, label: label(a, ctx.state, ctx.say), icon: a.icon || null, danger: !! a.destructive };
+                const item = { action: id, label: label(a, ctx.state, ctx.say), icon: icon(a, ctx.state), danger: !! a.destructive };
                 if (a.state && a.state.check) item.checked = !! (ctx.state && ctx.state[a.state.check]);
                 if (a.submenu) {
                     const kids = children[id] || [];
@@ -116,10 +126,11 @@
 
     /**
      * The menu of the rows it was opened on (each as the page draws it: {id, pinned, important, opened, state, project,
-     * labels}) with the page's choices (data: ListCaptureSessions::menuData). Pin says Unpin, Mark as unread says Mark as
-     * read, and a tick shows, only when every one is so; Transcribe is there while one of them is Audio only; Labels › ticks each label every one has, then
-     * New label…; Move to project › ticks where every one is (No project when none is in one); Share › is one
-     * recording's; Export › lists the formats. Several are titled with their count; more than the console takes at a time
+     * labels}) with the page's choices (data: ListCaptureSessions::menuData). Pin says Unpin, Mark as important says Not
+     * important and Mark as unread says Mark as read, each with its glyph slashed or open (PIN-01), only when every one
+     * is so; Transcribe is there while one of them is Audio only; Labels › ticks each label every one has, then New
+     * label…; Move to project › ticks where every one is (No project when none is in one); Share › is one recording's;
+     * Export › lists the formats. Several are titled with their count; more than the console takes at a time
      * (data.max) get one greyed line saying how many to unselect, and nothing to pick. Returns {items, title, targets}.
      */
     function recordingMenu(data, rows) {

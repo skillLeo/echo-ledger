@@ -215,3 +215,19 @@ private fun SourceApp.glyph(): ImageVector = when (this) {
     SourceApp.OTHER -> EchoIcons.More
     else -> EchoIcons.WhatsApp
 }
+
+/**
+ * The avatar of a recording still on this phone (FIX-07), as a Library row's: the person's initials with the source
+ * app's real mark as its badge, from what the phone kept when the recording was made ([sourceApp], [person]), so a
+ * waiting, uploading or failed one never falls back to a generic glyph. TalkBack hears the app.
+ */
+@Composable
+fun LocalRowAvatar(sourceApp: String, person: String) {
+    val res = LocalContext.current.resources
+    EchoRowAvatar(
+        SourceApp.from(sourceApp),
+        person,
+        com.echoledger.mobile.core.LibraryKind.fromSource(sourceApp),
+        label = com.echoledger.mobile.ui.v2.shell.sourceName(res, sourceApp)
+    )
+}

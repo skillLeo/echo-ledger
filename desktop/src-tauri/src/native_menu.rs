@@ -275,7 +275,7 @@ pub fn hide_from_shares(hiding: bool, macos: bool) -> Vec<HideLine> {
 /// What the core does for one of [`CORE_RUNS`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CoreStep {
-    /// Records now, as the tray's New Recording (a meeting or call on screen with both sides, else a voice note).
+    /// Records now, as the tray's Record Now (a meeting or call on screen with both sides, else the people in the room).
     NewRecording,
     /// A voice note into the microphone, or its stop.
     NewVoiceNote,
@@ -283,7 +283,7 @@ pub enum CoreStep {
     OpenLive,
     StopRecording,
     TogglePause,
-    /// Live › Capture Screen Moment: as the pill's Capture now and its shortcut (MOM-01).
+    /// Live › Capture screen now: as the pill's Capture screen now and its shortcut (MOM-01).
     CaptureScreen,
     ToggleCaptions,
     ToggleAutoRecord,

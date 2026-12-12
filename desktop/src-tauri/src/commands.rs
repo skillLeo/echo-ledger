@@ -87,7 +87,7 @@ pub fn status(app: &AppHandle) -> AppStatus {
     let decisions = DecisionFiles::in_dir(&state.data_dir).load();
     let (pending_decisions, pending_decisions_here) = (decisions.waiting(), decisions.waiting_here());
     let tray_state = crate::tray::tray_state(recording.is_some(), paused, pending_decisions, queue.failed(), budget == BudgetState::Reached, active > 0);
-    let mic_note = recording.as_ref().is_some_and(|r| r.mode == crate::audio::RecordingMode::MicNote);
+    let mic_note = recording.as_ref().is_some_and(|r| crate::call_guard::is_mic_note(r.mode, &r.source_app));
     let (calls_ready, ready_problems) = {
         let ready = state.ready.lock().unwrap_or_else(|p| p.into_inner());
         (ready.as_ref().map(|r| r.ready), ready.as_ref().map_or(0, |r| r.problems().count()))
@@ -101,7 +101,7 @@ pub fn status(app: &AppHandle) -> AppStatus {
     // While the account's call rules decide (2.0.0-w), calls record by themselves unless its After each call is Don't record.
     let auto_mode = crate::call_rules::records_by_themselves(&state, &settings);
     let auto_locked = crate::call_rules::kept(&state).is_some() && state.lock.is_locked();
-    let switches = crate::tray::Switches { captions: state.live.is_live(), auto: auto_mode, auto_locked, calls_ready: calls_ready.filter(|_| state.is_paired()), main_share, held_back, hidden, translate: crate::translate::is_running() };
+    let switches = crate::tray::Switches { captions: state.stream.captions_on(), auto: auto_mode, auto_locked, calls_ready: calls_ready.filter(|_| state.is_paired()), main_share, held_back, hidden, translate: crate::translate::is_running() };
     // Calls that will not be recorded show on the icon itself, not only in its menu (Phase 1C).
     let tray_state = crate::tray::with_readiness(tray_state, switches.calls_ready == Some(false) && state.viewer_refusal().is_none());
     crate::tray::update(app, generation, tray_state, paused, mic_note, pending_decisions, switches.clone(), state.viewer_refusal());
@@ -117,9 +117,9 @@ pub fn status(app: &AppHandle) -> AppStatus {
         device_name: settings.device_name.clone(),
         pinned: !settings.pins.is_empty(),
         recording,
-        captions_live: state.live.is_live(),
-        // The pill's screens chip is there exactly while the running recording captures screens (none while they're off).
-        screens_on: state.capture.is_recording() && state.screens.pill().is_some(),
+        captions_live: state.stream.captions_on(),
+        // Capture screen now is offered exactly while the running recording captures screens (none while they're off).
+        screens_on: state.capture.is_recording() && state.screens.on(),
         dictation_active: crate::dictation::is_active(app),
         auto_mode,
         pending_uploads: active,
@@ -1228,7 +1228,7 @@ pub async fn toggle_voice_note(app: AppHandle) -> AppResult<AppStatus> {
     Ok(status(&app))
 }
 
-/// Record now (Phase 1C): the meeting on screen with both sides, else a voice note; again to stop.
+/// Record now (Phase 1C): the meeting on screen with both sides, else the people in the room (REC-02); again to stop.
 #[tauri::command]
 pub async fn record_now(app: AppHandle) -> AppResult<AppStatus> {
     crate::actions::record_now(&app).await?;
@@ -1293,6 +1293,13 @@ pub async fn ask_answer(app: AppHandle, id: String, answer: String) -> AppResult
     crate::detect::answer_ask(&app, &id, &answer).await?;
     crate::actions::emit_status(&app);
     Ok(())
+}
+
+/// The caption window's Retry: captions were reconnecting or unavailable; one more try (within the start window).
+#[tauri::command]
+pub fn retry_captions(app: AppHandle) -> AppStatus {
+    crate::actions::retry_captions(&app);
+    status(&app)
 }
 
 /// The overlay's close button: always hides captions, whatever state they are in (a recording keeps running).
@@ -1561,7 +1568,7 @@ pub fn recording_state_now(app: &AppHandle) -> RecordingState {
         elapsed_ms: state.capture.elapsed_ms(),
         source_app: info.as_ref().map(|i| i.source_app.clone()),
         mode: info.as_ref().map(|i| i.mode),
-        captions: state.live.is_live(),
+        captions: state.stream.captions_on(),
         levels: state.capture.levels(),
         auto: info.is_some() && state.auto_started.load(std::sync::atomic::Ordering::SeqCst),
         hidden: state.pill_hidden.load(std::sync::atomic::Ordering::SeqCst),
@@ -2971,14 +2978,15 @@ pub fn screens_pause(app: AppHandle, paused: bool) -> RecordingState {
     now
 }
 
-/// "Capture now" in the pill: the running recording keeps the screen at its next sample (about a second), whatever it
+/// "Capture screen now" in the pill: the running recording keeps the screen at its next sample (about a second), whatever it
 /// shows; `recording:state` then carries the new count. A press while screens are paused or held keeps nothing.
 #[tauri::command]
-pub fn screens_capture_now(app: AppHandle) -> RecordingState {
-    let _ = crate::actions::capture_screen_now(&app);
+pub fn screens_capture_now(app: AppHandle) -> AppResult<RecordingState> {
+    // A press that can't keep a screen says why (the pill shows it), never nothing at all.
+    let asked = crate::actions::capture_screen_now(&app);
     let now = recording_state_now(&app);
     let _ = app.emit("recording:state", &now);
-    now
+    asked.map(|()| now)
 }
 
 /// macOS: asks for Screen Recording (the system asks once; after that only System Settings changes it, which opens
@@ -3922,6 +3930,20 @@ pub fn call_undo(app: AppHandle, id: String) -> AppResult<()> {
     crate::actions::call_undo(&app, &id)
 }
 
+/// The mouse over the small after-call card (`over`) or off it: its 8 s stop while it is over it.
+#[tauri::command]
+pub fn call_card_hover(app: AppHandle, id: String, over: bool) -> AppResult<()> {
+    crate::actions::card_hover(&app, &id, over)
+}
+
+/// The small after-call card drew `needed` CSS px in a view `view` tall (Urdu, a larger text size): its window grows to
+/// hold it. Async: the window's size is set on the main thread.
+#[tauri::command]
+pub async fn call_card_fit(app: AppHandle, needed: f64, view: f64) -> AppResult<()> {
+    crate::overlay::fit_review_to(&app, needed, view);
+    Ok(())
+}
+
 /// Transcribe on "Saved as audio".
 #[tauri::command]
 pub fn call_done_transcribe(app: AppHandle, id: String) -> AppResult<()> {
@@ -4007,7 +4029,8 @@ pub async fn pending_open(app: AppHandle, id: String, rename: bool) -> AppResult
 /// What the after-call window shows now (its page reads this when it starts, then follows `aftercall:state`).
 #[tauri::command]
 pub fn after_call_state(app: AppHandle) -> crate::after_call::AfterCallState {
-    crate::actions::after_call_state(&app)
+    // As `refresh_after_call` shows it: the small card's look, and nothing that went in a notification instead.
+    crate::after_call_card::window_state(&app, crate::actions::after_call_state(&app))
 }
 
 /// Undo on the "Saved" toast: the recording goes, from this computer or (once uploaded) to Recently deleted.
