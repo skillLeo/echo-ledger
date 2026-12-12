@@ -362,7 +362,7 @@ final class Shell
             ['assist-preps', 'Preps', 'Live Assist', AssistPreps::getUrl(panel: 'app'), 'live assist prepare meeting interview schedule', AssistPreps::canAccess()],
             ['assist-settings', 'Live Assist settings', 'Live Assist', AssistSettings::getUrl(panel: 'app'), 'live assist defaults mode hints language', AssistSettings::canAccess()],
             ['help', 'Help', '', Help::getUrl(panel: 'app'), 'guide support contact whats new questions', Help::canAccess()],
-            ['get-the-apps', 'Get the apps', '', GetTheApps::getUrl(panel: 'app'), 'download install phone computer record', true],
+            ['get-the-apps', 'Get the apps', '', GetTheApps::getUrl(panel: 'app'), 'download install phone computer record setup health', true],
             ['usage', 'Usage details', 'Settings', Usage::getUrl(panel: 'app'), 'minutes cost budget usage', Usage::canAccess()],
             ['security-activity', 'Sign-in activity', 'Settings', Security::getUrl(panel: 'app'), 'audit log sign ins history', Security::canAccess()],
             ['admin', 'Admin panel', 'Staff', AdminDashboard::getUrl(panel: 'admin'), 'staff customers plans', StaffAccess::isStaff()],
@@ -421,6 +421,11 @@ final class Shell
      */
     public static function crumbs(string $page, string $title): array
     {
+        // In the new frame Get the apps and the devices list are Setup & health's tabs (DES-07): Settings' pages draw no
+        // trail, the panel shows the group.
+        if (in_array($page, [GetTheApps::class, ListDevices::class], true) && ConsoleV2::frame()) {
+            return [];
+        }
         $profile = EditProfile::settingsUrl();
         $library = CaptureSessionResource::canAccess() ? CaptureSessionResource::getUrl('index', panel: 'app') : null;
         $shared = self::sharedPlaces()[0]['url'] ?? null;

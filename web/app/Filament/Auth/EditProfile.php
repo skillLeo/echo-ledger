@@ -92,10 +92,13 @@ class EditProfile extends BaseEditProfile
 
     public function getTitle(): string
     {
-        // A group's page is titled by its group, as the panel names it.
+        // A group's page is titled by its group, as the panel names it; Setup & health's too, over its tabs (DES-07).
         $group = $this->settingsGroup();
         if ($group !== null) {
             return $group['label'];
+        }
+        if (NavFrame::isSetupPage($this->subpage)) {
+            return NavFrame::setupTitle();
         }
 
         // In the console's language under the new frame (English reads exactly as before).

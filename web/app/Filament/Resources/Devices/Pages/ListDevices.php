@@ -8,6 +8,7 @@ use App\Exceptions\ApiError;
 use App\Filament\Concerns\WatchesPairing;
 use App\Filament\Resources\Devices\DeviceResource;
 use App\Filament\Support\ConsoleV2;
+use App\Filament\Support\NavFrame;
 use App\Models\Device;
 use App\Models\User;
 use App\Services\PairingService;
@@ -26,10 +27,17 @@ class ListDevices extends ListRecords
 
     protected static string $resource = DeviceResource::class;
 
-    /** Since v2.0 (W-207): in the new frame the title is in the console's language; classic keeps its English. */
+    /**
+     * Since v2.0 (W-207): in the new frame the title is in the console's language; classic keeps its English. With the
+     * three levels it is Setup & health's Devices tab (DES-07), titled by its group as Settings › Devices is.
+     */
     public function getTitle(): string|Htmlable
     {
-        return ConsoleV2::shell() ? __('Devices') : parent::getTitle();
+        return match (true) {
+            ConsoleV2::frame() => NavFrame::setupTitle(),
+            ConsoleV2::shell() => __('Devices'),
+            default => parent::getTitle(),
+        };
     }
 
     protected function getHeaderActions(): array

@@ -436,7 +436,7 @@ const pages = {
     // listTop: the guard of docs/PLAN_LIBRARY_FILTERS.md section 4 (below).
     // reach: every one of these is in the rail or can be scrolled to in the open place's panel, and focused from
     // either end, and is then seen, not covered (below).
-    'lf-window': { path: '/app/sessions', full: false, listTop: true, reach: ['[data-place]', '[data-new-view]', '[data-label]', '[data-new-label]', '[data-module=library]', '[data-module=projects]', '[data-module=live]', '[data-module=ask]', '[data-module=activity]', '[data-module=settings]', '[data-module=help]', '[data-module=setup]'] },
+    'lf-window': { path: '/app/sessions', full: false, listTop: true, reach: ['[data-place]', '[data-new-view]', '[data-label]', '[data-new-label]', '[data-module=library]', '[data-module=projects]', '[data-module=live]', '[data-module=ask]', '[data-module=activity]', '[data-module=settings]', '[data-module=help]'] },
     // The three levels (docs/PLAN_NAV_3_LEVELS.md): each place with its panel, the flyout, the filters beside or over
     // the list, Settings' inner list, and the browser checks of section 8 (navChecks, below).
     'nav-library': { path: '/app/sessions', full: false, listTop: true, checks: (page, width) => navChecks(page, width) },
@@ -444,9 +444,13 @@ const pages = {
     'nav-live': { path: '/app/live', full: false },
     'nav-ask': { path: '/app/ask', full: false },
     'nav-activity': { path: '/app/activity?show=needs_you', full: false },
-    'nav-settings': { path: '/app/settings/profile', full: false },
-    // Setup & health, the rail's own place (no panel): Devices and Get the apps as its tabs.
-    'nav-setup': { path: '/app/settings/devices', full: false },
+    // Settings with its panel: the rail without a Setup of its own, Settings' amber dot and Setup & health's row with its
+    // mark while something needs setting up (DES-07); the row can be reached in the panel.
+    'nav-settings': { path: '/app/settings/profile', full: false, reach: ['[data-module=settings]', '[data-settings-group=setup]'] },
+    // Setup & health, one of Settings' groups (DES-07): titled by the group, Devices and Get the apps its tabs, the setup
+    // steps still open under them while Settings has its dot.
+    'nav-setup': { path: '/app/settings/devices', full: false, reach: ['[data-settings-group=setup]'] },
+    'nav-setup-apps': { path: '/app/get-the-apps', full: false, reach: ['[data-settings-group=setup]'] },
     // Under the flyout width (1024): each place folded to the rail, and its panel open over the page from its icon.
     'nav-flyout': { path: '/app/sessions', full: false, click: '[data-rail="library"]' },
     'nav-projects-flyout': { path: '/app/clients', full: false, click: '[data-rail="projects"]' },

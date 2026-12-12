@@ -44,7 +44,18 @@ class OnboardingChecklistWidget extends Widget
     public function steps(): array
     {
         $user = auth()->user();
-        $status = $user instanceof User ? app(OnboardingChecklist::class)->status($user) : [];
+
+        return self::stepsFor($user instanceof User ? $user : null);
+    }
+
+    /**
+     * [$user]'s steps, as this card shows them; Settings › Setup & health lists the open ones too (DES-07).
+     *
+     * @return list<array{id: string, title: string, hint: string, link: string, url: string, done: bool}>
+     */
+    public static function stepsFor(?User $user): array
+    {
+        $status = $user !== null ? app(OnboardingChecklist::class)->status($user) : [];
         $copy = [
             'two_factor' => ['Turn on two-step sign-in', 'Protects the console with an authenticator app or a passkey.', 'Open Sign-in & security', EditProfile::settingsUrl('security', 'security.two_step')],
             'provider_key' => ['Add a provider key', 'Needed for live captions and transcripts.', 'Open API Credentials', ApiCredentials::getUrl(panel: 'admin')],

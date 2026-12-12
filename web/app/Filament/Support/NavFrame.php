@@ -15,6 +15,7 @@ use App\Filament\Pages\LiveAssist\AssistSessions;
 use App\Filament\Pages\LiveAssist\AssistSettings;
 use App\Filament\Resources\CaptureSessions\CaptureSessionResource;
 use App\Filament\Resources\Clients\ClientResource;
+use App\Filament\Widgets\OnboardingChecklistWidget;
 use App\Models\User;
 use App\Services\Accounts\SettingsRegistry;
 use App\Services\Library\LibraryFacets;
@@ -138,12 +139,51 @@ final class NavFrame
         return ['places' => $places, 'here' => $here];
     }
 
-    /** Whether setting up has a step open (Home's checklist shows then): the dot on Settings and on its Setup & health. */
+    /**
+     * Whether setting up has a step open (Home's checklist shows then): the dot on Settings and on its Setup & health.
+     * Read once per request for the person, as the rail, the panel and the page each ask.
+     */
     public static function needsSetup(): bool
     {
         $user = auth()->user();
+        if (! $user instanceof User) {
+            return false;
+        }
+        $key = 'el.nav.needs-setup.'.$user->id;
+        if (! request()->attributes->has($key)) {
+            request()->attributes->set($key, app(OnboardingChecklist::class)->visibleTo($user));
+        }
 
-        return $user instanceof User && app(OnboardingChecklist::class)->visibleTo($user);
+        return (bool) request()->attributes->get($key);
+    }
+
+    /**
+     * The setup steps still open while Settings carries its dot (DES-07), each with where it is done, as Home's checklist
+     * has them: Setup & health lists them under its tabs, so the dot always leads to what clears it, Devices or not.
+     *
+     * @return list<array{id: string, title: string, url: string}>
+     */
+    public static function setupOpenSteps(): array
+    {
+        $user = auth()->user();
+        if (! $user instanceof User || ! self::needsSetup()) {
+            return [];
+        }
+        $open = array_filter(OnboardingChecklistWidget::stepsFor($user), fn (array $step): bool => ! $step['done']);
+
+        return array_values(array_map(fn (array $step): array => ['id' => $step['id'], 'title' => $step['title'], 'url' => $step['url']], $open));
+    }
+
+    /** Setup & health's title, over its tabs on each of its pages (DES-07, the desktop's; UX-11: a group's page is titled by its group). */
+    public static function setupTitle(): string
+    {
+        return __(self::SETTINGS_GROUPS['setup'][0]);
+    }
+
+    /** Whether the Settings page [$subpage] is one of Setup & health's tabs in the new frame (Devices). */
+    public static function isSetupPage(string $subpage): bool
+    {
+        return ConsoleV2::frame() && in_array($subpage, self::SETUP_PAGES, true);
     }
 
     /**
@@ -157,6 +197,13 @@ final class NavFrame
         if ($context === null) {
             return [];
         }
+        // Read once per request for the person: the rail's dot, the panel's group and the page's tabs each ask.
+        $key = 'el.nav.setup-tabs.'.$context->user->id;
+        $cached = request()->attributes->get($key);
+        if (is_array($cached)) {
+            /** @var list<array{key: string, label: string, url: string, active: bool}> $cached */
+            return $cached;
+        }
         $routes = request()->route()?->getName() !== null;
         $subpage = $routes && request()->routeIs('filament.app.auth.profile') ? (string) (request()->route('subpage') ?? '') : null;
         $tabs = [];
@@ -169,6 +216,7 @@ final class NavFrame
                     'active' => $item['active'] || ($page === 'devices' && $routes && request()->routeIs('filament.app.resources.devices.*'))];
             }
         }
+        request()->attributes->set($key, $tabs);
 
         return $tabs;
     }

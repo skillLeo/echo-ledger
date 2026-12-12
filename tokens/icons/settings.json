@@ -8,7 +8,7 @@
     "notifications": { "lucide": "bell",         "material": "Notifications",      "web": "bell" },
     "appearance":    { "lucide": "palette",      "material": "Palette",            "web": null },
     "account":       { "lucide": "user",         "material": "Person",             "web": "user" },
-    "setup":         { "lucide": "monitor-check", "material": "MobileFriendly",    "web": "health" },
+    "setup":         { "lucide": "monitor-check", "material": "MobileFriendly",    "web": "check" },
     "shortcuts":     { "lucide": "command",      "material": "KeyboardCommandKey", "web": null, "platforms": ["desktop"] },
     "about":         { "lucide": "life-buoy",    "material": "Support",            "web": "help" }
   },
@@ -33,7 +33,7 @@
     "plan":                   { "group": "account",       "lucide": "credit-card",        "material": "CreditCard",      "web": null },
     "security":               { "group": "account",       "lucide": "fingerprint",        "material": "Fingerprint",     "web": null },
     "devices":                { "group": "account",       "lucide": "monitor-smartphone", "material": "Devices",         "web": "device" },
-    "setup_health":           { "group": "setup",         "lucide": "monitor-check",      "material": "MobileFriendly",  "web": "health" },
+    "setup_health":           { "group": "setup",         "lucide": "monitor-check",      "material": "MobileFriendly",  "web": "check" },
     "shortcuts":              { "group": "shortcuts",     "lucide": "keyboard",           "material": "Keyboard",        "web": null, "platforms": ["desktop"] },
     "app.autostart":          { "group": "shortcuts",     "lucide": "power",              "material": "PowerSettingsNew", "web": null, "platforms": ["desktop"] },
     "help":                   { "group": "about",         "lucide": "circle-help",        "material": "HelpOutline",     "web": "help", "directional": true, "mirrored": "AutoMirrored" },
