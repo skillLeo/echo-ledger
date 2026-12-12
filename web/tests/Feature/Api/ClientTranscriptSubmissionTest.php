@@ -73,7 +73,8 @@ describe('live transcripts', function () {
         expect($item['transcript']['live_available'])->toBeTrue()
             ->and($item['transcript']['live_transcript_id'])->toBe($id)
             ->and($item['transcript']['final_status'])->toBeNull()
-            ->and($item['transcript']['preview'])->toBe('Me: Smoke from the north.');
+            // LIST-07: one speaker, so no speaker before the words.
+            ->and($item['transcript']['preview'])->toBe('Smoke from the north.');
     });
 
     it('replaces the previous live transcript instead of adding a second one', function () {
