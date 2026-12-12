@@ -45,10 +45,11 @@ class SttStreamerTest {
         server.close()
     }
 
-    private fun listener(onOpenMessage: String? = null) = object : WebSocketListener() {
+    private fun listener(onOpenMessage: String? = null, thenClose: Pair<Int, String>? = null) = object : WebSocketListener() {
         override fun onOpen(webSocket: WebSocket, response: Response) {
             serverSocket = webSocket
             onOpenMessage?.let { webSocket.send(it) }
+            thenClose?.let { (code, reason) -> webSocket.close(code, reason) }
             connected.countDown()
         }
 
@@ -66,8 +67,8 @@ class SttStreamerTest {
         }
     }
 
-    private fun upgrade(onOpenMessage: String?) {
-        server.enqueue(MockResponse.Builder().webSocketUpgrade(listener(onOpenMessage)).build())
+    private fun upgrade(onOpenMessage: String?, thenClose: Pair<Int, String>? = null) {
+        server.enqueue(MockResponse.Builder().webSocketUpgrade(listener(onOpenMessage, thenClose)).build())
     }
 
     private fun grant(
@@ -299,5 +300,102 @@ class SttStreamerTest {
         sut.stop()
         awaitFrames(2)
         assertTrue(received[1] as String, (received[1] as String).contains("\"commit\":true"))
+    }
+
+    // ---- ADM-01: AssemblyAI's refusals are reported ------------------------------------------------------------------
+
+    private val kinds = CopyOnWriteArrayList<String>()
+
+    /** Reports go to [kinds] while [block] runs. */
+    private fun reporting(block: () -> Unit) {
+        SttRefusals.resetForTest()
+        SttRefusals.install(kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined)) { kinds += it }
+        try {
+            block()
+        } finally {
+            SttRefusals.resetForTest()
+        }
+    }
+
+    /** Waits until the streamer has answered the provider's close (it reports, if at all, before it answers). */
+    private fun afterTheClose() {
+        assertTrue("the streamer answered the close", closedByServer.await(5, TimeUnit.SECONDS))
+    }
+
+    @Test
+    fun `assemblyAI refusing the session for no credit is reported once, as no credit`() = reporting {
+        upgrade(
+            """{"type":"Error","error_code":1008,"error":"Unauthorized Connection: Insufficient funds"}""",
+            thenClose = 1008 to "Unauthorized Connection: Insufficient funds"
+        )
+        streamer(grant()).start()
+        awaitEvent { it is SttEvent.Error }
+        afterTheClose()
+        assertEquals(listOf(SttRefusals.NO_CREDIT), kinds)
+    }
+
+    @Test
+    fun `too many sessions is reported as too_many, and an expired token is no refusal`() {
+        reporting {
+            upgrade("""{"type":"Error","error_code":1008,"error":"Unauthorized Connection: Too many concurrent sessions"}""")
+            streamer(grant()).start()
+            awaitEvent { it is SttEvent.Error }
+            assertEquals(listOf("too_many"), kinds)
+        }
+        events.clear()
+        kinds.clear()
+        reporting {
+            upgrade("""{"type":"Error","error":"Unauthorized Connection: Signature has expired"}""")
+            streamer(grant()).start()
+            awaitEvent { it is SttEvent.Error }
+            assertEquals(emptyList<String>(), kinds)
+        }
+    }
+
+    @Test
+    fun `a 1008 close with no Error before it is reported by its reason`() = reporting {
+        upgrade(null, thenClose = 1008 to "Insufficient funds")
+        streamer(grant()).start()
+        afterTheClose()
+        assertEquals(listOf("no_credit"), kinds)
+    }
+
+    @Test
+    fun `an ordinary close is no refusal`() = reporting {
+        upgrade(begin, thenClose = 1000 to "")
+        streamer(grant()).start()
+        afterTheClose()
+        assertEquals(emptyList<String>(), kinds)
+    }
+
+    @Test
+    fun `elevenLabs' Invalid API key sends nothing`() = reporting {
+        upgrade("""{"message_type":"auth_error","error":"Invalid API key"}""", thenClose = 1008 to "Invalid API key")
+        streamer(grant(protocol = "elevenlabs_realtime")).start()
+        awaitEvent { it is SttEvent.Error }
+        afterTheClose()
+        assertEquals(emptyList<String>(), kinds)
+    }
+
+    @Test
+    fun `an engine other than AssemblyAI's sends nothing, whatever its words`() = reporting {
+        upgrade("""{"type":"Error","error":"Unauthorized Connection: Invalid API key"}""", thenClose = 1008 to "Invalid API key")
+        streamer(grant(protocol = "another_v1")).start()
+        awaitEvent { it is SttEvent.Error }
+        afterTheClose()
+        assertEquals(emptyList<String>(), kinds)
+    }
+
+    @Test
+    fun `both channels refused at once make one report`() = reporting {
+        val refusal = """{"type":"Error","error_code":1008,"error":"Unauthorized Connection: Invalid API key"}"""
+        upgrade(refusal, thenClose = 1008 to "Unauthorized Connection: Invalid API key")
+        upgrade(refusal, thenClose = 1008 to "Unauthorized Connection: Invalid API key")
+        streamer(grant()).start()
+        streamer(grant().copy(channel = "client")).start()
+        val deadline = System.nanoTime() + 5_000_000_000L
+        while (events.count { it is SttEvent.Error } < 2 && System.nanoTime() < deadline) Thread.sleep(10)
+        assertEquals(2, events.count { it is SttEvent.Error })
+        assertEquals(listOf(SttRefusals.BAD_KEY), kinds)
     }
 }
