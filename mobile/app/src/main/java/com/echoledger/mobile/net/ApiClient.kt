@@ -75,6 +75,10 @@ const val EMPTY_ANSWER = "Your server sent an empty answer. Try again in a minut
 const val UNREADABLE_ANSWER = "Your server sent an answer this app cannot read. If this Wi-Fi has a sign-in page, open it first; " +
     "otherwise update EchoLedger."
 
+/** The names a recording's speakers have (`PUT /api/sessions/{id}/speakers`). */
+@kotlinx.serialization.Serializable
+data class SpeakerNamesResponse(@kotlinx.serialization.SerialName("speaker_names") val speakerNames: Map<String, String> = emptyMap())
+
 /** A server answer other than 2xx/401: `code` is the machine-readable reason, `retryAfterSeconds` the `Retry-After` delay. */
 class ApiException(
     val status: Int,
@@ -950,12 +954,27 @@ class ApiClient(baseUrl: String, pins: List<String>, private val token: String?,
     }
 
     /** `PATCH /api/clients/{id}`: rename and/or move a project ([toTop] moves it to the top level). */
-    suspend fun updateProject(id: String, name: String? = null, parentId: String? = null, toTop: Boolean = false): ClientDto {
+    suspend fun updateProject(
+        id: String,
+        name: String? = null,
+        parentId: String? = null,
+        toTop: Boolean = false,
+        pinned: Boolean? = null
+    ): ClientDto {
         val body = buildJsonObject {
             name?.let { put("name", it) }
+            pinned?.let { put("pinned", it) }
             if (toTop) put("parent_id", kotlinx.serialization.json.JsonNull) else parentId?.let { put("parent_id", it) }
         }.toString().toRequestBody(jsonType)
         return call(request("clients/$id").patch(body).build(), ClientResponse.serializer())!!.data
+    }
+
+    /** `PUT /api/sessions/{id}/speakers`: names for the recording's speakers ("Client" → "Ali"); the names it now has. */
+    suspend fun renameSpeakers(sessionId: String, names: Map<String, String>): Map<String, String> {
+        val body = buildJsonObject {
+            put("names", buildJsonObject { names.forEach { (key, name) -> put(key, name) } })
+        }.toString().toRequestBody(jsonType)
+        return call(request("sessions/$sessionId/speakers").put(body).build(), SpeakerNamesResponse.serializer())!!.speakerNames
     }
 
     /** `DELETE /api/clients/{id}`: its recordings go to No project, its subfolders up a level. */

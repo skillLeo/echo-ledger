@@ -289,11 +289,13 @@ final class SharingActions
         $workspace = (int) CurrentWorkspace::id();
         $tree = app(ProjectTree::class);
         $exclude = $moving !== null ? $tree->withDescendants($moving) : [];
-        $nodes = Client::query()->where('workspace_id', $workspace)->where('user_id', CurrentWorkspace::userId())->get(['id', 'parent_id', 'name'])
-            ->mapWithKeys(fn (Client $c): array => [$c->id => ['parent_id' => $c->parent_id, 'name' => $c->name]])->all();
+        $clients = Client::query()->where('workspace_id', $workspace)->where('user_id', CurrentWorkspace::userId())->get(['id', 'parent_id', 'name', 'archived_at']);
+        $nodes = $clients->mapWithKeys(fn (Client $c): array => [$c->id => ['parent_id' => $c->parent_id, 'name' => $c->name]])->all();
+        // Nothing new goes into an archived project (UX-09); the one a project already sits in stays its choice.
+        $archived = $clients->filter(fn (Client $c): bool => $c->archived_at !== null && $c->id !== $moving?->parent_id)->pluck('id')->all();
         $options = [];
         foreach ($nodes as $id => $node) {
-            if (in_array($id, $exclude, true)) {
+            if (in_array($id, $exclude, true) || in_array($id, $archived, true)) {
                 continue;
             }
             $options[$id] = implode(' › ', [...array_column(ProjectTree::pathOf((string) $id, $nodes), 'name'), $node['name']]);

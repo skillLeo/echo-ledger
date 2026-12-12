@@ -17,6 +17,7 @@ use App\Filament\Support\ConsoleDates;
 use App\Filament\Support\Notice as Notification;
 use App\Filament\Support\NoticeTargets;
 use App\Filament\Support\PlanLock;
+use App\Filament\Support\ProjectArchive;
 use App\Filament\Support\RecordingRow;
 use App\Filament\Support\SharingActions;
 use App\Filament\Support\Shell;
@@ -153,11 +154,13 @@ class ViewClient extends ViewRecord
             ActionGroup::make([
                 Action::make('newSubfolder')->label(__('New subfolder'))->icon(Heroicon::OutlinedFolderPlus)
                     ->url(fn (): string => ClientResource::getUrl('create', ['parent' => $this->client()->id]))
-                    ->visible(fn (): bool => $this->depth() < Client::MAX_DEPTH),
+                    // Nothing new goes into an archived project (UX-09).
+                    ->visible(fn (): bool => $this->depth() < Client::MAX_DEPTH && $this->client()->archived_at === null),
                 SharingActions::send(fn (): Client => $this->client()),
                 SharingActions::sentTo(fn (): Client => $this->client()),
                 SharingActions::renameProject(),
                 SharingActions::moveProject(),
+                ProjectArchive::action(),
                 EditAction::make()->label(__('Settings'))->icon(Heroicon::OutlinedCog6Tooth),
                 SharingActions::deleteProject(fn () => $this->redirect(ClientResource::getUrl('index'))),
             ])->icon(Heroicon::OutlinedEllipsisVertical)->color('gray'),

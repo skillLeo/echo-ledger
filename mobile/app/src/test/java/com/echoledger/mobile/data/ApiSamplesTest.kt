@@ -73,6 +73,8 @@ class ApiSamplesTest {
         "sent" to SentListResponse.serializer(),
         "session" to SessionDetailDto.serializer(),
         "session_create" to CreateSessionResponse.serializer(),
+        // A recording of the room (REC-02): the same answer, its recording_mode in_person.
+        "session_create_in_person" to CreateSessionResponse.serializer(),
         "session_finish" to CreateSessionResponse.serializer(),
         "session_open" to CreateSessionResponse.serializer(),
         "session_screens" to ScreensResponse.serializer(),
@@ -211,6 +213,8 @@ class ApiSamplesTest {
         "search.data[0].session.device.avatar",
         "session_create.session.device.color",
         "session_create.session.device.avatar",
+        "session_create_in_person.session.device.color",
+        "session_create_in_person.session.device.avatar",
         "session_finish.session.device.color",
         "session_finish.session.device.avatar",
         "session_open.session.device.color",
@@ -220,6 +224,7 @@ class ApiSamplesTest {
         // Only the page of one recording says who opened it.
         "search.data[0].session.opened",
         "session_create.session.opened",
+        "session_create_in_person.session.opened",
         "session_finish.session.opened",
         "session_open.session.opened",
         "shared_with_me.data[0].session.opened",

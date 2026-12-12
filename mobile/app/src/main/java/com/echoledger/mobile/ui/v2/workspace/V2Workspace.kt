@@ -35,7 +35,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import com.echoledger.mobile.R
 import com.echoledger.mobile.data.CallNotesDto
@@ -988,12 +991,37 @@ private fun ScreensTab(vm: MainViewModel, project: ClientDto, nested: Boolean, o
 
 /** A project row on the Projects list: its avatar, name, recordings and folders. */
 @Composable
-fun ProjectRow(project: ClientDto, recordings: Int, folders: Int, onOpen: () -> Unit, lastCall: String? = null) {
+fun ProjectRow(
+    project: ClientDto,
+    recordings: Int,
+    folders: Int,
+    onOpen: () -> Unit,
+    lastCall: String? = null,
+    /** Its ⋮ and long-press, the project's menu (UX-23); null: neither. */
+    onMenu: (() -> Unit)? = null
+) {
     val last = lastCall?.let { stringResource(R.string.v2_ws_last_call, it) }
+    val menuLabel = stringResource(R.string.v2_row_menu, project.name)
     EchoListRow(
         title = project.name,
+        // Screen readers: "Actions available", the project's menu among them.
+        modifier = onMenu?.let { menu ->
+            Modifier.semantics {
+                customActions = listOf(
+                    CustomAccessibilityAction(menuLabel) {
+                        menu()
+                        true
+                    }
+                )
+            }
+        } ?: Modifier,
         meta = listOfNotNull(recordingsCount(recordings), folders.takeIf { it > 0 }?.let { foldersCount(it) }, last).joinToString(", "),
         leading = { EchoAvatar(icon = EchoIcons.Folder) },
-        onClick = onOpen
+        onClick = onOpen,
+        onLongClickLabel = onMenu?.let { menuLabel },
+        onLongClick = onMenu,
+        trailing = onMenu?.let { menu ->
+            { EchoIconButton(EchoIcons.More, menuLabel, menu, tint = EchoV2.colors.textSecondary) }
+        }
     )
 }

@@ -28,7 +28,7 @@ use Illuminate\Support\Carbon;
  * @property string|null $thumb_path
  * @property int $bytes
  * @property int|null $stored_bytes the encrypted picture and thumbnail on disk (since v1.5; null for older screens)
- * @property string|null $ocr_text the text Claude read on the picture
+ * @property string|null $ocr_text the text read on the picture, by Claude or the device (since 2.0.0-ak)
  * @property string|null $description one sentence about what the screen shows
  * @property string|null $search_text
  * @property Carbon|null $described_at

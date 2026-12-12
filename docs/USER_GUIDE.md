@@ -931,8 +931,11 @@ the transcript) know what "this page" or "click here" meant.
   says when this happened.
 - **What is kept:** only during a meeting EchoLedger detected, or a recording you started, and by default only the
   meeting's window (Zoom, Teams, Google Meet in a browser, WhatsApp). A screen is kept when the picture changes and
-  settles, or at once when someone says "this page", "click here", "yeh dekhein" and the like. At most about 120 an
-  hour.
+  settles, or at once when someone says "this page", "click here", "yeh dekhein" and the like: at most one every
+  5 seconds and 200 a meeting, sharp at the window's own size where it fits. **Capture screen now** on the recording
+  pill keeps the screen whenever you press it, past that too. To keep only the screens you ask for, untick **More (⋯) ›
+  Capture slides automatically** on the pill; it is remembered for that meeting app. A recording keeps at most 400
+  screens.
 - **Privacy:** the monitor button on the recording controls shows whether screens are on and pauses them with one
   tap. Screens pause by themselves while the meeting window is minimised or hidden, and whenever an app on your excluded
   list is on the screen (password managers are on it from the start). EchoLedger's own window is never in a screen. On
@@ -942,9 +945,10 @@ the transcript) know what "this page" or "click here" meant.
   server after that; they are deleted with their recording.
 - **In the transcript:** each screen sits under the line it was shown at ("Screen 7 · 14:32"). Click it to see it
   large, read the text on it, and play from that moment. A project's **Screens** tab collects all of them.
-- **Text and descriptions:** your server reads each screen's text and writes one line about it (with Claude Haiku),
-  so search finds words that were only on a screen. Switch it off in the console: **Settings → Screen moments →
-  Describe screens**.
+- **Text and descriptions:** your computer reads the text on each screen as it is sent (on a Mac and on Windows), so
+  search finds words that were only on a screen, also with Describe screens off. With it on, your server also reads
+  each screen (with Claude Haiku, which reads Urdu too) and writes one line about it. Switch it off in the console:
+  **Settings → Screen moments → Describe screens**.
 - **For your AI:** **Copy for AI** adds a line like "[Screen 7 at 14:32: the invoice page]" at each screen.
   **Export → Meeting pack** makes a PDF (the transcript with each screen at its moment; Claude and ChatGPT read both)
   or a ZIP with the transcript, the pictures and, if you like, the audio.

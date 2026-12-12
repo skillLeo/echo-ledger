@@ -114,6 +114,7 @@ object VmMessages {
         "The notes could not be started." to R.string.v2_vm_ws_the_notes_could_not_be_started,
         "The project could not be deleted." to R.string.v2_vm_ws_the_project_could_not_be_deleted,
         "The project could not be moved." to R.string.v2_vm_ws_the_project_could_not_be_moved,
+        "The project could not be pinned." to R.string.v2_vm_ws_the_project_could_not_be_pinned,
         "The project could not be renamed." to R.string.v2_vm_ws_the_project_could_not_be_renamed,
         "The project's workspace could not be loaded." to R.string.v2_vm_ws_the_project_s_workspace_could_not_be_loa,
         "The report could not be sent." to R.string.v2_vm_ws_the_report_could_not_be_sent,
