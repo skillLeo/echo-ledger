@@ -27,24 +27,38 @@ use crate::stt::one_stream::Feature;
 const CAPTION_TARGETS: &[&str] = crate::stt::shared::TARGETS;
 
 /// "Capture screen now" (the shortcut and the pill): the running recording keeps the screen at its next sample;
-/// `screens:captured` follows once it is kept (the flash). Refused in plain words when nothing can be captured.
+/// `screens:captured` follows once it is kept (the flash). Refused in plain words, in the window's language, when nothing
+/// can be captured.
 pub fn capture_screen_now(app: &AppHandle) -> AppResult<()> {
     let state = app.state::<crate::AppState>();
-    if !state.capture.is_recording() {
-        return Err(AppError::msg(CAPTURE_NEEDS_RECORDING));
+    if let Some(why) = capture_refusal(state.capture.is_recording(), state.capture.is_paused()) {
+        return Err(AppError::Message(crate::words::tr(why)));
     }
     // Held for a reason a press can't get round (a pause, the permission, an excluded app): said now, never dropped.
     if let Some(why) = state.screens.refusal() {
         return Err(AppError::msg(why));
     }
     if !state.screens.capture_now() {
-        return Err(AppError::msg(CAPTURE_SCREENS_OFF));
+        return Err(AppError::Message(crate::words::tr(CAPTURE_SCREENS_OFF)));
     }
     Ok(())
 }
 
+/// Why Capture screen now keeps nothing now (pure): no recording, or a paused one; None when it can try.
+pub fn capture_refusal(recording: bool, paused: bool) -> Option<&'static str> {
+    if !recording {
+        Some(CAPTURE_NEEDS_RECORDING)
+    } else if paused {
+        Some(CAPTURE_PAUSED)
+    } else {
+        None
+    }
+}
+
 /// Capture screen now with no recording running.
 pub const CAPTURE_NEEDS_RECORDING: &str = "Start a recording to capture its screen.";
+/// Capture screen now while the recording is paused (Record's menu greys it then; the shortcut says why).
+pub const CAPTURE_PAUSED: &str = "The recording is paused. Resume it to capture its screen.";
 /// Capture screen now while screen moments are off for this recording (Settings, the plan or a voice note).
 pub const CAPTURE_SCREENS_OFF: &str = "Screen moments are off for this recording.";
 
@@ -320,7 +334,8 @@ pub async fn start_call_recording_with(app: &AppHandle, source_app: &str, auto: 
 fn checked_permissions(state: &crate::AppState, mode: RecordingMode) -> AppResult<Vec<crate::permissions::Missing>> {
     match crate::permissions::check_start(mode, &state.permissions_now()) {
         crate::permissions::StartCheck::Go(missing) => Ok(missing),
-        crate::permissions::StartCheck::Refuse(sentence) => Err(AppError::Message(sentence)),
+        // Said in the window's language (permissions::REFUSALS are core words).
+        crate::permissions::StartCheck::Refuse(sentence) => Err(AppError::Message(crate::words::tr(&sentence))),
     }
 }
 
@@ -490,16 +505,19 @@ pub async fn record_now(app: &AppHandle) -> AppResult<()> {
     use crate::call_guard::RecordNow;
     let state = app.state::<crate::AppState>();
     let meeting = if state.capture.is_recording() { None } else { state.detect.meeting().map(|m| m.app) };
-    match crate::call_guard::record_now(state.capture.is_recording(), meeting) {
-        RecordNow::Stop => stop_recording(app, false).await,
-        RecordNow::Call(source) => {
-            start_call_recording(app, source.as_str(), false).await?;
-            toast_to(app, "Recording the call, both sides", Target::Page("record"));
-            Ok(())
-        }
+    let plan = crate::call_guard::record_now(state.capture.is_recording(), meeting);
+    let notice = crate::call_guard::start_notice(&plan);
+    match plan {
+        RecordNow::Stop => return stop_recording(app, false).await,
+        RecordNow::Call(source) => start_call_recording(app, source.as_str(), false).await?,
         // No message pops up (REC-03): the pill says Recording, the window's status line Recording · in person.
-        RecordNow::InPerson => start_microphone_or_sound(app, RecordingMode::MicNote, crate::call_guard::IN_PERSON_SOURCE),
+        RecordNow::InPerson => start_microphone_or_sound(app, RecordingMode::MicNote, crate::call_guard::IN_PERSON_SOURCE)?,
     }
+    // REC-03: only a call's start pops up; otherwise the pill, and the window's live status line, say it records.
+    if let Some(notice) = notice {
+        toast_to(app, notice, Target::Page("record"));
+    }
+    Ok(())
 }
 
 /// The watchdog's start (Phase 1C, A5): a detected meeting that was not recording after 5 s.
@@ -658,8 +676,10 @@ fn check_sides(app: &AppHandle, duration_ms: u64, heard: (bool, bool)) {
     let state = app.state::<crate::AppState>();
     let whole_system = crate::audio::platform::system_audio_note().is_some();
     let Some(said) = crate::call_guard::one_sided(duration_ms, heard, &state.permissions_now(), whole_system) else { return };
-    let _ = app.emit("capture:one_sided", &said);
-    crate::notifications::send(app, crate::notifications::Category::CallCapture, said.title, &format!("{} {}", said.reason, said.fix));
+    // In the window's language, on the page and in the notification.
+    let words = said.in_words();
+    let _ = app.emit("capture:one_sided", &words);
+    crate::notifications::send(app, crate::notifications::Category::CallCapture, &words.title, &format!("{} {}", words.reason, words.fix));
 }
 
 /// Stops the recording; "After a call" decides what comes next (the Saved toast, or the chip). Auto mode never stops a
@@ -3133,6 +3153,28 @@ async fn poll_activity(app: &AppHandle) -> AppResult<()> {
 }
 
 #[cfg(test)]
+mod capture_tests {
+    use super::{CAPTURE_NEEDS_RECORDING, CAPTURE_PAUSED, CAPTURE_SCREENS_OFF, capture_refusal};
+
+    #[test]
+    fn capture_screen_now_is_refused_in_plain_words_with_no_recording_or_a_paused_one() {
+        assert_eq!(capture_refusal(false, false), Some(CAPTURE_NEEDS_RECORDING));
+        // Paused, nothing is kept: the shortcut says so (Record's menu and the menu bar grey it, notPaused).
+        assert_eq!(capture_refusal(true, true), Some(CAPTURE_PAUSED));
+        assert_eq!(capture_refusal(true, false), None);
+        // Said in the window's language: core words, through tr.
+        let known = crate::words::known();
+        for line in [CAPTURE_NEEDS_RECORDING, CAPTURE_PAUSED, CAPTURE_SCREENS_OFF] {
+            assert!(known.iter().any(|k| k == line), "{line}");
+        }
+        let code = include_str!("actions.rs").split("#[cfg(test)]").next().unwrap();
+        let capture = &code[code.find("pub fn capture_screen_now(").unwrap()..];
+        let capture = &capture[..capture.find("\n}\n").unwrap()];
+        assert!(capture.contains("crate::words::tr(why)") && capture.contains("crate::words::tr(CAPTURE_SCREENS_OFF)"), "{capture}");
+    }
+}
+
+#[cfg(test)]
 mod notice_tests {
     use super::{Target, toast_payload};
 
@@ -3143,17 +3185,6 @@ mod notice_tests {
             serde_json::json!({"text": "Uploaded 2 recording(s) for transcription", "target": {"kind": "page", "page": "library"}})
         );
         assert_eq!(Target::Account("general").json(), serde_json::json!({"kind": "account", "section": "general"}));
-    }
-
-    /// REC-03: Record now with no meeting on pops nothing up; the pill, and the window's live status line for a screen
-    /// reader, say it is recording. Only a call's start says what it records (both sides).
-    #[test]
-    fn record_now_pops_no_message_up_when_no_meeting_is_on() {
-        let source = include_str!("actions.rs");
-        let start = source.find("pub async fn record_now(").expect("record_now");
-        let body = &source[start..start + source[start..].find("\n}\n").expect("its end")];
-        assert!(!body.contains(concat!("\"Recording a ", "voice note")), "no toast: {body}");
-        assert_eq!(body.matches("toast_to(").count(), 1, "the call's alone: {body}");
     }
 }
 

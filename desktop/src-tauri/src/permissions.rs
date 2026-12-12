@@ -103,6 +103,8 @@ const NO_NOTE_MICROPHONE: &str = "The microphone is off for EchoLedger, so there
 /// Short enough for the dictation box, which it is shown in.
 pub const NO_DICTATION: &str = "The microphone is off for EchoLedger. Allow it in your computer's privacy settings.";
 const NO_NOTE_SYSTEM_AUDIO: &str = "System audio is off for EchoLedger, so sound playing on this computer cannot be captured. Allow it in System Settings.";
+/// The sentences a start is refused with: the core says them in the window's language (coreWords.json, words::tr).
+pub const REFUSALS: [&str; 3] = [NOTHING_TO_RECORD, NO_NOTE_MICROPHONE, NO_NOTE_SYSTEM_AUDIO];
 
 fn missing(kind: Kind, sentence: &str) -> Missing {
     Missing { kind, sentence: sentence.to_string(), other_side: None }
@@ -564,6 +566,13 @@ mod tests {
         let no_system = Permissions { system_audio: Access::Denied, ..ON };
         assert!(matches!(check_start(RecordingMode::VoiceNote, &no_system), StartCheck::Refuse(_)));
         assert_eq!(check_start(RecordingMode::MicNote, &no_system), StartCheck::Go(Vec::new()));
+        // Each refusal is one of REFUSALS, which the core says in the window's language (REC-02 follow-up).
+        for (mode, permissions) in [(RecordingMode::Call, &neither), (RecordingMode::MicNote, &no_mic), (RecordingMode::VoiceNote, &no_system)] {
+            let StartCheck::Refuse(sentence) = check_start(mode, permissions) else { panic!("{mode:?} starts") };
+            assert!(REFUSALS.contains(&sentence.as_str()), "{sentence}");
+        }
+        let actions = include_str!("actions.rs").split("#[cfg(test)]").next().unwrap();
+        assert!(actions.contains("crate::permissions::StartCheck::Refuse(sentence) => Err(AppError::Message(crate::words::tr(&sentence))),"));
     }
 
     #[test]
