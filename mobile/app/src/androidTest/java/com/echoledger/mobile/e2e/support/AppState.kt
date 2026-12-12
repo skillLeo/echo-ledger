@@ -22,7 +22,7 @@ object AppState {
         work.pruneWork().result.get(15, TimeUnit.SECONDS)
         graph.recordings.all().forEach { graph.recordings.delete(it.id) }
         graph.settings.clearPairing()
-        graph.settings.update { AppSettings(onboardingDone = true) }
+        graph.settings.update { AppSettings(onboardingDone = true, whatsNewSeen = com.echoledger.mobile.ui.v2.shell.WhatsNew.RELEASE) }
         graph.library.clear()
         graph.invalidateApi()
     }
@@ -31,7 +31,15 @@ object AppState {
     fun pairAs(device: Backend.Device) = runBlocking {
         graph.settings.saveToken(device.token)
         graph.settings.update {
-            it.copy(serverUrl = device.baseUrl, pins = device.pins, deviceId = device.id, deviceName = device.name, onboardingDone = true)
+            it.copy(
+                serverUrl = device.baseUrl,
+                pins = device.pins,
+                deviceId = device.id,
+                deviceName = device.name,
+                onboardingDone = true,
+                // As the first steps leave it (What's New is for a phone updated from before).
+                whatsNewSeen = com.echoledger.mobile.ui.v2.shell.WhatsNew.RELEASE
+            )
         }
         graph.invalidateApi()
     }

@@ -216,6 +216,18 @@ final class OrganiseController extends Controller
         return response()->json(['data' => $this->projects->payload($client)]);
     }
 
+    /** POST /api/clients/{id}/archive (since 2.0.0-ai, UX-09): with every subproject in it. Idempotent. */
+    public function archiveClient(Request $request, string $id): JsonResponse
+    {
+        return response()->json(['data' => $this->projects->payload($this->projects->archive($this->client($request, $id)))]);
+    }
+
+    /** POST /api/clients/{id}/unarchive (since 2.0.0-ai, UX-09): with its subprojects and the projects above it. Idempotent. */
+    public function unarchiveClient(Request $request, string $id): JsonResponse
+    {
+        return response()->json(['data' => $this->projects->payload($this->projects->unarchive($this->client($request, $id)))]);
+    }
+
     /**
      * DELETE /api/clients/{id} (since v1.5): its recordings go to the Inbox and its subfolders up a level; its files,
      * brief, notes, memory and rules go with it. Owners only.

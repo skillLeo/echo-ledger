@@ -370,7 +370,7 @@ class ShellReviewFixesTest : ScreenTest() {
         compose.waitForIdle()
         // A dialog: Delete for a selected recording.
         compose.onAllNodesWithText("Caller 001", substring = true).onFirst().performTouchInput { longClick() }
-        compose.onNodeWithContentDescription(ur.getString(com.echoledger.mobile.R.string.v2_lib_delete)).performClick()
+        compose.onNodeWithContentDescription(ur.getString(com.echoledger.mobile.R.string.v2_act_move_to_trash_ask)).performClick()
         val ask = compose.onNodeWithText(ur.getString(com.echoledger.mobile.R.string.v2_lib_delete_one_title), useUnmergedTree = true)
         ask.assertExists()
         assertEquals(phoneScale * 1.3f, ask.layout().layoutInput.density.fontScale, 0.001f)

@@ -55,6 +55,7 @@ fun V2WorkspacesScreen(
     val library by vm.library.collectAsState()
     val scope = rememberCoroutineScope()
     var naming by remember { mutableStateOf(false) }
+    var menuFor by remember { mutableStateOf<ClientDto?>(null) }
     // The server's folder counts (imported, shared), read once as the list opens; this phone's folders follow the Library.
     var serverCounts by remember { mutableStateOf<Map<String, Int>?>(null) }
     LaunchedEffect(Unit) { vm.folderCounts()?.let { serverCounts = it } }
@@ -67,8 +68,21 @@ fun V2WorkspacesScreen(
         modifier = modifier,
         serverCounts = serverCounts,
         onFolder = onFolder,
-        onRequests = onRequests
+        onRequests = onRequests,
+        onProjectMenu = { menuFor = it }
     )
+    menuFor?.let { project ->
+        ProjectMenuSheet(
+            project,
+            ProjectActions(
+                open = { onOpen(it.id) },
+                pin = { p, on -> scope.launch { vm.pinProject(p.id, on) } },
+                rename = { p, name -> scope.launch { vm.renameProject(p.id, name) } },
+                delete = { p -> scope.launch { vm.deleteProject(p.id) } }
+            ),
+            onDismiss = { menuFor = null }
+        )
+    }
     if (naming) {
         NewProjectSheet(onDismiss = { naming = false }) { name ->
             naming = false
@@ -89,7 +103,9 @@ fun V2WorkspacesContent(
     /** The server's smart-folder counts; null offline or from an older server (Shared with me is then not listed). */
     serverCounts: Map<String, Int>? = null,
     onFolder: (SmartFolder) -> Unit = {},
-    onRequests: () -> Unit = {}
+    onRequests: () -> Unit = {},
+    /** A project's ⋮ and long-press (UX-23); null: none. */
+    onProjectMenu: ((ClientDto) -> Unit)? = null
 ) {
     Column(modifier.fillMaxSize().background(EchoV2.colors.bgCanvas)) {
         EchoTopBar(stringResource(R.string.v2_ws_projects), onBack = onBack, large = onBack == null) {
@@ -130,7 +146,8 @@ fun V2WorkspacesContent(
                     onOpen = { onOpen(project.id) },
                     lastCall = last?.let {
                         com.echoledger.mobile.ui.v2.library.LibraryModel.time(it, now, text, locale)
-                    }?.takeIf { it.isNotEmpty() }
+                    }?.takeIf { it.isNotEmpty() },
+                    onMenu = onProjectMenu?.let { menu -> { menu(project) } }
                 )
             }
         }

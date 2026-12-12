@@ -104,7 +104,9 @@ sealed interface V2Route {
         val id: String,
         val from: V2Route = Tabs,
         val atMs: Long? = null,
-        val item: com.echoledger.mobile.data.LibraryItem? = null
+        val item: com.echoledger.mobile.data.LibraryItem? = null,
+        /** Opened on its Ask tab (a row's Ask about this recording, UX-23). */
+        val ask: Boolean = false
     ) : V2Route
     data object Projects : V2Route
     data class Project(val id: String) : V2Route
@@ -172,7 +174,9 @@ fun EchoV2Shell(
     /** Goes up by one each time the Library should open (the after-call card's Review). */
     openLibrary: Int = 0,
     /** The page an app shortcut asks for (v2.1 UX-24): Voice note, Live Assist's start, or the Library's search. */
-    openShortcut: ShellOpen = ShellOpen()
+    openShortcut: ShellOpen = ShellOpen(),
+    /** A sheet the activity shows over the shell (the Ready check, an upgrade): the shell's own one-time sheets wait. */
+    sheetOpen: Boolean = false
 ) {
     val settings by vm.settings.collectAsState()
     val shown = AppLook.language(AppLook.choice(settings), language)
@@ -197,6 +201,7 @@ fun EchoV2Shell(
                         openActivity,
                         openLibrary,
                         openShortcut,
+                        sheetOpen,
                         bar
                     )
                     EchoToastHost(toasts, Modifier.align(Alignment.BottomCenter).aboveBar(bar.intValue))
@@ -265,6 +270,7 @@ private fun ShellBody(
     openActivity: Int = 0,
     openLibrary: Int = 0,
     openShortcut: ShellOpen = ShellOpen(),
+    sheetOpen: Boolean = false,
     /** Set to the bottom bar's height while it shows, 0 while it doesn't. */
     bar: MutableIntState = mutableIntStateOf(0)
 ) {
@@ -298,7 +304,8 @@ private fun ShellBody(
         }
     }
     LaunchedEffect(settings.appOpens) {
-        if (!hintAsked && RecordHint.due(settings)) {
+        // Not under What's New: the hint waits for the next opening.
+        if (!hintAsked && RecordHint.due(settings) && !WhatsNew.due(settings)) {
             hintAsked = true
             recordHint = true
             vm.updateSettings { it.copy(recordHintShows = it.recordHintShows + 1) }
@@ -316,10 +323,28 @@ private fun ShellBody(
         .collectAsState(RecordingService.live.value.active)
     // v2.1 UX-24: "Add the Record tile?" once, after the first recording finished on this phone (Android 13+); Add tile,
     // Not now and closing it all answer it.
+    // v2.1 What's New: once after the update; closing it either way counts. Not over a recording or another sheet (the
+    // Ready check, an upgrade): it waits, and a recording that starts closes it without counting it as seen.
+    var whatsNew by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(settings.paired, settings.onboardingDone, settings.whatsNewSeen, recording, sheetOpen) {
+        whatsNew = WhatsNew.due(settings) && !recording && !sheetOpen
+    }
+    if (whatsNew) {
+        val items = WhatsNew.items(
+            afterCallNotice = com.echoledger.mobile.calls.CallChoice.notifies(settings),
+            library = flags.library,
+            assist = flags.isOn(UiFlags.LIVE_ASSIST)
+        )
+        WhatsNewSheet(items) {
+            whatsNew = false
+            vm.updateSettings { it.copy(whatsNewSeen = WhatsNew.RELEASE) }
+        }
+    }
     var tileOffer by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(settings.recordedOnce, settings.recordTileAnswered, recording) {
-        // A recording that starts closes it, unanswered: it comes back once that one is over.
-        tileOffer = RecordTileOffer.due(settings, recording)
+    LaunchedEffect(settings.recordedOnce, settings.recordTileAnswered, recording, settings.whatsNewSeen, sheetOpen) {
+        // A recording that starts closes it, unanswered: it comes back once that one is over. It waits while What's New
+        // is due, or another sheet is open (one sheet at a time).
+        tileOffer = RecordTileOffer.due(settings, recording) && !WhatsNew.due(settings) && !sheetOpen
     }
     if (tileOffer) {
         fun answered() {
@@ -585,6 +610,7 @@ private fun ShellBody(
                                 item,
                                 onBack = { route = r.from },
                                 startAtMs = r.atMs,
+                                startOnAsk = r.ask,
                                 onCaptureTest = { route = V2Route.Setup },
                                 onOpenSettings = { page -> route = V2Route.SettingsPage(page) }
                             )
@@ -674,6 +700,7 @@ private fun ShellBody(
                                     onAccount = account.onOpen,
                                     initialViews = libraryViews,
                                     onOpenAt = { item, at -> route = V2Route.Recording(item.id, atMs = at) },
+                                    onAsk = { route = V2Route.Recording(it.id, ask = true) },
                                     extras = extras,
                                     onSharedWithMe = { route = V2Route.Folder(com.echoledger.mobile.ui.SmartFolder.SHARED.key) },
                                     onRequests = { route = V2Route.Requests() },

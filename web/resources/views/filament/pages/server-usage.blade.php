@@ -157,7 +157,7 @@
                 @foreach ([
                     ['Screens', number_format($screens['screens']), number_format($screens['recordings']).' recordings, '.number_format($screens['hours'], 1).' h'],
                     ['Average screen', \Illuminate\Support\Number::fileSize((int) $screens['avg_bytes'], 1), 'stored with its thumbnail: '.\Illuminate\Support\Number::fileSize((int) $screens['avg_stored_bytes'], 1)],
-                    ['Per meeting hour', $screens['screens_per_hour'] !== null ? number_format($screens['screens_per_hour'], 1).' screens' : '—', 'at most 120 an hour'],
+                    ['Per meeting hour', $screens['screens_per_hour'] !== null ? number_format($screens['screens_per_hour'], 1).' screens' : '—', 'at most 400 a recording'],
                     ['Storage per hour', $screens['mb_per_hour'] !== null ? number_format($screens['mb_per_hour'], 1).' MB' : '—', 'pictures and thumbnails'],
                 ] as [$label, $value, $hint])
                     <div>

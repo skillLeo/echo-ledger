@@ -16,7 +16,7 @@
     <string name="v2_rec_create">بنائیں</string>
     <string name="v2_rec_moved">%1$s میں منتقل ہو گئی</string>
     <string name="v2_rec_moved_out">پروجیکٹ سے نکال دی گئی</string>
-    <string name="v2_rec_labels">لیبل</string>
+    <string name="v2_rec_labels">لیبلز</string>
     <string name="v2_rec_add_label">لیبل شامل کریں</string>
     <string name="v2_rec_add">شامل کریں</string>
     <string name="v2_rec_remove_label">لیبل %1$s ہٹائیں</string>
@@ -63,6 +63,7 @@
     <string name="v2_rec_copied_ai">AI کے لیے کاپی ہو گیا، غیر یقینی الفاظ کے نوٹ کے ساتھ</string>
     <string name="v2_rec_share">شیئر کریں</string>
     <string name="v2_rec_share_text">ٹرانسکرپٹ شیئر کریں</string>
+    <string name="v2_rec_share_text_failed">ٹرانسکرپٹ پڑھا نہیں جا سکا۔ دوبارہ کوشش کریں۔</string>
     <string name="v2_rec_share_link">شیئر لنک</string>
     <string name="v2_rec_send">ساتھی کو بھیجیں</string>
     <string name="v2_rec_whatsapp">WhatsApp پر بھیجیں</string>

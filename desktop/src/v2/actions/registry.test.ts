@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import * as Icons from "../components/icons";
 import list from "./actions.json";
 import {
-  ACTIONS, CONDITIONS, MAC_SYSTEM, accelerator, actionIcon, actionLabel, ariaKeys, available, checkMenu, findAction, macTitle, matchesShortcut, menuItems, nativeItems, registerAction, runAction,
+  ACTIONS, CONDITIONS, MAC_SYSTEM, accelerator, actionIcon, actionLabel, ariaKeys, available, checkMenu, findAction, macTitle, matchesShortcut, menuItems, menuShortcut, nativeItems, registerAction, runAction,
   shortcutClashes, shortcutOf,
   type ActionContext,
 } from "./registry";
@@ -32,6 +32,27 @@ describe("the action list (actions.json)", () => {
     expect(glyph(false)).toBe(Icons.PauseIcon);
     expect(glyph(true)).toBe(Icons.PlayIcon);
     expect(menuItems(["live.stopRecording"], { platform: "windows", state: { recording: true } })[0].icon).toBe(Icons.StopIcon);
+  });
+
+  it("a system-wide command's keys are the person's (Settings › Shortcuts) as a menu shows keys; none when cleared", () => {
+    const keys = (platform: "macos" | "windows", captureScreenShortcut?: string) =>
+      menuItems(["live.captureScreen"], { platform, state: { recording: true, screensOn: true, ...(captureScreenShortcut === undefined ? {} : { captureScreenShortcut }) } })[0].shortcut;
+    expect(keys("macos", "Control+Alt+Super+P")).toBe("⌃⌥⌘P");
+    expect(keys("macos", "CommandOrControl+Shift+Alt+P")).toBe("⌥⇧⌘P");
+    expect(keys("windows", "CommandOrControl+Alt+Shift+P")).toBe("Ctrl+Alt+Shift+P");
+    expect(keys("macos", "")).toBeUndefined();
+    // Until the settings are read: the file's.
+    expect(keys("macos")).toBe("⌃⌥⌘M");
+    expect(keys("windows")).toBe("Ctrl+Alt+Shift+M");
+    expect(menuShortcut("CommandOrControl+Period", "macos")).toBe("⌘.");
+    expect(menuShortcut("Control+Alt+Super+KeyM", "macos")).toBe("⌃⌥⌘M");
+  });
+
+  it("Capture screen now has the pill's camera, and is greyed while the recording is paused (Record now is, while recording)", () => {
+    const capture = (paused: boolean) => menuItems(["live.captureScreen"], { platform: "windows", state: { recording: true, screensOn: true, paused } })[0];
+    expect(capture(false).icon).toBe(Icons.CameraIcon);
+    expect(capture(false).disabled).toBeFalsy();
+    expect(capture(true).disabled).toBe(true);
   });
 
   it("uses only known icons, conditions and kinds", () => {

@@ -6,10 +6,11 @@
     <string name="v2_lib_select_all">سب منتخب کریں</string>
     <string name="v2_lib_unselect_all">کوئی منتخب نہیں</string>
     <string name="v2_lib_move">پروجیکٹ میں منتقل کریں</string>
-    <string name="v2_lib_label">لیبل</string>
+    <string name="v2_act_rename">نام بدلیں…</string>
+    <string name="v2_act_move_to_trash">ردی میں ڈالیں</string>
+    <string name="v2_act_move_to_trash_ask">ردی میں ڈالیں…</string>
     <string name="v2_lib_export">شیئر یا ایکسپورٹ</string>
     <string name="v2_lib_share">شیئر کریں</string>
-    <string name="v2_lib_delete">حذف کریں</string>
     <string name="v2_lib_more">مزید</string>
     <string name="v2_lib_organise">منظم کریں</string>
     <string name="v2_lib_export_header">ایکسپورٹ</string>

@@ -167,7 +167,7 @@ pub struct CoreState {
 
 /// The state and condition names the core follows (the same as the page's, v2/actions/registry.ts CONDITIONS and the
 /// menus' state).
-pub const CORE_KEYS: [&str; 10] = ["recording", "notRecording", "paused", "captionsShown", "pillShown", "autoRecord", "hiding", "windowsHidden", "canRecord", "screensOn"];
+pub const CORE_KEYS: [&str; 11] = ["recording", "notRecording", "paused", "notPaused", "captionsShown", "pillShown", "autoRecord", "hiding", "windowsHidden", "canRecord", "screensOn"];
 
 impl CoreState {
     /// Whether a condition or a state holds now (pure); one it doesn't know never does.
@@ -176,6 +176,7 @@ impl CoreState {
             "recording" => self.recording,
             "notRecording" => !self.recording,
             "paused" => self.paused,
+            "notPaused" => !self.paused,
             "captionsShown" => self.captions,
             "pillShown" => self.pill_shown,
             "autoRecord" => self.auto_record,
@@ -828,8 +829,13 @@ mod tests {
         // Every key the core follows holds when its state does; one it doesn't know never does.
         let all = CoreState { recording: true, paused: true, captions: true, pill_shown: true, auto_record: true, hiding: true, windows_hidden: true, can_record: true, screens_on: true };
         for key in CORE_KEYS {
-            assert_eq!(all.holds(key), key != "notRecording", "{key}");
+            assert_eq!(all.holds(key), key != "notRecording" && key != "notPaused", "{key}");
         }
+        // Capture screen now is greyed while the recording is paused (as the page's menus grey it).
+        let capture = CoreItem { when: vec!["recording".into(), "screensOn".into(), "notPaused".into()], state: None, off: None, on: None, check: None };
+        let capturing = CoreState { recording: true, screens_on: true, ..idle };
+        assert!(pageless_look(Some("live.captureScreen"), Some(&capture), &drawn("Capture Screen Now", true, None), &capturing).enabled);
+        assert!(!pageless_look(Some("live.captureScreen"), Some(&capture), &drawn("Capture Screen Now", true, None), &CoreState { paused: true, ..capturing }).enabled);
         assert!(!all.holds("somethingElse"));
         // Wired: the page going away greys, and the status keeps the core's own in step while there is no page.
         assert!(include_str!("lifecycle.rs").contains("crate::app_menu::page_gone(app);"));

@@ -366,7 +366,9 @@ private fun StatusStrip(status: HomeStatus, actions: HomeActions) {
                 }
 
                 HomeStatus.Ready -> {
-                    EchoStatus(stringResource(R.string.v2_home_status_ready), EchoStatusKind.Success, Modifier.weight(1f, fill = false))
+                    // P-151: the chip takes the width its words need (the spacer keeps the rest), so the whole sentence
+                    // shows; sharing the row's weight gave it half the row, and Urdu's "… تیار" was cut.
+                    EchoStatus(stringResource(R.string.v2_home_status_ready), EchoStatusKind.Success)
                     Box(Modifier.weight(1f))
                 }
 

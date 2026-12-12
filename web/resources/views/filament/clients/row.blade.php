@@ -12,13 +12,13 @@
         $count === 0 ? ($children === 0 ? __('No recordings yet') : null) : ($count === 1 ? __(':n recording', ['n' => 1]) : __(':n recordings', ['n' => $count])),
         $count > 0 && $last ? __('Last call :date', ['date' => \App\Filament\Support\ConsoleDates::day(\Illuminate\Support\Carbon::parse($last, 'UTC')->setTimezone($zone))]) : null,
     ])->filter()->implode(' · ');
-    // A search lists every level: say which folder a subfolder is in.
+    // A search lists every level: say which folder a subfolder is in, and that a project is archived (UX-09).
     $parent = $client->relationLoaded('parent') ? $client->parent?->name : null;
 @endphp
 <div class="el-row">
     <span class="el-avatar" style="--tile: {{ $color }}" aria-hidden="true">{{ $initials }}</span>
     <span class="el-row-main">
         <span class="el-row-title">{{ $client->name }}</span>
-        <span class="el-row-sub"><span class="el-row-meta">@if ($parent){{ __('In :folder', ['folder' => $parent]) }} · @endif{{ $line }}</span></span>
+        <span class="el-row-sub"><span class="el-row-meta">@if ($client->archived_at !== null)<span data-project-archived>{{ __('Archived') }}</span> · @endif{{ $parent ? __('In :folder', ['folder' => $parent]).' · ' : '' }}{{ $line }}</span></span>
     </span>
 </div>
