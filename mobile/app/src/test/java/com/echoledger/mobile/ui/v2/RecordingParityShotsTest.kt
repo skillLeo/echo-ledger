@@ -302,7 +302,7 @@ class RecordingParityShotsTest : ScreenTest() {
     @Test
     fun deleteDialog() = everyVariant("delete-dialog", {
         press("More")
-        press("Move to trash…")
+        press("Delete")
     }, {
         press(if (urdu) "مزید" else "More")
         press(if (urdu) "ردی میں ڈالیں…" else "Move to trash…")
