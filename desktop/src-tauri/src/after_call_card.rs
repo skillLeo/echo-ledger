@@ -16,9 +16,11 @@
 //! again, so a card never turns into a notification under the person ([`Showing`]). With the flag off the decision is
 //! [`Surface::Classic`]: the after-call window shows exactly what it showed before.
 //!
-//! The notifications go through their own path ([`post`]): only they are followed for a click, each on a thread that
-//! ends when it is clicked or leaves the notification centre, at most [`MAX_WAITING`] at a time. The notification
-//! plugin gets no action handler, so every other notification of the app is shown and forgotten as before.
+//! The notifications go through their own path ([`post`]): only they are followed for a click, at most [`MAX_WAITING`]
+//! at a time, a newer one taking the oldest back. A Mac's waits on a thread that ends when it is clicked or leaves the
+//! Notification Centre; a Windows toast answers through its own events, with no thread, and is taken back by its tag.
+//! Both go once EchoLedger's windows go off the screen ([`withdraw_waiting`]). The notification plugin gets no action
+//! handler, so every other notification of the app is shown and forgotten as before.
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -615,17 +617,19 @@ impl Notice {
 }
 
 /// The buttons each notification has (pure): the card's Transcribe and Delete, the confirmation's Undo, back-to-back
-/// calls' Review. A Mac shows two or more actions behind a menu whose name it writes itself ("Options", never
-/// translated), so there the card's notification has Transcribe alone and a click on it opens the call's choice in the
-/// main window, Delete included.
-pub fn notice_actions(notice: &Notice, mac: bool) -> Vec<&'static str> {
+/// calls' Review. A Mac shows two or more behind one button with a menu, whose title is ours and translated
+/// ([`MENU_TITLE`]); a click on the notification itself opens the call's choice in the main window.
+pub fn notice_actions(notice: &Notice) -> Vec<&'static str> {
     match notice {
-        Notice::Card(_) if mac => vec![TRANSCRIBE],
         Notice::Card(_) => vec![TRANSCRIBE, DELETE],
         Notice::Deleted(_) => vec![UNDO],
         Notice::Group { .. } => vec![REVIEW],
     }
 }
+
+/// The title of a Mac's button that holds two or more actions in its menu (the card's Transcribe and Delete), in the
+/// window's language; the Mac's own would say "Options" in English whatever the language.
+pub const MENU_TITLE: &str = "Options";
 
 /// A button's words in the window's language.
 fn action_title(action: &str) -> String {
@@ -686,7 +690,7 @@ pub struct Outgoing {
 
 /// The notification for `notice` out of `state` (pure but for the language), without a sound; none when `state` no
 /// longer has what it is about.
-pub fn outgoing(notice: &Notice, state: &AfterCallState, mac: bool) -> Option<Outgoing> {
+pub fn outgoing(notice: &Notice, state: &AfterCallState) -> Option<Outgoing> {
     let (stamp, title, body) = match notice {
         Notice::Card(id) => {
             let ask = state.ask.as_ref().filter(|a| &a.id == id)?;
@@ -704,7 +708,7 @@ pub fn outgoing(notice: &Notice, state: &AfterCallState, mac: bool) -> Option<Ou
             (format!("group:{newest}:{count}"), group_headline(calls), names.join(" · "))
         }
     };
-    let actions = notice_actions(notice, mac).into_iter().map(|a| (a, action_title(a))).collect();
+    let actions = notice_actions(notice).into_iter().map(|a| (a, action_title(a))).collect();
     Some(Outgoing { notice: notice.clone(), stamp, title, body, actions, sound: None })
 }
 
@@ -738,20 +742,20 @@ impl Waiting {
         Self { shown: VecDeque::new(), next: 0 }
     }
 
-    /// One more goes out: its number, and the ones it takes back (an older one about the same subject, and the oldest
-    /// past [`MAX_WAITING`]).
-    pub fn add(&mut self, notification: Outgoing) -> (u64, Vec<Outgoing>) {
+    /// One more goes out: its number, and the ones it takes back with theirs (an older one about the same subject, and
+    /// the oldest past [`MAX_WAITING`]).
+    pub fn add(&mut self, notification: Outgoing) -> (u64, Vec<(u64, Outgoing)>) {
         let mut gone = Vec::new();
         let subject = notification.notice.subject().to_string();
-        self.shown.retain(|(_, n)| {
+        self.shown.retain(|(number, n)| {
             let same = n.notice.subject() == subject;
             if same {
-                gone.push(n.clone());
+                gone.push((*number, n.clone()));
             }
             !same
         });
         while self.shown.len() >= MAX_WAITING {
-            let Some((_, oldest)) = self.shown.pop_front() else { break };
+            let Some(oldest) = self.shown.pop_front() else { break };
             gone.push(oldest);
         }
         self.next += 1;
@@ -762,6 +766,11 @@ impl Waiting {
     /// The wait of notification `number` ended (a click, or it left the notification centre).
     pub fn ended(&mut self, number: u64) {
         self.shown.retain(|(n, _)| *n != number);
+    }
+
+    /// Every one still waiting, to be taken back: none waits after this.
+    pub fn take_all(&mut self) -> Vec<(u64, Outgoing)> {
+        self.shown.drain(..).collect()
     }
 
     pub fn len(&self) -> usize {
@@ -775,85 +784,167 @@ impl Waiting {
 
 static WAITING: Mutex<Waiting> = Mutex::new(Waiting::new());
 
+/// How a notification's wait ends: with the click on it ("tap") or on one of its buttons (that action), or with none
+/// once it went without one.
+pub type Answered = Box<dyn FnOnce(Option<String>) + Send>;
+
 /// Where the call choice's notifications go.
 pub trait Center: Send + Sync + 'static {
-    /// Shows `notification` and waits, on the calling thread, for a click on it ("tap") or on one of its buttons (that
-    /// action); none once it went without one.
-    fn show_and_wait(&self, notification: &Outgoing) -> Option<String>;
-    /// Takes these back from the notification centre, which ends their waits.
-    fn withdraw(&self, gone: &[Outgoing]);
+    /// Whether [`Center::show`] waits for the answer on the calling thread (a Mac: mac-notification-sys watches the
+    /// Notification Centre until it is clicked or gone); otherwise the system calls back and `show` returns at once
+    /// (Windows: the toast's Activated and Dismissed events).
+    fn waits(&self) -> bool;
+    /// Shows `notification`, number `number` among those waiting, and calls `answered` once with how it ended.
+    fn show(&self, number: u64, notification: &Outgoing, answered: Answered);
+    /// Takes these back from the notification centre (each with its number), which ends their waits.
+    fn withdraw(&self, gone: &[(u64, Outgoing)]);
 }
 
-/// Sends `notification` through `center` on a thread of its own that waits for a click and hands `clicked` its action;
-/// the thread ends with the click or once the notification leaves the centre. An older one about the same subject, and
-/// the oldest past [`MAX_WAITING`], are taken back first, so their threads end too: however many go out in a day, no
-/// more than that many wait.
+/// Sends `notification` through `center` and hands `clicked` the action of a click on it. An older one about the same
+/// subject, and the oldest past [`MAX_WAITING`], are taken back first, so their waits end too: however many go out in a
+/// day, no more than that many wait. A centre that waits does it on a thread of its own, which ends with the click or
+/// once the notification leaves the centre; one that calls back has no thread at all.
 pub fn post(center: Arc<dyn Center>, waiting: &'static Mutex<Waiting>, notification: Outgoing, clicked: impl FnOnce(String) + Send + 'static) -> std::io::Result<()> {
     let (number, gone) = lock(waiting).add(notification.clone());
     if !gone.is_empty() {
         center.withdraw(&gone);
     }
-    std::thread::Builder::new().name("call-choice-notification".into()).spawn(move || {
-        let action = center.show_and_wait(&notification);
+    let answered: Answered = Box::new(move |action| {
         lock(waiting).ended(number);
         if let Some(action) = action {
             clicked(action);
         }
-    })?;
+    });
+    if !center.waits() {
+        center.show(number, &notification, answered);
+        return Ok(());
+    }
+    std::thread::Builder::new().name("call-choice-notification".into()).spawn(move || center.show(number, &notification, answered))?;
     Ok(())
 }
 
-/// The system's notification centre, through notify-rust (the notification plugin's own library, at its version):
-/// a notification shown here is followed, and only these are.
+/// Takes back every notification still waiting in `waiting` from `center`: none waits after this.
+pub fn withdraw_all(center: &dyn Center, waiting: &Mutex<Waiting>) {
+    let gone = lock(waiting).take_all();
+    if !gone.is_empty() {
+        center.withdraw(&gone);
+    }
+}
+
+/// EchoLedger's windows just went off the screen (a screen share, Hide EchoLedger windows): the call choice's
+/// notifications still waiting are taken back (best effort), since they would put the call's name on the shared screen.
+/// Nothing new goes out meanwhile ([`Surface::Silent`]).
+pub fn withdraw_waiting(app: &AppHandle) {
+    withdraw_all(&System { app: app.clone() }, &WAITING);
+}
+
+/// The toast Windows shows for `n` (pure): its title and line, its buttons (each answers with its action as the toast's
+/// arguments; a click on the toast itself has none), and its sound, the system's default or none.
+pub fn toast_xml(n: &Outgoing) -> String {
+    let mut xml = format!("<toast><visual><binding template=\"ToastGeneric\"><text>{}</text><text>{}</text></binding></visual>", xml_text(&n.title), xml_text(&n.body));
+    match n.sound.as_deref() {
+        None => xml.push_str("<audio silent=\"true\"/>"),
+        Some("Default") => {}
+        Some(name) => xml.push_str(&format!("<audio src=\"ms-winsoundevent:Notification.{}\"/>", xml_text(name))),
+    }
+    if !n.actions.is_empty() {
+        xml.push_str("<actions>");
+        for (action, title) in &n.actions {
+            xml.push_str(&format!("<action content=\"{}\" arguments=\"{}\"/>", xml_text(title), xml_text(action)));
+        }
+        xml.push_str("</actions>");
+    }
+    xml.push_str("</toast>");
+    xml
+}
+
+/// `text` as XML text or an attribute's value (pure).
+fn xml_text(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&apos;"),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// The tag of toast `number` (pure), in [`TOAST_GROUP`]: what takes it back from the Action Centre. Short, as older
+/// Windows 10 limits a tag to 16 characters.
+pub fn toast_tag(number: u64) -> String {
+    format!("call-{number}")
+}
+
+/// The group of the call choice's toasts.
+pub const TOAST_GROUP: &str = "call-choice";
+
+/// How a toast left the screen (Windows' ToastDismissalReason).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ToastGone {
+    /// The person closed it.
+    Closed,
+    /// It was taken back.
+    TakenBack,
+    /// Its time on screen was over (or it never showed, under Do not disturb): it waits in the Action Centre.
+    TimedOut,
+    Unknown,
+}
+
+impl ToastGone {
+    /// Windows' ToastDismissalReason value (pure): 0 the person, 1 the app, 2 its time.
+    pub fn from_reason(reason: Option<i32>) -> Self {
+        match reason {
+            Some(0) => ToastGone::Closed,
+            Some(1) => ToastGone::TakenBack,
+            Some(2) => ToastGone::TimedOut,
+            _ => ToastGone::Unknown,
+        }
+    }
+
+    /// Whether its wait ends (pure): one whose time was over waits on in the Action Centre, its buttons still
+    /// answering (until a newer one takes it back past [`MAX_WAITING`]); any other is over, and is taken back so
+    /// nothing that no longer answers stays there.
+    pub fn ends(self) -> bool {
+        self != ToastGone::TimedOut
+    }
+}
+
+/// What a click on a Mac's notification answers (pure): `button`, the title of the button or of the menu's item that
+/// was chosen, back to its action; the menu's own title ([`MENU_TITLE`]) or none, a click on the notification itself.
+pub fn mac_action(button: Option<&str>, actions: &[(&'static str, String)]) -> String {
+    button.and_then(|b| actions.iter().find(|(_, title)| title == b)).map_or_else(|| "tap".to_string(), |(action, _)| (*action).to_string())
+}
+
+/// The system's notification centre: mac-notification-sys on a Mac (the library under the notification plugin's
+/// notify-rust, at its version), Windows' toasts through WinRT (the calls tauri-winrt-notification makes, with a tag
+/// and the toast kept, which it has no way to set or hand back): a notification shown here is followed, and only these.
 struct System {
     app: AppHandle,
 }
 
 impl Center for System {
-    #[cfg(any(windows, target_os = "macos"))]
-    fn show_and_wait(&self, n: &Outgoing) -> Option<String> {
-        let mut notification = notify_rust::Notification::new();
-        notification.summary(&n.title).body(&n.body).auto_icon();
-        for (action, title) in &n.actions {
-            notification.action(action, title);
-        }
-        if let Some(sound) = &n.sound {
-            notification.sound_name(sound);
-        }
-        let identifier = self.app.config().identifier.clone();
-        // As the notification plugin does: the app's own identity once installed (a build run from target/ has none).
-        #[cfg(windows)]
-        {
-            let dir = tauri::utils::platform::current_exe().ok().and_then(|exe| exe.parent().map(|d| d.display().to_string()));
-            if dir.is_some_and(|dir| !(dir.ends_with(r"\target\debug") || dir.ends_with(r"\target\release"))) {
-                notification.app_id(&identifier);
-            }
-        }
-        #[cfg(target_os = "macos")]
-        {
-            let _ = notify_rust::set_application(if tauri::is_dev() { "com.apple.Terminal" } else { &identifier });
-        }
-        let handle = match notification.show() {
-            Ok(handle) => handle,
-            Err(e) => {
-                eprintln!("[echoledger] the call choice's notification: {e}");
-                return None;
-            }
-        };
-        let mut clicked = None;
-        let _ = handle.wait_for_response(|response: &notify_rust::NotificationResponse| {
-            clicked = match response {
-                notify_rust::NotificationResponse::Default => Some("tap".to_string()),
-                notify_rust::NotificationResponse::Action(action) => Some(action.clone()),
-                _ => None,
-            };
-        });
-        clicked
+    fn waits(&self) -> bool {
+        cfg!(target_os = "macos")
+    }
+
+    #[cfg(target_os = "macos")]
+    fn show(&self, _number: u64, n: &Outgoing, answered: Answered) {
+        answered(mac::show(&self.app, n));
+    }
+
+    #[cfg(windows)]
+    fn show(&self, number: u64, n: &Outgoing, answered: Answered) {
+        win::show(&win::app_id(&self.app), number, n, answered);
     }
 
     /// Elsewhere: the plugin's plain notification, without buttons and not followed.
     #[cfg(not(any(windows, target_os = "macos")))]
-    fn show_and_wait(&self, n: &Outgoing) -> Option<String> {
+    fn show(&self, _number: u64, n: &Outgoing, answered: Answered) {
         use tauri_plugin_notification::NotificationExt;
         let mut builder = self.app.notification().builder().title(&n.title).body(&n.body);
         if let Some(sound) = &n.sound {
@@ -862,14 +953,15 @@ impl Center for System {
         if let Err(e) = builder.show() {
             eprintln!("[echoledger] the call choice's notification: {e}");
         }
-        None
+        answered(None);
     }
 
-    fn withdraw(&self, gone: &[Outgoing]) {
+    fn withdraw(&self, gone: &[(u64, Outgoing)]) {
         #[cfg(target_os = "macos")]
-        mac::withdraw(&self.app, gone.iter().map(|n| (n.title.clone(), n.body.clone())).collect());
-        // Windows: a toast leaves the screen by itself within seconds, and its wait ends with it.
-        #[cfg(not(target_os = "macos"))]
+        mac::withdraw(&self.app, gone.iter().map(|(_, n)| (n.title.clone(), n.body.clone())).collect());
+        #[cfg(windows)]
+        win::withdraw(&win::app_id(&self.app), gone.iter().map(|(number, _)| *number));
+        #[cfg(not(any(windows, target_os = "macos")))]
         let _ = gone;
     }
 }
@@ -877,7 +969,7 @@ impl Center for System {
 /// Sends the notification for `notice` once (the same again, for the same call, sends nothing).
 fn send_notice(app: &AppHandle, surface: Surface, state: &AfterCallState, notice: &Notice) {
     let mac = cfg!(target_os = "macos");
-    let Some(mut notification) = outgoing(notice, state, mac) else { return };
+    let Some(mut notification) = outgoing(notice, state) else { return };
     if !fresh(&mut lock(&SENT), notice.subject(), &notification.stamp) {
         return;
     }
@@ -1038,8 +1130,40 @@ mod mac {
         Some(out)
     }
 
+    /// Shows `n` and waits for a click on it (mac-notification-sys follows it in the Notification Centre until it is
+    /// clicked or gone): the action it answers, or none. Two or more actions are one button with a menu under our own
+    /// title, in the window's language; one is a plain button.
+    pub(super) fn show(app: &tauri::AppHandle, n: &super::Outgoing) -> Option<String> {
+        use mac_notification_sys::{MainButton, Notification, NotificationResponse};
+        let identifier = app.config().identifier.clone();
+        // A build run from the terminal has no bundle of its own: its notifications are the terminal's.
+        let _ = mac_notification_sys::set_application(if tauri::is_dev() { "com.apple.Terminal" } else { &identifier });
+        let titles: Vec<&str> = n.actions.iter().map(|(_, title)| title.as_str()).collect();
+        let menu = crate::words::tr(super::MENU_TITLE);
+        let mut note = Notification::new();
+        note.title(&n.title).message(&n.body).maybe_sound(n.sound.as_deref()).asynchronous(false);
+        match titles.as_slice() {
+            [] => {}
+            [one] => {
+                note.main_button(MainButton::SingleAction(one));
+            }
+            all => {
+                note.main_button(MainButton::DropdownActions(&menu, all));
+            }
+        }
+        match note.send() {
+            Ok(NotificationResponse::ActionButton(title)) => Some(super::mac_action(Some(&title), &n.actions)),
+            Ok(NotificationResponse::Click | NotificationResponse::Reply(_)) => Some(super::mac_action(None, &n.actions)),
+            Ok(NotificationResponse::CloseButton(_) | NotificationResponse::None) => None,
+            Err(e) => {
+                eprintln!("[echoledger] the call choice's notification: {e}");
+                None
+            }
+        }
+    }
+
     /// Takes the delivered notifications with these title and text back from the Notification Centre (on the main
-    /// thread), which ends notify-rust's wait for each: it watches the centre for them.
+    /// thread), which ends mac-notification-sys's wait for each: it watches the centre for them.
     pub(super) fn withdraw(app: &tauri::AppHandle, gone: Vec<(String, String)>) {
         let _ = app.run_on_main_thread(move || {
             use objc2::msg_send;
@@ -1048,7 +1172,7 @@ mod mac {
             use objc2_foundation::{NSArray, NSString};
             let Some(class) = AnyClass::get(c"NSUserNotificationCenter") else { return };
             // SAFETY: NSUserNotificationCenter's shared centre and its list of delivered notifications, as
-            // mac-notification-sys (under notify-rust) delivers them; each is an NSUserNotification.
+            // mac-notification-sys delivers them; each is an NSUserNotification.
             let center: Option<Retained<AnyObject>> = unsafe { msg_send![class, defaultUserNotificationCenter] };
             let Some(center) = center else { return };
             let delivered: Option<Retained<NSArray<AnyObject>>> = unsafe { msg_send![&*center, deliveredNotifications] };
@@ -1082,6 +1206,115 @@ mod mac {
         });
         let Some(listed) = windows() else { return Front::Normal };
         front_from_windows(front_pid, i64::from(std::process::id()), &listed, &displays())
+    }
+}
+
+
+/// Windows' toasts for the call choice, through WinRT: each with a tag in [`TOAST_GROUP`] so it can be taken back from
+/// the Action Centre, its click answered by its own Activated event (no thread waits), and kept while it waits so that
+/// event still comes once it moved to the Action Centre.
+#[cfg(windows)]
+mod win {
+    use std::sync::{Arc, Mutex};
+
+    use windows::Data::Xml::Dom::XmlDocument;
+    use windows::Foundation::TypedEventHandler;
+    use windows::UI::Notifications::{ToastActivatedEventArgs, ToastDismissedEventArgs, ToastNotification, ToastNotificationManager};
+    use windows::core::{HSTRING, IInspectable, Interface};
+
+    use super::{Answered, Outgoing, ToastGone, lock, toast_tag, toast_xml, TOAST_GROUP};
+
+    /// Windows PowerShell's app id: a build run from target/ has no identity of its own, so its toasts are PowerShell's
+    /// (as notify-rust and the notification plugin do).
+    const POWERSHELL_APP_ID: &str = r"{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe";
+
+    /// The toasts waiting for a click, by number.
+    static SHOWN: Mutex<Vec<(u64, ToastNotification)>> = Mutex::new(Vec::new());
+
+    /// The app's own identity once installed, as the notification plugin uses it.
+    pub(super) fn app_id(app: &tauri::AppHandle) -> String {
+        let dir = tauri::utils::platform::current_exe().ok().and_then(|exe| exe.parent().map(|d| d.display().to_string()));
+        if dir.is_some_and(|dir| !(dir.ends_with(r"\target\debug") || dir.ends_with(r"\target\release"))) {
+            app.config().identifier.clone()
+        } else {
+            POWERSHELL_APP_ID.to_string()
+        }
+    }
+
+    /// The action a click on the toast answers: its button's arguments, or "tap" for the toast itself.
+    fn action_of(args: Option<&IInspectable>) -> String {
+        args.and_then(|a| a.cast::<ToastActivatedEventArgs>().ok())
+            .and_then(|a| a.Arguments().ok())
+            .map(|a| a.to_string())
+            .filter(|a| !a.is_empty())
+            .unwrap_or_else(|| "tap".to_string())
+    }
+
+    /// Shows toast `number`; `answered` is called once, from its events.
+    pub(super) fn show(app_id: &str, number: u64, n: &Outgoing, answered: Answered) {
+        let once = Arc::new(Mutex::new(Some(answered)));
+        let end = {
+            let once = once.clone();
+            move |action: Option<String>| {
+                lock(&SHOWN).retain(|(shown, _)| *shown != number);
+                if let Some(answered) = lock(&once).take() {
+                    answered(action);
+                }
+            }
+        };
+        if let Err(e) = toast(app_id, number, n, end.clone()) {
+            eprintln!("[echoledger] the call choice's notification: {e}");
+            end(None);
+        }
+    }
+
+    fn toast(app_id: &str, number: u64, n: &Outgoing, end: impl Fn(Option<String>) + Clone + Send + 'static) -> windows::core::Result<()> {
+        let xml = XmlDocument::new()?;
+        xml.LoadXml(&HSTRING::from(toast_xml(n)))?;
+        let toast = ToastNotification::CreateToastNotification(&xml)?;
+        toast.SetTag(&HSTRING::from(toast_tag(number)))?;
+        toast.SetGroup(&HSTRING::from(TOAST_GROUP))?;
+        let clicked = end.clone();
+        toast.Activated(&TypedEventHandler::<ToastNotification, IInspectable>::new(move |_, args| {
+            clicked(Some(action_of(args.as_ref())));
+            Ok(())
+        }))?;
+        let owner = app_id.to_string();
+        toast.Dismissed(&TypedEventHandler::<ToastNotification, ToastDismissedEventArgs>::new(move |_, args| {
+            let reason = args.as_ref().and_then(|a| a.Reason().ok()).map(|r| r.0);
+            if ToastGone::from_reason(reason).ends() {
+                // Closed by the person (or for no known reason): nothing that no longer answers stays behind.
+                remove(&owner, number);
+                end(None);
+            }
+            Ok(())
+        }))?;
+        lock(&SHOWN).push((number, toast.clone()));
+        ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(app_id))?.Show(&toast)
+    }
+
+    /// Takes toast `number` out of the Action Centre.
+    fn remove(app_id: &str, number: u64) {
+        if let Ok(history) = ToastNotificationManager::History() {
+            let _ = history.RemoveGroupedTagWithId(&HSTRING::from(toast_tag(number)), &HSTRING::from(TOAST_GROUP), &HSTRING::from(app_id));
+        }
+    }
+
+    /// Takes these toasts back: off the screen and out of the Action Centre, which ends their waits.
+    pub(super) fn withdraw(app_id: &str, gone: impl Iterator<Item = u64>) {
+        for number in gone {
+            let toast = {
+                let mut shown = lock(&SHOWN);
+                let at = shown.iter().position(|(shown, _)| *shown == number);
+                at.map(|i| shown.remove(i).1)
+            };
+            if let Some(toast) = toast
+                && let Ok(notifier) = ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(app_id))
+            {
+                let _ = notifier.Hide(&toast);
+            }
+            remove(app_id, number);
+        }
     }
 }
 
@@ -1295,42 +1528,41 @@ mod tests {
         // so it is not sent twice.
         let mut sent = Vec::new();
         for state in [&deleted, &held, &grouped] {
-            let n = outgoing(&Notice::Deleted("b".into()), state, false).unwrap();
+            let n = outgoing(&Notice::Deleted("b".into()), state).unwrap();
             assert_eq!(fresh(&mut sent, "b", &n.stamp), std::ptr::eq(state, &deleted), "{state:?}");
         }
     }
 
     #[test]
     fn the_notifications_say_the_card_s_words_and_offer_its_buttons() {
-        let card = outgoing(&Notice::Card("a".into()), &asking("a"), false).unwrap();
+        let card = outgoing(&Notice::Card("a".into()), &asking("a")).unwrap();
         assert_eq!((card.title.as_str(), card.body.as_str()), ("Ali · 2:38 saved", "WhatsApp"));
         assert_eq!(card.actions, vec![("transcribe", "Transcribe".to_string()), ("delete", "Delete".to_string())]);
         assert_eq!(card.sound, None, "the sound is the sender's, by surface");
-        assert_eq!(outgoing(&Notice::Card("a".into()), &asking("a"), true).unwrap().actions, vec![("transcribe", "Transcribe".to_string())]);
-        assert_eq!(outgoing(&Notice::Card("b".into()), &asking("a"), false), None, "not what shows");
+        assert_eq!(outgoing(&Notice::Card("b".into()), &asking("a")), None, "not what shows");
         let held = AfterCallState { held: vec![done("b", CallChoice::Delete)], ..asking("a") };
-        let deleted = outgoing(&Notice::Deleted("b".into()), &held, true).unwrap();
+        let deleted = outgoing(&Notice::Deleted("b".into()), &held).unwrap();
         assert_eq!((deleted.title.as_str(), deleted.body.as_str()), ("Deleted", "Ali"));
         assert_eq!(deleted.actions, vec![("undo", "Undo".to_string())]);
         let calls = group(vec![CallDone { caller_name: Some("Sara".into()), ..done("a", CallChoice::Audio) }, done("b", CallChoice::Transcribe)]);
-        let both = outgoing(&Notice::Group { newest: "b".into(), count: 2 }, &calls, true).unwrap();
+        let both = outgoing(&Notice::Group { newest: "b".into(), count: 2 }, &calls).unwrap();
         assert_eq!((both.title.as_str(), both.body.as_str()), ("2 calls", "Ali · Sara"), "the grouped card's headline: different choices");
         let audio = group(vec![done("a", CallChoice::Audio), done("b", CallChoice::Audio)]);
-        assert_eq!(outgoing(&Notice::Group { newest: "b".into(), count: 2 }, &audio, true).unwrap().title, "2 calls saved as audio");
+        assert_eq!(outgoing(&Notice::Group { newest: "b".into(), count: 2 }, &audio).unwrap().title, "2 calls saved as audio");
         let with_delete = group(vec![done("a", CallChoice::Audio), done("b", CallChoice::Delete)]);
-        assert_eq!(outgoing(&Notice::Group { newest: "b".into(), count: 2 }, &with_delete, true).unwrap().title, "2 calls", "never \"saved\" with a Delete");
+        assert_eq!(outgoing(&Notice::Group { newest: "b".into(), count: 2 }, &with_delete).unwrap().title, "2 calls", "never \"saved\" with a Delete");
         assert_eq!(both.actions, vec![("review", "Review".to_string())]);
         // Record now's recording in the room (REC-02) is a "Recording", never a "Call"; a voice note keeps its "Call".
         let room = |c: CallDone| CallDone { caller_name: None, mode: RecordingMode::MicNote, source_app: crate::call_guard::IN_PERSON_SOURCE.into(), ..c };
         let in_room = AfterCallState { held: vec![room(done("b", CallChoice::Delete))], ..asking("a") };
-        assert_eq!(outgoing(&Notice::Deleted("b".into()), &in_room, true).unwrap().body, "Recording");
+        assert_eq!(outgoing(&Notice::Deleted("b".into()), &in_room).unwrap().body, "Recording");
         let unnamed = AfterCallState { held: vec![CallDone { caller_name: None, ..done("b", CallChoice::Delete) }], ..asking("a") };
-        assert_eq!(outgoing(&Notice::Deleted("b".into()), &unnamed, true).unwrap().body, "Call");
+        assert_eq!(outgoing(&Notice::Deleted("b".into()), &unnamed).unwrap().body, "Call");
         let asked = asking("a");
         let asked = AfterCallState { ask: asked.ask.map(|a| crate::pending::PendingItem { caller_name: None, mode: RecordingMode::MicNote, source_app: crate::call_guard::IN_PERSON_SOURCE.into(), ..a }), ..asked };
-        assert_eq!(outgoing(&Notice::Card("a".into()), &asked, false).unwrap().title, "Recording · 2:38 saved");
+        assert_eq!(outgoing(&Notice::Card("a".into()), &asked).unwrap().title, "Recording · 2:38 saved");
         let grouped = group(vec![room(done("a", CallChoice::Audio)), done("b", CallChoice::Transcribe)]);
-        assert_eq!(outgoing(&Notice::Group { newest: "b".into(), count: 2 }, &grouped, true).unwrap().body, "Ali · Recording");
+        assert_eq!(outgoing(&Notice::Group { newest: "b".into(), count: 2 }, &grouped).unwrap().body, "Ali · Recording");
         // Sent once each: the same again sends nothing, a new card for the same call (after Undo) does.
         let mut sent = Vec::new();
         assert!(fresh(&mut sent, "a", &card.stamp));
@@ -1446,7 +1678,11 @@ mod tests {
     }
 
     impl Center for Held {
-        fn show_and_wait(&self, n: &Outgoing) -> Option<String> {
+        fn waits(&self) -> bool {
+            true
+        }
+
+        fn show(&self, _number: u64, n: &Outgoing, answered: Answered) {
             self.live.fetch_add(1, Ordering::SeqCst);
             let mut taken = lock(&self.taken);
             while !taken.contains(&n.stamp) {
@@ -1454,12 +1690,52 @@ mod tests {
             }
             drop(taken);
             self.live.fetch_sub(1, Ordering::SeqCst);
-            None
+            answered(None);
         }
 
-        fn withdraw(&self, gone: &[Outgoing]) {
-            lock(&self.taken).extend(gone.iter().map(|n| n.stamp.clone()));
+        fn withdraw(&self, gone: &[(u64, Outgoing)]) {
+            lock(&self.taken).extend(gone.iter().map(|(_, n)| n.stamp.clone()));
             self.changed.notify_all();
+        }
+    }
+
+    /// A notification centre that calls back, like Windows' toasts: `show` returns at once and keeps the answer for a
+    /// click, a toast leaving the screen, or a withdraw.
+    #[derive(Default)]
+    struct Toasts {
+        shown: Mutex<Vec<(u64, std::thread::ThreadId, Answered)>>,
+        taken: Mutex<Vec<u64>>,
+    }
+
+    impl Toasts {
+        /// Toast `number` answers (`gone`: it left the screen that way, see [`ToastGone::ends`]).
+        fn answer(&self, number: u64, action: Option<&str>, gone: Option<ToastGone>) {
+            if gone.is_some_and(|g| !g.ends()) {
+                return;
+            }
+            let at = lock(&self.shown).iter().position(|(n, _, _)| *n == number);
+            if let Some(i) = at {
+                let (_, _, answered) = lock(&self.shown).remove(i);
+                answered(action.map(str::to_string));
+            }
+        }
+    }
+
+    impl Center for Toasts {
+        fn waits(&self) -> bool {
+            false
+        }
+
+        fn show(&self, number: u64, _n: &Outgoing, answered: Answered) {
+            lock(&self.shown).push((number, std::thread::current().id(), answered));
+        }
+
+        fn withdraw(&self, gone: &[(u64, Outgoing)]) {
+            for (number, _) in gone {
+                lock(&self.taken).push(*number);
+                // Taken back: its toast leaves the screen and says so.
+                self.answer(*number, None, Some(ToastGone::TakenBack));
+            }
         }
     }
 
@@ -1469,7 +1745,7 @@ mod tests {
         let waiting: &'static Mutex<Waiting> = Box::leak(Box::new(Mutex::new(Waiting::new())));
         let threads = |center: &Held| center.live.load(Ordering::SeqCst);
         for i in 0..50 {
-            let n = outgoing(&Notice::Card(format!("call-{i}")), &AfterCallState { ask: asking(&format!("call-{i}")).ask.map(|a| crate::pending::PendingItem { deadline_at: Some(format!("t{i}")), ..a }), ..Default::default() }, false).unwrap();
+            let n = outgoing(&Notice::Card(format!("call-{i}")), &AfterCallState { ask: asking(&format!("call-{i}")).ask.map(|a| crate::pending::PendingItem { deadline_at: Some(format!("t{i}")), ..a }), ..Default::default() }).unwrap();
             let n = Outgoing { stamp: format!("call-{i}"), ..n };
             post(center.clone(), waiting, n, |_| {}).unwrap();
         }
@@ -1480,18 +1756,141 @@ mod tests {
         assert!(threads(&center) <= MAX_WAITING, "{} threads still wait after 50 notifications", threads(&center));
         assert_eq!(lock(waiting).len(), MAX_WAITING, "the newest three");
         // A newer one about the same call takes its place: still three.
-        let again = Outgoing { stamp: "call-49-deleted".into(), notice: Notice::Deleted("call-49".into()), ..outgoing(&Notice::Card("call-49".into()), &asking("call-49"), false).unwrap() };
+        let again = Outgoing { stamp: "call-49-deleted".into(), notice: Notice::Deleted("call-49".into()), ..outgoing(&Notice::Card("call-49".into()), &asking("call-49")).unwrap() };
         post(center.clone(), waiting, again, |_| {}).unwrap();
         assert_eq!(lock(waiting).len(), MAX_WAITING);
         lock(waiting).shown.iter().for_each(|(_, n)| assert!(n.stamp != "call-49"));
-        // Every wait ends once its notification is taken back: none left.
-        center.withdraw(&lock(waiting).shown.iter().map(|(_, n)| n.clone()).collect::<Vec<_>>());
+        // Every wait ends once its notification is taken back (EchoLedger's windows went off the screen): none left.
+        withdraw_all(center.as_ref(), waiting);
         let until = std::time::Instant::now() + Duration::from_secs(5);
         while (threads(&center) > 0 || !lock(waiting).is_empty()) && std::time::Instant::now() < until {
             std::thread::sleep(Duration::from_millis(10));
         }
         assert_eq!(threads(&center), 0);
         assert!(lock(waiting).is_empty());
+    }
+
+    #[test]
+    fn toasts_answer_by_their_events_with_no_thread_and_no_more_than_three_wait() {
+        let center = Arc::new(Toasts::default());
+        let waiting: &'static Mutex<Waiting> = Box::leak(Box::new(Mutex::new(Waiting::new())));
+        let clicks: Arc<Mutex<Vec<String>>> = Arc::default();
+        let card = |i: usize| Outgoing { stamp: format!("call-{i}"), ..outgoing(&Notice::Card(format!("call-{i}")), &asking(&format!("call-{i}"))).unwrap() };
+        for i in 0..50 {
+            let clicks = clicks.clone();
+            post(center.clone(), waiting, card(i), move |action| lock(&clicks).push(action)).unwrap();
+        }
+        // Shown from the caller's own thread, nothing started for it; the 47 older ones taken back as newer came.
+        assert!(lock(&center.shown).iter().all(|(_, thread, _)| *thread == std::thread::current().id()));
+        assert_eq!(lock(&center.shown).len(), MAX_WAITING);
+        assert_eq!(lock(&center.taken).len(), 47);
+        assert_eq!(lock(waiting).len(), MAX_WAITING);
+        let numbers: Vec<u64> = lock(waiting).shown.iter().map(|(n, _)| *n).collect();
+        assert_eq!(numbers, vec![48, 49, 50]);
+        // Under Do not disturb, or once its time on screen is over, a toast waits on in the Action Centre.
+        center.answer(48, None, Some(ToastGone::TimedOut));
+        assert_eq!(lock(waiting).len(), MAX_WAITING);
+        // A click on its Delete there still answers.
+        center.answer(48, Some("delete"), None);
+        assert_eq!(*lock(&clicks), vec!["delete".to_string()]);
+        assert_eq!(lock(waiting).len(), 2);
+        // Closed by the person: over, nothing clicked.
+        center.answer(49, None, Some(ToastGone::Closed));
+        assert_eq!(lock(waiting).len(), 1);
+        assert_eq!(lock(&clicks).len(), 1);
+        // Windows' reasons: 0 the person, 1 the app, 2 its time.
+        assert_eq!([0, 1, 2, 7].map(|r| ToastGone::from_reason(Some(r))), [ToastGone::Closed, ToastGone::TakenBack, ToastGone::TimedOut, ToastGone::Unknown]);
+        assert_eq!(ToastGone::from_reason(None), ToastGone::Unknown);
+        assert!(ToastGone::Unknown.ends() && ToastGone::TakenBack.ends() && !ToastGone::TimedOut.ends());
+        // EchoLedger's windows go off the screen: the last one is taken back too.
+        withdraw_all(center.as_ref(), waiting);
+        assert!(lock(waiting).is_empty());
+        assert!(lock(&center.shown).is_empty());
+        assert_eq!(lock(&center.taken).len(), 48);
+    }
+
+    #[test]
+    fn going_off_the_screen_takes_back_every_notification_still_waiting() {
+        // A Mac's: two wait on their threads; once EchoLedger's windows go off the screen both are taken back and both
+        // waits end, and the next call's notification goes out as before.
+        let center = Arc::new(Held::default());
+        let waiting: &'static Mutex<Waiting> = Box::leak(Box::new(Mutex::new(Waiting::new())));
+        let n = |id: &str| Outgoing { stamp: id.to_string(), ..outgoing(&Notice::Card(id.into()), &asking(id)).unwrap() };
+        post(center.clone(), waiting, n("a"), |_| {}).unwrap();
+        post(center.clone(), waiting, Outgoing { notice: Notice::Deleted("b".into()), ..n("b") }, |_| {}).unwrap();
+        let live = |center: &Held| center.live.load(Ordering::SeqCst);
+        let until = std::time::Instant::now() + Duration::from_secs(5);
+        while live(&center) < 2 && std::time::Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(lock(waiting).len(), 2);
+        withdraw_all(center.as_ref(), waiting);
+        assert!(lock(waiting).is_empty());
+        let until = std::time::Instant::now() + Duration::from_secs(5);
+        while live(&center) > 0 && std::time::Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(live(&center), 0, "no wait left");
+        assert_eq!(*lock(&center.taken), vec!["a".to_string(), "b".to_string()]);
+        withdraw_all(center.as_ref(), waiting);
+        assert_eq!(lock(&center.taken).len(), 2, "nothing to take back: nothing asked of the centre");
+        // Every change of a hide reason comes through privacy::set_hidden: going off the screen takes them back.
+        let privacy = include_str!("privacy/mod.rs");
+        let hide = &privacy[privacy.find("pub fn set_hidden(app: &AppHandle").unwrap()..];
+        let hide = &hide[..hide.find("\n}\n").unwrap()];
+        assert!(hide.contains("if privacy.concealed() {\n            crate::after_call_card::withdraw_waiting(app);"), "{hide}");
+        assert!(include_str!("after_call_card.rs").contains("withdraw_all(&System { app: app.clone() }, &WAITING);"));
+    }
+
+    #[test]
+    fn a_toast_is_its_words_its_buttons_and_its_tag() {
+        let card = outgoing(&Notice::Card("a".into()), &asking("a")).unwrap();
+        assert_eq!(
+            toast_xml(&card),
+            "<toast><visual><binding template=\"ToastGeneric\"><text>Ali · 2:38 saved</text><text>WhatsApp</text></binding></visual>\
+             <audio silent=\"true\"/><actions><action content=\"Transcribe\" arguments=\"transcribe\"/>\
+             <action content=\"Delete\" arguments=\"delete\"/></actions></toast>"
+        );
+        // The sound the settings ask for: the system's default; any other by its name.
+        let loud = Outgoing { sound: Some("Default".into()), ..card.clone() };
+        assert!(!toast_xml(&loud).contains("<audio"));
+        assert!(toast_xml(&Outgoing { sound: Some("IM".into()), ..card.clone() }).contains("<audio src=\"ms-winsoundevent:Notification.IM\"/>"));
+        // A name is text, never markup.
+        let odd = Outgoing { title: "<b>Tom & \"Jerry\"</b> · 0:44 saved".into(), body: "it's".into(), ..card };
+        let xml = toast_xml(&odd);
+        assert!(xml.contains("<text>&lt;b&gt;Tom &amp; &quot;Jerry&quot;&lt;/b&gt; · 0:44 saved</text><text>it&apos;s</text>"), "{xml}");
+        assert_eq!(toast_tag(7), "call-7");
+        assert!(toast_tag(u64::MAX).len() <= 64 && toast_tag(999_999_999).len() <= 16, "Windows' limits for a tag");
+        let win = include_str!("after_call_card.rs");
+        let win = &win[win.find("mod win {").unwrap()..];
+        let win = &win[..win.find("\n}\n").unwrap()];
+        for step in ["toast.SetTag(&HSTRING::from(toast_tag(number)))?", "toast.SetGroup(&HSTRING::from(TOAST_GROUP))?", "lock(&SHOWN).push((number, toast.clone()))", "history.RemoveGroupedTagWithId(", "notifier.Hide(&toast)"] {
+            assert!(win.contains(step), "{step}");
+        }
+        assert!(!win.contains("thread::spawn") && !win.contains("wait_for"), "nothing waits");
+    }
+
+    #[test]
+    fn a_mac_shows_both_buttons_under_its_own_title_in_the_window_s_language() {
+        let card = outgoing(&Notice::Card("a".into()), &asking("a")).unwrap();
+        assert_eq!(mac_action(Some("Transcribe"), &card.actions), "transcribe");
+        assert_eq!(mac_action(Some("Delete"), &card.actions), "delete");
+        assert_eq!(mac_action(Some(MENU_TITLE), &card.actions), "tap", "the menu's own title: the choice in the main window");
+        assert_eq!(mac_action(None, &card.actions), "tap");
+        let deleted = outgoing(&Notice::Deleted("b".into()), &AfterCallState { done: Some(done("b", CallChoice::Delete)), ..Default::default() }).unwrap();
+        assert_eq!(mac_action(Some("Undo"), &deleted.actions), "undo");
+        // mac-notification-sys hands the menu's items over joined by commas: none of their words may hold one.
+        let catalogue: std::collections::HashMap<String, String> = serde_json::from_str(include_str!("../../src/i18n/ur.json")).unwrap();
+        let words = ["Transcribe", "Delete", "Undo", "Review", MENU_TITLE];
+        let ur = crate::words::accept("ur", words.into_iter().map(|k| (k.to_string(), catalogue[k].clone())).collect());
+        for word in words {
+            assert!(!word.contains(',') && !crate::words::tr_in(&ur, word).contains(','), "{word}");
+        }
+        assert_eq!(crate::words::tr_in(&ur, MENU_TITLE), "اختیارات", "the menu's title in Urdu");
+        let mac = include_str!("after_call_card.rs");
+        let mac = &mac[mac.find("pub(super) fn show(app: &tauri::AppHandle").unwrap()..];
+        let mac = &mac[..mac.find("\n    }\n").unwrap()];
+        assert!(mac.contains("let menu = crate::words::tr(super::MENU_TITLE);") && mac.contains("MainButton::DropdownActions(&menu, all)"), "{mac}");
     }
 
     #[test]
@@ -1539,7 +1938,8 @@ mod tests {
         assert!(found.is_empty(), "notification actions followed in {found:?}");
         let code = include_str!("after_call_card.rs");
         let code = code.split("\n#[cfg(test)]").next().unwrap();
-        assert!(!code.contains("register_action_types") && code.contains("notify_rust::Notification::new()"), "its own path");
+        assert!(!code.contains("register_action_types") && !code.contains("notify_rust"), "its own path");
+        assert!(code.contains("mac_notification_sys::{MainButton, Notification, NotificationResponse}") && code.contains("ToastNotification::CreateToastNotification(&xml)"));
     }
 
     #[test]
@@ -1554,10 +1954,9 @@ mod tests {
         let calls = Notice::Group { newest: "rec-2".into(), count: 2 };
         assert_eq!(act_for("review", &calls), Act::Review);
         assert_eq!(act_for("tap", &calls), Act::Review);
-        assert_eq!(notice_actions(&card, false), vec!["transcribe", "delete"], "Windows: Transcribe and Delete");
-        assert_eq!(notice_actions(&card, true), vec!["transcribe"], "a Mac: Transcribe, and a click opens the choice");
-        assert_eq!(notice_actions(&deleted, true), vec!["undo"]);
-        assert_eq!(notice_actions(&calls, false), vec!["review"]);
+        assert_eq!(notice_actions(&card), vec!["transcribe", "delete"], "Transcribe and Delete, a Mac's too (in its menu)");
+        assert_eq!(notice_actions(&deleted), vec!["undo"]);
+        assert_eq!(notice_actions(&calls), vec!["review"]);
     }
 
     #[test]
@@ -1730,7 +2129,7 @@ mod tests {
     fn its_words_are_the_window_s_lines_in_urdu() {
         let catalogue: std::collections::HashMap<String, String> = serde_json::from_str(include_str!("../../src/i18n/ur.json")).unwrap();
         let known = crate::words::known();
-        for line in [":name · :duration saved", ":count calls saved as audio", ":count calls", "Transcribe", "Delete", "Undo", "Deleted", "Call", "Recording", "Review"] {
+        for line in [":name · :duration saved", ":count calls saved as audio", ":count calls", "Transcribe", "Delete", "Undo", "Deleted", "Call", "Recording", "Review", MENU_TITLE] {
             assert!(known.iter().any(|k| k == line), "{line:?} is a core line");
             assert!(catalogue.contains_key(line), "{line:?} has Urdu");
         }

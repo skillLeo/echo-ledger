@@ -318,6 +318,7 @@ mod tests {
             crate::taskbar::TRAY_TIP.0,
             crate::taskbar::TRAY_TIP.1,
             crate::call_guard::STOP_FIRST,
+            crate::after_call_card::MENU_TITLE,
             "Review Recordings (:count)",
             "Review recordings (:count)",
             "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun",

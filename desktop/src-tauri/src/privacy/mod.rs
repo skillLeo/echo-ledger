@@ -1225,6 +1225,11 @@ pub fn set_hidden(app: &AppHandle, reason: HideReason, on: bool) {
     let privacy = app.state::<Privacy>();
     if privacy.set_hidden(reason, on) {
         let _ = app.emit("privacy:conceal", privacy.concealed());
+        // Going off the screen: a call's notification still waiting for a click goes too (best effort), so its name is
+        // not left on the shared screen.
+        if privacy.concealed() {
+            crate::after_call_card::withdraw_waiting(app);
+        }
     }
     reconcile(app);
     let _ = app.emit("privacy:changed", ());

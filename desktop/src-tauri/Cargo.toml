@@ -64,9 +64,6 @@ qrcodegen = "1.8.0"
 rfd = { version = "0.17.2", default-features = false }
 # The Dock's menu (FIX-11, dock.rs): the menu library Tauri itself draws with, at the version it uses (Cargo.lock).
 muda = { version = "=0.20.0", default-features = false }
-# The small after-call card's notifications (after_call_card.rs), with their buttons and a wait for a click: the library
-# the notification plugin shows with (Cargo.lock keeps the one version both use), so the plugin itself follows none.
-notify-rust = "4.18"
 
 [target.'cfg(windows)'.dependencies]
 webview2-com = "0.39.1"
@@ -128,6 +125,10 @@ windows = { version = "0.62.2", features = [
   "Win32_System_Variant",
   "Win32_System_DataExchange",
   "Win32_System_Ole",
+  # The small after-call card's toasts (after_call_card.rs): built, tagged, kept and taken back through WinRT, the calls
+  # tauri-winrt-notification (under the notification plugin) makes, with the tag it cannot set.
+  "UI_Notifications",
+  "Data_Xml_Dom",
 ] }
 windows-future = "0.3.2"
 # The share's list of files (IIterable<IStorageItem>): the windows crate takes it from here and does not re-export it.
@@ -135,6 +136,10 @@ windows-future = "0.3.2"
 windows-collections = "0.3.2"
 
 [target.'cfg(target_os = "macos")'.dependencies]
+# The small after-call card's notifications (after_call_card.rs), their buttons under our own translated menu title and a
+# wait for a click: the library under the notification plugin's notify-rust (MIT, at the version Cargo.lock keeps), so
+# the plugin itself follows none.
+mac-notification-sys = "0.6"
 objc2 = "0.6.5"
 objc2-core-audio = "0.3.2"
 objc2-core-audio-types = "0.3.2"
