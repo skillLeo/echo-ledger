@@ -31,6 +31,7 @@ pub mod native_feel;
 pub mod native_menu;
 pub mod dock;
 pub mod taskbar;
+pub mod thumbs;
 pub mod my_account;
 pub mod net;
 pub mod notifications;

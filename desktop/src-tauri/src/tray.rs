@@ -760,12 +760,19 @@ fn draw(app: &AppHandle, generation: u64, state: TrayState, shape: MenuShape) {
             let _ = tray.set_visible(icon_shown(menu_bar_icon_setting(app), recording));
         }
     }
-    if let Some(shape) = shape
-        && let Ok((menu, status)) = build_menu(app, &shape)
-    {
-        keep_status(app, status);
-        let _ = tray.set_menu(Some(menu));
+    if let Some(shape) = shape {
+        // FIX-12 S4: the main window's thumbnail buttons follow the menu's moment (Windows).
+        crate::thumbs::follow(app, thumb_state(&shape));
+        if let Ok((menu, status)) = build_menu(app, &shape) {
+            keep_status(app, status);
+            let _ = tray.set_menu(Some(menu));
+        }
     }
+}
+
+/// What the thumbnail buttons follow (pure): the recording, paused or not, and whether this computer records.
+fn thumb_state(shape: &MenuShape) -> crate::thumbs::ThumbState {
+    crate::thumbs::ThumbState { recording: shape.recording, paused: shape.recording && shape.paused, can_record: shape.viewer.is_none() }
 }
 
 /// "Show EchoLedger in the menu bar" now.
@@ -838,6 +845,17 @@ pub fn follow_settings(app: &AppHandle) {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    #[test]
+    fn the_thumbnail_buttons_follow_the_menu_s_moment() {
+        use crate::thumbs::ThumbState;
+        let recording = MenuShape { recording: true, paused: true, ..MenuShape::default() };
+        assert_eq!(thumb_state(&recording), ThumbState { recording: true, paused: true, can_record: true });
+        // Paused only while something records; a viewer's computer records nothing.
+        assert_eq!(thumb_state(&MenuShape { paused: true, ..MenuShape::default() }), ThumbState { recording: false, paused: false, can_record: true });
+        let viewer = MenuShape { viewer: Some("Recording is off for viewers".into()), ..MenuShape::default() };
+        assert!(!thumb_state(&viewer).can_record);
+    }
 
     #[test]
     fn every_line_the_menu_can_show_is_one_the_window_translates() {
