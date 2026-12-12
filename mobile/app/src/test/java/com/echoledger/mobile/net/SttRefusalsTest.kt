@@ -17,7 +17,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
-/** ADM-01: the phone tells the server when AssemblyAI refuses its live session for no credit or a bad key. */
+/** ADM-01: the phone tells the server when AssemblyAI refuses its live session, with the desktop's kinds. */
 class SttRefusalsTest {
     private val sent = CopyOnWriteArrayList<String>()
     private var now = 1_000_000L
@@ -37,16 +37,81 @@ class SttRefusalsTest {
     fun reset() = SttRefusals.resetForTest()
 
     @Test
-    fun `assemblyAI's refusal words are read as no credit or a bad key, and nothing else is`() {
+    fun `assemblyAI's Error messages are read with the desktop's kinds`() {
         // Universal-Streaming's Error messages before it closes with 1008 (AssemblyAI's "common session errors").
         assertEquals(SttRefusals.NO_CREDIT, SttRefusals.kindOf("Unauthorized Connection: Insufficient funds"))
-        assertEquals(SttRefusals.NO_CREDIT, SttRefusals.kindOf("Unauthorized Connection: No metronome account found"))
+        assertEquals("no_credit", SttRefusals.kindOf("Unauthorized Connection: Account has a negative balance"))
+        assertEquals("no_credit", SttRefusals.kindOf("Unauthorized Connection: Payment required"))
         assertEquals(SttRefusals.BAD_KEY, SttRefusals.kindOf("Unauthorized Connection: Invalid API key"))
         assertEquals(SttRefusals.BAD_KEY, SttRefusals.kindOf("Unauthorized Connection: API key is disabled"))
-        assertNull(SttRefusals.kindOf("Unauthorized Connection: Too many concurrent sessions"))
+        // As the desktop: too many sessions this minute, and any other refusal (a billing account it can't find).
+        assertEquals("too_many", SttRefusals.kindOf("Unauthorized Connection: Too many concurrent sessions"))
+        assertEquals("other", SttRefusals.kindOf("Unauthorized Connection: No metronome account found"))
+        // No refusal: a token that expired before it was used, a session that ended otherwise, nothing at all.
         assertNull(SttRefusals.kindOf("Unauthorized Connection: Signature has expired"))
         assertNull(SttRefusals.kindOf("Session Cancelled: An error occurred"))
         assertNull(SttRefusals.kindOf(null))
+    }
+
+    @Test
+    fun `a close is read by its code and its words, as the desktop reads it`() {
+        assertEquals("no_credit", SttRefusals.kindOf(1008, "Insufficient funds"))
+        assertEquals("bad_key", SttRefusals.kindOf(1008, "Invalid API key"))
+        assertEquals("other", SttRefusals.kindOf(1008, "Session Cancelled: An error occurred"))
+        assertEquals("other", SttRefusals.kindOf(3007, "Input duration violation"))
+        assertEquals("too_many", SttRefusals.kindOf(1008, "Too many concurrent sessions"))
+        assertEquals("other", SttRefusals.kindOf(3006, "Unknown error"))
+        assertNull(SttRefusals.kindOf(3006, "Session idle for too long: inactivity"))
+        assertNull(SttRefusals.kindOf(1000, ""))
+        assertNull(SttRefusals.kindOf(1006, "Insufficient funds"))
+        assertNull(SttRefusals.kindOf(1008, "Signature has expired"))
+    }
+
+    @Test
+    fun `signed out, a refusal is not sent and starts no quiet time`() = runBlocking {
+        val server = FakeServer()
+        try {
+            server.on("POST", "/api/v1/stt/refusals", FakeServer.empty(204))
+            var api: ApiClient? = null
+            SttRefusals.resetForTest()
+            SttRefusals.clock = { now }
+            SttRefusals.install(CoroutineScope(Dispatchers.Unconfined), send = SttRefusals.through { api })
+            SttRefusals.report(SttRefusals.NO_CREDIT)
+            assertTrue(server.requestsTo("POST", "/api/v1/stt/refusals").isEmpty())
+            // Signed in a moment later: the next refusal is told at once, not after ten minutes.
+            api = ApiClient(server.baseUrl, pins = emptyList(), token = "7|eld_0123456789abcdef")
+            SttRefusals.report(SttRefusals.NO_CREDIT)
+            val deadline = System.nanoTime() + 5_000_000_000L
+            while (server.requestsTo("POST", "/api/v1/stt/refusals").isEmpty() && System.nanoTime() < deadline) Thread.sleep(10)
+            assertEquals(1, server.requestsTo("POST", "/api/v1/stt/refusals").size)
+        } finally {
+            server.close()
+        }
+    }
+
+    @Test
+    fun `another account starts afresh, its quiet times and a server that did not know the call forgotten`() {
+        var epoch = 1
+        SttRefusals.resetForTest()
+        SttRefusals.clock = { now }
+        SttRefusals.install(CoroutineScope(Dispatchers.Unconfined), { epoch }) { kind ->
+            failWith?.let { throw it }
+            sent += kind
+        }
+        SttRefusals.report(SttRefusals.NO_CREDIT)
+        epoch++
+        SttRefusals.report(SttRefusals.NO_CREDIT)
+        assertEquals("a sign-out or sign-in ends the quiet time", listOf(SttRefusals.NO_CREDIT, SttRefusals.NO_CREDIT), sent)
+
+        failWith = ApiException(404, "Not found", "not_found")
+        epoch++
+        SttRefusals.report(SttRefusals.BAD_KEY)
+        failWith = null
+        SttRefusals.report(SttRefusals.OTHER)
+        assertEquals(2, sent.size)
+        epoch++
+        SttRefusals.report(SttRefusals.OTHER)
+        assertEquals("the next account's server is asked again", SttRefusals.OTHER, sent.last())
     }
 
     @Test

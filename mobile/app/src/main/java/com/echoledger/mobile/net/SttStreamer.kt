@@ -22,6 +22,9 @@ class SttStreamer(
 ) {
     private val http = client
     private val elevenLabs = grant.protocol == "elevenlabs_realtime"
+
+    /** AssemblyAI's Universal-Streaming: the only engine whose refusals the server counts (ADM-01, as the desktop). */
+    private val assemblyAi = grant.protocol == "assemblyai_v3"
     private val frameBytes = 16_000 * 2 * (grant.audio?.frameMs ?: 50).coerceIn(50, 250) / 1000
     private val pending = ByteArrayOutputStream()
     private var socket: WebSocket? = null
@@ -35,6 +38,11 @@ class SttStreamer(
     @Volatile private var closedAtMs: Long? = null
 
     @Volatile private var providerSeconds: Long? = null
+
+    /** The provider's last Error message, and whether this session's refusal was told already (once a session). */
+    @Volatile private var providerError: String? = null
+
+    @Volatile private var refusalTold = false
 
     /**
      * How long the socket was open (the provider bills streaming by open time, idle included), or the provider's own
@@ -66,8 +74,14 @@ class SttStreamer(
                 started = true
                 flush(webSocket)
             }
-            // ADM-01: AssemblyAI refused the session for no credit or a bad key; the admin console hears of it.
-            if (!elevenLabs && event is SttEvent.Error) SttRefusals.onProviderError(event.message)
+            // ADM-01: AssemblyAI refused the session (its Error message comes before the close); the admin console hears.
+            if (assemblyAi && event is SttEvent.Error) {
+                providerError = event.message
+                if (!refusalTold && SttRefusals.kindOf(event.message) != null) {
+                    refusalTold = true
+                    SttRefusals.onProviderError(event.message)
+                }
+            }
             event?.let(onEvent)
             if (event == SttEvent.Terminated) webSocket.close(1000, null)
         }
@@ -78,6 +92,11 @@ class SttStreamer(
         }
 
         override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+            // A refusal closes with its code (1008): its Error's words, else the close reason, as the desktop reads it.
+            if (assemblyAi && !refusalTold) {
+                refusalTold = true
+                SttRefusals.onProviderClosed(code, providerError ?: reason)
+            }
             webSocket.close(1000, null)
         }
 
