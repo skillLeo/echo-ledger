@@ -1,6 +1,8 @@
 package com.echoledger.mobile.recording
 
 import android.net.Uri
+import com.echoledger.mobile.calls.CallPictures
+import com.echoledger.mobile.calls.CallShot
 import com.echoledger.mobile.calls.Decisions
 import com.echoledger.mobile.testsupport.AppTest
 import com.echoledger.mobile.testsupport.storeRecording
@@ -135,5 +137,22 @@ class RecordingShotsTest : AppTest() {
         assertNull(app.graph.recordings.get("call-4"))
         assertEquals(listOf(shot(4)), RecordingShots.forRecording("call-4"))
         assertEquals("the other lists are untouched", listOf(shot(2)), RecordingShots.forRecording("call-2"))
+    }
+
+    /**
+     * MOM-03's recording page asks for a call's own pictures by the phone's id for it, or by the client reference its
+     * copy went with: a copy sent again goes with a new one, and the pill's pictures are still found.
+     */
+    @Test
+    fun `a call's own pictures for the recording page, by the phone's id or the reference a copy sent again went with`() {
+        app.storeRecording(id = "rec-a")
+        app.graph.recordings.save(checkNotNull(app.graph.recordings.get("rec-a")).copy(clientRef = "ref-again"))
+        RecordingShots.add(app, "rec-a", shot(1))
+        val ours = CallPictures.ours
+        val expected = listOf(CallShot(shot(1).uri, shot(1).timeMs, shot(1).offsetMs))
+
+        assertEquals(expected, ours.forRecording("rec-a"))
+        assertEquals(expected, ours.forRecording("ref-again"))
+        assertEquals("another phone's recording", emptyList<CallShot>(), ours.forRecording("ref-elsewhere"))
     }
 }

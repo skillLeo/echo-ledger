@@ -21,7 +21,8 @@ data class Shot(val uri: Uri, val timeMs: Long, val offsetMs: Long)
  *
  * Kept by the phone's own id for the recording, which the upload sends as its client reference: MOM-03 looks the
  * pictures up by that (the phone's recording before it is sent, the server's item's client reference after), never by
- * the server's session id.
+ * the server's session id. A copy sent again goes with a client reference of its own; [forReference] finds its
+ * recording's pictures by that too. The application hands them to MOM-03 as a call's own pictures (CallPictures.ours).
  *
  * The screenshot service adds to it ([add]) and the recording store forgets a recording deleted for good ([forget]).
  * It holds the pictures' content URIs (never the pictures) in a small JSON file in the app's files. The application
@@ -70,6 +71,13 @@ object RecordingShots {
             .sortedBy { it.timeMs }
             .mapNotNull { stored -> runCatching { Shot(Uri.parse(stored.uri), stored.timeMs, stored.offsetMs) }.getOrNull() }
     }
+
+    /**
+     * The screenshots of the recording a call's page names by [ref] (MOM-03): the phone's own id for it, or the client
+     * reference a copy sent again went with, which [idOf] turns back into the phone's id (null: none here).
+     */
+    fun forReference(ref: String, idOf: (String) -> String?): List<Shot> =
+        forRecording(ref).ifEmpty { idOf(ref)?.takeIf { it != ref }?.let(::forRecording).orEmpty() }
 
     /**
      * Adds [shot] to [recordingId]'s screenshots (the screenshot service, once the picture is saved). False, and nothing
