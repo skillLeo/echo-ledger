@@ -36,6 +36,9 @@ import com.echoledger.mobile.calls.MissedFix
 import com.echoledger.mobile.core.Readiness
 import com.echoledger.mobile.privilege.AppCallCapture
 import com.echoledger.mobile.recording.RecordingService
+import com.echoledger.mobile.shortcuts.AppShortcuts
+import com.echoledger.mobile.shortcuts.RecordTileOffer
+import com.echoledger.mobile.shortcuts.RecordTileOfferSheet
 import com.echoledger.mobile.translate.TranslateMode
 import com.echoledger.mobile.ui.ActivityBadge
 import com.echoledger.mobile.ui.MainViewModel
@@ -115,6 +118,10 @@ sealed interface V2Route {
     data class Requests(val from: V2Route = Tabs) : V2Route
 }
 
+/** A page an app shortcut asks the shell for (v2.1 UX-24): [target] is one of AppShortcuts' OPEN_*; [serial] counts the asks. */
+@androidx.compose.runtime.Immutable
+data class ShellOpen(val target: String? = null, val serial: Int = 0)
+
 /**
  * The classic screens the shell shows where the v2 one is not on yet (each `ui_v2.*` flag switches one area). The
  * caller wraps them in the classic theme.
@@ -164,7 +171,9 @@ fun EchoV2Shell(
     /** Goes up by one each time Activity should open (the after-call card's title: rename it or pick a project there). */
     openActivity: Int = 0,
     /** Goes up by one each time the Library should open (the after-call card's Review). */
-    openLibrary: Int = 0
+    openLibrary: Int = 0,
+    /** The page an app shortcut asks for (v2.1 UX-24): Voice note, Live Assist's start, or the Library's search. */
+    openShortcut: ShellOpen = ShellOpen()
 ) {
     val settings by vm.settings.collectAsState()
     val shown = AppLook.language(AppLook.choice(settings), language)
@@ -177,7 +186,20 @@ fun EchoV2Shell(
                 MessagesToToasts(vm, toasts)
                 CallLinesHost(toasts)
                 Box(modifier.fillMaxSize().background(EchoV2.colors.bgCanvas)) {
-                    ShellBody(vm, flags, classic, onSwitchToClassic, help, onRecordNow, onReadyCheck, clock, openActivity, openLibrary, bar)
+                    ShellBody(
+                        vm,
+                        flags,
+                        classic,
+                        onSwitchToClassic,
+                        help,
+                        onRecordNow,
+                        onReadyCheck,
+                        clock,
+                        openActivity,
+                        openLibrary,
+                        openShortcut,
+                        bar
+                    )
                     EchoToastHost(toasts, Modifier.align(Alignment.BottomCenter).aboveBar(bar.intValue))
                 }
             }
@@ -243,6 +265,7 @@ private fun ShellBody(
     clock: () -> Long,
     openActivity: Int = 0,
     openLibrary: Int = 0,
+    openShortcut: ShellOpen = ShellOpen(),
     /** Set to the bottom bar's height while it shows, 0 while it doesn't. */
     bar: MutableIntState = mutableIntStateOf(0)
 ) {
@@ -292,6 +315,26 @@ private fun ShellBody(
     // Only whether a recording runs: the elapsed time ticks every second, and only the strip above the bar reads it.
     val recording by remember { RecordingService.live.map { it.active }.distinctUntilChanged() }
         .collectAsState(RecordingService.live.value.active)
+    // v2.1 UX-24: "Add the Record tile?" once, after the first recording finished on this phone (Android 13+); Add tile,
+    // Not now and closing it all answer it.
+    var tileOffer by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(settings.recordedOnce, settings.recordTileAnswered, recording) {
+        // A recording that starts closes it, unanswered: it comes back once that one is over.
+        tileOffer = RecordTileOffer.due(settings, recording)
+    }
+    if (tileOffer) {
+        fun answered() {
+            tileOffer = false
+            vm.updateSettings { it.copy(recordTileAnswered = true) }
+        }
+        RecordTileOfferSheet(
+            onAdd = {
+                answered()
+                if (RecordTileOffer.canAsk()) RecordTileOffer.ask(context)
+            },
+            onLater = ::answered
+        )
+    }
     val translating by com.echoledger.mobile.translate.LiveTranslateService.state.collectAsState()
     val setup = rememberSetupFacts(vm, 0)
     val readiness = remember(setup) { Readiness.evaluate(setup.ready) }
@@ -330,6 +373,40 @@ private fun ShellBody(
     fun open(entry: LiveEntry) {
         route = V2Route.Live(entry)
     }
+
+    /**
+     * A Live page the person picked (the New sheet, the Live tab): the icon's Voice note and Assist shortcuts are ranked
+     * by these (v2.1 UX-24); not by the recording strip, nor the voice page opened when the microphone isn't allowed.
+     */
+    fun choose(entry: LiveEntry) {
+        when (entry) {
+            LiveEntry.VoiceNote -> AppShortcuts.reportUsed(context, AppShortcuts.VOICE_NOTE)
+            LiveEntry.LiveAssist -> AppShortcuts.reportUsed(context, AppShortcuts.ASSIST)
+            else -> Unit
+        }
+        open(entry)
+    }
+    // An app shortcut's page (v2.1 UX-24); Search opens over the Library.
+    var searchAsked by remember { mutableIntStateOf(0) }
+    LaunchedEffect(openShortcut.serial) {
+        when (openShortcut.target.takeIf { openShortcut.serial > 0 }) {
+            AppShortcuts.OPEN_VOICE_NOTE -> route = V2Route.Live(LiveEntry.VoiceNote)
+
+            // A pinned Assist outlives Live Assist being on for the person: then the Live tab.
+            AppShortcuts.OPEN_ASSIST -> if (flags.isOn(UiFlags.LIVE_ASSIST)) {
+                route = V2Route.Live(LiveEntry.LiveAssist)
+            } else {
+                route = V2Route.Tabs
+                tab = V2Tab.Live
+            }
+
+            AppShortcuts.OPEN_SEARCH -> {
+                route = V2Route.Tabs
+                tab = V2Tab.Library
+                searchAsked++
+            }
+        }
+    }
     val guard = remember { RecordTapGuard(clock) }
 
     /**
@@ -358,9 +435,9 @@ private fun ShellBody(
             ),
             RecordSheetActions(
                 onRecordNow = ::recordNow,
-                onVoiceNote = { open(LiveEntry.VoiceNote) },
+                onVoiceNote = { choose(LiveEntry.VoiceNote) },
                 onImport = { open(LiveEntry.ImportAudio) },
-                onLiveAssist = { open(LiveEntry.LiveAssist) },
+                onLiveAssist = { choose(LiveEntry.LiveAssist) },
                 onDictation = { open(LiveEntry.Dictation) },
                 // Game and video translate, with their state: the Live tab.
                 onTranslate = {
@@ -540,7 +617,8 @@ private fun ShellBody(
                                 failedIds,
                                 reselected,
                                 settings.serverNotices,
-                                settings.closedAnnouncements
+                                settings.closedAnnouncements,
+                                searchAsked
                             ) {
                                 LibraryExtras(
                                     actions = { ActivityBell(badge) { route = V2Route.Activity } },
@@ -574,7 +652,8 @@ private fun ShellBody(
                                             )
                                         )
                                     },
-                                    scrollToTop = reselected
+                                    scrollToTop = reselected,
+                                    openSearch = searchAsked
                                 )
                             }
                             SideEffect { ShellStats.libraryCompositions++ }
@@ -627,7 +706,7 @@ private fun ShellBody(
                             V2LiveTab(
                                 liveAssist = flags.isOn(UiFlags.LIVE_ASSIST),
                                 liveTranslate = true,
-                                onOpen = ::open,
+                                onOpen = ::choose,
                                 status = liveStatus(setup.ready.capabilities, settings.autoRecordArmed, translating, ::arm)
                             )
                         } else {

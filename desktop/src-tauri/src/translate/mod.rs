@@ -748,8 +748,8 @@ mod tests {
         use crate::shortcuts::Action;
         assert_eq!(keys(Action::TranslateHide, false), "Ctrl+Shift+H");
         assert_eq!(keys(Action::TranslateLock, false), "Ctrl+Shift+T");
-        assert_eq!(keys(Action::TranslateHide, true), "⌘⇧H");
-        assert_eq!(keys(Action::TranslateLock, true), "⌘⇧T");
+        assert_eq!(keys(Action::TranslateHide, true), "⇧⌘H");
+        assert_eq!(keys(Action::TranslateLock, true), "⇧⌘T");
     }
 
     /// The tests that set the one running session, one at a time.
