@@ -209,11 +209,6 @@ impl Detector {
         self.manual_only = !on;
     }
 
-    /// Automatic screens kept in this meeting.
-    pub fn automatic_kept(&self) -> usize {
-        self.automatic
-    }
-
     /// An automatic screen can still be kept: automatic capture is on for the meeting's app and fewer than
     /// [`MEETING_CAP`] were kept.
     pub fn automatic_possible(&self) -> bool {

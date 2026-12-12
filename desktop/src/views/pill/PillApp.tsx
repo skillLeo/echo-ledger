@@ -79,13 +79,13 @@ export function screensChipText(screens: ScreensPill): string {
   return `Screens ${SCREEN_HOLD_TEXT[screens.reason ?? "starting"]} · ${kept}. Click to pause screens`;
 }
 
-type Action = "pause" | "stop" | "cancel" | "choice" | "captions" | "hide" | "mark" | "language" | "screens" | "shares";
+type Action = "pause" | "stop" | "cancel" | "choice" | "captions" | "hide" | "mark" | "language" | "screens" | "slides" | "shares";
 
 /** A control that failed, as the new look says it: one calm line with Retry, never the core's own words. */
 const FAILED: Record<Action, string> = {
   pause: "Couldn't pause", stop: "Couldn't stop", cancel: "Couldn't delete", choice: "Couldn't keep your choice",
   captions: "Captions didn't change", hide: "Couldn't hide the pill", mark: "Couldn't bookmark", language: "Couldn't change the language",
-  screens: "Couldn't capture the screen", shares: "Couldn't hide from screen shares",
+  screens: "Couldn't capture the screen", slides: "Couldn't change automatic slides", shares: "Couldn't hide from screen shares",
 };
 /**
  * Why a press of Capture screen now kept nothing, in the core's own words (actions.rs, screens/mod.rs): the new look says
@@ -619,7 +619,7 @@ export default function PillApp() {
             actions={{
               onCaptions: toggleCaptions, onPause: togglePause, onStop: stop, onScreens: toggleScreens, onRetry: () => failed?.again(),
               onCapture: () => void run("screens", captureNowV2, screenLine), onLanguage: cycleLanguage, onChoice: choose,
-              onAutoSlides: (on) => void run("screens", () => api.screensSetAutomatic(on)),
+              onAutoSlides: (on) => void run("slides", () => api.screensSetAutomatic(on)),
               onAllowScreens: () => void api.screensPermission().catch(() => undefined),
               onHideFromShares: (choice) => void run("shares", () => api.pillHideFromShares(choice), choice ? FAILED.shares : FAILED_SHOW),
               onOpenSettings: () => void api.openPrivacySettings("system_audio").catch(() => undefined),

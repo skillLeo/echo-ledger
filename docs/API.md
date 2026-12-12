@@ -1689,9 +1689,9 @@ unless a share link of the recording allows downloads.
 - `503 server_busy` (since 2.0.0-f): `POST /sessions/{id}/screens` and `POST /upgrade-requests/{id}/proofs` when the
   server is already decoding as many pictures as it allows. Nothing is kept; `Retry-After: 5`. Apps send the same picture
   again later; it is not a failure of the picture.
-- At most 400 screens a recording (`409 screen_limit_reached`, "This recording already keeps 400 screens."). Up to
-  2.0.0-ae also at most 120 in any hour of it, and both answered `409 too_many_screens`. Thumbnails are 320 px wide WebP from v1.8 (480 before; payment
-  receipts stay 480).
+- At most 400 screens a recording (`409 screen_limit_reached`, "This recording already keeps 400 screens."). Before
+  2.0.0-aj also at most 120 in any hour of it, and both answered `409 too_many_screens`. Thumbnails are 320 px wide WebP
+  from v1.8 (480 before; payment receipts stay 480).
 - `GET /sessions/{id}/pack?format=html|zip|text`. `text`: a plain-text file for an AI (a one-line note, the title and
   facts, then `[mm:ss] Speaker: text` lines with `[Screen N at mm:ss — description]` lines in time order). `zip`: the
   pictures in `screens/` (was `images/`) under their `file_name`, a `screens.md` table (`# | Time | File | Description |

@@ -1,10 +1,10 @@
 //! Sending stored screens (`POST /api/sessions/{id}/screens`) once their recording reached the server. Each screen is
 //! deleted here as soon as the server holds it (`201`, or `200` for an image it already has). The answers decide the
-//! rest: `409 too_many_screens` (which also stops the recording's capture) and `404 session_not_found` end the
-//! recording's screens, `404 not_found` (an older
-//! server) and `403 feature_not_in_plan` end all of them and stop the capture, a refusal of one screen drops that
-//! screen, and a busy or unreachable server is tried again later, waiting longer each time. Before the first screen
-//! goes, the session's project is read: one with screens switched off keeps none of them.
+//! rest: `404 session_not_found` ends the recording's screens; `404 not_found` (an older server) and
+//! `403 feature_not_in_plan` end all of them and stop the capture; a refusal of one screen drops that screen alone, the
+//! recording's 401st (`409 screen_limit_reached`, or an older server's `too_many_screens`) too, and capture goes on; a
+//! busy or unreachable server is tried again later, waiting longer each time. Before the first screen goes, the
+//! session's project is read: one with screens switched off keeps none of them.
 
 use chrono::{DateTime, Duration, Utc};
 

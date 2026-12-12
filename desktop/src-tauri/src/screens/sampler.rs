@@ -15,6 +15,11 @@ pub type Shield<'a> = Box<dyn FnMut(bool) -> bool + 'a>;
 /// A press of "Capture screen now" whose capture fails this many times in a row is given up (the pill says so).
 pub const PRESS_TRIES: u8 = 2;
 
+/// A capture opened for a press is looked at again this often, at most [`FIRST_FRAME_LOOKS`] times, until its first
+/// frame came: Windows' capture delivers it a moment after it opens, so the press keeps the screen in the same second.
+const FIRST_FRAME_STEP: std::time::Duration = std::time::Duration::from_millis(50);
+const FIRST_FRAME_LOOKS: u32 = 10;
+
 /// What one second came to.
 pub enum Sample {
     /// Nothing is captured for this recording (screens off, not in the plan, the project's switch…).
@@ -107,7 +112,7 @@ impl<'a> Sampler<'a> {
     }
 
     /// One sample at `now_ms` (any monotonic clock). `facts` comes from the app; the system's support and permission
-    /// and the hour's cap are filled in here. `words`: pointing words were heard since the last frame (taken when a
+    /// are filled in here. `words`: pointing words were heard since the last frame (taken when a
     /// frame is looked at, dropped while the capture holds).
     pub fn tick(&mut self, facts: Facts, wanted: &Wanted<'_>, now_ms: u64, words: &AtomicBool) -> Sample {
         self.tick_asked(facts, wanted, now_ms, words, &AtomicBool::new(false))
@@ -148,7 +153,8 @@ impl<'a> Sampler<'a> {
             return Sample::Watching;
         }
         // A new target, or back after a hold: the picture may have jumped, so settling starts again.
-        if self.capture.as_ref().is_none_or(|c| c.target() != target) {
+        let opened = self.capture.as_ref().is_none_or(|c| c.target() != target);
+        if opened {
             self.capture = None;
             self.detector.restart();
             // A whole screen is captured only once EchoLedger's own windows are hidden from it.
@@ -167,7 +173,18 @@ impl<'a> Sampler<'a> {
             }
         }
         let Some(capture) = self.capture.as_mut() else { return Sample::Watching };
-        let frame = match capture.grab() {
+        let mut grabbed = capture.grab();
+        // Opened just now for a press: its first frame may not have come yet, so it is waited for a moment.
+        if opened && manual.load(Ordering::SeqCst) {
+            for _ in 1..FIRST_FRAME_LOOKS {
+                if !matches!(grabbed, Ok(None)) {
+                    break;
+                }
+                std::thread::sleep(FIRST_FRAME_STEP);
+                grabbed = capture.grab();
+            }
+        }
+        let frame = match grabbed {
             Ok(Some(frame)) => frame,
             Ok(None) => {
                 self.press_failed(manual);
@@ -226,12 +243,16 @@ mod tests {
         opened: Mutex<Vec<Target>>,
         /// How many of the next grabs fail.
         failing: Arc<Mutex<u32>>,
+        /// How many grabs of each capture opened from now on find no frame yet (Windows' capture delivers its first
+        /// frame a moment after it opens).
+        late: Mutex<u32>,
     }
 
     struct FakeGrab {
         target: Target,
         paint: Arc<Mutex<u8>>,
         failing: Arc<Mutex<u32>>,
+        late: u32,
     }
 
     impl Grab for FakeGrab {
@@ -246,6 +267,10 @@ mod tests {
                     *failing -= 1;
                     return Err("the capture failed".into());
                 }
+            }
+            if self.late > 0 {
+                self.late -= 1;
+                return Ok(None);
             }
             let v = *self.paint.lock().unwrap();
             let (width, height) = (320u32, 180u32);
@@ -288,7 +313,7 @@ mod tests {
         }
         fn open(&self, target: Target) -> Result<Box<dyn Grab>, String> {
             self.opened.lock().unwrap().push(target);
-            Ok(Box::new(FakeGrab { target, paint: self.paint.clone(), failing: self.failing.clone() }))
+            Ok(Box::new(FakeGrab { target, paint: self.paint.clone(), failing: self.failing.clone(), late: *self.late.lock().unwrap() }))
         }
     }
 
@@ -677,6 +702,27 @@ mod tests {
         sampler.set_automatic(true);
         run(&mut sampler, facts(), &wanted, 8..9, &AtomicBool::new(false));
         assert!(sampler.open());
+    }
+
+    #[test]
+    fn a_press_that_opens_the_capture_waits_for_its_first_frame() {
+        let system = system();
+        let mut sampler = Sampler::new(&system);
+        sampler.set_automatic(false);
+        let meeting = zoom();
+        let wanted = Wanted { mode: MEETING_WINDOW, meeting: Some(&meeting), excluded: &[], site_rules: &[] };
+        // The capture opened for the press has no frame for its first two looks: the press still keeps this screen now.
+        *system.late.lock().unwrap() = 2;
+        let manual = AtomicBool::new(true);
+        assert_eq!(ask(&mut sampler, facts(), &wanted, 0, &manual), "manual");
+        assert!(!manual.load(Ordering::SeqCst), "kept, not left waiting");
+        // A first frame later than the wait: the press is not given up, it waits for the next second's look.
+        run(&mut sampler, facts(), &wanted, 1..2, &AtomicBool::new(false));
+        assert!(!sampler.open(), "closed again while only a press keeps a screen");
+        *system.late.lock().unwrap() = 1_000;
+        manual.store(true, Ordering::SeqCst);
+        assert_eq!(ask(&mut sampler, facts(), &wanted, 2, &manual), "watch");
+        assert!(manual.load(Ordering::SeqCst), "still waiting");
     }
 
     #[test]

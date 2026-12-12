@@ -18,7 +18,8 @@ require_once __DIR__.'/Support/screen_helpers.php';
 
 /*
  * The server's capture limits (v1.8 P4.1): a near-duplicate (the same screen sent again, re-compressed) is the screen
- * kept already, conservatively, so a genuinely different screen is never dropped; and 120 screens in any hour.
+ * kept already, conservatively, so a genuinely different screen is never dropped; and 400 screens a recording, past which
+ * only that one screen is refused (`409 screen_limit_reached`, since 2.0.0-aj; no cap per hour any more).
  */
 
 beforeEach(function () {

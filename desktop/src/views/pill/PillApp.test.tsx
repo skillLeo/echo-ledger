@@ -1196,6 +1196,28 @@ describe("one layout for every recording (the new look)", () => {
     expect(pill).not.toHaveTextContent("Couldn't pause");
   });
 
+  it("automatic slides that didn't change say so in their own line, with Retry, never as a failed capture", async () => {
+    fail("screens_set_automatic", "settings: disk full");
+    await renderPill(makeRecordingState({ sourceApp: "zoom", screens: { on: true, reason: null, count: 3 } }));
+    await emitEvent("pill:visibility", true);
+    await flushAsync();
+    fireEvent.click(await screen.findByRole("button", { name: /Show the controls$/ }));
+    await flushAsync();
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    await flushAsync();
+    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Capture slides automatically" }));
+    await flushAsync();
+    const pill = screen.getByTestId("recording-pill-v2");
+    expect(pill).toHaveTextContent("Couldn't change automatic slides");
+    expect(pill).not.toHaveTextContent("Couldn't capture the screen");
+    expect(pill).not.toHaveTextContent("disk full");
+    respond("screens_set_automatic", makeRecordingState({ sourceApp: "zoom", screens: { on: true, reason: null, count: 3 } }));
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await flushAsync();
+    expect(callsOf("screens_set_automatic")).toEqual([{ on: false }, { on: false }]);
+    expect(pill).not.toHaveTextContent("Couldn't change automatic slides");
+  });
+
   it("a lost device is said on the pill in the core's calm words, with no button (it is reopened on its own)", async () => {
     await renderPill(makeRecordingState({ sourceApp: "whatsapp", deviceNote: { text: "No microphone: recording the other side only.", warning: true } }));
     await emitEvent("pill:visibility", true);
