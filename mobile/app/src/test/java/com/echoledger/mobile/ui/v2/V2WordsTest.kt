@@ -229,4 +229,16 @@ class V2WordsTest {
             assertNotEquals(folder, first("v2_untranscribed"), first("v2_transcribing"))
         }
     }
+
+    @Test
+    fun asksHintIsAnExampleThatNamesNoSampleClient() {
+        // P-149: shown to everyone before a question is typed, so it reads as an example ("e.g." / "مثلاً:"), not as a
+        // question already typed, and names no client from the sample data.
+        val starts = mapOf("values" to "e.g. ", "values-ur" to "مثلاً: ")
+        for ((folder, start) in starts) {
+            val hint = strings(folder).getValue("v2_ask_question_hint")
+            assertTrue("$folder: “$hint”", hint.startsWith(start))
+            for (name in listOf("Bilal", "Traders", "Acme", "بلال", "ٹریڈرز")) assertFalse("$folder: “$hint” names $name", name in hint)
+        }
+    }
 }

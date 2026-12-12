@@ -1175,6 +1175,37 @@ class RecordingPageTest : ScreenTest() {
         awaitText("Line copied")
     }
 
+    /** P-145: a screen's "What was said" names a speaker as the transcript does, never "Other side" beside "Omar". */
+    @Test
+    fun aScreensWhatWasSaidNamesTheSpeakerAsTheTranscriptDoes() {
+        server.on(
+            "GET",
+            "/api/sessions/${ServerFixtures.SESSION_ID}",
+            FakeServer.json(
+                200,
+                ServerFixtures.sessionDetail(playbackUrl = null).trimEnd().removeSuffix("}") + ""","speaker_names":{"Client":"Omar"}}"""
+            )
+        )
+        // One screen at 0:13, so both lines (0:00 Me, 0:12 Client) are said around it.
+        server.on(
+            "GET",
+            "/api/sessions/${ServerFixtures.SESSION_ID}/screens",
+            FakeServer.json(
+                200,
+                """{"data":[{"id":"01JS1","index":1,"at_ms":13000,"width":1600,"height":900,"description":"The rate sheet"}]}"""
+            )
+        )
+        open(item().copy(screenCount = 1))
+        awaitText("Omar")
+        val tile = hasContentDescription("The rate sheet", substring = true) and hasClickAction()
+        compose.waitUntil(5_000) { compose.onAllNodes(tile).fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodes(tile).onFirst().performScrollTo().performClick()
+        awaitText("What was said")
+        // The viewer has replaced the page: every name on screen now is the viewer's.
+        compose.onAllNodes(hasText("Other side")).assertCountEquals(0)
+        assertTrue("the viewer names Omar", compose.onAllNodes(hasText("Omar")).fetchSemanticsNodes().isNotEmpty())
+    }
+
     @Test
     fun theOldVersionIsOneTapAwayAfterARetranscribe() {
         server.on(
