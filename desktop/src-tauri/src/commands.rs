@@ -3930,6 +3930,20 @@ pub fn call_undo(app: AppHandle, id: String) -> AppResult<()> {
     crate::actions::call_undo(&app, &id)
 }
 
+/// The mouse over the small after-call card (`over`) or off it: its 8 s stop while it is over it.
+#[tauri::command]
+pub fn call_card_hover(app: AppHandle, id: String, over: bool) -> AppResult<()> {
+    crate::actions::card_hover(&app, &id, over)
+}
+
+/// The small after-call card drew `needed` CSS px in a view `view` tall (Urdu, a larger text size): its window grows to
+/// hold it. Async: the window's size is set on the main thread.
+#[tauri::command]
+pub async fn call_card_fit(app: AppHandle, needed: f64, view: f64) -> AppResult<()> {
+    crate::overlay::fit_review_to(&app, needed, view);
+    Ok(())
+}
+
 /// Transcribe on "Saved as audio".
 #[tauri::command]
 pub fn call_done_transcribe(app: AppHandle, id: String) -> AppResult<()> {
@@ -4015,7 +4029,8 @@ pub async fn pending_open(app: AppHandle, id: String, rename: bool) -> AppResult
 /// What the after-call window shows now (its page reads this when it starts, then follows `aftercall:state`).
 #[tauri::command]
 pub fn after_call_state(app: AppHandle) -> crate::after_call::AfterCallState {
-    crate::actions::after_call_state(&app)
+    // As `refresh_after_call` shows it: the small card's look, and nothing that went in a notification instead.
+    crate::after_call_card::window_state(&app, crate::actions::after_call_state(&app))
 }
 
 /// Undo on the "Saved" toast: the recording goes, from this computer or (once uploaded) to Recently deleted.

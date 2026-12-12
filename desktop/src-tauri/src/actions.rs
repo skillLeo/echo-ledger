@@ -27,24 +27,38 @@ use crate::stt::one_stream::Feature;
 const CAPTION_TARGETS: &[&str] = crate::stt::shared::TARGETS;
 
 /// "Capture screen now" (the shortcut and the pill): the running recording keeps the screen at its next sample;
-/// `screens:captured` follows once it is kept (the flash). Refused in plain words when nothing can be captured.
+/// `screens:captured` follows once it is kept (the flash). Refused in plain words, in the window's language, when nothing
+/// can be captured.
 pub fn capture_screen_now(app: &AppHandle) -> AppResult<()> {
     let state = app.state::<crate::AppState>();
-    if !state.capture.is_recording() {
-        return Err(AppError::msg(CAPTURE_NEEDS_RECORDING));
+    if let Some(why) = capture_refusal(state.capture.is_recording(), state.capture.is_paused()) {
+        return Err(AppError::Message(crate::words::tr(why)));
     }
     // Held for a reason a press can't get round (a pause, the permission, an excluded app): said now, never dropped.
     if let Some(why) = state.screens.refusal() {
         return Err(AppError::msg(why));
     }
     if !state.screens.capture_now() {
-        return Err(AppError::msg(CAPTURE_SCREENS_OFF));
+        return Err(AppError::Message(crate::words::tr(CAPTURE_SCREENS_OFF)));
     }
     Ok(())
 }
 
+/// Why Capture screen now keeps nothing now (pure): no recording, or a paused one; None when it can try.
+pub fn capture_refusal(recording: bool, paused: bool) -> Option<&'static str> {
+    if !recording {
+        Some(CAPTURE_NEEDS_RECORDING)
+    } else if paused {
+        Some(CAPTURE_PAUSED)
+    } else {
+        None
+    }
+}
+
 /// Capture screen now with no recording running.
 pub const CAPTURE_NEEDS_RECORDING: &str = "Start a recording to capture its screen.";
+/// Capture screen now while the recording is paused (Record's menu greys it then; the shortcut says why).
+pub const CAPTURE_PAUSED: &str = "The recording is paused. Resume it to capture its screen.";
 /// Capture screen now while screen moments are off for this recording (Settings, the plan or a voice note).
 pub const CAPTURE_SCREENS_OFF: &str = "Screen moments are off for this recording.";
 
@@ -320,7 +334,8 @@ pub async fn start_call_recording_with(app: &AppHandle, source_app: &str, auto: 
 fn checked_permissions(state: &crate::AppState, mode: RecordingMode) -> AppResult<Vec<crate::permissions::Missing>> {
     match crate::permissions::check_start(mode, &state.permissions_now()) {
         crate::permissions::StartCheck::Go(missing) => Ok(missing),
-        crate::permissions::StartCheck::Refuse(sentence) => Err(AppError::Message(sentence)),
+        // Said in the window's language (permissions::REFUSALS are core words).
+        crate::permissions::StartCheck::Refuse(sentence) => Err(AppError::Message(crate::words::tr(&sentence))),
     }
 }
 
@@ -490,16 +505,19 @@ pub async fn record_now(app: &AppHandle) -> AppResult<()> {
     use crate::call_guard::RecordNow;
     let state = app.state::<crate::AppState>();
     let meeting = if state.capture.is_recording() { None } else { state.detect.meeting().map(|m| m.app) };
-    match crate::call_guard::record_now(state.capture.is_recording(), meeting) {
-        RecordNow::Stop => stop_recording(app, false).await,
-        RecordNow::Call(source) => {
-            start_call_recording(app, source.as_str(), false).await?;
-            toast_to(app, "Recording the call, both sides", Target::Page("record"));
-            Ok(())
-        }
+    let plan = crate::call_guard::record_now(state.capture.is_recording(), meeting);
+    let notice = crate::call_guard::start_notice(&plan);
+    match plan {
+        RecordNow::Stop => return stop_recording(app, false).await,
+        RecordNow::Call(source) => start_call_recording(app, source.as_str(), false).await?,
         // No message pops up (REC-03): the pill says Recording, the window's status line Recording · in person.
-        RecordNow::InPerson => start_microphone_or_sound(app, RecordingMode::MicNote, crate::call_guard::IN_PERSON_SOURCE),
+        RecordNow::InPerson => start_microphone_or_sound(app, RecordingMode::MicNote, crate::call_guard::IN_PERSON_SOURCE)?,
     }
+    // REC-03: only a call's start pops up; otherwise the pill, and the window's live status line, say it records.
+    if let Some(notice) = notice {
+        toast_to(app, notice, Target::Page("record"));
+    }
+    Ok(())
 }
 
 /// The watchdog's start (Phase 1C, A5): a detected meeting that was not recording after 5 s.
@@ -658,8 +676,10 @@ fn check_sides(app: &AppHandle, duration_ms: u64, heard: (bool, bool)) {
     let state = app.state::<crate::AppState>();
     let whole_system = crate::audio::platform::system_audio_note().is_some();
     let Some(said) = crate::call_guard::one_sided(duration_ms, heard, &state.permissions_now(), whole_system) else { return };
-    let _ = app.emit("capture:one_sided", &said);
-    crate::notifications::send(app, crate::notifications::Category::CallCapture, said.title, &format!("{} {}", said.reason, said.fix));
+    // In the window's language, on the page and in the notification.
+    let words = said.in_words();
+    let _ = app.emit("capture:one_sided", &words);
+    crate::notifications::send(app, crate::notifications::Category::CallCapture, &words.title, &format!("{} {}", words.reason, words.fix));
 }
 
 /// Stops the recording; "After a call" decides what comes next (the Saved toast, or the chip). Auto mode never stops a
@@ -960,10 +980,12 @@ fn decide_finished(app: &AppHandle, finished: FinishedRecording, session: Option
     // The card, or (back to back: something else holds the window) one grouped card with this call saved as audio.
     let before = (outcome == Outcome::Ask && interactive).then(|| surfaces(&state).arrive(&id, !settings.card_hint_seen, Instant::now()));
     let card = before == Some(Before::Nothing);
+    // A Delete chosen on the pill waits for the small card's "Deleted · Undo" (8 s) when that is what shows.
+    let compact = interactive && matches!(outcome, Outcome::Confirm(CallChoice::Delete)) && crate::after_call_card::compact_now(app);
     let decision = match outcome {
         Outcome::Ask if card => decision.keeping_at(now + chrono::Duration::seconds(pending::CHIP_SECONDS)),
         Outcome::Ask if before.is_some() => decision.chosen_at(CallChoice::Audio, applied_at(now, CallChoice::Audio)),
-        Outcome::Confirm(choice) => decision.chosen_at(choice, applied_at(now, choice)),
+        Outcome::Confirm(choice) => decision.chosen_at(choice, applied_after(now, choice, compact)),
         _ => decision,
     };
     let keep_at = decision.keep_at();
@@ -983,7 +1005,7 @@ fn decide_finished(app: &AppHandle, finished: FinishedRecording, session: Option
     match outcome {
         Outcome::KeepNow { transcribe } => return keep_decision_as(app, &id, transcribe).map(|()| true),
         Outcome::Confirm(choice) => {
-            let at = applied_at(now, choice);
+            let at = applied_after(now, choice, compact);
             if choice == CallChoice::Delete { schedule_discard(app, at) } else { schedule_keep(app, at) }
             if interactive && let Some(done) = done {
                 // Never hidden: with something else in the window (another call's card above all), both are grouped.
@@ -991,8 +1013,9 @@ fn decide_finished(app: &AppHandle, finished: FinishedRecording, session: Option
             }
         }
         Outcome::Ask if card => {
-            // The first card says where to change it, once.
-            if !settings.card_hint_seen && state.update_settings(|s| s.card_hint_seen = true).is_ok() {
+            // The first card says where to change it, once; the small card has no room for it, so it waits for a larger
+            // card (it is not seen yet).
+            if !settings.card_hint_seen && !crate::after_call_card::compact_now(app) && state.update_settings(|s| s.card_hint_seen = true).is_ok() {
                 // While the account's choices are kept (2.0.0-x), seen here is seen on every device.
                 crate::call_prefs::queue(app, crate::call_prefs::HINT_SEEN, serde_json::Value::Bool(true));
             }
@@ -1080,7 +1103,13 @@ fn apply_now(app: &AppHandle, call: &CallDone) {
 /// When a choice made at `now` is applied: once its confirmation's Undo time is over (a deletion's files a little
 /// later still, so an Undo pressed at the last moment finds them).
 fn applied_at(now: chrono::DateTime<Utc>, choice: CallChoice) -> chrono::DateTime<Utc> {
-    let mut wait = Duration::from_secs(crate::after_call::CONFIRM_SECONDS);
+    applied_after(now, choice, false)
+}
+
+/// [`applied_at`] for the confirmation that shows: on the small card (`compact`) "Deleted · Undo" has 8 s
+/// (`after_call_card::confirm_for`).
+fn applied_after(now: chrono::DateTime<Utc>, choice: CallChoice, compact: bool) -> chrono::DateTime<Utc> {
+    let mut wait = crate::after_call_card::confirm_for(compact, choice);
     if choice == CallChoice::Delete {
         wait += crate::after_call::DISCARD_SLACK;
     }
@@ -1205,7 +1234,7 @@ fn keep_decision_as(app: &AppHandle, id: &str, transcribe: bool) -> AppResult<()
 pub fn card_answer(app: &AppHandle, id: &str, choice: CallChoice) -> AppResult<()> {
     let state = app.state::<crate::AppState>();
     let now = Utc::now();
-    let at = applied_at(now, choice);
+    let at = applied_after(now, choice, crate::after_call_card::compact_now(app));
     let decision = {
         let _guard = state.queue_lock.lock().unwrap_or_else(|p| p.into_inner());
         let files = DecisionFiles::in_dir(&state.data_dir);
@@ -1252,9 +1281,16 @@ pub fn card_answer(app: &AppHandle, id: &str, choice: CallChoice) -> AppResult<(
 /// A confirmation in the window; when something else holds it (another call's card, confirmation or the grouped card),
 /// the two are grouped instead, so no confirmation or Undo is ever hidden.
 fn show_or_group(app: &AppHandle, done: CallDone) {
-    let before = surfaces(&app.state::<crate::AppState>()).show_done(done.clone(), Instant::now());
+    // Its own time: "Deleted · Undo" stays 8 s on the small card, as its choice waits (`applied_after`).
+    let time = crate::after_call_card::confirm_for(crate::after_call_card::compact_now(app), done.kind);
+    let done = if time == Duration::from_secs(crate::after_call::CONFIRM_SECONDS) {
+        done
+    } else {
+        CallDone { until: (Utc::now() + chrono::Duration::from_std(time).unwrap_or_default()).to_rfc3339(), ..done }
+    };
+    let before = surfaces(&app.state::<crate::AppState>()).show_done_for(done.clone(), Instant::now(), time);
     if before == Before::Nothing {
-        refresh_after(app, Duration::from_secs(crate::after_call::CONFIRM_SECONDS));
+        refresh_after(app, time);
     } else {
         fold_into_group(app, before, done);
     }
@@ -1319,6 +1355,34 @@ pub fn call_undo(app: &AppHandle, id: &str) -> AppResult<()> {
     }
     schedule_keep(app, at);
     emit_pending(app);
+    refresh_after_call(app);
+    Ok(())
+}
+
+/// The mouse over the small card (`after_call_card`) or off it: over it, the card's time stops where it is (held for
+/// at most `after_call_card::HOVER_HOLD`); off it, it counts on from there. Nothing for a card no longer on screen.
+pub fn card_hover(app: &AppHandle, id: &str, over: bool) -> AppResult<()> {
+    let state = app.state::<crate::AppState>();
+    if surfaces(&state).card() != Some(id) {
+        crate::after_call_card::hover_leave(id);
+        return Ok(());
+    }
+    let now = Utc::now();
+    let files = DecisionFiles::in_dir(&state.data_dir);
+    let keep_at = if over { files.load().find(id).filter(|d| d.chosen().is_none()).and_then(PendingDecision::keep_at) } else { None };
+    let Some(at) = crate::after_call_card::hover_deadline(id, over, keep_at, now) else { return Ok(()) };
+    let held = {
+        let _guard = state.queue_lock.lock().unwrap_or_else(|p| p.into_inner());
+        files.hold_card(id, at)?
+    };
+    if !held {
+        crate::after_call_card::hover_leave(id);
+        return Ok(());
+    }
+    schedule_keep(app, at);
+    if over {
+        crate::after_call_card::watch_hover(app, id);
+    }
     refresh_after_call(app);
     Ok(())
 }
@@ -1618,14 +1682,15 @@ pub fn after_call_state(app: &AppHandle) -> AfterCallState {
     let ask = card.and_then(|id| DecisionFiles::in_dir(&state.data_dir).load().find(&id).filter(|d| d.counting() && d.chosen().is_none()).map(|d| d.item_with_screens(&screens)));
     let group = group.map(|(calls, left)| CallGroup { count: calls.len(), until: (Utc::now() + chrono::Duration::from_std(left).unwrap_or_default()).to_rfc3339(), calls });
     let held = if ask.is_some() { held } else { Vec::new() };
-    AfterCallState { hint: hint && ask.is_some(), ask, held, done, group }
+    AfterCallState { hint: hint && ask.is_some(), ask, held, done, group, compact: false }
 }
 
 /// Puts the after-call window in line with `after_call_state` (built when something is to be shown, let go when not).
 pub fn refresh_after_call(app: &AppHandle) {
     // An offer of a rule whose confirmation was replaced or grouped before its time leaves, unspent (2.0.0-x).
     follow_rule_offer(&app.state::<crate::AppState>());
-    crate::overlay::show_after_call(app, &after_call_state(app));
+    // The after-call window as before, the small card, or a notification in its place (`after_call_card`).
+    crate::after_call_card::show(app, after_call_state(app));
 }
 
 /// Undo on the Saved toast: as if the recording had been discarded. Still on this computer (queued or uploading), its
@@ -3088,6 +3153,28 @@ async fn poll_activity(app: &AppHandle) -> AppResult<()> {
 }
 
 #[cfg(test)]
+mod capture_tests {
+    use super::{CAPTURE_NEEDS_RECORDING, CAPTURE_PAUSED, CAPTURE_SCREENS_OFF, capture_refusal};
+
+    #[test]
+    fn capture_screen_now_is_refused_in_plain_words_with_no_recording_or_a_paused_one() {
+        assert_eq!(capture_refusal(false, false), Some(CAPTURE_NEEDS_RECORDING));
+        // Paused, nothing is kept: the shortcut says so (Record's menu and the menu bar grey it, notPaused).
+        assert_eq!(capture_refusal(true, true), Some(CAPTURE_PAUSED));
+        assert_eq!(capture_refusal(true, false), None);
+        // Said in the window's language: core words, through tr.
+        let known = crate::words::known();
+        for line in [CAPTURE_NEEDS_RECORDING, CAPTURE_PAUSED, CAPTURE_SCREENS_OFF] {
+            assert!(known.iter().any(|k| k == line), "{line}");
+        }
+        let code = include_str!("actions.rs").split("#[cfg(test)]").next().unwrap();
+        let capture = &code[code.find("pub fn capture_screen_now(").unwrap()..];
+        let capture = &capture[..capture.find("\n}\n").unwrap()];
+        assert!(capture.contains("crate::words::tr(why)") && capture.contains("crate::words::tr(CAPTURE_SCREENS_OFF)"), "{capture}");
+    }
+}
+
+#[cfg(test)]
 mod notice_tests {
     use super::{Target, toast_payload};
 
@@ -3098,17 +3185,6 @@ mod notice_tests {
             serde_json::json!({"text": "Uploaded 2 recording(s) for transcription", "target": {"kind": "page", "page": "library"}})
         );
         assert_eq!(Target::Account("general").json(), serde_json::json!({"kind": "account", "section": "general"}));
-    }
-
-    /// REC-03: Record now with no meeting on pops nothing up; the pill, and the window's live status line for a screen
-    /// reader, say it is recording. Only a call's start says what it records (both sides).
-    #[test]
-    fn record_now_pops_no_message_up_when_no_meeting_is_on() {
-        let source = include_str!("actions.rs");
-        let start = source.find("pub async fn record_now(").expect("record_now");
-        let body = &source[start..start + source[start..].find("\n}\n").expect("its end")];
-        assert!(!body.contains(concat!("\"Recording a ", "voice note")), "no toast: {body}");
-        assert_eq!(body.matches("toast_to(").count(), 1, "the call's alone: {body}");
     }
 }
 
@@ -3226,7 +3302,8 @@ mod call_rules_tests {
         // where it is first shown, the streak and "Always do this?" where the card is answered.
         let code = code();
         let decide = body(code, "fn decide_finished(");
-        assert!(decide.contains("if !settings.card_hint_seen && state.update_settings(|s| s.card_hint_seen = true).is_ok() {"));
+        // Never marked seen by the small card (UX-12), which has no room for it.
+        assert!(decide.contains("if !settings.card_hint_seen && !crate::after_call_card::compact_now(app) && state.update_settings(|s| s.card_hint_seen = true).is_ok() {"));
         assert!(decide.contains("crate::call_prefs::queue(app, crate::call_prefs::HINT_SEEN, serde_json::Value::Bool(true));"));
         let answer = body(code, "pub fn card_answer(");
         assert!(answer.contains("crate::call_prefs::queue(app, crate::call_prefs::STREAK, crate::call_prefs::streak_to_wire(settings.card_streak));"));
@@ -3287,6 +3364,24 @@ mod silence_tests {
         // No files: not withheld either (the plain message).
         assert!(!input_withheld(&dir.path().join("none.wav"), &sys));
         assert_eq!(silent_recording_message(false), NO_SOUND);
+    }
+}
+
+#[cfg(test)]
+mod small_card_tests {
+    use super::applied_after;
+    use crate::after_call::{CallChoice, DISCARD_SLACK};
+    use chrono::{TimeZone, Utc};
+
+    #[test]
+    fn deleted_on_the_small_card_waits_its_eight_seconds_and_the_slack() {
+        let now = Utc.with_ymd_and_hms(2026, 12, 11, 10, 0, 0).unwrap();
+        let after = |seconds: u64, slack: bool| now + chrono::Duration::from_std(std::time::Duration::from_secs(seconds) + if slack { DISCARD_SLACK } else { std::time::Duration::ZERO }).unwrap();
+        assert_eq!(applied_after(now, CallChoice::Delete, true), after(8, true), "Deleted · Undo for 8 s, its files a little later");
+        let confirm = crate::after_call::CONFIRM_SECONDS;
+        assert_eq!(applied_after(now, CallChoice::Delete, false), after(confirm, true), "the larger card keeps every confirmation's time");
+        assert_eq!(applied_after(now, CallChoice::Transcribe, true), after(confirm, false), "Transcribing… too");
+        assert_eq!(applied_after(now, CallChoice::Audio, true), after(confirm, false));
     }
 }
 

@@ -665,6 +665,10 @@ class RecordingServiceTest : AppTest() {
         assertEquals("phone_call", call.app)
         assertTrue(call.reached(CallJournal.Stage.BOTH_AUDIO))
         assertEquals(emptyList<LongRange>(), com.echoledger.mobile.calls.PendingImports.waiting(app))
+        // A call is not the voice note the Record tile's offer follows (v2.1 UX-24).
+        Thread.sleep(300)
+        org.robolectric.shadows.ShadowLooper.idleMainLooper()
+        assertFalse(settings().recordedOnce)
     }
 
     @Test
@@ -706,6 +710,7 @@ class RecordingServiceTest : AppTest() {
         assertTrue("never changed during it", RecordingService.pillV2)
         controller.get().onStartCommand(toggle, 0, 2)
         pumpUntil("the recording to be saved") { !RecordingService.isRecording && app.graph.recordings.all().isNotEmpty() }
+        pumpUntil("the first recording by hand counted") { settings().recordedOnce }
 
         // The next recording reads the flags again.
         controller.get().onStartCommand(toggle, 0, 3)
@@ -807,19 +812,60 @@ class RecordingServiceTest : AppTest() {
     }
 
     @Test
-    fun `the shortcut and the tile open the voice note page when the app could not record from them`() {
+    fun `the shortcut and the tile open the app when it could not record from them`() {
         val tile = android.content.Intent(app, TileTrampolineActivity::class.java)
         // Not signed in.
         shadowOf(app).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
         buildActivity(TileTrampolineActivity::class.java, tile).create().also { c -> pumpUntil("closed") { c.get().isFinishing } }
         assertEquals(com.echoledger.mobile.shortcuts.AppShortcuts.OPEN_VOICE_NOTE, openedPage())
         assertNull(shadowOf(app).nextStartedService)
-        // Signed in and set up, but no microphone permission.
+        // Signed in and set up, but no microphone permission: the Ready check, which asks for it.
         readyToRecord()
         shadowOf(app).denyPermissions(android.Manifest.permission.RECORD_AUDIO)
         buildActivity(TileTrampolineActivity::class.java, tile).create().also { c -> pumpUntil("closed") { c.get().isFinishing } }
-        assertEquals(com.echoledger.mobile.shortcuts.AppShortcuts.OPEN_VOICE_NOTE, openedPage())
+        assertOpenedTheReadyCheckForTheMicrophone()
         assertNull(shadowOf(app).nextStartedService)
+    }
+
+    private fun assertOpenedTheReadyCheckForTheMicrophone() {
+        val opened = shadowOf(app).nextStartedActivity
+        assertEquals(com.echoledger.mobile.MainActivity::class.java.name, opened?.component?.className)
+        assertEquals(com.echoledger.mobile.MainActivity.OPEN_READY, opened?.getStringExtra(com.echoledger.mobile.MainActivity.EXTRA_OPEN))
+        assertEquals(
+            com.echoledger.mobile.core.ReadyFix.MICROPHONE.name,
+            opened?.getStringExtra(com.echoledger.mobile.MainActivity.EXTRA_FIX)
+        )
+    }
+
+    @Test
+    @org.robolectric.annotation.Config(sdk = [34])
+    fun `when Android refuses the start, the shortcut opens the voice note page`() {
+        readyToRecord()
+        val refusing = TileTrampolineActivity.startService
+        TileTrampolineActivity.startService = { _, _ -> throw android.app.ForegroundServiceStartNotAllowedException("not now") }
+        try {
+            val shortcut = com.echoledger.mobile.shortcuts.AppShortcuts.build(app, app.resources, assist = true)
+                .first { it.id == com.echoledger.mobile.shortcuts.AppShortcuts.RECORD }.intent
+            buildActivity(TileTrampolineActivity::class.java, shortcut).create().also { c -> pumpUntil("closed") { c.get().isFinishing } }
+            assertEquals(com.echoledger.mobile.shortcuts.AppShortcuts.OPEN_VOICE_NOTE, openedPage())
+        } finally {
+            TileTrampolineActivity.startService = refusing
+        }
+    }
+
+    @Test
+    fun `a start from the shortcut that cannot record opens the app, and nothing else does`() {
+        shadowOf(app).denyPermissions(android.Manifest.permission.RECORD_AUDIO)
+        // The microphone permission went between the trampoline's check and the service's: the Ready check asks.
+        val service = start(null)
+        service.onStartCommand(RecordingService.intent(app, RecordingService.ACTION_START, from = "App shortcut"), 0, 2)
+        pumpUntil("the app opened") { shadowOf(app).peekNextStartedActivity() != null }
+        assertOpenedTheReadyCheckForTheMicrophone()
+        // A start with no such origin (the app's own button, which asks itself) opens nothing.
+        service.onStartCommand(RecordingService.intent(app, RecordingService.ACTION_TOGGLE, from = "record button"), 0, 3)
+        Thread.sleep(300)
+        org.robolectric.shadows.ShadowLooper.idleMainLooper()
+        assertNull(shadowOf(app).nextStartedActivity)
     }
 
     /** A recording under way (the helper's, as the pill's tests). */

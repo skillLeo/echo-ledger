@@ -1,0 +1,88 @@
+package com.echoledger.mobile.calls
+
+import android.content.Context
+import androidx.work.Constraints
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import androidx.work.workDataOf
+import com.echoledger.mobile.EchoLedgerApp
+import com.echoledger.mobile.data.LocalRecording
+import com.echoledger.mobile.notify.AfterCallNotice
+
+/**
+ * The after-call notification's "Add screenshots" (MOM-03): the pictures picked in the review sheet it opens go to the
+ * call's recording once the recording is on the server, in the background. Until then they are remembered
+ * ([CallShotsStore.want]).
+ */
+class AddScreenshotsWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result {
+        val localId = inputData.getString(KEY_LOCAL) ?: return Result.success()
+        val sessionId = inputData.getString(KEY_SESSION) ?: return Result.success()
+        val wanted = CallShotsStore.wanted(applicationContext, localId) ?: return Result.success()
+        val api = (applicationContext as EchoLedgerApp).graph.api() ?: return Result.retry()
+        // Only the pictures counted at the tap, never a new search: one taken since was not the person's choice.
+        val added = CallShotsStore.added(applicationContext, sessionId)
+        val shots = wanted.shots.filter { it.uri.toString() !in added }
+        val sent = ScreenUpload.add(applicationContext, api, sessionId, shots)
+        // A picture that could not go this time is tried again, a few times; a plan without screen moments ends it.
+        if (sent.failed > 0 && !sent.notInPlan && runAttemptCount < MAX_ATTEMPTS) return Result.retry()
+        CallShotsStore.done(applicationContext, localId)
+        return Result.success()
+    }
+
+    companion object {
+        private const val KEY_LOCAL = "local"
+        private const val KEY_SESSION = "session"
+        private const val MAX_ATTEMPTS = 5
+
+        /** The one job that adds the call [localId]'s pictures (its page watches it, to read its screens again). */
+        fun workName(localId: String) = "add-screenshots:$localId"
+
+        fun enqueue(context: Context, localId: String, sessionId: String) {
+            val request = OneTimeWorkRequestBuilder<AddScreenshotsWorker>()
+                .setInputData(workDataOf(KEY_LOCAL to localId, KEY_SESSION to sessionId))
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                .build()
+            WorkManager.getInstance(context).enqueueUniqueWork(workName(localId), ExistingWorkPolicy.REPLACE, request)
+        }
+
+        /** The recording [localId] reached the server as [sessionId]: its pictures go now if Add was tapped. */
+        fun uploaded(context: Context, localId: String, sessionId: String) {
+            if (CallShotsStore.wanted(context, localId) != null) enqueue(context, localId, sessionId)
+        }
+
+        /** The pictures of [rec] Add can offer now: its own, and the phone's screenshots during it, less those added. */
+        fun pictures(context: Context, rec: LocalRecording): List<CallShot> {
+            val start = CallScreenshots.epochMs(rec.startedAt) ?: return emptyList()
+            val added = rec.serverSessionId?.let { CallShotsStore.added(context, it) }.orEmpty()
+            return CallPictures.of(context, rec.id, start, rec.durationMs, added)
+        }
+
+        /**
+         * Add N in the review sheet the after-call notification's Add opens (MOM-03: nothing goes unseen, a screenshot taken during a call can be anything):
+         * only the [chosen] pictures are remembered for [rec], sent once it is on the server (at once when it already
+         * is), and the notification says they will be added.
+         */
+        suspend fun want(context: Context, rec: LocalRecording, chosen: List<CallShot>) {
+            val start = CallScreenshots.epochMs(rec.startedAt) ?: return
+            if (chosen.isEmpty()) return
+            CallShotsStore.want(context, rec.id, start, rec.durationMs, chosen)
+            // The call as it is now, not as it was when the sheet opened: sent since (its session), or sent and gone
+            // from the phone (the Library's row for it knows the session).
+            val graph = (context.applicationContext as EchoLedgerApp).graph
+            val now = graph.recordings.get(rec.id)
+            val session = now?.serverSessionId ?: graph.library.items.value.firstOrNull { it.clientRef == rec.id }?.id
+            session?.let { enqueue(context, rec.id, it) }
+            // The notification is asked again (to say they will be added) only while the call still waits for its choice.
+            if (now?.state == WAITING) {
+                AfterCallNotice.ask(context, now, graph.settings.current(), quiet = true)?.let { change -> graph.settings.update(change) }
+            }
+        }
+
+        private const val WAITING = "pending_decision"
+    }
+}

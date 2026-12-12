@@ -178,9 +178,10 @@ fun SelectionBar(
             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f).semantics { heading() }
         )
-        EchoIconButton(EchoIcons.Move, stringResource(R.string.v2_lib_move), { sheet = "move" })
-        EchoIconButton(EchoIcons.Label, stringResource(R.string.v2_lib_label), { sheet = "label" })
-        EchoIconButton(EchoIcons.Delete, stringResource(R.string.v2_lib_delete), { sheet = "delete" })
+        // UX-21: each button is a command of actions.json, in its words.
+        ActionButton(EchoIcons.Move, PhoneAction.MoveToProject) { sheet = "move" }
+        ActionButton(EchoIcons.Label, PhoneAction.Labels) { sheet = "label" }
+        ActionButton(EchoIcons.Delete, PhoneAction.MoveToTrash) { sheet = "delete" }
         Box {
             EchoIconButton(EchoIcons.More, stringResource(R.string.v2_lib_more), {
                 exportOpen = false
@@ -204,19 +205,24 @@ fun SelectionBar(
                         }
                         return@ProvidePageLook
                     }
-                    MenuItem(
-                        EchoIcons.SelectAll,
-                        stringResource(if (allSelected) R.string.v2_lib_unselect_all else R.string.v2_lib_select_all)
-                    ) {
-                        close()
-                        onSelectAll(!allSelected)
+                    // Unselect all is the phone's own: Select all once every row is picked.
+                    if (allSelected) {
+                        MenuItem(EchoIcons.SelectAll, stringResource(R.string.v2_lib_unselect_all)) {
+                            close()
+                            onSelectAll(false)
+                        }
+                    } else {
+                        ActionItem(EchoIcons.SelectAll, PhoneAction.SelectAll) {
+                            close()
+                            onSelectAll(true)
+                        }
                     }
-                    MenuItem(EchoIcons.Share, stringResource(R.string.v2_lib_share)) {
+                    ActionItem(EchoIcons.Share, PhoneAction.Share) {
                         close()
                         sheet = "export"
                     }
                     if (canTranscribe) {
-                        MenuItem(EchoIcons.Transcribe, stringResource(R.string.v2_tx_menu)) {
+                        ActionItem(EchoIcons.Transcribe, PhoneAction.Transcribe) {
                             close()
                             onAction(SelectionAction.Transcribe)
                         }
@@ -278,13 +284,15 @@ fun SelectionBar(
                         }
                     }
                     if (oneTitle != null) {
-                        MenuItem(EchoIcons.Rename, stringResource(R.string.v2_lib_rename)) {
+                        ActionItem(EchoIcons.Rename, PhoneAction.Rename) {
                             close()
                             sheet = "rename"
                         }
                     }
-                    SubMenuItem(EchoIcons.Export, stringResource(R.string.v2_lib_export_header)) { exportOpen = true }
-                    MenuItem(EchoIcons.Delete, stringResource(R.string.v2_lib_delete), danger = true) {
+                    SubMenuItem(EchoIcons.Export, stringResource(PhoneAction.Export.label), Modifier.actionId(PhoneAction.Export)) {
+                        exportOpen = true
+                    }
+                    ActionItem(EchoIcons.Delete, PhoneAction.MoveToTrash, danger = true) {
                         close()
                         sheet = "delete"
                     }
@@ -354,30 +362,41 @@ private fun MenuHeader(words: String) = Text(
 )
 
 @Composable
-private fun MenuItem(icon: ImageVector, words: String, danger: Boolean = false, onClick: () -> Unit) {
+private fun MenuItem(icon: ImageVector, words: String, danger: Boolean = false, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val tint = if (danger) EchoV2.colors.danger else EchoV2.colors.textPrimary
     DropdownMenuItem(
         text = { Text(words, style = EchoV2.type.body, color = tint) },
         leadingIcon = { Icon(icon, null, tint = tint) },
         onClick = onClick,
-        modifier = Modifier.actionIcon(icon)
+        modifier = modifier.actionIcon(icon)
     )
 }
 
+/** A bar button that is [action] (UX-21): its words (read by TalkBack) and its id for the tests. */
+@Composable
+private fun ActionButton(icon: ImageVector, action: PhoneAction, onClick: () -> Unit) =
+    EchoIconButton(icon, stringResource(action.label), onClick, Modifier.actionId(action))
+
+/** A line that is [action] (UX-21): its words for the state now, and its id for the tests. */
+@Composable
+private fun ActionItem(icon: ImageVector, action: PhoneAction, stateOn: Boolean = false, danger: Boolean = false, onClick: () -> Unit) =
+    MenuItem(icon, stringResource(action.words(stateOn)), danger, Modifier.actionId(action), onClick)
+
 /** One side of an on/off action ([OnOffActions]): its words and its icon. */
 @Composable
-private fun OnOffItem(action: OnOffAction, onClick: () -> Unit) = MenuItem(action.icon, stringResource(action.label), onClick = onClick)
+private fun OnOffItem(side: OnOffAction, onClick: () -> Unit) = ActionItem(side.icon, side.action, side.stateOn, onClick = onClick)
 
 /** A menu row that opens a sub-menu: its icon, its words and ▸ (mirrored in right-to-left). */
 // TODO-DS: belongs with the shared menu component.
 @Composable
-private fun SubMenuItem(icon: ImageVector, words: String, onClick: () -> Unit) {
+private fun SubMenuItem(icon: ImageVector, words: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val tint = EchoV2.colors.textPrimary
     DropdownMenuItem(
         text = { Text(words, style = EchoV2.type.body, color = tint) },
         leadingIcon = { Icon(icon, null, tint = tint) },
         trailingIcon = { Icon(EchoIcons.Next, null, tint = EchoV2.colors.textSecondary) },
-        onClick = onClick
+        onClick = onClick,
+        modifier = modifier
     )
 }
 
@@ -648,11 +667,13 @@ fun SwipeRow(pinned: Boolean, enabled: Boolean, onPin: () -> Unit, onDelete: () 
                 val pin = OnOffActions.pin(pinned)
                 val icon = if (toPin) pin.icon else EchoIcons.Delete
                 Icon(icon, null, Modifier.actionIcon(icon), tint = ink)
+                // UX-21: Pin or Unpin, or Move to trash (at once, with Undo after), in actions.json's words.
+                val action = if (toPin) pin.action else PhoneAction.SwipeToTrash
                 Text(
-                    stringResource(if (toPin) pin.label else R.string.v2_lib_delete),
+                    stringResource(if (toPin) pin.label else action.label),
                     style = EchoV2.type.label,
                     color = ink,
-                    modifier = Modifier.padding(start = EchoTokens.Space.s8)
+                    modifier = Modifier.padding(start = EchoTokens.Space.s8).actionId(action)
                 )
             }
         }
