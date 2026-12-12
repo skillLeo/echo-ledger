@@ -12,11 +12,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -86,27 +89,41 @@ import java.time.ZonedDateTime
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/** The project menu on the v2 page: today's items, less Share link (the Share button) and Filing rules (on Recordings). */
-private val MENU = listOf(
+/**
+ * The project menu on the v2 page: today's items, less Share link (the Share button) and Filing rules (on Recordings);
+ * Archive (Unarchive for an archived project) before Delete when the server can archive (UX-09, 2.0.0-ai).
+ */
+private fun menu(archive: Boolean, archived: Boolean): List<Pair<String, Int>> = listOfNotNull(
     "subfolder" to R.string.v2_ws_m_subfolder,
     "rename" to R.string.v2_ws_m_rename,
     "move" to R.string.v2_ws_m_move,
     "send" to R.string.v2_ws_m_send,
+    when {
+        !archive -> null
+        archived -> UNARCHIVE to R.string.v2_ws_m_unarchive
+        else -> ARCHIVE to R.string.v2_ws_m_archive
+    },
     "delete" to R.string.v2_ws_m_delete
 )
+
+private const val ARCHIVE = "archive"
+private const val UNARCHIVE = "unarchive"
 
 /**
  * A project's page in the new look (Workspaces, docs/v2/IA.md 2.2; behind `ui_v2.ask`), matching the desktop's
  * (desktop/src/v2/workspace/WorkspaceV2.tsx) and keeping every action of today's page (ClientWorkspace.kt;
- * WorkspaceParityTest keeps the two lists equal):
+ * WorkspaceParityTest keeps the two lists equal). Its tabs are UX-09's, in its order:
  * - Recordings: its folders, Include its folders, the recordings, and the filing rules (add, remove);
- * - Files: Add files, Paste instructions, Remove after a confirmation;
- * - Ask: about this project only (when the plan has AI notes);
+ * - Files: Add files, Paste instructions, Remove after a confirmation; then the screens kept in its meetings;
  * - Memory & instructions: the AI notes switch and the month's AI use, the brief (Edit, Save brief, Write again),
- *   memory (open the call, pin, remove, add), the pasted instructions;
- * - Call notes (while AI notes are on) and Screens;
- * and Share (the v2 Share link sheet), Copy for AI and the project menu, whose dialogs stay today's (ProjectMenuDialogs).
+ *   memory (open the call, pin, remove, add), the pasted instructions; then the call notes while AI notes are on;
+ * - Ask: about this project only (when the plan has AI notes);
+ * - Members: who can open it (you, the teammates it was sent to, whoever its links let in), with Share and Send;
+ * and Request files (into this project) in its header, Share (the v2 Share link sheet), Copy for AI and the project
+ * menu, whose dialogs stay today's (ProjectMenuDialogs), with Archive or Unarchive when the server can archive. An
+ * archived project opens as any other (its recordings stay in Library and search).
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun V2WorkspaceScreen(
     vm: MainViewModel,
@@ -115,12 +132,20 @@ fun V2WorkspaceScreen(
     onOpenProject: (String?) -> Unit,
     onOpenRecording: (LibraryItem) -> Unit,
     onOpenAt: (sessionId: String, atMs: Long) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** Request files into this project (UX-09: a button in its header); none when not given. */
+    onRequest: ((projectId: String) -> Unit)? = null
 ) {
-    val all by vm.clients.collectAsState()
+    val live by vm.clients.collectAsState()
+    val archivedProjects by vm.archivedClients.collectAsState()
+    val canArchive by vm.archiveSupported.collectAsState()
+    val all = remember(live, archivedProjects) { live + archivedProjects }
     val library by vm.library.collectAsState()
     val settings by vm.settings.collectAsState()
+    // Opening a project puts it first in Recent (UX-09), each account's own.
+    LaunchedEffect(projectId) { vm.noteRecentProject(projectId) }
     val project = all.firstOrNull { it.id == projectId } ?: return
+    val archived = project.archivedAt != null
     BackHandler(onBack = onBack)
     val c = EchoV2.colors
     val context = LocalContext.current
@@ -148,7 +173,7 @@ fun V2WorkspaceScreen(
     }
 
     val aiNotesInPlan = settings.plan.aiNotes
-    val tabs = WorkspaceTab.shown(aiNotesInPlan, workspace?.client?.aiNotes ?: true)
+    val tabs = WorkspaceTab.shown(aiNotesInPlan)
     var tab by rememberSaveable(projectId) { mutableStateOf(WorkspaceTab.Recordings) }
     val shown = if (tab in tabs) tab else WorkspaceTab.Recordings
     var nested by rememberSaveable(projectId) { mutableStateOf(false) }
@@ -172,8 +197,15 @@ fun V2WorkspaceScreen(
     }
 
     val path = ProjectTree.ancestors(all, projectId)
-    val folders = ProjectTree.children(all, projectId)
+    // Its folders in its own state (an archived subfolder of a project that isn't is under Archived); its recordings
+    // with every folder's below it, archived ones too (2.0.0-ai's nested count).
+    val folders = ProjectTree.children(if (archived) archivedProjects else live, projectId)
     val recordings = ProjectTree.recordings(all, library, projectId, nested)
+    // The menu's pickers: never into an archived project (409 project_archived), its own folders kept for the checks.
+    val menuProjects = remember(live, archivedProjects, projectId) {
+        val mine = ProjectTree.descendants(all, projectId) + projectId
+        live + archivedProjects.filter { it.id in mine }
+    }
     Column(modifier.fillMaxSize().background(c.bgCanvas)) {
         EchoTopBar(title = project.name, onBack = onBack) {
             EchoIconButton(EchoIcons.Share, stringResource(R.string.v2_ws_share), { sheet = "share" })
@@ -183,17 +215,28 @@ fun V2WorkspaceScreen(
         Box(Modifier.weight(1f)) {
             Column(Modifier.fillMaxSize().verticalScroll(pageScroll)) {
                 Crumbs(path, onOpenProject)
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = EchoTokens.Layout.pagePaddingMobile, vertical = EchoTokens.Space.s8),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s12)
+                // The header (UX-09): how many recordings (and Archived), then Request files and Copy for AI.
+                Text(
+                    listOfNotNull(recordingsCount(recordings.size), stringResource(R.string.v2_ws_archived).takeIf { archived })
+                        .joinToString(" · "),
+                    style = EchoV2.type.meta,
+                    color = c.textSecondary,
+                    modifier = Modifier.padding(horizontal = EchoTokens.Layout.pagePaddingMobile, vertical = EchoTokens.Space.s4)
+                )
+                FlowRow(
+                    Modifier.fillMaxWidth().padding(horizontal = EchoTokens.Layout.pagePaddingMobile, vertical = EchoTokens.Space.s4),
+                    horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8),
+                    verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)
                 ) {
-                    Text(
-                        recordingsCount(recordings.size),
-                        style = EchoV2.type.meta,
-                        color = c.textSecondary,
-                        modifier = Modifier.weight(1f)
-                    )
+                    // Files are requested into a project in use, not an archived one.
+                    onRequest?.takeIf { !archived }?.let { request ->
+                        EchoButton(
+                            stringResource(R.string.v2_req_title),
+                            { request(project.id) },
+                            kind = EchoButtonKind.Secondary,
+                            icon = EchoIcons.Link
+                        )
+                    }
                     EchoButton(stringResource(R.string.v2_ws_copy_ai), {
                         scope.launch {
                             vm.bundle(projectId)?.let { bundle ->
@@ -218,11 +261,17 @@ fun V2WorkspaceScreen(
                         onOpenRecording
                     )
 
-                    shown == WorkspaceTab.Screens -> ScreensTab(vm, project, nested) { list, i -> viewing = list to i }
-
                     shown == WorkspaceTab.Ask -> Column(Modifier.fillMaxWidth().height(EchoTokens.Space.s64 * ASK_UNITS)) {
                         V2AskScreen(vm, onOpenAt, fixedProject = project)
                     }
+
+                    shown == WorkspaceTab.Members -> MembersTab(
+                        vm,
+                        project,
+                        within = path,
+                        onShare = { sheet = "share" },
+                        onSend = { sheet = "send" }
+                    )
 
                     w == null && failed -> EchoErrorState(
                         stringResource(R.string.v2_ws_failed_title),
@@ -233,11 +282,21 @@ fun V2WorkspaceScreen(
 
                     w == null -> EchoSkeletonList(3, avatar = false)
 
-                    shown == WorkspaceTab.Files -> FilesTab(vm, project, w, onChanged = { reload++ })
+                    shown == WorkspaceTab.Files -> {
+                        FilesTab(vm, project, w, onChanged = { reload++ })
+                        // The screens kept in its meetings (once a tab of their own).
+                        EchoSectionHeader(stringResource(R.string.v2_ws_tab_screens))
+                        ScreensTab(vm, project, nested) { list, i -> viewing = list to i }
+                    }
 
-                    shown == WorkspaceTab.Memory -> MemoryTab(vm, project, w, aiNotesInPlan, onOpenAt, { workspace = it }, { reload++ })
-
-                    else -> NotesTab(project, w.notes, onOpenAt)
+                    else -> {
+                        MemoryTab(vm, project, w, aiNotesInPlan, onOpenAt, { workspace = it }, { reload++ })
+                        // The notes written after its calls (once a tab of their own), while AI notes are on.
+                        if (aiNotesInPlan && w.client.aiNotes) {
+                            EchoSectionHeader(stringResource(R.string.v2_ws_tab_notes))
+                            NotesTab(project, w.notes, onOpenAt)
+                        }
+                    }
                 }
                 Spacer(Modifier.height(EchoTokens.Space.s24))
             }
@@ -245,15 +304,26 @@ fun V2WorkspaceScreen(
             com.echoledger.mobile.ui.v2.components.EchoBackToTop(pageScroll, Modifier.align(Alignment.BottomEnd))
         }
     }
+    val archivedWords = stringResource(R.string.v2_ws_archived_done, com.echoledger.mobile.account.AccountFormat.isolate(project.name))
+    val unarchivedWords = stringResource(R.string.v2_ws_unarchived_done)
     if (menuOpen) {
         EchoBottomSheet(onDismiss = { menuOpen = false }, title = project.name) {
-            MENU.forEach { (key, label) ->
+            menu(archive = canArchive, archived = archived).forEach { (key, label) ->
                 EchoSettingRow(
                     stringResource(label),
                     icon = if (key == "delete") EchoIcons.Delete else null,
                     onClick = {
                         menuOpen = false
-                        sheet = key
+                        when (key) {
+                            // Archive and Unarchive act at once, and say where the project is now.
+                            ARCHIVE, UNARCHIVE -> scope.launch {
+                                if (vm.setProjectArchived(project.id, key == ARCHIVE)) {
+                                    toasts.show(if (key == ARCHIVE) archivedWords else unarchivedWords)
+                                }
+                            }
+
+                            else -> sheet = key
+                        }
                     }
                 )
             }
@@ -263,7 +333,7 @@ fun V2WorkspaceScreen(
         if (key == "share") {
             com.echoledger.mobile.ui.v2.library.V2ShareLinkSheet(vm, sessionId = null, clientId = project.id, onDismiss = { sheet = null })
         } else {
-            ProjectMenuDialogs(vm, project, all, key, onClose = { sheet = null }, onOpenProject = onOpenProject)
+            ProjectMenuDialogs(vm, project, menuProjects, key, onClose = { sheet = null }, onOpenProject = onOpenProject)
         }
     }
 }
@@ -895,8 +965,13 @@ private fun NotesTab(project: ClientDto, notes: List<CallNotesDto>, onOpenAt: (S
                     // The note's own heading (the server's words): its own direction and face.
                     Text(section.heading, style = EchoV2.type.content(section.heading, EchoV2.type.captionStrong), color = c.textSecondary)
                     section.items.forEach { item ->
+                        // A line opens its call at that moment: a 48 dp target, however short its words.
                         Row(
-                            Modifier.fillMaxWidth().clickable(role = Role.Button) { onOpenAt(note.sessionId, item.atMs) },
+                            Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = EchoTokens.Layout.controlTouchMin)
+                                .clickable(role = Role.Button) { onOpenAt(note.sessionId, item.atMs) },
+                            verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)
                         ) {
                             Text(formatClock(item.atMs), style = EchoV2.type.mono, color = c.accentText)

@@ -38,6 +38,12 @@ object VmMessages {
         com.echoledger.mobile.core.Problems.OFFLINE to R.string.v2_vm_offline_check,
         com.echoledger.mobile.core.Problems.SERVER to R.string.v2_vm_server_problem,
         com.echoledger.mobile.core.Problems.CERTIFICATE to R.string.v2_vm_certificate,
+        // A project's change refused (UX-09, 2.0.0-ai): archived, a viewer's role, gone or someone else's.
+        com.echoledger.mobile.core.Problems.PROJECT_ARCHIVED to R.string.v2_vm_project_archived,
+        com.echoledger.mobile.core.Problems.PROJECT_NOT_ALLOWED to R.string.v2_vm_project_not_allowed,
+        com.echoledger.mobile.core.Problems.PROJECT_NOT_FOUND to R.string.v2_vm_project_not_found,
+        "The project could not be archived." to R.string.v2_vm_project_not_archived,
+        "The project could not be unarchived." to R.string.v2_vm_project_not_unarchived,
         "The design could not be changed. Try again." to R.string.v2_vm_design_failed,
         "Could not sign in" to R.string.v2_vm_could_not_sign_in,
         "Could not start the capture helper through Shizuku." to R.string.v2_vm_shizuku_start_failed,

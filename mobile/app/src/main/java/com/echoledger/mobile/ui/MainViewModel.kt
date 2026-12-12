@@ -101,7 +101,25 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     private val _clients = MutableStateFlow<List<ClientDto>>(emptyList())
+
+    /** The projects of the default list: every one that isn't archived (UX-09), as `GET /api/clients` lists them. */
     val clients: StateFlow<List<ClientDto>> = _clients.asStateFlow()
+
+    private val _archivedClients = MutableStateFlow<List<ClientDto>>(emptyList())
+
+    /** The archived projects and their subprojects (UX-09, 2.0.0-ai), listed under Archived; empty on an older server. */
+    val archivedClients: StateFlow<List<ClientDto>> = _archivedClients.asStateFlow()
+
+    private val _archiveSupported = MutableStateFlow(false)
+
+    /** Whether the server's projects say when they were archived (2.0.0-ai): only then are Archive and Unarchive offered. */
+    val archiveSupported: StateFlow<Boolean> = _archiveSupported.asStateFlow()
+
+    /** The Projects list's sort and Recent while the account isn't known: kept for this session only (UX-09). */
+    private val _projectSortNow = MutableStateFlow(com.echoledger.mobile.ui.v2.workspace.ProjectSort.Name)
+    val projectSortNow: StateFlow<com.echoledger.mobile.ui.v2.workspace.ProjectSort> = _projectSortNow.asStateFlow()
+    private val _recentProjectsNow = MutableStateFlow<List<String>>(emptyList())
+    val recentProjectsNow: StateFlow<List<String>> = _recentProjectsNow.asStateFlow()
 
     private val _message = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = _message.asStateFlow()
@@ -182,6 +200,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         graph.accountEpoch.incrementAndGet()
         confirmedLanguage = null
         _clients.value = emptyList()
+        _archivedClients.value = emptyList()
+        _archiveSupported.value = false
+        _projectSortNow.value = com.echoledger.mobile.ui.v2.workspace.ProjectSort.Name
+        _recentProjectsNow.value = emptyList()
         _lists.value = emptyList()
         // One account's Activity number never shows for the next (UX-08): it is read again for it.
         _badge.value = null
@@ -799,8 +821,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             com.echoledger.mobile.calls.MissedRecordingWorker.schedule(getApplication(), graph.settings.current())
             SelfUpdate.schedule(getApplication())
             val epoch = graph.accountEpoch.get()
-            val clients = withContext(Dispatchers.IO) { graph.api()?.clients()?.data.orEmpty() }
-            sameAccount(epoch) { _clients.value = clients }
+            val clients = withContext(Dispatchers.IO) { graph.api()?.clients(archived = true) }
+            sameAccount(epoch) { keepClients(clients) }
             WidgetStateStore.refresh(getApplication())
             _offline.value = false
         } catch (e: NotPairedException) {
@@ -1284,13 +1306,82 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private suspend fun reloadClients() {
         val epoch = graph.accountEpoch.get()
-        withContext(Dispatchers.IO) { runCatching { graph.api()?.clients()?.data }.getOrNull() }?.let {
-            sameAccount(epoch) {
-                _clients.value =
-                    it
-            }
+        withContext(Dispatchers.IO) { runCatching { graph.api()?.clients(archived = true) }.getOrNull() }?.let {
+            sameAccount(epoch) { keepClients(it) }
         }
     }
+
+    /**
+     * A `GET /api/clients?archived=1` answer (UX-09): the default list, the archived projects apart, and whether this
+     * server can archive. An older server sends its usual list without `archived_at`: every project is in the default
+     * list and nothing is archived. Main thread only (through [sameAccount]).
+     */
+    private fun keepClients(answer: com.echoledger.mobile.data.ClientsResponse?) {
+        val all = answer?.data.orEmpty()
+        _clients.value = all.filter { it.archivedAt == null }
+        _archivedClients.value = all.filter { it.archivedAt != null }
+        _archiveSupported.value = answer?.archiveKnown == true
+    }
+
+    /**
+     * Archives a project with every subproject in it, or brings it back with them and any archived project above it
+     * (UX-09, 2.0.0-ai); the lists are read again so both are the server's. False, the reason in the message, when it
+     * was refused: a viewer, someone else's or a deleted project.
+     */
+    suspend fun setProjectArchived(id: String, archived: Boolean): Boolean {
+        val answer = withContext(Dispatchers.IO) {
+            runCatching { (graph.api() ?: error(com.echoledger.mobile.core.Problems.SIGN_IN)).setProjectArchived(id, archived) }
+                .onFailure {
+                    _message.value = com.echoledger.mobile.core.Problems.project(
+                        it,
+                        if (archived) "The project could not be archived." else "The project could not be unarchived."
+                    )
+                }.getOrNull()
+        } ?: return false
+        reloadClients()
+        return answer.id == id
+    }
+
+    /** The Projects list's sort for the account now (UX-09); before the account is known, for this session only. */
+    fun setProjectSort(sort: com.echoledger.mobile.ui.v2.workspace.ProjectSort) {
+        if (com.echoledger.mobile.ui.v2.workspace.ProjectList.accountKey(settings.value) == null) {
+            _projectSortNow.value = sort
+        } else {
+            updateSettings { com.echoledger.mobile.ui.v2.workspace.ProjectList.withSort(it, sort) }
+        }
+    }
+
+    /** A project was opened: first in Recent for the account now (UX-09); before the account is known, this session's. */
+    fun noteRecentProject(id: String) {
+        if (com.echoledger.mobile.ui.v2.workspace.ProjectList.accountKey(settings.value) == null) {
+            _recentProjectsNow.update { com.echoledger.mobile.ui.v2.workspace.ProjectList.noted(it, id) }
+        } else {
+            updateSettings { com.echoledger.mobile.ui.v2.workspace.ProjectList.withRecent(it, id) }
+        }
+    }
+
+    /**
+     * A project's Members (UX-09): its share links (null: a server without a project's links) and the teammates it was
+     * sent to, and those the projects it sits in ([within]) were sent to, as a send holds its folders. A server without
+     * Sent answers 404: nobody. Null when they couldn't be read.
+     */
+    suspend fun projectMembers(clientId: String, within: List<ClientDto>): com.echoledger.mobile.ui.v2.workspace.ProjectMembers? =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val api = graph.api() ?: error(com.echoledger.mobile.core.Problems.SIGN_IN)
+                suspend fun <T> orIfMissing(missing: T, read: suspend () -> T): T = try {
+                    read()
+                } catch (e: ApiException) {
+                    if (e.status == 404) missing else throw e
+                }
+                val links = orIfMissing(null) { api.projectShares(clientId).data }
+                val sent = (listOf<ClientDto?>(null) + within).flatMap { from ->
+                    orIfMissing(emptyList()) { api.sentOf(null, from?.id ?: clientId) }
+                        .map { com.echoledger.mobile.ui.v2.workspace.SentMember(it, from) }
+                }
+                com.echoledger.mobile.ui.v2.workspace.ProjectMembers(links, sent)
+            }.getOrNull()
+        }
 
     /** A new project, inside [parentId] when given; the list is reloaded so the counts and paths are the server's. */
     suspend fun createProject(name: String, parentId: String?): ClientDto? =
@@ -1510,6 +1601,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** The plain words for a refused workspace call, by its code (never the server's text about its AI provider). */
     internal fun workspaceProblem(e: Throwable, failed: String): String = when ((e as? ApiException)?.code) {
         "ai_unavailable" -> AI_NOT_SET_UP
+
+        // Making or moving a project into an archived one (UX-09, 2.0.0-ai).
+        "project_archived" -> com.echoledger.mobile.core.Problems.PROJECT_ARCHIVED
+
         else -> com.echoledger.mobile.core.VendorNames.plain(e.message, failed)
     }
 

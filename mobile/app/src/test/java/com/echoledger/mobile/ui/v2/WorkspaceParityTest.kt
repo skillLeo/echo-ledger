@@ -16,6 +16,7 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import com.echoledger.mobile.data.ClientDto
@@ -207,7 +208,8 @@ class WorkspaceParityTest : ScreenTest() {
         "button: Notes" to at(r, m),
         "button: Recordings" to at(r, "Recordings"),
         "button: Files" to at(r, "Files"),
-        "button: Screens" to at(r, "Screens"),
+        // The screens are under Files, and the call notes under Memory & instructions (UX-09).
+        "button: Screens" to at("Files", "Screens"),
         "button: Ask" to at(r, "Ask"),
         "switch: AI notes" to at(m, "AI notes"),
         "button: Edit" to at(m, "Edit"),
@@ -217,7 +219,7 @@ class WorkspaceParityTest : ScreenTest() {
         "button: Which bank opens the LC?" to not("a line of one's own opens nothing on either page; its Pin and Remove are mapped"),
         "button: Pin" to at(m, "Pin “40% in advance, the balance against the bill of lading”"),
         "button: Remove" to at(m, "Remove “40% in advance, the balance against the bill of lading”"),
-        "button: • 40% advance" to at("Call notes", "40% advance"),
+        "button: • 40% advance" to at(m, "40% advance"),
         "button: Copy for AI" to at(r, "Copy for AI"),
         "textbox: Goal" to at(m, "Goal", State.Brief),
         "textbox: Scope (one per line)" to at(m, "Scope", State.Brief),
@@ -243,9 +245,9 @@ class WorkspaceParityTest : ScreenTest() {
         "textbox: Text" to at("Files", "Instructions", State.Paste),
         "button: Proforma March.pdf" to at("Files", "Remove Proforma March.pdf"),
         "button: House rules" to at("Files", "Remove House rules"),
-        "button: Screen 7 · 14:32, Kick-off" to at("Screens", "Screen 7 · 14:32"),
-        "button: Play from here" to at("Screens", "Play from here", State.Viewer),
-        "button: Close" to at("Screens", "Back", State.Viewer),
+        "button: Screen 7 · 14:32, Kick-off" to at("Files", "Screen 7 · 14:32"),
+        "button: Play from here" to at("Files", "Play from here", State.Viewer),
+        "button: Close" to at("Files", "Back", State.Viewer),
         "textbox: Ask about Qureshi Textiles" to at("Ask", "Your question"),
         "button: English" to at("Ask", "English"),
         "button: Roman Urdu" to at("Ask", "Roman Urdu"),
@@ -321,7 +323,7 @@ class WorkspaceParityTest : ScreenTest() {
             if (w.tab != tab || w.state != state) {
                 showNew()
                 if (w.tab != r) press(w.tab!!)
-                if (w.tab == "Screens") waitFor("Kick-off")
+                if (w.tab == "Files") waitFor("Kick-off")
                 // A tab's controls come with its data: wait for the one to press (a loaded machine is slower).
                 when (w.state) {
                     State.Menu -> compose.onNode(hasContentDescription("Project menu")).performClick()
@@ -342,7 +344,11 @@ class WorkspaceParityTest : ScreenTest() {
                         compose.onNode(remove).performClick()
                     }
 
-                    State.Viewer -> press("Screen 7 · 14:32")
+                    State.Viewer -> {
+                        // The screens are under Files' own list now: brought into view first.
+                        compose.onAllNodes(hasText("Screen 7 · 14:32") and hasClickAction()).onFirst().performScrollTo()
+                        press("Screen 7 · 14:32")
+                    }
 
                     State.Answered -> {
                         compose.onNodeWithText("Your question").performTextInput("What's the advance?")

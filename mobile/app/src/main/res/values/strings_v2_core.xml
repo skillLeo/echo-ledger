@@ -195,4 +195,10 @@
     <string name="v2_vm_signed_in_to">Signed in to %1$s</string>
     <string name="v2_vm_sent_many">Sent to %1$s people</string>
     <string name="v2_vm_term_added">Added “%1$s” to the vocabulary</string>
+    <!-- UX-09: archiving a project, and making or moving one into an archived one (2.0.0-ai). -->
+    <string name="v2_vm_project_archived">That project is archived. Unarchive it first.</string>
+    <string name="v2_vm_project_not_allowed">Your role in this workspace can\'t change projects.</string>
+    <string name="v2_vm_project_not_found">This project is gone, or only the person who made it can change it.</string>
+    <string name="v2_vm_project_not_archived">The project could not be archived.</string>
+    <string name="v2_vm_project_not_unarchived">The project could not be unarchived.</string>
 </resources>

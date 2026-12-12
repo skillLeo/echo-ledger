@@ -5,19 +5,21 @@ import com.echoledger.mobile.data.BriefSections
 import com.echoledger.mobile.data.MemoryItemDto
 import java.util.Locale
 
-/** The tabs of a project's page, in order (desktop's WorkspaceV2 and docs/v2/IA.md 2.2). */
+/**
+ * The tabs of a project's page, in UX-09's order (the desktop's WorkspaceV2): Recordings · Files · Memory & instructions
+ * · Ask · Members. Files holds the screens kept in its meetings and Memory & instructions its call notes (each once a tab
+ * of its own).
+ */
 enum class WorkspaceTab(val label: Int) {
     Recordings(R.string.v2_ws_tab_recordings),
     Files(R.string.v2_ws_tab_files),
-    Ask(R.string.v2_ws_tab_ask),
     Memory(R.string.v2_ws_tab_memory),
-    Notes(R.string.v2_ws_tab_notes),
-    Screens(R.string.v2_ws_tab_screens);
+    Ask(R.string.v2_ws_tab_ask),
+    Members(R.string.v2_ws_tab_members);
 
     companion object {
-        /** Ask only when the plan has AI notes, Call notes only while the project's AI notes are on (as on the desktop). */
-        fun shown(aiNotesInPlan: Boolean, aiNotesOn: Boolean): List<WorkspaceTab> =
-            entries.filter { (it != Ask || aiNotesInPlan) && (it != Notes || aiNotesOn) }
+        /** Ask only when the plan has AI notes (as on the desktop). */
+        fun shown(aiNotesInPlan: Boolean): List<WorkspaceTab> = entries.filter { it != Ask || aiNotesInPlan }
     }
 }
 

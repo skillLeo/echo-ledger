@@ -5,8 +5,6 @@
     <string name="v2_ws_new_project">نیا پروجیکٹ</string>
     <string name="v2_ws_name">نام</string>
     <string name="v2_ws_create">بنائیں</string>
-    <string name="v2_ws_list_empty_title">ابھی کوئی پروجیکٹ نہیں</string>
-    <string name="v2_ws_list_empty_body">پروجیکٹ کسی کلائنٹ کی ریکارڈنگز، فائلیں اور یادداشت ایک جگہ رکھتا ہے۔</string>
     <string name="v2_ws_shared_imported">میرے ساتھ شیئر کردہ اور امپورٹ شدہ</string>
     <string name="v2_ws_shared_imported_help">ساتھیوں کی بھیجی ہوئی اور امپورٹ کی گئی ریکارڈنگز</string>
     <string name="v2_ws_count_rec_one">1 ریکارڈنگ</string>
@@ -136,4 +134,36 @@
     <string name="v2_ws_failed_title">پروجیکٹ لوڈ نہیں ہوا</string>
     <string name="v2_ws_failed_body">انٹرنیٹ کنکشن چیک کریں اور دوبارہ کوشش کریں۔</string>
     <string name="v2_ws_try_again">دوبارہ کوشش کریں</string>
+    <!-- UX-09: the Projects list (All projects; Pinned, Projects, Archived; search from 11; sort), its empty state, Members and Archive. -->
+    <string name="v2_ws_all_projects">تمام پروجیکٹس</string>
+    <string name="v2_ws_archived">آرکائیو شدہ</string>
+    <string name="v2_ws_show_archived">آرکائیو شدہ پروجیکٹس دکھائیں</string>
+    <string name="v2_ws_hide_archived">آرکائیو شدہ پروجیکٹس چھپائیں</string>
+    <string name="v2_ws_search_projects">پروجیکٹس میں تلاش کریں</string>
+    <string name="v2_ws_no_match">کوئی پروجیکٹ نہیں ملا</string>
+    <string name="v2_ws_sort_projects">پروجیکٹس کی ترتیب</string>
+    <string name="v2_ws_sort_label">ترتیب: %1$s</string>
+    <string name="v2_ws_sort_name">نام</string>
+    <string name="v2_ws_sort_recent">حالیہ</string>
+    <string name="v2_ws_empty_title">ہر کلائنٹ کی کالز، فائلیں اور نوٹس ایک ساتھ رکھیں</string>
+    <string name="v2_ws_request_from_client">کسی کلائنٹ سے فائلیں منگوائیں</string>
+    <string name="v2_ws_tab_members">ممبرز</string>
+    <string name="v2_ws_m_archive">آرکائیو کریں</string>
+    <string name="v2_ws_m_unarchive">آرکائیو سے نکالیں</string>
+    <string name="v2_ws_archived_done">“%1$s” اور اس کے ذیلی فولڈر اب پروجیکٹس کے آخر میں آرکائیو شدہ میں ہیں۔</string>
+    <string name="v2_ws_unarchived_done">پروجیکٹ آرکائیو سے نکل آیا</string>
+    <string name="v2_ws_mem_title">کون کھول سکتا ہے</string>
+    <string name="v2_ws_mem_you_named">%1$s (آپ)</string>
+    <string name="v2_ws_mem_you">آپ</string>
+    <string name="v2_ws_mem_created">آپ نے بنایا</string>
+    <string name="v2_ws_mem_link">شیئر لنک کے ذریعے</string>
+    <string name="v2_ws_mem_sent">انہیں بھیجا گیا · جب تک آپ شیئر کرنا بند نہ کریں، کھول سکتے ہیں</string>
+    <string name="v2_ws_mem_sent_with">%1$s کے ساتھ بھیجا گیا · جب تک آپ شیئر کرنا بند نہ کریں، کھول سکتے ہیں</string>
+    <string name="v2_ws_mem_ways_sep">"؛ "</string>
+    <string name="v2_ws_mem_shared_note">صرف آپ اور یہ لوگ %1$s کھول سکتے ہیں۔ کون کھول سکے، یہ شیئر کریں سے بدلیں۔</string>
+    <string name="v2_ws_mem_private_note">صرف آپ %1$s کھول سکتے ہیں: پروجیکٹ تب تک نجی رہتا ہے جب تک آپ اسے شیئر نہ کریں، ٹیم میں بھی۔</string>
+    <string name="v2_ws_mem_legacy">پروجیکٹ شیئر کرنے کے لیے EchoLedger کا نیا سرور چاہیے۔</string>
+    <string name="v2_ws_mem_links">شیئر لنکس</string>
+    <string name="v2_ws_mem_send">ساتھی کو بھیجیں…</string>
+    <string name="v2_ws_mem_failed">کون کھول سکتا ہے، یہ لوڈ نہیں ہو سکا</string>
 </resources>

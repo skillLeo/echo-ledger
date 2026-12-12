@@ -198,6 +198,12 @@ data class AppSettings(
     val libraryViews: Map<String, com.echoledger.mobile.core.LibraryViewChoice> = emptyMap(),
     /** When each recording was last opened on this phone (ms), the latest 300, for Sort by Recently opened. */
     val libraryOpened: Map<String, Long> = emptyMap(),
+    /**
+     * The Projects list's sort (UX-09: `name` or `recent`) and the projects opened lately (newest first), each account's
+     * own on this phone ([com.echoledger.mobile.ui.v2.workspace.ProjectList.accountKey]), as the desktop keeps them.
+     */
+    val projectSorts: Map<String, String> = emptyMap(),
+    val recentProjects: Map<String, List<String>> = emptyMap(),
     /** Game and Watch translate (since v1.3, Phase B). */
     val liveTranslate: com.echoledger.mobile.translate.LiveTranslatePrefs = com.echoledger.mobile.translate.LiveTranslatePrefs(),
     /** The workspace plan's features and this person's role (since v1.5, from the server's config; this phone only). */

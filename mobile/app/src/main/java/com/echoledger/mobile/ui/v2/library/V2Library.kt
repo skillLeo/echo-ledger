@@ -37,7 +37,6 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
 import com.echoledger.mobile.R
 import com.echoledger.mobile.core.FilterSection
 import com.echoledger.mobile.core.LibraryFacets
@@ -1613,9 +1612,9 @@ private fun ProblemLine(
         val mark = when {
             keepMark -> EchoTokens.Icon.sm + EchoTokens.Space.s8
             keepScreens > 0 -> EchoTokens.Icon.sm + EchoTokens.Space.s2 + width(keepScreens.toString()) + EchoTokens.Space.s8
-            else -> 0.dp
+            else -> EchoTokens.Space.s0
         }
-        val room = (maxWidth - (length ?: 0.dp) - mark).coerceAtLeast(0.dp)
+        val room = (maxWidth - (length ?: EchoTokens.Space.s0) - mark).coerceAtLeast(EchoTokens.Space.s0)
         Row(
             Modifier.widthIn(max = room),
             verticalAlignment = Alignment.CenterVertically,

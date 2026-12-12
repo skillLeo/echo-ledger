@@ -5,8 +5,6 @@
     <string name="v2_ws_new_project">New project</string>
     <string name="v2_ws_name">Name</string>
     <string name="v2_ws_create">Create</string>
-    <string name="v2_ws_list_empty_title">No projects yet</string>
-    <string name="v2_ws_list_empty_body">A project keeps a client\'s recordings, files and memory together.</string>
     <string name="v2_ws_shared_imported">Shared with me and imported</string>
     <string name="v2_ws_shared_imported_help">Recordings teammates sent you, and imported ones</string>
     <string name="v2_ws_count_rec_one">1 recording</string>
@@ -136,4 +134,36 @@
     <string name="v2_ws_failed_title">The project didn\'t load</string>
     <string name="v2_ws_failed_body">Check the internet connection and try again.</string>
     <string name="v2_ws_try_again">Try again</string>
+    <!-- UX-09: the Projects list (All projects; Pinned, Projects, Archived; search from 11; sort), its empty state, Members and Archive. -->
+    <string name="v2_ws_all_projects">All projects</string>
+    <string name="v2_ws_archived">Archived</string>
+    <string name="v2_ws_show_archived">Show the archived projects</string>
+    <string name="v2_ws_hide_archived">Hide the archived projects</string>
+    <string name="v2_ws_search_projects">Search projects</string>
+    <string name="v2_ws_no_match">No project matches</string>
+    <string name="v2_ws_sort_projects">Sort projects</string>
+    <string name="v2_ws_sort_label">Sort: %1$s</string>
+    <string name="v2_ws_sort_name">Name</string>
+    <string name="v2_ws_sort_recent">Recent</string>
+    <string name="v2_ws_empty_title">Keep each client\'s calls, files and notes together</string>
+    <string name="v2_ws_request_from_client">Request files from a client</string>
+    <string name="v2_ws_tab_members">Members</string>
+    <string name="v2_ws_m_archive">Archive</string>
+    <string name="v2_ws_m_unarchive">Unarchive</string>
+    <string name="v2_ws_archived_done">“%1$s” and its subfolders are under Archived, at the end of Projects.</string>
+    <string name="v2_ws_unarchived_done">Project unarchived</string>
+    <string name="v2_ws_mem_title">Who can open it</string>
+    <string name="v2_ws_mem_you_named">%1$s (you)</string>
+    <string name="v2_ws_mem_you">You</string>
+    <string name="v2_ws_mem_created">Created by you</string>
+    <string name="v2_ws_mem_link">Through a share link</string>
+    <string name="v2_ws_mem_sent">Sent to them · can open it until you stop sharing</string>
+    <string name="v2_ws_mem_sent_with">Sent with %1$s · can open it until you stop sharing</string>
+    <string name="v2_ws_mem_ways_sep">"; "</string>
+    <string name="v2_ws_mem_shared_note">Only you and these can open %1$s. Change who can from Share.</string>
+    <string name="v2_ws_mem_private_note">Only you can open %1$s: a project is private until you share it, even in a team.</string>
+    <string name="v2_ws_mem_legacy">Sharing a project needs a newer EchoLedger server.</string>
+    <string name="v2_ws_mem_links">Share links</string>
+    <string name="v2_ws_mem_send">Send to a teammate…</string>
+    <string name="v2_ws_mem_failed">Who can open it didn\'t load</string>
 </resources>

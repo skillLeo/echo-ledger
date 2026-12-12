@@ -195,4 +195,10 @@
     <string name="v2_vm_signed_in_to">⁦%1$s⁩ پر سائن اِن ہو گیا</string>
     <string name="v2_vm_sent_many">%1$s لوگوں کو بھیج دی گئی</string>
     <string name="v2_vm_term_added">“%1$s” خاص الفاظ میں شامل ہو گیا</string>
+    <!-- UX-09: archiving a project, and making or moving one into an archived one (2.0.0-ai). -->
+    <string name="v2_vm_project_archived">یہ پروجیکٹ آرکائیو شدہ ہے۔ پہلے اسے آرکائیو سے نکالیں۔</string>
+    <string name="v2_vm_project_not_allowed">اس ورک اسپیس میں آپ کا رول پروجیکٹس نہیں بدل سکتا۔</string>
+    <string name="v2_vm_project_not_found">یہ پروجیکٹ اب موجود نہیں، یا اسے صرف وہی بدل سکتا ہے جس نے اسے بنایا۔</string>
+    <string name="v2_vm_project_not_archived">پروجیکٹ آرکائیو نہیں ہو سکا۔</string>
+    <string name="v2_vm_project_not_unarchived">پروجیکٹ آرکائیو سے نہیں نکل سکا۔</string>
 </resources>

@@ -1,13 +1,19 @@
 package com.echoledger.mobile.ui.v2.workspace
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -15,9 +21,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import com.echoledger.mobile.R
 import com.echoledger.mobile.data.ClientDto
 import com.echoledger.mobile.data.LibraryItem
@@ -30,17 +42,29 @@ import com.echoledger.mobile.ui.v2.components.EchoButtonKind
 import com.echoledger.mobile.ui.v2.components.EchoEmptyState
 import com.echoledger.mobile.ui.v2.components.EchoIconButton
 import com.echoledger.mobile.ui.v2.components.EchoIcons
+import com.echoledger.mobile.ui.v2.components.EchoRadio
+import com.echoledger.mobile.ui.v2.components.EchoSearchField
 import com.echoledger.mobile.ui.v2.components.EchoSectionHeader
 import com.echoledger.mobile.ui.v2.components.EchoTextField
 import com.echoledger.mobile.ui.v2.components.EchoTopBar
+import com.echoledger.mobile.ui.v2.components.LocalPageMargin
+import com.echoledger.mobile.ui.v2.library.LibraryModel
+import com.echoledger.mobile.ui.v2.shell.AccountButton
+import com.echoledger.mobile.ui.v2.shell.v2Text
 import com.echoledger.mobile.ui.v2.theme.EchoV2
+import com.echoledger.mobile.ui.v2.theme.screenLocale
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
+import java.time.OffsetDateTime
+import java.time.ZonedDateTime
 import kotlinx.coroutines.launch
 
 /**
- * The Projects list (Workspaces, behind `ui_v2.ask`), as classic's Projects tab: the smart folders (No project, each app,
- * Imported, Shared with me) with their counts, then the top-level projects with their recordings, folders and last
- * call; New project, and Request files in the top bar.
+ * The Projects tab (Workspaces, behind `ui_v2.ask`; UX-09, as the desktop's Projects panel and All projects page): All
+ * projects is the page's title. With no project, one empty state that says how to start (New project, Request files
+ * from a client). Otherwise the project list as a chat app's channels: Pinned first, then the rest under Projects
+ * (sorted by Name or Recent, each account's own), then Archived, folded, at the bottom (a server of 2.0.0-ai or later);
+ * a search box from 11 projects. Then the smart folders (No project, each app, Imported, Shared with me) with their
+ * counts. New project and Request files are in the top bar.
  */
 @Composable
 fun V2WorkspacesScreen(
@@ -49,10 +73,16 @@ fun V2WorkspacesScreen(
     onFolder: (SmartFolder) -> Unit,
     onRequests: () -> Unit,
     onBack: (() -> Unit)?,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** Request files from a client (the empty state): a new request link; the list of links when not given. */
+    onRequestNew: () -> Unit = onRequests
 ) {
     val all by vm.clients.collectAsState()
+    val archived by vm.archivedClients.collectAsState()
     val library by vm.library.collectAsState()
+    val settings by vm.settings.collectAsState()
+    val sortNow by vm.projectSortNow.collectAsState()
+    val recentNow by vm.recentProjectsNow.collectAsState()
     val scope = rememberCoroutineScope()
     var naming by remember { mutableStateOf(false) }
     // The server's folder counts (imported, shared), read once as the list opens; this phone's folders follow the Library.
@@ -67,7 +97,12 @@ fun V2WorkspacesScreen(
         modifier = modifier,
         serverCounts = serverCounts,
         onFolder = onFolder,
-        onRequests = onRequests
+        onRequests = onRequests,
+        archived = archived,
+        sort = ProjectList.sort(settings) ?: sortNow,
+        recent = ProjectList.recent(settings) ?: recentNow,
+        onSort = vm::setProjectSort,
+        onRequestNew = onRequestNew
     )
     if (naming) {
         NewProjectSheet(onDismiss = { naming = false }) { name ->
@@ -89,49 +124,178 @@ fun V2WorkspacesContent(
     /** The server's smart-folder counts; null offline or from an older server (Shared with me is then not listed). */
     serverCounts: Map<String, Int>? = null,
     onFolder: (SmartFolder) -> Unit = {},
-    onRequests: () -> Unit = {}
+    onRequests: () -> Unit = {},
+    /** The archived projects and their subprojects (2.0.0-ai); none from an older server. */
+    archived: List<ClientDto> = emptyList(),
+    sort: ProjectSort = ProjectSort.Name,
+    /** The projects opened lately, newest first (Recent). */
+    recent: List<String> = emptyList(),
+    onSort: (ProjectSort) -> Unit = {},
+    onRequestNew: () -> Unit = onRequests
 ) {
+    var query by rememberSaveable { mutableStateOf("") }
+    var archivedOpen by rememberSaveable { mutableStateOf(false) }
+    var sorting by remember { mutableStateOf(false) }
+    val everything = remember(all, archived) { all + archived }
+    val order = remember(sort, recent) { ProjectList.order(sort, recent) }
+    val sections = remember(all, archived, order) { ProjectList.sections(all, archived, order) }
+    val searchable = ProjectList.searchable(all, archived)
+    val find = if (searchable) query.trim() else ""
+    val text = v2Text
+    val locale = screenLocale()
+    val now = remember(library) { ZonedDateTime.now() }
+    val row: @Composable (ClientDto) -> Unit = { project ->
+        val mine = ProjectTree.recordings(everything, library, project.id, nested = true)
+        // As classic: when the project's last call was ("Last call 10:42", "Yesterday", "Oct 20"). The newest by the
+        // moment it began, whatever offset each was written with.
+        val last = mine.mapNotNull { item ->
+            runCatching { OffsetDateTime.parse(item.startedAt).toInstant() }.getOrNull()?.let { item to it }
+        }.maxByOrNull { it.second }?.first
+        ProjectRow(
+            project,
+            recordings = if (mine.isNotEmpty()) mine.size else project.sessionCount,
+            // Its folders in its own state (2.0.0-ai's children_count): a live project's archived ones are under Archived.
+            folders = ProjectTree.children(if (project.archivedAt == null) all else archived, project.id).size,
+            onOpen = { onOpen(project.id) },
+            lastCall = last?.let { LibraryModel.time(it, now, text, locale) }?.takeIf { it.isNotEmpty() }
+        )
+    }
     Column(modifier.fillMaxSize().background(EchoV2.colors.bgCanvas)) {
-        EchoTopBar(stringResource(R.string.v2_ws_projects), onBack = onBack, large = onBack == null) {
+        EchoTopBar(stringResource(R.string.v2_ws_all_projects), onBack = onBack, large = onBack == null) {
             EchoIconButton(EchoIcons.Link, stringResource(R.string.v2_req_title), onRequests)
             EchoIconButton(EchoIcons.Add, stringResource(R.string.v2_ws_new_project), onNew)
-            if (onBack == null) com.echoledger.mobile.ui.v2.shell.AccountButton()
+            if (onBack == null) AccountButton()
         }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-            val live = remember(library) { library.filter { !it.deleted } }
-            val folders = remember(live, serverCounts) { SmartFolder.listed(serverCounts) { f -> live.count(f::matches) } }
-            EchoSectionHeader(stringResource(R.string.v2_ws_folders))
-            FolderRows(folders, onFolder)
-            EchoSectionHeader(stringResource(R.string.v2_ws_projects))
-            val roots = ProjectTree.roots(all)
-            if (roots.isEmpty()) {
-                EchoEmptyState(
-                    stringResource(R.string.v2_ws_list_empty_title),
-                    stringResource(R.string.v2_ws_list_empty_body),
-                    icon = EchoIcons.Folder,
-                    actionLabel = stringResource(R.string.v2_ws_new_project),
-                    onAction = onNew
+            if (searchable) {
+                EchoSearchField(
+                    query,
+                    { query = it },
+                    stringResource(R.string.v2_ws_search_projects),
+                    Modifier.padding(horizontal = LocalPageMargin.current, vertical = EchoTokens.Space.s8)
                 )
             }
-            val text = com.echoledger.mobile.ui.v2.shell.v2Text
-            val locale = com.echoledger.mobile.ui.v2.theme.screenLocale()
-            val now = remember(library) { java.time.ZonedDateTime.now() }
-            roots.forEach { project ->
-                val mine = ProjectTree.recordings(all, library, project.id, nested = true)
-                // As classic: when the project's last call was ("Last call 10:42", "Yesterday", "Oct 20").
-                // The newest by the moment it began, whatever offset each was written with.
-                val last = mine.mapNotNull { item ->
-                    runCatching { java.time.OffsetDateTime.parse(item.startedAt).toInstant() }.getOrNull()?.let { item to it }
-                }.maxByOrNull { it.second }?.first
-                ProjectRow(
-                    project,
-                    recordings = if (mine.isNotEmpty()) mine.size else project.sessionCount,
-                    folders = ProjectTree.children(all, project.id).size,
-                    onOpen = { onOpen(project.id) },
-                    lastCall = last?.let {
-                        com.echoledger.mobile.ui.v2.library.LibraryModel.time(it, now, text, locale)
-                    }?.takeIf { it.isNotEmpty() }
-                )
+            when {
+                find.isNotEmpty() -> {
+                    val matches = remember(find, all, archived, order) { ProjectList.matches(all, archived, find, order) }
+                    if (matches.isEmpty()) {
+                        Text(
+                            stringResource(R.string.v2_ws_no_match),
+                            style = EchoV2.type.meta,
+                            color = EchoV2.colors.textSecondary,
+                            modifier = Modifier.padding(horizontal = LocalPageMargin.current, vertical = EchoTokens.Space.s16)
+                        )
+                    }
+                    matches.forEach { row(it) }
+                }
+
+                everything.isEmpty() -> {
+                    // One empty state with the two ways to start (UX-09); the smart folders stay under it.
+                    EchoEmptyState(
+                        stringResource(R.string.v2_ws_empty_title),
+                        body = null,
+                        icon = EchoIcons.Folder,
+                        actionLabel = stringResource(R.string.v2_ws_new_project),
+                        onAction = onNew,
+                        primary = true,
+                        secondLabel = stringResource(R.string.v2_ws_request_from_client),
+                        onSecond = onRequestNew
+                    )
+                    Folders(library, serverCounts, onFolder)
+                }
+
+                else -> {
+                    if (sections.pinned.isNotEmpty()) {
+                        EchoSectionHeader(stringResource(R.string.v2_ws_pinned))
+                        sections.pinned.forEach { row(it) }
+                    }
+                    ProjectsHeader(sort) { sorting = true }
+                    sections.rest.forEach { row(it) }
+                    if (sections.archived.isNotEmpty()) {
+                        ArchivedHeader(sections.archived.size, archivedOpen) { archivedOpen = !archivedOpen }
+                        if (archivedOpen) sections.archived.forEach { row(it) }
+                    }
+                    Folders(library, serverCounts, onFolder)
+                }
+            }
+        }
+    }
+    if (sorting) {
+        SortSheet(sort, onPick = {
+            sorting = false
+            onSort(it)
+        }, onDismiss = { sorting = false })
+    }
+}
+
+/** The smart folders under their heading (classic's rule, [SmartFolder.listed]). */
+@Composable
+private fun Folders(library: List<LibraryItem>, serverCounts: Map<String, Int>?, onFolder: (SmartFolder) -> Unit) {
+    val live = remember(library) { library.filter { !it.deleted } }
+    val folders = remember(live, serverCounts) { SmartFolder.listed(serverCounts) { f -> live.count(f::matches) } }
+    EchoSectionHeader(stringResource(R.string.v2_ws_folders))
+    FolderRows(folders, onFolder)
+}
+
+/** The Projects heading with the sort on its end ("Sort: Name"), as the desktop panel's. */
+@Composable
+private fun ProjectsHeader(sort: ProjectSort, onSort: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(start = LocalPageMargin.current, end = EchoTokens.Space.s4, top = EchoTokens.Space.s16),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            stringResource(R.string.v2_ws_projects),
+            style = EchoV2.type.section,
+            color = EchoV2.colors.textSecondary,
+            modifier = Modifier.weight(1f).semantics { heading() }
+        )
+        EchoButton(
+            stringResource(R.string.v2_ws_sort_label, stringResource(sort.label)),
+            onSort,
+            kind = EchoButtonKind.Quiet,
+            icon = EchoIcons.Sort
+        )
+    }
+}
+
+/** Archived and how many, folded until tapped (a heading that folds, as a Library group's). */
+@Composable
+private fun ArchivedHeader(count: Int, open: Boolean, onToggle: () -> Unit) {
+    val c = EchoV2.colors
+    val strings = EchoV2.strings
+    val label = stringResource(if (open) R.string.v2_ws_hide_archived else R.string.v2_ws_show_archived)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(top = EchoTokens.Space.s16)
+            .heightIn(min = EchoTokens.Layout.controlTouchMin)
+            .clickable(onClickLabel = label, role = Role.Button, onClick = onToggle)
+            .semantics {
+                heading()
+                stateDescription = if (open) strings.expanded else strings.collapsed
+            }
+            .padding(horizontal = LocalPageMargin.current),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)
+    ) {
+        Text(
+            stringResource(R.string.v2_lib_with_count, stringResource(R.string.v2_ws_archived), count),
+            style = EchoV2.type.section,
+            color = c.textSecondary,
+            modifier = Modifier.weight(1f)
+        )
+        Icon(if (open) EchoIcons.Collapse else EchoIcons.Expand, null, Modifier.size(EchoTokens.Icon.md), tint = c.textSecondary)
+    }
+}
+
+/** Sort projects: Name or Recent, one choice for the account. */
+@Composable
+private fun SortSheet(sort: ProjectSort, onPick: (ProjectSort) -> Unit, onDismiss: () -> Unit) {
+    EchoBottomSheet(onDismiss = onDismiss, title = stringResource(R.string.v2_ws_sort_projects)) {
+        Column(Modifier.padding(horizontal = EchoTokens.Layout.pagePaddingMobile)) {
+            ProjectSort.entries.forEach { option ->
+                EchoRadio(option == sort, { onPick(option) }, stringResource(option.label))
             }
         }
     }

@@ -132,6 +132,9 @@ object SettingsTransfer {
         // How this phone shows the Library, and what was opened on it (since v1.6).
         "libraryViews",
         "libraryOpened",
+        // The Projects list's sort and Recent, each account's own on this phone (UX-09).
+        "projectSorts",
+        "recentProjects",
         // What the server says now, and what was closed on this phone (since v1.6).
         "serverNotices",
         "closedAnnouncements",

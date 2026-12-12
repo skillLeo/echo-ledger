@@ -304,5 +304,5 @@ class LargeTextScreensTest : ScreenTest() {
     fun workspaceFiles() = workspace("workspace-files", "Files" to "فائلیں", "Proforma March.pdf")
 
     @Test
-    fun workspaceCallNotes() = workspace("workspace-call-notes", "Call notes" to "کال نوٹس", "40% advance")
+    fun workspaceCallNotes() = workspace("workspace-call-notes", "Memory & instructions" to "یادداشت اور ہدایات", "40% advance")
 }

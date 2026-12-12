@@ -114,8 +114,11 @@ sealed interface V2Route {
     /** A smart folder of Projects (No project, an app, Imported, Shared with me); Back goes to [from]. */
     data class Folder(val key: String, val from: V2Route = Tabs) : V2Route
 
-    /** Request files; Back goes to [from]. */
-    data class Requests(val from: V2Route = Tabs) : V2Route
+    /**
+     * Request files; Back goes to [from]. [startNew] opens New request link at once (Request files from a client), for
+     * [projectId] when a project's page asked (UX-09).
+     */
+    data class Requests(val from: V2Route = Tabs, val startNew: Boolean = false, val projectId: String? = null) : V2Route
 }
 
 /** A page an app shortcut asks the shell for (v2.1 UX-24): [target] is one of AppShortcuts' OPEN_*; [serial] counts the asks. */
@@ -533,7 +536,8 @@ private fun ShellBody(
                         onOpen = { route = V2Route.Project(it) },
                         onFolder = { route = V2Route.Folder(it.key, from = V2Route.Projects) },
                         onRequests = { route = V2Route.Requests(from = V2Route.Projects) },
-                        onBack = { route = V2Route.Tabs }
+                        onBack = { route = V2Route.Tabs },
+                        onRequestNew = { route = V2Route.Requests(from = V2Route.Projects, startNew = true) }
                     )
 
                     V2Route.ClassicProjects -> classic.ask()
@@ -552,18 +556,25 @@ private fun ShellBody(
                         }
                     }
 
-                    is V2Route.Requests -> com.echoledger.mobile.ui.v2.workspace.V2RequestsPage(vm, onBack = { route = r.from })
+                    is V2Route.Requests -> com.echoledger.mobile.ui.v2.workspace.V2RequestsPage(
+                        vm,
+                        onBack = { route = r.from },
+                        startNew = r.startNew,
+                        projectId = r.projectId
+                    )
 
                     is V2Route.Project -> V2WorkspaceScreen(
                         vm,
                         r.id,
                         onBack = {
-                            val parent = vm.clients.value.firstOrNull { it.id == r.id }?.parentId
+                            // An archived project's folder goes back to it too (UX-09: both lists are the projects).
+                            val parent = (vm.clients.value + vm.archivedClients.value).firstOrNull { it.id == r.id }?.parentId
                             route = parent?.let { V2Route.Project(it) } ?: V2Route.Tabs
                         },
                         onOpenProject = { id -> route = id?.let { V2Route.Project(it) } ?: V2Route.Tabs },
                         onOpenRecording = { route = V2Route.Recording(it.id, from = r) },
-                        onOpenAt = { id, at -> route = V2Route.Recording(id, from = r, atMs = at) }
+                        onOpenAt = { id, at -> route = V2Route.Recording(id, from = r, atMs = at) },
+                        onRequest = { id -> route = V2Route.Requests(from = r, projectId = id) }
                     )
 
                     V2Route.Trash -> V2TrashScreen(vm, configKeepHours = settings.trashKeepHours, onBack = { route = V2Route.Tabs })
@@ -695,7 +706,8 @@ private fun ShellBody(
                                 onOpen = { route = V2Route.Project(it) },
                                 onFolder = { route = V2Route.Folder(it.key) },
                                 onRequests = { route = V2Route.Requests() },
-                                onBack = null
+                                onBack = null,
+                                onRequestNew = { route = V2Route.Requests(startNew = true) }
                             )
                         } else {
                             classic.ask()

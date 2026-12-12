@@ -92,10 +92,14 @@ class WorkspaceTest : ScreenTest() {
 
     @Test
     fun theTabsFollowThePlanAndTheProjectsAiNotes() {
-        assertEquals(WorkspaceTab.entries, WorkspaceTab.shown(aiNotesInPlan = true, aiNotesOn = true))
+        // UX-09's order; Ask only when the plan has AI notes.
         assertEquals(
-            listOf(WorkspaceTab.Recordings, WorkspaceTab.Files, WorkspaceTab.Memory, WorkspaceTab.Screens),
-            WorkspaceTab.shown(aiNotesInPlan = false, aiNotesOn = false)
+            listOf(WorkspaceTab.Recordings, WorkspaceTab.Files, WorkspaceTab.Memory, WorkspaceTab.Ask, WorkspaceTab.Members),
+            WorkspaceTab.shown(aiNotesInPlan = true)
+        )
+        assertEquals(
+            listOf(WorkspaceTab.Recordings, WorkspaceTab.Files, WorkspaceTab.Memory, WorkspaceTab.Members),
+            WorkspaceTab.shown(aiNotesInPlan = false)
         )
     }
 
@@ -235,9 +239,13 @@ class WorkspaceTest : ScreenTest() {
                 compose.waitForIdle()
                 val label = when (tab) {
                     "Recordings" -> if (l == EchoLanguage.Urdu) "ریکارڈنگز" else tab
+
                     "Memory & instructions" -> if (l == EchoLanguage.Urdu) "یادداشت اور ہدایات" else tab
+
                     "Files" -> if (l == EchoLanguage.Urdu) "فائلیں" else tab
-                    else -> if (l == EchoLanguage.Urdu) "کال نوٹس" else tab
+
+                    // The call notes are under Memory & instructions (UX-09).
+                    else -> if (l == EchoLanguage.Urdu) "یادداشت اور ہدایات" else "Memory & instructions"
                 }
                 press(label)
                 // A new language composes the page again, so what it shows is read again: wait for this tab's.

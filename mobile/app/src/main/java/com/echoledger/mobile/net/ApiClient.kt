@@ -50,6 +50,8 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.KSerializer
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
@@ -476,7 +478,33 @@ class ApiClient(baseUrl: String, pins: List<String>, private val token: String?,
 
     suspend fun config(): ServerConfig = call(request("config").get().build(), ServerConfig.serializer())!!
 
-    suspend fun clients(): ClientsResponse = call(request("clients").get().build(), ClientsResponse.serializer())!!
+    /**
+     * `GET /api/clients`; with [archived], the archived projects too (`?archived=1`, since 2.0.0-ai, UX-09: an older
+     * server leaves the parameter unread and sends its usual list). [ClientsResponse.archiveKnown] says whether the
+     * projects carry `archived_at` (null included), which only a server that can archive sends.
+     */
+    suspend fun clients(archived: Boolean = false): ClientsResponse {
+        val raw = call(request(if (archived) "clients?archived=1" else "clients").get().build(), JsonObject.serializer())!!
+        val answer = try {
+            ApiJson.decodeFromJsonElement(ClientsResponse.serializer(), raw)
+        } catch (e: kotlinx.serialization.SerializationException) {
+            throw IOException(UNREADABLE_ANSWER, e)
+        } catch (e: IllegalArgumentException) {
+            throw IOException(UNREADABLE_ANSWER, e)
+        }
+        val known = (raw["data"] as? JsonArray).orEmpty().any { (it as? JsonObject)?.containsKey("archived_at") == true }
+        return answer.copy(archiveKnown = known)
+    }
+
+    /**
+     * `POST /api/clients/{id}/archive` or `…/unarchive` (since 2.0.0-ai, UX-09), no body: archives a project with every
+     * subproject in it, or brings it back with them and every archived project above it. Both are idempotent and answer
+     * the project; `404 client_not_found` for one the person did not make, `403 not_allowed` for a viewer.
+     */
+    suspend fun setProjectArchived(id: String, archived: Boolean): ClientDto = call(
+        request("clients/${segment(id)}/${if (archived) "archive" else "unarchive"}").post(ByteArray(0).toRequestBody(jsonType)).build(),
+        ClientResponse.serializer()
+    )!!.data
 
     suspend fun sttToken(
         useCase: String,
