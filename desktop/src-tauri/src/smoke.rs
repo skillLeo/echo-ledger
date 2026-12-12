@@ -75,6 +75,9 @@ pub fn mac_app_problem(answers_quits: bool, main: &crate::mac_check::WindowFacts
     if let Some(w) = windows.iter().find(|w| !w.shown) {
         return Some(format!("the {} window is still see-through after its page drew ({})", w.label, w.line()));
     }
+    if let Some(w) = windows.iter().find(|w| w.shown_by_fallback) {
+        return Some(format!("the {} window came on by the 10 s fallback, not when its page drew ({})", w.label, w.line()));
+    }
     let defaults = crate::privacy::Choice::of(&crate::settings::Settings::default(), false, 0, (false, false));
     std::iter::once(main).chain(windows).find_map(|w| {
         let read = w.exists.then(|| if w.hidden_from_capture() { crate::privacy::share::Read::Hidden } else { crate::privacy::share::Read::Shown });
@@ -367,7 +370,7 @@ pub fn drive(app: tauri::AppHandle) {
             }
             say(&format!("ok: the main window is an ordinary window with its close, minimise and zoom buttons ({}, style 0x{:x})", main.class, main.style));
             let setter = windows.iter().filter(|w| w.activation_setter).count();
-            say(&format!("ok: quits from the Dock keep a recording first; the floating windows are non-activating panels (activation setter applied to {setter} of {}), clear and see-through until their page drew; every window's sharing type is the capture policy's", windows.len()));
+            say(&format!("ok: quits from the Dock keep a recording first; the floating windows are non-activating panels (activation setter applied to {setter} of {}), clear and see-through until their page said it drew; every window's sharing type is the capture policy's", windows.len()));
         }
         // Windows: every window's display affinity, read back, is the capture policy's.
         #[cfg(windows)]
@@ -494,7 +497,7 @@ mod tests {
     #[test]
     fn the_mac_smoke_test_fails_on_a_floating_window_that_shows_a_box_before_its_page_drew() {
         let main = main_window();
-        let pill = crate::mac_check::WindowFacts { label: "pill", exists: true, visible: true, on_screen: true, level_ok: true, spaces_ok: true, class: "EchoLedgerFloatingPanel".into(), style: 0x80, panel: true, ns_panel: true, activation_setter: true, sharing: 1, server_sharing: Some(1), clear: true, shown: true, seen_before_drawn: false };
+        let pill = crate::mac_check::WindowFacts { label: "pill", exists: true, visible: true, on_screen: true, level_ok: true, spaces_ok: true, class: "EchoLedgerFloatingPanel".into(), style: 0x80, panel: true, ns_panel: true, activation_setter: true, sharing: 1, server_sharing: Some(1), clear: true, shown: true, seen_before_drawn: false, shown_by_fallback: false };
         assert_eq!(mac_app_problem(true, &main, std::slice::from_ref(&pill)), None);
         // On the screen and not see-through when its build was done: the flat grey box of a busy Mac's smoke run.
         let seen = crate::mac_check::WindowFacts { seen_before_drawn: true, ..pill.clone() };
@@ -502,13 +505,16 @@ mod tests {
         let opaque = crate::mac_check::WindowFacts { clear: false, ..pill.clone() };
         assert!(mac_app_problem(true, &main, &[opaque]).unwrap().starts_with("the pill window is not clear: it paints a box behind its page"));
         // Its page drew and it never came on: worse than the box.
-        let unseen = crate::mac_check::WindowFacts { shown: false, ..pill };
+        let unseen = crate::mac_check::WindowFacts { shown: false, ..pill.clone() };
         assert!(mac_app_problem(true, &main, &[unseen]).unwrap().starts_with("the pill window is still see-through after its page drew"));
+        // Shown by the 10 s fallback, not when its page said it drew: the page never said so in time.
+        let late = crate::mac_check::WindowFacts { shown_by_fallback: true, ..pill };
+        assert!(mac_app_problem(true, &main, &[late]).unwrap().starts_with("the pill window came on by the 10 s fallback, not when its page drew"));
     }
 
     #[test]
     fn the_mac_smoke_test_fails_without_the_quit_answer_the_panels_or_the_capture_flag() {
-        let panel = |label: &'static str| crate::mac_check::WindowFacts { label, exists: true, visible: true, on_screen: true, level_ok: true, spaces_ok: true, class: "EchoLedgerFloatingPanel".into(), style: 0x80, panel: true, ns_panel: true, activation_setter: true, sharing: 0, server_sharing: Some(0), clear: true, shown: true, seen_before_drawn: false };
+        let panel = |label: &'static str| crate::mac_check::WindowFacts { label, exists: true, visible: true, on_screen: true, level_ok: true, spaces_ok: true, class: "EchoLedgerFloatingPanel".into(), style: 0x80, panel: true, ns_panel: true, activation_setter: true, sharing: 0, server_sharing: Some(0), clear: true, shown: true, seen_before_drawn: false, shown_by_fallback: false };
         // The capture policy: the captions hidden (sharing 0), the recording controls shown (sharing 1).
         let shown_panel = |label: &'static str| crate::mac_check::WindowFacts { sharing: 1, server_sharing: Some(1), ..panel(label) };
         let main = main_window();

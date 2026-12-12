@@ -127,12 +127,14 @@ pub struct WindowFacts {
     pub shown: bool,
     /// A floating window its build left on the screen and not see-through, before its page could draw.
     pub seen_before_drawn: bool,
+    /// A floating window that came on by the 10 s fallback, not when its page said it drew.
+    pub shown_by_fallback: bool,
 }
 
 impl WindowFacts {
     /// A window that could not be read.
     pub fn missing(label: &'static str) -> Self {
-        Self { label, exists: false, visible: false, on_screen: false, level_ok: false, spaces_ok: false, class: String::new(), style: 0, panel: false, ns_panel: false, activation_setter: false, sharing: 0, server_sharing: None, clear: false, shown: false, seen_before_drawn: false }
+        Self { label, exists: false, visible: false, on_screen: false, level_ok: false, spaces_ok: false, class: String::new(), style: 0, panel: false, ns_panel: false, activation_setter: false, sharing: 0, server_sharing: None, clear: false, shown: false, seen_before_drawn: false, shown_by_fallback: false }
     }
 
     /// Left out of screen capture (`NSWindowSharingNone`): the privacy service's flag, kept through the class change, as
@@ -562,7 +564,7 @@ mod tests {
     }
 
     fn good_windows() -> Vec<WindowFacts> {
-        ["overlay", "pill"].map(|label| WindowFacts { label, exists: true, visible: true, on_screen: true, level_ok: true, spaces_ok: true, class: "EchoLedgerFloatingPanel".into(), style: 0x80, panel: true, ns_panel: true, activation_setter: true, sharing: 0, server_sharing: Some(0), clear: true, shown: true, seen_before_drawn: false }).to_vec()
+        ["overlay", "pill"].map(|label| WindowFacts { label, exists: true, visible: true, on_screen: true, level_ok: true, spaces_ok: true, class: "EchoLedgerFloatingPanel".into(), style: 0x80, panel: true, ns_panel: true, activation_setter: true, sharing: 0, server_sharing: Some(0), clear: true, shown: true, seen_before_drawn: false, shown_by_fallback: false }).to_vec()
     }
 
     /// A Mac on which everything works; each test changes what it is about. It records which tests really ran.

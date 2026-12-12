@@ -357,6 +357,9 @@ pub fn keep_above_everything<R: Runtime>(window: &WebviewWindow<R>) {
 /// Each floating window as its build left it: on the screen and not see-through (label → true), for the smoke test.
 static SEEN_AT_BUILD: Mutex<BTreeMap<String, bool>> = Mutex::new(BTreeMap::new());
 
+/// How each floating window came on: by the fallback's time (label → true) or when its page said it drew (false).
+static SHOWN_BY_FALLBACK: Mutex<BTreeMap<String, bool>> = Mutex::new(BTreeMap::new());
+
 /// A floating window is see-through (alpha 0) from its build until its page has drawn ([`show_drawn`]). Ordered in
 /// before WebKit drew its page, a window showed as a flat grey box (4 to 6 s on a busy Mac in a smoke run). Called on
 /// the main thread right after the build, before the run loop draws a first frame; whether the window is ordered in or
@@ -376,16 +379,22 @@ pub fn note_built<R: Runtime>(window: &WebviewWindow<R>) {
     let ns_window: &NSWindow = unsafe { &*(pointer as *const NSWindow) };
     let seen = ns_window.isVisible() && ns_window.alphaValue() > 0.0;
     SEEN_AT_BUILD.lock().unwrap_or_else(|p| p.into_inner()).insert(window.label().to_string(), seen);
+    // A window built again under its label comes on again, its own way.
+    SHOWN_BY_FALLBACK.lock().unwrap_or_else(|p| p.into_inner()).remove(window.label());
 }
 
-/// Its page has drawn (`lifecycle::ready`), or it waited long enough: the floating window shows.
-pub fn show_drawn<R: Runtime>(window: &WebviewWindow<R>) {
+/// Its page has drawn (`lifecycle::ready`), or it waited long enough (`by_fallback`): the floating window shows. The
+/// first of the two is kept for the smoke test, which fails on the fallback.
+pub fn show_drawn<R: Runtime>(window: &WebviewWindow<R>, by_fallback: bool) {
     let target = window.clone();
     let _ = window.run_on_main_thread(move || {
         let Ok(pointer) = target.ns_window() else { return };
         // SAFETY: as in `keep_above_everything`.
         let ns_window: &NSWindow = unsafe { &*(pointer as *const NSWindow) };
-        ns_window.setAlphaValue(1.0);
+        if ns_window.alphaValue() < 1.0 {
+            ns_window.setAlphaValue(1.0);
+            SHOWN_BY_FALLBACK.lock().unwrap_or_else(|p| p.into_inner()).insert(target.label().to_string(), by_fallback);
+        }
     });
 }
 
@@ -418,6 +427,7 @@ pub fn window_facts<R: Runtime>(window: &WebviewWindow<R>, label: &'static str) 
             clear: !ns_window.isOpaque() && ns_window.backgroundColor().alphaComponent() == 0.0,
             shown: ns_window.alphaValue() >= 1.0,
             seen_before_drawn: SEEN_AT_BUILD.lock().unwrap_or_else(|p| p.into_inner()).get(label).copied().unwrap_or(false),
+            shown_by_fallback: SHOWN_BY_FALLBACK.lock().unwrap_or_else(|p| p.into_inner()).get(label).copied().unwrap_or(false),
         });
     });
     rx.recv_timeout(Duration::from_secs(2)).ok()

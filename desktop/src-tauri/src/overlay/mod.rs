@@ -425,7 +425,7 @@ pub const SHOW_FALLBACK: Duration = Duration::from_secs(10);
 pub fn drawn<R: Runtime>(app: &AppHandle<R>, label: &str) {
     #[cfg(target_os = "macos")]
     if let Some(window) = app.get_webview_window(label) {
-        macos::show_drawn(&window);
+        macos::show_drawn(&window, false);
     }
     #[cfg(not(target_os = "macos"))]
     let _ = (app, label);
@@ -452,7 +452,7 @@ pub fn create_overlay<R: Runtime>(app: &AppHandle<R>, label: &str, setup: Overla
         let built = window.clone();
         tauri::async_runtime::spawn(async move {
             tokio::time::sleep(SHOW_FALLBACK).await;
-            macos::show_drawn(&built);
+            macos::show_drawn(&built, true);
         });
     }
     let _ = window.set_ignore_cursor_events(true);
@@ -991,18 +991,22 @@ mod tests {
         let noted = &mac[mac.find("pub fn note_built<").unwrap()..];
         assert!(noted[..noted.find("\n}\n").unwrap()].contains("let seen = ns_window.isVisible() && ns_window.alphaValue() > 0.0;"));
         let shown = &mac[mac.find("pub fn show_drawn<").unwrap()..];
-        assert!(shown[..shown.find("\n}\n").unwrap()].contains("setAlphaValue(1.0)"));
+        let shown = &shown[..shown.find("\n}\n").unwrap()];
+        // Once, the first way it came on: its page, or the fallback (which the smoke test fails on).
+        let once = shown.find("if ns_window.alphaValue() < 1.0 {").expect("only while still see-through");
+        assert!(once < shown.find("setAlphaValue(1.0)").unwrap() && once < shown.find(".insert(target.label().to_string(), by_fallback);").unwrap(), "{shown}");
         // Shown once its page says it is ready, and after SHOW_FALLBACK at the latest.
         let lifecycle = include_str!("../lifecycle.rs");
         let ready = &lifecycle[lifecycle.find("pub fn ready(app: &AppHandle, label: &str)").unwrap()..];
         assert!(ready[..ready.find("\n}\n").unwrap()].contains("if label != MAIN && phase == Phase::Ready {\n        overlay::drawn(app, label);"));
+        assert!(code[code.find("pub fn drawn<").unwrap()..].contains("macos::show_drawn(&window, false);"), "its page drew");
         let create = &code[code.find("pub fn create_overlay<").unwrap()..];
         let create = &create[..create.find("\n}\n").unwrap()];
-        assert!(create.contains("tokio::time::sleep(SHOW_FALLBACK).await;\n            macos::show_drawn(&built);"), "{create}");
+        assert!(create.contains("tokio::time::sleep(SHOW_FALLBACK).await;\n            macos::show_drawn(&built, true);"), "{create}");
         assert!(SHOW_FALLBACK >= Duration::from_secs(5) && SHOW_FALLBACK <= Duration::from_secs(15), "longer than a busy Mac's first paint");
         // The smoke test reads it on a real Mac: clear, see-through when built, shown once drawn.
         let facts = &mac[mac.find("pub fn window_facts<").unwrap()..];
-        for fact in ["clear: !ns_window.isOpaque() && ns_window.backgroundColor().alphaComponent() == 0.0", "shown: ns_window.alphaValue() >= 1.0", "seen_before_drawn: SEEN_AT_BUILD"] {
+        for fact in ["clear: !ns_window.isOpaque() && ns_window.backgroundColor().alphaComponent() == 0.0", "shown: ns_window.alphaValue() >= 1.0", "seen_before_drawn: SEEN_AT_BUILD", "shown_by_fallback: SHOWN_BY_FALLBACK"] {
             assert!(facts.contains(fact), "{fact}");
         }
     }
