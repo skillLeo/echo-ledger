@@ -46,6 +46,16 @@ class CallScreenshotsTest {
         assertEquals(start..start + 122_000, CallScreenshots.window(start, 120_000))
     }
 
+    /** A call back to back with the next: its 2 seconds after end where the next begins, whose pictures are the next's. */
+    @Test
+    fun aCallsWindowEndsWhereTheNextRecordingBegins() {
+        val next = start + 121_000
+        assertEquals(start..start + 120_999, CallScreenshots.window(start, 120_000, next))
+        assertEquals("a later next changes nothing", start..start + 122_000, CallScreenshots.window(start, 120_000, start + 600_000))
+        val taken = listOf(uri(1) to start + 119_000, uri(2) to start + 121_000, uri(3) to start + 121_500)
+        assertEquals(listOf(uri(1)), CallScreenshots.during(start, 120_000, taken, next).map { it.uri })
+    }
+
     @Test
     fun aScreenshotWithinASecondOfOneOfOursIsTheSameMomentAndAddedOnesGo() {
         val ours = listOf(CallShot(uri(10), start + 5_000, 5_000))

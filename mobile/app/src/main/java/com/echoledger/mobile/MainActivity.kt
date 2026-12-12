@@ -417,14 +417,15 @@ class MainActivity : FragmentActivity() {
                 intent?.removeExtra(EXTRA_FIX)
             }
             open?.takeIf { it.startsWith(OPEN_SESSION_PREFIX) }?.let { openSession = it.removePrefix(OPEN_SESSION_PREFIX) }
-            // MOM-03: a screenshot taken during a call can be anything, so Add never adds unseen. The call's pictures
-            // open in the review sheet, over its recording's page once it is on the server, else over the calls waiting
-            // (Activity in the new design).
+            // MOM-03: a screenshot taken during a call can be anything (a bank app, a private chat), so the
+            // notification's Add never adds unseen. The call's pictures open in the review sheet, over its recording's
+            // page once it is on the server and chosen, else over the calls waiting (Activity in the new design).
             open?.takeIf { it.startsWith(OPEN_CALL_SHOTS_PREFIX) }?.removePrefix(OPEN_CALL_SHOTS_PREFIX)?.let { id ->
                 reviewShots = id
-                val session = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    (application as EchoLedgerApp).graph.recordings.get(id)?.serverSessionId
+                val rec = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    (application as EchoLedgerApp).graph.recordings.get(id)
                 }
+                val session = rec?.serverSessionId?.takeIf { rec.state != "pending_decision" }
                 if (session != null) {
                     openSession = session
                 } else {
@@ -635,7 +636,8 @@ class MainActivity : FragmentActivity() {
         }
         CompositionLocalProvider(LocalUnlockPrompter provides prompter, com.echoledger.mobile.ui.design.LocalNotices provides notices) {
             upgradeLock?.let { lock -> com.echoledger.mobile.ui.UpgradeSheet(vm, settings.plan, lock) { upgradeLock = null } }
-            reviewShots?.let { id ->
+            // Only over the app itself: never over the app lock, the splash, onboarding or pairing (the request waits).
+            reviewShots?.takeIf { unlocked && settings.onboardingDone && settings.paired }?.let { id ->
                 com.echoledger.mobile.ui.v2.theme.EchoV2Theme(
                     darkTheme = isDarkTheme(settings.themeMode),
                     language = com.echoledger.mobile.ui.v2.shell.AppLook.language(

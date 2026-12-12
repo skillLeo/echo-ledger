@@ -70,4 +70,32 @@ object CallShotsStore {
         }
         edit.apply()
     }
+
+    /** Signed out: what was kept about the account's recordings goes (whether photo access was asked stays the phone's). */
+    fun clearAccount(context: Context) {
+        val stored = prefs(context)
+        val edit = stored.edit()
+        stored.all.keys.filter { it != ASKED }.forEach { edit.remove(it) }
+        edit.apply()
+    }
+
+    /**
+     * After a sync: what was kept for recordings no longer in the Library ([sessions], the bin's included) or no longer
+     * the phone's ([localIds]: its recordings, and the Library's rows made from them) goes.
+     */
+    fun prune(context: Context, sessions: Set<String>, localIds: Set<String>) {
+        val stored = prefs(context)
+        val gone = stored.all.keys.filter { key ->
+            when {
+                key.startsWith("added:") -> key.removePrefix("added:") !in sessions
+                key.startsWith("dismissed:") -> key.removePrefix("dismissed:") !in sessions
+                key.startsWith("wanted:") -> key.removePrefix("wanted:") !in localIds
+                else -> false
+            }
+        }
+        if (gone.isEmpty()) return
+        val edit = stored.edit()
+        gone.forEach { edit.remove(it) }
+        edit.apply()
+    }
 }

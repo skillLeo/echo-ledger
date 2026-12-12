@@ -36,6 +36,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,6 +54,8 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
 import com.echoledger.mobile.EchoLedgerApp
 import com.echoledger.mobile.R
 import com.echoledger.mobile.calls.AddScreenshotsWorker
@@ -76,6 +79,9 @@ import com.echoledger.mobile.ui.v2.theme.EchoV2
 import com.echoledger.mobile.ui.v2.theme.largeText
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -122,11 +128,11 @@ class CallShotsUi(val line: @Composable () -> Unit, val add: @Composable () -> U
 
 /**
  * Whether [item] is a call recorded on this phone ([deviceId], the phone's own): only then can the phone's screenshots be
- * of it. Never a voice note, an import (they come in as voice notes), or a recording made on another device.
+ * of it. Never a voice note, an import (they come in as voice notes), or a recording made on another device. A call app
+ * the person added comes in as "Other" and counts.
  */
 internal fun recordedHere(item: LibraryItem, deviceId: String?): Boolean {
-    val app = SourceApp.from(item.sourceApp)
-    val call = item.sourceApp != null && app != SourceApp.VOICE_NOTE && app != SourceApp.OTHER
+    val call = item.sourceApp != null && SourceApp.from(item.sourceApp) != SourceApp.VOICE_NOTE
     return call && deviceId != null && item.device?.id == deviceId
 }
 
@@ -164,6 +170,20 @@ internal fun rememberCallShots(
 
     // Pictures picked while others are still going wait their turn; none is dropped.
     val waiting = remember(item.id) { mutableListOf<CallShot>() }
+    // Those picked from the after-call notification go in the background: once they have, the page reads its screens
+    // again and the line counts what is left.
+    item.clientRef?.let { localId ->
+        LaunchedEffect(localId) {
+            WorkManager.getInstance(context).getWorkInfosForUniqueWorkFlow(AddScreenshotsWorker.workName(localId))
+                .map { infos -> infos.any { it.state == WorkInfo.State.SUCCEEDED } }
+                .distinctUntilChanged()
+                .filter { it }
+                .collect {
+                    onAdded()
+                    round++
+                }
+        }
+    }
     LaunchedEffect(item.id, access, round) {
         found = withContext(Dispatchers.IO) {
             CallPictures.of(context, item.clientRef, start, length, CallShotsStore.added(context, item.id))
@@ -298,13 +318,25 @@ internal fun CallShotsReviewFor(localId: String, onDone: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var found by remember(localId) { mutableStateOf<Pair<LocalRecording, List<CallShot>>?>(null) }
+    var none by remember(localId) { mutableStateOf(false) }
     LaunchedEffect(localId) {
         val graph = (context.applicationContext as EchoLedgerApp).graph
         val call = withContext(Dispatchers.IO) {
             graph.recordings.get(localId)?.let { rec -> rec to AddScreenshotsWorker.pictures(context, rec) }
         }
-        // Gone, or nothing left to add: there is nothing to pick.
-        if (call == null || call.second.isEmpty()) onDone() else found = call
+        // Gone, or nothing left to add: the sheet says so rather than closing without a word.
+        if (call == null || call.second.isEmpty()) none = true else found = call
+    }
+    if (none) {
+        EchoBottomSheet(onDismiss = onDone, title = stringResource(R.string.call_shots_review_title)) {
+            Text(
+                stringResource(R.string.call_shots_none),
+                style = EchoV2.type.body,
+                color = EchoV2.colors.textSecondary,
+                modifier = Modifier.padding(horizontal = EchoTokens.Layout.pagePaddingMobile, vertical = EchoTokens.Space.s8)
+            )
+        }
+        return
     }
     val (rec, shots) = found ?: return
     CallShotsReview(shots, onAdd = { chosen ->
@@ -327,7 +359,8 @@ private fun CallShotsReview(shots: List<CallShot>, onAdd: (List<CallShot>) -> Un
 @Composable
 internal fun CallShotsReviewBody(shots: List<CallShot>, onAdd: (List<CallShot>) -> Unit) {
     val c = EchoV2.colors
-    var left by remember(shots) { mutableStateOf(emptySet<String>()) }
+    // Kept when the screen is made again (rotation, dark mode, text size): a picture left out never comes back ticked.
+    var left by rememberSaveable(shots) { mutableStateOf(emptySet<String>()) }
     val chosen = shots.filter { it.uri.toString() !in left }
     // The page's margin on both sides, as the sheet's title has: nothing runs to the screen's edge.
     Column(Modifier.fillMaxWidth().padding(horizontal = EchoTokens.Layout.pagePaddingMobile)) {
@@ -396,7 +429,9 @@ private fun ShotThumb(shot: CallShot, ticked: Boolean, onToggle: (Boolean) -> Un
         Checkbox(
             checked = ticked,
             onCheckedChange = null,
-            colors = CheckboxDefaults.colors(checkedColor = c.accent, uncheckedColor = c.borderStrong, checkmarkColor = c.textOnAccent),
+            // An unticked box is filled too, so it shows on any picture, dark ones included.
+            colors = CheckboxDefaults.colors(checkedColor = c.accent, uncheckedColor = c.borderStrong, checkmarkColor = c.textOnAccent)
+                .copy(uncheckedBoxColor = c.bgCanvas),
             modifier = Modifier.align(Alignment.TopEnd)
         )
     }

@@ -39,12 +39,15 @@ class AddScreenshotsWorker(context: Context, params: WorkerParameters) : Corouti
         private const val KEY_SESSION = "session"
         private const val MAX_ATTEMPTS = 5
 
+        /** The one job that adds the call [localId]'s pictures (its page watches it, to read its screens again). */
+        fun workName(localId: String) = "add-screenshots:$localId"
+
         fun enqueue(context: Context, localId: String, sessionId: String) {
             val request = OneTimeWorkRequestBuilder<AddScreenshotsWorker>()
                 .setInputData(workDataOf(KEY_LOCAL to localId, KEY_SESSION to sessionId))
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
                 .build()
-            WorkManager.getInstance(context).enqueueUniqueWork("add-screenshots:$localId", ExistingWorkPolicy.REPLACE, request)
+            WorkManager.getInstance(context).enqueueUniqueWork(workName(localId), ExistingWorkPolicy.REPLACE, request)
         }
 
         /** The recording [localId] reached the server as [sessionId]: its pictures go now if Add was tapped. */
@@ -68,10 +71,15 @@ class AddScreenshotsWorker(context: Context, params: WorkerParameters) : Corouti
             val start = CallScreenshots.epochMs(rec.startedAt) ?: return
             if (chosen.isEmpty()) return
             CallShotsStore.want(context, rec.id, start, rec.durationMs, chosen)
-            rec.serverSessionId?.let { enqueue(context, rec.id, it) }
+            // The call as it is now, not as it was when the sheet opened: sent since (its session), or sent and gone
+            // from the phone (the Library's row for it knows the session).
             val graph = (context.applicationContext as EchoLedgerApp).graph
-            if (rec.state == WAITING) {
-                AfterCallNotice.ask(context, rec, graph.settings.current(), quiet = true)?.let { change -> graph.settings.update(change) }
+            val now = graph.recordings.get(rec.id)
+            val session = now?.serverSessionId ?: graph.library.items.value.firstOrNull { it.clientRef == rec.id }?.id
+            session?.let { enqueue(context, rec.id, it) }
+            // The notification is asked again (to say they will be added) only while the call still waits for its choice.
+            if (now?.state == WAITING) {
+                AfterCallNotice.ask(context, now, graph.settings.current(), quiet = true)?.let { change -> graph.settings.update(change) }
             }
         }
 

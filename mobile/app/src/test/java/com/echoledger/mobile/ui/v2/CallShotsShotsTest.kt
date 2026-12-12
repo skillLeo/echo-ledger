@@ -26,6 +26,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.Density
+import androidx.work.testing.WorkManagerTestInitHelper
 import com.echoledger.mobile.calls.CallPictures
 import com.echoledger.mobile.calls.CallShot
 import com.echoledger.mobile.calls.CallShots
@@ -48,6 +49,7 @@ import java.io.File
 import java.time.Instant
 import org.junit.After
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -110,6 +112,12 @@ class CallShotsShotsTest {
             endMs = 12_000L * i + 10_000,
             text = listOf("The invoice is on my screen now.", "Send me a screenshot of it.", "Done, two of them.")[i % 3]
         )
+    }
+
+    /** The page watches the job that adds the notification's pictures, as in the app. */
+    @Before
+    fun workManager() {
+        WorkManagerTestInitHelper.initializeTestWorkManager(androidx.test.core.app.ApplicationProvider.getApplicationContext())
     }
 
     @After

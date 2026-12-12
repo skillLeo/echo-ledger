@@ -178,6 +178,48 @@ class CallShotsUploadTest : AppTest() {
         assertTrue(!CallShotsStore.dismissed(app, session))
     }
 
+    /** Signed out: what was kept for the account's recordings goes; whether photo access was asked stays the phone's. */
+    @Test
+    fun signingOutForgetsWhatWasKeptForTheAccount() {
+        CallShotsStore.markAsked(app)
+        CallShotsStore.markAdded(app, session, listOf("file:///a.png"))
+        CallShotsStore.dismiss(app, session)
+        CallShotsStore.want(app, "call-5", start, 60_000, listOf(CallShot(Uri.parse("file:///b.png"), start + 1_000, 1_000)))
+        CallShotsStore.clearAccount(app)
+        assertTrue(CallShotsStore.asked(app))
+        assertEquals(emptySet<String>(), CallShotsStore.added(app, session))
+        assertTrue(!CallShotsStore.dismissed(app, session))
+        assertNull(CallShotsStore.wanted(app, "call-5"))
+    }
+
+    /** After a sync: what was kept for recordings gone from the Library (the bin's included) and the phone goes. */
+    @Test
+    fun aSyncForgetsWhatWasKeptForRecordingsGoneForGood() {
+        val shot = listOf(CallShot(Uri.parse("file:///b.png"), start + 1_000, 1_000))
+        CallShotsStore.markAdded(app, session, listOf("file:///a.png"))
+        CallShotsStore.markAdded(app, "01JGONEFORGOOD000000000000", listOf("file:///c.png"))
+        CallShotsStore.dismiss(app, "01JGONEFORGOOD000000000000")
+        CallShotsStore.want(app, "call-6", start, 60_000, shot)
+        CallShotsStore.want(app, "call-gone", start, 60_000, shot)
+        CallShotsStore.prune(app, sessions = setOf(session), localIds = setOf("call-6"))
+        assertEquals(setOf("file:///a.png"), CallShotsStore.added(app, session))
+        assertEquals(emptySet<String>(), CallShotsStore.added(app, "01JGONEFORGOOD000000000000"))
+        assertTrue(!CallShotsStore.dismissed(app, "01JGONEFORGOOD000000000000"))
+        assertTrue(CallShotsStore.wanted(app, "call-6") != null)
+        assertNull(CallShotsStore.wanted(app, "call-gone"))
+    }
+
+    /** Pictures picked after the call was sent go to its recording, though the sheet opened before it had one. */
+    @Test
+    fun picturesPickedAfterTheCallWasSentGoToItsRecording() {
+        val opened = app.storeRecording(id = "call-7", state = "pending_decision", startedAt = "2023-11-14T22:13:20Z", durationMs = 120_000)
+        app.graph.recordings.update("call-7") { it.copy(state = "uploaded", serverSessionId = session) }
+        val shot = CallShot(file("m.png", png()), start + 10_000, 10_000)
+        runBlocking { AddScreenshotsWorker.want(app, opened, listOf(shot)) }
+        val work = WorkManager.getInstance(app).getWorkInfosForUniqueWork(AddScreenshotsWorker.workName("call-7")).get()
+        assertEquals("one job, for the recording on the server", 1, work.size)
+    }
+
     /** A picture counted at the tap and deleted since is left out, never tried again and again. */
     @Test
     fun aPictureDeletedSinceTheTapIsLeftOutNotTriedAgain() {

@@ -36,6 +36,7 @@ import com.echoledger.mobile.testsupport.storeRecording
 import com.echoledger.mobile.ui.v2.components.EchoToastHost
 import com.echoledger.mobile.ui.v2.components.rememberEchoToastState
 import com.echoledger.mobile.ui.v2.library.CallShotsLine
+import com.echoledger.mobile.ui.v2.library.CallShotsReviewBody
 import com.echoledger.mobile.ui.v2.library.CallShotsReviewFor
 import com.echoledger.mobile.ui.v2.library.callShotsLine
 import com.echoledger.mobile.ui.v2.library.recordedHere
@@ -247,6 +248,47 @@ class CallShotsLineTest : ScreenTest() {
         pumpUntil("the sheet closed") { done }
     }
 
+    /** A picture left out stays out when the screen is made again (rotation, dark mode, text size): Add 1 stays Add 1. */
+    @Test
+    fun aPictureLeftOutStaysOutWhenTheScreenIsMadeAgain() {
+        val shots = listOf(CallShot(png("k1.png"), start + 3_000, 3_000), CallShot(png("k2.png"), start + 9_000, 9_000))
+        val again = androidx.compose.ui.test.junit4.StateRestorationTester(compose)
+        again.setContent { EchoV2Theme(darkTheme = false, language = EchoLanguage.English) { CallShotsReviewBody(shots) {} } }
+        await("Add 2 screenshots")
+        compose.onNodeWithContentDescription("Screenshot at 0:09").performClick()
+        await("Add 1 screenshot")
+        again.emulateSavedInstanceStateRestore()
+        await("Add 1 screenshot")
+        assertTrue("the picture left out did not come back ticked", !has("Add 2 screenshots"))
+    }
+
+    /** A call whose pictures are all gone (or added already): the notification's Add says so, not nothing. */
+    @Test
+    fun theNotificationsAddSaysSoWhenThereIsNothingToPick() {
+        app.storeRecording(
+            id = "call-none",
+            state = "pending_decision",
+            startedAt = Instant.ofEpochMilli(start).toString(),
+            durationMs = 60_000
+        )
+        CallPictures.ours = CallShots { emptyList() }
+        show { EchoV2Theme(darkTheme = false, language = EchoLanguage.English) { CallShotsReviewFor("call-none") {} } }
+        await("No screenshots from this call")
+    }
+
+    /** The notification's pictures go in the background: once they have, an open page reads its screens again. */
+    @Test
+    fun anOpenPageReadsItsScreensAgainOnceTheNotificationsPicturesHaveGone() {
+        page()
+        compose.waitForIdle()
+        val before = reloaded
+        com.echoledger.mobile.calls.AddScreenshotsWorker.enqueue(app, "rec-local", session)
+        val work = androidx.work.WorkManager.getInstance(app)
+            .getWorkInfosForUniqueWork(com.echoledger.mobile.calls.AddScreenshotsWorker.workName("rec-local")).get().single()
+        androidx.work.testing.WorkManagerTestInitHelper.getTestDriver(app)!!.setAllConstraintsMet(work.id)
+        pumpUntil("the page read its screens again") { reloaded > before }
+    }
+
     /** Only a call recorded on this phone, never a voice note, an import or another device's recording. */
     @Test
     fun onlyACallRecordedOnThisPhoneHasTheLineOrTheButton() {
@@ -255,7 +297,7 @@ class CallShotsLineTest : ScreenTest() {
         assertTrue(recordedHere(item().copy(device = phone), "dev-phone"))
         assertTrue("another device's call", !recordedHere(item().copy(device = desktop), "dev-phone"))
         assertTrue("a voice note (and an import)", !recordedHere(item(sourceApp = "voice_note").copy(device = phone), "dev-phone"))
-        assertTrue("not a call", !recordedHere(item(sourceApp = "other").copy(device = phone), "dev-phone"))
+        assertTrue("a call app the person added (Other)", recordedHere(item(sourceApp = "other").copy(device = phone), "dev-phone"))
         assertTrue("no device", !recordedHere(item(), "dev-phone"))
         assertTrue("not signed in", !recordedHere(item().copy(device = phone), null))
         CallPictures.ours = CallShots { listOf(CallShot(png("d.png"), start + 3_000, 3_000)) }

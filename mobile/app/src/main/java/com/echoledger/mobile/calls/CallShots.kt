@@ -31,12 +31,18 @@ object CallScreenshots {
             ?: runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrNull()
     }
 
-    /** When a call's pictures were taken: from its start to its end and [END_GRACE_MS] more. */
-    fun window(startMs: Long, durationMs: Long): LongRange = startMs..(startMs + durationMs.coerceAtLeast(0) + END_GRACE_MS)
+    /**
+     * When a call's pictures were taken: from its start to its end and [END_GRACE_MS] more, but never into the next
+     * recording ([nextStartMs], a call back to back with this one), whose pictures are its own.
+     */
+    fun window(startMs: Long, durationMs: Long, nextStartMs: Long? = null): LongRange {
+        val end = startMs + durationMs.coerceAtLeast(0) + END_GRACE_MS
+        return startMs..(nextStartMs?.takeIf { it > startMs }?.let { minOf(end, it - 1) } ?: end)
+    }
 
     /** Of [taken] (a picture and when it was taken), those of the call that began at [startMs], in time order. */
-    fun during(startMs: Long, durationMs: Long, taken: List<Pair<Uri, Long>>): List<CallShot> {
-        val window = window(startMs, durationMs)
+    fun during(startMs: Long, durationMs: Long, taken: List<Pair<Uri, Long>>, nextStartMs: Long? = null): List<CallShot> {
+        val window = window(startMs, durationMs, nextStartMs)
         return taken.filter { it.second in window }
             .distinctBy { it.first }
             .sortedBy { it.second }
@@ -77,6 +83,21 @@ object CallPictures {
     @Volatile
     var access: (Context) -> SystemScreenshots.Access = SystemScreenshots::access
 
+    /** When the next recording after one that began at the given time started (this phone's and the Library's), if any. */
+    @Volatile
+    var nextStart: (Context, Long) -> Long? = ::nextRecordingStart
+
+    private fun nextRecordingStart(context: Context, startMs: Long): Long? {
+        val graph = (context.applicationContext as? com.echoledger.mobile.EchoLedgerApp)?.graph ?: return null
+        val here = runCatching { graph.recordings.all().map { it.startedAt } }.getOrDefault(emptyList())
+        val there = graph.library.items.value.map { it.startedAt }
+        // The same call's own copies (here and on the server) start within a moment of it; another call starts later.
+        return (here + there).mapNotNull { CallScreenshots.epochMs(it) }.filter { it > startMs + SAME_CALL_MS }.minOrNull()
+    }
+
+    /** Starts this close to a call's are that call's own copies, not the next recording. */
+    private const val SAME_CALL_MS = 1_000L
+
     /**
      * The pictures of the call recorded as [recordingId] (the phone's own id for it; null if it was not recorded here),
      * which began at [startMs]: ours, and the phone's screenshots when it may read them; less those already [added].
@@ -86,8 +107,10 @@ object CallPictures {
         val phone = if (access(context) == SystemScreenshots.Access.NONE) {
             emptyList()
         } else {
-            val taken = runCatching { screenshots(context, CallScreenshots.window(startMs, durationMs)) }.getOrDefault(emptyList())
-            CallScreenshots.during(startMs, durationMs, taken)
+            val next = runCatching { nextStart(context, startMs) }.getOrNull()
+            val window = CallScreenshots.window(startMs, durationMs, next)
+            val taken = runCatching { screenshots(context, window) }.getOrDefault(emptyList())
+            CallScreenshots.during(startMs, durationMs, taken, next)
         }
         return CallScreenshots.merge(own, phone, added)
     }
