@@ -71,7 +71,8 @@ final class ConnectorLibrary
         if ($parentId !== null) {
             $this->project($person, $workspaceId, $parentId);
         }
-        $all = $this->projects->payloads($workspaceId, $person->id);
+        // Archived projects too (UX-09): an assistant still finds an old client's project by name.
+        $all = $this->projects->payloads($workspaceId, $person->id, archived: true);
         $shown = array_values(array_filter($all, fn (array $p): bool => $parentId === null || $p['parent_id'] === $parentId));
         if ($shown === []) {
             return $parentId === null ? 'You have no projects yet.' : 'This project has no subfolders.';
@@ -279,7 +280,7 @@ final class ConnectorLibrary
     private function paths(User $person, int $workspaceId): array
     {
         $paths = [];
-        foreach ($this->projects->payloads($workspaceId, $person->id) as $project) {
+        foreach ($this->projects->payloads($workspaceId, $person->id, archived: true) as $project) {
             $paths[$project['id']] = implode(' / ', [...array_column($project['path'], 'name'), $project['name']]);
         }
 
