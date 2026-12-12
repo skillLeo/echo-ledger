@@ -318,6 +318,7 @@ mod tests {
             crate::taskbar::TRAY_TIP.0,
             crate::taskbar::TRAY_TIP.1,
             crate::call_guard::STOP_FIRST,
+            crate::after_call_card::MENU_TITLE,
             crate::overlay::pill_life::NOTE_SAVED,
             crate::overlay::pill_life::RECORDING_SAVED,
             crate::permissions::REFUSALS[0],
