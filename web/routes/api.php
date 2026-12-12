@@ -185,6 +185,9 @@ Route::middleware(['auth:sanctum', EnsureNotSuspended::class, TouchDevice::class
             Route::delete('views/{id}', [SavedViewController::class, 'destroy'])->name('api.views.destroy');
             Route::post('clients', [OrganiseController::class, 'storeClient'])->middleware($own)->name('api.clients.store');
             Route::patch('clients/{id}', [OrganiseController::class, 'updateClient'])->middleware($own)->name('api.clients.update');
+            // Since 2.0.0-ai (UX-09): archive a project with its subprojects, and bring it back.
+            Route::post('clients/{id}/archive', [OrganiseController::class, 'archiveClient'])->middleware($own)->name('api.clients.archive');
+            Route::post('clients/{id}/unarchive', [OrganiseController::class, 'unarchiveClient'])->middleware($own)->name('api.clients.unarchive');
             // Projects (v1.5): deleting one sends its recordings to the Inbox and its subfolders up a level.
             Route::delete('clients/{id}', [OrganiseController::class, 'destroyClient'])->middleware($own)->name('api.clients.destroy');
             // Filing rules (v1.5): title, app and contact rules that file a recording ending without a project.

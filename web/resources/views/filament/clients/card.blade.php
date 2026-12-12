@@ -18,13 +18,17 @@
     $activity = $count > 0 && $last
         ? __('Last activity :date', ['date' => \App\Filament\Support\ConsoleDates::day(\Illuminate\Support\Carbon::parse($last, 'UTC')->setTimezone($zone))])
         : __('No recordings yet');
-    // A search or the Pinned and Recent views reach every level: say which folder a subfolder is in.
+    // A search or the Pinned, Recent and Archived views reach every level: say which folder a subfolder is in, and
+    // that a project is archived (UX-09).
     $parent = $client->relationLoaded('parent') ? $client->parent?->name : null;
 @endphp
 <div class="v2-project-card" data-project-card="{{ $client->id }}">
     <span class="el-avatar" style="--tile: {{ $color }}" aria-hidden="true">{{ $initials }}</span>
     <span class="v2-project-card-main">
         <span class="v2-project-card-name" dir="auto"><bdi>{{ $client->name }}</bdi></span>
+        @if ($client->archived_at !== null)
+            <span class="v2-project-card-meta" data-project-archived>{{ __('Archived') }}</span>
+        @endif
         @if ($parent)
             <span class="v2-project-card-meta">{{ __('In :folder', ['folder' => $parent]) }}</span>
         @endif

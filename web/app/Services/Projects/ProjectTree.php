@@ -29,6 +29,9 @@ final class ProjectTree
 {
     public const NAME_TAKEN = 'A project with this name is already in this folder.';
 
+    /** The same clash with an archived project, which the default list leaves out (since 2.0.0-ai). */
+    public const NAME_TAKEN_ARCHIVED = 'An archived project has this name. Unarchive it or pick another name.';
+
     public function __construct(private readonly Workspaces $workspaces) {}
 
     /**
@@ -196,6 +199,11 @@ final class ProjectTree
         if ($parent === null) {
             return;
         }
+        // Nothing new goes into an archived project (UX-09), so a project in the default list never sits in one; one
+        // that is already there keeps its place through a rename.
+        if ($parent->archived_at !== null && $project?->parent_id !== $parent->id) {
+            throw new ApiError(409, 'project_archived', 'That project is archived. Unarchive it first.');
+        }
         $parents = $this->parents($parent->workspace_id, $parent->user_id);
         if ($project !== null && ($parent->id === $project->id || in_array($parent->id, self::below($project->id, $parents), true))) {
             throw self::invalidParent();
@@ -283,18 +291,36 @@ final class ProjectTree
      */
     public function nameTaken(int $workspaceId, ?string $parentId, string $name, ?string $ignoreId = null, ?int $userId = null): bool
     {
-        return Client::query()->withoutGlobalScope(WorkspaceScope::class)->where('workspace_id', $workspaceId)->ofPerson($userId)
+        return $this->nameClash($workspaceId, $parentId, $name, $ignoreId, $userId) !== null;
+    }
+
+    /**
+     * Why the name is not free in the folder, in the words a person reads: NAME_TAKEN, or NAME_TAKEN_ARCHIVED when the
+     * project with that name is archived (out of the default list, so the person may not see it); null when it is free.
+     */
+    public function nameClash(int $workspaceId, ?string $parentId, string $name, ?string $ignoreId = null, ?int $userId = null): ?string
+    {
+        $taken = Client::query()->withoutGlobalScope(WorkspaceScope::class)->where('workspace_id', $workspaceId)->ofPerson($userId)
             ->where(fn ($q) => $parentId === null ? $q->whereNull('parent_id') : $q->where('parent_id', $parentId))
             ->whereRaw('LOWER(name) = ?', [mb_strtolower(trim($name))])
             ->when($ignoreId !== null, fn ($q) => $q->whereKeyNot($ignoreId))
-            ->exists();
+            ->get(['id', 'archived_at']);
+        if ($taken->isEmpty()) {
+            return null;
+        }
+
+        return $taken->every(fn (Client $c): bool => $c->archived_at !== null) ? self::NAME_TAKEN_ARCHIVED : self::NAME_TAKEN;
     }
 
-    /** `422 validation_failed` on `name` when the folder already has a project of that name. */
+    /**
+     * `422 validation_failed` on `name` when the folder already has a project of that name; the message says so when
+     * that project is archived (since 2.0.0-ai).
+     */
     public function assertNameFree(int $workspaceId, ?string $parentId, string $name, ?string $ignoreId = null, ?int $userId = null): void
     {
-        if ($this->nameTaken($workspaceId, $parentId, $name, $ignoreId, $userId)) {
-            throw new ApiError(422, 'validation_failed', self::NAME_TAKEN, ['errors' => ['name' => [self::NAME_TAKEN]]]);
+        $clash = $this->nameClash($workspaceId, $parentId, $name, $ignoreId, $userId);
+        if ($clash !== null) {
+            throw new ApiError(422, 'validation_failed', $clash, ['errors' => ['name' => [$clash]]]);
         }
     }
 
@@ -365,17 +391,56 @@ final class ProjectTree
     }
 
     /**
+     * Archives the project with every subproject in it, at one time (UX-09); those archived before keep their time.
+     * Its recordings, files, notes, memory, rules and links stay as they are. Bumps updated_at so devices pick it up.
+     */
+    public function archive(Client $project): Client
+    {
+        return $this->place($project->workspace_id, function () use ($project): Client {
+            $project->refresh();
+            $now = now();
+            Client::acrossPeople()->whereIn('id', $this->withDescendants($project))->whereNull('archived_at')
+                ->update(['archived_at' => $now, 'updated_at' => $now]);
+
+            return $project->refresh();
+        });
+    }
+
+    /**
+     * Brings the project back with every subproject in it and every archived project above it, so a project in the
+     * default list never sits inside an archived one (UX-09).
+     */
+    public function unarchive(Client $project): Client
+    {
+        return $this->place($project->workspace_id, function () use ($project): Client {
+            $project->refresh();
+            $parents = $this->parents($project->workspace_id, $project->user_id);
+            $above = [];
+            for ($id = $parents[$project->id] ?? null; $id !== null && ! in_array($id, $above, true); $id = $parents[$id] ?? null) {
+                $above[] = $id;
+            }
+            $now = now();
+            Client::acrossPeople()->whereIn('id', [...$above, ...self::below($project->id, $parents), $project->id])->whereNotNull('archived_at')
+                ->update(['archived_at' => null, 'updated_at' => $now]);
+
+            return $project->refresh();
+        });
+    }
+
+    /**
      * Every project of one person in the workspace (the request's person when none is named) as devices see it,
-     * pinned first, then by name.
+     * pinned first, then by name. Archived ones only with [$archived] (UX-09): the default list leaves them out, and
+     * with them every subproject in them. The counts still see the whole tree (payloadIn).
      *
      * @return list<array<string, mixed>>
      */
-    public function payloads(int $workspaceId, ?int $userId = null): array
+    public function payloads(int $workspaceId, ?int $userId = null, bool $archived = false): array
     {
         $clients = Client::query()->withoutGlobalScope(WorkspaceScope::class)->where('workspace_id', $workspaceId)->ofPerson($userId)
             ->withCount(['keyterms', 'captureSessions'])->orderByDesc('pinned')->orderBy('name')->get();
+        $listed = $archived ? $clients : $clients->filter(fn (Client $c): bool => $c->archived_at === null);
 
-        return array_values(array_map(fn (Client $c): array => self::payloadIn($c, $clients), $clients->all()));
+        return array_values(array_map(fn (Client $c): array => self::payloadIn($c, $clients), $listed->all()));
     }
 
     /**
@@ -393,7 +458,8 @@ final class ProjectTree
     }
 
     /**
-     * @param  Collection<int, Client>  $all  every project of the workspace, with `withCount` counts
+     * @param  Collection<int, Client>  $all  every project of the person in the workspace, archived ones included,
+     *                                        with `withCount` counts
      * @return array<string, mixed>
      */
     private static function payloadIn(Client $client, Collection $all): array
@@ -401,22 +467,28 @@ final class ProjectTree
         $nodes = [];
         $parents = [];
         $counts = [];
+        $archived = [];
         foreach ($all as $c) {
             $nodes[$c->id] = ['parent_id' => $c->parent_id, 'name' => $c->name];
             $parents[$c->id] = $c->parent_id;
             $counts[$c->id] = (int) $c->getAttribute('capture_sessions_count');
+            $archived[$c->id] = $c->archived_at !== null;
         }
+        // Every recording below it, archived subfolders' too: what include_subfolders=1 lists for it.
         $nested = (int) $client->getAttribute('capture_sessions_count');
         foreach (self::below($client->id, $parents) as $descendant) {
             $nested += $counts[$descendant] ?? 0;
         }
+        // Only the subfolders listed under it (UX-09): an archived one sits under Archived, not under a live project.
+        $isArchived = $client->archived_at !== null;
+        $children = array_filter($parents, fn (?string $p, int|string $id): bool => $p === $client->id && ($archived[$id] ?? false) === $isArchived, ARRAY_FILTER_USE_BOTH);
 
         return [
             ...ConfigController::clientPayload($client),
             // Since v1.5: its place in the tree, its subfolders and the recordings in it and below it.
             'parent_id' => $client->parent_id,
             'path' => self::pathOf($client->id, $nodes),
-            'children_count' => count(array_filter($parents, fn (?string $p): bool => $p === $client->id)),
+            'children_count' => count($children),
             'nested_session_count' => $nested,
         ];
     }
