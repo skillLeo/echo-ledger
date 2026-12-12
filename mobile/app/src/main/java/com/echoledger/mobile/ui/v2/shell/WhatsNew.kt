@@ -17,7 +17,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
 import com.echoledger.mobile.R
 import com.echoledger.mobile.data.AppSettings
 import com.echoledger.mobile.ui.v2.components.EchoBottomSheet
@@ -81,7 +80,7 @@ fun ColumnScope.WhatsNewBody(items: List<WhatsNew.Item>, onDone: () -> Unit) {
                 verticalAlignment = Alignment.Top,
                 horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s12)
             ) {
-                Icon(item.icon, contentDescription = null, tint = c.accent, modifier = Modifier.padding(top = 2.dp).size(20.dp))
+                Icon(item.icon, contentDescription = null, tint = c.accent, modifier = Modifier.padding(top = EchoTokens.Space.s2).size(EchoTokens.Space.s20))
                 Text(stringResource(item.words), style = EchoV2.type.body, color = c.textPrimary, modifier = Modifier.weight(1f))
             }
         }
