@@ -4,10 +4,11 @@ import { useEffect, useState } from "react";
 import { api, errorMessage, type CheckItem, type CheckReport, type PermissionKind, type PermissionsStatus } from "../../lib/ipc";
 import { formatWhen } from "../../lib/format";
 import { PERMISSION_STEP, accessOf, stepPlan, usePermissions, type StepAction } from "../../views/main/Permissions";
-import { READY, readyHeadline, useReadyReport } from "../../views/main/ReadyCheck";
+import { READY, useReadyReport } from "../../views/main/ReadyCheck";
 import {
   Button, Card, EmptyState, HealthCheckRow, Icons, Loading, SetupStep, Skeleton, Status, Steps, type HealthState,
 } from "../components";
+import { useT } from "../../i18n";
 
 /** The permissions this computer asks for: all three on a Mac; the microphone on Windows. */
 export function permissionKinds(platform: PermissionsStatus["platform"]): PermissionKind[] {
@@ -20,9 +21,16 @@ export function currentStep(permissions: PermissionsStatus | null, kinds: Permis
 }
 
 const CHECK_STATE: Record<CheckItem["state"], HealthState> = { ok: "ok", limited: "limited", off: "problem", failed: "problem" };
-const CHECK_WORDS: Record<CheckItem["state"], string> = { ok: "OK", limited: "Limited", off: "Off", failed: "Failed" };
+/** A Mac check line's state in the window's language. */
+const checkWords = (state: CheckItem["state"], t: (key: string) => string): string =>
+  state === "ok" ? t("OK") : state === "limited" ? t("Limited") : state === "off" ? t("Off") : t("Failed");
 
+/**
+ * In the window's language (FIX-09, D-295): the page's own words, each permission step's and the Ready check's and Mac
+ * check's lines, which come from shared English text (Permissions.tsx, the core) and are said through t() here.
+ */
 export function SetupHealth({ platform, onBack }: { platform: PermissionsStatus["platform"]; onBack?: () => void }) {
+  const { t, tc } = useT();
   const [permissions, setPermissions] = usePermissions();
   const [report, setReport] = useReadyReport();
   const [opened, setOpened] = useState<PermissionKind | null>(null);
@@ -57,14 +65,14 @@ export function SetupHealth({ platform, onBack }: { platform: PermissionsStatus[
       const variant = step.main === action ? "primary" : action === "settings" ? "quiet" : "secondary";
       switch (action) {
         case "reopen":
-          return <Button key={action} variant={variant} loading={busy === "reopen"} loadingLabel="Reopening…" onClick={() => void doing("reopen", () => api.quitAndReopen())}>Quit &amp; reopen</Button>;
+          return <Button key={action} variant={variant} loading={busy === "reopen"} loadingLabel={t("Reopening…")} onClick={() => void doing("reopen", () => api.quitAndReopen())}>{t("Quit & reopen")}</Button>;
         case "allow":
           return (
-            <Button key={action} variant={variant} loading={busy === kind} loadingLabel="Asking…"
-              onClick={() => void doing(kind, async () => setPermissions(await api.permissionRequest(kind)))}>Allow</Button>
+            <Button key={action} variant={variant} loading={busy === kind} loadingLabel={t("Asking…")}
+              onClick={() => void doing(kind, async () => setPermissions(await api.permissionRequest(kind)))}>{t("Allow")}</Button>
           );
         case "settings":
-          return <Button key={action} variant={variant} onClick={() => void api.openPrivacySettings(kind).catch(() => undefined)}>{step.settingsLabel}</Button>;
+          return <Button key={action} variant={variant} onClick={() => void api.openPrivacySettings(kind).catch(() => undefined)}>{t(step.settingsLabel)}</Button>;
       }
     };
     return <div className="el-step__actions">{step.actions.map(button)}</div>;
@@ -72,33 +80,34 @@ export function SetupHealth({ platform, onBack }: { platform: PermissionsStatus[
 
   return (
     <div className="el-page el-page--narrow" data-v2="setup-health">
-      {onBack && <Button variant="quiet" size="sm" icon={Icons.ChevronStartIcon} directional className="el-page__back" onClick={onBack}>Settings</Button>}
+      {onBack && <Button variant="quiet" size="sm" icon={Icons.ChevronStartIcon} directional className="el-page__back" onClick={onBack}>{t("Settings")}</Button>}
       <header className="el-page__head">
         <div className="el-page__titles">
-          <h1 className="el-title-l">Setup &amp; health</h1>
+          <h1 className="el-title-l">{t("Setup & health")}</h1>
           {/* The dot carries the state: the words go without the classic headline's check mark. */}
-          {report && <Status kind={report.ready ? "ready" : "setup"} live>{report.ready ? READY : readyHeadline(report)}</Status>}
+          {report && <Status kind={report.ready ? "ready" : "setup"} live>{report.ready ? t(READY)
+            : tc("1 thing to fix before calls are recorded|:count things to fix before calls are recorded", report.checks.filter((c) => !c.ok && !c.advisory).length)}</Status>}
         </div>
       </header>
       {problem && <p className="el-field__error" role="alert">{problem}</p>}
 
-      <section className="el-group" aria-label="Permissions">
-        <h2 className="el-caption el-body-strong el-group__title">Permissions</h2>
+      <section className="el-group" aria-label={t("Permissions")}>
+        <h2 className="el-caption el-body-strong el-group__title">{t("Permissions")}</h2>
         <Card>
           {!permissions ? (
-            <Loading label="Reading permissions"><div className="el-group__rows"><Skeleton width="medium" /><Skeleton width="long" /></div></Loading>
+            <Loading label={t("Reading permissions")}><div className="el-group__rows"><Skeleton width="medium" /><Skeleton width="long" /></div></Loading>
           ) : (
-            <Steps label="Permissions">
+            <Steps label={t("Permissions")}>
               {kinds.map((kind, i) => {
                 const step = stepPlan(permissions, kind);
                 const text = PERMISSION_STEP[kind];
                 return (
-                  <SetupStep key={kind} number={i + 1} title={text.title} state={step.words}
+                  <SetupStep key={kind} number={i + 1} title={t(text.title)} state={t(step.words)}
                     done={step.access === "allowed"} current={kind === current} open={opened === kind}
                     onToggle={() => setOpened(opened === kind ? null : kind)}>
-                    <p>{text.forWhat}</p>
-                    {text.note && <p className="el-caption">{text.note}</p>}
-                    {step.showWhere && <p className="el-caption">{text.where}</p>}
+                    <p>{t(text.forWhat)}</p>
+                    {text.note && <p className="el-caption">{t(text.note)}</p>}
+                    {step.showWhere && <p className="el-caption" dir="ltr">{text.where}</p>}
                     {step.actions.length > 0 && stepActions(kind)}
                   </SetupStep>
                 );
@@ -108,22 +117,22 @@ export function SetupHealth({ platform, onBack }: { platform: PermissionsStatus[
         </Card>
       </section>
 
-      <section className="el-group" aria-label="Ready check">
+      <section className="el-group" aria-label={t("Ready check")}>
         <div className="el-group__head">
-          <h2 className="el-caption el-body-strong el-group__title">Ready check</h2>
-          <Button size="sm" variant="quiet" loading={busy === "ready"} loadingLabel="Checking…"
-            onClick={() => void doing("ready", async () => setReport(await api.readyCheck()))}>Check again</Button>
+          <h2 className="el-caption el-body-strong el-group__title">{t("Ready check")}</h2>
+          <Button size="sm" variant="quiet" loading={busy === "ready"} loadingLabel={t("Checking…")}
+            onClick={() => void doing("ready", async () => setReport(await api.readyCheck()))}>{t("Check again")}</Button>
         </div>
         <Card>
           {!report ? (
-            <Loading label="Checking"><div className="el-group__rows"><Skeleton width="medium" /><Skeleton width="long" /></div></Loading>
+            <Loading label={t("Checking")}><div className="el-group__rows"><Skeleton width="medium" /><Skeleton width="long" /></div></Loading>
           ) : (
-            <ul className="el-health-list" aria-label="Ready check">
+            <ul className="el-health-list" aria-label={t("Ready check")}>
               {report.checks.map((c) => (
-                <HealthCheckRow key={c.id} state={c.ok ? "ok" : c.advisory ? "limited" : "problem"} stateLabel={c.ok ? "OK" : c.advisory ? "Worth a look" : "Needs a fix"} title={c.label} detail={c.detail ?? undefined}
+                <HealthCheckRow key={c.id} state={c.ok ? "ok" : c.advisory ? "limited" : "problem"} stateLabel={c.ok ? t("OK") : c.advisory ? t("Worth a look") : t("Needs a fix")} title={t(c.label)} detail={c.detail ? t(c.detail) : undefined}
                   action={c.fix ? (
-                    <Button size="sm" variant={c.ok || c.advisory ? "secondary" : "primary"} loading={busy === c.id} loadingLabel="Fixing…"
-                      onClick={() => void doing(c.id, async () => setReport(await api.readyFix(c.fix!.action)))}>{c.fix.label}</Button>
+                    <Button size="sm" variant={c.ok || c.advisory ? "secondary" : "primary"} loading={busy === c.id} loadingLabel={t("Fixing…")}
+                      onClick={() => void doing(c.id, async () => setReport(await api.readyFix(c.fix!.action)))}>{t(c.fix.label)}</Button>
                   ) : undefined} />
               ))}
             </ul>
@@ -132,32 +141,32 @@ export function SetupHealth({ platform, onBack }: { platform: PermissionsStatus[
       </section>
 
       {platform === "macos" && (
-        <section className="el-group" aria-label="Mac check">
+        <section className="el-group" aria-label={t("Mac check")}>
           <div className="el-group__head">
-            <h2 className="el-caption el-body-strong el-group__title">Mac check</h2>
-            {mac && <span className="el-caption">{`Last run ${formatWhen(mac.finishedAt)}`}</span>}
+            <h2 className="el-caption el-body-strong el-group__title">{t("Mac check")}</h2>
+            {mac && <span className="el-caption">{t("Last run :time", { time: formatWhen(mac.finishedAt) })}</span>}
           </div>
           <Card>
             {mac === undefined ? (
-              <Loading label="Reading the last Mac check"><div className="el-group__rows"><Skeleton width="long" /></div></Loading>
+              <Loading label={t("Reading the last Mac check")}><div className="el-group__rows"><Skeleton width="long" /></div></Loading>
             ) : busy === "mac" ? (
-              <Loading label="Running the Mac check"><div className="el-group__rows"><Skeleton width="long" /><Skeleton width="medium" /><Skeleton width="long" /></div></Loading>
+              <Loading label={t("Running the Mac check")}><div className="el-group__rows"><Skeleton width="long" /><Skeleton width="medium" /><Skeleton width="long" /></div></Loading>
             ) : mac === null ? (
-              <EmptyState icon={Icons.ReadyIcon} title="Run the Mac check"
-                body="It checks the microphone, system audio, screen recording and call detection on this Mac in about a minute."
-                action={<Button variant="primary" onClick={() => void doing("mac", async () => setMac(await api.macCheckRun()))}>Run Mac check</Button>} />
+              <EmptyState icon={Icons.ReadyIcon} title={t("Run the Mac check")}
+                body={t("It checks the microphone, system audio, screen recording and call detection on this Mac in about a minute.")}
+                action={<Button variant="primary" onClick={() => void doing("mac", async () => setMac(await api.macCheckRun()))}>{t("Run Mac check")}</Button>} />
             ) : (
               <>
-                <ul className="el-health-list" aria-label="Mac check">
+                <ul className="el-health-list" aria-label={t("Mac check")}>
                   {mac.items.map((item) => (
-                    <HealthCheckRow key={item.key} state={CHECK_STATE[item.state]} stateLabel={CHECK_WORDS[item.state]} title={item.title} detail={item.detail}
-                      action={item.fix ? <Button size="sm" onClick={() => void api.openPrivacySettings(item.fix!.settings).catch(() => undefined)}>{item.fix.label}</Button> : undefined} />
+                    <HealthCheckRow key={item.key} state={CHECK_STATE[item.state]} stateLabel={checkWords(item.state, t)} title={t(item.title)} detail={item.detail ? t(item.detail) : item.detail}
+                      action={item.fix ? <Button size="sm" onClick={() => void api.openPrivacySettings(item.fix!.settings).catch(() => undefined)}>{t(item.fix.label)}</Button> : undefined} />
                   ))}
                 </ul>
-                {mac.stopped && <p className="el-caption el-group__note">{mac.stopped}</p>}
+                {mac.stopped && <p className="el-caption el-group__note">{t(mac.stopped)}</p>}
                 <div className="el-step__actions el-group__note">
-                  <Button onClick={() => void doing("mac", async () => setMac(await api.macCheckRun()))}>Run again</Button>
-                  <Button variant="quiet" onClick={() => void doing("copy", () => api.macCheckCopy())}>Copy the Mac check</Button>
+                  <Button onClick={() => void doing("mac", async () => setMac(await api.macCheckRun()))}>{t("Run again")}</Button>
+                  <Button variant="quiet" onClick={() => void doing("copy", () => api.macCheckCopy())}>{t("Copy the Mac check")}</Button>
                 </div>
               </>
             )}
@@ -166,14 +175,14 @@ export function SetupHealth({ platform, onBack }: { platform: PermissionsStatus[
       )}
 
       {/* Both platforms: the whole report for support, copied only on the press (no recordings, transcripts or keys). */}
-      <section className="el-group" aria-label="Report for support">
-        <h2 className="el-caption el-body-strong el-group__title">Report for support</h2>
+      <section className="el-group" aria-label={t("Report for support")}>
+        <h2 className="el-caption el-body-strong el-group__title">{t("Report for support")}</h2>
         <Card>
           <div className="el-report">
-            <p className="el-secondary">This computer's setup, the Ready check and the last checks, as text to paste in a message to support. It has no recordings, transcripts or keys.</p>
+            <p className="el-secondary">{t("This computer's setup, the Ready check and the last checks, as text to paste in a message to support. It has no recordings, transcripts or keys.")}</p>
             <div className="el-step__actions">
-              <Button loading={busy === "report"} loadingLabel="Copying…" onClick={() => void doing("report", async () => { setCopied(false); await api.diagnosticReportCopy(); setCopied(true); })}>Copy the report</Button>
-              {copied && <span className="el-caption" role="status">Copied</span>}
+              <Button loading={busy === "report"} loadingLabel={t("Copying…")} onClick={() => void doing("report", async () => { setCopied(false); await api.diagnosticReportCopy(); setCopied(true); })}>{t("Copy the report")}</Button>
+              {copied && <span className="el-caption" role="status">{t("Copied")}</span>}
             </div>
           </div>
         </Card>

@@ -5,7 +5,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { api, errorMessage, type Entitlements, type Settings, type TranscriptionLanguage } from "../../../lib/ipc";
 import { isLocked, refreshEntitlements } from "../../../lib/entitlements";
 import { confirmAction } from "../../../lib/confirm";
-import { LANGUAGES } from "../../../views/main/AppSettings";
+import { LANGUAGE_OPTIONS, languageLabel, menuLabel } from "../../../lib/languages";
 import { GROQ_KEYS } from "../../../views/main/Upgrade";
 import { Button, Card, Icons, ListRow, TextField } from "../../components";
 import { Group, ResetDefaults, SectionTitle, SelectSetting, type Patch } from "./rows";
@@ -16,7 +16,8 @@ export function LanguagePageV2({ settings, patch }: { settings: Settings; patch:
     <>
       <Group footer={<p>{t("The language your recordings are transcribed in. Roman Urdu and English views are chosen on each recording.")}</p>}>
         <SelectSetting<"" | TranscriptionLanguage> id="transcription.language" value={(settings.transcriptionLanguage ?? "") as "" | TranscriptionLanguage}
-          options={LANGUAGES.map(([value, label]) => ({ value, label }))} onChange={(v) => void patch({ transcriptionLanguage: v === "" ? null : v })} />
+          // In the window's language (FIX-09: classic's list is English, "Auto (English / Urdu / Arabic)" on an Urdu page).
+          options={LANGUAGE_OPTIONS.map((o) => ({ value: (o.value ?? "") as "" | TranscriptionLanguage, label: o.more ? languageLabel(o.value) : menuLabel(o) }))} onChange={(v) => void patch({ transcriptionLanguage: v === "" ? null : v })} />
       </Group>
       <ResetDefaults page={t("Language")} onReset={() => void patch({ transcriptionLanguage: null })} />
     </>

@@ -2,6 +2,9 @@
 // see that isn't given to t() or tc() in these files and folders, so a converted screen stays converted. Paths are
 // from src/, a folder ending in "/". Each Phase 1 package adds its own.
 export const CONVERTED: readonly string[] = [
+  // FIX-09 (D-294, D-295): Help and Setup & health in the new look.
+  "v2/help/HelpV2.tsx",
+  "v2/setup/SetupHealth.tsx",
   // D1: the Library (the list, its rows and table, the sidebar's views and foot, Get started), its search and the
   // transcript's Find and tools, and Trash.
   "v2/library/LibraryV2.tsx",

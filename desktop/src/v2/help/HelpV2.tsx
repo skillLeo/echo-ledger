@@ -8,6 +8,7 @@ import { CAPTURE_HELP, GLOBAL_SHORTCUTS, windowKeys } from "../../views/main/Hel
 import { rowDate, sentenceDate } from "../../lib/format";
 import { Button, Card, Checkbox, EmptyState, Icons, List, ListRow, Loading, SearchField, Skeleton, SkeletonRow, Tabs, TextArea, TextField } from "../components";
 import { Markdown } from "./markdown";
+import { t as tNow, useT } from "../../i18n";
 
 export type HelpTab = "guides" | "shortcuts" | "whats_new" | "contact";
 type Tab = HelpTab;
@@ -16,7 +17,7 @@ type Load<T> = { state: "loading" } | { state: "error"; message: string } | { st
 /** An error in words: a core without the help commands yet says so plainly, never as a command name. */
 export function helpError(e: unknown): string {
   const text = errorMessage(e);
-  return /command .* not found|unknown command/i.test(text) ? "Help isn't available in this version of the app yet. Update EchoLedger to use it." : text;
+  return /command .* not found|unknown command/i.test(text) ? tNow("Help isn't available in this version of the app yet. Update EchoLedger to use it.") : text;
 }
 
 export const SUBJECT_MAX = 120;
@@ -35,22 +36,23 @@ export type HelpV2Props = {
   backLabel?: string;
 };
 
-export function HelpV2({ platform, onBack, onMacCheck, start = null, onSettings, backLabel = "Settings", threeLevels = false, zoom = false }: HelpV2Props & {
+export function HelpV2({ platform, onBack, onMacCheck, start = null, onSettings, backLabel, threeLevels = false, zoom = false }: HelpV2Props & {
   /** The rail · panel · page layout: its keys in place of the sidebar's "[". */
   threeLevels?: boolean;
   /** Zoom is on (UX-07): its keys are listed. */
   zoom?: boolean;
 }) {
+  const { t } = useT();
   const [tab, setTab] = useState<Tab>(start?.tab ?? "guides");
   useEffect(() => {
     if (start) setTab(start.tab);
   }, [start?.seq]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="el-page el-page--narrow" data-v2="help">
-      <Button variant="quiet" size="sm" icon={Icons.ChevronStartIcon} directional className="el-page__back" onClick={onBack}>{backLabel}</Button>
-      <header className="el-page__head"><h1 className="el-title-l">Help</h1></header>
-      <Tabs label="Help" value={tab} onChange={setTab}
-        tabs={[{ value: "guides", label: "Guides" }, { value: "shortcuts", label: "Shortcuts" }, { value: "whats_new", label: "What's new" }, { value: "contact", label: "Contact support" }]}>
+      <Button variant="quiet" size="sm" icon={Icons.ChevronStartIcon} directional className="el-page__back" onClick={onBack}>{backLabel ? t(backLabel) : t("Settings")}</Button>
+      <header className="el-page__head"><h1 className="el-title-l">{t("Help")}</h1></header>
+      <Tabs label={t("Help")} value={tab} onChange={setTab}
+        tabs={[{ value: "guides", label: t("Guides") }, { value: "shortcuts", label: t("Shortcuts") }, { value: "whats_new", label: t("What's new") }, { value: "contact", label: t("Contact support") }]}>
         {tab === "guides" ? <Guides platform={platform} onMacCheck={onMacCheck} />
           : tab === "shortcuts" ? <Shortcuts platform={platform} onSettings={onSettings} threeLevels={threeLevels} zoom={zoom} />
           : tab === "whats_new" ? <WhatsNew /> : <ContactSupport platform={platform} onMacCheck={onMacCheck} />}
@@ -64,6 +66,7 @@ export function HelpV2({ platform, onBack, onMacCheck, start = null, onSettings,
  * Settings, and how to get a screenshot of EchoLedger and what to send for support.
  */
 function Shortcuts({ platform, onSettings, threeLevels = false, zoom = false }: { platform: string; onSettings?: (page: string) => void; threeLevels?: boolean; zoom?: boolean }) {
+  const { t } = useT();
   const [settings, setSettings] = useState<Settings | null>(null);
   const [unread, setUnread] = useState(false);
   useEffect(() => {
@@ -74,27 +77,27 @@ function Shortcuts({ platform, onSettings, threeLevels = false, zoom = false }: 
       {rows.map(([keys, what]) => (
         <div key={`${keys}-${what}`} className="el-keys__row">
           <dt><kbd className="el-kbd" dir="ltr">{keys}</kbd></dt>
-          <dd>{what}</dd>
+          <dd>{t(what)}</dd>
         </div>
       ))}
     </dl>
   );
   return (
     <div className="el-help-keys">
-      <h2 className="el-title-s">In this window</h2>
-      <p className="el-caption el-secondary">They work while EchoLedger is in front, never while you type in a field.</p>
-      {keyList("In this window", windowKeys(platform, threeLevels, zoom))}
-      <h2 className="el-title-s">Anywhere on this computer</h2>
+      <h2 className="el-title-s">{t("In this window")}</h2>
+      <p className="el-caption el-secondary">{t("They work while EchoLedger is in front, never while you type in a field.")}</p>
+      {keyList(t("In this window"), windowKeys(platform, threeLevels, zoom))}
+      <h2 className="el-title-s">{t("Anywhere on this computer")}</h2>
       {/* Shortcuts that couldn't be read are said to be so, never shown as "Not set". */}
-      {unread && <p className="el-caption el-row__error" role="status" data-testid="shortcuts-unread">Your shortcuts couldn't be read. See them in Keyboard shortcuts.</p>}
-      {keyList("Anywhere on this computer", GLOBAL_SHORTCUTS.map(([action, what]) => [
-        unread || !settings ? "…" : settings.shortcuts[action] ? prettyShortcut(settings.shortcuts[action], platform) : "Not set", what,
+      {unread && <p className="el-caption el-row__error" role="status" data-testid="shortcuts-unread">{t("Your shortcuts couldn't be read. See them in Keyboard shortcuts.")}</p>}
+      {keyList(t("Anywhere on this computer"), GLOBAL_SHORTCUTS.map(([action, what]) => [
+        unread || !settings ? "…" : settings.shortcuts[action] ? prettyShortcut(settings.shortcuts[action], platform) : t("Not set"), what,
       ] as const))}
-      {onSettings && <Button size="sm" variant="quiet" onClick={() => onSettings("shortcuts")}>Change them in Keyboard shortcuts</Button>}
+      {onSettings && <Button size="sm" variant="quiet" onClick={() => onSettings("shortcuts")}>{t("Change them in Keyboard shortcuts")}</Button>}
       <Card className="el-help-keys__tip">
-        <h2 className="el-body-strong">Screenshots and support</h2>
-        <p className="el-caption" data-testid="capture-help">{CAPTURE_HELP}</p>
-        {onSettings && <Button size="sm" onClick={() => onSettings("share_privacy")}>Open Screen-share privacy</Button>}
+        <h2 className="el-body-strong">{t("Screenshots and support")}</h2>
+        <p className="el-caption" data-testid="capture-help">{t(CAPTURE_HELP)}</p>
+        {onSettings && <Button size="sm" onClick={() => onSettings("share_privacy")}>{t("Open Screen-share privacy")}</Button>}
       </Card>
     </div>
   );
@@ -102,6 +105,7 @@ function Shortcuts({ platform, onSettings, threeLevels = false, zoom = false }: 
 
 /** The guide's sections, searched on the server as the person types; one opens to read. */
 function Guides({ platform, onMacCheck }: { platform: string; onMacCheck?: () => void }) {
+  const { t } = useT();
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<Load<HelpGuideHit[]>>({ state: "loading" });
   const [attempt, setAttempt] = useState(0);
@@ -124,30 +128,30 @@ function Guides({ platform, onMacCheck }: { platform: string; onMacCheck?: () =>
   if (openId) return <GuideReader id={openId} onBack={() => setOpenId(null)} />;
   return (
     <div className="el-help">
-      <SearchField label="Search help" value={query} onChange={setQuery} />
+      <SearchField label={t("Search help")} value={query} onChange={setQuery} />
       {hits.state === "loading" ? (
-        <Loading label="Loading the guides">{Array.from({ length: 4 }, (_, i) => <SkeletonRow key={i} end={false} />)}</Loading>
+        <Loading label={t("Loading the guides")}>{Array.from({ length: 4 }, (_, i) => <SkeletonRow key={i} end={false} />)}</Loading>
       ) : hits.state === "error" ? (
-        <EmptyState tone="error" icon={Icons.ErrorIcon} title="The guides didn't load" body={hits.message}
-          action={<Button onClick={() => { setHits({ state: "loading" }); setAttempt((n) => n + 1); }}>Try again</Button>} />
+        <EmptyState tone="error" icon={Icons.ErrorIcon} title={t("The guides didn't load")} body={hits.message}
+          action={<Button onClick={() => { setHits({ state: "loading" }); setAttempt((n) => n + 1); }}>{t("Try again")}</Button>} />
       ) : hits.value.length === 0 ? (
         query.trim() ? (
-          <EmptyState icon={Icons.SearchIcon} title="No guide matches" body="Try other words, or ask us in Contact support."
-            action={<Button onClick={() => setQuery("")}>Clear search</Button>} />
+          <EmptyState icon={Icons.SearchIcon} title={t("No guide matches")} body={t("Try other words, or ask us in Contact support.")}
+            action={<Button onClick={() => setQuery("")}>{t("Clear search")}</Button>} />
         ) : (
-          <EmptyState icon={Icons.HelpIcon} title="No guides yet" body="Your server has no user guide. Contact support can help." />
+          <EmptyState icon={Icons.HelpIcon} title={t("No guides yet")} body={t("Your server has no user guide. Contact support can help.")} />
         )
       ) : (
         <Card>
-          <List label={query.trim() ? "Matching guides" : "Guides"} className="el-group__rows">
+          <List label={query.trim() ? t("Matching guides") : t("Guides")} className="el-group__rows">
             {hits.value.map((g) => <ListRow key={g.id} compact iconStyle="plain" icon={Icons.TranscriptIcon} title={g.title} meta={g.excerpt || undefined} chevron onClick={() => setOpenId(g.id)} />)}
           </List>
         </Card>
       )}
       {platform === "macos" && onMacCheck && (
         <Card>
-          <List label="Checks" className="el-group__rows">
-            <ListRow compact iconStyle="plain" icon={Icons.ReadyIcon} title="Mac check" meta="What macOS allows EchoLedger, and how to fix the rest" chevron onClick={onMacCheck} />
+          <List label={t("Checks")} className="el-group__rows">
+            <ListRow compact iconStyle="plain" icon={Icons.ReadyIcon} title={t("Mac check")} meta={t("What macOS allows EchoLedger, and how to fix the rest")} chevron onClick={onMacCheck} />
           </List>
         </Card>
       )}
@@ -157,6 +161,7 @@ function Guides({ platform, onMacCheck }: { platform: string; onMacCheck?: () =>
 
 /** One section of the guide. */
 function GuideReader({ id, onBack }: { id: string; onBack: () => void }) {
+  const { t } = useT();
   const [guide, setGuide] = useState<Load<HelpGuide>>({ state: "loading" });
   const [attempt, setAttempt] = useState(0);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -173,12 +178,12 @@ function GuideReader({ id, onBack }: { id: string; onBack: () => void }) {
   }, [guide.state]);
   return (
     <article className="el-help el-help__guide" aria-busy={guide.state === "loading" || undefined}>
-      <Button variant="quiet" size="sm" icon={Icons.ChevronStartIcon} directional className="el-page__back" onClick={onBack}>All guides</Button>
+      <Button variant="quiet" size="sm" icon={Icons.ChevronStartIcon} directional className="el-page__back" onClick={onBack}>{t("All guides")}</Button>
       {guide.state === "loading" ? (
-        <Loading label="Loading the guide"><Skeleton shape="title" /><Skeleton width="long" /><Skeleton width="medium" /></Loading>
+        <Loading label={t("Loading the guide")}><Skeleton shape="title" /><Skeleton width="long" /><Skeleton width="medium" /></Loading>
       ) : guide.state === "error" ? (
-        <EmptyState tone="error" icon={Icons.ErrorIcon} title="This guide didn't open" body={guide.message}
-          action={<Button onClick={() => { setGuide({ state: "loading" }); setAttempt((n) => n + 1); }}>Try again</Button>} />
+        <EmptyState tone="error" icon={Icons.ErrorIcon} title={t("This guide didn't open")} body={guide.message}
+          action={<Button onClick={() => { setGuide({ state: "loading" }); setAttempt((n) => n + 1); }}>{t("Try again")}</Button>} />
       ) : (
         <>
           <h2 className="el-title-m" ref={heading} tabIndex={-1} dir="auto">{guide.value.title}</h2>
@@ -198,6 +203,7 @@ export function stripTitle(markdown: string, title: string): string {
 
 /** This platform's last releases, newest first. */
 function WhatsNew() {
+  const { t } = useT();
   const [releases, setReleases] = useState<Load<WhatsNewRelease[]>>({ state: "loading" });
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
@@ -207,20 +213,20 @@ function WhatsNew() {
       live = false;
     };
   }, [attempt]);
-  if (releases.state === "loading") return <Loading label="Loading what's new">{Array.from({ length: 3 }, (_, i) => <SkeletonRow key={i} end={false} />)}</Loading>;
+  if (releases.state === "loading") return <Loading label={t("Loading what's new")}>{Array.from({ length: 3 }, (_, i) => <SkeletonRow key={i} end={false} />)}</Loading>;
   if (releases.state === "error") {
     return (
-      <EmptyState tone="error" icon={Icons.ErrorIcon} title="What's new didn't load" body={releases.message}
-        action={<Button onClick={() => { setReleases({ state: "loading" }); setAttempt((n) => n + 1); }}>Try again</Button>} />
+      <EmptyState tone="error" icon={Icons.ErrorIcon} title={t("What's new didn't load")} body={releases.message}
+        action={<Button onClick={() => { setReleases({ state: "loading" }); setAttempt((n) => n + 1); }}>{t("Try again")}</Button>} />
     );
   }
-  if (releases.value.length === 0) return <EmptyState icon={Icons.HelpIcon} title="No release notes yet" body="Notes for each new version of the app appear here." />;
+  if (releases.value.length === 0) return <EmptyState icon={Icons.HelpIcon} title={t("No release notes yet")} body={t("Notes for each new version of the app appear here.")} />;
   return (
     <div className="el-help">
       {releases.value.map((r) => (
         <Card key={`${r.platform}-${r.version}`}>
           <section className="el-help__release" aria-labelledby={`release-${r.version}`}>
-            <h2 className="el-body-strong" id={`release-${r.version}`}>Version <span dir="ltr">{r.version}</span></h2>
+            <h2 className="el-body-strong" id={`release-${r.version}`}>{t("Version :version", { version: r.version })}</h2>
             {r.released_at && <p className="el-caption el-secondary">{rowDate(r.released_at)}</p>}
             <Markdown text={r.notes} top={3} />
           </section>
@@ -230,18 +236,18 @@ function WhatsNew() {
   );
 }
 
-/** "Mac check" on a Mac, where the report comes from; "device check" elsewhere. */
-const checkName = (platform: string) => (platform === "macos" ? "Mac check" : "device check");
-
-/** Exactly what "Include a report from this computer" attaches (undefined: still asking the core). */
+/** Exactly what "Include a report from this computer" attaches (undefined: still asking the core), in the window's
+ * language: "Mac check" on a Mac, where the report comes from; "device check" elsewhere. */
 export function reportLine(platform: string, sentAt: string | null | undefined): string {
-  if (sentAt === undefined) return "Looking for this computer's last report…";
-  if (!sentAt) return "No report from this computer yet";
-  return `Your last ${checkName(platform)} report, from ${sentenceDate(sentAt) || sentAt}`;
+  if (sentAt === undefined) return tNow("Looking for this computer's last report…");
+  if (!sentAt) return tNow("No report from this computer yet");
+  const date = sentenceDate(sentAt) || sentAt;
+  return platform === "macos" ? tNow("Your last Mac check report, from :date", { date }) : tNow("Your last device check report, from :date", { date });
 }
 
 /** A message to support, with this computer's last device check only when ticked. */
 function ContactSupport({ platform, onMacCheck }: { platform: string; onMacCheck?: () => void }) {
+  const { t } = useT();
   // The last report this computer sent; null when there is none, or when the core can't say yet (an older core).
   const [sentAt, setSentAt] = useState<string | null | undefined>(undefined);
   useEffect(() => {
@@ -266,9 +272,9 @@ function ContactSupport({ platform, onMacCheck }: { platform: string; onMacCheck
     return (
       <Card>
         <div className="el-help__sent" role="status">
-          <h2 className="el-body-strong" ref={done} tabIndex={-1}>Message sent</h2>
-          <p className="el-secondary">Support replies to your account's email address, usually within a working day.</p>
-          <Button onClick={() => { setSent(false); setSubject(""); setMessage(""); setAttach(false); }}>Write another</Button>
+          <h2 className="el-body-strong" ref={done} tabIndex={-1}>{t("Message sent")}</h2>
+          <p className="el-secondary">{t("Support replies to your account's email address, usually within a working day.")}</p>
+          <Button onClick={() => { setSent(false); setSubject(""); setMessage(""); setAttach(false); }}>{t("Write another")}</Button>
         </div>
       </Card>
     );
@@ -288,18 +294,19 @@ function ContactSupport({ platform, onMacCheck }: { platform: string; onMacCheck
   return (
     <Card>
       <form className="el-form" onSubmit={(e) => { e.preventDefault(); void send(); }}>
-        <p className="el-secondary">Tell us what happened and what you expected. We reply by email.</p>
-        <TextField label="Subject" value={subject} maxLength={SUBJECT_MAX} required onChange={(e) => setSubject(e.target.value)} />
-        <TextArea label="Message" value={message} rows={8} maxLength={MESSAGE_MAX} required onChange={(e) => setMessage(e.target.value)}
-          hint={`${message.length.toLocaleString("en")} of ${MESSAGE_MAX.toLocaleString("en")} characters`} />
+        <p className="el-secondary">{t("Tell us what happened and what you expected. We reply by email.")}</p>
+        <TextField label={t("Subject")} value={subject} maxLength={SUBJECT_MAX} required onChange={(e) => setSubject(e.target.value)} />
+        <TextArea label={t("Message")} value={message} rows={8} maxLength={MESSAGE_MAX} required onChange={(e) => setMessage(e.target.value)}
+          hint={t(":count of :max characters", { count: message.length.toLocaleString("en"), max: MESSAGE_MAX.toLocaleString("en") })} />
         <div className="el-help__report">
-          <Checkbox label="Include a report from this computer" checked={attach && !!sentAt} disabled={!sentAt} onChange={(e) => setAttach(e.target.checked)}
-            hint={sentAt ? `${reportLine(platform, sentAt)}: the app version, the system and what it allows EchoLedger. Never your recordings or transcripts.` : `${reportLine(platform, sentAt)}.`} />
-          {platform === "macos" && onMacCheck && <Button variant="quiet" size="sm" onClick={onMacCheck}>Run the Mac check first</Button>}
+          <Checkbox label={t("Include a report from this computer")} checked={attach && !!sentAt} disabled={!sentAt} onChange={(e) => setAttach(e.target.checked)}
+            hint={sentAt ? t(":line: the app version, the system and what it allows EchoLedger. Never your recordings or transcripts.", { line: reportLine(platform, sentAt) })
+              : t(":line.", { line: reportLine(platform, sentAt) })} />
+          {platform === "macos" && onMacCheck && <Button variant="quiet" size="sm" onClick={onMacCheck}>{t("Run the Mac check first")}</Button>}
         </div>
         {error && <p className="el-field__error" role="alert">{error}</p>}
         <div className="el-page__actions">
-          <Button type="submit" variant="primary" disabled={!subject.trim() || !message.trim()} loading={busy} loadingLabel="Sending…">Send</Button>
+          <Button type="submit" variant="primary" disabled={!subject.trim() || !message.trim()} loading={busy} loadingLabel={t("Sending…")}>{t("Send")}</Button>
         </div>
       </form>
     </Card>

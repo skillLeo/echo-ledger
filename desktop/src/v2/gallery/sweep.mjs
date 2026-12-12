@@ -166,7 +166,24 @@ const settingsCases = GROUPS.flatMap((group) => ["top", "middle", "end"].map((at
     await page.waitForTimeout(400);
   }]));
 // Steps the app has outgrown: Home is no longer a rail item (REC-04) but the palette's "Home" (go.recordPage).
+const palette = (words) => async (page, lang) => {
+  await page.keyboard.press("Control+K");
+  await page.waitForTimeout(400);
+  await page.keyboard.type(lang === "ur" ? ur[words] ?? words : words);
+  await page.waitForTimeout(400);
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(1200);
+};
+const helpTab = (tab) => async (page, lang) => {
+  await palette("Help")(page, lang);
+  await page.getByRole("tab", { name: lang === "ur" ? ur[tab] ?? tab : tab, exact: true }).click();
+  await page.waitForTimeout(800);
+};
 const REPLACED = {
+  // Help is in the rail only when there is room (else in its ⋯ More): the palette opens it at every width.
+  "a-help": palette("Help"),
+  "a-whats-new": helpTab("What's new"),
+  "a-contact": helpTab("Contact support"),
   "a-home": async (page, lang) => {
     await page.keyboard.press("Control+K");
     await page.waitForTimeout(400);

@@ -283,6 +283,32 @@ describe("the app with ui_v2.settings", () => {
     fireEvent.click(document.querySelector("[data-v2=help] > .el-page__back")!);
     expect(await screen.findByRole("heading", { level: 1, name: "Settings" })).toBeInTheDocument();
   });
+
+  it("the palette's Help & shortcuts opens the new Help page on Shortcuts, never classic's English sheet (FIX-09)", async () => {
+    respond("app_status", makeStatus({ platform: "windows" }));
+    respond("library_list", [makeItem("a")]);
+    respond("library_refresh", [makeItem("a")]);
+    respond("get_settings", makeSettings());
+    respond("list_clients", { data: [] });
+    respond("mic_users", []);
+    respond("account_get", null);
+    respond("storage_info", null);
+    respond("ui_flags", { ui_flags: { "ui_v2.shell": true, "ui_v2.settings": true } });
+    render(<MainApp />);
+    await act(flushAsync);
+    await act(flushAsync);
+    await screen.findByRole("navigation", { name: "Main" });
+    fireEvent.keyDown(document.body, { key: "k", ctrlKey: true });
+    const palette = await screen.findByRole("dialog", { name: "Command palette" });
+    fireEvent.change(within(palette).getByRole("combobox"), { target: { value: "Help & shortcuts" } });
+    await act(flushAsync);
+    fireEvent.keyDown(within(palette).getByRole("combobox"), { key: "Enter" });
+    await act(flushAsync);
+    await act(flushAsync);
+    expect(await screen.findByRole("heading", { level: 1, name: "Help" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Shortcuts" })).toHaveAttribute("aria-selected", "true");
+    expect(document.querySelector(".sheet-title")).toBeNull();
+  });
 });
 
 describe("Help › Shortcuts and Settings › Keyboard shortcuts follow the layout", () => {
