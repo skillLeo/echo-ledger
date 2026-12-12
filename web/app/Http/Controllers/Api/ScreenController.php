@@ -85,7 +85,7 @@ final class ScreenController extends Controller
             'height' => ['required', 'integer', 'min:1', 'max:'.ScreenStore::MAX_SIDE],
             'trigger' => ['required', Rule::in(Screen::TRIGGERS)],
             'sha256' => ['required', 'string', 'regex:/^[0-9a-fA-F]{64}$/'],
-            // Since 2.1 (MOM-01c): the text the device read on the picture (Apple Vision, Windows OCR), optional.
+            // Since 2.0.0-ak (MOM-01c): the text the device read on the picture (Apple Vision, Windows OCR), optional.
             'ocr_text' => ['nullable', 'string', 'max:'.self::MAX_DEVICE_TEXT],
         ]);
         /** @var UploadedFile $upload */

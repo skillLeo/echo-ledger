@@ -151,6 +151,22 @@ it("makes the device's text searchable at once, with Describe screens off or wit
     expect($this->getJson("/api/sessions/{$this->session->id}/screens")->assertOk()->json('data.0.ocr_text'))->toBe("Pricing\nStarter PKR 2,500");
 });
 
+it("finds a recording by the device's text on a screen through search, with Describe screens off, Urdu words too", function () {
+    Queue::fake();
+    app(SettingsRepository::class)->set(ScreenDescriptions::SETTING, false);
+    $screen = postScreenWithText($this, $this->session->id, screenPicture(seed: 11), "Falcon quotation\nقیمت ۲۵۰۰ PKR", 640_000)
+        ->assertCreated()->json('data');
+
+    Queue::assertNotPushed(DescribeScreenJob::class);
+    foreach (['falcon', 'قیمت'] as $word) {
+        $found = $this->getJson('/api/search?q='.urlencode($word))->assertOk()->json('data');
+        expect($found)->toHaveCount(1)->and($found[0]['session']['id'])->toBe($this->session->id);
+        $hit = $found[0]['hits'][0];
+        expect($hit)->toMatchArray(['kind' => 'screen', 'screen_id' => $screen['id'], 'start_ms' => 640_000])
+            ->and(mb_substr($hit['snippet'], $hit['highlights'][0][0], $hit['highlights'][0][1]))->toBe($word === 'falcon' ? 'Falcon' : $word);
+    }
+});
+
 it("keeps no device text when it is blank, cuts a long one to the server's own limit and refuses one past the upload limit", function () {
     Queue::fake();
     $blank = postScreenWithText($this, $this->session->id, screenPicture(seed: 4), "  \n ", 1000)->assertCreated()->json('data');

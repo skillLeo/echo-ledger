@@ -100,19 +100,41 @@ pub const READ_TEXTS_MAX: usize = 512;
 
 static READ_TEXTS: LazyLock<ReadTexts> = LazyLock::new(ReadTexts::default);
 
+/// How long a screen's words are waited for: a reading still going after this sends the screen without them.
+pub const OCR_WAIT: std::time::Duration = std::time::Duration::from_secs(15);
+
 impl ReadTexts {
     fn lock(&self) -> MutexGuard<'_, HashMap<(String, String), Option<String>>> {
         self.0.lock().unwrap_or_else(|p| p.into_inner())
     }
 
-    /// The screen's words: read with `read`, off the async threads, the first time only.
+    /// The screen's words: read with `read`, off the async threads, the first time only, waited for [`OCR_WAIT`] at most.
     pub async fn text_for(&self, recording: &str, file: &str, picture: &[u8], read: fn(&[u8]) -> Option<String>) -> Option<String> {
+        self.text_within(recording, file, picture, read, OCR_WAIT).await
+    }
+
+    /// [`Self::text_for`], waiting `wait` at most: a reading still going then leaves the screen without words (it
+    /// goes as it is, and is not read again).
+    pub async fn text_within(
+        &self,
+        recording: &str,
+        file: &str,
+        picture: &[u8],
+        read: fn(&[u8]) -> Option<String>,
+        wait: std::time::Duration,
+    ) -> Option<String> {
         let key = (recording.to_string(), file.to_string());
         if let Some(text) = self.lock().get(&key) {
             return text.clone();
         }
         let picture = picture.to_vec();
-        let text = tokio::task::spawn_blocking(move || read(&picture)).await.ok().flatten();
+        let text = match tokio::time::timeout(wait, tokio::task::spawn_blocking(move || read(&picture))).await {
+            Ok(read) => read.ok().flatten(),
+            Err(_) => {
+                eprintln!("[echoledger] screen text: not read within {} s, sent without it", wait.as_secs());
+                None
+            }
+        };
         let mut texts = self.lock();
         if texts.len() >= READ_TEXTS_MAX {
             texts.clear();
@@ -341,6 +363,22 @@ mod tests {
         texts.text_for("r2", "a.webp", b"Invoice", read).await;
         assert_eq!(READS.load(Ordering::SeqCst), 5, "r2 kept");
         assert!(texts.len() <= READ_TEXTS_MAX);
+    }
+
+    #[tokio::test]
+    async fn a_reading_that_takes_too_long_sends_the_screen_without_its_words() {
+        fn slow(_: &[u8]) -> Option<String> {
+            std::thread::sleep(std::time::Duration::from_millis(400));
+            Some("too late".into())
+        }
+        let texts = ReadTexts::default();
+        let started = std::time::Instant::now();
+        let text = texts.text_within("r1", "a.webp", b"x", slow, std::time::Duration::from_millis(50)).await;
+        assert_eq!(text, None, "the screen goes without its words");
+        assert!(started.elapsed() < std::time::Duration::from_millis(300), "it never waits for the reading");
+        // Not read again on the next try: the screen goes as it is.
+        assert_eq!(texts.text_within("r1", "a.webp", b"x", slow, std::time::Duration::from_secs(5)).await, None);
+        assert_eq!(OCR_WAIT, std::time::Duration::from_secs(15));
     }
 
     #[tokio::test]
