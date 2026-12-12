@@ -89,6 +89,8 @@ final class SettingsRepository
         'routing.live' => LanguageRouter::DEFAULT_LIVE_ROUTES,
         // Since v1.5: an Urdu or Auto recording waits this long for its engine before a lower one takes it (EngineWait).
         'routing.urdu_wait_hours' => EngineWait::DEFAULT_HOURS,
+        // Since 2.1 (REC-02): a recording in one room goes first to an engine that tells speakers apart (LanguageRouter).
+        'routing.in_person_speakers' => true,
         'azure.region' => null,
         'azure.endpoint' => null,
         'azure.model' => 'MAI-Transcribe-2',         // MAI-Transcribe-2 | standard

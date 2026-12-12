@@ -77,5 +77,14 @@
   "Windows hides new icons: drag EchoLedger's icon from ^ onto the taskbar to always see when it records.",
   "A recording is running. Stop it before starting a voice note.",
   "Voice note saved",
-  "Recording saved"
+  "Recording saved",
+  ":name · :duration saved",
+  "Transcribe",
+  "Delete",
+  "Undo",
+  "Deleted",
+  "Call",
+  "Review",
+  ":count calls saved as audio",
+  ":count calls"
 ]
