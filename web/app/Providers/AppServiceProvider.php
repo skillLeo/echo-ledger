@@ -111,7 +111,12 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(EmailChangeVerificationRequest::class, ConfirmEmailChangeRequest::class);
         // PIN-01: the console's own pin as an icon by name (`el-pin`), for what takes only a name (an empty table's
         // icon, a place). The same path as <x-el.v2.icon name="pin"> (PinGlyphsTest keeps them one).
-        $this->callAfterResolving(IconFactory::class, fn (IconFactory $icons) => $icons->add('el', ['path' => resource_path('svg/el'), 'prefix' => 'el']));
+        // Added once: register() may run again in the same application (the brand's test does), and a second "el" is refused.
+        $this->callAfterResolving(IconFactory::class, function (IconFactory $icons): void {
+            if (! array_key_exists('el', $icons->all())) {
+                $icons->add('el', ['path' => resource_path('svg/el'), 'prefix' => 'el']);
+            }
+        });
         // Scoped = fresh per request and per queued job (no stale settings/secrets across jobs).
         $this->app->scoped(SettingsRepository::class);
         $this->app->scoped(CredentialVault::class);
