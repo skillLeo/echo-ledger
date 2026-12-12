@@ -2,17 +2,13 @@ package com.echoledger.mobile.ui.v2.account
 
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -38,7 +34,6 @@ import com.echoledger.mobile.account.AvatarCache
 import com.echoledger.mobile.ui.v2.components.EchoBanner
 import com.echoledger.mobile.ui.v2.components.EchoBannerKind
 import com.echoledger.mobile.ui.v2.components.EchoPersonAvatar
-import com.echoledger.mobile.ui.v2.components.EchoTopBar
 import com.echoledger.mobile.ui.v2.shell.LocalEchoToasts
 import com.echoledger.mobile.ui.v2.shell.initialsOf
 import com.echoledger.mobile.ui.v2.theme.EchoV2
@@ -68,16 +63,26 @@ fun rememberSay(): (String) -> Unit {
     return remember(toasts, scope) { { words: String -> scope.launch { toasts.show(words) } } }
 }
 
-/** An account page: its title, Back, and its content scrolling under them. */
+/**
+ * An account page: its title, Back, and its content scrolling under them; inside Settings' Account & plan (UX-11) a
+ * titled section of that page ([id] the section's, for opening the group at it).
+ */
 @Composable
-fun AccountPage(title: String, onBack: () -> Unit, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    Column(modifier.fillMaxSize().background(EchoV2.colors.bgCanvas)) {
-        EchoTopBar(title, onBack = onBack)
-        Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = EchoTokens.Space.s32),
-            content = content
-        )
-    }
+fun AccountPage(
+    title: String,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+    id: String? = null,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    com.echoledger.mobile.ui.v2.settings.SettingsPageFrame(
+        title,
+        onBack,
+        modifier,
+        id = id,
+        bottom = EchoTokens.Space.s32,
+        content = content
+    )
 }
 
 /** The page's padding for text and fields. */

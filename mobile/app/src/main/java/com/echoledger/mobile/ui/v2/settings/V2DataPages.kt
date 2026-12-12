@@ -2,15 +2,11 @@ package com.echoledger.mobile.ui.v2.settings
 
 import android.content.Intent
 import android.net.Uri
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -39,7 +35,6 @@ import com.echoledger.mobile.ui.v2.components.EchoDialog
 import com.echoledger.mobile.ui.v2.components.EchoSectionHeader
 import com.echoledger.mobile.ui.v2.components.EchoSkeletonList
 import com.echoledger.mobile.ui.v2.components.EchoTextField
-import com.echoledger.mobile.ui.v2.components.EchoTopBar
 import com.echoledger.mobile.ui.v2.shell.v2Text
 import com.echoledger.mobile.ui.v2.theme.EchoV2
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
@@ -98,70 +93,67 @@ fun YourDataPage(actions: DataActions, serverUrl: String?, highlight: String?, o
         checkFailed = true
     }
     val pad = Modifier.padding(horizontal = EchoTokens.Layout.pagePaddingMobile, vertical = EchoTokens.Space.s4)
-    Column(modifier.fillMaxSize().background(c.bgCanvas)) {
-        EchoTopBar(stringResource(R.string.v2_data_title), onBack = onBack)
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-            account?.deletesAt?.let {
-                EchoBanner(
-                    stringResource(R.string.v2_data_deletes_on, com.echoledger.mobile.core.PlanFormat.dateWithYear(it) ?: it.take(10)),
-                    EchoBannerKind.Warning,
-                    pad
+    SettingsPageFrame(stringResource(R.string.v2_data_title), onBack, modifier, id = "account.data") {
+        account?.deletesAt?.let {
+            EchoBanner(
+                stringResource(R.string.v2_data_deletes_on, com.echoledger.mobile.core.PlanFormat.dateWithYear(it) ?: it.take(10)),
+                EchoBannerKind.Warning,
+                pad
+            )
+        }
+        Column(Modifier.highlightedIf(highlight == "account.export")) {
+            PageHeading(stringResource(R.string.v2_data_title))
+            Text(stringResource(R.string.v2_data_export_help), style = EchoV2.type.meta, color = c.textSecondary, modifier = pad)
+            val e = export
+            when {
+                e == null -> EchoButton(stringResource(R.string.v2_data_export), {
+                    scope.launch { actions.startExport()?.let { export = it } }
+                }, pad, kind = EchoButtonKind.Secondary)
+
+                e.status == "making" && checkFailed -> EchoBanner(
+                    stringResource(R.string.v2_data_check_failed),
+                    EchoBannerKind.Error,
+                    pad,
+                    actionLabel = stringResource(R.string.v2_data_try_again),
+                    onAction = { checkFailed = false }
+                )
+
+                e.status == "making" -> Text(
+                    stringResource(R.string.v2_data_making),
+                    style = EchoV2.type.body,
+                    color = c.textPrimary,
+                    modifier = pad
+                )
+
+                e.status == "ready" && e.url != null -> EchoButton(stringResource(R.string.v2_data_download), {
+                    runCatching {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(e.url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    }
+                }, pad, kind = EchoButtonKind.Secondary)
+
+                else -> EchoBanner(
+                    stringResource(R.string.v2_data_export_failed),
+                    EchoBannerKind.Error,
+                    pad,
+                    actionLabel = stringResource(R.string.v2_data_try_again),
+                    onAction = { export = null }
                 )
             }
-            Column(Modifier.highlightedIf(highlight == "account.export")) {
-                EchoSectionHeader(stringResource(R.string.v2_data_title))
-                Text(stringResource(R.string.v2_data_export_help), style = EchoV2.type.meta, color = c.textSecondary, modifier = pad)
-                val e = export
-                when {
-                    e == null -> EchoButton(stringResource(R.string.v2_data_export), {
-                        scope.launch { actions.startExport()?.let { export = it } }
-                    }, pad, kind = EchoButtonKind.Secondary)
-
-                    e.status == "making" && checkFailed -> EchoBanner(
-                        stringResource(R.string.v2_data_check_failed),
-                        EchoBannerKind.Error,
-                        pad,
-                        actionLabel = stringResource(R.string.v2_data_try_again),
-                        onAction = { checkFailed = false }
-                    )
-
-                    e.status == "making" -> Text(
-                        stringResource(R.string.v2_data_making),
-                        style = EchoV2.type.body,
-                        color = c.textPrimary,
-                        modifier = pad
-                    )
-
-                    e.status == "ready" && e.url != null -> EchoButton(stringResource(R.string.v2_data_download), {
-                        runCatching {
-                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(e.url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                        }
-                    }, pad, kind = EchoButtonKind.Secondary)
-
-                    else -> EchoBanner(
-                        stringResource(R.string.v2_data_export_failed),
-                        EchoBannerKind.Error,
-                        pad,
-                        actionLabel = stringResource(R.string.v2_data_try_again),
-                        onAction = { export = null }
-                    )
-                }
-            }
-            EchoSectionHeader(stringResource(R.string.v2_data_signin))
-            Column(pad, verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)) {
-                EchoButton(
-                    stringResource(R.string.v2_data_everywhere),
-                    { askSignOut = true },
-                    Modifier.highlightedIf(highlight == "account.everywhere"),
-                    kind = EchoButtonKind.Secondary
-                )
-                EchoButton(
-                    stringResource(R.string.v2_data_delete),
-                    { deleting = true },
-                    Modifier.highlightedIf(highlight == "account.delete"),
-                    kind = EchoButtonKind.Quiet
-                )
-            }
+        }
+        EchoSectionHeader(stringResource(R.string.v2_data_signin))
+        Column(pad, verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)) {
+            EchoButton(
+                stringResource(R.string.v2_data_everywhere),
+                { askSignOut = true },
+                Modifier.highlightedIf(highlight == "account.everywhere"),
+                kind = EchoButtonKind.Secondary
+            )
+            EchoButton(
+                stringResource(R.string.v2_data_delete),
+                { deleting = true },
+                Modifier.highlightedIf(highlight == "account.delete"),
+                kind = EchoButtonKind.Quiet
+            )
         }
     }
     if (askSignOut) {
@@ -269,11 +261,19 @@ fun DevicesPage(highlight: String?, onBack: () -> Unit, modifier: Modifier = Mod
     }
     val s = security
     if (s != null) {
-        SessionsPage(s, onChanged = { reload++ }, onBack = onBack, modifier = modifier, activity = true, lit = highlight == "devices.list")
+        SessionsPage(
+            s,
+            onChanged = { reload++ },
+            onBack = onBack,
+            modifier = modifier,
+            activity = true,
+            lit = highlight == "devices.list",
+            title = R.string.v2_set_page_devices,
+            id = "devices"
+        )
         return
     }
-    Column(modifier.fillMaxSize().background(EchoV2.colors.bgCanvas)) {
-        EchoTopBar(stringResource(R.string.v2_set_page_devices), onBack = onBack)
+    SettingsPageFrame(stringResource(R.string.v2_set_page_devices), onBack, modifier, id = "devices") {
         if (!loaded) {
             EchoSkeletonList(rows = 3)
         } else {

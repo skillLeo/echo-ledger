@@ -8,16 +8,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
@@ -62,10 +60,10 @@ import com.echoledger.mobile.ui.v2.components.EchoButton
 import com.echoledger.mobile.ui.v2.components.EchoButtonKind
 import com.echoledger.mobile.ui.v2.components.EchoCheckbox
 import com.echoledger.mobile.ui.v2.components.EchoChip
+import com.echoledger.mobile.ui.v2.components.EchoGroupCard
 import com.echoledger.mobile.ui.v2.components.EchoSectionHeader
 import com.echoledger.mobile.ui.v2.components.EchoSkeletonList
 import com.echoledger.mobile.ui.v2.components.EchoSwitch
-import com.echoledger.mobile.ui.v2.components.EchoTopBar
 import com.echoledger.mobile.ui.v2.theme.EchoV2
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
 import kotlinx.coroutines.Dispatchers
@@ -132,23 +130,21 @@ fun GamesPage(
     installed: suspend () -> List<InstalledApp>? = { null }
 ) {
     val context = LocalContext.current
-    val c = EchoV2.colors
     val lt = settings.liveTranslate
     val game = lt.game
     fun save(next: (GamePrefs) -> GamePrefs) = update { it.copy(liveTranslate = it.liveTranslate.copy(game = next(it.liveTranslate.game))) }
     fun style(next: (BoxStyle) -> BoxStyle) = save { it.copy(style = next(it.style.sanitized()).sanitized()) }
     var picking by remember { mutableStateOf(false) }
     val box = game.style.sanitized()
-    Column(modifier.fillMaxSize().background(c.bgCanvas)) {
-        EchoTopBar(stringResource(R.string.v2_set_page_games), onBack = onBack)
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-            Column(Modifier.highlightedIf(highlight == "games.list")) {
-                Heading(stringResource(R.string.v2_gm_games), stringResource(R.string.v2_gm_games_help))
-                PickedApps(
-                    game.games,
-                    stringResource(R.string.v2_gm_none),
-                    stringResource(if (game.games.isEmpty()) R.string.v2_gm_choose else R.string.v2_gm_change)
-                ) { picking = true }
+    SettingsPageFrame(stringResource(R.string.v2_set_page_games), onBack, modifier, id = "games") {
+        Column(Modifier.highlightedIf(highlight == "games.list")) {
+            Heading(stringResource(R.string.v2_gm_games), stringResource(R.string.v2_gm_games_help))
+            PickedApps(
+                game.games,
+                stringResource(R.string.v2_gm_none),
+                stringResource(if (game.games.isEmpty()) R.string.v2_gm_choose else R.string.v2_gm_change)
+            ) { picking = true }
+            EchoGroupCard(Modifier.padding(vertical = EchoTokens.Space.s8)) {
                 EchoSwitch(
                     game.autoStart,
                     { on -> save { it.copy(autoStart = on) } },
@@ -156,56 +152,60 @@ fun GamesPage(
                     supporting = stringResource(R.string.v2_gm_autostart_help),
                     modifier = Modifier.highlightedIf(highlight == "games.autostart")
                 )
-                Spoken(game.spoken) { list -> save { it.copy(spoken = list) } }
-                Target(stringResource(R.string.v2_lt_translate_to), game.target) { code -> save { it.copy(target = code) } }
-                Speed(game.speed, stringResource(R.string.v2_lt_speed_help)) { p -> save { it.copy(speed = p.name) } }
             }
-            Column(Modifier.highlightedIf(highlight == "games.box")) {
-                Heading(stringResource(R.string.v2_gm_box), stringResource(R.string.v2_gm_box_help))
-                val preview = stringResource(R.string.v2_lt_preview_game)
-                Box(
-                    Modifier.padding(horizontal = EchoTokens.Layout.pagePaddingMobile).clearAndSetSemantics {
-                        contentDescription = preview
-                    }
-                ) {
-                    BoxPreview(box, game.target)
+            Spoken(game.spoken) { list -> save { it.copy(spoken = list) } }
+            Target(stringResource(R.string.v2_lt_translate_to), game.target) { code -> save { it.copy(target = code) } }
+            Speed(game.speed, stringResource(R.string.v2_lt_speed_help)) { p -> save { it.copy(speed = p.name) } }
+        }
+        Column(Modifier.highlightedIf(highlight == "games.box")) {
+            Heading(stringResource(R.string.v2_gm_box), stringResource(R.string.v2_gm_box_help))
+            val preview = stringResource(R.string.v2_lt_preview_game)
+            Box(
+                Modifier.padding(horizontal = EchoTokens.Layout.pagePaddingMobile).clearAndSetSemantics {
+                    contentDescription = preview
                 }
-                SliderRow(
-                    stringResource(R.string.v2_lt_text_size),
-                    { stringResource(R.string.v2_lt_text_size_value, it.toInt()) },
-                    box.textSp.toFloat(),
-                    BoxStyle.MIN_TEXT_SP.toFloat()..BoxStyle.MAX_TEXT_SP.toFloat(),
-                    BoxStyle.MAX_TEXT_SP - BoxStyle.MIN_TEXT_SP - 1
-                ) { v -> style { it.copy(textSp = v.toInt()) } }
-                Options(stringResource(R.string.v2_lt_lines), (1..4).toList(), box.lines, {
-                    it.toString()
-                }) { n -> style { it.copy(lines = n) } }
-                Options(stringResource(R.string.v2_gm_background), BoxBackground.entries, box.backgroundKind, {
-                    stringResource(
-                        when (it) {
-                            BoxBackground.DARK -> R.string.v2_gm_dark
-                            BoxBackground.LIGHT -> R.string.v2_gm_light
-                            BoxBackground.NONE -> R.string.v2_gm_none_bg
-                        }
-                    )
-                }) { kind -> style { it.copy(background = kind.name) } }
-                SliderRow(
-                    stringResource(R.string.v2_gm_opacity),
-                    { stringResource(R.string.v2_gm_opacity_value, (it * 100).toInt()) },
-                    box.opacity,
-                    BoxStyle.MIN_OPACITY..BoxStyle.MAX_OPACITY,
-                    4
-                ) { v -> style { it.copy(opacity = v) } }
+            ) {
+                BoxPreview(box, game.target)
+            }
+            SliderRow(
+                stringResource(R.string.v2_lt_text_size),
+                { stringResource(R.string.v2_lt_text_size_value, it.toInt()) },
+                box.textSp.toFloat(),
+                BoxStyle.MIN_TEXT_SP.toFloat()..BoxStyle.MAX_TEXT_SP.toFloat(),
+                BoxStyle.MAX_TEXT_SP - BoxStyle.MIN_TEXT_SP - 1
+            ) { v -> style { it.copy(textSp = v.toInt()) } }
+            Options(stringResource(R.string.v2_lt_lines), (1..4).toList(), box.lines, {
+                it.toString()
+            }) { n -> style { it.copy(lines = n) } }
+            Options(stringResource(R.string.v2_gm_background), BoxBackground.entries, box.backgroundKind, {
+                stringResource(
+                    when (it) {
+                        BoxBackground.DARK -> R.string.v2_gm_dark
+                        BoxBackground.LIGHT -> R.string.v2_gm_light
+                        BoxBackground.NONE -> R.string.v2_gm_none_bg
+                    }
+                )
+            }) { kind -> style { it.copy(background = kind.name) } }
+            SliderRow(
+                stringResource(R.string.v2_gm_opacity),
+                { stringResource(R.string.v2_gm_opacity_value, (it * 100).toInt()) },
+                box.opacity,
+                BoxStyle.MIN_OPACITY..BoxStyle.MAX_OPACITY,
+                4
+            ) { v -> style { it.copy(opacity = v) } }
+            EchoGroupCard(Modifier.padding(vertical = EchoTokens.Space.s8)) {
                 EchoSwitch(
                     box.showOriginal,
                     { on -> style { it.copy(showOriginal = on) } },
                     stringResource(R.string.v2_lt_show_original),
                     supporting = stringResource(R.string.v2_gm_original_help)
                 )
-                val never = stringResource(R.string.v2_gm_never)
-                Options(stringResource(R.string.v2_gm_fade), FADES, FADES.firstOrNull { it == box.fadeAfterSeconds } ?: FADES.first(), {
-                    if (it == 0) never else stringResource(R.string.v2_gm_seconds, it)
-                }) { s -> style { it.copy(fadeAfterSeconds = s) } }
+            }
+            val never = stringResource(R.string.v2_gm_never)
+            Options(stringResource(R.string.v2_gm_fade), FADES, FADES.firstOrNull { it == box.fadeAfterSeconds } ?: FADES.first(), {
+                if (it == 0) never else stringResource(R.string.v2_gm_seconds, it)
+            }) { s -> style { it.copy(fadeAfterSeconds = s) } }
+            EchoGroupCard(Modifier.padding(top = EchoTokens.Space.s8)) {
                 EchoSwitch(
                     lt.showGrip,
                     { on -> update { it.copy(liveTranslate = it.liveTranslate.copy(showGrip = on)) } },
@@ -214,8 +214,10 @@ fun GamesPage(
                     modifier = Modifier.highlightedIf(highlight == "games.grip")
                 )
             }
-            Column(Modifier.highlightedIf(highlight == "games.budget")) {
-                EchoSectionHeader(stringResource(R.string.v2_gm_privacy))
+        }
+        Column(Modifier.highlightedIf(highlight == "games.budget")) {
+            EchoSectionHeader(stringResource(R.string.v2_gm_privacy))
+            EchoGroupCard {
                 EchoSwitch(
                     game.profanityMask,
                     { on -> save { it.copy(profanityMask = on) } },
@@ -230,11 +232,11 @@ fun GamesPage(
                     supporting = stringResource(R.string.v2_gm_save_help),
                     modifier = Modifier.highlightedIf(highlight == "games.save")
                 )
-                Budget(settings, update)
             }
-            Cost()
-            PageReset("games", stringResource(R.string.v2_set_page_games), update)
+            Budget(settings, update)
         }
+        Cost()
+        PageReset("games", stringResource(R.string.v2_set_page_games), update)
     }
     if (picking) {
         AppPicker(stringResource(R.string.v2_gm_choose), game.games, { installed() ?: installedForPicker(context, gamesFirst = true) }, {
@@ -259,55 +261,53 @@ fun VideosPage(
     installed: suspend () -> List<InstalledApp>? = { null }
 ) {
     val context = LocalContext.current
-    val c = EchoV2.colors
     val watch = settings.liveTranslate.watch
     fun save(next: (WatchPrefs) -> WatchPrefs) =
         update { it.copy(liveTranslate = it.liveTranslate.copy(watch = next(it.liveTranslate.watch))) }
     fun style(next: (SubtitleStyle) -> SubtitleStyle) = save { it.copy(style = next(it.style.sanitized()).sanitized()) }
     var picking by remember { mutableStateOf(false) }
     val sub = watch.style.sanitized()
-    Column(modifier.fillMaxSize().background(c.bgCanvas)) {
-        EchoTopBar(stringResource(R.string.v2_set_page_videos), onBack = onBack)
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-            Column(Modifier.highlightedIf(highlight == "videos.apps")) {
-                Heading(stringResource(R.string.v2_vd_apps), stringResource(R.string.v2_vd_apps_help))
-                PickedApps(
-                    watch.apps,
-                    stringResource(R.string.v2_vd_whatever),
-                    stringResource(if (watch.apps.isEmpty()) R.string.v2_vd_choose else R.string.v2_vd_change)
-                ) { picking = true }
-                if (watch.apps.isNotEmpty()) {
-                    EchoButton(
-                        stringResource(R.string.v2_vd_use_whatever),
-                        { save { it.copy(apps = emptyList()) } },
-                        Modifier.padding(horizontal = EchoTokens.Space.s8),
-                        kind = EchoButtonKind.Quiet
-                    )
-                }
-                Spoken(watch.spoken) { list -> save { it.copy(spoken = list) } }
-                Target(stringResource(R.string.v2_lt_subtitles_in), watch.target) { code -> save { it.copy(target = code) } }
-                Speed(watch.speed, null) { p -> save { it.copy(speed = p.name) } }
+    SettingsPageFrame(stringResource(R.string.v2_set_page_videos), onBack, modifier, id = "videos") {
+        Column(Modifier.highlightedIf(highlight == "videos.apps")) {
+            Heading(stringResource(R.string.v2_vd_apps), stringResource(R.string.v2_vd_apps_help))
+            PickedApps(
+                watch.apps,
+                stringResource(R.string.v2_vd_whatever),
+                stringResource(if (watch.apps.isEmpty()) R.string.v2_vd_choose else R.string.v2_vd_change)
+            ) { picking = true }
+            if (watch.apps.isNotEmpty()) {
+                EchoButton(
+                    stringResource(R.string.v2_vd_use_whatever),
+                    { save { it.copy(apps = emptyList()) } },
+                    Modifier.padding(horizontal = EchoTokens.Space.s8),
+                    kind = EchoButtonKind.Quiet
+                )
             }
-            Column(Modifier.highlightedIf(highlight == "videos.style")) {
-                EchoSectionHeader(stringResource(R.string.v2_vd_style))
-                val preview = stringResource(R.string.v2_vd_preview)
-                Box(
-                    Modifier.padding(horizontal = EchoTokens.Layout.pagePaddingMobile).clearAndSetSemantics {
-                        contentDescription = preview
-                    }
-                ) {
-                    SubtitlePreview(sub, watch.target)
+            Spoken(watch.spoken) { list -> save { it.copy(spoken = list) } }
+            Target(stringResource(R.string.v2_lt_subtitles_in), watch.target) { code -> save { it.copy(target = code) } }
+            Speed(watch.speed, null) { p -> save { it.copy(speed = p.name) } }
+        }
+        Column(Modifier.highlightedIf(highlight == "videos.style")) {
+            EchoSectionHeader(stringResource(R.string.v2_vd_style))
+            val preview = stringResource(R.string.v2_vd_preview)
+            Box(
+                Modifier.padding(horizontal = EchoTokens.Layout.pagePaddingMobile).clearAndSetSemantics {
+                    contentDescription = preview
                 }
-                SliderRow(
-                    stringResource(R.string.v2_lt_text_size),
-                    { stringResource(R.string.v2_lt_text_size_value, it.toInt()) },
-                    sub.textSp.toFloat(),
-                    SUB_TEXT_MIN..SUB_TEXT_MAX,
-                    (SUB_TEXT_MAX - SUB_TEXT_MIN).toInt() - 1
-                ) { v -> style { it.copy(textSp = v.toInt()) } }
-                Options(stringResource(R.string.v2_lt_lines), (1..3).toList(), sub.lines, {
-                    it.toString()
-                }) { n -> style { it.copy(lines = n) } }
+            ) {
+                SubtitlePreview(sub, watch.target)
+            }
+            SliderRow(
+                stringResource(R.string.v2_lt_text_size),
+                { stringResource(R.string.v2_lt_text_size_value, it.toInt()) },
+                sub.textSp.toFloat(),
+                SUB_TEXT_MIN..SUB_TEXT_MAX,
+                (SUB_TEXT_MAX - SUB_TEXT_MIN).toInt() - 1
+            ) { v -> style { it.copy(textSp = v.toInt()) } }
+            Options(stringResource(R.string.v2_lt_lines), (1..3).toList(), sub.lines, {
+                it.toString()
+            }) { n -> style { it.copy(lines = n) } }
+            EchoGroupCard(Modifier.padding(vertical = EchoTokens.Space.s8)) {
                 EchoSwitch(
                     sub.box,
                     { on -> style { it.copy(box = on) } },
@@ -315,15 +315,17 @@ fun VideosPage(
                     supporting = stringResource(R.string.v2_vd_box_help),
                     modifier = Modifier.highlightedIf(highlight == "videos.box")
                 )
-                Column(Modifier.highlightedIf(highlight == "videos.height")) {
-                    SliderRow(
-                        stringResource(R.string.v2_vd_height),
-                        { stringResource(R.string.v2_vd_height_value, it.toInt()) },
-                        sub.offsetDp.toFloat(),
-                        0f..SUB_OFFSET_MAX,
-                        15
-                    ) { v -> style { it.copy(offsetDp = v.toInt()) } }
-                }
+            }
+            Column(Modifier.highlightedIf(highlight == "videos.height")) {
+                SliderRow(
+                    stringResource(R.string.v2_vd_height),
+                    { stringResource(R.string.v2_vd_height_value, it.toInt()) },
+                    sub.offsetDp.toFloat(),
+                    0f..SUB_OFFSET_MAX,
+                    15
+                ) { v -> style { it.copy(offsetDp = v.toInt()) } }
+            }
+            EchoGroupCard(Modifier.padding(vertical = EchoTokens.Space.s8)) {
                 EchoSwitch(
                     sub.showOriginal,
                     { on -> style { it.copy(showOriginal = on) } },
@@ -338,9 +340,9 @@ fun VideosPage(
                     modifier = Modifier.highlightedIf(highlight == "videos.srt")
                 )
             }
-            Cost()
-            PageReset("videos", stringResource(R.string.v2_set_page_videos), update)
         }
+        Cost()
+        PageReset("videos", stringResource(R.string.v2_set_page_videos), update)
     }
     if (picking) {
         AppPicker(stringResource(R.string.v2_vd_choose), watch.apps, { installed() ?: installedForPicker(context, gamesFirst = false) }, {
@@ -352,7 +354,7 @@ fun VideosPage(
 
 @Composable
 private fun Heading(title: String, help: String?) {
-    EchoSectionHeader(title)
+    PageHeading(title)
     help?.let { Note(it) }
 }
 
@@ -457,26 +459,34 @@ private fun SliderRow(
     }
 }
 
-/** The picked apps with their icons (or [empty]), and the button that opens the picker. */
+/** The picked apps with their icons in a card (or [empty]), and the button that opens the picker under them. */
 @Composable
 private fun PickedApps(packages: List<String>, empty: String, editLabel: String, onEdit: () -> Unit) {
     val context = LocalContext.current
     val c = EchoV2.colors
-    Column(
-        Modifier.padding(horizontal = EchoTokens.Layout.pagePaddingMobile, vertical = EchoTokens.Space.s4),
-        verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)
-    ) {
-        if (packages.isEmpty()) {
-            Text(empty, style = EchoV2.type.body, color = c.textSecondary)
-        } else {
+    if (packages.isNotEmpty()) {
+        EchoGroupCard(Modifier.padding(vertical = EchoTokens.Space.s4)) {
             packages.forEach { pkg ->
                 val label = remember(pkg) { TranslateApps.label(context, pkg) }
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s12)) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = EchoTokens.Layout.rowMobile)
+                        .padding(horizontal = EchoTokens.Layout.pagePaddingMobile, vertical = EchoTokens.Space.s8),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s12)
+                ) {
                     AppIcon(pkg, EchoTokens.Icon.lg)
                     Text(label, style = EchoV2.type.content(label, EchoV2.type.body), color = c.textPrimary)
                 }
             }
         }
+    }
+    Column(
+        Modifier.padding(horizontal = EchoTokens.Layout.pagePaddingMobile, vertical = EchoTokens.Space.s4),
+        verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)
+    ) {
+        if (packages.isEmpty()) Text(empty, style = EchoV2.type.body, color = c.textSecondary)
         EchoButton(editLabel, onEdit, kind = EchoButtonKind.Secondary)
     }
 }

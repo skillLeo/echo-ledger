@@ -30,7 +30,7 @@ object SettingsTree {
         SettingsGoal.Recording to listOf("calls", "mic", "voice"),
         SettingsGoal.Transcription to listOf("language", "words", "key"),
         SettingsGoal.Live to listOf("captions", "games", "videos"),
-        SettingsGoal.Privacy to listOf("lock", "privacy", "storage"),
+        SettingsGoal.Privacy to listOf("privacy", "storage", "lock"),
         SettingsGoal.Notifications to listOf("notifications"),
         SettingsGoal.Appearance to listOf("appearance"),
         SettingsGoal.Account to listOf("plan", "account", "devices"),

@@ -6,15 +6,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -48,24 +44,17 @@ import com.echoledger.mobile.ui.v2.components.EchoBanner
 import com.echoledger.mobile.ui.v2.components.EchoBannerKind
 import com.echoledger.mobile.ui.v2.components.EchoButton
 import com.echoledger.mobile.ui.v2.components.EchoButtonKind
+import com.echoledger.mobile.ui.v2.components.EchoGroupCard
 import com.echoledger.mobile.ui.v2.components.EchoRadio
 import com.echoledger.mobile.ui.v2.components.EchoSectionHeader
+import com.echoledger.mobile.ui.v2.components.EchoSettingRow
 import com.echoledger.mobile.ui.v2.components.EchoSkeletonBlock
 import com.echoledger.mobile.ui.v2.components.EchoSwitch
-import com.echoledger.mobile.ui.v2.components.EchoTopBar
 import com.echoledger.mobile.ui.v2.library.LibraryModel
 import com.echoledger.mobile.ui.v2.library.daysWords
 import com.echoledger.mobile.ui.v2.library.keepWords
 import com.echoledger.mobile.ui.v2.theme.EchoV2
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
-
-@Composable
-private fun Page(title: String, onBack: () -> Unit, modifier: Modifier, content: @Composable ColumnScope.() -> Unit) {
-    Column(modifier.fillMaxSize().background(EchoV2.colors.bgCanvas)) {
-        EchoTopBar(title, onBack = onBack)
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), content = content)
-    }
-}
 
 @Composable
 private fun Note(words: String, modifier: Modifier = Modifier) {
@@ -103,25 +92,39 @@ fun AppLockPage(
     val on = settings.appLockEnabled && available
     var prompting by remember { mutableStateOf(false) }
     val title = stringResource(R.string.v2_set_page_lock)
-    Page(title, onBack, modifier) {
+    // With the lock on the widget shows no recordings, so its titles matter only while it's off.
+    val widgetTitles: @Composable () -> Unit = {
         EchoSwitch(
-            checked = on,
-            onCheckedChange = { wanted ->
-                if (!wanted) {
-                    update { it.copy(appLockEnabled = false) }
-                } else if (prompter != null && !prompting) {
-                    prompting = true
-                    prompter.prompt { ok ->
-                        prompting = false
-                        if (ok) update { it.copy(appLockEnabled = true) }
-                    }
-                }
-            },
-            label = stringResource(R.string.v2_priv_lock_title),
-            supporting = stringResource(R.string.v2_priv_lock_line),
-            enabled = available && prompter != null,
-            modifier = Modifier.highlightedIf(highlight == "lock.app")
+            checked = settings.widgetHideTitles,
+            onCheckedChange = setWidgetHideTitles,
+            label = stringResource(R.string.v2_priv_lock_widget),
+            supporting = stringResource(R.string.v2_priv_lock_widget_line),
+            modifier = Modifier.highlightedIf(highlight == "lock.hide")
         )
+    }
+    SettingsPageFrame(title, onBack, modifier, id = "lock") {
+        EchoGroupCard(Modifier.padding(top = EchoTokens.Space.s8)) {
+            EchoSwitch(
+                checked = on,
+                onCheckedChange = { wanted ->
+                    if (!wanted) {
+                        update { it.copy(appLockEnabled = false) }
+                    } else if (prompter != null && !prompting) {
+                        prompting = true
+                        prompter.prompt { ok ->
+                            prompting = false
+                            if (ok) update { it.copy(appLockEnabled = true) }
+                        }
+                    }
+                },
+                label = stringResource(R.string.v2_priv_lock_title),
+                supporting = stringResource(R.string.v2_priv_lock_line),
+                enabled = available && prompter != null,
+                modifier = Modifier.highlightedIf(highlight == "lock.app")
+            )
+            // Off with a screen lock set: the widget's switch comes straight after, in the same card.
+            if (!on && available) widgetTitles()
+        }
         if (!available) {
             // A reason this page doesn't know yet reads as the common one: set a screen lock.
             val reason = LOCK_REASONS[availability.reason] ?: R.string.v2_priv_lock_no_screen_lock
@@ -141,7 +144,7 @@ fun AppLockPage(
                 LockAfter.ONE_MINUTE to R.string.v2_priv_lock_1min,
                 LockAfter.FIVE_MINUTES to R.string.v2_priv_lock_5min
             )
-            Column(Modifier.padding(horizontal = EchoTokens.Space.s12)) {
+            EchoGroupCard {
                 LockAfter.choices.forEach { (ms, _) ->
                     EchoRadio(lockAfter == ms, { update { it.copy(lockAfterMs = ms) } }, stringResource(words.getValue(ms)))
                 }
@@ -149,15 +152,8 @@ fun AppLockPage(
             // Hiding the app's content in screenshots and Recents is Privacy & data's Block screenshots now (2.0.5).
             // Widget titles: with the lock on the widget shows no recordings, so a search for them lands on this line.
             Note(stringResource(R.string.v2_priv_lock_widget_locked), Modifier.highlightedIf(highlight == "lock.hide"))
-        } else {
-            // With the lock on the widget shows no recordings, so its titles matter only while it's off.
-            EchoSwitch(
-                checked = settings.widgetHideTitles,
-                onCheckedChange = setWidgetHideTitles,
-                label = stringResource(R.string.v2_priv_lock_widget),
-                supporting = stringResource(R.string.v2_priv_lock_widget_line),
-                modifier = Modifier.highlightedIf(highlight == "lock.hide")
-            )
+        } else if (!available) {
+            EchoGroupCard { widgetTitles() }
         }
         PageReset("lock", title, update)
     }
@@ -191,30 +187,35 @@ fun PrivacyPage(
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Page(stringResource(R.string.v2_set_page_privacy), onBack, modifier) {
+    SettingsPageFrame(stringResource(R.string.v2_set_page_privacy), onBack, modifier, id = "privacy") {
         Column(Modifier.highlightedIf(highlight == "privacy.consent")) {
             EchoSectionHeader(stringResource(R.string.v2_set_item_privacy_consent))
             Note(stringResource(R.string.v2_priv_consent_line))
+            EchoGroupCard {
+                EchoSwitch(
+                    checked = settings.consentAcknowledged,
+                    onCheckedChange = { v -> update { it.copy(consentAcknowledged = v) } },
+                    label = stringResource(R.string.v2_priv_consent_ok)
+                )
+            }
+        }
+        // Their own card: the consent heading above is for the consent switch only.
+        EchoGroupCard(Modifier.padding(top = EchoTokens.Space.s24)) {
             EchoSwitch(
-                checked = settings.consentAcknowledged,
-                onCheckedChange = { v -> update { it.copy(consentAcknowledged = v) } },
-                label = stringResource(R.string.v2_priv_consent_ok)
+                checked = settings.blockScreens,
+                onCheckedChange = { v -> update { it.copy(blockScreens = v) } },
+                label = stringResource(R.string.cc_block_screens),
+                supporting = stringResource(R.string.cc_block_screens_help),
+                modifier = Modifier.highlightedIf(highlight == "privacy.block")
+            )
+            EchoSwitch(
+                checked = settings.hideLiveWords,
+                onCheckedChange = { v -> update { it.copy(hideLiveWords = v, liveWordsTurnedOff = false) } },
+                label = stringResource(R.string.cc_hide_live_words),
+                supporting = stringResource(hideLiveWordsHelp()),
+                modifier = Modifier.highlightedIf(highlight == "privacy.share")
             )
         }
-        EchoSwitch(
-            checked = settings.blockScreens,
-            onCheckedChange = { v -> update { it.copy(blockScreens = v) } },
-            label = stringResource(R.string.cc_block_screens),
-            supporting = stringResource(R.string.cc_block_screens_help),
-            modifier = Modifier.highlightedIf(highlight == "privacy.block")
-        )
-        EchoSwitch(
-            checked = settings.hideLiveWords,
-            onCheckedChange = { v -> update { it.copy(hideLiveWords = v, liveWordsTurnedOff = false) } },
-            label = stringResource(R.string.cc_hide_live_words),
-            supporting = stringResource(hideLiveWordsHelp()),
-            modifier = Modifier.highlightedIf(highlight == "privacy.share")
-        )
         // 2.1 (MOM-02), once: the update turned the switch off on this phone (Android 14 and older).
         if (settings.liveWordsTurnedOff) {
             EchoBanner(
@@ -248,7 +249,6 @@ fun StoragePage(
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val c = EchoV2.colors
     val res = LocalContext.current.resources
     var info by remember { mutableStateOf<StorageDto?>(null) }
     var loaded by remember { mutableStateOf(false) }
@@ -258,7 +258,7 @@ fun StoragePage(
         loaded = true
     }
     val pad = Modifier.padding(horizontal = EchoTokens.Layout.pagePaddingMobile, vertical = EchoTokens.Space.s8)
-    Page(stringResource(R.string.v2_set_page_storage), onBack, modifier) {
+    SettingsPageFrame(stringResource(R.string.v2_set_page_storage), onBack, modifier, id = "storage") {
         val current = info
         when {
             !loaded -> Column(pad, verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)) {
@@ -281,28 +281,32 @@ fun StoragePage(
                 Column(Modifier.highlightedIf(highlight == "storage.space")) {
                     EchoSectionHeader(stringResource(R.string.v2_set_item_storage_space))
                     val size = LibraryModel.size(current.recordingsBytes)
-                    Text(
-                        if (current.recordingsCount == 1) {
-                            stringResource(R.string.v2_priv_storage_one, size)
-                        } else {
-                            stringResource(R.string.v2_priv_storage_many, size, current.recordingsCount)
-                        },
-                        style = EchoV2.type.body,
-                        color = c.textPrimary,
-                        modifier = pad
-                    )
                     val limit = planStorage?.limit
-                    if (planStorage != null && limit != null) {
-                        val used = planStorage.used
-                        Note(
-                            stringResource(R.string.v2_priv_storage_plan) + ": " + if (used == null) {
-                                stringResource(R.string.v2_priv_storage_plan_limit, LibraryModel.size(limit))
+                    EchoGroupCard {
+                        // The plan's storage first, with its real value on the row ("1.2 GB of 5 GB").
+                        if (planStorage != null && limit != null) {
+                            val used = planStorage.used
+                            EchoSettingRow(
+                                stringResource(R.string.v2_priv_storage_plan),
+                                value = if (used == null) {
+                                    stringResource(R.string.v2_priv_storage_plan_limit, LibraryModel.size(limit))
+                                } else {
+                                    stringResource(R.string.v2_priv_storage_plan_of, LibraryModel.size(used), LibraryModel.size(limit))
+                                }
+                            )
+                        }
+                        EchoSettingRow(
+                            stringResource(R.string.v2_priv_storage_recordings),
+                            subtitle = if (current.recordingsCount == 1) {
+                                stringResource(R.string.v2_priv_storage_one, size)
                             } else {
-                                stringResource(R.string.v2_priv_storage_plan_of, LibraryModel.size(used), LibraryModel.size(limit))
+                                stringResource(R.string.v2_priv_storage_many, size, current.recordingsCount)
                             }
                         )
+                    }
+                    if (planStorage != null && limit != null) {
                         val meter = stringResource(R.string.v2_priv_storage_meter)
-                        com.echoledger.mobile.core.PlanFormat.fraction(used, limit)?.let { Meter(it, meter) }
+                        com.echoledger.mobile.core.PlanFormat.fraction(planStorage.used, limit)?.let { Meter(it, meter) }
                     }
                 }
                 Column(Modifier.highlightedIf(highlight == "storage.kept")) {

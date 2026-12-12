@@ -28,6 +28,7 @@
     <string name="v2_set_page_devices">ڈیوائسز</string>
     <string name="v2_set_page_privacy">رازداری اور ڈیٹا</string>
     <string name="v2_set_page_help">مدد</string>
+    <string name="v2_set_help_row_sub">رہنمائی، نیا کیا ہے، سپورٹ سے رابطہ اور فون کی جانچ</string>
     <string name="v2_set_page_about">معلومات</string>
     <string name="v2_set_page_setup">سیٹ اپ اور جانچ</string>
     <string name="v2_set_item_calls_autorecord">کالز کی خودکار ریکارڈنگ</string>
@@ -98,6 +99,10 @@
     <plurals name="v2_set_value_apps">
         <item quantity="one">%1$d ایپ</item>
         <item quantity="other">%1$d ایپس</item>
+    </plurals>
+    <plurals name="v2_set_value_devices">
+        <item quantity="one">%1$d ڈیوائس</item>
+        <item quantity="other">%1$d ڈیوائسز</item>
     </plurals>
     <string name="v2_set_search_settings">ترتیبات تلاش کریں</string>
     <string name="v2_set_no_settings_title">\"%1$s\" سے ترتیبات میں کچھ نہیں ملا</string>

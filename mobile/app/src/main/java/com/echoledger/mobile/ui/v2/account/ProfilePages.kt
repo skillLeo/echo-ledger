@@ -7,6 +7,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -44,6 +45,7 @@ import com.echoledger.mobile.ui.v2.components.EchoBanner
 import com.echoledger.mobile.ui.v2.components.EchoBannerKind
 import com.echoledger.mobile.ui.v2.components.EchoButton
 import com.echoledger.mobile.ui.v2.components.EchoButtonKind
+import com.echoledger.mobile.ui.v2.components.EchoGroupCard
 import com.echoledger.mobile.ui.v2.components.EchoSectionHeader
 import com.echoledger.mobile.ui.v2.components.EchoSettingRow
 import com.echoledger.mobile.ui.v2.components.EchoTextField
@@ -86,7 +88,9 @@ fun ProfilePage(
     onChanged: (AccountDto) -> Unit,
     onEmail: () -> Unit,
     onBack: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** Settings' Profile section (UX-11): App language, the account's, under the name. */
+    language: (@Composable ColumnScope.() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val res = context.resources
@@ -142,7 +146,7 @@ fun ProfilePage(
         }
     }
 
-    AccountPage(stringResource(R.string.v2_acct_profile), onBack, modifier) {
+    AccountPage(stringResource(R.string.v2_acct_profile), onBack, modifier, id = "profile") {
         FormColumn {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s16)) {
                 AccountAvatar(
@@ -228,13 +232,16 @@ fun ProfilePage(
                 }
             }, Modifier.fillMaxWidth(), enabled = name.isNotBlank() && name.trim() != account.name.orEmpty(), loading = savingName)
         }
+        language?.invoke(this)
         EchoSectionHeader(stringResource(R.string.v2_acct_email))
-        EchoSettingRow(
-            account.email.orEmpty(),
-            value = account.pendingEmail?.let { stringResource(R.string.v2_acct_email_waiting_value) },
-            subtitle = stringResource(R.string.v2_acct_email_change),
-            onClick = onEmail
-        )
+        EchoGroupCard {
+            EchoSettingRow(
+                account.email.orEmpty(),
+                value = account.pendingEmail?.let { stringResource(R.string.v2_acct_email_waiting_value) },
+                subtitle = stringResource(R.string.v2_acct_email_change),
+                onClick = onEmail
+            )
+        }
     }
 }
 

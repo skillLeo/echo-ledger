@@ -340,12 +340,13 @@ class PrivacyPagesParityTest : ScreenTest() {
                 }
             }
         }
-        press("Storage")
+        // UX-11, two levels: Storage is a section of Privacy & data's page.
+        press("Privacy & data")
         waitFor("Deleted recordings can be restored for 30 days.")
         compose.onNode(hasText("Recordings are deleted after 30 days unless kept.")).assertExists()
         vm.updateSettings { it.copy(trashKeepHours = 48) }
         waitFor("Deleted recordings can be restored for 48 hours.")
-        // Privacy & data's Export or delete my data opens Your data (v2, under Sign-in & security) with the export lit.
+        // Privacy & data's Export or delete my data opens Your data (v2, on Account & plan's page) with the export lit.
         press("Back")
         press("Privacy & data")
         press("Export or delete my data")

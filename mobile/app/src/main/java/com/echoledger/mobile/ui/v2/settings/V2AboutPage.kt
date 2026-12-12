@@ -5,14 +5,10 @@ import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -101,74 +97,71 @@ fun AboutPage(
         }
     }
     val pad = Modifier.padding(horizontal = EchoTokens.Layout.pagePaddingMobile, vertical = EchoTokens.Space.s4)
-    Column(modifier.fillMaxSize().background(c.bgCanvas)) {
-        com.echoledger.mobile.ui.v2.components.EchoTopBar(stringResource(R.string.v2_set_page_about), onBack = onBack)
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-            Column(Modifier.highlightedIf(highlight == "about.version")) {
-                EchoSectionHeader(stringResource(R.string.v2_set_page_about))
+    SettingsPageFrame(stringResource(R.string.v2_set_page_about), onBack, modifier, id = "about") {
+        Column(Modifier.highlightedIf(highlight == "about.version")) {
+            PageHeading(stringResource(R.string.v2_set_page_about))
+            Text(
+                stringResource(R.string.v2_ab_version, BuildConfig.VERSION_NAME),
+                style = EchoV2.type.body,
+                color = c.textPrimary,
+                modifier = pad
+            )
+            settings.serverUrl?.let { url ->
+                val host = url.removePrefix("https://").removePrefix("http://")
                 Text(
-                    stringResource(R.string.v2_ab_version, BuildConfig.VERSION_NAME),
-                    style = EchoV2.type.body,
-                    color = c.textPrimary,
+                    settings.serverApiVersion?.let { stringResource(R.string.v2_ab_server_api, host, it) }
+                        ?: stringResource(R.string.v2_ab_server, host),
+                    style = EchoV2.type.metaLatin,
+                    color = c.textSecondary,
                     modifier = pad
                 )
-                settings.serverUrl?.let { url ->
-                    val host = url.removePrefix("https://").removePrefix("http://")
-                    Text(
-                        settings.serverApiVersion?.let { stringResource(R.string.v2_ab_server_api, host, it) }
-                            ?: stringResource(R.string.v2_ab_server, host),
-                        style = EchoV2.type.metaLatin,
-                        color = c.textSecondary,
-                        modifier = pad
-                    )
+            }
+            if (updates) {
+                val words = updateWords(status)
+                words.text?.let {
+                    Text(it, style = EchoV2.type.meta, color = if (words.warn) c.warning else c.textSecondary, modifier = pad)
                 }
-                if (updates) {
-                    val words = updateWords(status)
-                    words.text?.let {
-                        Text(it, style = EchoV2.type.meta, color = if (words.warn) c.warning else c.textSecondary, modifier = pad)
-                    }
-                    (status as? UpdateStatus.Available)?.release?.notes?.takeIf { it.isNotBlank() }?.let {
-                        Text(it.take(NOTES_MAX), style = EchoV2.type.content(it, EchoV2.type.meta), color = c.textSecondary, modifier = pad)
-                    }
-                    words.label?.let { label ->
-                        EchoButton(label, {
-                            when (status) {
-                                is UpdateStatus.NeedsPermission -> runCatching {
-                                    context.startActivity(
-                                        Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))
-                                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                    )
-                                }
-
-                                is UpdateStatus.Available -> actions.install(status.release)
-
-                                is UpdateStatus.Failed -> status.release?.let(actions.install) ?: actions.check()
-
-                                else -> actions.check()
+                (status as? UpdateStatus.Available)?.release?.notes?.takeIf { it.isNotBlank() }?.let {
+                    Text(it.take(NOTES_MAX), style = EchoV2.type.content(it, EchoV2.type.meta), color = c.textSecondary, modifier = pad)
+                }
+                words.label?.let { label ->
+                    EchoButton(label, {
+                        when (status) {
+                            is UpdateStatus.NeedsPermission -> runCatching {
+                                context.startActivity(
+                                    Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))
+                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                )
                             }
-                        }, pad, kind = EchoButtonKind.Secondary)
-                    }
+
+                            is UpdateStatus.Available -> actions.install(status.release)
+
+                            is UpdateStatus.Failed -> status.release?.let(actions.install) ?: actions.check()
+
+                            else -> actions.check()
+                        }
+                    }, pad, kind = EchoButtonKind.Secondary)
                 }
             }
-            Column(Modifier.highlightedIf(highlight == "about.transfer")) {
-                EchoSectionHeader(stringResource(R.string.v2_ab_transfer))
-                Text(stringResource(R.string.v2_ab_transfer_help), style = EchoV2.type.meta, color = c.textSecondary, modifier = pad)
-                Row(pad, horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)) {
-                    EchoButton(stringResource(R.string.v2_ab_export), {
-                        runCatching { export.launch("EchoLedger settings ${LocalDate.now()}.json") }
-                    }, kind = EchoButtonKind.Secondary)
-                    EchoButton(stringResource(R.string.v2_ab_import), {
-                        runCatching { import.launch(arrayOf("application/json", "text/plain")) }
-                    }, kind = EchoButtonKind.Secondary)
-                }
+        }
+        Column(Modifier.highlightedIf(highlight == "about.transfer")) {
+            EchoSectionHeader(stringResource(R.string.v2_ab_transfer))
+            Text(stringResource(R.string.v2_ab_transfer_help), style = EchoV2.type.meta, color = c.textSecondary, modifier = pad)
+            Row(pad, horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)) {
+                EchoButton(stringResource(R.string.v2_ab_export), {
+                    runCatching { export.launch("EchoLedger settings ${LocalDate.now()}.json") }
+                }, kind = EchoButtonKind.Secondary)
+                EchoButton(stringResource(R.string.v2_ab_import), {
+                    runCatching { import.launch(arrayOf("application/json", "text/plain")) }
+                }, kind = EchoButtonKind.Secondary)
             }
-            Column(Modifier.highlightedIf(highlight == "about.phone")) {
-                EchoSectionHeader(stringResource(R.string.v2_ab_phone))
-                settings.deviceName?.takeIf { it.isNotBlank() }?.let {
-                    Text(it, style = EchoV2.type.content(it, EchoV2.type.body), color = c.textPrimary, modifier = pad)
-                }
-                EchoButton(stringResource(R.string.v2_ab_setup_guide), onSetup, pad, kind = EchoButtonKind.Secondary)
+        }
+        Column(Modifier.highlightedIf(highlight == "about.phone")) {
+            EchoSectionHeader(stringResource(R.string.v2_ab_phone))
+            settings.deviceName?.takeIf { it.isNotBlank() }?.let {
+                Text(it, style = EchoV2.type.content(it, EchoV2.type.body), color = c.textPrimary, modifier = pad)
             }
+            EchoButton(stringResource(R.string.v2_ab_setup_guide), onSetup, pad, kind = EchoButtonKind.Secondary)
         }
     }
 }

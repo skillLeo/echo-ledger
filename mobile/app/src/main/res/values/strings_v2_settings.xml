@@ -28,6 +28,7 @@
     <string name="v2_set_page_devices">Devices</string>
     <string name="v2_set_page_privacy">Privacy &amp; data</string>
     <string name="v2_set_page_help">Help</string>
+    <string name="v2_set_help_row_sub">Guides, what\'s new, contact support and the phone check</string>
     <string name="v2_set_page_about">About</string>
     <string name="v2_set_page_setup">Setup &amp; health</string>
     <string name="v2_set_item_calls_autorecord">Auto-record calls</string>
@@ -98,6 +99,10 @@
     <plurals name="v2_set_value_apps">
         <item quantity="one">%1$d app</item>
         <item quantity="other">%1$d apps</item>
+    </plurals>
+    <plurals name="v2_set_value_devices">
+        <item quantity="one">%1$d device</item>
+        <item quantity="other">%1$d devices</item>
     </plurals>
     <string name="v2_set_search_settings">Search settings</string>
     <string name="v2_set_no_settings_title">No settings match \"%1$s\"</string>

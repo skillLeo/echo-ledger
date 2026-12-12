@@ -142,7 +142,8 @@ class V2ProfileCardParityTest {
     }
 
     @Test
-    fun inSettingsATapOnTheCardOpensPlanAndUsageAndUpgradeStartsTheUpgrade() {
+    fun inSettingsATapOnTheCardOpensProfileAndUpgradeStartsTheUpgrade() {
+        // UX-11: the card opens Profile (Account & plan's first section); the plan has its own row there.
         val opened = mutableListOf<String>()
         var upgraded = 0
         compose.setContent {
@@ -160,9 +161,9 @@ class V2ProfileCardParityTest {
             }
         }
         compose.onNodeWithText("Ayesha Siddiqui", substring = true).performSemanticsAction(SemanticsActions.OnClick)
-        assertEquals(listOf("plan"), opened)
+        assertEquals(listOf("profile"), opened)
         compose.onNode(hasText("Upgrade") and hasClickAction()).performClick()
         assertEquals(1, upgraded)
-        assertEquals("Upgrade is its own button", listOf("plan"), opened)
+        assertEquals("Upgrade is its own button", listOf("profile"), opened)
     }
 }

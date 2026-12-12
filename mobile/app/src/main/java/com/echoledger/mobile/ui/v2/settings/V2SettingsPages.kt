@@ -6,11 +6,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -34,6 +31,7 @@ import com.echoledger.mobile.data.AppSettings
 import com.echoledger.mobile.notify.Notifications
 import com.echoledger.mobile.ui.v2.components.EchoButton
 import com.echoledger.mobile.ui.v2.components.EchoButtonKind
+import com.echoledger.mobile.ui.v2.components.EchoGroupCard
 import com.echoledger.mobile.ui.v2.components.EchoRadio
 import com.echoledger.mobile.ui.v2.components.EchoSectionHeader
 import com.echoledger.mobile.ui.v2.components.EchoSegmented
@@ -41,7 +39,6 @@ import com.echoledger.mobile.ui.v2.components.EchoSettingRow
 import com.echoledger.mobile.ui.v2.components.EchoSwitch
 import com.echoledger.mobile.ui.v2.components.EchoTextField
 import com.echoledger.mobile.ui.v2.components.EchoToastResult
-import com.echoledger.mobile.ui.v2.components.EchoTopBar
 import com.echoledger.mobile.ui.v2.shell.LocalEchoToasts
 import com.echoledger.mobile.ui.v2.shell.UiFlags
 import com.echoledger.mobile.ui.v2.shell.v2Text
@@ -49,10 +46,10 @@ import com.echoledger.mobile.ui.v2.theme.EchoV2
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
 import kotlinx.coroutines.launch
 
-/** A setting a search result jumped to: drawn on the accent's soft fill (static; nothing moves). */
+/** A setting a search result jumped to: scrolled to, and drawn on the accent's soft fill (static; nothing moves). */
 @Composable
 fun Modifier.highlightedIf(on: Boolean): Modifier =
-    if (on) background(EchoV2.colors.accentSoft).semantics { this[Highlighted] = true } else this
+    if (on) broughtIntoViewIf(true).background(EchoV2.colors.accentSoft).semantics { this[Highlighted] = true } else this
 
 /** Marks the setting a search result lit (tests find it by this; TalkBack reads nothing new). */
 val Highlighted = androidx.compose.ui.semantics.SemanticsPropertyKey<Boolean>("Highlighted")
@@ -74,22 +71,21 @@ fun AppearancePage(
     onAccountLanguage: (String) -> Unit = {}
 ) {
     val modes = listOf("system", "light", "dark")
-    Column(modifier.fillMaxSize().background(EchoV2.colors.bgCanvas)) {
-        EchoTopBar(stringResource(R.string.v2_set_page_appearance), onBack = onBack)
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-            Column(Modifier.highlightedIf(highlight == "appearance.theme")) {
-                EchoSectionHeader(stringResource(R.string.v2_set_theme))
-                EchoSegmented(
-                    options = listOf(
-                        stringResource(R.string.v2_set_value_system),
-                        stringResource(R.string.v2_set_value_light),
-                        stringResource(R.string.v2_set_value_dark)
-                    ),
-                    selectedIndex = modes.indexOf(settings.themeMode).coerceAtLeast(0),
-                    onSelect = { i -> update { it.copy(themeMode = modes[i]) } },
-                    modifier = Modifier.padding(horizontal = EchoTokens.Layout.pagePaddingMobile, vertical = EchoTokens.Space.s8)
-                )
-            }
+    SettingsPageFrame(stringResource(R.string.v2_set_page_appearance), onBack, modifier, id = "appearance") {
+        Column(Modifier.highlightedIf(highlight == "appearance.theme")) {
+            EchoSectionHeader(stringResource(R.string.v2_set_theme))
+            EchoSegmented(
+                options = listOf(
+                    stringResource(R.string.v2_set_value_system),
+                    stringResource(R.string.v2_set_value_light),
+                    stringResource(R.string.v2_set_value_dark)
+                ),
+                selectedIndex = modes.indexOf(settings.themeMode).coerceAtLeast(0),
+                onSelect = { i -> update { it.copy(themeMode = modes[i]) } },
+                modifier = Modifier.padding(horizontal = EchoTokens.Layout.pagePaddingMobile, vertical = EchoTokens.Space.s8)
+            )
+        }
+        EchoGroupCard {
             // Wallpaper colours (Android 12 and later), a classic setting kept here for parity: it changes the classic
             // screens only, and the redesigned ones keep EchoLedger's own colours (its hint says so).
             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
@@ -115,14 +111,18 @@ fun AppearancePage(
                 supporting = stringResource(R.string.v2_set_swipes_help),
                 modifier = Modifier.highlightedIf(highlight == "appearance.swipes")
             )
-            Column(Modifier.highlightedIf(highlight == "appearance.textsize")) {
-                EchoSectionHeader(stringResource(R.string.v2_set_item_appearance_textsize))
-                Text(
-                    stringResource(R.string.v2_set_textsize_help),
-                    style = EchoV2.type.caption,
-                    color = EchoV2.colors.textSecondary,
-                    modifier = Modifier.padding(horizontal = EchoTokens.Layout.pagePaddingMobile)
-                )
+        }
+        Column(Modifier.highlightedIf(highlight == "appearance.textsize")) {
+            EchoSectionHeader(stringResource(R.string.v2_set_item_appearance_textsize))
+            Text(
+                stringResource(R.string.v2_set_textsize_help),
+                style = EchoV2.type.caption,
+                color = EchoV2.colors.textSecondary,
+                modifier = Modifier
+                    .padding(horizontal = EchoTokens.Layout.pagePaddingMobile)
+                    .padding(bottom = EchoTokens.Space.s8)
+            )
+            EchoGroupCard {
                 listOf(
                     "smaller" to R.string.v2_set_textsize_smaller,
                     "system" to R.string.v2_set_textsize_system,
@@ -134,25 +134,40 @@ fun AppearancePage(
                     }, label = stringResource(words))
                 }
             }
-            Column(Modifier.highlightedIf(highlight == "appearance.language")) {
-                EchoSectionHeader(stringResource(R.string.v2_set_item_appearance_language))
-                // Signed in, the account's language (the same on every device): English or Urdu, never the phone's.
-                val signedIn = settings.paired
-                val shown = com.echoledger.mobile.ui.v2.shell.AppLook.choice(settings)
-                listOfNotNull(
-                    ("system" to R.string.v2_set_language_system).takeIf { !signedIn },
-                    "en" to R.string.v2_set_language_en,
-                    "ur" to R.string.v2_set_language_ur
-                ).forEach { (key, words) ->
-                    EchoRadio(selected = shown == key, onClick = {
-                        if (signedIn) onAccountLanguage(key) else update { it.copy(appLanguage = key) }
-                    }, label = stringResource(words))
-                }
+        }
+        AppLanguageChoice(settings, update, onAccountLanguage, Modifier.highlightedIf(highlight == "appearance.language"))
+        if (flags.offersClassicSwitch) {
+            com.echoledger.mobile.ui.v2.shell.SwitchBackToClassic { onSwitchToClassic(true) }
+        }
+        PageReset("appearance", stringResource(R.string.v2_set_page_appearance), update)
+    }
+}
+
+/**
+ * App language, its heading and its choices in one card: Appearance's, and the Profile section's while signed in
+ * (UX-11). Signed in it is the account's language (the same on every device): English or Urdu, never the phone's.
+ */
+@Composable
+fun AppLanguageChoice(
+    settings: AppSettings,
+    update: ((AppSettings) -> AppSettings) -> Unit,
+    onAccountLanguage: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier) {
+        EchoSectionHeader(stringResource(R.string.v2_set_item_appearance_language))
+        val signedIn = settings.paired
+        val shown = com.echoledger.mobile.ui.v2.shell.AppLook.choice(settings)
+        EchoGroupCard {
+            listOfNotNull(
+                ("system" to R.string.v2_set_language_system).takeIf { !signedIn },
+                "en" to R.string.v2_set_language_en,
+                "ur" to R.string.v2_set_language_ur
+            ).forEach { (key, words) ->
+                EchoRadio(selected = shown == key, onClick = {
+                    if (signedIn) onAccountLanguage(key) else update { it.copy(appLanguage = key) }
+                }, label = stringResource(words))
             }
-            if (flags.offersClassicSwitch) {
-                com.echoledger.mobile.ui.v2.shell.SwitchBackToClassic { onSwitchToClassic(true) }
-            }
-            PageReset("appearance", stringResource(R.string.v2_set_page_appearance), update)
         }
     }
 }
@@ -170,9 +185,8 @@ fun NotificationsPage(
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Column(modifier.fillMaxSize().background(EchoV2.colors.bgCanvas)) {
-        EchoTopBar(stringResource(R.string.v2_set_page_notifications), onBack = onBack)
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+    SettingsPageFrame(stringResource(R.string.v2_set_page_notifications), onBack, modifier, id = "notifications") {
+        EchoGroupCard(Modifier.padding(top = EchoTokens.Space.s8)) {
             EchoSwitch(
                 checked = settings.activityNotifications,
                 onCheckedChange = { on -> update { it.copy(activityNotifications = on) } },
@@ -187,10 +201,10 @@ fun NotificationsPage(
                 supporting = stringResource(R.string.v2_set_quiet_help, settings.quietFrom, settings.quietTo),
                 modifier = Modifier.highlightedIf(highlight == "notifications.quiet")
             )
-            if (settings.quietHours) QuietHours(settings, update)
-            NotificationKinds(settings, update)
-            PageReset("notifications", stringResource(R.string.v2_set_page_notifications), update)
         }
+        if (settings.quietHours) QuietHours(settings, update)
+        NotificationKinds(settings, update)
+        PageReset("notifications", stringResource(R.string.v2_set_page_notifications), update)
     }
 }
 
@@ -273,24 +287,27 @@ private fun NotificationKinds(settings: AppSettings, update: ((AppSettings) -> A
     val allowFirst = stringResource(R.string.v2_ntf_allow_first)
     val openSettings = stringResource(R.string.v2_ntf_open_settings)
     EchoSectionHeader(stringResource(R.string.v2_ntf_kinds))
-    NotifyCategory.entries.forEach { category ->
+    NotifyCategory.entries.forEachIndexed { index, category ->
         val (titleRes, lineRes) = kindWords(category)
         val title = stringResource(titleRes)
         val on = category.key !in settings.notifyOff
         val androidOn = remember(looked, on) { Notifications.channelOn(context, category) }
-        if (category == NotifyCategory.RECORDING) {
-            EchoSettingRow(title, subtitle = stringResource(lineRes), value = stringResource(R.string.v2_ntf_always_on))
-        } else {
-            EchoSwitch(
-                checked = on && androidOn,
-                onCheckedChange = { v ->
-                    update { s -> s.copy(notifyOff = if (v) s.notifyOff - category.key else (s.notifyOff + category.key).distinct()) }
-                    Notifications.switchKind(context, category, v)?.let(::open)
-                    looked++
-                },
-                label = title,
-                supporting = stringResource(lineRes)
-            )
+        // One card per kind: its Test and Sound buttons (and any warning) sit under its own card, never inside it.
+        EchoGroupCard(Modifier.padding(top = if (index == 0) EchoTokens.Space.s0 else EchoTokens.Space.s8)) {
+            if (category == NotifyCategory.RECORDING) {
+                EchoSettingRow(title, subtitle = stringResource(lineRes), value = stringResource(R.string.v2_ntf_always_on))
+            } else {
+                EchoSwitch(
+                    checked = on && androidOn,
+                    onCheckedChange = { v ->
+                        update { s -> s.copy(notifyOff = if (v) s.notifyOff - category.key else (s.notifyOff + category.key).distinct()) }
+                        Notifications.switchKind(context, category, v)?.let(::open)
+                        looked++
+                    },
+                    label = title,
+                    supporting = stringResource(lineRes)
+                )
+            }
         }
         val warning = when {
             on && !androidOn -> R.string.v2_ntf_android_off

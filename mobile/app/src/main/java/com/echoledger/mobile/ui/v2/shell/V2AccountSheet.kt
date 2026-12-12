@@ -27,7 +27,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import com.echoledger.mobile.R
 import com.echoledger.mobile.account.AvatarCache
 import com.echoledger.mobile.core.PlanState
@@ -264,5 +263,5 @@ private fun ThemeChoice(themeMode: String, onTheme: (String) -> Unit) {
     }
 }
 
-/** The avatar in the sheet's header (DES-08: 40 in the account menu). */
-private val HEADER_AVATAR = 40.dp
+/** The avatar in the sheet's header (DES-08: 40 in the account menu, the avatar token's size). */
+private val HEADER_AVATAR = EchoTokens.Component.avatarSize

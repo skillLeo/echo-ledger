@@ -2,16 +2,11 @@ package com.echoledger.mobile.ui.v2.settings
 
 import android.content.Intent
 import android.net.Uri
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -32,23 +27,14 @@ import com.echoledger.mobile.ui.MainViewModel
 import com.echoledger.mobile.ui.v2.components.EchoButton
 import com.echoledger.mobile.ui.v2.components.EchoButtonKind
 import com.echoledger.mobile.ui.v2.components.EchoDialog
+import com.echoledger.mobile.ui.v2.components.EchoGroupCard
 import com.echoledger.mobile.ui.v2.components.EchoRadio
 import com.echoledger.mobile.ui.v2.components.EchoSectionHeader
 import com.echoledger.mobile.ui.v2.components.EchoSelect
 import com.echoledger.mobile.ui.v2.components.EchoTextField
-import com.echoledger.mobile.ui.v2.components.EchoTopBar
 import com.echoledger.mobile.ui.v2.theme.EchoV2
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
 import kotlinx.coroutines.launch
-
-/** A v2 settings page: its title, Back, and its content scrolling under them. */
-@Composable
-private fun SettingsPage(title: String, onBack: () -> Unit, modifier: Modifier, content: @Composable ColumnScope.() -> Unit) {
-    Column(modifier.fillMaxSize().background(EchoV2.colors.bgCanvas)) {
-        EchoTopBar(title, onBack = onBack)
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), content = content)
-    }
-}
 
 @Composable
 private fun Line(words: String, modifier: Modifier = Modifier) {
@@ -79,13 +65,15 @@ private fun languageWords(code: String?): String = when (code) {
 fun LanguagePage(vm: MainViewModel, settings: AppSettings, highlight: String?, onBack: () -> Unit, modifier: Modifier = Modifier) {
     val current = Languages.canonical(settings.transcriptionLanguage)
     val title = stringResource(R.string.v2_set_page_language)
-    SettingsPage(title, onBack, modifier) {
+    SettingsPageFrame(title, onBack, modifier, id = "language") {
         Column(Modifier.highlightedIf(highlight == "language.new")) {
             EchoSectionHeader(stringResource(R.string.v2_tr_language_title))
-            Languages.MAIN.forEach { option ->
-                EchoRadio(current == option.code, {
-                    vm.updateSettings { it.copy(transcriptionLanguage = option.code) }
-                }, languageWords(option.code))
+            EchoGroupCard {
+                Languages.MAIN.forEach { option ->
+                    EchoRadio(current == option.code, {
+                        vm.updateSettings { it.copy(transcriptionLanguage = option.code) }
+                    }, languageWords(option.code))
+                }
             }
             // The More languages in one picker, so the list stays short.
             val none = stringResource(R.string.v2_tr_more_none)
@@ -132,15 +120,17 @@ private const val TERM_MAX = 50
 @Composable
 fun WordsPage(vm: MainViewModel, settings: AppSettings, highlight: String?, onBack: () -> Unit, modifier: Modifier = Modifier) {
     val clients by vm.clients.collectAsState()
-    SettingsPage(stringResource(R.string.v2_set_page_words), onBack, modifier) {
+    SettingsPageFrame(stringResource(R.string.v2_set_page_words), onBack, modifier, id = "words") {
         Column(Modifier.highlightedIf(highlight == "words.project")) {
             EchoSectionHeader(stringResource(R.string.v2_tr_keyterms))
             Line(stringResource(R.string.v2_tr_keyterms_help))
-            EchoRadio(settings.clientId == null, {
-                vm.updateSettings { it.copy(clientId = null) }
-            }, stringResource(R.string.v2_tr_no_project))
-            clients.forEach { client ->
-                EchoRadio(settings.clientId == client.id, { vm.updateSettings { it.copy(clientId = client.id) } }, client.name)
+            EchoGroupCard {
+                EchoRadio(settings.clientId == null, {
+                    vm.updateSettings { it.copy(clientId = null) }
+                }, stringResource(R.string.v2_tr_no_project))
+                clients.forEach { client ->
+                    EchoRadio(settings.clientId == client.id, { vm.updateSettings { it.copy(clientId = client.id) } }, client.name)
+                }
             }
         }
     }
@@ -158,11 +148,11 @@ fun KeyPage(vm: MainViewModel, plan: PlanState, highlight: String?, onBack: () -
     var key by remember { mutableStateOf("") }
     var saving by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf(false) }
-    SettingsPage(stringResource(R.string.v2_set_page_key), onBack, modifier) {
-        EchoSectionHeader(stringResource(R.string.v2_tr_key_title), Modifier.highlightedIf(highlight == "key.groq"))
+    SettingsPageFrame(stringResource(R.string.v2_set_page_key), onBack, modifier, id = "key") {
+        PageHeading(stringResource(R.string.v2_tr_key_title), Modifier.highlightedIf(highlight == "key.groq"))
         if (!plan.needsOwnKey && plan.transcriptionKey?.set != true) {
             Line(stringResource(R.string.v2_tr_key_not_needed))
-            return@SettingsPage
+            return@SettingsPageFrame
         }
         val saved = plan.transcriptionKey?.takeIf { it.set }
         Column(

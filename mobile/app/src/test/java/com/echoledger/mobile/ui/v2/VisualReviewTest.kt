@@ -445,21 +445,31 @@ class VisualReviewTest {
     }
 
     @Test
-    fun theSettingsHomeShowsMicrophoneAndVoiceValues() {
+    fun recordingsPageShowsTheMicrophoneAndVoiceSettingsAsTheyAre() {
+        // UX-11, two levels: what the root's rows said is on Recording's page, as the settings themselves.
         show {
-            com.echoledger.mobile.ui.v2.settings.V2SettingsRoot(
-                settings = com.echoledger.mobile.data.AppSettings(),
-                profile = com.echoledger.mobile.ui.v2.shell.ProfileState.Loading,
-                signedIn = false,
-                onUpgrade = {},
-                onRetryProfile = {},
-                onOpen = { _, _ -> },
-                onSignOut = {},
-                onBack = {}
-            )
+            CompositionLocalProvider(
+                com.echoledger.mobile.ui.v2.shell.LocalEchoToasts provides com.echoledger.mobile.ui.v2.components.rememberEchoToastState()
+            ) {
+                com.echoledger.mobile.ui.v2.settings.SettingsGroupPage(
+                    com.echoledger.mobile.ui.v2.settings.SettingsGoal.Recording,
+                    listOf("mic", "voice"),
+                    target = null,
+                    onBack = {}
+                ) { id ->
+                    val settings = com.echoledger.mobile.data.AppSettings()
+                    if (id == "mic") {
+                        com.echoledger.mobile.ui.v2.settings.MicPage(settings, {}, null, {}, inputChoices = { emptyList() })
+                    } else {
+                        val history = com.echoledger.mobile.dictation.DictationHistory.of(LocalContext.current)
+                        com.echoledger.mobile.ui.v2.settings.VoicePage(settings, {}, history, null, {})
+                    }
+                }
+            }
         }
-        compose.onNode(hasText("Microphone & audio", substring = true) and hasText("Automatic", substring = true)).assertExists()
-        compose.onNode(hasText("Voice notes & dictation", substring = true) and hasText("Keyboard off", substring = true)).assertExists()
+        compose.onNode(hasText("Automatic") and androidx.compose.ui.test.isSelected()).assertExists()
+        compose.onNode(hasText("Reduce echo (recommended)") and androidx.compose.ui.test.isSelected()).assertExists()
+        compose.onNode(hasText("Voice keyboard", substring = true) and hasText("Keyboard off", substring = true)).assertExists()
     }
 
     // The Record sheet scrolls, so its last rows are reachable on a narrow phone at large text.

@@ -182,10 +182,13 @@ fun ProfileCardSlot(
     /** How Upgrade shows; null: not at all (the top plan, a request open, a team member). */
     upgrade: UpgradeLook? = UpgradeLook.Filled,
     /** A tap on the card opens Plan & usage; null: the card is not a button. */
-    onOpenPlan: (() -> Unit)? = null
+    onOpenPlan: (() -> Unit)? = null,
+    /** Settings in two levels (UX-11): a tap on the card opens Profile instead. */
+    onOpenProfile: (() -> Unit)? = null
 ) {
     val text = v2Text
     val planWords = androidx.compose.ui.res.stringResource(com.echoledger.mobile.R.string.v2_set_page_plan)
+    val profileWords = androidx.compose.ui.res.stringResource(com.echoledger.mobile.R.string.v2_acct_profile)
     val cardPadding = Modifier.padding(
         start = EchoTokens.Layout.pagePaddingMobile,
         end = EchoTokens.Layout.pagePaddingMobile,
@@ -216,7 +219,11 @@ fun ProfileCardSlot(
             state.profile,
             onUpgrade,
             cardPadding.then(
-                if (onOpenPlan != null) Modifier.clickable(onClickLabel = planWords, role = Role.Button, onClick = onOpenPlan) else Modifier
+                when {
+                    onOpenProfile != null -> Modifier.clickable(onClickLabel = profileWords, role = Role.Button, onClick = onOpenProfile)
+                    onOpenPlan != null -> Modifier.clickable(onClickLabel = planWords, role = Role.Button, onClick = onOpenPlan)
+                    else -> Modifier
+                }
             ),
             showMinutes,
             upgrade

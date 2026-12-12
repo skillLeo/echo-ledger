@@ -15,6 +15,7 @@ import androidx.compose.material.icons.automirrored.outlined.Sort
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AllInclusive
+import androidx.compose.material.icons.outlined.AlternateEmail
 import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.AudioFile
 import androidx.compose.material.icons.outlined.AutoAwesome
@@ -29,6 +30,7 @@ import androidx.compose.material.icons.outlined.DataUsage
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Devices
+import androidx.compose.material.icons.outlined.DevicesOther
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.ErrorOutline
@@ -36,6 +38,7 @@ import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.FileUpload
 import androidx.compose.material.icons.outlined.FilterAlt
 import androidx.compose.material.icons.outlined.FilterList
+import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.FolderShared
 import androidx.compose.material.icons.outlined.FormatSize
@@ -65,6 +68,7 @@ import androidx.compose.material.icons.outlined.MobileFriendly
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.Password
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.PlayArrow
@@ -94,6 +98,7 @@ import androidx.compose.material.icons.outlined.Support
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material.icons.outlined.Tv
+import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material.icons.outlined.Wallpaper
 import androidx.compose.material.icons.outlined.WarningAmber
@@ -253,6 +258,13 @@ object EchoIcons {
 
     /** A recording made on a phone (the source mark's device badge): the phone itself, not a handset. */
     val DevicePhone: ImageVector get() = Icons.Outlined.Smartphone
+
+    /** Sign-in & security's own rows (UX-16): each its own icon, none shared with another row of Account & plan. */
+    val SignInEmail: ImageVector get() = Icons.Outlined.AlternateEmail
+    val SignInPassword: ImageVector get() = Icons.Outlined.Password
+    val SignInTwoStep: ImageVector get() = Icons.Outlined.VerifiedUser
+    val SignInMethods: ImageVector get() = Icons.Outlined.Fingerprint
+    val SignInSessions: ImageVector get() = Icons.Outlined.DevicesOther
 
     /** The Inbox smart folder: recordings in no project. */
     val Inbox: ImageVector get() = Icons.Outlined.Inbox

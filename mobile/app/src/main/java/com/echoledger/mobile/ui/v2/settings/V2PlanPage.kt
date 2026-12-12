@@ -55,6 +55,7 @@ import com.echoledger.mobile.ui.v2.components.EchoButton
 import com.echoledger.mobile.ui.v2.components.EchoButtonKind
 import com.echoledger.mobile.ui.v2.components.EchoCard
 import com.echoledger.mobile.ui.v2.components.EchoDialog
+import com.echoledger.mobile.ui.v2.components.EchoGroupCard
 import com.echoledger.mobile.ui.v2.components.EchoIcons
 import com.echoledger.mobile.ui.v2.components.EchoSectionHeader
 import com.echoledger.mobile.ui.v2.components.EchoSettingRow
@@ -188,7 +189,6 @@ fun PlanPage(
     loadRequest: suspend () -> Unit = {},
     canPay: Boolean = manualPayments
 ) {
-    val c = EchoV2.colors
     val res = LocalContext.current.resources
     val scope = rememberCoroutineScope()
     var everyFeature by remember { mutableStateOf(false) }
@@ -201,35 +201,32 @@ fun PlanPage(
     val member = plan.role == "member" || plan.role == "viewer"
     val canBuy = canPay && !member
     val open = request?.open == true
-    Column(modifier.fillMaxSize().background(c.bgCanvas)) {
-        EchoTopBar(stringResource(R.string.v2_set_page_plan), onBack = onBack)
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = EchoTokens.Space.s24)) {
-            Column(Modifier.highlightedIf(highlight == "plan.upgrade")) {
-                CurrentPlan(plan, canBuy && !open, member, showPrice = canBuy, onUpgrade = {
-                    onFlow(FlowStart(plan.higherPlans.firstOrNull()?.key))
-                }) {
-                    scope.launch { plansAt.bringIntoView() }
-                }
+    SettingsPageFrame(stringResource(R.string.v2_set_page_plan), onBack, modifier, id = "plan", bottom = EchoTokens.Space.s24) {
+        Column(Modifier.highlightedIf(highlight == "plan.upgrade")) {
+            CurrentPlan(plan, canBuy && !open, member, showPrice = canBuy, onUpgrade = {
+                onFlow(FlowStart(plan.higherPlans.firstOrNull()?.key))
+            }) {
+                scope.launch { plansAt.bringIntoView() }
             }
-            if (canBuy && request != null && request.id !in dismissed && RequestCopy.showOnPage(request)) {
-                RequestCard(
-                    plan,
-                    request,
-                    onStep = { step -> onFlow(if (step == null) FlowStart(request.plan) else FlowStart(request.plan, step = step)) },
-                    onCancel = { confirmCancel = true },
-                    onDismiss = { dismissed = dismissed + request.id }
-                )
-            }
-            problem?.let { Note(it) }
-            Column(Modifier.highlightedIf(highlight == "plan.usage")) { ThisMonth(res, plan, onOpenKey) }
-            Included(res, plan, canPay) { everyFeature = true }
-            if (canBuy && plan.higherPlans.isNotEmpty()) {
-                Column(Modifier.bringIntoViewRequester(plansAt).highlightedIf(highlight == "plan.pay" || highlight == "plan.promo")) {
-                    Plans(plan, enabled = !open) { offer -> onFlow(FlowStart(offer.key)) }
-                }
-            }
-            if (canBuy) Note(stringResource(R.string.v2_pl_bank))
         }
+        if (canBuy && request != null && request.id !in dismissed && RequestCopy.showOnPage(request)) {
+            RequestCard(
+                plan,
+                request,
+                onStep = { step -> onFlow(if (step == null) FlowStart(request.plan) else FlowStart(request.plan, step = step)) },
+                onCancel = { confirmCancel = true },
+                onDismiss = { dismissed = dismissed + request.id }
+            )
+        }
+        problem?.let { Note(it) }
+        Column(Modifier.highlightedIf(highlight == "plan.usage")) { ThisMonth(res, plan, onOpenKey) }
+        Included(res, plan, canPay) { everyFeature = true }
+        if (canBuy && plan.higherPlans.isNotEmpty()) {
+            Column(Modifier.bringIntoViewRequester(plansAt).highlightedIf(highlight == "plan.pay" || highlight == "plan.promo")) {
+                Plans(plan, enabled = !open) { offer -> onFlow(FlowStart(offer.key)) }
+            }
+        }
+        if (canBuy) Note(stringResource(R.string.v2_pl_bank))
     }
     if (everyFeature) {
         EveryFeature(plan, onClose = { everyFeature = false }) { lock ->
@@ -371,29 +368,34 @@ private fun ThisMonth(res: Resources, plan: PlanState, onOpenKey: () -> Unit) {
     val keyLine = !hasMinutes && plan.needsOwnKey
     if (!keyLine && minutes == null && storage == null && devices == null && seats == null) return
     EchoSectionHeader(stringResource(R.string.v2_pl_this_month))
-    if (keyLine) {
-        EchoSettingRow(
-            stringResource(R.string.v2_pl_transcription),
-            subtitle = stringResource(if (plan.transcriptionKey?.set == true) R.string.v2_pl_key_added else R.string.v2_pl_key_not_added),
-            value = stringResource(R.string.v2_pl_your_key),
-            onClick = onOpenKey
-        )
-    } else if (minutes != null) {
-        val f = PlanFormat.fraction(minutes.used, minutes.limit)
-        Meter(
-            stringResource(R.string.v2_pl_transcription),
-            planLimitWords(res, "monthly_minutes", minutes.used, minutes.limit),
-            f,
-            when {
-                f != null && f >= 1f -> stringResource(R.string.v2_pl_paused_until, reset)
-                f != null && f >= WARN_SHARE -> stringResource(R.string.v2_pl_used_pct, Math.round(f * 100), reset)
-                else -> stringResource(R.string.v2_pl_resets, reset)
-            }
-        )
+    // Each meter is a limit's row (its name, "x of y" and the bar), so they share the card, as on the desktop.
+    EchoGroupCard {
+        if (keyLine) {
+            EchoSettingRow(
+                stringResource(R.string.v2_pl_transcription),
+                subtitle = stringResource(
+                    if (plan.transcriptionKey?.set == true) R.string.v2_pl_key_added else R.string.v2_pl_key_not_added
+                ),
+                value = stringResource(R.string.v2_pl_your_key),
+                onClick = onOpenKey
+            )
+        } else if (minutes != null) {
+            val f = PlanFormat.fraction(minutes.used, minutes.limit)
+            Meter(
+                stringResource(R.string.v2_pl_transcription),
+                planLimitWords(res, "monthly_minutes", minutes.used, minutes.limit),
+                f,
+                when {
+                    f != null && f >= 1f -> stringResource(R.string.v2_pl_paused_until, reset)
+                    f != null && f >= WARN_SHARE -> stringResource(R.string.v2_pl_used_pct, Math.round(f * 100), reset)
+                    else -> stringResource(R.string.v2_pl_resets, reset)
+                }
+            )
+        }
+        storage?.let { MeterOf(res, it, "storage_bytes", R.string.v2_pl_storage, R.string.v2_pl_storage_full) }
+        devices?.let { MeterOf(res, it, "devices", R.string.v2_pl_devices, R.string.v2_pl_devices_full) }
+        seats?.let { MeterOf(res, it, "seats", R.string.v2_pl_team, null) }
     }
-    storage?.let { MeterOf(res, it, "storage_bytes", R.string.v2_pl_storage, R.string.v2_pl_storage_full) }
-    devices?.let { MeterOf(res, it, "devices", R.string.v2_pl_devices, R.string.v2_pl_devices_full) }
-    seats?.let { MeterOf(res, it, "seats", R.string.v2_pl_team, null) }
     if (hasMinutes) Note(stringResource(R.string.v2_pl_minutes_reset))
 }
 
@@ -462,9 +464,14 @@ private fun Included(res: Resources, plan: PlanState, canPay: Boolean, onEveryFe
     }
     if (facts.isEmpty() && plan.allFeatures.isEmpty()) return
     EchoSectionHeader(stringResource(R.string.v2_pl_included))
-    facts.forEach { (title, value) -> EchoSettingRow(stringResource(title), value = value) }
-    if (plan.allFeatures.isNotEmpty() && canPay) {
-        EchoSettingRow(stringResource(R.string.v2_pl_every_feature), icon = EchoIcons.Plan, onClick = onEveryFeature)
+    val everyFeature = plan.allFeatures.isNotEmpty() && canPay
+    if (facts.isNotEmpty() || everyFeature) {
+        EchoGroupCard {
+            facts.forEach { (title, value) -> EchoSettingRow(stringResource(title), value = value) }
+            if (everyFeature) {
+                EchoSettingRow(stringResource(R.string.v2_pl_every_feature), icon = EchoIcons.Plan, onClick = onEveryFeature)
+            }
+        }
     }
     if (plan.isFree) Note(stringResource(R.string.v2_pl_every_plan))
 }

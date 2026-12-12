@@ -25,6 +25,7 @@ import com.echoledger.mobile.data.BrowserDto
 import com.echoledger.mobile.ui.v2.components.EchoButton
 import com.echoledger.mobile.ui.v2.components.EchoButtonKind
 import com.echoledger.mobile.ui.v2.components.EchoDialog
+import com.echoledger.mobile.ui.v2.components.EchoGroupCard
 import com.echoledger.mobile.ui.v2.components.EchoSectionHeader
 import com.echoledger.mobile.ui.v2.components.EchoSettingRow
 import com.echoledger.mobile.ui.v2.settings.highlightedIf
@@ -69,7 +70,10 @@ fun SessionsPage(
     /** Settings › Devices: the account's recent activity under the devices (classic's Devices and activity). */
     activity: Boolean = false,
     /** A search result lit the devices. */
-    lit: Boolean = false
+    lit: Boolean = false,
+    /** Settings' Devices section (UX-11) has its own title; Browsers and devices otherwise. */
+    title: Int = R.string.v2_acct_sessions,
+    id: String? = null
 ) {
     val res = LocalContext.current.resources
     val locale = res.configuration.locales[0] ?: Locale.getDefault()
@@ -95,45 +99,34 @@ fun SessionsPage(
         }
     }
 
-    AccountPage(stringResource(R.string.v2_acct_sessions), onBack, modifier) {
+    AccountPage(stringResource(title), onBack, modifier, id = id) {
         FormColumn { ProblemBanner(problem) }
         EchoSectionHeader(stringResource(R.string.v2_acct_s_browsers))
         if (security.browsers.isEmpty()) FormColumn { HelpLine(stringResource(R.string.v2_acct_s_no_browsers)) }
-        security.browsers.forEach { b ->
-            val signOutOf = stringResource(R.string.v2_acct_s_sign_out_of, b.agent)
-            EchoSettingRow(b.agent, subtitle = browserLine(res, b, locale), trailing = {
-                EchoButton(
-                    stringResource(R.string.v2_acct_s_sign_out),
-                    { ask = SessionAsk.Browser(b) },
-                    Modifier.semantics { contentDescription = signOutOf },
-                    kind = EchoButtonKind.Quiet
-                )
-            })
-        }
-        EchoSectionHeader(stringResource(R.string.v2_acct_s_devices), Modifier.highlightedIf(lit))
-        security.devices.forEach { d ->
-            val title = if (d.current) "${AccountFormat.isolate(d.name)} · $thisPhone" else AccountFormat.isolate(d.name)
-            EchoSettingRow(title, subtitle = deviceLine(res, d, locale))
-            if (d.status != "signed_out") {
-                Row(Modifier.fillMaxWidth().then(PagePad), horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)) {
-                    val renameOf = stringResource(R.string.v2_acct_s_rename_of, d.name)
-                    val signOutOf = stringResource(R.string.v2_acct_s_sign_out_of, d.name)
-                    EchoButton(
-                        stringResource(R.string.v2_acct_rename),
-                        { ask = SessionAsk.Rename(d) },
-                        Modifier.semantics { contentDescription = renameOf },
-                        kind = EchoButtonKind.Quiet
-                    )
-                    if (!d.current) {
+        if (security.browsers.isNotEmpty()) {
+            EchoGroupCard {
+                security.browsers.forEach { b ->
+                    val signOutOf = stringResource(R.string.v2_acct_s_sign_out_of, b.agent)
+                    EchoSettingRow(b.agent, subtitle = browserLine(res, b, locale), trailing = {
                         EchoButton(
                             stringResource(R.string.v2_acct_s_sign_out),
-                            { ask = SessionAsk.SignOut(d) },
+                            { ask = SessionAsk.Browser(b) },
                             Modifier.semantics { contentDescription = signOutOf },
                             kind = EchoButtonKind.Quiet
                         )
-                    }
+                    })
                 }
             }
+        }
+        EchoSectionHeader(stringResource(R.string.v2_acct_s_devices), Modifier.highlightedIf(lit))
+        EchoGroupCard {
+            // The real count first (UX-16): how many devices are signed in to the account.
+            val n = security.devices.size
+            EchoSettingRow(
+                stringResource(R.string.v2_acct_s_devices),
+                value = androidx.compose.ui.res.pluralStringResource(R.plurals.v2_set_value_devices, n, n)
+            )
+            DeviceRows(security, thisPhone) { ask = it }
         }
         if (activity) RecentActivity(security.events)
     }
@@ -182,6 +175,37 @@ fun SessionsPage(
     }
 }
 
+/** Each device with Rename and Sign out (none for this phone, which signs out from Settings). */
+@Composable
+private fun DeviceRows(security: AccountSecurityDto, thisPhone: String, onAsk: (SessionAsk) -> Unit) {
+    val res = LocalContext.current.resources
+    val locale = res.configuration.locales[0] ?: Locale.getDefault()
+    security.devices.forEach { d ->
+        val title = if (d.current) "${AccountFormat.isolate(d.name)} · $thisPhone" else AccountFormat.isolate(d.name)
+        EchoSettingRow(title, subtitle = deviceLine(res, d, locale))
+        if (d.status != "signed_out") {
+            Row(Modifier.fillMaxWidth().then(PagePad), horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)) {
+                val renameOf = stringResource(R.string.v2_acct_s_rename_of, d.name)
+                val signOutOf = stringResource(R.string.v2_acct_s_sign_out_of, d.name)
+                EchoButton(
+                    stringResource(R.string.v2_acct_rename),
+                    { onAsk(SessionAsk.Rename(d)) },
+                    Modifier.semantics { contentDescription = renameOf },
+                    kind = EchoButtonKind.Quiet
+                )
+                if (!d.current) {
+                    EchoButton(
+                        stringResource(R.string.v2_acct_s_sign_out),
+                        { onAsk(SessionAsk.SignOut(d)) },
+                        Modifier.semantics { contentDescription = signOutOf },
+                        kind = EchoButtonKind.Quiet
+                    )
+                }
+            }
+        }
+    }
+}
+
 /** Recent activity (classic's): what happened and who did it, newest first, the last 15. */
 @Composable
 private fun RecentActivity(events: List<com.echoledger.mobile.data.SecurityEventDto>) {
@@ -190,20 +214,23 @@ private fun RecentActivity(events: List<com.echoledger.mobile.data.SecurityEvent
     val console = stringResource(R.string.v2_dev_by_console)
     val app = stringResource(R.string.v2_dev_by_app)
     val aDevice = stringResource(R.string.v2_dev_by_device)
-    events.take(ACTIVITY_SHOWN).forEach { e ->
-        val who = when (e.actor) {
-            "device" -> e.device?.let(AccountFormat::isolate) ?: aDevice
-            "web" -> console
-            else -> app
+    if (events.isEmpty()) return
+    EchoGroupCard {
+        events.take(ACTIVITY_SHOWN).forEach { e ->
+            val who = when (e.actor) {
+                "device" -> e.device?.let(AccountFormat::isolate) ?: aDevice
+                "web" -> console
+                else -> app
+            }
+            EchoSettingRow(
+                "${e.summary.ifBlank { e.label }} · $who",
+                // In the app's language (its months), never the phone's.
+                subtitle = com.echoledger.mobile.ui.v2.library.LibraryModel.latinDigits(
+                    com.echoledger.mobile.ui.formatWhen(e.at, locale = appLocale())
+                ),
+                content = true
+            )
         }
-        EchoSettingRow(
-            "${e.summary.ifBlank { e.label }} · $who",
-            // In the app's language (its months), never the phone's.
-            subtitle = com.echoledger.mobile.ui.v2.library.LibraryModel.latinDigits(
-                com.echoledger.mobile.ui.formatWhen(e.at, locale = appLocale())
-            ),
-            content = true
-        )
     }
 }
 

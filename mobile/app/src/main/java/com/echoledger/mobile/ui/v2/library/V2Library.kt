@@ -1436,12 +1436,15 @@ private fun LibraryRow(
             }
         ),
         // A failed transcript or one with nothing heard says so in place of the meta line, as classic's row does;
-        // U19's converting line comes next. How long kept audio stays is in its details (v2.1 UX-16).
+        // U19's converting line comes next. How long kept audio stays is in its details (v2.1 UX-16). A state on the
+        // line (Untranscribed, Transcribing) takes the snippet's place: beside it only the project, so the line holds
+        // the state and at most two small things after it (UX-16 part 2).
         meta = when {
             problem != null -> null
             conversion != null -> conversion
             transcribing != null -> transcribing
             quiet -> stringResource(R.string.cc_quiet_saved)
+            row.status != RowStatus.Done -> row.item.client?.name?.takeIf { it.isNotBlank() }
             else -> row.meta
         },
         titleEnd = row.time,
