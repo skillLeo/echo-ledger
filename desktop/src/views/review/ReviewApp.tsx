@@ -13,6 +13,8 @@ import { useWindowShown } from "../../lib/visibility";
 
 // The after-call card in the new look (ui_v2.after_call), loaded only when its flag is on.
 const AfterCallStackV2 = lazy(() => import("../../v2/controls/AfterCallStack").then((m) => ({ default: m.AfterCallStack })));
+// The small card (UX-12, v21_aftercall_card), loaded only when the core says it shows (`compact`).
+const AfterCallMini = lazy(() => import("../../v2/controls/AfterCallMini"));
 
 /** The card's full time (pending::CHIP_SECONDS, the call choice: 8 s). */
 export { CARD_SECONDS as CHIP_SECONDS } from "../../lib/callChoice";
@@ -68,14 +70,25 @@ export default function ReviewApp() {
   const showKey = `show-${useRisingCount(windowShown && !!(ask || state.ask || state.done || state.group))}`;
   const [ui, , flagsFor] = useUiFlags(true, showKey, false, { atOnce: false });
 
+  // One status region at the window's root, there before any card and kept while cards come and go, so a screen reader
+  // reads each new one; the small card says itself in it ("Ali · 2:38 saved", "Deleted · Ali"). Empty while hidden.
+  const [status, setStatus] = useState<HTMLParagraphElement | null>(null);
+  const region = <p className="sr-only" role="status" aria-live="polite" ref={setStatus} data-testid="card-status" />;
+
   const concealed = useConcealed();
   useHitRegions([ask?.id ?? null, state.ask?.id ?? null, state.ask?.deadlineAt ?? null, state.done?.id ?? null, state.done?.kind ?? null, !!state.done?.offerAlways, state.group?.count ?? null, concealed]);
 
-  if (concealed || flagsFor !== showKey) return <div className="review-root" />;
+  if (concealed || flagsFor !== showKey) return <div className="review-root">{region}</div>;
+  const mini = !ask && state.compact === true;
   return (
-    <div className="review-root">
+    <div className={mini ? "review-root el-mini-root" : "review-root"}>
+      {region}
       {ask ? (
         <AskChip key={ask.id} ask={ask} onClose={closeAsk} />
+      ) : mini ? (
+        <Suspense fallback={null}>
+          <AfterCallMini state={state} onGone={drop} status={status} />
+        </Suspense>
       ) : ui.flags["ui_v2.after_call"] ? (
         <Suspense fallback={null}>
           <AfterCallStackV2 state={state} onGone={drop} />

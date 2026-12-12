@@ -17,7 +17,7 @@ import "../../src/views/controls.css";
 import { makeAfterCallState, makeChipItem, makeMicUser, makePlan, makeRecording, makeRecordingState, makeCallDone, makeCallGroup, makeSettings, makeStatus, makeUpgradeRequest, sampleEntitlements } from "../../src/test/fixtures";
 import { HELP_GUIDE, HELP_GUIDES, WHATS_NEW, SCREENS_R1, screenPictureFor, ACCOUNT, ACTIVITY, ACTIVITY_GROUPED, CALL_RULES, ACTIVITY_PEOPLE, PERSON_PHOTO, ACTIVITY_GROUPS, UPLOADS_FAILED, ANSWER, CLIENTS, ITEMS, LIBRARY_VIEWS, NOTES_R5, PENDING, REQUESTS, RULES, SHARED, SHARES, SKIPPED, TRANSCRIPTS, VIEWS, WORKSPACE } from "./data";
 import { inFolderHere } from "../../src/lib/folders";
-import type { SmartFolder, UploadItem } from "../../src/lib/ipc";
+import type { AfterCallState, SmartFolder, UploadItem } from "../../src/lib/ipc";
 import conf from "../../src-tauri/tauri.conf.json";
 import { applyTitlebar, applyWinTitlebar, titlebarMode, watchTitlebar } from "../../src/lib/titlebar";
 
@@ -312,6 +312,27 @@ const SERVER_NOTICES: Record<string, unknown> = {
   "library-announcement": { appUpdate: null, announcement: { text: "New in 1.6: send a recording to WhatsApp from its page, as text, with the voice, or as a link.", level: "info", until: null }, maintenance: null, waiting: null },
 };
 
+/** UX-12's pictures: "0" the window as before, "1" the small card (scripts/ux12Card.mjs). */
+const ux12 = params.get("ux12");
+/** The after-call window's state on each "controls-*" screen (`after_call_state`). */
+function afterCallState(): AfterCallState {
+  const call = { ...PENDING[1], title: null, clientId: null, clientName: null, callerName: ux12 ? (params.get("long") === "1" ? "Muhammad Abdullah Qureshi" : "Ali") : "Muneeb Quraishi", sourceApp: "whatsapp", durationMs: ux12 ? 158_000 : 44_000 };
+  const until = new Date(Date.now() + 3_600_000).toISOString();
+  if (screen === "controls-done") return makeAfterCallState({ done: makeCallDone({ ...call, id: call.id, kind: "audio", until }) });
+  if (screen === "controls-discarded") return makeAfterCallState({ done: makeCallDone({ ...call, id: call.id, kind: "delete", until }) });
+  if (screen === "controls-always") return makeAfterCallState({ done: makeCallDone({ ...call, id: call.id, kind: "transcribe", until, offerAlways: "always_transcribe" }) });
+  // The offer of a rule (contract 2.0.0-x): for the caller after a second Transcribe ("controls-offer"), or for the app
+  // when the call has no name ("controls-offer-app", Zoom, Save audio only).
+  if (screen === "controls-offer") return makeAfterCallState({ done: makeCallDone({ ...call, id: call.id, kind: "transcribe", until, offerRule: { kind: "contact", name: "Muneeb Quraishi", action: "always_transcribe" } }) });
+  if (screen === "controls-offer-app") return makeAfterCallState({ done: makeCallDone({ ...call, id: call.id, callerName: null, sourceApp: "zoom", kind: "audio", until, offerRule: { kind: "source", sourceApp: "zoom", action: "always_audio" } }) });
+  // Back to back: Omar's call was saved as audio, then Muneeb's was stopped and deleted from the pill: one card, both Undos.
+  // Undo on Omar's row: his card is back, Muneeb's Delete held under it with its own Undo.
+  if (screen === "controls-held") return makeAfterCallState({ ask: makeChipItem("g1", { ...call, id: "g1", callerName: "Omar Khan", deadlineAt: new Date(Date.now() + 5_000).toISOString() }), held: [makeCallDone({ ...call, id: call.id, kind: "delete", until })] });
+  if (screen === "controls-group") return makeAfterCallState({ group: makeCallGroup([makeCallDone({ ...call, id: "g1", callerName: "Omar Khan", kind: "audio", until }), makeCallDone({ ...call, id: call.id, kind: "delete", until })], Date.now() + 3_592_000) });
+  const left = params.get("held") === "1" ? 60_000 : 5_000;
+  return makeAfterCallState({ hint: screen === "controls-card", ask: makeChipItem(call.id, { ...call, deadlineAt: new Date(Date.now() + left).toISOString() }) });
+}
+
 let accountLanguage = params.get("applang") === "ur" ? "ur" : "en";
 let recordingStarted = false;
 const commands: Record<string, (args: Args) => unknown> = {
@@ -578,22 +599,22 @@ const commands: Record<string, (args: Args) => unknown> = {
   }),
   // The after-call window (the call choice), one thing at a time: the card (with its first-time line on
   // "controls-card"), a confirmation, the grouped card, or "Always do this?". Each stays for the picture.
+  // "&ux12=0|1" (UX-12): Ali's 2:38 call ("&long=1": a long name), as the core sends it with the small card off or on
+  // (`compact`); "&held=1": the core holding the card while the mouse is over it.
   after_call_state: () => {
-    const call = { ...PENDING[1], title: null, clientId: null, clientName: null, callerName: "Muneeb Quraishi", sourceApp: "whatsapp", durationMs: 44_000 };
-    const until = new Date(Date.now() + 3_600_000).toISOString();
-    if (screen === "controls-done") return makeAfterCallState({ done: makeCallDone({ ...call, id: call.id, kind: "audio", until }) });
-    if (screen === "controls-discarded") return makeAfterCallState({ done: makeCallDone({ ...call, id: call.id, kind: "delete", until }) });
-    if (screen === "controls-always") return makeAfterCallState({ done: makeCallDone({ ...call, id: call.id, kind: "transcribe", until, offerAlways: "always_transcribe" }) });
-    // The offer of a rule (contract 2.0.0-x): for the caller after a second Transcribe ("controls-offer"), or for the app
-    // when the call has no name ("controls-offer-app", Zoom, Save audio only).
-    if (screen === "controls-offer") return makeAfterCallState({ done: makeCallDone({ ...call, id: call.id, kind: "transcribe", until, offerRule: { kind: "contact", name: "Muneeb Quraishi", action: "always_transcribe" } }) });
-    if (screen === "controls-offer-app") return makeAfterCallState({ done: makeCallDone({ ...call, id: call.id, callerName: null, sourceApp: "zoom", kind: "audio", until, offerRule: { kind: "source", sourceApp: "zoom", action: "always_audio" } }) });
-    // Back to back: Omar's call was saved as audio, then Muneeb's was stopped and deleted from the pill: one card, both Undos.
-    // Undo on Omar's row: his card is back, Muneeb's Delete held under it with its own Undo.
-    if (screen === "controls-held") return makeAfterCallState({ ask: makeChipItem("g1", { ...call, id: "g1", callerName: "Omar Khan", deadlineAt: new Date(Date.now() + 5_000).toISOString() }), held: [makeCallDone({ ...call, id: call.id, kind: "delete", until })] });
-    if (screen === "controls-group") return makeAfterCallState({ group: makeCallGroup([makeCallDone({ ...call, id: "g1", callerName: "Omar Khan", kind: "audio", until }), makeCallDone({ ...call, id: call.id, kind: "delete", until })], Date.now() + 3_592_000) });
-    return makeAfterCallState({ hint: screen === "controls-card", ask: makeChipItem(call.id, { ...call, deadlineAt: new Date(Date.now() + 5_000).toISOString() }) });
+    const state = afterCallState();
+    return ux12 === "1" ? { ...state, hint: false, compact: true } : state;
   },
+  // The small card asks for the height it drew (Urdu, a larger text size): the window grows to it as the core grows
+  // it (overlay::fit_review_to: never smaller, at most 480), its CSS px the window's points here.
+  call_card_fit: ({ needed }) => {
+    const review = document.querySelector<HTMLElement>("[data-screens-review]");
+    if (review) review.style.height = `${Math.min(Math.max(Number(needed), review.offsetHeight), 480)}px`;
+    return null;
+  },
+  // "&anchor=left|right" (UX-12): the pill near that side of its screen, drawn against that side of its window, as the
+  // core tells it (overlay::pill_anchor_now); otherwise none, and the pill is drawn in the middle of its window.
+  pill_anchor: () => (params.get("anchor") === "left" || params.get("anchor") === "right" ? { up: false, side: params.get("anchor") } : null),
   privacy_status: () => privacyStatus(),
   privacy_concealed: () => false,
   privacy_diagnostics: () => "",
@@ -701,7 +722,7 @@ async function render() {
   root.render(
     <div className="screens-canvas">
       <div className="screens-window" style={{ width: 352, height: 372 }}><PillApp /></div>
-      <div className="screens-window" style={{ width: 360, height: 340 }}><ReviewApp /></div>
+      <div className="screens-window" data-screens-review="" style={ux12 === "1" ? { width: 344, height: screen === "controls-group" ? 168 : screen === "controls-always" ? 140 : 96 } : { width: 360, height: 340 }}><ReviewApp /></div>
       <div className="screens-window" style={{ width: 560, height: 150 }}><OverlayApp /></div>
     </div>,
   );
