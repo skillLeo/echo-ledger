@@ -45,6 +45,8 @@ export type PillModel = {
   shareHide?: "minutes15" | "hour1" | "until_quit" | "until_off" | "other" | null;
   /** "Recording this call · Don't record" (its first 5 s, "At the start of the call"). */
   banner?: boolean;
+  /** "Capture slides automatically" for this meeting's app (MOM-01); on unless turned off. */
+  screensAuto?: boolean;
   /** Stop and save was pressed: "Saving…" until the recording is kept, nothing to press. */
   saving?: boolean;
   /** The keys of Stop and save, Capture screen now and Captions as this computer writes them ("⌃⌥⌘M"); none when unset. */
@@ -60,6 +62,8 @@ export type PillActions = {
   onStop: () => void;
   onScreens: () => void;
   onCapture: () => void;
+  /** The menu's "Capture slides automatically", switched for this meeting's app. */
+  onAutoSlides?: (on: boolean) => void;
   /** macOS without Screen Recording: "Allow screen capture" opens its System Settings page. */
   onAllowScreens?: () => void;
   onLanguage: () => void;
@@ -327,6 +331,8 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
   const chosen = model.choice ?? model.defaultChoice ?? null;
   const hiding = model.shareHide ?? null;
   const hideFor = (choice: HideFor | null) => pick(() => actions.onHideFromShares?.(choice));
+  /** "Capture slides automatically": on unless turned off for this meeting's app. */
+  const auto = model.screensAuto !== false;
 
   // More's list, or its "Hide from screen shares" choices: drawn while it shows, and once more as it leaves.
   const menuBody = (
@@ -373,9 +379,10 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
               <button type="button" role="menuitem" className="el-pill-menu__item" onClick={pick(actions.onCapture)}>
                 <span className="el-pill-menu__mark" aria-hidden="true" />Capture screen now{keys.capture ? <> <kbd className="el-pill-menu__key">{keys.capture}</kbd></> : null}
               </button>
+              {/* For this meeting's app, remembered for its next calls (MOM-01b); a tick its only mark. */}
               {model.screens && (
-                <button type="button" role="menuitemcheckbox" aria-checked={model.screens.on} className="el-pill-menu__item" onClick={pick(actions.onScreens)}>
-                  <span className="el-pill-menu__mark" aria-hidden="true">{model.screens.on ? <Icons.CheckIcon /> : null}</span>Capture slides automatically
+                <button type="button" role="menuitemcheckbox" aria-checked={auto} className="el-pill-menu__item" onClick={pick(() => actions.onAutoSlides?.(!auto))}>
+                  <span className="el-pill-menu__mark" aria-hidden="true">{auto ? <Icons.CheckIcon /> : null}</span>Capture slides automatically
                 </button>
               )}
               <span className="el-pill-menu__sep" role="separator" />

@@ -159,6 +159,11 @@ describe("the Mac menu bar (FIX-05)", () => {
     // The shortcut the person set, as it is now; none when it was cleared.
     expect(find(live({ hideAllShortcut: "CommandOrControl+Alt+Shift+P" }), "live.hideWindowsNow")).toMatchObject({ accelerator: "CommandOrControl+Alt+Shift+P", enabled: true });
     expect(find(live({ hideAllShortcut: "" }), "live.hideWindowsNow")).toMatchObject({ accelerator: null });
+    // Capture screen now too: the keys the person set, none when cleared, the file's until the settings are read.
+    const capture = (state: ActionContext["state"]) => find(live({ recording: true, screensOn: true, ...state }), "live.captureScreen");
+    expect(capture({ captureScreenShortcut: "Control+Alt+Super+P" })).toMatchObject({ accelerator: "Control+Alt+Super+P" });
+    expect(capture({ captureScreenShortcut: "" })).toMatchObject({ accelerator: null });
+    expect(capture({})).toMatchObject({ accelerator: "Ctrl+Alt+CmdOrCtrl+M" });
     // Show EchoLedger Windows only while that hide is on; the core keeps it so with no page.
     expect(find(live(), "live.showWindows")).toMatchObject({ enabled: false, core: { when: ["windowsHidden"] } });
     expect(find(live({ windowsHidden: true }), "live.showWindows")).toMatchObject({ enabled: true });
@@ -171,7 +176,9 @@ describe("the Mac menu bar (FIX-05)", () => {
     // A Mac's menu bar title-cases every item, as it does the others.
     expect(labels(live())).toContain("Capture Screen Now");
     expect(find(live({ recording: true, screensOn: true, captureScreenShortcut: "CommandOrControl+Control+Alt+M" }), "live.captureScreen"))
-      .toMatchObject({ accelerator: "CommandOrControl+Control+Alt+M", enabled: true, core: { when: ["recording", "screensOn"] } });
+      .toMatchObject({ accelerator: "CommandOrControl+Control+Alt+M", enabled: true, core: { when: ["recording", "screensOn", "notPaused"] } });
+    // Greyed while the recording is paused (REC-01 follow-up), as Record's menu has it.
+    expect(find(live({ recording: true, screensOn: true, paused: true }), "live.captureScreen")).toMatchObject({ enabled: false });
     expect(find(live({ recording: true, screensOn: false }), "live.captureScreen")).toMatchObject({ enabled: false });
     expect(find(live({ recording: false, screensOn: true }), "live.captureScreen")).toMatchObject({ enabled: false });
     expect(find(live({ recording: true, screensOn: true, captureScreenShortcut: "" }), "live.captureScreen")).toMatchObject({ accelerator: null });
