@@ -6,7 +6,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { PanelStatus, panelLine, type PanelLineInput } from "./PanelStatus";
 import { resetLanguageForTests, setLanguage, stripIsolates } from "../../i18n";
-import { resetSyncClock, syncLibrary } from "../library/syncClock";
+import { resetSyncClock, syncLibrary, syncSaid } from "../library/syncClock";
+import { paletteCommands } from "../../views/main/CommandPalette";
+import { makeStatus } from "../../test/fixtures";
 import { callsOf, fail, flushAsync, resetTauriMock, respond, respondWith } from "../../test/tauri";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
@@ -335,6 +337,61 @@ describe("the panel's status line (UX-05)", () => {
     await frame();
     expect(said()).toHaveTextContent("Synced · Auto-record on");
     expect(said().textContent).toBe("Synced · Auto-record on");
+  });
+
+  it("an asked sync is the line's to say only while the line can show it; the search's Sync the library decides when it ends", async () => {
+    respond("library_refresh", []);
+    const run = vi.fn();
+    const sync = () => paletteCommands(makeStatus(), { go: vi.fn(), run }).find((c) => c.id === "sync")!;
+    /** The notice the search's sync leaves, read when it ends (none: the line says it). */
+    const notice = (i: number) => (run.mock.calls[i][1] as () => string | undefined)();
+    // No line (classic, or the panel hidden): the notice says it.
+    expect(syncSaid()).toBe(false);
+    sync().run();
+    await act(async () => void (await run.mock.calls[0][0]()));
+    expect(notice(0)).toBe("Library synced");
+    const { rerender } = render(<PanelStatus {...props()} />);
+    expect(syncSaid()).toBe(true);
+    sync().run();
+    await act(async () => void (await run.mock.calls[1][0]()));
+    expect(notice(1)).toBeUndefined();
+    // An error too: nothing is left for a notice; the line says it.
+    fail("library_refresh", "The server didn't answer.");
+    sync().run();
+    await act(async () => expect(await run.mock.calls[2][0]()).toBeUndefined());
+    await frame();
+    expect(said()).toHaveTextContent("Couldn't sync");
+    // The line shows something above a sync (a recording, a setup problem, failed or held uploads): it can't show the
+    // sync, so the error is the notice's, as without a line.
+    for (const over of [
+      { status: { kind: "recording" as const, text: "Recording · Zoom", time: "1:40" } }, { status: { kind: "setup" as const, text: "Needs setup" } },
+      { failed: 2 }, { pending: 2, waiting: "maintenance" as const }, { pending: 1, waiting: "update_required" as const },
+    ]) {
+      rerender(<PanelStatus {...props(over)} />);
+      expect(syncSaid(), JSON.stringify(over)).toBe(false);
+    }
+    sync().run();
+    await act(async () => expect(run.mock.calls[3][0]()).rejects.toThrow("The server didn't answer."));
+    rerender(<PanelStatus {...props({ pending: 2 })} />);
+    expect(syncSaid(), "uploads going up as usual: the line shows a sync").toBe(true);
+    cleanup();
+    expect(syncSaid()).toBe(false);
+  });
+
+  it("how an asked sync went is said in its own words, never the line's other news: during a recording, \"Synced just now\"", async () => {
+    respond("library_refresh", []);
+    render(<PanelStatus {...props({ status: { kind: "recording", text: "Recording · Zoom", time: "1:40" }, auto: null, onAutoRecord: undefined, syncedAt: undefined })} />);
+    await frame();
+    expect(said()).toHaveTextContent("");
+    await act(async () => void (await syncLibrary({ asked: true })));
+    await frame();
+    expect(said()).toHaveTextContent(/^Synced just now$/);
+    // A failed one while the line can't show it is the notice's: the line says nothing of it.
+    fail("library_refresh", "The server didn't answer.");
+    await act(async () => void (await syncLibrary({ asked: true }).catch(() => undefined)));
+    await frame();
+    expect(said()).not.toHaveTextContent("Recording · Zoom");
+    expect(said()).not.toHaveTextContent("Couldn't sync");
   });
 
   it("Retry after \"Couldn't sync\" shows Syncing… while it runs", async () => {

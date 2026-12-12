@@ -137,7 +137,7 @@ export function HomeV2({ status, onRecord, onStop, onSetup, onReadyCheck, onOpen
   return (
     <div className="el-page el-page--narrow" data-v2="home">
       <header className="el-page__head">
-        {/* The Record page, as the Record menu and the window's search name it in Urdu (its English heading is Home). */}
+        {/* Home, as Record's menu and the window's search name it (ہوم in Urdu). */}
         <h1 className="el-title-l">{t("home_context.title")}</h1>
         {onImport && !isViewer(status) && <div className="el-page__actions"><Button icon={Icons.ShareIcon} onClick={onImport}>{t("Upload")}</Button></div>}
       </header>

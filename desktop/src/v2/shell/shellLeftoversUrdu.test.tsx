@@ -253,7 +253,8 @@ describe("the sidebar shell (without the Library's sections) in Urdu", () => {
     fireEvent.keyDown(menu, { key: "Escape" });
     fireEvent.click(within(nav).getByRole("button", { name: "لائیو" }));
     expect(screen.getByRole("main", { name: "لائیو" })).toHaveTextContent("“لائیو” کا صفحہ جلد آ رہا ہے");
-    expect(screen.getByRole("button", { name: "ریکارڈ کا صفحہ کھولیں" })).toBeInTheDocument();
+    expect(screen.getByRole("main", { name: "لائیو" })).toHaveTextContent("ہوم یا ٹرے سے شروع کریں");
+    expect(screen.getByRole("button", { name: "ہوم کھولیں" })).toBeInTheDocument();
     fireEvent.click(within(nav).getByRole("button", { name: "پوچھیں" }));
     expect(screen.getByRole("main", { name: "پوچھیں" })).toHaveTextContent("“پوچھیں” کا صفحہ جلد آ رہا ہے");
     expect(screen.getByRole("button", { name: "پروجیکٹس کھولیں" })).toBeInTheDocument();

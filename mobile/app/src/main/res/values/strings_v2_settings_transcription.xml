@@ -9,12 +9,12 @@
     <string name="v2_tr_more">More languages</string>
     <string name="v2_tr_more_none">None of these</string>
     <string name="v2_tr_lang_help">Auto picks English, Urdu or Arabic. Urdu and Arabic always allow English words inside.</string>
-    <string name="v2_tr_vocab">Add to vocabulary</string>
+    <string name="v2_tr_vocab">Add a custom word</string>
     <string name="v2_tr_vocab_hint">A name or term the engine gets wrong</string>
     <string name="v2_tr_add">Add</string>
-    <string name="v2_tr_vocab_project">Added to the selected project\'s keyterms.</string>
+    <string name="v2_tr_vocab_project">Added to the selected project\'s words.</string>
     <string name="v2_tr_vocab_all">Added for every recording.</string>
-    <string name="v2_tr_keyterms">Project keyterms</string>
+    <string name="v2_tr_keyterms">A project\'s words</string>
     <string name="v2_tr_keyterms_help">Names and jargon of the selected project improve accuracy.</string>
     <string name="v2_tr_no_project">No project</string>
     <string name="v2_tr_key_title">Transcription key</string>

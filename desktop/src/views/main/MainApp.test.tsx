@@ -7,6 +7,7 @@ import { OPEN_SECTION_EVENT, resetEntitlementsForTests } from "../../lib/entitle
 import type { AppStatus } from "../../lib/ipc";
 import { fakeAnimations, prefersReducedMotion } from "../../test/motion";
 import { answerConfirm } from "../../test/confirm";
+import { resetLanguageForTests, setLanguage, stripIsolates } from "../../i18n";
 import { speak } from "../../lib/speak";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
@@ -197,6 +198,12 @@ describe("MainApp navigation", () => {
     expect(within(sidebar()).getByText("Uploading 3 recordings…")).toBeInTheDocument();
     expect(screen.getByTestId("recording-chip")).toHaveTextContent("Recording");
     expect(screen.getByTestId("recording-chip")).toHaveTextContent("1:05");
+  });
+
+  it("the top bar's time counts as the pill's (REC-03): 1:05.6 in is 1:05, never rounded up to 1:06", async () => {
+    await renderPaired({ recording: makeRecording(), elapsedMs: 65_600 });
+    expect(screen.getByTestId("recording-chip")).toHaveTextContent("1:05");
+    expect(screen.getByTestId("recording-chip")).not.toHaveTextContent("1:06");
   });
 
   it("is quiet when nothing is on its way", async () => {
@@ -477,6 +484,18 @@ describe("MainApp sidebar and keys", () => {
     fireEvent.keyDown(document.body, { key: "n" });
     expect(callsOf("toggle_mic_note")).toHaveLength(0);
     expect(screen.getByRole("alert")).toHaveTextContent("A recording is running. Stop it before starting a voice note.");
+  });
+
+  it("in an Urdu window N's refusal is in Urdu (REC-02)", async () => {
+    await setLanguage("ur", { root: false });
+    try {
+      await renderPaired({ recording: makeRecording({ mode: "mic_note", sourceApp: "other" }) });
+      fireEvent.keyDown(document.body, { key: "n" });
+      expect(callsOf("toggle_mic_note")).toHaveLength(0);
+      expect(stripIsolates(screen.getByRole("alert").textContent ?? "")).toContain("ایک ریکارڈنگ چل رہی ہے۔ وائس نوٹ شروع کرنے سے پہلے اسے روکیں۔");
+    } finally {
+      resetLanguageForTests();
+    }
   });
 });
 
