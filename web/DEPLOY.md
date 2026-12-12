@@ -57,7 +57,7 @@ reconciler and the 30-day retention cleanup.
    In **Admin → Settings** pick providers per use-case and add the certificate pins (see below).
 
 ## Imported files' names (contract 2.0.0-ah, LIST-07)
-- **Migration `2027_01_05_000001`:** recordings get `file_name` (null for every one). For imports from before it, the
+- **Migration `2027_01_08_000001_add_file_name_to_capture_sessions`:** recordings get `file_name` (null for every one). For imports from before it, the
   migration keeps the name where that is safe (nobody renamed the recording, the server did not title it, and its title
   is still the file's name: a request link's own record of the name, or a phone's, recorder's or meeting app's naming
   pattern); it changes no title. How many it kept is in the log ("LIST-07: kept the file name of earlier imports"). If

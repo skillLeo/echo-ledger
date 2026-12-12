@@ -259,7 +259,7 @@ it('never gives a teammate the file name of a recording sent to them', function 
 });
 
 it('runs its migration again without failing where the column is already there, and rolls back and forth', function () {
-    $migration = require database_path('migrations/2027_01_05_000001_add_file_name_to_capture_sessions.php');
+    $migration = require database_path('migrations/2027_01_08_000001_add_file_name_to_capture_sessions.php');
     CaptureSession::factory()->create(['user_id' => $this->device->user_id, 'workspace_id' => $this->device->workspace_id, 'origin' => CaptureSession::ORIGIN_IMPORTED, 'title' => 'VID_20261102_123456']);
 
     // A run that stopped after adding the column, before it was recorded, is run again: no "Duplicate column".
