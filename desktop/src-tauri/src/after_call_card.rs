@@ -4,10 +4,12 @@
 //! decides where and how it shows:
 //!
 //! - the card in the after-call window, small, next to the drawn pill toward the middle of the screen ([`card_spot`]);
-//! - with the pill hidden, a notification with Transcribe and Delete instead; with a full-screen app in front, no card,
-//!   only the same notification without a sound ([`surface`], [`render`]); never the window then;
+//! - with the pill hidden, a notification with Transcribe and Delete instead (a Mac's has Transcribe, and a click on
+//!   it opens the choice: [`MAC_MENU`]); with a full-screen app in front, no card, only the same notification without
+//!   a sound ([`surface`], [`render`]); never the window then;
 //! - with EchoLedger's windows hidden (Hide EchoLedger windows, a screen share) or a presentation in front, nothing at
-//!   all: no card and no notification, since either would put the call's name on the shared screen;
+//!   all: no card and no notification, since either would put the call's name on the shared screen (asked again right
+//!   before a notification shows: [`Center::hidden`]);
 //! - Delete shows "Deleted · Undo" on the same card for 8 s ([`DELETED_SECONDS`]), as every confirmation now lasts;
 //! - the mouse over the card holds its 8 s ([`Hover`], followed by the click-through poll: [`pointer`]); Esc or doing
 //!   nothing saves the audio only and the card goes.
@@ -18,8 +20,9 @@
 //!
 //! The notifications go through their own path ([`post`]): only they are followed for a click, at most [`MAX_WAITING`]
 //! at a time, a newer one taking the oldest back. A Mac's waits on a thread that ends when it is clicked or leaves the
-//! Notification Centre; a Windows toast answers through its own events, with no thread, and is taken back by its tag.
-//! Both go once EchoLedger's windows go off the screen ([`withdraw_waiting`]). The notification plugin gets no action
+//! Notification Centre; a Windows toast answers through its own events, with no thread, and is taken back by its tag
+//! (once its time on screen is over too: [`ACTION_CENTRE_ANSWERS`]). Both go once EchoLedger's windows go off the
+//! screen ([`withdraw_waiting`]); an earlier run's toasts go at the start ([`clear_left_over`]). The notification plugin gets no action
 //! handler, so every other notification of the app is shown and forgotten as before.
 
 use std::collections::VecDeque;
@@ -617,18 +620,28 @@ impl Notice {
 }
 
 /// The buttons each notification has (pure): the card's Transcribe and Delete, the confirmation's Undo, back-to-back
-/// calls' Review. A Mac shows two or more behind one button with a menu, whose title is ours and translated
-/// ([`MENU_TITLE`]); a click on the notification itself opens the call's choice in the main window.
-pub fn notice_actions(notice: &Notice) -> Vec<&'static str> {
+/// calls' Review. With `one_button` (a Mac, while [`MAC_MENU`] is off) the card's has Transcribe alone, and a click on
+/// the notification itself opens the call's choice in the main window, Delete included.
+pub fn notice_actions(notice: &Notice, one_button: bool) -> Vec<&'static str> {
     match notice {
+        Notice::Card(_) if one_button => vec![TRANSCRIBE],
         Notice::Card(_) => vec![TRANSCRIBE, DELETE],
         Notice::Deleted(_) => vec![UNDO],
         Notice::Group { .. } => vec![REVIEW],
     }
 }
 
-/// The title of a Mac's button that holds two or more actions in its menu (the card's Transcribe and Delete), in the
-/// window's language; the Mac's own would say "Options" in English whatever the language.
+/// Whether a Mac shows two or more actions as one button with a menu (mac-notification-sys's DropdownActions, under
+/// [`MENU_TITLE`]). Off until it has run on a real Mac: that path sets private NSUserNotification keys, and an unknown
+/// one would throw an Objective-C exception nothing catches. Off, a Mac's notifications keep one button, the path that
+/// has run.
+pub const MAC_MENU: bool = false;
+
+/// Whether this platform's notifications have one button only: a Mac's, while [`MAC_MENU`] is off.
+pub const ONE_BUTTON: bool = cfg!(target_os = "macos") && !MAC_MENU;
+
+/// The title of a Mac's button that holds two or more actions in its menu (with [`MAC_MENU`]: the card's Transcribe
+/// and Delete), in the window's language; the Mac's own would say "Options" in English whatever the language.
 pub const MENU_TITLE: &str = "Options";
 
 /// A button's words in the window's language.
@@ -690,7 +703,7 @@ pub struct Outgoing {
 
 /// The notification for `notice` out of `state` (pure but for the language), without a sound; none when `state` no
 /// longer has what it is about.
-pub fn outgoing(notice: &Notice, state: &AfterCallState) -> Option<Outgoing> {
+pub fn outgoing(notice: &Notice, state: &AfterCallState, one_button: bool) -> Option<Outgoing> {
     let (stamp, title, body) = match notice {
         Notice::Card(id) => {
             let ask = state.ask.as_ref().filter(|a| &a.id == id)?;
@@ -708,7 +721,7 @@ pub fn outgoing(notice: &Notice, state: &AfterCallState) -> Option<Outgoing> {
             (format!("group:{newest}:{count}"), group_headline(calls), names.join(" · "))
         }
     };
-    let actions = notice_actions(notice).into_iter().map(|a| (a, action_title(a))).collect();
+    let actions = notice_actions(notice, one_button).into_iter().map(|a| (a, action_title(a))).collect();
     Some(Outgoing { notice: notice.clone(), stamp, title, body, actions, sound: None })
 }
 
@@ -798,12 +811,18 @@ pub trait Center: Send + Sync + 'static {
     fn show(&self, number: u64, notification: &Outgoing, answered: Answered);
     /// Takes these back from the notification centre (each with its number), which ends their waits.
     fn withdraw(&self, gone: &[(u64, Outgoing)]);
+    /// Whether EchoLedger's windows are off the screen now (a screen share, Hide EchoLedger windows): asked right
+    /// before a notification shows, which then never does.
+    fn hidden(&self) -> bool {
+        false
+    }
 }
 
 /// Sends `notification` through `center` and hands `clicked` the action of a click on it. An older one about the same
 /// subject, and the oldest past [`MAX_WAITING`], are taken back first, so their waits end too: however many go out in a
 /// day, no more than that many wait. A centre that waits does it on a thread of its own, which ends with the click or
-/// once the notification leaves the centre; one that calls back has no thread at all.
+/// once the notification leaves the centre; one that calls back has no thread at all. With EchoLedger's windows off the
+/// screen by then ([`Center::hidden`]) nothing shows and it ends unanswered.
 pub fn post(center: Arc<dyn Center>, waiting: &'static Mutex<Waiting>, notification: Outgoing, clicked: impl FnOnce(String) + Send + 'static) -> std::io::Result<()> {
     let (number, gone) = lock(waiting).add(notification.clone());
     if !gone.is_empty() {
@@ -815,11 +834,19 @@ pub fn post(center: Arc<dyn Center>, waiting: &'static Mutex<Waiting>, notificat
             clicked(action);
         }
     });
+    // Right before it shows: the windows may have gone off the screen since it was decided.
+    let show = move |center: &dyn Center| {
+        if center.hidden() {
+            answered(None);
+        } else {
+            center.show(number, &notification, answered);
+        }
+    };
     if !center.waits() {
-        center.show(number, &notification, answered);
+        show(center.as_ref());
         return Ok(());
     }
-    std::thread::Builder::new().name("call-choice-notification".into()).spawn(move || center.show(number, &notification, answered))?;
+    std::thread::Builder::new().name("call-choice-notification".into()).spawn(move || show(center.as_ref()))?;
     Ok(())
 }
 
@@ -836,6 +863,18 @@ pub fn withdraw_all(center: &dyn Center, waiting: &Mutex<Waiting>) {
 /// Nothing new goes out meanwhile ([`Surface::Silent`]).
 pub fn withdraw_waiting(app: &AppHandle) {
     withdraw_all(&System { app: app.clone() }, &WAITING);
+    // Windows: the whole group, any left by an earlier run too.
+    #[cfg(windows)]
+    win::clear(&win::app_id(app));
+}
+
+/// At the start: the call choice's toasts an earlier run left in the Action Centre go (Windows). Nothing answers them
+/// now, and this run's numbers, which start again, would reuse their tags.
+pub fn clear_left_over(app: &AppHandle) {
+    #[cfg(windows)]
+    win::clear(&win::app_id(app));
+    #[cfg(not(windows))]
+    let _ = app;
 }
 
 /// The toast Windows shows for `n` (pure): its title and line, its buttons (each answers with its action as the toast's
@@ -883,6 +922,11 @@ pub fn toast_tag(number: u64) -> String {
 /// The group of the call choice's toasts.
 pub const TOAST_GROUP: &str = "call-choice";
 
+/// Whether a toast's buttons still answer once it moved to the Action Centre. Off until a real Windows machine shows the
+/// click arrives there: the app has no COM activator, and only the toast's own Activated event tells it of a click, so a
+/// toast whose time on screen is over counts as over and is taken out of the Action Centre.
+pub const ACTION_CENTRE_ANSWERS: bool = false;
+
 /// How a toast left the screen (Windows' ToastDismissalReason).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ToastGone {
@@ -890,7 +934,7 @@ pub enum ToastGone {
     Closed,
     /// It was taken back.
     TakenBack,
-    /// Its time on screen was over (or it never showed, under Do not disturb): it waits in the Action Centre.
+    /// Its time on screen was over (or it never showed, under Do not disturb): it moved to the Action Centre.
     TimedOut,
     Unknown,
 }
@@ -906,11 +950,11 @@ impl ToastGone {
         }
     }
 
-    /// Whether its wait ends (pure): one whose time was over waits on in the Action Centre, its buttons still
-    /// answering (until a newer one takes it back past [`MAX_WAITING`]); any other is over, and is taken back so
-    /// nothing that no longer answers stays there.
+    /// Whether its wait ends (pure): with [`ACTION_CENTRE_ANSWERS`] one whose time was over waits on in the Action
+    /// Centre, its buttons still answering (until a newer one takes it back past [`MAX_WAITING`]); every other is over,
+    /// and is taken back so nothing that no longer answers stays there.
     pub fn ends(self) -> bool {
-        self != ToastGone::TimedOut
+        self != ToastGone::TimedOut || !ACTION_CENTRE_ANSWERS
     }
 }
 
@@ -930,6 +974,10 @@ struct System {
 impl Center for System {
     fn waits(&self) -> bool {
         cfg!(target_os = "macos")
+    }
+
+    fn hidden(&self) -> bool {
+        concealed_now(&self.app)
     }
 
     #[cfg(target_os = "macos")]
@@ -969,7 +1017,7 @@ impl Center for System {
 /// Sends the notification for `notice` once (the same again, for the same call, sends nothing).
 fn send_notice(app: &AppHandle, surface: Surface, state: &AfterCallState, notice: &Notice) {
     let mac = cfg!(target_os = "macos");
-    let Some(mut notification) = outgoing(notice, state) else { return };
+    let Some(mut notification) = outgoing(notice, state, ONE_BUTTON) else { return };
     if !fresh(&mut lock(&SENT), notice.subject(), &notification.stamp) {
         return;
     }
@@ -1131,24 +1179,25 @@ mod mac {
     }
 
     /// Shows `n` and waits for a click on it (mac-notification-sys follows it in the Notification Centre until it is
-    /// clicked or gone): the action it answers, or none. Two or more actions are one button with a menu under our own
-    /// title, in the window's language; one is a plain button.
+    /// clicked or gone): the action it answers, or none. One action is a plain button; two or more, with
+    /// [`super::MAC_MENU`] on, one button with a menu under our own title in the window's language, and otherwise the
+    /// first alone.
     pub(super) fn show(app: &tauri::AppHandle, n: &super::Outgoing) -> Option<String> {
         use mac_notification_sys::{MainButton, Notification, NotificationResponse};
         let identifier = app.config().identifier.clone();
         // A build run from the terminal has no bundle of its own: its notifications are the terminal's.
         let _ = mac_notification_sys::set_application(if tauri::is_dev() { "com.apple.Terminal" } else { &identifier });
         let titles: Vec<&str> = n.actions.iter().map(|(_, title)| title.as_str()).collect();
-        let menu = crate::words::tr(super::MENU_TITLE);
+        let menu = if super::MAC_MENU { crate::words::tr(super::MENU_TITLE) } else { String::new() };
         let mut note = Notification::new();
         note.title(&n.title).message(&n.body).maybe_sound(n.sound.as_deref()).asynchronous(false);
         match titles.as_slice() {
             [] => {}
-            [one] => {
-                note.main_button(MainButton::SingleAction(one));
-            }
-            all => {
+            all @ [_, _, ..] if super::MAC_MENU => {
                 note.main_button(MainButton::DropdownActions(&menu, all));
+            }
+            [first, ..] => {
+                note.main_button(MainButton::SingleAction(first));
             }
         }
         match note.send() {
@@ -1211,8 +1260,8 @@ mod mac {
 
 
 /// Windows' toasts for the call choice, through WinRT: each with a tag in [`TOAST_GROUP`] so it can be taken back from
-/// the Action Centre, its click answered by its own Activated event (no thread waits), and kept while it waits so that
-/// event still comes once it moved to the Action Centre.
+/// the Action Centre, its click answered by its own Activated event (no thread waits), and kept while it waits so its
+/// events still come.
 #[cfg(windows)]
 mod win {
     use std::sync::{Arc, Mutex};
@@ -1283,7 +1332,8 @@ mod win {
         toast.Dismissed(&TypedEventHandler::<ToastNotification, ToastDismissedEventArgs>::new(move |_, args| {
             let reason = args.as_ref().and_then(|a| a.Reason().ok()).map(|r| r.0);
             if ToastGone::from_reason(reason).ends() {
-                // Closed by the person (or for no known reason): nothing that no longer answers stays behind.
+                // Closed by the person, its time over (see ACTION_CENTRE_ANSWERS) or for no known reason: nothing that
+                // no longer answers stays behind.
                 remove(&owner, number);
                 end(None);
             }
@@ -1291,6 +1341,13 @@ mod win {
         }))?;
         lock(&SHOWN).push((number, toast.clone()));
         ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(app_id))?.Show(&toast)
+    }
+
+    /// Takes every toast of the call choice out of the Action Centre, an earlier run's too.
+    pub(super) fn clear(app_id: &str) {
+        if let Ok(history) = ToastNotificationManager::History() {
+            let _ = history.RemoveGroupWithId(&HSTRING::from(TOAST_GROUP), &HSTRING::from(app_id));
+        }
     }
 
     /// Takes toast `number` out of the Action Centre.
@@ -1528,41 +1585,42 @@ mod tests {
         // so it is not sent twice.
         let mut sent = Vec::new();
         for state in [&deleted, &held, &grouped] {
-            let n = outgoing(&Notice::Deleted("b".into()), state).unwrap();
+            let n = outgoing(&Notice::Deleted("b".into()), state, false).unwrap();
             assert_eq!(fresh(&mut sent, "b", &n.stamp), std::ptr::eq(state, &deleted), "{state:?}");
         }
     }
 
     #[test]
     fn the_notifications_say_the_card_s_words_and_offer_its_buttons() {
-        let card = outgoing(&Notice::Card("a".into()), &asking("a")).unwrap();
+        let card = outgoing(&Notice::Card("a".into()), &asking("a"), false).unwrap();
         assert_eq!((card.title.as_str(), card.body.as_str()), ("Ali · 2:38 saved", "WhatsApp"));
         assert_eq!(card.actions, vec![("transcribe", "Transcribe".to_string()), ("delete", "Delete".to_string())]);
         assert_eq!(card.sound, None, "the sound is the sender's, by surface");
-        assert_eq!(outgoing(&Notice::Card("b".into()), &asking("a")), None, "not what shows");
+        assert_eq!(outgoing(&Notice::Card("a".into()), &asking("a"), true).unwrap().actions, vec![("transcribe", "Transcribe".to_string())], "one button: Transcribe");
+        assert_eq!(outgoing(&Notice::Card("b".into()), &asking("a"), false), None, "not what shows");
         let held = AfterCallState { held: vec![done("b", CallChoice::Delete)], ..asking("a") };
-        let deleted = outgoing(&Notice::Deleted("b".into()), &held).unwrap();
+        let deleted = outgoing(&Notice::Deleted("b".into()), &held, false).unwrap();
         assert_eq!((deleted.title.as_str(), deleted.body.as_str()), ("Deleted", "Ali"));
         assert_eq!(deleted.actions, vec![("undo", "Undo".to_string())]);
         let calls = group(vec![CallDone { caller_name: Some("Sara".into()), ..done("a", CallChoice::Audio) }, done("b", CallChoice::Transcribe)]);
-        let both = outgoing(&Notice::Group { newest: "b".into(), count: 2 }, &calls).unwrap();
+        let both = outgoing(&Notice::Group { newest: "b".into(), count: 2 }, &calls, false).unwrap();
         assert_eq!((both.title.as_str(), both.body.as_str()), ("2 calls", "Ali · Sara"), "the grouped card's headline: different choices");
         let audio = group(vec![done("a", CallChoice::Audio), done("b", CallChoice::Audio)]);
-        assert_eq!(outgoing(&Notice::Group { newest: "b".into(), count: 2 }, &audio).unwrap().title, "2 calls saved as audio");
+        assert_eq!(outgoing(&Notice::Group { newest: "b".into(), count: 2 }, &audio, false).unwrap().title, "2 calls saved as audio");
         let with_delete = group(vec![done("a", CallChoice::Audio), done("b", CallChoice::Delete)]);
-        assert_eq!(outgoing(&Notice::Group { newest: "b".into(), count: 2 }, &with_delete).unwrap().title, "2 calls", "never \"saved\" with a Delete");
+        assert_eq!(outgoing(&Notice::Group { newest: "b".into(), count: 2 }, &with_delete, false).unwrap().title, "2 calls", "never \"saved\" with a Delete");
         assert_eq!(both.actions, vec![("review", "Review".to_string())]);
         // Record now's recording in the room (REC-02) is a "Recording", never a "Call"; a voice note keeps its "Call".
         let room = |c: CallDone| CallDone { caller_name: None, mode: RecordingMode::MicNote, source_app: crate::call_guard::IN_PERSON_SOURCE.into(), ..c };
         let in_room = AfterCallState { held: vec![room(done("b", CallChoice::Delete))], ..asking("a") };
-        assert_eq!(outgoing(&Notice::Deleted("b".into()), &in_room).unwrap().body, "Recording");
+        assert_eq!(outgoing(&Notice::Deleted("b".into()), &in_room, false).unwrap().body, "Recording");
         let unnamed = AfterCallState { held: vec![CallDone { caller_name: None, ..done("b", CallChoice::Delete) }], ..asking("a") };
-        assert_eq!(outgoing(&Notice::Deleted("b".into()), &unnamed).unwrap().body, "Call");
+        assert_eq!(outgoing(&Notice::Deleted("b".into()), &unnamed, false).unwrap().body, "Call");
         let asked = asking("a");
         let asked = AfterCallState { ask: asked.ask.map(|a| crate::pending::PendingItem { caller_name: None, mode: RecordingMode::MicNote, source_app: crate::call_guard::IN_PERSON_SOURCE.into(), ..a }), ..asked };
-        assert_eq!(outgoing(&Notice::Card("a".into()), &asked).unwrap().title, "Recording · 2:38 saved");
+        assert_eq!(outgoing(&Notice::Card("a".into()), &asked, false).unwrap().title, "Recording · 2:38 saved");
         let grouped = group(vec![room(done("a", CallChoice::Audio)), done("b", CallChoice::Transcribe)]);
-        assert_eq!(outgoing(&Notice::Group { newest: "b".into(), count: 2 }, &grouped).unwrap().body, "Ali · Recording");
+        assert_eq!(outgoing(&Notice::Group { newest: "b".into(), count: 2 }, &grouped, false).unwrap().body, "Ali · Recording");
         // Sent once each: the same again sends nothing, a new card for the same call (after Undo) does.
         let mut sent = Vec::new();
         assert!(fresh(&mut sent, "a", &card.stamp));
@@ -1745,7 +1803,7 @@ mod tests {
         let waiting: &'static Mutex<Waiting> = Box::leak(Box::new(Mutex::new(Waiting::new())));
         let threads = |center: &Held| center.live.load(Ordering::SeqCst);
         for i in 0..50 {
-            let n = outgoing(&Notice::Card(format!("call-{i}")), &AfterCallState { ask: asking(&format!("call-{i}")).ask.map(|a| crate::pending::PendingItem { deadline_at: Some(format!("t{i}")), ..a }), ..Default::default() }).unwrap();
+            let n = outgoing(&Notice::Card(format!("call-{i}")), &AfterCallState { ask: asking(&format!("call-{i}")).ask.map(|a| crate::pending::PendingItem { deadline_at: Some(format!("t{i}")), ..a }), ..Default::default() }, false).unwrap();
             let n = Outgoing { stamp: format!("call-{i}"), ..n };
             post(center.clone(), waiting, n, |_| {}).unwrap();
         }
@@ -1756,7 +1814,7 @@ mod tests {
         assert!(threads(&center) <= MAX_WAITING, "{} threads still wait after 50 notifications", threads(&center));
         assert_eq!(lock(waiting).len(), MAX_WAITING, "the newest three");
         // A newer one about the same call takes its place: still three.
-        let again = Outgoing { stamp: "call-49-deleted".into(), notice: Notice::Deleted("call-49".into()), ..outgoing(&Notice::Card("call-49".into()), &asking("call-49")).unwrap() };
+        let again = Outgoing { stamp: "call-49-deleted".into(), notice: Notice::Deleted("call-49".into()), ..outgoing(&Notice::Card("call-49".into()), &asking("call-49"), false).unwrap() };
         post(center.clone(), waiting, again, |_| {}).unwrap();
         assert_eq!(lock(waiting).len(), MAX_WAITING);
         lock(waiting).shown.iter().for_each(|(_, n)| assert!(n.stamp != "call-49"));
@@ -1775,7 +1833,7 @@ mod tests {
         let center = Arc::new(Toasts::default());
         let waiting: &'static Mutex<Waiting> = Box::leak(Box::new(Mutex::new(Waiting::new())));
         let clicks: Arc<Mutex<Vec<String>>> = Arc::default();
-        let card = |i: usize| Outgoing { stamp: format!("call-{i}"), ..outgoing(&Notice::Card(format!("call-{i}")), &asking(&format!("call-{i}"))).unwrap() };
+        let card = |i: usize| Outgoing { stamp: format!("call-{i}"), ..outgoing(&Notice::Card(format!("call-{i}")), &asking(&format!("call-{i}")), false).unwrap() };
         for i in 0..50 {
             let clicks = clicks.clone();
             post(center.clone(), waiting, card(i), move |action| lock(&clicks).push(action)).unwrap();
@@ -1787,26 +1845,40 @@ mod tests {
         assert_eq!(lock(waiting).len(), MAX_WAITING);
         let numbers: Vec<u64> = lock(waiting).shown.iter().map(|(n, _)| *n).collect();
         assert_eq!(numbers, vec![48, 49, 50]);
-        // Under Do not disturb, or once its time on screen is over, a toast waits on in the Action Centre.
+        // Its time on screen over (or never shown, under Do not disturb): until a click from the Action Centre is
+        // proven to arrive, it is over, unanswered, and taken out of the Action Centre.
+        assert!(!ACTION_CENTRE_ANSWERS);
         center.answer(48, None, Some(ToastGone::TimedOut));
-        assert_eq!(lock(waiting).len(), MAX_WAITING);
-        // A click on its Delete there still answers.
-        center.answer(48, Some("delete"), None);
-        assert_eq!(*lock(&clicks), vec!["delete".to_string()]);
         assert_eq!(lock(waiting).len(), 2);
-        // Closed by the person: over, nothing clicked.
-        center.answer(49, None, Some(ToastGone::Closed));
+        assert!(lock(&clicks).is_empty());
+        // Answered once: a click on it that came after all does nothing.
+        center.answer(48, Some("delete"), None);
+        assert!(lock(&clicks).is_empty());
+        // A click on the next one's Delete while it is on screen answers.
+        center.answer(49, Some("delete"), None);
+        assert_eq!(*lock(&clicks), vec!["delete".to_string()]);
         assert_eq!(lock(waiting).len(), 1);
+        // Closed by the person: over, nothing clicked.
+        center.answer(50, None, Some(ToastGone::Closed));
+        assert!(lock(waiting).is_empty());
         assert_eq!(lock(&clicks).len(), 1);
-        // Windows' reasons: 0 the person, 1 the app, 2 its time.
+        // Windows' reasons: 0 the person, 1 the app, 2 its time; each ends its wait while the Action Centre's clicks
+        // are not proven.
         assert_eq!([0, 1, 2, 7].map(|r| ToastGone::from_reason(Some(r))), [ToastGone::Closed, ToastGone::TakenBack, ToastGone::TimedOut, ToastGone::Unknown]);
         assert_eq!(ToastGone::from_reason(None), ToastGone::Unknown);
-        assert!(ToastGone::Unknown.ends() && ToastGone::TakenBack.ends() && !ToastGone::TimedOut.ends());
-        // EchoLedger's windows go off the screen: the last one is taken back too.
+        assert!([ToastGone::Closed, ToastGone::TakenBack, ToastGone::TimedOut, ToastGone::Unknown].iter().all(|g| g.ends()));
+        // The real handler: whatever ends its wait also takes it out of the Action Centre, then answers once.
+        let win = include_str!("after_call_card.rs");
+        let win = &win[win.find("mod win {").unwrap()..];
+        let win = &win[..win.find("\n}\n").unwrap()];
+        assert!(win.contains("if ToastGone::from_reason(reason).ends() {"), "{win}");
+        let ended = &win[win.find("if ToastGone::from_reason(reason).ends() {").unwrap()..];
+        assert!(ended.find("remove(&owner, number);").unwrap() < ended.find("end(None);").unwrap());
+        assert!(win.contains("if let Some(answered) = lock(&once).take() {"), "answered once");
+        // Nothing left waiting: going off the screen asks nothing of the centre.
         withdraw_all(center.as_ref(), waiting);
-        assert!(lock(waiting).is_empty());
         assert!(lock(&center.shown).is_empty());
-        assert_eq!(lock(&center.taken).len(), 48);
+        assert_eq!(lock(&center.taken).len(), 47);
     }
 
     #[test]
@@ -1815,7 +1887,7 @@ mod tests {
         // waits end, and the next call's notification goes out as before.
         let center = Arc::new(Held::default());
         let waiting: &'static Mutex<Waiting> = Box::leak(Box::new(Mutex::new(Waiting::new())));
-        let n = |id: &str| Outgoing { stamp: id.to_string(), ..outgoing(&Notice::Card(id.into()), &asking(id)).unwrap() };
+        let n = |id: &str| Outgoing { stamp: id.to_string(), ..outgoing(&Notice::Card(id.into()), &asking(id), false).unwrap() };
         post(center.clone(), waiting, n("a"), |_| {}).unwrap();
         post(center.clone(), waiting, Outgoing { notice: Notice::Deleted("b".into()), ..n("b") }, |_| {}).unwrap();
         let live = |center: &Held| center.live.load(Ordering::SeqCst);
@@ -1842,9 +1914,71 @@ mod tests {
         assert!(include_str!("after_call_card.rs").contains("withdraw_all(&System { app: app.clone() }, &WAITING);"));
     }
 
+    /// A centre whose windows went off the screen after the notification was decided.
+    struct Hidden {
+        shown: std::sync::atomic::AtomicUsize,
+        waits: bool,
+    }
+
+    impl Center for Hidden {
+        fn waits(&self) -> bool {
+            self.waits
+        }
+
+        fn show(&self, _number: u64, _n: &Outgoing, answered: Answered) {
+            self.shown.fetch_add(1, Ordering::SeqCst);
+            answered(Some("transcribe".into()));
+        }
+
+        fn withdraw(&self, _gone: &[(u64, Outgoing)]) {}
+
+        fn hidden(&self) -> bool {
+            true
+        }
+    }
+
+    #[test]
+    fn hidden_right_before_it_shows_nothing_shows_and_it_ends_unanswered() {
+        for waits in [false, true] {
+            let center = Arc::new(Hidden { shown: Default::default(), waits });
+            let waiting: &'static Mutex<Waiting> = Box::leak(Box::new(Mutex::new(Waiting::new())));
+            let clicked = Arc::new(AtomicBool::new(false));
+            let was = clicked.clone();
+            let n = outgoing(&Notice::Card("a".into()), &asking("a"), false).unwrap();
+            post(center.clone(), waiting, n, move |_| was.store(true, Ordering::SeqCst)).unwrap();
+            let until = std::time::Instant::now() + Duration::from_secs(5);
+            while !lock(waiting).is_empty() && std::time::Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            assert!(lock(waiting).is_empty(), "waits: {waits}");
+            assert_eq!(center.shown.load(Ordering::SeqCst), 0, "never shown");
+            assert!(!clicked.load(Ordering::SeqCst));
+        }
+        // The system's centre asks the privacy state itself, right then.
+        let code = include_str!("after_call_card.rs");
+        let system = &code[code.find("impl Center for System {").unwrap()..];
+        assert!(system[..system.find("\n}\n").unwrap()].contains("fn hidden(&self) -> bool {\n        concealed_now(&self.app)"));
+    }
+
+    #[test]
+    fn an_earlier_run_s_toasts_go_at_the_start_and_with_the_windows() {
+        // Toast numbers start again each run: the whole group goes at the start, and when the windows go off the screen.
+        let code = include_str!("after_call_card.rs");
+        let body = |name: &str| {
+            let at = &code[code.find(name).unwrap()..];
+            at[..at.find("\n}\n").unwrap()].to_string()
+        };
+        assert!(body("pub fn clear_left_over(").contains("win::clear(&win::app_id(app));"));
+        assert!(body("pub fn withdraw_waiting(").contains("win::clear(&win::app_id(app));"));
+        assert!(body("mod win {").contains("history.RemoveGroupWithId(&HSTRING::from(TOAST_GROUP), &HSTRING::from(app_id))"));
+        let lib = include_str!("lib.rs");
+        let start = &lib[lib.find("actions::close_orphan_pill(&handle);").unwrap()..];
+        assert!(start.starts_with("actions::close_orphan_pill(&handle);\n            // Nor a call's toast in the Action Centre that nothing answers now (Windows).\n            after_call_card::clear_left_over(&handle);"));
+    }
+
     #[test]
     fn a_toast_is_its_words_its_buttons_and_its_tag() {
-        let card = outgoing(&Notice::Card("a".into()), &asking("a")).unwrap();
+        let card = outgoing(&Notice::Card("a".into()), &asking("a"), false).unwrap();
         assert_eq!(
             toast_xml(&card),
             "<toast><visual><binding template=\"ToastGeneric\"><text>Ali · 2:38 saved</text><text>WhatsApp</text></binding></visual>\
@@ -1871,13 +2005,24 @@ mod tests {
     }
 
     #[test]
-    fn a_mac_shows_both_buttons_under_its_own_title_in_the_window_s_language() {
-        let card = outgoing(&Notice::Card("a".into()), &asking("a")).unwrap();
+    fn a_mac_keeps_one_button_until_its_menu_has_run_on_a_mac() {
+        // The menu (two or more actions behind one button) sets private NSUserNotification keys: off until a real Mac
+        // run, so a Mac's notification has Transcribe alone and its own click opens the choice, Delete included.
+        assert!(!MAC_MENU);
+        assert_eq!(ONE_BUTTON, cfg!(target_os = "macos"));
+        let mac = include_str!("after_call_card.rs");
+        let mac = &mac[mac.find("pub(super) fn show(app: &tauri::AppHandle").unwrap()..];
+        let mac = &mac[..mac.find("\n    }\n").unwrap()];
+        assert!(mac.contains("all @ [_, _, ..] if super::MAC_MENU => {\n                note.main_button(MainButton::DropdownActions(&menu, all));"), "{mac}");
+        assert!(mac.contains("[first, ..] => {\n                note.main_button(MainButton::SingleAction(first));"), "otherwise the first alone");
+        assert!(include_str!("after_call_card.rs").contains("outgoing(notice, state, ONE_BUTTON)"), "what is sent follows it");
+        // With the menu on (once a Mac run passes), its items and its own title answer as below.
+        let card = outgoing(&Notice::Card("a".into()), &asking("a"), false).unwrap();
         assert_eq!(mac_action(Some("Transcribe"), &card.actions), "transcribe");
         assert_eq!(mac_action(Some("Delete"), &card.actions), "delete");
         assert_eq!(mac_action(Some(MENU_TITLE), &card.actions), "tap", "the menu's own title: the choice in the main window");
         assert_eq!(mac_action(None, &card.actions), "tap");
-        let deleted = outgoing(&Notice::Deleted("b".into()), &AfterCallState { done: Some(done("b", CallChoice::Delete)), ..Default::default() }).unwrap();
+        let deleted = outgoing(&Notice::Deleted("b".into()), &AfterCallState { done: Some(done("b", CallChoice::Delete)), ..Default::default() }, false).unwrap();
         assert_eq!(mac_action(Some("Undo"), &deleted.actions), "undo");
         // mac-notification-sys hands the menu's items over joined by commas: none of their words may hold one.
         let catalogue: std::collections::HashMap<String, String> = serde_json::from_str(include_str!("../../src/i18n/ur.json")).unwrap();
@@ -1887,10 +2032,6 @@ mod tests {
             assert!(!word.contains(',') && !crate::words::tr_in(&ur, word).contains(','), "{word}");
         }
         assert_eq!(crate::words::tr_in(&ur, MENU_TITLE), "اختیارات", "the menu's title in Urdu");
-        let mac = include_str!("after_call_card.rs");
-        let mac = &mac[mac.find("pub(super) fn show(app: &tauri::AppHandle").unwrap()..];
-        let mac = &mac[..mac.find("\n    }\n").unwrap()];
-        assert!(mac.contains("let menu = crate::words::tr(super::MENU_TITLE);") && mac.contains("MainButton::DropdownActions(&menu, all)"), "{mac}");
     }
 
     #[test]
@@ -1954,9 +2095,10 @@ mod tests {
         let calls = Notice::Group { newest: "rec-2".into(), count: 2 };
         assert_eq!(act_for("review", &calls), Act::Review);
         assert_eq!(act_for("tap", &calls), Act::Review);
-        assert_eq!(notice_actions(&card), vec!["transcribe", "delete"], "Transcribe and Delete, a Mac's too (in its menu)");
-        assert_eq!(notice_actions(&deleted), vec!["undo"]);
-        assert_eq!(notice_actions(&calls), vec!["review"]);
+        assert_eq!(notice_actions(&card, false), vec!["transcribe", "delete"], "Windows: Transcribe and Delete");
+        assert_eq!(notice_actions(&card, true), vec!["transcribe"], "a Mac: Transcribe, and a click opens the choice");
+        assert_eq!(notice_actions(&deleted, true), vec!["undo"]);
+        assert_eq!(notice_actions(&calls, false), vec!["review"]);
     }
 
     #[test]

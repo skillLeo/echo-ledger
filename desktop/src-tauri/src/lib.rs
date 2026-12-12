@@ -593,6 +593,8 @@ pub fn run() {
             overlay::spawn_clickthrough_poll(handle.clone());
             // No pill is left from before with nothing recording.
             actions::close_orphan_pill(&handle);
+            // Nor a call's toast in the Action Centre that nothing answers now (Windows).
+            after_call_card::clear_left_over(&handle);
             let errors = shortcuts::register_all(&handle, &settings.shortcuts);
             *app.state::<AppState>().shortcut_errors.lock().unwrap() = errors;
             detect::spawn_auto_mode(handle.clone());
