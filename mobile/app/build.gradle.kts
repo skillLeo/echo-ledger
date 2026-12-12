@@ -231,6 +231,9 @@ roborazzi {
 tasks.withType<Test>().configureEach {
     // The full suite runs out of memory at Gradle's default of 512 MB (Robolectric keeps an SDK per test JVM).
     maxHeapSize = "1g"
+    // A test JVM starts afresh every 40 classes: kept for the whole run, the picture classes ran out of memory around
+    // class 280 of ~372 (the heap stays 1 GB, the machine is shared).
+    forkEvery = 40
     // A safety net: a test task that hangs (a held request, a thread that never ends) is stopped, never left running.
     timeout.set(Duration.ofMinutes(30))
     systemProperty("screenshots.dir", designScreens.absolutePath)
