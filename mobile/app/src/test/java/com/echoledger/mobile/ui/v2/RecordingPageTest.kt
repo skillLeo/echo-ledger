@@ -231,7 +231,7 @@ class RecordingPageTest : ScreenTest() {
         pumpUntil("taken out") { patches().any { it.containsKey("client_id") && it["client_id"].toString() == "null" } }
         openMenu()
         press("Move to project")
-        press("New project")
+        press("New project…")
         compose.onNode(hasSetTextAction()).performTextReplacement("Noor Traders")
         press("Create")
         pumpUntil("moved to the new one") { patches().any { it["client_id"]?.jsonPrimitive?.content == "01JCLIENT0000000000000000N" } }
@@ -258,7 +258,7 @@ class RecordingPageTest : ScreenTest() {
         openMenu()
         press("Transcribe again…")
         press("English only")
-        pressLast("Improve")
+        pressLast("Transcribe again")
         compose.onNodeWithText("English only makes the engine translate", substring = true).assertExists()
         assertTrue(server.requestsTo("POST", "/api/sessions/.+/improve").isEmpty())
         press("Improve anyway")
@@ -1007,7 +1007,7 @@ class RecordingPageTest : ScreenTest() {
         openMenu()
         press("Export")
         listOf(
-            "PDF (print)", "Word (.docx)", "Text (.txt)", "Markdown (.md)", "Subtitles (.srt)", "Subtitles (.vtt)", "JSON",
+            "PDF (print)", "Word (.docx)", "Text (.txt)", "Markdown (.md)", "Subtitles (.srt)", "Web subtitles (.vtt)", "JSON (.json)",
             "Web page (.html)", "Meeting pack (PDF, with screens)", "Meeting pack (ZIP)"
         ).forEach { compose.onNodeWithText(it).assertExists() }
         press("Word (.docx)")
@@ -1043,10 +1043,10 @@ class RecordingPageTest : ScreenTest() {
         }
         openMenu()
         press("Move to trash…")
-        compose.onNodeWithText("Delete this recording?").assertExists()
+        compose.onNodeWithText("Move this recording to trash?").assertExists()
         assertTrue(server.requestsTo("DELETE", "/api/sessions/.+").isEmpty())
-        // The dialog's own Delete (the last one on screen) confirms.
-        val deletes = compose.onAllNodes(hasText("Delete") and hasClickAction())
+        // The dialog's own Move to trash (the last one on screen) confirms.
+        val deletes = compose.onAllNodes(hasText("Move to trash") and hasClickAction())
         deletes[deletes.fetchSemanticsNodes().size - 1].performClick()
         pumpUntil("deleted") { server.requestsTo("DELETE", "/api/sessions/.+").isNotEmpty() }
         assertTrue("the page has gone", !open)
@@ -1378,8 +1378,8 @@ class RecordingPageTest : ScreenTest() {
         compose.waitForIdle()
         press("Run capture test")
         assertEquals(1, captureTests)
-        press("Delete")
-        compose.onNodeWithText("Delete this recording?").assertExists()
+        press("Move to trash…")
+        compose.onNodeWithText("Move this recording to trash?").assertExists()
     }
 
     @Test

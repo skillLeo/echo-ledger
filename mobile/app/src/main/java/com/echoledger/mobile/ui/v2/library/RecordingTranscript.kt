@@ -373,7 +373,7 @@ private fun DrawScope.dottedUnderline(layout: TextLayoutResult, range: IntRange,
 
 /**
  * Long-press a line, its time or its speaker (UX-23): as the desktop's, Play from here (when the recording can play),
- * Copy paragraph (the speaker's whole turn) and Rename speaker…; then Copy line and Share line.
+ * Copy paragraph (the speaker's whole turn) and Rename speaker…; then Copy line and Share.
  */
 @Composable
 fun LineActionsSheet(
@@ -390,7 +390,7 @@ fun LineActionsSheet(
     EchoBottomSheet(onDismiss = onDismiss, title = stringResource(R.string.v2_rec_line_actions)) {
         Column(Modifier.fillMaxWidth()) {
             if (canPlay) {
-                MenuRow(EchoIcons.Play, stringResource(R.string.v2_rec_play_here), {
+                MenuRow(PhoneAction.PlayFromHere, {
                     onDismiss()
                     onPlay(line.segment.startMs)
                 })
@@ -402,7 +402,7 @@ fun LineActionsSheet(
                 })
             }
             onRenameSpeaker?.let { rename ->
-                MenuRow(RecordingIcons.Rename, stringResource(R.string.v2_line_rename_speaker), {
+                MenuRow(PhoneAction.RenameSpeaker, {
                     onDismiss()
                     rename()
                 })
@@ -411,7 +411,7 @@ fun LineActionsSheet(
                 onDismiss()
                 onCopy(words)
             })
-            MenuRow(EchoIcons.Share, stringResource(R.string.v2_rec_share_line), {
+            MenuRow(PhoneAction.ShareText, {
                 onDismiss()
                 val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, words)
                 context.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

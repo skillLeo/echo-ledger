@@ -33,6 +33,7 @@ import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.material.icons.outlined.Dns
+import androidx.compose.material.icons.outlined.Drafts
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.FileDownload
@@ -77,6 +78,7 @@ import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.QuestionAnswer
 import androidx.compose.material.icons.outlined.RadioButtonChecked
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.RemoveCircleOutline
 import androidx.compose.material.icons.outlined.Replay10
 import androidx.compose.material.icons.outlined.RestoreFromTrash
@@ -306,6 +308,12 @@ object EchoIcons {
 
     /** Library › Unread. */
     val Unread: ImageVector get() = Icons.Outlined.MarkChatUnread
+
+    /** Mark as read: the open envelope (the desktop's MailOpenIcon). */
+    val Read: ImageVector get() = Icons.Outlined.Drafts
+
+    /** Restore and Retry (the desktop's RefreshIcon). */
+    val Refresh: ImageVector get() = Icons.Outlined.Refresh
 
     /** An open group folds up again. */
     val Collapse: ImageVector get() = Icons.Outlined.KeyboardArrowUp

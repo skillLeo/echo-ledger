@@ -2,9 +2,11 @@ package com.echoledger.mobile.ui.v2
 
 import androidx.compose.material3.Text
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.isToggleable
@@ -116,11 +118,11 @@ class V2ShellTest : ScreenTest() {
         compose.onNodeWithText("Bilal Traders", substring = true).performTouchInput { longClick() }
         compose.onNodeWithText("1 selected").assertExists()
         compose.onNodeWithContentDescription("Move to trash…").performClick()
-        compose.onNodeWithText("Delete this recording?").assertExists()
-        compose.onNodeWithText("Delete 1").performClick()
+        compose.onNodeWithText("Move this recording to trash?").assertExists()
+        compose.onNode(hasText("Move to trash") and hasAnyAncestor(isDialog())).performClick()
         // Classic's path (bulk "delete"); Undo shows once it went.
         compose.waitUntil(5_000) { server.requestsTo("POST", "/api/sessions/bulk").any { it.bodyText().contains("\"delete\"") } }
-        compose.waitUntil(5_000) { compose.onAllNodesWithText("Recording deleted").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Recording moved to trash").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Undo").performClick()
         compose.waitUntil(5_000) { server.requestsTo("POST", "/api/sessions/01JA/restore").isNotEmpty() }
     }

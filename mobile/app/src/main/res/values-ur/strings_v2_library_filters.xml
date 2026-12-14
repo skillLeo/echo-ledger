@@ -11,6 +11,7 @@
     <string name="v2_lf_not_transcribed">ٹرانسکرائب نہیں ہوئی</string>
     <string name="v2_lf_new_view">نیا ویو</string>
     <string name="v2_lf_new_label">نیا لیبل</string>
+    <string name="v2_lf_new_label_ask">نیا لیبل…</string>
     <string name="v2_lf_no_views">جو فلٹرز آپ اکثر استعمال کرتے ہیں انہیں ویو کے طور پر محفوظ کریں: فلٹرز، پھر ویو کے طور پر محفوظ کریں۔</string>
     <string name="v2_lf_calls">کالز</string>
     <string name="v2_lf_meetings">میٹنگز</string>

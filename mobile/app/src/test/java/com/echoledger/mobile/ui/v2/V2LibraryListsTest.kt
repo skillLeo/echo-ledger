@@ -148,7 +148,7 @@ class V2LibraryListsTest : ScreenTest() {
     fun theMenusViewsAndLabelsShowOneAtATimeAndAnEmptyOneSaysSo() {
         seed()
         menu()
-        listOf("All recordings", "Unread", "Important", "Clients", "Home", "Family", "New label").forEach { row(it).assertExistsNamed(it) }
+        listOf("All recordings", "Unread", "Important", "Clients", "Home", "Family", "New label…").forEach { row(it).assertExistsNamed(it) }
         row("All recordings").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Selected"))
         row("Clients").performClick()
         titled("Clients")
@@ -188,7 +188,7 @@ class V2LibraryListsTest : ScreenTest() {
             "/api/lists",
             FakeServer.json(201, """{"data":{"key":"suppliers","name":"Suppliers","color":"#8e8a80","position":3,"count":0}}""")
         )
-        choose("New label")
+        choose("New label…")
         awaitText("Label name")
         val create = compose.onNode(hasText("Create") and hasClickAction())
         create.assert(isNotEnabled())
@@ -209,7 +209,7 @@ class V2LibraryListsTest : ScreenTest() {
     @Test
     fun aNameAlreadyTakenOrAFixedViewsWordIsRefusedWithItsOwnWords() {
         seed()
-        choose("New label")
+        choose("New label…")
         awaitText("Label name")
         nameField().performTextInput("home")
         awaitText("You already have a list called Home.")
@@ -362,14 +362,14 @@ class V2LibraryListsTest : ScreenTest() {
         compose.onNode(hasContentDescription("Clients, 1")).assertExists()
         // A count of 0 is not shown: the empty label is just its name.
         compose.onNode(hasContentDescription("Family")).assertExists()
-        compose.onAllNodes(hasText("New label") and hasClickAction()).assertCountEquals(1)
+        compose.onAllNodes(hasText("New label…") and hasClickAction()).assertCountEquals(1)
     }
 
     @Test
     fun aNameAnotherDeviceTookSaysTheServersSpellingAndTheListsAreReadAgain() {
         seed()
         server.on("POST", "/api/lists", FakeServer.json(409, """{"message":"Taken","code":"list_exists","name":"Suppliers"}"""))
-        choose("New label")
+        choose("New label…")
         awaitText("Label name")
         nameField().performTextInput("suppliers")
         compose.onNode(hasText("Create") and hasClickAction()).performClick()

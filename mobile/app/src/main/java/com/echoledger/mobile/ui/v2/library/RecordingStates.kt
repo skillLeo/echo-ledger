@@ -304,7 +304,7 @@ fun ConvertFailedLine(item: LibraryItem, onTryAgain: () -> Unit) {
     }
 }
 
-/** Nothing was heard: say what to do, with Run capture test and Delete (the same question as ⋮'s). */
+/** Nothing was heard: say what to do, with Run capture test and Move to trash… (the same question as ⋮'s). */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun NoAudioCard(onCaptureTest: () -> Unit, onDelete: () -> Unit) = EchoCard {
@@ -315,7 +315,14 @@ fun NoAudioCard(onCaptureTest: () -> Unit, onDelete: () -> Unit) = EchoCard {
         verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)
     ) {
         EchoButton(stringResource(R.string.v2_rec_capture_test), onCaptureTest)
-        EchoButton(stringResource(R.string.v2_rec_delete), onDelete, kind = EchoButtonKind.Secondary, icon = EchoIcons.Delete)
+        // Move to trash…, as the ⋮ says it: it asks the same question first.
+        EchoButton(
+            stringResource(PhoneAction.MoveToTrash.label),
+            onDelete,
+            Modifier.actionId(PhoneAction.MoveToTrash),
+            kind = EchoButtonKind.Secondary,
+            icon = PhoneAction.MoveToTrash.icon()
+        )
     }
 }
 

@@ -281,10 +281,10 @@ class LongPressTwinsTest : ScreenTest() {
         val row = compose.onAllNodes(hasText("Bilal Traders", substring = true) and hasClickAction()).onFirst().fetchSemanticsNode()
         val delete = row.config[SemanticsActions.CustomActions].single { it.label == "Move to trash…" }
         compose.runOnIdle { delete.action() }
-        awaitText("Delete this recording?")
+        awaitText("Move this recording to trash?")
         fun deletes() = server.requestsTo("POST", "/api/sessions/bulk").filter { it.bodyText().contains("\"delete\"") }
         assertTrue("nothing deleted before the answer", deletes().isEmpty())
-        compose.onAllNodes(hasText("Delete") and hasClickAction()).onFirst().performClick()
+        compose.onAllNodes(hasText("Move to trash") and hasClickAction()).onFirst().performClick()
         pumpUntil("deleted") { deletes().isNotEmpty() }
         assertTrue(deletes().single().bodyText().contains("01JA"))
     }
@@ -369,10 +369,23 @@ class LongPressTwinsTest : ScreenTest() {
         compose.onAllNodesWithText("Omar").onFirst().performTouchInput { longClick() }
         compose.waitForIdle()
         awaitText("Copy paragraph")
+        // In order, Share last: found by its id (actions.json's text.share), as the page behind the sheet has a Share of
+        // its own. Rename speaker… is actions.json's too; the copies are the phone's own.
+        val share = "action:text.share"
+        val lines = compose.onAllNodes(hasClickAction()).fetchSemanticsNodes()
+            .sortedBy { it.boundsInRoot.top }
+            .mapNotNull { node ->
+                if (node.config.getOrNull(SemanticsProperties.TestTag) == share) {
+                    share
+                } else {
+                    node.config.getOrNull(SemanticsProperties.Text)?.joinToString(" ") { it.text }
+                }
+            }
         assertEquals(
-            listOf("Copy paragraph", "Rename speaker…", "Copy line", "Share line"),
-            clickable().filter { it in setOf("Play from here", "Copy paragraph", "Rename speaker…", "Copy line", "Share line") }
+            listOf("Copy paragraph", "Rename speaker…", "Copy line", share),
+            lines.filter { it in setOf("Play from here", "Copy paragraph", "Rename speaker…", "Copy line", share) }
         )
+        compose.onNode(androidx.compose.ui.test.hasTestTag("action:speaker.rename"), useUnmergedTree = true).assertExists()
         press("Copy paragraph")
         pumpUntil("paragraph copied") { clipboard() == "Omar: Hi, thanks for calling." }
     }

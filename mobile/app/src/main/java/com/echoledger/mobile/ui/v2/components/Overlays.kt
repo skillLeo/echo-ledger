@@ -46,13 +46,15 @@ fun EchoDialog(
     /** Null: only the confirm button (a notice with OK); Back and a tap outside still close it. */
     dismissLabel: String?,
     onDismiss: () -> Unit,
-    destructive: Boolean = false
+    destructive: Boolean = false,
+    /** On the confirm button: the id of the action it is (a menu's Move to trash asks, then this button does it). */
+    confirmModifier: Modifier = Modifier
 ) {
     val look = rememberPageLook()
     Dialog(onDismissRequest = onDismiss) {
         // The dialog's window starts from the activity's: keep the page's language and text size.
         ProvidePageLook(look) {
-            EchoDialogContent(title, text, confirmLabel, onConfirm, dismissLabel, onDismiss, destructive)
+            EchoDialogContent(title, text, confirmLabel, onConfirm, dismissLabel, onDismiss, destructive, confirmModifier = confirmModifier)
         }
     }
 }
@@ -67,7 +69,8 @@ fun EchoDialogContent(
     dismissLabel: String?,
     onDismiss: () -> Unit,
     destructive: Boolean = false,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    confirmModifier: Modifier = Modifier
 ) {
     val c = EchoV2.colors
     Surface(
@@ -94,7 +97,12 @@ fun EchoDialogContent(
                 verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4)
             ) {
                 if (dismissLabel != null) EchoButton(dismissLabel, onDismiss, kind = EchoButtonKind.Quiet)
-                EchoButton(confirmLabel, onConfirm, kind = if (destructive) EchoButtonKind.Danger else EchoButtonKind.Primary)
+                EchoButton(
+                    confirmLabel,
+                    onConfirm,
+                    confirmModifier,
+                    kind = if (destructive) EchoButtonKind.Danger else EchoButtonKind.Primary
+                )
             }
         }
     }
