@@ -131,6 +131,8 @@ data class AppSettings(
     /** Since v1.3: where the control pill sits: the edge (`right` / `left`) and the height as a fraction of the screen. */
     val pillEdge: String = "right",
     val pillY: Float = 0.22f,
+    /** Since 2.1 (PILL-08): the pill's height in landscape, kept apart so a move there leaves the upright place as it was. */
+    val pillYLandscape: Float = 0.22f,
     /** Since v1.3: the control pill shrunk to a dot. */
     val pillDot: Boolean = false,
     /** Since v1.3: Opus bitrate per side in kbps (32, 48 or 64); the recording is encoded once and uploaded as it is. */

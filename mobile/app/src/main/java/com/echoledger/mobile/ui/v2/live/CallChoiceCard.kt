@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -157,7 +158,7 @@ fun CallChoiceCard(
             is CallCardScreen.Done -> DoneLine(screen.pick, onTranscribe, onUndo)
 
             is CallCardScreen.Grouped -> Line(pluralCount(screen.count)) {
-                EchoButton(stringResource(R.string.cc_grouped_review), onReview, kind = EchoButtonKind.Quiet)
+                EchoButton(stringResource(R.string.cc_grouped_review), onReview, TARGET, kind = EchoButtonKind.Quiet)
             }
         }
     }
@@ -205,8 +206,8 @@ private fun AskContent(
             verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4),
             itemVerticalAlignment = Alignment.CenterVertically
         ) {
-            EchoButton(stringResource(R.string.cc_delete), onDelete, kind = EchoButtonKind.Quiet)
-            EchoButton(stringResource(R.string.cc_transcribe), onTranscribe, kind = EchoButtonKind.Primary)
+            EchoButton(stringResource(R.string.cc_delete), onDelete, TARGET, kind = EchoButtonKind.Quiet)
+            EchoButton(stringResource(R.string.cc_transcribe), onTranscribe, TARGET, kind = EchoButtonKind.Primary)
         }
         // The time left: the card's only animation, standing still under Remove animations.
         Box(Modifier.fillMaxWidth().height(EchoTokens.Border.strong).background(c.borderDefault)) {
@@ -238,7 +239,7 @@ private fun AskContent(
                 itemVerticalAlignment = Alignment.CenterVertically
             ) {
                 Text(stringResource(R.string.cc_card_always), style = EchoV2.type.meta, color = c.textSecondary)
-                EchoButton(stringResource(R.string.cc_card_always_yes), onAlwaysYes, kind = EchoButtonKind.Quiet)
+                EchoButton(stringResource(R.string.cc_card_always_yes), onAlwaysYes, TARGET, kind = EchoButtonKind.Quiet)
             }
         }
     }
@@ -276,8 +277,10 @@ private fun DoneLine(pick: CallChoice.Pick, onTranscribe: () -> Unit, onUndo: ()
         CallChoice.Pick.DELETE -> R.string.cc_done_deleted
     }
     Line(stringResource(words)) {
-        if (pick == CallChoice.Pick.AUDIO) EchoButton(stringResource(R.string.cc_transcribe), onTranscribe, kind = EchoButtonKind.Quiet)
-        EchoButton(stringResource(R.string.cc_undo), onUndo, kind = EchoButtonKind.Quiet)
+        if (pick == CallChoice.Pick.AUDIO) {
+            EchoButton(stringResource(R.string.cc_transcribe), onTranscribe, TARGET, kind = EchoButtonKind.Quiet)
+        }
+        EchoButton(stringResource(R.string.cc_undo), onUndo, TARGET, kind = EchoButtonKind.Quiet)
     }
 }
 
@@ -298,6 +301,9 @@ private fun Line(text: String, buttons: @Composable () -> Unit) {
         Row(verticalAlignment = Alignment.CenterVertically) { buttons() }
     }
 }
+
+/** Every button of the card is at least a 48 dp square to touch, a short word too. */
+private val TARGET = Modifier.defaultMinSize(minWidth = EchoTokens.Layout.controlTouchMin)
 
 /** The card slides up in this long (ms); a swipe past this part of its width keeps the audio only. */
 private const val RISE_MS = 200
