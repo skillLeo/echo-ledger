@@ -1,6 +1,7 @@
 package com.echoledger.mobile.net
 
 import com.echoledger.mobile.data.ActivityResponse
+import com.echoledger.mobile.data.AiExportDto
 import com.echoledger.mobile.data.ApiJson
 import com.echoledger.mobile.data.AuthStartDto
 import com.echoledger.mobile.data.BinResponse
@@ -45,9 +46,11 @@ import com.echoledger.mobile.data.TranscriptViewsDto
 import com.echoledger.mobile.data.UnreadAnswer
 import com.echoledger.mobile.data.UploadState
 import com.echoledger.mobile.data.UsageReport
+import java.io.File
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.json.JsonArray
@@ -71,6 +74,19 @@ class NotPairedException : IOException("This phone is not signed in to an EchoLe
 
 /** A server id that may go into a request path as one segment. */
 private val SAFE_ID = Regex("[A-Za-z0-9_-]{1,128}")
+
+/** The formats of Export ▸ For AI, with screens (since 2.1, AIX-01). */
+val AI_EXPORT_FORMATS = listOf("ai_zip", "ai_pdf")
+
+/** How often a queued export for AI is asked after, and for how long at most. */
+const val AI_EXPORT_POLL_MS = 2_000L
+const val AI_EXPORT_WAIT_MS = 15 * 60_000L
+
+/** An export for AI that the server could not make ([Reason.Failed], its words in [serverWords]), took too long, or whose link was not on this server. */
+class AiExportException(val reason: Reason, val serverWords: String? = null) :
+    IOException("The export for AI could not be made ($reason).") {
+    enum class Reason { Failed, TooSlow, OffServer }
+}
 
 const val HTTPS_ONLY = "The server address must use https://"
 
@@ -793,7 +809,7 @@ class ApiClient(baseUrl: String, pins: List<String>, private val token: String?,
 
     /** `GET /api/transcripts/{id}/export`: the file and the name the server gives it; [view] a Show as view (since v1.2). */
     suspend fun export(transcriptId: String, format: String, view: String? = null): Pair<ByteArray, String> = withContext(Dispatchers.IO) {
-        val target = url("transcripts/$transcriptId/export").toHttpUrl().newBuilder().addQueryParameter("format", format)
+        val target = url("transcripts/${segment(transcriptId)}/export").toHttpUrl().newBuilder().addQueryParameter("format", format)
             .apply { view?.let { addQueryParameter("view", it) } }.build()
         val req = Request.Builder().url(target).apply { token?.let { header("Authorization", "Bearer $it") } }.get().build()
         http.newCall(req).execute().use { resp ->
@@ -801,6 +817,81 @@ class ApiClient(baseUrl: String, pins: List<String>, private val token: String?,
             val name = ExportNames.fromDisposition(resp.header("Content-Disposition")) ?: "transcript.$format"
             resp.body.bytes() to name
         }
+    }
+
+    /**
+     * Export ▸ For AI, with screens (since 2.1, AIX-01): `GET /api/transcripts/{id}/export?format=ai_zip|ai_pdf`, the
+     * transcript with its screens as one file, saved into [dir] under the server's name and streamed to disk. A small
+     * recording's file comes at once. A large one is made on the server's queue (`202`): [onQueued] is told, then
+     * `GET /api/ai-exports/{id}` is asked every [pollMs] until it is ready (fetched from its signed link without the
+     * token, and only from this server) or failed, for at most [waitMs]. Its failures are [AiExportException]s.
+     */
+    suspend fun exportForAi(
+        transcriptId: String,
+        format: String,
+        dir: File,
+        pollMs: Long = AI_EXPORT_POLL_MS,
+        waitMs: Long = AI_EXPORT_WAIT_MS,
+        onQueued: () -> Unit = {}
+    ): File {
+        require(format in AI_EXPORT_FORMATS) { "Not an export for AI: $format" }
+        val fallback = "transcript (for AI).${if (format == "ai_pdf") "pdf" else "zip"}"
+        val target = url("transcripts/${segment(transcriptId)}/export").toHttpUrl().newBuilder().addQueryParameter("format", format).build()
+        val req = Request.Builder().url(target).apply { token?.let { header("Authorization", "Bearer $it") } }.get().build()
+        var queued: AiExportDto? = null
+        val now = withContext(Dispatchers.IO) {
+            http.newCall(req).execute().use { resp ->
+                if (resp.code == 202) {
+                    queued = parse(resp, AiExportDto.serializer())
+                    null
+                } else {
+                    if (!resp.isSuccessful) parse(resp, null as KSerializer<Unit>?)
+                    saveBody(resp, dir, ExportNames.fromDisposition(resp.header("Content-Disposition")) ?: fallback)
+                }
+            }
+        }
+        if (now != null) return now
+        var job = queued ?: throw IOException(UNREADABLE_ANSWER)
+        onQueued()
+        var waited = 0L
+        while (true) {
+            when (job.status) {
+                "ready" -> {
+                    val link = job.url ?: throw IOException(UNREADABLE_ANSWER)
+                    if (!onServer(link)) throw AiExportException(AiExportException.Reason.OffServer)
+                    val name = job.filename?.let(ExportNames::clean) ?: fallback
+                    return withContext(Dispatchers.IO) {
+                        // A signed link: it needs no token, and none is sent.
+                        http.newCall(Request.Builder().url(link).get().build()).execute().use { resp ->
+                            if (!resp.isSuccessful) parse(resp, null as KSerializer<Unit>?)
+                            saveBody(resp, dir, ExportNames.fromDisposition(resp.header("Content-Disposition")) ?: name)
+                        }
+                    }
+                }
+
+                "failed" -> throw AiExportException(AiExportException.Reason.Failed, job.error)
+            }
+            if (waited >= waitMs) throw AiExportException(AiExportException.Reason.TooSlow)
+            delay(pollMs)
+            waited += pollMs
+            job = call(request("ai-exports/${segment(job.id)}").get().build(), AiExportDto.serializer())!!
+        }
+    }
+
+    /** Writes [resp]'s body to [name] in [dir] through a `.part` file, so a cut download leaves no half file. */
+    private fun saveBody(resp: Response, dir: File, name: String): File {
+        dir.mkdirs()
+        val file = File(dir, name)
+        val part = File(dir, "$name.part")
+        try {
+            resp.body.byteStream().use { input -> part.outputStream().use { input.copyTo(it) } }
+            if (file.exists()) file.delete()
+            if (!part.renameTo(file)) throw IOException("The export could not be saved on this phone.")
+        } catch (e: Exception) {
+            part.delete()
+            throw e
+        }
+        return file
     }
 
     /** `POST /api/sessions/{id}/shares`: the new link with its URL (shown once). */
@@ -1671,7 +1762,9 @@ object ExportNames {
                 part.startsWith("filename=") -> plain = part.removePrefix("filename=").trim('"')
             }
         }
-        val name = (extended ?: plain ?: return null).filterNot { it in "/\\:*?\"<>|" || it.isISOControl() }.trim().trimStart('.')
-        return name.ifEmpty { null }
+        return clean(extended ?: plain ?: return null)
     }
+
+    /** [name] without what a file system refuses or a path could be made of; null when nothing is left. */
+    fun clean(name: String): String? = name.filterNot { it in "/\\:*?\"<>|" || it.isISOControl() }.trim().trimStart('.').ifEmpty { null }
 }

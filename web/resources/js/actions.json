@@ -104,6 +104,7 @@
     { "id": "recording.moveToTrash", "label": "Move to trash", "menu": "Recording", "icon": "TrashIcon", "appliesTo": "oneOrMany", "mac": "⌘⌫", "win": "Delete", "when": ["notTyping"], "destructive": true },
     { "id": "recording.deleteNow", "label": "Delete immediately…", "menu": "Recording", "appliesTo": "oneOrMany", "mac": "⌥⌘⌫", "win": "Shift+Delete", "when": ["notTyping"], "destructive": true, "confirm": "Delete immediately? It can't be brought back from the trash." },
     { "id": "recording.exportAs", "label": "Export", "icon": "DownloadIcon", "appliesTo": "oneOrMany", "submenu": true },
+    { "id": "recording.exportForAi", "label": "For AI, with screens", "icon": "DownloadIcon", "appliesTo": "one", "submenu": true, "when": ["hasTranscript"] },
     { "id": "label.new", "label": "New label…", "icon": "PlusIcon", "appliesTo": "oneOrMany" },
 
     { "id": "place.open", "label": "Open" },
@@ -175,11 +176,11 @@
     { "id": "project.archive", "label": "Archive", "appliesTo": "one", "state": { "key": "archived", "on": "Unarchive" } },
     { "id": "project.delete", "label": "Delete project…", "icon": "TrashIcon", "appliesTo": "one", "destructive": true, "confirm": "Delete this project? Its recordings stay in the Library, in no project." },
 
-    { "id": "account.photo", "label": "Add photo", "icon": "UserIcon", "when": ["noPhoto"] },
+    { "id": "account.photo", "label": "Add photo", "icon": "CameraIcon", "when": ["noPhoto"] },
     { "id": "account.editProfile", "label": "Edit profile", "icon": "UserRoundPenIcon" },
     { "id": "account.theme", "label": "Theme", "icon": "AppearanceIcon", "submenu": true },
     { "id": "account.zoom", "label": "Zoom" },
-    { "id": "account.plan", "label": "Plan & billing", "icon": "PlanIcon" },
+    { "id": "account.plan", "label": "Plan & usage", "icon": "PlanIcon" },
     { "id": "account.signOut", "label": "Sign out", "icon": "SignOutIcon" }
   ]
 }

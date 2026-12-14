@@ -972,6 +972,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
+     * Export ▸ For AI, with screens (since 2.1, AIX-01): the transcript with its screens as one ZIP or PDF ([format]
+     * `ai_zip` or `ai_pdf`) in the app's private `exports/` cache, to share. [onQueued]: a large recording is being made
+     * on the server, which can take a few minutes. The failure is the caller's to say ([aiExportProblem]).
+     */
+    suspend fun exportForAi(transcriptId: String, format: String, onQueued: () -> Unit = {}): Result<File> = withContext(Dispatchers.IO) {
+        runCatching {
+            val api = graph.api() ?: throw IllegalStateException(com.echoledger.mobile.core.Problems.SIGN_IN)
+            val dir = File(getApplication<Application>().cacheDir, "exports").apply {
+                deleteRecursively()
+                mkdirs()
+            }
+            api.exportForAi(transcriptId, format, dir, onQueued = onQueued)
+        }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+    }
+
+    /**
      * The recording's voice (since v1.6, Send to WhatsApp) in the app's private `exports/` cache, or in [dir] (Send to
      * WhatsApp's share folder), from its temporary signed address, named after [title] with the extension its type
      * gives (.m4a, .ogg, .mp3, .wav). Null with a message when it could not be fetched, and no half-written file left.

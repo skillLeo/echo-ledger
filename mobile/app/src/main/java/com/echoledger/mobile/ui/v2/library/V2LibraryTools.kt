@@ -81,6 +81,9 @@ sealed interface SelectionAction {
     data class Important(val on: Boolean) : SelectionAction
     data class Export(val format: String) : SelectionAction
 
+    /** Export ▸ For AI, with screens (AIX-01): one recording's transcript and screens as `ai_zip` or `ai_pdf`. */
+    data class ExportForAi(val format: String) : SelectionAction
+
     /** Copy for AI: every selected recording's transcript for an AI chat, the note once. */
     data object CopyForAi : SelectionAction
 
@@ -109,6 +112,8 @@ fun exportWords(format: String): Int = when (format) {
     "md" -> R.string.v2_lib_fmt_md
     "srt" -> R.string.v2_lib_fmt_srt
     "vtt" -> R.string.v2_lib_fmt_vtt
+    "ai_zip" -> R.string.v2_rec_export_ai_zip
+    "ai_pdf" -> R.string.v2_rec_export_ai_pdf
     else -> R.string.v2_lib_fmt_json
 }
 
@@ -702,4 +707,12 @@ internal fun ExportChoices(onAction: (SelectionAction) -> Unit) {
         EchoSettingRow(exportName(format), icon = EchoIcons.Export, onClick = { onAction(SelectionAction.Export(format)) })
     }
     EchoSettingRow(stringResource(R.string.v2_rec_copy_ai), icon = RecordingIcons.Copy, onClick = { onAction(SelectionAction.CopyForAi) })
+    // For AI, with screens ▸ (AIX-01): the desktop's sub-menu, as a group of its own.
+    EchoSectionHeader(
+        stringResource(PhoneAction.ExportForAi.label),
+        Modifier.semantics { heading() }.actionId(PhoneAction.ExportForAi)
+    )
+    ExportFormat.entries.filter { it.ai }.forEach { f ->
+        EchoSettingRow(stringResource(f.label), icon = EchoIcons.Export, onClick = { onAction(SelectionAction.ExportForAi(f.wire)) })
+    }
 }

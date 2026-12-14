@@ -104,6 +104,8 @@ function secDeviceGuardedRoutes(): array
         'GET transcripts/{id}/revisions' => ['GET', '/api/transcripts/'.Fx::MISSING_ID.'/revisions', 'library:read'],
         'GET search' => ['GET', '/api/search?q=invoice', 'library:read'],
         'GET transcripts/{id}/export' => ['GET', '/api/transcripts/'.Fx::MISSING_ID.'/export?format=txt', 'library:read'],
+        // Since 2.1 (AIX-01): a For AI export made on the queue.
+        'GET ai-exports/{id}' => ['GET', '/api/ai-exports/'.Fx::MISSING_ID, 'library:read'],
         'GET transcripts/{id}/views' => ['GET', '/api/transcripts/'.Fx::MISSING_ID.'/views', 'library:read'],
         'POST transcripts/{id}/views' => ['POST', '/api/transcripts/'.Fx::MISSING_ID.'/views', 'sessions:write'],
         'GET sessions/{id}/shares' => ['GET', '/api/sessions/'.Fx::MISSING_ID.'/shares', 'library:read'],
@@ -285,8 +287,9 @@ it('exposes exactly the documented public API routes and guards every other one'
     // 2.0.0-p: the five saved view routes and the filter counts; 2.0.0-r: the badge, the Activity's groups and Retry all;
     // 2.0.0-t: Mark as unread (DELETE sessions/{id}/opened); 2.0.0-w: the five call rules routes; 2.0.0-x: three more;
     // 2.0.0-y: Mark as read / unread for many; 2.0.0-ab: Improve (start, read, stop) and the versions (read, use);
-    // 2.0.0-ad: the refused live sessions; 2.0.0-ai: archive and unarchive a project; 2.0.0-al: storage, free up and restore audio.
-    expect($guarded)->toBe(199);
+    // 2.0.0-ad: the refused live sessions; 2.0.0-ai: archive and unarchive a project; 2.0.0-al: storage, free up and restore audio;
+    // 2.1 (AIX-01): a For AI export.
+    expect($guarded)->toBe(200);
 });
 
 it('rejects a missing token with 401 JSON, not a redirect', function (string $method, string $uri) {

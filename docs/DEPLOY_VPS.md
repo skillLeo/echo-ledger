@@ -189,6 +189,20 @@ stopwaitsecs=480
 stdout_logfile=/var/log/echoledger-assist-reports.log
 ```
 
+Since 2.1 (AIX-01) For AI exports of large recordings have a queue of their own too (a PDF can take minutes; its
+connection, `ai-exports`, gives a job back only after 960 s). Add a third program:
+
+```
+[program:echoledger-ai-exports]
+command=/usr/bin/php -d memory_limit=1G /var/www/echoledger/web/artisan queue:work ai-exports --queue=ai-exports --sleep=3 --tries=1 --timeout=900 --max-time=3600
+user=www-data
+numprocs=1
+autostart=true
+autorestart=true
+stopwaitsecs=960
+stdout_logfile=/var/log/echoledger-ai-exports.log
+```
+
 Start them with `supervisorctl reread && supervisorctl update`. Every deploy ends with `php artisan queue:restart`,
 so the workers pick up the new code.
 

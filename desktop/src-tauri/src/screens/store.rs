@@ -138,6 +138,25 @@ pub struct StoredScreen {
     /// The stored screen this one repeats (`repeat`): it is sent only if the server does not hold that one.
     #[serde(default)]
     pub repeat_of: Option<String>,
+    /// The app and window it shows ([`ScreenAbout`]), sealed like the picture (base64), so nothing readable is kept in
+    /// the clear; none when nothing is known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub about: Option<String>,
+}
+
+/// The app and window a screen shows (AIX-01): sent with it, so the server's For AI export can name them.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScreenAbout {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window_title: Option<String>,
+}
+
+impl ScreenAbout {
+    pub fn is_empty(&self) -> bool {
+        self.app.is_none() && self.window_title.is_none()
+    }
 }
 
 /// `screens.json` of one recording.
@@ -185,6 +204,11 @@ impl Manifest {
 /// What a screen is sealed against: its recording and file name.
 fn aad(recording: &str, file: &str) -> String {
     format!("{recording}/{file}")
+}
+
+/// What a screen's app and window are sealed against: its recording and file, apart from the picture.
+fn about_aad(recording: &str, file: &str) -> String {
+    format!("{recording}/{file}#about")
 }
 
 /// A recording folder name that is safe as a path segment.
@@ -247,6 +271,7 @@ impl ScreenStore {
             bytes: webp.len() as u64,
             taken_at: now,
             repeat_of: None,
+            about: None,
         };
         manifest.items.push(screen.clone());
         manifest.next_number = number + 1;
@@ -262,6 +287,32 @@ impl ScreenStore {
                 screen.repeat_of = Some(of.to_string());
             }
         })
+    }
+
+    /// What the stored screen `file` shows, sealed with it; nothing is kept when nothing is known.
+    pub fn describe(&self, recording: &str, key: &ScreenKey, file: &str, about: &ScreenAbout) -> AppResult<()> {
+        if about.is_empty() {
+            return Ok(());
+        }
+        use base64::Engine as _;
+        let sealed = base64::engine::general_purpose::STANDARD.encode(key.seal(&about_aad(recording, file), &serde_json::to_vec(about)?)?);
+        self.update(recording, |m| {
+            if let Some(screen) = m.items.iter_mut().find(|s| s.file == file) {
+                screen.about = Some(sealed);
+            }
+        })
+    }
+
+    /// What a stored screen shows; nothing when nothing was kept or it cannot be read (it then goes without).
+    pub fn about(&self, recording: &str, screen: &StoredScreen, key: &ScreenKey) -> ScreenAbout {
+        use base64::Engine as _;
+        screen
+            .about
+            .as_deref()
+            .and_then(|sealed| base64::engine::general_purpose::STANDARD.decode(sealed).ok())
+            .and_then(|sealed| key.open(&about_aad(recording, &screen.file), &sealed).ok())
+            .and_then(|plain| serde_json::from_slice(&plain).ok())
+            .unwrap_or_default()
     }
 
     /// The WebP bytes of a stored screen.
