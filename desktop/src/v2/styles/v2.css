@@ -2609,7 +2609,8 @@ button.el-row__label:hover { color: var(--el-role-text-primary); }
 .el-rail__record .el-rail__label { color: var(--el-role-text-secondary); }
 .el-rail__record--on .el-rail__label { color: var(--el-role-record-default); font-weight: var(--el-text-body-strong-weight); font-variant-numeric: tabular-nums; }
 /* The account's storage under Record (STO-C): almost full in amber, full in red, small and centred in the rail. */
-.el-rail__storage { display: block; max-inline-size: 100%; text-align: center; font-size: var(--el-text-caption-size); line-height: var(--el-text-caption-line); color: var(--el-role-warning-default); overflow-wrap: anywhere; }
+/* Two lines at most (its words are short for this; a word is never broken inside), the button's name says it whole. */
+.el-rail__storage { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; max-inline-size: 100%; text-align: center; font-size: var(--el-text-caption-size); line-height: var(--el-text-caption-line); color: var(--el-role-warning-default); }
 .el-rail__storage--full { color: var(--el-role-danger-default); }
 :lang(ur) .el-rail__storage { font-size: var(--el-text-urdu-caption-size); line-height: var(--el-text-urdu-caption-line); }
 .el-rail__record--paused .el-rail__label { color: var(--el-role-warning-default); }

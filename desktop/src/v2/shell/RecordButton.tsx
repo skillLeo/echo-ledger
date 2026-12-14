@@ -45,10 +45,11 @@ export function RecordButton({ state, time, menu, ctx, onEmpty }: {
   const keys = shortcutOf("file.newRecording", ctx.platform);
   // Its keys read left to right in every language (⌘N, never N⌘ after Urdu).
   const [tip, tipShown] = useTip(keys ? t("Record (:keys)", { keys: isRtl() ? isolate(keys) : keys }) : t("Record"));
-  // The account's storage (STO-C, plan §3): almost full or full, said under the button and in its name.
+  // The account's storage (STO-C, plan §3): almost full or full, said under the button in two short words (the rail is
+  // narrow) and whole in its name.
   const space = useKnownStorage();
   const level = space && !unlimited(space) ? levelOf(space) : "ok";
-  const storage = level === "urgent" ? t("Storage almost full") : level === "full" ? t("Storage full") : null;
+  const storage = level === "urgent" ? t("storage_context.rail_urgent") : level === "full" ? t("storage_context.rail_full") : null;
   const name = state === "idle" ? (level === "urgent" ? t("Record · storage almost full") : level === "full" ? t("Record · storage full") : t("Record"))
     : state === "paused" ? (time ? t("Recording paused, :time", { time }) : t("Recording paused"))
       : time ? t("Recording, :time", { time }) : t("Recording");

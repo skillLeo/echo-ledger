@@ -5,7 +5,8 @@
 // and dark, at 1280 × 800, in the screens fixture with &storage=<level>. Each picture is
 // docs/design/screens/desktop/sto-c/<scene>-<lang>-<theme>.png. The "-narrow" scenes are the banner at the window's
 // smallest size (720 × 560). The run fails when a scene doesn't show, or when the banner doesn't hold its words: every
-// line inside the banner, none under its buttons, in every language and at every width.
+// line inside the banner, none under its buttons, in every language and at every width; or when the storage note under
+// the rail's Record button takes more than two lines, is cut, or runs into Library below it.
 //   node scripts/storagePages.mjs            (ONLY=free-up,audio-trash takes those scenes only)
 import { createServer } from "vite";
 import { chromium } from "playwright";
@@ -161,6 +162,19 @@ try {
           return null;
         });
         if (cut) problems.push(`${name}: the banner is cut: ${cut}`);
+        // The storage note under the rail's Record button: two lines at most, none cut, clear of the Library item below.
+        const rail = await page.evaluate(() => {
+          const note = document.querySelector("[data-testid=record-storage]");
+          if (!note) return null;
+          const box = note.getBoundingClientRect();
+          const lines = Math.round(box.height / parseFloat(getComputedStyle(note).lineHeight));
+          if (lines > 2) return `${lines} lines`;
+          if (note.scrollHeight > note.clientHeight + 1) return "its words are cut";
+          const next = document.querySelector('.el-rail__item[data-place="library"]');
+          if (next && box.bottom > next.getBoundingClientRect().top + 1) return "it runs into Library";
+          return null;
+        });
+        if (rail) problems.push(`${name}: the rail's storage note doesn't fit: ${rail}`);
         await page.mouse.move(0, 0);
         await page.screenshot({ path: join(out, `${name}.png`) });
         const dir = await page.evaluate(() => document.documentElement.dir || "-");
