@@ -1087,7 +1087,9 @@ object Notifications {
         sessionId: String?,
         silent: Boolean = false,
         category: NotifyCategory = NotifyCategory.OTHER,
-        asked: Boolean = false
+        asked: Boolean = false,
+        /** Where a tap opens instead of [sessionId] ([MainActivity.OPEN_STORAGE] for a storage alert). */
+        opens: String? = null
     ) {
         val channel = when {
             allows(context, category) -> category.channelId
@@ -1100,7 +1102,10 @@ object Notifications {
             key.hashCode(),
             Intent(context, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                .apply { sessionId?.let { putExtra(MainActivity.EXTRA_OPEN, MainActivity.OPEN_SESSION_PREFIX + it) } },
+                .apply {
+                    val where = opens ?: sessionId?.let { MainActivity.OPEN_SESSION_PREFIX + it }
+                    where?.let { putExtra(MainActivity.EXTRA_OPEN, it) }
+                },
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         val notification = NotificationCompat.Builder(context, channel)
@@ -1139,6 +1144,47 @@ object Notifications {
             .setContentIntent(open)
             .setProgress(100, percent ?: 0, percent == null)
         postAs(context, NotifyCategory.UPLOADS, ("shared:$localId").hashCode()) { builder.build() }
+    }
+
+    /**
+     * A recording the server refused because the account's storage is full (STO-C), in place of its call's notification:
+     * "Not saved to your account: storage full. It's kept on this phone." with Free up space; a tap opens Settings ›
+     * Storage. On Storage's channel; its switch holds it back, quiet hours don't (as the after-call notification).
+     */
+    @SuppressLint("MissingPermission") // canPost() first
+    fun storageHeld(context: Context, rec: LocalRecording) {
+        if (!canPost(context)) return
+        val off = liveSettings(context)?.notifyOff?.toSet() ?: rememberedOff(context)
+        if (NotifyCategory.STORAGE.key in off) return
+        val words = com.echoledger.mobile.notify.AppWords.resources(context)
+        fun said(id: Int) = com.echoledger.mobile.notify.NoticeWords.drawn(words, words.getString(id))
+        fun opening(what: String, code: Int) = PendingIntent.getActivity(
+            context,
+            ("storage:$what:${rec.id}").hashCode() + code,
+            Intent(context, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .putExtra(MainActivity.EXTRA_OPEN, what),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val title = said(R.string.sto_n_not_saved)
+        val public = NotificationCompat.Builder(context, NotifyCategory.STORAGE.channelId)
+            .setSmallIcon(R.drawable.ic_stat_rec)
+            .setContentTitle(title)
+            .build()
+        val notification = NotificationCompat.Builder(context, NotifyCategory.STORAGE.channelId)
+            .setSmallIcon(R.drawable.ic_stat_rec)
+            .setContentTitle(title)
+            .setContentText(said(R.string.sto_n_kept))
+            .setStyle(NotificationCompat.BigTextStyle().bigText(said(R.string.sto_n_kept)))
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(public)
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            .setAutoCancel(true)
+            .setContentIntent(opening(MainActivity.OPEN_STORAGE, 0))
+            .addAction(0, said(R.string.sto_free_up), opening(MainActivity.OPEN_FREE_UP, 1))
+            .build()
+        // Its call's own id: the after-call notification of that call becomes this one.
+        runCatching { NotificationManagerCompat.from(context).notify(rec.id.hashCode(), notification) }
     }
 
     fun cancelDecision(context: Context, recordingId: String) {

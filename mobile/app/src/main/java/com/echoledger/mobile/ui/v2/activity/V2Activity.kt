@@ -121,7 +121,9 @@ class ActivityActions(
     val onOpenUntranscribed: () -> Unit,
     /** What needs the person changed: the bell's badge follows it. */
     val onUnread: (Int) -> Unit = {},
-    val onBack: (() -> Unit)? = null
+    val onBack: (() -> Unit)? = null,
+    /** A storage alert (STO-C) opens Settings › Storage. */
+    val onOpenStorage: () -> Unit = {}
 )
 
 /**
@@ -268,7 +270,11 @@ fun V2ActivityContent(
 
     fun open(item: com.echoledger.mobile.data.ActivityItemDto) {
         if (!item.read && item.id !in seenMarked) markOne(item.id)
-        item.sessionId?.let(actions.onOpenRecording)
+        if (item.kind == com.echoledger.mobile.notify.ActivityWorker.STORAGE_ALERT) {
+            actions.onOpenStorage()
+        } else {
+            item.sessionId?.let(actions.onOpenRecording)
+        }
     }
 
     fun dismiss(item: com.echoledger.mobile.data.ActivityItemDto) {
@@ -609,6 +615,7 @@ object ActivityWords {
         val kind = item.kind.orEmpty()
         return when {
             item.resolved -> EchoIcons.Check
+            kind == com.echoledger.mobile.notify.ActivityWorker.STORAGE_ALERT -> EchoIcons.Storage
             kind == "missed_recording" -> EchoIcons.Missed
             kind == SERVER_PROBLEM -> EchoIcons.Server
             item.isProblem() -> EchoIcons.Error

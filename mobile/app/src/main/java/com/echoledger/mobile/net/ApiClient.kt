@@ -1425,6 +1425,43 @@ class ApiClient(baseUrl: String, pins: List<String>, private val token: String?,
     /** `GET /api/storage` (since v1.1): the storage meter. */
     suspend fun storage(): StorageDto = call(request("storage").get().build(), StorageDto.serializer())!!
 
+    /**
+     * `GET /api/v1/storage` (contract 2.0.0-al): the person's storage, level and hours left. Null from an older server
+     * (404 or 405), which has none of it: the app then shows nothing new.
+     */
+    suspend fun storageInfo(): com.echoledger.mobile.data.StorageInfoDto? = try {
+        call(request("v1/storage").get().build(), com.echoledger.mobile.data.StorageAnswer.serializer())!!.data
+    } catch (e: ApiException) {
+        if (e.status == 404 || e.status == 405) null else throw e
+    }
+
+    /**
+     * `POST /api/v1/storage/free-up` (2.0.0-al): what each choice frees ([preview]), or does it and answers the new
+     * storage. [oldAudioDays] null skips old audio.
+     */
+    suspend fun freeUp(
+        preview: Boolean,
+        oldAudioDays: Int?,
+        largeImports: Boolean,
+        emptyTrash: Boolean,
+        largeMinMb: Int = com.echoledger.mobile.core.StorageRules.LARGE_MIN_MB
+    ): com.echoledger.mobile.data.FreeUpDto {
+        val body = jsonBody {
+            put("preview", preview)
+            put("old_audio_days", oldAudioDays)
+            put("large_imports", largeImports)
+            put("large_min_mb", largeMinMb)
+            put("empty_trash", emptyTrash)
+        }
+        return call(request("v1/storage/free-up").post(body).build(), com.echoledger.mobile.data.FreeUpAnswer.serializer())!!.data
+    }
+
+    /** `POST /api/sessions/{id}/audio/restore` (2.0.0-al): the audio back from the Trash; `409 audio_gone` once erased. */
+    suspend fun restoreAudio(id: String): com.echoledger.mobile.data.AudioRestoreAnswer = call(
+        request("sessions/${segment(id)}/audio/restore").post("{}".toRequestBody(jsonType)).build(),
+        com.echoledger.mobile.data.AudioRestoreAnswer.serializer()
+    )!!
+
     /** `GET /api/security` (since v1.1): paired devices and the recent audit log. */
     suspend fun security(): SecurityResponse = call(request("security").get().build(), SecurityResponse.serializer())!!
 

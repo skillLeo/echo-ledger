@@ -197,7 +197,12 @@ private fun V2RecordingPage(
     val library by vm.library.collectAsState()
     val clients by vm.clients.collectAsState()
     var sheet by remember(item.id) { mutableStateOf<RecordingSheet?>(null) }
-    val hasAudio = page.playbackUrl != null && !page.noAudio
+    // STO-C: audio Free up space sent to the Trash (or that a Transcribe found there) shows a line with Restore audio.
+    val trashedIds by com.echoledger.mobile.net.StorageWatch.audioInTrash.collectAsState()
+    val inTrash = item.audioDeletedAt != null || item.id in trashedIds
+    var audioGone by remember(item.id) { mutableStateOf(false) }
+    var restoring by remember(item.id) { mutableStateOf(false) }
+    val hasAudio = page.playbackUrl != null && !page.noAudio && !inTrash
     // MOM-03: the call's screenshots; the added ones are read again with the recording's screens.
     val shots = rememberCallShots(
         item,
@@ -561,7 +566,32 @@ private fun V2RecordingPage(
             showShare = !page.noAudio,
             fileBytes = page.fileBytes,
             callShots = shots?.line,
-            addShots = shots?.add
+            addShots = shots?.add,
+            audioTrash = if (inTrash) {
+                {
+                    com.echoledger.mobile.ui.v2.storage.AudioTrashLine(audioGone, restoring, onRestore = {
+                        restoring = true
+                        scope.launch {
+                            val restored = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                com.echoledger.mobile.net.StorageWatch.restoreAudio(context, item.id)
+                            }
+                            restoring = false
+                            when (restored) {
+                                is com.echoledger.mobile.net.StorageWatch.Restored.Back -> {
+                                    say(res.getString(R.string.sto_restored))
+                                    page.retry()
+                                }
+
+                                com.echoledger.mobile.net.StorageWatch.Restored.Gone -> audioGone = true
+
+                                com.echoledger.mobile.net.StorageWatch.Restored.Failed -> say(res.getString(R.string.sto_restore_failed))
+                            }
+                        }
+                    })
+                }
+            } else {
+                null
+            }
         ),
         toasts = toasts
     )
@@ -1028,7 +1058,10 @@ fun V2RecordingContent(
             item { Spacer(Modifier.height(EchoTokens.Space.s24)) }
         }
         // The player: one row that stays at the bottom while the transcript is read (a podcast app's mini-player).
-        if (head.showPlayer) {
+        val trashLine = head.audioTrash
+        if (trashLine != null) {
+            Box(Modifier.liftsToasts(toasts)) { trashLine() }
+        } else if (head.showPlayer) {
             EchoMiniPlayer(
                 positionMs = positionMs,
                 durationMs = durationMs,
@@ -1182,5 +1215,7 @@ data class RecordingHead(
     /** The call's screenshots under the actions, "2 screenshots from this call · Add" (MOM-03); null: none. */
     val callShots: (@Composable () -> Unit)? = null,
     /** Moments' Add screenshots (MOM-03); null: none. */
-    val addShots: (@Composable () -> Unit)? = null
+    val addShots: (@Composable () -> Unit)? = null,
+    /** In the player's place while the audio is in the Trash (STO-C): the line with Restore audio; null: not in the Trash. */
+    val audioTrash: (@Composable () -> Unit)? = null
 )

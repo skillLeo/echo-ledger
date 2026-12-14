@@ -531,7 +531,9 @@ data class LibraryItem(
     /** Its value in the Library's Source, Status and Language filters, as the server works them out (2.0.0-p). */
     val facets: ItemFacetsDto? = null,
     /** When the current upload or transcript attempt began (2.0.0-p): Needs you's 24 hours count from it. */
-    @SerialName("processing_since") val processingSince: String? = null
+    @SerialName("processing_since") val processingSince: String? = null,
+    /** When Free up space sent its audio to the Trash (2.0.0-al); null while the audio is here. The transcript stays. */
+    @SerialName("audio_deleted_at") val audioDeletedAt: String? = null
 )
 
 /**

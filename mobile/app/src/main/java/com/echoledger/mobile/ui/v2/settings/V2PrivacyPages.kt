@@ -253,7 +253,13 @@ fun StoragePage(
     keepHours: Int,
     highlight: String?,
     onBack: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** `GET /api/v1/storage` (STO-C); null from an older server: the page as before. */
+    storage: com.echoledger.mobile.data.StorageInfoDto? = null,
+    /** The recordings kept on this phone because the storage is full. */
+    held: com.echoledger.mobile.ui.v2.storage.HeldSummary? = null,
+    onFreeUp: (() -> Unit)? = null,
+    onGetMore: (() -> Unit)? = null
 ) {
     val res = LocalContext.current.resources
     var info by remember { mutableStateOf<StorageDto?>(null) }
@@ -272,7 +278,7 @@ fun StoragePage(
                 EchoSkeletonBlock(fraction = 0.9f)
             }
 
-            current == null -> EchoBanner(
+            current == null && storage == null -> EchoBanner(
                 stringResource(R.string.v2_priv_storage_error),
                 EchoBannerKind.Warning,
                 pad,
@@ -283,44 +289,76 @@ fun StoragePage(
                 }
             )
 
+            // Only the person's storage answered (`GET /api/storage` did not): the space, without the recordings' lines.
+            current == null -> StorageSpace(storage, null, planStorage, held, highlight, onFreeUp, onGetMore)
+
             else -> {
-                Column(Modifier.highlightedIf(highlight == "storage.space")) {
-                    EchoSectionHeader(stringResource(R.string.v2_set_item_storage_space))
-                    val size = LibraryModel.size(current.recordingsBytes)
-                    val limit = planStorage?.limit
-                    EchoGroupCard {
-                        // The plan's storage first, with its real value on the row ("1.2 GB of 5 GB").
-                        if (planStorage != null && limit != null) {
-                            val used = planStorage.used
-                            EchoSettingRow(
-                                stringResource(R.string.v2_priv_storage_plan),
-                                value = if (used == null) {
-                                    stringResource(R.string.v2_priv_storage_plan_limit, LibraryModel.size(limit))
-                                } else {
-                                    stringResource(R.string.v2_priv_storage_plan_of, LibraryModel.size(used), LibraryModel.size(limit))
-                                }
-                            )
-                        }
-                        EchoSettingRow(
-                            stringResource(R.string.v2_priv_storage_recordings),
-                            subtitle = if (current.recordingsCount == 1) {
-                                stringResource(R.string.v2_priv_storage_one, size)
-                            } else {
-                                stringResource(R.string.v2_priv_storage_many, size, current.recordingsCount)
-                            }
-                        )
-                    }
-                    if (planStorage != null && limit != null) {
-                        val meter = stringResource(R.string.v2_priv_storage_meter)
-                        com.echoledger.mobile.core.PlanFormat.fraction(planStorage.used, limit)?.let { Meter(it, meter) }
-                    }
-                }
+                StorageSpace(storage, current, planStorage, held, highlight, onFreeUp, onGetMore)
                 Column(Modifier.highlightedIf(highlight == "storage.kept")) {
                     EchoSectionHeader(stringResource(R.string.v2_set_item_storage_kept))
                     Note(stringResource(R.string.v2_priv_storage_kept, daysWords(res, current.retentionDays)))
                     Note(stringResource(R.string.v2_priv_storage_restore, keepWords(res, keepHours)))
                 }
             }
+        }
+    }
+}
+
+/**
+ * Space used (STO-C): the person's storage, its level, what uses it and the ways to free or add space ([storage], `GET
+ * /api/v1/storage`), then this person's recordings on the server ([current]).
+ */
+@Composable
+private fun StorageSpace(
+    storage: com.echoledger.mobile.data.StorageInfoDto?,
+    current: StorageDto?,
+    planStorage: LimitDto?,
+    held: com.echoledger.mobile.ui.v2.storage.HeldSummary?,
+    highlight: String?,
+    onFreeUp: (() -> Unit)?,
+    onGetMore: (() -> Unit)?
+) {
+    Column(Modifier.highlightedIf(highlight == "storage.space")) {
+        EchoSectionHeader(stringResource(R.string.v2_set_item_storage_space))
+        if (storage != null) com.echoledger.mobile.ui.v2.storage.StorageOverview(storage, held, onFreeUp, onGetMore)
+    }
+    if (current != null) StorageRecordings(current, planStorage.takeIf { storage == null }, highlight, spaced = storage != null)
+}
+
+/**
+ * This person's recordings on the server (`GET /api/storage`), and the plan's storage with its meter where the server
+ * has no `GET /api/v1/storage` ([planStorage]; null when the page shows the storage above).
+ */
+@Composable
+private fun StorageRecordings(current: StorageDto, planStorage: LimitDto?, highlight: String?, spaced: Boolean) {
+    Column(Modifier.highlightedIf(highlight == "storage.space")) {
+        val size = LibraryModel.size(current.recordingsBytes)
+        val limit = planStorage?.limit
+        EchoGroupCard(if (spaced) Modifier.padding(top = EchoTokens.Space.s12) else Modifier) {
+            // The plan's storage first, with its real value on the row ("1.2 GB of 5 GB").
+            if (planStorage != null && limit != null) {
+                val used = planStorage.used
+                EchoSettingRow(
+                    stringResource(R.string.v2_priv_storage_plan),
+                    value = if (used == null) {
+                        stringResource(R.string.v2_priv_storage_plan_limit, LibraryModel.size(limit))
+                    } else {
+                        stringResource(R.string.v2_priv_storage_plan_of, LibraryModel.size(used), LibraryModel.size(limit))
+                    }
+                )
+            }
+            EchoSettingRow(
+                stringResource(R.string.v2_priv_storage_recordings),
+                subtitle = if (current.recordingsCount == 1) {
+                    stringResource(R.string.v2_priv_storage_one, size)
+                } else {
+                    stringResource(R.string.v2_priv_storage_many, size, current.recordingsCount)
+                }
+            )
+        }
+        if (planStorage != null && limit != null) {
+            val meter = stringResource(R.string.v2_priv_storage_meter)
+            com.echoledger.mobile.core.PlanFormat.fraction(planStorage.used, limit)?.let { Meter(it, meter) }
         }
     }
 }
