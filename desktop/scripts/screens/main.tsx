@@ -280,6 +280,8 @@ let captions: { onmessage: (e: unknown) => void } | null = null;
 const older = params.get("older") === "1";
 const twoToFix = screen === "record-not-ready";
 const notReady = twoToFix || older;
+// "&appsoff=1": call apps switched off in Settings › Recording, which the Ready check lists (a line with values, D-295).
+const appsOff = params.get("appsoff") === "1";
 const check = (id: string, label: string, ok: boolean, detail: string | null = null, fix: { label: string; action: string } | null = null) => ({ id, label, ok, detail, fix });
 const READY_REPORT = {
   ready: !notReady,
@@ -295,7 +297,10 @@ const READY_REPORT = {
       : check("other_side", "The other side of calls", true),
     twoToFix
       ? check("detection", "Meetings recorded by themselves", false, "Record calls automatically is off: calls are recorded only when you start them.", { label: "Turn on", action: "turn_on_auto_mode" })
-      : check("detection", "Meetings recorded by themselves", true),
+      : appsOff
+        ? { ...check("detection", "Meetings recorded by themselves", true, "Not recorded by themselves: Zoom, WhatsApp.", { label: "Turn them on", action: "turn_on_apps" }),
+          sentence: { line: "Not recorded by themselves: :apps.", values: { apps: ["Zoom", "WhatsApp"] } } }
+        : check("detection", "Meetings recorded by themselves", true),
   ],
 };
 
@@ -379,9 +384,13 @@ const commands: Record<string, (args: Args) => unknown> = {
   // "&applang=ur" (with v21_urdu in uiflags): the account's language is Urdu, so the app speaks it (src/i18n); the
   // Language setting's PATCH is answered as the server would.
   // `&email=…`: the account's email (D-229: a long one on the profile card).
+  // `&photo=1`: the account has a photo (account_avatar_image answers it); `&photo=broken`: it has one that cannot be
+  // read (the initials stand in, UX-18).
   account_get: () => ({
     ...(params.get("deleting") === "1" ? { ...ACCOUNT, deletes_at: "2026-12-09T10:00:00Z" } : ACCOUNT),
     ...(params.get("email") ? { email: params.get("email") } : {}),
+    ...(params.get("photo") === "1" ? { avatar_url: "https://ledger.example.com/api/avatars/1/1763700000?signature=fixture", avatar_version: 1763700000 }
+      : params.get("photo") === "broken" ? { avatar_url: "https://ledger.example.com/api/avatars/1/1?signature=fixture", avatar_version: 1 } : {}),
     language: accountLanguage,
   }),
   // Only the language is answered; every other account action (the Security page's "security"…) gets nothing, as before.
@@ -548,7 +557,9 @@ const commands: Record<string, (args: Args) => unknown> = {
         allowedBefore: older ? ["microphone"] : [],
       }
     : { microphone: "allowed", browserAutomation: false, platform: "windows", missing: [] }),
-  mac_check_last: () => screen === "settings-mac-check"
+  // The last Mac check: on its own page, and on any Mac screen with "&maccheck=1" (Setup & health). Lines with values
+  // come as the core sends them, with their English line and values (D-295).
+  mac_check_last: () => screen === "settings-mac-check" || (mac && params.get("maccheck") === "1")
     ? {
         finishedAt: new Date().toISOString(),
         stopped: null,
@@ -557,16 +568,19 @@ const commands: Record<string, (args: Args) => unknown> = {
         model: "Mac14,2",
         sentAt: new Date(Date.now() - 120_000).toISOString(),
         items: [
-          { key: "macos_version", title: "macOS version", state: "ok", detail: "macOS 15.1: call audio works on this version.", fix: null },
+          { key: "macos_version", title: "macOS version", state: "ok", detail: "macOS 15.1: call audio works on this version.",
+            sentence: { line: ":version: call audio works on this version.", values: { version: "macOS 15.1" } }, fix: null },
           { key: "microphone_permission", title: "Microphone permission", state: "ok", detail: "Allowed.", fix: null },
           { key: "system_audio_permission", title: "System audio permission", state: "off", detail: "Off. Without it a recording has your voice, not the other side of the call.", fix: { label: "Open System Settings", settings: "system_audio" } },
           // "&reopen=1": Screen Recording allowed while EchoLedger ran, with the step's own Quit & reopen.
           params.get("reopen") === "1"
             ? { key: "screen_permission", title: "Screen Recording permission", state: "limited", detail: "Allowed in System Settings. Quit and reopen EchoLedger to finish.", fix: { label: "Quit & reopen", settings: "screen", reopen: true } }
             : { key: "screen_permission", title: "Screen Recording permission", state: "ok", detail: "Allowed. macOS asks again about once a month: choose Allow to keep screen moments.", fix: null },
-          { key: "microphone_test", title: "Microphone test", state: "ok", detail: "Heard your microphone (loudest about -28 dB).", fix: null },
+          { key: "microphone_test", title: "Microphone test", state: "ok", detail: "Heard your microphone (loudest about -28 dB).",
+            sentence: { line: "Heard your microphone (loudest about :level).", values: { level: "-28 dB" } }, fix: null },
           { key: "system_audio_test", title: "System audio test", state: "off", detail: "Not tested: system audio is off for EchoLedger.", fix: { label: "Open System Settings", settings: "system_audio" } },
-          { key: "meeting_apps", title: "Meeting apps", state: "ok", detail: "Installed: Zoom, Chrome, Safari. Not installed: Teams, WhatsApp, Edge, Arc. EchoLedger recognises all of them.", fix: null },
+          { key: "meeting_apps", title: "Meeting apps", state: "ok", detail: "Installed: Zoom, Chrome, Safari. Not installed: Teams, WhatsApp, Edge, Arc. EchoLedger recognises all of them.",
+            sentence: { line: "Installed: :installed. Not installed: :missing. EchoLedger recognises all of them.", values: { installed: ["Zoom", "Chrome", "Safari"], missing: ["Teams", "WhatsApp", "Edge", "Arc"] } }, fix: null },
           { key: "overlay_windows", title: "Captions and recording controls on screen", state: "ok", detail: "The captions and the recording controls are on screen, above other windows, in every Space and over full-screen meetings.", fix: null },
           { key: "screen_capture_test", title: "Screen moment test", state: "ok", detail: "One frame captured and thrown away. Nothing was stored.", fix: null },
         ],

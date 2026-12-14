@@ -330,7 +330,17 @@ describe("what MainApp gives the shell, in Urdu", () => {
     fireEvent.click(within(rail).getByRole("button", { name: /^اکاؤنٹ، / }));
     const menu = screen.getByRole("menu");
     const items = [...menu.querySelectorAll('[role^="menuitem"]')].map((m) => m.querySelector(".el-menu__label")?.textContent);
-    expect(items).toEqual(expect.arrayContaining(["اکاؤنٹ", "پلان اور استعمال", "تھیم", "سائن آؤٹ"]));
+    // The avatar's menu (UX-18): no photo yet, so Add photo; Plan & usage; Sign out last.
+    expect(items).toEqual(expect.arrayContaining(["تصویر لگائیں", "تھیم", "پلان اور استعمال", "سائن آؤٹ"]));
+    expect(items[0]).toBe("تصویر لگائیں");
+    expect(items[items.length - 1]).toBe("سائن آؤٹ");
+    // FIX-09: Sign out asks in Urdu too (its question and button were English beside an Urdu Cancel), with what
+    // happens to the recordings still uploading.
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "سائن آؤٹ" }));
+    const question = await screen.findByRole("alertdialog", { name: "اس کمپیوٹر سے سائن آؤٹ کریں؟" });
+    expect(within(question).getByRole("button", { name: "سائن آؤٹ" })).toBeInTheDocument();
+    expect(stripIsolates(question.textContent ?? "")).toContain("2 ریکارڈنگز ابھی اپ لوڈ نہیں ہوئیں۔");
+    expect(question.textContent).not.toMatch(/Sign out|uploaded/);
   }, 30_000);
 
   it("the sidebar's places by the names ⌘K gives them (one place, one name): منتظر ریکارڈنگز, بغیر پروجیکٹ کی ریکارڈنگز", async () => {

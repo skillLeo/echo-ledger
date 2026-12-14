@@ -2206,18 +2206,24 @@
                 const core = window.ElFrameCore;
                 this.pinned = store.get(this.memory('pinned', 'small')) === '1';
                 this.decideFlyouts();
-                // Each width the way changes at (the medium one is where Filament's sidebar changes its own). Filament's sidebar
-                // store says it is the phone's drawer again under the medium width as the window crosses it, which makes the
-                // rail inert and closes the panel: the frame decides after it (Filament's query is made again on each page, so
-                // it hears the change after the frame's), and focus that fell to the page's body meanwhile goes back.
+                // Each width the way changes at (the medium one is where Filament's sidebar changes its own): the frame decides
+                // at once.
                 [core.RAIL_FROM + 'px', token('--el-breakpoint-medium', '--el-breakpoint-medium'), core.DOCK_FROM + 'px'].forEach((width) => {
                     this.listen(window.matchMedia('(min-width: ' + width + ')'), 'change', () => {
                         const had = document.activeElement;
-                        setTimeout(() => {
-                            this.decideFlyouts();
-                            this.keepFocus(had);
-                        });
+                        this.decideFlyouts();
+                        this.keepFocus(had);
                     });
+                });
+                // Filament's sidebar store says it is the phone's drawer again under the medium width as the window crosses
+                // it (its query is made again on each page, so it hears the change after the frame's), which would make the
+                // rail inert and close the panel. Outside the drawer the frame puts it back as soon as it changes, before the
+                // browser draws: no frame drawn as the drawer in between, and focus stays where it was.
+                this.$watch('$store.sidebar.isMobile', (mobile) => {
+                    if (! mobile || this.mode === null || this.mode === 'drawer') return;
+                    const had = document.activeElement;
+                    this.applySidebar();
+                    this.keepFocus(had);
                 });
                 // It says so on each page too (livewire:navigated, the first one included), its own listener just before this
                 // one: the frame's way again at once, before anything is drawn, so a panel pinned in a small window (docked)
@@ -2242,8 +2248,9 @@
             decideFlyouts() {
                 const core = window.ElFrameCore;
                 const mode = core.panelMode(window.innerWidth, { pinned: this.pinned });
-                // An open flyout stays while the way stays (across the medium width, say); a new way closes it.
-                if (mode !== this.mode) this.flyout = null;
+                // An open flyout stays while the way stays (across the medium width, say); a new way closes it as the toggle
+                // does (focus back to what opened it).
+                if (mode !== this.mode && this.flyout !== null) this.closeFlyout('toggle');
                 this.mode = mode;
                 this.small = core.smallWindow(window.innerWidth);
                 this.narrow = this.mode === 'flyout';

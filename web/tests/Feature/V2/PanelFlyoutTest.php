@@ -172,7 +172,11 @@ it('keeps a pinned panel open on each page under 1024 px and listens once per fr
     // puts its way back at once, without closing an open flyout, and focus left on the body goes back.
     expect($html)->toContain("this.listen(document, 'livewire:navigated', () => {")
         ->toContain('this.applySidebar();')->toContain('this.keepFocus(had);')
-        ->toContain('if (mode !== this.mode) this.flyout = null;')
+        // A new way closes an open flyout as the toggle does (focus back to what opened it).
+        ->toContain("if (mode !== this.mode && this.flyout !== null) this.closeFlyout('toggle');")
+        // Outside the drawer, the sidebar Filament makes the phone's drawer is put back from a watch, never a timer.
+        ->toContain("this.\$watch('\$store.sidebar.isMobile', (mobile) => {")
+        ->not->toMatch('~setTimeout\(\(\) => \{\s*this\.decideFlyouts\(\)~')
         // What it listens to outside itself goes with it (a page reached by wire:navigate starts a new frame).
         ->toContain('this.offs.splice(0).forEach((off) => off());')
         ->toContain("this.listen(window, 'pagehide', save);")->toContain("this.listen(window, 'popstate', save);")

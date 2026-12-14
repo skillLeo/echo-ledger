@@ -27,6 +27,19 @@ export function avatarColour(color: number | null | undefined, seed: string): nu
  * shows the initials. The name is said by what holds it, so the avatar itself is hidden from assistive tools.
  * Sizes: rail 28, list 32 (sm), account menu 40, md 48, profile 96.
  */
+/**
+ * Photos that failed to load while the app runs, by their address without its query (a signed address changes each
+ * time the account is read, the picture doesn't): the initials show at once and the photo isn't asked for again on each
+ * opening of the account menu. A new photo has a new address.
+ */
+const brokenPhotos = new Set<string>();
+const photoKey = (photo: string) => (photo.startsWith("data:") ? photo : photo.split("?")[0]);
+
+/** Forgets the failed photos (tests). */
+export function forgetBrokenPhotos(): void {
+  brokenPhotos.clear();
+}
+
 export function Avatar({ initials, size = "md", color, seed, photo, drawn = false }: {
   initials: string;
   /**
@@ -41,13 +54,16 @@ export function Avatar({ initials, size = "md", color, seed, photo, drawn = fals
   photo?: string | null;
 }) {
   const [broken, setBroken] = useState<string | null>(null);
-  const showPhoto = !!photo && broken !== photo;
+  const showPhoto = !!photo && broken !== photo && !brokenPhotos.has(photoKey(photo));
   // No name (no initials, D-251): the person icon, as on the phone and the web.
   const nobody = !showPhoto && !initials;
   return (
     <span className={`el-avatar el-avatar--${size}`} data-colour={avatarColour(color, seed ?? initials)} aria-hidden="true"
       data-initials={drawn && !showPhoto && !nobody ? initials : undefined} data-person={nobody ? "" : undefined}>
-      {showPhoto ? <img src={photo!} alt="" onError={() => setBroken(photo!)} /> : nobody ? <Icon icon={UserIcon} /> : drawn ? null : initials}
+      {showPhoto ? <img src={photo!} alt="" onError={() => {
+        brokenPhotos.add(photoKey(photo!));
+        setBroken(photo!);
+      }} /> : nobody ? <Icon icon={UserIcon} /> : drawn ? null : initials}
     </span>
   );
 }

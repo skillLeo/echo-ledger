@@ -112,7 +112,6 @@ fun LanguagePage(vm: MainViewModel, settings: AppSettings, highlight: String?, o
                 term,
                 { term = it.take(TERM_MAX) },
                 label = stringResource(R.string.v2_tr_vocab),
-                placeholder = stringResource(R.string.v2_tr_vocab_hint),
                 modifier = Modifier.weight(1f)
             )
             EchoButton(stringResource(R.string.v2_tr_add), {
@@ -120,6 +119,8 @@ fun LanguagePage(vm: MainViewModel, settings: AppSettings, highlight: String?, o
                 term = ""
             }, enabled = term.isNotBlank(), kind = EchoButtonKind.Secondary)
         }
+        // P-147: what to add, under the field and wrapping, so it is whole at every text size.
+        Line(stringResource(R.string.v2_tr_vocab_hint))
         Line(stringResource(if (settings.clientId != null) R.string.v2_tr_vocab_project else R.string.v2_tr_vocab_all))
         PageReset("language", title, vm::updateSettings)
     }

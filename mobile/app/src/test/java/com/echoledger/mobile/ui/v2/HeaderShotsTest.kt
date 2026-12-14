@@ -23,16 +23,19 @@ import androidx.compose.ui.unit.Density
 import com.echoledger.mobile.testsupport.FakeServer
 import com.echoledger.mobile.testsupport.ScreenTest
 import com.echoledger.mobile.testsupport.ServerFixtures
+import com.echoledger.mobile.testsupport.awaitAppIcons
 import com.echoledger.mobile.testsupport.pairLocally
 import com.echoledger.mobile.ui.v2.shell.ClassicScreens
 import com.echoledger.mobile.ui.v2.shell.EchoV2Shell
 import com.echoledger.mobile.ui.v2.shell.UiFlags
 import com.echoledger.mobile.ui.v2.theme.EchoLanguage
+import com.echoledger.mobile.util.FixedClockRule
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -55,6 +58,12 @@ class HeaderShotsTest : ScreenTest() {
     private var language by mutableStateOf(EchoLanguage.English)
     private var round by mutableIntStateOf(0)
 
+    /** A Saturday afternoon: the rows' "Today", "Yesterday" and weekdays are the same on every day the test runs. */
+    @get:Rule
+    val clock = FixedClockRule(java.time.Instant.parse("2026-11-21T15:00:00Z"))
+
+    private val today = java.time.OffsetDateTime.ofInstant(clock.now, java.time.ZoneOffset.UTC).withHour(9).withMinute(0)
+
     private val classic = ClassicScreens(
         home = { Text("") },
         library = { Text("") },
@@ -70,7 +79,6 @@ class HeaderShotsTest : ScreenTest() {
     fun seed() {
         runBlocking { app.pairLocally(server) }
         server.on("*", ".*", FakeServer.json(404, """{"message":"Not found","code":"not_found"}"""))
-        val today = java.time.OffsetDateTime.now().withHour(9).withMinute(0).withSecond(0).withNano(0)
         fun at(daysAgo: Long) = today.minusDays(daysAgo).toString()
         server.on(
             "GET",
@@ -122,7 +130,10 @@ class HeaderShotsTest : ScreenTest() {
             round++
             compose.waitForIdle()
             compose.waitUntil(5_000) { compose.onAllNodes(isHeading()).fetchSemanticsNodes().isNotEmpty() }
+            // The list has drawn its rows (the newest is first in both tests, at any text size).
+            compose.waitUntil(5_000) { compose.onAllNodesWithText("Bilal Traders", substring = true).fetchSemanticsNodes().isNotEmpty() }
             step()
+            awaitAppIcons()
             compose.waitForIdle()
             val variant = "${if (d) "dark" else "light"}-${if (l == EchoLanguage.Urdu) "ur" else "en"}${if (s > 1f) "-200" else ""}"
             if (record) captureScreenRoboImage(File(out, "$name-$variant.png").path)
@@ -138,7 +149,6 @@ class HeaderShotsTest : ScreenTest() {
     @Test
     fun theLibraryComeBackTo() {
         if (PREFIX != "after") return
-        val today = java.time.OffsetDateTime.now().withHour(9).withMinute(0).withSecond(0).withNano(0)
         server.on(
             "GET",
             "/api/library",
