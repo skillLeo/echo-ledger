@@ -1,0 +1,294 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\Storage;
+
+use App\Filament\Admin\Pages\StorageReports;
+use App\Filament\Auth\EditProfile;
+use App\Mail\StorageAlertMail;
+use App\Mail\StorageDiskAlertMail;
+use App\Models\User;
+use App\Services\Accounts\EmailPreferences;
+use App\Services\ActivityFeed;
+use App\Support\Formats;
+use Carbon\CarbonInterface;
+use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Mail;
+use Throwable;
+
+/**
+ * Warnings as storage fills up (STO-B, docs/PLAN_STORAGE.md §3). Each person's level (`users.alert_level`) follows
+ * their storage at once on every upload and delete (settle(), from StorageMeter): a level that goes down takes its
+ * Activity item away then. The hourly `storage:alerts` run tells each level by push (the Activity item the apps turn into
+ * a notification) and by email, never more than the admin's counts (StorageAlertSettings), never in the quiet hours.
+ *
+ * What was sent is kept per level and channel in `users.alert_sent_at` for as long as the person stays at some level:
+ * once-levels are told once, daily ones once per part of the day; it is forgotten when they drop below every level, so
+ * filling up again is told again. A recording refused because storage is full is told at once, whatever the hour,
+ * once per recording (refusedCall()).
+ */
+final class StorageAlerts
+{
+    /** Levels in order: a higher index is a fuller account. */
+    private const RANK = ['notice' => 1, 'warning' => 2, 'urgent' => 3, 'full' => 4];
+
+    public function __construct(
+        private readonly StorageAccount $account,
+        private readonly StorageAlertSettings $settings,
+        private readonly ActivityFeed $feed,
+    ) {}
+
+    /**
+     * The person's level from their counter and total: kept in `alert_level`; one that went down (or away) takes the
+     * Activity item with it, and below every level what was sent is forgotten. Returns the level.
+     */
+    public function settle(int $userId): ?string
+    {
+        $row = DB::table('users')->where('id', $userId)->first(['id', 'used_bytes', 'alert_level']);
+        if ($row === null) {
+            return null;
+        }
+        $level = $this->account->level((int) $row->used_bytes, $this->account->totalBytes($userId));
+        $was = is_string($row->alert_level) ? $row->alert_level : null;
+        if ($level === $was) {
+            return $level;
+        }
+        if ($was !== null && (self::RANK[$level] ?? 0) < (self::RANK[$was] ?? 0)) {
+            $this->feed->storageAlertResolved($userId);
+        }
+        DB::table('users')->where('id', $userId)->update($level === null ? ['alert_level' => null, 'alert_sent_at' => null] : ['alert_level' => $level]);
+
+        return $level;
+    }
+
+    /**
+     * The hourly run: every person with storage in use or a level. Returns what was sent.
+     *
+     * @return array{people: int, push: int, email: int}
+     */
+    public function run(?CarbonInterface $now = null): array
+    {
+        $now ??= now();
+        $sent = ['people' => 0, 'push' => 0, 'email' => 0];
+        $quiet = $this->settings->isQuiet($now);
+        User::query()->where(fn ($q) => $q->where('used_bytes', '>', 0)->orWhereNotNull('alert_level'))
+            ->orderBy('id')->chunkById(200, function (Collection $users) use ($now, $quiet, &$sent): void {
+                foreach ($users as $user) {
+                    /** @var User $user */
+                    $sent['people']++;
+                    try {
+                        $level = $this->settle($user->id);
+                        if ($level === null || $quiet || $user->isSuspended() || $user->deletes_at !== null) {
+                            continue;
+                        }
+                        $user->refresh();
+                        foreach (StorageAlertSettings::CHANNELS as $channel) {
+                            if ($this->due($user, $level, $channel, $now) && $this->send($user, $level, $channel)) {
+                                $this->remember($user, $level, $channel, $now);
+                                $sent[$channel]++;
+                            }
+                        }
+                    } catch (Throwable $e) {
+                        report($e);
+                    }
+                }
+            });
+        $this->checkDisk($now);
+
+        return $sent;
+    }
+
+    /** Whether [$level] may be told on [$channel] now, under its count. */
+    public function due(User $user, string $level, string $channel, CarbonInterface $now): bool
+    {
+        $count = $this->settings->count($level, $channel);
+        if ($count['times'] <= 0) {
+            return false;
+        }
+        $entry = $this->entry($user, $level, $channel);
+        if ($count['per'] === StorageAlertSettings::PER_ONCE) {
+            return $entry['count'] < $count['times'];
+        }
+        $slot = $this->settings->slot($now, $count['times']);
+        if ($entry['day'] !== $slot['day']) {
+            return true;
+        }
+
+        return $entry['today'] < $count['times'] && $slot['slot'] > $entry['slot'];
+    }
+
+    /** @return array{count: int, day: string|null, today: int, slot: int, last_at: string|null} */
+    private function entry(User $user, string $level, string $channel): array
+    {
+        $raw = is_array($user->alert_sent_at) ? ($user->alert_sent_at['levels'][$level][$channel] ?? null) : null;
+
+        return [
+            'count' => is_array($raw) ? (int) ($raw['count'] ?? 0) : 0,
+            'day' => is_array($raw) && is_string($raw['day'] ?? null) ? $raw['day'] : null,
+            'today' => is_array($raw) ? (int) ($raw['today'] ?? 0) : 0,
+            'slot' => is_array($raw) ? (int) ($raw['slot'] ?? -1) : -1,
+            'last_at' => is_array($raw) && is_string($raw['last_at'] ?? null) ? $raw['last_at'] : null,
+        ];
+    }
+
+    private function remember(User $user, string $level, string $channel, CarbonInterface $now): void
+    {
+        $count = $this->settings->count($level, $channel);
+        $slot = $this->settings->slot($now, max(1, $count['times']));
+        $entry = $this->entry($user, $level, $channel);
+        $sameDay = $entry['day'] === $slot['day'];
+        $state = is_array($user->alert_sent_at) ? $user->alert_sent_at : [];
+        $state['since'] ??= $now->toIso8601String();
+        $state['levels'][$level][$channel] = [
+            'count' => $entry['count'] + 1,
+            'day' => $slot['day'],
+            'today' => ($sameDay ? $entry['today'] : 0) + 1,
+            'slot' => $slot['slot'],
+            'last_at' => $now->toIso8601String(),
+        ];
+        $user->forceFill(['alert_sent_at' => $state])->saveQuietly();
+    }
+
+    /** Sends one alert. False when nothing went (no email wanted, or it failed). */
+    private function send(User $user, string $level, string $channel): bool
+    {
+        $used = (int) $user->used_bytes;
+        $total = $this->account->totalBytes($user->id);
+        if ($total === null) {
+            return false;
+        }
+        if ($channel === 'push') {
+            [$title, $body] = self::pushWords($level, $used, $total, $this->settings->percents()[$level]);
+            $this->feed->storageAlert($user, $level, $title, $body, self::freeUpUrl());
+
+            return true;
+        }
+        if (! EmailPreferences::wants($user, EmailPreferences::USAGE)) {
+            return false;
+        }
+        try {
+            Mail::to($user->email)->queue($this->mail($user, $level, $used, $total));
+
+            return true;
+        } catch (Throwable $e) {
+            report($e);
+
+            return false;
+        }
+    }
+
+    /** The email of [$level] for [$user], in their language. */
+    public function mail(User $user, string $level, int $used, int $total): StorageAlertMail
+    {
+        $language = self::language($user);
+        $percent = (float) StorageAccount::percent($used, $total);
+        $fill = fn (string $text): string => strtr($text, [
+            '{used}' => Formats::bytes($used), '{total}' => Formats::bytes($total), '{percent}' => (string) (int) floor($percent),
+        ]);
+        $template = $this->settings->template($level, $language);
+        $plan = $this->account->plan($user->id);
+        $days = $plan->full_device_days;
+        $next = match ($level) {
+            'notice' => __('Nothing changes yet. When your storage is full, new recordings can\'t be saved to your account.', [], $language),
+            'warning' => __('When your storage is full, new recordings can\'t be saved to your account. Free up space now, or get more storage.', [], $language),
+            'urgent' => __('When it\'s full, new calls are not saved to your account until there is space.', [], $language),
+            default => $days > 0
+                ? __('New calls are kept on your device for up to :days days and upload by themselves once there is space.', ['days' => $days], $language)
+                : __('New calls are not recorded until there is space.', [], $language),
+        };
+
+        return new StorageAlertMail(
+            level: $level,
+            language: $language,
+            subjectText: $fill($template['subject']),
+            intro: $fill($template['intro']),
+            next: $next,
+            usedLine: __(':used of :total used', ['used' => Formats::bytes($used), 'total' => Formats::bytes($total)], $language),
+            percent: $percent,
+            freeUpUrl: self::freeUpUrl(),
+            moreUrl: EditProfile::settingsUrl('plan'),
+            moreLabel: $plan->addons_allowed ? __('Get more storage', [], $language) : __('Upgrade', [], $language),
+        );
+    }
+
+    /**
+     * A recording refused because storage is full (§3 Full: "after every call that couldn't be saved"): told at once,
+     * whatever the hour, once per recording however often its device tries again.
+     */
+    public function refusedCall(int $userId, string $sessionId): void
+    {
+        try {
+            if (! Cache::add('storage-refused:'.$sessionId, true, now()->addDay())) {
+                return;
+            }
+            $user = User::query()->find($userId);
+            if (! $user instanceof User) {
+                return;
+            }
+            $this->settle($userId);
+            $this->feed->storageAlert($user, 'refused', ActivityFeed::line('A recording couldn\'t be saved'),
+                ActivityFeed::line('Storage full: it stays on your device for now. Free up space or get more storage.'), self::freeUpUrl());
+        } catch (Throwable $e) {
+            report($e);
+        }
+    }
+
+    /**
+     * The Activity words of a level, shown in the reader's language.
+     *
+     * @return array{0: array{key: string, params: array<string, mixed>}, 1: array{key: string, params: array<string, mixed>}}
+     */
+    public static function pushWords(string $level, int $used, int $total, int $percent): array
+    {
+        $sizes = ['used' => Formats::bytes($used), 'total' => Formats::bytes($total)];
+
+        return match ($level) {
+            'notice' => [ActivityFeed::line('You\'ve used :percent% of your storage', ['percent' => $percent]), ActivityFeed::line(':used of :total used. Free up space or get more storage.', $sizes)],
+            'warning' => [ActivityFeed::line('Storage :percent% full', ['percent' => $percent]), ActivityFeed::line(':used of :total used. Free up space or get more storage.', $sizes)],
+            'urgent' => [ActivityFeed::line('Storage almost full'), ActivityFeed::line('Storage almost full: :used of :total. New calls won\'t be saved when it\'s full.', $sizes)],
+            default => [ActivityFeed::line('Storage full'), ActivityFeed::line('Storage full. New recordings can\'t be saved to your account. Free up space or get more storage.')],
+        };
+    }
+
+    /** The language the person chose for the apps: Urdu or English. */
+    public static function language(User $user): string
+    {
+        $chosen = is_array($user->console_preferences['shell'] ?? null) ? ($user->console_preferences['shell']['app_language'] ?? 'en') : 'en';
+
+        return in_array($chosen, StorageAlertSettings::LANGUAGES, true) ? (string) $chosen : 'en';
+    }
+
+    public static function freeUpUrl(): string
+    {
+        return EditProfile::settingsUrl('storage');
+    }
+
+    /**
+     * The admin's alert (§6 Reports): the server's own disk at the admin's percent (80 % by default) emails the super
+     * admins, at most once a day. A bucket the server cannot measure says nothing.
+     */
+    public function checkDisk(CarbonInterface $now): bool
+    {
+        $report = app(StorageReport::class)->disk();
+        if ($report['percent'] === null || $report['percent'] < $this->settings->diskPercent()) {
+            return false;
+        }
+        if (! Cache::add('storage-disk-alert:'.$now->toDateString(), true, now()->addDays(2))) {
+            return false;
+        }
+        $sent = false;
+        User::query()->where('is_super_admin', true)->whereNull('suspended_at')->get()->each(function (User $admin) use ($report, &$sent): void {
+            try {
+                Mail::to($admin->email)->queue(new StorageDiskAlertMail((float) $report['percent'], (int) $report['disk_used'], (int) $report['disk_total'], (int) $report['accounts_bytes'], StorageReports::getUrl(panel: 'admin')));
+                $sent = true;
+            } catch (Throwable $e) {
+                report($e);
+            }
+        });
+
+        return $sent;
+    }
+}

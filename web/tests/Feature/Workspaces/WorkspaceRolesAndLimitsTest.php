@@ -240,7 +240,7 @@ describe('plan limits', function () {
         Plan::personal()->update(['storage_bytes' => 1000]);
 
         $this->api(Fx::token($t['ownerDevice']))->postJson('/api/sessions', Fx::sessionPayload(['artifacts' => [Fx::artifact(['size_bytes' => 4096])]]))
-            ->assertForbidden()->assertJson(['code' => 'storage_limit_reached', 'message' => PlanLimits::STORAGE_MESSAGE]);
+            ->assertStatus(507)->assertJson(['code' => 'storage_full', 'message' => PlanLimits::STORAGE_MESSAGE]);
     });
 
     it('refuses pairing past the device limit, in the console and at redeem time', function () {

@@ -254,7 +254,7 @@ describe('saving a copy', function () {
         $small = Plan::query()->create(['key' => 'tiny', 'name' => 'Tiny', 'storage_bytes' => 10]);
         Workspace::query()->whereKey($this->omar->current_workspace_id)->update(['plan_id' => $small->id]);
 
-        $this->postJson("/api/shared-with-me/{$item['id']}/save")->assertForbidden()->assertJsonPath('code', 'storage_limit_reached');
+        $this->postJson("/api/shared-with-me/{$item['id']}/save")->assertStatus(507)->assertJsonPath('code', 'storage_full');
         expect(unscoped(fn () => CaptureSession::query()->where('workspace_id', $this->omar->current_workspace_id)->count()))->toBe(0)
             ->and(SentItem::query()->sole()->saved_at)->toBeNull();
     });
@@ -269,7 +269,7 @@ describe('saving again', function () {
         Workspace::query()->whereKey($this->omar->current_workspace_id)->update(['plan_id' => $plan->id]);
 
         $this->postJson("/api/shared-with-me/{$item['id']}/save")->assertCreated();
-        $this->postJson("/api/shared-with-me/{$item['id']}/save")->assertForbidden()->assertJsonPath('code', 'storage_limit_reached');
+        $this->postJson("/api/shared-with-me/{$item['id']}/save")->assertStatus(507)->assertJsonPath('code', 'storage_full');
         expect(unscoped(fn () => CaptureSession::query()->where('workspace_id', $this->omar->current_workspace_id)->count()))->toBe(1);
     });
 });

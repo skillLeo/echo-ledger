@@ -259,8 +259,8 @@ describe('the page', function () {
 
         startUpload($this, $link['url'], wav(600_000), 'first.wav', 'audio/wav')->assertCreated();
         // The first is not finished, but its 600 KB are taken: a second one of that size does not fit.
-        startUpload($this, $link['url'], wav(600_000), 'second.wav', 'audio/wav')->assertForbidden()
-            ->assertJsonPath('code', 'storage_limit_reached')->assertJsonPath('message', 'This link cannot take more files right now.');
+        startUpload($this, $link['url'], wav(600_000), 'second.wav', 'audio/wav')->assertStatus(507)
+            ->assertJsonPath('code', 'storage_full')->assertJsonPath('message', 'This link cannot take more files right now.');
         startUpload($this, $link['url'], wav(300_000), 'small.wav', 'audio/wav')->assertCreated();
         expect(RequestUpload::query()->count())->toBe(2);
     });

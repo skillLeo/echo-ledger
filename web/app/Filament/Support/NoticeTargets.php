@@ -49,6 +49,8 @@ final class NoticeTargets
             'shared_with_you' => SharedWithMe::getUrl(panel: 'app'),
             'device_paired' => DeviceResource::canAccess() ? DeviceResource::getUrl('index', panel: 'app') : EditProfile::settingsUrl('devices'),
             'budget_warn', 'budget_reached' => Usage::canAccess() ? Usage::getUrl(panel: 'app') : $plan,
+            // Since STO-B: Settings › Storage, where space is freed or more is bought.
+            'storage_alert' => EditProfile::settingsUrl('storage'),
             'upgrade_approved', 'upgrade_declined', 'upgrade_receipt_requested' => $plan,
             'upgrade_requested' => $staff('upgrades.manage') ? UpgradeRequestsPage::getUrl(panel: 'admin') : null,
             'unusual_usage' => $staff('customers.view') ? ($stored ?? CustomerResource::getUrl('index', panel: 'admin')) : null,
@@ -73,6 +75,7 @@ final class NoticeTargets
         return match ($e->apiCode()) {
             'budget_exceeded', 'storage_limit_reached', 'ai_budget_reached' => Usage::canAccess() ? Usage::getUrl(panel: 'app') : $plan,
             'feature_not_in_plan', 'seat_limit_reached', 'device_limit_reached' => $plan,
+            'storage_full' => EditProfile::settingsUrl('storage'),
             'provider_not_configured' => ApiCredentials::canAccess() ? ApiCredentials::getUrl(panel: 'admin') : null,
             default => null,
         };

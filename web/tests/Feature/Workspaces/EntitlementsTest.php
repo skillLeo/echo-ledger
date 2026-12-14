@@ -189,13 +189,27 @@ describe('every paid route asks', function () {
 });
 
 describe('limits', function () {
-    it('answers limit_reached to v1.6 apps and the old code to older ones', function (string $version, string $code) {
+    it('answers 507 storage_full to every app when the person\'s storage is full (since STO-B)', function (string $version) {
         $person = Fx::user();
         putOnPlan($person, offerPlan('tiny', 0, Plan::FEATURES, ['storage_bytes' => 10]));
         $device = Fx::device($person, ['app_version' => $version]);
 
         $this->api(Fx::token($device))->postJson('/api/sessions', Fx::sessionPayload(['artifacts' => [Fx::artifact(['size_bytes' => 4096])]]))
-            ->assertForbidden()->assertJson(['code' => $code, 'limit' => 'storage_bytes']);
+            ->assertStatus(507)->assertJson(['code' => 'storage_full', 'limit' => 'storage_bytes']);
+    })->with([
+        'v1.5' => ['1.5.0'],
+        'v1.6 beta' => ['1.6.0-beta.1'],
+        'v1.6' => ['1.6.0'],
+        'v2' => ['2.0'],
+    ]);
+
+    it('answers limit_reached to v1.6 apps and the old code to older ones', function (string $version, string $code) {
+        $person = Fx::user();
+        putOnPlan($person, offerPlan('tiny', 0, Plan::FEATURES, ['uploads_per_day' => 0]));
+        $device = Fx::device($person, ['app_version' => $version]);
+
+        $this->api(Fx::token($device))->postJson('/api/sessions', Fx::sessionPayload(['artifacts' => [Fx::artifact(['size_bytes' => 4096])]]))
+            ->assertForbidden()->assertJson(['code' => $code, 'limit' => 'uploads_per_day']);
     })->with([
         'v1.5' => ['1.5.0', 'storage_limit_reached'],
         'v1.6 beta' => ['1.6.0-beta.1', 'limit_reached'],

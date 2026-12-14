@@ -16,6 +16,7 @@ use App\Models\Device;
 use App\Models\Recording;
 use App\Services\Data\CompleteOutcome;
 use App\Services\Storage\RecordingFiles;
+use App\Services\Storage\StorageAlerts;
 use App\Services\Workspaces\PlanLimits;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
@@ -67,7 +68,15 @@ final class ChunkedUploadService
         if ($size > (int) config('echoledger.max_recording_bytes')) {
             throw ValidationException::withMessages(['artifacts' => 'Recording exceeds the maximum allowed size.']);
         }
-        app(PlanLimits::class)->assertStorage($session->workspace_id, $size, $session->user_id);
+        try {
+            app(PlanLimits::class)->assertStorage($session->workspace_id, $size, $session->user_id);
+        } catch (ApiError $e) {
+            // Since STO-B a recording refused for a full account is told at once (once per recording), whatever the hour.
+            if ($e->apiCode() === 'storage_full') {
+                app(StorageAlerts::class)->refusedCall((int) $session->user_id, $session->id);
+            }
+            throw $e;
+        }
 
         return $session->recordings()->create([
             'role' => $artifact['role'],
