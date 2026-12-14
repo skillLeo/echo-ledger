@@ -79,7 +79,8 @@ class SettingsTwoLevelsFlowTest : ScreenTest() {
                     {},
                     {},
                     { p, _ -> Text("classic $p") },
-                    { _, _ -> },
+                    // Setup & health's own page, with its Back.
+                    { _, back -> androidx.compose.material3.TextButton(onClick = back) { Text("Back") } },
                     { left++ },
                     initialPage = initialPage
                 )
@@ -182,6 +183,30 @@ class SettingsTwoLevelsFlowTest : ScreenTest() {
         press("Back")
         waitFor("Search settings")
         assertEquals(0, left)
+    }
+
+    @Test
+    fun theMinutesBarOnAccountAndPlanIsPlainAsTheMinutesAreAlreadyThere() {
+        showSettings()
+        press("Account & plan")
+        waitFor("120 of 300 minutes used")
+        // Plan & usage is this page: a tap on the bar would only come back here.
+        assertTrue(compose.onAllNodes(hasText("This month") and hasClickAction()).fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
+    fun aLinkFromAPageAskedForFromElsewhereComesBackToItThenOutOfSettings() {
+        showSettings(initialPage = "calls")
+        val calls = hasText("Calls & meetings") and isHeading()
+        pumpUntil("Calls & meetings") { compose.onAllNodes(calls).fetchSemanticsNodes().isNotEmpty() }
+        // Calls & meetings links to Setup & health while call capture is off.
+        press("Setup & health")
+        pumpUntil("Setup & health's page") { compose.onAllNodes(calls).fetchSemanticsNodes().isEmpty() }
+        press("Back")
+        pumpUntil("back on Calls & meetings") { compose.onAllNodes(calls).fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(0, left)
+        press("Back")
+        assertEquals(1, left)
     }
 
     @Test

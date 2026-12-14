@@ -1801,11 +1801,16 @@ private fun statusBadge(status: RowStatus, text: V2Text, progress: com.echoledge
         RowStatus.Failed -> ({ EchoStatus(text.failed, EchoStatusKind.Danger) })
     }
 
+/** The small ring before a row's "Transcribing…" (tests find it by this tag; the ring itself is silent). */
+const val TRANSCRIBING_RING_TAG = "transcribing-ring"
+
 /** "Transcribing…" in grey after a small ring showing how many of its parts are done. */
 @Composable
 private fun TranscribingWords(progress: com.echoledger.mobile.data.ProgressDto?) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4)) {
-        com.echoledger.mobile.ui.v2.components.EchoProgressRing(progress?.takeIf { it.total > 0 }?.let { it.done * 100 / it.total })
+        androidx.compose.foundation.layout.Box(Modifier.testTag(TRANSCRIBING_RING_TAG)) {
+            com.echoledger.mobile.ui.v2.components.EchoProgressRing(progress?.takeIf { it.total > 0 }?.let { it.done * 100 / it.total })
+        }
         StateWords(stringResource(R.string.v2_lib_state_transcribing))
     }
 }

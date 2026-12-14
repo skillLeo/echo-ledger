@@ -10,6 +10,7 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isHeading
@@ -17,6 +18,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import com.echoledger.mobile.R
 import com.echoledger.mobile.core.PlanState
@@ -179,18 +181,20 @@ class SettingsTwoLevelsTest : ScreenTest() {
     }
 
     @Test
-    fun accountAndPlanHasThisMonthsMinutesFirstAndItsBarOpensTheMinutes() {
-        var opened = false
+    fun accountAndPlanHasThisMonthsMinutesFirstAsAPlainBar() {
         themed {
-            AccountPlanSection(
-                AppSettings(plan = PlanState(usedMinutes = 120, monthlyMinutes = 300)),
-                target = null,
-                onUsage = { opened = true }
-            ) {}
+            androidx.compose.foundation.layout.Column {
+                AccountPlanSection(AppSettings(plan = PlanState(usedMinutes = 120, monthlyMinutes = 300)), target = null) {
+                    androidx.compose.material3.Text("the plan")
+                }
+            }
         }
         compose.onNodeWithText("120 of 300 minutes used").assertExists()
-        compose.onNode(hasText(en.getString(R.string.v2_set_usage_title), substring = true) and hasClickAction()).performClick()
-        assertTrue(opened)
+        // Above the plan's page, and plain: this page is where the minutes are.
+        val bar = compose.onNodeWithText("120 of 300 minutes used").fetchSemanticsNode().boundsInRoot
+        assertTrue(bar.bottom <= compose.onNodeWithText("the plan").fetchSemanticsNode().boundsInRoot.top)
+        val title = hasText(en.getString(R.string.v2_set_usage_title), substring = true)
+        assertTrue(compose.onAllNodes(title and hasClickAction()).fetchSemanticsNodes().isEmpty())
     }
 
     @Test
@@ -218,6 +222,28 @@ class SettingsTwoLevelsTest : ScreenTest() {
         compose.onNodeWithText("Search settings").performTextInput("quiet")
         compose.onNodeWithText("Quiet hours").performClick()
         assertEquals("notifications" to "notifications.quiet", opened)
+    }
+
+    @Test
+    fun signedOutASearchFindsNoNameOrPictureAsThereIsNoProfile() {
+        themed { V2SettingsRoot(AppSettings(), ProfileState.Loading, false, {}, {}, { _, _ -> }, {}, {}) }
+        compose.onNodeWithText("Search settings").performTextInput("photo")
+        compose.waitForIdle()
+        assertTrue(compose.onAllNodes(hasText("Profile picture")).fetchSemanticsNodes().isEmpty())
+        compose.onNode(hasSetTextAction()).performTextClearance()
+        compose.onNode(hasSetTextAction()).performTextInput("name")
+        compose.waitForIdle()
+        assertTrue(compose.onAllNodes(hasText("Account & plan › Profile")).fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
+    fun accountAndPlansLineNamesSignInAndSecurityAsItsSectionIsNamed() {
+        for (language in listOf(EchoLanguage.English, EchoLanguage.Urdu)) {
+            val res = V2Testing.resources(language)
+            val line = res.getString(R.string.v2_set_desc_account)
+            val section = res.getString(R.string.v2_set_page_account)
+            assertTrue("$language: $line", line.contains(section, ignoreCase = true))
+        }
     }
 
     @Test
