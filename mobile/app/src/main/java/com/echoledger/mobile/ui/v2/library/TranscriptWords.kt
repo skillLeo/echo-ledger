@@ -20,7 +20,6 @@ import androidx.compose.ui.platform.Clipboard
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.NativeClipboard
 import androidx.compose.ui.res.stringResource
-import com.echoledger.mobile.R
 import com.echoledger.mobile.core.Uncertain
 import com.echoledger.mobile.data.SegmentDto
 import kotlin.math.abs
@@ -48,7 +47,7 @@ internal fun SelectableWords(segment: SegmentDto, actions: WordsActions, content
     val scope = rememberCoroutineScope()
     // The words of actions.json's text.share, text.ask and player.playFromHere (a text menu's items carry no tags).
     val share = stringResource(PhoneAction.ShareText.label)
-    val ask = stringResource(R.string.v2_rec_words_ask)
+    val ask = stringResource(PhoneAction.AskText.label)
     val play = stringResource(PhoneAction.PlayFromHere.label)
     fun TextContextMenuSession.withWords(use: (String) -> Unit) {
         val copy = holder.copy

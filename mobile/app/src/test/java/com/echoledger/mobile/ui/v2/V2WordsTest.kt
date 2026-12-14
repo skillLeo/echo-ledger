@@ -221,6 +221,17 @@ class V2WordsTest {
         assertEquals("Restored", VmMessages.localize(V2Testing.resources(EchoLanguage.English), "Restored"))
     }
 
+    /** The server's count of recordings moved to the trash is a plural: one recording, never "1 recordings". */
+    @Test
+    fun theServersCountOfRecordingsMovedToTheTrashIsAPlural() {
+        val en = V2Testing.resources(EchoLanguage.English)
+        val ur = V2Testing.resources(EchoLanguage.Urdu)
+        assertEquals("1 recording moved to trash", VmMessages.localize(en, "1 deleted"))
+        assertEquals("3 recordings moved to trash", VmMessages.localize(en, "3 deleted"))
+        assertEquals("1 ریکارڈنگ ردی میں چلی گئی", VmMessages.localize(ur, "1 deleted"))
+        assertEquals("3 ریکارڈنگز ردی میں چلی گئیں", VmMessages.localize(ur, "3 deleted"))
+    }
+
     /**
      * The UX audit: the sentences of core.Problems (can't reach, the server's problem, the certificate, sign in first)
      * come from that mapper, not from a literal in the view model, so the check above never saw them; they showed in

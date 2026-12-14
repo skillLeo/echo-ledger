@@ -157,7 +157,7 @@ class V2LibraryActionsTest : ScreenTest() {
             "md" to "Markdown (.md)",
             "srt" to "Subtitles (.srt)",
             "vtt" to "Web subtitles (.vtt)",
-            "json" to "JSON"
+            "json" to "JSON (.json)"
         )) {
             if (compose.onAllNodesWithText("1 selected").fetchSemanticsNodes().isEmpty()) select("Bilal Traders")
             // ⋮ › Export ▸ › the format.

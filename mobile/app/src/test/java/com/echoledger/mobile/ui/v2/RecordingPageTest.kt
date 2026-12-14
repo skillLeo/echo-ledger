@@ -1007,7 +1007,7 @@ class RecordingPageTest : ScreenTest() {
         openMenu()
         press("Export")
         listOf(
-            "PDF (print)", "Word (.docx)", "Text (.txt)", "Markdown (.md)", "Subtitles (.srt)", "Subtitles (.vtt)", "JSON",
+            "PDF (print)", "Word (.docx)", "Text (.txt)", "Markdown (.md)", "Subtitles (.srt)", "Web subtitles (.vtt)", "JSON (.json)",
             "Web page (.html)", "Meeting pack (PDF, with screens)", "Meeting pack (ZIP)"
         ).forEach { compose.onNodeWithText(it).assertExists() }
         press("Word (.docx)")

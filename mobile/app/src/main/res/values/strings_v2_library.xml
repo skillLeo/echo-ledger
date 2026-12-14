@@ -11,6 +11,10 @@
     <string name="v2_act_move_to_trash">Move to trash</string>
     <string name="v2_act_move_to_trash_ask">Move to trash…</string>
     <string name="v2_act_delete_now">Delete immediately…</string>
+    <!-- recording.deleteNow's question (actions.json "confirm"), split into the question and why; its button. -->
+    <string name="v2_act_delete_now_title">Delete immediately?</string>
+    <string name="v2_act_delete_now_body">It can\'t be brought back from the trash.</string>
+    <string name="v2_act_delete_now_go">Delete immediately</string>
     <string name="v2_act_new_project">New project…</string>
     <string name="v2_lib_export">Share or export</string>
     <string name="v2_lib_share">Share</string>
@@ -27,10 +31,9 @@
     <string name="v2_lib_fmt_md">Markdown (.md)</string>
     <string name="v2_lib_fmt_srt">Subtitles (.srt)</string>
     <string name="v2_lib_fmt_vtt">Web subtitles (.vtt)</string>
-    <string name="v2_lib_fmt_json">JSON</string>
+    <string name="v2_lib_fmt_json">JSON (.json)</string>
     <string name="v2_lib_move_to">Move to</string>
     <string name="v2_lib_no_project">No project</string>
-    <string name="v2_lib_new_project">New project</string>
     <string name="v2_lib_project_name">Project name</string>
     <string name="v2_lib_create">Create</string>
     <string name="v2_lib_labels">Labels</string>

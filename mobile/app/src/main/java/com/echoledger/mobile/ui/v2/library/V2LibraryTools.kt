@@ -1,5 +1,7 @@
 package com.echoledger.mobile.ui.v2.library
 
+import androidx.annotation.StringRes
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -22,17 +24,23 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import com.echoledger.mobile.R
 import com.echoledger.mobile.core.Bookmarks
@@ -61,6 +69,7 @@ import com.echoledger.mobile.ui.v2.theme.EchoV2
 import com.echoledger.mobile.ui.v2.theme.ProvidePageLook
 import com.echoledger.mobile.ui.v2.theme.rememberPageLook
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
+import kotlin.math.abs
 
 /** The actions of Library's selection mode (docs/PLAN_V2_PARITY.md section 3), the same as classic's selection bar. */
 sealed interface SelectionAction {
@@ -88,19 +97,24 @@ sealed interface SelectionAction {
 /** The selection's export formats: classic's (Organise.EXPORT_FORMATS, in its order), then a Web page (.html). */
 val SELECTION_EXPORTS: List<String> = Organise.EXPORT_FORMATS.map { it.first } + "html"
 
-/** The export formats, in classic's order (Organise.EXPORT_FORMATS), with their names. */
+/**
+ * An export format's name, one per format wherever it is offered (the recording's Export ▸ too): the desktop's
+ * (desktop/src/v2/library/organise.tsx) and the website's.
+ */
+@StringRes
+fun exportWords(format: String): Int = when (format) {
+    "html" -> R.string.v2_rec_export_html
+    "docx" -> R.string.v2_lib_fmt_docx
+    "txt" -> R.string.v2_lib_fmt_txt
+    "md" -> R.string.v2_lib_fmt_md
+    "srt" -> R.string.v2_lib_fmt_srt
+    "vtt" -> R.string.v2_lib_fmt_vtt
+    else -> R.string.v2_lib_fmt_json
+}
+
+/** The export formats, in classic's order (Organise.EXPORT_FORMATS), with their names ([exportWords]). */
 @Composable
-fun exportName(format: String): String = stringResource(
-    when (format) {
-        "html" -> R.string.v2_rec_export_html
-        "docx" -> R.string.v2_lib_fmt_docx
-        "txt" -> R.string.v2_lib_fmt_txt
-        "md" -> R.string.v2_lib_fmt_md
-        "srt" -> R.string.v2_lib_fmt_srt
-        "vtt" -> R.string.v2_lib_fmt_vtt
-        else -> R.string.v2_lib_fmt_json
-    }
-)
+fun exportName(format: String): String = stringResource(exportWords(format))
 
 /**
  * Which of Pin / Unpin and Keep forever / Delete with plan the selection's ⋮ offers: only the one that applies, both
@@ -179,9 +193,9 @@ fun SelectionBar(
             modifier = Modifier.weight(1f).semantics { heading() }
         )
         // UX-21: each button is a command of actions.json, in its words.
-        ActionButton(EchoIcons.Move, PhoneAction.MoveToProject) { sheet = "move" }
-        ActionButton(EchoIcons.Label, PhoneAction.Labels) { sheet = "label" }
-        ActionButton(EchoIcons.Delete, PhoneAction.MoveToTrash) { sheet = "delete" }
+        ActionButton(PhoneAction.MoveToProject) { sheet = "move" }
+        ActionButton(PhoneAction.Labels) { sheet = "label" }
+        ActionButton(PhoneAction.MoveToTrash) { sheet = "delete" }
         Box {
             EchoIconButton(EchoIcons.More, stringResource(R.string.v2_lib_more), {
                 exportOpen = false
@@ -212,13 +226,13 @@ fun SelectionBar(
                             onSelectAll(false)
                         }
                     } else {
-                        ActionItem(EchoIcons.SelectAll, PhoneAction.SelectAll) {
+                        ActionItem(PhoneAction.SelectAll) {
                             close()
                             onSelectAll(true)
                         }
                     }
                     if (canTranscribe) {
-                        ActionItem(EchoIcons.Transcribe, PhoneAction.Transcribe) {
+                        ActionItem(PhoneAction.Transcribe) {
                             close()
                             onAction(SelectionAction.Transcribe)
                         }
@@ -280,15 +294,13 @@ fun SelectionBar(
                         }
                     }
                     if (oneTitle != null) {
-                        ActionItem(EchoIcons.Rename, PhoneAction.Rename) {
+                        ActionItem(PhoneAction.Rename) {
                             close()
                             sheet = "rename"
                         }
                     }
-                    SubMenuItem(EchoIcons.Export, stringResource(PhoneAction.Export.label), Modifier.actionId(PhoneAction.Export)) {
-                        exportOpen = true
-                    }
-                    ActionItem(EchoIcons.Delete, PhoneAction.MoveToTrash, danger = true) {
+                    SubMenuItem(PhoneAction.Export) { exportOpen = true }
+                    ActionItem(PhoneAction.MoveToTrash, danger = true) {
                         close()
                         sheet = "delete"
                     }
@@ -355,31 +367,34 @@ private fun MenuItem(icon: ImageVector, words: String, danger: Boolean = false, 
     )
 }
 
-/** A bar button that is [action] (UX-21): its words (read by TalkBack) and its id for the tests. */
+/** A bar button that is [action] (UX-21): its icon, its words (read by TalkBack) and its id, all the action's. */
 @Composable
-private fun ActionButton(icon: ImageVector, action: PhoneAction, onClick: () -> Unit) =
-    EchoIconButton(icon, stringResource(action.label), onClick, Modifier.actionId(action))
+private fun ActionButton(action: PhoneAction, onClick: () -> Unit) {
+    val icon = action.icon()!!
+    EchoIconButton(icon, stringResource(action.label), onClick, Modifier.actionId(action).actionIcon(icon))
+}
 
-/** A line that is [action] (UX-21): its words for the state now, and its id for the tests. */
+/** A line that is [action] (UX-21): its words and its icon for the state now, and its id, all the action's. */
 @Composable
-private fun ActionItem(icon: ImageVector, action: PhoneAction, stateOn: Boolean = false, danger: Boolean = false, onClick: () -> Unit) =
-    MenuItem(icon, stringResource(action.words(stateOn)), danger, Modifier.actionId(action), onClick)
+private fun ActionItem(action: PhoneAction, stateOn: Boolean = false, danger: Boolean = false, onClick: () -> Unit) =
+    MenuItem(action.icon(stateOn)!!, stringResource(action.words(stateOn)), danger, Modifier.actionId(action), onClick)
 
 /** One side of an on/off action ([OnOffActions]): its words and its icon. */
 @Composable
-private fun OnOffItem(side: OnOffAction, onClick: () -> Unit) = ActionItem(side.icon, side.action, side.stateOn, onClick = onClick)
+private fun OnOffItem(side: OnOffAction, onClick: () -> Unit) = ActionItem(side.action, side.stateOn, onClick = onClick)
 
-/** A menu row that opens a sub-menu: its icon, its words and ▸ (mirrored in right-to-left). */
+/** A menu row that is [action] and opens a sub-menu: its icon, its words and ▸ (mirrored in right-to-left). */
 // TODO-DS: belongs with the shared menu component.
 @Composable
-private fun SubMenuItem(icon: ImageVector, words: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun SubMenuItem(action: PhoneAction, onClick: () -> Unit) {
     val tint = EchoV2.colors.textPrimary
+    val icon = action.icon()!!
     DropdownMenuItem(
-        text = { Text(words, style = EchoV2.type.body, color = tint) },
+        text = { Text(stringResource(action.label), style = EchoV2.type.body, color = tint) },
         leadingIcon = { Icon(icon, null, tint = tint) },
         trailingIcon = { Icon(EchoIcons.Next, null, tint = EchoV2.colors.textSecondary) },
         onClick = onClick,
-        modifier = modifier
+        modifier = Modifier.actionId(action).actionIcon(icon)
     )
 }
 
@@ -408,12 +423,7 @@ internal fun MoveSheet(folders: List<ClientDto>, onDismiss: () -> Unit, onAction
             EchoSettingRow(f.name, icon = EchoIcons.Folder, content = true, onClick = { onAction(SelectionAction.Move(f.id)) })
         }
         if (!naming) {
-            EchoSettingRow(
-                stringResource(PhoneAction.NewProject.label),
-                Modifier.actionId(PhoneAction.NewProject),
-                icon = EchoIcons.Add,
-                onClick = { naming = true }
-            )
+            ActionSettingRow(PhoneAction.NewProject) { naming = true }
         } else {
             Row(
                 Modifier.padding(horizontal = EchoTokens.Layout.pagePaddingMobile, vertical = EchoTokens.Space.s8),
@@ -645,30 +655,39 @@ fun SwipeRow(pinned: Boolean, enabled: Boolean, onPin: () -> Unit, onDelete: () 
         enableDismissFromEndToStart = enabled,
         backgroundContent = {
             val toPin = state.dismissDirection == SwipeToDismissBoxValue.StartToEnd
+            // The words need this much of the row (with the icon and the row's sides): until the row has moved that far
+            // they would show cut off, so only the icon shows at first and the words fade in once all of them fit.
+            var need by remember { mutableIntStateOf(Int.MAX_VALUE) }
+            val fits by remember { derivedStateOf { abs(runCatching { state.requireOffset() }.getOrDefault(0f)) >= need } }
+            val shown by animateFloatAsState(if (fits) 1f else 0f, label = "swipe words")
+            val sides = with(LocalDensity.current) { (EchoTokens.Space.s16 * 2 + EchoTokens.Icon.lg).roundToPx() }
             Row(
                 Modifier.fillMaxSize().background(if (toPin) c.accentSoft else c.dangerSoft).padding(horizontal = EchoTokens.Space.s16),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = if (toPin) Arrangement.Start else Arrangement.End
             ) {
                 val ink = if (toPin) c.accentText else c.danger
-                // Unpin shows the crossed-out pin, as in the menus (PIN-01).
-                val pin = OnOffActions.pin(pinned)
-                val icon = if (toPin) pin.icon else EchoIcons.Delete
-                // UX-21: Pin or Unpin, or Move to trash (at once, with Undo after), in actions.json's words. The icon is
-                // at the edge the row leaves, so it shows first; the words follow as the row moves on.
-                val action = if (toPin) pin.action else PhoneAction.SwipeToTrash
+                // UX-21: Pin or Unpin (the crossed-out pin, PIN-01), or Move to trash (at once, with Undo after): the
+                // action's words and icon. The icon is at the edge the row leaves, so it shows first.
+                val side = if (toPin) OnOffActions.pin(pinned) else OnOffAction(PhoneAction.SwipeToTrash, stateOn = false)
                 val gap = if (toPin) Modifier.padding(start = EchoTokens.Space.s8) else Modifier.padding(end = EchoTokens.Space.s8)
                 val words = @Composable {
                     Text(
-                        stringResource(if (toPin) pin.label else action.label),
+                        stringResource(side.label),
                         style = EchoV2.type.label,
                         color = ink,
                         maxLines = 1,
-                        modifier = gap.actionId(action)
+                        softWrap = false,
+                        modifier = Modifier
+                            .onSizeChanged { need = it.width + sides }
+                            .then(gap)
+                            .graphicsLayer { alpha = shown }
+                            .semantics { if (!fits) hideFromAccessibility() }
+                            .actionId(side.action)
                     )
                 }
                 if (!toPin) words()
-                Icon(icon, null, Modifier.actionIcon(icon), tint = ink)
+                Icon(side.icon, null, Modifier.size(EchoTokens.Icon.lg).actionIcon(side.icon), tint = ink)
                 if (toPin) words()
             }
         }

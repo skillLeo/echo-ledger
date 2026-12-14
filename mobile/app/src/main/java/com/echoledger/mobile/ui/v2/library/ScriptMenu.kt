@@ -71,15 +71,18 @@ fun ScriptMenu(available: List<String>, selected: ShowAs, views: TranscriptViews
                     Column {
                         options.forEach { option ->
                             val chosen = option == selected
+                            // A script actions.json has says that action's words; Original and English are the phone's own.
+                            val action = SCRIPT_ACTIONS[option]
+                            val words = action?.let { stringResource(it.label) } ?: scriptWords(option)
                             DropdownMenuItem(
-                                text = { Text(scriptWords(option), style = EchoV2.type.body, color = c.textPrimary) },
+                                text = { Text(words, style = EchoV2.type.body, color = c.textPrimary) },
                                 trailingIcon = if (chosen) ({ Icon(EchoIcons.Check, null, tint = c.accentText) }) else null,
                                 onClick = {
                                     open = false
                                     onPick(option)
                                 },
                                 modifier = Modifier.semantics { this.selected = chosen }
-                                    .then(SCRIPT_ACTIONS[option]?.let { Modifier.actionId(it) } ?: Modifier)
+                                    .then(action?.let { Modifier.actionId(it) } ?: Modifier)
                             )
                         }
                     }

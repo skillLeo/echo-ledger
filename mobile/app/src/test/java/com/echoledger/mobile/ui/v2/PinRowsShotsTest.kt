@@ -125,8 +125,9 @@ class PinRowsShotsTest : ScreenTest() {
     }
 
     /**
-     * The pinned row held part way toward its end (the left edge in English, the right in Urdu): its back offers
-     * Unpin with the crossed-out pin. One variant a test, so the held finger never has to let go (which would unpin).
+     * The pinned row held half way toward its end (the left edge in English, the right in Urdu): its back offers
+     * Unpin with the crossed-out pin, its words whole. One variant a test, so the held finger never has to let go (which
+     * would unpin).
      */
     private fun heldSwipe(d: Boolean, l: EchoLanguage) {
         draw()
@@ -134,7 +135,7 @@ class PinRowsShotsTest : ScreenTest() {
         compose.onNodeWithText("Karachi Cargo", substring = true).performTouchInput {
             val rtl = l == EchoLanguage.Urdu
             down(if (rtl) centerRight - Offset(width * 0.1f, 0f) else centerLeft + Offset(width * 0.1f, 0f))
-            moveBy(Offset(if (rtl) -width * 0.3f else width * 0.3f, 0f))
+            moveBy(Offset(if (rtl) -width * 0.5f else width * 0.5f, 0f))
         }
         compose.waitForIdle()
         compose.onNode(SemanticsMatcher.expectValue(ActionIconKey, EchoIcons.Unpin.name)).assertExists()
@@ -142,8 +143,8 @@ class PinRowsShotsTest : ScreenTest() {
     }
 
     /**
-     * A row held part way toward its start (the right edge in English, the left in Urdu): its back offers Move to trash
-     * with the bin, in actions.json's words (after-row-swipe-trash-*.png).
+     * A row held half way toward its start (the right edge in English, the left in Urdu): its back offers Move to trash
+     * with the bin, in actions.json's words, whole (after-row-swipe-trash-*.png).
      */
     private fun heldTrashSwipe(d: Boolean, l: EchoLanguage) {
         draw()
@@ -151,7 +152,7 @@ class PinRowsShotsTest : ScreenTest() {
         compose.onNodeWithText("Karachi Cargo", substring = true).performTouchInput {
             val rtl = l == EchoLanguage.Urdu
             down(if (rtl) centerLeft + Offset(width * 0.1f, 0f) else centerRight - Offset(width * 0.1f, 0f))
-            moveBy(Offset(if (rtl) width * 0.3f else -width * 0.3f, 0f))
+            moveBy(Offset(if (rtl) width * 0.5f else -width * 0.5f, 0f))
         }
         compose.waitForIdle()
         // Every row has its back; the one held shows the bin, named as actions.json's Move to trash.

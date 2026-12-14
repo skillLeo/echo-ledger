@@ -223,7 +223,8 @@ class VisualReviewTest {
         // The formats are one Export ▸ away, not inline.
         compose.onNodeWithText("Word (.docx)").assertDoesNotExist()
         compose.onNode(hasText("Export") and hasClickAction()).performClick()
-        for (format in listOf("Word (.docx)", "Text (.txt)", "Markdown (.md)", "Subtitles (.srt)", "Web subtitles (.vtt)", "JSON")) {
+        val formats = listOf("Word (.docx)", "Text (.txt)", "Markdown (.md)", "Subtitles (.srt)", "Web subtitles (.vtt)", "JSON (.json)")
+        for (format in formats) {
             compose.onNodeWithText(format).assertIsDisplayed()
         }
         compose.onNodeWithText("Pin").assertDoesNotExist()

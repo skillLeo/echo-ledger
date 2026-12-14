@@ -79,15 +79,18 @@ object RecordingIcons {
     val Open: ImageVector get() = Icons.AutoMirrored.Outlined.KeyboardArrowRight
 }
 
-/** The export choices, in the menu's order: what each asks the server for, and its words. */
+/**
+ * The export choices, in the menu's order: what each asks the server for, and its words (a format's name is the
+ * Library's and the desktop's, one name per format).
+ */
 enum class ExportFormat(val label: Int, val pack: Boolean = false) {
     Pdf(R.string.v2_rec_export_pdf),
-    Docx(R.string.v2_rec_export_docx),
-    Txt(R.string.v2_rec_export_txt),
-    Md(R.string.v2_rec_export_md),
-    Srt(R.string.v2_rec_export_srt),
-    Vtt(R.string.v2_rec_export_vtt),
-    Json(R.string.v2_rec_export_json),
+    Docx(R.string.v2_lib_fmt_docx),
+    Txt(R.string.v2_lib_fmt_txt),
+    Md(R.string.v2_lib_fmt_md),
+    Srt(R.string.v2_lib_fmt_srt),
+    Vtt(R.string.v2_lib_fmt_vtt),
+    Json(R.string.v2_lib_fmt_json),
     Html(R.string.v2_rec_export_html),
     PackPdf(R.string.v2_rec_export_pack_pdf, pack = true),
     PackZip(R.string.v2_rec_export_pack_zip, pack = true);
@@ -109,10 +112,10 @@ enum class ExportFormat(val label: Int, val pack: Boolean = false) {
 }
 
 /**
- * One line of a menu: its icon and words, 48 dp or more; [danger] draws it in the danger colour. While [busy] (the task
- * in words: "Saving the voice…") those words replace the label and the row waits, like a loading button. [enabled]
- * false (another row is working) keeps its look but says disabled; a tap still reaches [onClick] (to say "wait").
- * [action]: the command of actions.json the line is (UX-21), so tests hold its words to that file.
+ * One line of a menu, the phone's own (a line that is a command of actions.json takes the [PhoneAction] overload): its
+ * icon and words, 48 dp or more; [danger] draws it in the danger colour. While [busy] (the task in words: "Saving the
+ * voice…") those words replace the label and the row waits, like a loading button. [enabled] false (another row is
+ * working) keeps its look but says disabled; a tap still reaches [onClick] (to say "wait").
  */
 @Composable
 internal fun MenuRow(
@@ -122,13 +125,24 @@ internal fun MenuRow(
     danger: Boolean = false,
     trailing: ImageVector? = null,
     busy: String? = null,
-    enabled: Boolean = true,
-    action: PhoneAction? = null
+    enabled: Boolean = true
+) = MenuLine(icon, label, onClick, danger, trailing, busy, enabled, Modifier)
+
+@Composable
+private fun MenuLine(
+    icon: ImageVector?,
+    label: String,
+    onClick: () -> Unit,
+    danger: Boolean,
+    trailing: ImageVector?,
+    busy: String?,
+    enabled: Boolean,
+    modifier: Modifier
 ) {
     val c = EchoV2.colors
     val tint = if (danger) c.danger else c.textPrimary
     Row(
-        (action?.let { Modifier.actionId(it) } ?: Modifier)
+        modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = EchoTokens.Layout.controlTouchMin)
             .clickable(enabled = busy == null, role = Role.Button, onClick = onClick)
@@ -143,6 +157,30 @@ internal fun MenuRow(
         trailing?.let { Icon(it, null, Modifier.size(EchoTokens.Icon.lg), tint = c.textSecondary) }
     }
 }
+
+/**
+ * A menu line that is [action] (UX-21): its words and its icon for the state now, and its id, all the action's, so no
+ * line pairs an id with words or an icon of its own.
+ */
+@Composable
+internal fun MenuRow(
+    action: PhoneAction,
+    onClick: () -> Unit,
+    stateOn: Boolean = false,
+    danger: Boolean = false,
+    trailing: ImageVector? = null,
+    busy: String? = null,
+    enabled: Boolean = true
+) = MenuLine(
+    action.icon(stateOn),
+    stringResource(action.words(stateOn)),
+    onClick,
+    danger,
+    trailing,
+    busy,
+    enabled,
+    Modifier.actionId(action)
+)
 
 /** A small group header inside a menu (Organise, Transcript, Export). */
 @Composable
@@ -229,10 +267,10 @@ fun RecordingMenuContent(
             return@Column
         }
         MenuGroup(stringResource(R.string.v2_rec_menu_organise))
-        // UX-21: each line is a command of actions.json, in its words (PhoneAction).
-        Line(RecordingIcons.Rename, PhoneAction.Rename) { pick(actions::rename) }
-        Line(RecordingIcons.Move, PhoneAction.MoveToProject) { pick(actions::move) }
-        Line(RecordingIcons.Label, PhoneAction.Labels) { pick(actions::labels) }
+        // UX-21: each line is a command of actions.json, in its words and with its icon (PhoneAction).
+        Line(PhoneAction.Rename) { pick(actions::rename) }
+        Line(PhoneAction.MoveToProject) { pick(actions::move) }
+        Line(PhoneAction.Labels) { pick(actions::labels) }
         // PIN-01: each on/off line says what a tap does; the side that undoes a state has the crossed-out icon.
         OnOffLine(OnOffActions.pin(item.pinned)) { pick { actions.pin(!item.pinned) } }
         OnOffLine(OnOffActions.keep(item.keep)) { pick { actions.keep(!item.keep) } }
@@ -241,37 +279,31 @@ fun RecordingMenuContent(
         OnOffLine(OnOffActions.read(read)) { pick { actions.read(!read) } }
         if (canRetranscribe || hasAudio) MenuGroup(stringResource(R.string.v2_rec_menu_transcript))
         // Transcribe again… (the transcript there, so Transcribe's on side): another language or engine.
-        if (canRetranscribe) Line(RecordingIcons.Language, PhoneAction.Transcribe, stateOn = true) { pick(actions::retranscribe) }
+        if (canRetranscribe) Line(PhoneAction.Transcribe, stateOn = true) { pick(actions::retranscribe) }
         // RTX-01: switch back to the transcript an Improve replaced (the server keeps it for a month).
         if (canRetranscribe && com.echoledger.mobile.ui.previousVersionId(item) != null) {
             MenuRow(RecordingIcons.Versions, stringResource(R.string.v2_rec_versions), { pick(actions::versions) })
         }
         if (hasAudio) {
-            Line(RecordingIcons.SkipSilence, PhoneAction.SkipSilence, stateOn = skipSilence) { pick { actions.skipSilences(!skipSilence) } }
+            Line(PhoneAction.SkipSilence, stateOn = skipSilence) { pick { actions.skipSilences(!skipSilence) } }
         }
         MenuGroup(stringResource(R.string.v2_rec_menu_export))
-        MenuRow(
-            RecordingIcons.Export,
-            stringResource(PhoneAction.Export.label),
-            { onExporting(true) },
-            trailing = RecordingIcons.Open,
-            action = PhoneAction.Export
-        )
+        MenuRow(PhoneAction.Export, { onExporting(true) }, trailing = RecordingIcons.Open)
         backToSource?.let { (label, go) ->
             MenuRow(EchoIcons.Back, stringResource(R.string.v2_rec_back_to, label), { pick(go) })
         }
-        Line(EchoIcons.Delete, PhoneAction.MoveToTrash, danger = true) { pick(actions::delete) }
+        Line(PhoneAction.MoveToTrash, danger = true) { pick(actions::delete) }
     }
 }
 
-/** A line that is [action] (UX-21): its words for the state now, and its id for the tests. */
+/** A line that is [action] (UX-21): its words and its icon for the state now, and its id for the tests. */
 @Composable
-private fun Line(icon: ImageVector, action: PhoneAction, stateOn: Boolean = false, danger: Boolean = false, onClick: () -> Unit) =
-    MenuRow(icon, stringResource(action.words(stateOn)), onClick, danger = danger, action = action)
+private fun Line(action: PhoneAction, stateOn: Boolean = false, danger: Boolean = false, onClick: () -> Unit) =
+    MenuRow(action, onClick, stateOn = stateOn, danger = danger)
 
 /** One side of an on/off action ([OnOffActions]): its words and its icon. */
 @Composable
-private fun OnOffLine(side: OnOffAction, onClick: () -> Unit) = Line(side.icon, side.action, side.stateOn, onClick = onClick)
+private fun OnOffLine(side: OnOffAction, onClick: () -> Unit) = Line(side.action, side.stateOn, onClick = onClick)
 
 /** Delete, asked first (the same question as classic's): it goes to Trash on every device. */
 @Composable
@@ -330,7 +362,7 @@ fun MoveSheet(
             }
             val name = creating
             if (name == null) {
-                MenuRow(EchoIcons.Add, stringResource(PhoneAction.NewProject.label), { creating = "" }, action = PhoneAction.NewProject)
+                MenuRow(PhoneAction.NewProject, { creating = "" })
             } else {
                 Column(
                     Modifier.padding(horizontal = EchoTokens.Layout.pagePaddingMobile, vertical = EchoTokens.Space.s8),

@@ -10,6 +10,9 @@
     <string name="v2_act_move_to_trash">ردی میں ڈالیں</string>
     <string name="v2_act_move_to_trash_ask">ردی میں ڈالیں…</string>
     <string name="v2_act_delete_now">ابھی حذف کریں…</string>
+    <string name="v2_act_delete_now_title">ابھی حذف کریں؟</string>
+    <string name="v2_act_delete_now_body">اسے ردی سے واپس نہیں لایا جا سکتا۔</string>
+    <string name="v2_act_delete_now_go">ابھی حذف کریں</string>
     <string name="v2_act_new_project">نیا پروجیکٹ…</string>
     <string name="v2_lib_export">شیئر یا ایکسپورٹ</string>
     <string name="v2_lib_share">شیئر کریں</string>
@@ -22,14 +25,13 @@
     <string name="v2_lib_unkeep">پلان کے مطابق حذف ہونے دیں</string>
     <string name="v2_lib_rename">نام بدلیں</string>
     <string name="v2_lib_fmt_docx">ورڈ (.docx)</string>
-    <string name="v2_lib_fmt_txt">ٹیکسٹ (.txt)</string>
+    <string name="v2_lib_fmt_txt">متن (.txt)</string>
     <string name="v2_lib_fmt_md">مارک ڈاؤن (.md)</string>
     <string name="v2_lib_fmt_srt">سب ٹائٹلز (.srt)</string>
     <string name="v2_lib_fmt_vtt">ویب سب ٹائٹلز (.vtt)</string>
-    <string name="v2_lib_fmt_json">JSON</string>
+    <string name="v2_lib_fmt_json">JSON (.json)</string>
     <string name="v2_lib_move_to">منتقل کریں</string>
     <string name="v2_lib_no_project">کوئی پروجیکٹ نہیں</string>
-    <string name="v2_lib_new_project">نیا پروجیکٹ</string>
     <string name="v2_lib_project_name">پروجیکٹ کا نام</string>
     <string name="v2_lib_create">بنائیں</string>
     <string name="v2_lib_labels">لیبلز</string>

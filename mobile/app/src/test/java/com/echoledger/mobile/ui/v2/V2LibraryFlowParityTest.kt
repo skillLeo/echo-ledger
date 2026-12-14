@@ -44,7 +44,7 @@ import org.junit.Test
 /**
  * Library's uploads against classic's (docs/v2/audit/parity.csv PH-LIB-054, 056, 057): "Waiting to upload" and
  * "Uploading 40%"; an import the Library already had says so and a tap removes it; a waiting or failed upload has ⋮
- * (and a long press) with Retry upload and Delete immediately…, which asks first because this phone has the only copy;
+ * (and a long press) with Retry and Delete immediately…, which asks first because this phone has the only copy;
  * a row being transcribed says which part and the time left beside its badge (PH-LIB-048); and offline, the last
  * synced library stays with classic's banner, whose Try again syncs (PH-LIB-058); Library's swipes can be turned off
  * in Settings › Appearance (PH-LIB-075); the selection exports as a Web page (PH-LIB-071) and copies for AI, the note
@@ -137,7 +137,8 @@ class V2LibraryFlowParityTest : ScreenTest() {
         // FIX-07: the red problem line in place of the Failed badge.
         shows("Upload failed · Tap to retry")
         compose.onNode(hasContentDescription("More for", substring = true)).performClick()
-        compose.onNodeWithText("Retry upload").performClick()
+        // actions.json's activity.retry.
+        compose.onNodeWithText("Retry").performClick()
         pumpUntil("it to wait to upload again") { app.graph.recordings.get("bad")?.state == "queued" }
         assertNull(app.graph.recordings.get("bad")!!.lastError)
         shows("Waiting to upload")
@@ -150,8 +151,10 @@ class V2LibraryFlowParityTest : ScreenTest() {
         shows("Waiting to upload")
         // A long press opens the same menu as ⋮; a waiting upload has no Retry.
         compose.onNode(hasText("Waiting to upload", substring = true) and hasClickAction()).performTouchInput { longClick() }
-        compose.onAllNodesWithText("Retry upload").assertCountEquals(0)
+        compose.onAllNodesWithText("Retry").assertCountEquals(0)
         compose.onNodeWithText("Delete immediately…").performClick()
+        // The question and its button say the line's words.
+        shows("Delete immediately?")
         shows("It was never uploaded, so this phone has the only copy.")
         // Cancel keeps it.
         compose.onNodeWithText("Cancel").performClick()
@@ -159,7 +162,7 @@ class V2LibraryFlowParityTest : ScreenTest() {
         assertNotNull(app.graph.recordings.get("wait"))
         compose.onNode(hasContentDescription("More for", substring = true)).performClick()
         compose.onNodeWithText("Delete immediately…").performClick()
-        compose.onNode(hasText("Delete") and hasClickAction()).performClick()
+        compose.onNode(hasText("Delete immediately") and hasClickAction()).performClick()
         pumpUntil("the recording to be deleted") { app.graph.recordings.get("wait") == null }
         // The shell says so as a toast, in the screen's language.
         pumpUntil("the message") { vm.message.value == "Recording deleted" }
@@ -167,7 +170,8 @@ class V2LibraryFlowParityTest : ScreenTest() {
             V2Testing.resources(EchoLanguage.Urdu).getString(com.echoledger.mobile.R.string.v2_deleted),
             com.echoledger.mobile.ui.v2.shell.VmMessages.localize(V2Testing.resources(EchoLanguage.Urdu), "Recording deleted")
         )
-        assertEquals(0, compose.onAllNodesWithText("Waiting to upload").fetchSemanticsNodes().size)
+        // The list reloads after the delete, so the row leaves a moment later.
+        pumpUntil("the row to leave the list") { compose.onAllNodesWithText("Waiting to upload").fetchSemanticsNodes().isEmpty() }
     }
 
     @Test

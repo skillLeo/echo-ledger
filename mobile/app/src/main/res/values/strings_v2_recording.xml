@@ -11,7 +11,6 @@
     <string name="v2_rec_renamed">Renamed</string>
     <string name="v2_rec_move">Move to project</string>
     <string name="v2_rec_no_project">No project</string>
-    <string name="v2_rec_new_project">New project</string>
     <string name="v2_rec_project_name">Project name</string>
     <string name="v2_rec_create">Create</string>
     <string name="v2_rec_moved">Moved to %1$s</string>
@@ -38,15 +37,9 @@
     <string name="v2_rec_back_to">Back to %1$s</string>
     <string name="v2_rec_delete">Delete</string>
     <string name="v2_rec_delete_title">Move this recording to trash?</string>
-    <string name="v2_rec_delete_body">It goes from every device. You can restore it from Recently deleted.</string>
+    <string name="v2_rec_delete_body">It is removed from every device. You can restore it from Recently deleted.</string>
     <string name="v2_rec_cancel">Cancel</string>
     <string name="v2_rec_export_pdf">PDF (print)</string>
-    <string name="v2_rec_export_docx">Word (.docx)</string>
-    <string name="v2_rec_export_txt">Text (.txt)</string>
-    <string name="v2_rec_export_md">Markdown (.md)</string>
-    <string name="v2_rec_export_srt">Subtitles (.srt)</string>
-    <string name="v2_rec_export_vtt">Subtitles (.vtt)</string>
-    <string name="v2_rec_export_json">JSON</string>
     <string name="v2_rec_export_html">Web page (.html)</string>
     <string name="v2_rec_export_pack_pdf">Meeting pack (PDF, with screens)</string>
     <string name="v2_rec_export_pack_zip">Meeting pack (ZIP)</string>
@@ -101,7 +94,6 @@
     <string name="v2_rec_line_actions">Line actions</string>
     <string name="v2_rec_copy_line">Copy line</string>
     <string name="v2_rec_line_copied">Line copied</string>
-    <string name="v2_rec_share_line">Share line</string>
     <string name="v2_rec_play_here">Play from here</string>
     <string name="v2_rec_unsure_line">Not sure of this line</string>
     <string name="v2_rec_unsure_one">Not sure of 1 word</string>

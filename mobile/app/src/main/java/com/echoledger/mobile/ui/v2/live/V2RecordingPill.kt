@@ -62,6 +62,8 @@ import com.echoledger.mobile.recording.PillMachine
 import com.echoledger.mobile.recording.PillState
 import com.echoledger.mobile.ui.reduceMotion
 import com.echoledger.mobile.ui.v2.components.EchoIcons
+import com.echoledger.mobile.ui.v2.library.PhoneAction
+import com.echoledger.mobile.ui.v2.library.actionId
 import com.echoledger.mobile.ui.v2.shell.sourceName
 import com.echoledger.mobile.ui.v2.theme.EchoV2
 import com.echoledger.mobile.ui.v2.theme.EchoV2Colors
@@ -324,12 +326,8 @@ private fun ButtonRow(state: PillState, onEvent: (PillEvent) -> Unit, onHint: (S
         Modifier.padding(start = EchoTokens.Space.s8, end = EchoTokens.Space.s8, bottom = EchoTokens.Space.s4),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        PillButton(
-            if (state.paused) EchoIcons.Play else EchoIcons.Pause,
-            stringResource(if (state.paused) R.string.v2_pill_resume else R.string.v2_pill_pause),
-            onHint,
-            enabled = !state.held
-        ) { onEvent(PillEvent.TogglePause) }
+        // UX-21: Pause recording or Resume recording, and Show or Hide captions, are actions.json's (words and icons).
+        PillButton(PhoneAction.PauseRecording, state.paused, onHint, enabled = !state.held) { onEvent(PillEvent.TogglePause) }
         PillButton(
             EchoIcons.Stop,
             stringResource(if (state.stopArmed) R.string.v2_live_pill_stop_again else R.string.v2_pill_stop),
@@ -337,12 +335,7 @@ private fun ButtonRow(state: PillState, onEvent: (PillEvent) -> Unit, onHint: (S
             tint = if (state.stopArmed) c.record else null
         ) { onEvent(PillEvent.Stop) }
         if (!state.voiceNote) {
-            PillButton(
-                EchoIcons.Captions,
-                stringResource(if (state.captions) R.string.v2_pill_captions_hide else R.string.v2_pill_captions_show),
-                onHint,
-                selected = state.captions
-            ) { onEvent(PillEvent.ToggleCaptions) }
+            PillButton(PhoneAction.Captions, state.captions, onHint, selected = state.captions) { onEvent(PillEvent.ToggleCaptions) }
         }
         if (state.inCall) {
             PillButton(SCREENSHOT_ICON, stringResource(R.string.v2_pill_screenshot), onHint) { onEvent(PillEvent.CaptureScreen) }
@@ -350,6 +343,25 @@ private fun ButtonRow(state: PillState, onEvent: (PillEvent) -> Unit, onHint: (S
         PillButton(EchoIcons.More, stringResource(R.string.v2_lib_more), onHint, selected = state.more) { onEvent(PillEvent.More) }
     }
 }
+
+/** A pill button that is [action] (UX-21): its icon and its name for the state now, and its id, all the action's. */
+@Composable
+private fun PillButton(
+    action: PhoneAction,
+    stateOn: Boolean,
+    onHint: (String) -> Unit,
+    selected: Boolean? = null,
+    enabled: Boolean = true,
+    onClick: () -> Unit
+) = PillButton(
+    action.icon(stateOn)!!,
+    stringResource(action.words(stateOn)),
+    onHint,
+    selected = selected,
+    enabled = enabled,
+    modifier = Modifier.actionId(action),
+    onClick = onClick
+)
 
 /** A 48 dp round button with a 24 dp icon; on (Captions shown, More open) it sits on a soft disc. */
 @OptIn(ExperimentalFoundationApi::class)
@@ -361,11 +373,12 @@ private fun PillButton(
     selected: Boolean? = null,
     enabled: Boolean = true,
     tint: Color? = null,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     val c = EchoV2.colors
     Box(
-        Modifier
+        modifier
             .size(EchoTokens.Layout.controlTouchMin)
             .background(if (selected == true) c.accentSoft else c.clear, CircleShape)
             .combinedClickable(
@@ -425,17 +438,24 @@ fun V2PillMenu(
             Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = EchoTokens.Space.s4)) {
                 if (state.choosable) {
                     val chosen = CallChoice.Pick.of(state.choice)
-                    MenuRow(
-                        stringResource(if (state.call) R.string.cc_pill_transcribe else R.string.v2_live_card_transcribe),
-                        icon = if (chosen == CallChoice.Pick.TRANSCRIBE) EchoIcons.Check else EchoIcons.Transcribe,
-                        selected = chosen == CallChoice.Pick.TRANSCRIBE,
-                        modifier = firstLine
-                    ) { onEvent(PillEvent.Choose(CallChoice.Pick.TRANSCRIBE)) }
-                    MenuRow(
-                        stringResource(R.string.cc_pill_audio),
-                        icon = if (chosen == CallChoice.Pick.AUDIO) EchoIcons.Check else EchoIcons.Mic,
-                        selected = chosen == CallChoice.Pick.AUDIO
-                    ) { onEvent(PillEvent.Choose(CallChoice.Pick.AUDIO)) }
+                    // A voice note's Transcribe and Save audio only are actions.json's (UX-21); a call's "Transcribe this
+                    // call" is the pill's own. The one chosen shows a tick instead of its icon.
+                    val transcribe = chosen == CallChoice.Pick.TRANSCRIBE
+                    if (state.call) {
+                        MenuRow(
+                            stringResource(R.string.cc_pill_transcribe),
+                            icon = if (transcribe) EchoIcons.Check else EchoIcons.Transcribe,
+                            selected = transcribe,
+                            modifier = firstLine
+                        ) { onEvent(PillEvent.Choose(CallChoice.Pick.TRANSCRIBE)) }
+                    } else {
+                        MenuRow(PhoneAction.ChooseTranscribe, selected = transcribe, modifier = firstLine) {
+                            onEvent(PillEvent.Choose(CallChoice.Pick.TRANSCRIBE))
+                        }
+                    }
+                    MenuRow(PhoneAction.SaveAudioOnly, selected = chosen == CallChoice.Pick.AUDIO) {
+                        onEvent(PillEvent.Choose(CallChoice.Pick.AUDIO))
+                    }
                     MenuDivider()
                 }
                 // "Auto" in the screen's language; a language's own code (UR, EN, UR+EN) as it is.
@@ -455,9 +475,7 @@ fun V2PillMenu(
                     onHideWindows()
                 }
                 MenuDivider()
-                MenuRow(stringResource(R.string.cc_pill_stop_delete), icon = EchoIcons.Delete, danger = true) {
-                    onEvent(PillEvent.DiscardNow(System.currentTimeMillis()))
-                }
+                MenuRow(PhoneAction.StopAndDelete, danger = true) { onEvent(PillEvent.DiscardNow(System.currentTimeMillis())) }
             }
         }
     }
@@ -466,6 +484,26 @@ fun V2PillMenu(
 @Composable
 private fun MenuDivider() =
     HorizontalDivider(color = EchoV2.colors.borderDefault, modifier = Modifier.padding(vertical = EchoTokens.Space.s4))
+
+/**
+ * A menu line of the pill that is [action] (UX-21): its words, its icon (a tick instead while it is the call's choice,
+ * [selected]) and its id, all the action's.
+ */
+@Composable
+private fun MenuRow(
+    action: PhoneAction,
+    selected: Boolean? = null,
+    danger: Boolean = false,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) = MenuRow(
+    stringResource(action.label),
+    icon = if (selected == true) EchoIcons.Check else action.icon()!!,
+    selected = selected,
+    danger = danger,
+    modifier = modifier.actionId(action),
+    onClick = onClick
+)
 
 /** A menu line of the pill: 48 dp, its icon and words; the whole line is the button. */
 @Composable

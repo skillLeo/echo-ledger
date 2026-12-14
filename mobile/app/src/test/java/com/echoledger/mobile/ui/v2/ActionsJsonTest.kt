@@ -1,5 +1,6 @@
 package com.echoledger.mobile.ui.v2
 
+import android.content.Context
 import android.content.res.Resources
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -17,6 +18,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -24,22 +26,50 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
+import androidx.test.core.app.ApplicationProvider
 import com.echoledger.mobile.R
+import com.echoledger.mobile.core.LibraryPlace
+import com.echoledger.mobile.data.BinItemDto
+import com.echoledger.mobile.data.ClientDto
 import com.echoledger.mobile.data.LibraryItem
+import com.echoledger.mobile.data.ListDto
+import com.echoledger.mobile.data.MyView
+import com.echoledger.mobile.data.SegmentDto
 import com.echoledger.mobile.data.TranscriptSummary
+import com.echoledger.mobile.data.ViewSpec
+import com.echoledger.mobile.recording.PillMachine
+import com.echoledger.mobile.recording.PillState
+import com.echoledger.mobile.ui.ShowAs
 import com.echoledger.mobile.ui.v2.library.DeleteRecordingDialog
+import com.echoledger.mobile.ui.v2.library.DesktopIcons
 import com.echoledger.mobile.ui.v2.library.ExportFormat
 import com.echoledger.mobile.ui.v2.library.ImproveSheet
+import com.echoledger.mobile.ui.v2.library.LibraryMenuActions
+import com.echoledger.mobile.ui.v2.library.LibraryMenuData
+import com.echoledger.mobile.ui.v2.library.LibraryMenuSheet
+import com.echoledger.mobile.ui.v2.library.LibraryTarget
+import com.echoledger.mobile.ui.v2.library.LineActionsSheet
+import com.echoledger.mobile.ui.v2.library.LineUi
+import com.echoledger.mobile.ui.v2.library.MoveSheet
 import com.echoledger.mobile.ui.v2.library.OrganiseChoices
 import com.echoledger.mobile.ui.v2.library.PhoneAction
 import com.echoledger.mobile.ui.v2.library.ReadChoices
 import com.echoledger.mobile.ui.v2.library.RecordingMenuActions
 import com.echoledger.mobile.ui.v2.library.RecordingMenuContent
 import com.echoledger.mobile.ui.v2.library.RowMenuContent
+import com.echoledger.mobile.ui.v2.library.ScriptMenu
 import com.echoledger.mobile.ui.v2.library.SelectionBar
+import com.echoledger.mobile.ui.v2.library.ShareLineActions
+import com.echoledger.mobile.ui.v2.library.ShareLines
 import com.echoledger.mobile.ui.v2.library.SwipeRow
+import com.echoledger.mobile.ui.v2.library.UploadMenuContent
+import com.echoledger.mobile.ui.v2.library.V2TrashContent
+import com.echoledger.mobile.ui.v2.library.exportWords
 import com.echoledger.mobile.ui.v2.library.rowTalkBack
+import com.echoledger.mobile.ui.v2.live.V2PillMenu
+import com.echoledger.mobile.ui.v2.live.V2RecordingPill
 import com.echoledger.mobile.ui.v2.theme.EchoLanguage
 import com.echoledger.mobile.ui.v2.theme.EchoV2Theme
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
@@ -51,6 +81,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -177,15 +208,32 @@ class ActionsJsonTest {
 
     private fun res(language: EchoLanguage): Resources = V2Testing.resources(language)
 
+    /**
+     * A sheet's own controls from Compose (its scrim and handle), in [r]'s language and in the phone's: the scrim is
+     * drawn in the sheet's own window, which takes the phone's language rather than the page's.
+     */
+    private fun sheetChrome(r: Resources): List<String> {
+        val app = ApplicationProvider.getApplicationContext<Context>()
+        return SHEET_CHROME.flatMap { name ->
+            listOf(r, app.resources).mapNotNull { res ->
+                res.getIdentifier(name, "string", app.packageName).takeIf { it != 0 }?.let(res::getString)
+            }
+        }
+    }
+
+    private val languages = listOf(EchoLanguage.English, EchoLanguage.Urdu)
+
     /** Everything that can be tapped, and everything that names an action, with its id (if it has one) and words. */
     private fun lines(): List<Pair<String?, String>> {
         val nodes = compose.onAllNodes(SemanticsMatcher("taps or names an action") { it.taps() || it.actionId() != null })
             .fetchSemanticsNodes()
         return nodes.map { node ->
-            val words = node.config.getOrNull(SemanticsProperties.Text)?.joinToString("") { it.text }
-                ?: node.config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString("")
-                ?: ""
-            node.actionId() to words
+            val texts = node.config.getOrNull(SemanticsProperties.Text)?.map { it.text }
+            val said = node.config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString("")
+            val id = node.actionId()
+            // An action's line says its words first (a count may follow them); any other line, what TalkBack says of it.
+            val words = if (id != null) texts?.firstOrNull() ?: said else said ?: texts?.joinToString("")
+            id to words.orEmpty()
         }
     }
 
@@ -206,10 +254,14 @@ class ActionsJsonTest {
         return setOfNotNull(label, on, "$label…".takeIf { asks && !label.endsWith("…") })
     }
 
-    /** Checks every line on screen now; [surface] names it in the failures. Returns how many lines named an action. */
-    private fun check(surface: String, language: EchoLanguage): Int {
+    /**
+     * Checks every line on screen now; [surface] names it in the failures. [content] are the lines that are people's own
+     * (a project's or a view's name) or say a value (the pill's time). Returns how many lines named an action.
+     */
+    private fun check(surface: String, language: EchoLanguage, content: Set<String> = emptySet()): Int {
         val r = res(language)
-        val own = PHONE_ONLY.map { (id, args) -> r.getString(id, *args) }.toSet() + CHROME.map { r.getString(it) }
+        val own = PHONE_ONLY.map { (id, args) -> r.getString(id, *args) }.toSet() + LOOKALIKES.map { r.getString(it.words) } +
+            CHROME.map { r.getString(it) } + sheetChrome(r) + content
         val wrong = mutableListOf<String>()
         var named = 0
         for ((id, words) in lines()) {
@@ -316,7 +368,8 @@ class ActionsJsonTest {
             // What it says after: one, many, and many as the server counted them.
             aboutTheTrash("the toast for one", r.getString(R.string.v2_lib_one_moved))
             aboutTheTrash("the toast for many", r.getString(R.string.v2_lib_n_moved, 2))
-            aboutTheTrash("the server's count", r.getString(R.string.v2_vm_many_deleted, "2"))
+            aboutTheTrash("the server's count", r.getQuantityString(R.plurals.v2_vm_many_deleted, 2, "2"))
+            aboutTheTrash("the server's count of one", r.getQuantityString(R.plurals.v2_vm_many_deleted, 1, "1"))
 
             // A recording's ⋮ › Transcribe again…: a sheet of that name, its button the same words.
             val on = (ACTIONS.getValue("recording.transcribe")["state"] as JsonObject).text("on")!!
@@ -324,6 +377,204 @@ class ActionsJsonTest {
             show(language) { ImproveSheet(item(on = true), null, false, { _, _ -> }, {}, again = true) }
             compose.onNode(hasText(again) and !hasClickAction()).assertExists()
             compose.onNode(hasText(again) and hasClickAction()).assertExists()
+
+            // Recently deleted › Delete immediately…: asked in that action's words (its confirm in actions.json, the
+            // question then why), and the button says them again; never "Erase".
+            show(language) { V2TrashContent(listOf(BinItemDto("01JT", "Old call")), 48, {}, {}, {}) }
+            compose.onNode(hasText("Old call") and hasClickAction()).performClick()
+            compose.waitForIdle()
+            compose.onNode(hasTestTag(TAG + "recording.deleteNow") and hasClickAction()).performClick()
+            compose.waitForIdle()
+            val now = wordsOf("recording.deleteNow", language).single().removeSuffix("…")
+            val question = r.getString(R.string.v2_act_delete_now_title)
+            val why = r.getString(R.string.v2_act_delete_now_body)
+            compose.onNodeWithText(question).assertExists()
+            compose.onNodeWithText(why).assertExists()
+            compose.onNode(hasText(now) and hasClickAction()).assertExists()
+            assertEquals("Recently deleted's question ($language)", now + if (language == EchoLanguage.English) "?" else "؟", question)
+            val confirm = ACTIONS.getValue("recording.deleteNow").text("confirm")!!
+            (if (language == EchoLanguage.English) confirm else URDU[confirm])?.let {
+                assertEquals("Recently deleted's question and why ($language)", it, "$question $why")
+            }
+            for (erase in listOf("Erase", "erase", "مٹا")) assertTrue("“$erase” ($language)", erase !in question + why + now)
+        }
+    }
+
+    @Test
+    fun aTranscriptLinesSheetSaysTheActionsOfActionsJson() {
+        val segment = SegmentDto(channel = 0, speaker = "Client", startMs = 0, endMs = 2_000, text = "Hi, thanks for calling.")
+        val line = LineUi(0, segment, "Omar", true, words = null, keptOriginal = false, active = false, found = false, spoken = -1)
+        for (language in languages) {
+            show(language) {
+                LineActionsSheet(line, canPlay = true, onCopy = {}, onPlay = {}, onDismiss = {}, onCopyTurn = {}, onRenameSpeaker = {})
+            }
+            assertEquals("Play from here, Rename speaker… and Share", 3, check("a transcript line's sheet", language))
+        }
+    }
+
+    @Test
+    fun recentlyDeletedsSheetSaysTheActionsOfActionsJson() {
+        for (language in languages) {
+            show(language) { V2TrashContent(listOf(BinItemDto("01JT", "Old call")), 48, {}, {}, {}) }
+            compose.onNode(hasText("Old call") and hasClickAction()).performClick()
+            compose.waitForIdle()
+            assertEquals("Restore and Delete immediately…", 2, check("Recently deleted's sheet", language, content = setOf("Old call")))
+        }
+    }
+
+    @Test
+    fun aFailedUploadsMenuSaysTheActionsOfActionsJson() {
+        for (language in languages) {
+            show(language) { UploadMenuContent(failed = true, onRetry = {}, onDeleteNow = {}) }
+            assertEquals("Retry and Delete immediately…", 2, check("a failed upload's ⋮", language))
+        }
+    }
+
+    @Test
+    fun theScriptMenuSaysTheActionsOfActionsJson() {
+        for (language in languages) {
+            val r = res(language)
+            show(language) { ScriptMenu(listOf("urdu", "roman", "english"), ShowAs.ORIGINAL, null) {} }
+            // The line that opens it says the script shown now.
+            val opener = r.getString(R.string.v2_rec_script, r.getString(R.string.v2_rec_view_original))
+            compose.onNode(hasText(opener) and hasClickAction()).performClick()
+            compose.waitForIdle()
+            assertEquals("Urdu and Roman Urdu", 2, check("the script menu", language, content = setOf(opener)))
+        }
+    }
+
+    @Test
+    fun bothMoveSheetsSayTheActionsOfActionsJson() {
+        val projects = listOf(ClientDto(id = "c1", name = "Bilal Traders"), ClientDto(id = "c2", name = "Karachi Cargo"))
+        val names = projects.map { it.name }.toSet()
+        for (language in languages) {
+            show(language) { MoveSheet(item(on = false), projects, onMove = {}, onCreate = {}, onDismiss = {}) }
+            assertEquals("New project…", 1, check("the recording's Move to project", language, content = names))
+            show(language) { MoveSheet(projects, onDismiss = {}, onAction = {}) }
+            assertEquals("New project…", 1, check("the Library's Move to", language, content = names))
+        }
+    }
+
+    @Test
+    fun theRecordingPillAndItsMenuSayTheActionsOfActionsJson() {
+        val states = listOf(
+            "a call" to PillState(mode = PillState.Mode.MENU, call = true, inCall = true, more = true),
+            "a call, paused with captions" to
+                PillState(mode = PillState.Mode.MENU, call = true, inCall = true, more = true, paused = true, captions = true),
+            "a voice note" to PillState(mode = PillState.Mode.MENU, source = "voice_note", more = true)
+        )
+        for (language in languages) {
+            val r = res(language)
+            val time = PillMachine.timer(0L)
+            // What the pill's own line says (its time), and the language it hears.
+            val said = setOf(
+                r.getString(R.string.v2_pill_close, time),
+                r.getString(R.string.v2_live_pill_recording, time),
+                r.getString(R.string.v2_live_pill_language, r.getString(R.string.v2_pill_auto))
+            )
+            for ((what, state) in states) {
+                show(language) {
+                    androidx.compose.foundation.layout.Column {
+                        V2RecordingPill(state, nowMs = 0L, title = null, onEvent = {})
+                        V2PillMenu(state, {}, onHideWindows = {})
+                    }
+                }
+                // Pause or Resume recording, Show or Hide captions (not on a voice note), Transcribe (a voice note's
+                // choice), Save audio only and Stop and delete.
+                val named = check("the recording pill of $what", language, content = said)
+                assertEquals("the pill of $what names its actions", 4, named)
+            }
+        }
+    }
+
+    @Test
+    fun theLibrarysPlacesAndTheirMenusSayTheActionsOfActionsJson() {
+        val views = listOf(MyView("v1", "Big calls", ViewSpec()), MyView("v2", "Karachi", ViewSpec()))
+        val lists = listOf(ListDto("clients", "Clients"), ListDto("home", "Home"))
+        val names = (views.map { it.name } + lists.map { it.name }).toSet()
+        val data = LibraryMenuData(LibraryTarget.Place(LibraryPlace.ALL), mapOf(LibraryPlace.UNREAD to 2), views, true, lists, emptyMap())
+        val menuActions = LibraryMenuActions(
+            onChoose = {},
+            onNewView = {},
+            onRenameView = {},
+            onMoveView = { _, _ -> },
+            onDeleteView = {},
+            onNewLabel = {},
+            onRenameLabel = {},
+            onRecolourLabel = {},
+            onMoveLabel = { _, _ -> },
+            onDeleteLabel = {},
+            onSharedWithMe = {},
+            onRequests = {},
+            onTrash = {},
+            onMarkAllRead = {}
+        )
+        for (language in languages) {
+            val r = res(language)
+            val owners = names + r.getString(R.string.v2_lists_unread)
+            // Each ⋮ is named for its place, view or label.
+            val content = names + owners.map { r.getString(R.string.v2_lf_item_options, it) }
+            show(language) { LibraryMenuSheet(data, menuActions) {} }
+            compose.onNode(hasContentDescription(r.getString(R.string.v2_lf_shared)) and hasClickAction()).performScrollTo().performClick()
+            compose.waitForIdle()
+            // All recordings, Unread, Audio only, Shared, New label… and Trash.
+            assertEquals("the Library's places", 6, check("the Library's places", language, content))
+            for (owner in owners) {
+                show(language) { LibraryMenuSheet(data, menuActions) {} }
+                compose.onNode(hasContentDescription(r.getString(R.string.v2_lf_item_options, owner)) and hasClickAction())
+                    .performScrollTo()
+                    .performClick()
+                compose.waitForIdle()
+                assertTrue("$owner's ⋮ names actions", check("$owner's ⋮", language, content) > 6)
+            }
+        }
+    }
+
+    @Test
+    fun aRecordingsShareSheetIsThePhonesOwn() {
+        val lines = ShareLineActions({}, {}, {}, {}, {}, {})
+        for (language in languages) {
+            show(language) { ShareLines(whatsApp = true, business = false, hasAudio = true, working = null, lines = lines) }
+            assertEquals("none of its lines is in actions.json", 0, check("a recording's Share sheet", language))
+        }
+    }
+
+    /**
+     * One name per export format, wherever it is offered (a recording's Export ▸ and the Library's): the desktop's
+     * (desktop/src/v2/library/organise.tsx), in English and in its Urdu.
+     */
+    @Test
+    fun theExportListsSayTheDesktopsNamesInEnglishAndUrdu() {
+        val desktop = Regex("""format: "(\w+)", get label\(\) \{ return t\("([^"]+)"\); \}""")
+            .findAll(repoFile("desktop/src/v2/library/organise.tsx").readText())
+            .associate { it.groupValues[1] to it.groupValues[2] }
+        val formats = listOf("docx", "html", "txt", "md", "srt", "vtt", "json")
+        assertTrue("the desktop's formats: ${desktop.keys}", desktop.keys.containsAll(formats))
+        for (language in languages) {
+            val r = res(language)
+            for ((format, name) in desktop) {
+                val words = if (language == EchoLanguage.English) name else URDU[name] ?: "ur.json has no “$name”"
+                // The desktop's "html" is PDF (print): its print page.
+                val page = ExportFormat.entries.first { !it.pack && it.wire == format && (format != "html" || it.printed) }
+                assertEquals("a recording's Export ▸ $format ($language)", words, r.getString(page.label))
+                if (format != "html") assertEquals("the Library's Export ▸ $format ($language)", words, r.getString(exportWords(format)))
+            }
+        }
+    }
+
+    @Test
+    fun everyPhoneActionsIconIsActionsJsons() {
+        for (action in PhoneAction.entries) {
+            val json = ACTIONS.getValue(action.id)
+            val state = json["state"] as? JsonObject
+            assertEquals("${action.name}: its icon", json.text("icon"), action.desktopIcon)
+            assertEquals("${action.name}: its on side's icon", state?.text("onIcon"), action.desktopOnIcon)
+            for (name in listOfNotNull(action.desktopIcon, action.desktopOnIcon)) {
+                assertNotNull("${action.name}: the phone draws no $name", DesktopIcons.of(name))
+            }
+            // A line draws actions.json's icon where it gives one (its on side's while that is on).
+            action.desktopIcon?.let { assertEquals(action.name, DesktopIcons.of(it), action.icon()) }
+            action.desktopOnIcon?.let { assertEquals("${action.name} on", DesktopIcons.of(it), action.icon(stateOn = true)) }
         }
     }
 
@@ -339,6 +590,18 @@ class ActionsJsonTest {
                 "“$words” is in actions.json: give its line that action's id",
                 words !in labels && words.removeSuffix("…") !in labels
             )
+        }
+        // A line with an action's words that is not that action (or says it in other Urdu) stays listed only while so.
+        val urdu = res(EchoLanguage.Urdu)
+        for (look in LOOKALIKES) {
+            val words = english.getString(look.words)
+            assertTrue("“$words” is not ${look.id}'s: move it to PHONE_ONLY", words in wordsOf(look.id, EchoLanguage.English))
+            if (look.urduDiffers) {
+                assertTrue(
+                    "“$words” now says ${look.id}'s Urdu: give its line that id",
+                    urdu.getString(look.words) !in wordsOf(look.id, EchoLanguage.Urdu)
+                )
+            }
         }
     }
 
@@ -386,13 +649,70 @@ class ActionsJsonTest {
          * - Stop skipping silence: the desktop ticks Skip silence; a phone menu has no ticks, so its on side has words.
          * - Unselect all: Select all once every row is picked.
          * - Add to list: the phone's lists (D14 §3).
+         * - Copy paragraph, Copy line: a transcript line's sheet copies on the phone (the desktop selects and copies).
+         * - Original, English: the script menu's original transcript and its English view (the desktop has Urdu and
+         *   Roman Urdu only).
+         * - No project: a move sheet's first line (the desktop drops on a project).
+         * - Stop and save, Take a screenshot, Transcribe this call, Shrink to a dot, Hide controls, Hide EchoLedger
+         *   windows: the pill's short words for what the desktop's Live menu says longer (or has no pill for).
+         * - Important, Not transcribed, Shared with me, Request files, New view, Change colour…: the phone's places and
+         *   what its views and labels offer, which the desktop names otherwise or not at all.
+         * - Share the transcript, Share link (it opens the link's settings, unlike the desktop's Copy link), Send to a
+         *   teammate (the website's words), Text only, Text and voice, Link (works for 7 days): a recording's Share
+         *   sheet, the phone's own (WhatsApp is the phone's).
          */
         private val PHONE_ONLY: List<Pair<Int, Array<Any>>> = listOf(
             R.string.v2_rec_versions to emptyArray(),
             R.string.v2_rec_back_to to arrayOf("WhatsApp"),
             R.string.v2_rec_play_silences to emptyArray(),
             R.string.v2_lib_unselect_all to emptyArray(),
-            R.string.v2_lists_add_to to emptyArray()
+            R.string.v2_lists_add_to to emptyArray(),
+            R.string.v2_line_copy_turn to emptyArray(),
+            R.string.v2_rec_copy_line to emptyArray(),
+            R.string.v2_rec_view_original to emptyArray(),
+            R.string.v2_rec_view_english to emptyArray(),
+            R.string.v2_rec_no_project to emptyArray(),
+            R.string.v2_lib_no_project to emptyArray(),
+            R.string.v2_pill_stop to emptyArray(),
+            R.string.v2_pill_screenshot to emptyArray(),
+            R.string.cc_pill_transcribe to emptyArray(),
+            R.string.v2_live_pill_shrink to emptyArray(),
+            R.string.v2_live_pill_hide to emptyArray(),
+            R.string.v2_live_pill_hide_windows to emptyArray(),
+            R.string.v2_lists_important to emptyArray(),
+            R.string.v2_lf_not_transcribed to emptyArray(),
+            R.string.v2_fold_shared to emptyArray(),
+            R.string.v2_req_title to emptyArray(),
+            R.string.v2_lf_new_view to emptyArray(),
+            R.string.v2_lists_recolour to emptyArray(),
+            R.string.v2_rec_share_text to emptyArray(),
+            R.string.v2_rec_share_link to emptyArray(),
+            R.string.v2_rec_send to emptyArray(),
+            R.string.v2_rec_wa_text to emptyArray(),
+            R.string.v2_rec_wa_voice to emptyArray(),
+            R.string.v2_rec_wa_link to emptyArray()
+        )
+
+        /** A line that has an action's words but is not that action ([id]), or says it in Urdu of its own. */
+        private class Lookalike(val words: Int, val id: String, val urduDiffers: Boolean = false)
+
+        /**
+         * - Needs you: go.needsYou, but the phone's Urdu (آپ کی ضرورت ہے) is not the desktop's (آپ کی توجہ چاہیے); it
+         *   takes the id once they agree.
+         * - Rename… of a view or a label: file.rename's words, but file.rename renames a recording.
+         */
+        private val LOOKALIKES = listOf(
+            Lookalike(R.string.v2_lib_needs_you, "go.needsYou", urduDiffers = true),
+            Lookalike(R.string.v2_lf_rename, "file.rename")
+        )
+
+        /** Compose's own sheet controls (the scrim's Close sheet, Material's handle), by their resource names. */
+        private val SHEET_CHROME = listOf(
+            "close_sheet",
+            "m3c_bottom_sheet_dismiss_description",
+            "m3c_bottom_sheet_drag_handle_description",
+            "m3c_bottom_sheet_collapse_description",
+            "m3c_bottom_sheet_expand_description"
         )
 
         /** Where Move to trash puts a recording, in each language's words (the desktop's: ur.json "Move to Trash"). */
@@ -401,8 +721,14 @@ class ActionsJsonTest {
         /** The words of deleting for good, which a move to the trash must not use. */
         private val DELETE = mapOf(EchoLanguage.English to listOf("Delete", "deleted"), EchoLanguage.Urdu to listOf("حذف"))
 
-        /** The bar's own controls, not commands: close the selection, and its ⋮. */
-        private val CHROME = listOf(R.string.v2_lib_close_selection, R.string.v2_lib_more)
+        /** The bars' and sheets' own controls, not commands: close the selection, ⋮, a sheet's Close and handle, a page's Back. */
+        private val CHROME = listOf(
+            R.string.v2_lib_close_selection,
+            R.string.v2_lib_more,
+            R.string.v2_close,
+            R.string.v2_drag_handle,
+            R.string.v2_back
+        )
 
         /** The file walked up to from where the tests run (mobile/app), so it is the repo's own copy. */
         private fun repoFile(path: String): File {

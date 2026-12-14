@@ -181,7 +181,7 @@ class V2LibraryFiltersTest : ScreenTest() {
             hasContentDescription("All recordings, 5")
         ).assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Selected"))
         compose.onAllNodesWithText("0").assertCountEquals(0)
-        listOf("Views", "My views", "Labels", "Shared", "New view", "New label", "Trash").forEach {
+        listOf("Views", "My views", "Labels", "Shared", "New view", "New label…", "Trash").forEach {
             compose.onAllNodesWithText(it).fetchSemanticsNodes().let { n -> assertTrue(it, n.isNotEmpty()) }
         }
         // Shared opens to Shared with me and Request files.

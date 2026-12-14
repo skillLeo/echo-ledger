@@ -447,27 +447,20 @@ fun LibraryMenuSheet(data: LibraryMenuData, actions: LibraryMenuActions, onDismi
             LibraryPlace.entries.forEach { p ->
                 val bold = p == LibraryPlace.NEEDS_YOU || p == LibraryPlace.UNREAD
                 val markAll = actions.onMarkAllRead?.takeIf { p == LibraryPlace.UNREAD && (data.counts[p] ?: 0) > 0 }
-                MenuRow(
-                    placeIcon(p),
-                    placeName(p),
-                    data.counts[p],
-                    bold,
-                    data.target == LibraryTarget.Place(p),
-                    menu = markAll?.let { run ->
-                        {
-                            ItemMenu(
-                                stringResource(R.string.v2_lf_item_options, placeName(p)),
-                                listOf(stringResource(R.string.v2_lib_mark_all_read) to run)
-                            )
-                        }
-                    }
-                ) {
-                    actions.onChoose(LibraryTarget.Place(p))
+                val menu: (@Composable () -> Unit)? = markAll?.let { run ->
+                    { ItemMenu(stringResource(R.string.v2_lf_item_options, placeName(p)), listOf(line(PhoneAction.MarkAllRead, run))) }
+                }
+                val current = data.target == LibraryTarget.Place(p)
+                val choose = { actions.onChoose(LibraryTarget.Place(p)) }
+                // UX-21: a place actions.json has (go.*) is that command, in its words and with its icon.
+                val action = placeAction(p)
+                if (action != null) {
+                    MenuRow(action, data.counts[p], bold, current, menu = menu, onClick = choose)
+                } else {
+                    MenuRow(placeIcon(p), placeName(p), data.counts[p], bold, current, menu = menu, onClick = choose)
                 }
             }
-            MenuRow(EchoIcons.SharedWithMe, stringResource(R.string.v2_lf_shared), null, false, false, expandable = shared) {
-                shared = !shared
-            }
+            MenuRow(PhoneAction.Shared, null, false, false, expandable = shared) { shared = !shared }
             if (shared) {
                 MenuRow(null, stringResource(R.string.v2_fold_shared), null, false, false, indent = true, onClick = actions.onSharedWithMe)
                 MenuRow(null, stringResource(R.string.v2_req_title), null, false, false, indent = true, onClick = actions.onRequests)
@@ -493,11 +486,11 @@ fun LibraryMenuSheet(data: LibraryMenuData, actions: LibraryMenuActions, onDismi
                         ItemMenu(
                             stringResource(R.string.v2_lf_item_options, v.name),
                             buildList {
-                                add(stringResource(R.string.v2_lf_rename) to { actions.onRenameView(v) })
-                                if (i > 0) add(stringResource(R.string.v2_lf_move_up) to { actions.onMoveView(v, -1) })
-                                if (i < data.views.lastIndex) add(stringResource(R.string.v2_lf_move_down) to { actions.onMoveView(v, 1) })
+                                add(line(stringResource(R.string.v2_lf_rename)) { actions.onRenameView(v) })
+                                if (i > 0) add(line(PhoneAction.MoveUp) { actions.onMoveView(v, -1) })
+                                if (i < data.views.lastIndex) add(line(PhoneAction.MoveDown) { actions.onMoveView(v, 1) })
                             },
-                            danger = stringResource(R.string.v2_lf_delete_view) to { actions.onDeleteView(v) }
+                            danger = line(PhoneAction.DeleteView) { actions.onDeleteView(v) }
                         )
                     }
                 ) { actions.onChoose(LibraryTarget.View(v.id)) }
@@ -519,23 +512,53 @@ fun LibraryMenuSheet(data: LibraryMenuData, actions: LibraryMenuActions, onDismi
                         ItemMenu(
                             stringResource(R.string.v2_lf_item_options, list.name),
                             buildList {
-                                add(stringResource(R.string.v2_lf_rename) to { actions.onRenameLabel(list) })
-                                add(stringResource(R.string.v2_lists_recolour) to { actions.onRecolourLabel(list) })
-                                if (i > 0) add(stringResource(R.string.v2_lf_move_up) to { actions.onMoveLabel(list, -1) })
-                                val down = stringResource(R.string.v2_lf_move_down)
-                                if (i < data.lists.lastIndex) add(down to { actions.onMoveLabel(list, 1) })
+                                add(line(stringResource(R.string.v2_lf_rename)) { actions.onRenameLabel(list) })
+                                add(line(stringResource(R.string.v2_lists_recolour)) { actions.onRecolourLabel(list) })
+                                if (i > 0) add(line(PhoneAction.MoveUp) { actions.onMoveLabel(list, -1) })
+                                val down = line(PhoneAction.MoveDown) { actions.onMoveLabel(list, 1) }
+                                if (i < data.lists.lastIndex) add(down)
                             },
-                            danger = stringResource(R.string.v2_lf_delete_label) to { actions.onDeleteLabel(list) }
+                            danger = line(PhoneAction.DeleteLabel) { actions.onDeleteLabel(list) }
                         )
                     }
                 ) { actions.onChoose(LibraryTarget.Label(list.key)) }
             }
-            MenuRow(EchoIcons.Add, stringResource(R.string.v2_lf_new_label), null, false, false, onClick = actions.onNewLabel)
+            MenuRow(PhoneAction.NewLabel, null, false, false, onClick = actions.onNewLabel)
             HorizontalDivider(thickness = EchoTokens.Border.hairline, color = EchoV2.colors.borderDefault)
-            MenuRow(EchoIcons.Delete, stringResource(R.string.v2_lf_trash), null, false, false, onClick = actions.onTrash)
+            MenuRow(PhoneAction.Trash, null, false, false, onClick = actions.onTrash)
         }
     }
 }
+
+/** The command of actions.json a place is (UX-21); null for the phone's own places (Needs you's Urdu is its own too). */
+internal fun placeAction(place: LibraryPlace): PhoneAction? = when (place) {
+    LibraryPlace.ALL -> PhoneAction.AllRecordings
+    LibraryPlace.UNREAD -> PhoneAction.GoUnread
+    LibraryPlace.AUDIO_ONLY -> PhoneAction.AudioOnly
+    else -> null
+}
+
+/** A row of the title menu that is [action]: its words, its icon and its id, all the action's. */
+@Composable
+private fun MenuRow(
+    action: PhoneAction,
+    count: Int?,
+    bold: Boolean,
+    current: Boolean,
+    expandable: Boolean? = null,
+    menu: (@Composable () -> Unit)? = null,
+    onClick: () -> Unit
+) = MenuRow(
+    action.icon(),
+    stringResource(action.label),
+    count,
+    bold,
+    current,
+    expandable = expandable,
+    menu = menu,
+    action = action,
+    onClick = onClick
+)
 
 /**
  * One row of the title menu, a button: its icon (or a label's colour dot), its words, its count at the end when above 0
@@ -553,6 +576,7 @@ private fun MenuRow(
     content: Boolean = false,
     expandable: Boolean? = null,
     menu: (@Composable () -> Unit)? = null,
+    action: PhoneAction? = null,
     onClick: () -> Unit
 ) {
     val c = EchoV2.colors
@@ -571,6 +595,7 @@ private fun MenuRow(
         Row(
             Modifier
                 .weight(1f)
+                .then(action?.let { Modifier.actionId(it).actionIcon(icon) } ?: Modifier)
                 .defaultMinSize(minHeight = EchoTokens.Layout.controlTouchMin)
                 .clickable(role = Role.Button, onClick = onClick)
                 .semantics(mergeDescendants = true) {
@@ -614,9 +639,17 @@ private fun MenuRow(
     }
 }
 
+/** A line of a row's ⋮: a command of actions.json ([action]: its words and its id), or the phone's own [words]. */
+private class ItemLine(val action: PhoneAction?, val words: String, val run: () -> Unit)
+
+@Composable
+private fun line(action: PhoneAction, run: () -> Unit) = ItemLine(action, stringResource(action.label), run)
+
+private fun line(words: String, run: () -> Unit) = ItemLine(null, words, run)
+
 /** A row's ⋮ and its menu: [items], then after a hairline [danger] in red, when there is one. */
 @Composable
-private fun ItemMenu(label: String, items: List<Pair<String, () -> Unit>>, danger: Pair<String, () -> Unit>? = null) {
+private fun ItemMenu(label: String, items: List<ItemLine>, danger: ItemLine? = null) {
     var open by remember { mutableStateOf(false) }
     val c = EchoV2.colors
     Box {
@@ -625,18 +658,18 @@ private fun ItemMenu(label: String, items: List<Pair<String, () -> Unit>>, dange
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             ProvidePageLook(look) {
                 Column {
-                    items.forEach { (words, run) ->
-                        DropdownMenuItem(text = { Text(words, style = EchoV2.type.body) }, onClick = {
+                    items.forEach { item ->
+                        DropdownMenuItem(text = { Text(item.words, style = EchoV2.type.body) }, onClick = {
                             open = false
-                            run()
-                        })
+                            item.run()
+                        }, modifier = item.action?.let { Modifier.actionId(it) } ?: Modifier)
                     }
-                    danger?.let { (words, run) ->
+                    danger?.let { item ->
                         HorizontalDivider(thickness = EchoTokens.Border.hairline, color = c.borderDefault)
-                        DropdownMenuItem(text = { Text(words, style = EchoV2.type.body, color = c.danger) }, onClick = {
+                        DropdownMenuItem(text = { Text(item.words, style = EchoV2.type.body, color = c.danger) }, onClick = {
                             open = false
-                            run()
-                        })
+                            item.run()
+                        }, modifier = item.action?.let { Modifier.actionId(it) } ?: Modifier)
                     }
                 }
             }

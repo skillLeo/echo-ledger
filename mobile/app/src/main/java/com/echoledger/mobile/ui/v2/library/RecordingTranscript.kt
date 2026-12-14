@@ -373,7 +373,7 @@ private fun DrawScope.dottedUnderline(layout: TextLayoutResult, range: IntRange,
 
 /**
  * Long-press a line, its time or its speaker (UX-23): as the desktop's, Play from here (when the recording can play),
- * Copy paragraph (the speaker's whole turn) and Rename speaker…; then Copy line and Share line.
+ * Copy paragraph (the speaker's whole turn) and Rename speaker…; then Copy line and Share.
  */
 @Composable
 fun LineActionsSheet(
@@ -390,10 +390,10 @@ fun LineActionsSheet(
     EchoBottomSheet(onDismiss = onDismiss, title = stringResource(R.string.v2_rec_line_actions)) {
         Column(Modifier.fillMaxWidth()) {
             if (canPlay) {
-                MenuRow(EchoIcons.Play, stringResource(PhoneAction.PlayFromHere.label), {
+                MenuRow(PhoneAction.PlayFromHere, {
                     onDismiss()
                     onPlay(line.segment.startMs)
-                }, action = PhoneAction.PlayFromHere)
+                })
             }
             onCopyTurn?.let { copy ->
                 MenuRow(RecordingIcons.Copy, stringResource(R.string.v2_line_copy_turn), {
@@ -402,20 +402,20 @@ fun LineActionsSheet(
                 })
             }
             onRenameSpeaker?.let { rename ->
-                MenuRow(RecordingIcons.Rename, stringResource(PhoneAction.RenameSpeaker.label), {
+                MenuRow(PhoneAction.RenameSpeaker, {
                     onDismiss()
                     rename()
-                }, action = PhoneAction.RenameSpeaker)
+                })
             }
             MenuRow(RecordingIcons.Copy, stringResource(R.string.v2_rec_copy_line), {
                 onDismiss()
                 onCopy(words)
             })
-            MenuRow(EchoIcons.Share, stringResource(PhoneAction.ShareText.label), {
+            MenuRow(PhoneAction.ShareText, {
                 onDismiss()
                 val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, words)
                 context.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            }, action = PhoneAction.ShareText)
+            })
         }
     }
 }

@@ -1316,31 +1316,29 @@ fun V2LibraryContent(
     }
     uploadMenu?.let { up ->
         EchoBottomSheet(onDismiss = { uploadMenu = null }, title = up.title) {
-            if (up.failed) {
-                MenuRow(EchoIcons.Sync, stringResource(R.string.v2_lib_upload_retry), {
+            UploadMenuContent(
+                failed = up.failed,
+                onRetry = {
                     uploadMenu = null
                     onRetryUpload(up.id)
-                })
-            }
-            MenuRow(EchoIcons.Delete, stringResource(PhoneAction.DeleteNow.label), {
-                uploadMenu = null
-                deletingUpload = up
-            }, danger = true, action = PhoneAction.DeleteNow)
+                },
+                onDeleteNow = {
+                    uploadMenu = null
+                    deletingUpload = up
+                }
+            )
         }
     }
     deletingUpload?.let { up ->
-        // It was never uploaded: this phone has its only copy (classic's question, bugs P-002 and P-004).
-        com.echoledger.mobile.ui.v2.components.EchoDialog(
-            title = stringResource(R.string.v2_lib_upload_delete_title),
+        // It was never uploaded: this phone has its only copy (classic's question, bugs P-002 and P-004), asked in
+        // Delete immediately's words as the line said them.
+        DeleteNowDialog(
             text = stringResource(R.string.v2_lib_upload_delete_body),
-            confirmLabel = text.delete,
-            onConfirm = {
+            onDelete = {
                 deletingUpload = null
                 onDeleteUpload(up.id)
             },
-            dismissLabel = text.cancel,
-            onDismiss = { deletingUpload = null },
-            destructive = true
+            onDismiss = { deletingUpload = null }
         )
     }
     actionsFor?.let { row ->
@@ -1355,6 +1353,16 @@ fun V2LibraryContent(
 
 @Composable
 private fun SearchHeader(words: String) = EchoSectionHeader(words)
+
+/**
+ * A recording on its way to the server, its ⋮ (and long press): Retry (a failed one) and Delete immediately…, which
+ * asks first as this phone has the only copy. The lines without the sheet (tests).
+ */
+@Composable
+internal fun UploadMenuContent(failed: Boolean, onRetry: () -> Unit, onDeleteNow: () -> Unit) {
+    if (failed) MenuRow(PhoneAction.Retry, onRetry)
+    MenuRow(PhoneAction.DeleteNow, onDeleteNow, danger = true)
+}
 
 /**
  * Search over the page (v2.1 UX-14): ← and the field ("Search in All recordings"), focused as it opens; the list
@@ -1421,7 +1429,7 @@ private fun Modifier.collapsing(chips: ChipsOffset): Modifier = this
 /**
  * A recording on its way to the server (classic's UploadingRow): "Waiting to upload", "Uploading 40%", "Upload failed ·
  * Tap to retry" in red (a tap retries) or "Already in your Library · Tap to dismiss" (a tap removes the row). One that
- * can be deleted has ⋮ and a long press for Retry upload and Delete recording…. Its avatar is a Library row's, with the
+ * can be deleted has ⋮ and a long press for Retry and Delete immediately…. Its avatar is a Library row's, with the
  * source app's real mark (FIX-07).
  */
 @Composable
