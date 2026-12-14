@@ -47,9 +47,10 @@ Schedule::command('sessions:sweep-open')->everyFifteenMinutes()->withoutOverlapp
 Schedule::command('recordings:retention')->hourly()->withoutOverlapping(30);
 
 // Since STO-B (docs/PLAN_STORAGE.md §2-§3): each person's storage level told by push and email, hourly within the admin's
-// counts and quiet hours; every counter counted again at night (02:30 Pakistan time), drift corrected and logged.
+// counts and quiet hours; every counter counted again at night (02:30 server time, like the other nightly jobs), drift
+// corrected and logged.
 Schedule::command('storage:alerts')->hourly()->withoutOverlapping(30);
-Schedule::command('storage:recount')->dailyAt('02:30')->timezone('Asia/Karachi')->withoutOverlapping(60);
+Schedule::command('storage:recount')->dailyAt('02:30')->withoutOverlapping(60);
 
 // Since v1.5: accounts past their 7-day deletion grace are erased; "Export my data" ZIPs go 24 hours after they are made.
 Schedule::command('echoledger:erase-accounts')->hourly()->withoutOverlapping(60);
