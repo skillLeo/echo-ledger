@@ -190,7 +190,7 @@
     <string name="v2_vm_key_not_saved">The key could not be saved.</string>
     <string name="v2_vm_sign_in_first">Sign in on this phone first.</string>
     <string name="v2_vm_signed_in_as">Signed in as %1$s</string>
-    <string name="v2_vm_many_deleted">%1$s deleted</string>
+    <string name="v2_vm_many_deleted">%1$s recordings moved to trash</string>
     <string name="v2_vm_many_updated">%1$s recordings updated</string>
     <string name="v2_vm_signed_in_to">Signed in to %1$s</string>
     <string name="v2_vm_sent_many">Sent to %1$s people</string>

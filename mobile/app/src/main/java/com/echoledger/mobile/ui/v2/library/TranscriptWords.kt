@@ -46,9 +46,10 @@ internal fun SelectableWords(segment: SegmentDto, actions: WordsActions, content
     val holder = remember { CopyHolder() }
     val press = remember { WordsPress() }
     val scope = rememberCoroutineScope()
-    val share = stringResource(R.string.v2_rec_words_share)
+    // The words of actions.json's text.share, text.ask and player.playFromHere (a text menu's items carry no tags).
+    val share = stringResource(PhoneAction.ShareText.label)
     val ask = stringResource(R.string.v2_rec_words_ask)
-    val play = stringResource(R.string.v2_rec_play_here)
+    val play = stringResource(PhoneAction.PlayFromHere.label)
     fun TextContextMenuSession.withWords(use: (String) -> Unit) {
         val copy = holder.copy
         if (copy == null) {

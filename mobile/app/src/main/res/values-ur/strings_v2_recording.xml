@@ -28,7 +28,7 @@
     <string name="v2_rec_unmarked_important">اب اہم نہیں</string>
     <string name="v2_rec_not_kept">اب ہمیشہ کے لیے نہیں رکھی جائے گی</string>
     <string name="v2_rec_retranscribe">دوبارہ ٹرانسکرائب کریں…</string>
-    <string name="v2_rec_retranscribe_title">دوبارہ ٹرانسکرائب کریں، زبان:</string>
+    <string name="v2_rec_retranscribe_title">دوبارہ ٹرانسکرائب کریں</string>
     <string name="v2_rec_retranscribe_keeps">نیا ٹرانسکرپٹ تیار ہونے تک موجودہ ٹرانسکرپٹ رہے گا۔</string>
     <string name="v2_rec_retranscribe_go">دوبارہ ٹرانسکرائب کریں</string>
     <string name="v2_rec_english_only_warning">اس ریکارڈنگ میں اردو ہے۔ صرف انگریزی چننے سے اردو کا انگریزی میں ترجمہ ہو جائے گا۔ ہر لفظ رکھنے کے لیے اردو چنیں، یا پھر بھی بہتر بنائیں دبائیں۔</string>
@@ -37,8 +37,8 @@
     <string name="v2_rec_play_silences">خاموشی چھوڑنا بند کریں</string>
     <string name="v2_rec_back_to">%1$s پر واپس</string>
     <string name="v2_rec_delete">حذف کریں</string>
-    <string name="v2_rec_delete_title">یہ ریکارڈنگ حذف کریں؟</string>
-    <string name="v2_rec_delete_body">یہ ہر ڈیوائس سے حذف ہو جائے گی۔ آپ اسے حال ہی میں حذف شدہ سے واپس لا سکتے ہیں۔</string>
+    <string name="v2_rec_delete_title">یہ ریکارڈنگ ردی میں ڈالیں؟</string>
+    <string name="v2_rec_delete_body">یہ ہر ڈیوائس سے ہٹ جائے گی۔ آپ اسے حال ہی میں حذف شدہ سے واپس لا سکتے ہیں۔</string>
     <string name="v2_rec_cancel">منسوخ کریں</string>
     <string name="v2_rec_export_pdf">PDF (پرنٹ)</string>
     <string name="v2_rec_export_docx">ورڈ (.docx)</string>

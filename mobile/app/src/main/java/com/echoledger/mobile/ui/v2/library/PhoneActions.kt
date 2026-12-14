@@ -27,10 +27,25 @@ enum class PhoneAction(val id: String, @StringRes val label: Int, @StringRes val
     Transcribe("recording.transcribe", R.string.v2_tx_menu, on = R.string.v2_rec_retranscribe, asksFirst = true),
     SkipSilence("recording.skipSilence", R.string.v2_rec_skip_silences, on = R.string.v2_rec_play_silences),
     Export("recording.exportAs", R.string.v2_rec_menu_export),
+
+    // One recording's share sheet (its link, transcript or audio), as the computer's Share ▸ (Copy link, Share with
+    // people). Files in a format are Export's alone, so a selection has no Share.
     Share("file.share", R.string.v2_lib_share),
+
     SelectAll("edit.selectAll", R.string.v2_lib_select_all),
     MoveToTrash("recording.moveToTrash", R.string.v2_act_move_to_trash_ask, asksFirst = true),
-    SwipeToTrash("recording.moveToTrash", R.string.v2_act_move_to_trash);
+    SwipeToTrash("recording.moveToTrash", R.string.v2_act_move_to_trash),
+
+    // A recording's other places: Recently deleted's sheet, a failed upload's ⋮ (it can't be brought back either), a
+    // transcript line's sheet, the script menu, and a move sheet's new project.
+    Restore("trash.restore", R.string.v2_restore),
+    DeleteNow("recording.deleteNow", R.string.v2_act_delete_now),
+    PlayFromHere("player.playFromHere", R.string.v2_rec_play_here),
+    RenameSpeaker("speaker.rename", R.string.v2_line_rename_speaker),
+    ShareText("text.share", R.string.v2_rec_words_share),
+    ScriptUrdu("view.scriptUrdu", R.string.v2_rec_script_urdu),
+    ScriptRomanUrdu("view.scriptRomanUrdu", R.string.v2_rec_view_roman),
+    NewProject("file.newProject", R.string.v2_act_new_project);
 
     /** The words for a tap now: [on]'s while the state is on, else [label]. */
     @StringRes

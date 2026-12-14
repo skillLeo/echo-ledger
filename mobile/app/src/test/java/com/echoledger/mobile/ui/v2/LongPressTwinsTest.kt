@@ -281,10 +281,10 @@ class LongPressTwinsTest : ScreenTest() {
         val row = compose.onAllNodes(hasText("Bilal Traders", substring = true) and hasClickAction()).onFirst().fetchSemanticsNode()
         val delete = row.config[SemanticsActions.CustomActions].single { it.label == "Move to trash…" }
         compose.runOnIdle { delete.action() }
-        awaitText("Delete this recording?")
+        awaitText("Move this recording to trash?")
         fun deletes() = server.requestsTo("POST", "/api/sessions/bulk").filter { it.bodyText().contains("\"delete\"") }
         assertTrue("nothing deleted before the answer", deletes().isEmpty())
-        compose.onAllNodes(hasText("Delete") and hasClickAction()).onFirst().performClick()
+        compose.onAllNodes(hasText("Move to trash") and hasClickAction()).onFirst().performClick()
         pumpUntil("deleted") { deletes().isNotEmpty() }
         assertTrue(deletes().single().bodyText().contains("01JA"))
     }
@@ -370,9 +370,12 @@ class LongPressTwinsTest : ScreenTest() {
         compose.waitForIdle()
         awaitText("Copy paragraph")
         assertEquals(
-            listOf("Copy paragraph", "Rename speaker…", "Copy line", "Share line"),
-            clickable().filter { it in setOf("Play from here", "Copy paragraph", "Rename speaker…", "Copy line", "Share line") }
+            listOf("Copy paragraph", "Rename speaker…", "Copy line"),
+            clickable().filter { it in setOf("Play from here", "Copy paragraph", "Rename speaker…", "Copy line") }
         )
+        // Rename speaker… and Share are actions.json's (UX-21); the copies are the phone's own.
+        compose.onNode(androidx.compose.ui.test.hasTestTag("action:speaker.rename"), useUnmergedTree = true).assertExists()
+        compose.onNode(androidx.compose.ui.test.hasTestTag("action:text.share"), useUnmergedTree = true).assertExists()
         press("Copy paragraph")
         pumpUntil("paragraph copied") { clipboard() == "Omar: Hi, thanks for calling." }
     }

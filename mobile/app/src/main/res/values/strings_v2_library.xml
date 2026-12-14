@@ -10,6 +10,8 @@
     <string name="v2_act_rename">Rename…</string>
     <string name="v2_act_move_to_trash">Move to trash</string>
     <string name="v2_act_move_to_trash_ask">Move to trash…</string>
+    <string name="v2_act_delete_now">Delete immediately…</string>
+    <string name="v2_act_new_project">New project…</string>
     <string name="v2_lib_export">Share or export</string>
     <string name="v2_lib_share">Share</string>
     <string name="v2_lib_more">More</string>
@@ -20,7 +22,6 @@
     <string name="v2_lib_keep">Keep forever</string>
     <string name="v2_lib_unkeep">Delete with plan</string>
     <string name="v2_lib_rename">Rename</string>
-    <string name="v2_lib_export_as">Export as</string>
     <string name="v2_lib_fmt_docx">Word (.docx)</string>
     <string name="v2_lib_fmt_txt">Text (.txt)</string>
     <string name="v2_lib_fmt_md">Markdown (.md)</string>
@@ -38,10 +39,9 @@
     <string name="v2_lib_remove">Remove</string>
     <string name="v2_lib_add_label">Add %1$s</string>
     <string name="v2_lib_remove_label">Remove %1$s</string>
-    <string name="v2_lib_delete_title">Delete %1$d recordings?</string>
-    <string name="v2_lib_delete_one_title">Delete this recording?</string>
+    <string name="v2_lib_delete_title">Move %1$d recordings to trash?</string>
+    <string name="v2_lib_delete_one_title">Move this recording to trash?</string>
     <string name="v2_lib_delete_body">You can restore them from Recently deleted for %1$s.</string>
-    <string name="v2_lib_delete_confirm">Delete %1$d</string>
     <string name="v2_lib_cancel">Cancel</string>
     <string name="v2_lib_title">Title</string>
     <string name="v2_lib_save">Save</string>
@@ -102,7 +102,8 @@
     <string name="v2_lib_clear_filters">Clear filters</string>
     <string name="v2_lib_n_restored">%1$d restored</string>
     <string name="v2_lib_select_cap">You can select up to %1$d recordings at a time.</string>
-    <string name="v2_lib_n_moved">%1$d deleted</string>
+    <string name="v2_lib_n_moved">%1$d recordings moved to trash</string>
+    <string name="v2_lib_one_moved">Recording moved to trash</string>
     <string name="v2_lib_ready">Ready</string>
     <string name="v2_lib_transcribing">Transcribing</string>
     <string name="v2_lib_needs_you">Needs you</string>

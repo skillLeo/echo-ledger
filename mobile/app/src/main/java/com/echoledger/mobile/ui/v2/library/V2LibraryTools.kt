@@ -217,10 +217,6 @@ fun SelectionBar(
                             onSelectAll(true)
                         }
                     }
-                    ActionItem(EchoIcons.Share, PhoneAction.Share) {
-                        close()
-                        sheet = "export"
-                    }
                     if (canTranscribe) {
                         ActionItem(EchoIcons.Transcribe, PhoneAction.Transcribe) {
                             close()
@@ -311,13 +307,6 @@ fun SelectionBar(
             onAction(it)
         }
 
-        "export" -> EchoBottomSheet(onDismiss = { sheet = null }, title = stringResource(R.string.v2_lib_export_as)) {
-            ExportChoices {
-                sheet = null
-                onAction(it)
-            }
-        }
-
         "rename" -> SelectionRenameSheet(oneTitle.orEmpty(), { sheet = null }) {
             sheet = null
             onAction(SelectionAction.Rename(it))
@@ -335,7 +324,7 @@ fun SelectionBar(
                 R.string.v2_lib_delete_body,
                 keepWords(androidx.compose.ui.platform.LocalContext.current.resources, keepHours)
             ),
-            confirmLabel = stringResource(R.string.v2_lib_delete_confirm, count),
+            confirmLabel = stringResource(PhoneAction.SwipeToTrash.label),
             onConfirm = {
                 sheet = null
                 onAction(SelectionAction.Delete)
@@ -419,7 +408,12 @@ internal fun MoveSheet(folders: List<ClientDto>, onDismiss: () -> Unit, onAction
             EchoSettingRow(f.name, icon = EchoIcons.Folder, content = true, onClick = { onAction(SelectionAction.Move(f.id)) })
         }
         if (!naming) {
-            EchoSettingRow(stringResource(R.string.v2_lib_new_project), icon = EchoIcons.Add, onClick = { naming = true })
+            EchoSettingRow(
+                stringResource(PhoneAction.NewProject.label),
+                Modifier.actionId(PhoneAction.NewProject),
+                icon = EchoIcons.Add,
+                onClick = { naming = true }
+            )
         } else {
             Row(
                 Modifier.padding(horizontal = EchoTokens.Layout.pagePaddingMobile, vertical = EchoTokens.Space.s8),
@@ -660,15 +654,22 @@ fun SwipeRow(pinned: Boolean, enabled: Boolean, onPin: () -> Unit, onDelete: () 
                 // Unpin shows the crossed-out pin, as in the menus (PIN-01).
                 val pin = OnOffActions.pin(pinned)
                 val icon = if (toPin) pin.icon else EchoIcons.Delete
-                Icon(icon, null, Modifier.actionIcon(icon), tint = ink)
-                // UX-21: Pin or Unpin, or Move to trash (at once, with Undo after), in actions.json's words.
+                // UX-21: Pin or Unpin, or Move to trash (at once, with Undo after), in actions.json's words. The icon is
+                // at the edge the row leaves, so it shows first; the words follow as the row moves on.
                 val action = if (toPin) pin.action else PhoneAction.SwipeToTrash
-                Text(
-                    stringResource(if (toPin) pin.label else action.label),
-                    style = EchoV2.type.label,
-                    color = ink,
-                    modifier = Modifier.padding(start = EchoTokens.Space.s8).actionId(action)
-                )
+                val gap = if (toPin) Modifier.padding(start = EchoTokens.Space.s8) else Modifier.padding(end = EchoTokens.Space.s8)
+                val words = @Composable {
+                    Text(
+                        stringResource(if (toPin) pin.label else action.label),
+                        style = EchoV2.type.label,
+                        color = ink,
+                        maxLines = 1,
+                        modifier = gap.actionId(action)
+                    )
+                }
+                if (!toPin) words()
+                Icon(icon, null, Modifier.actionIcon(icon), tint = ink)
+                if (toPin) words()
             }
         }
     ) { Box(Modifier.background(c.bgCanvas)) { content() } }

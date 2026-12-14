@@ -1322,10 +1322,10 @@ fun V2LibraryContent(
                     onRetryUpload(up.id)
                 })
             }
-            MenuRow(EchoIcons.Delete, stringResource(R.string.v2_lib_upload_delete), {
+            MenuRow(EchoIcons.Delete, stringResource(PhoneAction.DeleteNow.label), {
                 uploadMenu = null
                 deletingUpload = up
-            }, danger = true)
+            }, danger = true, action = PhoneAction.DeleteNow)
         }
     }
     deletingUpload?.let { up ->

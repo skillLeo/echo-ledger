@@ -190,7 +190,7 @@
     <string name="v2_vm_key_not_saved">کی محفوظ نہیں ہو سکی۔</string>
     <string name="v2_vm_sign_in_first">پہلے اس فون پر سائن اِن کریں۔</string>
     <string name="v2_vm_signed_in_as">%1$s کے طور پر سائن اِن ہو گیا</string>
-    <string name="v2_vm_many_deleted">%1$s حذف ہو گئیں</string>
+    <string name="v2_vm_many_deleted">%1$s ریکارڈنگز ردی میں چلی گئیں</string>
     <string name="v2_vm_many_updated">%1$s ریکارڈنگز اپ ڈیٹ ہو گئیں</string>
     <string name="v2_vm_signed_in_to">⁦%1$s⁩ پر سائن اِن ہو گیا</string>
     <string name="v2_vm_sent_many">%1$s لوگوں کو بھیج دی گئی</string>

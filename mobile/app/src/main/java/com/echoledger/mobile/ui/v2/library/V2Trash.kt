@@ -18,6 +18,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import com.echoledger.mobile.data.BinItemDto
 import com.echoledger.mobile.ui.MainViewModel
 import com.echoledger.mobile.ui.v2.components.EchoAvatar
@@ -163,14 +164,24 @@ fun V2TrashContent(
     }
     actionsFor?.let { bin ->
         EchoBottomSheet(onDismiss = { actionsFor = null }, title = bin.title) {
-            EchoSettingRow(text.restore, icon = EchoIcons.Restore, onClick = {
-                actionsFor = null
-                onRestore(bin.id)
-            })
-            EchoSettingRow(text.eraseNow, icon = EchoIcons.Delete, onClick = {
-                actionsFor = null
-                confirmErase = bin
-            })
+            EchoSettingRow(
+                stringResource(PhoneAction.Restore.label),
+                Modifier.actionId(PhoneAction.Restore),
+                icon = EchoIcons.Restore,
+                onClick = {
+                    actionsFor = null
+                    onRestore(bin.id)
+                }
+            )
+            EchoSettingRow(
+                stringResource(PhoneAction.DeleteNow.label),
+                Modifier.actionId(PhoneAction.DeleteNow),
+                icon = EchoIcons.Delete,
+                onClick = {
+                    actionsFor = null
+                    confirmErase = bin
+                }
+            )
         }
     }
     confirmErase?.let { bin ->

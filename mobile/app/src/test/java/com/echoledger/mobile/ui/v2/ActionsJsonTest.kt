@@ -16,7 +16,11 @@ import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -24,7 +28,9 @@ import androidx.compose.ui.test.performTouchInput
 import com.echoledger.mobile.R
 import com.echoledger.mobile.data.LibraryItem
 import com.echoledger.mobile.data.TranscriptSummary
+import com.echoledger.mobile.ui.v2.library.DeleteRecordingDialog
 import com.echoledger.mobile.ui.v2.library.ExportFormat
+import com.echoledger.mobile.ui.v2.library.ImproveSheet
 import com.echoledger.mobile.ui.v2.library.OrganiseChoices
 import com.echoledger.mobile.ui.v2.library.PhoneAction
 import com.echoledger.mobile.ui.v2.library.ReadChoices
@@ -56,8 +62,9 @@ import org.robolectric.annotation.Config
  * UX-21 on the phone: every line of a recording's ⋮, the selection's bar and ⋮, and a row's swipe is a command of
  * actions.json (desktop/src/v2/actions), the one list every platform's menus are made from. Each line carries its
  * action's id (test tag "action:<id>") and says that action's words: its label, or its state's while that is on, in
- * English as the file says and in Urdu as the desktop says it (desktop/src/i18n/ur.json). "…" may follow where the phone
- * asks before it acts. A line with no id must be one of [PHONE_ONLY] (the phone's own, each with why), or the test fails.
+ * English as the file says and in Urdu as the desktop says it (desktop/src/i18n/ur.json), exactly. "…" may follow a
+ * label only where the phone asks before it acts. A line with no id must be one of [PHONE_ONLY] (the phone's own,
+ * each with why), or the test fails.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -186,12 +193,17 @@ class ActionsJsonTest {
 
     private fun SemanticsNode.actionId() = config.getOrNull(SemanticsProperties.TestTag)?.takeIf { it.startsWith(TAG) }?.removePrefix(TAG)
 
-    /** The words actions.json gives [id] (its label, and its state's while on) in [language], each also with "…". */
+    /**
+     * The words actions.json gives [id] (its label, and its state's while on) in [language], exactly; with "…" added to
+     * the label only where the phone asks before it acts (a [PhoneAction] of that id with asksFirst).
+     */
     private fun wordsOf(id: String, language: EchoLanguage): Set<String> {
         val action = ACTIONS[id] ?: return emptySet()
-        val english = listOfNotNull(action.text("label"), (action["state"] as? JsonObject)?.text("on"))
-        val shown = if (language == EchoLanguage.English) english else english.map { URDU[it] ?: "ur.json has no “$it”" }
-        return shown.flatMap { listOf(it, if (it.endsWith("…")) it else "$it…") }.toSet()
+        fun said(english: String) = if (language == EchoLanguage.English) english else URDU[english] ?: "ur.json has no “$english”"
+        val label = said(action.text("label")!!)
+        val on = (action["state"] as? JsonObject)?.text("on")?.let(::said)
+        val asks = PhoneAction.entries.any { it.id == id && it.asksFirst }
+        return setOfNotNull(label, on, "$label…".takeIf { asks && !label.endsWith("…") })
     }
 
     /** Checks every line on screen now; [surface] names it in the failures. Returns how many lines named an action. */
@@ -270,6 +282,51 @@ class ActionsJsonTest {
         }
     }
 
+    /**
+     * What a line leads to speaks that line's words, as on the computer: Move to trash… asks whether to move to the
+     * trash, its button is the action's words and what the phone says after is that they went to the trash (never
+     * "Delete"); Transcribe again… opens a sheet of that name whose button says it.
+     */
+    @Test
+    fun whatALineAsksAndSaysAfterSpeaksItsActionsWords() {
+        for (language in listOf(EchoLanguage.English, EchoLanguage.Urdu)) {
+            val r = res(language)
+            val trash = wordsOf("recording.moveToTrash", language).single { !it.endsWith("…") }
+            val place = TRASH.getValue(language)
+            fun aboutTheTrash(what: String, words: String) {
+                assertTrue("$what ($language): “$words” names no “$place”", words.contains(place, ignoreCase = true))
+                assertTrue("$what ($language): “$words” says delete", DELETE.getValue(language).none { words.contains(it) })
+            }
+
+            // The selection's ⋮ › Move to trash…
+            selection(language, allSelected = false)
+            compose.onAllNodes(hasTestTag(TAG + "recording.moveToTrash") and hasClickAction()).onFirst().performClick()
+            compose.waitForIdle()
+            aboutTheTrash("the selection's question", r.getString(R.string.v2_lib_delete_one_title))
+            aboutTheTrash("the selection's question for many", r.getString(R.string.v2_lib_delete_title, 2))
+            compose.onNodeWithText(r.getString(R.string.v2_lib_delete_one_title)).assertExists()
+            compose.onNode(hasText(trash) and hasClickAction()).assertExists()
+
+            // A recording's ⋮ and a row's ⋮ › Move to trash…
+            show(language) { DeleteRecordingDialog(onDelete = {}, onDismiss = {}) }
+            aboutTheTrash("a recording's question", r.getString(R.string.v2_rec_delete_title))
+            compose.onNodeWithText(r.getString(R.string.v2_rec_delete_title)).assertExists()
+            compose.onNode(hasText(trash) and hasClickAction()).assertExists()
+
+            // What it says after: one, many, and many as the server counted them.
+            aboutTheTrash("the toast for one", r.getString(R.string.v2_lib_one_moved))
+            aboutTheTrash("the toast for many", r.getString(R.string.v2_lib_n_moved, 2))
+            aboutTheTrash("the server's count", r.getString(R.string.v2_vm_many_deleted, "2"))
+
+            // A recording's ⋮ › Transcribe again…: a sheet of that name, its button the same words.
+            val on = (ACTIONS.getValue("recording.transcribe")["state"] as JsonObject).text("on")!!
+            val again = (if (language == EchoLanguage.English) on else URDU.getValue(on)).removeSuffix("…")
+            show(language) { ImproveSheet(item(on = true), null, false, { _, _ -> }, {}, again = true) }
+            compose.onNode(hasText(again) and !hasClickAction()).assertExists()
+            compose.onNode(hasText(again) and hasClickAction()).assertExists()
+        }
+    }
+
     @Test
     fun theOnesThePhoneSaysAloneAreNotInActionsJson() {
         // A line kept out of the check must really be the phone's own: if actions.json has those words, the line takes
@@ -309,10 +366,13 @@ class ActionsJsonTest {
                 }
             }
         }
-        // One id, one name: two commands never share words.
+        // One id, one name: two commands never share words, unless actions.json gives both those words (Share is
+        // file.share in a recording's menu and text.share on a line's).
         val english = res(EchoLanguage.English)
         PhoneAction.entries.groupBy { english.getString(it.label) }.forEach { (words, same) ->
-            assertEquals("“$words” is ${same.map { it.id }}", 1, same.map { it.id }.distinct().size)
+            val ids = same.map { it.id }.distinct()
+            val named = ids.all { ACTIONS[it]?.text("label") == words }
+            assertTrue("“$words” is $ids", ids.size == 1 || named)
         }
     }
 
@@ -334,6 +394,12 @@ class ActionsJsonTest {
             R.string.v2_lib_unselect_all to emptyArray(),
             R.string.v2_lists_add_to to emptyArray()
         )
+
+        /** Where Move to trash puts a recording, in each language's words (the desktop's: ur.json "Move to Trash"). */
+        private val TRASH = mapOf(EchoLanguage.English to "trash", EchoLanguage.Urdu to "ردی")
+
+        /** The words of deleting for good, which a move to the trash must not use. */
+        private val DELETE = mapOf(EchoLanguage.English to listOf("Delete", "deleted"), EchoLanguage.Urdu to listOf("حذف"))
 
         /** The bar's own controls, not commands: close the selection, and its ⋮. */
         private val CHROME = listOf(R.string.v2_lib_close_selection, R.string.v2_lib_more)

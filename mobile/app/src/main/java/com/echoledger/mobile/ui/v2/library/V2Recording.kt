@@ -169,7 +169,7 @@ fun V2RecordingScreen(
 }
 
 /** The sheet or dialog open above the page. */
-private enum class RecordingSheet { Menu, Share, Rename, Move, Labels, Retranscribe, Versions, Delete }
+private enum class RecordingSheet { Menu, Share, Rename, Move, Labels, Retranscribe, Improve, Versions, Delete }
 
 @Composable
 private fun V2RecordingPage(
@@ -366,7 +366,7 @@ private fun V2RecordingPage(
 
         // Improve (RTX-01): its banner says how far it is; no floating message.
         // The plan minutes and whether Speakers apply are the server's (estimate_minutes, speakers_supported).
-        RecordingSheet.Retranscribe -> ImproveSheet(
+        RecordingSheet.Retranscribe, RecordingSheet.Improve -> ImproveSheet(
             item,
             estimateMinutes = page.improver.estimateMinutes,
             speakersSupported = page.improver.speakersSupported,
@@ -374,7 +374,8 @@ private fun V2RecordingPage(
                 sheet = null
                 scope.launch { page.improver.start(language, speakers) }
             },
-            onDismiss = { sheet = null }
+            onDismiss = { sheet = null },
+            again = sheet == RecordingSheet.Retranscribe
         )
 
         RecordingSheet.Versions -> VersionsSheet(
@@ -487,7 +488,7 @@ private fun V2RecordingPage(
             finding = false
             findQuery = ""
         },
-        top = transcriptTop(vm, page, scope) { sheet = RecordingSheet.Retranscribe },
+        top = transcriptTop(vm, page, scope) { sheet = RecordingSheet.Improve },
         instead = transcriptInstead(
             vm,
             page,

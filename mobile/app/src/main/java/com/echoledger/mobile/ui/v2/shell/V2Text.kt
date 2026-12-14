@@ -105,7 +105,7 @@ data class V2Text(
             loadErrorBody = res.getString(R.string.v2_load_error_body),
             offlineBanner = res.getString(R.string.v2_offline_banner),
             tryAgain = res.getString(R.string.v2_try_again),
-            deleted = res.getString(R.string.v2_deleted),
+            deleted = res.getString(R.string.v2_lib_one_moved),
             restored = res.getString(R.string.v2_restored),
             delete = res.getString(R.string.v2_delete),
             cancel = res.getString(R.string.v2_cancel),

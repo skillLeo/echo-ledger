@@ -7,6 +7,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
@@ -128,7 +129,7 @@ class V2LibraryActionsTest : ScreenTest() {
         pumpUntil("the ticks cleared") { compose.onAllNodesWithContentDescription("Move to project").fetchSemanticsNodes().isEmpty() }
         select("Bilal Traders")
         compose.onNodeWithContentDescription("Move to project").performClick()
-        click("New project")
+        click("New project…")
         compose.onNode(hasSetTextAction()).performTextInput("Karachi Cargo")
         click("Create")
         pumpUntil("the new project") { server.requestsTo("POST", "/api/clients").isNotEmpty() }
@@ -167,14 +168,10 @@ class V2LibraryActionsTest : ScreenTest() {
             // Shared before the next one is asked for (each export replaces the last file).
             pumpUntil("shared $format") { org.robolectric.Shadows.shadowOf(app).nextStartedActivity != null }
         }
-        // ⋮ › Share asks for the format in a sheet, as the bar's Share did.
-        val before = server.requestsTo("POST", "/api/sessions/export").size
+        // Export ▸ is the one way to the files: the ⋮ has no Share that does the same (Share on the computer is a link).
         if (compose.onAllNodesWithText("1 selected").fetchSemanticsNodes().isEmpty()) select("Bilal Traders")
         compose.onNodeWithContentDescription("More").performClick()
-        click("Share")
-        click("Word (.docx)")
-        pumpUntil("asked") { server.requestsTo("POST", "/api/sessions/export").size > before }
-        pumpUntil("shared") { org.robolectric.Shadows.shadowOf(app).nextStartedActivity != null }
+        compose.onAllNodesWithText("Share").assertCountEquals(0)
     }
 
     @Test
@@ -224,7 +221,7 @@ class V2LibraryActionsTest : ScreenTest() {
         compose.onNodeWithText("Rehman and Sons Textiles", substring = true).performTouchInput { swipeLeft() }
         // Classic's path: bulk "delete"; Undo shows once it went and brings it back.
         assertTrue(bulk("delete").contains("01JB"))
-        pumpUntil("Recording deleted · Undo") { compose.onAllNodesWithText("Recording deleted").fetchSemanticsNodes().isNotEmpty() }
+        pumpUntil("Recording moved · Undo") { compose.onAllNodesWithText("Recording moved to trash").fetchSemanticsNodes().isNotEmpty() }
         click("Undo")
         pumpUntil("restored") { server.requestsTo("POST", "/api/sessions/01JB/restore").isNotEmpty() }
         compose.onNodeWithText("Bilal Traders", substring = true).performTouchInput { swipeRight() }
@@ -268,10 +265,10 @@ class V2LibraryActionsTest : ScreenTest() {
         select("Bilal Traders")
         compose.onNodeWithText("Rehman and Sons Textiles", substring = true).performClick()
         compose.onNodeWithContentDescription("Move to trash…").performClick()
-        click("Delete 2")
+        click("Move to trash")
         val body = bulk("delete")
         assertTrue(body, body.contains("01JA") && body.contains("01JB"))
-        pumpUntil("2 deleted · Undo") { compose.onAllNodesWithText("2 deleted").fetchSemanticsNodes().isNotEmpty() }
+        pumpUntil("2 moved · Undo") { compose.onAllNodesWithText("2 recordings moved to trash").fetchSemanticsNodes().isNotEmpty() }
         click("Undo")
         pumpUntil("both restored") {
             server.requestsTo("POST", "/api/sessions/01JA/restore").isNotEmpty() &&
@@ -303,9 +300,9 @@ class V2LibraryActionsTest : ScreenTest() {
             )
         )
         compose.onNodeWithContentDescription("Move to trash…").performClick()
-        click("Delete 2")
+        click("Move to trash")
         bulk("delete")
-        pumpUntil("Recording deleted · Undo") { compose.onAllNodesWithText("Recording deleted").fetchSemanticsNodes().isNotEmpty() }
+        pumpUntil("Recording moved · Undo") { compose.onAllNodesWithText("Recording moved to trash").fetchSemanticsNodes().isNotEmpty() }
         click("Undo")
         pumpUntil("restored") { server.requestsTo("POST", "/api/sessions/01JA/restore").isNotEmpty() }
         assertTrue(server.requestsTo("POST", "/api/sessions/01JB/restore").isEmpty())
@@ -320,9 +317,9 @@ class V2LibraryActionsTest : ScreenTest() {
         // The sync after the delete fails: which one went is not known.
         server.on("GET", "/api/library", FakeServer.json(500, """{"message":"Server error","code":"server_error"}"""))
         compose.onNodeWithContentDescription("Move to trash…").performClick()
-        click("Delete 2")
+        click("Move to trash")
         bulk("delete")
-        pumpUntil("Recording deleted") { compose.onAllNodesWithText("Recording deleted").fetchSemanticsNodes().isNotEmpty() }
+        pumpUntil("Recording moved") { compose.onAllNodesWithText("Recording moved to trash").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Undo").assertDoesNotExist()
     }
 
@@ -347,7 +344,7 @@ class V2LibraryActionsTest : ScreenTest() {
         pumpUntil("synced") { compose.onAllNodesWithText("Rehman and Sons Textiles", substring = true).fetchSemanticsNodes().isEmpty() }
         compose.onNodeWithText("1 selected").assertExists()
         compose.onNodeWithContentDescription("Move to trash…").performClick()
-        click("Delete 1")
+        click("Move to trash")
         val body = bulk("delete")
         assertTrue(body, body.contains("01JA") && !body.contains("01JB"))
     }

@@ -253,13 +253,16 @@ class V2LibraryParityTest : ScreenTest() {
         compose.onNodeWithText("Deleted recordings stay here for 48 hours", substring = true).assertExists()
         compose.onNodeWithText("Erased on", substring = true, useUnmergedTree = true).assertExists()
         compose.onNodeWithText("Old call").performClick()
-        compose.onNodeWithText("Erase now").performClick()
+        // Its sheet's lines are actions.json's (UX-21).
+        compose.onNode(androidx.compose.ui.test.hasTestTag("action:trash.restore"), useUnmergedTree = true).assertExists()
+        compose.onNode(androidx.compose.ui.test.hasTestTag("action:recording.deleteNow"), useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("Delete immediately…").performClick()
         compose.onNodeWithText("Erase this recording now?").assertExists()
         assertTrue(server.requestsTo("DELETE", "/api/bin/01JT").isEmpty())
         compose.onNodeWithText("Cancel").performClick()
         assertTrue(server.requestsTo("DELETE", "/api/bin/01JT").isEmpty())
         compose.onNodeWithText("Old call").performClick()
-        compose.onNodeWithText("Erase now").performClick()
+        compose.onNodeWithText("Delete immediately…").performClick()
         compose.onAllNodes(hasText("Erase now") and hasClickAction()).onFirst().performClick()
         pumpUntil("erased") { server.requestsTo("DELETE", "/api/bin/01JT").isNotEmpty() }
         pumpUntil("listed again") { compose.onAllNodesWithText("Old call").fetchSemanticsNodes().isNotEmpty() }

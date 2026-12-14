@@ -278,7 +278,7 @@ private fun OnOffLine(side: OnOffAction, onClick: () -> Unit) = Line(side.icon, 
 fun DeleteRecordingDialog(onDelete: () -> Unit, onDismiss: () -> Unit) = EchoDialog(
     title = stringResource(R.string.v2_rec_delete_title),
     text = stringResource(R.string.v2_rec_delete_body),
-    confirmLabel = stringResource(R.string.v2_rec_delete),
+    confirmLabel = stringResource(PhoneAction.SwipeToTrash.label),
     onConfirm = onDelete,
     dismissLabel = stringResource(R.string.v2_rec_cancel),
     onDismiss = onDismiss,
@@ -330,7 +330,7 @@ fun MoveSheet(
             }
             val name = creating
             if (name == null) {
-                MenuRow(EchoIcons.Add, stringResource(R.string.v2_rec_new_project), { creating = "" })
+                MenuRow(EchoIcons.Add, stringResource(PhoneAction.NewProject.label), { creating = "" }, action = PhoneAction.NewProject)
             } else {
                 Column(
                     Modifier.padding(horizontal = EchoTokens.Layout.pagePaddingMobile, vertical = EchoTokens.Space.s8),
@@ -389,7 +389,7 @@ fun LabelsSheet(labels: List<String>, known: List<String>, onLabels: (List<Strin
 }
 
 /**
- * Improve transcript (RTX-01; also ⋯ › Re-transcribe…): Language — Auto (recommended) or one picked, starting at the
+ * Improve transcript (RTX-01; also ⋯ › Transcribe again…, then named so): Language — Auto (recommended) or one picked, starting at the
  * recording's own language, never English by itself, with the warning when English only would translate the Urdu (said
  * once, then "Improve anyway"); Speakers — Auto · 2 · 3 or more, when the engine takes the hint; and the plan minutes it
  * uses, as the server counts them (none when nothing is billed).
@@ -403,7 +403,9 @@ fun ImproveSheet(
     /** Whether the engine it would run on takes a speakers hint; Speakers is hidden when not. */
     speakersSupported: Boolean,
     onImprove: (language: String?, speakers: Int?) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    /** Opened from ⋯ › Transcribe again…: the sheet and its button say that, as the line did. */
+    again: Boolean = false
 ) {
     var chosen by remember(item.id) { mutableStateOf(Languages.canonical(item.language)) }
     var speakers by remember(item.id) { mutableStateOf<Int?>(null) }
@@ -411,7 +413,10 @@ fun ImproveSheet(
     var more by remember(item.id) { mutableStateOf(Languages.MORE.any { it.code == chosen }) }
     val risk = chosen == "en" && Languages.englishOnlyRisk(item.transcript?.finalLanguage, item.transcript?.preview)
     val c = EchoV2.colors
-    EchoBottomSheet(onDismiss = onDismiss, title = stringResource(R.string.v2_rec_improve_title)) {
+    EchoBottomSheet(
+        onDismiss = onDismiss,
+        title = stringResource(if (again) R.string.v2_rec_retranscribe_title else R.string.v2_rec_improve_title)
+    ) {
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
                 .padding(horizontal = EchoTokens.Layout.pagePaddingMobile, vertical = EchoTokens.Space.s8),
@@ -464,7 +469,13 @@ fun ImproveSheet(
                 )
             }
             EchoButton(
-                stringResource(if (risk && warned) R.string.v2_rec_improve_anyway else R.string.v2_rec_improve),
+                stringResource(
+                    when {
+                        risk && warned -> R.string.v2_rec_improve_anyway
+                        again -> R.string.v2_rec_retranscribe_go
+                        else -> R.string.v2_rec_improve
+                    }
+                ),
                 {
                     if (risk && !warned) {
                         warned = true

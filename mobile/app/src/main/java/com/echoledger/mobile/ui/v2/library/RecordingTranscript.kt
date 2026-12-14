@@ -390,10 +390,10 @@ fun LineActionsSheet(
     EchoBottomSheet(onDismiss = onDismiss, title = stringResource(R.string.v2_rec_line_actions)) {
         Column(Modifier.fillMaxWidth()) {
             if (canPlay) {
-                MenuRow(EchoIcons.Play, stringResource(R.string.v2_rec_play_here), {
+                MenuRow(EchoIcons.Play, stringResource(PhoneAction.PlayFromHere.label), {
                     onDismiss()
                     onPlay(line.segment.startMs)
-                })
+                }, action = PhoneAction.PlayFromHere)
             }
             onCopyTurn?.let { copy ->
                 MenuRow(RecordingIcons.Copy, stringResource(R.string.v2_line_copy_turn), {
@@ -402,20 +402,20 @@ fun LineActionsSheet(
                 })
             }
             onRenameSpeaker?.let { rename ->
-                MenuRow(RecordingIcons.Rename, stringResource(R.string.v2_line_rename_speaker), {
+                MenuRow(RecordingIcons.Rename, stringResource(PhoneAction.RenameSpeaker.label), {
                     onDismiss()
                     rename()
-                })
+                }, action = PhoneAction.RenameSpeaker)
             }
             MenuRow(RecordingIcons.Copy, stringResource(R.string.v2_rec_copy_line), {
                 onDismiss()
                 onCopy(words)
             })
-            MenuRow(EchoIcons.Share, stringResource(R.string.v2_rec_share_line), {
+            MenuRow(EchoIcons.Share, stringResource(PhoneAction.ShareText.label), {
                 onDismiss()
                 val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, words)
                 context.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            })
+            }, action = PhoneAction.ShareText)
         }
     }
 }
