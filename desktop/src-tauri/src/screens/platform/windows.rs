@@ -32,7 +32,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{BOOL, Interface, Ref};
 
-use super::{Bounds, Frame, Grab, Snapshot, SysWindow, Target, Wanted, choose, displays_of};
+use super::{Bounds, Frame, Grab, Snapshot, SysWindow, Target, Wanted, choose_noting, displays_of};
 use crate::audio::platform::windows::{descends_from, os_build, parent_map, process_identity, resolve_root_with};
 use crate::screens::privacy::{HoldReason, WindowFacts, is_excluded};
 
@@ -200,7 +200,7 @@ pub fn find_target(wanted: &Wanted<'_>) -> Result<Target, HoldReason> {
     // A window across two monitors is on both: a vault's strip on the captured monitor holds the whole-screen capture.
     let monitors = monitors_now();
     let windows = wins.into_iter().map(|w| SysWindow { id: w.hwnd, meeting: in_tree(w.pid), displays: displays_of(w.frame, w.monitor, &monitors), bundle: None, facts: w.facts }).collect();
-    choose(wanted, &Snapshot { windows, main: Some(primary_monitor()) })
+    choose_noting(wanted, &Snapshot { windows, main: Some(primary_monitor()) })
 }
 
 pub fn open(target: Target) -> Result<Box<dyn Grab>, String> {

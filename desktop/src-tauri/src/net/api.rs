@@ -1716,7 +1716,12 @@ impl ApiClient {
             ("trigger", screen.trigger.clone()),
             ("sha256", screen.sha256.clone()),
         ];
-        let mut body = screen.ocr_text.as_deref().map(|text| multipart_text(&boundary, "ocr_text", text)).unwrap_or_default();
+        let mut body = Vec::new();
+        for (name, text) in [("ocr_text", &screen.ocr_text), ("app", &screen.app), ("window_title", &screen.window_title)] {
+            if let Some(text) = text.as_deref() {
+                body.extend(multipart_text(&boundary, name, text));
+            }
+        }
         body.extend(multipart_form(&boundary, &fields, "image", "screen.webp", "image/webp", image));
         let resp = self
             .authed(self.http.post(self.url(&format!("sessions/{session_id}/screens"))))?

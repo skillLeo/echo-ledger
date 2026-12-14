@@ -99,7 +99,7 @@ final class AiExportBuilder
      * Everything both formats show: the facts, the lines (ids from 1 in time order, with their word times), the screens
      * (numbered as the apps number them) and the reading order.
      *
-     * @return array{session: CaptureSession, title: string, facts: array<string, string>, note: string|null, recording: array<string, mixed>, segments: list<array<string, mixed>>, screens: list<array<string, mixed>>, items: list<array<string, mixed>>}
+     * @return array{session: CaptureSession, title: string, hours: bool, facts: array<string, string>, note: string|null, recording: array<string, mixed>, segments: list<array<string, mixed>>, screens: list<array<string, mixed>>, items: list<array<string, mixed>>}
      */
     public function package(CaptureSession $session, Transcript $transcript): array
     {
@@ -120,10 +120,13 @@ final class AiExportBuilder
         }
         $models = ScreenStore::ordered($session->id)->get()->values();
         $count = $models->count();
+        // One time format for the whole export: hh:mm:ss everywhere when the recording is an hour or longer.
+        $hours = AiTimeline::hours(max((int) $session->duration_ms, (int) $models->max('at_ms'),
+            ...array_map(fn (array $s): int => (int) $s['end_ms'], $segments ?: [['end_ms' => 0]])));
         $screens = $models->map(fn (Screen $s, int $i): array => [
             'n' => $i + 1,
             'at_ms' => $s->at_ms,
-            'file' => AiTimeline::fileName($i + 1, $count, $s->at_ms, $s->extension()),
+            'file' => AiTimeline::fileName($i + 1, $count, $s->at_ms, $s->extension(), $hours),
             'app' => self::optional($s->getAttribute('app')),
             'window_title' => self::optional($s->getAttribute('window_title')),
             'ocr_text' => AiTimeline::ocr($s->ocr_text),
@@ -138,9 +141,10 @@ final class AiExportBuilder
         return [
             'session' => $session,
             'title' => $session->outsideTitle(),
+            'hours' => $hours,
             'facts' => array_filter([
                 'Date' => $session->started_at->copy()->setTimezone($this->settings->displayTimezone())->format('j M Y, H:i T'),
-                'Length' => $session->duration_ms ? AiTimeline::clock($session->duration_ms) : '',
+                'Length' => $session->duration_ms ? AiTimeline::clock($session->duration_ms, $hours) : '',
                 'Speakers' => implode(', ', $speakers),
                 'Language' => (string) $transcript->language,
                 'Screens' => (string) $count,
@@ -163,17 +167,21 @@ final class AiExportBuilder
     public static function readme(array $package): string
     {
         $count = count($package['screens']);
+        $hours = (bool) $package['hours'];
+        $clock = $hours ? 'hh:mm:ss' : 'mm:ss';
         $lines = [
             '# For AI: '.self::plain($package['title']),
             '',
             'This package is a recording\'s transcript with the screenshots ("screens") taken while it was recorded.',
             '',
-            '- Read transcript.md first: every line is **[mm:ss] Speaker:** text, in time order.',
-            '- Times are mm:ss (hh:mm:ss past an hour) from the start of the recording, rounded down to the second.',
-            '- Each screen sits in the transcript at the moment it was taken, as ![Screen N at mm:ss](screens/…), with the text read on it under it ("Text on screen").',
+            '- Read transcript.md first: every line is **['.$clock.'] Speaker:** text, in time order.',
+            '- Times are '.$clock.' from the start of the recording, rounded down to the second.',
+            '- Each screen sits in the transcript at the moment it was taken, as ![Screen N at '.$clock.'](screens/…), with the text read on it under it ("Text on screen").',
             '- A screen taken while someone was speaking comes right after that line.',
             '- manifest.json has the same in exact milliseconds: each line\'s start and end, each screen\'s moment, the lines before and after it, the line it was taken during, and what was said 10 seconds either side of it.',
-            '- screens/ holds the original pictures, named by number and time (003_04m12s.png is screen 3, taken at 04:12).',
+            '- screens/ holds the original pictures, named by number and time ('.($hours
+                ? '003_00h04m12s.png is screen 3, taken at 00:04:12).'
+                : '003_04m12s.png is screen 3, taken at 04:12).'),
             '- transcript.txt is the same as plain text.',
             $count > 0
                 ? '- This recording has '.$count.($count === 1 ? ' screen.' : ' screens.')
@@ -200,13 +208,15 @@ final class AiExportBuilder
         foreach ($package['items'] as $item) {
             if ($item['type'] === 'segment') {
                 $s = $item['segment'];
-                $who = trim($s['speaker']) !== '' ? ' '.TranscriptExporter::mdEscape(trim($s['speaker'])).':' : '';
-                $md .= '**['.AiTimeline::clock($s['start_ms']).']'.$who.'** '.TranscriptExporter::mdEscape($s['text'])."\n\n";
+                $speaker = trim($s['speaker']);
+                $who = $speaker !== '' ? ' '.AiTimeline::isolate(TranscriptExporter::mdEscape($speaker)).':' : '';
+                $md .= self::ltr($speaker.$s['text']).'**['.AiTimeline::clock($s['start_ms'], $package['hours']).']'.$who.'** '
+                    .AiTimeline::isolate(TranscriptExporter::mdEscape($s['text']))."\n\n";
 
                 continue;
             }
             $screen = $item['screen'];
-            $caption = AiTimeline::caption($screen['n'], $screen['at_ms'], $screen['app'], $screen['window_title']);
+            $caption = AiTimeline::caption($screen['n'], $screen['at_ms'], $screen['app'], $screen['window_title'], $package['hours']);
             $md .= ($screen['missing'] ?? false)
                 ? '**'.TranscriptExporter::mdEscape($caption).'** (the picture is no longer stored)'."\n"
                 : '!['.str_replace(['\\', '[', ']'], ['\\\\', '\\[', '\\]'], $caption).']('.$screen['file'].')'."\n";
@@ -234,12 +244,14 @@ final class AiExportBuilder
         foreach ($package['items'] as $item) {
             if ($item['type'] === 'segment') {
                 $s = $item['segment'];
-                $out[] = '['.AiTimeline::clock($s['start_ms']).'] '.(trim($s['speaker']) !== '' ? trim($s['speaker']).': ' : '').$s['text'];
+                $speaker = trim($s['speaker']);
+                $out[] = self::ltr($speaker.$s['text']).'['.AiTimeline::clock($s['start_ms'], $package['hours']).'] '
+                    .($speaker !== '' ? AiTimeline::isolate($speaker).': ' : '').AiTimeline::isolate($s['text']);
 
                 continue;
             }
             $screen = $item['screen'];
-            $out[] = '['.AiTimeline::caption($screen['n'], $screen['at_ms'], $screen['app'], $screen['window_title']).'] '
+            $out[] = '['.AiTimeline::caption($screen['n'], $screen['at_ms'], $screen['app'], $screen['window_title'], $package['hours']).'] '
                 .(($screen['missing'] ?? false) ? '(the picture is no longer stored)' : $screen['file']);
             if ($screen['ocr_text'] !== null) {
                 $out[] = '    Text on screen: '.str_replace("\n", "\n    ", $screen['ocr_text']);
@@ -326,6 +338,15 @@ final class AiExportBuilder
         $value = trim((string) preg_replace('/\s+/u', ' ', (string) $value));
 
         return $value === '' ? null : $value;
+    }
+
+    /**
+     * A left-to-right mark to start a line that has right-to-left words, so the line itself stays left to right (its
+     * time and speaker first) wherever it is shown; nothing for other lines.
+     */
+    private static function ltr(string $text): string
+    {
+        return AiTimeline::hasRtl($text) ? AiTimeline::LRM : '';
     }
 
     private static function plain(string $text): string

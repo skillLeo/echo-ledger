@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Services\AiExport;
 
+use App\Services\TranscriptExporter;
+
 /**
  * Which screen goes with which moment of the speech (AIX-01, docs/API.md "For AI, with screens"), pure so it is tested
  * on its own. Every time is an integer ms from the start of the recording as recorded (pauses left out): the clock of
@@ -15,6 +17,9 @@ namespace App\Services\AiExport;
  * - A line is being said from its start_ms up to, not including, its end_ms. When lines overlap (two people at once)
  *   `during_segment` is the one that started last.
  * - Lines that start together, and screens taken at the same moment, keep the order they are given in.
+ *
+ * One export has one time format: mm:ss for a recording under an hour, hh:mm:ss on every line, screen and file name of a
+ * recording an hour or longer (`hours`).
  */
 final class AiTimeline
 {
@@ -23,6 +28,17 @@ final class AiTimeline
 
     /** The text read on a screen is cut to about this many characters. */
     public const OCR_CHARS = 1500;
+
+    /** Unicode's left-to-right mark, and the right-to-left, first-strong and closing isolates. */
+    public const LRM = "\u{200E}";
+
+    public const RLI = "\u{2067}";
+
+    public const FSI = "\u{2068}";
+
+    public const PDI = "\u{2069}";
+
+    private const RTL_LETTERS = '/[\x{0590}-\x{08FF}\x{FB1D}-\x{FDFF}\x{FE70}-\x{FEFF}]/u';
 
     /**
      * The lines and screens in reading order.
@@ -67,33 +83,39 @@ final class AiTimeline
         return $out;
     }
 
-    /** `04:12` under an hour, `01:02:05` from an hour; rounded down to the second. */
-    public static function clock(int $ms): string
+    /** True when a recording this long has its times as hh:mm:ss: an hour or longer. */
+    public static function hours(int $lengthMs): bool
+    {
+        return $lengthMs >= 3_600_000;
+    }
+
+    /** `04:12`, or `00:04:12` in an export with hours (and from an hour on in any case); rounded down to the second. */
+    public static function clock(int $ms, bool $hours = false): string
     {
         [$h, $m, $s] = self::parts($ms);
 
-        return $h > 0 ? sprintf('%02d:%02d:%02d', $h, $m, $s) : sprintf('%02d:%02d', $m, $s);
+        return $hours || $h > 0 ? sprintf('%02d:%02d:%02d', $h, $m, $s) : sprintf('%02d:%02d', $m, $s);
     }
 
     /**
-     * `screens/003_04m12s.png`, `screens/012_01h02m05s.webp`: the screen's number (three digits, more when the last
-     * number needs them) and its moment, in the picture's own format.
+     * `screens/003_04m12s.png`, `screens/003_00h04m12s.png` with hours: the screen's number (three digits, more when the
+     * last number needs them) and its moment, in the picture's own format.
      */
-    public static function fileName(int $number, int $count, int $atMs, string $extension): string
+    public static function fileName(int $number, int $count, int $atMs, string $extension, bool $hours = false): string
     {
         [$h, $m, $s] = self::parts($atMs);
-        $time = $h > 0 ? sprintf('%02dh%02dm%02ds', $h, $m, $s) : sprintf('%02dm%02ds', $m, $s);
+        $time = $hours || $h > 0 ? sprintf('%02dh%02dm%02ds', $h, $m, $s) : sprintf('%02dm%02ds', $m, $s);
 
         return sprintf('screens/%0'.max(3, strlen((string) $count)).'d_%s.%s', $number, $time, $extension);
     }
 
     /** `Screen 3 at 04:12. App: Chrome. Window: "Invoice #42"`, without the parts that are not known. */
-    public static function caption(int $number, int $atMs, ?string $app, ?string $window): string
+    public static function caption(int $number, int $atMs, ?string $app, ?string $window, bool $hours = false): string
     {
         $app = self::oneLine($app);
         $window = self::oneLine($window);
 
-        return 'Screen '.$number.' at '.self::clock($atMs)
+        return 'Screen '.$number.' at '.self::clock($atMs, $hours)
             .($app !== '' ? '. App: '.$app : '')
             .($window !== '' ? '. Window: "'.$window.'"' : '');
     }
@@ -144,6 +166,25 @@ final class AiTimeline
         }
 
         return implode("\n", $out);
+    }
+
+    /** True when [$text] has any right-to-left letter (Urdu, Arabic, Hebrew). */
+    public static function hasRtl(string $text): bool
+    {
+        return preg_match(self::RTL_LETTERS, $text) === 1;
+    }
+
+    /**
+     * [$text] in a bidi isolate when it has right-to-left letters, so it cannot move the time, speaker or colon around
+     * it: right to left when mostly right to left, else as its first letters go; unchanged otherwise.
+     */
+    public static function isolate(string $text): string
+    {
+        if (! self::hasRtl($text)) {
+            return $text;
+        }
+
+        return (TranscriptExporter::isRtl($text) ? self::RLI : self::FSI).$text.self::PDI;
     }
 
     /** @return array{0: int, 1: int, 2: int} hours, minutes, seconds */

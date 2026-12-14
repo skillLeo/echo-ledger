@@ -432,6 +432,27 @@ pub fn automatic_for(off: &[String], app: &str) -> bool {
     !off.iter().any(|a| a == app)
 }
 
+/// The most characters of a window title the server keeps (`window_title`, docs/API.md).
+pub const WINDOW_TITLE_CHARS: usize = 255;
+
+/// What a kept screen shows (AIX-01, pure): the meeting's app (else the recording's own, when it is an app) and the
+/// meeting window's title when that window was captured. Nothing at all when the app is on the excluded list, by its
+/// process, its name or its key. Sent with the screen so the For AI export can say where each screen came from.
+pub fn about_screen(source_app: &str, meeting: Option<&platform::MeetingTree>, window_title: Option<&str>, excluded: &[String]) -> store::ScreenAbout {
+    use crate::detect::classify::SourceApp;
+    let app = meeting.map(|m| m.app).or_else(|| SourceApp::from_wire(source_app)).filter(|a| !matches!(a, SourceApp::Other | SourceApp::VoiceNote | SourceApp::PhoneCall));
+    let listed = meeting.is_some_and(|m| privacy::is_excluded(&m.name, excluded))
+        || app.is_some_and(|a| privacy::is_excluded(a.label(), excluded) || privacy::is_excluded(a.as_str(), excluded));
+    if listed {
+        return store::ScreenAbout::default();
+    }
+    let window_title = window_title
+        .map(|t| t.split_whitespace().collect::<Vec<_>>().join(" "))
+        .filter(|t| !t.is_empty())
+        .map(|t| t.chars().take(WINDOW_TITLE_CHARS).collect());
+    store::ScreenAbout { app: app.map(|a| a.label().to_string()), window_title }
+}
+
 /// The apps with automatic slides off after the pill's switch for `app` (pure).
 pub fn with_automatic(off: &[String], app: &str, on: bool) -> Vec<String> {
     let mut list: Vec<String> = off.iter().filter(|a| a.as_str() != app).cloned().collect();
@@ -643,6 +664,8 @@ fn capture_loop(app: &AppHandle, recording: &str, source_app: &str, live: &Live,
         };
         // The moment on the recording's clock, read before encoding takes its time.
         let at_ms = state.capture.elapsed_ms();
+        // The app and window it shows, as this computer knows them (never for an excluded app).
+        let about = about_screen(source_app, meeting.as_ref(), sampler.target().and_then(|t| system.window_title(t)).as_deref(), &settings.screen_excluded_apps);
         let print = repeat::Fingerprint::of(&frame.bgra, frame.width, frame.height, frame.stride, at_ms);
         let repeat_of = match (print.as_ref(), base.as_ref()) {
             (Some(print), Some((last, file))) if print.repeats(last) => Some(file.clone()),
@@ -653,7 +676,13 @@ fn capture_loop(app: &AppHandle, recording: &str, source_app: &str, live: &Live,
         {
             match encode::encode_kept(&frame.bgra, frame.width, frame.height, frame.stride) {
                 Ok(encoded) if encoded.webp.len() <= encode::MAX_BYTES => {
-                    match store.add(recording, key, &encoded.webp, at_ms, encoded.width, encoded.height, trigger.as_str(), Utc::now()) {
+                    let added = store.add(recording, key, &encoded.webp, at_ms, encoded.width, encoded.height, trigger.as_str(), Utc::now());
+                    if let Ok(stored) = added.as_ref()
+                        && let Err(e) = store.describe(recording, key, &stored.file, &about)
+                    {
+                        eprintln!("[echoledger] keeping what a screen shows: {e}");
+                    }
+                    match added {
                         Ok(stored) if repeat_of.is_some() => {
                             // Not a new screen for the pill: it goes only if the server lacks the one it repeats.
                             if let Err(e) = store.mark_repeat(recording, &stored.file, repeat_of.as_deref().unwrap_or_default()) {
@@ -968,5 +997,30 @@ mod tests {
         assert!(!status.supported && !status.borderless && !status.permission, "asked of the system given, never of this computer's");
         assert!(status.in_plan && status.on_server);
         assert_eq!(s.pill(), None, "no recording, no chip");
+    }
+
+    #[test]
+    fn a_kept_screen_says_its_meeting_app_and_window_and_nothing_for_an_excluded_app() {
+        use crate::detect::classify::SourceApp;
+        use platform::MeetingTree;
+        let zoom = MeetingTree { root_pid: 1, app: SourceApp::Zoom, name: "Zoom.exe".into(), browser: false };
+        let none: Vec<String> = Vec::new();
+        assert_eq!(
+            about_screen("zoom", Some(&zoom), Some("  Acme weekly\nsync "), &none),
+            store::ScreenAbout { app: Some("Zoom".into()), window_title: Some("Acme weekly sync".into()) }
+        );
+        // A whole screen: the app only.
+        assert_eq!(about_screen("zoom", Some(&zoom), None, &none), store::ScreenAbout { app: Some("Zoom".into()), window_title: None });
+        // No meeting known: the recording's own app, when it is one.
+        assert_eq!(about_screen("google_meet", None, None, &none).app.as_deref(), Some("Google Meet"));
+        assert_eq!(about_screen("other", None, Some("Notes"), &none), store::ScreenAbout { app: None, window_title: Some("Notes".into()) });
+        assert_eq!(about_screen("voice_note", None, None, &none), store::ScreenAbout::default());
+        // An excluded app, by its process, its name or its key: nothing at all.
+        for listed in ["Zoom.exe", "Zoom", "zoom"] {
+            assert_eq!(about_screen("zoom", Some(&zoom), Some("Acme weekly sync"), &[listed.to_string()]), store::ScreenAbout::default(), "{listed}");
+        }
+        assert_eq!(about_screen("google_meet", None, Some("Meet"), &["Google Meet".to_string()]), store::ScreenAbout::default());
+        // A long title is cut as the server keeps it.
+        assert_eq!(about_screen("zoom", Some(&zoom), Some(&"x".repeat(400)), &none).window_title.map(|t| t.chars().count()), Some(255));
     }
 }

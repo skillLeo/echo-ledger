@@ -1709,7 +1709,8 @@ unless a share link of the recording allows downloads.
   the picture itself (Describe screens) its text replaces the device's (it reads Urdu, which device OCR does not); the
   device's stays when the server's reading has no text or Describe screens is off. Since 2.1 (AIX-01) an optional `app`
   and `window_title`: the app and window the screen was taken from (one line each, at most 80 and 255 characters
-  kept), shown in For AI exports.
+  kept), shown in For AI exports. The desktop app sends them where it knows them: the meeting's app, and the meeting
+  window's title when that window was captured (a whole screen has no title); never for an app on the excluded list.
 - A screen: `{"id": "01JE…", "index": 7, "at_ms": 872000, "width": 1920, "height": 1080, "trigger": "change",
   "ocr_text": "Invoice #2041 …" | null, "description": "The client's invoice page with the Pay button" | null,
   "image_url": "…", "thumb_url": "…", "created_at": "…"}`. `index` numbers the screens of the recording in time
@@ -1885,8 +1886,12 @@ goes with which words. Both come from one builder on the server, so every app ge
 `speakers` and `view` are ignored: the package always has times, speaker names and the original words.
 
 - Every time is on one clock: milliseconds from the start of the recording as it was recorded (pauses left out), the
-  clock of both the transcript's `start_ms`/`end_ms` and a screen's `at_ms`. Shown as `mm:ss`, `hh:mm:ss` from an
-  hour, rounded down to the second.
+  clock of both the transcript's `start_ms`/`end_ms` and a screen's `at_ms`. Shown rounded down to the second, in one
+  format for the whole export: `mm:ss` for a recording under an hour, `hh:mm:ss` on every line, screen, file name and
+  the README for one an hour or longer (`00:25:00`, never `25:00` beside `01:01:01`). `manifest.json` keeps the ms.
+- A line with right-to-left words (Urdu) keeps `[04:20] Speaker:` left to right like every other line; only the
+  spoken words are right to left (a Unicode isolate in `transcript.md` and `transcript.txt`, after a left-to-right
+  mark; an isolated run in the PDF), and so is a right-to-left speaker name.
 - Each screen sits in the transcript right before the first line that starts after its moment; a screen taken while
   a line was being said comes after that line and names it (`during_segment`). Screens at the same moment keep their
   order (time, then id), and so do lines that start together.
@@ -1894,17 +1899,18 @@ goes with which words. Both come from one builder on the server, so every app ge
   `transcript.md` (title, date, length, speakers, then `**[mm:ss] Speaker:** text` lines with each screen as
   a Markdown image captioned `Screen 3 at 04:12. App: Chrome. Window: "Invoice #42"` showing
   `screens/003_04m12s.png`, and its text under it as `> Text on screen: …`, at most about 1500 characters), `transcript.txt` (the same, plain), `screens/` (the original
-  pictures, `NNN_MMmSSs.ext` or `NNN_HHhMMmSSs.ext`, numbered in time order) and `manifest.json`:
+  pictures, `NNN_MMmSSs.ext`, or `NNN_HHhMMmSSs.ext` in a recording an hour or longer, numbered in time order) and `manifest.json`:
   `{"recording": {"id", "title", "started_at", "duration_ms", "language"}, "segments": [{"id", "start_ms", "end_ms",
   "speaker", "text"}], "screens": [{"n", "file", "at_ms", "app", "window_title", "ocr_text", "description",
   "segment_before", "segment_after", "during_segment", "said_around"}]}`. Segment ids count from 1 in time order;
   `segment_before`/`segment_after` are the lines on either side of the screen in the transcript (null at an end);
   `said_around` is what was said from 10 s before the screen to 10 s after it, cut at the words when the transcript
-  has word times, as `Speaker: words` lines. `app` and `window_title` are null until the desktop sends them with the
-  screen.
+  has word times, as `Speaker: words` lines. `app` and `window_title` are null when the screen came without them
+  (the phone, an older desktop app, a whole screen's window).
 - `ai_pdf` (`application/pdf`, for Claude.ai, ChatGPT and other chat apps that read PDFs with pictures): the same
   layout, every line with its time, each screen at a readable size (at most 1600 px, as JPEG) with its caption and
-  its text under it, and the title on every page. Urdu and other right-to-left lines are set right to left. It is
+  its text under it, and the title on every page. Urdu and other right-to-left words are set right to left, their
+  letters joined, with the time and speaker left to right. It is
   made with mPDF (GPL-2.0), which runs only on the server and is never part of the apps.
 - A recording without screens still exports: the transcript alone, and the README says there are no screens.
 - File name: the title and date, then ` (for AI)`, e.g. `Acme kickoff 2026-10-24 (for AI).zip`.

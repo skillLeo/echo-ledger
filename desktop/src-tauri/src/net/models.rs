@@ -372,6 +372,9 @@ pub struct ScreenUpload {
     pub sha256: String,
     /// The text read on the picture on this computer (since 2.0.0-ak, MOM-01c; `screens::ocr`); none sends none.
     pub ocr_text: Option<String>,
+    /// The app and window it shows (since 2.1, AIX-01; `screens::about_screen`); none sends none.
+    pub app: Option<String>,
+    pub window_title: Option<String>,
 }
 
 /// Deserialises an optional value, turning a value of the wrong shape into `None` instead of failing the parent.

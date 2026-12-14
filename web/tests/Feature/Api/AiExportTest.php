@@ -99,7 +99,7 @@ describe('zip', function () {
 
         $readme = explode("\n", trim($zip['README.md']));
         expect(count($readme))->toBeGreaterThanOrEqual(10)->toBeLessThanOrEqual(15)
-            ->and($zip['README.md'])->toContain('mm:ss (hh:mm:ss past an hour)')->toContain('manifest.json')->toContain('screens/')
+            ->and($zip['README.md'])->toContain('Times are mm:ss from the start of the recording')->not->toContain('hh:mm:ss')->toContain('manifest.json')->toContain('screens/')
             ->toContain('This recording has 2 screens.');
 
         $md = $zip['transcript.md'];
@@ -154,15 +154,42 @@ describe('zip', function () {
             ->and(json_decode($zip['manifest.json'], true)['screens'])->toBe([]);
     });
 
-    it('keeps Urdu right-to-left lines whole, after their time and speaker', function () {
+    it('writes every time as hh:mm:ss when the recording is an hour or longer, even before the first hour ends', function () {
+        $this->session->update(['duration_ms' => 3_700_000]);
+        $response = aiExport($this, 'ai_zip')->assertOk();
+        $zip = aiZip(aiFile($response));
+
+        expect(array_keys($zip))->toContain('screens/001_00h00m01s.png')->toContain('screens/002_00h14m32s.webp')
+            ->and($zip['transcript.md'])->toContain('- **Length:** 01:01:40')
+            ->toContain('![Screen 1 at 00:00:01. App: Chrome. Window: "Invoice #42 \\[draft\\]"](screens/001_00h00m01s.png)')
+            ->toContain('**[00:00:05] Me:** Let me share my screen')
+            ->toContain('**[00:14:30] Me:** Click here to pay')
+            ->toContain('![Screen 2 at 00:14:32](screens/002_00h14m32s.webp)')
+            ->and($zip['transcript.txt'])->toContain("[00:01:00] Omar: I see the invoice now\n")->toContain('[Screen 2 at 00:14:32] screens/002_00h14m32s.webp')
+            ->and($zip['README.md'])->toContain('Times are hh:mm:ss from the start of the recording')->toContain('**[hh:mm:ss] Speaker:**')
+            ->toContain('003_00h04m12s.png is screen 3, taken at 00:04:12')
+            ->and(preg_match('/\[\d\d:\d\d\]/', $zip['transcript.md'].$zip['transcript.txt']))->toBe(0);
+        // The manifest keeps exact milliseconds.
+        expect(json_decode($zip['manifest.json'], true)['screens'][1])->toMatchArray(['at_ms' => 872_400, 'file' => 'screens/002_00h14m32s.webp']);
+    });
+
+    it('keeps the time and speaker left to right on an Urdu line, with only the spoken words right to left', function () {
         $this->transcript->update(['language' => 'ur', 'segments' => [
-            ['channel' => 2, 'speaker' => 'Client', 'start_ms' => 3_661_500, 'end_ms' => 3_664_000, 'text' => 'قیمت ٹھیک ہے، ہم کل بات کریں گے'],
+            ['channel' => 2, 'speaker' => 'Client', 'start_ms' => 260_000, 'end_ms' => 263_000, 'text' => 'قیمت ٹھیک ہے، ہم کل بات کریں گے'],
+            ['channel' => 1, 'speaker' => 'Me', 'start_ms' => 270_000, 'end_ms' => 272_000, 'text' => 'Fine'],
         ]]);
-        $this->session->update(['speaker_names' => ['Client' => 'عمر']]);
+        $this->session->update(['speaker_names' => ['Client' => 'Omar Khan', 'Me' => 'عمر']]);
         $zip = aiZip(aiFile(aiExport($this, 'ai_zip')->assertOk()));
 
-        expect($zip['transcript.md'])->toContain("**[01:01:01] عمر:** قیمت ٹھیک ہے، ہم کل بات کریں گے\n")
-            ->and($zip['transcript.txt'])->toContain("[01:01:01] عمر: قیمت ٹھیک ہے، ہم کل بات کریں گے\n")
+        // Left-to-right mark first, the words in a right-to-left isolate: "[04:20] Omar Khan:" reads as on every other line.
+        expect($zip['transcript.md'])->toContain("\n\u{200E}**[04:20] Omar Khan:** \u{2067}قیمت ٹھیک ہے، ہم کل بات کریں گے\u{2069}\n")
+            // An Urdu name is isolated too, so the colon stays after it.
+            ->toContain("\n\u{200E}**[04:30] \u{2067}عمر\u{2069}:** Fine\n")
+            ->and($zip['transcript.txt'])->toContain("\n\u{200E}[04:20] Omar Khan: \u{2067}قیمت ٹھیک ہے، ہم کل بات کریں گے\u{2069}\n")
+            ->toContain("\n\u{200E}[04:30] \u{2067}عمر\u{2069}: Fine\n")
+            // A plain English line gets no marks.
+            ->and($zip['transcript.md'])->not->toContain("\u{200E}**[14:32]")
+            // The manifest keeps the words as said.
             ->and(json_decode($zip['manifest.json'], true)['segments'][0]['text'])->toBe('قیمت ٹھیک ہے، ہم کل بات کریں گے');
     });
 
@@ -189,6 +216,17 @@ describe('pdf', function () {
             ->and($pdf)->toContain('/Title ('.mb_convert_encoding("\u{FEFF}Acme kickoff", 'UTF-16BE', 'UTF-8').')')
             // A PDF never carries anything that runs.
             ->and($pdf)->not->toContain('/JavaScript');
+    });
+
+    it('sets an Urdu line\'s time and speaker left to right, with only the spoken words right to left', function () {
+        $line = ['start_ms' => 260_000, 'speaker' => 'Omar Khan', 'text' => 'قیمت ٹھیک ہے'];
+
+        expect(AiExportPdf::segmentHtml($line, hours: false))
+            ->toBe('<p class="seg"><span class="at">[04:20]</span> <b>Omar Khan:</b> <bdi dir="rtl">قیمت ٹھیک ہے</bdi></p>')
+            ->and(AiExportPdf::segmentHtml(['speaker' => 'عمر', 'text' => 'Fine'] + $line, hours: true))
+            ->toBe('<p class="seg"><span class="at">[00:04:20]</span> <b><bdi dir="rtl">عمر</bdi>:</b> Fine</p>')
+            ->and(AiExportPdf::segmentHtml(['speaker' => '', 'text' => 'Fine'] + $line, hours: false))
+            ->toBe('<p class="seg"><span class="at">[04:20]</span> Fine</p>');
     });
 
     it('sets Urdu in a font that joins its letters, right to left', function () {

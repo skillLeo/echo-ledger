@@ -80,7 +80,7 @@ final class AiExportPdf
             foreach ($package['facts'] as $name => $value) {
                 $head .= '<tr><td class="k">'.$e($name).'</td><td'.self::dir($value).'>'.$e($value).'</td></tr>';
             }
-            $head .= '</table><div class="how">Times are mm:ss (hh:mm:ss past an hour) from the start of the recording. Each screen sits at the moment it was taken, '
+            $head .= '</table><div class="how">Times are '.($package['hours'] ? 'hh:mm:ss' : 'mm:ss').' from the start of the recording. Each screen sits at the moment it was taken, '
                 .'right after the line being said then, with the text read on it under it.'
                 .(count($package['screens']) === 0 ? ' This recording has no screens.' : '')
                 .($package['note'] !== null ? ' '.$e($package['note']) : '').'</div>';
@@ -90,11 +90,9 @@ final class AiExportPdf
             $n = 0;
             foreach ($package['items'] as $item) {
                 if ($item['type'] === 'segment') {
-                    $s = $item['segment'];
-                    $who = trim($s['speaker']) !== '' ? '<b>'.$e(trim($s['speaker'])).':</b> ' : '';
-                    $html .= '<p class="seg"'.self::dir($s['text']).'><span class="at">['.AiTimeline::clock($s['start_ms']).']</span> '.$who.$e($s['text']).'</p>';
+                    $html .= self::segmentHtml($item['segment'], (bool) $package['hours']);
                 } else {
-                    $html .= $this->screen($item['screen'], $temp, $userId, $e);
+                    $html .= $this->screen($item['screen'], $temp, $userId, $e, (bool) $package['hours']);
                 }
                 if (++$n % self::CHUNK === 0) {
                     $mpdf->WriteHTML($html, HTMLParserMode::HTML_BODY);
@@ -116,15 +114,41 @@ final class AiExportPdf
     }
 
     /**
+     * A line: its time and speaker left to right as on every other line, and only the spoken words right to left when
+     * they are Urdu (an isolate, so the time, name and colon keep their places).
+     *
+     * @param  array<string, mixed>  $segment
+     */
+    public static function segmentHtml(array $segment, bool $hours): string
+    {
+        $e = static fn (string $s): string => htmlspecialchars($s, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        $speaker = trim((string) $segment['speaker']);
+        $who = $speaker !== '' ? '<b>'.self::isolated($e($speaker), $speaker).':</b> ' : '';
+
+        return '<p class="seg"><span class="at">['.AiTimeline::clock((int) $segment['start_ms'], $hours).']</span> '.$who
+            .self::isolated($e((string) $segment['text']), (string) $segment['text']).'</p>';
+    }
+
+    /** [$html] in a `bdi` when [$text] has right-to-left letters: right to left when it is mostly so. */
+    private static function isolated(string $html, string $text): string
+    {
+        if (! AiTimeline::hasRtl($text)) {
+            return $html;
+        }
+
+        return '<bdi'.self::dir($text).'>'.$html.'</bdi>';
+    }
+
+    /**
      * A screen's block: its caption, the picture at most the text width wide and 200 mm high, and its text.
      *
      * @param  array<string, mixed>  $screen
      * @param  list<string>  $temp
      * @param  callable(string): string  $e
      */
-    private function screen(array $screen, array &$temp, ?int $userId, callable $e): string
+    private function screen(array $screen, array &$temp, ?int $userId, callable $e, bool $hours): string
     {
-        $caption = AiTimeline::caption($screen['n'], $screen['at_ms'], $screen['app'], $screen['window_title']);
+        $caption = AiTimeline::caption($screen['n'], $screen['at_ms'], $screen['app'], $screen['window_title'], $hours);
         $out = '<div class="screen"><div class="cap">'.$e($caption).'</div>';
         $picture = $this->picture($screen['model'], $temp, $userId);
         if ($picture === null) {
@@ -141,7 +165,7 @@ final class AiExportPdf
         }
         if ($screen['ocr_text'] !== null) {
             $text = (string) $screen['ocr_text'];
-            $out .= '<div class="ocr"'.self::dir($text).'><b>Text on screen:</b> '.nl2br($e($text)).'</div>';
+            $out .= '<div class="ocr"><b>Text on screen:</b> '.self::isolated(nl2br($e($text)), $text).'</div>';
         }
 
         return $out.'</div>';

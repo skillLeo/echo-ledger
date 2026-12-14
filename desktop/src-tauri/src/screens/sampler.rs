@@ -67,6 +67,11 @@ impl<'a> Sampler<'a> {
         self.capture.is_some()
     }
 
+    /// What the open capture looks at.
+    pub fn target(&self) -> Option<Target> {
+        self.capture.as_ref().map(|c| c.target())
+    }
+
     /// Hides EchoLedger's own windows (`hide`) or gives them back; true when they are as asked (always without a
     /// shield). Hiding is asked again until it took effect; giving back follows any hiding asked for, even one that
     /// was not confirmed in time.

@@ -110,6 +110,27 @@ describe('times and names', function () {
             ->and(AiTimeline::caption(3, 252_000, ' ', 'Orders'))->toBe('Screen 3 at 04:12. Window: "Orders"');
     });
 
+    it('writes one time format for the whole export: hh:mm:ss everywhere when the recording is an hour or longer', function () {
+        expect(AiTimeline::hours(3_599_999))->toBeFalse()
+            ->and(AiTimeline::hours(3_600_000))->toBeTrue()
+            ->and(AiTimeline::clock(1_500_000, hours: true))->toBe('00:25:00')
+            ->and(AiTimeline::clock(3_661_000, hours: true))->toBe('01:01:01')
+            ->and(AiTimeline::clock(1_500_000, hours: false))->toBe('25:00')
+            ->and(AiTimeline::fileName(3, 12, 252_000, 'png', hours: true))->toBe('screens/003_00h04m12s.png')
+            ->and(AiTimeline::fileName(3, 12, 252_000, 'png', hours: false))->toBe('screens/003_04m12s.png')
+            ->and(AiTimeline::caption(3, 252_000, 'Chrome', null, hours: true))->toBe('Screen 3 at 00:04:12. App: Chrome');
+    });
+
+    it('isolates right-to-left words so a line keeps its time and speaker left to right', function () {
+        expect(AiTimeline::isolate('I see the invoice'))->toBe('I see the invoice')
+            ->and(AiTimeline::isolate('قیمت ٹھیک ہے'))->toBe("\u{2067}قیمت ٹھیک ہے\u{2069}")
+            // Mostly left to right with some Urdu: its first letters decide.
+            ->and(AiTimeline::isolate('Invoice total قیمت'))->toBe("\u{2068}Invoice total قیمت\u{2069}")
+            ->and(AiTimeline::isolate(''))->toBe('')
+            ->and(AiTimeline::hasRtl('Omar Khan'))->toBeFalse()
+            ->and(AiTimeline::hasRtl('عمر'))->toBeTrue();
+    });
+
     it('trims the text read on a screen to about 1500 characters, at a word', function () {
         $long = trim(str_repeat('invoice total ', 200));
         $cut = (string) AiTimeline::ocr($long);
