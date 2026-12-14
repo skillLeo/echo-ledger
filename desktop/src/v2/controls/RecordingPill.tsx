@@ -6,13 +6,13 @@
 // and red, Stop and delete. Every button says its name and shortcut. Paused: an amber dot and "Paused". With "At the
 // start of the call", "Recording this call · Don't record" shows under the pill for 5 s. Media controls never mirror.
 // The window never takes focus, so everything works on click; [data-hit] marks what the core keeps clickable.
-import { useEffect, useRef, useState, type CSSProperties, type FocusEvent, type PointerEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FocusEvent, type PointerEvent } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { CLOSED, expansion, prefersReducedMotion, shrinkDelay, timerFor, type Expansion, type ExpansionEvent } from "../../views/pill/expansion";
 import { api, type CallChoice, type HideFor, type PillAnchor, type ScreenHoldReason } from "../../lib/ipc";
 import { sourceLabel } from "../../lib/controls";
 import { CALL_WORDS, PILL_MENU } from "../../lib/callChoice";
-import { t } from "../../i18n";
+import { t, tc, useLanguage } from "../../i18n";
 import { Button, Icons } from "../components";
 import { TIP_DELAY_MS } from "../components/Tip";
 import { MoreIcon, PauseIcon, PlayIcon } from "../components/icons";
@@ -93,6 +93,35 @@ export function pillLabel(r: { callerName?: string | null; sourceApp?: string | 
   if (caller) return app ? `${caller} · ${app}` : caller;
   return app ?? "Recording";
 }
+
+/** Why screens wait while they are on, after the screens button's name (the core's hold reasons), short enough for one
+ * line of the pill's 352 px window. */
+function screensWait(reason: Exclude<ScreenHoldReason, "you">): string {
+  switch (reason) {
+    case "recording_paused": return t("Paused with the recording");
+    case "minimised": return t("Paused: meeting window hidden");
+    case "no_window": return t("Waiting for the meeting window");
+    case "excluded_app": return t("Paused: an excluded app is showing");
+    case "permission": return t("Paused: allow Screen Recording");
+    case "starting": return t("Starting…");
+  }
+}
+
+/**
+ * The pill's screens button (SCR-01): on unless turned off for this recording (by its default, or in the pill: the
+ * core's "you"). Its name says what a press does; its tip adds how many screens this recording kept, or, while screens
+ * wait, why (an excluded app, the permission…), on one line of the pill's window.
+ */
+export function screensButton(screens: NonNullable<PillModel["screens"]>): { on: boolean; name: string; tip: string } {
+  const reason = screens.reason ?? null;
+  const on = reason !== "you";
+  const name = on ? t("Turn screens off") : t("Turn screens on");
+  const why = reason && reason !== "you" && !screens.on ? screensWait(reason) : null;
+  return { on, name, tip: `${name} · ${why ?? tc(":count screen kept|:count screens kept", screens.count)}` };
+}
+
+/** Urdu words in a tooltip get the Urdu face and size (the pill's own words stay as they are). */
+const urduText = (text: string) => /[\u0600-\u06FF]/.test(text);
 
 /** A control's tooltip: its name, and its key when it has one. */
 const withKey = (name: string, key?: string) => (key ? `${name} (${key})` : name);
@@ -266,7 +295,28 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
     return () => window.clearTimeout(timer);
   }, [more]);
   const captured = useScreenCaptured();
+  // The screens button's words follow the main window's language.
+  useLanguage();
   const { tip, tipFor, hide: hideTip } = useTooltip();
+  // A tooltip longer than the room on its side (the screens button's reason, SCR-01) is moved back inside the window.
+  const tipEl = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const el = tipEl.current;
+    if (!el) return;
+    const keepInside = () => {
+      el.style.transform = "";
+      const box = el.getBoundingClientRect();
+      const edge = 4;
+      const shift = box.left < edge ? edge - box.left : box.right > window.innerWidth - edge ? window.innerWidth - edge - box.right : 0;
+      if (shift) el.style.transform = `translateX(${shift}px)`;
+    };
+    keepInside();
+    // Measured again when its width changes (the Urdu face arriving after the first frame).
+    if (typeof ResizeObserver === "undefined") return;
+    const watch = new ResizeObserver(keepInside);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [tip]);
   // A tooltip goes with its control: when the controls close, or "Saving…" takes their place (no pointer leaves a
   // button that is gone).
   const controlsShown = open && !model.saving;
@@ -313,6 +363,7 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
       .finally(() => dispatch({ type: "click" }));
   };
   const status = model.paused ? `Paused ${model.elapsed}` : `Recording ${model.elapsed}`;
+  const screens = model.screens ? screensButton(model.screens) : null;
   const call = model.call !== false;
   const keys = model.shortcuts ?? {};
   /** A menu item runs and the pill closes. */
@@ -453,6 +504,11 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
               <>
                 <Button size="sm" variant="quiet" icon={Icons.CaptionsIcon} aria-label={model.captions ? "Turn captions off" : "Turn captions on"} aria-pressed={model.captions}
                   {...tipFor(withKey(model.captions ? "Turn captions off" : "Turn captions on", keys.captions))} onClick={actions.onCaptions} />
+                {/* Screens on or off for this recording (SCR-01): a monitor, slashed and muted while off; on, an accent dot. */}
+                {screens && (
+                  <Button size="sm" variant="quiet" icon={screens.on ? Icons.ScreenIcon : Icons.ScreenOffIcon} data-testid="pill-screens-v2"
+                    className={`el-pill__screens${screens.on ? " el-pill__screens--on" : ""}`} aria-label={screens.name} {...tipFor(screens.tip)} onClick={actions.onScreens} />
+                )}
                 {/* Without the macOS permission the camera, with a warning mark, asks for it instead (MOM-01a). */}
                 {model.screens?.reason === "permission" ? (
                   <Button size="sm" variant="quiet" icon={Icons.CameraWarningIcon} aria-label="Allow screen capture" {...tipFor("Allow screen capture")} onClick={actions.onAllowScreens} />
@@ -465,7 +521,8 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
           </div>
         )}
         {tip && controlsShown && !more && (
-          <span className="el-tip el-pill-tip" id="el-pill-tip" role="tooltip" style={tipPlace(tip.box, !!anchor?.up, window.innerWidth)}>{tip.text}</span>
+          <span ref={tipEl} className="el-tip el-pill-tip" id="el-pill-tip" role="tooltip" dir="auto" lang={urduText(tip.text) ? "ur" : undefined}
+            style={tipPlace(tip.box, !!anchor?.up, window.innerWidth)}>{tip.text}</span>
         )}
       </div>
       {model.warning && (

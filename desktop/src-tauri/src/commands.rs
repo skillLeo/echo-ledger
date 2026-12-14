@@ -987,6 +987,8 @@ pub struct SettingsPatch {
     screen_target: Option<String>,
     /// Full replacement of the excluded apps.
     screen_excluded_apps: Option<Vec<String>>,
+    /// `calls` or `all_meetings` (SCR-01): which recordings start with screens on.
+    screens_during: Option<crate::settings::ScreensDuring>,
 }
 
 /// A present key becomes `Some(value)`, so an explicit `null` reads as `Some(None)` and a missing key (via
@@ -1044,6 +1046,7 @@ impl SettingsPatch {
         if let Some(v) = self.screen_moments { s.screen_moments = v; }
         if let Some(v) = &self.screen_target { s.screen_target = crate::settings::screen_target_or_default(Some(v)).to_string(); }
         if let Some(v) = &self.screen_excluded_apps && let Ok(clean) = crate::screens::privacy::clean_excluded(v) { s.screen_excluded_apps = clean; }
+        if let Some(v) = self.screens_during { s.screens_during = v; }
     }
 }
 

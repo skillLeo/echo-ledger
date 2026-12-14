@@ -1,13 +1,13 @@
 // Settings › Microphone & audio and Settings › Screen moments (with Never capture these apps) in the new look, with
 // today's data and rules (CaptureSettings.tsx, ScreenSettings.tsx).
 import { useEffect, useRef, useState } from "react";
-import { api, errorMessage, listenTo, type InputDevice, type PermissionsStatus, type ScreensStatus, type ScreenTarget, type Settings, type TestResult } from "../../../lib/ipc";
+import { api, errorMessage, listenTo, type InputDevice, type PermissionsStatus, type ScreensDuring, type ScreensStatus, type ScreenTarget, type Settings, type TestResult } from "../../../lib/ipc";
 import { meterLevel } from "../../../lib/controls";
 import { fillWidth } from "../../../lib/motion";
 import { bluetoothMic } from "../../../lib/microphone";
 import { setting } from "../../../lib/settingsRegistry";
 import { PERMISSION_TEXT, testVerdict } from "../../../views/main/CaptureSettings";
-import { MONTHLY_NOTE, TARGET_HINT, WINDOWS_WHOLE_SCREEN, comparableApp, screensBlocked } from "../../../views/main/ScreenSettings";
+import { MONTHLY_NOTE, TARGET_HINT, WINDOWS_WHOLE_SCREEN, comparableApp, screensBlocked, screensRuleLine } from "../../../views/main/ScreenSettings";
 import { PlanBadge, useLocked, useLockedTag } from "../../../views/main/Upgrade";
 import { Button, Card, EmptyState, Icon, Icons, List, ListRow, TextField } from "../../components";
 import { Group, LinkSetting, ResetDefaults, SelectSetting, SwitchSetting, type Patch } from "./rows";
@@ -154,10 +154,13 @@ export function ScreenMomentsPageV2({ settings, patch, onExcluded }: { settings:
           <ListRow compact anchor="screen.enabled" title={setting("screen.enabled").title} meta={t("Not in your plan")} badge={<PlanBadge feature="screen_moments" />}
             label={tag ? t(":title, in :plan", { title: setting("screen.enabled").title, plan: tag.tag }) : undefined} chevron onClick={tag?.onOpen} />
         ) : (
-          <SwitchSetting id="screen.enabled" on={on} disabled={status?.inPlan === false} onChange={(v) => void patch({ screenMoments: v })} />
+          // Its line says the rule in plain words (SCR-01): "Screens: off, on during calls".
+          <SwitchSetting id="screen.enabled" on={on} disabled={status?.inPlan === false} hint={<span data-testid="screens-rule">{screensRuleLine({ ...settings, screenMoments: on })}</span>}
+            onChange={(v) => void patch({ screenMoments: v })} />
         )}
         {!locked && status?.inPlan !== false && (
           <>
+            {on && <SelectSetting<ScreensDuring> id="screen.during" value={settings.screensDuring} onChange={(v) => void patch({ screensDuring: v })} />}
             {on && <SelectSetting<ScreenTarget> id="screen.target" value={settings.screenTarget} onChange={(v) => void patch({ screenTarget: v })} />}
             {on && status?.platform === "windows" && (
               <ListRow compact anchor="screen.border" title={setting("screen.border").title} value={status.borderless ? t("Off on Windows 11") : t("Shown on Windows 10")}
@@ -182,7 +185,7 @@ export function ScreenMomentsPageV2({ settings, patch, onExcluded }: { settings:
         <summary><Icon icon={Icons.ChevronEndIcon} directional />{t("Learn more")}</summary>
         {more.map((line) => <p key={line}>{line}</p>)}
       </details>
-      <ResetDefaults page={t("Screen moments")} onReset={() => void patch({ screenMoments: true, screenTarget: "meeting_window" })} />
+      <ResetDefaults page={t("Screen moments")} onReset={() => void patch({ screenMoments: true, screenTarget: "meeting_window", screensDuring: "calls" })} />
     </div>
   );
 }

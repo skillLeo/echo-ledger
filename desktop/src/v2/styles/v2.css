@@ -1201,6 +1201,14 @@ button.el-step__head { cursor: pointer; }
 .el-pill__controls .el-button:hover { background: var(--el-role-hud-hover); }
 .el-pill__controls .el-button:active { background: var(--el-role-hud-pressed); }
 .el-pill__controls .el-button[aria-pressed="true"] { background: var(--el-role-hud-selected); color: var(--el-role-hud-accent); }
+/* SCR-01: screens on is the monitor in the pill's ink with an accent dot at its top corner; off, the slashed monitor muted. */
+.el-pill__controls .el-pill__screens { position: relative; color: var(--el-role-hud-text-secondary); }
+.el-pill__controls .el-pill__screens--on { color: var(--el-role-hud-text); }
+.el-pill__controls .el-pill__screens--on::after {
+  content: ""; position: absolute; inset-block-start: var(--el-space-4); inset-inline-end: var(--el-space-4);
+  inline-size: calc(var(--el-space-2) * 3); block-size: calc(var(--el-space-2) * 3); border-radius: var(--el-radius-full);
+  background: var(--el-role-hud-accent); box-shadow: 0 0 0 var(--el-border-hairline) var(--el-role-hud-surface);
+}
 .el-pill__controls .el-button .el-icon, .el-pill__controls .el-button svg { inline-size: var(--el-component-pill-icon); block-size: var(--el-component-pill-icon); }
 .el-pill :focus-visible, .el-pill-menu :focus-visible { outline: var(--el-focus-width) solid var(--el-role-hud-accent); outline-offset: var(--el-space-2); }
 .el-pill-menu {

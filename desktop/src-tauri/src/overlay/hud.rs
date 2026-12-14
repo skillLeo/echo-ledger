@@ -4,7 +4,7 @@
 //! than the pill while a menu or a notice shows, and only the named shapes get the material. With Reduce transparency
 //! on, anywhere but a Mac, or for any window but the pill's, the answer is "solid" and the page draws its own dark surface.
 //! The views keep their distance from the edge the pill sits against (the window's top, or its bottom when the pill
-//! opens upwards) while the window grows for a menu and shrinks back; they go with the window when it closes. Turning Reduce transparency on or off tells the page
+//! opens upwards) while the window grows for a menu and shrinks back; they go when the pill hides ([`clear`]) and with the window when it closes. Turning Reduce transparency on or off tells the page
 //! ([`CHANGED`]), which asks again.
 //!
 //! APIs checked against objc2-app-kit 0.3.2 (`NSVisualEffectView`, `NSImage::imageWithSize_flipped_drawingHandler`,
@@ -99,6 +99,23 @@ pub fn forget(app: &tauri::AppHandle, label: &str) {
     }
     #[cfg(not(target_os = "macos"))]
     let _ = (app, label);
+}
+
+/// The pill went off the screen (`set_pill_visible(false)`): its material views go at once, whatever its page still
+/// names, so no material stays up in the window kept for `HIDE_GRACE`. Its page is then told to send its shapes again
+/// ([`CHANGED`]), so a pill shown again meanwhile gets them back; an empty page sends none.
+pub fn clear(app: &tauri::AppHandle) {
+    #[cfg(target_os = "macos")]
+    {
+        use tauri::Emitter;
+        let on_main = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            mac::forget(super::PILL);
+            let _ = on_main.emit_to(super::PILL, CHANGED, ());
+        });
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = app;
 }
 
 #[cfg(target_os = "macos")]
@@ -308,6 +325,21 @@ mod tests {
     fn the_radius_never_passes_half_the_shorter_side() {
         let lens = Shape { radius: 99.0, ..PILL };
         assert_eq!(to_points(lens, (352.0, 84.0), (352.0, 84.0), true, false).unwrap().4, 16.0);
+    }
+
+    #[test]
+    fn hiding_the_pill_takes_its_material_away_at_once() {
+        // The pill's window stays on the screen, see-through, for HIDE_GRACE after the pill hides: its views go now.
+        let overlay = include_str!("mod.rs");
+        let from = &overlay[overlay.find("pub fn set_pill_visible(").unwrap()..];
+        let body = &from[..from.find("\n}\n").unwrap()];
+        let hiding = &body[body.rfind("if !visible {").unwrap()..];
+        assert!(hiding.contains("hud::clear(app);"), "{body}");
+        let code = include_str!("hud.rs");
+        let from = &code[code.find("pub fn clear(").unwrap()..];
+        let clear = &from[..from.find("\n}\n").unwrap()];
+        let (gone, asked) = (clear.find("mac::forget(super::PILL);").unwrap(), clear.find("emit_to(super::PILL, CHANGED, ())").unwrap());
+        assert!(gone < asked, "the views go first, then the page sends what it still shows");
     }
 
     #[test]
