@@ -2135,6 +2135,7 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
                 <List label={t("Deleted recordings")} className="el-lib-trash">
                   {bin.map((b) => (
                     <ListRow key={b.id} icon={Icons.TrashIcon} title={b.title || t("Recording")}
+                      badge={b.audio_only ? <Badge>{t("Audio only")}</Badge> : undefined}
                       meta={t("Deleted :date · :erase", { date: rowDate(b.deleted_at), erase: eraseInWords(b.erase_at) })}
                       onContextMenu={(e) => {
                         e.preventDefault();

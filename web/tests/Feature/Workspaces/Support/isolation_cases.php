@@ -397,6 +397,10 @@ function isoApiCases(array $b): array
         'api.account.ui' => ['PUT', '/api/account/ui', ['classic' => true], fn (TestResponse $r): bool => $r->status() === 200 && $r->json('ui_classic') === true],
         // Since 2.0.0-g: the calling person's own design switch.
         'api.account.ui.show' => ['GET', '/api/account/ui', [], 'list'],
+        // Since 2.0.0-al (STO-A): the calling person's own retention; the preview counts only their own recordings.
+        'api.settings.retention' => ['GET', '/api/settings/retention', [], fn (TestResponse $r): bool => $r->status() === 200 && $r->json('days') === null],
+        'api.settings.retention.preview' => ['GET', '/api/settings/retention/preview?days=1&scope=all', [], fn (TestResponse $r): bool => $r->status() === 200 && $r->json('recordings') === 0],
+        'api.settings.retention.update' => ['PUT', '/api/settings/retention', ['days' => 7], fn (TestResponse $r): bool => $r->status() === 200 && $r->json('days') === 7],
         // Since 2.0.0-w: call rules are the calling person's own, account-wide. Bob's rule is never listed, changed or
         // removed; a rule for the same number is the caller's own new one.
         'api.call-rules' => ['GET', '/api/call-rules', [], 'list'],

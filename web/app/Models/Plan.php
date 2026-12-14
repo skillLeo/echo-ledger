@@ -24,6 +24,9 @@ use Illuminate\Support\Carbon;
  * @property int|null $storage_bytes
  * @property int|null $max_devices
  * @property int|null $retention_days
+ * @property int|null $max_retention_days STO-A: the longest "Keep recordings for" a person may choose; null = the plan's retention days, else no limit
+ * @property int|null $default_retention_days STO-A: what applies to a person who never chose (0 = never delete); null = the console's retention
+ * @property bool|null $never_delete_allowed STO-A: a person may choose Never delete
  * @property int|null $seats
  * @property string|null $ai_credits_usd
  * @property array<string, bool>|null $features
@@ -99,6 +102,8 @@ class Plan extends Model
 
     protected $fillable = ['key', 'name', 'price_usd', 'monthly_minutes', 'storage_bytes', 'max_devices', 'retention_days', 'seats', 'ai_credits_usd', 'features',
         'badge', 'color', 'description', 'price_label', 'sort_order', 'on_offer', 'is_default', 'trial_minutes', 'max_file_minutes', 'uploads_per_day', 'engines', 'retention_from', 'archived_at', 'price_amount', 'currency', 'price_pkr',
+        // Since STO-A: what people may choose for "Keep recordings for".
+        'max_retention_days', 'default_retention_days', 'never_delete_allowed',
         // Since v2.0: Live Assist's monthly allowances (AssistPlans); empty is config/assist.php's value.
         'assist_minutes', 'assist_usd', 'practice_minutes', 'practice_usd'];
 
@@ -244,6 +249,7 @@ class Plan extends Model
             'seats' => 'integer', 'price_usd' => 'decimal:2', 'ai_credits_usd' => 'decimal:2', 'features' => 'array',
             'sort_order' => 'integer', 'on_offer' => 'boolean', 'is_default' => 'boolean', 'trial_minutes' => 'integer',
             'max_file_minutes' => 'integer', 'uploads_per_day' => 'integer', 'engines' => 'array', 'retention_from' => 'datetime',
+            'max_retention_days' => 'integer', 'default_retention_days' => 'integer', 'never_delete_allowed' => 'boolean',
             'archived_at' => 'datetime', 'price_amount' => 'decimal:2', 'price_pkr' => 'integer',
             'assist_minutes' => 'integer', 'assist_usd' => 'decimal:2', 'practice_minutes' => 'integer', 'practice_usd' => 'decimal:2',
         ];

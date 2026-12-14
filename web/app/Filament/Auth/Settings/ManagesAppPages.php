@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Filament\Auth\Settings;
 
 use App\Exceptions\ApiError;
+use App\Filament\Auth\EditProfile;
 use App\Filament\Pages\GetTheApps;
 use App\Filament\Pages\RecentlyDeleted;
 use App\Filament\Support\ConsoleV2;
@@ -13,14 +14,21 @@ use App\Filament\Support\Notice as Notification;
 use App\Filament\Support\SettingsContext;
 use App\Filament\Support\Shell;
 use App\Models\CaptureSession;
+use App\Models\Plan;
 use App\Services\Accounts\EmailPreferences;
 use App\Services\Accounts\SettingsRegistry;
 use App\Services\Entitlements\TranscriptionKeys;
 use App\Services\InterfaceFlags;
+use App\Services\Retention\RetentionChoice;
 use App\Services\Workspaces\PlanLimits;
 use App\Stt\LanguageChoice;
 use App\Support\Formats;
 use Filament\Actions\Action;
+use Filament\Forms\Components\Radio;
+use Filament\Forms\Components\Select;
+use Filament\Forms\Components\TextInput;
+use Filament\Schemas\Components\Text;
+use Filament\Schemas\Components\Utilities\Get;
 
 /**
  * Settings › Language, Transcription key, Appearance, Notifications, Storage, Keyboard shortcuts and Help.
@@ -197,17 +205,171 @@ trait ManagesAppPages
         $context = $this->context();
         $used = app(PlanLimits::class)->storageUsed($context->workspaceId());
         $limit = $context->storageLimit();
-        $retention = app(PlanLimits::class)->retentionDays($context->workspaceId());
+        $choice = app(RetentionChoice::class);
+        $retention = $choice->effectiveDays($this->account(), $context->workspaceId());
 
         return [
             'used' => $used,
             'limit' => $limit,
             'value' => $limit !== null ? __(':used of :limit', ['used' => Formats::bytes($used), 'limit' => Formats::bytes($limit)]) : Formats::bytes($used),
             'percent' => $limit !== null && $limit > 0 ? min(100, (int) floor($used * 100 / $limit)) : null,
-            'retention' => $retention !== null ? Formats::days($retention) : __('Until you delete them'),
-            'bin' => __(':hours hours', ['hours' => CaptureSession::binHours()]),
+            'retention' => self::keepWords($retention),
+            'scope' => RetentionChoice::scope($this->account()) === 'all' ? __('Everything') : __('Audio only'),
+            'bin' => CaptureSession::binHours() % 24 === 0 ? self::daysWords(intdiv(CaptureSession::binHours(), 24)) : __(':hours hours', ['hours' => CaptureSession::binHours()]),
             'binUrl' => RecentlyDeleted::canAccess() ? RecentlyDeleted::getUrl(panel: 'app') : null,
         ];
+    }
+
+    /** "30 days", "1 day", or "Never delete" for null (STO-A). */
+    private static function keepWords(?int $days): string
+    {
+        return $days === null ? __('Never delete') : self::daysWords($days);
+    }
+
+    private static function daysWords(int $days): string
+    {
+        return $days === 1 ? __('1 day') : __(':days days', ['days' => number_format($days)]);
+    }
+
+    /**
+     * Settings › Storage › Keep recordings for (STO-A): 7 to 90 days, Custom… (1 to the plan's longest) or Never delete,
+     * the same setting the apps show. Choices the plan does not allow are named with the plan that does. Making it shorter
+     * shows what it moves to Trash first, and the button says Delete.
+     */
+    public function keepRecordingsAction(): Action
+    {
+        $choice = app(RetentionChoice::class);
+
+        return Action::make('keepRecordings')->label(__('Keep recordings for'))
+            ->modalHeading(__('Keep recordings for'))->modalWidth('md')
+            ->modalDescription(__('Recordings you keep forever, projects kept forever, and recordings still uploading or transcribing are never deleted automatically.'))
+            ->fillForm(function () use ($choice): array {
+                $payload = $choice->payload($this->account(), $this->context()->workspaceId());
+                $days = $payload['days'];
+
+                return match (true) {
+                    $days === null => ['choice' => 'default', 'custom' => null],
+                    $days === RetentionChoice::NEVER => ['choice' => 'never', 'custom' => null],
+                    in_array($days, RetentionChoice::OPTIONS, true) => ['choice' => (string) $days, 'custom' => null],
+                    default => ['choice' => 'custom', 'custom' => $days],
+                };
+            })
+            ->schema(function () use ($choice): array {
+                $payload = $choice->payload($this->account(), $this->context()->workspaceId());
+                $options = ['default' => $payload['default_days'] === null ? __('Plan default (Never delete)') : __('Plan default (:days)', ['days' => self::daysWords((int) $payload['default_days'])])];
+                $locked = [];
+                foreach ($payload['options'] as $option) {
+                    $key = $option['days'] === 0 ? 'never' : (string) $option['days'];
+                    $label = $option['days'] === 0 ? __('Never delete') : self::daysWords($option['days']);
+                    if ($option['days'] === 0) {
+                        $options['custom'] = __('Custom…');
+                    }
+                    if (! $option['available']) {
+                        $plan = $option['lowest_plan'] !== null ? Plan::query()->where('key', $option['lowest_plan'])->value('name') : null;
+                        $label .= ' · '.($plan !== null ? __('Available on :plan', ['plan' => $plan]) : __('Not available'));
+                        $locked[] = $key;
+                    }
+                    $options[$key] = $label;
+                }
+                $max = (int) $payload['custom']['max'];
+
+                return [
+                    Select::make('choice')->label(__('Keep recordings for'))->options($options)->required()->selectablePlaceholder(false)->live()
+                        ->disableOptionWhen(fn (string $value): bool => in_array($value, $locked, true))
+                        // A shorter period says first what it moves to Trash now.
+                        ->helperText(fn (Get $get): string => $get('choice') === 'custom' ? '' : $this->retentionPreviewLine(self::chosenDays($get('choice'), null))),
+                    TextInput::make('custom')->label(__('Number of days'))->integer()->minValue(1)->maxValue($max)->live(debounce: 400)
+                        ->visible(fn (Get $get): bool => $get('choice') === 'custom')->required(fn (Get $get): bool => $get('choice') === 'custom')
+                        ->helperText(fn (Get $get): string => trim($this->retentionLine(self::chosenDays($get('choice'), $get('custom'))).' '.$this->retentionPreviewLine(self::chosenDays($get('choice'), $get('custom'))))),
+                    Text::make(fn (): string => $locked === [] ? '' : __('Longer choices come with a bigger plan.'))->visible($locked !== []),
+                ];
+            })
+            ->extraModalFooterActions(fn (): array => $this->context()->flag('can_upgrade') ? [Action::make('seePlans')->label(__('See plans'))->color('gray')->url(fn (): string => EditProfile::settingsUrl('plan'))] : [])
+            ->modalSubmitActionLabel(__('Save'))
+            ->action(function (array $data) use ($choice): void {
+                $days = self::chosenDays($data['choice'] ?? null, $data['custom'] ?? null);
+                $user = $this->account();
+                try {
+                    $choice->set($user, $this->context()->workspaceId(), ['days' => $days === false ? null : $days]);
+                } catch (ApiError) {
+                    Notification::make()->title(__('Your plan does not keep recordings that long.'))->danger()->send();
+
+                    return;
+                }
+                SettingsContext::forget();
+                $effective = $choice->effectiveDays($user->refresh(), $this->context()->workspaceId());
+                Notification::make()->title($effective === null ? __('Recordings are kept until you delete them.') : __('Keeping recordings for :days.', ['days' => self::daysWords($effective)]))->success()->send();
+            });
+    }
+
+    /** Settings › Storage › What to delete (STO-A): Audio only (the default) or Everything. */
+    public function retentionScopeAction(): Action
+    {
+        $choice = app(RetentionChoice::class);
+
+        return Action::make('retentionScope')->label(__('What to delete'))
+            ->modalHeading(__('What to delete'))->modalWidth('md')
+            ->fillForm(fn (): array => ['scope' => RetentionChoice::scope($this->account())])
+            ->schema(fn (): array => [
+                Radio::make('scope')->hiddenLabel()->required()->live()
+                    ->options(['audio' => __('Audio only'), 'all' => __('Everything')])
+                    ->descriptions(['audio' => __('Keep transcripts, summaries and screen moments. Recommended.'), 'all' => __('Recordings, transcripts, summaries and screen moments.')]),
+                Text::make(fn (Get $get): string => $get('scope') === 'all' ? $this->retentionPreviewLine(false, 'all') : '')
+                    ->visible(fn (Get $get): bool => $get('scope') === 'all' && $this->retentionPreviewLine(false, 'all') !== ''),
+            ])
+            ->modalSubmitActionLabel(__('Save'))
+            ->action(function (array $data) use ($choice): void {
+                $choice->set($this->account(), $this->context()->workspaceId(), ['scope' => ($data['scope'] ?? 'audio') === 'all' ? 'all' : 'audio']);
+                SettingsContext::forget();
+                Notification::make()->title(__('Saved'))->success()->send();
+            });
+    }
+
+    /** The choice of the Keep recordings form in days (0 = Never delete), or false for the plan's default. */
+    private static function chosenDays(mixed $choice, mixed $custom): int|false|null
+    {
+        return match (true) {
+            $choice === 'default' => false,
+            $choice === 'never' => RetentionChoice::NEVER,
+            $choice === 'custom' => is_numeric($custom) && (int) $custom >= 1 ? (int) $custom : null,
+            is_numeric($choice) => (int) $choice,
+            default => null,
+        };
+    }
+
+    /** The live line under Custom…: "Audio of recordings older than 45 days will be deleted". */
+    private function retentionLine(int|false|null $days): string
+    {
+        if (! is_int($days) || $days < 1) {
+            return '';
+        }
+
+        return RetentionChoice::scope($this->account()) === 'all'
+            ? __('Recordings older than :days days will be deleted', ['days' => number_format($days)])
+            : __('Audio of recordings older than :days days will be deleted', ['days' => number_format($days)]);
+    }
+
+    /**
+     * What a shorter choice moves to Trash now, or '' when it moves nothing or is not shorter: "This deletes the audio
+     * of 42 recordings (3.1 GB) now. They stay in Trash for 7 days."
+     */
+    private function retentionPreviewLine(int|false|null $days, ?string $scope = null): string
+    {
+        $choice = app(RetentionChoice::class);
+        $user = $this->account();
+        $scope ??= RetentionChoice::scope($user);
+        if ($days === null) {
+            return '';
+        }
+        $preview = $choice->preview($user, $days === false ? null : $days, $scope);
+        if ($preview['recordings'] < 1) {
+            return '';
+        }
+        $words = ['count' => number_format($preview['recordings']), 'size' => Formats::bytes($preview['bytes']), 'trash' => number_format($preview['trash_days'])];
+
+        return $scope === 'all'
+            ? __('This deletes :count recordings (:size) now. They stay in Trash for :trash days.', $words)
+            : __('This deletes the audio of :count recordings (:size) now. They stay in Trash for :trash days.', $words);
     }
 
     /** @return array<string, mixed> Transcription key */

@@ -1,7 +1,7 @@
 {
     "session": {
-        "id": "01m9k7p4x2acns216z2cqdbc3g",
-        "client_ref": "61f264f1-85c1-4438-bd20-eefb095de49a",
+        "id": "01m9ssrpy5ajwwse97meb46tf3",
+        "client_ref": "f793336a-0125-4c55-adcf-86dd1df54709",
         "deleted": false,
         "source_device": "phone",
         "source_device_label": "Phone",
@@ -10,7 +10,7 @@
         "source_app_label": "Other",
         "recording_mode": "in_person",
         "device": {
-            "id": "01m9k7p3qsma5rf7bpgz9ywt5d",
+            "id": "01m9ssrmyqxf3y5z2xxmxnsckw",
             "name": "Sample phone"
         },
         "client": null,
@@ -54,7 +54,9 @@
         "labels": [],
         "important": false,
         "label_colors": {},
-        "expires_at": "2027-01-10T19:01:11+00:00",
+        "expires_at": null,
+        "expires_scope": null,
+        "audio_deleted_at": null,
         "transcribe_estimate": null,
         "facets": {
             "source": "other",
@@ -63,12 +65,12 @@
             "kind": "other",
             "state": "waiting_to_upload"
         },
-        "processing_since": "2026-12-11T19:01:11+00:00",
-        "updated_at": "2026-12-11T19:01:11+00:00"
+        "processing_since": "2026-12-14T08:12:36+00:00",
+        "updated_at": "2026-12-14T08:12:36+00:00"
     },
     "recordings": [
         {
-            "id": "01m9k7p4xw3whxx22gq4n7g77k",
+            "id": "01m9ssrpy61wppy5a1zwhbkjgr",
             "role": "primary",
             "upload": {
                 "chunk_size_bytes": 5242880,

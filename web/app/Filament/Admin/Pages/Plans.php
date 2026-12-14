@@ -406,6 +406,15 @@ class Plans extends Page implements HasTable
                     TextInput::make('practice_minutes')->label('Practice minutes a month')->integer()->minValue(0)->maxValue(100000),
                     TextInput::make('practice_usd')->label('Practice AI budget (US$ a month)')->numeric()->minValue(0)->maxValue(10000)->step(0.01),
                 ]),
+            // Since STO-A (docs/PLAN_STORAGE.md §6): what people on the plan may choose in Settings › Storage › Keep recordings for.
+            Section::make('Keep recordings')->description('How long people on this plan may keep recordings. Each person chooses in Settings › Storage; older recordings go to Trash (their audio only, unless they chose everything).')
+                ->columns(['default' => 3])->schema([
+                    TextInput::make('max_retention_days')->label('Longest choice (days)')->integer()->minValue(1)->maxValue(3650)
+                        ->helperText('Empty: the retention above, never more than the server\'s retention (Settings › Storage).'),
+                    Toggle::make('never_delete_allowed')->label('Never delete allowed')->inline(false),
+                    TextInput::make('default_retention_days')->label('Default (days)')->integer()->minValue(0)->maxValue(3650)
+                        ->helperText('For people who never chose. 0 = Never delete. Empty: the server\'s retention (Settings › Storage).'),
+                ]),
             CheckboxList::make('engines')->label('Engines')->columns(2)
                 ->options(self::ENGINE_LABELS)
                 ->helperText('Leave every box ticked for every engine. Premium engines also need the Premium engines feature.'),
@@ -475,6 +484,9 @@ class Plans extends Page implements HasTable
             'storage_gb' => $plan->storage_bytes === null ? null : round($plan->storage_bytes / 1024 ** 3, 2),
             'max_devices' => $plan->max_devices,
             'retention_days' => $plan->retention_days,
+            'max_retention_days' => $plan->max_retention_days,
+            'never_delete_allowed' => (bool) $plan->never_delete_allowed,
+            'default_retention_days' => $plan->default_retention_days,
             'seats' => $plan->seats,
             'ai_credits_usd' => $plan->ai_credits_usd,
             'assist_minutes' => $plan->assist_minutes,
@@ -516,6 +528,7 @@ class Plans extends Page implements HasTable
             'storage_bytes' => filled($data['storage_gb'] ?? null) ? (int) round((float) $data['storage_gb'] * 1024 ** 3) : null,
             'max_devices' => $number('max_devices'),
             'retention_days' => $number('retention_days'),
+            ...self::retentionChoice($number('max_retention_days'), (bool) ($data['never_delete_allowed'] ?? false), $number('default_retention_days')),
             'seats' => $number('seats'),
             'ai_credits_usd' => filled($data['ai_credits_usd'] ?? null) ? (float) $data['ai_credits_usd'] : null,
             'assist_minutes' => $number('assist_minutes'),
@@ -524,5 +537,23 @@ class Plans extends Page implements HasTable
             'practice_usd' => filled($data['practice_usd'] ?? null) ? round((float) $data['practice_usd'], 2) : null,
             'features' => collect(Plan::FEATURES)->mapWithKeys(fn (string $f): array => [$f => (bool) ($data["feature_{$f}"] ?? false)])->all(),
         ];
+    }
+
+    /**
+     * STO-A: the plan's Keep recordings fields, kept consistent: the default is never longer than the longest choice,
+     * and Never delete as the default needs it allowed.
+     *
+     * @return array{max_retention_days: int|null, never_delete_allowed: bool, default_retention_days: int|null}
+     */
+    private static function retentionChoice(?int $max, bool $never, ?int $default): array
+    {
+        if ($default === 0 && ! $never) {
+            $default = $max;
+        }
+        if ($default !== null && $default > 0 && $max !== null) {
+            $default = min($default, $max);
+        }
+
+        return ['max_retention_days' => $max, 'never_delete_allowed' => $never, 'default_retention_days' => $default];
     }
 }

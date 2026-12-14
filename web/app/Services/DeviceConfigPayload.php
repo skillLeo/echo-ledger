@@ -11,6 +11,7 @@ use App\Models\Plan;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Services\LiveTranslate\LiveTranslateBudget;
+use App\Services\Retention\RetentionChoice;
 use App\Services\System\PlatformNotices;
 use App\Services\Usage\UsageSummary;
 use App\Services\Workspaces\PlanLimits;
@@ -60,7 +61,8 @@ final class DeviceConfigPayload
                 'source_device' => $device->sourceDevice()->value,
             ],
             'server_time' => now()->toAtomString(),
-            'retention_days' => app(RetentionPolicy::class)->daysForWorkspace($device->workspace_id),
+            // Since 2.0.0-al (STO-A): the person's own (their choice, held to the plan); 0 = never deleted.
+            'retention_days' => app(RetentionChoice::class)->effectiveDays($device->user, $device->workspace_id) ?? 0,
             'upload' => [
                 'chunk_size_bytes' => ChunkedUploadService::advertisedChunkSize(),
                 'max_recording_bytes' => (int) config('echoledger.max_recording_bytes'),

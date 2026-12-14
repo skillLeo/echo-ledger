@@ -44,7 +44,8 @@ Schedule::command('recordings:recover')->everyFiveMinutes()->withoutOverlapping(
 // Open sessions (status "recording") never finished within 6 hours become tombstones.
 Schedule::command('sessions:sweep-open')->everyFifteenMinutes()->withoutOverlapping(10);
 
-Schedule::command('recordings:retention')->hourly()->withoutOverlapping(30);
+// Since STO-A daily at 03:00 Pakistan time (docs/PLAN_STORAGE.md §7); a dry run until an admin turns real deletion on.
+Schedule::command('recordings:retention')->dailyAt('03:00')->timezone('Asia/Karachi')->withoutOverlapping(180);
 
 // Since v1.5: accounts past their 7-day deletion grace are erased; "Export my data" ZIPs go 24 hours after they are made.
 Schedule::command('echoledger:erase-accounts')->hourly()->withoutOverlapping(60);

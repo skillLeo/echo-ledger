@@ -285,8 +285,9 @@ it('exposes exactly the documented public API routes and guards every other one'
     // 2.0.0-p: the five saved view routes and the filter counts; 2.0.0-r: the badge, the Activity's groups and Retry all;
     // 2.0.0-t: Mark as unread (DELETE sessions/{id}/opened); 2.0.0-w: the five call rules routes; 2.0.0-x: three more;
     // 2.0.0-y: Mark as read / unread for many; 2.0.0-ab: Improve (start, read, stop) and the versions (read, use);
-    // 2.0.0-ad: the refused live sessions; 2.0.0-ai: archive and unarchive a project.
-    expect($guarded)->toBe(196);
+    // 2.0.0-ad: the refused live sessions; 2.0.0-ai: archive and unarchive a project; 2.0.0-al: Keep recordings for
+    // (read, preview, change).
+    expect($guarded)->toBe(199);
 });
 
 it('rejects a missing token with 401 JSON, not a redirect', function (string $method, string $uri) {

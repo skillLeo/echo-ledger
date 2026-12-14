@@ -47,6 +47,7 @@ import com.echoledger.mobile.ui.v2.shell.profileOf
 import com.echoledger.mobile.ui.v2.shell.v2Text
 import com.echoledger.mobile.ui.v2.theme.EchoV2
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
+import kotlinx.coroutines.launch
 
 /** One search result: the setting, its words in the screen's language and where it lives ("Appearance › Theme"). */
 data class SettingHit(val item: SettingsIndex.Item, val title: String, val path: String)
@@ -144,9 +145,13 @@ fun V2SettingsScreen(
     var confirmSignOut by remember { mutableStateOf(false) }
     // The upgrade flow (choose, pay, promo code, receipt, status), over whichever page opened it.
     var flow by remember { mutableStateOf<com.echoledger.mobile.ui.FlowStart?>(null) }
+    // The account as last read: read again each time Settings opens or its card is retried, so a choice made on another
+    // device (Keep recordings for) shows here.
+    var lastAccount by remember { mutableStateOf<com.echoledger.mobile.data.AccountDto?>(null) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     LaunchedEffect(attempt) {
         profile = ProfileState.Loading
-        val account = vm.accountQuietly()
+        val account = vm.accountQuietly()?.also { lastAccount = it }
         val storage = vm.storage()
         profile =
             if (account == null && storage == null) ProfileState.Error else ProfileState.Ready(profileOf(account, storage, settings.plan))
@@ -300,7 +305,18 @@ fun V2SettingsScreen(
                 planStorage = settings.plan.limits["storage_bytes"],
                 keepHours = settings.trashKeepHours,
                 highlight = highlight,
-                onBack = back
+                onBack = back,
+                retention = lastAccount?.retention?.takeIf { settings.serverUrl != null },
+                plan = settings.plan,
+                onRetention = { saved ->
+                    lastAccount = lastAccount?.copy(retention = saved)
+                    // The card's "cleaned up after N days" is the storage's: read it again, the card kept in place meanwhile.
+                    scope.launch {
+                        val storage = vm.storage()
+                        profile = ProfileState.Ready(profileOf(lastAccount, storage, settings.plan))
+                    }
+                },
+                onLocked = { flow = it }
             )
 
             // Help v2 (guides, what's new, contact support) and its phone check; without Help's source, the phone check.

@@ -1531,6 +1531,12 @@ impl ApiClient {
         let resp = self.authed(self.http.get(self.url("storage")))?.send().await?;
         Self::parse(resp).await
     }
+    /// `GET /api/settings/retention/preview?days=&scope=` (2.0.0-al): what that choice would move to Trash at the next run.
+    pub async fn retention_preview(&self, days: u32, scope: &str) -> AppResult<crate::net::models::RetentionPreview> {
+        let request = self.http.get(self.url("settings/retention/preview")).query(&[("days", days.to_string()), ("scope", scope.to_string())]);
+        let resp = self.authed(request)?.send().await?;
+        Self::parse(resp).await
+    }
     /// `GET /api/activity?limit=` (since v1.1): the activity centre, newest first.
     pub async fn activity(&self, limit: u32) -> AppResult<serde_json::Value> {
         let resp = self.authed(self.http.get(self.url("activity")).query(&[("limit", limit.to_string())]))?.send().await?;

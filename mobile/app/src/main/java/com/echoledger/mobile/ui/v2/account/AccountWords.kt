@@ -95,6 +95,11 @@ object AccountWords {
 
         AccountProblem.ProofCodeNotNeeded -> res.getString(R.string.v2_acct_err_code_not_needed)
 
+        is AccountProblem.NotInPlan -> res.getString(
+            R.string.v2_sto_available_on,
+            com.echoledger.mobile.core.PlanState.planName(p.lowestPlan)
+        )
+
         AccountProblem.SignedOut -> res.getString(R.string.v2_acct_err_signed_out)
 
         AccountProblem.Offline -> res.getString(R.string.v2_acct_err_offline)

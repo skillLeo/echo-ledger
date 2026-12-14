@@ -394,6 +394,40 @@ export interface Account {
   pending_email?: string | null;
   pending_email_expires_at?: string | null;
   passkeys_available?: boolean | null;
+  /** Settings › Storage › Keep recordings for and What to delete (since 2.0.0-al, STO-A); left out by an older server. */
+  retention?: Retention | null;
+}
+
+/** How long the person's recordings are kept (`account.retention`, `GET /api/settings/retention`, 2.0.0-al). */
+export interface Retention {
+  /** The person's choice in days (1–3650), 0 for Never delete; null when they never chose, so the plan's days apply. */
+  days: number | null;
+  /** What goes once a recording is past its days: its audio only (transcripts, summaries and screens stay), or all of it. */
+  scope: RetentionScope;
+  /** What applies now; null when nothing is deleted. */
+  effective_days: number | null;
+  /** What applies with no choice (the plan's); null when the plan deletes nothing. */
+  default_days: number | null;
+  /** The longest the plan allows; null for up to 3650 days. */
+  max_days: number | null;
+  /** The plan allows Never delete. */
+  never_allowed: boolean;
+  /** 7, 14, 30, 60, 90, then 0 (Never delete): whether each can be chosen here and, when a plan would allow it, that plan's key. */
+  options: { days: number; available: boolean; lowest_plan: string | null }[];
+  /** What Custom… may be now. */
+  custom: { min: number; max: number } | null;
+  trash_days: number | null;
+  trash_hours: number | null;
+}
+export type RetentionScope = "audio" | "all";
+
+/** `GET /api/settings/retention/preview`: what a choice would move to Trash at the next run. */
+export interface RetentionPreview {
+  days: number;
+  scope: RetentionScope;
+  recordings: number;
+  bytes: number;
+  trash_days: number | null;
 }
 
 /** Signed updates from the server (since v1.5). */
@@ -1004,6 +1038,10 @@ export interface LibraryItem {
   id: string;
   deleted: boolean;
   updated_at: string;
+  /** When retention moved its audio to Trash (since 2.0.0-al); its transcripts stay. */
+  audio_deleted_at?: string | null;
+  /** What goes at `expires_at` (since 2.0.0-al): its audio only, or all of it. */
+  expires_scope?: RetentionScope | null;
   client_ref?: string;
   source_device?: "phone" | "desktop" | "web";
   source_device_label?: string;
@@ -1109,6 +1147,8 @@ export interface ClientFolder {
   nested_session_count?: number;
   /** Screen moments are kept for its meetings (since v1.5, default on); missing on a server without them. */
   screens?: boolean;
+  /** Its recordings are never deleted automatically (since 2.0.0-al, STO-A); missing on an older server. */
+  keep_forever?: boolean;
   /**
    * Archived (UX-09: listed last in the Projects panel). No server sends it yet; the server piece is to come, as either
    * of these.
@@ -1349,6 +1389,8 @@ export interface BinItem {
   duration_ms: number | null;
   deleted_at: string;
   erase_at: string;
+  /** Only its audio is in Trash (retention, since 2.0.0-al); restoring brings the audio back. */
+  audio_only?: boolean;
 }
 export interface StorageInfo {
   recordings_bytes: number;
@@ -2146,6 +2188,13 @@ export const api = {
   deleteAccount: (password: string | null, otp: string | null) => invoke<string | null>("account_delete", { password, otp }),
   /** One account change of 2.0.0-l, answered whole (lib/account.ts `call`). */
   accountCall: (action: string, body: Record<string, unknown> | null, id: string | null) => invoke<unknown>("account_call", { action, id, body }),
+  /**
+   * `PUT /api/settings/retention` (2.0.0-al): the days (1–3650, 0 for Never delete, null for the plan's) and/or What to
+   * delete. Answered whole as an account action (lib/account.ts `AccountReply`), the `retention` object in its data.
+   */
+  setRetention: (change: { days?: number | null; scope?: RetentionScope }) => invoke<unknown>("account_call", { action: "retention", id: null, body: change }),
+  /** `GET /api/settings/retention/preview` (2.0.0-al): how many recordings, and how much, a choice would move to Trash now. */
+  retentionPreview: (days: number, scope: RetentionScope) => invoke<RetentionPreview>("retention_preview", { days, scope }),
   /** Change picture…: the picker, then the upload; null when the person cancels the picker. */
   chooseAvatar: () => invoke<unknown>("account_avatar_choose"),
   /** A person's picture as a data: URL, kept on this computer by its version; null shows the initials. */
@@ -2245,7 +2294,7 @@ export const api = {
   createClient: (name: string, color: string | null = null, avatar: string | null = null, parentId: string | null = null) =>
     invoke<{ data: ClientFolder }>("client_create", { name, color, avatar, parentId }),
   /** `parent_id` moves a project into another one, null to the top level (since v1.5). */
-  updateClient: (id: string, patch: Partial<Pick<ClientFolder, "name" | "color" | "avatar" | "pinned" | "language" | "ai_notes" | "parent_id" | "screens">>) => invoke<{ data: ClientFolder }>("client_update", { id, patch }),
+  updateClient: (id: string, patch: Partial<Pick<ClientFolder, "name" | "color" | "avatar" | "pinned" | "language" | "ai_notes" | "parent_id" | "screens" | "keep_forever">>) => invoke<{ data: ClientFolder }>("client_update", { id, patch }),
   // Projects, smart folders, filing rules, sharing and links (since v1.5).
   /** Its recordings go to the Inbox and its subfolders up a level. */
   deleteClient: (id: string) => invoke<{ moved_sessions?: number; moved_projects?: number }>("client_delete", { id }),

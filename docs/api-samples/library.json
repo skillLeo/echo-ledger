@@ -1,8 +1,8 @@
 {
     "data": [
         {
-            "id": "01m82z8pxqarfgggytdxb39bwc",
-            "client_ref": "b0089a46-24bf-444c-8739-e37efa90b1a5",
+            "id": "01m9ssrmqk5kgw8c0vnfact6fy",
+            "client_ref": "ccdf05b4-ac8e-4e56-9f7f-7d9536f4a822",
             "deleted": false,
             "source_device": "web",
             "source_device_label": "Web",
@@ -18,18 +18,18 @@
             "title_source": "own",
             "file_name": null,
             "caller": null,
-            "started_at": "2026-11-14T14:15:00+00:00",
-            "ended_at": "2026-11-14T14:15:07+00:00",
+            "started_at": "2026-12-05T14:15:00+00:00",
+            "ended_at": "2026-12-05T14:15:07+00:00",
             "duration_ms": 7350,
             "status": "completed",
             "language": null,
             "language_chip": "EN",
             "transcript": {
                 "final_status": "completed",
-                "final_transcript_id": "01m82z8pyyyfjvd6stzcbbesaq",
+                "final_transcript_id": "01m9ssrmrmz3f5jrhcapd4w2fd",
                 "live_available": false,
                 "live_transcript_id": null,
-                "preview": "Speaker: Hey, just a reminder that the client meeting moved to three PM tomorrow.",
+                "preview": "Hey, just a reminder that the client meeting moved to three PM tomorrow.",
                 "preview_view": "original",
                 "final_language": "en",
                 "final_provider": "assemblyai",
@@ -57,7 +57,9 @@
             "opened": false,
             "important": false,
             "label_colors": {},
-            "expires_at": "2026-12-23T01:10:30+00:00",
+            "expires_at": "2026-12-28T08:12:34+00:00",
+            "expires_scope": "audio",
+            "audio_deleted_at": null,
             "transcribe_estimate": null,
             "facets": {
                 "source": "voice_note",
@@ -66,12 +68,12 @@
                 "kind": "voice_note",
                 "state": "transcribed"
             },
-            "processing_since": "2026-11-23T01:10:30+00:00",
-            "updated_at": "2026-11-23T01:10:30+00:00"
+            "processing_since": "2026-12-14T08:12:34+00:00",
+            "updated_at": "2026-12-14T08:12:34+00:00"
         },
         {
-            "id": "01m82z8pvh632r6cszrca4q84n",
-            "client_ref": "5e5cfa58-3b18-43f9-9d45-6e0404395765",
+            "id": "01m9ssrmnvd7x02tz313zsjb8p",
+            "client_ref": "80388317-1e00-4fca-9c47-9a76b06b08ee",
             "deleted": false,
             "source_device": "phone",
             "source_device_label": "Phone",
@@ -80,11 +82,11 @@
             "source_app_label": "WhatsApp Business",
             "recording_mode": null,
             "device": {
-                "id": "01m82z8pc8f06f192sax017vf4",
+                "id": "01m9ssrm34hvk16y75eqm7dnyh",
                 "name": "Galaxy S25 Ultra"
             },
             "client": {
-                "id": "01m82z8pc2jqdshc5s38c7jvkj",
+                "id": "01m9ssrm2fbxepedk5fzb85b1a",
                 "name": "Acme Holdings",
                 "color": "#8B5CF6",
                 "avatar": null
@@ -95,15 +97,15 @@
             "title_source": "app",
             "file_name": null,
             "caller": null,
-            "started_at": "2026-11-16T13:15:00+00:00",
-            "ended_at": "2026-11-16T13:15:09+00:00",
+            "started_at": "2026-12-07T13:15:00+00:00",
+            "ended_at": "2026-12-07T13:15:09+00:00",
             "duration_ms": 9195,
             "status": "completed",
             "language": null,
             "language_chip": "EN",
             "transcript": {
                 "final_status": "completed",
-                "final_transcript_id": "01m82z8pxnf0tvkz4fn1x7376a",
+                "final_transcript_id": "01m9ssrmqj8svfk896nz35aajp",
                 "live_available": false,
                 "live_transcript_id": null,
                 "preview": "Client: Following up on the invoice for September.\nMe: Got it, I will forward it to finance today.",
@@ -134,7 +136,9 @@
             "opened": false,
             "important": false,
             "label_colors": {},
-            "expires_at": "2026-12-23T01:10:30+00:00",
+            "expires_at": "2026-12-28T08:12:34+00:00",
+            "expires_scope": "audio",
+            "audio_deleted_at": null,
             "transcribe_estimate": null,
             "facets": {
                 "source": "whatsapp_business",
@@ -143,12 +147,12 @@
                 "kind": "call",
                 "state": "transcribed"
             },
-            "processing_since": "2026-11-23T01:10:30+00:00",
-            "updated_at": "2026-11-23T01:10:30+00:00"
+            "processing_since": "2026-12-14T08:12:34+00:00",
+            "updated_at": "2026-12-14T08:12:34+00:00"
         },
         {
-            "id": "01m82z8pqbtjb0f1s3s5q51sz8",
-            "client_ref": "4463e9a0-5c83-49fb-a3dd-168f52aa85d7",
+            "id": "01m9ssrmjmvy6cv4azwm9ejb8e",
+            "client_ref": "162a0a66-d167-4407-90f3-fe3d09118d52",
             "deleted": false,
             "source_device": "desktop",
             "source_device_label": "Desktop",
@@ -157,7 +161,7 @@
             "source_app_label": "Google Meet",
             "recording_mode": null,
             "device": {
-                "id": "01m82z8pcng7m77vn369nykh9r",
+                "id": "01m9ssrm8p41r6ntdeas5b435j",
                 "name": "Work laptop"
             },
             "client": null,
@@ -167,15 +171,15 @@
             "title_source": "own",
             "file_name": null,
             "caller": null,
-            "started_at": "2026-11-18T12:15:00+00:00",
-            "ended_at": "2026-11-18T12:15:16+00:00",
+            "started_at": "2026-12-09T12:15:00+00:00",
+            "ended_at": "2026-12-09T12:15:16+00:00",
             "duration_ms": 16555,
             "status": "completed",
             "language": null,
             "language_chip": "EN",
             "transcript": {
                 "final_status": "completed",
-                "final_transcript_id": "01m82z8pvf6gn1gtrwxqvqtfh0",
+                "final_transcript_id": "01m9ssrmnszq9vyh58bxqhs4ba",
                 "live_available": false,
                 "live_transcript_id": null,
                 "preview": "Me: Quick status: the desktop overlay is ready for testing.\nClient: Nice. Is the click-through working on Windows 11?\nMe: It compiles and the hit-testing is un…",
@@ -206,7 +210,9 @@
             "opened": false,
             "important": false,
             "label_colors": {},
-            "expires_at": "2026-12-23T01:10:29+00:00",
+            "expires_at": "2026-12-28T08:12:34+00:00",
+            "expires_scope": "audio",
+            "audio_deleted_at": null,
             "transcribe_estimate": null,
             "facets": {
                 "source": "google_meet",
@@ -215,12 +221,12 @@
                 "kind": "meeting",
                 "state": "transcribed"
             },
-            "processing_since": "2026-11-23T01:10:29+00:00",
-            "updated_at": "2026-11-23T01:10:30+00:00"
+            "processing_since": "2026-12-14T08:12:34+00:00",
+            "updated_at": "2026-12-14T08:12:34+00:00"
         },
         {
-            "id": "01m82z8pj55br54nyjsjqztf8q",
-            "client_ref": "a19df5b0-cb97-4b02-ad24-8e8191b5dfb3",
+            "id": "01m9ssrmegp39nfap5tfrw99fj",
+            "client_ref": "908133c5-6d27-427e-a150-c29f51e12232",
             "deleted": false,
             "source_device": "desktop",
             "source_device_label": "Desktop",
@@ -229,11 +235,11 @@
             "source_app_label": "Zoom",
             "recording_mode": null,
             "device": {
-                "id": "01m82z8pcng7m77vn369nykh9r",
+                "id": "01m9ssrm8p41r6ntdeas5b435j",
                 "name": "Work laptop"
             },
             "client": {
-                "id": "01m82z8pc6hya0jq0gn9h5v7y6",
+                "id": "01m9ssrm30q9qg79e883yfy4cs",
                 "name": "Nova Clinics",
                 "color": "#22D3EE",
                 "avatar": null
@@ -244,15 +250,15 @@
             "title_source": "own",
             "file_name": null,
             "caller": null,
-            "started_at": "2026-11-20T11:15:00+00:00",
-            "ended_at": "2026-11-20T11:15:18+00:00",
+            "started_at": "2026-12-11T11:15:00+00:00",
+            "ended_at": "2026-12-11T11:15:18+00:00",
             "duration_ms": 18875,
             "status": "completed",
             "language": null,
             "language_chip": "EN",
             "transcript": {
                 "final_status": "completed",
-                "final_transcript_id": "01m82z8pq9pg091ed1e31sd7jm",
+                "final_transcript_id": "01m9ssrmjkcb3myv0pw2jw1jk5",
                 "live_available": false,
                 "live_transcript_id": null,
                 "preview": "Client: Dr. Rehaan here, can you hear me clearly?\nMe: Yes, perfectly. Shall we review the telehealth timeline?\nClient: Please. Nova Clinics wants two pilot sit…",
@@ -283,7 +289,9 @@
             "opened": false,
             "important": false,
             "label_colors": {},
-            "expires_at": "2026-12-23T01:10:29+00:00",
+            "expires_at": "2026-12-28T08:12:34+00:00",
+            "expires_scope": "audio",
+            "audio_deleted_at": null,
             "transcribe_estimate": null,
             "facets": {
                 "source": "zoom",
@@ -292,12 +300,12 @@
                 "kind": "meeting",
                 "state": "transcribed"
             },
-            "processing_since": "2026-11-23T01:10:29+00:00",
-            "updated_at": "2026-11-23T01:10:29+00:00"
+            "processing_since": "2026-12-14T08:12:34+00:00",
+            "updated_at": "2026-12-14T08:12:34+00:00"
         },
         {
-            "id": "01m82z8pcr6e8dk1cj8t0b0s7t",
-            "client_ref": "52a6bd70-239e-4be9-a2f0-1b548e777fe2",
+            "id": "01m9ssrm8wa5878a7hwrqbecey",
+            "client_ref": "2f142e71-8e37-48f8-a3a8-c440bf77ba4a",
             "deleted": false,
             "source_device": "phone",
             "source_device_label": "Phone",
@@ -306,11 +314,11 @@
             "source_app_label": "WhatsApp",
             "recording_mode": null,
             "device": {
-                "id": "01m82z8pc8f06f192sax017vf4",
+                "id": "01m9ssrm34hvk16y75eqm7dnyh",
                 "name": "Galaxy S25 Ultra"
             },
             "client": {
-                "id": "01m82z8pc2jqdshc5s38c7jvkj",
+                "id": "01m9ssrm2fbxepedk5fzb85b1a",
                 "name": "Acme Holdings",
                 "color": "#8B5CF6",
                 "avatar": null
@@ -321,15 +329,15 @@
             "title_source": "own",
             "file_name": null,
             "caller": null,
-            "started_at": "2026-11-22T10:15:00+00:00",
-            "ended_at": "2026-11-22T10:15:19+00:00",
+            "started_at": "2026-12-13T10:15:00+00:00",
+            "ended_at": "2026-12-13T10:15:19+00:00",
             "duration_ms": 19375,
             "status": "completed",
             "language": null,
             "language_chip": "EN",
             "transcript": {
                 "final_status": "completed",
-                "final_transcript_id": "01m82z8pj2mezrmsg3tjsabev2",
+                "final_transcript_id": "01m9ssrmdv0bdc7zw8hsy3rycq",
                 "live_available": false,
                 "live_transcript_id": null,
                 "preview": "Me: Hi Farah, thanks for making time today.\nClient: Of course. I wanted to confirm the Q3 retainer scope.\nMe: Sure. We kept the Karachi office onboarding in ph…",
@@ -360,7 +368,9 @@
             "opened": false,
             "important": false,
             "label_colors": {},
-            "expires_at": "2026-12-23T01:10:29+00:00",
+            "expires_at": "2026-12-28T08:12:33+00:00",
+            "expires_scope": "audio",
+            "audio_deleted_at": null,
             "transcribe_estimate": null,
             "facets": {
                 "source": "whatsapp",
@@ -369,11 +379,11 @@
                 "kind": "call",
                 "state": "transcribed"
             },
-            "processing_since": "2026-11-23T01:10:29+00:00",
-            "updated_at": "2026-11-23T01:10:29+00:00"
+            "processing_since": "2026-12-14T08:12:34+00:00",
+            "updated_at": "2026-12-14T08:12:34+00:00"
         }
     ],
     "next_cursor": null,
-    "server_time": "2026-11-23T01:10:30+00:00",
+    "server_time": "2026-12-14T08:12:36+00:00",
     "views_version": 0
 }

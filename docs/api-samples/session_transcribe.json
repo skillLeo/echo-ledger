@@ -1,7 +1,7 @@
 {
     "session": {
-        "id": "01m82z8pj55br54nyjsjqztf8q",
-        "client_ref": "a19df5b0-cb97-4b02-ad24-8e8191b5dfb3",
+        "id": "01m9ssrmegp39nfap5tfrw99fj",
+        "client_ref": "908133c5-6d27-427e-a150-c29f51e12232",
         "deleted": false,
         "source_device": "desktop",
         "source_device_label": "Desktop",
@@ -10,11 +10,11 @@
         "source_app_label": "Zoom",
         "recording_mode": null,
         "device": {
-            "id": "01m82z8pcng7m77vn369nykh9r",
+            "id": "01m9ssrm8p41r6ntdeas5b435j",
             "name": "Work laptop"
         },
         "client": {
-            "id": "01m82z8pc6hya0jq0gn9h5v7y6",
+            "id": "01m9ssrm30q9qg79e883yfy4cs",
             "name": "Nova Clinics",
             "color": "#22D3EE",
             "avatar": null
@@ -25,15 +25,15 @@
         "title_source": "own",
         "file_name": null,
         "caller": null,
-        "started_at": "2026-11-20T11:15:00+00:00",
-        "ended_at": "2026-11-20T11:15:18+00:00",
+        "started_at": "2026-12-11T11:15:00+00:00",
+        "ended_at": "2026-12-11T11:15:18+00:00",
         "duration_ms": 18875,
         "status": "processing",
         "language": null,
         "language_chip": "Auto",
         "transcript": {
             "final_status": "pending",
-            "final_transcript_id": "01m82z8qb2j86vzphvvdtew6tj",
+            "final_transcript_id": "01m9ssrppfq2hmgj4wc5qbhp8j",
             "live_available": false,
             "live_transcript_id": null,
             "preview": null,
@@ -64,7 +64,9 @@
         "opened": false,
         "important": false,
         "label_colors": {},
-        "expires_at": "2026-12-23T01:10:29+00:00",
+        "expires_at": null,
+        "expires_scope": null,
+        "audio_deleted_at": null,
         "transcribe_estimate": null,
         "facets": {
             "source": "zoom",
@@ -73,11 +75,11 @@
             "kind": "meeting",
             "state": "transcribing"
         },
-        "processing_since": "2026-11-23T01:10:30+00:00",
-        "updated_at": "2026-11-23T01:10:30+00:00"
+        "processing_since": "2026-12-14T08:12:36+00:00",
+        "updated_at": "2026-12-14T08:12:36+00:00"
     },
     "transcript": {
-        "id": "01m82z8qb2j86vzphvvdtew6tj",
+        "id": "01m9ssrppfq2hmgj4wc5qbhp8j",
         "kind": "final",
         "provider": "assemblyai",
         "status": "pending",

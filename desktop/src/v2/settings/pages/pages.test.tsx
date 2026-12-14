@@ -571,7 +571,7 @@ describe("Storage v2", () => {
     cleanup();
     await show("storage");
     const v2 = document.body.textContent ?? "";
-    for (const fact of ["Your storage", "1 recording", "Recordings kept", "30 days"]) {
+    for (const fact of ["Your storage", "1 recording", "Keep recordings for", "30 days"]) {
       expect(today, fact).toContain(fact);
       expect(v2, fact).toContain(fact);
     }

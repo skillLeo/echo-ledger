@@ -248,16 +248,16 @@ it('keeps the search filters working with their choices named in Urdu', function
 dataset('recently deleted states', [
     'with a recording' => [null, [
         'حال ہی میں حذف شدہ</h1>', 'Recently deleted</h1>',
-        'حذف شدہ ریکارڈنگز یہاں 48 گھنٹے رہتی ہیں، پھر ان کی آڈیو اور ٹرانسکرپٹس ہمیشہ کے لیے مٹا دیے جاتے ہیں۔',
-        'Deleted recordings stay here for 48 hours, then their audio and transcripts are erased for good.',
+        'حذف شدہ ریکارڈنگز یہاں 7 دن رہتی ہیں، پھر ان کی آڈیو اور ٹرانسکرپٹس ہمیشہ کے لیے مٹا دیے جاتے ہیں۔',
+        'Deleted recordings stay here for 7 days, then their audio and transcripts are erased for good.',
         '>عنوان<', '>Title<', '>ریکارڈ ہوئی<', '>Recorded<', '>حذف ہوئی<', '>Deleted<', '>مٹ جائے گی<', '>Erased<',
-        // The day before the month in Urdu; "2 days from now" and its like in the console's language (Carbon's own words).
+        // The day before the month in Urdu; "1 week from now" and its like in the console's language (Carbon's own words).
         '>14 نومبر 2026 · 1:00 صبح<', '>Nov 14, 2026 · 1:00 AM<',
-        '>2 دن بعد<', '>2 days from now<',
+        '>1 ہفتے بعد<', '>1 week from now<',
         '>واپس لائیں<', '>Restore<', '>ابھی حذف کریں<', '>Delete now<',
     ]],
     'empty' => ['empty', [
-        'پچھلے 48 گھنٹوں میں کچھ حذف نہیں ہوا', 'Nothing deleted in the last 48 hours',
+        'پچھلے 7 دن میں کچھ حذف نہیں ہوا', 'Nothing deleted in the last 7 days',
     ]],
 ]);
 

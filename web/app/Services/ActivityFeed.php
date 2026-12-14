@@ -304,6 +304,24 @@ final class ActivityFeed
         }
     }
 
+    /**
+     * STO-A: "12 recordings will lose their audio in 3 days" (or be deleted, for people who chose everything), one item
+     * a day at most; it opens the Library, where those rows show their days left. True when it was written.
+     */
+    public function retentionWarning(User $user, int $count): bool
+    {
+        if ($count < 1 || $user->notifications()->where('created_at', '>=', now()->startOfDay())->get()->contains(fn (DatabaseNotification $n): bool => self::kindOf($n) === 'retention_warning')) {
+            return false;
+        }
+        $everything = $user->retention_scope === 'all';
+        $this->post($user, 'retention_warning',
+            self::plural($everything ? ':count recording will be deleted in 3 days|:count recordings will be deleted in 3 days' : ':count recording will lose its audio in 3 days|:count recordings will lose their audio in 3 days', $count, ['count' => $count]),
+            self::line('Mark the ones you need as Keep forever, or keep a whole project in its settings.'),
+            null, 'heroicon-o-clock');
+
+        return true;
+    }
+
     /** @return Collection<int, User> */
     private function owners(int $workspaceId): Collection
     {

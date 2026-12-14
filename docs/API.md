@@ -3,7 +3,8 @@
 Server: `web/` (Laravel). Clients: `desktop/` (Tauri, all HTTP in Rust) and `mobile/` (Kotlin, OkHttp).
 If implementation and this file disagree, fix one of them in the same change — never leave drift.
 
-**Contract revision: 2.0.0-ak (2026-12-11; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+**Contract revision: 2.0.0-al (2026-12-14; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+2.0.0-al (proposed 2026-12-14, accepted when merged; STO-A, keeping recordings, built on 2.0.0-ak): each person chooses how long recordings are kept and what goes (Settings › Storage › **Keep recordings for**: 7, 14, 30, 60, 90 days, Custom 1–3650, or Never delete; **What to delete**: Audio only, the default, or Everything), on the server, the same on every device. `GET /api/account` gains `retention`; `GET`/`PUT /api/settings/retention` and `GET /api/settings/retention/preview` are new; `GET /api/storage` and `GET /api/config` `retention_days` now give the person's own days (0 = never deleted); project objects gain `keep_forever` (`PATCH /api/clients/{id}` takes it); Library items gain `expires_scope` and `audio_deleted_at`; `GET /api/bin` items gain `audio_only`, and restoring one brings its audio back; Activity gains the daily kind `retention_warning`. The run is daily at 03:00 PKT and a dry run (it only logs) until an admin turns it off; Trash keeps 7 days by default (was 48 hours). See "Keeping recordings (since 2.0.0-al)". Additions only: older apps keep working and show the person's days where they showed the workspace's. **Clients** (Mac, Windows and Android ship together): Settings › Storage shows the two rows, the shorter-period preview and "Keep a copy on this device" (device only); the project menu gains "Keep this project's recordings forever".
 2.0.0-ak (proposed 2026-12-11, accepted when merged; MOM-01c, built on 2.0.0-aj): `POST /api/sessions/{id}/screens` takes an optional `ocr_text`, the text the device read on the picture (at most 20000 characters; kept without control characters or bidi overrides, trimmed to 4000, searchable at once). The server's own reading replaces it when it has text; the device's is the fallback.
 2.0.0-aj (proposed 2026-12-11, accepted when merged; MOM-01b, built on 2.0.0-ah): `POST /api/sessions/{id}/screens` no longer refuses screens per hour (it refused the 121st of any hour); 400 a recording stays, and its refusal is now `409 screen_limit_reached`, for that one screen only (`too_many_screens` before, which older apps took as "send no more" for the whole recording). Apps refuse the one screen and keep capturing and sending the rest.
 2.0.0-ai (proposed 2026-12-12, accepted when merged; UX-09, archived projects, built on 2.0.0-ah; lands after 2.0.0-aj, which it leaves as it is): every project object gains `archived_at` (ISO-8601 or `null`). `POST /api/clients/{id}/archive` archives a project with every subproject in it; `POST /api/clients/{id}/unarchive` brings it back with its subprojects and any archived project above it. Both answer `200 {"data": <client>}`, are idempotent and are for the person who made the project only, like `PATCH`. `GET /api/clients` leaves archived projects out, and `?archived=1` lists them with the rest. Making or moving a project into an archived one is `409 project_archived`, and a name taken by an archived project in the same folder is the usual `422 validation_failed` with its own message. `nested_session_count` counts every recording below a project, archived subfolders' included (what `include_subfolders=1` lists); `children_count` counts only the subfolders listed under it. See "Archived projects (since 2.0.0-ai)". Additions only: an older app does not show archived projects in its list. **Clients** (Mac, Windows and Android ship together): the desktop's Projects panel asks `GET /api/clients?archived=1` and folds the archived ones last; the project menu's Archive and Unarchive send the two routes. The phone shows the default list, with Archived (`?archived=1`, the rows with `archived_at`) at its end.
@@ -829,6 +830,52 @@ so nothing changes for anyone who does not choose.
   design** while `can_try`, and v2 Settings › Appearance shows **Switch back to classic** while `can_switch_back`.
   The phone and desktop apps show the same two rows in their Settings › Appearance, re-read `GET /api/config` right
   after the `PUT`, and switch on the next screen the person opens, never in the middle of a recording.
+
+### Keeping recordings (since 2.0.0-al)
+Settings › Storage › **Keep recordings for** and **What to delete** (docs/PLAN_STORAGE.md §1), the person's own,
+kept on the server. The plan sets the longest choice and whether Never delete is allowed; a person who never chose
+keeps the plan's default exactly as before. What applies is the shortest of the person's choice and the plan's longest
+(a project's own `retention_days` still count, whichever comes first).
+
+`GET /api/account` gains `retention`, and `GET /api/settings/retention` — `config:read` answers the same object:
+```json
+{"days": null, "scope": "audio", "effective_days": 30, "default_days": 30, "max_days": 30, "never_allowed": false,
+ "options": [{"days": 7, "available": true, "lowest_plan": null}, {"days": 14, "available": true, "lowest_plan": null},
+             {"days": 30, "available": true, "lowest_plan": null}, {"days": 60, "available": false, "lowest_plan": "pro"},
+             {"days": 90, "available": false, "lowest_plan": "pro"}, {"days": 0, "available": false, "lowest_plan": "ultra"}],
+ "custom": {"min": 1, "max": 30}, "trash_days": 7, "trash_hours": 168}
+```
+- `days`: the person's choice, 1–3650, `0` = Never delete, `null` = never chose (the plan's default applies).
+- `scope`: `"audio"` (the default: only the audio goes; transcripts, summaries and screen moments stay) or `"all"`.
+- `effective_days`: what applies now in the device's workspace; `null` = never deleted. `default_days`: what applies
+  with no choice (`null` = never). `max_days`: the longest choice (`null` = up to 3650). `options`: the listed choices
+  in this order (`0` = Never delete), each with whether it can be chosen and, when not, the cheapest plan on offer that
+  allows it (`null` = none: show it as not available). `custom`: the range of Custom….
+- `GET /api/storage` and `GET /api/config` `retention_days` are the person's `effective_days` (`0` = never deleted).
+
+`PUT /api/settings/retention` — `sessions:write`: `{"days"?: int | null, "scope"?: "audio" | "all"}` (either or both;
+`"days": null` goes back to the plan's default). `200` answers the object above. `422 validation_failed` (fields `days`,
+`scope`, code `invalid`) for anything else; `403 feature_not_in_plan` with `feature: "retention"` and `lowest_plan` for
+more days than the plan allows, or Never delete when it does not.
+
+`GET /api/settings/retention/preview?days=&scope=` — `config:read`: what that choice would move to Trash at the next run,
+from the person's own recordings, without the exceptions below:
+`{"days": 7, "scope": "audio", "recordings": 42, "bytes": 3328599654, "trash_days": 7}`. The apps show it before saving a
+shorter period ("This deletes the audio of 42 recordings (3.1 GB) now. They stay in Trash for 7 days.") and save without
+asking when `recordings` is 0 or the period is longer.
+
+The run (`recordings:retention`, daily at 03:00 PKT, 100 at a time; stopped part-way, the next run carries on):
+- Never moved: recordings kept forever (`keep`), recordings of a project with `keep_forever`, and recordings still
+  recording, uploading or being transcribed (`status` recording, uploading, processing).
+- Audio only: the recording stays in the Library with `audio_deleted_at` set; its audio is listed in `GET /api/bin` with
+  `audio_only: true` and comes back with `POST /api/sessions/{id}/restore`; after Trash's days its audio files are
+  erased (`DELETE /api/bin/{id}` erases them at once). Everything: the whole recording goes to Trash, as before.
+- 3 days before, the person gets one Activity item a day, kind `retention_warning` ("12 recordings will lose their
+  audio in 3 days"); the rows say their days left (`expires_at`, and `expires_scope`: `"audio"` or `"all"`).
+- Until an admin turns off Admin › Settings › Storage › Retention dry run (on by default), the run only logs how many
+  recordings it would move and their ids (never their content), moves nothing and warns nobody.
+- Projects: `keep_forever` on every project object; `PATCH /api/clients/{id}` `{"keep_forever": true | false}` for the
+  project's maker, like its other fields.
 
 ### `GET /api/clients` — `library:read`
 `200 {"data": [{"id": "01JB…", "name": "Acme Holdings", "color": "#8B5CF6", "avatar": "AH", "pinned": true, "retention_days": null, "keyterm_count": 12, "session_count": 40, "updated_at": "…"}]}`

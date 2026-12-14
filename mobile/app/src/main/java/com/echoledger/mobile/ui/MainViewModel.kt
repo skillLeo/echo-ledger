@@ -1437,6 +1437,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         return answer.id == id
     }
 
+    /** Keep this project's recordings forever (STO-A): retention never deletes them; true once the server has it. */
+    suspend fun setProjectKeepForever(id: String, on: Boolean): Boolean =
+        (workspaceCall("The setting could not be saved.") { it.setProjectKeepForever(id, on) }?.keepForever == on)
+            .also { if (it) reloadClients() }
+
     /** Moves a project into [parentId], or to the top level when it is null. */
     suspend fun moveProject(id: String, parentId: String?): Boolean =
         (workspaceCall("The project could not be moved.") { it.updateProject(id, parentId = parentId, toTop = parentId == null) } != null)

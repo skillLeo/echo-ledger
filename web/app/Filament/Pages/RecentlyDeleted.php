@@ -112,7 +112,7 @@ class RecentlyDeleted extends Page implements HasTable
             ->query(fn (): Builder => CaptureSession::onlyTrashed()->where('workspace_id', CurrentWorkspace::id())->where('user_id', CurrentWorkspace::userId())->whereNull('media_erased_at')
                 ->where('deleted_at', '>', now()->subHours(CaptureSession::binHours())))
             ->defaultSort('deleted_at', 'desc')
-            ->description(__('Deleted recordings stay here for :hours hours, then their audio and transcripts are erased for good.', ['hours' => CaptureSession::binHours()]))
+            ->description(__('Deleted recordings stay here for :time, then their audio and transcripts are erased for good.', ['time' => CaptureSession::binWords()]))
             ->columns([
                 TextColumn::make('title')->label(__('Title'))->state(fn (CaptureSession $r): string => $r->displayTitle())->limit(48)
                     // UX-22 3b: the row's right-click menu (Restore | Delete immediately…), under the new design.
@@ -146,6 +146,6 @@ class RecentlyDeleted extends Page implements HasTable
                     }),
             ])
             ->emptyStateIcon(Heroicon::OutlinedTrash)
-            ->emptyStateHeading(__('Nothing deleted in the last :hours hours', ['hours' => CaptureSession::binHours()]));
+            ->emptyStateHeading(__('Nothing deleted in the last :time', ['time' => CaptureSession::binWords()]));
     }
 }

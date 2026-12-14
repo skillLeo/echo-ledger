@@ -4,26 +4,41 @@ declare(strict_types=1);
 
 namespace App\Console\Commands;
 
+use App\Models\User;
 use App\Services\ActivityFeed;
 use App\Services\RetentionPolicy;
 use Illuminate\Console\Command;
 
 /**
- * Hourly (plan B17): recordings past their retention go to the undo bin, the bin erases what is 48 hours old, and old
- * activity notifications go (B18).
+ * Daily at 03:00 PKT since STO-A (plan B17 before, hourly): recordings past their retention go to Trash (their audio
+ * only, unless the person chose everything), people hear 3 days before, Trash erases what has waited its time, and old
+ * activity notifications go (B18). Until an admin turns real deletion on it is a dry run: it logs what it would move
+ * (counts and ids, never content), moves nothing and warns nobody. Stopped part-way, the next run carries on.
  */
 final class ApplyRetention extends Command
 {
-    protected $signature = 'recordings:retention';
+    protected $signature = 'recordings:retention {--dry-run : Only log what would move, whatever the admin setting says}';
 
-    protected $description = 'Move recordings past their retention to the undo bin and empty what has waited 48 hours';
+    protected $description = 'Move recordings past their retention to Trash, warn 3 days before, and empty what Trash has kept its time';
 
-    public function handle(RetentionPolicy $policy): int
+    public function handle(RetentionPolicy $policy, ActivityFeed $feed): int
     {
-        $moved = $policy->applyRetention();
+        $dry = $this->option('dry-run') === true || $policy->dryRun();
+        $moved = $policy->applyRetention($dry);
+        $warned = 0;
+        if (! $dry) {
+            foreach ($policy->expiringSoon() as $userId => $ids) {
+                $user = User::query()->find($userId);
+                if ($user instanceof User && $feed->retentionWarning($user, count($ids))) {
+                    $warned++;
+                }
+            }
+        }
         $erased = $policy->emptyBin();
         $notifications = ActivityFeed::prune();
-        $this->info("{$moved} moved to the bin, {$erased} erased, {$notifications} old notifications removed.");
+        $this->info($dry
+            ? "Dry run: {$moved} would move to Trash (logged, nothing moved), {$erased} erased from Trash, {$notifications} old notifications removed."
+            : "{$moved} moved to Trash, {$warned} people warned, {$erased} erased, {$notifications} old notifications removed.");
 
         return self::SUCCESS;
     }

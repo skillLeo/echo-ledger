@@ -83,5 +83,5 @@ it('turns a swept session into a tombstone that the next sync delivers', functio
 it('is scheduled every fifteen minutes', function () {
     Artisan::call('schedule:list');
 
-    expect(Artisan::output())->toMatch('#\*/15 \* \* \* \*\s+php artisan sessions:sweep-open#');
+    expect(Artisan::output())->toMatch('#\*/15\s+\*\s+\*\s+\*\s+\*\s+php artisan sessions:sweep-open#');
 });

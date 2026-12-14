@@ -76,10 +76,15 @@ export function SettingsPagesV2({ section, onHome, onSection, run, status, onUnp
   const { settings, patch, setSettings } = useSettings(run);
   const [themeChoice, chooseTheme] = useThemeChoice(theme, onTheme);
   const entitlements = useEntitlements();
-  const [account, setAccount] = useAccount();
+  const [account, setAccount, readAccount] = useAccount();
   const platform = status.platform;
+  const openedSeq = useRef(section.seq);
   useEffect(() => {
     const goal = sectionTarget(section.id, grouped);
+    // Privacy & data (with Storage) opened again while Settings stays open: the account is read again (read once as
+    // Settings opened), so a change made on the phone or the web (Keep recordings for) shows.
+    if (section.seq !== openedSeq.current && goal && groupOf(goal.page)?.ids.includes("privacy")) readAccount();
+    openedSeq.current = section.seq;
     if (!goal) return;
     setPage(goal.page);
     setTarget(targetOf(goal, section.seq, grouped));
@@ -116,7 +121,7 @@ export function SettingsPagesV2({ section, onHome, onSection, run, status, onUnp
       case "mic": return <MicrophonePageV2 settings={settings} patch={patch} disabled={!!status.recording || status.dictationActive} systemAudioNote={status.systemAudioNote} />;
       case "screen": return <ScreenMomentsPageV2 settings={settings} patch={patch} onExcluded={() => open("screen.excluded")} />;
       case "screen.excluded": return <ExcludedAppsPageV2 settings={settings} patch={patch} platform={platform} />;
-      case "storage": return <StoragePageV2 limitBytes={entitlements?.limits.storage_bytes?.limit ?? status.plan.storageBytes} />;
+      case "storage": return <StoragePageV2 limitBytes={entitlements?.limits.storage_bytes?.limit ?? status.plan.storageBytes} account={account} onAccount={setAccount} run={run} />;
       case "appearance": return <AppearancePageV2 theme={themeChoice} onTheme={chooseTheme} rail={threeLevels} zoom={zoom} language={language} />;
       case "shortcuts": return <ShortcutsPageV2 settings={settings} status={status} run={run} onSettings={setSettings} threeLevels={threeLevels} />;
       case "profile": return account === undefined ? <PageLoading /> : account ? <ProfilePageV2 account={account} status={status} run={run} /> : null;

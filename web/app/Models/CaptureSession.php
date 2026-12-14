@@ -70,6 +70,8 @@ use Illuminate\Support\Carbon;
  * @property bool $important flagged by the person (contract 2.0.0-i); changes nothing else
  * @property bool $transcribe the person's choice at create or finish (contract 1.8.0-e): false keeps it audio only
  * @property Carbon|null $media_erased_at when a deleted recording's audio and text were erased (end of the undo bin)
+ * @property Carbon|null $audio_deleted_at STO-A: when retention moved its audio (only) to Trash; null = the audio is here
+ * @property Carbon|null $audio_erased_at STO-A: when Trash erased that audio for good
  * @property-read Collection<int, SessionLabel> $labels
  * @property-read Collection<int, Screen> $screens
  * @property string|null $final_provider
@@ -365,8 +367,8 @@ class CaptureSession extends Model
         $this->eraseMedia();
     }
 
-    /** The undo bin's default hours (B17); the server's own is binHours(). */
-    public const BIN_HOURS = 48;
+    /** The undo bin's default hours (B17; 7 days since STO-A); the server's own is binHours(). */
+    public const BIN_HOURS = SettingsRepository::TRASH_HOURS_DEFAULT;
 
     /**
      * Hours a deleted recording waits in Trash before its audio and text are erased: the operator's setting (Admin ›
@@ -386,6 +388,17 @@ class CaptureSession extends Model
         }
 
         return $hours === 24 ? '1 day' : ($hours === 1 ? '1 hour' : $hours.' hours');
+    }
+
+    /** The bin's time in the reader's language: "7 days" when it is whole days (STO-A), otherwise "36 hours". */
+    public static function binWords(): string
+    {
+        $hours = self::binHours();
+        if ($hours % 24 === 0) {
+            return $hours === 24 ? __('1 day') : __(':days days', ['days' => intdiv($hours, 24)]);
+        }
+
+        return __(':hours hours', ['hours' => $hours]);
     }
 
     /** In the undo bin: deleted, media not erased yet, and still within the bin's hours. */
@@ -465,6 +478,8 @@ class CaptureSession extends Model
             'important' => 'boolean',
             'transcribe' => 'boolean',
             'media_erased_at' => 'datetime',
+            'audio_deleted_at' => 'datetime',
+            'audio_erased_at' => 'datetime',
         ];
     }
 }

@@ -1,7 +1,7 @@
 {
     "session": {
-        "id": "01m82z8qfx61gsf69q45swmsg0",
-        "client_ref": "11ab3246-5ad4-454c-8a89-0479f65eaa73",
+        "id": "01m9ssrpxyj97pqcp62zv58gs7",
+        "client_ref": "56a3968c-730c-4a07-8ec2-50e89891cc44",
         "deleted": false,
         "source_device": "phone",
         "source_device_label": "Phone",
@@ -10,7 +10,7 @@
         "source_app_label": "WhatsApp",
         "recording_mode": null,
         "device": {
-            "id": "01m82z8pzq6avqrnhk9jpd5n6m",
+            "id": "01m9ssrmyqxf3y5z2xxmxnsckw",
             "name": "Sample phone"
         },
         "client": null,
@@ -54,7 +54,9 @@
         "labels": [],
         "important": false,
         "label_colors": {},
-        "expires_at": "2026-12-23T01:10:30+00:00",
+        "expires_at": null,
+        "expires_scope": null,
+        "audio_deleted_at": null,
         "transcribe_estimate": null,
         "facets": {
             "source": "whatsapp",
@@ -63,12 +65,12 @@
             "kind": "call",
             "state": "waiting_to_upload"
         },
-        "processing_since": "2026-11-23T01:10:30+00:00",
-        "updated_at": "2026-11-23T01:10:30+00:00"
+        "processing_since": "2026-12-14T08:12:36+00:00",
+        "updated_at": "2026-12-14T08:12:36+00:00"
     },
     "recordings": [
         {
-            "id": "01m82z8qfybcd0shnjqvpabsbj",
+            "id": "01m9ssrpxyj97pqcp62zv58gs8",
             "role": "primary",
             "upload": {
                 "chunk_size_bytes": 5242880,

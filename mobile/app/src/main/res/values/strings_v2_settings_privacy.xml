@@ -31,4 +31,25 @@
     <string name="v2_priv_hours">%1$d hours</string>
     <string name="v2_priv_day_one">1 day</string>
     <string name="v2_priv_days">%1$d days</string>
+    <string name="v2_sto_keep_title">Keep recordings for</string>
+    <string name="v2_sto_custom">Custom…</string>
+    <string name="v2_sto_never">Never delete</string>
+    <string name="v2_sto_plan_default">Plan default (%1$d days)</string>
+    <string name="v2_sto_available_on">Available on %1$s</string>
+    <string name="v2_sto_not_available">Not available</string>
+    <string name="v2_sto_up_to">Up to %1$d days on your plan</string>
+    <string name="v2_sto_custom_all">Recordings older than %1$d days will be deleted</string>
+    <string name="v2_sto_custom_audio">Audio of recordings older than %1$d days will be deleted</string>
+    <string name="v2_sto_what">What to delete</string>
+    <string name="v2_sto_audio_only">Audio only</string>
+    <string name="v2_sto_audio_only_line">Keep transcripts, summaries and screen moments. Recommended.</string>
+    <string name="v2_sto_everything">Everything</string>
+    <string name="v2_sto_confirm_title">Keep recordings for %1$d days?</string>
+    <string name="v2_sto_confirm_audio">This deletes the audio of %1$d recordings (%2$s) now. They stay in Trash for %3$d days.</string>
+    <string name="v2_sto_confirm_all">This deletes %1$d recordings (%2$s) now. They stay in Trash for %3$d days.</string>
+    <string name="v2_sto_saved">Keeping recordings for %1$d days.</string>
+    <string name="v2_sto_saved_never">Recordings are kept until you delete them.</string>
+    <string name="v2_sto_footer">Recordings you keep forever, projects kept forever, and recordings still uploading or transcribing are never deleted automatically.</string>
+    <string name="v2_sto_project_keep">Keep this project\'s recordings forever</string>
+    <string name="v2_sto_audio_in_trash">Audio in Trash</string>
 </resources>

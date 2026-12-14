@@ -150,7 +150,10 @@ fun V2TrashContent(
                     items(items, key = { it.id }) { bin ->
                         EchoListRow(
                             title = bin.title.ifBlank { text.recordings },
-                            meta = eraseDay(bin.eraseAt, locale)?.let(text.erasesOn) ?: bin.client?.name,
+                            meta = listOfNotNull(
+                                text.audioOnly.takeIf { bin.audioOnly },
+                                eraseDay(bin.eraseAt, locale)?.let(text.erasesOn) ?: bin.client?.name
+                            ).joinToString(" · ").ifEmpty { null },
                             leading = { EchoAvatar(icon = EchoIcons.Delete) },
                             tall = true,
                             onClick = { actionsFor = bin }

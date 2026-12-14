@@ -183,6 +183,10 @@ function abilityRoutes(): array
         'get account/security' => ['GET', '/api/account/security', 'config:read'],
         'post account/proof-code' => ['POST', '/api/account/proof-code', 'sessions:write'],
         'patch account' => ['PATCH', '/api/account', 'sessions:write'],
+        // Since 2.0.0-al (STO-A): Keep recordings for and What to delete.
+        'retention, read' => ['GET', '/api/settings/retention', 'config:read'],
+        'retention preview' => ['GET', '/api/settings/retention/preview', 'config:read'],
+        'retention, change' => ['PUT', '/api/settings/retention', 'sessions:write'],
         'post account/avatar' => ['POST', '/api/account/avatar', 'sessions:write'],
         'delete account/avatar' => ['DELETE', '/api/account/avatar', 'sessions:write'],
         'post account/email' => ['POST', '/api/account/email', 'sessions:write'],

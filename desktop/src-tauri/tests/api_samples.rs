@@ -77,6 +77,35 @@ fn the_account_carries_its_colour_and_language_since_2_0_0_r() {
 }
 
 #[test]
+fn the_account_carries_how_long_recordings_are_kept_since_2_0_0_al() {
+    // STO-A: the person's choice (null: never chose), what goes, the days in use, the plan's, each choice and Trash.
+    let account: AccountDto = serde_json::from_str(r#"{"name":"A","email":"a@example.test","retention":{"days":null,"scope":"audio","effective_days":30,
+        "default_days":30,"max_days":365,"never_allowed":false,"options":[{"days":7,"available":true,"lowest_plan":null},{"days":0,"available":false,"lowest_plan":"ultra"}],
+        "custom":{"min":1,"max":365},"trash_days":7,"trash_hours":168}}"#).unwrap();
+    let kept = account.retention.clone().expect("read");
+    assert_eq!((kept.days, kept.scope.as_str(), kept.effective_days, kept.default_days, kept.max_days, kept.never_allowed), (None, "audio", Some(30), Some(30), Some(365), false));
+    assert_eq!(kept.options.iter().map(|o| (o.days, o.available, o.lowest_plan.as_deref())).collect::<Vec<_>>(), [(7, true, None), (0, false, Some("ultra"))]);
+    assert_eq!((kept.custom.map(|c| (c.min, c.max)), kept.trash_days, kept.trash_hours), (Some((1, 365)), Some(7), Some(168)));
+    // Handed to the window with its nulls kept: null means something there (never chose, never deleted, no limit).
+    let shown = serde_json::to_value(&account).unwrap();
+    assert!(shown["retention"].get("days").is_some_and(serde_json::Value::is_null));
+    assert_eq!(shown["retention"]["options"][1]["lowest_plan"], "ultra");
+    // Never delete, chosen: nothing applies; a scope this app doesn't know reads as audio only.
+    let never: AccountDto = serde_json::from_str(r#"{"retention":{"days":0,"scope":"everything","effective_days":null,"default_days":null,"max_days":null,"never_allowed":true,"options":[]}}"#).unwrap();
+    let never = never.retention.expect("read");
+    assert_eq!((never.days, never.scope.as_str(), never.effective_days, never.never_allowed), (Some(0), "audio", None, true));
+    // An older server, or an answer that isn't the object: no rows.
+    for older in [r#"{"name":"A"}"#, r#"{"retention":null}"#, r#"{"retention":"30"}"#] {
+        let account: AccountDto = serde_json::from_str(older).unwrap();
+        assert!(account.retention.is_none(), "{older}");
+        assert!(serde_json::to_value(&account).unwrap().get("retention").is_none(), "{older}");
+    }
+    // The preview of a shorter choice.
+    let preview: desktop_lib::net::models::RetentionPreview = serde_json::from_str(r#"{"days":7,"scope":"all","recordings":42,"bytes":3328599654,"trash_days":7}"#).unwrap();
+    assert_eq!((preview.days, preview.scope.as_str(), preview.recordings, preview.bytes, preview.trash_days), (7, "all", 42, 3_328_599_654, Some(7)));
+}
+
+#[test]
 fn the_account_names_staff_and_lists_the_workspaces_as_the_server_sends_them() {
     // v1.6 (P4): the switcher's list and the avatar menu's Admin panel come from this answer.
     let account: desktop_lib::net::models::AccountDto = serde_json::from_str(&sample("account")).expect("account.json");

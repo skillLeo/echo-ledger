@@ -219,6 +219,10 @@ it('keeps the shape of every answer the apps read', function () {
     $record('config', $api()->getJson('/api/config'));
     $record('account', $api()->getJson('/api/account'));
     $record('storage', $api()->getJson('/api/storage'));
+    // Since 2.0.0-al (STO-A): Settings › Storage › Keep recordings for and What to delete.
+    $record('settings_retention', $api()->getJson('/api/settings/retention'));
+    $record('settings_retention_preview', $api()->getJson('/api/settings/retention/preview?days=7&scope=audio'));
+    $record('settings_retention_update', $api()->putJson('/api/settings/retention', ['days' => 14, 'scope' => 'audio']));
     $record('security', $api()->getJson('/api/security'));
 
     // Since v1.6 (P1): the email first, a code by email, a new address's sign-up token; entitlements, the person's own

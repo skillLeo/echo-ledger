@@ -114,7 +114,7 @@ export type WorkspaceUpdate = (update: (current: ClientWorkspace) => ClientWorks
 
 export type WorkspaceV2Props = {
   /** `screens`: whether the desktop keeps its meetings' screens (classic's "Keep screen moments" switch, on Files). */
-  project: { id: string; name: string; ai_notes?: boolean; screens?: boolean };
+  project: { id: string; name: string; ai_notes?: boolean; screens?: boolean; keep_forever?: boolean };
   /** Every project (its folders' recordings, the drag targets). */
   projects?: readonly ClientFolder[];
   /** The project it sits in; Back goes there (null: the Projects page). */
@@ -256,6 +256,9 @@ export function WorkspaceV2({
         </div>
       </header>
       <Tabs label={t("Project")} value={tabs.some((item) => item.value === tab) ? tab : "recordings"} onChange={setTab} tabs={tabs}>
+        {tab === "recordings" && project.keep_forever !== undefined && (
+          <KeepForever projectId={project.id} on={project.keep_forever} onProjectChanged={onProjectChanged} say={say} />
+        )}
         {tab === "recordings" && (
           <RecordingsTab project={project} projects={all} items={items} itemsFailed={itemsFailed} folders={folders} onRetry={() => setAttempt((n) => n + 1)}
             onOpenRecording={onOpenRecording} onOpenProject={onOpenProject} onMoveRecordings={onMoveRecordings} onLibrary={onLibrary}
@@ -298,6 +301,40 @@ export function WorkspaceV2({
         {message && <Toast key={message.id} message={message.text} actionLabel={message.action?.label} onAction={message.action?.run} error={message.error} onClose={() => setMessage(null)} />}
       </ToastRegion>
     </div>
+  );
+}
+
+/**
+ * "Keep this project's recordings forever" (STO-A, since 2.0.0-al): its recordings are never deleted automatically. Shown
+ * once the server says it for the project.
+ */
+function KeepForever({ projectId, on, onProjectChanged, say }: {
+  projectId: string;
+  on: boolean;
+  onProjectChanged?: (change: Partial<ClientFolder> & { id: string }) => void;
+  say: (text: string, action?: undefined, error?: boolean) => void;
+}) {
+  const [kept, setKept] = useState(on);
+  const [saving, setSaving] = useState(false);
+  useEffect(() => setKept(on), [on]);
+  const toggle = async (next: boolean) => {
+    setSaving(true);
+    try {
+      await api.updateClient(projectId, { keep_forever: next });
+      setKept(next);
+      onProjectChanged?.({ id: projectId, keep_forever: next });
+    } catch (e) {
+      say(errorMessage(e), undefined, true);
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <section className="el-group el-workspace-part" aria-label={t("Keep this project's recordings forever")}>
+      <Card className="el-form">
+        <Toggle label={t("Keep this project's recordings forever")} checked={kept} disabled={saving} onChange={(next) => void toggle(next)} />
+      </Card>
+    </section>
   );
 }
 

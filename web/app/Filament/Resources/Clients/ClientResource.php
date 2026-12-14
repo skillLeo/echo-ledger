@@ -158,6 +158,10 @@ class ClientResource extends Resource
                 TextInput::make('retention_days')->label(__('Delete this project’s recordings after (days)'))->numeric()->minValue(1)->maxValue(365)->nullable()
                     ->placeholder(fn (): string => __('General setting: :n days', ['n' => app(SettingsRepository::class)->retentionDays()]))
                     ->helperText(__('Empty uses the general setting. 7, 14 or 30 days are common.')),
+                // STO-A: never moved to Trash by retention (the apps' project switch is the same).
+                Toggle::make('keep_forever')->label(__('Keep this project\'s recordings forever'))->inline(false)
+                    ->formatStateUsing(fn ($state): bool => $state === true)
+                    ->helperText(__('They are never deleted automatically, whatever Keep recordings for says.')),
                 Textarea::make('notes')->label(__('Notes'))->rows(3)->maxLength(2000)->columnSpanFull(),
             ]),
             Section::make(__('Corrections'))->description(__('Applied to every new final transcript of this project, before the general ones in Settings.'))

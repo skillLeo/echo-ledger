@@ -47,6 +47,7 @@ final class LibraryItemResource extends JsonResource
     {
         /** @var CaptureSession $session */
         $session = $this->resource;
+        $expires = app(RetentionPolicy::class)->expiresAt($session);
 
         if ($session->trashed()) {
             return [
@@ -143,7 +144,11 @@ final class LibraryItemResource extends JsonResource
             // Since 2.0.0-i: the person's flag, the colours of its labels that have one, and when retention moves it to Trash.
             'important' => (bool) $session->important,
             'label_colors' => (object) self::labelColors($session),
-            'expires_at' => app(RetentionPolicy::class)->expiresAt($session)?->toAtomString(),
+            'expires_at' => $expires?->toAtomString(),
+            // Since 2.0.0-al (STO-A): what goes then (the owner's What to delete: "audio" or "all"; null when never), and when
+            // retention moved its audio only to Trash (the recording and its text stay; restorable from Trash).
+            'expires_scope' => $expires === null ? null : app(RetentionPolicy::class)->expiresScope($session),
+            'audio_deleted_at' => $session->audio_deleted_at?->toAtomString(),
             // Since v1.8 (contract 1.8.0-e): what transcribing an audio-only recording would use; null otherwise.
             // Only for the person whose recording it is: the minutes left are theirs, never a sender's (a recording a
             // teammate sent shows none).

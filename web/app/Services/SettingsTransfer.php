@@ -26,6 +26,8 @@ final class SettingsTransfer
     public const PORTABLE = [
         'retention_days',
         'trash.keep_hours',
+        // Since STO-A: the retention dry run (Admin › Settings › Storage).
+        'retention.dry_run',
         'provider.live_captions',
         'provider.dictation',
         'provider.final_transcript',

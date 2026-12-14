@@ -62,6 +62,9 @@ sealed interface AccountProblem {
     data object NotFound : AccountProblem
     data object ProofCodeNotNeeded : AccountProblem
 
+    /** `403 feature_not_in_plan`: the cheapest plan with it ([lowestPlan]), when the server says. */
+    data class NotInPlan(val lowestPlan: String?) : AccountProblem
+
     /** The token is gone (401): the phone goes back to sign-in. */
     data object SignedOut : AccountProblem
     data object Offline : AccountProblem
@@ -123,6 +126,8 @@ sealed interface AccountProblem {
                 "current_device" -> CurrentDevice
 
                 "proof_code_not_needed" -> ProofCodeNotNeeded
+
+                "feature_not_in_plan" -> NotInPlan(text(body, "lowest_plan"))
 
                 "device_not_found", "browser_not_found", "passkey_not_found" -> NotFound
 

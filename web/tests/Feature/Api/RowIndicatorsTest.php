@@ -310,9 +310,11 @@ describe('expires_at', function () {
 
         foreach ($expiry as $id => $at) {
             $this->travelTo($at->copy()->subMinute());
+            retentionMovesEverything();
             app(RetentionPolicy::class)->applyRetention();
             expect(stored($id)->trashed())->toBeFalse();
             $this->travelTo($at->copy()->addHour());
+            retentionMovesEverything();
             app(RetentionPolicy::class)->applyRetention();
             expect(stored($id)->trashed())->toBeTrue();
         }
@@ -333,9 +335,11 @@ describe('expires_at', function () {
         app('auth')->forgetGuards();
 
         $this->travelTo($at->copy()->subMinute());
+        retentionMovesEverything();
         app(RetentionPolicy::class)->applyRetention();
         expect(stored($sent->id)->trashed())->toBeFalse();
         $this->travelTo($at->copy()->addHour());
+        retentionMovesEverything();
         app(RetentionPolicy::class)->applyRetention();
         expect(stored($sent->id)->trashed())->toBeTrue();
     });

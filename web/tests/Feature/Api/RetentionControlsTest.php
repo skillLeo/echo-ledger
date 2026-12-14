@@ -42,6 +42,7 @@ describe('retention', function () {
         $live = CaptureSession::factory()->open()->create(['user_id' => $this->device->user_id]);
         CaptureSession::query()->whereKey($live->id)->update(['created_at' => now()->subDays(30)]);
 
+        retentionMovesEverything();
         Artisan::call('recordings:retention');
 
         expect(CaptureSession::query()->pluck('id')->sort()->values()->all())->toBe(collect([$kept->id, $young->id, $live->id])->sort()->values()->all())
@@ -56,6 +57,7 @@ describe('retention', function () {
         $b = retainedSession($this, 60, ['client_id' => $relaxed->id]);
         $c = retainedSession($this, 40);
 
+        retentionMovesEverything();
         Artisan::call('recordings:retention');
 
         expect(CaptureSession::onlyTrashed()->pluck('id')->sort()->values()->all())->toBe(collect([$a->id, $c->id])->sort()->values()->all())
@@ -93,14 +95,15 @@ describe('the undo bin', function () {
             ->and($this->getJson('/api/bin')->json('data'))->toBe([]);
     });
 
-    it('cannot restore once the 48 hours are over, and empties itself', function () {
+    it('cannot restore once Trash\'s time is over, and empties itself', function () {
         $session = retainedSession($this, 1);
         $this->deleteJson("/api/sessions/{$session->id}")->assertNoContent();
-        CaptureSession::onlyTrashed()->whereKey($session->id)->update(['deleted_at' => now()->subHours(49)]);
+        CaptureSession::onlyTrashed()->whereKey($session->id)->update(['deleted_at' => now()->subHours(CaptureSession::BIN_HOURS + 1)]);
 
         $this->postJson("/api/sessions/{$session->id}/restore")->assertStatus(410)->assertJsonPath('code', 'restore_expired');
         expect($this->getJson('/api/bin')->json('data'))->toBe([]);
 
+        retentionMovesEverything();
         Artisan::call('recordings:retention');
         expect(Recording::query()->where('capture_session_id', $session->id)->count())->toBe(0)
             ->and(CaptureSession::withTrashed()->find($session->id)->media_erased_at)->not->toBeNull();

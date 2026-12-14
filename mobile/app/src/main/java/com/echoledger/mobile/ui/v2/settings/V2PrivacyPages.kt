@@ -244,7 +244,8 @@ fun PrivacyPage(
 /**
  * Storage: this person's recordings on the server ([load], `GET /api/storage`; never the server's own disk), the
  * plan's storage with its meter, how long recordings are kept (the server's retention days) and how long Trash can
- * restore them ([keepHours], the server's `trash.keep_hours`: "48 hours"; 720 in whole days).
+ * restore them ([keepHours], the server's `trash.keep_hours`: "48 hours"; 720 in whole days). Signed in to a server that
+ * has it (STO-A), how long is the account's own choice: Keep recordings for and What to delete ([RetentionSetting]).
  */
 @Composable
 fun StoragePage(
@@ -253,7 +254,14 @@ fun StoragePage(
     keepHours: Int,
     highlight: String?,
     onBack: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** The account's retention; null signed out or from an older server, which shows the plain line instead. */
+    retention: com.echoledger.mobile.data.RetentionDto? = null,
+    plan: com.echoledger.mobile.core.PlanState = com.echoledger.mobile.core.PlanState(),
+    /** The retention as the server holds it after a change. */
+    onRetention: (com.echoledger.mobile.data.RetentionDto) -> Unit = {},
+    /** A choice the plan doesn't include: the plans, at the cheapest that has it. */
+    onLocked: (com.echoledger.mobile.ui.FlowStart) -> Unit = {}
 ) {
     val res = LocalContext.current.resources
     var info by remember { mutableStateOf<StorageDto?>(null) }
@@ -315,11 +323,17 @@ fun StoragePage(
                         com.echoledger.mobile.core.PlanFormat.fraction(planStorage.used, limit)?.let { Meter(it, meter) }
                     }
                 }
-                Column(Modifier.highlightedIf(highlight == "storage.kept")) {
-                    EchoSectionHeader(stringResource(R.string.v2_set_item_storage_kept))
-                    Note(stringResource(R.string.v2_priv_storage_kept, daysWords(res, current.retentionDays)))
-                    Note(stringResource(R.string.v2_priv_storage_restore, keepWords(res, keepHours)))
+            }
+        }
+        if (retention != null || current != null) {
+            Column(Modifier.highlightedIf(highlight == "storage.kept")) {
+                EchoSectionHeader(stringResource(R.string.v2_set_item_storage_kept))
+                when {
+                    retention != null -> RetentionSetting(retention, plan, onRetention, onLocked, highlight)
+                    current != null && current.retentionDays <= 0 -> Note(stringResource(R.string.v2_sto_saved_never))
+                    current != null -> Note(stringResource(R.string.v2_priv_storage_kept, daysWords(res, current.retentionDays)))
                 }
+                Note(stringResource(R.string.v2_priv_storage_restore, keepWords(res, retention?.let { it.trashDays * 24 } ?: keepHours)))
             }
         }
     }

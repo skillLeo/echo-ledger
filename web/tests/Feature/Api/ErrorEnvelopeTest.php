@@ -132,7 +132,7 @@ function produceError(object $test, string $code): TestResponse
         case 'restore_expired':
             $gone = CaptureSession::factory()->create(['user_id' => $test->device->user_id]);
             $gone->delete();
-            CaptureSession::onlyTrashed()->whereKey($gone->id)->update(['deleted_at' => now()->subHours(49)]);
+            CaptureSession::onlyTrashed()->whereKey($gone->id)->update(['deleted_at' => now()->subHours(CaptureSession::BIN_HOURS + 1)]);
 
             return $test->postJson("/api/sessions/{$gone->id}/restore");
         case 'device_not_found':

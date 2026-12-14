@@ -18,6 +18,7 @@ use App\Models\Transcript;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Services\Accounts\AccountDeletion;
+use App\Services\Retention\RetentionChoice;
 use App\Services\Accounts\GoogleSignIn;
 use App\Services\ClientAi\ClientWorkspace;
 use App\Services\Screens\ScreenStore;
@@ -66,6 +67,8 @@ describe('GET /api/account', function () {
             'passkeys_available' => true,
             // Since 2.0.0-r §6 (BE-06): the initials' colour (the person's id's until chosen) and the interface language.
             'avatar_color' => $user->avatarColor(), 'language' => 'en',
+            // Since 2.0.0-al: Keep recordings for and What to delete (STO-A).
+            'retention' => app(RetentionChoice::class)->payload($user->fresh(), $device->workspace_id),
         ]);
     });
 });
