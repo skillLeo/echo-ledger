@@ -289,23 +289,40 @@ fun StoragePage(
                 }
             )
 
+            // Only the person's storage answered (`GET /api/storage` did not): the space, without the recordings' lines.
+            current == null -> StorageSpace(storage, null, planStorage, held, highlight, onFreeUp, onGetMore)
+
             else -> {
-                Column(Modifier.highlightedIf(highlight == "storage.space")) {
-                    EchoSectionHeader(stringResource(R.string.v2_set_item_storage_space))
-                    // STO-C: the person's storage, its level, what uses it and the ways to free or add space.
-                    if (storage != null) com.echoledger.mobile.ui.v2.storage.StorageOverview(storage, held, onFreeUp, onGetMore)
-                }
-                if (current != null) {
-                    StorageRecordings(current, planStorage.takeIf { storage == null }, highlight, spaced = storage != null)
-                    Column(Modifier.highlightedIf(highlight == "storage.kept")) {
-                        EchoSectionHeader(stringResource(R.string.v2_set_item_storage_kept))
-                        Note(stringResource(R.string.v2_priv_storage_kept, daysWords(res, current.retentionDays)))
-                        Note(stringResource(R.string.v2_priv_storage_restore, keepWords(res, keepHours)))
-                    }
+                StorageSpace(storage, current, planStorage, held, highlight, onFreeUp, onGetMore)
+                Column(Modifier.highlightedIf(highlight == "storage.kept")) {
+                    EchoSectionHeader(stringResource(R.string.v2_set_item_storage_kept))
+                    Note(stringResource(R.string.v2_priv_storage_kept, daysWords(res, current.retentionDays)))
+                    Note(stringResource(R.string.v2_priv_storage_restore, keepWords(res, keepHours)))
                 }
             }
         }
     }
+}
+
+/**
+ * Space used (STO-C): the person's storage, its level, what uses it and the ways to free or add space ([storage], `GET
+ * /api/v1/storage`), then this person's recordings on the server ([current]).
+ */
+@Composable
+private fun StorageSpace(
+    storage: com.echoledger.mobile.data.StorageInfoDto?,
+    current: StorageDto?,
+    planStorage: LimitDto?,
+    held: com.echoledger.mobile.ui.v2.storage.HeldSummary?,
+    highlight: String?,
+    onFreeUp: (() -> Unit)?,
+    onGetMore: (() -> Unit)?
+) {
+    Column(Modifier.highlightedIf(highlight == "storage.space")) {
+        EchoSectionHeader(stringResource(R.string.v2_set_item_storage_space))
+        if (storage != null) com.echoledger.mobile.ui.v2.storage.StorageOverview(storage, held, onFreeUp, onGetMore)
+    }
+    if (current != null) StorageRecordings(current, planStorage.takeIf { storage == null }, highlight, spaced = storage != null)
 }
 
 /**
