@@ -4,7 +4,7 @@ import { useRef } from "react";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { fitRow, useFitRow } from "./fitRow";
+import { fitRow, tabsThatFit, useFitRow } from "./fitRow";
 
 // The Library's row 2 never cuts a label (the owner's request, Mac 2.0.15): the end's labels go first, then the tabs
 // scroll sideways. 8 px always sits between the tabs and the end's controls.
@@ -131,5 +131,30 @@ describe("the Library's toolbar row follows its parts' sizes, not only the windo
     // The new row's first report (a browser sends one for each element it starts watching).
     resized(part("row"));
     expect(labelled()).toBe(false);
+  });
+});
+
+// UX-17: beside the preview pane the list is 380–440 px: the tabs drop their counts, and those that still have no room go
+// under More, which sits after them (4 px between tabs, 8 px before the end's icons).
+describe("the kinds' tabs beside the preview pane", () => {
+  const tabs = [40, 56, 84, 96, 92];
+  const all = 40 + 56 + 84 + 96 + 92 + 4 * 4;
+  const end = 72;
+  const more = 64;
+
+  it("with room for every tab, none goes under More", () => {
+    expect(tabsThatFit(all + 8 + end, tabs, 4, more, end)).toBeNull();
+    expect(tabsThatFit(1000, tabs, 4, more, end)).toBeNull();
+  });
+
+  it("a pixel short, the last tabs go under More, so the tabs shown, More and the end fit whole", () => {
+    expect(tabsThatFit(all + 8 + end - 1, tabs, 4, more, end)).toBe(4);
+    // 380 px: All, Calls and Meetings (40 + 4 + 56 + 4 + 84 = 188), More (4 + 64), the end (8 + 72): 336.
+    expect(tabsThatFit(380, tabs, 4, more, end)).toBe(3);
+    expect(tabsThatFit(335, tabs, 4, more, end)).toBe(2);
+  });
+
+  it("always shows one tab at least (the one chosen)", () => {
+    expect(tabsThatFit(100, tabs, 4, more, end)).toBe(1);
   });
 });

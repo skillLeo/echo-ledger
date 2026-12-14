@@ -7,7 +7,7 @@
 // reloaded on library:updated); counts come from them here, offline (facets.ts). One feedback system: the Toast, one at
 // a time, with Undo after a delete. The row ⋮, a right-click and the selection bar's ⋮ are one menu (organise.tsx).
 import { PanelToggle, usePageHistory } from "../shell/NavRail";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { api, errorMessage, type BinItem, type BulkAction, type BulkExportFormat, type ClientFolder, type LibraryItem, type ListItem, type SearchResult, type SmartFolder } from "../../lib/ipc";
 import { formatDuration, rowDate, timestamp } from "../../lib/format";
@@ -21,7 +21,7 @@ import {
 } from "../components";
 import { binHours, binSentence, eraseInWords, groupTitle, isUntranscribed, recordings, trashTime, rowModel, rowState, TIME_ONLY_GROUPS, type RowModel, type SavedView } from "./model";
 import { RecordingRow } from "./RecordingRow";
-import { useFitRow } from "./fitRow";
+import { useFitRow, useTabsFit } from "./fitRow";
 import { usePageTitle } from "../pageTitle";
 import { GROUP_NAMES, GROUP_ORDER, sections, SORT_NAMES, SORT_ORDER } from "./filters";
 import { contextItems, keyMatches, LIST_SPACE, manyTitle, RECORDING_MANY, RECORDING_ONE, TRASH, TRASH_ITEM } from "../actions/contextMenus";
@@ -47,7 +47,7 @@ import { groupPick, loadChoice, loadOpened, rememberOpened, saveChoice, toggleGr
 import { recordingName, type SortKey } from "../../lib/library";
 import { beginRecordingDrag, dragJustEnded, dragLabel } from "../../lib/dragMove";
 import { changePreferences, DENSITIES, loadPreferences, PREFERENCES_EVENT, type Density, type Preferences } from "../../lib/shell";
-import { RecordingPage } from "./RecordingPage";
+import { RecordingPage, type PaneHandle } from "./RecordingPage";
 import { useRowViews } from "../../lib/rowViews";
 import { LibraryTop, type LibraryTopProps } from "./LibraryTop";
 import { QueueV2 } from "./QueueV2";
@@ -88,6 +88,29 @@ export const FILTER_DEBOUNCE_MS = 150;
  * test keeps them one). */
 export const DRAWER_BELOW = 1440;
 const PANEL_KEY = "echoledger-library-filters-open";
+/** UX-17: the preview pane shows from this window width (the list keeps 380–440 px, the recording the rest). */
+export const PREVIEW_FROM = 1280;
+/** The pane follows J and K this long after the last press: a held key walks the list, not every recording on it. */
+export const PANE_FOLLOW_MS = 200;
+/** A recording shown in the pane counts as opened after this long on show, or at once when it is used. */
+export const PANE_OPENED_MS = 2000;
+const PREVIEW_KEY = "echoledger-v2-library-preview";
+export type PreviewMode = "right" | "off";
+/** Sort & display › Preview pane, kept on this computer: Right unless Off was chosen. */
+export const loadPreview = (): PreviewMode => {
+  try {
+    return window.localStorage.getItem(PREVIEW_KEY) === "off" ? "off" : "right";
+  } catch {
+    return "right";
+  }
+};
+const savePreview = (mode: PreviewMode) => {
+  try {
+    window.localStorage.setItem(PREVIEW_KEY, mode);
+  } catch {
+    // Kept for this session only.
+  }
+};
 /** The menu keys the Library answers through the registry (UX-22); with Open (Enter, the row's own), Move to trash
  * (Delete, ⌘⌫) and Select all (⌘A), the only shortcuts its menus show. */
 const KEYED_HERE = ["file.rename", "recording.transcribe", "recording.important", "recording.unread"] as const;
@@ -124,6 +147,14 @@ export function placeholderFor(width: number, filtersBeside: boolean): string {
 /** Keys the Library answers anywhere but in a field, a dialog or a menu. */
 const typing = (target: EventTarget | null) =>
   target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName) || !!target.closest('[role="dialog"], [role="alertdialog"], [role="menu"]'));
+/**
+ * UX-17: a key that uses the preview pane, so its recording counts as opened: a press (Enter, Space), the player's
+ * arrows, or typing in one of its fields; never moving through it (Tab, F6, Esc, the arrows up and down, a modifier).
+ */
+const usesPane = (e: { key: string; target: EventTarget | null }) =>
+  e.key === "Enter" || e.key === " " || e.key === "ArrowLeft" || e.key === "ArrowRight"
+  || (e.target instanceof HTMLElement && (e.target.isContentEditable || /^(INPUT|TEXTAREA)$/.test(e.target.tagName))
+    && (e.key.length === 1 || e.key === "Backspace" || e.key === "Delete"));
 const MOD = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl+";
 
 type Message = { id: number; text: string; action?: { label: string; run: () => void }; error?: boolean };
@@ -232,9 +263,15 @@ export type LibraryV2Props = {
   initialOpen?: string | null;
   /** The open recording changed (null: back to the list), to be kept for the next main window. */
   onOpenChange?: (id: string | null) => void;
+  /**
+   * UX-17 (v21_preview_pane, off until the owner approves): from 1280 px a row opens beside the list, as in WhatsApp's
+   * desktop app and Mail; Enter or a double-click opens the full page; Sort & display › Preview pane: Right / Off. Off,
+   * nothing changes.
+   */
+  previewPane?: boolean;
 };
 
-export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, reviewRequest, scopeRequest, onScope, onPlace, filtersRequest, onItems, top, onOpenProject, folder = null, onFolder, initialOpen = null, onOpenChange }: LibraryV2Props) {
+export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, reviewRequest, scopeRequest, onScope, onPlace, filtersRequest, onItems, top, onOpenProject, folder = null, onFolder, initialOpen = null, onOpenChange, previewPane = false }: LibraryV2Props) {
   // Drawn again in the window's language when it changes (desktop Urdu, D1).
   useLanguage();
   const recovered = useRecovered();
@@ -335,6 +372,54 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
   const [layout, setLayoutNow] = useState<Layout>(loadLayout);
   const [columns, setColumnsNow] = useState<Column[]>(loadColumns);
   const setLayout = (l: Layout) => { setLayoutNow(l); saveLayout(l); };
+  // UX-17: Sort & display › Preview pane, and the recording it shows (the full page is openId's).
+  const [previewMode, setPreviewModeNow] = useState<PreviewMode>(loadPreview);
+  const setPreviewMode = (m: PreviewMode) => { setPreviewModeNow(m); savePreview(m); };
+  const [paneId, setPaneIdNow] = useState<string | null>(null);
+  const paneIdRef = useRef(paneId);
+  paneIdRef.current = paneId;
+  const paneHandle = useRef<PaneHandle | null>(null);
+  const paneSection = useRef<HTMLElement>(null);
+  const paneTimers = useRef<{ follow?: number; opened?: number }>({});
+  /** The recording the pane counted as opened (once per showing). */
+  const paneOpened = useRef<string | null>(null);
+  // Read from the pane in this place: Unread keeps them and Recently opened keeps its order until the place changes,
+  // so the list does not move under the person reading it (the dot goes at once).
+  const [held, setHeld] = useState<ReadonlySet<string>>(new Set());
+  const [heldOpened, setHeldOpened] = useState<Record<string, number> | null>(null);
+  const listNow = useRef<{ items: LibraryItem[] | null; readHere: ReadonlySet<string>; opened: Record<string, number> }>({ items: null, readHere: new Set(), opened: {} });
+  listNow.current = { items, readHere, opened };
+  /** The recording in the pane counts as opened: read here and on every device, as opening it is. */
+  const paneUsed = useCallback((id: string | null) => {
+    window.clearTimeout(paneTimers.current.opened);
+    if (!id || paneOpened.current === id) return;
+    paneOpened.current = id;
+    const now = listNow.current;
+    if (now.items?.find((i) => i.id === id)?.opened === false && !now.readHere.has(id)) setHeld((h) => new Set(h).add(id));
+    setHeldOpened((h) => h ?? now.opened);
+    setOpened(rememberOpened(id));
+    setReadHere((r) => (r.has(id) ? r : new Set(r).add(id)));
+    void api.markOpened(id).catch(() => undefined);
+  }, []);
+  /** Shows a recording in the preview pane; it counts as opened after PANE_OPENED_MS there, or once it is used. */
+  const showInPane = useCallback((id: string | null) => {
+    window.clearTimeout(paneTimers.current.follow);
+    window.clearTimeout(paneTimers.current.opened);
+    if (paneOpened.current !== id) paneOpened.current = null;
+    setPaneIdNow(id);
+    if (!id) return;
+    setLastOpened(null);
+    paneTimers.current.opened = window.setTimeout(() => paneUsed(id), PANE_OPENED_MS);
+  }, [paneUsed]);
+  /** J and K: the pane follows once the keys rest. */
+  const followInPane = (id: string) => {
+    window.clearTimeout(paneTimers.current.follow);
+    paneTimers.current.follow = window.setTimeout(() => showInPane(id), PANE_FOLLOW_MS);
+  };
+  useEffect(() => () => {
+    window.clearTimeout(paneTimers.current.follow);
+    window.clearTimeout(paneTimers.current.opened);
+  }, []);
   const setColumns = (c: Column[]) => { setColumnsNow(c); saveColumns(c); };
   const fold = (key: string) => setCollapsed((c) => { const n = new Set(c); if (n.has(key)) n.delete(key); else n.add(key); return n; });
   const [bin, setBin] = useState<BinItem[] | null>(null);
@@ -461,6 +546,8 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
     return () => window.clearTimeout(timer);
   }, [busyItems]);
   const trash = scope.kind === "trash";
+  // UX-17: the pane beside the list, only with its flag, the list (not the table or Trash) and a window 1280 px or wider.
+  const paneOn = previewPane && previewMode === "right" && layout === "list" && !trash && width >= PREVIEW_FROM;
   useEffect(() => {
     if (trash) void loadBin();
     endSelection();
@@ -494,6 +581,10 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
     scopeNow.current = next;
     setScopeNow(next);
     setOpenIdNow(null);
+    // UX-17: another place shows nothing in the pane, and its list is read afresh.
+    showInPane(null);
+    setHeld((h) => (h.size ? new Set() : h));
+    setHeldOpened(null);
     setCollapsed(new Set());
     setTab("all");
     const view = next.kind === "saved" ? viewsStore.list().find((v) => isView(v, next.id)) : null;
@@ -747,11 +838,16 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
     setOpenAt({ id, ms, seq: ++seq.current });
     setOpenId(id);
   };
+  /** UX-17: the full page from the pane (Open full page, Enter or a double-click): on from where the pane's player is. */
+  const openFull = (id: string, atMs = id === paneIdRef.current ? paneHandle.current?.at() ?? 0 : 0) => {
+    if (atMs > 0) openHit(id, atMs);
+    else setOpenId(id);
+  };
 
   // What the list is made of (facets.ts): every recording's facts once per change; the scope's (a library view, a
   // saved view's starting view, a label); searched; then the counts for the panel and the list itself.
-  const prepared = useMemo(() => prepare(items ?? [], { read: readHere, imported, projects, lists: lists ?? undefined, now: Date.now() }),
-    [items, readHere, imported, projects, lists]);
+  const prepared = useMemo(() => prepare(items ?? [], { read: readHere, stillUnread: held, imported, projects, lists: lists ?? undefined, now: Date.now() }),
+    [items, readHere, held, imported, projects, lists]);
   // A saved view starts from All (the contract keeps filters, not a library view).
   const baseView: LibraryViewId = scope.kind === "view" ? scope.view : "all";
   const labelKey = scope.kind === "label" ? scope.key : null;
@@ -787,9 +883,9 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
   }, [scope, applied, query, tab]);
   // Only pinned recordings on screen already (Marked is Pinned alone): no Pinned section of its own.
   const onlyPinned = applied.marked?.values.length === 1 && applied.marked.values[0] === "pinned" && applied.marked.op !== "is_not";
-  const groups = useMemo(() => sections(shownItems, choice.group, choice.sort, opened, !onlyPinned),
+  const groups = useMemo(() => sections(shownItems, choice.group, choice.sort, heldOpened ?? opened, !onlyPinned),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [shownItems, choice, opened, onlyPinned]);
+    [shownItems, choice, opened, heldOpened, onlyPinned]);
   const shown = useMemo(() => groups.filter((g) => !collapsed.has(g.key)).flatMap((g) => g.items), [groups, collapsed]);
   const matching = shownItems.length;
   const filtersOn = activeSections(spec).length;
@@ -797,7 +893,14 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
   const row2 = useRef<HTMLDivElement>(null);
   const row2Tabs = useRef<HTMLDivElement>(null);
   const row2End = useRef<HTMLDivElement>(null);
-  const row2Fit = useFitRow(row2, row2Tabs, row2End);
+  const row2FitNow = useFitRow(row2, row2Tabs, row2End);
+  // UX-17: beside the preview pane the row is the list's 380–440 px: the end shows its icons, the tabs drop their counts,
+  // and the tabs that still have no room go under More.
+  const row2Fit = paneOn ? { labels: false, scrolls: false } : row2FitNow;
+  const tabsFit = useTabsFit(paneOn, row2, row2Tabs, row2End, tabsShown);
+  const tabsInRow = tabsFit === null || tabsFit >= tabsShown.length ? tabsShown
+    : tabsShown.indexOf(tab) >= tabsFit ? [...tabsShown.slice(0, tabsFit - 1), tab] : tabsShown.slice(0, tabsFit);
+  const tabsInMore = tabsShown.filter((k) => !tabsInRow.includes(k));
   /** The list as drawn (for a delete's next row): the rows on screen, folded sections left out. */
   const listOf = (_all: readonly LibraryItem[] | null) => ({ rows: shown });
 
@@ -924,6 +1027,8 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
    */
   const setUnread = async (ids: readonly string[], unread: boolean) => {
     const wanted = new Set(ids);
+    // Marked by the person: no longer held as they were when the pane showed them.
+    setHeld((h) => ([...h].some((id) => wanted.has(id)) ? new Set([...h].filter((id) => !wanted.has(id))) : h));
     const chosen = (items ?? []).filter((i) => wanted.has(i.id));
     if (!chosen.length) return;
     const was = new Map(chosen.map((i) => [i.id, { opened: i.opened, read: readHere.has(i.id) }]));
@@ -1073,7 +1178,8 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
     const add = (key: string, item: MenuItem) => { if (!without.has(key)) list.push({ key, ...item, ...(item.group ? { group: t(item.group) } : {}) }); };
     const organise = t("Organise");
     const exporting = t("Export");
-    if (one) add("open", { label: t("Open"), icon: Icons.TranscriptIcon, onPick: () => setOpenId(one.id) });
+    // UX-17: beside the preview pane a row's Open is the full page, and says so.
+    if (one) add("open", { label: paneOn ? t("Open full page") : t("Open"), icon: Icons.TranscriptIcon, onPick: () => (paneOn ? openFull(one.id) : setOpenId(one.id)) });
     // The same selection mode X and Select start, with this recording ticked.
     if (one && !selecting) add("select", { label: t("Select"), icon: Icons.SelectIcon, shortcut: "X", onPick: () => startSelecting(one.id) });
     if (one) add("rename", { label: t("Rename…"), icon: Icons.RenameIcon, group: organise, onPick: () => setOrganise({ kind: "rename", item: one }) });
@@ -1164,11 +1270,25 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
   };
 
   const open = openId ? items?.find((i) => i.id === openId) ?? null : null;
+  const paneItem = paneOn && paneId ? items?.find((i) => i.id === paneId && !i.deleted) ?? null : null;
   const shownIds = useMemo(() => shown.map((i) => i.id), [shown]);
   // A row that leaves the screen (a filter, the search, a folded section, another view) leaves the selection too.
   useEffect(() => {
     const visible = new Set(shownIds);
     setPicked((p) => ([...p].every((id) => visible.has(id)) ? p : new Set([...p].filter((id) => visible.has(id)))));
+  }, [shownIds]);
+  // UX-17: the pane's recording off the list: deleted or moved to Trash (from the row, the pane's ⋯ or elsewhere), the
+  // pane goes on to the row that took its place, as Mail does; filtered out or folded away, the pane is emptied.
+  const shownBefore = useRef<readonly string[]>([]);
+  useEffect(() => {
+    const before = shownBefore.current;
+    shownBefore.current = shownIds;
+    if (!paneId || shownIds.includes(paneId)) return;
+    const gone = !listNow.current.items?.some((i) => i.id === paneId && !i.deleted);
+    const at = before.indexOf(paneId);
+    const after = at < 0 ? [] : [...before.slice(at + 1), ...before.slice(0, at).reverse()];
+    showInPane(gone ? after.find((id) => shownIds.includes(id)) ?? null : null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shownIds]);
   const pickedIds = shownIds.filter((id) => picked.has(id));
   const allPicked = shownIds.length > 0 && pickedIds.length === shownIds.length;
@@ -1244,6 +1364,12 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
     if (lastOpened?.id !== item.id) setLastOpened(null);
     if (e.shiftKey && anchor.current && shownIds.includes(anchor.current)) pickRange(item.id);
     else if (choosing || e.shiftKey || e.metaKey || e.ctrlKey) toggle(item.id);
+    // UX-17: a click shows it in the preview pane, the row focused (a Mac's click leaves a button unfocused) so J, K,
+    // Space and the arrows answer next; Enter (a click with no count) or a double-click opens the full page.
+    else if (paneOn && e.detail === 1) {
+      e.currentTarget.focus({ preventScroll: true });
+      showInPane(item.id);
+    } else if (paneOn) openFull(item.id);
     else setOpenId(item.id);
   };
   const rowMenu = (item: LibraryItem, e: ReactMouseEvent<HTMLElement> | ReactKeyboardEvent<HTMLButtonElement>) => {
@@ -1291,11 +1417,71 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
   /** Inside the shell (its title row has ← → and the one search): set where usePageHistory and usePageTitle answer. */
   const inShellRef = useRef(false);
   const inTitleRowRef = useRef(false);
+  /** UX-17: the list's current row (the pane's recording), else the first row, gets focus. */
+  /** UX-17: Space's keydown on a row went to the pane (played, or showed the row): its keyup must not press the row. */
+  const spaceTaken = useRef(false);
+  const focusPaneRow = () => {
+    const el = root.current;
+    const id = paneIdRef.current;
+    const row = (id ? el?.querySelector<HTMLElement>(`.el-lib-list [data-row-id="${CSS.escape(id)}"]`) : null) ?? el?.querySelector<HTMLElement>(".el-lib-list [data-row-id]");
+    row?.focus();
+    row?.scrollIntoView?.({ block: "nearest" });
+  };
+  /** UX-17: focus into the pane: its first control (Open full page), else the pane itself. */
+  const focusIntoPane = () => {
+    const pane = paneSection.current;
+    (pane?.querySelector<HTMLElement>('button:not([disabled]), [href], input:not([disabled]), [tabindex]:not([tabindex="-1"])') ?? pane)?.focus();
+  };
+  // The pane's recording gone (another one, deleted, the pane closed) with focus in it: focus goes to the current row.
+  const paneHadFocus = useRef(false);
+  useLayoutEffect(() => {
+    if (!paneHadFocus.current) return;
+    const active = document.activeElement;
+    if (active && active !== document.body && paneSection.current?.contains(active)) return;
+    paneHadFocus.current = false;
+    if (!active || active === document.body) focusPaneRow();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [paneItem?.id, paneOn]);
   keys.current = (e: KeyboardEvent) => {
     if (organise || context || savingView || newLabel) return;
     const mod = e.metaKey || e.ctrlKey;
     // With a non-Latin layout on (Urdu), the Latin key at the same place: J, K, X, F, / and ⌘F, ⌘A answer (D-221).
     const key = latinKey(e);
+    const inside = e.target instanceof Node && !!root.current?.contains(e.target);
+    // UX-17: the preview pane is the recording's. F6 goes from the list's current row into the pane and back, Esc in the
+    // pane back to the row, and ⇧⌘U marks the recording shown when nothing is picked; else, with focus in the pane or
+    // a dialog over the window, the list's keys (⌘A, Esc, ⌘F, J, K…) are left alone.
+    const inPreview = e.target instanceof Element && !!e.target.closest(".el-lib-preview");
+    const modal = paneOn && !!document.querySelector('[role="alertdialog"], [aria-modal="true"]');
+    // F6 only with the pane on screen (no recording open over the list): row → pane → the toast, when one is up → row.
+    // From the pane to the toast is the toast's own F6 (Toast.tsx); from the toast it comes back to the row.
+    if (paneOn && !open && paneSection.current && !modal && !e.defaultPrevented && e.key === "F6" && !mod && !e.altKey) {
+      const toast = document.querySelector<HTMLElement>(".el-toast");
+      if (toast && e.target instanceof Node && toast.contains(e.target)) {
+        e.preventDefault();
+        focusPaneRow();
+        return;
+      }
+      if (inside && !(inPreview && toast)) {
+        e.preventDefault();
+        if (inPreview) focusPaneRow();
+        else focusIntoPane();
+        return;
+      }
+    }
+    if (paneOn && inside && !modal && !e.defaultPrevented) {
+      if (inPreview && e.key === "Escape") {
+        e.preventDefault();
+        focusPaneRow();
+        return;
+      }
+      if (inPreview && paneItem && !pickedIds.length && keyMatches(e, shortcutOf("recording.unread", currentPlatform()))) {
+        e.preventDefault();
+        runAction("recording.unread", recordingContext([paneItem.id]));
+        return;
+      }
+    }
+    if (inPreview || modal) return;
     // ⌘F / Ctrl+F: this Library's search, before the window's (the palette); an open recording keeps it for Find.
     // In the shell's title row (inTitleRow) ⌘F is the row's: it searches this view and says so ("In: All recordings").
     if (!open && !trash && items && !inTitleRowRef.current && mod && !e.altKey && !e.shiftKey && key.toLowerCase() === "f" && !e.defaultPrevented) {
@@ -1305,6 +1491,25 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
       return;
     }
     if (typing(e.target)) return;
+    // UX-17: Space and ←/→ on a row (or with nothing focused) are the pane's player; Enter still opens the full page.
+    const onRow = e.target instanceof HTMLElement && !!e.target.dataset.rowId;
+    if (paneOn && paneItem && !choosing && !mod && !e.altKey && (onRow || e.target === document.body) && !e.defaultPrevented) {
+      const player = e.key === " " ? "toggle" : e.key === "ArrowLeft" ? (e.shiftKey ? "back10" : "back5") : e.key === "ArrowRight" ? (e.shiftKey ? "forward10" : "forward5") : null;
+      const rowId = onRow ? (e.target as HTMLElement).dataset.rowId : undefined;
+      if (player && rowId && rowId !== paneItem.id) {
+        // Another row than the pane's: it is shown first; the next press plays it.
+        e.preventDefault();
+        if (e.key === " ") spaceTaken.current = true;
+        showInPane(rowId);
+        return;
+      }
+      if (player && paneHandle.current?.key(player)) {
+        e.preventDefault();
+        if (e.key === " ") spaceTaken.current = true;
+        paneUsed(paneItem.id);
+        return;
+      }
+    }
     // ⌘[ and ⌘] (Ctrl on Windows): Back and Forward; with a recording open, ⌘[ goes back to the list. Never while typing
     // (the search, a field, the pill editor) or with a question open.
     // In the shell the title row answers them (usePageHistory), asking the Library first: nothing moves twice.
@@ -1316,7 +1521,6 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
     }
     // One-letter keys (F, /, J, K, X) answer only while focus is in the Library (WCAG 2.1.4, as the web): never while
     // it is in the sidebar, the player or anywhere else in the window.
-    const inside = e.target instanceof Node && !!root.current?.contains(e.target);
     if (!mod && !e.altKey && ["f", "F", "/", "j", "k", "x"].includes(key) && !inside) return;
     // Esc closes the open recording and goes back to the list (its row gets focus again).
     if (open && e.key === "Escape" && !e.defaultPrevented) {
@@ -1384,15 +1588,30 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
       const to = at < 0 ? 0 : Math.max(0, Math.min(rows.length - 1, at + (down ? 1 : -1)));
       rows[to].focus();
       rows[to].scrollIntoView?.({ block: "nearest" });
+      // UX-17: with the preview pane, the row moved to shows in it once the keys rest.
+      if (paneOn && rows[to].dataset.rowId) followInPane(rows[to].dataset.rowId);
     } else if (key === "x" && focused && !mod && !e.altKey) {
       e.preventDefault();
       toggle(focused);
     }
   };
+  // UX-17: the keyup half of Space on a row given to the pane's player (a button would open the full page on it).
+  // Only when its keydown went to the player (or showed the row): with nothing to play, Space presses the row.
+  const keyUp = useRef<(e: KeyboardEvent) => void>(() => undefined);
+  keyUp.current = (e: KeyboardEvent) => {
+    if (e.key !== " ") return;
+    if (spaceTaken.current) e.preventDefault();
+    spaceTaken.current = false;
+  };
   useEffect(() => {
     const on = (e: KeyboardEvent) => keys.current(e);
+    const up = (e: KeyboardEvent) => keyUp.current(e);
     document.addEventListener("keydown", on);
-    return () => document.removeEventListener("keydown", on);
+    document.addEventListener("keyup", up);
+    return () => {
+      document.removeEventListener("keydown", on);
+      document.removeEventListener("keyup", up);
+    };
   }, []);
   // Back and Forward from a key or the mouse's side buttons: an open recording closes first (Back), else the places.
   const back = useRef<(way: "back" | "forward") => void>(() => undefined);
@@ -1479,7 +1698,7 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
           ...[...(projects ?? [])].sort((a, b) => a.name.localeCompare(b.name)).map((p) => ({ value: p.id, label: p.name, checked: where === p.id })),
         ], ctx).map(oneOf),
         "recording.exportAs": choiceItems("recording.exportAs", ZIP_FORMATS.map((f) => ({ value: f.format, label: appWords(t(f.label), ctx.platform) })), ctx),
-      }, LIBRARY_KEYS))),
+      }, LIBRARY_KEYS))).map((item) => (paneOn && item.action === "recording.open" ? { ...item, label: t("Open full page") } : item)),
     };
   };
   /** A recording in Trash: Restore | Delete immediately…; Trash itself (its empty space): Empty trash…. */
@@ -1565,7 +1784,8 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
   };
   // What the Library's menus do (the registry runs these; one code path for every menu that sends these ids).
   const runs: Record<string, ((ctx: ActionContext) => void) | undefined> = {
-    "recording.open": (c) => { if (c.targets?.[0]) setOpenId(c.targets[0]); },
+    // UX-17: beside the preview pane Open is the full page, on from where the pane's player is.
+    "recording.open": (c) => { if (c.targets?.[0]) openFull(c.targets[0]); },
     "recording.transcribe": (c) => setOrganise({ kind: "transcribe", ids: [...(c.targets ?? [])] }),
     "recording.pin": (c) => void bulk(c.targets ?? [], c.state?.pinned ? "unpin" : "pin", c.state?.pinned ? t("Unpinned") : t("Pinned")),
     "recording.important": (c) => void bulk(c.targets ?? [], c.state?.important ? "unimportant" : "important", c.state?.important ? t("No longer important") : t("Marked as important")),
@@ -1638,7 +1858,8 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
   }, [runnable]);
   // FIX-05: the Mac menu bar's Recording menu greys and runs for the selection (else the open recording), as a
   // recording's; its View items (As List, As Table…) for the list's space.
-  const menuTargets = pickedIds.length ? pickedIds : openId ? [openId] : [];
+  // UX-17: with nothing picked or open, the recording in the preview pane.
+  const menuTargets = pickedIds.length ? pickedIds : openId ? [openId] : paneItem ? [paneItem.id] : [];
   useMenuPart({
     targets: menuTargets, kind: ["recording", "list"],
     state: { ...recordingContext(menuTargets).state, layoutList: layout === "list", layoutTable: layout === "table" },
@@ -1754,13 +1975,16 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
     ...SORT_ORDER.map((k: SortKey) => ({ label: SORT_NAMES[k], group: t("Sort"), checked: choice.sort === k, radio: true, onPick: () => setChoice({ ...choice, sort: k }) })),
     ...GROUP_ORDER.map((k) => ({ label: GROUP_NAMES[k], group: t("Group by"), checked: choice.group === k, radio: true, onPick: () => setChoice({ ...choice, group: k }) })),
     ...DENSITIES.map(([d, label]) => ({ label: t(label), group: t("Density"), checked: density === d, radio: true, onPick: () => setDensity(d) })),
+    // UX-17: only with its flag. "Right" is the end side: the left in right to left (its Urdu says so, a context key).
+    ...(previewPane ? (["right", "off"] as const).map((m) => ({ label: m === "right" ? t("library_context.preview_right") : t("Off"), group: t("Preview pane"), checked: previewMode === m, radio: true,
+      onPick: () => setPreviewMode(m) })) : []),
   ];
   const viewEmpty = scope.kind === "view" ? emptyView(scope.view) : undefined;
   const panelShown = panel && !trash && !choosing;
 
   return (
     <div className="el-root el-embedded" data-v2="library" ref={root}>
-      <div className={`el-lib${panelShown && !drawer ? " el-lib--panel" : ""}`} style={{ ["--el-lib-room" as string]: `${height}px` }}>
+      <div className={`el-lib${panelShown && !drawer ? " el-lib--panel" : ""}${paneOn ? " el-lib--preview" : ""}`} style={{ ["--el-lib-room" as string]: `${height}px` }}>
         {panelShown && (
           <FilterPanel spec={spec} onSpec={(next) => setSpec(next, "soon")} counts={counts()} drawer={drawer} onClose={() => setPanel(false)}
             onSaveView={() => setSavingView(true)} canSave={canSave} />
@@ -1815,24 +2039,33 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
             // Row 2 (40 px): the kinds on the start side (Other only while it has recordings), the list's controls on the end.
             <div ref={row2} className="el-lib-row2">
               <div ref={row2Tabs} className={`el-lib-tabs${row2Fit.scrolls ? " el-lib-tabs--scrolls" : ""}`} role="tablist" aria-label={t("Kinds of recording")}>
-                {tabsShown.map((kind) => (
-                  <button key={kind} type="button" role="tab" className="el-lib-tabs__tab" aria-selected={tab === kind} tabIndex={tab === kind ? 0 : -1}
+                {tabsInRow.map((kind) => (
+                  <button key={kind} type="button" role="tab" className="el-lib-tabs__tab" aria-selected={tab === kind} tabIndex={tab === kind ? 0 : -1} data-kind={kind}
                     onClick={() => setTab(kind)} onKeyDown={(e) => {
-                      const at = tabsShown.indexOf(kind);
+                      const at = tabsInRow.indexOf(kind);
                       const rtl = getComputedStyle(e.currentTarget).direction === "rtl";
                       const step = e.key === (rtl ? "ArrowLeft" : "ArrowRight") ? 1 : e.key === (rtl ? "ArrowRight" : "ArrowLeft") ? -1 : 0;
                       // Home and End: the first and the last tab (Back to top leaves keys in a tab list alone).
-                      const to = e.key === "Home" ? 0 : e.key === "End" ? tabsShown.length - 1 : step ? (at + step + tabsShown.length) % tabsShown.length : -1;
+                      const to = e.key === "Home" ? 0 : e.key === "End" ? tabsInRow.length - 1 : step ? (at + step + tabsInRow.length) % tabsInRow.length : -1;
                       if (to < 0) return;
                       e.preventDefault();
-                      const next = tabsShown[to];
+                      const next = tabsInRow[to];
                       setTab(next);
-                      (e.currentTarget.parentElement?.querySelectorAll<HTMLElement>('[role="tab"]')[tabsShown.indexOf(next)])?.focus();
+                      (e.currentTarget.parentElement?.querySelectorAll<HTMLElement>('[role="tab"]')[tabsInRow.indexOf(next)])?.focus();
                     }}>
-                    {LIBRARY_TAB_NAMES[kind]}<span className="el-lib-tabs__count el-num" aria-label={`, ${tabCount[kind]}`}>{tabCount[kind]}</span>
+                    {LIBRARY_TAB_NAMES[kind]}
+                    {paneOn ? <span className="el-visually-hidden">, {tabCount[kind]}</span>
+                      : <span className="el-lib-tabs__count el-num" aria-label={`, ${tabCount[kind]}`}>{tabCount[kind]}</span>}
                   </button>
                 ))}
               </div>
+              {tabsInMore.length > 0 && (
+                <span className="el-lib-tabs__more" data-tabs-more="">
+                  <Menu label={t("More kinds of recording")} align="start"
+                    items={tabsInMore.map((kind) => ({ label: LIBRARY_TAB_NAMES[kind], count: tabCount[kind], onPick: () => setTab(kind) }))}
+                    button={{ variant: "quiet", size: "sm", iconEnd: Icons.ChevronDownIcon, text: t("More") }} />
+                </span>
+              )}
               <div ref={row2End} className="el-lib-row2__end">
                 <Button size="sm" variant={filtersOn ? "secondary" : "quiet"} icon={Icons.FilterIcon} aria-expanded={panelShown} aria-keyshortcuts="F"
                   aria-label={row2Fit.labels ? undefined : filtersOn ? t("Filters, :count", { count: filtersOn }) : t("Filters")}
@@ -1967,6 +2200,7 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
                       recovered={recovered.has(item.id) ? <Badge tone="accent">{RECOVERED_CHIP}</Badge> : null}
                       onClick={(e) => rowClick(item, e)} onPointerDown={(e) => rowDrag(item, e)} onContextMenu={(e) => rowMenu(item, e)}
                       onPick={(e) => pickRow(item, e)} last={lastOpened?.id === item.id} unread={item.opened === false && !readHere.has(item.id)}
+                      current={paneOn && paneId === item.id && !choosing}
                       actions={choosing ? undefined : rowActions(item, r)} />
                   );
                 }),
@@ -1976,6 +2210,25 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
           {/* UX-25: after one screen down, ↑ at the list's bottom end corner (Home, ⌘↑ and Ctrl+Home too). */}
           {items && <BackToTop />}
         </div>
+        {paneOn && (
+          // UX-17: the recording beside the list, with its player, summary and transcript; the list keeps its keys.
+          // A use of it (a press, the player's keys, typing in it) counts the recording as opened at once; moving through
+          // it (Tab, F6, Esc) does not. F6 and Esc come back to the row.
+          <section ref={paneSection} tabIndex={-1} className="el-lib-preview" aria-label={t("Preview")}
+            onFocus={() => { paneHadFocus.current = true; }}
+            onBlur={(e) => { if (e.relatedTarget instanceof Node && !e.currentTarget.contains(e.relatedTarget)) paneHadFocus.current = false; }}
+            onPointerDown={() => paneUsed(paneIdRef.current)} onKeyDown={(e) => { if (usesPane(e)) paneUsed(paneIdRef.current); }}>
+            {paneItem ? (
+              <RecordingPage key={paneItem.id} item={paneItem} onBack={() => showInPane(null)} onMessage={say} onOpenProject={onOpenProject}
+                onItemChanged={(r) => setItems((list) => list?.map((i) => (i.id === r.id ? { ...i, ...r } : i)) ?? list)}
+                menu={(own) => menuFor([paneItem.id], new Set(["select", "read", "unread"]), own)} onViews={(v) => rowViews.note(paneItem, v)}
+                inPane={{ onOpenFull: (at) => openFull(paneItem.id, at), handle: paneHandle }} />
+            ) : shownIds.length > 0 && (
+              // Nothing in the list (an empty library, no matches): the list says so, the pane says nothing.
+              <EmptyState icon={Icons.LibraryIcon} title={t("Select a recording")} body={t("It opens here. Enter or a double-click opens it on its own page.")} />
+            )}
+          </section>
+        )}
       </div>
       <Dialog open={!!erase} alert title={t("Delete forever?")}
         description={erase ? t('":title" and its transcript are erased from the server. This can\'t be undone.', { title: erase.title || t("Recording") }) : undefined}

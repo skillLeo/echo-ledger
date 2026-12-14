@@ -14,6 +14,8 @@ export const CONTEXT_EN: Readonly<Record<string, string>> = {
   "library_context.values_separator": ", ",
   // A filter section's dot while it is on (a filter applied, لگا ہے; ur.json's "On" is a switch's, آن).
   "library_context.filter_on": "on",
+  // Sort & display › Preview pane (UX-17): the pane is on the end side, so right to left it is on the left (بائیں).
+  "library_context.preview_right": "Right",
   // The word Upgrade inside a Plan & usage meter's line ("… of your minutes. Upgrade."): in Urdu the noun alone (اپ
   // گریڈ), the sentence says کریں after it; the button Upgrade is the verb (اپ گریڈ کریں).
   "plan_context.upgrade": "Upgrade",

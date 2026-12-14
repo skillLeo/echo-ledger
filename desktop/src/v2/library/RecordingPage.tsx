@@ -4,7 +4,7 @@
 // Export ▸ in the view on screen with PDF and the meeting packs, and Save audio. Under the player: Send to WhatsApp ·
 // Copy (the text at once, its chevron for the other ways) · Export ▾; over the transcript: the Improve line, and
 // Show as (Roman Urdu · اردو · English · Original), as classic. In the account's language (src/i18n).
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from "react";
 import {
   api, errorMessage, type ExportFormat, type LearnOffer, type LibraryItem, type TranscriptionLanguage, type TranscriptSuggestion, type MeetingPackFormat, type ScreenMoment, type TranscriptDetail, type TranscriptView,
   type TranscriptViewsState,
@@ -15,7 +15,7 @@ import { useSessionScreens } from "../../views/main/ScreenMoments";
 import { LineScreens, ScreensStrip, ScreenViewerV2 } from "./screens";
 import { itemState } from "../../lib/library";
 import { copiedTranscript, DEFAULT_UNSURE, fileSize, formatDuration, formatWhen, providerName, recordingSourceLabel, SOURCE_APP_LABELS, sourceAppLabel, timestamp, type UnsureMarkers } from "../../lib/format";
-import { playerHint, activeIndex, activeWord, waveformBars, findMatches, KEY_SECONDS, markParts, newTerms, playerKey, playerLength, skipTarget, speakerLabels, speakerName, suggestionSpan, uncertainWord } from "../../lib/player";
+import { playerHint, activeIndex, activeWord, waveformBars, findMatches, KEY_SECONDS, markParts, newTerms, playerKey, playerLength, skipTarget, speakerLabels, speakerName, suggestionSpan, uncertainWord, type PlayerKey } from "../../lib/player";
 import { CallNotesV2, ConvertingLine, FindBar, HistoryDialog, LineEditor, ReplaceDialog, SpeakersDialog } from "./TranscriptToolsV2";
 import { defaultViewOf, improvingView, transcribingLine, viewName, viewPercent } from "../../lib/progress";
 import { usePoll } from "../../lib/usePoll";
@@ -96,6 +96,21 @@ export type RecordingPageProps = {
   onViews?: (views: TranscriptViewsState) => void;
   /** The recording changed here (renamed by its title, a label taken off): the Library shows it at once. */
   onItemChanged?: (item: Partial<LibraryItem> & { id: string }) => void;
+  /**
+   * UX-17: shown in the Library's preview pane beside the list: no Back (the list is right there), an "Open full page"
+   * button instead, and its keys (Space, the arrows, ⌘F, ⌘P) only while focus is in the pane, so the list keeps its own.
+   * `onOpenFull` gets the player's moment, so the full page goes on from there. `handle`: the player for the list's
+   * current row (Space and ←/→ there), and its moment for Enter or a double-click on the row.
+   */
+  inPane?: { onOpenFull: (atMs: number) => void; handle?: MutableRefObject<PaneHandle | null> };
+};
+
+/** The preview pane's player, for the list beside it (UX-17). */
+export type PaneHandle = {
+  /** Plays, pauses or jumps as the key would in the pane; false while there is nothing to play. */
+  key: (key: PlayerKey) => boolean;
+  /** Where the player is, in ms. */
+  at: () => number;
 };
 
 const SPEEDS = ["0.5", "0.75", "1", "1.25", "1.5", "1.75", "2"];
@@ -109,7 +124,7 @@ type ShowAs = "original" | TranscriptView;
 const inField = (target: EventTarget | null) =>
   target instanceof HTMLElement && (target.isContentEditable || !!target.closest('[role="dialog"]:not(.el-drawer), [role="alertdialog"], [role="menu"], [role="listbox"]'));
 
-export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, onOpenProject, onViews, onItemChanged }: RecordingPageProps) {
+export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, onOpenProject, onViews, onItemChanged, inPane }: RecordingPageProps) {
   const { t, tc, rtl, lang } = useT();
   const [sharing, setSharing] = useState(false);
   // Rename by pressing the title (a click, a tap, or Enter on it): the Rename dialog, as the Library's Rename… and the
@@ -177,6 +192,10 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
   const viewPress = useRef(0);
   const viewPicked = useRef(false);
   const page = useRef<HTMLDivElement>(null);
+  // In the preview pane (UX-17) the page's keys answer only while focus is in it: the list beside it keeps its own.
+  const inPaneRef = useRef(inPane);
+  inPaneRef.current = inPane;
+  const outsidePane = (e: KeyboardEvent) => !!inPaneRef.current && !(e.target instanceof Node && !!page.current?.contains(e.target));
   const audio = useRef<HTMLAudioElement>(null);
   const [screenOpen, setScreenOpen] = useState<number | null>(null);
   const { screens, reload: reloadScreens } = useSessionScreens(item.id, item.screen_count);
@@ -716,7 +735,7 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
       const mod = mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
       // The P key whatever the layout types with it (Urdu, Arabic: e.code), as LibraryNav does.
       const p = e.key.toLowerCase() === "p" || (e.key.length === 1 && !/^[a-z0-9]$/i.test(e.key) && e.code === "KeyP");
-      if (e.defaultPrevented || !mod || e.altKey || e.shiftKey || !p) return;
+      if (e.defaultPrevented || !mod || e.altKey || e.shiftKey || !p || outsidePane(e)) return;
       const target = e.target instanceof HTMLElement ? e.target : null;
       if (target && (target.isContentEditable || target.closest("input, textarea, select"))) return;
       if (document.querySelector('[role="alertdialog"], [aria-modal="true"]')) return;
@@ -895,6 +914,7 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
   // Space plays or pauses, the arrows jump 5 s and Shift with an arrow 10 s, as classic; never while typing.
   const keys = useRef<(e: KeyboardEvent) => void>(() => undefined);
   keys.current = (e: KeyboardEvent) => {
+    if (outsidePane(e)) return;
     // Nothing to find (no transcript): Cmd/Ctrl+F is left to app search.
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "f" && !e.altKey && !inField(e.target)) {
       if (!segments.length) return;
@@ -915,6 +935,26 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
     document.addEventListener("keydown", on);
     return () => document.removeEventListener("keydown", on);
   }, []);
+  // UX-17: the player for the list beside the pane (Space and ←/→ on its current row), and its moment.
+  const paneKey = useRef<PaneHandle>({ key: () => false, at: () => 0 });
+  paneKey.current = {
+    key: (key) => {
+      if (!audio.current) return false;
+      if (key === "toggle") toggle();
+      else seek(position + KEY_SECONDS[key]);
+      return true;
+    },
+    at: () => Math.round(position * 1000),
+  };
+  const handle = inPane?.handle;
+  useEffect(() => {
+    if (!handle) return;
+    const mine: PaneHandle = { key: (key) => paneKey.current.key(key), at: () => paneKey.current.at() };
+    handle.current = mine;
+    return () => {
+      if (handle.current === mine) handle.current = null;
+    };
+  }, [handle]);
   // Opened at a moment: once the page has its audio and transcript, the player goes there (once per request) and the
   // line of that moment is shown and marked.
   const startedAt = useRef<number | null>(null);
@@ -958,7 +998,7 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
   if (detail.state === "error" && transcript.state !== "ready") {
     return (
       <div className="el-page">
-        <Button variant="quiet" size="sm" icon={Icons.ChevronStartIcon} directional className="el-page__back" onClick={onBack}>{t("Library")}</Button>
+        {!inPane && <Button variant="quiet" size="sm" icon={Icons.ChevronStartIcon} directional className="el-page__back" onClick={onBack}>{t("Library")}</Button>}
         <EmptyState tone="error" icon={Icons.ErrorIcon} title={t("This recording didn't open")} body={detail.message}
           action={<Button variant="primary" onClick={() => setAttempt((n) => n + 1)}>{t("Try again")}</Button>} />
       </div>
@@ -966,8 +1006,13 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
   }
 
   return (
-    <div className="el-page" ref={page}>
-      <Button variant="quiet" size="sm" icon={Icons.ChevronStartIcon} directional className="el-page__back" onClick={onBack} aria-keyshortcuts="Escape">{t("Library")}</Button>
+    <div className={inPane ? "el-page el-page--pane" : "el-page"} ref={page}>
+      {inPane ? (
+        <Button variant="quiet" size="sm" icon={Icons.OpenFullIcon} className="el-page__back el-pane__open" onClick={() => inPane.onOpenFull(Math.round(position * 1000))}
+          aria-keyshortcuts="Enter" title={t("Open full page (Enter or double-click the row)")}>{t("Open full page")}</Button>
+      ) : (
+        <Button variant="quiet" size="sm" icon={Icons.ChevronStartIcon} directional className="el-page__back" onClick={onBack} aria-keyshortcuts="Escape">{t("Library")}</Button>
+      )}
       <header className="el-page__head el-page__head--top">
         <div className="el-page__titles">
           <span className="el-visually-hidden" id="el-recording-rename-hint">{t("Press the title to rename the recording")}</span>
