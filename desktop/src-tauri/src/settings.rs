@@ -45,6 +45,18 @@ pub enum AskWhen {
     Start,
 }
 
+/// Which recordings keep screens while screen moments are on (SCR-01). Voice notes and dictation never do.
+/// `calls` (the default): a call (detected, or a meeting app on when the recording started or during it); a recording
+/// started by hand with no call on starts with screens off. `all_meetings`: every two-sided recording, also those
+/// started by hand. The pill turns them on or off for the recording it controls either way.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ScreensDuring {
+    #[default]
+    Calls,
+    AllMeetings,
+}
+
 /// "After each call" as Settings shows it: one choice of four. "Don't record calls" (`off`) is "Record calls
 /// automatically" turned off (`auto_mode`): nothing is recorded by itself, a call recorded by hand still is, and the
 /// choice made before (`after_call`) is kept for it and comes back when calls are recorded again.
@@ -404,6 +416,9 @@ pub struct Settings {
     /// Meeting apps (a recording's source app: `zoom`, `google_meet`…) whose slides are not captured automatically
     /// (the pill's "Capture slides automatically", MOM-01); only "Capture screen now" keeps a screen of them.
     pub screen_auto_off: Vec<String>,
+    /// Which recordings start with screens on (SCR-01): calls only, unless the person chose every meeting. A file from
+    /// before it has none, so it reads as calls; a `screenMoments: false` there stays off.
+    pub screens_during: ScreensDuring,
 }
 
 impl Default for Settings {
@@ -477,6 +492,7 @@ impl Default for Settings {
             screen_target: crate::screens::privacy::MEETING_WINDOW.into(),
             screen_excluded_apps: crate::screens::privacy::DEFAULT_EXCLUDED.iter().map(|s| s.to_string()).collect(),
             screen_auto_off: Vec::new(),
+            screens_during: ScreensDuring::Calls,
         }
     }
 }

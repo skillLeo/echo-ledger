@@ -334,6 +334,8 @@ export const LucideCaptionsIcon = (p: IconProps) => (
 export const LucideMonitorIcon = (p: IconProps) => (
   <Svg {...p}><rect width="20" height="14" x="2" y="3" rx="2" /><path d="M8 21h8" /><path d="M12 17v4" /></Svg>
 );
+/** The monitor slashed (Lucide monitor-off): screens are off for this recording (SCR-01). */
+export const LucideMonitorOffIcon = L(["M17 17H4a2 2 0 0 1-2-2V5c0-1.5 1-2 1-2", "M22 15V5a2 2 0 0 0-2-2H9", "M8 21h8", "M12 17v4", "m2 2 20 20"]);
 /** The camera with a warning mark where its lens is: screen capture needs the system's permission (MOM-01). */
 export const LucideCameraWarningIcon = L(["M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z", "M12 10v3.5", "M12 16.5h.01"]);
 export const LucideAudioLinesIcon = L(["M2 10v3", "M6 6v11", "M10 3v18", "M14 8v7", "M18 5v13", "M22 10v3"]);
