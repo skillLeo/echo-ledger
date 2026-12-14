@@ -440,6 +440,10 @@ class ShellReviewFixesTest : ScreenTest() {
         compose.onNodeWithContentDescription("Account").performClick()
         compose.onNodeWithText("Settings").performClick()
         val words = "120 of 300 minutes used"
+        // Two levels (UX-11): the plan has minutes, so the card leaves them to Account & plan's bar.
+        pumpUntil("the groups") { compose.onAllNodesWithText("Account & plan").fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(0, compose.onAllNodes(hasText(words, substring = true), useUnmergedTree = true).fetchSemanticsNodes().size)
+        compose.onNodeWithText("Account & plan").performScrollTo().performClick()
         pumpUntil("the bar") {
             compose.onAllNodes(hasText(words, substring = true), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
         }
