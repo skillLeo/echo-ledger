@@ -146,8 +146,10 @@ final class RetentionChoice
         $before = $this->previewIds($user, $user->retention_days === null ? null : (int) $user->retention_days, self::scope($user));
         $user->forceFill($changes)->save();
         // The person saw what a shorter period (or Everything) moves and confirmed it: that was their warning, so it goes
-        // at the next run. What the old choice already moved stays as it was.
+        // at the next run. What the old choice already moved stays as it was. What the new choice no longer moves loses
+        // its warning (a confirm included): a shorter limit later warns again first.
         $now = $this->previewIds($user, $user->retention_days === null ? null : (int) $user->retention_days, self::scope($user));
+        $this->policy->forgetWarnings(array_values(array_diff($before, $now)));
         $this->policy->confirmed(array_values(array_diff($now, $before)));
     }
 

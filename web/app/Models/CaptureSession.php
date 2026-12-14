@@ -392,15 +392,18 @@ class CaptureSession extends Model
         return $hours === 24 ? '1 day' : ($hours === 1 ? '1 hour' : $hours.' hours');
     }
 
-    /** The bin's time in the reader's language: "7 days" when it is whole days (STO-A), otherwise "36 hours". */
-    public static function binWords(): string
+    /**
+     * The bin's time in the reader's language (or [$locale]'s): "7 days" when it is whole days (STO-A), otherwise
+     * "36 hours".
+     */
+    public static function binWords(?string $locale = null): string
     {
         $hours = self::binHours();
         if ($hours % 24 === 0) {
-            return $hours === 24 ? __('1 day') : __(':days days', ['days' => intdiv($hours, 24)]);
+            return $hours === 24 ? __('1 day', [], $locale) : __(':days days', ['days' => intdiv($hours, 24)], $locale);
         }
 
-        return $hours === 1 ? __('1 hour') : __(':hours hours', ['hours' => $hours]);
+        return $hours === 1 ? __('1 hour', [], $locale) : __(':hours hours', ['hours' => $hours], $locale);
     }
 
     /** In the undo bin: deleted, media not erased yet, and still within the bin's hours. */

@@ -7,6 +7,7 @@ namespace App\Services;
 use App\Enums\SessionStatus;
 use App\Enums\TranscriptStatus;
 use App\Exceptions\ApiError;
+use App\Mail\RetentionWarningMail;
 use App\Models\CaptureSession;
 use App\Models\Client;
 use App\Models\Device;
@@ -22,13 +23,18 @@ use App\Services\Retention\RetentionChoice;
 use App\Services\Sharing\Teammates;
 use App\Services\Storage\AudioBin;
 use App\Services\Storage\RecordingFiles;
+use App\Services\Storage\StorageAlerts;
 use App\Services\Storage\StorageMeter;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
+use RuntimeException;
+use Throwable;
 
 /**
  * Retention controls (plan B17). Recordings older than their retention (the client's own, else the general setting,
@@ -77,7 +83,7 @@ final class RetentionPolicy
     /** @var array<string, mixed>|null what a run reads once (null outside a run: then once a request) */
     private ?array $cache = null;
 
-    /** @var array<int, list<string>> who the last real run warned: owner => session ids */
+    /** @var array<int, int> who the last real run warned: owner => how many recordings */
     private array $warned = [];
 
     public function __construct(private readonly SettingsRepository $settings) {}
@@ -131,7 +137,9 @@ final class RetentionPolicy
      * moved themselves by confirming a shorter period: so a shorter limit they did not choose (a downgrade, a plan
      * that ended, an admin lowering a plan or an override), a missed run, the end of a restore's wait, a recording
      * that got its transcript or lost its Keep forever, and the day real deletion is turned on all warn first and
-     * move WARN_DAYS later. Each move checks the exceptions again in the same UPDATE.
+     * move WARN_DAYS later. A warning is used once: a recording no longer due within WARN_DAYS, or that retention now
+     * leaves alone, loses it (forgetWarning, forgetWarningsOfKept). The person is told in the same step as their
+     * warnings are stamped (warn). Each move checks the exceptions again in the same UPDATE.
      *
      * Returns how many recordings were moved, or with [$dryRun] how many are past their date (logged with their ids,
      * never their content; nobody is warned and no warning is used up). Safe to stop and run again.
@@ -144,17 +152,22 @@ final class RetentionPolicy
         $this->keptProjects = null;
         $this->warned = [];
         $done = [];
+        $this->forgetWarningsOfKept();
         $candidates = $this->leaveOut(CaptureSession::query()->withoutGlobalScopes()->whereNull('capture_sessions.deleted_at'), array_keys($this->everything()), [], false)
             ->withExists(['recordings as has_audio' => fn ($r) => $r->whereNotNull('stored_path')]);
         $candidates->chunkById(500, function (Collection $sessions) use (&$done, $dryRun): void {
+            /** @var array<int, array{all: list<string>, audio: list<string>}> $toWarn */
+            $toWarn = [];
             foreach ($sessions as $session) {
                 /** @var CaptureSession $session */
                 $scope = $this->expiresScope($session);
-                if ($scope === 'audio' && ($session->audio_deleted_at !== null || in_array($session->status, self::AUDIO_KEPT, true) || ! $session->getAttribute('has_audio'))) {
-                    continue;
-                }
-                $due = $this->dueWithWaits($session);
-                if ($due === null) {
+                $nothingToTake = $scope === 'audio' && ($session->audio_deleted_at !== null || in_array($session->status, self::AUDIO_KEPT, true) || ! $session->getAttribute('has_audio'));
+                $due = $nothingToTake ? null : $this->dueWithWaits($session);
+                if ($due === null || $due->gt(now()->addDays(self::WARN_DAYS))) {
+                    // Not going within WARN_DAYS: a warning it had (a period lengthened since, a confirm the run does not
+                    // find due) is used up, so a later shorter limit warns again instead of moving at once.
+                    $this->forgetWarning($session);
+
                     continue;
                 }
                 $row = ['user' => (int) $session->user_id, 'scope' => $scope];
@@ -169,14 +182,13 @@ final class RetentionPolicy
                     if ($this->moveGuarded($session, $scope)) {
                         $done[(string) $session->id] = $row;
                     }
-                } elseif ($due->lte(now()->addDays(self::WARN_DAYS)) && ! self::warningCounts($session->retention_warned_at)) {
-                    $stamped = CaptureSession::query()->withoutGlobalScopes()->whereKey($session->id)
-                        ->where(fn (Builder $q) => $q->whereNull('retention_warned_at')->orWhere('retention_warned_at', '<=', now()->subDays(self::WARNING_LASTS_DAYS)))
-                        ->update(['retention_warned_at' => now()]);
-                    if ($stamped === 1) {
-                        $this->warned[(int) $session->user_id][] = (string) $session->id;
-                    }
+                } elseif (! self::warningCounts($session->retention_warned_at)) {
+                    $toWarn[(int) $session->user_id] ??= ['all' => [], 'audio' => []];
+                    $toWarn[(int) $session->user_id][$scope][] = (string) $session->id;
                 }
+            }
+            foreach ($toWarn as $userId => $ids) {
+                $this->warn($userId, $ids);
             }
         }, 'capture_sessions.id', 'id');
         $this->cache = null;
@@ -197,10 +209,89 @@ final class RetentionPolicy
     }
 
     /**
-     * Who the last real run warned, with the recordings it warned them about: owner id => session ids. Each recording
-     * is warned once (retention_warned_at), whichever run first finds it due within WARN_DAYS.
+     * Warns [$userId] about [$ids] (by what they lose): stamps each one not warned yet (retention_warned_at), adds them
+     * to the day's Activity item (which the apps show as a notification) and, with the day's first, queues the email
+     * (RetentionWarningMail; a data-safety notice, sent whatever the email settings), in one transaction. When telling
+     * fails the stamps roll back, so nothing counts as warned that its owner was not told about; the next run tries
+     * again. The dry run never gets here.
      *
-     * @return array<int, list<string>>
+     * @param  array{all: list<string>, audio: list<string>}  $ids
+     */
+    private function warn(int $userId, array $ids): void
+    {
+        $user = User::query()->find($userId);
+        if (! $user instanceof User) {
+            return;
+        }
+        try {
+            $stamped = DB::transaction(function () use ($user, $ids): int {
+                $counts = [];
+                foreach ($ids as $scope => $sessionIds) {
+                    $counts[$scope] = 0;
+                    foreach (array_chunk($sessionIds, 500) as $chunk) {
+                        $counts[$scope] += CaptureSession::query()->withoutGlobalScopes()->whereKey($chunk)
+                            ->where(fn (Builder $q) => $q->whereNull('retention_warned_at')->orWhere('retention_warned_at', '<=', now()->subDays(self::WARNING_LASTS_DAYS)))
+                            ->update(['retention_warned_at' => now()]);
+                    }
+                }
+                // The Activity item is also the push: each device turns it into a notification. The email goes with the
+                // day's first, queued here, so a queue that refuses it rolls the stamps back too.
+                if (app(ActivityFeed::class)->retentionWarning($user, $counts['all'], $counts['audio']) && $user->email !== '') {
+                    Mail::to($user->email)->queue(RetentionWarningMail::make(StorageAlerts::language($user), $counts['all'], $counts['audio'], self::nextRun()->addDays(self::WARN_DAYS)));
+                }
+
+                return array_sum($counts);
+            });
+        } catch (Throwable $e) {
+            // Its class only: a query's message carries its bindings.
+            report(new RuntimeException('A retention warning was not given and waits for the next run: '.$e::class));
+
+            return;
+        }
+        if ($stamped > 0) {
+            $this->warned[$userId] = ($this->warned[$userId] ?? 0) + $stamped;
+        }
+    }
+
+    /** Clears [$session]'s warning, unless another one was given since it was read. */
+    private function forgetWarning(CaptureSession $session): void
+    {
+        if ($session->retention_warned_at !== null) {
+            CaptureSession::query()->withoutGlobalScopes()->whereKey($session->id)->where('retention_warned_at', $session->retention_warned_at)->update(['retention_warned_at' => null]);
+        }
+    }
+
+    /**
+     * Clears the warnings of recordings retention leaves alone now (kept forever, in a project kept forever or below
+     * one, still recording or being transcribed): when they qualify again they are warned again first.
+     */
+    private function forgetWarningsOfKept(): void
+    {
+        CaptureSession::query()->withoutGlobalScopes()->whereNotNull('retention_warned_at')
+            ->where(fn (Builder $q) => $q->where('keep_forever', true)
+                ->orWhereIn('status', array_map(fn (SessionStatus $s): string => $s->value, self::WAITING))
+                ->orWhereExists(fn ($q) => self::keptProject($q))
+                ->orWhereExists(fn ($q) => self::transcribingNow($q)))
+            ->update(['retention_warned_at' => null]);
+    }
+
+    /**
+     * Clears the warnings of [$sessionIds] (a longer period chosen): what they need moves only after a new warning.
+     *
+     * @param  list<string>  $sessionIds
+     */
+    public function forgetWarnings(array $sessionIds): void
+    {
+        foreach (array_chunk($sessionIds, 500) as $chunk) {
+            CaptureSession::query()->withoutGlobalScopes()->whereKey($chunk)->whereNotNull('retention_warned_at')->update(['retention_warned_at' => null]);
+        }
+    }
+
+    /**
+     * Who the last real run warned and about how many recordings: owner id => count. Each recording is warned once
+     * (retention_warned_at), whichever run first finds it due within WARN_DAYS.
+     *
+     * @return array<int, int>
      */
     public function warnedLastRun(): array
     {
@@ -273,14 +364,10 @@ final class RetentionPolicy
      */
     public function leaveOut(Builder $query, array $everything = [], array $shared = [], bool $restored = true): Builder
     {
-        $kept = array_keys($this->keptProjects());
-
         return $query->where('capture_sessions.keep_forever', false)
             ->whereNotIn('capture_sessions.status', array_map(fn (SessionStatus $s): string => $s->value, self::WAITING))
-            ->when($kept !== [], fn (Builder $q) => $q->where(fn (Builder $q) => $q->whereNull('capture_sessions.client_id')->orWhereNotIn('capture_sessions.client_id', $kept)))
-            ->whereNotExists(fn ($q) => $q->from('clients')->whereColumn('clients.id', 'capture_sessions.client_id')->where('clients.keep_forever', true))
-            ->whereNotExists(fn ($q) => $q->from('transcripts')->whereColumn('transcripts.capture_session_id', 'capture_sessions.id')
-                ->whereIn('transcripts.status', array_map(fn (TranscriptStatus $s): string => $s->value, self::TRANSCRIBING)))
+            ->whereNotExists(fn ($q) => self::keptProject($q))
+            ->whereNotExists(fn ($q) => self::transcribingNow($q))
             ->when($restored, fn (Builder $q) => $q->where(fn (Builder $q) => $q->whereNull('capture_sessions.restored_at')->orWhere('capture_sessions.restored_at', '<=', now()->subDays(self::RESTORED_DAYS))))
             ->where(fn (Builder $q) => $q
                 ->when($everything !== [], fn (Builder $q) => $q->where(fn (Builder $all) => $all->whereIn('capture_sessions.user_id', $everything)
@@ -288,6 +375,38 @@ final class RetentionPolicy
                 ->orWhere(fn (Builder $audio) => $audio->whereNull('capture_sessions.audio_deleted_at')
                     ->whereNotIn('capture_sessions.status', array_map(fn (SessionStatus $s): string => $s->value, self::AUDIO_KEPT))
                     ->whereExists(fn ($r) => $r->from('recordings')->whereColumn('recordings.capture_session_id', 'capture_sessions.id')->whereNotNull('recordings.stored_path'))));
+    }
+
+    /**
+     * The recording's project, or a project above it, kept forever: read as it is now (in the run's own UPDATEs too),
+     * up to Client::MAX_DEPTH levels.
+     */
+    private static function keptProject(QueryBuilder $q): QueryBuilder
+    {
+        return $q->from('clients', 'kept')->where('kept.keep_forever', true)->where(fn (QueryBuilder $q) => self::selfOrAbove($q, 'kept.id', 'capture_sessions.client_id'));
+    }
+
+    /** A transcript of the recording still being made. */
+    private static function transcribingNow(QueryBuilder $q): QueryBuilder
+    {
+        return $q->from('transcripts')->whereColumn('transcripts.capture_session_id', 'capture_sessions.id')
+            ->whereIn('transcripts.status', array_map(fn (TranscriptStatus $s): string => $s->value, self::TRANSCRIBING));
+    }
+
+    /** [$id] is the project in [$column] or one above it (projects nest Client::MAX_DEPTH levels at most). */
+    private static function selfOrAbove(QueryBuilder $q, string $id, string $column): void
+    {
+        $q->whereColumn($id, $column);
+        for ($up = 1; $up < Client::MAX_DEPTH; $up++) {
+            $q->orWhere($id, '=', function (QueryBuilder $parent) use ($up, $column): void {
+                $table = (new Client)->getTable();
+                $parent->from($table, 'up0')->whereColumn('up0.id', $column);
+                for ($level = 1; $level <= $up; $level++) {
+                    $parent->join($table.' as up'.$level, 'up'.$level.'.id', '=', 'up'.($level - 1).'.parent_id');
+                }
+                $parent->select('up'.$up.'.id');
+            });
+        }
     }
 
     /**
@@ -570,9 +689,10 @@ final class RetentionPolicy
 
     /**
      * Moves [$session] (whole, or its audio) only if it still qualifies, in one UPDATE that checks every exception again:
-     * kept (itself, its project or one above), still recording, being transcribed, back from Trash lately, its warning
-     * (given, WARN_DAYS old, still counting), its owner's choice as the date was worked out with, and for a whole move
-     * that its owner still chose "Everything" and it was not sent to a teammate on its own. True when it moved. The
+     * kept (itself, its project or one above, as they are now), still recording, being transcribed, back from Trash
+     * lately, its warning (given, WARN_DAYS old, still counting), its owner's choice as the date was worked out with,
+     * and for a whole move that its owner still chose "Everything" and it was not sent to a teammate (on its own, or in
+     * a sent project or a folder below it). True when it moved. The
      * delete's own listeners run as for any delete (the provider's copy, the audit, the Activity).
      */
     private function moveGuarded(CaptureSession $session, string $scope): bool
@@ -587,7 +707,11 @@ final class RetentionPolicy
                 ->when($owner->retention_days === null, fn ($u) => $u->whereNull('users.retention_days'), fn ($u) => $u->where('users.retention_days', $owner->retention_days))
                 ->when($scope === 'all', fn ($u) => $u->where('users.retention_scope', 'all')));
         if ($scope === 'all') {
-            $guard->whereNotExists(fn ($s) => $s->from('sent_items')->whereColumn('sent_items.capture_session_id', 'capture_sessions.id'));
+            // Sent to a teammate on its own, or in a sent project (or a folder below it) it is still in.
+            $guard->whereNotExists(fn ($s) => $s->from('sent_items')->whereColumn('sent_items.capture_session_id', 'capture_sessions.id'))
+                ->whereNotExists(fn ($s) => $s->from('sent_items')->where('sent_items.kind', 'project')->whereColumn('sent_items.from_user_id', 'capture_sessions.user_id')
+                    ->whereJsonContains('sent_items.session_ids', (string) $session->id)
+                    ->where(fn (QueryBuilder $q) => self::selfOrAbove($q, 'sent_items.client_id', 'capture_sessions.client_id')));
             if ($guard->update(['deleted_at' => now(), 'updated_at' => now()]) !== 1) {
                 return false;
             }

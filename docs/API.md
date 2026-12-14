@@ -878,13 +878,21 @@ The run (`recordings:retention`, daily at 03:00 PKT, 500 at a time; stopped part
 - Warned first: nothing moves unless its owner was told at least 3 days before (a warning counts for 7 days), except
   what the person moved themselves by confirming a shorter period (it goes at the next run). A shorter limit they did
   not choose (a downgrade, an admin lowering a plan), a missed run, the end of a restore's wait and the day real
-  deletion is turned on all warn first and move 3 days later.
+  deletion is turned on all warn first and move 3 days later. A warning is used once: a recording no longer due within
+  3 days (a longer period, chosen or not), kept (itself or a project above it, turned on or off) or being transcribed
+  loses it, and is warned again before it moves.
 - A recording sent to a teammate keeps the longer of its owner's period and the workspace's, and only its audio goes.
 - Audio only: the recording stays in the Library with `audio_deleted_at` set; its audio is listed in `GET /api/bin` with
   `audio_only: true` and comes back with `POST /api/sessions/{id}/restore`; after Trash's days its audio files are
   erased (`DELETE /api/bin/{id}` erases them at once). Everything: the whole recording goes to Trash, as before.
-- The warning is one Activity item, kind `retention_warning` ("12 recordings will lose their audio in 3 days"), for
-  everything due within 3 days and not told yet. The rows say when (`expires_at`: the rules' date, and never before
+- The warning is one Activity item a day, kind `retention_warning` ("12 recordings will lose their audio in 3 days";
+  "will be deleted" for what goes whole, and then what was sent to a teammate is said to lose only its audio), for
+  everything due within 3 days and not told yet; a later run the same day adds to it and makes it unread again. The
+  apps show it as a notification like any Activity item. With the day's first item the person also gets an email (at
+  most one a day, English or Urdu as their app language): how many recordings move to Trash or lose their audio, the
+  day, how long Trash keeps them, and buttons to the recordings and to Keep recordings for. It is a data-safety notice:
+  it comes even when Usage & limits emails are off. A recording counts as warned only once the item is written and the
+  email queued; the dry run sends nothing. The rows say when (`expires_at`: the rules' date, and never before
   3 days after the warning; and `expires_scope`: `"audio"` or `"all"`), for the recording's owner only (`null` for a
   teammate it was sent to).
 - Until an admin turns off Admin › Settings › Storage › Retention dry run (on by default), the run only logs how many

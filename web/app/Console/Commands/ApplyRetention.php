@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Console\Commands;
 
-use App\Models\User;
 use App\Services\ActivityFeed;
 use App\Services\RetentionPolicy;
 use App\Services\Storage\AudioBin;
@@ -23,19 +22,12 @@ final class ApplyRetention extends Command
 
     protected $description = 'Move recordings past their retention to Trash, warn 3 days before, and empty what Trash has kept its time';
 
-    public function handle(RetentionPolicy $policy, ActivityFeed $feed): int
+    public function handle(RetentionPolicy $policy): int
     {
         $dry = $this->option('dry-run') === true || $policy->dryRun();
+        // The run tells each person in the same step as it stamps their warnings (RetentionPolicy::warn).
         $moved = $policy->applyRetention($dry);
-        $warned = 0;
-        if (! $dry) {
-            foreach ($policy->warnedLastRun() as $userId => $ids) {
-                $user = User::query()->find($userId);
-                if ($user instanceof User && $feed->retentionWarning($user, count($ids))) {
-                    $warned++;
-                }
-            }
-        }
+        $warned = count($policy->warnedLastRun());
         $erased = $policy->emptyBin();
         // Since STO-B: audio sent to Trash on its own (Free up space) goes once Trash's hours are over.
         $erased += app(AudioBin::class)->purgeExpired();

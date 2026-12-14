@@ -6,6 +6,7 @@ namespace App\Models;
 
 use App\Models\Concerns\BelongsToWorkspace;
 use App\Models\Concerns\OwnedByMaker;
+use App\Services\Projects\ProjectTree;
 use Database\Factories\ClientFactory;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -108,6 +109,13 @@ class Client extends Model
         static::updated(function (Client $client): void {
             if ($client->wasChanged('retention_days')) {
                 CaptureSession::query()->withoutGlobalScopes()->where('client_id', $client->id)->whereNull('deleted_at')->update(['updated_at' => now()]);
+            }
+            if ($client->wasChanged('keep_forever')) {
+                // STO-A: kept or not any more, its recordings (and those of every folder below) are warned again before
+                // retention moves them, never on an older warning.
+                $trees = app(ProjectTree::class)->treesOf([$client]);
+                $folders = [$client->id, ...ProjectTree::below((string) $client->id, $trees[$client->workspace_id][$client->user_id] ?? [])];
+                CaptureSession::query()->withoutGlobalScopes()->whereIn('client_id', $folders)->whereNotNull('retention_warned_at')->update(['retention_warned_at' => null]);
             }
         });
     }

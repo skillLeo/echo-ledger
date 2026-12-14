@@ -3,6 +3,8 @@
 declare(strict_types=1);
 
 use App\Enums\WorkspaceRole;
+use App\Filament\Auth\EditProfile;
+use App\Mail\RetentionWarningMail;
 use App\Models\CaptureSession;
 use App\Models\Client;
 use App\Models\Device;
@@ -11,6 +13,8 @@ use App\Models\Recording;
 use App\Models\Transcript;
 use App\Models\User;
 use App\Models\Workspace;
+use App\Services\Accounts\EmailPreferences;
+use App\Services\ActivityFeed;
 use App\Services\Entitlements\Entitlements;
 use App\Services\Retention\RetentionChoice;
 use App\Services\RetentionPolicy;
@@ -19,9 +23,12 @@ use App\Services\SettingsTransfer;
 use App\Services\Sharing\Teammates;
 use App\Services\Workspaces\Workspaces;
 use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Notifications\DatabaseNotification;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -873,5 +880,288 @@ describe('the rows say what the run does', function () {
         $row = collect($this->getJson('/api/library')->json('data'))->firstWhere('id', $deep->id);
 
         expect($row['expires_at'])->toBeNull();
+    });
+});
+
+/** [$user]'s retention warning items. */
+function retentionItems(User $user): Collection
+{
+    return $user->notifications()->get()->filter(fn ($n) => ($n->data['viewData']['kind'] ?? null) === 'retention_warning')->values();
+}
+
+describe('a warning is used once', function () {
+    it('is forgotten when the period gets longer: a shorter one later warns again and moves 3 days after', function () {
+        $this->user->forceFill(['retention_days' => 7])->save();
+        $old = oldRecording($this, 30);
+        runRetention($this, warned: false);
+        expect(warnedAt($old))->not->toBeNull();
+
+        // Longer for a day (the run sees it is not due), then shorter again while the first warning still counts.
+        $this->travel(1)->days();
+        $this->user->forceFill(['retention_days' => 60])->save();
+        runRetention($this, warned: false);
+        expect(warnedAt($old))->toBeNull();
+        $this->travelTo(now()->addDays(2)->addHours(2));
+        $this->user->forceFill(['retention_days' => 7])->save();
+
+        runRetention($this, warned: false);
+        expect(inTrash($old))->toBe('kept')->and(warnedAt($old))->not->toBeNull()->and(retentionItems($this->user))->toHaveCount(2);
+        $this->travel(2)->days();
+        runRetention($this, warned: false);
+        expect(inTrash($old))->toBe('kept');
+        $this->travelTo(now()->addDay()->addHour());
+        runRetention($this, warned: false);
+        expect(inTrash($old))->toBe('audio');
+    });
+
+    it('is forgotten when the person chooses longer, so a downgrade the same day warns first', function () {
+        $this->user->forceFill(['retention_days' => 7])->save();
+        $old = oldRecording($this, 30);
+        runRetention($this, warned: false);
+        $this->travelTo(now()->addDays(3)->addHours(2));
+
+        $this->putJson('/api/settings/retention', ['days' => 60])->assertOk();
+        expect(warnedAt($old))->toBeNull();
+        $this->plan->forceFill(['max_retention_days' => 7])->save();
+        app()->forgetInstance(Entitlements::class);
+        runRetention($this, warned: false);
+
+        expect(inTrash($old))->toBe('kept')->and(warnedAt($old))->not->toBeNull();
+    });
+
+    it('forgets the confirm of a shorter period the person took back', function () {
+        $old = oldRecording($this, 20);
+        $this->putJson('/api/settings/retention', ['days' => 7])->assertOk();
+        expect(warnedAt($old))->not->toBeNull();
+        $this->putJson('/api/settings/retention', ['days' => 60])->assertOk();
+        expect(warnedAt($old))->toBeNull();
+
+        $this->plan->forceFill(['max_retention_days' => 7])->save();
+        app()->forgetInstance(Entitlements::class);
+        runRetention($this, warned: false);
+
+        expect(inTrash($old))->toBe('kept')->and(warnedAt($old))->not->toBeNull();
+    });
+
+    it('is forgotten while a project above it is kept forever or its transcript is being made', function (string $how) {
+        $this->user->forceFill(['retention_days' => 7])->save();
+        $parent = Client::factory()->create(['user_id' => $this->user->id]);
+        $child = Client::factory()->create(['user_id' => $this->user->id, 'parent_id' => $parent->id]);
+        $old = oldRecording($this, 30, ['client_id' => $child->id]);
+        runRetention($this, warned: false);
+        expect(warnedAt($old))->not->toBeNull();
+
+        $this->travel(1)->days();
+        // Straight in the database (no model events): only the run itself can see it.
+        $transcript = null;
+        if ($how === 'project') {
+            DB::table('clients')->where('id', $parent->id)->update(['keep_forever' => true]);
+        } else {
+            $transcript = Transcript::query()->withoutGlobalScopes()->forceCreate(['capture_session_id' => $old->id, 'kind' => 'final', 'provider' => 'groq', 'status' => 'processing']);
+        }
+        runRetention($this, warned: false);
+        expect(warnedAt($old))->toBeNull();
+
+        $this->travelTo(now()->addDays(2)->addHours(2));
+        $how === 'project'
+            ? DB::table('clients')->where('id', $parent->id)->update(['keep_forever' => false])
+            : DB::table('transcripts')->where('id', $transcript->id)->update(['status' => 'completed']);
+        runRetention($this, warned: false);
+        expect(inTrash($old))->toBe('kept')->and(warnedAt($old))->not->toBeNull();
+    })->with(['project', 'transcript']);
+
+    it('is forgotten at once for every folder below a project whose Keep forever changes', function () {
+        $this->user->forceFill(['retention_days' => 7])->save();
+        $parent = Client::factory()->create(['user_id' => $this->user->id]);
+        $child = Client::factory()->create(['user_id' => $this->user->id, 'parent_id' => $parent->id]);
+        $outside = Client::factory()->create(['user_id' => $this->user->id]);
+        $inside = oldRecording($this, 30, ['client_id' => $child->id]);
+        $other = oldRecording($this, 30, ['client_id' => $outside->id]);
+        runRetention($this, warned: false);
+
+        $this->travel(1)->days();
+        unscoped(fn () => Client::query()->findOrFail($parent->id)->update(['keep_forever' => true]));
+        expect(warnedAt($inside))->toBeNull()->and(warnedAt($other))->not->toBeNull();
+        // Off again the same day, before any run: warned again, never on the old warning.
+        unscoped(fn () => Client::query()->findOrFail($parent->id)->update(['keep_forever' => false]));
+        $this->travelTo(now()->addDays(2)->addHours(2));
+        runRetention($this, warned: false);
+        expect(inTrash($inside))->toBe('kept')->and(inTrash($other))->toBe('audio');
+    });
+});
+
+describe('telling the person', function () {
+    it('adds a second warning the same day to that day\'s item', function () {
+        $this->travelTo(now()->startOfDay()->addHours(8));
+        $this->user->forceFill(['retention_days' => 7])->save();
+        $first = oldRecording($this, 5);
+        // Due 3 days and 2 hours from now: the next run, 3 hours later, warns it.
+        $second = $this->makeReadySession($this->device, Fixtures::audio(3000), ['status' => 'completed']);
+        unscoped(fn () => CaptureSession::query()->whereKey($second->id)->update(['created_at' => now()->subDays(3)->subHours(22)]));
+
+        runRetention($this, warned: false);
+        retentionItems($this->user)->first()->markAsRead();
+        $this->travel(3)->hours();
+        runRetention($this, warned: false);
+
+        $items = retentionItems($this->user);
+        expect(warnedAt($first))->not->toBeNull()->and(warnedAt($second->refresh()))->not->toBeNull()
+            ->and($items)->toHaveCount(1)->and($items->first()->read_at)->toBeNull()
+            ->and($items->first()->data['title'])->toContain('2 recordings will lose their audio in 3 days');
+    });
+
+    it('rolls the warnings back when telling fails, and gives them at the next run', function () {
+        $this->user->forceFill(['retention_days' => 7])->save();
+        $old = oldRecording($this, 30);
+        $fail = true;
+        DatabaseNotification::creating(function () use (&$fail): void {
+            if ($fail) {
+                throw new RuntimeException('The notifications table is not there');
+            }
+        });
+
+        runRetention($this, warned: false);
+        expect(warnedAt($old))->toBeNull()->and(retentionItems($this->user))->toHaveCount(0);
+
+        $fail = false;
+        $this->travel(1)->days();
+        runRetention($this, warned: false);
+        expect(warnedAt($old))->not->toBeNull()->and(retentionItems($this->user))->toHaveCount(1);
+        $this->travelTo(now()->addDays(3)->addHour());
+        runRetention($this, warned: false);
+        expect(inTrash($old))->toBe('audio');
+    });
+
+    it('tells someone who chose Everything that what they sent loses only its audio', function () {
+        $this->user->forceFill(['retention_days' => 7, 'retention_scope' => 'all'])->save();
+        $mate = retentionMate($this);
+        oldRecording($this, 30);
+        $sent = oldRecording($this, 120);
+        app(Teammates::class)->send($this->user, $sent, [$mate->email], null);
+
+        runRetention($this, warned: false);
+
+        $item = retentionItems($this->user)->first();
+        expect($item->data['title'])->toBe('1 recording will be deleted in 3 days')
+            ->and($item->data['body'])->toStartWith('1 recording you sent to a teammate will lose only its audio.');
+        $urdu = fn (string $line): string => str_replace(["\u{2068}", "\u{2069}"], '', ActivityFeed::text($item->data['viewData']['lines'][$line], 'ur'));
+        expect($urdu('title'))->toBe('1 ریکارڈنگ 3 دن میں حذف ہو جائے گی')
+            ->and($urdu('body'))->toStartWith('ساتھی کو بھیجی گئی 1 ریکارڈنگ کی صرف آڈیو حذف ہو گی۔');
+    });
+});
+
+describe('the same UPDATE checks the projects too', function () {
+    it('keeps whole a recording in a folder of a project sent after the run read the sent items', function () {
+        $this->user->forceFill(['retention_days' => 7, 'retention_scope' => 'all'])->save();
+        $mate = retentionMate($this);
+        $sentProject = Client::factory()->create(['user_id' => $this->user->id]);
+        $folder = Client::factory()->create(['user_id' => $this->user->id, 'parent_id' => $sentProject->id]);
+        $old = oldRecording($this, 30, ['client_id' => $folder->id]);
+        $user = $this->user;
+        $sending = false;
+        DB::listen(function ($query) use (&$sending, $user, $mate, $sentProject, $old): void {
+            if (! $sending && str_contains($query->sql, 'from "sent_items"') && str_contains($query->sql, 'from_user_id')) {
+                $sending = true;
+                DB::table('sent_items')->insert(['id' => (string) Str::ulid(), 'workspace_id' => $user->current_workspace_id, 'from_user_id' => $user->id,
+                    'to_user_id' => $mate->id, 'kind' => 'project', 'client_id' => $sentProject->id, 'title' => 'Sent', 'session_ids' => json_encode([$old->id]),
+                    'sent_at' => now(), 'created_at' => now(), 'updated_at' => now()]);
+            }
+        });
+
+        runRetention($this);
+
+        expect($sending)->toBeTrue()->and(inTrash($old))->toBe('kept');
+    });
+
+    it('keeps a recording when a project two levels above it was kept forever after the run read it', function () {
+        $this->user->forceFill(['retention_days' => 7])->save();
+        $top = Client::factory()->create(['user_id' => $this->user->id]);
+        $child = Client::factory()->create(['user_id' => $this->user->id, 'parent_id' => $top->id]);
+        $grandchild = Client::factory()->create(['user_id' => $this->user->id, 'parent_id' => $child->id]);
+        $old = oldRecording($this, 30, ['client_id' => $grandchild->id]);
+        CaptureSession::retrieved(function (CaptureSession $s) use ($old, $top): void {
+            if ($s->id === $old->id) {
+                DB::table('clients')->where('id', $top->id)->update(['keep_forever' => true]);
+            }
+        });
+
+        runRetention($this);
+
+        expect(inTrash($old))->toBe('kept');
+    });
+});
+
+describe('the warning email', function () {
+    it('goes once a day with the Activity item, even with usage emails off, and the devices get the item', function () {
+        Mail::fake();
+        EmailPreferences::set($this->user, EmailPreferences::USAGE, false);
+        $this->travelTo(now()->startOfDay()->addHours(8));
+        $this->user->forceFill(['retention_days' => 7])->save();
+        oldRecording($this, 5);
+        $second = $this->makeReadySession($this->device, Fixtures::audio(3000), ['status' => 'completed']);
+        unscoped(fn () => CaptureSession::query()->whereKey($second->id)->update(['created_at' => now()->subDays(3)->subHours(22)]));
+
+        runRetention($this, warned: false);
+        $this->travel(3)->hours();
+        runRetention($this, warned: false);
+
+        Mail::assertQueued(RetentionWarningMail::class, 1);
+        Mail::assertQueued(RetentionWarningMail::class, fn (RetentionWarningMail $m): bool => $m->hasTo($this->user->email)
+            && $m->audio === 1 && $m->deleted === 0 && $m->language === 'en');
+        $mail = Mail::queued(RetentionWarningMail::class)->first();
+        $html = str_replace(["\u{2068}", "\u{2069}"], '', $mail->render());
+        expect($mail->envelope()->subject)->toBe('1 recording will lose its audio in 3 days')
+            ->and($html)->toContain('the audio of 1 recording moves to Trash')->and($html)->toContain('Trash keeps them for 7 days')
+            ->and($html)->toContain('Open recordings')->and($html)->toContain('Change Keep recordings for')
+            ->and($html)->toContain(EditProfile::settingsUrl('storage'));
+        // The push: the apps turn this Activity item into a notification.
+        $kinds = collect($this->asToken($this->token)->getJson('/api/activity')->json('data'))->pluck('kind');
+        expect($kinds)->toContain('retention_warning');
+    });
+
+    it('is not sent in the dry run', function () {
+        Mail::fake();
+        $this->user->forceFill(['retention_days' => 7])->save();
+        oldRecording($this, 30);
+        app(SettingsRepository::class)->set('retention.dry_run', true);
+
+        Artisan::call('recordings:retention');
+
+        Mail::assertNothingQueued();
+        expect(retentionItems($this->user))->toHaveCount(0);
+    });
+
+    it('is in Urdu for someone who uses the apps in Urdu, with the day and Trash\'s time', function () {
+        Mail::fake();
+        $this->user->forceFill(['retention_days' => 7, 'retention_scope' => 'all', 'console_preferences' => ['shell' => ['app_language' => 'ur']]])->save();
+        $mate = retentionMate($this);
+        oldRecording($this, 30);
+        oldRecording($this, 30);
+        $sent = oldRecording($this, 120);
+        app(Teammates::class)->send($this->user, $sent, [$mate->email], null);
+
+        runRetention($this, warned: false);
+
+        $mail = Mail::queued(RetentionWarningMail::class)->first();
+        $html = str_replace(["\u{2068}", "\u{2069}"], '', html_entity_decode($mail->render()));
+        expect($mail->language)->toBe('ur')->and($mail->deleted)->toBe(2)->and($mail->audio)->toBe(1)
+            ->and(str_replace(["\u{2068}", "\u{2069}"], '', $mail->envelope()->subject))->toBe('2 ریکارڈنگز 3 دن میں حذف ہو جائیں گی')
+            ->and($html)->toContain('dir="rtl"')
+            ->and($html)->toContain('ریکارڈنگز اپنی ٹرانسکرپٹس اور نوٹس سمیت ردی میں چلی جائیں گی۔')
+            ->and($html)->toContain('ساتھی کو بھیجی گئی 1 ریکارڈنگ کی صرف آڈیو جائے گی')
+            ->and($html)->toContain('ردی انہیں 7 دن رکھتی ہے')
+            ->and($html)->toContain('ریکارڈنگز کھولیں')->and($html)->toContain('ریکارڈنگز کتنے دن رکھیں، بدلیں')
+            ->and($html)->toContain(now('Asia/Karachi')->addDays(4)->setTime(3, 0)->locale('ur')->translatedFormat('j F'))
+            ->and($html)->not->toContain('Trash keeps them');
+    });
+
+    it('rolls the warnings back when the email cannot be queued', function () {
+        $this->user->forceFill(['retention_days' => 7])->save();
+        $old = oldRecording($this, 30);
+        Mail::shouldReceive('to')->andThrow(new RuntimeException('The queue is down'));
+
+        runRetention($this, warned: false);
+
+        expect(warnedAt($old))->toBeNull()->and(retentionItems($this->user))->toHaveCount(0);
     });
 });
