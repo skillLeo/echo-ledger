@@ -12,11 +12,14 @@ use App\Filament\Support\ConsoleV2Nav;
 use App\Filament\Support\Notice as Notification;
 use App\Filament\Support\SettingsContext;
 use App\Filament\Support\Shell;
+use App\Filament\Support\UpgradeFlow;
 use App\Models\CaptureSession;
 use App\Services\Accounts\EmailPreferences;
 use App\Services\Accounts\SettingsRegistry;
 use App\Services\Entitlements\TranscriptionKeys;
 use App\Services\InterfaceFlags;
+use App\Services\Storage\StorageAccount;
+use App\Services\Storage\StorageAddons;
 use App\Services\Workspaces\PlanLimits;
 use App\Stt\LanguageChoice;
 use App\Support\Formats;
@@ -195,8 +198,10 @@ trait ManagesAppPages
     public function storageData(): array
     {
         $context = $this->context();
-        $used = app(PlanLimits::class)->storageUsed($context->workspaceId());
-        $limit = $context->storageLimit();
+        // Since STO-D the person's own storage, as the apps show it: their counter of their plan + bonus + add-ons.
+        $account = app(StorageAccount::class);
+        $used = $account->usedBytes($context->user->id);
+        $limit = $account->totalBytes($context->user->id);
         $retention = app(PlanLimits::class)->retentionDays($context->workspaceId());
 
         return [
@@ -207,6 +212,30 @@ trait ManagesAppPages
             'retention' => $retention !== null ? Formats::days($retention) : __('Until you delete them'),
             'bin' => __(':hours hours', ['hours' => CaptureSession::binHours()]),
             'binUrl' => RecentlyDeleted::canAccess() ? RecentlyDeleted::getUrl(panel: 'app') : null,
+            // Since STO-D: Get more storage (the add-ons, or the plans), with the storage request still open or the add-ons running.
+            'more' => $this->moreStorage(),
+        ];
+    }
+
+    /**
+     * @return array{url: string, value: string|null} Settings › Storage › Get more storage, always: where the API's
+     *                                                get_more_url goes (the add-ons, or the plans when the plan takes none)
+     */
+    private function moreStorage(): array
+    {
+        $user = $this->account();
+        $addons = app(StorageAddons::class);
+        $allowed = $addons->allowed($user);
+        $open = $allowed ? $addons->openFor($user) : null;
+        $bytes = $allowed ? (int) $addons->running($user->id)->sum('bytes') : 0;
+
+        return [
+            'url' => $addons->buyUrl($user),
+            'value' => match (true) {
+                $open !== null => UpgradeFlow::card($open)['tag'],
+                $bytes > 0 => StorageAddons::size($bytes),
+                default => null,
+            },
         ];
     }
 

@@ -5,14 +5,18 @@
 --}}
 <x-filament-panels::page class="el-settings-page">
     <div class="el-flow" data-flow="status" data-stage="{{ $stage }}">
-        <a href="{{ $backUrl }}" class="el-set-back">@svg(...\App\Filament\Support\RtlIcons::of('heroicon-o-chevron-left', ['aria-hidden' => 'true'])) {{ \App\Filament\Support\ConsoleV2::any() ? __('Plan & billing') : __('Plan & usage') }}</a>
+        <a href="{{ $backUrl }}" class="el-set-back">@svg(...\App\Filament\Support\RtlIcons::of('heroicon-o-chevron-left', ['aria-hidden' => 'true'])) {{ $backLabel ?? (\App\Filament\Support\ConsoleV2::any() ? __('Plan & billing') : __('Plan & usage')) }}</a>
         @if ($announce)<p class="sr-only" role="status" aria-live="polite">{{ $announce }}</p>@endif
 
         @if ($stage === 'approved')
             <section class="el-set-section">
                 <div class="el-set-box el-approved">
                     @svg('heroicon-o-check-circle', ['aria-hidden' => 'true'])
-                    <h1 class="el-set-h1" style="margin-bottom:4px">{!! __("You're on :plan", ['plan' => e(\App\Filament\Support\UpgradeFlow::planName($request->approved_plan ?? $request->plan))]) !!}</h1>
+                    @if ($approvedTitle)
+                        <h1 class="el-set-h1" style="margin-bottom:4px">{{ $approvedTitle }}</h1>
+                    @else
+                        <h1 class="el-set-h1" style="margin-bottom:4px">{!! __("You're on :plan", ['plan' => e(\App\Filament\Support\UpgradeFlow::planName($request->approved_plan ?? $request->plan))]) !!}</h1>
+                    @endif
                     <p class="el-prose" style="margin:0">{{ $approvedLine }}</p>
                     <a href="{{ $backUrl }}" class="el-btn el-btn-primary" style="margin-top:16px;min-width:160px">{{ __('Done') }}</a>
                 </div>

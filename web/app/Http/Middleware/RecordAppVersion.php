@@ -13,7 +13,7 @@ use Symfony\Component\HttpFoundation\Response;
 use Throwable;
 
 /**
- * Keeps a device's app version current (since 2.0.0-am): an app updated in place sends its new `X-App-Version` and the
+ * Keeps a device's app version current (since 2.0.0-ao): an app updated in place sends its new `X-App-Version` and the
  * device row follows, without signing in again. Written only when it changed, and at most once per device every ten
  * minutes, so a busy device never writes on every call. A failure here is reported, never answered.
  */

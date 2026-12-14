@@ -82,6 +82,22 @@
                 </tbody>
             </table>
         @endif
+        {{-- Since STO-D: the storage add-ons they bought. --}}
+        @if ($storage['addonList']->isNotEmpty())
+            <table style="width:100%;font-size:.85rem;border-collapse:collapse;margin-top:.5rem" data-storage-addons>
+                <thead><tr><th style="{{ $head }}">Add-on</th><th style="{{ $head }}">From</th><th style="{{ $head }}">Until</th><th style="{{ $head }}">State</th></tr></thead>
+                <tbody>
+                    @foreach ($storage['addonList'] as $addon)
+                        <tr>
+                            <td style="{{ $cell }}">+{{ $fmt($addon->bytes) }}{{ $addon->pack ? ' · '.$addon->pack->name : '' }}</td>
+                            <td style="{{ $cell }}">{{ $addon->starts_at->format('M j, Y') }}</td>
+                            <td style="{{ $cell }}">{{ $addon->ends_at?->format('M j, Y') ?? 'No end' }}</td>
+                            <td style="{{ $cell }}">{{ $addon->isRunning() ? 'Running' : match ($addon->ended_reason) { 'refunded' => 'Refunded', 'ended' => 'Ended by staff', default => 'Ended' } }}</td>
+                        </tr>
+                    @endforeach
+                </tbody>
+            </table>
+        @endif
     </x-filament::section>
 
     <x-filament::section heading="Devices" compact>

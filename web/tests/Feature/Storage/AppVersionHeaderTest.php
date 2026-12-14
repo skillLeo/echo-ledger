@@ -18,7 +18,7 @@ use Tests\Feature\Security\Support\SecurityFixtures as Fx;
 use Tests\Feature\Storage\Support\StorageFixtures as St;
 
 /*
-| 2.0.0-am (docs/API.md "Conventions"): the apps send `X-App-Version` on every call. A device updated in place has its
+| 2.0.0-ao (docs/API.md "Conventions"): the apps send `X-App-Version` on every call. A device updated in place has its
 | stored app version follow it (at most one write per device every ten minutes, only when it changed), and the
 | storage-full answer follows the header at once: 507 storage_full from 2.2.0, the 403 its version knows before.
 */

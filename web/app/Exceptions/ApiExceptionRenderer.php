@@ -78,7 +78,7 @@ final class ApiExceptionRenderer
     /**
      * Whether the caller understands `507 storage_full`: a browser (the console, a request link's page: no device and no
      * app version) or an app of STORAGE_FULL_SINCE or later. A device of an older or unknown version does not. Since
-     * 2.0.0-am a device's valid `X-App-Version` header counts over its stored version, so the first call after an
+     * 2.0.0-ao a device's valid `X-App-Version` header counts over its stored version, so the first call after an
      * update in place already gets the new code.
      */
     public static function knowsStorageFull(?Request $request): bool

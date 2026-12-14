@@ -7,7 +7,7 @@ namespace App\Support;
 use Illuminate\Http\Request;
 
 /**
- * The app version a desktop or phone app sends on every API call (since 2.0.0-am, docs/API.md "Conventions"):
+ * The app version a desktop or phone app sends on every API call (since 2.0.0-ao, docs/API.md "Conventions"):
  * `X-App-Version: 2.2.0`. Only a version is taken (major.minor[.patch] with an optional -suffix or +build, at most
  * 32 characters); anything else counts as no header.
  */

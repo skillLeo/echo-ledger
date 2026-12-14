@@ -231,6 +231,31 @@ never see this page or the list of codes.
 4. **Uses** lists who used each code and when. **Switch off** stops a code at once; a declined request gives its code
    back to that person. Guessing codes is slowed down (10 tries a minute per person, 30 an hour per network).
 
+### Storage add-ons
+
+**Admin panel → Plans → Storage add-ons** lists the packs people can buy on top of their plan, without changing it:
+name, size (GB), price a month and, if you like, a year, currency, the plans that may buy it (none chosen: every plan
+with **Allow storage add-ons** on, under Plans → Edit), on or off, and the order shown. **Switch off** stops new
+requests; storage already bought keeps running. Staff who see plans see the page; making and changing a pack needs
+"Make and change plans".
+
+A person asks for a pack under **Settings → Storage → Get more storage** on the website (or from the apps). It is paid
+like a plan, with its own reference code, and arrives in **Upgrade requests** as "+5 GB storage". **Approve** adds the
+storage at once until the end of its month or year (change the date if you like); the plan does not change.
+**Decline** needs a reason. The person gets an email and a notification either way, in English or Urdu. Only staff
+with the upgrade-requests permission approve or decline.
+
+Nothing renews by itself: payment is by bank transfer, so there are no automatic payments and no part-period charges.
+3 days before an add-on ends, and again on the end day, the person gets an email and a notification with a **Renew**
+button (Get more storage with the same pack and period). Renewing is a new request: approve it before the end and the
+new period starts exactly when the old one ends (the approve form shows the start and fills in the end); approved later,
+it starts then. Not renewing is how a person cancels: the add-on simply ends.
+
+When an add-on's date passes it stops counting by itself (the hourly `storage:expire-addons` sends the reminders and
+writes the end in the activity log). To refund one, open the customer, then **Storage → End a storage add-on**. Nothing
+the person stored is ever deleted: if they are over their storage, new recordings wait until they free up space. A
+pack's prices are at least 1.
+
 ### Upgrade requests (since v1.6)
 
 **Admin panel → Upgrade requests** lists the waiting requests first: who asked, the plan they are **On now**, the plan
