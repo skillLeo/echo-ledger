@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Filament\Pages\Upgrade;
 
 use App\Exceptions\ApiError;
-use App\Filament\Auth\EditProfile;
 use App\Filament\Support\Notice as Notification;
 use App\Filament\Support\SettingsContext;
 use App\Filament\Support\UpgradeFlow;
@@ -76,7 +75,9 @@ class RequestStatus extends RequestPage
             'steps' => UpgradeFlow::timeline($request),
             'plan' => $this->planName(),
             'details' => array_values(array_filter([
-                [__('Plan'), __(':plan, 1 month', ['plan' => $this->planName()]), null],
+                $request->isStorage()
+                    ? [__('Storage'), $request->addon_period === 'year' ? __(':plan, 1 year', ['plan' => $this->planName()]) : __(':plan, 1 month', ['plan' => $this->planName()]), null]
+                    : [__('Plan'), __(':plan, 1 month', ['plan' => $this->planName()]), null],
                 [__('Amount'), UpgradeFlow::amount($request), null],
                 is_string($payload['promo_code'] ?? null) ? [__('Promo code'), (string) $payload['promo_code'], null] : null,
                 UpgradeFlow::reference($request) !== null ? [__('Reference'), (string) UpgradeFlow::reference($request), (string) UpgradeFlow::reference($request)] : null,
@@ -89,9 +90,12 @@ class RequestStatus extends RequestPage
             'canAdd' => in_array($stage, ['awaiting_payment', 'needs_receipt'], true),
             'payUrl' => UpgradeFlow::payUrl($request),
             'receiptUrl' => UpgradeFlow::receiptUrl($request),
-            'backUrl' => EditProfile::settingsUrl('plan'),
+            'backUrl' => $this->backUrl(),
+            // Since STO-D: a storage request goes back to Settings › Storage, and an approved one says the storage is added.
+            'backLabel' => $request->isStorage() ? __('Storage') : null,
+            'approvedTitle' => $request->isStorage() ? __(':size storage added', ['size' => UpgradeFlow::addonSize($request)]) : null,
             'announce' => session()->pull('el.receipt.sent') === true ? __("Receipt sent. We'll check your payment.") : null,
-            'approvedLine' => UpgradeFlow::approvedLine($request, UpgradeFlow::planName($request->approved_plan ?? $request->plan)),
+            'approvedLine' => UpgradeFlow::approvedLine($request, $request->isStorage() ? $this->planName() : UpgradeFlow::planName($request->approved_plan ?? $request->plan)),
         ];
     }
 }

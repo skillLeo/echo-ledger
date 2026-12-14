@@ -43,6 +43,7 @@ use App\Http\Controllers\Api\SessionController;
 use App\Http\Controllers\Api\ShareBarsController;
 use App\Http\Controllers\Api\ShareCheckController;
 use App\Http\Controllers\Api\ShareController;
+use App\Http\Controllers\Api\StorageAddonController;
 use App\Http\Controllers\Api\StorageController;
 use App\Http\Controllers\Api\SttRefusalController;
 use App\Http\Controllers\Api\SttTokenController;
@@ -217,6 +218,8 @@ Route::middleware(['auth:sanctum', EnsureNotSuspended::class, TouchDevice::class
             Route::delete('me/transcription-key', [EntitlementsController::class, 'deleteKey'])->name('api.me.transcription-key.delete');
             // Upgrade requests (v1.6): ask for a plan, one waiting at a time.
             Route::post('upgrade-requests', [UpgradeRequestController::class, 'store'])->middleware('throttle:upgrade-request')->name('api.upgrade-requests.store');
+            // Since STO-D: ask for a storage add-on, paid and decided as an upgrade request; one waiting at a time.
+            Route::post('v1/storage/addon-requests', [StorageAddonController::class, 'store'])->middleware('throttle:upgrade-request')->name('api.v1.storage.addon-requests.store');
             // Payment receipts (v1.7): send a receipt, take one back, say it is paid, or cancel; 20 an hour, 60 a day per person.
             Route::middleware('throttle:upgrade-payment')->group(function (): void {
                 Route::post('upgrade-requests/{id}/proofs', [UpgradeRequestController::class, 'storeProof'])->name('api.upgrade-requests.proofs.store');
@@ -310,6 +313,8 @@ Route::middleware(['auth:sanctum', EnsureNotSuspended::class, TouchDevice::class
             Route::get('storage', [BinController::class, 'storage'])->name('api.storage');
             // Since 2.0.0-al (STO-B): the person's storage: used, total, breakdown, level and hours left.
             Route::get('v1/storage', [StorageController::class, 'show'])->name('api.v1.storage');
+            // Since STO-D: the storage add-ons the person may buy, theirs, and their newest storage request.
+            Route::get('v1/storage/addons', [StorageAddonController::class, 'index'])->name('api.v1.storage.addons');
             Route::get('activity', [ActivityController::class, 'index'])->name('api.activity');
             Route::post('activity/read', [ActivityController::class, 'read'])->name('api.activity.read');
             // Since 2.0.0-r (BE-04): the one number on the Activity icon.

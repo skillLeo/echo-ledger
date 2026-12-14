@@ -448,6 +448,11 @@ function isoApiCases(array $b): array
         'api.upgrade-requests.proofs.destroy' => ['DELETE', "/api/upgrade-requests/{$b['upgrade']->id}/proofs/{$b['proof']->id}", [], 404],
         'api.upgrade-requests.paid' => ['POST', "/api/upgrade-requests/{$b['upgrade']->id}/paid", ['payment_reference' => 'HIJACK'], 404],
         'api.upgrade-requests.cancel' => ['POST', "/api/upgrade-requests/{$b['upgrade']->id}/cancel", [], 404],
+        // Since STO-D: the storage add-ons list shows A's own requests only (none), and asking never makes one for B.
+        'api.v1.storage.addons' => ['GET', '/api/v1/storage/addons', [], fn (TestResponse $r): bool => $r->status() === 200 && $r->json('data.request') === null],
+        'api.v1.storage.addon-requests.store' => ['POST', '/api/v1/storage/addon-requests', ['addon_id' => 999999, 'user_id' => $b['bob']->id],
+            fn (TestResponse $r): bool => in_array($r->status(), [403, 404], true)
+                && unscoped(fn (): bool => UpgradeRequest::query()->where('kind', UpgradeRequest::KIND_STORAGE)->doesntExist())],
         'api.account.destroy' => ['DELETE', '/api/account', [], fn (TestResponse $r): bool => $r->status() === 422 && $r->json('code') === 'validation_failed'],
         'api.account.export' => ['POST', '/api/account/export', [], fn (TestResponse $r): bool => $r->status() === 202],
         'api.account.export.show' => ['GET', '/api/account/export/'.ISO_MISSING_EXPORT, [], 404],

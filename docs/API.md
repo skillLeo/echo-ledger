@@ -3,7 +3,8 @@
 Server: `web/` (Laravel). Clients: `desktop/` (Tauri, all HTTP in Rust) and `mobile/` (Kotlin, OkHttp).
 If implementation and this file disagree, fix one of them in the same change — never leave drift.
 
-**Contract revision: 2.0.0-al (2026-12-14; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+**Contract revision: 2.0.0-an (2026-12-15; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+2.0.0-an (proposed 2026-12-15, accepted when merged; STO-D, storage add-ons, built on 2.0.0-al; lands after STO-C's 2.0.0-am, which it leaves as it is; see "Storage add-ons (since 2.0.0-an)"): storage can be bought without changing plan. `GET /api/v1/storage/addons` (`library:read`) lists the packs the person's plan may buy, their running add-ons and their newest storage request; `POST /api/v1/storage/addon-requests` (`sessions:write`, throttled as upgrade requests) asks for one (`403 addons_not_allowed`, `404 addon_not_found`, `409 request_pending`). A storage request is an upgrade request object with `kind: "storage"` and `addon`; it is paid, sent receipts and cancelled with the existing `/api/upgrade-requests/{id}/…` endpoints, and decided by staff in the same inbox. Every upgrade request object gains `kind` (`plan` | `storage`) and `addon` (null for a plan). `GET /api/upgrade-requests/latest` and `upgrade_request` in the entitlements stay plan requests only. `GET /api/v1/storage` gains `addons` (the running add-ons) and `get_more_url` (where Get more storage opens on the website). Activity gains `storage_addon_requested`, `storage_addon_approved`, `storage_addon_declined`, `storage_addon_ending` (3 days before an add-on ends) and `storage_addon_ended` (on the end day). Nothing renews by itself (bank transfer: no automatic payments, no proration): renewing is a new request, and one approved before the end starts when the old one ends (no gap, no overlap); not renewing is how to cancel. `GET /api/v1/storage/addons` also lists `upcoming` (renewals that start later). The request's `currency` is saved when it is made. Only additions: older apps ignore them. **Clients** (STO-C and later): Get more storage opens `get_more_url`.
 2.0.0-al (proposed 2026-12-14, accepted when merged; STO-B, storage limits, built on 2.0.0-ak, see "Storage (since 2.0.0-al)"): storage is counted per person (their own recordings, screen moments and project files, the Trash included; a recording shared with someone counts for its owner only) against their plan's storage plus any bonus storage. `GET /api/v1/storage` (`library:read`) gives used, total, the breakdown, the level and the hours left; `POST /api/v1/storage/free-up` (`sessions:write`) previews and applies freeing space. An upload that would pass the person's storage now answers `507 storage_full` (with `used_bytes`, `total_bytes`, `level` and `full_device_days`) instead of `403 storage_limit_reached` / `403 limit_reached` (`limit: storage_bytes`); reads, search, Ask, export, delete and transcribing stored audio keep working. Activity gains the kind `storage_alert` (with `level`), one item per person. Audio that Free up space sent to the Trash shows as the session's `audio_deleted_at`, does not play, export or transcribe while there (`409 audio_in_trash`), and comes back with `POST /api/sessions/{id}/audio/restore` (`sessions:write`, `409 audio_gone` once the Trash let go of it). Apps before 2.2.0 (by the device's `app_version`, desktop and phone alike: every shipped 2.0.x and 2.1.0 included) never see the `507`: they get the code they already treat as "keep it, do not retry", with the same message and fields: `403 limit_reached` from v1.6.0, `403 storage_limit_reached` before; browsers, the console and request links get the `507`. **Clients** (2.2.0 and later, STO-C): treat `507 storage_full` as "keep it on the device, show Free up space / Get more storage", not as an error to retry.
 2.0.0-ak (proposed 2026-12-11, accepted when merged; MOM-01c, built on 2.0.0-aj): `POST /api/sessions/{id}/screens` takes an optional `ocr_text`, the text the device read on the picture (at most 20000 characters; kept without control characters or bidi overrides, trimmed to 4000, searchable at once). The server's own reading replaces it when it has text; the device's is the fallback.
 2.0.0-aj (proposed 2026-12-11, accepted when merged; MOM-01b, built on 2.0.0-ah): `POST /api/sessions/{id}/screens` no longer refuses screens per hour (it refused the 121st of any hour); 400 a recording stays, and its refusal is now `409 screen_limit_reached`, for that one screen only (`too_many_screens` before, which older apps took as "send no more" for the whole recording). Apps refuse the one screen and keep capturing and sending the rest.
@@ -508,7 +509,8 @@ for the plan (then the default plan). Every route checks them; the apps only sho
 - `GET /api/security` devices carry readable names ("Galaxy S25 Ultra", "Windows 11 PC"), `status` (`active` |
   `signed_out` | `revoked` | `expired`, 90 days without use) and `signed_out_at`. `DELETE /api/devices/{id}` signs the
   device out and keeps its row (Remove from list deletes it in the console).
-- `GET /api/upgrade-requests/latest` also has `approved_plan` and `approved_until` once approved.
+- `GET /api/upgrade-requests/latest` also has `approved_plan` and `approved_until` once approved. Since 2.0.0-an it
+  answers plan requests only; a storage add-on's request is in `GET /api/v1/storage/addons`.
 - Activity kinds for the super admin only: `upgrade_requested`, `unusual_usage`.
 - `GET /api/config` keeps its v1.5 `plan.features` (`live_translate`, `screen_moments`, `ai_notes`, `connector`);
   everything else is in entitlements.
@@ -2962,7 +2964,10 @@ a bad key while the super admins' email about it cannot be sent, its title namin
 ("Live sessions refused: no AssemblyAI credit", "…: AssemblyAI does not accept the key", or both): one item per super
 admin, `resolved` once the email goes out, the alert is hidden or it ends (see "Refused live sessions").
 Since 2.0.0-al, `storage_alert` (with `level`: `notice`, `warning`, `urgent`, `full` or `refused`, a call that could not be
-saved): see "Storage (since 2.0.0-al)"; it opens the app's storage settings. Recordings in the undo bin make none. Read notifications are kept 90 days, unread ones 180. Device apps poll and show
+saved): see "Storage (since 2.0.0-al)"; it opens the app's storage settings. Since 2.0.0-an, `storage_addon_requested`,
+`storage_addon_approved` and `storage_addon_declined`: a storage add-on asked for, added or declined (see "Storage add-ons
+(since 2.0.0-an)"); they open the app's storage settings. `storage_addon_ending` (3 days before an add-on ends) and
+`storage_addon_ended` (on the end day) open Get more storage with the same pack and period chosen (Renew). Recordings in the undo bin make none. Read notifications are kept 90 days, unread ones 180. Device apps poll and show
 new ones as OS notifications that open `session_id`, outside the quiet hours the person chose on that device.
 
 ### `GET /api/activity?limit=` — `library:read` (since v1.1)
@@ -3024,11 +3029,65 @@ Always the device's own person, whatever workspace:
           "plan": {"key": "free", "name": "Free", "storage_bytes": 2147483648},
           "bonus_bytes": 0, "addon_bytes": 0, "addons_allowed": false, "full_device_days": 7,
           "levels": {"notice": 80, "warning": 90, "urgent": 95, "full": 100},
-          "text": "1.8 GB of 2 GB used"}}
+          "text": "1.8 GB of 2 GB used",
+          "addons": [], "get_more_url": "https://<server>/app/settings/storage/more"}}
 ```
+Since 2.0.0-an `addons` lists the storage add-ons counting now (as `active` in `GET /api/v1/storage/addons`) and
+`get_more_url` is where Get more storage opens on the website: the packs when `addons_allowed`, else the plans.
 `used_bytes` is the person's counter, kept on every upload and delete and checked every night; reading this changes
 nothing, so apps may ask it for their banners. `total_bytes`, `free_bytes`, `percent` and `hours_left` are `null` when the storage is Unlimited. `hours_left` is the
 free space over the person's own average bytes per recorded hour (14 MB an hour until they have ten minutes of audio).
+
+### Storage add-ons (since 2.0.0-an)
+Storage bought on top of the plan without changing it (docs/PLAN_STORAGE.md §5). Staff offer packs (a size, a price a
+month and maybe a year, a currency, the plans that may buy it); a plan takes add-ons or not (`addons_allowed`). It is
+paid by bank transfer like a plan: the request has a reference code, receipts are sent, and staff who answer upgrade
+requests approve or decline it. Approved storage counts from then until the end of the month or year (or a date staff
+choose). When it ends, or is refunded, it stops counting; nothing is deleted, and an account over its storage is `full`
+(new uploads answer `507 storage_full`) until space is freed.
+
+Renewing and cancelling. Payment is by bank transfer, so there is no auto-renew and no proration. The person gets an
+email and an Activity item (`storage_addon_ending`) 3 days before an add-on ends, and again on the end day
+(`storage_addon_ended`), in the language they chose, each with a Renew link: Get more storage on the website with the
+same pack and period already chosen (`…/app/settings/storage/more?pack=3&period=month`). Renewing is a new request for
+that pack; if it is approved before the end, the new period starts exactly when the old one ends (no gap, no overlap),
+and until then it is listed in `upcoming`. Approved after the end, it starts when approved. Cancelling means not
+renewing: the add-on simply ends. No reminder or end notice is sent once a renewal carries on from the end.
+
+`GET /api/v1/storage/addons` — `library:read`. Always the device's own person:
+```json
+{"data": {"allowed": true, "plan": {"key": "pro", "name": "Pro"},
+          "packs": [{"id": 3, "name": "+5 GB", "bytes": 5368709120, "currency": "PKR", "price": 500, "yearly_price": 5000,
+                     "price_text": "Rs 500 a month", "yearly_price_text": "Rs 5,000 a year"}],
+          "active": [{"id": 7, "name": "+5 GB", "bytes": 5368709120, "period": "month",
+                      "starts_at": "2026-12-15T10:00:00+00:00", "ends_at": "2027-01-15T10:00:00+00:00"}],
+          "upcoming": [],
+          "request": null,
+          "buy_url": "https://<server>/app/settings/storage/more", "upgrade_url": "https://<server>/app/settings/plan/upgrade"}}
+```
+`packs` is empty when `allowed` is false. `yearly_price` (and its text) is `null` for a pack sold by the month only.
+`active` are the add-ons counting now; `upcoming` the renewals approved before the current one ends, which start then
+(same shape). `request` is the person's newest storage request (any stage), as the request object below, or `null`.
+
+`POST /api/v1/storage/addon-requests` — `sessions:write`, throttled as `POST /api/upgrade-requests` (5 a day per
+person): `{"addon_id": 3, "period": "month" | "year" (default "month"), "message": "…" | null}` → `201` with the
+request object: the upgrade request object of "Payment receipts" with
+```json
+{"kind": "storage", "addon": {"id": 3, "name": "+5 GB", "bytes": 5368709120, "period": "month"},
+ "plan": "pro", "amount_due": "Rs 500 a month", "amount_due_pkr": 500, "currency": "PKR", "reference_code": "EL-7K2Q9M", "…": "…"}
+```
+`plan` is the plan the person was on; `currency` is the pack's when asked for (kept if staff change the pack later);
+`amount_due_pkr` is `null` for a pack priced in another currency. The website's Get more storage uses the same daily
+limit. Errors: `403
+addons_not_allowed` (the plan takes no add-ons); `404 addon_not_found` (a pack that is off, for other plans, or
+unknown); `422 validation_failed` (`period` `year` for a pack without a yearly price); `409 request_pending` with the
+storage request already waiting in `request` (one at a time; a plan request may wait beside it).
+
+Then, as for a plan: `POST /api/upgrade-requests/{id}/proofs`, `…/paid`, `…/cancel` and `GET …/proofs/{proof}`. Each
+answers only the person's own requests (anyone else's is `404 not_found`). Every request object, plan or storage,
+carries `kind` (`plan` | `storage`) and `addon` (`null` for a plan), the last two fields. The person gets an email and an Activity item
+(`storage_addon_requested`, `storage_addon_approved`, `storage_addon_declined`) in the language they chose; the approval
+opens Settings › Storage on the website.
 
 ### `POST /api/v1/storage/free-up` — `sessions:write`
 Throttled to 60 a minute per device. Only ever the device's own person's recordings.
