@@ -10,6 +10,7 @@ use App\Models\CaptureSession;
 use App\Models\Transcript;
 use App\Services\Storage\RecordingFiles;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\RateLimiter;
 use Throwable;
 
 /**
@@ -21,7 +22,25 @@ final class AiExports
     /** An export whose worker died counts as failed after this long. */
     public const STALE_HOURS = 2;
 
+    /** For AI exports one person may start a minute, from the console and all their devices together. */
+    public const STARTS_PER_MINUTE = 10;
+
     public function __construct(private readonly AiExportBuilder $builder, private readonly RecordingFiles $files) {}
+
+    /**
+     * Counts one start of a For AI export by [$userId], by the same value the caller then acts on; null when it may go
+     * ahead, else the seconds to wait.
+     */
+    public static function startLimit(int $userId): ?int
+    {
+        $key = 'ai-export:'.$userId;
+        if (RateLimiter::tooManyAttempts($key, self::STARTS_PER_MINUTE)) {
+            return max(1, RateLimiter::availableIn($key));
+        }
+        RateLimiter::hit($key, 60);
+
+        return null;
+    }
 
     public function start(int $userId, Transcript $transcript, string $format): AiExport
     {

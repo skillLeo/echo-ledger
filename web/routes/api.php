@@ -327,7 +327,7 @@ Route::middleware(['auth:sanctum', EnsureNotSuspended::class, TouchDevice::class
             Route::delete('sessions/{id}/opened', [SessionController::class, 'unopened'])->whereUlid('id')->name('api.sessions.unopened');
             Route::get('transcripts/{id}', [LibraryController::class, 'transcript'])->name('api.transcripts.show');
             Route::get('transcripts/{id}/revisions', [TranscriptEditController::class, 'revisions'])->name('api.transcripts.revisions');
-            Route::get('transcripts/{id}/export', [ExportController::class, 'show'])->middleware('throttle:ai-export')->name('api.transcripts.export');
+            Route::get('transcripts/{id}/export', [ExportController::class, 'show'])->name('api.transcripts.export');
             // Since 2.1 (AIX-01): a For AI export of a large recording, made on the queue.
             Route::get('ai-exports/{id}', [ExportController::class, 'aiExport'])->whereUlid('id')->name('api.ai-exports.show');
             Route::get('transcripts/{id}/views', [TranscriptViewsController::class, 'show'])->name('api.transcripts.views');

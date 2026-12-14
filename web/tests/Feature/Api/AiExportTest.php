@@ -481,6 +481,19 @@ describe('who may export', function () {
         expect($events->contains(fn (string $c): bool => str_contains($c, 'queue:work ai-exports --queue=ai-exports') && str_contains($c, '--timeout=900') && str_contains($c, '--tries=1')))->toBeTrue();
     });
 
+    it('limits For AI exports by the format it makes, whether the format comes in the query or the body', function () {
+        $url = "/api/transcripts/{$this->transcript->id}/export";
+        $headers = ['Authorization' => 'Bearer '.$this->token, 'Accept' => 'application/json'];
+        foreach (range(1, 5) as $i) {
+            $this->get($url.'?format=ai_zip', $headers)->assertOk();
+            $this->json('GET', $url, ['format' => 'ai_zip'], $headers)->assertOk();
+        }
+        $this->json('GET', $url, ['format' => 'ai_pdf'], $headers)->assertStatus(429)->assertJsonPath('code', 'rate_limited')->assertHeader('Retry-After');
+        $this->get($url.'?format=ai_pdf', $headers)->assertStatus(429);
+        // A format in the body that is not For AI is not counted.
+        $this->json('GET', $url, ['format' => 'txt'], $headers)->assertOk();
+    });
+
     it('limits how often one person starts a For AI export, and leaves the other formats alone', function () {
         foreach (range(1, 10) as $i) {
             aiExport($this, 'ai_zip')->assertOk();

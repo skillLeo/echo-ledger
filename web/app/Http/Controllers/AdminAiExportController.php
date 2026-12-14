@@ -31,17 +31,21 @@ final class AdminAiExportController extends Controller
     {
         $format = 'ai_'.$format;
         abort_unless(in_array($format, AiExportBuilder::FORMATS, true), 404);
+        // The waiting page's export id, one non-empty string. Every other request counts as a start
+        // (AiExports::STARTS_PER_MINUTE), and anything else written as `export` is then refused.
+        $waiting = $request->query('export');
+        $isWaiting = is_string($waiting) && $waiting !== '';
+        if (! $isWaiting && ($wait = AiExports::startLimit((int) auth()->id())) !== null) {
+            abort(429, 'Too many exports for AI. Try again in a minute.', ['Retry-After' => (string) $wait]);
+        }
+        abort_if($request->query->has('export') && ! $isWaiting, 422);
         $model = CaptureSession::query()->where('workspace_id', CurrentWorkspace::id())->where('user_id', CurrentWorkspace::userId())->find($session);
         abort_if(! $model instanceof CaptureSession, 404);
         $transcript = $model->transcripts()->where('kind', TranscriptKind::Final->value)->where('status', TranscriptStatus::Completed->value)->first();
         abort_unless($transcript instanceof Transcript, 404);
         $transcript->setRelation('captureSession', $model);
 
-        // The waiting page's export id, one non-empty string; anything else written as `export` is refused (the
-        // ai-export limiter counts every request but this one).
-        $waiting = $request->query('export');
-        abort_if($request->query->has('export') && (! is_string($waiting) || $waiting === ''), 422);
-        if (is_string($waiting) && $waiting !== '') {
+        if ($isWaiting) {
             $export = AiExport::query()->where('user_id', (int) auth()->id())->where('capture_session_id', $model->id)->where('format', $format)->find($waiting);
             abort_unless($export instanceof AiExport, 404);
             // The page outside the panel speaks the console's language too (ConsoleLanguage does it inside).

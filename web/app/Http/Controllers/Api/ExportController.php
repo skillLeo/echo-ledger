@@ -71,6 +71,11 @@ final class ExportController extends Controller
      */
     private function forAi(Transcript $transcript, string $format, Device $device): JsonResponse|BinaryFileResponse
     {
+        // Counted here, on the format this export makes, wherever the request put it (AiExports::STARTS_PER_MINUTE).
+        $wait = AiExports::startLimit($device->user_id);
+        if ($wait !== null) {
+            throw new ApiError(429, 'rate_limited', 'Too many exports for AI. Try again in a minute.', headers: ['Retry-After' => (string) $wait]);
+        }
         app(AuditLog::class)->record('transcript_exported', $device->user_id, $transcript->captureSession, "Transcript exported for AI as {$format}", ['format' => $format]);
         if (AiExportBuilder::large($transcript, $format)) {
             return response()->json(app(AiExports::class)->start($device->user_id, $transcript, $format)->toApi(), 202);
