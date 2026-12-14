@@ -78,6 +78,7 @@ import com.echoledger.mobile.ui.v2.theme.EchoV2
 import com.echoledger.mobile.ui.v2.theme.largeText
 import com.echoledger.mobile.ui.v2.theme.screenLocale
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
+import com.echoledger.mobile.util.AppClock
 import java.time.ZonedDateTime
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -254,7 +255,7 @@ fun V2LibraryScreen(
     var picked by remember { mutableStateOf<Set<String>>(emptySet()) }
     var folded by rememberSaveable { mutableStateOf(emptySet<String>()) }
     val locale = screenLocale()
-    val now = remember(library) { ZonedDateTime.now() }
+    val now = remember(library) { AppClock.zonedNow() }
     val today = now.toLocalDate()
     val yesterday = stringResource(R.string.v2_lib_yesterday)
     val todayWord = stringResource(R.string.v2_lib_today)

@@ -11,10 +11,12 @@ import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.automirrored.outlined.Notes
 import androidx.compose.material.icons.automirrored.outlined.PhoneCallback
 import androidx.compose.material.icons.automirrored.outlined.PhoneMissed
+import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.automirrored.outlined.Sort
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AllInclusive
+import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.AudioFile
 import androidx.compose.material.icons.outlined.AutoAwesome
@@ -24,6 +26,7 @@ import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ClosedCaption
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.CreditCard
 import androidx.compose.material.icons.outlined.DataUsage
 import androidx.compose.material.icons.outlined.DeleteOutline
@@ -64,6 +67,7 @@ import androidx.compose.material.icons.outlined.MicExternalOn
 import androidx.compose.material.icons.outlined.MicOff
 import androidx.compose.material.icons.outlined.MobileFriendly
 import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.MoveToInbox
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Pause
@@ -96,6 +100,7 @@ import androidx.compose.material.icons.outlined.Support
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material.icons.outlined.Tv
+import androidx.compose.material.icons.outlined.Unarchive
 import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material.icons.outlined.Wallpaper
 import androidx.compose.material.icons.outlined.WarningAmber
@@ -267,6 +272,21 @@ object EchoIcons {
 
     /** A request link (Request files). */
     val Link: ImageVector get() = Icons.Outlined.Link
+
+    /** Request files: the tray with an arrow going in (the desktop's RequestFilesIcon), apart from a link's own icon. */
+    val RequestFiles: ImageVector get() = Icons.Outlined.MoveToInbox
+
+    /** Send to a teammate (mirrors in right-to-left, as the desktop's). */
+    val Send: ImageVector get() = Icons.AutoMirrored.Outlined.Send
+
+    /** Archive a project: the box (UX-09). */
+    val Archive: ImageVector get() = Icons.Outlined.Archive
+
+    /** Unarchive: the box with the arrow out. */
+    val Unarchive: ImageVector get() = Icons.Outlined.Unarchive
+
+    /** New folder inside a project. */
+    val NewFolder: ImageVector get() = Icons.Outlined.CreateNewFolder
 
     /** A group meeting app (Teams). */
     val Groups: ImageVector get() = Icons.Outlined.Groups

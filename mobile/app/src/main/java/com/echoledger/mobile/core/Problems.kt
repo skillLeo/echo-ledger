@@ -19,6 +19,15 @@ object Problems {
     const val SIGN_IN = "Sign in on this phone first."
     const val CERTIFICATE = "The server's certificate is not the one this phone expects. Check the server address."
 
+    /** `409 project_archived` (since 2.0.0-ai, UX-09): a project made in or moved into an archived one. */
+    const val PROJECT_ARCHIVED = "That project is archived. Unarchive it first."
+
+    /** `403 not_allowed` on a project's change (a viewer). */
+    const val PROJECT_NOT_ALLOWED = "Your role in this workspace can't change projects."
+
+    /** `404 client_not_found` on a project's change: it was deleted, or another person made it. */
+    const val PROJECT_NOT_FOUND = "This project is gone, or only the person who made it can change it."
+
     /** The sentence for [e]; [fallback] says what did not work ("The link could not be made.") when nothing better is known. */
     fun text(e: Throwable?, fallback: String): String = when (e) {
         null -> fallback
@@ -45,6 +54,17 @@ object Problems {
         is IllegalArgumentException -> e.message?.takeIf { it == HTTPS_ONLY } ?: fallback
 
         else -> fallback
+    }
+
+    /**
+     * The sentence for a refused change of a project (archive, unarchive; UX-09) by the server's code: archived, a
+     * viewer's role, or a project that is gone or someone else's; otherwise [text].
+     */
+    fun project(e: Throwable?, fallback: String): String = when ((e as? ApiException)?.code) {
+        "project_archived" -> PROJECT_ARCHIVED
+        "not_allowed" -> PROJECT_NOT_ALLOWED
+        "client_not_found" -> PROJECT_NOT_FOUND
+        else -> text(e, fallback)
     }
 
     /**
