@@ -43,6 +43,12 @@ class EchoLedgerApp : Application() {
             com.echoledger.mobile.recording.RecordingShots.forReference(ref, ::recordingWithReference)
                 .map { com.echoledger.mobile.calls.CallShot(it.uri, it.timeMs, it.offsetMs) }
         }
+        // ADM-01: a live session the provider refused is reported to the server; signed out, nothing is (and nothing waits).
+        com.echoledger.mobile.net.SttRefusals.install(
+            graph.scope,
+            graph.accountEpoch::get,
+            com.echoledger.mobile.net.SttRefusals.through(graph::api)
+        )
         Notifications.createChannels(this)
         graph.helper.autoConnect()
         // This phone's Live Assist card comes and goes with its session.

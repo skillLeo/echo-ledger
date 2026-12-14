@@ -142,6 +142,7 @@ export const assist = {
   /** When a suggestion's first text appeared, from its suggestion_start (1.9.0-n's "shown" report). */
   shown: (suggestionId: string, renderMs: number) => api.assistShown(suggestionId, renderMs),
   hideCard: () => api.assistCardHide(),
+  dragCard: () => api.assistCardDrag(),
   state: () => api.assistState() as unknown as Promise<AssistSnapshot | null>,
   listen: (cb: (m: AssistMessage) => void) => listen<AssistMessage>("assist:message", (e) => cb(e.payload)),
 };
