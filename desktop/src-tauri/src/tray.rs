@@ -415,6 +415,12 @@ pub fn status_line(shape_recording: bool, paused: bool, calls_ready: Option<bool
 /// The storage line's id: it opens Settings › Storage.
 pub const STORAGE_ID: &str = "storage";
 
+/// The Settings page a menu item opens (pure): the storage line opens Settings › Storage (Free up space, Get more
+/// storage); none for the other items.
+pub fn settings_page_of(id: &str) -> Option<&'static str> {
+    (id == STORAGE_ID).then_some("storage")
+}
+
 /// The status line's id: its words change every second while recording (`tick`), in place.
 pub const STATUS_ID: &str = "status";
 
@@ -592,8 +598,8 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
                         crate::actions::navigate(&app, "record", None, false);
                         Ok(())
                     }
-                    STORAGE_ID => {
-                        crate::actions::open_settings(&app, "storage");
+                    item if settings_page_of(item).is_some() => {
+                        crate::actions::open_settings(&app, settings_page_of(item).unwrap_or_default());
                         Ok(())
                     }
                     "pause" => crate::actions::toggle_pause(&app).await,
@@ -1241,8 +1247,16 @@ pub(crate) mod tests {
         assert_eq!(menu(&unlimited), labels(&MenuShape::default()));
         let line = menu_entries(&MenuShape { storage: tray_line(Some(&full)), ..MenuShape::default() }).into_iter().nth(1).unwrap();
         assert!(matches!(line, Entry::Item { id: STORAGE_ID, enabled: true, .. }), "an action");
-        let code = include_str!("tray.rs").split("#[cfg(test)]").next().unwrap();
-        assert!(code.contains("STORAGE_ID => {\n                        crate::actions::open_settings(&app, \"storage\");"));
+        // A click on it opens Settings › Storage; no other item opens a Settings page this way.
+        let Entry::Item { id, .. } = line else { panic!("an item") };
+        assert_eq!(settings_page_of(id), Some("storage"));
+        for entry in menu_entries(&MenuShape { storage: tray_line(Some(&full)), ..MenuShape::default() }) {
+            if let Entry::Item { id, .. } = entry
+                && id != STORAGE_ID
+            {
+                assert_eq!(settings_page_of(id), None, "{id}");
+            }
+        }
     }
 
     #[test]

@@ -25,6 +25,7 @@
 .el-storage-bar__part--files, .el-storage-dot--files { background: var(--el-role-label-amber-dot); }
 .el-storage-bar__part--trash, .el-storage-dot--trash { background: var(--el-role-label-grey-dot); }
 
+.el-storage-legend__title { margin: 0; font-weight: inherit; }
 .el-storage-legend {
   display: flex; flex-wrap: wrap; gap: var(--el-space-4) var(--el-space-20);
   margin: 0; padding: 0; list-style: none;
@@ -55,7 +56,7 @@
 .el-storage-banner__text { grid-area: text; min-inline-size: 0; white-space: normal; overflow-wrap: anywhere; }
 .el-storage-banner__actions { grid-area: actions; }
 .el-storage-banner__close { grid-area: close; }
-@container (max-width: 640px) {
+@container (max-width: 720px) {
   .el-storage-banner__body { grid-template-areas: "icon text close" ". actions actions"; align-items: start; }
   .el-storage-banner__actions { justify-self: start; }
 }

@@ -109,7 +109,7 @@ export function FreeUpSheet({ notify, onClose }: { notify: Notify; onClose: () =
             action={<Button onClick={() => setAttempt((n) => n + 1)}>{t("Try again")}</Button>} />
         )}
         {value && nothing && (
-          <EmptyState icon={Icons.ReadyIcon} title={t("Nothing to free up right now")} body={t("Old audio and the Trash are already clear.")} />
+          <EmptyState icon={Icons.ReadyIcon} title={t("Nothing to free")} body={t("Old audio and the Trash are already clear.")} />
         )}
         {value && !nothing && !confirming && (
           <ul className="el-freeup__choices" aria-label={t("What to free")}>

@@ -712,3 +712,15 @@ describe("flags reach the overlay windows on their next show", () => {
     expect(document.querySelector(".review-root .call-card")!.textContent).toMatch(/Omar Farooq/);
   });
 });
+
+describe("the account's storage on the pill (STO-C)", () => {
+  it("says Storage almost full or Storage full beside the call while recording", () => {
+    const { rerender } = render(<RecordingPill model={{ ...MODEL, storage: "urgent" }} actions={actions()} />);
+    expect(screen.getByTestId("pill-storage")).toHaveTextContent("Storage almost full");
+    expect(screen.getByText("Omar")).toBeInTheDocument();
+    rerender(<RecordingPill model={{ ...MODEL, storage: "full" }} actions={actions()} />);
+    expect(screen.getByTestId("pill-storage")).toHaveTextContent("Storage full");
+    rerender(<RecordingPill model={{ ...MODEL, storage: null }} actions={actions()} />);
+    expect(screen.queryByTestId("pill-storage")).toBeNull();
+  });
+});

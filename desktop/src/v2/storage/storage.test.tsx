@@ -17,6 +17,8 @@ import { StorageBanner } from "./StorageBanner";
 import { FreeUpSheet } from "./FreeUpSheet";
 import { StorageSpaceRows, StorageSpaceView } from "./StorageSpaceRows";
 import { AudioTrashLine } from "./AudioTrash";
+import { StorageFullSheet } from "./StorageFullSheet";
+import { useFreeUpRequest } from "../../lib/storage";
 import { textsIn } from "../../i18n/rawText";
 import ur from "../../i18n/ur.json";
 import { resetLanguageForTests, setLanguage } from "../../i18n";
@@ -80,6 +82,11 @@ describe("the storage banner", () => {
     expect(within(full).queryByRole("button", { name: "Hide for a day" })).toBeNull();
   });
 
+  it("full with the safety net off says calls aren't recorded", () => {
+    banner(makeSpace({ level: "full", full_device_days: 0 }));
+    expect(screen.getByTestId("storage-banner")).toHaveTextContent("Storage full: new calls aren't recorded until there's space.");
+  });
+
   it("nothing below warning, with Unlimited storage, or on a server without storage", () => {
     banner(makeSpace({ level: "notice" }));
     banner(makeSpace({ level: "full", total_bytes: null }));
@@ -105,7 +112,7 @@ describe("Free up space", () => {
 
   it("previews every choice first, with old audio and large imports chosen, and sums them", async () => {
     await open();
-    expect(requests()).toEqual([{ preview: true, old_audio_days: 90, large_imports: true, large_min_mb: 20, empty_trash: true }]);
+    expect(requests()).toEqual([{ preview: true, old_audio_days: 30, large_imports: true, empty_trash: true }]);
     const sheet = screen.getByTestId("free-up-sheet");
     expect(within(sheet).getByRole("checkbox", { name: /Delete old audio of transcribed recordings/ })).toBeChecked();
     expect(within(sheet).getByRole("checkbox", { name: /large imported files/ })).toBeChecked();
@@ -122,9 +129,9 @@ describe("Free up space", () => {
   it("another age previews again", async () => {
     await open();
     fireEvent.click(screen.getByRole("combobox"));
-    fireEvent.click(screen.getByRole("option", { name: "30 days" }));
+    fireEvent.click(screen.getByRole("option", { name: "90 days" }));
     await flush();
-    expect(requests().map((r) => r.old_audio_days)).toEqual([90, 30]);
+    expect(requests().map((r) => r.old_audio_days)).toEqual([30, 90]);
     expect(requests().every((r) => r.preview)).toBe(true);
   });
 
@@ -133,7 +140,7 @@ describe("Free up space", () => {
     fireEvent.click(screen.getByRole("checkbox", { name: /large imported files/ }));
     fireEvent.click(screen.getByTestId("free-up-apply"));
     await flush();
-    expect(requests()[1]).toEqual({ preview: false, old_audio_days: 90, large_imports: false, large_min_mb: 20, empty_trash: false });
+    expect(requests()[1]).toEqual({ preview: false, old_audio_days: 30, large_imports: false, empty_trash: false });
     expect(notify).toHaveBeenCalledWith("Audio moved to the Trash. 1.1 GB comes back when the Trash is emptied.", false, { kind: "account", section: "storage" });
     expect(onClose).toHaveBeenCalled();
   });
@@ -148,13 +155,13 @@ describe("Free up space", () => {
     expect(confirm).toHaveTextContent("Empty Trash and free 30 MB");
     fireEvent.click(confirm);
     await flush();
-    expect(requests()[1]).toEqual({ preview: false, old_audio_days: null, large_imports: false, large_min_mb: 20, empty_trash: true });
+    expect(requests()[1]).toEqual({ preview: false, old_audio_days: null, large_imports: false, empty_trash: true });
     expect(notify).toHaveBeenCalledWith("30 MB freed", false, expect.anything());
   });
 
   it("nothing to free: says so, with Done", async () => {
     const { onClose } = await open(makeFreeUp({ old_audio: NOTHING, large_imports: NOTHING, empty_trash: NOTHING }));
-    expect(screen.getByText("Nothing to free up right now")).toBeInTheDocument();
+    expect(screen.getByText("Nothing to free")).toBeInTheDocument();
     expect(screen.queryByTestId("free-up-apply")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
     expect(onClose).toHaveBeenCalled();
@@ -172,9 +179,50 @@ describe("Free up space", () => {
   });
 });
 
+describe("the once-a-day Storage full sheet", () => {
+  function FreeUpOpen() {
+    return <span data-testid="free-up-open">{useFreeUpRequest() ? "open" : "closed"}</span>;
+  }
+
+  it("at full: Storage full, what happens to new recordings, Free up space, Get more storage and Not now; once a day", () => {
+    const onGetMore = vi.fn();
+    render(<><StorageFullSheet space={makeSpace({ level: "full", addons_allowed: true })} onGetMore={onGetMore} /><FreeUpOpen /></>);
+    const sheet = screen.getByRole("dialog", { name: "Storage full" });
+    expect(sheet).toHaveTextContent("New recordings stay on this computer and upload once you free up space or get more storage.");
+    fireEvent.click(within(sheet).getByRole("button", { name: "Free up space" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByTestId("free-up-open")).toHaveTextContent("open");
+    cleanup();
+    // The same day, drawn again (a restart): not again.
+    render(<StorageFullSheet space={makeSpace({ level: "full" })} onGetMore={onGetMore} />);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("with the safety net off it says calls aren't recorded; Get more and Not now close it", () => {
+    const onGetMore = vi.fn();
+    render(<StorageFullSheet space={makeSpace({ level: "full", full_device_days: 0 })} onGetMore={onGetMore} />);
+    const sheet = screen.getByRole("dialog", { name: "Storage full" });
+    expect(sheet).toHaveTextContent("New calls aren't recorded until you free up space or get more storage.");
+    fireEvent.click(within(sheet).getByRole("button", { name: "Upgrade" }));
+    expect(onGetMore).toHaveBeenCalled();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    window.localStorage.clear();
+    cleanup();
+    render(<StorageFullSheet space={makeSpace({ level: "full" })} onGetMore={onGetMore} />);
+    fireEvent.click(screen.getByRole("button", { name: "Not now" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("not below full, nor with Unlimited storage", () => {
+    render(<StorageFullSheet space={makeSpace({ level: "urgent" })} onGetMore={vi.fn()} />);
+    render(<StorageFullSheet space={makeSpace({ level: "full", total_bytes: null })} onGetMore={vi.fn()} />);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+});
+
 describe("Settings › Storage's block", () => {
   it("used of total, the bar, what uses it, the hours left, the plan, the actions and the safety net", () => {
-    render(<ul><StorageSpaceView space={makeSpace({ bonus_bytes: 512 * MB })} held={{ count: 0, bytes: 0 }} /></ul>);
+    render(<ul><StorageSpaceView space={makeSpace({ bonus_bytes: 512 * MB, addon_bytes: GB })} held={{ count: 0, bytes: 0 }} /></ul>);
     const block = screen.getByTestId("storage-space");
     expect(block).toHaveAttribute("data-level", "warning");
     expect(block).toHaveTextContent("1.8 GB of 2 GB used");
@@ -185,7 +233,8 @@ describe("Settings › Storage's block", () => {
     expect(within(block).getByRole("button", { name: "Free up space" })).toHaveClass("el-button--primary");
     expect(within(block).getByRole("button", { name: "Upgrade" })).toBeInTheDocument();
     expect(screen.getByText("Free · 2 GB")).toBeInTheDocument();
-    expect(screen.getByText("Bonus storage +512 MB")).toBeInTheDocument();
+    expect(screen.getByText("Bonus storage +512 MB · Extra storage +1 GB")).toBeInTheDocument();
+    expect(within(block).getByText("What's using space")).toBeInTheDocument();
     expect(screen.getByText(/stay on this computer for up to 7 days/)).toBeInTheDocument();
     expect(screen.queryByText("Waiting on this computer")).toBeNull();
   });
@@ -258,7 +307,7 @@ describe("a recording's audio in the Trash", () => {
 describe("the storage in Urdu", () => {
   it("every word the storage's files give to t() or tc() has its Urdu, and the core's two lines too", () => {
     const keys = new Set<string>([AUDIO_IN_TRASH_TEXT, AUDIO_GONE_TEXT]);
-    for (const file of ["lib/storage.ts", "v2/storage/StorageBanner.tsx", "v2/storage/FreeUpSheet.tsx", "v2/storage/StorageSpaceRows.tsx", "v2/storage/AudioTrash.tsx", "v2/library/QueueV2.tsx"]) {
+    for (const file of ["lib/storage.ts", "v2/storage/StorageBanner.tsx", "v2/storage/FreeUpSheet.tsx", "v2/storage/StorageSpaceRows.tsx", "v2/storage/AudioTrash.tsx", "v2/storage/StorageFullSheet.tsx", "v2/library/QueueV2.tsx", "v2/shell/RecordButton.tsx", "lib/pending.ts"]) {
       const path = join(src, file);
       for (const found of textsIn(path, readFileSync(path, "utf8"))) if (found.translated) keys.add(found.text);
     }

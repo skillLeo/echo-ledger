@@ -132,7 +132,8 @@ pub struct FreeUpRequest {
     pub old_audio_days: Option<u32>,
     #[serde(default)]
     pub large_imports: bool,
-    #[serde(default)]
+    /// Left out unless set: the server's own default (20 MB) stands.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub large_min_mb: Option<u32>,
     #[serde(default)]
     pub empty_trash: bool,
@@ -182,27 +183,129 @@ pub struct FreeUp {
     pub storage: Option<StorageSpace>,
 }
 
-/// After an upload was refused for full storage, held recordings wait at least this long before going again, unless the
-/// storage has more room meanwhile (space freed, storage added): the server may count uploads still under way, so a
-/// storage that looks roomy is not enough to send the same recording again at once.
-pub const REFUSAL_PAUSE: Duration = Duration::from_secs(2 * 60);
+/// After an upload was refused for full storage, held recordings wait at least this long before going again, doubling
+/// with each refusal in a row up to [`BACKOFF_CAP`]: the server counts uploads still under way, so a storage that looks
+/// roomy is not enough to send the same recording again at once.
+pub const BACKOFF_FIRST: Duration = Duration::from_secs(2 * 60);
+pub const BACKOFF_CAP: Duration = Duration::from_secs(6 * 60 * 60);
 
-/// What this computer knows of the storage: the last answer, whether the server has no such route (older), and when an
-/// upload was last refused for full storage.
-#[derive(Clone, Debug, Default)]
+/// How long held recordings wait after `refusals` refusals in a row (pure): none before the first, then 2 min, 4 min,
+/// 8 min… at most 6 h.
+pub fn backoff(refusals: u32) -> Duration {
+    if refusals == 0 {
+        return Duration::ZERO;
+    }
+    let doublings = refusals - 1;
+    if doublings >= 8 {
+        return BACKOFF_CAP;
+    }
+    (BACKOFF_FIRST * (1u32 << doublings)).min(BACKOFF_CAP)
+}
+
+/// The storage as it stood when an upload was refused: what "more room" is measured against.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Snapshot {
+    pub used_bytes: u64,
+    /// None: Unlimited.
+    pub total_bytes: Option<u64>,
+}
+
+impl Snapshot {
+    pub fn of(space: &StorageSpace) -> Self {
+        Self { used_bytes: space.used_bytes, total_bytes: space.total_bytes }
+    }
+
+    /// Whether `space` has more room than this (pure): less used, a bigger total, or Unlimited now.
+    pub fn grew_to(&self, space: &StorageSpace) -> bool {
+        space.used_bytes < self.used_bytes
+            || match (self.total_bytes, space.total_bytes) {
+                (Some(_), None) => true,
+                (Some(was), Some(now)) => now > was,
+                (None, _) => false,
+            }
+    }
+}
+
+/// What a refusal for full storage said of the storage (`507 storage_full`, or the same fields on an older code): the
+/// storage then, and how many days the plan keeps a recording here.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Refusal {
+    /// None when the answer had no `used_bytes`: the next `GET /api/v1/storage` stands in.
+    pub snapshot: Option<Snapshot>,
+    pub full_device_days: Option<u32>,
+}
+
+/// The refusal in an error answer's body (pure); none when it says nothing of the storage.
+pub fn refusal_from(body: &serde_json::Value) -> Option<Refusal> {
+    let number = |key: &str| body.get(key).and_then(serde_json::Value::as_u64);
+    let snapshot = number("used_bytes").map(|used_bytes| Snapshot { used_bytes, total_bytes: number("total_bytes") });
+    let full_device_days = number("full_device_days").map(|d| u32::try_from(d).unwrap_or(u32::MAX));
+    (snapshot.is_some() || full_device_days.is_some()).then_some(Refusal { snapshot, full_device_days })
+}
+
+/// The last refusal for full storage the client read (an error answer has no room for it): taken by the upload that got it.
+static LAST_REFUSAL: std::sync::Mutex<Option<Refusal>> = std::sync::Mutex::new(None);
+
+/// Keeps what the last refusal for full storage said (net/api.rs, as it reads the answer).
+pub fn stash_refusal(refusal: Option<Refusal>) {
+    *LAST_REFUSAL.lock().unwrap_or_else(|p| p.into_inner()) = refusal;
+}
+
+/// What the last refusal for full storage said, once.
+pub fn take_refusal() -> Option<Refusal> {
+    LAST_REFUSAL.lock().unwrap_or_else(|p| p.into_inner()).take()
+}
+
+/// The days the plan keeps a refused recording here (pure): the refusal's own, else the storage's last answer.
+pub fn days_at_refusal(refusal: Option<&Refusal>, space: Option<&StorageSpace>) -> Option<u32> {
+    refusal.and_then(|r| r.full_device_days).or_else(|| space.map(|s| s.full_device_days))
+}
+
+/// What this computer knows of the storage: the last answer, whether the server has no such route (older), and the
+/// refusals for full storage in a row (when the last one was, and the storage then).
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct StorageSlot {
     pub space: Option<StorageSpace>,
     pub missing_route: bool,
     pub refused_at: Option<Instant>,
+    pub refusals: u32,
+    pub snapshot: Option<Snapshot>,
+    /// Refused without the storage in the answer: the next answer of `GET /api/v1/storage` is the snapshot.
+    pub snapshot_pending: bool,
 }
 
-/// Whether the storage has more room than before (pure): less used, or a bigger total (or none: Unlimited).
-pub fn room_grew(old: Option<&StorageSpace>, new: Option<&StorageSpace>) -> bool {
-    match (old, new) {
-        (Some(old), Some(new)) => {
-            new.used_bytes < old.used_bytes || new.unlimited() && !old.unlimited() || matches!((old.total_bytes, new.total_bytes), (Some(a), Some(b)) if b > a)
+impl StorageSlot {
+    /// An upload was refused for full storage at `now` (pure).
+    pub fn refused(&mut self, now: Instant, refusal: Option<Refusal>) {
+        self.refused_at = Some(now);
+        self.refusals = self.refusals.saturating_add(1);
+        self.snapshot = refusal.and_then(|r| r.snapshot);
+        self.snapshot_pending = self.snapshot.is_none();
+    }
+
+    /// The server's answer about the storage (pure); it is the snapshot when a refusal waited for one.
+    pub fn kept(&mut self, space: Option<StorageSpace>, missing_route: bool) {
+        if self.snapshot_pending
+            && let Some(space) = &space
+        {
+            self.snapshot = Some(Snapshot::of(space));
+            self.snapshot_pending = false;
         }
-        _ => false,
+        self.space = space;
+        self.missing_route = missing_route;
+    }
+
+    /// Whether the storage has more room than at the last refusal (pure); none known yet is not more.
+    pub fn grew(&self) -> bool {
+        matches!((&self.snapshot, &self.space), (Some(snapshot), Some(space)) if snapshot.grew_to(space))
+    }
+
+    /// Held recordings went again on more room: the next refusal starts the wait from the first step (pure).
+    pub fn settle(&mut self) {
+        self.refused_at = None;
+        self.refusals = 0;
+        self.snapshot = None;
+        self.snapshot_pending = false;
     }
 }
 
@@ -242,15 +345,21 @@ pub fn to_resume(held: &[(String, u64)], space: &StorageSpace) -> Vec<String> {
     out
 }
 
-/// The held recordings to send again now (pure): what the storage has room for, or, from a server that cannot say,
-/// all of them once an hour (`last_blind` is the last such try). None known yet, or just refused: they wait.
+/// The held recordings to send again now (pure): after a refusal, only once the storage has more room than then AND the
+/// wait after the refusals in a row is over ([`backoff`]); then what the storage has room for. From a server that cannot
+/// say, all of them once an hour (`last_blind` is the last such try). None known yet: they wait.
 pub fn release_now(held: &[(String, u64)], slot: &StorageSlot, last_blind: Option<Instant>, now: Instant) -> Vec<String> {
-    if slot.refused_at.is_some_and(|t| now.duration_since(t) < REFUSAL_PAUSE) {
+    if slot.space.is_none() && slot.missing_route {
+        let waited = slot.refused_at.is_none_or(|t| now.duration_since(t) >= backoff(slot.refusals));
+        return if waited && last_blind.is_none_or(|t| now.duration_since(t) >= BLIND_RETRY) { held.iter().map(|(id, _)| id.clone()).collect() } else { Vec::new() };
+    }
+    if let Some(at) = slot.refused_at
+        && (!slot.grew() || now.duration_since(at) < backoff(slot.refusals))
+    {
         return Vec::new();
     }
     match &slot.space {
         Some(space) => to_resume(held, space),
-        None if slot.missing_route && last_blind.is_none_or(|t| now.duration_since(t) >= BLIND_RETRY) => held.iter().map(|(id, _)| id.clone()).collect(),
         None => Vec::new(),
     }
 }
@@ -281,6 +390,95 @@ pub fn held_notification() -> (String, String) {
     (tr("Not saved to your account: storage full"), tr("It's kept on this computer."))
 }
 
+/// The safety net's notification due for a recording that waited `waited_days` whole days here, with the plan keeping
+/// it `n` days (pure): 1, 2 and 3 on days n-2, n-1 and n (each at least day 1), 4 once more than n days passed; 0 none
+/// yet. With 0 days the safety net is off: never.
+pub fn stage_due(waited_days: u64, n: u32) -> u8 {
+    if n == 0 {
+        return 0;
+    }
+    let n = u64::from(n);
+    if waited_days > n {
+        4
+    } else if waited_days >= n {
+        3
+    } else if waited_days >= n.saturating_sub(1).max(1) {
+        2
+    } else if waited_days >= n.saturating_sub(2).max(1) {
+        1
+    } else {
+        0
+    }
+}
+
+/// One safety-net notification: how many recordings, how many days, and whether their days are over.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HeldNotice {
+    pub count: usize,
+    pub days: u64,
+    pub passed: bool,
+}
+
+/// The safety-net notifications due now for the held recordings (pure), each stage once per recording: a recording
+/// whose due stage is past its last one takes it (stages skipped are never sent late). At most one notification for the
+/// days waited and one for the days over; nothing is ever deleted. `fallback_days`: the storage's answer for recordings
+/// held before their refusal said its days.
+pub fn held_notices(items: &mut [crate::net::uploader::PendingUpload], fallback_days: Option<u32>, now: chrono::DateTime<chrono::Utc>) -> Vec<HeldNotice> {
+    let mut waiting = HeldNotice { count: 0, days: 0, passed: false };
+    let mut over = HeldNotice { count: 0, days: 0, passed: true };
+    for item in items.iter_mut().filter(|i| i.is_storage_full()) {
+        let Some(at) = item.storage_full_at.as_deref().and_then(|t| chrono::DateTime::parse_from_rfc3339(t).ok()) else { continue };
+        let waited = u64::try_from((now - at.with_timezone(&chrono::Utc)).num_days()).unwrap_or(0);
+        let n = item.storage_full_days.or(fallback_days).unwrap_or(0);
+        let due = stage_due(waited, n);
+        if due <= item.storage_stage {
+            continue;
+        }
+        item.storage_stage = due;
+        if due == 4 {
+            over.count += 1;
+            over.days = over.days.max(u64::from(n));
+        } else {
+            waiting.count += 1;
+            waiting.days = waiting.days.max(waited);
+        }
+    }
+    [waiting, over].into_iter().filter(|n| n.count > 0).collect()
+}
+
+/// A safety-net notification's line, in the window's language.
+pub fn held_notice_text(notice: &HeldNotice) -> String {
+    use crate::words::tr_count_with;
+    let days = notice.days.to_string();
+    match (notice.passed, notice.days == 1) {
+        (false, true) => tr_count_with(":count recording has waited a day on this computer. Free up space to upload it.|:count recordings have waited a day on this computer. Free up space to upload them.", notice.count, &[]),
+        (false, false) => tr_count_with(":count recording has waited :days days on this computer. Free up space to upload it.|:count recordings have waited :days days on this computer. Free up space to upload them.", notice.count, &[("days", &days)]),
+        (true, true) => tr_count_with("Storage still full: :count recording waited more than a day. Free up space to upload it.|Storage still full: :count recordings waited more than a day. Free up space to upload them.", notice.count, &[]),
+        (true, false) => tr_count_with("Storage still full: :count recording waited more than :days days. Free up space to upload it.|Storage still full: :count recordings waited more than :days days. Free up space to upload them.", notice.count, &[("days", &days)]),
+    }
+}
+
+/// Whether calls are not recorded at all now (pure): the storage is known full and the plan keeps no recording on this
+/// computer for it (`full_device_days` 0: the safety net is off). Never with Unlimited storage or before an answer.
+pub fn recording_blocked(space: Option<&StorageSpace>) -> bool {
+    space.is_some_and(|s| !s.unlimited() && s.level == "full" && s.full_device_days == 0)
+}
+
+/// Why a recording didn't start while [`recording_blocked`], in the window's language.
+pub fn blocked_text() -> String {
+    crate::words::tr("Not recorded: your storage is full. Free up space to record calls again.")
+}
+
+/// What the pill says of the storage while a recording runs (pure): "urgent" or "full", none otherwise and never with
+/// Unlimited storage.
+pub fn recording_level(space: Option<&StorageSpace>) -> Option<&'static str> {
+    match space.filter(|s| !s.unlimited())?.level.as_str() {
+        "urgent" => Some("urgent"),
+        "full" => Some("full"),
+        _ => None,
+    }
+}
+
 // ---- On the app --------------------------------------------------------------------------------------------------
 
 /// Keeps what the server said of the storage (`None` with `missing_route`: an older server), sends again the held
@@ -288,22 +486,16 @@ pub fn held_notification() -> (String, String) {
 pub fn keep(app: &tauri::AppHandle, space: Option<StorageSpace>, missing_route: bool) {
     use tauri::Manager;
     let state = app.state::<crate::AppState>();
-    {
-        let mut slot = state.storage.lock().unwrap_or_else(|p| p.into_inner());
-        if room_grew(slot.space.as_ref(), space.as_ref()) {
-            slot.refused_at = None;
-        }
-        slot.space = space;
-        slot.missing_route = missing_route;
-    }
+    state.storage.lock().unwrap_or_else(|p| p.into_inner()).kept(space, missing_route);
     release_held(app);
     crate::actions::emit_status(app);
 }
 
-/// Notes that an upload was just refused for full storage: held recordings wait [`REFUSAL_PAUSE`] or for more room.
-pub fn note_refused(app: &tauri::AppHandle) {
+/// Notes that an upload was just refused for full storage (with what the refusal said of the storage): held recordings
+/// wait for more room than then, and for the wait after the refusals in a row.
+pub fn note_refused(app: &tauri::AppHandle, refusal: Option<Refusal>) {
     use tauri::Manager;
-    app.state::<crate::AppState>().storage.lock().unwrap_or_else(|p| p.into_inner()).refused_at = Some(Instant::now());
+    app.state::<crate::AppState>().storage.lock().unwrap_or_else(|p| p.into_inner()).refused(Instant::now(), refusal);
 }
 
 /// Asks `GET /api/v1/storage` now and keeps the answer. A failure changes nothing (the last answer stays).
@@ -349,6 +541,13 @@ pub fn release_held(app: &tauri::AppHandle) -> usize {
         let _ = queue.save(&path);
         n
     };
+    // They went on more room: the next refusal waits from the first step again (unless one came meanwhile).
+    if released > 0 && slot.refused_at.is_some() {
+        let mut now = state.storage.lock().unwrap_or_else(|p| p.into_inner());
+        if now.refused_at == slot.refused_at {
+            now.settle();
+        }
+    }
     if released > 0 {
         state.upload_notify.notify_one();
         crate::actions::emit_uploads(app);
@@ -360,6 +559,70 @@ pub fn release_held(app: &tauri::AppHandle) -> usize {
 pub fn held_summary(queue: &crate::net::uploader::UploadQueue) -> HeldSummary {
     let held = queue.held_storage();
     HeldSummary { count: held.len(), bytes: held.iter().map(|(_, b)| b).sum() }
+}
+
+/// Sends the safety net's notifications due now (each once per recording, kept in the queue so a restart doesn't send
+/// it again); a click on one opens Free up space.
+pub fn notify_held(app: &tauri::AppHandle) {
+    use tauri::Manager;
+    let state = app.state::<crate::AppState>();
+    let fallback = current(app).map(|s| s.full_device_days);
+    let path = crate::net::sync::paths::uploads(&state.data_dir);
+    let notices = {
+        let _guard = state.queue_lock.lock().unwrap_or_else(|p| p.into_inner());
+        let mut queue = crate::net::uploader::UploadQueue::load(&path);
+        let notices = held_notices(&mut queue.items, fallback, chrono::Utc::now());
+        if !notices.is_empty() {
+            let _ = queue.save(&path);
+        }
+        notices
+    };
+    for notice in &notices {
+        if crate::notifications::send(app, crate::notifications::Category::Usage, &crate::words::tr("Storage full"), &held_notice_text(notice)) {
+            note_notified(app);
+        }
+    }
+}
+
+/// A storage notification just went out: a click on it (bringing the app forward) opens Free up space.
+pub fn note_notified(app: &tauri::AppHandle) {
+    use tauri::Manager;
+    *app.state::<crate::AppState>().storage_notified.lock().unwrap_or_else(|p| p.into_inner()) = Some(Instant::now());
+}
+
+/// A call auto mode would have recorded was not, as the storage is full with the safety net off: the notification
+/// (refusal::say) opens Free up space, and the pill says it for a few seconds with Free up space, unless EchoLedger's
+/// windows are off the screen.
+pub fn blocked_call(app: &tauri::AppHandle) {
+    use tauri::Manager;
+    note_notified(app);
+    let state = app.state::<crate::AppState>();
+    let concealed = app.try_state::<crate::privacy::Privacy>().is_some_and(|p| p.concealed());
+    if concealed || state.capture.is_recording() {
+        return;
+    }
+    crate::overlay::set_pill_visible(app, true);
+    crate::lifecycle::emit(app, crate::overlay::PILL, "pill:blocked", serde_json::json!({}));
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(BLOCKED_PILL).await;
+        if !app.state::<crate::AppState>().capture.is_recording() {
+            crate::overlay::set_pill_visible(&app, false);
+        }
+    });
+}
+
+/// How long the pill says a call isn't recorded for full storage.
+pub const BLOCKED_PILL: Duration = Duration::from_secs(8);
+
+/// Signed out, or another account signed in: nothing of the last account's storage stays (its answer, its refusals, the
+/// blind tries and a notification's click).
+pub fn forget(app: &tauri::AppHandle) {
+    use tauri::Manager;
+    let state = app.state::<crate::AppState>();
+    *state.storage.lock().unwrap_or_else(|p| p.into_inner()) = StorageSlot::default();
+    *state.storage_blind_try.lock().unwrap_or_else(|p| p.into_inner()) = None;
+    *state.storage_notified.lock().unwrap_or_else(|p| p.into_inner()) = None;
 }
 
 #[cfg(test)]
@@ -404,29 +667,109 @@ mod tests {
         let now = Instant::now();
         let unknown = StorageSlot::default();
         assert!(release_now(&one, &unknown, None, now).is_empty(), "not asked yet: they wait");
-        let older = StorageSlot { space: None, missing_route: true, refused_at: None };
+        let older = StorageSlot { missing_route: true, ..StorageSlot::default() };
         assert_eq!(release_now(&one, &older, None, now), vec!["a"]);
         assert!(release_now(&one, &older, Some(now), now + Duration::from_secs(600)).is_empty(), "not again within the hour");
         assert_eq!(release_now(&one, &older, Some(now), now + BLIND_RETRY), vec!["a"]);
-        let full = StorageSlot { space: Some(space("full", Some(GB), Some(0))), missing_route: false, refused_at: None };
+        let full = StorageSlot { space: Some(space("full", Some(GB), Some(0))), ..StorageSlot::default() };
         assert!(release_now(&one, &full, None, now).is_empty());
     }
 
     #[test]
-    fn a_refused_recording_waits_a_little_before_going_again() {
+    fn the_wait_after_refusals_doubles_up_to_six_hours() {
+        assert_eq!(backoff(0), Duration::ZERO);
+        assert_eq!(backoff(1), Duration::from_secs(120));
+        assert_eq!(backoff(2), Duration::from_secs(240));
+        assert_eq!(backoff(3), Duration::from_secs(480));
+        assert_eq!(backoff(8), Duration::from_secs(120 * 128));
+        assert_eq!(backoff(9), BACKOFF_CAP);
+        assert_eq!(backoff(40), BACKOFF_CAP);
+    }
+
+    /// The storage after a GET: `used` of 2 GB, the free bytes as the GET counts them (uploads under way left out).
+    fn read(used: u64, free: u64) -> StorageSpace {
+        StorageSpace { used_bytes: used, free_bytes: Some(free), ..space("urgent", Some(2 * GB), Some(free)) }
+    }
+
+    #[test]
+    fn a_roomy_answer_the_refusal_contradicts_sends_nothing_again_until_the_room_grows() {
         let one = held(&[("a", MB)]);
-        let now = Instant::now();
-        let roomy = StorageSlot { space: Some(space("urgent", Some(GB), Some(10 * MB))), missing_route: false, refused_at: Some(now) };
-        assert!(release_now(&one, &roomy, None, now + Duration::from_secs(30)).is_empty(), "the server may count uploads under way");
-        assert_eq!(release_now(&one, &roomy, None, now + REFUSAL_PAUSE), vec!["a"]);
-        // More room ends the wait at once (keep clears the mark).
-        let before = space("full", Some(GB), Some(0));
-        let freed = StorageSpace { used_bytes: before.used_bytes - 1, ..space("urgent", Some(GB), Some(1)) };
-        assert!(room_grew(Some(&before), Some(&freed)));
-        assert!(room_grew(Some(&before), Some(&space("ok", Some(2 * GB), Some(GB)))), "storage added");
-        assert!(room_grew(Some(&before), Some(&space("ok", None, None))), "unlimited now");
-        assert!(!room_grew(Some(&before), Some(&before)));
-        assert!(!room_grew(None, Some(&before)));
+        let t0 = Instant::now();
+        let mut slot = StorageSlot::default();
+        // The GET says there is room, the upload is refused anyway (the server counts uploads still under way).
+        slot.kept(Some(read(GB, GB)), false);
+        assert_eq!(release_now(&one, &slot, None, t0), vec!["a"], "room said: it goes");
+        slot.refused(t0, Some(Refusal { snapshot: Some(Snapshot { used_bytes: GB, total_bytes: Some(2 * GB) }), full_device_days: Some(7) }));
+        // The next GETs say the same free bytes: not sent again, however long it waits.
+        slot.kept(Some(read(GB, GB)), false);
+        assert!(release_now(&one, &slot, None, t0 + Duration::from_secs(30)).is_empty());
+        assert!(release_now(&one, &slot, None, t0 + Duration::from_secs(24 * 3600)).is_empty(), "the same room is not more room");
+        // Space freed: still not before the wait is over.
+        slot.kept(Some(read(GB - 50 * MB, GB + 50 * MB)), false);
+        assert!(release_now(&one, &slot, None, t0 + Duration::from_secs(60)).is_empty(), "more room, but within the wait");
+        assert_eq!(release_now(&one, &slot, None, t0 + backoff(1)), vec!["a"], "more room and the wait over");
+    }
+
+    #[test]
+    fn refused_again_without_more_room_doubles_the_wait() {
+        let one = held(&[("a", MB)]);
+        let t0 = Instant::now();
+        let mut slot = StorageSlot::default();
+        slot.kept(Some(read(GB, GB)), false);
+        let at = |used| Some(Refusal { snapshot: Some(Snapshot { used_bytes: used, total_bytes: Some(2 * GB) }), full_device_days: None });
+        slot.refused(t0, at(GB));
+        // A new recording refused a minute later, before any more room: the wait doubles from then.
+        let t1 = t0 + Duration::from_secs(60);
+        slot.refused(t1, at(GB));
+        assert_eq!(slot.refusals, 2);
+        slot.kept(Some(read(GB / 2, GB + GB / 2)), false);
+        assert!(release_now(&one, &slot, None, t1 + backoff(1)).is_empty(), "2 min is not enough after two refusals");
+        assert_eq!(release_now(&one, &slot, None, t1 + Duration::from_secs(240)), vec!["a"]);
+        // Sent again on more room: the next refusal waits from the first step.
+        slot.settle();
+        slot.refused(t1 + Duration::from_secs(300), at(GB / 2));
+        assert_eq!(slot.refusals, 1);
+    }
+
+    #[test]
+    fn a_refusal_without_the_storage_takes_the_next_answer_as_its_snapshot() {
+        let one = held(&[("a", MB)]);
+        let t0 = Instant::now();
+        let mut slot = StorageSlot::default();
+        slot.kept(Some(read(GB, GB)), false);
+        slot.refused(t0, None);
+        assert!(slot.snapshot_pending && !slot.grew(), "no snapshot yet: not more room");
+        assert!(release_now(&one, &slot, None, t0 + Duration::from_secs(3600)).is_empty());
+        slot.kept(Some(read(GB, GB)), false);
+        assert_eq!(slot.snapshot, Some(Snapshot { used_bytes: GB, total_bytes: Some(2 * GB) }));
+        assert!(release_now(&one, &slot, None, t0 + Duration::from_secs(3600)).is_empty(), "the same answer again");
+        slot.kept(Some(read(GB - 1, GB + 1)), false);
+        assert_eq!(release_now(&one, &slot, None, t0 + Duration::from_secs(3600)), vec!["a"]);
+    }
+
+    #[test]
+    fn more_storage_or_unlimited_is_more_room() {
+        let before = Snapshot { used_bytes: 2 * GB, total_bytes: Some(2 * GB) };
+        assert!(before.grew_to(&space("ok", Some(10 * GB), Some(8 * GB))), "storage added");
+        assert!(before.grew_to(&StorageSpace { used_bytes: 2 * GB, ..space("ok", None, None) }), "unlimited now");
+        assert!(before.grew_to(&StorageSpace { used_bytes: 2 * GB - 1, ..space("full", Some(2 * GB), Some(1)) }), "space freed");
+        assert!(!before.grew_to(&StorageSpace { used_bytes: 2 * GB, ..space("full", Some(2 * GB), Some(0)) }));
+        assert!(!before.grew_to(&StorageSpace { used_bytes: 2 * GB + 5, ..space("full", Some(GB), Some(0)) }), "a smaller plan");
+    }
+
+    #[test]
+    fn a_refusal_body_says_the_storage_and_the_days() {
+        let body = serde_json::json!({"message": "Storage full", "code": "storage_full", "limit": "storage_bytes", "used_bytes": 2147483648u64,
+            "total_bytes": 2147483648u64, "incoming_bytes": 5242880, "level": "full", "full_device_days": 7});
+        assert_eq!(refusal_from(&body), Some(Refusal { snapshot: Some(Snapshot { used_bytes: 2 * GB, total_bytes: Some(2 * GB) }), full_device_days: Some(7) }));
+        assert_eq!(refusal_from(&serde_json::json!({"code": "storage_limit_reached", "message": "x"})), None);
+        assert_eq!(refusal_from(&serde_json::json!({"full_device_days": 0})), Some(Refusal { snapshot: None, full_device_days: Some(0) }));
+        assert_eq!(days_at_refusal(refusal_from(&body).as_ref(), Some(&StorageSpace { full_device_days: 3, ..StorageSpace::default() })), Some(7));
+        assert_eq!(days_at_refusal(None, Some(&StorageSpace { full_device_days: 3, ..StorageSpace::default() })), Some(3));
+        assert_eq!(days_at_refusal(None, None), None);
+        stash_refusal(refusal_from(&body));
+        assert_eq!(take_refusal().and_then(|r| r.full_device_days), Some(7));
+        assert_eq!(take_refusal(), None, "taken once");
     }
 
     #[test]
@@ -462,5 +805,99 @@ mod tests {
         assert!(free.items.empty_trash.permanent && !free.items.old_audio.frees_now);
         assert_eq!(free.total.bytes, 66_060_288);
         assert_eq!(free.storage.unwrap().level, "ok");
+    }
+
+    fn held_item(at: &str, days: Option<u32>, stage: u8) -> crate::net::uploader::PendingUpload {
+        crate::net::uploader::PendingUpload {
+            state: crate::net::uploader::states::STORAGE_FULL.into(),
+            storage_full_at: Some(at.into()),
+            storage_full_days: days,
+            storage_stage: stage,
+            ..crate::net::uploader::PendingUpload::default()
+        }
+    }
+
+    #[test]
+    fn the_safety_net_tells_on_its_last_three_days_and_once_they_are_over() {
+        // Seven days: on days 5, 6 and 7, then once more than 7 days passed.
+        let seven: Vec<u8> = (0..=9).map(|d| stage_due(d, 7)).collect();
+        assert_eq!(seven, [0, 0, 0, 0, 0, 1, 2, 3, 4, 4]);
+        // Few days: never before the first day, each stage at least day 1.
+        assert_eq!((0..=3).map(|d| stage_due(d, 1)).collect::<Vec<_>>(), [0, 3, 4, 4]);
+        assert_eq!((0..=3).map(|d| stage_due(d, 2)).collect::<Vec<_>>(), [0, 2, 3, 4]);
+        assert_eq!((0..=4).map(|d| stage_due(d, 3)).collect::<Vec<_>>(), [0, 1, 2, 3, 4]);
+        // No days: the safety net is off, nothing to tell.
+        assert!((0..30).all(|d| stage_due(d, 0) == 0));
+    }
+
+    #[test]
+    fn each_stage_is_told_once_and_a_late_look_tells_only_the_newest() {
+        use chrono::TimeZone;
+        let start = "2026-12-01T10:00:00+00:00";
+        let day = |n: i64| chrono::Utc.with_ymd_and_hms(2026, 12, 1, 10, 0, 0).unwrap() + chrono::Duration::days(n) + chrono::Duration::minutes(1);
+        let mut items = vec![held_item(start, Some(7), 0)];
+        assert!(held_notices(&mut items, None, day(4)).is_empty());
+        assert_eq!(held_notices(&mut items, None, day(5)), [HeldNotice { count: 1, days: 5, passed: false }]);
+        assert!(held_notices(&mut items, None, day(5)).is_empty(), "once a stage");
+        assert_eq!(items[0].storage_stage, 1);
+        // The app was closed for days 6 and 7: the newest stage only, once.
+        assert_eq!(held_notices(&mut items, None, day(7)), [HeldNotice { count: 1, days: 7, passed: false }]);
+        assert_eq!(items[0].storage_stage, 3);
+        assert_eq!(held_notices(&mut items, None, day(8)), [HeldNotice { count: 1, days: 7, passed: true }]);
+        assert!(held_notices(&mut items, None, day(30)).is_empty(), "the days over are told once");
+        assert_eq!(items[0].state, crate::net::uploader::states::STORAGE_FULL, "never deleted, never failed");
+        // Two recordings over their days at once: one notification; the storage's days stand in for one without its own.
+        let mut two = vec![held_item(start, None, 3), held_item(start, Some(7), 3), crate::net::uploader::PendingUpload::default()];
+        assert_eq!(held_notices(&mut two, Some(7), day(9)), [HeldNotice { count: 2, days: 7, passed: true }]);
+        // Without days the safety net is off.
+        let mut off = vec![held_item(start, Some(0), 0)];
+        assert!(held_notices(&mut off, Some(7), day(20)).is_empty());
+    }
+
+    #[test]
+    fn the_safety_net_s_lines() {
+        assert_eq!(held_notice_text(&HeldNotice { count: 1, days: 5, passed: false }), "1 recording has waited 5 days on this computer. Free up space to upload it.");
+        assert_eq!(held_notice_text(&HeldNotice { count: 2, days: 1, passed: false }), "2 recordings have waited a day on this computer. Free up space to upload them.");
+        assert_eq!(held_notice_text(&HeldNotice { count: 3, days: 7, passed: true }), "Storage still full: 3 recordings waited more than 7 days. Free up space to upload them.");
+        assert_eq!(held_notice_text(&HeldNotice { count: 1, days: 1, passed: true }), "Storage still full: 1 recording waited more than a day. Free up space to upload it.");
+    }
+
+    #[test]
+    fn full_storage_without_the_safety_net_records_nothing() {
+        let full = |days: u32| StorageSpace { full_device_days: days, ..space("full", Some(2 * GB), Some(0)) };
+        assert!(recording_blocked(Some(&full(0))));
+        assert!(!recording_blocked(Some(&full(7))), "with the safety net, recordings wait here");
+        assert!(!recording_blocked(Some(&StorageSpace { full_device_days: 0, ..space("urgent", Some(2 * GB), Some(GB / 10)) })));
+        assert!(!recording_blocked(Some(&StorageSpace { full_device_days: 0, ..space("full", None, None) })), "unlimited");
+        assert!(!recording_blocked(None), "not known yet");
+        assert_eq!(blocked_text(), "Not recorded: your storage is full. Free up space to record calls again.");
+    }
+
+    #[test]
+    fn the_pill_says_almost_full_or_full() {
+        assert_eq!(recording_level(Some(&space("urgent", Some(GB), Some(1)))), Some("urgent"));
+        assert_eq!(recording_level(Some(&space("full", Some(GB), Some(0)))), Some("full"));
+        assert_eq!(recording_level(Some(&space("warning", Some(GB), Some(9)))), None);
+        assert_eq!(recording_level(Some(&space("full", None, None))), None, "unlimited");
+        assert_eq!(recording_level(None), None);
+    }
+
+    #[test]
+    fn signing_out_leaves_nothing_of_the_storage() {
+        let mut slot = StorageSlot::default();
+        slot.kept(Some(space("full", Some(GB), Some(0))), false);
+        slot.refused(Instant::now(), None);
+        slot.refused(Instant::now(), None);
+        assert_ne!(slot, StorageSlot::default());
+        // What `forget` puts in its place.
+        slot = StorageSlot::default();
+        assert!(slot.space.is_none() && slot.refused_at.is_none() && slot.refusals == 0 && slot.snapshot.is_none() && !slot.snapshot_pending);
+    }
+
+    #[test]
+    fn a_click_on_a_storage_notification_opens_free_up_space() {
+        let payload = serde_json::to_value(crate::actions::free_up_payload()).unwrap();
+        assert_eq!(payload["view"], "free-up");
+        assert!(payload.get("section").is_none() && payload["recordingId"].is_null());
     }
 }

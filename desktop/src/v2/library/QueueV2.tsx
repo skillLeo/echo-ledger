@@ -226,12 +226,16 @@ export function QueueV2({ queue: q, reviewRequest, openWaiting = false, parts = 
           note={t("Your storage is full. These upload by themselves once there's space.")}
           end={<Button size="sm" variant="primary" onClick={openFreeUp}>{t("Free up space")}</Button>}>
           {storageFull.map((item) => {
-            const line = heldRowLine(item.storageFullAt, storageDays);
+            // The days the server said when it refused it, else the plan's now.
+            const line = heldRowLine(item.storageFullAt, item.storageFullDays ?? storageDays);
             return (
               <UploadRow key={item.id} item={item} meta={<>
                 {meta(item, item.startedAt, item.durationMs)}
                 <span className="el-held-note" data-testid="held-line" dir={lineDir(line)}>{line}</span>
-              </>} control={<Status kind="setup">{t("Waiting for space")}</Status>} />
+              </>} control={<>
+                <Status kind="setup">{t("Waiting for space")}</Status>
+                <Button size="sm" variant="quiet" disabled={busy === item.id} onClick={() => void q.deleteHeld(item)}>{t("Delete")}</Button>
+              </>} />
             );
           })}
         </Section>

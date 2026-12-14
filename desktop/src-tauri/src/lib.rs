@@ -203,6 +203,8 @@ pub struct AppState {
     pub storage: Mutex<storage::StorageSlot>,
     /// The last time recordings held for full storage were sent again without knowing the room (an older server).
     pub storage_blind_try: Mutex<Option<Instant>>,
+    /// When the last storage notification went out: a click on it (bringing the app forward) opens Free up space.
+    pub storage_notified: Mutex<Option<Instant>>,
 }
 
 impl AppState {
@@ -289,6 +291,7 @@ impl AppState {
             notify_ready: Mutex::new(std::collections::HashSet::new()),
             storage: Mutex::new(storage::StorageSlot::default()),
             storage_blind_try: Mutex::new(None),
+            storage_notified: Mutex::new(None),
         }
     }
 
@@ -861,6 +864,7 @@ pub fn run() {
             commands::bin_erase,
             commands::storage_info,
             commands::storage_space,
+            commands::storage_open_free_up,
             commands::storage_free_up,
             commands::session_audio_restore,
             commands::activity_list,

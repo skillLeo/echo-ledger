@@ -23,6 +23,14 @@ export function discardQuestion(lang?: Lang): ConfirmQuestion {
 }
 /** The question in English, for a window still in English (classic's queue and recorder). */
 export const DISCARD_QUESTION = discardQuestion("en");
+/** Delete a recording kept here while the storage is full (STO-C): it never reached the account, so it is gone for good. */
+export function heldDeleteQuestion(lang?: Lang): ConfirmQuestion {
+  const { t } = wordsIn(lang);
+  return {
+    title: t("Delete this recording?"), body: t("It's only on this computer and was never saved to your account. This can't be undone."),
+    confirm: t("Delete"), tone: "danger",
+  };
+}
 /** The same for several at once. */
 export function discardAllQuestion(count: number, lang?: Lang): ConfirmQuestion {
   if (count === 1) return english(lang) ? DISCARD_QUESTION : discardQuestion(lang);

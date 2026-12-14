@@ -906,6 +906,9 @@ button.el-step__head { cursor: pointer; }
 .el-pill__time { flex: none; }
 /* A kept screen: a camera and the recording's count beside the name for a moment (MOM-01a); it never wraps or shrinks. */
 .el-pill__shot { flex: none; display: inline-flex; align-items: center; gap: var(--el-space-4); color: var(--el-role-accent-default); }
+/* The account's storage beside the name while recording (STO-C): amber almost full, red full. */
+.el-pill__storage { flex: none; white-space: nowrap; font-size: var(--el-text-caption-size); color: var(--el-role-warning-default); }
+.el-pill__storage--full { color: var(--el-role-danger-default); }
 /* A problem in place of the name: one calm line in amber (the recording goes on), and Retry beside a failed control. */
 .el-pill__name--problem { color: var(--el-role-warning-default); }
 .el-pill__retry { flex: none; border: 0; padding: 0; padding-inline-end: var(--el-space-4); background: transparent; color: var(--el-role-accent-text); font: inherit; cursor: pointer; white-space: nowrap; }
@@ -1180,6 +1183,8 @@ button.el-step__head { cursor: pointer; }
 .el-pill__retry > span { color: var(--el-role-hud-text-secondary); }
 .el-pill__notice > svg { color: var(--el-role-hud-accent); }
 .el-pill__shot { color: var(--el-role-hud-accent); }
+.el-pill__storage { color: var(--el-role-hud-warning); }
+.el-pill__storage--full { color: var(--el-role-hud-danger); }
 .el-pill__controls {
   position: relative;
   animation-duration: var(--el-component-pill-open);
@@ -2599,6 +2604,10 @@ button.el-row__label:hover { color: var(--el-role-text-primary); }
 .el-rail__record--paused .el-record__stop { background: var(--el-role-warning-default); }
 .el-rail__record .el-rail__label { color: var(--el-role-text-secondary); }
 .el-rail__record--on .el-rail__label { color: var(--el-role-record-default); font-weight: var(--el-text-body-strong-weight); font-variant-numeric: tabular-nums; }
+/* The account's storage under Record (STO-C): almost full in amber, full in red, small and centred in the rail. */
+.el-rail__storage { display: block; max-inline-size: 100%; text-align: center; font-size: var(--el-text-caption-size); line-height: var(--el-text-caption-line); color: var(--el-role-warning-default); overflow-wrap: anywhere; }
+.el-rail__storage--full { color: var(--el-role-danger-default); }
+:lang(ur) .el-rail__storage { font-size: var(--el-text-urdu-caption-size); line-height: var(--el-text-urdu-caption-line); }
 .el-rail__record--paused .el-rail__label { color: var(--el-role-warning-default); }
 .el-rail__places, .el-rail__foot { display: flex; flex-direction: column; align-items: center; gap: 0; inline-size: 100%; }
 .el-rail__foot { margin-block-start: auto; padding-block-start: var(--el-space-4); }

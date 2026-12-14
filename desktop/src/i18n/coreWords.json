@@ -117,5 +117,10 @@
   "Storage full",
   "Storage almost full: :used of :total",
   "Not saved to your account: storage full",
-  "It's kept on this computer."
+  "It's kept on this computer.",
+  ":count recording has waited :days days on this computer. Free up space to upload it.|:count recordings have waited :days days on this computer. Free up space to upload them.",
+  ":count recording has waited a day on this computer. Free up space to upload it.|:count recordings have waited a day on this computer. Free up space to upload them.",
+  "Storage still full: :count recording waited more than :days days. Free up space to upload it.|Storage still full: :count recordings waited more than :days days. Free up space to upload them.",
+  "Storage still full: :count recording waited more than a day. Free up space to upload it.|Storage still full: :count recordings waited more than a day. Free up space to upload them.",
+  "Not recorded: your storage is full. Free up space to record calls again."
 ]

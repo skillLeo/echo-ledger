@@ -9,6 +9,7 @@ import {
   deletedNotice,
   discardAllQuestion,
   discardQuestion,
+  heldDeleteQuestion,
   failedUploads,
   heldLine,
   heldUploads,
@@ -285,6 +286,12 @@ export function useLibraryQueue(notify: Notify, lang?: Lang) {
     if (done > 0) notify(bulkNotice("Discarded", done, lang), false, NO_TARGET);
   };
 
+  /** A recording kept here for full storage (STO-C): deleted from this computer after asking; nothing is on the server. */
+  const deleteHeld = async (item: UploadItem) => {
+    if (!(await confirmAction(heldDeleteQuestion(lang)))) return;
+    if (await perform(item.id, () => api.uploadDiscard(item.id), t("Deleted"))) setUploads((list) => list.filter((i) => i.id !== item.id));
+  };
+
   const cancelImport = async (item: UploadItem) => {
     if (await perform(item.id, () => api.uploadDiscard(item.id), t("Import cancelled"))) setUploads((list) => list.filter((i) => i.id !== item.id));
   };
@@ -298,7 +305,7 @@ export function useLibraryQueue(notify: Notify, lang?: Lang) {
     /** Both lists have answered once: what the queue shows is known. */
     loaded: answered.pending && answered.uploads,
     pending, uploads, failed, verifying, importing, held, storageFull, clients, busy, bulkBusy, learn, pendingLoads, reloadPending,
-    keep, keepAudio, discard, keepAll, keepAudioAll, discardAll, rename, loadClients, assign, setLanguage, answerLearn, retry, discardUpload, discardHeld, cancelImport,
+    keep, keepAudio, discard, keepAll, keepAudioAll, discardAll, rename, loadClients, assign, setLanguage, answerLearn, retry, discardUpload, discardHeld, deleteHeld, cancelImport,
   };
 }
 
@@ -607,9 +614,10 @@ export function LibraryQueue({ notify, focus, onFocusHandled }: { notify: Notify
                 <div className="item-main">
                   <div className="queue-title" dir="auto">{uploadTitle(item, "en")}</div>
                   <div className="small muted queue-meta">{meta(item, item.startedAt, item.durationMs)}</div>
-                  <div className="small queue-note">{heldRowLine(item.storageFullAt, storageDays, "en")}</div>
+                  <div className="small queue-note">{heldRowLine(item.storageFullAt, item.storageFullDays ?? storageDays, "en")}</div>
                 </div>
                 <button type="button" className="btn compact" onClick={openFreeUp}>Free up space</button>
+                <button type="button" className="btn ghost compact" disabled={busy === item.id} onClick={() => void q.deleteHeld(item)}>Delete</button>
               </div>
             </div>
           ))}

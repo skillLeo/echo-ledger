@@ -52,8 +52,6 @@ const AVATAR_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 /// Where a provider's refusals are counted (`POST /api/v1/stt/refusals`, same auth and ability as `stt/token`).
 pub const STT_REFUSALS: &str = "v1/stt/refusals";
 
-/// A transcript the month's minutes can't cover (`budget_exceeded` with `minutes_needed` and `minutes_left`), in the
-/// person's words (pure).
 /// The `code` of an error answer. `403 limit_reached` with `limit: storage_bytes` is what the server sends an app before
 /// 2.2.0 when the person's storage is full (contract 2.0.0-al): it is read as `storage_full`, so the recording is kept
 /// here and waits for room like a `507`, never shown as a failure with Retry.
@@ -65,6 +63,8 @@ pub fn answer_code(body: &serde_json::Value) -> Option<String> {
     Some(code.to_string())
 }
 
+/// A transcript the month's minutes can't cover (`budget_exceeded` with `minutes_needed` and `minutes_left`), in the
+/// person's words (pure).
 pub fn budget_sentence(needed: u64, left: u64) -> String {
     let needs = if needed == 1 { "1 minute".to_string() } else { format!("{needed} minutes") };
     match left {
@@ -147,6 +147,10 @@ impl ApiClient {
             .and_then(|v| v.trim().parse::<u64>().ok());
         let body: serde_json::Value = resp.json().await.unwrap_or_default();
         let code = answer_code(&body);
+        // Full storage: what the refusal says of the storage, for the upload that got it (crate::storage).
+        if status == 507 || matches!(code.as_deref(), Some("storage_full" | "storage_limit_reached")) {
+            crate::storage::stash_refusal(crate::storage::refusal_from(&body));
+        }
         let minutes = |key: &str| body.get(key).and_then(serde_json::Value::as_u64);
         let message = if code.as_deref() == Some("feature_not_in_plan") {
             crate::plan::feature_text_with(body.get("feature").and_then(|f| f.as_str()), body.get("lowest_plan").and_then(|f| f.as_str()))

@@ -279,6 +279,25 @@ describe("uploads at the top of the v2 Library", () => {
     expect(screen.queryByTestId("held-uploads")).toBeNull();
   });
 
+  it("On this computer only (storage full): its own days decide the line, and Delete removes it here after asking", async () => {
+    const confirm = answerConfirm().mockReturnValueOnce(false).mockReturnValue(true);
+    const since = new Date(Date.now() - 4 * 86_400_000).toISOString();
+    await show([], [
+      makeUploadItem("h1", { state: "storage_full", title: "Client call", storageFullAt: since, storageFullDays: 3 }),
+      makeUploadItem("h2", { state: "storage_full", title: "Board call", storageFullAt: since, storageFullDays: 7 }),
+    ], "all");
+    expect(rowOf("Client call")).toHaveTextContent("Storage still full. Free up space to upload it.");
+    expect(rowOf("Board call")).toHaveTextContent("On this computer only · storage full");
+    fireEvent.click(within(rowOf("Board call")).getByRole("button", { name: "Delete" }));
+    await act(flushAsync);
+    expect(confirm).toHaveBeenLastCalledWith("Delete this recording? It's only on this computer and was never saved to your account. This can't be undone.");
+    expect(callsOf("upload_discard")).toEqual([]);
+    fireEvent.click(within(rowOf("Board call")).getByRole("button", { name: "Delete" }));
+    await act(flushAsync);
+    expect(callsOf("upload_discard")).toEqual([{ id: "h2" }]);
+    expect(screen.queryByText("Board call")).toBeNull();
+  });
+
   it("Checking upload…: a recording the server is still checking, without actions", async () => {
     await show([], [makeUploadItem("v1", { state: "verifying", title: "Checked call" })], "all");
     expect(rowOf("Checked call")).toHaveTextContent("Checking upload…");

@@ -37,17 +37,48 @@ const SCENES = [
   ["free-up", "library", "&storage=near", "[data-testid=free-up-sheet] [data-choice=old_audio]"],
   ["row-device-only", "library", "&storage=full&uploads=held", "[data-testid=storage-full-uploads] ~ * [data-testid=held-line], [data-testid=storage-full-uploads] + * [data-testid=held-line]"],
   ["audio-trash", "library", "&storage=normal&audiotrash=1", "[data-testid=audio-trash][data-state=trash]"],
+  ["storage-full-off", "settings", "&storage=full&storagedays=0", "[data-testid=storage-safety-net]"],
+  ["full-sheet", "library", "&storage=full", "[role=dialog] [data-testid], [role=dialog]"],
+  ["record-urgent", "library", "&storage=urgent", "[data-testid=record-storage]"],
+  ["pill-urgent", "controls", "&storage=urgent", "[data-testid=pill-storage]"],
+  ["pill-not-recorded", "controls", "&storage=full&storagedays=0&pillblocked=1", "[data-testid=pill-blocked]"],
 ];
+/** The pill's window among the fixture's floating windows (scripts/screens/main.tsx): pill, after-call, captions. */
+const PILL_WINDOW = 0;
 try {
   for (const lang of ["en", "ur"]) {
     for (const theme of ["light", "dark"]) {
       for (const [scene, fixture, query, must] of SCENES.filter(([scene]) => !process.env.ONLY || process.env.ONLY.split(",").includes(scene))) {
-        const viewport = scene.endsWith("-narrow") ? { width: 720, height: 560 } : { width: 1280, height: 800 };
+        // The controls' windows stand one over another, taller than the main window: all of them in the page.
+        const viewport = scene.endsWith("-narrow") ? { width: 720, height: 560 } : fixture === "controls" ? { width: 1280, height: 1200 } : { width: 1280, height: 800 };
         const page = await browser.newPage({ viewport, colorScheme: theme, reducedMotion: "reduce" });
         page.setDefaultTimeout(120_000);
         const flags = `${FLAGS}${lang === "ur" ? ",v21_urdu&applang=ur" : ""}`;
+        // The once-a-day Storage full sheet was seen today in every scene but its own (it would cover the page).
+        if (scene !== "full-sheet") {
+          await page.addInitScript(() => {
+            const now = new Date();
+            const day = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+            window.localStorage.setItem("echoledger-storage-full-sheet", day);
+          });
+        }
         await page.goto(`${base}scripts/screens/index.html?screen=${fixture}${query}&uiflags=${flags}&platform=macos&lights=1&theme=${theme}`);
         if (lang === "ur") await page.waitForFunction(() => document.documentElement.dir === "rtl", null, { timeout: 30_000 }).catch(() => undefined);
+        if (fixture === "controls") {
+          // The pill's window alone: recording at urgent, or a call the core didn't record for full storage.
+          await page.locator(".screens-window").first().waitFor();
+          await page.waitForTimeout(1200);
+          if (scene === "pill-not-recorded") await page.evaluate(() => window.fixtureEmit("pill:blocked", {}));
+          await page.waitForTimeout(600);
+          const shown = await page.evaluate((must) => !!document.querySelector(must), must);
+          const name = `${scene}-${lang}-${theme}`;
+          await page.mouse.move(0, 0);
+          await page.locator(".screens-window").nth(PILL_WINDOW).screenshot({ path: join(out, `${name}.png`) });
+          console.log(`${name}: shown ${shown}`);
+          if (!shown) problems.push(`${name}: the scene didn't show`);
+          await page.close();
+          continue;
+        }
         if (fixture === "settings") {
           await page.locator("[data-v2=settings]").first().waitFor();
           await page.waitForTimeout(1000);
@@ -67,8 +98,10 @@ try {
             if (box && block) box.scrollTop += block.getBoundingClientRect().top - 190;
           });
         } else {
-          await page.locator('.el-rail__item[data-place="library"]').first().click().catch(() => undefined);
-          await page.locator("[data-row-id]").first().waitFor();
+          // The full sheet shows over the first page by itself: a click on the rail would close it.
+          if (scene === "full-sheet") await page.locator("[role=dialog]").first().waitFor();
+          else await page.locator('.el-rail__item[data-place="library"]').first().click().catch(() => undefined);
+          if (scene !== "full-sheet") await page.locator("[data-row-id]").first().waitFor();
           await page.waitForTimeout(1200);
           // At the smallest window the Library's panel opens over the page as a flyout: closed, as a person would.
           if (scene.endsWith("-narrow")) {

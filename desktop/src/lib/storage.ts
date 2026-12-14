@@ -10,11 +10,9 @@ export const MB = 1024 * 1024;
 export const GB = 1024 * MB;
 export const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** Old audio's choices in the Free up space sheet, in days; 90 is chosen first. */
+/** Old audio's choices in the Free up space sheet, in days; 30 is chosen first (as on the phone). */
 export const OLD_AUDIO_DAYS = [30, 60, 90, 180, 365] as const;
-export const OLD_AUDIO_DEFAULT = 90;
-/** The sheet's "large imported files": at least this many MB (the server's default). */
-export const LARGE_MIN_MB = 20;
+export const OLD_AUDIO_DEFAULT = 30;
 
 /** `n` with one decimal, rounded half up, without a trailing ".0" ("1.8", "2", "31.5"). */
 function oneDecimal(n: number): string {
@@ -95,7 +93,11 @@ export function closeBanner(level: StorageLevel, now: number = Date.now()): Clos
 /** The banner's sentence: the sizes in it are the server's, in GB or MB. */
 export function bannerText(banner: StorageBanner, space: StorageSpace, lang?: Lang): string {
   const { t } = wordsIn(lang);
-  if (banner === "full") return t("Storage full: new recordings can't be saved to your account. They stay on this computer.");
+  if (banner === "full") {
+    // The safety net off (0 days): calls aren't recorded while the storage is full, so none stays here.
+    return safetyNetOff(space) ? t("Storage full: new calls aren't recorded until there's space.")
+      : t("Storage full: new recordings can't be saved to your account. They stay on this computer.");
+  }
   return t("Storage almost full: :used of :total. New recordings won't be saved to your account when it's full.", {
     used: sizeText(space.used_bytes), total: sizeText(space.total_bytes ?? 0),
   });
@@ -127,7 +129,9 @@ export function hoursLeftLine(space: StorageSpace, lang?: Lang): string | null {
 /** "You've used 80% of your storage" from notice up (the server's own percent, rounded down); null below. */
 export function usedPercentLine(space: StorageSpace, lang?: Lang): string | null {
   if (space.total_bytes === null || space.percent === null || rank(levelOf(space)) < rank("notice")) return null;
-  return wordsIn(lang).t("You've used :percent% of your storage", { percent: Math.min(100, Math.floor(space.percent)) });
+  // As the phone says it: the server's percent to one decimal, then down to a whole number (89.96 is 90).
+  const percent = Math.min(100, Math.floor(Math.round(space.percent * 10) / 10));
+  return wordsIn(lang).t("You've used :percent% of your storage", { percent });
 }
 
 /** How full the bar is, 0–1 (none with Unlimited storage). */
@@ -142,13 +146,16 @@ export function toneOf(space: StorageSpace): "" | "warn" | "full" {
   return level === "urgent" || level === "full" ? "full" : level === "warning" ? "warn" : "";
 }
 
-/** The safety net in words: how long a recording waits on this computer while the storage is full. */
+/** The plan keeps no recording here while the storage is full (`full_device_days` 0): calls aren't recorded then. */
+export const safetyNetOff = (space: Pick<StorageSpace, "full_device_days">): boolean => Math.floor(space.full_device_days) <= 0;
+
+/** The safety net in words: how long a recording waits on this computer while the storage is full (0 days: it's off). */
 export function safetyNetLine(space: Pick<StorageSpace, "full_device_days">, lang?: Lang): string {
   const { t, tc } = wordsIn(lang);
   const days = Math.max(0, Math.floor(space.full_device_days));
   return days > 0
     ? tc("When storage is full, new recordings stay on this computer for up to :count day and upload once there's space.|When storage is full, new recordings stay on this computer for up to :count days and upload once there's space.", days)
-    : t("When storage is full, new recordings stay on this computer until there's space, then upload.");
+    : t("When storage is full, new calls aren't recorded until there's space.");
 }
 
 /** "2 recordings · 140 MB" waiting on this computer. */
@@ -197,13 +204,12 @@ export function choiceLine(choice: FreeUpChoice, item: FreeUpItem, lang?: Lang):
     : tc(":count recording · :size|:count recordings · :size", item.count, { size: sizeText(item.bytes) });
 }
 
-/** The request for the chosen items (only the chosen ones are sent; the others are skipped). */
+/** The request for the chosen items (only the chosen ones are sent; the large files' size is the server's default). */
 export function freeUpRequest(chosen: ReadonlySet<FreeUpChoice>, days: number, preview: boolean) {
   return {
     preview,
     old_audio_days: chosen.has("old_audio") ? days : null,
     large_imports: chosen.has("large_imports"),
-    large_min_mb: LARGE_MIN_MB,
     empty_trash: chosen.has("empty_trash"),
   };
 }
@@ -221,6 +227,43 @@ export function freedText(done: FreeUp, chosen: ReadonlySet<FreeUpChoice>, lang?
   if (now > 0) return t(":size freed. :more comes back when the Trash is emptied.", { size: sizeText(now), more: sizeText(later) });
   return t("Nothing was freed");
 }
+
+const FULL_SHEET_KEY = "echoledger-storage-full-sheet";
+/** The day as this computer says it ("2026-12-14"): the full sheet shows once on each. */
+const dayOf = (now: Date) => `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+
+/** The "Storage full" sheet shows (once a day, as on the phone): the storage full, not Unlimited, not shown yet today. */
+export function fullSheetDue(space: StorageSpace | null | undefined, now: Date = new Date()): boolean {
+  if (!space || unlimited(space) || levelOf(space) !== "full") return false;
+  try {
+    return window.localStorage.getItem(FULL_SHEET_KEY) !== dayOf(now);
+  } catch {
+    return true;
+  }
+}
+
+/** The full sheet was shown today: not again until tomorrow (kept on this computer across restarts). */
+export function noteFullSheet(now: Date = new Date()): void {
+  try {
+    window.localStorage.setItem(FULL_SHEET_KEY, dayOf(now));
+  } catch {
+    // Not kept: it may show once more after a restart.
+  }
+}
+
+/** Signed out, or another account: the warning closed and the full sheet's day were the other account's. */
+export function forgetStorageMemory(): void {
+  try {
+    window.localStorage.removeItem(CLOSED_KEY);
+    window.localStorage.removeItem(FULL_SHEET_KEY);
+  } catch {
+    // Nothing kept.
+  }
+}
+
+/** The pill's words (the pill speaks English, as its other lines do): the storage while recording, and a call refused. */
+export const PILL_STORAGE: Readonly<Record<"urgent" | "full", string>> = { urgent: "Storage almost full", full: "Storage full" };
+export const PILL_NOT_RECORDED = "Not recorded · storage full";
 
 // What the main window's status said last (MainApp notes it): read by the rows that only need the plan's days, without a
 // command or a listener of their own.

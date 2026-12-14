@@ -673,7 +673,8 @@ commands.app_status = (args) => (callFromNow
 // STO-C: the person's storage (contract 2.0.0-al), `&storage=normal|near|urgent|full|unlimited`: the status and Settings ›
 // Storage say it (the banner shows from near up), Free up space previews 12 old recordings, 2 large imports and the Trash,
 // and at full two recordings wait on this computer ("&uploads=held" lists them in the Library). `&audiotrash=1`: the
-// opened recording's audio is in the Trash (Restore audio puts it back). Older servers (no `&storage`) say nothing.
+// opened recording's audio is in the Trash (Restore audio puts it back). `&storagedays=0`: the plan keeps nothing here
+// while full (the safety net off). Older servers (no `&storage`) say nothing.
 const storageScene = params.get("storage");
 if (storageScene) {
   const GiB = 1024 ** 3;
@@ -687,7 +688,7 @@ if (storageScene) {
     bytes_per_hour: 14 * MiB,
     breakdown: { audio: Math.round(used * 0.78 * GiB), screens: Math.round(used * 0.12 * GiB), files: Math.round(used * 0.06 * GiB), trash: Math.round(used * 0.04 * GiB) },
     plan: unlimitedHere ? { key: "business", name: "Business", storage_bytes: null } : { key: "free", name: "Free", storage_bytes: 2 * GiB },
-    bonus_bytes: 0, addon_bytes: 0, addons_allowed: false, full_device_days: 7, levels: { notice: 80, warning: 90, urgent: 95, full: 100 }, text: "",
+    bonus_bytes: 0, addon_bytes: 0, addons_allowed: false, full_device_days: Number(params.get("storagedays") ?? 7), levels: { notice: 80, warning: 90, urgent: 95, full: 100 }, text: "",
   };
   const held = storageScene === "full" ? { count: 2, bytes: 140 * MiB } : { count: 0, bytes: 0 };
   const items = {
@@ -698,6 +699,12 @@ if (storageScene) {
   const statusBefore = commands.app_status;
   commands.app_status = (args) => ({ ...(statusBefore(args) as object), storage: space, storageHeld: held });
   commands.storage_space = () => space;
+  // The pill while recording says the storage from urgent up; `&pillblocked=1`: nothing records, and the core's
+  // "pill:blocked" (window.fixtureEmit) shows a call not recorded for full storage.
+  const stateBefore = commands.recording_state;
+  commands.recording_state = (args) => (params.get("pillblocked") === "1" ? { ...(stateBefore(args) as object), active: false }
+    : { ...(stateBefore(args) as object), storage: level === "urgent" || level === "full" ? level : null });
+  commands.storage_open_free_up = () => null;
   commands.storage_free_up = (args) => ({ preview: (args.request as { preview: boolean }).preview, items, total: { count: 18, bytes: items.old_audio.bytes + items.large_imports.bytes + items.empty_trash.bytes }, storage: space });
 }
 if (params.get("uploads") === "held") {

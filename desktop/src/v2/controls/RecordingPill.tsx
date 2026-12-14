@@ -7,6 +7,7 @@
 // start of the call", "Recording this call · Don't record" shows under the pill for 5 s. Media controls never mirror.
 // The window never takes focus, so everything works on click; [data-hit] marks what the core keeps clickable.
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FocusEvent, type PointerEvent } from "react";
+import { PILL_STORAGE } from "../../lib/storage";
 import { listen } from "@tauri-apps/api/event";
 import { CLOSED, expansion, prefersReducedMotion, shrinkDelay, timerFor, type Expansion, type ExpansionEvent } from "../../views/pill/expansion";
 import { api, type CallChoice, type HideFor, type PillAnchor, type ScreenHoldReason } from "../../lib/ipc";
@@ -57,6 +58,8 @@ export type PillModel = {
   /** What the system keeps out of this recording (2.0.6): the short line, its full sentence, and whether the other side
    * isn't being recorded (Open System Settings and Try again, never dismissed) or only not heard (dismissable). */
   warning?: { text: string; sentence: string; notRecorded: boolean } | null;
+  /** The account's storage while recording (STO-C): "Storage almost full" or "Storage full" beside the name. */
+  storage?: "urgent" | "full" | null;
 };
 
 export type PillActions = {
@@ -484,6 +487,9 @@ export function RecordingPill({ model, actions, defaultOpen = false, onMenu, bef
               {model.paused && <span className="el-pill__paused">Paused</span>}
               <span className="el-pill__time">{model.elapsed}</span>
               <span className={`el-pill__name${model.problem && !model.saving ? " el-pill__name--problem" : ""}`} dir="auto">{model.saving ? "Saving…" : model.problem?.text ?? model.name}</span>
+              {model.storage && !model.problem && !model.saving && (
+                <span className={`el-pill__storage el-pill__storage--${model.storage}`} data-testid="pill-storage">{PILL_STORAGE[model.storage]}</span>
+              )}
               {/* A kept screen: a camera and the recording's count beside the name for a moment, with the flash (no sound). */}
               {marked && captured && (
                 <span className="el-pill__shot" data-testid="pill-shot" aria-hidden="true"><Icons.CameraIcon /><span className="el-num">{captured.count}</span></span>

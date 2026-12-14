@@ -15,9 +15,10 @@ export const BANNER_ORDER = [
   "one-sided",
   // macOS forgot a permission: calls are not fully recorded.
   "permission-loss",
+  // The server is in maintenance: nothing uploads until it is back, whatever the storage says.
+  "maintenance",
   // The account's storage is almost full or full (STO-C): new recordings stop reaching the account when it is full.
   "storage",
-  "maintenance",
   "budget",
   "update-ready",
   // "Keep automatically" became Ask me (contract 1.8.0-e): said once.

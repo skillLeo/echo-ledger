@@ -141,6 +141,13 @@ pub struct PendingUpload {
     /// waited count from the first time.
     #[serde(default)]
     pub storage_full_at: Option<String>,
+    /// How many days the plan keeps it here while the storage is full, as the refusal said (else the storage's answer
+    /// then): its row and its notifications count against these.
+    #[serde(default)]
+    pub storage_full_days: Option<u32>,
+    /// The last safety-net notification about it (`crate::storage::stage_due`): each goes once, across restarts.
+    #[serde(default)]
+    pub storage_stage: u8,
 }
 
 fn transcribe_default() -> bool {
@@ -184,6 +191,8 @@ impl Default for PendingUpload {
             transcribe: true,
             recording_mode: None,
             storage_full_at: None,
+            storage_full_days: None,
+            storage_stage: 0,
         }
     }
 }
@@ -252,6 +261,9 @@ pub struct UploadItem {
     /// once it waited longer than the plan's days.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub storage_full_at: Option<String>,
+    /// The plan's days for it while the storage is full (`storage_full_days`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub storage_full_days: Option<u32>,
 }
 
 impl From<&PendingUpload> for UploadItem {
@@ -271,6 +283,7 @@ impl From<&PendingUpload> for UploadItem {
             session_id: p.server_session(),
             recording_mode: p.recording_mode.clone(),
             storage_full_at: p.storage_full_at.clone(),
+            storage_full_days: p.storage_full_days,
         }
     }
 }

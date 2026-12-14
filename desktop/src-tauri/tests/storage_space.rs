@@ -44,12 +44,30 @@ async fn free_up_sends_the_choices_and_reads_the_counts() {
                   "empty_trash": {"count": 2, "bytes": 8388608, "frees_now": true, "permanent": true}},
         "total": {"count": 6, "bytes": 66060288}}});
     let server = MockServer::start(Router::new().fixed("POST", "/api/v1/storage/free-up", Reply::json(200, answer)));
-    let request = FreeUpRequest { preview: true, old_audio_days: Some(90), large_imports: true, large_min_mb: Some(20), empty_trash: true };
+    let request = FreeUpRequest { preview: true, old_audio_days: Some(90), large_imports: true, large_min_mb: None, empty_trash: true };
     let got = client(&server).free_up(&request).await.unwrap();
     assert_eq!(got.total.bytes, 66_060_288);
     assert!(got.items.empty_trash.permanent && got.storage.is_none());
     let sent: serde_json::Value = serde_json::from_slice(&server.requests()[0].body).unwrap();
-    assert_eq!(sent, json!({"preview": true, "old_audio_days": 90, "large_imports": true, "large_min_mb": 20, "empty_trash": true}));
+    assert_eq!(sent, json!({"preview": true, "old_audio_days": 90, "large_imports": true, "empty_trash": true}), "large_min_mb left out: the server's default");
+    assert!(sent.get("large_min_mb").is_none());
+}
+
+#[tokio::test]
+async fn every_request_says_this_app_s_version() {
+    let server = MockServer::start(
+        Router::new()
+            .fixed("GET", "/api/v1/storage", Reply::json(200, json!({"data": space()})))
+            .fixed("POST", "/api/v1/storage/free-up", Reply::json(200, json!({"data": {"preview": true}}))),
+    );
+    let api = client(&server);
+    api.storage_space().await.unwrap();
+    api.free_up(&FreeUpRequest::default()).await.unwrap();
+    let requests = server.requests();
+    assert_eq!(requests.len(), 2);
+    for r in &requests {
+        assert_eq!(r.header("x-app-version"), Some(env!("CARGO_PKG_VERSION")), "{} {}", r.method, r.path());
+    }
 }
 
 #[tokio::test]
@@ -86,6 +104,10 @@ async fn every_form_of_a_full_storage_reads_as_full() {
     );
     let api = client(&server);
     let e507 = api.storage_space().await.unwrap_err();
+    // What the refusal said of the storage, for the upload that got it: the storage then and the plan's days.
+    let refusal = desktop_lib::storage::take_refusal().expect("the refusal's storage");
+    assert_eq!(refusal.full_device_days, Some(7));
+    assert_eq!(refusal.snapshot.map(|s| (s.used_bytes, s.total_bytes)), Some((2_147_483_648, Some(2_147_483_648))));
     let e403 = api.free_up(&FreeUpRequest::default()).await.unwrap_err();
     let old = api.restore_audio("a").await.unwrap_err();
     let minutes = api.restore_audio("b").await.unwrap_err();

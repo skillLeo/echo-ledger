@@ -295,6 +295,10 @@ pub async fn start_call_recording_with(app: &AppHandle, source_app: &str, auto: 
     if let Some(refusal) = state.viewer_refusal() {
         return Err(AppError::Message(refusal));
     }
+    // The storage is full and the plan keeps nothing on this computer for it (the safety net off): nothing is recorded.
+    if crate::storage::recording_blocked(crate::storage::current(app).as_ref()) {
+        return Err(AppError::Message(crate::storage::blocked_text()));
+    }
     if state.updates.is_installing() {
         return Err(AppError::msg(crate::updates::INSTALLING));
     }
@@ -543,6 +547,10 @@ fn start_microphone_or_sound(app: &AppHandle, mode: RecordingMode, source_app: &
     }
     if let Some(refusal) = state.viewer_refusal() {
         return Err(AppError::Message(refusal));
+    }
+    // The storage is full and the plan keeps nothing on this computer for it (the safety net off): nothing is recorded.
+    if crate::storage::recording_blocked(crate::storage::current(app).as_ref()) {
+        return Err(AppError::Message(crate::storage::blocked_text()));
     }
     if state.updates.is_installing() {
         return Err(AppError::msg(crate::updates::INSTALLING));
@@ -2947,6 +2955,15 @@ async fn run_upload_cycle(app: &AppHandle) {
             emit_uploads(app);
         };
         let result = crate::net::uploader::upload_with(&api, &config, &mut item, UploadTiming::default(), &persist).await;
+        // Refused for full storage: what the refusal said of the storage, and the plan's days for this recording.
+        let refusal = match &result {
+            Err(e) if e.is_storage_full() => {
+                let refusal = crate::storage::take_refusal();
+                item.storage_full_days = crate::storage::days_at_refusal(refusal.as_ref(), crate::storage::current(app).as_ref());
+                Some(refusal)
+            }
+            _ => None,
+        };
         if let (Some(old), None) = (client_before.as_deref(), item.client_id.as_deref()) {
             forget_client(app, old);
         }
@@ -3006,7 +3023,7 @@ async fn run_upload_cycle(app: &AppHandle) {
             // The storage is full (contract 2.0.0-al): this recording stays here, and so do the new ones after it.
             Err(e) if e.is_storage_full() => {
                 storage_full = true;
-                crate::storage::note_refused(app);
+                crate::storage::note_refused(app, refusal.flatten());
                 if first_hold {
                     let (title, body) = crate::storage::held_notification();
                     crate::notifications::send(app, crate::notifications::Category::Usage, &title, &body);
@@ -3018,6 +3035,8 @@ async fn run_upload_cycle(app: &AppHandle) {
     if storage_full {
         let _ = crate::storage::refresh(app).await;
     }
+    // The safety net's notifications for the recordings kept here (each once).
+    crate::storage::notify_held(app);
     // Screen moments of the recordings that reached the server (this cycle or before).
     let screens_sent = crate::screens::send(app, &api).await;
     // One notice for the cycle (a second toast would replace the first).
@@ -3097,7 +3116,24 @@ pub fn show_main_from_outside(app: &AppHandle, args: &[String]) {
     if let (crate::lifecycle::Reopen::OpenNotified, Some((id, _))) = (crate::lifecycle::reopen_action(main_exists, notified.is_some()), notified) {
         let payload = crate::commands::NavigatePayload { view: "library".into(), pending_id: None, rename: false, recording_id: Some(id), link: None, section: None };
         crate::lifecycle::emit(app, crate::lifecycle::MAIN, "main:navigate", payload);
+        return;
     }
+    // A storage notification (the safety net, a call not recorded) opens Free up space, as a recording's opens it.
+    let storage = app.state::<crate::AppState>().storage_notified.lock().unwrap_or_else(|p| p.into_inner()).take().filter(|at| at.elapsed() < NOTIFIED_WINDOW);
+    if crate::lifecycle::reopen_action(main_exists, storage.is_some()) == crate::lifecycle::Reopen::OpenNotified {
+        crate::lifecycle::emit(app, crate::lifecycle::MAIN, "main:navigate", free_up_payload());
+    }
+}
+
+/// What opens the Free up space sheet in the main window (its view "free-up").
+pub fn free_up_payload() -> crate::commands::NavigatePayload {
+    crate::commands::NavigatePayload { view: "free-up".into(), pending_id: None, rename: false, recording_id: None, link: None, section: None }
+}
+
+/// Shows the main window with the Free up space sheet open (the pill's Free up space).
+pub fn open_free_up(app: &AppHandle) {
+    crate::tray::show_main(app);
+    crate::lifecycle::emit(app, crate::lifecycle::MAIN, "main:navigate", free_up_payload());
 }
 
 /// An `echoledger://signed-in` link (the browser sign-in coming back) or an `echoledger://open` link among `args`
@@ -3168,6 +3204,8 @@ pub fn spawn_activity_poll(app: AppHandle) {
                 crate::call_prefs::drain(&app).await;
             }
             let _ = poll_activity(&app).await;
+            // Days pass while nothing uploads: the safety net's notifications are due by the clock too.
+            crate::storage::notify_held(&app);
         }
     });
 }

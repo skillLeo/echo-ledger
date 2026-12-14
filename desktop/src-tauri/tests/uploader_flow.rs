@@ -2362,3 +2362,32 @@ fn held_recordings_are_not_sent_while_full_and_go_again_when_there_is_room() {
     assert!(queue.held_storage().is_empty());
     assert_eq!(queue.release_storage(&["new".to_string()]), 0, "only held ones are released");
 }
+
+#[tokio::test]
+async fn with_the_safety_net_off_a_recording_refused_on_its_way_is_still_kept() {
+    // A plan with 0 days: calls stop being recorded once the storage is full, but one already made and refused while it
+    // uploads is kept here, never failed and never deleted, and no day ever asks about it.
+    let dir = tempfile::tempdir().unwrap();
+    let primary = write_file(dir.path(), "recording.flac", 2_500, 46);
+    let mut body = storage_full_body("storage_full", Some("storage_bytes"));
+    body["full_device_days"] = json!(0);
+    let answer = body.clone();
+    let flow = Flow::new(1_000, vec![Slot::fresh("primary", 2_500)]).inject(move |index, _| (index == 1).then(|| Reply::json(507, answer.clone())));
+    let (server, _) = flow.start();
+    let mut item = pending(dir.path(), primary.clone());
+    let result = upload(&api(&server), &item).await.map(|session_id| UploadOutcome::Ready { session_id });
+    assert!(result.as_ref().unwrap_err().is_storage_full());
+    // (Read from the body here: other tests in this file are refused at the same time.)
+    let refusal = desktop_lib::storage::refusal_from(&body);
+    assert_eq!(refusal.and_then(|r| r.full_device_days), Some(0), "the refusal's days");
+    item.storage_full_days = desktop_lib::storage::days_at_refusal(refusal.as_ref(), None);
+    assert_eq!(after_attempt(&mut item, false, &result), AfterAttempt::Keep);
+    assert_eq!((item.state.as_str(), item.storage_full_days), (states::STORAGE_FULL, Some(0)));
+    assert!(!is_final_failure(result.as_ref().unwrap_err()));
+    let mut items = vec![item];
+    let later = chrono::Utc::now() + chrono::Duration::days(60);
+    assert!(desktop_lib::storage::held_notices(&mut items, Some(7), later).is_empty(), "its own 0 days: nothing to tell");
+    assert_eq!(items[0].state, states::STORAGE_FULL);
+    assert!(primary.exists(), "the audio stays");
+    assert_eq!(UploadItem::from(&items[0]).storage_full_days, Some(0));
+}

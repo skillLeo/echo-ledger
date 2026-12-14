@@ -6,7 +6,7 @@ import { makeFreeUp, makeSpace } from "../test/storageFixtures";
 import {
   bannerText, chosenBytes, choiceLine, closable, closeBanner, closedBanner, DAY_MS, fillOf, freedText, freeUpRequest, GB, getMoreLabel, heldLine,
   heldRowLine, heldTooLong, hoursLeftLine, levelOf, MB, nothingToFree, opensStorage, previewAll, safetyNetLine, sizeText, storageBanner, toneOf,
-  usedLine, usedPercentLine, type FreeUpChoice,
+  usedLine, usedPercentLine, OLD_AUDIO_DEFAULT, fullSheetDue, noteFullSheet, forgetStorageMemory, closeBanner as closeIt, type FreeUpChoice,
 } from "./storage";
 
 afterEach(() => window.localStorage.clear());
@@ -81,6 +81,8 @@ describe("the banner", () => {
     expect(bannerText("warning", makeSpace(), "en")).toBe("Storage almost full: 1.8 GB of 2 GB. New recordings won't be saved to your account when it's full.");
     expect(bannerText("urgent", makeSpace({ used_bytes: Math.round(1.9 * GB) }), "en")).toContain("1.9 GB of 2 GB");
     expect(bannerText("full", makeSpace(), "en")).toBe("Storage full: new recordings can't be saved to your account. They stay on this computer.");
+    // The safety net off (0 days): calls aren't recorded while full, so nothing "stays on this computer".
+    expect(bannerText("full", makeSpace({ full_device_days: 0 }), "en")).toBe("Storage full: new calls aren't recorded until there's space.");
     expect(getMoreLabel(makeSpace({ addons_allowed: true }), "en")).toBe("Get more storage");
     expect(getMoreLabel(makeSpace({ addons_allowed: false }), "en")).toBe("Upgrade");
   });
@@ -104,6 +106,9 @@ describe("the page's lines", () => {
   it("the percent from notice up, the server's own", () => {
     expect(usedPercentLine(makeSpace({ level: "ok", percent: 40 }), "en")).toBeNull();
     expect(usedPercentLine(makeSpace({ level: "notice", percent: 81.7 }), "en")).toBe("You've used 81% of your storage");
+    // As the phone: the percent to one decimal first, then down (89.96 is 90.0, so 90).
+    expect(usedPercentLine(makeSpace({ level: "warning", percent: 89.96 }), "en")).toBe("You've used 90% of your storage");
+    expect(usedPercentLine(makeSpace({ level: "warning", percent: 89.94 }), "en")).toBe("You've used 89% of your storage");
     expect(usedPercentLine(makeSpace({ level: "full", percent: 104 }), "en")).toBe("You've used 100% of your storage");
   });
 
@@ -121,7 +126,7 @@ describe("the page's lines", () => {
   it("the safety net with the plan's days, and what waits here", () => {
     expect(safetyNetLine(makeSpace({ full_device_days: 7 }), "en")).toBe("When storage is full, new recordings stay on this computer for up to 7 days and upload once there's space.");
     expect(safetyNetLine(makeSpace({ full_device_days: 1 }), "en")).toContain("up to 1 day and");
-    expect(safetyNetLine(makeSpace({ full_device_days: 0 }), "en")).toBe("When storage is full, new recordings stay on this computer until there's space, then upload.");
+    expect(safetyNetLine(makeSpace({ full_device_days: 0 }), "en")).toBe("When storage is full, new calls aren't recorded until there's space.");
     expect(heldLine({ count: 2, bytes: 140 * MB }, "en")).toBe("2 recordings · 140 MB");
     expect(heldLine({ count: 1, bytes: 31.5 * MB }, "en")).toBe("1 recording · 31.5 MB");
   });
@@ -174,9 +179,11 @@ describe("Free up space", () => {
   });
 
   it("the request sends only the chosen ones; the preview asks for all", () => {
-    expect(freeUpRequest(set("old_audio"), 60, false)).toEqual({ preview: false, old_audio_days: 60, large_imports: false, large_min_mb: 20, empty_trash: false });
-    expect(freeUpRequest(set("large_imports", "empty_trash"), 90, false)).toEqual({ preview: false, old_audio_days: null, large_imports: true, large_min_mb: 20, empty_trash: true });
-    expect(previewAll(30)).toEqual({ preview: true, old_audio_days: 30, large_imports: true, large_min_mb: 20, empty_trash: true });
+    // large_min_mb is left out: the server has its own default.
+    expect(freeUpRequest(set("old_audio"), 60, false)).toEqual({ preview: false, old_audio_days: 60, large_imports: false, empty_trash: false });
+    expect(freeUpRequest(set("large_imports", "empty_trash"), 90, false)).toEqual({ preview: false, old_audio_days: null, large_imports: true, empty_trash: true });
+    expect(previewAll(30)).toEqual({ preview: true, old_audio_days: 30, large_imports: true, empty_trash: true });
+    expect(OLD_AUDIO_DEFAULT).toBe(30);
   });
 
   it("the toast says what was freed now and what comes back when the Trash is emptied", () => {
@@ -185,5 +192,38 @@ describe("Free up space", () => {
     expect(freedText(done, set("old_audio"), "en")).toBe("Audio moved to the Trash. 1.1 GB comes back when the Trash is emptied.");
     expect(freedText(done, set("old_audio", "empty_trash"), "en")).toBe("30 MB freed. 1.1 GB comes back when the Trash is emptied.");
     expect(freedText(done, set(), "en")).toBe("Nothing was freed");
+  });
+});
+
+describe("the once-a-day Storage full sheet", () => {
+  const day = (iso: string) => new Date(iso);
+
+  it("shows at full once a day, never below full or with Unlimited storage", () => {
+    const full = makeSpace({ level: "full" });
+    expect(fullSheetDue(full, day("2026-12-14T09:00:00"))).toBe(true);
+    noteFullSheet(day("2026-12-14T09:00:00"));
+    expect(fullSheetDue(full, day("2026-12-14T21:00:00"))).toBe(false);
+    expect(fullSheetDue(full, day("2026-12-15T08:00:00"))).toBe(true);
+    expect(fullSheetDue(makeSpace({ level: "urgent" }), day("2026-12-16T08:00:00"))).toBe(false);
+    expect(fullSheetDue(makeSpace({ level: "full", total_bytes: null }), day("2026-12-16T08:00:00"))).toBe(false);
+    expect(fullSheetDue(null, day("2026-12-16T08:00:00"))).toBe(false);
+  });
+
+  it("signing out forgets the closed banner and the sheet's day", () => {
+    closeIt("warning", 1_800_000_000_000);
+    noteFullSheet(day("2026-12-14T09:00:00"));
+    forgetStorageMemory();
+    expect(closedBanner()).toBeNull();
+    expect(fullSheetDue(makeSpace({ level: "full" }), day("2026-12-14T10:00:00"))).toBe(true);
+  });
+});
+
+describe("a held recording keeps the days it was refused with", () => {
+  it("the row's days come from the recording, else from the storage", () => {
+    const at = "2026-12-01T10:00:00Z";
+    const start = Date.parse(at);
+    // Refused with 3 days, the plan says 7 now: the recording's own 3 decide.
+    expect(heldRowLine(at, 3, "en", start + 4 * DAY_MS)).toBe("Storage still full. Free up space to upload it.");
+    expect(heldRowLine(at, 7, "en", start + 4 * DAY_MS)).toBe("On this computer only · storage full");
   });
 });

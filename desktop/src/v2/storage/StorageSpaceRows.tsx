@@ -3,7 +3,7 @@
 // about how many hours of calls are left, the plan (with bonus and added storage), the two actions (Free up space,
 // Get more storage or Upgrade), how the safety net keeps new recordings on this computer while the storage is full,
 // and what waits here now. On a server without storage (contract before 2.0.0-al) the page's earlier row shows instead.
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import type { StorageHeld, StorageSpace } from "../../lib/ipc";
 import { useEntitlements } from "../../lib/entitlements";
 import {
@@ -38,6 +38,7 @@ export function StorageSpaceRows({ fallback }: { fallback: ReactNode }) {
 /** The block for a storage answer (its own component so tests and pictures can give it one). */
 export function StorageSpaceView({ space, held }: { space: StorageSpace; held: StorageHeld }) {
   const entitlements = useEntitlements();
+  const usingId = useId();
   const level = levelOf(space);
   const tone = toneOf(space);
   const used = usedLine(space);
@@ -47,7 +48,7 @@ export function StorageSpaceView({ space, held }: { space: StorageSpace; held: S
   const free = space.total_bytes === null ? 0 : Math.max(0, space.total_bytes - space.used_bytes);
   const extras = [
     space.bonus_bytes > 0 ? t("Bonus storage :size", { size: `+${sizeText(space.bonus_bytes)}` }) : null,
-    space.addon_bytes > 0 ? t("Added storage :size", { size: `+${sizeText(space.addon_bytes)}` }) : null,
+    space.addon_bytes > 0 ? t("Extra storage :size", { size: `+${sizeText(space.addon_bytes)}` }) : null,
   ].filter((x): x is string => !!x);
   const planValue = space.plan.storage_bytes === null || unlimited(space)
     ? t(":plan · Unlimited", { plan: space.plan.name })
@@ -69,7 +70,8 @@ export function StorageSpaceView({ space, held }: { space: StorageSpace; held: S
             {free > 0 && <span className="el-storage-bar__part el-storage-bar__part--free" style={{ flexGrow: free }} />}
           </div>
         )}
-        <ul className="el-storage-legend" aria-label={t("What's using space")}>
+        <h3 className="el-caption el-secondary el-storage-legend__title" id={usingId}>{t("What's using space")}</h3>
+        <ul className="el-storage-legend" aria-labelledby={usingId}>
           {PARTS.map((key) => (
             <li key={key} className="el-storage-legend__item">
               <span className={`el-storage-dot el-storage-dot--${key}`} aria-hidden="true" />

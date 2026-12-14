@@ -128,6 +128,24 @@ pub fn tr_count(english: &str, count: usize) -> String {
     }
 }
 
+/// `english` for `count` in `words` with more values than `:count` (pure): its form for the number, then each value
+/// in place as [`tr_with_in`] puts it.
+pub fn tr_count_with_in(words: &Words, english: &str, count: usize, values: &[(&str, &str)]) -> String {
+    let line = tr_in(words, english);
+    let count_text = count.to_string();
+    let mut all: Vec<(&str, &str)> = vec![("count", count_text.as_str())];
+    all.extend_from_slice(values);
+    fill_in(words, form_for(&line, count).to_string(), &all)
+}
+
+/// `english` for `count` in the window's language now, with its other values in place.
+pub fn tr_count_with(english: &str, count: usize, values: &[(&str, &str)]) -> String {
+    match WORDS.read().unwrap_or_else(|p| p.into_inner()).as_ref() {
+        Some(words) => tr_count_with_in(words, english, count, values),
+        None => tr_count_with_in(&Words::default(), english, count, values),
+    }
+}
+
 /// `english` in the window's language now.
 pub fn tr(english: &str) -> String {
     match WORDS.read().unwrap_or_else(|p| p.into_inner()).as_ref() {
@@ -242,6 +260,16 @@ mod tests {
     }
 
     #[test]
+    fn a_count_with_more_values_picks_its_form_and_isolates_each_value_in_urdu() {
+        let line = ":count recording has waited :days days on this computer. Free up space to upload it.|:count recordings have waited :days days on this computer. Free up space to upload them.";
+        let english = Words::default();
+        assert_eq!(tr_count_with_in(&english, line, 1, &[("days", "5")]), "1 recording has waited 5 days on this computer. Free up space to upload it.");
+        assert_eq!(tr_count_with_in(&english, line, 2, &[("days", "7")]), "2 recordings have waited 7 days on this computer. Free up space to upload them.");
+        let words = urdu(&[(line, ":count ریکارڈنگ :days دن سے انتظار میں ہے۔|:count ریکارڈنگز :days دن سے انتظار میں ہیں۔")]);
+        assert_eq!(tr_count_with_in(&words, line, 2, &[("days", "7")]), "\u{2068}2\u{2069} ریکارڈنگز \u{2068}7\u{2069} دن سے انتظار میں ہیں۔");
+    }
+
+    #[test]
     fn every_urdu_line_the_window_has_for_them_is_taken() {
         // The catalogue's lines (src/i18n/ur.json) pass the rules above: none is dropped on its way to the core.
         let catalogue: HashMap<String, String> = serde_json::from_str(include_str!("../../src/i18n/ur.json")).unwrap();
@@ -301,7 +329,7 @@ mod tests {
             ("storage.rs", include_str!("storage.rs")),
         ];
         // tr("…"), tr_with("…", …) and tr_count("…", …), and the tray's w("Mac", "Windows") pairs.
-        let called = regex::Regex::new(r#"\btr(?:_with|_count)?\("((?:[^"\\]|\\.)*)""#).unwrap();
+        let called = regex::Regex::new(r#"\btr(?:_with|_count_with|_count)?\("((?:[^"\\]|\\.)*)""#).unwrap();
         let pair = regex::Regex::new(r#"\bw\("((?:[^"\\]|\\.)*)", "((?:[^"\\]|\\.)*)"\)"#).unwrap();
         let mut found = 0;
         for (file, source) in sources {

@@ -264,6 +264,8 @@ async fn adopt_registration(app: &AppHandle, api: &ApiClient, registered: crate:
         // A new sign-in: what the window kept for the last one is not this one's (a fresh sign-in id).
         state.note_sign_in(api.base_url(), &final_pins, &registered.device.id, &registered.device.name)?;
     }
+    // Another account may be signing in: the last one's storage, its refusals and their waits go.
+    crate::storage::forget(app);
     // Another account may be signing in: the last one's WhatsApp share copies and kept pictures go.
     forget_whatsapp_shares(app);
     forget_avatars(app);
@@ -514,6 +516,8 @@ pub async fn unpair(app: AppHandle) -> AppResult<AppStatus> {
     crate::taskbar::recent_now(&app);
     state.api_cache.clear();
     state.note_sign_out()?;
+    // Nothing of this account's storage stays (the banner, the tray, the refusals).
+    crate::storage::forget(&app);
     let _ = std::fs::remove_file(paths::library(&state.data_dir));
     crate::call_rules::clear(&state.data_dir);
     // The account's choices waiting to be sent, the offers counted and the one waiting (under queue_lock, so nothing
@@ -1593,6 +1597,10 @@ pub struct RecordingState {
     pub switching: bool,
     /// A Live Assist session runs and its card is hidden: the pill's More menu offers "Show Live Assist card" (PILL-06).
     pub assist_card_hidden: bool,
+    /// The person's storage while a recording runs (contract 2.0.0-al): "urgent" (almost full) or "full", which the
+    /// pill says; none otherwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub storage: Option<&'static str>,
 }
 
 /// `main:navigate`: which view the main window opens on.
@@ -1638,6 +1646,7 @@ pub fn recording_state_now(app: &AppHandle) -> RecordingState {
         default_choice: info.as_ref().and_then(|i| crate::actions::default_choice(&state, i)),
         switching: info.is_none() && state.recording_switch.load(std::sync::atomic::Ordering::SeqCst),
         assist_card_hidden: info.is_some() && crate::assist::live::card_offered(state.assist.session_id().is_some(), crate::lifecycle::on_screen(app, crate::privacy::ASSIST)),
+        storage: info.as_ref().and_then(|_| crate::storage::recording_level(crate::storage::current(app).as_ref())),
     }
 }
 
@@ -2171,6 +2180,12 @@ pub async fn storage_info(state: State<'_, AppState>) -> AppResult<serde_json::V
 }
 /// The person's storage now (`GET /api/v1/storage`, contract 2.0.0-al): kept, said with the status, and the held
 /// recordings that fit go again. None from an older server.
+/// The pill's Free up space (a call not recorded for full storage): the main window with the sheet open.
+#[tauri::command]
+pub fn storage_open_free_up(app: AppHandle) {
+    crate::actions::open_free_up(&app);
+}
+
 #[tauri::command]
 pub async fn storage_space(app: AppHandle) -> AppResult<Option<crate::storage::StorageSpace>> {
     crate::storage::refresh(&app).await

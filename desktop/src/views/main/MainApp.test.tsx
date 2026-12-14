@@ -1271,3 +1271,37 @@ describe("the budget banner's state", () => {
     expect(budgetState("reached", null)).toBe("reached");
   });
 });
+
+describe("MainApp and the account's storage (STO-C)", () => {
+  const full = { used_bytes: 2 * 1024 ** 3, total_bytes: 2 * 1024 ** 3, free_bytes: 0, percent: 100, level: "full", hours_left: 0, bytes_per_hour: 0,
+    breakdown: { audio: 0, screens: 0, files: 0, trash: 0 }, plan: { key: "free", name: "Free", storage_bytes: 2 * 1024 ** 3 }, bonus_bytes: 0,
+    addon_bytes: 0, addons_allowed: false, full_device_days: 7, levels: { notice: 80, warning: 90, urgent: 95, full: 100 }, text: "" };
+  const preview = { preview: true, items: { old_audio: { count: 1, bytes: 1, frees_now: false, permanent: false },
+    large_imports: { count: 0, bytes: 0, frees_now: false, permanent: false }, empty_trash: { count: 0, bytes: 0, frees_now: true, permanent: true } },
+    total: { count: 1, bytes: 1 }, storage: null };
+
+  it("a click on a storage notification (view free-up) opens Free up space", async () => {
+    await renderPaired();
+    respond("storage_free_up", preview);
+    await emitEvent("main:navigate", { view: "free-up", pendingId: null, rename: false, recordingId: null, link: null, section: null });
+    await flushAsync();
+    expect(await screen.findByTestId("free-up-sheet")).toBeInTheDocument();
+  });
+
+  it("the Storage full sheet shows once a day at full", async () => {
+    await renderPaired({ storage: full });
+    expect(await screen.findByRole("dialog", { name: "Storage full" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Not now" }));
+    expect(screen.queryByRole("dialog", { name: "Storage full" })).toBeNull();
+  });
+
+  it("signing out forgets the warning closed and the full sheet's day", async () => {
+    window.localStorage.setItem("echoledger-storage-banner-closed", JSON.stringify({ level: "warning", at: Date.now() }));
+    window.localStorage.setItem("echoledger-storage-full-sheet", "2026-12-14");
+    await renderPaired();
+    await emitEvent("app:status", makeStatus({ paired: false, serverUrl: null }));
+    await flushAsync();
+    expect(window.localStorage.getItem("echoledger-storage-banner-closed")).toBeNull();
+    expect(window.localStorage.getItem("echoledger-storage-full-sheet")).toBeNull();
+  });
+});

@@ -1630,6 +1630,8 @@ export interface UploadItem {
   heldFor?: string | null;
   /** When the storage was first full for it (STO-C): it waits on this computer since then. */
   storageFullAt?: string | null;
+  /** The plan's days the server said when it refused it (the 507's `full_device_days`): how long it waits here. */
+  storageFullDays?: number | null;
   /** "in_person" for Record now's recording in the room (REC-02, contract 2.0.0-ag): its row says Recording. */
   recordingMode?: string | null;
 }
@@ -1652,6 +1654,8 @@ export interface PillAnchor {
 
 export interface RecordingState {
   active: boolean;
+  /** The account's storage while recording (STO-C): "urgent" (almost full) or "full"; none otherwise or Unlimited. */
+  storage?: "urgent" | "full" | null;
   /** The recording the pill belongs to; null when nothing records (absent from an older core). */
   recordingId?: string | null;
   paused: boolean;
@@ -2098,7 +2102,8 @@ export interface FreeUpRequest {
   preview: boolean;
   old_audio_days: number | null;
   large_imports: boolean;
-  large_min_mb: number | null;
+  /** Left out: the server's own default size for "large" is used. */
+  large_min_mb?: number | null;
   empty_trash: boolean;
 }
 /** One choice of Free up space: how many, how much, whether the space comes back now, and whether it can be undone. */
@@ -2601,6 +2606,8 @@ export const api = {
   storage: () => invoke<StorageInfo>("storage_info"),
   /** The account's storage, read again now (STO-C); null from a server without it. */
   storageSpace: () => invoke<StorageSpace | null>("storage_space"),
+  /** Shows the main window with the Free up space sheet (the pill's "Free up space"). */
+  storageOpenFreeUp: () => invoke<void>("storage_open_free_up"),
   /** Free up space: a preview first, then the same choices with `preview: false`. */
   freeUp: (request: FreeUpRequest) => invoke<FreeUp>("storage_free_up", { request }),
   /** Brings a recording's audio back from the Trash; fails with AUDIO_GONE_TEXT once the Trash let go of it. */

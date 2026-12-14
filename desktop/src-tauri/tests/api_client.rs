@@ -145,6 +145,8 @@ async fn config_is_a_bearer_authenticated_json_get() {
         r.header("user-agent"),
         Some(concat!("EchoLedger-Desktop/", env!("CARGO_PKG_VERSION")))
     );
+    // The server keeps it as the device's app version.
+    assert_eq!(r.header("x-app-version"), Some(env!("CARGO_PKG_VERSION")));
 }
 
 #[tokio::test]
