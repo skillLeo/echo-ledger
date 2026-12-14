@@ -90,6 +90,7 @@ object SettingsTransfer {
         // Where the control pill sits belongs to this phone's screen.
         "pillEdge",
         "pillY",
+        "pillYLandscape",
         "pillDot",
         "serverUrl",
         "pins",

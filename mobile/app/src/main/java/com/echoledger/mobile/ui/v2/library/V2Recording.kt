@@ -152,7 +152,10 @@ fun V2RecordingScreen(
     CompositionLocalProvider(LocalScreenPictures provides { link -> vm.screenImage(link) }) {
         viewing?.let { start ->
             V2ScreenViewer(
-                moments = remember(page.screens, segments, text) { ScreenAssets.moments(page.screens, segments) { speakerName(it, text) } },
+                // P-145: the speakers as the transcript names them (the server's names first, then You / Other side).
+                moments = remember(page.screens, segments, text, page.speakerNames) {
+                    ScreenAssets.moments(page.screens, segments) { speakerLabel(it, page.speakerNames, text) }
+                },
                 startIndex = start,
                 onPlayFrom = { at ->
                     page.playFrom(at)

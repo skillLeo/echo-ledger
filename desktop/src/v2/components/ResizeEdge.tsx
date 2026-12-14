@@ -5,6 +5,7 @@
 // Shift 32 px, Home and End the least and the most, Enter the usual width; a double click puts the usual width back too.
 // Right to left the arrows mirror with the page.
 import { useEffect, useRef, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { useT } from "../../i18n";
 
 /** A width in its range (pure). */
 export function clampWidth(width: number, min: number, max: number): number {
@@ -36,6 +37,7 @@ export function ResizeEdge({ label, width, min, max, closeBelow, side, cssVar, o
   onReset: () => void;
   onClose?: () => void;
 }) {
+  const { t } = useT();
   // A drag running now: how to end it. A drag can end without the pointer's up or cancel: the capture lost (the window
   // left with Alt+Tab or ⌘Tab), the window losing focus, or the edge going away (another place, a narrower window).
   // Each ends it as a cancel, so nothing of it stays (the resize cursor, no text selection, the listeners).
@@ -109,7 +111,7 @@ export function ResizeEdge({ label, width, min, max, closeBelow, side, cssVar, o
   };
   return (
     <div className={`el-resize-edge el-resize-edge--${side}`} role="separator" aria-orientation="vertical" aria-label={label} tabIndex={0}
-      aria-valuemin={min} aria-valuemax={max} aria-valuenow={width} title="Drag to resize. Double-click for the usual width."
+      aria-valuemin={min} aria-valuemax={max} aria-valuenow={width} title={t("Drag to resize. Double-click for the usual width.")}
       data-tauri-drag-region="false" onPointerDown={start} onDoubleClick={onReset} onKeyDown={key} />
   );
 }
