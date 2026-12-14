@@ -109,6 +109,56 @@ it('corrects drift at night and logs it with the person\'s id and the numbers on
         && $context === ['user_id' => $user->id, 'was' => 123, 'now' => 10 * St::MB + 1000]);
 });
 
+it('never lowers a counter an upload moved while the night\'s recount ran', function () {
+    $user = Fx::user();
+    St::recording($user, 10 * St::MB);
+    DB::table('users')->where('id', $user->id)->update(['used_bytes' => 0]);
+    // An upload lands after the recount read everyone's totals and counters, before it writes.
+    $landed = false;
+    DB::listen(function ($query) use ($user, &$landed): void {
+        if (! $landed && str_contains($query->sql, 'from "users"') && str_contains($query->sql, '"used_bytes"') && str_starts_with(strtolower($query->sql), 'select')) {
+            $landed = true;
+            St::recording($user, 5 * St::MB);
+        }
+    });
+
+    $report = app(StorageMeter::class)->recountAll();
+
+    expect($landed)->toBeTrue()->and(stoCounter($user))->toBe(15 * St::MB)->and(stoCounter($user))->toBe(stoRecount($user))
+        ->and($report['corrected'])->toBe(0);
+});
+
+it('logs no drift for the first count, when every counter is new', function () {
+    $user = Fx::user();
+    St::recording($user, 10 * St::MB);
+    DB::table('users')->where('id', $user->id)->update(['used_bytes' => 0]);
+    Log::spy();
+
+    $report = app(StorageMeter::class)->recountAll(log: false);
+
+    expect($report['corrected'])->toBe(1)->and(stoCounter($user))->toBe(10 * St::MB);
+    Log::shouldNotHaveReceived('warning');
+});
+
+it('reads the counter for GET /api/v1/storage and writes nothing', function () {
+    $user = Fx::user();
+    St::recording($user, 10 * St::MB);
+    DB::table('users')->where('id', $user->id)->update(['used_bytes' => 7 * St::MB, 'storage_counted_at' => null]);
+    $token = Fx::token(Fx::device($user));
+    $writes = [];
+    DB::listen(function ($query) use (&$writes): void {
+        if (preg_match('/^\s*(update|insert|delete)\b/i', $query->sql) === 1 && ! str_contains($query->sql, 'personal_access_tokens') && ! str_contains($query->sql, '"devices"')) {
+            $writes[] = $query->sql;
+        }
+    });
+
+    $this->api($token)->getJson('/api/v1/storage')->assertOk()->assertJsonPath('data.used_bytes', 7 * St::MB)
+        ->assertJsonPath('data.breakdown.audio', 10 * St::MB);
+
+    expect($writes)->toBe([])->and(stoCounter($user))->toBe(7 * St::MB)
+        ->and(DB::table('users')->where('id', $user->id)->value('storage_counted_at'))->toBeNull();
+});
+
 it('measures in GB of 1,024 MB', function () {
     $user = Fx::user();
     St::plan($user, 1024 ** 3);

@@ -262,6 +262,7 @@ Route::middleware(['auth:sanctum', EnsureNotSuspended::class, TouchDevice::class
             Route::delete('bin/{id}', [BinController::class, 'destroy'])->middleware($own)->name('api.bin.destroy');
             // Since 2.0.0-al (STO-B): Free up space, counted first (preview) then done; the person's own recordings only.
             Route::post('v1/storage/free-up', [StorageController::class, 'freeUp'])->middleware([$own, 'throttle:60,1'])->name('api.storage.free-up');
+            Route::post('sessions/{id}/audio/restore', [StorageController::class, 'restoreAudio'])->whereUlid('id')->middleware($own)->name('api.sessions.audio.restore');
             Route::post('sessions/{id}/markers', [SessionController::class, 'storeMarker'])->whereUlid('id')->middleware($own)->name('api.sessions.markers.store');
             // Since 2.0.0-j throttled like "Transcribe": on an audio-only recording it starts the first transcript.
             Route::post('sessions/{id}/retranscribe', [SessionController::class, 'retranscribe'])->whereUlid('id')->middleware([$own, 'throttle:transcribe'])->name('api.sessions.retranscribe');

@@ -116,11 +116,13 @@ final class StorageMeter
 
     /**
      * The nightly recount: every recording's size and every person's counter from the rows, correcting and logging what
-     * drifted (the person's id and the two numbers only).
+     * drifted (the person's id and the two numbers only). A person who looks drifted is counted once more on their own
+     * and written only if the counter is still what was read: an upload or delete landing meanwhile has counted them
+     * already, and is never overwritten. [$log] false (the first count, when the counter is new) logs nothing.
      *
      * @return array{people: int, corrected: int, drift: list<array{user_id: int, was: int, now: int}>}
      */
-    public function recountAll(): array
+    public function recountAll(bool $log = true): array
     {
         $this->recountSessions();
         $totals = $this->totalsByPerson();
@@ -129,17 +131,21 @@ final class StorageMeter
         DB::table('users')->orderBy('id')->select(['id', 'used_bytes'])->chunkById(500, function ($users) use ($totals, &$people, &$drift): void {
             foreach ($users as $user) {
                 $people++;
-                $now = $totals[(int) $user->id] ?? 0;
                 $was = (int) $user->used_bytes;
-                if ($was !== $now) {
-                    DB::table('users')->where('id', $user->id)->update(['used_bytes' => $now]);
+                if ($was === ($totals[(int) $user->id] ?? 0)) {
+                    continue;
+                }
+                $now = $this->count((int) $user->id)['total'];
+                if ($now !== $was && DB::table('users')->where('id', $user->id)->where('used_bytes', $was)->update(['used_bytes' => $now]) === 1) {
                     $drift[] = ['user_id' => (int) $user->id, 'was' => $was, 'now' => $now];
                 }
             }
         });
         DB::table('users')->update(['storage_counted_at' => now()]);
-        foreach ($drift as $row) {
-            Log::warning('Storage counter drifted and was corrected', $row);
+        if ($log) {
+            foreach ($drift as $row) {
+                Log::warning('Storage counter drifted and was corrected', $row);
+            }
         }
 
         return ['people' => $people, 'corrected' => count($drift), 'drift' => $drift];

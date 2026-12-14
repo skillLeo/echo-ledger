@@ -71,8 +71,8 @@ it('frees only the asking person\'s recordings and Trash, never a teammate\'s or
     $token = Fx::token(Fx::device($t['member'], ['workspace_id' => $t['team']->id]));
 
     $preview = $this->api($token)->postJson('/api/v1/storage/free-up', ['preview' => true, 'old_audio_days' => 30, 'empty_trash' => true])->assertOk()->json('data');
-    expect($preview['items']['old_audio'])->toBe(['count' => 1, 'bytes' => 20 * St::MB, 'frees_now' => false])
-        ->and($preview['items']['empty_trash'])->toBe(['count' => 0, 'bytes' => 0, 'frees_now' => true]);
+    expect($preview['items']['old_audio'])->toBe(['count' => 1, 'bytes' => 20 * St::MB, 'frees_now' => false, 'permanent' => false])
+        ->and($preview['items']['empty_trash'])->toBe(['count' => 0, 'bytes' => 0, 'frees_now' => true, 'permanent' => true]);
 
     $this->api($token)->postJson('/api/v1/storage/free-up', ['preview' => false, 'old_audio_days' => 30, 'empty_trash' => true])->assertOk();
 

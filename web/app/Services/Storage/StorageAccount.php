@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Storage;
 
+use App\Enums\UploadStatus;
 use App\Exceptions\ApiError;
 use App\Models\Plan;
 use App\Models\StorageBonus;
@@ -31,6 +32,9 @@ final class StorageAccount
 
     /** At least this much of their own audio (10 minutes) before their own average is used. */
     private const MIN_MS_FOR_AVERAGE = 600_000;
+
+    /** An upload not touched for this long is left out of the room check (it is abandoned). */
+    public const UPLOADING_HOURS = 24;
 
     private ?bool $addons = null;
 
@@ -158,6 +162,19 @@ final class StorageAccount
         return intdiv(max(0, $total - $used), max(1, $this->bytesPerHour($userId)));
     }
 
+    /**
+     * Audio being sent now and not stored yet (pending, uploading or putting together, touched in the last day): it
+     * counts against the room, so several uploads started at 99% cannot all get in.
+     */
+    public function uploadingBytes(int $userId): int
+    {
+        return (int) DB::table('recordings as r')->join('capture_sessions as s', 's.id', '=', 'r.capture_session_id')
+            ->where('s.user_id', $userId)->whereNull('s.deleted_at')->whereNull('r.stored_path')
+            ->whereIn('r.upload_status', [UploadStatus::Pending->value, UploadStatus::Uploading->value, UploadStatus::Assembling->value])
+            ->where('r.updated_at', '>=', now()->subHours(self::UPLOADING_HOURS))
+            ->sum('r.declared_size_bytes');
+    }
+
     /** Whether nothing more fits. */
     public function isFull(int $userId): bool
     {
@@ -167,8 +184,9 @@ final class StorageAccount
     }
 
     /**
-     * `507 storage_full` when the account is full or [$incoming] bytes do not fit (§4). The body says it in words and
-     * carries the numbers the apps show, and how many days a device keeps a call meanwhile.
+     * `507 storage_full` when the account is full or [$incoming] bytes do not fit (§4), counting the audio still being
+     * sent (uploadingBytes). The body says it in words and carries the numbers the apps show, and how many days a device
+     * keeps a call meanwhile.
      */
     public function assertRoom(int $userId, int $incoming): void
     {
@@ -177,7 +195,7 @@ final class StorageAccount
             return;
         }
         $used = $this->usedBytes($userId);
-        if ($used < $total && $used + max(0, $incoming) <= $total) {
+        if ($used < $total && $used + $this->uploadingBytes($userId) + max(0, $incoming) <= $total) {
             return;
         }
         throw new ApiError(507, 'storage_full', self::FULL_MESSAGE, [
@@ -192,15 +210,15 @@ final class StorageAccount
     }
 
     /**
-     * The person's storage as `GET /api/v1/storage` gives it, counted now (which also keeps the counter right).
+     * The person's storage as `GET /api/v1/storage` gives it. Only reads: the total is the counter (kept on every upload
+     * and delete, and every night), the parts are counted from the rows.
      *
      * @return array<string, mixed>
      */
     public function summary(User $user): array
     {
-        $this->meter->refresh($user->id);
         $parts = $this->meter->count($user->id);
-        $used = $parts['total'];
+        $used = $this->usedBytes($user->id);
         $total = $this->totalBytes($user->id);
         $plan = $this->plan($user->id);
 

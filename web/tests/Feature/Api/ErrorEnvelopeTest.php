@@ -208,6 +208,18 @@ function produceError(object $test, string $code): TestResponse
 
             // No Anthropic key is set.
             return $test->postJson("/api/transcripts/{$transcript->id}/views");
+        case 'audio_in_trash':
+            // Since STO-B: the audio Free up space sent to Trash is restored before it is transcribed again.
+            $session = $test->makeReadySession($test->device, $test->bytes, ['status' => SessionStatus::Completed]);
+            $session->forceFill(['audio_deleted_at' => now()])->save();
+
+            return $test->postJson("/api/sessions/{$session->id}/retranscribe", ['language' => 'ur']);
+        case 'audio_gone':
+            // Its Trash hours are over: the audio is erased, the mark stays.
+            $session = CaptureSession::factory()->create(['user_id' => $test->device->user_id, 'device_id' => $test->device->id, 'status' => SessionStatus::Completed]);
+            $session->forceFill(['audio_deleted_at' => now()])->save();
+
+            return $test->postJson("/api/sessions/{$session->id}/audio/restore");
         case 'cannot_retranscribe':
             // No audio on the server for this recording.
             $session = CaptureSession::factory()->create(['user_id' => $test->device->user_id, 'device_id' => $test->device->id, 'status' => SessionStatus::Completed]);
@@ -219,6 +231,8 @@ function produceError(object $test, string $code): TestResponse
 
             return $test->createSession($test->bytes);
         case 'storage_full':
+            // Since STO-B; an app before v1.7.0 gets the 403 its version knows (EntitlementsTest).
+            $test->device->forceFill(['app_version' => '1.7.0'])->save();
             Plan::personal()->update(['storage_bytes' => 1]);
 
             return $test->createSession($test->bytes);
@@ -355,7 +369,7 @@ it('produces each documented code with its status, a message and nothing interna
 
 it('reads every row of the documented table', function () {
     expect(array_keys(documentedErrorCodes()))->toContain('unauthenticated', 'rate_limited', 'session_required', ...ENVELOPE_PENDING_CODES)
-        ->and(count(documentedErrorCodes()))->toBe(63);
+        ->and(count(documentedErrorCodes()))->toBe(65);
 });
 
 it('answers 403 budget_exceeded when the monthly limit is reached', function () {

@@ -52,9 +52,9 @@ it('counts each choice first, and doing it does exactly what was counted', funct
 
     $preview = $this->api($lib['token'])->postJson('/api/v1/storage/free-up', [...$body, 'preview' => true])->assertOk()->json('data');
     expect($preview['preview'])->toBeTrue()
-        ->and($preview['items']['old_audio'])->toBe(['count' => 1, 'bytes' => 10 * St::MB, 'frees_now' => false])
-        ->and($preview['items']['large_imports'])->toBe(['count' => 1, 'bytes' => 25 * St::MB, 'frees_now' => false])
-        ->and($preview['items']['empty_trash'])->toBe(['count' => 1, 'bytes' => 8 * St::MB, 'frees_now' => true])
+        ->and($preview['items']['old_audio'])->toBe(['count' => 1, 'bytes' => 10 * St::MB, 'frees_now' => false, 'permanent' => false])
+        ->and($preview['items']['large_imports'])->toBe(['count' => 1, 'bytes' => 25 * St::MB, 'frees_now' => false, 'permanent' => false])
+        ->and($preview['items']['empty_trash'])->toBe(['count' => 1, 'bytes' => 8 * St::MB, 'frees_now' => true, 'permanent' => true])
         ->and($preview['total'])->toBe(['count' => 3, 'bytes' => 43 * St::MB]);
     // A preview changes nothing.
     expect(CaptureSession::acrossPeople()->whereNotNull('audio_deleted_at')->count())->toBe(0)

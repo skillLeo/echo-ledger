@@ -13,6 +13,7 @@ use App\Jobs\TranscribeFinalJob;
 use App\Models\CaptureSession;
 use App\Models\Transcript;
 use App\Models\User;
+use App\Services\Storage\AudioBin;
 use App\Stt\LanguageChoice;
 use App\Stt\LanguageRouter;
 use Illuminate\Support\Facades\DB;
@@ -66,6 +67,8 @@ final class Retranscriber
     public function startAs(CaptureSession $session, ?string $language, ?User $actor = null, array $meta = [], ?callable $beforeNewVersion = null): Transcript
     {
         $language = LanguageChoice::normalize($language);
+        // Since STO-B: audio in Trash is restored before it is transcribed again.
+        AudioBin::assertNotBinned($session);
         if ($session->recordings()->where('role', 'primary')->first()?->isReady() !== true) {
             throw new RetranscribeRefused('cannot_retranscribe', 'The recording is not on the server any more, so it cannot be transcribed again.');
         }

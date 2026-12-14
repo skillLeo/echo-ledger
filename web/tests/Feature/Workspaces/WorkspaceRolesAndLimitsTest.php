@@ -238,6 +238,8 @@ describe('plan limits', function () {
     it('refuses a new upload that would pass the storage limit', function () {
         $t = team();
         Plan::personal()->update(['storage_bytes' => 1000]);
+        // Since STO-B an app from v1.7.0 gets 507 (older ones the 403 their version knows: EntitlementsTest).
+        $t['ownerDevice']->forceFill(['app_version' => '1.7.0'])->save();
 
         $this->api(Fx::token($t['ownerDevice']))->postJson('/api/sessions', Fx::sessionPayload(['artifacts' => [Fx::artifact(['size_bytes' => 4096])]]))
             ->assertStatus(507)->assertJson(['code' => 'storage_full', 'message' => PlanLimits::STORAGE_MESSAGE]);

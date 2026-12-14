@@ -31,7 +31,8 @@ return new class extends Migration
             });
         }
         try {
-            $report = app(StorageMeter::class)->recountAll();
+            // The first count: every counter starts at 0, which is no drift worth a line each.
+            $report = app(StorageMeter::class)->recountAll(log: false);
             Log::info('STO-B: storage counted for every person', ['people' => $report['people'], 'corrected' => $report['corrected']]);
         } catch (Throwable $e) {
             Log::warning('STO-B: storage was not counted yet; the nightly recount fills it', ['error' => $e::class]);

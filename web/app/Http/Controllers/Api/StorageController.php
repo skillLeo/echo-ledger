@@ -4,9 +4,13 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api;
 
+use App\Exceptions\ApiError;
 use App\Http\Controllers\Controller;
+use App\Http\Resources\LibraryItemResource;
+use App\Models\CaptureSession;
 use App\Models\Device;
 use App\Models\User;
+use App\Services\Storage\AudioBin;
 use App\Services\Storage\FreeUp;
 use App\Services\Storage\StorageAccount;
 use Illuminate\Http\JsonResponse;
@@ -49,6 +53,26 @@ final class StorageController extends Controller
             ...$result,
             ...($preview ? [] : ['storage' => $account->summary($person)]),
         ]]);
+    }
+
+    /**
+     * POST /api/sessions/{id}/audio/restore: the recording's audio comes back from Trash (Free up space sent it there).
+     * Only the person's own recording, in any of their workspaces (their storage is theirs); anyone else's answers as an
+     * unknown id. Again, or audio that was never in Trash: the same answer. `409 audio_gone` once Trash erased it.
+     */
+    public function restoreAudio(Request $request, string $id, AudioBin $bin, StorageAccount $account): JsonResponse
+    {
+        $person = $this->person($request);
+        $session = CaptureSession::acrossPeople()->where('user_id', $person->id)->find($id);
+        if (! $session instanceof CaptureSession) {
+            throw new ApiError(404, 'session_not_found', 'Session not found.');
+        }
+        if (! $bin->restore($session)) {
+            throw new ApiError(409, 'audio_gone', AudioBin::GONE_MESSAGE);
+        }
+        $session->refresh()->load(['device', 'client', 'transcripts', 'markers:id,capture_session_id,tag,at_ms', 'labels']);
+
+        return response()->json(['data' => (new LibraryItemResource($session))->resolve($request), 'storage' => $account->summary($person)]);
     }
 
     private function person(Request $request): User

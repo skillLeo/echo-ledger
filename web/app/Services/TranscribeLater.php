@@ -18,6 +18,7 @@ use App\Models\Transcript;
 use App\Models\User;
 use App\Services\Entitlements\Entitlements;
 use App\Services\Entitlements\TranscriptionKeys;
+use App\Services\Storage\AudioBin;
 use App\Services\Usage\UsageLedger;
 use App\Services\Workspaces\PlanLimits;
 use App\Services\Workspaces\Workspaces;
@@ -182,6 +183,7 @@ final class TranscribeLater
         if ($session->status !== SessionStatus::AudioOnly) {
             throw self::notAudioOnly();
         }
+        AudioBin::assertNotBinned($session);
         $this->assertKey($session);
         $needed = $this->minutes($session);
 
@@ -333,6 +335,8 @@ final class TranscribeLater
                 $skipped[] = ['id' => $id, 'code' => 'not_found'];
             } elseif ($session->status !== SessionStatus::AudioOnly) {
                 $skipped[] = ['id' => $id, 'code' => 'not_audio_only'];
+            } elseif ($session->audio_deleted_at !== null) {
+                $skipped[] = ['id' => $id, 'code' => 'audio_in_trash'];
             } else {
                 $eligible->push($session);
             }

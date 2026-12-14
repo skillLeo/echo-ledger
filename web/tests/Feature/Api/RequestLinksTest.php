@@ -372,6 +372,15 @@ describe('the page', function () {
             ->toContain('res.status < 500')->toContain('The server could not finish this file now.');
     });
 
+    it('has the page say a full account takes no more files, not that the server has trouble (since STO-B 507)', function () {
+        $page = (string) visitor($this)->get(parse_url(requestLink($this)['url'], PHP_URL_PATH))->assertOk()->getContent();
+        $refusal = substr($page, (int) strpos($page, 'function refusal(res)'), 600);
+
+        // The storage_full check comes before the 5xx words, and falls back to the link's own sentence.
+        expect($refusal)->toContain("res.json.code === 'storage_full'")->toContain('This link cannot take more files right now.')
+            ->and(strpos($refusal, "'storage_full'"))->toBeLessThan((int) strpos($refusal, 'res.status >= 500'));
+    });
+
     it('refuses a small Word file whose body would unpack into too much', function () {
         $link = requestLink($this);
         $bomb = docx(text: str_repeat('a', ClientWorkspace::MAX_WORD_BODY_BYTES));

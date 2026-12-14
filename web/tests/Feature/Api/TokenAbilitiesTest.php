@@ -139,6 +139,7 @@ function abilityRoutes(): array
         'storage meter' => ['GET', '/api/storage', 'library:read'],
         'storage (STO-B)' => ['GET', '/api/v1/storage', 'library:read'],
         'free up storage' => ['POST', '/api/v1/storage/free-up', 'sessions:write'],
+        'restore audio from Trash' => ['POST', "/api/sessions/{$id}/audio/restore", 'sessions:write'],
         'restore session' => ['POST', "/api/sessions/{$id}/restore", 'sessions:write'],
         'erase from bin' => ['DELETE', "/api/bin/{$id}", 'sessions:write'],
         'activity' => ['GET', '/api/activity', 'library:read'],

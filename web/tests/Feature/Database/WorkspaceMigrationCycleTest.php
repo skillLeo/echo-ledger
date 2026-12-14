@@ -8,6 +8,7 @@ use App\Services\ClientAi\ClaudeClientAi;
 use App\Services\ClientAi\ClientWorkspace;
 use Illuminate\Database\Connection;
 use Illuminate\Database\QueryException;
+use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -824,13 +825,13 @@ it('makes Free, Pro and Business, moves Personal and v1.5 Free workspaces to Bus
     expect($plans->keys()->sort()->values()->all())->toBe(['business', 'free', 'pro'])
         ->and((bool) $plans['free']->is_default)->toBeTrue()
         ->and((int) $plans['free']->max_devices)->toBe(2)
-        // `migrate` runs the later ones again too: since STO-B Free has 2 GB and Pro 10 GB (v1.6 gave them 1 GB and 20 GB).
+        // `migrate` runs the later ones again too: since STO-B Free has 2 GB (v1.6 gave it 1 GB); Pro keeps 20 GB.
         ->and((int) $plans['free']->storage_bytes)->toBe(2 * 1024 ** 3)
         ->and((int) $plans['free']->retention_days)->toBe(30)
         ->and((int) $plans['free']->trial_minutes)->toBe(0)
         ->and(json_decode((string) $plans['free']->features, true))->each->toBeFalse()
         ->and(json_decode((string) $plans['pro']->features, true))->toMatchArray(['platform_transcription' => true, 'views' => true, 'double_check' => true, 'screen_moments' => true, 'connector' => true, 'team' => false])
-        ->and((int) $plans['pro']->storage_bytes)->toBe(10 * 1024 ** 3)
+        ->and((int) $plans['pro']->storage_bytes)->toBe(20 * 1024 ** 3)
         ->and((int) $plans['pro']->retention_days)->toBe(365)
         ->and(json_decode((string) $plans['business']->features, true))->each->toBeTrue()
         ->and((int) $plans['business']->storage_bytes)->toBe(100 * 1024 ** 3)
@@ -1674,7 +1675,8 @@ it('adds storage counting, alerts, plan storage and bonus storage, keeps every r
         ->and($schema->hasTable('storage_bonuses'))->toBeTrue()
         ->and((int) $db->table('plans')->where('key', 'free')->value('storage_bytes'))->toBe(2 * 1024 ** 3)
         ->and((bool) $db->table('plans')->where('key', 'free')->value('addons_allowed'))->toBeFalse()
-        ->and((int) $db->table('plans')->where('key', 'pro')->value('storage_bytes'))->toBe(10 * 1024 ** 3)
+        // Paid storage is never cut on deploy: Pro keeps its 20 GB.
+        ->and((int) $db->table('plans')->where('key', 'pro')->value('storage_bytes'))->toBe(20 * 1024 ** 3)
         ->and((int) $db->table('plans')->where('key', 'pro')->value('full_device_days'))->toBe(7)
         ->and((int) $db->table('plans')->where('key', 'business')->value('storage_bytes'))->toBe(100 * 1024 ** 3);
 
@@ -1682,6 +1684,7 @@ it('adds storage counting, alerts, plan storage and bonus storage, keeps every r
     expect($schema->hasColumn('users', 'used_bytes'))->toBeFalse()
         ->and($schema->hasColumn('users', 'alert_level'))->toBeFalse()
         ->and($schema->hasColumn('capture_sessions', 'size_bytes'))->toBeFalse()
+        ->and($schema->hasColumn('capture_sessions', 'audio_deleted_at'))->toBeFalse()
         ->and($schema->hasColumn('plans', 'addons_allowed'))->toBeFalse()
         ->and($schema->hasTable('storage_bonuses'))->toBeFalse()
         ->and($schema->hasTable('plans_before_storage'))->toBeFalse()
@@ -1706,4 +1709,15 @@ it('adds storage counting, alerts, plan storage and bonus storage, keeps every r
         ->and($db->table('recordings')->where('capture_session_id', $session)->count())->toBe(1)
         ->and((int) $db->table('plans')->where('key', 'free')->value('storage_bytes'))->toBe(2 * 1024 ** 3)
         ->and((int) $db->table('plans')->where('key', 'pro')->value('storage_bytes'))->toBe(30 * 1024 ** 3);
+
+    // The retention work made audio_deleted_at first: these migrations leave it, and its data, on the way back.
+    cycleArtisan('migrate:rollback', ['--step' => STORAGE_STEPS]);
+    $schema->table('capture_sessions', fn (Blueprint $table) => $table->timestamp('audio_deleted_at')->nullable());
+    $db->table('capture_sessions')->where('id', $session)->update(['audio_deleted_at' => $now]);
+    cycleArtisan('migrate');
+    cycleArtisan('migrate:rollback', ['--step' => STORAGE_STEPS]);
+    expect($schema->hasColumn('capture_sessions', 'audio_deleted_at'))->toBeTrue()
+        ->and($db->table('capture_sessions')->where('id', $session)->value('audio_deleted_at'))->not->toBeNull()
+        ->and($schema->hasColumn('capture_sessions', 'size_bytes'))->toBeFalse();
+    cycleArtisan('migrate');
 });

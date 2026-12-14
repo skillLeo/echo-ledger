@@ -12,17 +12,17 @@ use Illuminate\Support\Facades\Schema;
  * calls when the account is full (0 = off, 1 to 14, 7 by default). The plan's storage limit stays `plans.storage_bytes`
  * (null = Unlimited), the column every limit check already reads.
  *
- * The owner's defaults until he decides (Free 2 GB, Pro 10 GB): set only on a plan still holding the value the v1.6
- * plans migration gave it (Free 1 GB, Pro 20 GB), so a limit the admin chose is kept; a plan called Ultra does not
- * exist, so none is set for it. What a plan held is kept in `plans_before_storage` for down(). Add-ons are off on
+ * Free goes from 1 GB to 2 GB, only while it still holds the value the v1.6 plans migration gave it, so a limit the
+ * admin chose is kept. Paid storage is never cut here: Pro keeps its 20 GB until the owner decides (a smaller Pro
+ * would fill paying people's accounts at once), and a plan called Ultra does not exist, so none is set for it. What a plan held is kept in `plans_before_storage` for down(). Add-ons are off on
  * Free, on elsewhere.
  */
 return new class extends Migration
 {
     private const GB = 1024 ** 3;
 
-    /** key => [the v1.6 value, the new default] */
-    private const DEFAULTS = ['free' => [self::GB, 2 * self::GB], 'pro' => [20 * self::GB, 10 * self::GB]];
+    /** key => [the v1.6 value, the new default]; only raises. */
+    private const DEFAULTS = ['free' => [self::GB, 2 * self::GB]];
 
     public function up(): void
     {

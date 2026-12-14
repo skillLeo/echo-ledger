@@ -45,6 +45,13 @@ final class ApiExceptionRenderer
     /** The first app version that knows `403 limit_reached` (since v1.6, docs/API.md "Entitlements"). */
     public const LIMIT_REACHED_SINCE = '1.6.0';
 
+    /**
+     * The first app version that knows `507 storage_full` (STO-B; the apps learn it in STO-C). A device below it gets the
+     * 403 its version knows instead, with the same message and fields: shipped apps treat a 5xx as a server problem
+     * and try again forever, a 403 limit as permanent for that upload.
+     */
+    public const STORAGE_FULL_SINCE = '1.7.0';
+
     private ?Request $request = null;
 
     public function __invoke(Throwable $e, Request $request): ?JsonResponse
@@ -63,6 +70,28 @@ final class ApiExceptionRenderer
      */
     public static function knowsLimitReached(?Request $request): bool
     {
+        return self::appAtLeast($request, self::LIMIT_REACHED_SINCE);
+    }
+
+    /**
+     * Whether the caller understands `507 storage_full`: a browser (the console, a request link's page: no device and no
+     * app version) or an app of STORAGE_FULL_SINCE or later. A device of an older or unknown version does not.
+     */
+    public static function knowsStorageFull(?Request $request): bool
+    {
+        if ($request === null) {
+            return true;
+        }
+        if (! $request->user() instanceof Device && ! is_string($request->input('app_version'))) {
+            return true;
+        }
+
+        return self::appAtLeast($request, self::STORAGE_FULL_SINCE);
+    }
+
+    /** Whether the asking device (or, signing in, the version it sends) is [$since] or later; unknown versions are not. */
+    private static function appAtLeast(?Request $request, string $since): bool
+    {
         if ($request === null) {
             return false;
         }
@@ -72,7 +101,7 @@ final class ApiExceptionRenderer
             return false;
         }
 
-        return version_compare("{$m[1]}.{$m[2]}.".($m[3] ?? '0'), self::LIMIT_REACHED_SINCE, '>=');
+        return version_compare("{$m[1]}.{$m[2]}.".($m[3] ?? '0'), $since, '>=');
     }
 
     /**
@@ -86,11 +115,17 @@ final class ApiExceptionRenderer
         }
         if ($e instanceof ApiError) {
             $code = $e->apiCode();
+            $status = $e->getStatusCode();
+            // Since STO-B: a full account is 507 storage_full, but an app that does not know it yet gets the 403 its
+            // version knows (limit_reached since v1.6, storage_limit_reached before), with the same words and fields.
+            if ($code === 'storage_full' && ! self::knowsStorageFull($this->request)) {
+                [$status, $code] = [403, 'storage_limit_reached'];
+            }
             if (in_array($code, PlanLimits::LEGACY_CODES, true) && isset($e->extra()['limit']) && self::knowsLimitReached($this->request)) {
                 $code = 'limit_reached';
             }
 
-            return $this->json($e->getStatusCode(), $code, $e->getMessage(), $e->extra(), $e->getHeaders());
+            return $this->json($status, $code, $e->getMessage(), $e->extra(), $e->getHeaders());
         }
         if ($e instanceof ValidationException) {
             if ($e->response !== null) {

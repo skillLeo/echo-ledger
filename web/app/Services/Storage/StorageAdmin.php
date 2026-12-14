@@ -6,6 +6,7 @@ namespace App\Services\Storage;
 
 use App\Models\StorageBonus;
 use App\Models\User;
+use App\Services\Accounts\EmailPreferences;
 use App\Services\ActivityFeed;
 use App\Services\AuditLog;
 use App\Services\Entitlements\Entitlements;
@@ -91,7 +92,7 @@ final class StorageAdmin
     }
 
     /**
-     * Tells the person their storage level now, by push and email, outside the counts (staff chose to). False when the
+     * Tells the person their storage level now, by push and email (if they take usage emails), outside the counts (staff chose to). False when the
      * person is below every level.
      */
     public function sendReminder(User $user, User $staff): bool
@@ -105,7 +106,10 @@ final class StorageAdmin
         $used = (int) $user->used_bytes;
         [$title, $body] = StorageAlerts::pushWords($level, $used, $total, app(StorageAlertSettings::class)->percents()[$level]);
         app(ActivityFeed::class)->storageAlert($user, $level, $title, $body, StorageAlerts::freeUpUrl());
-        Mail::to($user->email)->queue($this->alerts->mail($user, $level, $used, $total));
+        // The email only when the person still takes usage emails (Account → Emails); the push always.
+        if (EmailPreferences::wants($user, EmailPreferences::USAGE)) {
+            Mail::to($user->email)->queue($this->alerts->mail($user, $level, $used, $total));
+        }
         $this->audit->record('storage_reminder_sent', $staff->id, $user, 'Storage reminder sent to '.Str::limit($user->email, 120, '').' ('.$level.')');
 
         return true;

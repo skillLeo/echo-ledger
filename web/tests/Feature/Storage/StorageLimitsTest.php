@@ -68,7 +68,7 @@ it('takes the biggest storage of the person\'s workspaces, and their own limit o
 
 it('answers 507 storage_full with a clear body at 100%, and when an upload does not fit', function () {
     $user = Fx::user();
-    $device = Fx::device($user);
+    $device = Fx::device($user, ['app_version' => '1.7.0']);
     St::plan($user, 10 * St::MB, ['full_device_days' => 5]);
     St::recording($user, 9 * St::MB);
     $token = Fx::token($device);
@@ -96,7 +96,7 @@ it('answers 507 storage_full with a clear body at 100%, and when an upload does 
 
 it('tells a refused recording at once, once per recording however often the device tries again', function () {
     $user = Fx::user();
-    $device = Fx::device($user);
+    $device = Fx::device($user, ['app_version' => '1.7.0']);
     St::plan($user, St::MB);
     St::recording($user, St::MB);
     $session = Fx::session($user, $device);
@@ -112,9 +112,55 @@ it('tells a refused recording at once, once per recording however often the devi
         ->and((int) $items->first()->repeat_count)->toBe(1);
 });
 
+it('tells a recording refused on create or finish once, though the refusal rolls the rest back and retries make new sessions', function () {
+    $user = Fx::user();
+    $device = Fx::device($user, ['app_version' => '1.7.0']);
+    St::plan($user, St::MB);
+    St::recording($user, St::MB);
+    $token = Fx::token($device);
+    $artifact = Fx::artifact(['size_bytes' => 500, 'sha256' => str_repeat('b', 64)]);
+
+    // A one-shot create: each retry is a new session (a new client_ref), the same file.
+    foreach ([1, 2, 3] as $try) {
+        $this->api($token)->postJson('/api/sessions', Fx::sessionPayload(['artifacts' => [$artifact]]))->assertStatus(507);
+    }
+    $items = $user->notifications()->where('dedupe_key', 'storage_alert')->get();
+    expect($items)->toHaveCount(1)
+        ->and($items->first()->data['viewData']['level'])->toBe('refused')
+        ->and((int) $items->first()->repeat_count)->toBe(1);
+
+    // A finish (its own transaction) of another file: told once more, then no more.
+    $open = Fx::session($user, $device, ['status' => 'recording', 'ended_at' => null]);
+    $other = Fx::artifact(['size_bytes' => 500, 'sha256' => str_repeat('c', 64)]);
+    foreach ([1, 2] as $try) {
+        $this->api($token)->postJson("/api/sessions/{$open->id}/finish", ['ended_at' => now()->toIso8601String(), 'duration_ms' => 1000, 'artifacts' => [$other]])
+            ->assertStatus(507);
+    }
+    expect($open->refresh()->status->value)->toBe('recording');
+    $items = $user->notifications()->where('dedupe_key', 'storage_alert')->get();
+    expect($items)->toHaveCount(1)->and((int) $items->first()->repeat_count)->toBe(2);
+});
+
+it('counts uploads still under way, so several started near the limit cannot all get in', function () {
+    $user = Fx::user();
+    $device = Fx::device($user, ['app_version' => '1.7.0']);
+    St::plan($user, 10 * St::MB);
+    St::recording($user, 6 * St::MB);
+    $token = Fx::token($device);
+    $artifact = fn (string $sha) => Fx::artifact(['size_bytes' => 3 * St::MB, 'sha256' => str_repeat($sha, 64)]);
+
+    // 6 of 10 MB: the first 3 MB upload starts, the second would pass 10 MB with it.
+    $this->api($token)->postJson('/api/sessions', Fx::sessionPayload(['artifacts' => [$artifact('1')]]))->assertCreated();
+    $this->api($token)->postJson('/api/sessions', Fx::sessionPayload(['artifacts' => [$artifact('2')]]))
+        ->assertStatus(507)->assertJsonPath('used_bytes', 6 * St::MB);
+    // One upload left a day ago is abandoned: it no longer holds the room.
+    $this->travel(StorageAccount::UPLOADING_HOURS + 1)->hours();
+    $this->api($token)->postJson('/api/sessions', Fx::sessionPayload(['artifacts' => [$artifact('3')]]))->assertCreated();
+});
+
 it('keeps reading, playing, searching, exporting, deleting and transcribing working when full', function () {
     $user = Fx::user();
-    $device = Fx::device($user);
+    $device = Fx::device($user, ['app_version' => '1.7.0']);
     $session = Fx::session($user, $device, ['title' => 'Full account', 'status' => 'completed']);
     Fx::readyRecording($session, random_bytes(2 * St::MB));
     St::plan($user, St::MB);
@@ -152,5 +198,5 @@ it('deletes nothing when the plan becomes smaller than what is used: the account
         ->and((int) DB::table('recordings')->whereIn('capture_session_id', $sessions->pluck('id'))->whereNotNull('stored_path')->count())->toBe(3)
         ->and(app(StorageAccount::class)->isFull($user->id))->toBeTrue()
         ->and($user->fresh()->alert_level)->toBe('full');
-    $this->api(Fx::token(Fx::device($user)))->postJson('/api/sessions', Fx::sessionPayload())->assertStatus(507);
+    $this->api(Fx::token(Fx::device($user, ['app_version' => '1.7.0'])))->postJson('/api/sessions', Fx::sessionPayload())->assertStatus(507);
 });

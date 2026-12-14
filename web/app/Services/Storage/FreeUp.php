@@ -44,7 +44,7 @@ final class FreeUp
      * What each chosen option would free.
      *
      * @param  array{old_audio_days?: int|null, large_imports?: bool, large_min_mb?: int|null, empty_trash?: bool}  $options
-     * @return array{items: array<string, array{count: int, bytes: int, frees_now: bool}>, total: array{count: int, bytes: int}}
+     * @return array{items: array<string, array{count: int, bytes: int, frees_now: bool, permanent: bool}>, total: array{count: int, bytes: int}}
      */
     public function preview(User $user, array $options): array
     {
@@ -55,7 +55,7 @@ final class FreeUp
      * Does it: what preview() counts, then the work.
      *
      * @param  array{old_audio_days?: int|null, large_imports?: bool, large_min_mb?: int|null, empty_trash?: bool}  $options
-     * @return array{items: array<string, array{count: int, bytes: int, frees_now: bool}>, total: array{count: int, bytes: int}}
+     * @return array{items: array<string, array{count: int, bytes: int, frees_now: bool, permanent: bool}>, total: array{count: int, bytes: int}}
      */
     public function apply(User $user, array $options): array
     {
@@ -142,14 +142,14 @@ final class FreeUp
      * Counts and bytes per option: audio only for the audio options; everything Trash holds for empty_trash.
      *
      * @param  array<string, list<string>>  $plan
-     * @return array{items: array<string, array{count: int, bytes: int, frees_now: bool}>, total: array{count: int, bytes: int}}
+     * @return array{items: array<string, array{count: int, bytes: int, frees_now: bool, permanent: bool}>, total: array{count: int, bytes: int}}
      */
     private function summary(array $plan, User $user): array
     {
         $items = [];
         foreach ($plan as $option => $ids) {
             $bytes = $option === self::EMPTY_TRASH ? $this->meter->count($user->id)['trash'] : $this->audioBytes($ids);
-            $items[$option] = ['count' => count($ids), 'bytes' => $bytes, 'frees_now' => $option === self::EMPTY_TRASH];
+            $items[$option] = ['count' => count($ids), 'bytes' => $bytes, 'frees_now' => $option === self::EMPTY_TRASH, 'permanent' => $option === self::EMPTY_TRASH];
         }
 
         return ['items' => $items, 'total' => [

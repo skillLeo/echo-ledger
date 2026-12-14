@@ -28,7 +28,7 @@ use Throwable;
  * What was sent is kept per level and channel in `users.alert_sent_at` for as long as the person stays at some level:
  * once-levels are told once, daily ones once per part of the day; it is forgotten when they drop below every level, so
  * filling up again is told again. A recording refused because storage is full is told at once, whatever the hour,
- * once per recording (refusedCall()).
+ * once per recording (refused()).
  */
 final class StorageAlerts
 {
@@ -215,13 +215,28 @@ final class StorageAlerts
     }
 
     /**
-     * A recording refused because storage is full (§3 Full: "after every call that couldn't be saved"): told at once,
-     * whatever the hour, once per recording however often its device tries again.
+     * A new recording refused because the person's storage is full: told at once, whatever the hour, once per
+     * recording ([$recordingKey], the artifact's sha256: a device that tries again, even as a new one-shot session,
+     * sends the same file). When the refusal happens inside a transaction (the one-shot create, finish) it is told once
+     * that transaction is rolled back, so the Activity item and the level are not rolled back with it.
      */
-    public function refusedCall(int $userId, string $sessionId): void
+    public function refused(int $userId, string $recordingKey): void
+    {
+        $tell = fn () => $this->refusedCall($userId, $recordingKey);
+        if (app('db.transactions')->callbackApplicableTransactions()->isNotEmpty()) {
+            DB::afterRollBack($tell);
+            DB::afterCommit($tell);
+
+            return;
+        }
+        $tell();
+    }
+
+    /** Tells the refusal now (see refused(), which picks when). */
+    public function refusedCall(int $userId, string $recordingKey): void
     {
         try {
-            if (! Cache::add('storage-refused:'.$sessionId, true, now()->addDay())) {
+            if (! Cache::add('storage-refused:'.$userId.':'.$recordingKey, true, now()->addDay())) {
                 return;
             }
             $user = User::query()->find($userId);

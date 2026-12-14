@@ -12,6 +12,7 @@ use App\Models\Plan;
 use App\Models\StaffRole;
 use App\Models\StorageBonus;
 use App\Models\User;
+use App\Services\Accounts\EmailPreferences;
 use App\Services\Storage\StorageAccount;
 use App\Services\Storage\StorageAlertSettings;
 use Filament\Facades\Filament;
@@ -57,9 +58,10 @@ it('makes and edits a plan with its storage limit, add-ons and days on the devic
     Livewire::test(Plans::class)->callTableAction('edit', $plan, ['storage_gb' => -1])->assertHasTableActionErrors(['storage_gb']);
 });
 
-it('has the owner\'s storage defaults on Free and Pro, add-ons off on Free', function () {
+it('raises Free to 2 GB and leaves Pro\'s 20 GB as it was, add-ons off on Free', function () {
+    // Paid storage is never cut on deploy: Pro keeps its 20 GB until the owner decides otherwise.
     expect(Plan::free()->storage_bytes)->toBe(2 * 1024 ** 3)->and(Plan::free()->addons_allowed)->toBeFalse()
-        ->and(Plan::query()->where('key', 'pro')->value('storage_bytes'))->toBe(10 * 1024 ** 3)
+        ->and(Plan::query()->where('key', 'pro')->value('storage_bytes'))->toBe(20 * 1024 ** 3)
         ->and((bool) Plan::query()->where('key', 'pro')->value('addons_allowed'))->toBeTrue()
         ->and((int) Plan::query()->where('key', 'pro')->value('full_device_days'))->toBe(7);
 });
@@ -107,6 +109,19 @@ it('changes a customer\'s own storage limit and sends a reminder', function () {
 
     // Nothing to remind below every level.
     Livewire::test(ViewCustomer::class, ['record' => $customer->id])->callAction('storageReminder')->assertNotified('Their storage is not near full: nothing to remind');
+});
+
+it('sends a staff reminder by push only to someone who turned usage emails off', function () {
+    stoStaff();
+    $customer = Fx::user();
+    St::plan($customer, 1024 ** 3);
+    St::recording($customer, 980 * St::MB);
+    EmailPreferences::set($customer, EmailPreferences::USAGE, false);
+
+    Livewire::test(ViewCustomer::class, ['record' => $customer->id])->callAction('storageReminder')->assertNotified('Reminder sent');
+
+    Mail::assertNotQueued(StorageAlertMail::class);
+    expect($customer->notifications()->where('dedupe_key', 'storage_alert')->exists())->toBeTrue();
 });
 
 it('saves the Storage alerts settings and refuses levels out of order', function () {

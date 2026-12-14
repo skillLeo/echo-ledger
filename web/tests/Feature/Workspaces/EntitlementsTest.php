@@ -17,6 +17,7 @@ use App\Services\DoubleCheck;
 use App\Services\Entitlements\Entitlements;
 use App\Services\Entitlements\Features;
 use App\Services\SettingsRepository;
+use App\Services\Storage\StorageAccount;
 use App\Services\Workspaces\Workspaces;
 use App\Stt\LanguageRouter;
 use Illuminate\Console\Scheduling\Schedule;
@@ -189,18 +190,23 @@ describe('every paid route asks', function () {
 });
 
 describe('limits', function () {
-    it('answers 507 storage_full to every app when the person\'s storage is full (since STO-B)', function (string $version) {
+    it('answers 507 storage_full to apps that know it, and the 403 its version knows to an older app (since STO-B)', function (?string $version, int $status, string $code) {
         $person = Fx::user();
         putOnPlan($person, offerPlan('tiny', 0, Plan::FEATURES, ['storage_bytes' => 10]));
         $device = Fx::device($person, ['app_version' => $version]);
 
+        // The same words and fields whatever the code: an old app keeps the recording and shows the message.
         $this->api(Fx::token($device))->postJson('/api/sessions', Fx::sessionPayload(['artifacts' => [Fx::artifact(['size_bytes' => 4096])]]))
-            ->assertStatus(507)->assertJson(['code' => 'storage_full', 'limit' => 'storage_bytes']);
+            ->assertStatus($status)->assertJson(['code' => $code, 'message' => StorageAccount::FULL_MESSAGE, 'limit' => 'storage_bytes',
+                'used_bytes' => 0, 'total_bytes' => 10, 'incoming_bytes' => 4096, 'actions' => ['free_up', 'get_more']]);
     })->with([
-        'v1.5' => ['1.5.0'],
-        'v1.6 beta' => ['1.6.0-beta.1'],
-        'v1.6' => ['1.6.0'],
-        'v2' => ['2.0'],
+        'unknown' => [null, 403, 'storage_limit_reached'],
+        'v1.5' => ['1.5.0', 403, 'storage_limit_reached'],
+        'v1.6 beta' => ['1.6.0-beta.1', 403, 'limit_reached'],
+        'v1.6' => ['1.6.0', 403, 'limit_reached'],
+        'v1.6.9' => ['1.6.9', 403, 'limit_reached'],
+        'v1.7' => ['1.7.0', 507, 'storage_full'],
+        'v2' => ['2.0', 507, 'storage_full'],
     ]);
 
     it('answers limit_reached to v1.6 apps and the old code to older ones', function (string $version, string $code) {

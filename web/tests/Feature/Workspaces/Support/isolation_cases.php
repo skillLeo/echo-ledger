@@ -352,6 +352,8 @@ function isoApiCases(array $b): array
             'user_id' => $b['bob']->id, 'session_id' => $s], fn (TestResponse $r): bool => $r->status() === 200
             && unscoped(fn (): bool => CaptureSession::query()->withTrashed()->whereKey($b['binned']->id)->exists()
                 && CaptureSession::query()->whereKey($s)->whereNull('audio_deleted_at')->exists())],
+        // Since STO-B: only the person's own audio comes back from Trash; anyone else's recording is not found.
+        'api.sessions.audio.restore' => ['POST', "/api/sessions/{$s}/audio/restore", [], 404],
         'api.activity' => ['GET', '/api/activity', [], 'list'],
         'api.activity.read' => ['POST', '/api/activity/read', [], 'list'],
         // Since 2.0.0-r: the badge counts the person's own only (tests/Feature/Api/BadgeTest.php).
