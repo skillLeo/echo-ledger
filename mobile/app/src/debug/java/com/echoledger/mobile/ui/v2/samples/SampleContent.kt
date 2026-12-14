@@ -371,7 +371,7 @@ data class SampleContent(
                     )
                 ),
                 SampleGroup(
-                    "رازداری اور ڈیٹا",
+                    "پرائیویسی اور ڈیٹا",
                     listOf(
                         SampleSetting("ایپ لاک", "فنگر پرنٹ"),
                         SampleSetting("ریکارڈنگز کب تک رکھیں", "90 دن")

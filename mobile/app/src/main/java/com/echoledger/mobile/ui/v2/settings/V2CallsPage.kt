@@ -4,14 +4,10 @@ import android.content.Intent
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -44,12 +40,12 @@ import com.echoledger.mobile.ui.ImportRecordingDialog
 import com.echoledger.mobile.ui.capabilities
 import com.echoledger.mobile.ui.v2.components.EchoButton
 import com.echoledger.mobile.ui.v2.components.EchoButtonKind
+import com.echoledger.mobile.ui.v2.components.EchoGroupCard
 import com.echoledger.mobile.ui.v2.components.EchoRadio
 import com.echoledger.mobile.ui.v2.components.EchoSectionHeader
 import com.echoledger.mobile.ui.v2.components.EchoSettingRow
 import com.echoledger.mobile.ui.v2.components.EchoSwitch
 import com.echoledger.mobile.ui.v2.components.EchoTextField
-import com.echoledger.mobile.ui.v2.components.EchoTopBar
 import com.echoledger.mobile.ui.v2.shell.v2Text
 import com.echoledger.mobile.ui.v2.theme.EchoV2
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
@@ -83,25 +79,25 @@ fun CallsPage(
     /** Settings › Setup & health, where call capture is turned on (the Auto-record row's "Setup first"). */
     onSetup: () -> Unit = {}
 ) {
-    val c = EchoV2.colors
     val text = v2Text
-    Column(modifier.fillMaxSize().background(c.bgCanvas)) {
-        EchoTopBar(stringResource(R.string.v2_set_page_calls), onBack = onBack)
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-            Column(Modifier.highlightedIf(highlight == "calls.after")) {
-                // After each call and When to ask (since 2.0.5, the call-choice plan): the deck's words.
-                EchoSectionHeader(stringResource(R.string.cc_setting_title))
-                val current = CallChoice.setting(settings)
-                // Ask me asks in a quiet notification with the v2.1 after-call flag on.
-                val notifies = CallChoice.notifies(settings)
+    SettingsPageFrame(stringResource(R.string.v2_set_page_calls), onBack, modifier, id = "calls") {
+        Column(Modifier.highlightedIf(highlight == "calls.after")) {
+            // After each call and When to ask (since 2.0.5, the call-choice plan): the deck's words.
+            EchoSectionHeader(stringResource(R.string.cc_setting_title))
+            val current = CallChoice.setting(settings)
+            // Ask me asks in a quiet notification with the v2.1 after-call flag on.
+            val notifies = CallChoice.notifies(settings)
+            EchoGroupCard {
                 CallChoice.SETTING_WORDS.forEach { (value, label, help) ->
                     val helpWords = if (value == CallChoice.ASK && notifies) R.string.cc_ac_setting_ask_help else help
                     EchoRadio(current == value, {
                         update { it.copy(afterEachCall = value) }
                     }, stringResource(label), supporting = stringResource(helpWords))
                 }
-                EchoSectionHeader(stringResource(R.string.cc_when_title))
-                val asking = current == CallChoice.ASK
+            }
+            EchoSectionHeader(stringResource(R.string.cc_when_title))
+            val asking = current == CallChoice.ASK
+            EchoGroupCard {
                 CallChoice.WHEN_WORDS.forEach { (value, label) ->
                     EchoRadio(
                         CallChoice.whenToAsk(settings) == value,
@@ -133,8 +129,10 @@ fun CallsPage(
                         enabled = asking
                     )
                 }
-                EchoSectionHeader(stringResource(R.string.v2_calls_skip_title))
-                Note(stringResource(R.string.v2_calls_skip_help))
+            }
+            EchoSectionHeader(stringResource(R.string.v2_calls_skip_title))
+            Note(stringResource(R.string.v2_calls_skip_help))
+            EchoGroupCard {
                 SkippedCalls.SHORTER_THAN_CHOICES.forEach { seconds ->
                     val words = if (seconds <=
                         0
@@ -149,8 +147,10 @@ fun CallsPage(
                         if (seconds == SkippedCalls.DEFAULT_SHORTER_THAN_S) stringResource(R.string.v2_calls_default, words) else words
                     )
                 }
-                EchoSectionHeader(stringResource(R.string.v2_calls_undecided_title))
-                Note(stringResource(R.string.v2_calls_undecided_help))
+            }
+            EchoSectionHeader(stringResource(R.string.v2_calls_undecided_title))
+            Note(stringResource(R.string.v2_calls_undecided_help))
+            EchoGroupCard {
                 com.echoledger.mobile.calls.UndecidedKeepWorker.CHOICES.forEach { (hours, _) ->
                     val words = when (hours) {
                         24 -> stringResource(R.string.v2_calls_default, stringResource(R.string.v2_calls_und_24))
@@ -160,15 +160,18 @@ fun CallsPage(
                     EchoRadio(settings.undecidedKeepHours == hours, { update { it.copy(undecidedKeepHours = hours) } }, words)
                 }
             }
-            Column(Modifier.highlightedIf(highlight == "calls.auto" || highlight == "calls.autorecord")) {
-                // The Auto-record calls switch itself, above the apps it applies to (bug P-016), as on the Record page.
-                val context = LocalContext.current
-                val helperState = remember {
-                    (context.applicationContext as? EchoLedgerApp)?.graph?.helper?.state
-                        ?: kotlinx.coroutines.flow.MutableStateFlow(com.echoledger.mobile.privilege.HelperConnection.State())
-                }
-                val helper by helperState.collectAsState()
-                val caps = remember(helper.connected) { context.capabilities(helper.connected) }
+        }
+        Column(Modifier.highlightedIf(highlight == "calls.auto" || highlight == "calls.autorecord")) {
+            // The Auto-record calls switch itself, above the apps it applies to (bug P-016), as on the Record page.
+            val context = LocalContext.current
+            val helperState = remember {
+                (context.applicationContext as? EchoLedgerApp)?.graph?.helper?.state
+                    ?: kotlinx.coroutines.flow.MutableStateFlow(com.echoledger.mobile.privilege.HelperConnection.State())
+            }
+            val helper by helperState.collectAsState()
+            val caps = remember(helper.connected) { context.capabilities(helper.connected) }
+            // No heading of its own: the gap a heading would leave keeps it apart from the card above.
+            EchoGroupCard(Modifier.padding(top = EchoTokens.Space.s24)) {
                 EchoSwitch(
                     settings.autoRecordArmed,
                     { on ->
@@ -194,12 +197,14 @@ fun CallsPage(
                     ),
                     enabled = caps.canCaptureCalls
                 )
-                // Call capture is off: Setup & health turns it on, as today's row opens Setup.
-                if (caps.helperInBuild && caps.callCaptureSupportedByOs && !caps.helperConnected) {
-                    EchoButton(stringResource(R.string.v2_set_page_setup), onSetup, kind = EchoButtonKind.Quiet)
-                }
-                EchoSectionHeader(stringResource(R.string.v2_calls_auto_title))
-                if (!settings.autoRecordArmed) Note(stringResource(R.string.v2_calls_auto_off_note))
+            }
+            // Call capture is off: Setup & health turns it on, as today's row opens Setup.
+            if (caps.helperInBuild && caps.callCaptureSupportedByOs && !caps.helperConnected) {
+                EchoButton(stringResource(R.string.v2_set_page_setup), onSetup, kind = EchoButtonKind.Quiet)
+            }
+            EchoSectionHeader(stringResource(R.string.v2_calls_auto_title))
+            if (!settings.autoRecordArmed) Note(stringResource(R.string.v2_calls_auto_off_note))
+            EchoGroupCard {
                 AutoRecordRules.APPS.forEach { app ->
                     val on = AutoRecordRules.records(app, settings.autoRecordApps)
                     EchoSwitch(
@@ -225,12 +230,12 @@ fun CallsPage(
                         )
                     })
                 }
-                AddCallApp(settings, update)
-                Note(stringResource(R.string.v2_calls_only_voice))
             }
-            PhoneCallsGroup(settings, update, manufacturer)
-            PageReset("calls", stringResource(R.string.v2_set_page_calls), update)
+            AddCallApp(settings, update)
+            Note(stringResource(R.string.v2_calls_only_voice))
         }
+        PhoneCallsGroup(settings, update, manufacturer)
+        PageReset("calls", stringResource(R.string.v2_set_page_calls), update)
     }
 }
 
@@ -286,22 +291,24 @@ private fun PhoneCallsGroup(settings: AppSettings, update: ((AppSettings) -> App
         modifier = Modifier.padding(horizontal = EchoTokens.Layout.pagePaddingMobile, vertical = EchoTokens.Space.s4)
     )
     val mode = PhoneCalls.mode(settings.phoneCalls)
-    PhoneCalls.MODES.forEach { m ->
-        EchoRadio(
-            mode == m,
-            {
-                update { it.copy(phoneCalls = m) }
-                // The call log and contacts name the caller; audio files let the Phone app's own recordings be imported.
-                if (m != PhoneCalls.OFF) ask.launch(PhoneCallLog.permissionsToAsk())
-            },
-            stringResource(
-                when (m) {
-                    PhoneCalls.ASK -> R.string.v2_calls_mode_ask
-                    PhoneCalls.ALWAYS -> R.string.v2_calls_mode_always
-                    else -> R.string.v2_calls_mode_off
-                }
+    EchoGroupCard {
+        PhoneCalls.MODES.forEach { m ->
+            EchoRadio(
+                mode == m,
+                {
+                    update { it.copy(phoneCalls = m) }
+                    // The call log and contacts name the caller; audio files let the Phone app's own recordings be imported.
+                    if (m != PhoneCalls.OFF) ask.launch(PhoneCallLog.permissionsToAsk())
+                },
+                stringResource(
+                    when (m) {
+                        PhoneCalls.ASK -> R.string.v2_calls_mode_ask
+                        PhoneCalls.ALWAYS -> R.string.v2_calls_mode_always
+                        else -> R.string.v2_calls_mode_off
+                    }
+                )
             )
-        )
+        }
     }
     if (mode != PhoneCalls.OFF) PhoneAppRecordingsGroup(settings, update, manufacturer)
 }
@@ -374,20 +381,22 @@ private fun PhoneAppRecordingsGroup(settings: AppSettings, update: ((AppSettings
             }, kind = EchoButtonKind.Secondary)
         }
     }
-    EchoSwitch(
-        settings.phoneAppImport,
-        { on -> update { it.copy(phoneAppImport = on) } },
-        stringResource(R.string.v2_calls_pa_import),
-        supporting = stringResource(R.string.v2_calls_pa_import_help)
-    )
     val canDelete = Build.VERSION.SDK_INT >= DELETE_SDK
-    EchoSwitch(
-        settings.deletePhoneAppCopy && canDelete,
-        { on -> update { it.copy(deletePhoneAppCopy = on) } },
-        stringResource(R.string.v2_calls_pa_delete),
-        supporting = stringResource(if (canDelete) R.string.v2_calls_pa_delete_help else R.string.v2_calls_pa_delete_old),
-        enabled = canDelete && settings.phoneAppImport
-    )
+    EchoGroupCard {
+        EchoSwitch(
+            settings.phoneAppImport,
+            { on -> update { it.copy(phoneAppImport = on) } },
+            stringResource(R.string.v2_calls_pa_import),
+            supporting = stringResource(R.string.v2_calls_pa_import_help)
+        )
+        EchoSwitch(
+            settings.deletePhoneAppCopy && canDelete,
+            { on -> update { it.copy(deletePhoneAppCopy = on) } },
+            stringResource(R.string.v2_calls_pa_delete),
+            supporting = stringResource(if (canDelete) R.string.v2_calls_pa_delete_help else R.string.v2_calls_pa_delete_old),
+            enabled = canDelete && settings.phoneAppImport
+        )
+    }
     // A recording the phone does not say the maker of: only the person can tell it is their call's.
     waiting.forEach { candidate ->
         val time = clock.format(Instant.ofEpochMilli(candidate.callAtMs))

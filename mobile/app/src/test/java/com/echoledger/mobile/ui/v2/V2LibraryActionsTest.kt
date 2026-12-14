@@ -21,6 +21,7 @@ import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -123,7 +124,9 @@ class V2LibraryActionsTest : ScreenTest() {
         server.on("POST", "/api/clients", FakeServer.json(201, """{"data": {"id": "01JNEW", "name": "Karachi Cargo"}}"""))
         select("Bilal Traders")
         compose.onNodeWithContentDescription("Move to project").performClick()
-        click("Acme Holdings")
+        // The sheet's Acme Holdings, drawn over the rows: an untranscribed row's line 2 names its project too (UX-16).
+        compose.onAllNodes(hasText("Acme Holdings") and hasClickAction()).onLast().performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
         assertTrue(bulk("move").contains("01JA"))
         // The ticks clear once the server has answered, not when the request leaves; a long press before that unticks.
         pumpUntil("the ticks cleared") { compose.onAllNodesWithContentDescription("Move to project").fetchSemanticsNodes().isEmpty() }

@@ -41,6 +41,8 @@ import com.echoledger.mobile.ui.v2.components.EchoSkeletonList
 import com.echoledger.mobile.ui.v2.components.EchoTabs
 import com.echoledger.mobile.ui.v2.components.EchoTextField
 import com.echoledger.mobile.ui.v2.components.EchoTopBar
+import com.echoledger.mobile.ui.v2.settings.highlightedIf
+import com.echoledger.mobile.ui.v2.settings.keepingInView
 import com.echoledger.mobile.ui.v2.theme.EchoV2
 import com.echoledger.mobile.ui.v2.theme.screenLocale
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
@@ -82,7 +84,15 @@ private const val SEARCH_SETTLE_MS = 300L
  * to tap). Everything goes through [HelpSource].
  */
 @Composable
-fun V2HelpScreen(source: HelpSource, onPhoneCheck: () -> Unit, onBack: () -> Unit, modifier: Modifier = Modifier, startTab: Int = 0) {
+fun V2HelpScreen(
+    source: HelpSource,
+    onPhoneCheck: () -> Unit,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+    startTab: Int = 0,
+    /** A Settings search for the device check: its row is lit. */
+    phoneCheckLit: Boolean = false
+) {
     var tab by rememberSaveable { mutableIntStateOf(startTab) }
     var openGuide by rememberSaveable { mutableStateOf<String?>(null) }
     openGuide?.let { id ->
@@ -101,18 +111,22 @@ fun V2HelpScreen(source: HelpSource, onPhoneCheck: () -> Unit, onBack: () -> Uni
             tab,
             onSelect = { tab = it }
         )
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-            when (tab) {
-                0 -> Guides(source, onOpen = { openGuide = it }, onPhoneCheck = onPhoneCheck)
-                1 -> WhatsNew(source)
-                else -> ContactSupport(source)
+        // The lit device check stays in view while the guides above it load.
+        val keep = remember { com.echoledger.mobile.ui.v2.settings.KeepInView() }
+        Column(Modifier.weight(1f).keepingInView(keep, rememberScrollState())) {
+            androidx.compose.runtime.CompositionLocalProvider(com.echoledger.mobile.ui.v2.settings.LocalKeepInView provides keep) {
+                when (tab) {
+                    0 -> Guides(source, onOpen = { openGuide = it }, onPhoneCheck = onPhoneCheck, phoneCheckLit)
+                    1 -> WhatsNew(source)
+                    else -> ContactSupport(source)
+                }
             }
         }
     }
 }
 
 @Composable
-private fun Guides(source: HelpSource, onOpen: (String) -> Unit, onPhoneCheck: () -> Unit) {
+private fun Guides(source: HelpSource, onOpen: (String) -> Unit, onPhoneCheck: () -> Unit, phoneCheckLit: Boolean) {
     var query by rememberSaveable { mutableStateOf("") }
     var hits by remember { mutableStateOf<Load<List<GuideHit>>>(Load.Loading) }
     var attempt by remember { mutableIntStateOf(0) }
@@ -162,6 +176,7 @@ private fun Guides(source: HelpSource, onOpen: (String) -> Unit, onPhoneCheck: (
     EchoSectionHeader(stringResource(R.string.v2_help_checks))
     EchoSettingRow(
         stringResource(R.string.v2_help_phone_check),
+        Modifier.highlightedIf(phoneCheckLit),
         subtitle = stringResource(R.string.v2_help_phone_check_help),
         icon = EchoIcons.Settings,
         onClick = onPhoneCheck

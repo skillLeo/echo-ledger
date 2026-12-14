@@ -44,9 +44,12 @@ import com.echoledger.mobile.ui.v2.components.EchoBanner
 import com.echoledger.mobile.ui.v2.components.EchoBannerKind
 import com.echoledger.mobile.ui.v2.components.EchoButton
 import com.echoledger.mobile.ui.v2.components.EchoButtonKind
+import com.echoledger.mobile.ui.v2.components.EchoGroupCard
 import com.echoledger.mobile.ui.v2.components.EchoSectionHeader
 import com.echoledger.mobile.ui.v2.components.EchoSettingRow
 import com.echoledger.mobile.ui.v2.components.EchoTextField
+import com.echoledger.mobile.ui.v2.settings.focusedIf
+import com.echoledger.mobile.ui.v2.settings.highlightedIf
 import com.echoledger.mobile.ui.v2.theme.EchoV2
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
 import java.io.File
@@ -86,7 +89,11 @@ fun ProfilePage(
     onChanged: (AccountDto) -> Unit,
     onEmail: () -> Unit,
     onBack: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** A search opened "profile.name" or "profile.photo": that part is lit. */
+    highlight: String? = null,
+    /** Back from Email came here: its row is focused again. */
+    emailFocused: Boolean = false
 ) {
     val context = LocalContext.current
     val res = context.resources
@@ -142,8 +149,8 @@ fun ProfilePage(
         }
     }
 
-    AccountPage(stringResource(R.string.v2_acct_profile), onBack, modifier) {
-        FormColumn {
+    AccountPage(stringResource(R.string.v2_acct_profile), onBack, modifier, id = "profile") {
+        FormColumn(Modifier.highlightedIf(highlight == "profile.photo")) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s16)) {
                 AccountAvatar(
                     account.name ?: account.email,
@@ -200,8 +207,8 @@ fun ProfilePage(
             }
             pictureProblem?.let { EchoBanner(it, EchoBannerKind.Error, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
         }
-        EchoSectionHeader(stringResource(R.string.v2_acct_name))
-        FormColumn {
+        // The field's own label names it: no heading saying "Name" over it too.
+        FormColumn(Modifier.padding(top = EchoTokens.Space.s16).highlightedIf(highlight == "profile.name")) {
             EchoTextField(
                 name,
                 {
@@ -229,12 +236,15 @@ fun ProfilePage(
             }, Modifier.fillMaxWidth(), enabled = name.isNotBlank() && name.trim() != account.name.orEmpty(), loading = savingName)
         }
         EchoSectionHeader(stringResource(R.string.v2_acct_email))
-        EchoSettingRow(
-            account.email.orEmpty(),
-            value = account.pendingEmail?.let { stringResource(R.string.v2_acct_email_waiting_value) },
-            subtitle = stringResource(R.string.v2_acct_email_change),
-            onClick = onEmail
-        )
+        EchoGroupCard {
+            EchoSettingRow(
+                AccountFormat.email(account.email.orEmpty()),
+                Modifier.focusedIf(emailFocused),
+                value = account.pendingEmail?.let { stringResource(R.string.v2_acct_email_waiting_value) },
+                subtitle = stringResource(R.string.v2_acct_email_change),
+                onClick = onEmail
+            )
+        }
     }
 }
 

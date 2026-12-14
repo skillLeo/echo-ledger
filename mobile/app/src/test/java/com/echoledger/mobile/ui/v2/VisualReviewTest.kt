@@ -412,58 +412,67 @@ class VisualReviewTest {
         assertEquals("Oct 20 2025", LibraryModel.time(lastYear, now, text, Locale.ENGLISH))
     }
 
-    // Settings home: the values classic's list shows on its rows, from the same settings, in the screen's language.
+    // Settings: what classic's list said on its rows is on the pages themselves, in the screen's language.
 
     @Test
-    fun settingsRowsShowClassicsValues() {
-        val app = androidx.test.core.app.ApplicationProvider.getApplicationContext<Application>()
-        val en = app.resources
+    fun recordingsPageShowsItsSettingsInUrduWhateverTheMode() {
+        show {
+            com.echoledger.mobile.ui.v2.theme.EchoV2Theme(darkTheme = false, language = EchoLanguage.Urdu) {
+                val toasts = com.echoledger.mobile.ui.v2.components.rememberEchoToastState()
+                CompositionLocalProvider(com.echoledger.mobile.ui.v2.shell.LocalEchoToasts provides toasts) {
+                    com.echoledger.mobile.ui.v2.settings.SettingsGroupPage(
+                        com.echoledger.mobile.ui.v2.settings.SettingsGoal.Recording,
+                        listOf("mic", "voice"),
+                        target = null,
+                        onBack = {}
+                    ) { id ->
+                        val settings = com.echoledger.mobile.data.AppSettings(micSource = "mic", dictationMode = "push_to_talk")
+                        if (id == "mic") {
+                            com.echoledger.mobile.ui.v2.settings.MicPage(settings, {}, null, {}, inputChoices = { emptyList() })
+                        } else {
+                            val history = com.echoledger.mobile.dictation.DictationHistory.of(LocalContext.current)
+                            com.echoledger.mobile.ui.v2.settings.VoicePage(settings, {}, history, null, {})
+                        }
+                    }
+                }
+            }
+        }
         val ur = V2Testing.resources(EchoLanguage.Urdu)
-        val base = com.echoledger.mobile.data.AppSettings()
-        fun v(page: String, s: com.echoledger.mobile.data.AppSettings = base, res: android.content.res.Resources = en) =
-            com.echoledger.mobile.ui.v2.settings.pageValue(res, page, s)
-        assertEquals("Automatic", v("mic"))
-        assertEquals("Raw microphone", v("mic", base.copy(micSource = "mic")))
-        // v2.1 UX-16: the real setting (the voice keyboard), never an instruction, whatever the microphone's mode.
-        assertEquals("Keyboard off", v("voice"))
-        assertEquals("Keyboard off", v("voice", base.copy(dictationMode = "push_to_talk")))
-        assertEquals("Not added", v("key"))
-        val withKey = base.copy(plan = base.plan.copy(transcriptionKey = com.echoledger.mobile.data.TranscriptionKeyDto(set = true)))
-        assertEquals("Added", v("key", withKey))
-        assertEquals("Not set up", v("games"))
-        assertEquals("Not set up", v("videos"))
-        val two = base.copy(
-            liveTranslate = base.liveTranslate.copy(
-                game = base.liveTranslate.game.copy(games = listOf("a", "b")),
-                watch = base.liveTranslate.watch.copy(apps = listOf("c"))
-            )
-        )
-        assertEquals("2 games", v("games", two))
-        assertEquals("1 app", v("videos", two))
-        assertEquals("Starter", v("plan", base.copy(plan = base.plan.copy(name = "Starter"))))
-        // The same words in Urdu.
-        assertEquals("خودکار", v("mic", res = ur))
-        assertEquals("کی بورڈ آف", v("voice", res = ur))
-        // Rows classic shows no value for show none here either.
-        for (page in listOf("calls", "words", "privacy", "storage", "account", "devices", "help")) assertEquals(page, null, v(page))
+        // The microphone as it is: the raw one chosen, any connected microphone.
+        for (chosen in listOf(com.echoledger.mobile.R.string.v2_mic_unprocessed, com.echoledger.mobile.R.string.v2_mic_automatic)) {
+            compose.onNode(hasText(ur.getString(chosen)) and androidx.compose.ui.test.isSelected()).assertExists()
+        }
+        // The real setting (the voice keyboard), never an instruction, whatever the dictation mode.
+        val keyboard = ur.getString(com.echoledger.mobile.R.string.v2_vc_keyboard)
+        compose.onNode(hasText(keyboard) and hasText("کی بورڈ آف")).assertExists()
     }
 
     @Test
-    fun theSettingsHomeShowsMicrophoneAndVoiceValues() {
+    fun recordingsPageShowsTheMicrophoneAndVoiceSettingsAsTheyAre() {
+        // UX-11, two levels: what the root's rows said is on Recording's page, as the settings themselves.
         show {
-            com.echoledger.mobile.ui.v2.settings.V2SettingsRoot(
-                settings = com.echoledger.mobile.data.AppSettings(),
-                profile = com.echoledger.mobile.ui.v2.shell.ProfileState.Loading,
-                signedIn = false,
-                onUpgrade = {},
-                onRetryProfile = {},
-                onOpen = { _, _ -> },
-                onSignOut = {},
-                onBack = {}
-            )
+            CompositionLocalProvider(
+                com.echoledger.mobile.ui.v2.shell.LocalEchoToasts provides com.echoledger.mobile.ui.v2.components.rememberEchoToastState()
+            ) {
+                com.echoledger.mobile.ui.v2.settings.SettingsGroupPage(
+                    com.echoledger.mobile.ui.v2.settings.SettingsGoal.Recording,
+                    listOf("mic", "voice"),
+                    target = null,
+                    onBack = {}
+                ) { id ->
+                    val settings = com.echoledger.mobile.data.AppSettings()
+                    if (id == "mic") {
+                        com.echoledger.mobile.ui.v2.settings.MicPage(settings, {}, null, {}, inputChoices = { emptyList() })
+                    } else {
+                        val history = com.echoledger.mobile.dictation.DictationHistory.of(LocalContext.current)
+                        com.echoledger.mobile.ui.v2.settings.VoicePage(settings, {}, history, null, {})
+                    }
+                }
+            }
         }
-        compose.onNode(hasText("Microphone & audio", substring = true) and hasText("Automatic", substring = true)).assertExists()
-        compose.onNode(hasText("Voice notes & dictation", substring = true) and hasText("Keyboard off", substring = true)).assertExists()
+        compose.onNode(hasText("Automatic") and androidx.compose.ui.test.isSelected()).assertExists()
+        compose.onNode(hasText("Reduce echo (recommended)") and androidx.compose.ui.test.isSelected()).assertExists()
+        compose.onNode(hasText("Voice keyboard", substring = true) and hasText("Keyboard off", substring = true)).assertExists()
     }
 
     // The Record sheet scrolls, so its last rows are reachable on a narrow phone at large text.

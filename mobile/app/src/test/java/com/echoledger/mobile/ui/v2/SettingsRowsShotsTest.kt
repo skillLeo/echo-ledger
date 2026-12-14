@@ -13,6 +13,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
@@ -159,12 +160,20 @@ class SettingsRowsShotsTest : ScreenTest() {
 
     /** The account sheet › Settings (every avatar opens the account sheet). */
     private fun openSettings() {
-        compose.onNode(hasContentDescription(words(R.string.v2_account))).performClick()
+        // Settings reads the account as it opens: the profile card shows who is signed in, not the error.
+        // No account language, so each picture keeps the language it is drawn in.
+        val account = java.io.File("../../docs/api-samples/account.json").readText().replace("\"language\": \"en\"", "\"language\": null")
+        server.on("GET", "/api/account", FakeServer.json(200, account))
+        val storage = """{"recordings_bytes": 1500000000, "recordings_count": 12, "retention_days": 30}"""
+        server.on("GET", "/api/storage", FakeServer.json(200, storage))
+        // Signed in with a name, the avatar is heard as Account and the name.
+        val avatar = hasContentDescription(words(R.string.v2_account), substring = true) and hasClickAction()
+        compose.onAllNodes(avatar).onFirst().performClick()
         compose.waitForIdle()
         compose.onAllNodes(hasText(words(R.string.v2_settings))).onFirst().performClick()
         compose.waitUntil(5_000) { compose.onAllNodes(hasText(words(R.string.v2_set_group_recording))).fetchSemanticsNodes().isNotEmpty() }
-        // The account card has settled (the fake server has no account, so it says so) rather than still loading.
-        compose.waitUntil(5_000) { compose.onAllNodes(hasText(words(R.string.v2_account_error))).fetchSemanticsNodes().isNotEmpty() }
+        // The profile card with the account's name, not its skeleton.
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("Sample Owner", substring = true)).fetchSemanticsNodes().isNotEmpty() }
     }
 
     @Test

@@ -142,6 +142,12 @@ object AccountFormat {
     fun ltr(text: String): String = if (text.isEmpty()) text else "\u2066${balanced(text)}\u2069"
 
     /**
+     * An address shown on its own row: left to right ([ltr]), and when it has to wrap (Urdu at 200 %) it wraps after the
+     * "@", never in the middle of a word (a zero-width space there; nothing is read or copied differently).
+     */
+    fun email(text: String): String = ltr(text.replace("@", "@\u200B"))
+
+    /**
      * People's own words (a name) isolated in either direction (FSI…PDI), as the web's IsolatingTranslator::isolate. An
      * empty text stays empty.
      */

@@ -2,6 +2,7 @@
 <!-- Audio only and Transcribe later on the v2 screens (contract 2.0.0-j). values/ is English, values-ur/ Urdu: keep the keys the same. -->
 <resources>
     <string name="v2_lib_audio_only">Audio only</string>
+    <string name="v2_lib_state_transcribing">Transcribing…</string>
     <string name="v2_tx_menu">Transcribe…</string>
     <string name="v2_tx_go">Transcribe</string>
     <string name="v2_tx_ok">OK</string>
