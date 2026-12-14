@@ -1,8 +1,12 @@
 package com.echoledger.mobile.ui.v2
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -28,8 +32,14 @@ import com.echoledger.mobile.data.StorageBreakdownDto
 import com.echoledger.mobile.data.StorageDto
 import com.echoledger.mobile.data.StorageInfoDto
 import com.echoledger.mobile.data.StoragePlanDto
+import com.echoledger.mobile.overlay.NotRecordedBannerContent
+import com.echoledger.mobile.overlay.PillToolbar
+import com.echoledger.mobile.overlay.PillView
+import com.echoledger.mobile.recording.PillState
 import com.echoledger.mobile.testsupport.ScreenTest
 import com.echoledger.mobile.testsupport.pumpUntil
+import com.echoledger.mobile.ui.v2.components.EchoGroupCard
+import com.echoledger.mobile.ui.v2.components.EchoSettingRow
 import com.echoledger.mobile.ui.v2.components.EchoSheetContent
 import com.echoledger.mobile.ui.v2.components.LocalHeaderBanner
 import com.echoledger.mobile.ui.v2.components.rememberEchoToastState
@@ -40,8 +50,12 @@ import com.echoledger.mobile.ui.v2.library.TranscriptState
 import com.echoledger.mobile.ui.v2.library.UploadRow
 import com.echoledger.mobile.ui.v2.library.V2LibraryContent
 import com.echoledger.mobile.ui.v2.library.V2RecordingContent
+import com.echoledger.mobile.ui.v2.settings.SettingsPageFrame
 import com.echoledger.mobile.ui.v2.settings.StoragePage
 import com.echoledger.mobile.ui.v2.shell.LocalEchoToasts
+import com.echoledger.mobile.ui.v2.shell.RecordSheetActions
+import com.echoledger.mobile.ui.v2.shell.RecordSheetState
+import com.echoledger.mobile.ui.v2.shell.V2RecordSheetBody
 import com.echoledger.mobile.ui.v2.shell.v2Text
 import com.echoledger.mobile.ui.v2.storage.AudioTrashLine
 import com.echoledger.mobile.ui.v2.storage.FreeUpBody
@@ -53,6 +67,7 @@ import com.echoledger.mobile.ui.v2.storage.getMoreWords
 import com.echoledger.mobile.ui.v2.theme.EchoLanguage
 import com.echoledger.mobile.ui.v2.theme.EchoV2
 import com.echoledger.mobile.ui.v2.theme.EchoV2Theme
+import com.echoledger.mobile.ui.v2.tokens.EchoTokens
 import com.github.takahirom.roborazzi.captureRoboImage
 import java.io.File
 import java.time.ZonedDateTime
@@ -322,42 +337,129 @@ class StorageShotsTest : ScreenTest() {
         shoot("row-device-only", "On this phone only", "صرف اس فون پر")
     }
 
+    @Composable
+    private fun RecordingPage(urdu: Boolean, head: RecordingHead) {
+        val lines = listOf(
+            SegmentDto(
+                0,
+                "Ali",
+                0,
+                9_000,
+                if (urdu) "السلام علیکم، کل والی بات پر بات کر لیں؟" else "Assalam o alaikum, can we go over yesterday's order?"
+            ),
+            SegmentDto(
+                1,
+                "Client",
+                9_000,
+                21_000,
+                if (urdu) "جی ضرور، قیمت وہی رہے گی۔" else "Sure, the price stays the same as last month."
+            )
+        )
+        V2RecordingContent(
+            item = V2Fixtures.library(urdu).first(),
+            transcript = TranscriptState.Lines(lines),
+            positionMs = 0,
+            durationMs = 728_000,
+            playing = false,
+            speed = 1f,
+            onPlayPause = {},
+            onSeek = {},
+            onSpeed = {},
+            onShare = {},
+            onDelete = {},
+            onRetry = {},
+            onBack = {},
+            head = head
+        )
+    }
+
     @Test
     fun audioInTheTrash() {
         screen { urdu ->
-            val lines = listOf(
-                SegmentDto(
-                    0,
-                    "Ali",
-                    0,
-                    9_000,
-                    if (urdu) "السلام علیکم، کل والی بات پر بات کر لیں؟" else "Assalam o alaikum, can we go over yesterday's order?"
-                ),
-                SegmentDto(
-                    1,
-                    "Client",
-                    9_000,
-                    21_000,
-                    if (urdu) "جی ضرور، قیمت وہی رہے گی۔" else "Sure, the price stays the same as last month."
-                )
-            )
-            V2RecordingContent(
-                item = V2Fixtures.library(urdu).first(),
-                transcript = TranscriptState.Lines(lines),
-                positionMs = 0,
-                durationMs = 728_000,
-                playing = false,
-                speed = 1f,
-                onPlayPause = {},
-                onSeek = {},
-                onSpeed = {},
-                onShare = {},
-                onDelete = {},
-                onRetry = {},
-                onBack = {},
-                head = RecordingHead(showPlayer = false, audioTrash = { AudioTrashLine(gone = false, restoring = false, onRestore = {}) })
+            RecordingPage(
+                urdu,
+                RecordingHead(showPlayer = false, audioTrash = {
+                    AudioTrashLine(gone = false, restoring = false, onRestore = {})
+                })
             )
         }
         shoot("audio-trash", "Audio is in the Trash", "آڈیو ردی میں ہے")
+    }
+
+    @Test
+    fun theBannerOnARecording() {
+        screen { urdu -> WithBanner(StorageRules.Banner.URGENT, urgent) { RecordingPage(urdu, RecordingHead()) } }
+        shoot("banner-recording", "Storage almost full", "اسٹوریج تقریباً بھر گئی ہے")
+    }
+
+    @Test
+    fun theBannerOnASettingsPage() {
+        screen {
+            WithBanner(StorageRules.Banner.FULL, full) {
+                SettingsPageFrame(stringResource(R.string.v2_set_page_language), onBack = {}) {
+                    EchoGroupCard(Modifier.padding(top = EchoTokens.Space.s8)) {
+                        EchoSettingRow(
+                            stringResource(R.string.v2_set_page_language),
+                            value = if (language ==
+                                EchoLanguage.Urdu
+                            ) {
+                                "اردو"
+                            } else {
+                                "English"
+                            }
+                        )
+                    }
+                }
+            }
+        }
+        shoot("banner-settings", "Storage full: new", "اسٹوریج بھر گئی ہے")
+    }
+
+    @Test
+    fun theStoragePageWithTheSafetyNetOff() {
+        screen { Page(info(2 * gb, 2 * gb, "full", 0.0, free).copy(fullDeviceDays = 0)) }
+        shoot("storage-full-off", "new calls aren't recorded", "نئی کالز ریکارڈ نہیں ہوتیں")
+    }
+
+    @Test
+    fun recordSaysStorageAlmostFull() {
+        val actions = RecordSheetActions({}, {}, {}, {}, {}, {}, {})
+        sheet(
+            page = { urdu -> WithBanner(StorageRules.Banner.URGENT, urgent) { Library(urdu) } },
+            sheet = {
+                EchoSheetContent(stringResource(R.string.v2_rs_title), onClose = {}) {
+                    V2RecordSheetBody(RecordSheetState(false, false, null, storage = stringResource(R.string.sto_note_almost)), actions, {})
+                }
+            }
+        )
+        shoot("record-almost-full", "Storage almost full", "اسٹوریج تقریباً بھر گئی ہے")
+    }
+
+    @Test
+    fun thePillSaysStorageFull() {
+        screen { _ ->
+            // The pill floats over other apps (92 % opaque); drawn on the plain page so its words read clearly.
+            val words = stringResource(R.string.sto_note_full)
+            Column(
+                Modifier.fillMaxSize().padding(EchoTokens.Space.s16),
+                verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s16, Alignment.CenterVertically),
+                horizontalAlignment = Alignment.End
+            ) {
+                PillView(PillState(elapsedMs = 252_000, call = true, storage = words))
+                PillToolbar(PillState(mode = PillState.Mode.MENU, elapsedMs = 252_000, call = true, storage = words))
+            }
+        }
+        shoot("pill-storage-full", "Storage full", "اسٹوریج بھر گئی ہے")
+    }
+
+    @Test
+    fun aCallNotRecorded() {
+        screen { urdu ->
+            Library(urdu)
+            Box(Modifier.fillMaxWidth().padding(top = EchoTokens.Space.s8)) {
+                NotRecordedBannerContent(onFreeUp = {}, Modifier.padding(horizontal = EchoTokens.Space.s16))
+            }
+        }
+        shoot("not-recorded", "Not recorded · storage full", "ریکارڈ نہیں ہوئی")
     }
 }

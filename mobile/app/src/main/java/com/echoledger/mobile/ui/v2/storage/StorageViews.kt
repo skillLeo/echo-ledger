@@ -51,7 +51,6 @@ import com.echoledger.mobile.ui.v2.components.EchoSkeletonBlock
 import com.echoledger.mobile.ui.v2.components.LocalPageMargin
 import com.echoledger.mobile.ui.v2.theme.EchoV2
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
-import kotlin.math.floor
 
 /** "1.8 GB of 2 GB used", or "1.8 GB used" with unlimited storage. */
 @Composable
@@ -68,7 +67,7 @@ fun usedWords(info: StorageInfoDto): String {
 @Composable
 fun hoursWords(info: StorageInfoDto): String? {
     if (info.unlimited) return null
-    val hours = StorageRules.hoursLeft(info.hoursLeft) ?: return null
+    val hours = StorageRules.hoursShown(StorageRules.Level.of(info.level), info.hoursLeft) ?: return null
     return if (hours < 1) stringResource(R.string.sto_under_an_hour) else pluralStringResource(R.plurals.sto_hours_left, hours, hours)
 }
 
@@ -87,7 +86,8 @@ fun getMoreWords(info: StorageInfoDto?): String = stringResource(
 /** The banner's sentence for [banner]. */
 @Composable
 fun bannerWords(banner: StorageRules.Banner, info: StorageInfoDto): String = when (banner) {
-    StorageRules.Banner.FULL -> stringResource(R.string.sto_banner_full)
+    // The safety net off (full_device_days 0): calls aren't recorded at all until there's space.
+    StorageRules.Banner.FULL -> stringResource(if (info.fullDeviceDays > 0) R.string.sto_banner_full else R.string.sto_banner_full_off)
 
     else -> stringResource(
         R.string.sto_banner_almost,
@@ -170,14 +170,21 @@ fun HeaderStorageBanner(
 
 /** The "Storage full" sheet's body (once a day at full): what happens to new recordings, and the two ways out. */
 @Composable
-fun StorageFullBody(getMoreLabel: String, onFreeUp: () -> Unit, onGetMore: () -> Unit, onNotNow: () -> Unit) {
+fun StorageFullBody(
+    getMoreLabel: String,
+    onFreeUp: () -> Unit,
+    onGetMore: () -> Unit,
+    onNotNow: () -> Unit,
+    /** The plan keeps new recordings on the phone while full; false: calls aren't recorded until there's space. */
+    safetyNet: Boolean = true
+) {
     val margin = EchoTokens.Layout.pagePaddingMobile
     Column(
         Modifier.fillMaxWidth().padding(horizontal = margin),
         verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)
     ) {
         Text(
-            stringResource(R.string.sto_full_body),
+            stringResource(if (safetyNet) R.string.sto_full_body else R.string.sto_full_body_off),
             style = EchoV2.type.body,
             color = EchoV2.colors.textSecondary,
             modifier = Modifier.padding(bottom = EchoTokens.Space.s16)
@@ -193,7 +200,7 @@ data class FreeUpView(
     val preview: FreeUpDto? = null,
     val loading: Boolean = true,
     val failed: Boolean = false,
-    val days: Int = StorageRules.OLD_AUDIO_DAYS.first(),
+    val days: Int = StorageRules.OLD_AUDIO_DEFAULT,
     val oldAudio: Boolean = false,
     val largeImports: Boolean = false,
     val emptyTrash: Boolean = false,
@@ -403,7 +410,7 @@ fun StorageOverview(info: StorageInfoDto, held: HeldSummary?, onFreeUp: (() -> U
             StorageMeter(share, ink, stringResource(R.string.sto_meter), Modifier.padding(top = EchoTokens.Space.s12))
         }
         if (level == StorageRules.Level.NOTICE) {
-            val percent = info.percent?.let { floor(it + 0.5).toInt() } ?: info.levels?.notice
+            val percent = info.percent?.let { StorageRules.percentShown(it) } ?: info.levels?.notice
             if (percent != null) {
                 Text(
                     stringResource(R.string.sto_notice, percent),
@@ -447,19 +454,25 @@ fun StorageOverview(info: StorageInfoDto, held: HeldSummary?, onFreeUp: (() -> U
             horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)
         ) {
             onFreeUp?.let { EchoButton(stringResource(R.string.sto_free_up), it, Modifier.weight(1f), kind = EchoButtonKind.Secondary) }
-            onGetMore?.let { EchoButton(getMoreWords(info), it, Modifier.weight(1f), kind = EchoButtonKind.Secondary) }
+            // Unlimited storage: nothing more to get.
+            if (!info.unlimited) onGetMore?.let { EchoButton(getMoreWords(info), it, Modifier.weight(1f), kind = EchoButtonKind.Secondary) }
         }
     }
-    Text(
-        if (info.fullDeviceDays > 0) {
-            pluralStringResource(R.plurals.sto_safety_days, info.fullDeviceDays, info.fullDeviceDays)
-        } else {
-            stringResource(R.string.sto_safety_wait)
-        },
-        style = EchoV2.type.meta,
-        color = c.textSecondary,
-        modifier = Modifier.padding(horizontal = margin, vertical = EchoTokens.Space.s12)
-    )
+    // The safety net only matters where storage can fill up.
+    if (!info.unlimited) {
+        Text(
+            if (info.fullDeviceDays > 0) {
+                pluralStringResource(R.plurals.sto_safety_days, info.fullDeviceDays, info.fullDeviceDays)
+            } else {
+                stringResource(R.string.sto_safety_wait)
+            },
+            style = EchoV2.type.meta,
+            color = c.textSecondary,
+            modifier = Modifier.padding(horizontal = margin, vertical = EchoTokens.Space.s12)
+        )
+    } else {
+        androidx.compose.foundation.layout.Spacer(Modifier.height(EchoTokens.Space.s12))
+    }
     if (held != null && held.count > 0) {
         EchoSectionHeader(stringResource(R.string.sto_waiting_title))
         EchoGroupCard {

@@ -467,6 +467,57 @@ class RecordingServiceTest : AppTest() {
     }
 
     @Test
+    fun `with the storage known full and the safety net off a call is not recorded, and the phone says so`() {
+        shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        com.echoledger.mobile.notify.Notifications.createChannels(app)
+        val gb = com.echoledger.mobile.core.StorageRules.GB
+        com.echoledger.mobile.net.StorageWatch.take(
+            app,
+            com.echoledger.mobile.data.StorageInfoDto(usedBytes = 2 * gb, totalBytes = 2 * gb, level = "full", fullDeviceDays = 0)
+        )
+        val helper = RefusingHelper()
+        app.graph.helper.attach(helper, source = "adb")
+        start(RecordingService.ACTION_ARM)
+        pumpUntil("armed") { settings().autoRecordArmed && helper.listener != null }
+
+        helper.listener!!.onCallStarted("us.zoom.videomeetings")
+        pumpUntil("the call to be journaled") { CallJournal.book(app).calls.singleOrNull()?.finished == true }
+
+        val call = CallJournal.book(app).calls.single()
+        assertEquals(CallJournal.Result.NOT_WANTED.wire, call.result)
+        assertEquals(CallJournal.NotWanted.STORAGE_FULL, call.note)
+        assertNull("nothing was asked of the helper", call.failure)
+        assertFalse(RecordingService.isRecording)
+        val manager = app.getSystemService(android.app.NotificationManager::class.java)
+        val said = shadowOf(manager).allNotifications.single {
+            it.extras.getCharSequence(android.app.Notification.EXTRA_TITLE).toString() == "Not recorded · storage full"
+        }
+        assertEquals(
+            com.echoledger.mobile.MainActivity.OPEN_FREE_UP,
+            shadowOf(said.contentIntent).savedIntent.getStringExtra(com.echoledger.mobile.MainActivity.EXTRA_OPEN)
+        )
+    }
+
+    @Test
+    fun `with the safety net on a call is still recorded while the storage is full`() {
+        val gb = com.echoledger.mobile.core.StorageRules.GB
+        com.echoledger.mobile.net.StorageWatch.take(
+            app,
+            com.echoledger.mobile.data.StorageInfoDto(usedBytes = 2 * gb, totalBytes = 2 * gb, level = "full", fullDeviceDays = 7)
+        )
+        val helper = RefusingHelper()
+        app.graph.helper.attach(helper, source = "adb")
+        start(RecordingService.ACTION_ARM)
+        pumpUntil("armed") { settings().autoRecordArmed && helper.listener != null }
+
+        helper.listener!!.onCallStarted("us.zoom.videomeetings")
+        pumpUntil("the call to be journaled") { CallJournal.book(app).calls.singleOrNull()?.finished == true }
+
+        // The helper was asked to record it (it refused here: the test's helper records nothing).
+        assertNotNull(CallJournal.book(app).calls.single().failure)
+    }
+
+    @Test
     fun `a refused start is never blamed on a problem from an earlier capture`() {
         // An hour ago another app held the microphone; this time the helper gives no reason.
         CaptureProblems.record(app, "Call capture could not start: mic: did not start")

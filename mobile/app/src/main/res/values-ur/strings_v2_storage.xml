@@ -31,7 +31,7 @@
         <item quantity="one">اسٹوریج بھر جانے پر نئی ریکارڈنگز زیادہ سے زیادہ %d دن اس فون پر رہتی ہیں اور جگہ بنتے ہی اپ لوڈ ہو جاتی ہیں۔</item>
         <item quantity="other">اسٹوریج بھر جانے پر نئی ریکارڈنگز زیادہ سے زیادہ %d دن اس فون پر رہتی ہیں اور جگہ بنتے ہی اپ لوڈ ہو جاتی ہیں۔</item>
     </plurals>
-    <string name="sto_safety_wait">اسٹوریج بھر جانے پر نئی ریکارڈنگز جگہ بننے تک اس فون پر رہتی ہیں، پھر اپ لوڈ ہو جاتی ہیں۔</string>
+    <string name="sto_safety_wait">اسٹوریج بھر جانے پر جگہ بننے تک نئی کالز ریکارڈ نہیں ہوتیں۔</string>
     <string name="sto_waiting_title">اس فون پر انتظار میں</string>
     <plurals name="sto_waiting_count">
         <item quantity="one">%1$d ریکارڈنگ · ⁦%2$s⁩</item>
@@ -41,9 +41,9 @@
 
     <!-- The banner under the header, and the full sheet -->
     <string name="sto_banner_almost">اسٹوریج تقریباً بھر گئی ہے: ⁦%2$s⁩ میں سے ⁦%1$s⁩۔ بھر جانے پر نئی ریکارڈنگز آپ کے اکاؤنٹ میں محفوظ نہیں ہوں گی۔</string>
-    <string name="sto_banner_full">اسٹوریج بھر گئی ہے: نئی ریکارڈنگز آپ کے اکاؤنٹ میں محفوظ نہیں ہو سکتیں۔</string>
+    <string name="sto_banner_full">اسٹوریج بھر گئی ہے: نئی ریکارڈنگز آپ کے اکاؤنٹ میں محفوظ نہیں ہو سکتیں۔ وہ اس فون پر رہتی ہیں۔</string>
     <string name="sto_banner_hide">ایک دن کے لیے چھپائیں</string>
-    <string name="sto_full_title">اسٹوریج بھر گئی</string>
+    <string name="sto_full_title">اسٹوریج بھر گئی ہے</string>
     <string name="sto_full_body">نئی ریکارڈنگز اس فون پر رہتی ہیں اور جگہ خالی کرنے یا مزید اسٹوریج لینے پر اپ لوڈ ہو جاتی ہیں۔</string>
     <string name="sto_not_now">ابھی نہیں</string>
 
@@ -64,7 +64,7 @@
         <item quantity="one">%1$d چیز · ⁦%2$s⁩</item>
         <item quantity="other">%1$d چیزیں · ⁦%2$s⁩</item>
     </plurals>
-    <string name="sto_fu_none">مٹانے کو کچھ نہیں</string>
+    <string name="sto_fu_none">خالی کرنے کو کچھ نہیں</string>
     <string name="sto_fu_permanent">واپس نہیں لایا جا سکتا</string>
     <string name="sto_fu_note">آڈیو ردی میں جاتی ہے۔ ٹرانسکرپٹس، نوٹس اور اسکرینز رہتی ہیں۔</string>
     <string name="sto_fu_later">ردی خالی ہونے پر جگہ واپس ملتی ہے۔</string>
@@ -86,7 +86,7 @@
     <string name="sto_fu_failed">جگہ خالی نہیں ہو سکی۔ دوبارہ کوشش کریں۔</string>
 
     <!-- A recording kept on this phone -->
-    <string name="sto_row_held">صرف اس فون پر · اسٹوریج بھری ہوئی</string>
+    <string name="sto_row_held">صرف اس فون پر · اسٹوریج بھر گئی ہے</string>
     <string name="sto_row_overdue">اسٹوریج اب بھی بھری ہے۔ اپ لوڈ کے لیے جگہ خالی کریں۔</string>
 
     <!-- Audio in the Trash, on the recording page -->
@@ -97,12 +97,29 @@
     <string name="sto_restore_failed">آڈیو واپس نہیں لائی جا سکی۔ دوبارہ کوشش کریں۔</string>
 
     <!-- Notifications -->
-    <string name="sto_n_not_saved">اکاؤنٹ میں محفوظ نہیں ہوئی: اسٹوریج بھری ہوئی ہے</string>
+    <string name="sto_n_not_saved">اکاؤنٹ میں محفوظ نہیں ہوئی: اسٹوریج بھر گئی ہے</string>
     <string name="sto_n_kept">یہ اس فون پر رکھی گئی ہے۔</string>
     <string name="c_storage">اسٹوریج</string>
     <string name="c_storage_d">اسٹوریج تقریباً یا پوری بھر جانا، اور اس فون پر رکھی گئی کالز</string>
-    <string name="c_storage_t">اسٹوریج تقریباً بھر گئی</string>
+    <string name="c_storage_t">اسٹوریج تقریباً بھر گئی ہے</string>
     <string name="c_storage_b">⁦2 GB⁩ میں سے ⁦1.9 GB⁩ استعمال شدہ</string>
     <string name="v2_ntf_storage">اسٹوریج</string>
     <string name="v2_ntf_storage_help">تقریباً یا پوری بھر جانا، اور اس فون پر رکھی گئی کالز</string>
+
+    <!-- Second round: the safety net off (full_device_days 0), its reminders, Record and the pill -->
+    <string name="sto_banner_full_off">اسٹوریج بھر گئی ہے: جگہ بننے تک نئی کالز ریکارڈ نہیں ہوتیں۔</string>
+    <string name="sto_full_body_off">جگہ خالی کرنے یا مزید اسٹوریج لینے تک نئی کالز ریکارڈ نہیں ہوتیں۔</string>
+    <string name="sto_n_still_full">اسٹوریج اب بھی بھری ہوئی ہے</string>
+    <plurals name="sto_n_waited">
+        <item quantity="one">%1$d ریکارڈنگ %2$s سے اس فون پر انتظار میں ہے۔ اپ لوڈ کے لیے جگہ خالی کریں۔</item>
+        <item quantity="other">%1$d ریکارڈنگز %2$s سے اس فون پر انتظار میں ہیں۔ اپ لوڈ کے لیے جگہ خالی کریں۔</item>
+    </plurals>
+    <plurals name="sto_n_over">
+        <item quantity="one">%1$d ریکارڈنگ %2$s سے زیادہ انتظار کر چکی ہے۔ اپ لوڈ کے لیے جگہ خالی کریں۔</item>
+        <item quantity="other">%1$d ریکارڈنگز %2$s سے زیادہ انتظار کر چکی ہیں۔ اپ لوڈ کے لیے جگہ خالی کریں۔</item>
+    </plurals>
+    <string name="sto_not_recorded">ریکارڈ نہیں ہوئی · اسٹوریج بھر گئی ہے</string>
+    <string name="sto_not_recorded_body">کالز دوبارہ ریکارڈ کرنے کے لیے جگہ خالی کریں۔</string>
+    <string name="sto_note_almost">اسٹوریج تقریباً بھر گئی ہے</string>
+    <string name="sto_note_full">اسٹوریج بھر گئی ہے</string>
 </resources>

@@ -88,6 +88,8 @@ class UploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                         discardedMeanwhile(id)
                         return Result.success()
                     }
+                    // There was room after all: recordings held for storage wait no longer than they need to.
+                    StorageWatch.uploaded(applicationContext)
                     // The Phone app's copy of an imported call may now be offered for deletion (when the person chose it).
                     com.echoledger.mobile.calls.PhoneAppRecordings.uploaded(applicationContext, id)
                     // Sent from its after-call notification (v2.1): that notification will say "Transcript ready".
@@ -435,6 +437,9 @@ class UploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         }
         if (held?.state != StorageRules.HELD) return Result.success()
         StorageWatch.markFull(days)
+        // The storage at the refusal: held recordings go again only once there is more room than this, and a while later.
+        fun bytes(key: String) = (e.body?.get(key) as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull?.toLongOrNull()
+        StorageWatch.refused(applicationContext, bytes("used_bytes"), bytes("total_bytes"))
         runCatching { StorageWatch.refresh(applicationContext, resume = false) }
         if (first) com.echoledger.mobile.notify.Notifications.storageHeld(applicationContext, held)
         com.echoledger.mobile.notify.AfterCallNotice.groupMemberDone(applicationContext, id, ready = false)

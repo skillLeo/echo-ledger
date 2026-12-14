@@ -98,7 +98,6 @@ import androidx.compose.material.icons.outlined.SportsEsports
 import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material.icons.outlined.StopScreenShare
-import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.Storefront
 import androidx.compose.material.icons.outlined.Support
 import androidx.compose.material.icons.outlined.Sync
@@ -223,7 +222,9 @@ object EchoIcons {
     val Info: ImageVector get() = Icons.Outlined.Info
     val Health: ImageVector get() = Icons.Outlined.HealthAndSafety
     val Devices: ImageVector get() = Icons.Outlined.Devices
-    val Storage: ImageVector get() = Icons.Outlined.Storage
+
+    /** Storage: a drive, the desktop's icon (Lucide "hard-drive"), drawn in the same weight as the outlined family. */
+    val Storage: ImageVector by lazy { hardDrive() }
 
     /** The server's own problem (Activity's server_problem, UX-08). */
     val Server: ImageVector get() = Icons.Outlined.Dns
@@ -428,3 +429,32 @@ private const val SLASH_INSET = 3f
 
 /** Half the cut-away band along the slash, measured along an edge: the slash's half width and a gap beside it. */
 private const val SLASH_BAND = 2.8f
+
+/** Lucide's stroke, in grid units. */
+private const val LUCIDE_STROKE = 2f
+
+/**
+ * Lucide's "hard-drive" (the desktop's storage icon) on the 24 dp grid: a 2-unit stroke with round ends, which matches
+ * the outlined icons' weight. One ink, tinted where it is shown.
+ */
+private fun hardDrive(): ImageVector {
+    // The size and the ink come from a Material outlined icon, so it sits and tints like the rest.
+    val base = Icons.Outlined.Info
+    val ink = firstInk(base.root)
+    val builder = ImageVector.Builder("HardDrive", base.defaultWidth, base.defaultHeight, ICON_GRID, ICON_GRID)
+    listOf(
+        "M22 12H2",
+        "M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z",
+        "M6 16h.01",
+        "M10 16h.01"
+    ).forEach { d ->
+        builder.addPath(
+            androidx.compose.ui.graphics.vector.addPathNodes(d),
+            stroke = ink,
+            strokeLineWidth = LUCIDE_STROKE,
+            strokeLineCap = StrokeCap.Round,
+            strokeLineJoin = androidx.compose.ui.graphics.StrokeJoin.Round
+        )
+    }
+    return builder.build()
+}

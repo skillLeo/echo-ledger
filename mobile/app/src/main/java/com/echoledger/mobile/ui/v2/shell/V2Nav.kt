@@ -168,7 +168,9 @@ class RecordSheetState(
     val liveAssist: Boolean,
     val liveTranslate: Boolean,
     /** The plan's badge when Live Translate is not in the plan (it then opens the plans). */
-    val translateLocked: String?
+    val translateLocked: String?,
+    /** "Storage almost full" or "Storage full" (STO-C), or null. */
+    val storage: String? = null
 )
 
 /** Where the "New" sheet's rows go. */
@@ -222,6 +224,16 @@ fun V2RecordSheetBody(state: RecordSheetState, actions: RecordSheetActions, onDi
         color = EchoV2.colors.textSecondary,
         modifier = Modifier.padding(horizontal = EchoTokens.Layout.pagePaddingMobile, vertical = EchoTokens.Space.s8)
     )
+    state.storage?.let { words ->
+        androidx.compose.foundation.layout.Row(
+            Modifier.padding(horizontal = EchoTokens.Layout.pagePaddingMobile).padding(bottom = EchoTokens.Space.s8),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(EchoTokens.Space.s8)
+        ) {
+            androidx.compose.material3.Icon(EchoIcons.Storage, null, Modifier.size(EchoTokens.Icon.sm), tint = EchoV2.colors.warning)
+            Text(words, style = EchoV2.type.caption, color = EchoV2.colors.textPrimary)
+        }
+    }
     EchoSettingRow(stringResource(R.string.v2_rs_voice_note), icon = EchoIcons.VoiceNote, onClick = go(actions.onVoiceNote))
     EchoSettingRow(stringResource(R.string.v2_rs_import), icon = EchoIcons.Upload, onClick = go(actions.onImport))
     if (state.liveAssist) {

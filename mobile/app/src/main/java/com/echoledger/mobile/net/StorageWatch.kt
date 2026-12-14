@@ -20,6 +20,10 @@ object StorageWatch {
     /** How often the open app reads it again. */
     const val REFRESH_MS = 5 * 60_000L
 
+    /** The clock the waits are measured with (tests set it). */
+    @Volatile
+    var clock: () -> Long = System::currentTimeMillis
+
     private val state = MutableStateFlow<StorageInfoDto?>(null)
     val info: StateFlow<StorageInfoDto?> = state.asStateFlow()
 
@@ -34,30 +38,89 @@ object StorageWatch {
         val answer = try {
             api.storageInfo()
         } catch (e: NotPairedException) {
-            state.value = null
+            keep(context, null)
             return null
         } catch (e: java.io.IOException) {
             // Offline or a passing error: what was read last stays.
             return state.value
         }
         when {
-            answer == null -> state.value = null
+            answer == null -> keep(context, null)
+
             resume -> take(context, answer)
-            else -> state.value = answer
+
+            else -> {
+                keep(context, answer)
+                noteRefusalStorage(context, answer)
+            }
         }
         return answer
     }
 
-    /** A fresh answer (GET, free-up, restore): kept, and the held recordings that now fit go again. */
+    /**
+     * A fresh answer (GET, free-up, restore): kept, and the held recordings that now fit go again, once there's more room
+     * than at the last refusal and its wait has passed ([StorageRules.mayRelease]).
+     */
     fun take(context: Context, info: StorageInfoDto) {
-        state.value = info
+        keep(context, info)
+        if (noteRefusalStorage(context, info)) return
+        val refusal = refusal(context)
+        if (!StorageRules.mayRelease(refusal, info.usedBytes, info.totalBytes, info.unlimited, clock())) return
         resumeHeld(context, info)
+    }
+
+    /** A refusal that didn't say the storage takes this read as its own; true when it did (nothing goes then). */
+    private fun noteRefusalStorage(context: Context, info: StorageInfoDto): Boolean {
+        val refusal = refusal(context) ?: return false
+        if (refusal.usedBytes != null) return false
+        saveRefusal(context, StorageRules.snapshot(refusal, info.usedBytes, info.totalBytes))
+        return true
     }
 
     /** An upload was refused for storage: the storage is full until the server says otherwise. */
     fun markFull(fullDeviceDays: Int?) {
         val now = state.value ?: return
         state.value = now.copy(level = StorageRules.Level.FULL.wire, fullDeviceDays = fullDeviceDays ?: now.fullDeviceDays)
+    }
+
+    /**
+     * An upload refused for storage, with the storage the refusal gave ([usedBytes] and [totalBytes], null when it said
+     * none): held recordings wait for more room than this, and a while ([StorageRules.refused]).
+     */
+    fun refused(context: Context, usedBytes: Long?, totalBytes: Long?) {
+        saveRefusal(context, StorageRules.refused(refusal(context), usedBytes, totalBytes, clock()))
+        ensureWatch(context)
+    }
+
+    /** An upload went through: the storage had room after all, so the waits start over. */
+    fun uploaded(context: Context) {
+        if (prefs(
+                context
+            ).contains(REF_AT)
+        ) {
+            prefs(context).edit().remove(REF_USED).remove(REF_TOTAL).remove(REF_AT).remove(REF_COUNT).apply()
+        }
+    }
+
+    /** The last refusal for storage, or null. */
+    fun refusal(context: Context): StorageRules.Refusal? {
+        val p = prefs(context)
+        if (!p.contains(REF_AT)) return null
+        return StorageRules.Refusal(
+            usedBytes = p.getLong(REF_USED, -1).takeIf { it >= 0 },
+            totalBytes = p.getLong(REF_TOTAL, -1).takeIf { it >= 0 },
+            atMs = p.getLong(REF_AT, 0),
+            count = p.getInt(REF_COUNT, 1)
+        )
+    }
+
+    private fun saveRefusal(context: Context, r: StorageRules.Refusal) {
+        prefs(context).edit()
+            .putLong(REF_USED, r.usedBytes ?: -1)
+            .putLong(REF_TOTAL, r.totalBytes ?: -1)
+            .putLong(REF_AT, r.atMs)
+            .putInt(REF_COUNT, r.count)
+            .apply()
     }
 
     /** The recordings kept on this phone for storage, oldest first. */
@@ -81,7 +144,53 @@ object StorageWatch {
                 ?.state == "queued"
         }
         sent.forEach { UploadWorker.retryNow(context, it) }
+        if (held.size == sent.size) StorageResumeWorker.stop(context)
         return sent
+    }
+
+    /** The background watch (every couple of hours, with a network) runs only while something is held. */
+    fun ensureWatch(context: Context) {
+        if (held(context).isNotEmpty()) StorageResumeWorker.schedule(context) else StorageResumeWorker.stop(context)
+    }
+
+    /**
+     * The storage this phone knows: the one read in this run of the app, else the last one kept on the phone (the
+     * recorder and the background workers run without the app open).
+     */
+    fun known(context: Context): StorageInfoDto? = state.value ?: runCatching {
+        prefs(context).getString(LAST, null)?.let { STORE_JSON.decodeFromString(StorageInfoDto.serializer(), it) }
+    }.getOrNull()?.also { if (state.value == null) state.value = it }
+
+    /**
+     * Whether calls are recorded by themselves now: not while the storage is known full and the plan keeps nothing on
+     * the phone ([StorageRules.recordsCalls]).
+     */
+    fun recordsCalls(context: Context): Boolean {
+        val info = known(context) ?: return true
+        return StorageRules.recordsCalls(true, info.unlimited, StorageRules.Level.of(info.level), info.fullDeviceDays)
+    }
+
+    /** What Record and the recording pill say about the storage: "Storage almost full", "Storage full", or null. */
+    fun recordNote(context: Context): String? {
+        val info = known(context) ?: return null
+        val words = com.echoledger.mobile.notify.AppWords.resources(context)
+        return when (StorageRules.recordNote(StorageRules.Level.of(info.level), info.unlimited)) {
+            StorageRules.RecordNote.ALMOST_FULL -> words.getString(com.echoledger.mobile.R.string.sto_note_almost)
+            StorageRules.RecordNote.FULL -> words.getString(com.echoledger.mobile.R.string.sto_note_full)
+            StorageRules.RecordNote.NONE -> null
+        }
+    }
+
+    private fun keep(context: Context, info: StorageInfoDto?) {
+        state.value = info
+        val edit = prefs(context).edit()
+        if (info == null) edit.remove(LAST) else edit.putString(LAST, STORE_JSON.encodeToString(StorageInfoDto.serializer(), info))
+        edit.apply()
+    }
+
+    private val STORE_JSON = kotlinx.serialization.json.Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
     }
 
     /** Free up space: the preview of each choice, or (preview false) doing it; the answer's storage is taken. */
@@ -138,6 +247,11 @@ object StorageWatch {
     // ---- what the person closed or was shown, on this phone ------------------------------------------------------
 
     private const val PREFS = "storage_notices"
+    private const val LAST = "last_storage"
+    private const val REF_USED = "refused_used"
+    private const val REF_TOTAL = "refused_total"
+    private const val REF_AT = "refused_at"
+    private const val REF_COUNT = "refused_count"
     private const val CLOSED_LEVEL = "closed_level"
     private const val CLOSED_AT = "closed_at"
     private const val SHEET_AT = "sheet_at"
@@ -164,6 +278,7 @@ object StorageWatch {
     @androidx.annotation.VisibleForTesting
     fun reset(context: Context? = null) {
         state.value = null
+        clock = System::currentTimeMillis
         trashed.value = emptySet()
         context?.let { prefs(it).edit().clear().commit() }
     }

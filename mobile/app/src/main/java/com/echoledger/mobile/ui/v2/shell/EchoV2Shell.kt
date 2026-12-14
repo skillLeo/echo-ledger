@@ -122,6 +122,15 @@ sealed interface V2Route {
     data class Requests(val from: V2Route = Tabs, val startNew: Boolean = false, val projectId: String? = null) : V2Route
 }
 
+/**
+ * Whether the storage banner shows under [route]'s header (STO-C): on every new-design page; not on a classic page,
+ * whose own screens show nothing of it.
+ */
+fun storageBannerOn(route: V2Route): Boolean = when (route) {
+    V2Route.ClassicSettings, V2Route.ClassicProjects, is V2Route.ClassicPage -> false
+    else -> true
+}
+
 /** A page an app shortcut asks the shell for (v2.1 UX-24): [target] is one of AppShortcuts' OPEN_*; [serial] counts the asks. */
 @androidx.compose.runtime.Immutable
 data class ShellOpen(val target: String? = null, val serial: Int = 0)
@@ -179,7 +188,9 @@ fun EchoV2Shell(
     /** The page an app shortcut asks for (v2.1 UX-24): Voice note, Live Assist's start, or the Library's search. */
     openShortcut: ShellOpen = ShellOpen(),
     /** A sheet the activity shows over the shell (the Ready check, an upgrade): the shell's own one-time sheets wait. */
-    sheetOpen: Boolean = false
+    sheetOpen: Boolean = false,
+    /** The page shown first (the tabs; tests open others). */
+    startRoute: V2Route = V2Route.Tabs
 ) {
     val settings by vm.settings.collectAsState()
     val shown = AppLook.language(AppLook.choice(settings), language)
@@ -205,7 +216,8 @@ fun EchoV2Shell(
                         openLibrary,
                         openShortcut,
                         sheetOpen,
-                        bar
+                        bar,
+                        startRoute
                     )
                     EchoToastHost(toasts, Modifier.align(Alignment.BottomCenter).aboveBar(bar.intValue))
                 }
@@ -275,12 +287,13 @@ private fun ShellBody(
     openShortcut: ShellOpen = ShellOpen(),
     sheetOpen: Boolean = false,
     /** Set to the bottom bar's height while it shows, 0 while it doesn't. */
-    bar: MutableIntState = mutableIntStateOf(0)
+    bar: MutableIntState = mutableIntStateOf(0),
+    startRoute: V2Route = V2Route.Tabs
 ) {
     val text = v2Text
     val context = LocalContext.current
     var tab by rememberSaveable { mutableStateOf(V2Tab.Library) }
-    var route by remember { mutableStateOf<V2Route>(V2Route.Tabs) }
+    var route by remember { mutableStateOf(startRoute) }
     LaunchedEffect(openActivity) { if (openActivity > 0) route = V2Route.Activity }
     LaunchedEffect(openLibrary) {
         if (openLibrary > 0) {
@@ -472,7 +485,11 @@ private fun ShellBody(
             RecordSheetState(
                 liveAssist = flags.isOn(UiFlags.LIVE_ASSIST),
                 liveTranslate = settings.plan.liveTranslate,
-                translateLocked = lock?.badge?.takeIf { !settings.plan.liveTranslate }
+                translateLocked = lock?.badge?.takeIf { !settings.plan.liveTranslate },
+                // STO-C: at urgent, and at full while calls are still recorded.
+                storage = com.echoledger.mobile.net.StorageWatch.info.collectAsState().value?.let {
+                    com.echoledger.mobile.net.StorageWatch.recordNote(context)
+                }
             ),
             RecordSheetActions(
                 onRecordNow = ::recordNow,
@@ -502,9 +519,9 @@ private fun ShellBody(
                 CompositionLocalProvider(
                     LocalAccountEntry provides account,
                     LocalAvatarColour provides (settings.avatarColor ?: settings.account?.email?.let(::personColour)),
-                    // The storage banner only under the main screens' header.
+                    // The storage banner under the header of every new-design page (the classic ones draw their own).
                     com.echoledger.mobile.ui.v2.components.LocalHeaderBanner provides
-                        com.echoledger.mobile.ui.v2.components.LocalHeaderBanner.current.takeIf { route == V2Route.Tabs }
+                        com.echoledger.mobile.ui.v2.components.LocalHeaderBanner.current.takeIf { storageBannerOn(route) }
                 ) {
                     when (val r = route) {
                         V2Route.Settings, is V2Route.SettingsPage -> {

@@ -5,7 +5,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
@@ -21,7 +20,6 @@ import com.echoledger.mobile.testsupport.ScreenTest
 import com.echoledger.mobile.testsupport.pumpUntil
 import com.echoledger.mobile.ui.v2.components.rememberEchoToastState
 import com.echoledger.mobile.ui.v2.settings.AppearancePage
-import com.echoledger.mobile.ui.v2.settings.Highlighted
 import com.echoledger.mobile.ui.v2.settings.SettingsGoal
 import com.echoledger.mobile.ui.v2.settings.SettingsTree
 import com.echoledger.mobile.ui.v2.settings.V2SettingsRoot
@@ -110,9 +108,9 @@ class V2AppearanceTest : ScreenTest() {
 
     /** v2.1 UX-16: each group's title as text only (its one line under it is gone); Account has this month's minutes. */
     @Test
-    fun everyGroupHasItsTitleAndAccountHasThisMonthsMinutes() {
+    fun everyGroupHasItsTitleAndAccountShowsThisMonthsMinutesAsAPlainBar() {
         // UX-11, two levels: the root has one row per group, its title with its one line under it (as on the computer);
-        // this month's minutes are on Account & plan's page, and their bar opens the plan at the minutes.
+        // this month's minutes are on Account & plan's page, as a plain bar (that page is where they live).
         vm.updateSettings { it.copy(plan = PlanState(usedMinutes = 120, monthlyMinutes = 300)) }
         pumpUntil("the minutes") { vm.settings.value.plan.usedMinutes == 120L }
         show {
@@ -134,9 +132,8 @@ class V2AppearanceTest : ScreenTest() {
         list.performScrollToNode(hasText(account))
         tap(account)
         compose.onNodeWithText("120 of 300 minutes used").assertExists()
-        tap("This month")
-        val lit = SemanticsMatcher.expectValue(Highlighted, true)
-        pumpUntil("the minutes lit") { compose.onAllNodes(lit, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        // The bar is plain here: this page is where the minutes are, so a tap would lead nowhere new.
+        assertTrue(compose.onAllNodes(hasText("This month") and hasClickAction()).fetchSemanticsNodes().isEmpty())
     }
 
     @Test
