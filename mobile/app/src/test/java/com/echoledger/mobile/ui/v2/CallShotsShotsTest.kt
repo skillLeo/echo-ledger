@@ -35,6 +35,8 @@ import com.echoledger.mobile.data.LibraryItem
 import com.echoledger.mobile.data.NamedRef
 import com.echoledger.mobile.data.SegmentDto
 import com.echoledger.mobile.data.TranscriptSummary
+import com.echoledger.mobile.testsupport.awaitAppIcons
+import com.echoledger.mobile.ui.design.AppIcons
 import com.echoledger.mobile.ui.v2.components.rememberEchoToastState
 import com.echoledger.mobile.ui.v2.library.RecordingHead
 import com.echoledger.mobile.ui.v2.library.TranscriptState
@@ -44,6 +46,7 @@ import com.echoledger.mobile.ui.v2.shell.LocalEchoToasts
 import com.echoledger.mobile.ui.v2.theme.EchoLanguage
 import com.echoledger.mobile.ui.v2.theme.EchoV2Theme
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
+import com.echoledger.mobile.util.FixedClockRule
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import java.io.File
 import java.time.Instant
@@ -88,7 +91,11 @@ class CallShotsShotsTest {
         Triple(false, EchoLanguage.Urdu, 2f)
     )
 
-    private val start = Instant.now().minusSeconds(900)
+    /** The page shows the call's time of day, and asks only about a call just ended: both against a fixed now. */
+    @get:Rule
+    val clock = FixedClockRule()
+
+    private val start: Instant = clock.now.minusSeconds(900)
 
     private val item = LibraryItem(
         id = "01JSESSION",
@@ -117,6 +124,7 @@ class CallShotsShotsTest {
     /** The page watches the job that adds the notification's pictures, as in the app. */
     @Before
     fun workManager() {
+        AppIcons.forget()
         WorkManagerTestInitHelper.initializeTestWorkManager(androidx.test.core.app.ApplicationProvider.getApplicationContext())
     }
 
@@ -170,6 +178,7 @@ class CallShotsShotsTest {
             round++
             compose.waitForIdle()
             step()
+            awaitAppIcons()
             compose.waitForIdle()
             val variant = "${if (d) "dark" else "light"}-${if (l == EchoLanguage.Urdu) "ur" else "en"}${if (s > 1f) "-200" else ""}"
             if (record) captureScreenRoboImage(File(out, "$name-$variant.png"))

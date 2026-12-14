@@ -6,6 +6,7 @@ import androidx.compose.ui.test.onRoot
 import com.echoledger.mobile.testsupport.FakeServer
 import com.echoledger.mobile.testsupport.ScreenTest
 import com.echoledger.mobile.testsupport.ServerFixtures
+import com.echoledger.mobile.testsupport.awaitAppIcons
 import com.echoledger.mobile.testsupport.installWhatsAppStandIn
 import com.echoledger.mobile.testsupport.pairLocally
 import com.echoledger.mobile.testsupport.pumpUntil
@@ -51,6 +52,8 @@ class FailedRowShotsTest : ScreenTest() {
             }
         }
         pumpUntil("the failed upload") { compose.onAllNodesWithText("Omar Khan", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        // WhatsApp's icon on the rows is read off the main thread: the picture shows it, not the mark drawn until then.
+        awaitAppIcons()
         compose.waitForIdle()
         compose.onRoot().captureRoboImage(File(out, file))
     }

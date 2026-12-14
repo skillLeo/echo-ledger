@@ -131,7 +131,7 @@ fun V2WorkspacesContent(
             }
             val text = com.echoledger.mobile.ui.v2.shell.v2Text
             val locale = com.echoledger.mobile.ui.v2.theme.screenLocale()
-            val now = remember(library) { java.time.ZonedDateTime.now() }
+            val now = remember(library) { com.echoledger.mobile.util.AppClock.zonedNow() }
             roots.forEach { project ->
                 val mine = ProjectTree.recordings(all, library, project.id, nested = true)
                 // As classic: when the project's last call was ("Last call 10:42", "Yesterday", "Oct 20").

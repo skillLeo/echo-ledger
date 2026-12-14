@@ -85,7 +85,7 @@ import com.echoledger.mobile.ui.v2.shell.v2Text
 import com.echoledger.mobile.ui.v2.theme.EchoV2
 import com.echoledger.mobile.ui.v2.theme.screenLocale
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
-import java.time.ZonedDateTime
+import com.echoledger.mobile.util.AppClock
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -314,7 +314,7 @@ private fun RecordingsTab(
     val c = EchoV2.colors
     val text = v2Text
     val locale = screenLocale()
-    val now = remember(recordings) { ZonedDateTime.now() }
+    val now = remember(recordings) { AppClock.zonedNow() }
     Column {
         if (folders.isNotEmpty()) {
             EchoSectionHeader(stringResource(R.string.v2_ws_folders))
