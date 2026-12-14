@@ -100,9 +100,10 @@ export type RecordingPageProps = {
    * UX-17: shown in the Library's preview pane beside the list: no Back (the list is right there), an "Open full page"
    * button instead, and its keys (Space, the arrows, ⌘F, ⌘P) only while focus is in the pane, so the list keeps its own.
    * `onOpenFull` gets the player's moment, so the full page goes on from there. `handle`: the player for the list's
-   * current row (Space and ←/→ there), and its moment for Enter or a double-click on the row.
+   * current row (Space and ←/→ there), and its moment for Enter or a double-click on the row. `onUse`: a key its
+   * player took (Space, ←/→), so the Library counts the recording as opened.
    */
-  inPane?: { onOpenFull: (atMs: number) => void; handle?: MutableRefObject<PaneHandle | null> };
+  inPane?: { onOpenFull: (atMs: number) => void; handle?: MutableRefObject<PaneHandle | null>; onUse?: () => void };
 };
 
 /** The preview pane's player, for the list beside it (UX-17). */
@@ -927,6 +928,7 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
     const key = playerKey(e.key, target?.tagName ?? "", !!target?.isContentEditable, e.shiftKey);
     if (!key || !audio.current) return;
     e.preventDefault();
+    inPaneRef.current?.onUse?.();
     if (key === "toggle") toggle();
     else seek(position + KEY_SECONDS[key]);
   };

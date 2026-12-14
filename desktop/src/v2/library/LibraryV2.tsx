@@ -148,11 +148,12 @@ export function placeholderFor(width: number, filtersBeside: boolean): string {
 const typing = (target: EventTarget | null) =>
   target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName) || !!target.closest('[role="dialog"], [role="alertdialog"], [role="menu"]'));
 /**
- * UX-17: a key that uses the preview pane, so its recording counts as opened: a press (Enter, Space), the player's
- * arrows, or typing in one of its fields; never moving through it (Tab, F6, Esc, the arrows up and down, a modifier).
+ * UX-17: a key that uses the preview pane, so its recording counts as opened: a press (Enter, Space) or typing in one
+ * of its fields; never moving through it (Tab, F6, Esc, the arrows along its tabs, a modifier). An arrow its player
+ * takes counts too, told by the page (`inPane.onUse`).
  */
 const usesPane = (e: { key: string; target: EventTarget | null }) =>
-  e.key === "Enter" || e.key === " " || e.key === "ArrowLeft" || e.key === "ArrowRight"
+  e.key === "Enter" || e.key === " "
   || (e.target instanceof HTMLElement && (e.target.isContentEditable || /^(INPUT|TEXTAREA)$/.test(e.target.tagName))
     && (e.key.length === 1 || e.key === "Backspace" || e.key === "Delete"));
 const MOD = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl+";
@@ -1417,9 +1418,9 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
   /** Inside the shell (its title row has ← → and the one search): set where usePageHistory and usePageTitle answer. */
   const inShellRef = useRef(false);
   const inTitleRowRef = useRef(false);
-  /** UX-17: the list's current row (the pane's recording), else the first row, gets focus. */
   /** UX-17: Space's keydown on a row went to the pane (played, or showed the row): its keyup must not press the row. */
   const spaceTaken = useRef(false);
+  /** UX-17: the list's current row (the pane's recording), else the first row, gets focus. */
   const focusPaneRow = () => {
     const el = root.current;
     const id = paneIdRef.current;
@@ -2222,7 +2223,7 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
               <RecordingPage key={paneItem.id} item={paneItem} onBack={() => showInPane(null)} onMessage={say} onOpenProject={onOpenProject}
                 onItemChanged={(r) => setItems((list) => list?.map((i) => (i.id === r.id ? { ...i, ...r } : i)) ?? list)}
                 menu={(own) => menuFor([paneItem.id], new Set(["select", "read", "unread"]), own)} onViews={(v) => rowViews.note(paneItem, v)}
-                inPane={{ onOpenFull: (at) => openFull(paneItem.id, at), handle: paneHandle }} />
+                inPane={{ onOpenFull: (at) => openFull(paneItem.id, at), handle: paneHandle, onUse: () => paneUsed(paneItem.id) }} />
             ) : shownIds.length > 0 && (
               // Nothing in the list (an empty library, no matches): the list says so, the pane says nothing.
               <EmptyState icon={Icons.LibraryIcon} title={t("Select a recording")} body={t("It opens here. Enter or a double-click opens it on its own page.")} />

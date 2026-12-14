@@ -128,16 +128,28 @@ describe("the preview pane (UX-17)", () => {
     await act(flushAsync);
     await press(row("Delivery rates"));
     const open = within(pane()!).getByRole("button", { name: "Open full page" });
-    // Moving through the pane is not a use: Tab, F6 back to the row, Esc, ↑.
-    for (const k of ["Tab", "Shift", "ArrowDown", "Escape"]) await key(open, k);
+    // Moving through the pane is not a use: Tab, ↑↓, F6 out and back in, Esc back to the row, ←/→ along its tabs.
+    act(() => open.focus());
+    for (const k of ["Tab", "Shift", "ArrowDown"]) await key(open, k);
+    await key(open, "F6");
+    expect(row("Delivery rates")).toHaveFocus();
+    await key(row("Delivery rates"), "F6");
+    expect(open).toHaveFocus();
+    await key(open, "Escape");
+    expect(row("Delivery rates")).toHaveFocus();
+    const tab = within(pane()!).getByRole("tab", { name: "Transcript" });
+    act(() => tab.focus());
+    await key(tab, "ArrowRight");
+    expect(within(pane()!).getByText(/0:00 \/ /)).toBeInTheDocument();
     expect(callsOf("session_opened")).toEqual([]);
     fireEvent.pointerDown(open);
     expect(callsOf("session_opened")).toEqual([{ id: "delivery" }]);
     await wait(PANE_OPENED_MS);
     expect(callsOf("session_opened")).toEqual([{ id: "delivery" }]);
-    // A key that uses it does: the player's arrow, in the next recording shown.
+    // A key that uses it does: an arrow the player takes, in the next recording shown.
     await press(row("Weekly sync"));
-    await key(within(pane()!).getByRole("button", { name: "Open full page" }), "ArrowRight");
+    await key(within(pane()!).getByRole("heading", { level: 1 }), "ArrowRight");
+    expect(within(pane()!).getByText(/0:05 \/ /)).toBeInTheDocument();
     expect(callsOf("session_opened")).toEqual([{ id: "delivery" }, { id: "weekly" }]);
   });
 
@@ -201,6 +213,20 @@ describe("the preview pane (UX-17)", () => {
     expect(fullPage()).toBeNull();
     await key(row("Weekly sync"), " ");
     expect(play).toHaveBeenCalledTimes(1);
+  });
+
+  it("←/→ on another row than the pane's shows that row, without moving its player", async () => {
+    render(<LibraryV2 previewPane />);
+    await act(flushAsync);
+    await press(row("Payment terms"));
+    act(() => row("Weekly sync").focus());
+    await key(row("Weekly sync"), "ArrowRight");
+    expect(shownInPane()).toMatch(/Weekly sync/);
+    expect(within(pane()!).getByText(/0:00 \/ /)).toBeInTheDocument();
+    expect(play).not.toHaveBeenCalled();
+    // Shown now: the next arrow is its player's.
+    await key(row("Weekly sync"), "ArrowRight");
+    expect(within(pane()!).getByText(/0:05 \/ /)).toBeInTheDocument();
   });
 
   it("with nothing to play, Space on the row is the row's own press (its keyup is left alone)", async () => {
