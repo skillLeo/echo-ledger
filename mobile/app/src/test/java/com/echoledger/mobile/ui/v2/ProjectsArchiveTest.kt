@@ -337,9 +337,9 @@ class ProjectsArchiveTest : ScreenTest() {
             }
         }
         pumpUntil("the link") { has("Old Co's files") }
-        // Its project by name, archived as it is; not No project.
+        // Its project by name, archived as it is; not No project (which the page's intro also names).
         assertTrue(has("Old Co · 2 files received"))
-        assertFalse(has("No project"))
+        assertFalse(has("No project · 2 files received"))
     }
 
     @Test

@@ -139,7 +139,7 @@ class ProjectListTest {
             p("zed")
         )
         fun rec(id: String, project: String?, at: String, deleted: Boolean = false) =
-            LibraryItem(id, deleted = deleted, client = project?.let { NamedRef(it, it) }, startedAt = at)
+            LibraryItem(id, deleted = deleted, client = project?.let { NamedRef(it, it) }, startedAt = at, updatedAt = at)
         val library = listOf(
             rec("r1", "acme", "2026-12-01T09:00:00Z"),
             // Its folder's folder: counted for every project above it. 10:30 in Karachi is 05:30 UTC, before r3.

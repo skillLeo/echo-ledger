@@ -110,7 +110,8 @@ class ProjectsUx09ShotsTest : ScreenTest() {
         )
         page { V2WorkspacesContent(live, emptyList(), onOpen = {}, onNew = {}, onBack = null, archived = archived) }
         each("list") { l ->
-            val heading = words(l, R.string.v2_lib_with_count, words(l, R.string.v2_ws_archived), 1)
+            // Every archived project is counted, its subfolder too.
+            val heading = words(l, R.string.v2_lib_with_count, words(l, R.string.v2_ws_archived), 2)
             pumpUntil("Archived") { shows(heading) }
             compose.onNode(hasText(heading) and hasClickAction()).performScrollTo().performClick()
             pumpUntil("the archived project") { shows("Omar Logistics") }
