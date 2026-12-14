@@ -1755,16 +1755,43 @@ pub fn emit_pending(app: &AppHandle) {
 /// What the after-call window shows now: the card while its call counts, else the one confirmation or the grouped card.
 pub fn after_call_state(app: &AppHandle) -> AfterCallState {
     let state = app.state::<crate::AppState>();
-    let (card, hint, held, done, group) = {
+    let (card, hint, held, done, group, refused) = {
         let surfaces = surfaces(&state);
         let now = Instant::now();
-        (surfaces.card().map(str::to_string), surfaces.hint(), surfaces.held().to_vec(), surfaces.done(now).cloned(), surfaces.group_calls(now).map(|(calls, left)| (calls.to_vec(), left)))
+        (surfaces.card().map(str::to_string), surfaces.hint(), surfaces.held().to_vec(), surfaces.done(now).cloned(), surfaces.group_calls(now).map(|(calls, left)| (calls.to_vec(), left)), surfaces.refused(now).cloned())
     };
     let screens = crate::screens::store::ScreenStore::in_dir(&state.data_dir);
     let ask = card.and_then(|id| DecisionFiles::in_dir(&state.data_dir).load().find(&id).filter(|d| d.counting() && d.chosen().is_none()).map(|d| d.item_with_screens(&screens)));
     let group = group.map(|(calls, left)| CallGroup { count: calls.len(), until: (Utc::now() + chrono::Duration::from_std(left).unwrap_or_default()).to_rfc3339(), calls });
     let held = if ask.is_some() { held } else { Vec::new() };
-    AfterCallState { hint: hint && ask.is_some(), ask, held, done, group, compact: false }
+    AfterCallState { hint: hint && ask.is_some(), ask, held, done, group, compact: false, refused }
+}
+
+/// A detected call in `source_app` was not recorded for full storage (the safety net off): the after-call card says
+/// "Not recorded · storage full" with Free up space and Not now, when nothing else is on it, and goes after its time.
+pub fn show_refused(app: &AppHandle, source_app: &str) {
+    let state = app.state::<crate::AppState>();
+    let refused = crate::after_call::CallRefused::storage_full(source_app, Utc::now());
+    if !surfaces(&state).refuse(refused, Instant::now()) {
+        return;
+    }
+    refresh_after_call(app);
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(crate::after_call::REFUSED_SECONDS) + Duration::from_millis(200)).await;
+        refresh_after_call(&app);
+    });
+}
+
+/// The card of a call not recorded is answered: Free up space (the main window, on the sheet) or Not now.
+pub fn answer_refused(app: &AppHandle, free_up: bool) {
+    let cleared = surfaces(&app.state::<crate::AppState>()).clear_refused();
+    if cleared {
+        refresh_after_call(app);
+    }
+    if free_up {
+        open_free_up(app);
+    }
 }
 
 /// Puts the after-call window in line with `after_call_state` (built when something is to be shown, let go when not).
@@ -3096,7 +3123,8 @@ pub fn started(app: &AppHandle) {
 /// Dock, an `echoledger://open` link, or a click on one of our notifications): show the window and open the link it was
 /// started with. With no main window yet it opens on the recording of a notification sent in the last ten minutes; an
 /// existing window only comes to the front and keeps its page (`lifecycle::reopen_action`). The notified recording is
-/// forgotten either way.
+/// forgotten either way. A storage notification of the last ten minutes opens Free up space, in a new window or one
+/// already open.
 pub fn show_main_from_outside(app: &AppHandle, args: &[String]) {
     // Opened again while EchoLedger still starts (the setup may wait on the keychain's prompt): answered once started.
     if !ready_or_queue(&OUTSIDE, args) || app.try_state::<crate::AppState>().is_none() {
@@ -3119,8 +3147,9 @@ pub fn show_main_from_outside(app: &AppHandle, args: &[String]) {
         return;
     }
     // A storage notification (the safety net, a call not recorded) opens Free up space, as a recording's opens it.
+    // An open window comes forward with the sheet open too (a recording's notification keeps its page).
     let storage = app.state::<crate::AppState>().storage_notified.lock().unwrap_or_else(|p| p.into_inner()).take().filter(|at| at.elapsed() < NOTIFIED_WINDOW);
-    if crate::lifecycle::reopen_action(main_exists, storage.is_some()) == crate::lifecycle::Reopen::OpenNotified {
+    if storage.is_some() {
         crate::lifecycle::emit(app, crate::lifecycle::MAIN, "main:navigate", free_up_payload());
     }
 }

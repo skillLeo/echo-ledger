@@ -12,7 +12,7 @@ import { callsOf, emitEvent, fail, flushAsync, resetTauriMock, respond, respondW
 import { makeStatus } from "../../test/fixtures";
 import { makeFreeUp, makeSpace, NOTHING } from "../../test/storageFixtures";
 import { AUDIO_GONE_TEXT, AUDIO_IN_TRASH_TEXT, type FreeUpRequest } from "../../lib/ipc";
-import { closeFreeUp, GB, MB } from "../../lib/storage";
+import { closeFreeUp, GB, MB, PILL_NOT_RECORDED } from "../../lib/storage";
 import { StorageBanner } from "./StorageBanner";
 import { FreeUpSheet } from "./FreeUpSheet";
 import { StorageSpaceRows, StorageSpaceView } from "./StorageSpaceRows";
@@ -306,8 +306,8 @@ describe("a recording's audio in the Trash", () => {
 
 describe("the storage in Urdu", () => {
   it("every word the storage's files give to t() or tc() has its Urdu, and the core's two lines too", () => {
-    const keys = new Set<string>([AUDIO_IN_TRASH_TEXT, AUDIO_GONE_TEXT]);
-    for (const file of ["lib/storage.ts", "v2/storage/StorageBanner.tsx", "v2/storage/FreeUpSheet.tsx", "v2/storage/StorageSpaceRows.tsx", "v2/storage/AudioTrash.tsx", "v2/storage/StorageFullSheet.tsx", "v2/library/QueueV2.tsx", "v2/shell/RecordButton.tsx", "lib/pending.ts"]) {
+    const keys = new Set<string>([AUDIO_IN_TRASH_TEXT, AUDIO_GONE_TEXT, PILL_NOT_RECORDED]);
+    for (const file of ["lib/storage.ts", "v2/storage/StorageBanner.tsx", "v2/storage/FreeUpSheet.tsx", "v2/storage/StorageSpaceRows.tsx", "v2/storage/AudioTrash.tsx", "v2/storage/StorageFullSheet.tsx", "v2/controls/NotRecordedCard.tsx", "v2/library/QueueV2.tsx", "v2/shell/RecordButton.tsx", "lib/pending.ts"]) {
       const path = join(src, file);
       for (const found of textsIn(path, readFileSync(path, "utf8"))) if (found.translated) keys.add(found.text);
     }

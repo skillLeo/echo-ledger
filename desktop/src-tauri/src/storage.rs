@@ -283,7 +283,9 @@ impl StorageSlot {
         self.snapshot_pending = self.snapshot.is_none();
     }
 
-    /// The server's answer about the storage (pure); it is the snapshot when a refusal waited for one.
+    /// The server's answer about the storage (pure); it is the snapshot when a refusal waited for one. More room than
+    /// at the last refusal starts the wait over at that moment: the held recordings go at once, and a refusal after it
+    /// waits from the first step.
     pub fn kept(&mut self, space: Option<StorageSpace>, missing_route: bool) {
         if self.snapshot_pending
             && let Some(space) = &space
@@ -293,6 +295,9 @@ impl StorageSlot {
         }
         self.space = space;
         self.missing_route = missing_route;
+        if self.grew() {
+            self.settle();
+        }
     }
 
     /// Whether the storage has more room than at the last refusal (pure); none known yet is not more.
@@ -300,7 +305,7 @@ impl StorageSlot {
         matches!((&self.snapshot, &self.space), (Some(snapshot), Some(space)) if snapshot.grew_to(space))
     }
 
-    /// Held recordings went again on more room: the next refusal starts the wait from the first step (pure).
+    /// The storage has more room than at the last refusal: the next refusal starts the wait from the first step (pure).
     pub fn settle(&mut self) {
         self.refused_at = None;
         self.refusals = 0;
@@ -541,13 +546,6 @@ pub fn release_held(app: &tauri::AppHandle) -> usize {
         let _ = queue.save(&path);
         n
     };
-    // They went on more room: the next refusal waits from the first step again (unless one came meanwhile).
-    if released > 0 && slot.refused_at.is_some() {
-        let mut now = state.storage.lock().unwrap_or_else(|p| p.into_inner());
-        if now.refused_at == slot.refused_at {
-            now.settle();
-        }
-    }
     if released > 0 {
         state.upload_notify.notify_one();
         crate::actions::emit_uploads(app);
@@ -593,7 +591,7 @@ pub fn note_notified(app: &tauri::AppHandle) {
 /// A call auto mode would have recorded was not, as the storage is full with the safety net off: the notification
 /// (refusal::say) opens Free up space, and the pill says it for a few seconds with Free up space, unless EchoLedger's
 /// windows are off the screen.
-pub fn blocked_call(app: &tauri::AppHandle) {
+pub fn blocked_call(app: &tauri::AppHandle, source_app: &str) {
     use tauri::Manager;
     note_notified(app);
     let state = app.state::<crate::AppState>();
@@ -603,6 +601,8 @@ pub fn blocked_call(app: &tauri::AppHandle) {
     }
     crate::overlay::set_pill_visible(app, true);
     crate::lifecycle::emit(app, crate::overlay::PILL, "pill:blocked", serde_json::json!({}));
+    // The after-call card beside it: "Not recorded · storage full", Free up space and Not now.
+    crate::actions::show_refused(app, source_app);
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(BLOCKED_PILL).await;
@@ -615,14 +615,15 @@ pub fn blocked_call(app: &tauri::AppHandle) {
 /// How long the pill says a call isn't recorded for full storage.
 pub const BLOCKED_PILL: Duration = Duration::from_secs(8);
 
-/// Signed out, or another account signed in: nothing of the last account's storage stays (its answer, its refusals, the
-/// blind tries and a notification's click).
+/// Signed out, or another account signed in: nothing of the last account's storage stays (its answer, its refusals, a
+/// refusal not yet read, the blind tries and a notification's click).
 pub fn forget(app: &tauri::AppHandle) {
     use tauri::Manager;
     let state = app.state::<crate::AppState>();
     *state.storage.lock().unwrap_or_else(|p| p.into_inner()) = StorageSlot::default();
     *state.storage_blind_try.lock().unwrap_or_else(|p| p.into_inner()) = None;
     *state.storage_notified.lock().unwrap_or_else(|p| p.into_inner()) = None;
+    let _ = take_refusal();
 }
 
 #[cfg(test)]
@@ -704,31 +705,26 @@ mod tests {
         slot.kept(Some(read(GB, GB)), false);
         assert!(release_now(&one, &slot, None, t0 + Duration::from_secs(30)).is_empty());
         assert!(release_now(&one, &slot, None, t0 + Duration::from_secs(24 * 3600)).is_empty(), "the same room is not more room");
-        // Space freed: still not before the wait is over.
+        // Space freed: it goes at once.
         slot.kept(Some(read(GB - 50 * MB, GB + 50 * MB)), false);
-        assert!(release_now(&one, &slot, None, t0 + Duration::from_secs(60)).is_empty(), "more room, but within the wait");
-        assert_eq!(release_now(&one, &slot, None, t0 + backoff(1)), vec!["a"], "more room and the wait over");
+        assert_eq!(release_now(&one, &slot, None, t0 + Duration::from_secs(60)), vec!["a"], "more room");
     }
 
     #[test]
     fn refused_again_without_more_room_doubles_the_wait() {
+        // A server that cannot say its storage: the held recordings are tried blind, after the wait.
         let one = held(&[("a", MB)]);
         let t0 = Instant::now();
         let mut slot = StorageSlot::default();
-        slot.kept(Some(read(GB, GB)), false);
-        let at = |used| Some(Refusal { snapshot: Some(Snapshot { used_bytes: used, total_bytes: Some(2 * GB) }), full_device_days: None });
-        slot.refused(t0, at(GB));
+        slot.kept(None, true);
+        slot.refused(t0, None);
         // A new recording refused a minute later, before any more room: the wait doubles from then.
         let t1 = t0 + Duration::from_secs(60);
-        slot.refused(t1, at(GB));
+        slot.refused(t1, None);
         assert_eq!(slot.refusals, 2);
-        slot.kept(Some(read(GB / 2, GB + GB / 2)), false);
+        assert_eq!(backoff(2), Duration::from_secs(240));
         assert!(release_now(&one, &slot, None, t1 + backoff(1)).is_empty(), "2 min is not enough after two refusals");
         assert_eq!(release_now(&one, &slot, None, t1 + Duration::from_secs(240)), vec!["a"]);
-        // Sent again on more room: the next refusal waits from the first step.
-        slot.settle();
-        slot.refused(t1 + Duration::from_secs(300), at(GB / 2));
-        assert_eq!(slot.refusals, 1);
     }
 
     #[test]
@@ -899,5 +895,57 @@ mod tests {
         let payload = serde_json::to_value(crate::actions::free_up_payload()).unwrap();
         assert_eq!(payload["view"], "free-up");
         assert!(payload.get("section").is_none() && payload["recordingId"].is_null());
+    }
+
+    #[test]
+    fn more_room_starts_the_wait_over_the_moment_it_grows() {
+        let one = held(&[("a", MB)]);
+        let t0 = Instant::now();
+        let mut slot = StorageSlot::default();
+        slot.kept(Some(read(GB, GB)), false);
+        let at = |used| Some(Refusal { snapshot: Some(Snapshot { used_bytes: used, total_bytes: Some(2 * GB) }), full_device_days: None });
+        slot.refused(t0, at(GB));
+        slot.refused(t0, at(GB));
+        slot.kept(Some(read(GB, GB)), false);
+        assert_eq!(slot.refusals, 2, "the same room: the wait stays");
+        slot.kept(Some(read(GB - 50 * MB, GB + 50 * MB)), false);
+        assert_eq!(slot.refusals, 0, "more room: the wait starts over as it grows, before anything is sent");
+        assert_eq!(release_now(&one, &slot, None, t0 + Duration::from_secs(1)), vec!["a"], "and they go at once");
+        slot.refused(t0 + Duration::from_secs(2), at(GB - 50 * MB));
+        assert_eq!(slot.refusals, 1, "a refusal after it waits from the first step");
+    }
+
+    #[test]
+    fn a_call_not_recorded_shows_the_after_call_card() {
+        let code = include_str!("storage.rs");
+        let body = &code[code.find("pub fn blocked_call(").unwrap()..];
+        let body = &body[..body.find("\n}\n").unwrap()];
+        assert!(body.contains("crate::actions::show_refused(app, source_app)"), "{body}");
+    }
+
+    #[test]
+    fn a_click_on_a_storage_notification_opens_free_up_space_with_the_window_open_too() {
+        let actions = include_str!("actions.rs");
+        let outside = &actions[actions.find("pub fn show_main_from_outside(").unwrap()..];
+        let outside = &outside[..outside.find("\n}\n").unwrap()];
+        let storage = &outside[outside.find("storage_notified").unwrap()..];
+        assert!(storage.contains("if storage.is_some() {"), "{storage}");
+        assert!(!storage.contains("main_exists"), "an open window is brought forward and opens the sheet as well");
+    }
+
+    #[test]
+    fn signing_out_and_another_account_forget_the_storage() {
+        let commands = include_str!("commands.rs");
+        for start in ["pub async fn unpair(", "async fn adopt_registration("] {
+            let at = commands.find(start).unwrap_or_else(|| panic!("{start}"));
+            let body = &commands[at..at + commands[at..].find("\n}\n").unwrap()];
+            assert!(body.contains("crate::storage::forget("), "{start} forgets the storage");
+        }
+        let code = include_str!("storage.rs");
+        let forget = &code[code.find("pub fn forget(").unwrap()..];
+        let forget = &forget[..forget.find("\n}\n").unwrap()];
+        for part in ["StorageSlot::default()", "storage_blind_try", "storage_notified", "take_refusal()"] {
+            assert!(forget.contains(part), "forget clears {part}");
+        }
     }
 }

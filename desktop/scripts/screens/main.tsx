@@ -323,6 +323,8 @@ const ux12 = params.get("ux12");
 function afterCallState(): AfterCallState {
   const call = { ...PENDING[1], title: null, clientId: null, clientName: null, callerName: ux12 ? (params.get("long") === "1" ? "Muhammad Abdullah Qureshi" : "Ali") : "Muneeb Quraishi", sourceApp: "whatsapp", durationMs: ux12 ? 158_000 : 44_000 };
   const until = new Date(Date.now() + 3_600_000).toISOString();
+  // "&refused=1" (STO-C): a call not recorded, the storage full with the safety net off.
+  if (params.get("refused") === "1") return makeAfterCallState({ refused: { reason: "storage_full", sourceApp: "whatsapp", until } });
   if (screen === "controls-done") return makeAfterCallState({ done: makeCallDone({ ...call, id: call.id, kind: "audio", until }) });
   if (screen === "controls-discarded") return makeAfterCallState({ done: makeCallDone({ ...call, id: call.id, kind: "delete", until }) });
   if (screen === "controls-always") return makeAfterCallState({ done: makeCallDone({ ...call, id: call.id, kind: "transcribe", until, offerAlways: "always_transcribe" }) });

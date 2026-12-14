@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import ReviewApp from "./ReviewApp";
 import { callsOf, emitEvent, fail, flushAsync, listenerCount, resetTauriMock, respond, respondAll, setWindowLabel } from "../../test/tauri";
 import { makeAfterCallState, makeAskPayload, makeCallDone, makeCallGroup, makeChipItem } from "../../test/fixtures";
@@ -408,5 +408,49 @@ describe("after-call hit regions", () => {
     await waitFor(() => expect(lastRegions()).toEqual(pillRegion));
     await emitEvent("aftercall:state", makeAfterCallState());
     await waitFor(() => expect(lastRegions()).toEqual([]));
+  });
+});
+
+describe("a call not recorded for full storage (STO-C)", () => {
+  beforeEach(() => {
+    setup();
+    respondAll({ after_call_refused: undefined });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+  const refused = () => ({ reason: "storage_full" as const, sourceApp: "whatsapp", until: new Date(Date.now() + 15_000).toISOString() });
+
+  it("says Not recorded · storage full with Free up space and Not now, with no recording", async () => {
+    await renderWindow(makeAfterCallState({ refused: refused() }));
+    const card = await screen.findByTestId("call-not-recorded");
+    expect(card).toHaveTextContent("Not recorded · storage full");
+    expect(card).toHaveAttribute("data-hit");
+    fireEvent.click(within(card).getByRole("button", { name: "Free up space" }));
+    await waitFor(() => expect(callsOf("after_call_refused")).toEqual([{ freeUp: true }]));
+    await waitFor(() => expect(screen.queryByTestId("call-not-recorded")).toBeNull());
+  });
+
+  it("Not now, or Esc, closes it", async () => {
+    await renderWindow(makeAfterCallState({ refused: refused() }));
+    fireEvent.click(within(await screen.findByTestId("call-not-recorded")).getByRole("button", { name: "Not now" }));
+    await waitFor(() => expect(callsOf("after_call_refused")).toEqual([{ freeUp: false }]));
+    await emitEvent("aftercall:state", makeAfterCallState({ refused: refused() }));
+    await screen.findByTestId("call-not-recorded");
+    fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => expect(callsOf("after_call_refused")).toHaveLength(2));
+    expect(callsOf("after_call_refused")[1]).toEqual({ freeUp: false });
+  });
+
+  it("the small card says it too", async () => {
+    await renderWindow(makeAfterCallState({ refused: refused(), compact: true }));
+    const card = await screen.findByTestId("call-not-recorded");
+    expect(card).toHaveClass("el-mini");
+    expect(card).toHaveTextContent("Not recorded · storage full");
+    expect(within(card).getByRole("button", { name: "Free up space" })).toBeInTheDocument();
+  });
+
+  it("a call's card comes first", async () => {
+    await renderWindow(makeAfterCallState({ refused: refused(), ask: makeChipItem("p1") }));
+    expect(chip()).not.toBeNull();
+    expect(screen.queryByTestId("call-not-recorded")).toBeNull();
   });
 });

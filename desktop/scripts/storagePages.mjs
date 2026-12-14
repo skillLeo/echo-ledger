@@ -42,9 +42,12 @@ const SCENES = [
   ["record-urgent", "library", "&storage=urgent", "[data-testid=record-storage]"],
   ["pill-urgent", "controls", "&storage=urgent", "[data-testid=pill-storage]"],
   ["pill-not-recorded", "controls", "&storage=full&storagedays=0&pillblocked=1", "[data-testid=pill-blocked]"],
+  ["after-call-not-recorded", "controls", "&storage=full&storagedays=0&pillblocked=1&refused=1", "[data-testid=call-not-recorded]"],
+  ["after-call-not-recorded-small", "controls", "&storage=full&storagedays=0&pillblocked=1&refused=1&ux12=1", "[data-testid=call-not-recorded]"],
 ];
 /** The pill's window among the fixture's floating windows (scripts/screens/main.tsx): pill, after-call, captions. */
 const PILL_WINDOW = 0;
+const REVIEW_WINDOW = 1;
 try {
   for (const lang of ["en", "ur"]) {
     for (const theme of ["light", "dark"]) {
@@ -62,10 +65,15 @@ try {
             window.localStorage.setItem("echoledger-storage-full-sheet", day);
           });
         }
+        // The small after-call card speaks what the main window keeps on this computer, set before the page loads.
+        if (lang === "ur" && fixture === "controls") {
+          await page.addInitScript(() => window.localStorage.setItem("echoledger-language", JSON.stringify({ on: true, account: "ur" })));
+        }
         await page.goto(`${base}scripts/screens/index.html?screen=${fixture}${query}&uiflags=${flags}&platform=macos&lights=1&theme=${theme}`);
         if (lang === "ur") await page.waitForFunction(() => document.documentElement.dir === "rtl", null, { timeout: 30_000 }).catch(() => undefined);
         if (fixture === "controls") {
-          // The pill's window alone: recording at urgent, or a call the core didn't record for full storage.
+          // One floating window alone: the pill (recording at urgent, or a call not recorded for full storage), or the
+          // after-call window with that call's card.
           await page.locator(".screens-window").first().waitFor();
           await page.waitForTimeout(1200);
           if (scene === "pill-not-recorded") await page.evaluate(() => window.fixtureEmit("pill:blocked", {}));
@@ -73,7 +81,7 @@ try {
           const shown = await page.evaluate((must) => !!document.querySelector(must), must);
           const name = `${scene}-${lang}-${theme}`;
           await page.mouse.move(0, 0);
-          await page.locator(".screens-window").nth(PILL_WINDOW).screenshot({ path: join(out, `${name}.png`) });
+          await page.locator(".screens-window").nth(scene.startsWith("after-call") ? REVIEW_WINDOW : PILL_WINDOW).screenshot({ path: join(out, `${name}.png`) });
           console.log(`${name}: shown ${shown}`);
           if (!shown) problems.push(`${name}: the scene didn't show`);
           await page.close();

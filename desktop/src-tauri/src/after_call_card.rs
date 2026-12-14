@@ -2285,4 +2285,15 @@ mod tests {
         assert_eq!(crate::words::tr_count_in(&urdu, ":count calls", 2), "\u{2068}2\u{2069} کالز");
         assert_eq!(crate::words::tr_count_in(&urdu, ":count calls saved as audio", 3), "\u{2068}3\u{2069} کالز کی آڈیو محفوظ ہو گئی");
     }
+
+    #[test]
+    fn a_call_not_recorded_shows_on_the_card_and_never_as_one_more_notification() {
+        let state = AfterCallState { refused: Some(crate::after_call::CallRefused::storage_full("whatsapp", chrono::Utc::now())), ..Default::default() };
+        assert_eq!(render(Surface::Classic, &state, None), Render::Window);
+        assert_eq!(render(Surface::Card, &state, None), Render::Window);
+        // Away from the card the storage notification (refusal::say) has said it already.
+        for surface in [Surface::Notification, Surface::QuietNotification, Surface::Muted, Surface::Silent] {
+            assert_eq!(render(surface, &state, None), Render::Nothing, "{surface:?}");
+        }
+    }
 }

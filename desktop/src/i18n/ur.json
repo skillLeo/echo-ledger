@@ -1478,6 +1478,7 @@
   "Storage still full: :count recording waited more than :days days. Free up space to upload it.|Storage still full: :count recordings waited more than :days days. Free up space to upload them.": "اسٹوریج اب بھی بھر گئی ہے: :count ریکارڈنگ نے :days دن سے زیادہ انتظار کیا۔ اسے اپ لوڈ کرنے کے لیے جگہ خالی کریں۔|اسٹوریج اب بھی بھر گئی ہے: :count ریکارڈنگز نے :days دن سے زیادہ انتظار کیا۔ انہیں اپ لوڈ کرنے کے لیے جگہ خالی کریں۔",
   "Storage still full: :count recording waited more than a day. Free up space to upload it.|Storage still full: :count recordings waited more than a day. Free up space to upload them.": "اسٹوریج اب بھی بھر گئی ہے: :count ریکارڈنگ نے ایک دن سے زیادہ انتظار کیا۔ اسے اپ لوڈ کرنے کے لیے جگہ خالی کریں۔|اسٹوریج اب بھی بھر گئی ہے: :count ریکارڈنگز نے ایک دن سے زیادہ انتظار کیا۔ انہیں اپ لوڈ کرنے کے لیے جگہ خالی کریں۔",
   "Not recorded: your storage is full. Free up space to record calls again.": "ریکارڈ نہیں ہوئی: آپ کی اسٹوریج بھر گئی ہے۔ کالیں دوبارہ ریکارڈ کرنے کے لیے جگہ خالی کریں۔",
+  "Not recorded · storage full": "ریکارڈ نہیں ہوئی · اسٹوریج بھر گئی",
   "It's only on this computer and was never saved to your account. This can't be undone.": "یہ صرف اس کمپیوٹر پر ہے اور کبھی آپ کے اکاؤنٹ میں محفوظ نہیں ہوئی۔ اسے واپس نہیں لایا جا سکتا۔",
   "Storage full: new calls aren't recorded until there's space.": "اسٹوریج بھر گئی ہے: جگہ بننے تک نئی کالیں ریکارڈ نہیں ہوتیں۔",
   "When storage is full, new calls aren't recorded until there's space.": "اسٹوریج بھر جانے پر جگہ بننے تک نئی کالیں ریکارڈ نہیں ہوتیں۔",

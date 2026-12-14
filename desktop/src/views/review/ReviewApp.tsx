@@ -10,6 +10,7 @@ import { CloseIcon, MicIcon, SourceAppIcon } from "../../components/Icons";
 import "../controls.css";
 import { useRisingCount, useUiFlags } from "../../v2/flags";
 import { useWindowShown } from "../../lib/visibility";
+import { NotRecordedCard } from "../../v2/controls/NotRecordedCard";
 
 // The after-call card in the new look (ui_v2.after_call), loaded only when its flag is on.
 const AfterCallStackV2 = lazy(() => import("../../v2/controls/AfterCallStack").then((m) => ({ default: m.AfterCallStack })));
@@ -19,7 +20,7 @@ const AfterCallMini = lazy(() => import("../../v2/controls/AfterCallMini"));
 /** The card's full time (pending::CHIP_SECONDS, the call choice: 8 s). */
 export { CARD_SECONDS as CHIP_SECONDS } from "../../lib/callChoice";
 
-const EMPTY: AfterCallState = { ask: null, hint: false, held: [], done: null, group: null };
+const EMPTY: AfterCallState = { ask: null, hint: false, held: [], done: null, group: null, refused: null };
 
 /**
  * The `review` window (360 x 240, next to the recording pill): the call choice after a call (docs/v2/copy/call-choice.md)
@@ -62,12 +63,13 @@ export default function ReviewApp() {
   }, []);
 
   const closeAsk = useCallback((id: string) => setAsk((current) => (current?.id === id ? null : current)), []);
-  const drop = useCallback((part: "ask" | "done" | "group") => setState((s) => ({ ...s, [part]: null })), []);
+  const drop = useCallback((part: "ask" | "done" | "group" | "refused") => setState((s) => ({ ...s, [part]: null })), []);
+  const dropRefused = useCallback(() => drop("refused"), [drop]);
 
   // The interface flags are read again each time the window shows something, before it is drawn (v2/flags.ts);
   // `ui:flags` is left alone, so a card on screen never changes its look under the person.
   const windowShown = useWindowShown();
-  const showKey = `show-${useRisingCount(windowShown && !!(ask || state.ask || state.done || state.group))}`;
+  const showKey = `show-${useRisingCount(windowShown && !!(ask || state.ask || state.done || state.group || state.refused))}`;
   const [ui, , flagsFor] = useUiFlags(true, showKey, false, { atOnce: false });
 
   // One status region at the window's root, there before any card and kept while cards come and go, so a screen reader
@@ -76,15 +78,19 @@ export default function ReviewApp() {
   const region = <p className="sr-only" role="status" aria-live="polite" ref={setStatus} data-testid="card-status" />;
 
   const concealed = useConcealed();
-  useHitRegions([ask?.id ?? null, state.ask?.id ?? null, state.ask?.deadlineAt ?? null, state.done?.id ?? null, state.done?.kind ?? null, !!state.done?.offerAlways, state.group?.count ?? null, concealed]);
+  useHitRegions([ask?.id ?? null, state.ask?.id ?? null, state.ask?.deadlineAt ?? null, state.done?.id ?? null, state.done?.kind ?? null, !!state.done?.offerAlways, state.group?.count ?? null, state.refused?.until ?? null, concealed]);
 
   if (concealed || flagsFor !== showKey) return <div className="review-root">{region}</div>;
   const mini = !ask && state.compact === true;
+  // A call not recorded (STO-C) shows only when nothing of a recording is on the card.
+  const refused = !ask && !state.ask && !state.done && !state.group ? state.refused : null;
   return (
     <div className={mini ? "review-root el-mini-root" : "review-root"}>
       {region}
       {ask ? (
         <AskChip key={ask.id} ask={ask} onClose={closeAsk} />
+      ) : refused ? (
+        <NotRecordedCard key={refused.until} refused={refused} compact={mini} onGone={dropRefused} />
       ) : mini ? (
         <Suspense fallback={null}>
           <AfterCallMini state={state} onGone={drop} status={status} />

@@ -2178,14 +2178,21 @@ pub async fn bin_erase(state: State<'_, AppState>, id: String) -> AppResult<()> 
 pub async fn storage_info(state: State<'_, AppState>) -> AppResult<serde_json::Value> {
     state.api()?.storage().await
 }
-/// The person's storage now (`GET /api/v1/storage`, contract 2.0.0-al): kept, said with the status, and the held
-/// recordings that fit go again. None from an older server.
 /// The pill's Free up space (a call not recorded for full storage): the main window with the sheet open.
 #[tauri::command]
 pub fn storage_open_free_up(app: AppHandle) {
     crate::actions::open_free_up(&app);
 }
 
+/// The after-call card of a call not recorded is answered: Free up space (`free_up`, the main window on the sheet) or
+/// Not now.
+#[tauri::command]
+pub fn after_call_refused(app: AppHandle, free_up: bool) {
+    crate::actions::answer_refused(&app, free_up);
+}
+
+/// The person's storage now (`GET /api/v1/storage`, contract 2.0.0-al): kept, said with the status, and the held
+/// recordings that fit go again. None from an older server.
 #[tauri::command]
 pub async fn storage_space(app: AppHandle) -> AppResult<Option<crate::storage::StorageSpace>> {
     crate::storage::refresh(&app).await

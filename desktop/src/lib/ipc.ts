@@ -1839,6 +1839,15 @@ export interface AfterCallState {
   group: CallGroup | null;
   /** The small card (interface flag v21_aftercall_card, UX-12): the core sends it only when on. */
   compact?: boolean;
+  /** A detected call not recorded ("Not recorded · storage full"): no recording; sent only when there is one. */
+  refused?: CallRefused | null;
+}
+
+/** A detected call the core refused to record: the storage is full with the safety net off. `until`: when it goes. */
+export interface CallRefused {
+  reason: "storage_full";
+  sourceApp: string;
+  until: string;
 }
 
 /** A short or silent automatic call kept on this computer for 24 h (Activity's "Skipped 3 short calls"). Times are RFC 3339 UTC. */
@@ -2608,6 +2617,8 @@ export const api = {
   storageSpace: () => invoke<StorageSpace | null>("storage_space"),
   /** Shows the main window with the Free up space sheet (the pill's "Free up space"). */
   storageOpenFreeUp: () => invoke<void>("storage_open_free_up"),
+  /** The after-call card of a call not recorded: Free up space (`freeUp`, the main window on the sheet) or Not now. */
+  afterCallRefused: (freeUp: boolean) => invoke<void>("after_call_refused", { freeUp }),
   /** Free up space: a preview first, then the same choices with `preview: false`. */
   freeUp: (request: FreeUpRequest) => invoke<FreeUp>("storage_free_up", { request }),
   /** Brings a recording's audio back from the Trash; fails with AUDIO_GONE_TEXT once the Trash let go of it. */
