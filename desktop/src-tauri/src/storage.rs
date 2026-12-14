@@ -711,6 +711,20 @@ mod tests {
     }
 
     #[test]
+    fn a_refusal_that_saw_less_room_than_the_last_answer_still_waits_its_backoff() {
+        let one = held(&[("a", MB)]);
+        let t0 = Instant::now();
+        let mut slot = StorageSlot::default();
+        // The last answer: 1 GB used of 2 GB. The refusal saw 1.5 GB used (uploads still under way on the server), so
+        // the known answer reads as more room than the refusal at once: not a reason to send again at once.
+        slot.kept(Some(read(GB, GB)), false);
+        slot.refused(t0, Some(Refusal { snapshot: Some(Snapshot { used_bytes: GB + GB / 2, total_bytes: Some(2 * GB) }), full_device_days: None }));
+        assert!(slot.grew() && slot.refused_at.is_some());
+        assert!(release_now(&one, &slot, None, t0 + Duration::from_secs(60)).is_empty(), "within the wait after the refusal");
+        assert_eq!(release_now(&one, &slot, None, t0 + backoff(1)), vec!["a"], "the wait over");
+    }
+
+    #[test]
     fn refused_again_without_more_room_doubles_the_wait() {
         // A server that cannot say its storage: the held recordings are tried blind, after the wait.
         let one = held(&[("a", MB)]);
