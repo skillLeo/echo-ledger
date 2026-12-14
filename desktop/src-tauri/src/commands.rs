@@ -2212,6 +2212,12 @@ pub fn storage_get_more_open(app: AppHandle, url: String) -> AppResult<()> {
     app.opener().open_url(page, None::<&str>).map_err(|e| AppError::msg(format!("The browser could not be opened: {e}")))
 }
 
+/// The storage add-ons now and to come (`GET /api/v1/storage/addons`); none from an older server.
+#[tauri::command]
+pub async fn storage_addons(app: AppHandle) -> AppResult<Option<crate::storage::StorageAddons>> {
+    app.state::<AppState>().api()?.storage_addons().await
+}
+
 /// The after-call card of a call not recorded is answered: Free up space (`free_up`, the main window on the sheet) or
 /// Not now.
 #[tauri::command]

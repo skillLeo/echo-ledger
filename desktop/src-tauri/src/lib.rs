@@ -867,6 +867,7 @@ pub fn run() {
             commands::storage_space,
             commands::storage_open_free_up,
             commands::storage_get_more_open,
+            commands::storage_addons,
             commands::after_call_refused,
             commands::storage_free_up,
             commands::session_audio_restore,

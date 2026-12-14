@@ -676,7 +676,8 @@ commands.app_status = (args) => (callFromNow
 // Storage say it (the banner shows from near up), Free up space previews 12 old recordings, 2 large imports and the Trash,
 // and at full two recordings wait on this computer ("&uploads=held" lists them in the Library). `&audiotrash=1`: the
 // opened recording's audio is in the Trash (Restore audio puts it back). `&storagedays=0`: the plan keeps nothing here
-// while full (the safety net off). Older servers (no `&storage`) say nothing.
+// while full (the safety net off). `&addons=1`: the plan takes add-ons, +1 GB runs now and +5 GB starts next month
+// (Settings › Storage's Extra storage). Older servers (no `&storage`) say nothing.
 const storageScene = params.get("storage");
 if (storageScene) {
   const GiB = 1024 ** 3;
@@ -684,13 +685,19 @@ if (storageScene) {
   const used = { normal: 0.8, near: 1.8, urgent: 1.9, full: 2, unlimited: 41.3 }[storageScene] ?? 0.8;
   const level = { normal: "ok", near: "warning", urgent: "urgent", full: "full", unlimited: "ok" }[storageScene] ?? "ok";
   const unlimitedHere = storageScene === "unlimited";
+  const addonsHere = params.get("addons") === "1";
+  const day = (months: number) => { const d = new Date(); d.setMonth(d.getMonth() + months, 1); return d.toISOString(); };
+  const running = { id: 1, name: "+1 GB", bytes: GiB, period: "month", starts_at: day(0), ends_at: day(1) };
+  const upcoming = { id: 2, name: "+5 GB", bytes: 5 * GiB, period: "month", starts_at: day(1), ends_at: day(2) };
+  // The plan's 2 GB, and the running add-on's 1 GB on top.
+  const total = 2 + (addonsHere ? 1 : 0);
   const space = {
-    used_bytes: Math.round(used * GiB), total_bytes: unlimitedHere ? null : 2 * GiB, free_bytes: unlimitedHere ? null : Math.max(0, Math.round((2 - used) * GiB)),
-    percent: unlimitedHere ? null : Math.round((used / 2) * 100), level, hours_left: unlimitedHere ? null : Math.max(0, ((2 - used) * 1024) / 14),
+    used_bytes: Math.round(used * GiB), total_bytes: unlimitedHere ? null : total * GiB, free_bytes: unlimitedHere ? null : Math.max(0, Math.round((total - used) * GiB)),
+    percent: unlimitedHere ? null : Math.round((used / total) * 100), level, hours_left: unlimitedHere ? null : Math.max(0, ((total - used) * 1024) / 14),
     bytes_per_hour: 14 * MiB,
     breakdown: { audio: Math.round(used * 0.78 * GiB), screens: Math.round(used * 0.12 * GiB), files: Math.round(used * 0.06 * GiB), trash: Math.round(used * 0.04 * GiB) },
     plan: unlimitedHere ? { key: "business", name: "Business", storage_bytes: null } : { key: "free", name: "Free", storage_bytes: 2 * GiB },
-    bonus_bytes: 0, addon_bytes: 0, addons_allowed: false, full_device_days: Number(params.get("storagedays") ?? 7), levels: { notice: 80, warning: 90, urgent: 95, full: 100 }, text: "",
+    bonus_bytes: 0, addon_bytes: addonsHere ? GiB : 0, addons_allowed: addonsHere, addons: addonsHere ? [running] : [], full_device_days: Number(params.get("storagedays") ?? 7), levels: { notice: 80, warning: 90, urgent: 95, full: 100 }, text: "",
   };
   const held = storageScene === "full" ? { count: 2, bytes: 140 * MiB } : { count: 0, bytes: 0 };
   const items = {
@@ -701,6 +708,7 @@ if (storageScene) {
   const statusBefore = commands.app_status;
   commands.app_status = (args) => ({ ...(statusBefore(args) as object), storage: space, storageHeld: held });
   commands.storage_space = () => space;
+  commands.storage_addons = () => (addonsHere ? { allowed: true, active: [running], upcoming: [upcoming] } : { allowed: false, active: [], upcoming: [] });
   // The pill while recording says the storage from urgent up; `&pillblocked=1`: nothing records, and the core's
   // "pill:blocked" (window.fixtureEmit) shows a call not recorded for full storage.
   const stateBefore = commands.recording_state;

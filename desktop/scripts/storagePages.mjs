@@ -29,6 +29,12 @@ const SCENES = [
   ["storage-near", "settings", "&storage=near", "[data-testid=storage-space][data-level=warning]"],
   ["storage-full", "settings", "&storage=full", "[data-testid=storage-space][data-level=full]"],
   ["storage-unlimited", "settings", "&storage=unlimited", "[data-testid=storage-space]"],
+  // Settings' list with Storage as its own row after Privacy & data, its line under the name (red when full), and the
+  // Storage page from top to bottom in a tall window: usage, plan, Extra storage, Free up space, what is kept, safety net.
+  ["settings-list-normal", "settings", "&storage=normal&addons=1", ".el-nav-item__sub"],
+  ["settings-list-full", "settings", "&storage=full", ".el-nav-item__sub.el-storage-value--full"],
+  ["storage-page", "settings", "&storage=normal&addons=1", "[data-part=usage] ~ [data-part=plan] ~ [data-part=extra] ~ [data-part=free-up] ~ [data-part=kept] ~ [data-part=safety-net]"],
+  ["storage-page-full", "settings", "&storage=full", "[data-part=usage] ~ [data-part=plan] ~ [data-part=free-up] ~ [data-part=kept] ~ [data-part=safety-net]"],
   ["banner-warning", "library", "&storage=near", "[data-testid=storage-banner][data-level=warning]"],
   ["banner-urgent", "library", "&storage=urgent", "[data-testid=storage-banner][data-level=urgent]"],
   ["banner-full", "library", "&storage=full", "[data-testid=storage-banner][data-level=full]"],
@@ -53,7 +59,9 @@ try {
     for (const theme of ["light", "dark"]) {
       for (const [scene, fixture, query, must] of SCENES.filter(([scene]) => !process.env.ONLY || process.env.ONLY.split(",").includes(scene))) {
         // The controls' windows stand one over another, taller than the main window: all of them in the page.
-        const viewport = scene.endsWith("-narrow") ? { width: 720, height: 560 } : fixture === "controls" ? { width: 1280, height: 1200 } : { width: 1280, height: 800 };
+        const viewport = scene.endsWith("-narrow") ? { width: 720, height: 560 } : fixture === "controls" ? { width: 1280, height: 1200 }
+          : scene.startsWith("storage-page") ? { width: 1280, height: 1500 } : { width: 1280, height: 800 };
+        const wholePage = scene.startsWith("settings-list") || scene.startsWith("storage-page");
         const page = await browser.newPage({ viewport, colorScheme: theme, reducedMotion: "reduce" });
         page.setDefaultTimeout(120_000);
         const flags = `${FLAGS}${lang === "ur" ? ",v21_urdu&applang=ur" : ""}`;
@@ -91,21 +99,22 @@ try {
         if (fixture === "settings") {
           await page.locator("[data-v2=settings]").first().waitFor();
           await page.waitForTimeout(1000);
-          await page.evaluate(() => window.dispatchEvent(new CustomEvent("echoledger:open-settings-section", { detail: "storage.used" })));
+          await page.evaluate((section) => window.dispatchEvent(new CustomEvent("echoledger:open-settings-section", { detail: section })), wholePage ? "storage" : "storage.used");
           await page.waitForTimeout(1500);
           // The row gone to is highlighted for a while: a press anywhere ends it, as it does for a person. Then the page from
           // its top, where the storage block is.
           await page.evaluate(() => window.dispatchEvent(new PointerEvent("pointerdown")));
           await page.waitForTimeout(700);
-          await page.evaluate(() => {
+          await page.evaluate((top) => {
             document.querySelectorAll(".is-highlighted").forEach((el) => el.classList.remove("is-highlighted", "is-fading"));
             document.activeElement?.blur?.();
+            if (top) return;
             const block = document.querySelector("[data-testid=storage-space]");
             let box = block?.parentElement;
             while (box && box.scrollHeight <= box.clientHeight + 1) box = box.parentElement;
             // The page's Storage heading in view, under the banner.
             if (box && block) box.scrollTop += block.getBoundingClientRect().top - 190;
-          });
+          }, wholePage);
         } else {
           // The full sheet shows over the first page by itself: a click on the rail would close it.
           if (scene === "full-sheet") await page.locator("[role=dialog]").first().waitFor();

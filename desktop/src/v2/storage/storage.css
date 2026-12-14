@@ -37,9 +37,10 @@
 
 .el-storage-space__lines { display: flex; flex-direction: column; gap: var(--el-space-2); margin: 0; }
 .el-storage-space__percent { font-weight: var(--el-text-body-strong-weight); }
-.el-storage-space__actions { display: flex; flex-wrap: wrap; gap: var(--el-space-8); padding-block-start: var(--el-space-4); }
+/* A part's action (Get more storage, Free up space) on a row of its own, at the row's start. */
+.el-storage-actions { justify-content: flex-start; }
 
-.el-storage-note { align-items: flex-start; }
+.el-storage-note { align-items: center; }
 .el-storage-note__text { white-space: normal; }
 
 /* ---- The banner ---------------------------------------------------------------------------------------------- */

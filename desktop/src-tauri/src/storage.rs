@@ -78,6 +78,18 @@ pub struct StorageAddon {
     pub ends_at: Option<String>,
 }
 
+/// `GET /api/v1/storage/addons` (2.0.0-an), what the Storage page shows of it: whether the plan takes add-ons, the ones
+/// counting now and the renewals that start later.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StorageAddons {
+    #[serde(default)]
+    pub allowed: bool,
+    #[serde(default)]
+    pub active: Vec<StorageAddon>,
+    #[serde(default)]
+    pub upcoming: Vec<StorageAddon>,
+}
+
 /// Get more storage's page (pure): `url` when it is on the signed-in `server` (the same scheme, host and port; https,
 /// or a server on this computer while building, as the sign-in allows), else none, and nothing opens.
 pub fn get_more_link(url: &str, server: Option<&str>) -> Option<String> {

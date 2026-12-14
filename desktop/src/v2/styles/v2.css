@@ -2240,6 +2240,10 @@ span.el-projects__fold { cursor: default; }
 .el-nav-item--row .el-icon > svg { inline-size: var(--el-icon-sm); block-size: var(--el-icon-sm); }
 .el-nav-item--row[aria-current="page"] { background: var(--el-role-bg-surface); color: var(--el-role-text-primary); font-weight: var(--el-text-body-weight); box-shadow: none; }
 .el-nav-item--row .el-nav-item__label { flex: 1; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A row with a line under its name (Settings' Storage: what is used, how long recordings are kept). */
+.el-nav-item--two-lines { padding-block: var(--el-space-4); }
+.el-nav-item__text { display: flex; flex: 1; flex-direction: column; min-inline-size: 0; }
+.el-nav-item__sub { font-weight: var(--el-text-body-weight); overflow-wrap: anywhere; }
 .el-nav-item--row .el-nav-item__count { min-inline-size: 0; padding-inline: 0; border-radius: 0; background: none; color: var(--el-role-text-secondary); }
 .el-nav-item--row .el-nav-item__count--strong { color: var(--el-role-text-primary); font-weight: var(--el-text-body-strong-weight); }
 .el-nav-item__fold { display: inline-flex; margin-inline-start: auto; color: var(--el-role-text-secondary); }

@@ -10,7 +10,7 @@ use serde_json::json;
 use super::models::*;
 use super::pinning::build_http_client;
 use crate::error::{AppError, AppResult};
-use crate::storage::{FreeUp, FreeUpRequest, StorageSpace};
+use crate::storage::{FreeUp, FreeUpRequest, StorageAddons, StorageSpace};
 
 /// Ids per `POST` / `DELETE /api/sessions/opened` request (contract 2.0.0-y: 1 to 200).
 pub const OPENED_IDS_PER_REQUEST: usize = 200;
@@ -1546,6 +1546,17 @@ impl ApiClient {
     /// server (the route is missing), which shows nothing new.
     pub async fn storage_space(&self) -> AppResult<Option<StorageSpace>> {
         let resp = self.authed(self.http.get(self.url("v1/storage")))?.send().await?;
+        match Self::parse::<serde_json::Value>(resp).await {
+            Ok(body) => Ok(Some(serde_json::from_value(body.get("data").cloned().unwrap_or(body))?)),
+            Err(e) if e.is_missing_route() => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// `GET /api/v1/storage/addons` (since 2.0.0-an): the add-ons counting now and the renewals that start later; none
+    /// from an older server.
+    pub async fn storage_addons(&self) -> AppResult<Option<StorageAddons>> {
+        let resp = self.authed(self.http.get(self.url("v1/storage/addons")))?.send().await?;
         match Self::parse::<serde_json::Value>(resp).await {
             Ok(body) => Ok(Some(serde_json::from_value(body.get("data").cloned().unwrap_or(body))?)),
             Err(e) if e.is_missing_route() => Ok(None),

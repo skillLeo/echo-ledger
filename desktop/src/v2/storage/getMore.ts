@@ -5,7 +5,8 @@
 import { api, type Entitlements, type StorageSpace } from "../../lib/ipc";
 import { openRequest, openUpgradeSheet, plansAbove } from "../../lib/entitlements";
 
-function openUpgrade(e: Entitlements | null | undefined): void {
+/** Change plan (Settings › Storage) and Upgrade without a page of the website: the plans, as Settings › Plan opens them. */
+export function openUpgrade(e: Entitlements | null | undefined): void {
   if (openRequest(e)) openUpgradeSheet(null, { step: "status" });
   else openUpgradeSheet(null, { plan: plansAbove(e)[0]?.key ?? null });
 }

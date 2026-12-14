@@ -204,10 +204,11 @@ function linesInTheirDirection(node: ReactNode): ReactNode {
 }
 
 /** A group of rows in one card, with an optional heading and the lines under it. */
-export function Group({ title, footer, children }: { title?: string; footer?: ReactNode; children: ReactNode }) {
+/** `part`: which part of its page the group is (data-part), for a page whose parts keep an order (Storage). */
+export function Group({ title, footer, children, part }: { title?: string; footer?: ReactNode; children: ReactNode; part?: string }) {
   const id = useId();
   return (
-    <section className="el-group" aria-labelledby={title ? id : undefined}>
+    <section className="el-group" aria-labelledby={title ? id : undefined} data-part={part}>
       {title && <SectionTitle id={id}>{title}</SectionTitle>}
       <Card><List label={title ?? t("Settings")} className="el-group__rows">{children}</List></Card>
       {footer && <div className="el-group__note el-caption el-secondary" dir="auto">{linesInTheirDirection(footer)}</div>}

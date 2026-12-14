@@ -1,6 +1,7 @@
-// Settings › Storage in the new look, with today's data (SecuritySettings.tsx): what the account stores, against the
-// plan's limit, how many recordings, how long the plan keeps them, and how long Trash keeps a deleted one (the
-// server's setting, from the core; 48 hours from an older one).
+// Settings › Storage in the new look, Settings' own row (like a phone's "Storage and data"): the account's storage from
+// the server in its parts (StorageSpaceRows), then today's data (SecuritySettings.tsx): how many recordings, how long the
+// plan keeps them, and how long Trash keeps a deleted one (the server's setting, from the core; 48 hours from an older
+// one). An older server without storage keeps today's page: what is stored against the plan's limit, then those rows.
 import { useEffect, useState } from "react";
 import { api, errorMessage, type StorageInfo } from "../../../lib/ipc";
 import { fillWidth } from "../../../lib/motion";
@@ -12,13 +13,11 @@ import { storageValue } from "../../../views/main/SecuritySettings";
 import { ListRow } from "../../components";
 import { StorageSpaceRows } from "../../storage/StorageSpaceRows";
 import { Group } from "./rows";
+import { keptTime } from "../../../lib/storage";
 import { t, tc } from "../../../i18n";
 
 /** "1 year", "2 years", "30 days". */
-export function retentionWords(days: number): string {
-  if (days >= 365 && days % 365 === 0) return tc(":count year|:count years", days / 365);
-  return tc(":count day|:count days", days);
-}
+export const retentionWords = (days: number): string => keptTime(days);
 
 export function StoragePageV2({ limitBytes = null }: { limitBytes?: number | null }) {
   const [info, setInfo] = useState<StorageInfo | null>(null);
@@ -30,23 +29,29 @@ export function StoragePageV2({ limitBytes = null }: { limitBytes?: number | nul
   const percent = info && limitBytes ? Math.min(100, Math.round((info.recordings_bytes / limitBytes) * 100)) : null;
   const tone = percent === null ? "" : percent >= 100 ? "full" : percent >= 80 ? "warn" : "";
   const used = info ? storageValue(info.recordings_bytes, limitBytes) : t("Checking…");
+  const footer = <>
+    <p>{t("Recordings are deleted after the time your plan keeps them, unless you keep them or their project does. Deleted recordings stay in Trash for :time.", { time: trashTime(trashHours) })}</p>
+    {error && <p className="el-field__error" role="alert">{error}</p>}
+  </>;
+  const keptRows = <>
+    <ListRow compact anchor="storage.count" title={setting("storage.count").title}
+      value={info ? tc(":count recording|:count recordings", info.recordings_count, { count: count(info.recordings_count) }) : undefined} />
+    <ListRow compact anchor="storage.retention" title={setting("storage.retention").title} value={info ? retentionWords(info.retention_days) : undefined} />
+    <ListRow compact anchor="storage.bin" title={titleV2(setting("storage.bin"))} value={trashTime(trashHours)} />
+  </>;
+  // The account's storage (STO-C) from a server that says it, with these rows after Free up space; today's page from an older one.
   return (
-    <Group footer={<>
-      <p>{t("Recordings are deleted after the time your plan keeps them, unless you keep them or their project does. Deleted recordings stay in Trash for :time.", { time: trashTime(trashHours) })}</p>
-      {error && <p className="el-field__error" role="alert">{error}</p>}
-    </>}>
-      {/* The account's storage (STO-C) from a server that says it; this row from an older one. */}
-      <StorageSpaceRows fallback={<ListRow compact anchor="storage.used" title={setting("storage.used").title}
-        value={<span className={tone ? `el-storage-value el-storage-value--${tone}` : "el-storage-value"}>{used}</span>}
-        meta={percent !== null ? (
-          <span className={`el-meter el-meter--wide${tone ? ` el-meter--${tone}` : ""}`} role="meter" aria-label={t("Storage, :value used", { value: used })} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
-            <span className="el-meter__fill" style={fillWidth(percent / 100)} />
-          </span>
-        ) : undefined} />} />
-      <ListRow compact anchor="storage.count" title={setting("storage.count").title}
-        value={info ? tc(":count recording|:count recordings", info.recordings_count, { count: count(info.recordings_count) }) : undefined} />
-      <ListRow compact anchor="storage.retention" title={setting("storage.retention").title} value={info ? retentionWords(info.retention_days) : undefined} />
-      <ListRow compact anchor="storage.bin" title={titleV2(setting("storage.bin"))} value={trashTime(trashHours)} />
-    </Group>
+    <StorageSpaceRows kept={<Group part="kept" footer={footer}>{keptRows}</Group>} fallback={
+      <Group footer={footer}>
+        <ListRow compact anchor="storage.used" title={setting("storage.used").title}
+          value={<span className={tone ? `el-storage-value el-storage-value--${tone}` : "el-storage-value"}>{used}</span>}
+          meta={percent !== null ? (
+            <span className={`el-meter el-meter--wide${tone ? ` el-meter--${tone}` : ""}`} role="meter" aria-label={t("Storage, :value used", { value: used })} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
+              <span className="el-meter__fill" style={fillWidth(percent / 100)} />
+            </span>
+          ) : undefined} />
+        {keptRows}
+      </Group>
+    } />
   );
 }

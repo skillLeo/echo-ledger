@@ -116,3 +116,22 @@ async fn every_form_of_a_full_storage_reads_as_full() {
     assert!(!minutes.is_storage_full(), "another limit stays what it was");
     assert_eq!(minutes.code(), Some("limit_reached"));
 }
+
+#[tokio::test]
+async fn the_storage_add_ons_are_read_with_the_upcoming_ones_and_an_older_server_says_nothing() {
+    let addon = |id: u64, starts: &str, ends: &str| json!({"id": id, "name": "+5 GB", "bytes": 5368709120u64, "period": "month", "starts_at": starts, "ends_at": ends});
+    let answer = json!({"data": {"allowed": true, "plan": {"key": "pro", "name": "Pro"},
+        "packs": [{"id": 3, "name": "+5 GB", "bytes": 5368709120u64, "currency": "PKR", "price": 500, "yearly_price": null, "price_text": "Rs 500 a month", "yearly_price_text": null}],
+        "active": [addon(7, "2026-12-15T10:00:00+00:00", "2027-01-15T10:00:00+00:00")],
+        "upcoming": [addon(8, "2027-01-15T10:00:00+00:00", "2027-02-15T10:00:00+00:00")],
+        "request": null, "buy_url": "https://x/app/settings/storage/more", "upgrade_url": "https://x/app/settings/plan/upgrade"}});
+    let server = MockServer::start(Router::new().fixed("GET", "/api/v1/storage/addons", Reply::json(200, answer)));
+    let got = client(&server).storage_addons().await.unwrap().expect("the add-ons");
+    assert!(got.allowed);
+    assert_eq!(got.active.iter().map(|a| a.id).collect::<Vec<_>>(), vec![Some(7)]);
+    assert_eq!(got.upcoming.len(), 1);
+    assert_eq!(got.upcoming[0].starts_at.as_deref(), Some("2027-01-15T10:00:00+00:00"));
+
+    let older = MockServer::start(Router::new().fixed("GET", "/api/v1/storage/addons", Reply::json(404, json!({"code": "not_found", "message": "Not found."}))));
+    assert_eq!(client(&older).storage_addons().await.unwrap(), None);
+}

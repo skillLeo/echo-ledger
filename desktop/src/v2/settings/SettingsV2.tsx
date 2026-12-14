@@ -5,8 +5,8 @@
 // a group's page (SettingsPagesV2): no inner list.
 import { PanelToggle } from "../shell/NavRail";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { api, type Settings, type StorageInfo } from "../../lib/ipc";
-import { fileSize } from "../../lib/format";
+import { api, type Settings } from "../../lib/ipc";
+import { useStorageSummary } from "../../lib/storage";
 import { searchSettings } from "../../lib/settingsIndex";
 import { SETTINGS, breadcrumbOf, titleOf, titleV2, type SettingEntry } from "../../lib/settingsRegistry";
 import { GOAL_GROUPS, sectionFor } from "./groups";
@@ -53,13 +53,12 @@ export function SettingsV2({ available, section = null, renderPage, onSignOut, s
   const [opened, setOpened] = useState<{ id: string; seq: number } | null>(null);
   const [query, setQuery] = useState("");
   const [settings, setSettings] = useState<Settings | null>(null);
-  const [storage, setStorage] = useState<StorageInfo | null>(null);
+  const storage = useStorageSummary();
   const entitlements = useEntitlements();
   const seq = useRef(1000);
 
   useEffect(() => {
     api.settings().then(setSettings, () => undefined);
-    api.storage().then((s) => setStorage(s ?? null), () => undefined);
   }, []);
   useEffect(() => {
     if (section) setOpened(section);
@@ -93,9 +92,10 @@ export function SettingsV2({ available, section = null, renderPage, onSignOut, s
     if (entry.id === "signout") return onSignOut?.();
     open(sectionFor(entry));
   };
-  const value = (id: string): string | undefined => {
+  const value = (id: string): ReactNode => {
     if (id === "plan") return entitlements?.plan?.name ?? undefined;
-    if (id === "storage") return storage ? fileSize(storage.recordings_bytes) : undefined;
+    // What is used and how long recordings are kept, tinted as the Storage row in the panel is.
+    if (id === "storage") return storage ? <span className={storage.tone ? `el-storage-value--${storage.tone}` : undefined}>{storage.text}</span> : undefined;
     if (id === "appearance") return THEME_WORDS[getThemeChoice()];
     return undefined;
   };

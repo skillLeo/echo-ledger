@@ -224,7 +224,7 @@ describe("the once-a-day Storage full sheet", () => {
 
 describe("Settings › Storage's block", () => {
   it("used of total, the bar, what uses it, the hours left, the plan, the actions and the safety net", () => {
-    render(<ul><StorageSpaceView space={makeSpace({ bonus_bytes: 512 * MB, addon_bytes: GB })} held={{ count: 0, bytes: 0 }} /></ul>);
+    render(<StorageSpaceView space={makeSpace({ bonus_bytes: 512 * MB, addon_bytes: GB })} held={{ count: 0, bytes: 0 }} />);
     const block = screen.getByTestId("storage-space");
     expect(block).toHaveAttribute("data-level", "warning");
     expect(block).toHaveTextContent("1.8 GB of 2 GB used");
@@ -232,8 +232,12 @@ describe("Settings › Storage's block", () => {
     for (const part of ["Audio1.5 GB", "Screen moments200 MB", "Files80 MB", "Trash30 MB"]) expect(block).toHaveTextContent(part);
     expect(block).toHaveTextContent("You've used 90% of your storage");
     expect(block).toHaveTextContent("about 14 hours of calls left");
-    expect(within(block).getByRole("button", { name: "Free up space" })).toHaveClass("el-button--primary");
-    expect(within(block).getByRole("button", { name: "Upgrade" })).toBeInTheDocument();
+    expect(within(block).queryByRole("button")).toBeNull();
+    expect(screen.getByRole("button", { name: "Free up space" })).toHaveClass("el-button--primary");
+    // A plan without add-ons: Change plan by the plan, no Extra storage and no second Upgrade.
+    expect(screen.getByRole("button", { name: "Change plan" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Upgrade|Get more storage/ })).toBeNull();
+    expect(document.querySelector('[data-part="extra"]')).toBeNull();
     expect(screen.getByText("Free · 2 GB")).toBeInTheDocument();
     expect(screen.getByText("Bonus storage +512 MB · Extra storage +1 GB")).toBeInTheDocument();
     expect(within(block).getByText("What's using space")).toBeInTheDocument();
@@ -242,14 +246,14 @@ describe("Settings › Storage's block", () => {
   });
 
   it("what waits here while the storage is full", () => {
-    render(<ul><StorageSpaceView space={makeSpace({ level: "full" })} held={{ count: 2, bytes: 140 * MB }} /></ul>);
+    render(<StorageSpaceView space={makeSpace({ level: "full" })} held={{ count: 2, bytes: 140 * MB }} />);
     expect(screen.getByText("Waiting on this computer")).toBeInTheDocument();
     expect(screen.getByText("2 recordings · 140 MB")).toBeInTheDocument();
   });
 
   it("Unlimited: no bar, no Get more, no safety net", () => {
     const space = makeSpace({ total_bytes: null, percent: null, level: "ok", used_bytes: 40 * GB, plan: { key: "business", name: "Business", storage_bytes: null } });
-    render(<ul><StorageSpaceView space={space} held={{ count: 0, bytes: 0 }} /></ul>);
+    render(<StorageSpaceView space={space} held={{ count: 0, bytes: 0 }} />);
     expect(screen.getByTestId("storage-space")).toHaveTextContent("40 GB used");
     expect(screen.queryByRole("meter")).toBeNull();
     expect(screen.queryByRole("button", { name: /Upgrade|Get more storage/ })).toBeNull();
@@ -260,7 +264,7 @@ describe("Settings › Storage's block", () => {
   it("reads the storage, follows the core's status, and keeps the earlier row on an older server", async () => {
     respond("storage_space", makeSpace({ level: "ok", percent: 40, used_bytes: Math.round(0.8 * GB) }));
     respond("app_status", makeStatus());
-    render(<ul><StorageSpaceRows fallback={<li>Earlier row</li>} /></ul>);
+    render(<StorageSpaceRows fallback={<p>Earlier row</p>} />);
     await flush();
     expect(screen.getByTestId("storage-space")).toHaveTextContent("819.2 MB of 2 GB used");
     await act(() => emitEvent("app:status", makeStatus({ storage: makeSpace({ level: "full", used_bytes: 2 * GB }), storageHeld: { count: 1, bytes: 30 * MB } })));
@@ -271,7 +275,7 @@ describe("Settings › Storage's block", () => {
     respond("entitlements", null);
     respond("storage_space", null);
     respond("app_status", makeStatus());
-    render(<ul><StorageSpaceRows fallback={<li>Earlier row</li>} /></ul>);
+    render(<StorageSpaceRows fallback={<p>Earlier row</p>} />);
     await flush();
     expect(screen.getByText("Earlier row")).toBeInTheDocument();
     expect(screen.queryByTestId("storage-space")).toBeNull();
@@ -309,7 +313,7 @@ describe("a recording's audio in the Trash", () => {
 describe("the storage in Urdu", () => {
   it("every word the storage's files give to t() or tc() has its Urdu, and the core's two lines too", () => {
     const keys = new Set<string>([AUDIO_IN_TRASH_TEXT, AUDIO_GONE_TEXT, PILL_NOT_RECORDED]);
-    for (const file of ["lib/storage.ts", "v2/storage/StorageBanner.tsx", "v2/storage/FreeUpSheet.tsx", "v2/storage/StorageSpaceRows.tsx", "v2/storage/AudioTrash.tsx", "v2/storage/StorageFullSheet.tsx", "v2/controls/NotRecordedCard.tsx", "v2/library/QueueV2.tsx", "v2/shell/RecordButton.tsx", "lib/pending.ts"]) {
+    for (const file of ["lib/storage.ts", "v2/storage/StorageBanner.tsx", "v2/storage/FreeUpSheet.tsx", "v2/storage/StorageSpaceRows.tsx", "v2/settings/pages/StorageV2.tsx", "v2/storage/AudioTrash.tsx", "v2/storage/StorageFullSheet.tsx", "v2/controls/NotRecordedCard.tsx", "v2/library/QueueV2.tsx", "v2/shell/RecordButton.tsx", "lib/pending.ts"]) {
       const path = join(src, file);
       for (const found of textsIn(path, readFileSync(path, "utf8"))) if (found.translated) keys.add(found.text);
     }
@@ -323,7 +327,7 @@ describe("the storage in Urdu", () => {
     const banner = screen.getByTestId("storage-banner");
     expect(banner.textContent).not.toMatch(/Storage|Free up space|Upgrade/);
     expect(within(banner).getByRole("button", { name: "جگہ خالی کریں" })).toBeInTheDocument();
-    render(<ul><StorageSpaceView space={makeSpace()} held={{ count: 2, bytes: 140 * MB }} /></ul>);
+    render(<StorageSpaceView space={makeSpace()} held={{ count: 2, bytes: 140 * MB }} />);
     const block = screen.getByTestId("storage-space");
     expect(block.textContent).toContain("1.8 GB");
     expect(block.textContent).not.toMatch(/used|calls left|Audio/);
@@ -342,8 +346,8 @@ describe("Get more storage opens the website's page (STO-D, contract 2.0.0-an)",
   it("with get_more_url: the page, the banner and the full sheet open it in the browser, not the upgrade sheet", async () => {
     respond("storage_get_more_open", null);
     const space = makeSpace({ level: "full", addons_allowed: true, get_more_url: MORE });
-    render(<><Probe /><ul><StorageSpaceView space={space} held={{ count: 0, bytes: 0 }} /></ul></>);
-    fireEvent.click(within(screen.getByTestId("storage-space")).getByRole("button", { name: "Get more storage" }));
+    render(<><Probe /><StorageSpaceView space={space} held={{ count: 0, bytes: 0 }} /></>);
+    fireEvent.click(within(document.querySelector('[data-part="extra"]') as HTMLElement).getByRole("button", { name: "Get more storage" }));
     await flush();
     expect(callsOf("storage_get_more_open")).toEqual([{ url: MORE }]);
     expect(screen.getByTestId("upgrade-sheet")).toHaveTextContent("closed");
@@ -356,8 +360,8 @@ describe("Get more storage opens the website's page (STO-D, contract 2.0.0-an)",
   });
 
   it("without it (an older server): the app's upgrade as before", async () => {
-    render(<><Probe /><ul><StorageSpaceView space={makeSpace()} held={{ count: 0, bytes: 0 }} /></ul></>);
-    fireEvent.click(within(screen.getByTestId("storage-space")).getByRole("button", { name: "Upgrade" }));
+    render(<><Probe /><StorageSpaceView space={makeSpace({ addons_allowed: true })} held={{ count: 0, bytes: 0 }} /></>);
+    fireEvent.click(screen.getByRole("button", { name: "Get more storage" }));
     await flush();
     expect(callsOf("storage_get_more_open")).toEqual([]);
     expect(screen.getByTestId("upgrade-sheet")).toHaveTextContent(/^open/);
@@ -365,8 +369,8 @@ describe("Get more storage opens the website's page (STO-D, contract 2.0.0-an)",
 
   it("the core refusing the page (another host) falls back to the app's upgrade", async () => {
     fail("storage_get_more_open", "That page is not on your server.");
-    render(<><Probe /><ul><StorageSpaceView space={makeSpace({ get_more_url: "https://elsewhere.example/more" })} held={{ count: 0, bytes: 0 }} /></ul></>);
-    fireEvent.click(within(screen.getByTestId("storage-space")).getByRole("button", { name: "Upgrade" }));
+    render(<><Probe /><StorageSpaceView space={makeSpace({ addons_allowed: true, get_more_url: "https://elsewhere.example/more" })} held={{ count: 0, bytes: 0 }} /></>);
+    fireEvent.click(screen.getByRole("button", { name: "Get more storage" }));
     await flush();
     expect(callsOf("storage_get_more_open")).toHaveLength(1);
     expect(screen.getByTestId("upgrade-sheet")).toHaveTextContent(/^open/);
@@ -374,7 +378,7 @@ describe("Get more storage opens the website's page (STO-D, contract 2.0.0-an)",
 
   it("the running add-ons under Extra storage, each with the day it ends", () => {
     const addons = [{ id: 7, name: "+5 GB", bytes: 5 * GB, period: "month", starts_at: "2026-12-15T10:00:00+00:00", ends_at: "2027-01-15T10:00:00+00:00" }];
-    render(<ul><StorageSpaceView space={makeSpace({ addon_bytes: 5 * GB, addons })} held={{ count: 0, bytes: 0 }} /></ul>);
+    render(<StorageSpaceView space={makeSpace({ addon_bytes: 5 * GB, addons })} held={{ count: 0, bytes: 0 }} />);
     const row = screen.getByText("+5 GB").closest("li")!;
     expect(row).toHaveTextContent("+5 GB");
     expect(row).toHaveTextContent("Until 15 Jan 2027");

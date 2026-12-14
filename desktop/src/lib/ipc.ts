@@ -2116,6 +2116,12 @@ export interface StorageAddon {
   starts_at: string | null;
   ends_at: string | null;
 }
+/** The person's storage add-ons (2.0.0-an): whether the plan takes them, those counting now and those still to start. */
+export interface StorageAddons {
+  allowed: boolean;
+  active: StorageAddon[];
+  upcoming: StorageAddon[];
+}
 /** Recordings waiting on this computer for room in the storage. */
 export interface StorageHeld {
   count: number;
@@ -2637,6 +2643,8 @@ export const api = {
   storageOpenFreeUp: () => invoke<void>("storage_open_free_up"),
   /** Get more storage's page on the website (`get_more_url`), refused when it isn't on the signed-in server. */
   storageGetMoreOpen: (url: string) => invoke<void>("storage_get_more_open", { url }),
+  /** `GET /api/v1/storage/addons` (since 2.0.0-an): the running and upcoming add-ons; null from an older server. */
+  storageAddons: () => invoke<StorageAddons | null>("storage_addons"),
   /** The after-call card of a call not recorded: Free up space (`freeUp`, the main window on the sheet) or Not now. */
   afterCallRefused: (freeUp: boolean) => invoke<void>("after_call_refused", { freeUp }),
   /** Free up space: a preview first, then the same choices with `preview: false`. */

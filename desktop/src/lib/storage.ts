@@ -3,7 +3,8 @@
 // the server's answer decides the level, the sizes and the days; nothing here knows a plan's size or a level's percent.
 // The phone keeps the same rules (mobile StorageRules.kt) and the core the same sizes (src-tauri/src/storage.rs).
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { api, listenTo, type AppStatus, type FreeUp, type FreeUpItem, type StorageHeld, type StorageLevel, type StorageSpace } from "./ipc";
+import { api, listenTo, type AppStatus, type FreeUp, type FreeUpItem, type StorageHeld, type StorageInfo, type StorageLevel, type StorageSpace } from "./ipc";
+import { fileSize } from "./format";
 import { wordsIn, type Lang } from "../i18n";
 
 export const MB = 1024 * 1024;
@@ -144,6 +145,37 @@ export function fillOf(space: StorageSpace): number | null {
 export function toneOf(space: StorageSpace): "" | "warn" | "full" {
   const level = levelOf(space);
   return level === "urgent" || level === "full" ? "full" : level === "warning" ? "warn" : "";
+}
+
+/** How long the plan keeps a recording: "1 year", "2 years", "30 days". */
+export function keptTime(days: number, lang?: Lang): string {
+  const { tc } = wordsIn(lang);
+  if (days >= 365 && days % 365 === 0) return tc(":count year|:count years", days / 365);
+  return tc(":count day|:count days", days);
+}
+
+/** "kept 30 days"; a plan that deletes nothing by itself (0 days): "kept until you delete them". */
+export function keptLine(days: number, lang?: Lang): string {
+  const { t } = wordsIn(lang);
+  return days > 0 ? t("kept :time", { time: keptTime(days, lang) }) : t("kept until you delete them");
+}
+
+export type StorageSummary = { text: string; tone: "" | "warn" | "full" };
+
+/**
+ * Settings' Storage row, under its name: "1.2 GB of 10 GB used · kept 30 days" (Unlimited: "1.2 GB used · kept 30 days"),
+ * amber at warning and urgent, red when full. From a server without storage, today's size of the recordings; null until
+ * something is known.
+ */
+export function storageSummary(space: StorageSpace | null | undefined, info: Pick<StorageInfo, "recordings_bytes" | "retention_days"> | null | undefined, lang?: Lang): StorageSummary | null {
+  if (space === undefined) return null;
+  if (space === null) return info ? { text: fileSize(info.recordings_bytes), tone: "" } : null;
+  const used = usedLine(space, lang);
+  const level = unlimited(space) ? "ok" : levelOf(space);
+  return {
+    text: info ? `${used} · ${keptLine(info.retention_days, lang)}` : used,
+    tone: level === "full" ? "full" : level === "warning" || level === "urgent" ? "warn" : "",
+  };
 }
 
 /** The plan keeps no recording here while the storage is full (`full_device_days` 0): calls aren't recorded then. */
@@ -310,6 +342,20 @@ export function useStorageSpace(): { space: StorageSpace | null | undefined; hel
     };
   }, []);
   return { space, held };
+}
+
+/** Settings' Storage row's line (storageSummary), kept up to date as useStorageSpace is; the retention from the core. */
+export function useStorageSummary(lang?: Lang): StorageSummary | null {
+  const { space } = useStorageSpace();
+  const [info, setInfo] = useState<StorageInfo | null>(null);
+  useEffect(() => {
+    let live = true;
+    api.storage().then((i) => live && setInfo(i ?? null), () => undefined);
+    return () => {
+      live = false;
+    };
+  }, []);
+  return storageSummary(space, info, lang);
 }
 
 // Free up space opens from the banner, Settings › Storage and a held recording's row: one sheet for the window
