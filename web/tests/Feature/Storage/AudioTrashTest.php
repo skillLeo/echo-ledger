@@ -35,7 +35,7 @@ afterEach(fn () => Fx::cleanupDisks());
 function binnedCall(array $attributes = []): array
 {
     $user = Fx::user();
-    $device = Fx::device($user, ['app_version' => '1.7.0']);
+    $device = Fx::device($user, ['app_version' => '2.2.0']);
     $session = Fx::session($user, $device, ['title' => 'Old call', 'status' => 'completed', 'started_at' => now()->subDays(40), ...$attributes]);
     Fx::readyRecording($session, 'BINNED-AUDIO-'.random_bytes(2048));
     Fx::transcript($session, 'Words that stay.');
@@ -56,7 +56,7 @@ it('says the audio is in Trash in the session and the Library, and gives no play
 
 it('stops a playback link given before the audio went to Trash', function () {
     $user = Fx::user();
-    $device = Fx::device($user, ['app_version' => '1.7.0']);
+    $device = Fx::device($user, ['app_version' => '2.2.0']);
     $session = Fx::session($user, $device, ['status' => 'completed']);
     Fx::readyRecording($session);
     $token = Fx::token($device);
@@ -127,13 +127,13 @@ it('restores the person\'s own audio from Trash, and says when the Trash let go 
 
 it('restores nobody else\'s audio, a teammate\'s included, and needs sessions:write', function () {
     ['session' => $session] = binnedCall();
-    $stranger = Fx::token(Fx::device(Fx::user(), ['app_version' => '1.7.0']));
+    $stranger = Fx::token(Fx::device(Fx::user(), ['app_version' => '2.2.0']));
     $this->api($stranger)->postJson("/api/sessions/{$session->id}/audio/restore")->assertNotFound()->assertJsonPath('code', 'session_not_found');
 
     $teammate = Fx::user();
     app(Workspaces::class)->addMember(Workspace::query()->findOrFail($session->workspace_id), $teammate, WorkspaceRole::Admin);
     $teammate->forceFill(['current_workspace_id' => $session->workspace_id])->save();
-    $this->api(Fx::token(Fx::device($teammate, ['app_version' => '1.7.0', 'workspace_id' => $session->workspace_id])))
+    $this->api(Fx::token(Fx::device($teammate, ['app_version' => '2.2.0', 'workspace_id' => $session->workspace_id])))
         ->postJson("/api/sessions/{$session->id}/audio/restore")->assertNotFound();
 
     $reader = Fx::token(Device::query()->findOrFail($session->device_id), ['library:read']);

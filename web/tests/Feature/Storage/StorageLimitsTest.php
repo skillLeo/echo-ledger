@@ -68,7 +68,7 @@ it('takes the biggest storage of the person\'s workspaces, and their own limit o
 
 it('answers 507 storage_full with a clear body at 100%, and when an upload does not fit', function () {
     $user = Fx::user();
-    $device = Fx::device($user, ['app_version' => '1.7.0']);
+    $device = Fx::device($user, ['app_version' => '2.2.0']);
     St::plan($user, 10 * St::MB, ['full_device_days' => 5]);
     St::recording($user, 9 * St::MB);
     $token = Fx::token($device);
@@ -96,7 +96,7 @@ it('answers 507 storage_full with a clear body at 100%, and when an upload does 
 
 it('tells a refused recording at once, once per recording however often the device tries again', function () {
     $user = Fx::user();
-    $device = Fx::device($user, ['app_version' => '1.7.0']);
+    $device = Fx::device($user, ['app_version' => '2.2.0']);
     St::plan($user, St::MB);
     St::recording($user, St::MB);
     $session = Fx::session($user, $device);
@@ -114,7 +114,7 @@ it('tells a refused recording at once, once per recording however often the devi
 
 it('tells a recording refused on create or finish once, though the refusal rolls the rest back and retries make new sessions', function () {
     $user = Fx::user();
-    $device = Fx::device($user, ['app_version' => '1.7.0']);
+    $device = Fx::device($user, ['app_version' => '2.2.0']);
     St::plan($user, St::MB);
     St::recording($user, St::MB);
     $token = Fx::token($device);
@@ -143,7 +143,7 @@ it('tells a recording refused on create or finish once, though the refusal rolls
 
 it('counts uploads still under way, so several started near the limit cannot all get in', function () {
     $user = Fx::user();
-    $device = Fx::device($user, ['app_version' => '1.7.0']);
+    $device = Fx::device($user, ['app_version' => '2.2.0']);
     St::plan($user, 10 * St::MB);
     St::recording($user, 6 * St::MB);
     $token = Fx::token($device);
@@ -160,7 +160,7 @@ it('counts uploads still under way, so several started near the limit cannot all
 
 it('keeps reading, playing, searching, exporting, deleting and transcribing working when full', function () {
     $user = Fx::user();
-    $device = Fx::device($user, ['app_version' => '1.7.0']);
+    $device = Fx::device($user, ['app_version' => '2.2.0']);
     $session = Fx::session($user, $device, ['title' => 'Full account', 'status' => 'completed']);
     Fx::readyRecording($session, random_bytes(2 * St::MB));
     St::plan($user, St::MB);
@@ -198,5 +198,5 @@ it('deletes nothing when the plan becomes smaller than what is used: the account
         ->and((int) DB::table('recordings')->whereIn('capture_session_id', $sessions->pluck('id'))->whereNotNull('stored_path')->count())->toBe(3)
         ->and(app(StorageAccount::class)->isFull($user->id))->toBeTrue()
         ->and($user->fresh()->alert_level)->toBe('full');
-    $this->api(Fx::token(Fx::device($user, ['app_version' => '1.7.0'])))->postJson('/api/sessions', Fx::sessionPayload())->assertStatus(507);
+    $this->api(Fx::token(Fx::device($user, ['app_version' => '2.2.0'])))->postJson('/api/sessions', Fx::sessionPayload())->assertStatus(507);
 });

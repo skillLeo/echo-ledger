@@ -231,8 +231,8 @@ function produceError(object $test, string $code): TestResponse
 
             return $test->createSession($test->bytes);
         case 'storage_full':
-            // Since STO-B; an app before v1.7.0 gets the 403 its version knows (EntitlementsTest).
-            $test->device->forceFill(['app_version' => '1.7.0'])->save();
+            // Since STO-B; an app before 2.2.0 gets the 403 its version knows (EntitlementsTest).
+            $test->device->forceFill(['app_version' => '2.2.0'])->save();
             Plan::personal()->update(['storage_bytes' => 1]);
 
             return $test->createSession($test->bytes);

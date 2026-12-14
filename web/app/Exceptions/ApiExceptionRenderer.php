@@ -46,11 +46,12 @@ final class ApiExceptionRenderer
     public const LIMIT_REACHED_SINCE = '1.6.0';
 
     /**
-     * The first app version that knows `507 storage_full` (STO-B; the apps learn it in STO-C). A device below it gets the
-     * 403 its version knows instead, with the same message and fields: shipped apps treat a 5xx as a server problem
-     * and try again forever, a 403 limit as permanent for that upload.
+     * The first app version that knows `507 storage_full`, the desktop's and the phone's alike (STO-B; the apps learn it
+     * in STO-C, after the 2.0.x releases and 2.1.0). A device below it gets the 403 its version knows instead, with the
+     * same message and fields: shipped apps treat a 5xx as a server problem and try again forever, a 403 limit as
+     * permanent for that upload.
      */
-    public const STORAGE_FULL_SINCE = '1.7.0';
+    public const STORAGE_FULL_SINCE = '2.2.0';
 
     private ?Request $request = null;
 
