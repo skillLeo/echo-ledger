@@ -2,6 +2,9 @@
 // WhatsApp's desktop app and Mail; Enter or a double-click opens the full page; J and K walk the list and the pane
 // follows once they rest; Sort & display › Preview pane: Right / Off, kept. With the flag off, under 1280 px, in the
 // table or in Trash nothing changes: a row opens the full page as before.
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import type { LibraryItem } from "../../lib/ipc";
@@ -124,10 +127,18 @@ describe("the preview pane (UX-17)", () => {
     render(<LibraryV2 previewPane />);
     await act(flushAsync);
     await press(row("Delivery rates"));
-    fireEvent.pointerDown(within(pane()!).getByRole("button", { name: "Open full page" }));
+    const open = within(pane()!).getByRole("button", { name: "Open full page" });
+    // Moving through the pane is not a use: Tab, F6 back to the row, Esc, ↑.
+    for (const k of ["Tab", "Shift", "ArrowDown", "Escape"]) await key(open, k);
+    expect(callsOf("session_opened")).toEqual([]);
+    fireEvent.pointerDown(open);
     expect(callsOf("session_opened")).toEqual([{ id: "delivery" }]);
     await wait(PANE_OPENED_MS);
     expect(callsOf("session_opened")).toEqual([{ id: "delivery" }]);
+    // A key that uses it does: the player's arrow, in the next recording shown.
+    await press(row("Weekly sync"));
+    await key(within(pane()!).getByRole("button", { name: "Open full page" }), "ArrowRight");
+    expect(callsOf("session_opened")).toEqual([{ id: "delivery" }, { id: "weekly" }]);
   });
 
   it("Enter on a row, a double-click, or Open full page opens the full page, at the pane player's moment", async () => {
@@ -176,6 +187,34 @@ describe("the preview pane (UX-17)", () => {
     expect(fullPage()).toBeInTheDocument();
   });
 
+  it("Space or an arrow on another row than the pane's shows that row first; the next press plays it", async () => {
+    render(<LibraryV2 previewPane />);
+    await act(flushAsync);
+    await press(row("Payment terms"));
+    act(() => row("Weekly sync").focus());
+    await key(row("Weekly sync"), " ");
+    expect(play).not.toHaveBeenCalled();
+    expect(shownInPane()).toMatch(/Weekly sync/);
+    const up = new KeyboardEvent("keyup", { key: " ", bubbles: true, cancelable: true });
+    row("Weekly sync").dispatchEvent(up);
+    expect(up.defaultPrevented).toBe(true);
+    expect(fullPage()).toBeNull();
+    await key(row("Weekly sync"), " ");
+    expect(play).toHaveBeenCalledTimes(1);
+  });
+
+  it("with nothing to play, Space on the row is the row's own press (its keyup is left alone)", async () => {
+    respond("session_detail", { playback_url: null, speaker_names: {} });
+    render(<LibraryV2 previewPane />);
+    await act(flushAsync);
+    await press(row("Payment terms"));
+    await key(row("Payment terms"), " ");
+    expect(play).not.toHaveBeenCalled();
+    const up = new KeyboardEvent("keyup", { key: " ", bubbles: true, cancelable: true });
+    row("Payment terms").dispatchEvent(up);
+    expect(up.defaultPrevented).toBe(false);
+  });
+
   it("J and K move along the list at once; the pane follows once they rest, and only the row they stop on counts as opened", async () => {
     render(<LibraryV2 previewPane />);
     await act(flushAsync);
@@ -213,6 +252,21 @@ describe("the preview pane (UX-17)", () => {
     expect(row("Payment terms")).toHaveFocus();
   });
 
+  it("⇧⌘U (Ctrl+Shift+U) in the pane marks its recording unread when nothing is picked", async () => {
+    respond("sessions_unopened", { done: ["weekly"], not_found: [] });
+    render(<LibraryV2 previewPane />);
+    await act(flushAsync);
+    await press(row("Weekly sync"));
+    const unreadDot = () => row("Weekly sync").closest("li")!.querySelector(".el-rec__unread");
+    expect(unreadDot()).toBeNull();
+    const open = within(pane()!).getByRole("button", { name: "Open full page" });
+    open.focus();
+    const mac = /Mac/.test(navigator.platform);
+    await key(open, "U", { shiftKey: true, metaKey: mac, ctrlKey: !mac });
+    expect(callsOf("sessions_unopened")).toEqual([{ ids: ["weekly"] }]);
+    expect(unreadDot()).not.toBeNull();
+  });
+
   it("Esc in a dialog of the pane closes the dialog only: the list's selection stays", async () => {
     render(<LibraryV2 previewPane />);
     await act(flushAsync);
@@ -228,6 +282,7 @@ describe("the preview pane (UX-17)", () => {
     expect(row("Weekly sync")).not.toHaveAttribute("aria-pressed", "true");
     expect(row("Delivery rates")).not.toHaveAttribute("aria-pressed", "true");
     await key(within(dialog).getByRole("textbox"), "Escape");
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(selectionBar()).toBeInTheDocument();
   });
 
@@ -256,11 +311,32 @@ describe("the preview pane (UX-17)", () => {
     respond("library_list", ITEMS.slice(1));
     fireEvent.click(within(pane()!).getByRole("button", { name: "Recording actions" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
+    // As a Mac's own menu does: focus has left the pane and lands nowhere.
+    act(() => (document.activeElement as HTMLElement | null)?.blur());
+    fireEvent.focusOut(pane()!, { relatedTarget: document.body });
     await act(flushAsync);
     expect(callsOf("delete_session")).toEqual([{ id: "payment" }]);
     expect(within(list()).queryByRole("button", { name: "Payment terms" })).toBeNull();
     expect(shownInPane()).toMatch(/Delivery rates/);
     expect(row("Delivery rates")).toHaveAttribute("aria-current", "true");
+    // Focus is not left nowhere: the row that took its place has it.
+    expect(row("Delivery rates")).toHaveFocus();
+    // With the toast up, F6 goes row → pane → the toast's Undo → row.
+    const undo = screen.getByRole("button", { name: "Undo" });
+    await key(row("Delivery rates"), "F6");
+    const open = within(pane()!).getByRole("button", { name: "Open full page" });
+    expect(open).toHaveFocus();
+    await key(open, "F6");
+    expect(undo).toHaveFocus();
+    await key(undo, "F6");
+    expect(row("Delivery rates")).toHaveFocus();
+    // On the full page the pane is not on screen: F6 is the toast's.
+    await press(row("Delivery rates"), 0);
+    expect(fullPage()).toBeInTheDocument();
+    const back = fullPage()!;
+    back.focus();
+    await key(back, "F6");
+    expect(screen.getByRole("button", { name: "Undo" })).toHaveFocus();
   });
 
   it("another place empties the pane; Unread keeps a recording read in the pane until then", async () => {
@@ -326,6 +402,14 @@ describe("the preview pane (UX-17)", () => {
     render(<LibraryV2 previewPane scopeRequest={{ scope: { kind: "trash" }, seq: 1 }} />);
     await act(flushAsync);
     expect(pane()).toBeNull();
+  });
+
+  it("the current row is a neutral grey with a bar, never the selection's accent", () => {
+    const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "styles", "v2.css"), "utf8");
+    const rules = [...css.matchAll(/([^{}]*\.el-rec--current[^{}]*)\{([^}]*)\}/g)].map((m) => m[2]);
+    expect(rules.length).toBeGreaterThan(0);
+    for (const body of rules) expect(body).not.toMatch(/accent|selected|brand/);
+    expect(rules.join(" ")).toMatch(/--el-role-text-primary/);
   });
 
   it("a row's menu says Open full page beside the pane; the tabs drop their counts there", async () => {

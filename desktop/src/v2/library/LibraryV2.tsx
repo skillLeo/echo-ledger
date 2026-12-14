@@ -147,6 +147,14 @@ export function placeholderFor(width: number, filtersBeside: boolean): string {
 /** Keys the Library answers anywhere but in a field, a dialog or a menu. */
 const typing = (target: EventTarget | null) =>
   target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName) || !!target.closest('[role="dialog"], [role="alertdialog"], [role="menu"]'));
+/**
+ * UX-17: a key that uses the preview pane, so its recording counts as opened: a press (Enter, Space), the player's
+ * arrows, or typing in one of its fields; never moving through it (Tab, F6, Esc, the arrows up and down, a modifier).
+ */
+const usesPane = (e: { key: string; target: EventTarget | null }) =>
+  e.key === "Enter" || e.key === " " || e.key === "ArrowLeft" || e.key === "ArrowRight"
+  || (e.target instanceof HTMLElement && (e.target.isContentEditable || /^(INPUT|TEXTAREA)$/.test(e.target.tagName))
+    && (e.key.length === 1 || e.key === "Backspace" || e.key === "Delete"));
 const MOD = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl+";
 
 type Message = { id: number; text: string; action?: { label: string; run: () => void }; error?: boolean };
@@ -575,7 +583,7 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
     setOpenIdNow(null);
     // UX-17: another place shows nothing in the pane, and its list is read afresh.
     showInPane(null);
-    setHeld(new Set());
+    setHeld((h) => (h.size ? new Set() : h));
     setHeldOpened(null);
     setCollapsed(new Set());
     setTab("all");
@@ -1410,6 +1418,8 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
   const inShellRef = useRef(false);
   const inTitleRowRef = useRef(false);
   /** UX-17: the list's current row (the pane's recording), else the first row, gets focus. */
+  /** UX-17: Space's keydown on a row went to the pane (played, or showed the row): its keyup must not press the row. */
+  const spaceTaken = useRef(false);
   const focusPaneRow = () => {
     const el = root.current;
     const id = paneIdRef.current;
@@ -1443,13 +1453,23 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
     // a dialog over the window, the list's keys (⌘A, Esc, ⌘F, J, K…) are left alone.
     const inPreview = e.target instanceof Element && !!e.target.closest(".el-lib-preview");
     const modal = paneOn && !!document.querySelector('[role="alertdialog"], [aria-modal="true"]');
-    if (paneOn && inside && !modal && !e.defaultPrevented) {
-      if (e.key === "F6" && !mod && !e.altKey) {
+    // F6 only with the pane on screen (no recording open over the list): row → pane → the toast, when one is up → row.
+    // From the pane to the toast is the toast's own F6 (Toast.tsx); from the toast it comes back to the row.
+    if (paneOn && !open && paneSection.current && !modal && !e.defaultPrevented && e.key === "F6" && !mod && !e.altKey) {
+      const toast = document.querySelector<HTMLElement>(".el-toast");
+      if (toast && e.target instanceof Node && toast.contains(e.target)) {
+        e.preventDefault();
+        focusPaneRow();
+        return;
+      }
+      if (inside && !(inPreview && toast)) {
         e.preventDefault();
         if (inPreview) focusPaneRow();
         else focusIntoPane();
         return;
       }
+    }
+    if (paneOn && inside && !modal && !e.defaultPrevented) {
       if (inPreview && e.key === "Escape") {
         e.preventDefault();
         focusPaneRow();
@@ -1475,8 +1495,17 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
     const onRow = e.target instanceof HTMLElement && !!e.target.dataset.rowId;
     if (paneOn && paneItem && !choosing && !mod && !e.altKey && (onRow || e.target === document.body) && !e.defaultPrevented) {
       const player = e.key === " " ? "toggle" : e.key === "ArrowLeft" ? (e.shiftKey ? "back10" : "back5") : e.key === "ArrowRight" ? (e.shiftKey ? "forward10" : "forward5") : null;
+      const rowId = onRow ? (e.target as HTMLElement).dataset.rowId : undefined;
+      if (player && rowId && rowId !== paneItem.id) {
+        // Another row than the pane's: it is shown first; the next press plays it.
+        e.preventDefault();
+        if (e.key === " ") spaceTaken.current = true;
+        showInPane(rowId);
+        return;
+      }
       if (player && paneHandle.current?.key(player)) {
         e.preventDefault();
+        if (e.key === " ") spaceTaken.current = true;
         paneUsed(paneItem.id);
         return;
       }
@@ -1567,9 +1596,12 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
     }
   };
   // UX-17: the keyup half of Space on a row given to the pane's player (a button would open the full page on it).
+  // Only when its keydown went to the player (or showed the row): with nothing to play, Space presses the row.
   const keyUp = useRef<(e: KeyboardEvent) => void>(() => undefined);
   keyUp.current = (e: KeyboardEvent) => {
-    if (paneOn && paneItem && !choosing && e.key === " " && e.target instanceof HTMLElement && e.target.dataset.rowId) e.preventDefault();
+    if (e.key !== " ") return;
+    if (spaceTaken.current) e.preventDefault();
+    spaceTaken.current = false;
   };
   useEffect(() => {
     const on = (e: KeyboardEvent) => keys.current(e);
@@ -2180,11 +2212,12 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
         </div>
         {paneOn && (
           // UX-17: the recording beside the list, with its player, summary and transcript; the list keeps its keys.
-          // Any use of it (a press, a key) counts the recording as opened at once; F6 and Esc come back to the row.
+          // A use of it (a press, the player's keys, typing in it) counts the recording as opened at once; moving through
+          // it (Tab, F6, Esc) does not. F6 and Esc come back to the row.
           <section ref={paneSection} tabIndex={-1} className="el-lib-preview" aria-label={t("Preview")}
             onFocus={() => { paneHadFocus.current = true; }}
             onBlur={(e) => { if (e.relatedTarget instanceof Node && !e.currentTarget.contains(e.relatedTarget)) paneHadFocus.current = false; }}
-            onPointerDown={() => paneUsed(paneIdRef.current)} onKeyDown={() => paneUsed(paneIdRef.current)}>
+            onPointerDown={() => paneUsed(paneIdRef.current)} onKeyDown={(e) => { if (usesPane(e)) paneUsed(paneIdRef.current); }}>
             {paneItem ? (
               <RecordingPage key={paneItem.id} item={paneItem} onBack={() => showInPane(null)} onMessage={say} onOpenProject={onOpenProject}
                 onItemChanged={(r) => setItems((list) => list?.map((i) => (i.id === r.id ? { ...i, ...r } : i)) ?? list)}

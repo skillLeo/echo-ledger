@@ -62,7 +62,7 @@ export type RecordingRowProps = {
   last?: boolean;
   /** Not opened yet by this person: the dot before its title (the web's and the phone's). */
   unread?: boolean;
-  /** UX-17: the recording the preview pane shows beside the list (aria-current, the selection's tint). */
+  /** UX-17: the recording the preview pane shows beside the list (aria-current; a neutral grey with a start-side bar, never the selection's accent). */
   current?: boolean;
 };
 
