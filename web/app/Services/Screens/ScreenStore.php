@@ -87,7 +87,7 @@ class ScreenStore
      * description are made afterwards on the queue.
      *
      * @param  array{mime: string, width: int, height: int}  $picture  what sniff() found
-     * @param  array{at_ms: int, width: int, height: int, trigger: string, sha256: string, ocr_text?: string|null}  $meta
+     * @param  array{at_ms: int, width: int, height: int, trigger: string, sha256: string, ocr_text?: string|null, app?: string|null, window_title?: string|null}  $meta
      * @return array{0: Screen, 1: bool} the screen, and whether it was kept now
      */
     public function add(CaptureSession $session, string $plainPath, array $picture, array $meta): array
@@ -149,6 +149,9 @@ class ScreenStore
                     // the server reads the picture itself (Describe screens), its text replaces this one; this one
                     // stays when that reading has none (ScreenDescriptions).
                     'ocr_text' => $meta['ocr_text'] ?? null,
+                    // Since 2.1 (AIX-01): the app and window it was taken from, when the device says (For AI exports).
+                    'app' => $meta['app'] ?? null,
+                    'window_title' => $meta['window_title'] ?? null,
                     'search_text' => ScreenDescriptions::searchText($meta['ocr_text'] ?? null, null),
                 ]);
                 $screen->id = $id;
@@ -294,7 +297,7 @@ class ScreenStore
                 'image_path' => $written['image'],
                 'thumb_path' => $written['thumb'] ?? null,
                 'stored_bytes' => $storedBytes,
-                ...$original->only(['at_ms', 'width', 'height', 'trigger', 'sha256', 'mime', 'bytes', 'ocr_text', 'description', 'search_text', 'described_at']),
+                ...$original->only(['at_ms', 'width', 'height', 'trigger', 'app', 'window_title', 'sha256', 'mime', 'bytes', 'ocr_text', 'description', 'search_text', 'described_at']),
             ]);
             $screen->id = $id;
             $screen->save();

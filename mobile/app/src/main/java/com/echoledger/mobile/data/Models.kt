@@ -1424,6 +1424,20 @@ data class AccountExportDto(
     @SerialName("expires_at") val expiresAt: String? = null
 )
 
+/**
+ * Export ▸ For AI, with screens made on the server's queue (since 2.1, AIX-01; a large recording): [status] is making,
+ * ready or failed; [url] is its signed link (no token) once ready, [filename] the name to save it under.
+ */
+@Serializable
+data class AiExportDto(
+    val id: String,
+    val status: String = "making",
+    val url: String? = null,
+    val filename: String? = null,
+    @SerialName("expires_at") val expiresAt: String? = null,
+    val error: String? = null
+)
+
 /** The newest website build of the phone app (since v1.5, GET /downloads/android.json; the full flavor only). */
 @Serializable
 data class AndroidReleaseDto(

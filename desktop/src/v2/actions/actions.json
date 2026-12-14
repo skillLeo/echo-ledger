@@ -104,6 +104,7 @@
     { "id": "recording.moveToTrash", "label": "Move to trash", "menu": "Recording", "icon": "TrashIcon", "appliesTo": "oneOrMany", "mac": "⌘⌫", "win": "Delete", "when": ["notTyping"], "destructive": true },
     { "id": "recording.deleteNow", "label": "Delete immediately…", "menu": "Recording", "appliesTo": "oneOrMany", "mac": "⌥⌘⌫", "win": "Shift+Delete", "when": ["notTyping"], "destructive": true, "confirm": "Delete immediately? It can't be brought back from the trash." },
     { "id": "recording.exportAs", "label": "Export", "icon": "DownloadIcon", "appliesTo": "oneOrMany", "submenu": true },
+    { "id": "recording.exportForAi", "label": "For AI, with screens", "icon": "DownloadIcon", "appliesTo": "one", "submenu": true, "when": ["hasTranscript"] },
     { "id": "label.new", "label": "New label…", "icon": "PlusIcon", "appliesTo": "oneOrMany" },
 
     { "id": "place.open", "label": "Open" },

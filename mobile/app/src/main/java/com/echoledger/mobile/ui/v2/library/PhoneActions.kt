@@ -76,6 +76,9 @@ enum class PhoneAction(
     ),
     Export("recording.exportAs", R.string.v2_rec_menu_export, desktopIcon = "DownloadIcon"),
 
+    // Export ▸ For AI, with screens (AIX-01): the transcript and its screens as one ZIP or PDF for an AI tool.
+    ExportForAi("recording.exportForAi", R.string.v2_rec_export_for_ai, desktopIcon = "DownloadIcon"),
+
     // One recording's share sheet (its link, transcript or audio), as the computer's Share ▸ (Copy link, Share with
     // people). Files in a format are Export's alone, so a selection has no Share.
     Share("file.share", R.string.v2_lib_share, desktopIcon = "ShareIcon"),

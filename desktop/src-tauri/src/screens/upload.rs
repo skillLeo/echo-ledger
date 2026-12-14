@@ -246,7 +246,18 @@ async fn send_recording(api: &ApiClient, store: &ScreenStore, key: &ScreenKey, m
         // The slide's words, read here (MOM-01c), once even when the server takes the screen only later: searchable at
         // once, and kept unless the server's own reading of the picture has text.
         let ocr_text = READ_TEXTS.text_for(&manifest.recording, &screen.file, &image, super::ocr::read_picture).await;
-        let upload = ScreenUpload { at_ms: screen.at_ms, width: screen.width, height: screen.height, trigger: screen.trigger.clone(), sha256: screen.sha256.clone(), ocr_text };
+        // The app and window it shows (AIX-01), as kept with it; none when nothing was known or it was an excluded app.
+        let about = store.about(&manifest.recording, screen, key);
+        let upload = ScreenUpload {
+            at_ms: screen.at_ms,
+            width: screen.width,
+            height: screen.height,
+            trigger: screen.trigger.clone(),
+            sha256: screen.sha256.clone(),
+            ocr_text,
+            app: about.app,
+            window_title: about.window_title,
+        };
         let result = api.upload_screen(session, &upload, &image).await;
         match next_after(&result) {
             Next::Sent => {

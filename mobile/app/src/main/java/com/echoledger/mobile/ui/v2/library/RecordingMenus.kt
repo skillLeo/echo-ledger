@@ -83,7 +83,7 @@ object RecordingIcons {
  * The export choices, in the menu's order: what each asks the server for, and its words (a format's name is the
  * Library's and the desktop's, one name per format).
  */
-enum class ExportFormat(val label: Int, val pack: Boolean = false) {
+enum class ExportFormat(val label: Int, val pack: Boolean = false, val ai: Boolean = false) {
     Pdf(R.string.v2_rec_export_pdf),
     Docx(R.string.v2_lib_fmt_docx),
     Txt(R.string.v2_lib_fmt_txt),
@@ -93,7 +93,11 @@ enum class ExportFormat(val label: Int, val pack: Boolean = false) {
     Json(R.string.v2_lib_fmt_json),
     Html(R.string.v2_rec_export_html),
     PackPdf(R.string.v2_rec_export_pack_pdf, pack = true),
-    PackZip(R.string.v2_rec_export_pack_zip, pack = true);
+    PackZip(R.string.v2_rec_export_pack_zip, pack = true),
+
+    // For AI, with screens (AIX-01): the transcript and its screens as one file for an AI tool, shared as it is.
+    AiZip(R.string.v2_rec_export_ai_zip, ai = true),
+    AiPdf(R.string.v2_rec_export_ai_pdf, ai = true);
 
     /** The format the server writes ([Pdf] and the PDF meeting pack are its print page, printed on the phone). */
     val wire: String get() = when (this) {
@@ -105,6 +109,8 @@ enum class ExportFormat(val label: Int, val pack: Boolean = false) {
         Vtt -> "vtt"
         Json -> "json"
         PackZip -> "zip"
+        AiZip -> "ai_zip"
+        AiPdf -> "ai_pdf"
     }
 
     /** Printed with the system print dialog ("Save as PDF" keeps Urdu shaping right), not shared as a file. */
@@ -260,7 +266,15 @@ fun RecordingMenuContent(
                     modifier = Modifier.padding(horizontal = EchoTokens.Layout.pagePaddingMobile, vertical = EchoTokens.Space.s8)
                 )
             } else {
-                ExportFormat.entries.forEach { f ->
+                ExportFormat.entries.filterNot { it.ai }.forEach { f ->
+                    MenuRow(null, stringResource(f.label), { pick { actions.export(f) } })
+                }
+                // For AI, with screens ▸ (AIX-01): the desktop's sub-menu, as a group of its own.
+                EchoSectionHeader(
+                    stringResource(PhoneAction.ExportForAi.label),
+                    Modifier.semantics { heading() }.actionId(PhoneAction.ExportForAi)
+                )
+                ExportFormat.entries.filter { it.ai }.forEach { f ->
                     MenuRow(null, stringResource(f.label), { pick { actions.export(f) } })
                 }
             }

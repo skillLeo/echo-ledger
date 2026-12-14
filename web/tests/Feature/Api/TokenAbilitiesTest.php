@@ -66,6 +66,7 @@ function abilityRoutes(): array
         'transcript revisions' => ['GET', "/api/transcripts/{$id}/revisions", 'library:read'],
         'search' => ['GET', '/api/search', 'library:read'],
         'export transcript' => ['GET', "/api/transcripts/{$id}/export", 'library:read'],
+        'For AI export' => ['GET', "/api/ai-exports/{$id}", 'library:read'],
         'show as views' => ['GET', "/api/transcripts/{$id}/views", 'library:read'],
         'make show as views' => ['POST', "/api/transcripts/{$id}/views", 'sessions:write'],
         'list share links' => ['GET', "/api/sessions/{$id}/shares", 'library:read'],
