@@ -19,16 +19,20 @@ import com.echoledger.mobile.ui.v2.tokens.EchoTokens
 
 /**
  * What a screen says when it has nothing to show: a plain monochrome icon (no tile, no illustration), what is empty,
- * why or what to do, and at most one action.
+ * why or what to do ([body], none when the title says it all), and at most one action; a page's way to start (UX-09's
+ * Projects) makes it the [primary] button and may offer a second way under it ([secondLabel]).
  */
 @Composable
 fun EchoEmptyState(
     title: String,
-    body: String,
+    body: String?,
     modifier: Modifier = Modifier,
     icon: ImageVector = EchoIcons.Empty,
     actionLabel: String? = null,
-    onAction: () -> Unit = {}
+    onAction: () -> Unit = {},
+    primary: Boolean = false,
+    secondLabel: String? = null,
+    onSecond: () -> Unit = {}
 ) {
     val c = EchoV2.colors
     Column(
@@ -44,9 +48,15 @@ fun EchoEmptyState(
             textAlign = TextAlign.Center,
             modifier = Modifier.padding(top = EchoTokens.Space.s8).semantics { heading() }
         )
-        Text(body, style = EchoV2.type.meta, color = c.textSecondary, textAlign = TextAlign.Center)
+        body?.let { Text(it, style = EchoV2.type.meta, color = c.textSecondary, textAlign = TextAlign.Center) }
         if (actionLabel != null) {
-            EchoButton(actionLabel, onAction, kind = EchoButtonKind.Secondary, modifier = Modifier.padding(top = EchoTokens.Space.s8))
+            EchoButton(
+                actionLabel,
+                onAction,
+                kind = if (primary) EchoButtonKind.Primary else EchoButtonKind.Secondary,
+                modifier = Modifier.padding(top = EchoTokens.Space.s8)
+            )
         }
+        if (secondLabel != null) EchoButton(secondLabel, onSecond, kind = EchoButtonKind.Secondary)
     }
 }
