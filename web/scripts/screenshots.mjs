@@ -520,6 +520,10 @@ const pages = {
     'upgrade-pay': { path: async (page) => requestPath(page, '/pay') },
     'upgrade-receipt': { path: async (page) => requestPath(page, '/receipt') },
     'upgrade-status': { path: async (page) => requestPath(page, '') },
+    // STO-D: storage add-ons. Get more storage, and the account's storage request (pay, receipt, status) when it has one.
+    'storage-more': { path: '/app/settings/storage/more' },
+    'storage-addon-pay': { path: async (page) => storageRequestPath(page, '/pay') },
+    'storage-addon-status': { path: async (page) => storageRequestPath(page, '') },
     // The shell itself: the rail, Find a page, the palette, the + menu, the avatar menu, Help & shortcuts.
     'shell-rail': { path: '/app/sessions', run: "Alpine.store('sidebar').close()", after: "Alpine.store('sidebar').open()", full: false, wide: true },
     'shell-find': { path: '/app', run: "(() => { const f = document.querySelector('.el-sb-find-box input'); f.focus(); f.value = 'dev'; f.dispatchEvent(new Event('input', { bubbles: true })); })()", full: false, wide: true },
@@ -535,6 +539,7 @@ const pages = {
     'admin-customer': { path: async (page) => `/admin/customers/${await firstCustomer(page)}` },
     'admin-plans': { path: '/admin/plans' },
     'admin-upgrade-requests': { path: '/admin/upgrade-requests' },
+    'admin-storage-addons': { path: '/admin/storage-addons' },
     'admin-usage': { path: '/admin/server-usage' },
     'admin-sign-up': { path: '/admin/sign-up' },
     'admin-staff': { path: '/admin/staff' },
@@ -555,6 +560,17 @@ async function requestPath(page, tail) {
         const match = html.match(/\/app\/settings\/plan\/requests\/([0-9a-z]{26})/i);
         return match ? `/app/settings/plan/requests/${match[1]}${tail}` : '';
     }, [`${base}/app/settings/plan`, tail]);
+}
+
+// The address of the account's storage add-on request (from Settings › Storage), plus [$tail]; '' when it has none.
+async function storageRequestPath(page, tail) {
+    // A new context's page is still blank: open the site first, so the fetch is same-origin.
+    if (!page.url().startsWith(base)) await page.goto(`${base}/app/settings/storage`, { waitUntil: 'load' });
+    return page.evaluate(async ([url, tail]) => {
+        const html = await (await fetch(url)).text();
+        const match = html.match(/\/app\/settings\/plan\/requests\/([0-9a-z]{26})/i);
+        return match ? `/app/settings/plan/requests/${match[1]}${tail}` : '';
+    }, [`${base}/app/settings/storage`, tail]);
 }
 
 // The first Library row whose title matches (the demo data: php artisan db:seed --class=ConsoleTourSeeder).

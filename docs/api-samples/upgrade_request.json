@@ -35,5 +35,7 @@
             "step": "requested",
             "at": "2026-11-09T16:30:56Z"
         }
-    ]
+    ],
+    "kind": "plan",
+    "addon": null
 }

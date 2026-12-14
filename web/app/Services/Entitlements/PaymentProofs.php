@@ -222,7 +222,7 @@ final class PaymentProofs
 
             return [$current, $before];
         });
-        $plan = self::planName($request->plan);
+        $plan = UpgradeRequests::subjectName($request);
         $this->audit->record('upgrade_paid', $request->user_id, $request, "Receipt sent for {$plan} ({$request->reference_code})");
         if ($before !== UpgradeRequest::STAGE_IN_REVIEW) {
             $user = $request->user;
@@ -275,7 +275,7 @@ final class PaymentProofs
 
             return $current;
         });
-        $plan = self::planName($request->plan);
+        $plan = UpgradeRequests::subjectName($request);
         $user = $request->user;
         $this->audit->record('upgrade_receipt_requested', $staff->id, $request, "New receipt asked for {$request->reference_code} of ".$user->email);
         Mail::to($user->email)->queue(new UpgradeReceiptRequestedMail($plan, (string) $request->reference_code, $note, UpgradeRequests::accountUrl()));
@@ -607,10 +607,5 @@ final class PaymentProofs
         if ((clone $all)->whereNull('locked_at')->whereNull('erased_at')->count() >= self::MAX_UNSENT) {
             throw new ApiError(409, 'too_many_proofs', 'Send these '.self::MAX_UNSENT.' receipts first, or remove one.', ['max' => self::MAX_UNSENT]);
         }
-    }
-
-    private static function planName(string $key): string
-    {
-        return (string) (Plan::query()->where('key', $key)->value('name') ?? $key);
     }
 }

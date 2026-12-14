@@ -18,6 +18,7 @@ use App\Services\ActivityFeed;
 use App\Services\AuditLog;
 use App\Services\SettingsRepository;
 use App\Services\Staff\StaffAccess;
+use App\Services\Storage\StorageAddons;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
@@ -66,14 +67,29 @@ final class UpgradeRequests
             ->each(fn (User $staff) => app(ActivityFeed::class)->post($staff, 'upgrade_requested', $title, $body, null, 'heroicon-o-arrow-trending-up', actor: $customer));
     }
 
+    /** The person's plan request still waiting (since STO-D a storage request is not one; StorageAddons has those). */
     public function pendingFor(User $user): ?UpgradeRequest
     {
-        return UpgradeRequest::query()->where('user_id', $user->id)->where('status', UpgradeRequest::PENDING)->latest('created_at')->first();
+        return UpgradeRequest::query()->forPlans()->where('user_id', $user->id)->where('status', UpgradeRequest::PENDING)->latest('created_at')->first();
     }
 
+    /** The person's newest plan request, as `GET /api/upgrade-requests/latest` and the entitlements give it. */
     public function latestFor(User $user): ?UpgradeRequest
     {
-        return UpgradeRequest::query()->where('user_id', $user->id)->orderByDesc('created_at')->orderByDesc('id')->first();
+        return UpgradeRequest::query()->forPlans()->where('user_id', $user->id)->orderByDesc('created_at')->orderByDesc('id')->first();
+    }
+
+    /**
+     * What the request is for, as staff and emails name it: the plan's name, or since STO-D "+5 GB storage" (English;
+     * the console and the apps' words are translated where they are shown).
+     */
+    public static function subjectName(UpgradeRequest $request): string
+    {
+        if ($request->isStorage()) {
+            return StorageAddons::label($request->addonBytes());
+        }
+
+        return (string) (Plan::query()->where('key', $request->plan)->value('name') ?? $request->plan);
     }
 
     /**
@@ -159,6 +175,7 @@ final class UpgradeRequests
     public function approve(UpgradeRequest $request, User $admin, string $planKey, ?Carbon $until, ?string $message = null): void
     {
         $message = filled($message) ? mb_substr(trim((string) $message), 0, 1000) : null;
+        self::assertKind($request, UpgradeRequest::KIND_PLAN);
         $plan = Plan::query()->where('key', $planKey)->firstOrFail();
         DB::transaction(function () use ($request, $admin, $plan, $until, $message): void {
             self::assertOpen(self::lock($request));
@@ -176,6 +193,7 @@ final class UpgradeRequests
     /** Declines with [$reply]; the person is told. */
     public function decline(UpgradeRequest $request, User $admin, string $reply): void
     {
+        self::assertKind($request, UpgradeRequest::KIND_PLAN);
         DB::transaction(function () use ($request, $admin, $reply): void {
             self::assertOpen(self::lock($request));
             $request->forceFill(['status' => UpgradeRequest::DECLINED, 'reply' => mb_substr(trim($reply), 0, 1000), 'decided_by' => $admin->id, 'decided_at' => now()])->save();
@@ -199,14 +217,22 @@ final class UpgradeRequests
                 $reply ?? ActivityFeed::line('Write to us if you have a question.'), null, 'heroicon-o-x-circle');
     }
 
+    /** `409 wrong_kind` when [$request] is not a request of [$kind] (a plan decision on a storage request, or back). */
+    public static function assertKind(UpgradeRequest $request, string $kind): void
+    {
+        if ($request->kind !== $kind) {
+            throw new ApiError(409, 'wrong_kind', $kind === UpgradeRequest::KIND_PLAN ? 'This is a request for storage, not a plan.' : 'This is a request for a plan, not storage.');
+        }
+    }
+
     /** The request's row, held until the transaction ends. */
-    private static function lock(UpgradeRequest $request): UpgradeRequest
+    public static function lock(UpgradeRequest $request): UpgradeRequest
     {
         return UpgradeRequest::query()->whereKey($request->id)->lockForUpdate()->firstOrFail();
     }
 
     /** `409 request_decided` once approved, declined or cancelled (two members of staff at once, or a cancel). */
-    private static function assertOpen(UpgradeRequest $request): void
+    public static function assertOpen(UpgradeRequest $request): void
     {
         if ($request->isDecided()) {
             $who = $request->decided_by !== null ? User::query()->whereKey($request->decided_by)->value('name') : null;
@@ -226,7 +252,7 @@ final class UpgradeRequests
     /**
      * The request as the API answers it: since its creation with the payment instructions, once decided with the
      * reply and when. Since v1.7 also the reference code, the amount in rupees, `payment` (stage, the account to pay
-     * into, the receipts) and `timeline`.
+     * into, the receipts) and `timeline`; since STO-D `kind` and `addon`.
      *
      * @return array<string, mixed>
      */
@@ -236,9 +262,12 @@ final class UpgradeRequests
         $receipts = [
             'reference_code' => $request->reference_code,
             'amount_due_pkr' => $request->amount_due_pkr,
-            'currency' => 'PKR',
+            'currency' => $request->isStorage() ? ($request->storageAddon->currency ?? 'PKR') : 'PKR',
             'payment' => $this->paymentPayload($request),
             'timeline' => self::timeline($request),
+            // Since STO-D (additive, last): `plan`, or `storage` with the pack in `addon` (null for a plan).
+            'kind' => $request->kind,
+            'addon' => $request->isStorage() ? StorageAddons::requestAddon($request) : null,
         ];
         if ($created) {
             // A 100 % promo code approves the request at once: the answer says so, with the plan and until when.
