@@ -107,9 +107,10 @@ import org.robolectric.annotation.Config
  * UX-21 on the phone: every line of a recording's ⋮, the selection's bar and ⋮, and a row's swipe is a command of
  * actions.json (desktop/src/v2/actions), the one list every platform's menus are made from. Each line carries its
  * action's id (test tag "action:<id>") and says that action's words: its label, or its state's while that is on, in
- * English as the file says and in Urdu as the desktop says it (desktop/src/i18n/ur.json), exactly. "…" may follow a
- * label only where the phone asks before it acts. A line with no id must be one of [PHONE_ONLY] (the phone's own,
- * each with why), or the test fails.
+ * English as the file says and in Urdu as the desktop says it (desktop/src/i18n/ur.json), exactly, leaving out the
+ * desktop's direction marks (U+200E, U+200F): the phone sets direction itself and its strings carry none. "…" may
+ * follow a label only where the phone asks before it acts. A line with no id must be one of [PHONE_ONLY] (the
+ * phone's own, each with why), or the test fails.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -870,9 +871,14 @@ class ActionsJsonTest {
                 .jsonArray.map { it.jsonObject }.associateBy { it["id"]!!.jsonPrimitive.content }
         }
 
+        /** The desktop's Urdu words, without its direction marks (a desktop-only fix for lines that start with Latin). */
         private val URDU: Map<String, String> by lazy {
             Json.parseToJsonElement(repoFile("desktop/src/i18n/ur.json").readText()).jsonObject
-                .mapNotNull { (key, value) -> (value as? JsonPrimitive)?.takeIf { it.isString }?.let { key to it.content } }.toMap()
+                .mapNotNull { (key, value) ->
+                    (value as? JsonPrimitive)?.takeIf { it.isString }?.let { key to it.content.replace(DIRECTION_MARKS, "") }
+                }.toMap()
         }
+
+        private val DIRECTION_MARKS = Regex("[\u200E\u200F]")
     }
 }
