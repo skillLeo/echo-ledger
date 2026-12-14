@@ -1387,7 +1387,7 @@ class ApiClient(baseUrl: String, pins: List<String>, private val token: String?,
         return call(request("account/ui").put(body).build(), com.echoledger.mobile.data.UiChoiceDto.serializer())!!
     }
 
-    /** `GET /api/bin` (since v1.1): recordings deleted in the last 48 hours. */
+    /** `GET /api/bin` (since v1.1): recordings in Trash (kept for the server's `trash.keep_hours`). */
     suspend fun bin(): BinResponse = call(request("bin").get().build(), BinResponse.serializer())!!
 
     /** `POST /api/sessions/{id}/restore` (since v1.1): out of the undo bin. */
@@ -1423,7 +1423,7 @@ class ApiClient(baseUrl: String, pins: List<String>, private val token: String?,
         allowEmpty = true
     ) ?: com.echoledger.mobile.data.OpenedAnswer()
 
-    /** `DELETE /api/bin/{id}` (since v1.1): erase now instead of after 48 hours. */
+    /** `DELETE /api/bin/{id}` (since v1.1): erase now instead of when Trash time ends. */
     suspend fun eraseFromBin(id: String) {
         call(request("bin/$id").delete().build(), null as KSerializer<Unit>?)
     }

@@ -371,11 +371,11 @@ trait ManagesAppPages
         if ($preview['recordings'] < 1) {
             return '';
         }
-        $words = ['count' => number_format($preview['recordings']), 'size' => Formats::bytes($preview['bytes']), 'trash' => number_format($preview['trash_days'])];
+        $words = ['count' => number_format($preview['recordings']), 'size' => Formats::bytes($preview['bytes']), 'trash' => CaptureSession::binWords()];
 
         return $scope === 'all'
-            ? trans_choice(':count recording (:size) moves to Trash at the next daily cleanup, around 03:00, and stays there for :trash days.|:count recordings (:size) move to Trash at the next daily cleanup, around 03:00, and stay there for :trash days.', $preview['recordings'], $words)
-            : trans_choice('The audio of :count recording (:size) moves to Trash at the next daily cleanup, around 03:00, and stays there for :trash days.|The audio of :count recordings (:size) moves to Trash at the next daily cleanup, around 03:00, and stays there for :trash days.', $preview['recordings'], $words);
+            ? trans_choice(':count recording (:size) moves to Trash at the next daily cleanup, around 03:00, and stays there for :trash.|:count recordings (:size) move to Trash at the next daily cleanup, around 03:00, and stay there for :trash.', $preview['recordings'], $words)
+            : trans_choice('The audio of :count recording (:size) moves to Trash at the next daily cleanup, around 03:00, and stays there for :trash.|The audio of :count recordings (:size) moves to Trash at the next daily cleanup, around 03:00, and stays there for :trash.', $preview['recordings'], $words);
     }
 
     /** @return array<string, mixed> Transcription key */

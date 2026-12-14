@@ -1508,7 +1508,7 @@ impl ApiClient {
         let resp = self.authed(self.http.delete(self.url(&format!("devices/{id}"))))?.send().await?;
         Self::ok_empty(resp).await
     }
-    /// `GET /api/bin` (since v1.1): recordings deleted in the last 48 hours.
+    /// `GET /api/bin` (since v1.1): recordings deleted within the server's Trash hours.
     pub async fn bin(&self) -> AppResult<serde_json::Value> {
         let resp = self.authed(self.http.get(self.url("bin")))?.send().await?;
         Self::parse(resp).await
@@ -1520,7 +1520,7 @@ impl ApiClient {
         Self::parse(resp).await
     }
 
-    /// `DELETE /api/bin/{id}` (since v1.1): erase now instead of after 48 hours.
+    /// `DELETE /api/bin/{id}` (since v1.1): erase now instead of after the server's Trash hours.
     pub async fn erase_from_bin(&self, id: &str) -> AppResult<()> {
         let resp = self.authed(self.http.delete(self.url(&format!("bin/{id}"))))?.send().await?;
         Self::ok_empty(resp).await

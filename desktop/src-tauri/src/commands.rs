@@ -2134,7 +2134,7 @@ pub async fn device_revoke(state: State<'_, AppState>, id: String) -> AppResult<
     ensure_unlocked(&state)?;
     state.api()?.revoke_device(&id).await
 }
-/// Recordings deleted in the last 48 hours (B17).
+/// Recordings deleted within the server's Trash hours (B17).
 #[tauri::command]
 pub async fn bin_list(state: State<'_, AppState>) -> AppResult<serde_json::Value> {
     ensure_unlocked(&state)?;

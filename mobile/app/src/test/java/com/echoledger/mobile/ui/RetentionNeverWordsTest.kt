@@ -25,8 +25,8 @@ class RetentionNeverWordsTest : ScreenTest() {
     @Test
     fun classicStorageSaysNeverDeletedInEnglish() {
         classicStorage(0)
-        pumpUntil("storage") { exists("Deleted recordings can be restored for 72 hours.", substring = true) }
-        assertTrue(exists("Recordings are kept until you delete them. Deleted recordings can be restored for 72 hours."))
+        pumpUntil("storage") { exists("Deleted recordings can be restored for 3 days.", substring = true) }
+        assertTrue(exists("Recordings are kept until you delete them. Deleted recordings can be restored for 3 days."))
         assertTrue("no 0 days", !exists("0 days", substring = true))
     }
 
@@ -34,7 +34,7 @@ class RetentionNeverWordsTest : ScreenTest() {
     @Config(qualifiers = "ur")
     fun classicStorageSaysNeverDeletedInUrdu() {
         classicStorage(0)
-        pumpUntil("storage") { exists("72 hours", substring = true) }
+        pumpUntil("storage") { exists("3 دن تک", substring = true) }
         assertTrue(exists("ریکارڈنگز تب تک رہیں گی جب تک آپ حذف نہ کریں۔", substring = true))
         assertTrue("no 0 days", !exists("0 days", substring = true))
     }
@@ -43,7 +43,7 @@ class RetentionNeverWordsTest : ScreenTest() {
     fun classicStorageStillSaysTheDays() {
         classicStorage(14)
         pumpUntil("storage") {
-            exists("Recordings are deleted after 14 days unless kept. Deleted recordings can be restored for 72 hours.")
+            exists("Recordings are deleted after 14 days unless kept. Deleted recordings can be restored for 3 days.")
         }
     }
 

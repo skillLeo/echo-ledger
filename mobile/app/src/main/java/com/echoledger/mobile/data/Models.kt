@@ -71,7 +71,7 @@ data class ServerConfig(
     @SerialName("ui_classic") @Serializable(with = LenientTrue::class) val uiClassic: Boolean = false,
     /** Since 1.9.0-g (Live Assist): the relay host's pins, never the server's own; empty: Live Assist can't connect yet. */
     @SerialName("relay_pins") val relayPins: List<String> = emptyList(),
-    /** Since 2.0.0-b: how long a deleted recording can be restored; null on an older server (48 hours). */
+    /** Since 2.0.0-b: how long a deleted recording can be restored; null on an older server (the default, 7 days). */
     @Serializable(with = LenientTrash::class) val trash: TrashConfig? = null,
     /** Since 2.0.0-g: the person's design (classic or the new one) and which switch to offer; null on an older server. */
     @SerialName("ui_design") val uiDesign: UiDesignDto? = null
@@ -165,7 +165,7 @@ data class WhatsNewDto(val data: List<ReleaseNotesDto> = emptyList())
 @Serializable
 data class TrashConfig(@SerialName("keep_hours") val keepHours: Int = TrashConfig.DEFAULT_HOURS) {
     companion object {
-        const val DEFAULT_HOURS = 48
+        const val DEFAULT_HOURS = 168
     }
 }
 
@@ -200,7 +200,7 @@ object LenientFlags : kotlinx.serialization.KSerializer<Map<String, Boolean>> {
 
 /**
  * `trash` read leniently (2.0.0-b): `keep_hours` counts only as a positive whole number; anything else (a string, a
- * fraction, null, a malformed `trash`) is the default 48 hours and never breaks the config read.
+ * fraction, null, a malformed `trash`) is the default (7 days) and never breaks the config read.
  */
 object LenientTrash : kotlinx.serialization.KSerializer<TrashConfig> {
     override val descriptor = TrashConfig.serializer().descriptor
@@ -1278,7 +1278,7 @@ data class ActivityResponse(
 @Serializable
 data class UnreadAnswer(@SerialName("unread_count") val unreadCount: Int = 0)
 
-/** `GET /api/bin` (since v1.1, B17): recordings deleted in the last 48 hours. */
+/** `GET /api/bin` (since v1.1, B17): recordings in Trash (the server's `trash.keep_hours`). */
 @Serializable
 data class BinItemDto(
     val id: String,

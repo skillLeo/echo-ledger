@@ -399,7 +399,7 @@ class CaptureSession extends Model
             return $hours === 24 ? __('1 day') : __(':days days', ['days' => intdiv($hours, 24)]);
         }
 
-        return __(':hours hours', ['hours' => $hours]);
+        return $hours === 1 ? __('1 hour') : __(':hours hours', ['hours' => $hours]);
     }
 
     /** In the undo bin: deleted, media not erased yet, and still within the bin's hours. */

@@ -257,7 +257,7 @@ class V2LibraryParityTest : ScreenTest() {
             }
         }
         pumpUntil("trash") { compose.onAllNodesWithText("Old call").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText("Deleted recordings stay here for 48 hours", substring = true).assertExists()
+        compose.onNodeWithText("Deleted recordings stay here for 2 days", substring = true).assertExists()
         compose.onNodeWithText("Erased on", substring = true, useUnmergedTree = true).assertExists()
         compose.onNodeWithText("Old call").performClick()
         // Its sheet's lines are actions.json's (UX-21).

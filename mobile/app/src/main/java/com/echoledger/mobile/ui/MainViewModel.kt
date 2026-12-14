@@ -2009,7 +2009,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
     // ---- Undo bin and storage (B17) --------------------------------------------------------------------------------
 
-    /** Recordings deleted in the last 48 hours; empty when offline. */
+    /** Recordings in Trash (kept for the server's `trash.keep_hours`); empty when offline. */
     suspend fun bin(): List<BinItemDto> = binOrError().getOrDefault(emptyList())
 
     /**

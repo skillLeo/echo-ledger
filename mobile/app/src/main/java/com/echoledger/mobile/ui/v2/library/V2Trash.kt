@@ -45,12 +45,12 @@ fun eraseDay(iso: String?, locale: Locale, zone: ZoneId = ZoneId.systemDefault()
     LibraryModel.latinDigits(OffsetDateTime.parse(iso).atZoneSameInstant(zone).format(DateTimeFormatter.ofPattern("d MMM, HH:mm", locale)))
 }.getOrNull()
 
-/** The server's Trash length when nothing says otherwise (docs/API.md 2.0.0-b, the privacy policy). */
-const val DEFAULT_TRASH_HOURS = 48
+/** The server's Trash length when nothing says otherwise (docs/API.md 2.0.0-b, the privacy policy): 7 days. */
+const val DEFAULT_TRASH_HOURS = com.echoledger.mobile.data.TrashConfig.DEFAULT_HOURS
 
 /**
  * How many hours Trash keeps a recording: the config's `trash.keep_hours` when the app has it, else what the server's
- * own dates say (erase_at minus deleted_at of a binned recording), else 48.
+ * own dates say (erase_at minus deleted_at of a binned recording), else [DEFAULT_TRASH_HOURS].
  */
 fun trashKeepHours(configHours: Int?, items: List<BinItemDto>?): Int {
     configHours?.takeIf { it > 0 }?.let { return it }
@@ -64,21 +64,18 @@ fun trashKeepHours(configHours: Int?, items: List<BinItemDto>?): Int {
 }
 
 /**
- * How long Trash keeps a recording, in words: hours up to two days ("48 hours"), whole days beyond (720 hours in days),
- * so a month never reads as 720 hours.
+ * How long Trash keeps a recording, in words, as on the web: whole days read as days ("1 day", "2 days", "7 days"),
+ * anything else as hours ("1 hour", "36 hours"). Every screen that says the Trash time says it through this.
  */
-fun keepWords(res: android.content.res.Resources, hours: Int): String = when {
-    hours > 48 && hours % 24 == 0 -> daysWords(res, hours / 24)
-    hours == 1 -> res.getString(com.echoledger.mobile.R.string.v2_priv_hour_one)
-    else -> res.getString(com.echoledger.mobile.R.string.v2_priv_hours, hours)
+fun keepWords(res: android.content.res.Resources, hours: Int): String = if (hours > 0 && hours % 24 == 0) {
+    daysWords(res, hours / 24)
+} else {
+    res.getQuantityString(com.echoledger.mobile.R.plurals.v2_pl_hours, hours, hours)
 }
 
 /** "1 day", "2 days". */
-fun daysWords(res: android.content.res.Resources, days: Int): String = if (days == 1) {
-    res.getString(com.echoledger.mobile.R.string.v2_priv_day_one)
-} else {
-    res.getString(com.echoledger.mobile.R.string.v2_priv_days, days)
-}
+fun daysWords(res: android.content.res.Resources, days: Int): String =
+    res.getQuantityString(com.echoledger.mobile.R.plurals.v2_pl_days, days, days)
 
 /**
  * Library › Trash: recordings the server keeps for [configKeepHours] (`trash.keep_hours`; null until the app reads it),

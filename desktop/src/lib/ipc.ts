@@ -1384,7 +1384,7 @@ export interface CallRules {
 export type OpenedMany = { done: string[]; not_found: string[] };
 
 export type BulkAction = "move" | "label" | "unlabel" | "pin" | "unpin" | "keep" | "unkeep" | "important" | "unimportant" | "delete";
-/** A recording in the undo bin (B17; 48 hours unless the server says otherwise, lib/trash.ts). */
+/** A recording in the undo bin (B17; for the server's hours, lib/trash.ts). */
 export interface BinItem {
   id: string;
   title: string;
@@ -2487,7 +2487,7 @@ export const api = {
   quitAndReopen: () => invoke<void>("quit_and_reopen"),
   /** The interface flags from the last config read, no request (contract 2.0.0-a); desktop/src/v2/flags.ts reads them. */
   uiFlags: () => invoke<UiFlagsAnswer>("ui_flags"),
-  /** How many hours a deleted recording can be restored (contract 2.0.0-b; 48 from an older server). */
+  /** How many hours a deleted recording can be restored (contract 2.0.0-b; the server's `trash.keep_hours`). */
   trashKeepHours: () => invoke<number>("trash_keep_hours"),
   /** "Switch back to classic" (`PUT /api/account/ui`): the server's new flags. */
   uiClassicSet: (classic: boolean) => invoke<UiFlagsAnswer>("ui_classic_set", { classic }),

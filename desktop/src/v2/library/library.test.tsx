@@ -116,12 +116,12 @@ describe("the Library's rules", () => {
 });
 
 describe("Trash's length", () => {
-  it("is the server's: erase_at less deleted_at, else 48 hours, in the classic Library's words", () => {
-    expect(BIN_HOURS).toBe(48);
-    expect(binHours([])).toBe(48);
+  it("is the server's: erase_at less deleted_at, else the server's default 168 hours, in the classic Library's words", () => {
+    expect(BIN_HOURS).toBe(168);
+    expect(binHours([])).toBe(168);
     expect(binHours(BIN)).toBe(48);
     expect(binHours([{ deleted_at: at(16, 12), erase_at: at(17, 12) }])).toBe(24);
-    expect(binSentence(48)).toBe("Deleted recordings stay here for 48 hours, then their audio and transcripts are erased.");
+    expect(binSentence(48)).toBe("Deleted recordings stay here for 2 days, then their audio and transcripts are erased.");
   });
 });
 
@@ -466,7 +466,7 @@ describe("LibraryV2", () => {
     expect(screen.getByRole("heading", { level: 1, name: /^Trash/ })).toBeInTheDocument();
     const list = screen.getByRole("list", { name: "Deleted recordings" });
     expect(within(list).getByText("Sadia Hassan · Zamzam Travels")).toBeInTheDocument();
-    expect(screen.getByText("Deleted recordings stay here for 48 hours, then their audio and transcripts are erased.")).toBeInTheDocument();
+    expect(screen.getByText("Deleted recordings stay here for 2 days, then their audio and transcripts are erased.")).toBeInTheDocument();
     expect(within(list).getByText(/Deleted 16 Nov · erased in 21 hours/)).toBeInTheDocument();
     fireEvent.click(within(list).getByRole("button", { name: 'Delete "Sadia Hassan · Zamzam Travels" forever' }));
     const dialog = screen.getByRole("alertdialog", { name: "Delete forever?" });
@@ -474,7 +474,8 @@ describe("LibraryV2", () => {
     await act(flushAsync);
     expect(callsOf("bin_erase")).toEqual([{ id: "old" }]);
     const empty = screen.getByRole("region", { name: "Trash is empty" });
-    expect(empty).toHaveTextContent("Deleted recordings stay here for 48 hours, then their audio and transcripts are erased.");
+    // Nothing left to read the length from, and no answer from the core: the server's default.
+    expect(empty).toHaveTextContent("Deleted recordings stay here for 7 days, then their audio and transcripts are erased.");
     expect(document.body).not.toHaveTextContent(/30 days/);
     // All, from the sidebar, goes back to the recordings.
     await go({ kind: "view", view: "all" });

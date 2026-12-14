@@ -363,7 +363,7 @@ export function eraseIn(eraseAt: string, now: number = Date.now()): string {
   return hours >= 1 ? `erased in ${hours} hour${hours === 1 ? "" : "s"}` : "erased soon";
 }
 
-/** Recently deleted (B17): the undo bin (48 hours unless the server says otherwise) with Restore and Delete now. */
+/** Recently deleted (B17): the undo bin (for the server's hours, lib/trash.ts) with Restore and Delete now. */
 export function BinPanel({ notify, onClose }: { notify: Notify; onClose: () => void }) {
   const keepHours = useTrashKeepHours();
   const [items, setItems] = useState<BinItem[] | null>(null);

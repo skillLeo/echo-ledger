@@ -317,7 +317,7 @@ fun RetentionSetting(
                 ask.preview.recordings,
                 ask.preview.recordings,
                 LibraryModel.size(ask.preview.bytes),
-                ask.preview.trashDays
+                daysWords(res, ask.preview.trashDays)
             ),
             confirmLabel = stringResource(R.string.v2_sto_move_to_trash),
             onConfirm = {

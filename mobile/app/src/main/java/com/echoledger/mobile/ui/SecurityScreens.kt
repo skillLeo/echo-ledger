@@ -199,8 +199,12 @@ fun StorageSection(
                 } else {
                     "Recordings are deleted after ${current.retentionDays} days unless kept."
                 }
+                val restorable = androidx.compose.ui.res.stringResource(
+                    com.echoledger.mobile.R.string.v2_priv_storage_restore,
+                    com.echoledger.mobile.ui.v2.library.keepWords(androidx.compose.ui.platform.LocalContext.current.resources, keepHours)
+                )
                 Text(
-                    "$kept Deleted recordings can be restored for $keepHours hours.",
+                    "$kept $restorable",
                     color = Brand.Muted,
                     fontSize = 12.sp
                 )

@@ -113,3 +113,26 @@ it('says 1 recording and 2 recordings, in English and Urdu, and its button says 
     'Urdu, 1, everything' => ['ur', 1, 'all', ['ریکارڈنگ (', 'ردی میں چلی جائے گی اور وہاں'], 'ردی میں ڈالیں'],
     'Urdu, 2, everything' => ['ur', 2, 'all', ['ریکارڈنگز (', 'ردی میں چلی جائیں گی اور وہاں'], 'ردی میں ڈالیں'],
 ]);
+
+it('says Trash\'s own time with a proper singular, in English and Urdu', function (string $locale, int $hours, string $words) {
+    keepRecordingsOld($this->owner, 2);
+    app(SettingsRepository::class)->set('trash.keep_hours', $hours);
+    app()->setLocale($locale);
+
+    // Never "1 days", nor the day word twice in Urdu ("1 دن دن").
+    $below = function ($component) use ($words): bool {
+        $html = html_entity_decode((string) $component->getChildSchema('below_content')?->toHtmlString());
+
+        return str_contains($html, $words) && ! str_contains($html, '1 days') && ! preg_match('/دن\W*دن/u', $html);
+    };
+    Livewire::test(EditProfile::class, ['subpage' => 'storage'])->mountAction('keepRecordings')->fillForm(['choice' => '14'])
+        ->assertFormFieldExists('choice', 'mountedActionSchema0', $below);
+})->with([
+    'English, 1 day' => ['en', 24, 'and stays there for 1 day.'],
+    'English, 7 days' => ['en', 168, 'and stays there for 7 days.'],
+    'English, 1 hour' => ['en', 1, 'and stays there for 1 hour.'],
+    'English, 36 hours' => ['en', 36, 'and stays there for 36 hours.'],
+    // Urdu wraps the time in direction marks: "وہاں ⁨1 دن⁩ رہے گی".
+    'Urdu, 1 day' => ['ur', 24, '1 دن'],
+    'Urdu, 1 hour' => ['ur', 1, '1 گھنٹہ'],
+]);

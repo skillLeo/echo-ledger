@@ -1,8 +1,10 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen } from "@testing-library/react";
 import { flushAsync, resetTauriMock, respond } from "../test/tauri";
 import { TRASH_KEEP_HOURS_FALLBACK, hoursWords, resetTrashKeepHoursForTests, trashKeepHours } from "./trash";
 import { BinPanel } from "../views/main/LibraryOrganise";
+import { StoragePage } from "../views/main/SecuritySettings";
+import { FSI, PDI, resetLanguageForTests, setLanguage } from "../i18n";
 import { LibraryV2 } from "../v2/library/LibraryV2";
 import { binHours, binSentence } from "../v2/library/model";
 
@@ -13,20 +15,27 @@ beforeEach(() => {
   resetTauriMock();
   resetTrashKeepHoursForTests();
 });
+afterEach(() => resetLanguageForTests());
+
+const iso = (value: string | number) => `${FSI}${value}${PDI}`;
 
 describe("how long Trash keeps a recording", () => {
-  it("is the server's number from the core; 48 while the core has no such command", async () => {
+  it("is the server's number from the core; the server's default, 168, while the core has no such command", async () => {
     expect(await trashKeepHours()).toBeNull();
-    expect(hoursWords(null)).toBe("48 hours");
-    expect(TRASH_KEEP_HOURS_FALLBACK).toBe(48);
+    expect(hoursWords(null)).toBe("7 days");
+    expect(TRASH_KEEP_HOURS_FALLBACK).toBe(168);
     respond("trash_keep_hours", 72);
     expect(await trashKeepHours()).toBe(72);
-    expect(hoursWords(72)).toBe("3 days");
-    expect(hoursWords(720)).toBe("30 days");
-    expect(hoursWords(48)).toBe("48 hours");
-    expect(hoursWords(24)).toBe("24 hours");
-    expect(hoursWords(60)).toBe("60 hours");
-    expect(hoursWords(1)).toBe("1 hour");
+  });
+
+  it("says whole days as days and the rest as hours, as the web's binWords(), with a singular", () => {
+    expect([1, 24, 36, 48, 72, 168, 720].map(hoursWords)).toEqual(["1 hour", "1 day", "36 hours", "2 days", "3 days", "7 days", "30 days"]);
+  });
+
+  it("says them in Urdu with a singular", async () => {
+    await act(() => setLanguage("ur", { root: false }));
+    expect([1, 24, 36, 168].map(hoursWords)).toEqual([`${iso(1)} گھنٹہ`, `${iso(1)} دن`, `${iso(36)} گھنٹے`, `${iso(7)} دن`]);
+    expect(hoursWords(null)).toBe(`${iso(7)} دن`);
   });
 
   it("ignores an answer that is not a whole number of hours", async () => {
@@ -41,7 +50,7 @@ describe("how long Trash keeps a recording", () => {
     const items = [{ deleted_at: "2026-11-16T12:00:00Z", erase_at: "2026-11-18T12:00:00Z" }];
     expect(binHours(items, 72)).toBe(72);
     expect(binHours(items, null)).toBe(48);
-    expect(binHours([], null)).toBe(48);
+    expect(binHours([], null)).toBe(168);
     expect(binSentence(72)).toBe("Deleted recordings stay here for 3 days, then their audio and transcripts are erased.");
   });
 });
@@ -56,11 +65,21 @@ describe("the sentences keep their words; only the number is the server's", () =
     expect(screen.getByText("Nothing deleted in the last 3 days.")).toBeInTheDocument();
   });
 
-  it("classic Recently deleted with an older core says 48 hours", async () => {
+  it("classic Recently deleted with an older core says the server's default, 7 days", async () => {
     respond("bin_list", { data: [] });
     render(<BinPanel notify={vi.fn()} onClose={vi.fn()} />);
     await act(flushAsync);
-    expect(screen.getByText("Deleted recordings stay here for 48 hours, then their audio and transcripts are erased.")).toBeInTheDocument();
+    expect(screen.getByText("Deleted recordings stay here for 7 days, then their audio and transcripts are erased.")).toBeInTheDocument();
+  });
+
+  it.each([[24, "1 day"], [168, "7 days"], [36, "36 hours"], [null, "7 days"]] as const)("classic Storage: the Bin keeps the server's %s hours (%s), never a fixed 2 days", async (hours, time) => {
+    respond("storage_info", { recordings_bytes: 10_000, recordings_count: 1, disk_free_bytes: null, disk_total_bytes: null, retention_days: 30 });
+    if (hours !== null) respond("trash_keep_hours", hours);
+    const { container } = render(<StoragePage limitBytes={null} />);
+    await act(flushAsync);
+    expect(screen.getByText(`Recordings are deleted after the time your plan keeps them, unless you keep them or their project does. Deleted recordings stay in the Bin for ${time}.`)).toBeInTheDocument();
+    expect(container.querySelector('[data-setting="storage.bin"]')).toHaveTextContent(time);
+    expect(container).not.toHaveTextContent("2 days");
   });
 
   it("v2 Trash", async () => {

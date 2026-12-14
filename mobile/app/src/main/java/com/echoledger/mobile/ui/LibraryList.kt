@@ -198,8 +198,8 @@ private fun LibraryFilters.clear(facet: Facet): LibraryFilters = when (facet) {
 }
 
 /**
- * The actions of the selection bar: Select all · Move · Label · Delete (asks once more; restorable for 48 hours) ·
- * More (Pin, Unpin, Keep forever, Stop keeping, Export as …).
+ * The actions of the selection bar: Select all · Move · Label · Delete (asks once more; restorable for [keepHours], the
+ * server's `trash.keep_hours`) · More (Pin, Unpin, Keep forever, Stop keeping, Export as …).
  */
 @Composable
 fun RowScope.SelectionActions(
@@ -216,7 +216,8 @@ fun RowScope.SelectionActions(
     onDelete: () -> Unit,
     onRename: (() -> Unit)? = null,
     /** Mark as read ([true]) or as unread (contract 2.0.0-y). */
-    onRead: ((Boolean) -> Unit)? = null
+    onRead: ((Boolean) -> Unit)? = null,
+    keepHours: Int = com.echoledger.mobile.data.TrashConfig.DEFAULT_HOURS
 ) {
     var moveOpen by remember { mutableStateOf(false) }
     var labelOpen by remember { mutableStateOf(false) }
@@ -290,7 +291,9 @@ fun RowScope.SelectionActions(
     Box {
         CompactBarIcon(Icons.Rounded.Delete, "Delete", { deleteOpen = true })
         DropdownMenu(expanded = deleteOpen, onDismissRequest = { deleteOpen = false }) {
-            DropdownMenuItem(text = { Text("Delete $count (restorable for 48 hours)", color = Brand.Danger) }, onClick = {
+            val keep = com.echoledger.mobile.ui.v2.library.keepWords(androidx.compose.ui.platform.LocalContext.current.resources, keepHours)
+            val label = androidx.compose.ui.res.stringResource(com.echoledger.mobile.R.string.trash_delete_count, count, keep)
+            DropdownMenuItem(text = { Text(label, color = Brand.Danger) }, onClick = {
                 deleteOpen = false
                 onDelete()
             })

@@ -143,7 +143,8 @@ export function RetentionGroup({ account, onAccount, run }: { account: Account; 
     ...(never ? [choice(never, t("Never delete"))] : []),
   ];
   const scopes: SelectOption[] = [{ value: "audio", label: t("Audio only") }, { value: "all", label: t("Everything") }];
-  const trash = asking?.preview.trash_days ?? r.trash_days ?? 7;
+  // Trash's days in words with their singular ("1 day", "7 days"), the server's own number.
+  const trash = tc(":count day|:count days", asking?.preview.trash_days ?? r.trash_days ?? 7);
 
   return (
     <>
@@ -157,8 +158,8 @@ export function RetentionGroup({ account, onAccount, run }: { account: Account; 
       {asking && (
         <Dialog open alert title={t("Keep recordings for :days days?", { days: asking.effective })}
           description={asking.scope === "audio"
-            ? tc("The audio of :count recording (:size) moves to Trash at the next daily cleanup, around 03:00, and stays there for :trash days.|The audio of :count recordings (:size) moves to Trash at the next daily cleanup, around 03:00, and stays there for :trash days.", asking.preview.recordings, { size: fileSize(asking.preview.bytes), trash })
-            : tc(":count recording (:size) moves to Trash at the next daily cleanup, around 03:00, and stays there for :trash days.|:count recordings (:size) move to Trash at the next daily cleanup, around 03:00, and stay there for :trash days.", asking.preview.recordings, { size: fileSize(asking.preview.bytes), trash })}
+            ? tc("The audio of :count recording (:size) moves to Trash at the next daily cleanup, around 03:00, and stays there for :trash.|The audio of :count recordings (:size) moves to Trash at the next daily cleanup, around 03:00, and stays there for :trash.", asking.preview.recordings, { size: fileSize(asking.preview.bytes), trash })
+            : tc(":count recording (:size) moves to Trash at the next daily cleanup, around 03:00, and stays there for :trash.|:count recordings (:size) move to Trash at the next daily cleanup, around 03:00, and stay there for :trash.", asking.preview.recordings, { size: fileSize(asking.preview.bytes), trash })}
           onClose={() => setAsking(null)}
           actions={<><Button onClick={() => setAsking(null)}>{t("Cancel")}</Button><Button variant="danger" onClick={() => void save(asking.change, asking.effective)}>{t("Move to Trash")}</Button></>} />
       )}

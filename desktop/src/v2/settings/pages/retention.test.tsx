@@ -283,9 +283,9 @@ describe("Keep recordings for", () => {
 });
 
 describe("the confirm's words: one recording or more, and what its button does", () => {
-  const confirmOf = async (recordings: number, scopeTo: "audio" | "all", lang: "en" | "ur") => {
+  const confirmOf = async (recordings: number, scopeTo: "audio" | "all", lang: "en" | "ur", trash = 7) => {
     if (lang === "ur") await setLanguage("ur", { root: false });
-    respond("retention_preview", { ...preview(recordings, recordings === 1 ? 52_428_800 : 104_857_600), scope: scopeTo });
+    respond("retention_preview", { ...preview(recordings, recordings === 1 ? 52_428_800 : 104_857_600), scope: scopeTo, trash_days: trash });
     await show(withRetention({}));
     if (scopeTo === "audio") {
       fireEvent.click(screen.getAllByRole("combobox")[0]);
@@ -310,6 +310,23 @@ describe("the confirm's words: one recording or more, and what its button does",
   it.each(cases)("%i recording(s), %s, in %s", async (recordings, scopeTo, lang, text) => {
     const dialog = await confirmOf(recordings, scopeTo, lang);
     expect(words(dialog)).toContain(text);
+  });
+
+  // Trash's days are the server's, with their singular: "1 day", never "1 days" or "1 day days".
+  const trashCases: [number, number, "audio" | "all", "en" | "ur", string][] = [
+    [1, 1, "audio", "en", "The audio of 1 recording (50 MB) moves to Trash at the next daily cleanup, around 03:00, and stays there for 1 day."],
+    [1, 2, "all", "en", "2 recordings (100 MB) move to Trash at the next daily cleanup, around 03:00, and stay there for 1 day."],
+    [7, 1, "all", "en", "1 recording (50 MB) moves to Trash at the next daily cleanup, around 03:00, and stays there for 7 days."],
+    [7, 2, "audio", "en", "The audio of 2 recordings (100 MB) moves to Trash at the next daily cleanup, around 03:00, and stays there for 7 days."],
+    [1, 1, "audio", "ur", "1 ریکارڈنگ کی آڈیو (50 MB) اگلی روزانہ صفائی پر، تقریباً 03:00 بجے، ردی میں چلی جائے گی اور وہاں 1 دن رہے گی۔"],
+    [1, 2, "all", "ur", "2 ریکارڈنگز (100 MB) اگلی روزانہ صفائی پر، تقریباً 03:00 بجے، ردی میں چلی جائیں گی اور وہاں 1 دن رہیں گی۔"],
+    [7, 1, "all", "ur", "1 ریکارڈنگ (50 MB) اگلی روزانہ صفائی پر، تقریباً 03:00 بجے، ردی میں چلی جائے گی اور وہاں 7 دن رہے گی۔"],
+    [7, 2, "audio", "ur", "2 ریکارڈنگز کی آڈیو (100 MB) اگلی روزانہ صفائی پر، تقریباً 03:00 بجے، ردی میں چلی جائے گی اور وہاں 7 دن رہے گی۔"],
+  ];
+  it.each(trashCases)("Trash keeps %i day(s): %i recording(s), %s, in %s", async (trash, recordings, scopeTo, lang, text) => {
+    const dialog = await confirmOf(recordings, scopeTo, lang, trash);
+    expect(words(dialog)).toContain(text);
+    expect(words(dialog)).not.toMatch(/1 days|days days|دن دن/);
   });
 
   it.each([["en", "Move to Trash", "Delete"], ["ur", "ردی میں ڈالیں", "حذف کریں"]] as const)("the button says Move to Trash, in %s", async (lang, label, old) => {

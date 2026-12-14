@@ -2255,7 +2255,7 @@ async fn a_call_rule_s_session_is_deleted_then_erased_from_the_trash_and_kept_qu
     let drain = drain_discards_erasing(&api(&server), &ids, &purge).await;
     assert_eq!(drain.done, ["R1", "R2", "D1"]);
     assert_eq!(drain.erased, ["R1", "R2"]);
-    assert!(server.requests_to("DELETE", "/api/bin/D1").is_empty(), "a plain discard stays in the Trash for its 48 hours");
+    assert!(server.requests_to("DELETE", "/api/bin/D1").is_empty(), "a plain discard stays in the Trash for the server's hours");
     assert!(drain.stopped.is_some(), "R3 waits: deleted again next time (404) and erased then");
     let order: Vec<String> = server.requests().iter().map(|r| r.path().to_string()).collect();
     assert_eq!(order, ["/api/sessions/R1", "/api/bin/R1", "/api/sessions/R2", "/api/bin/R2", "/api/sessions/D1", "/api/sessions/R3", "/api/bin/R3"]);

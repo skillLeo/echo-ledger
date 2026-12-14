@@ -1189,7 +1189,7 @@ describe("LibraryView delete", () => {
     await renderLibrary();
     await selectItem("Zoom with Acme", "Hello, this is Sam.");
     fireEvent.click(within(detail()).getByRole("button", { name: "Delete" }));
-    expect(confirm).toHaveBeenCalledWith("Delete this recording? It's deleted with its transcript on every device. You can restore it from Recently deleted for 48 hours.");
+    expect(confirm).toHaveBeenCalledWith("Delete this recording? It's deleted with its transcript on every device. You can restore it from Recently deleted for 7 days.");
     expect(callsOf("delete_session")).toHaveLength(0);
     expect(within(detail()).getByText("Hello, this is Sam.")).toBeInTheDocument();
   });
@@ -1202,7 +1202,7 @@ describe("LibraryView delete", () => {
     fireEvent.click(within(detail()).getByRole("button", { name: "Delete" }));
     await waitFor(() => expect(callsOf("delete_session")).toEqual([{ id: "a" }]));
     // The toast goes to Recently deleted, where it can be restored (DESIGN_SYSTEM.md "Notices").
-    await waitFor(() => expect(notify).toHaveBeenCalledWith("Deleted. Restore it from Recently deleted for 48 hours.", false, expect.objectContaining({ kind: "action" })));
+    await waitFor(() => expect(notify).toHaveBeenCalledWith("Deleted. Restore it from Recently deleted for 7 days.", false, expect.objectContaining({ kind: "action" })));
     expect(screen.queryByText("Zoom with Acme")).not.toBeInTheDocument();
     expect(within(detail()).getByText("Select a recording to read its transcript.")).toBeInTheDocument();
   });

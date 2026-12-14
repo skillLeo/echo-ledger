@@ -1,11 +1,12 @@
 // How long a deleted recording can be restored: the server's setting (contract 2.0.0-b), read by the core
-// (`trash_keep_hours`). Until the core answers (an older core has no such command), the sentences say 48 hours, the
-// server's own default. Only the number comes from the server; every sentence keeps its words.
+// (`trash_keep_hours`). Until the core answers (an older core has no such command), the sentences say the server's own
+// default, 7 days. Only the number comes from the server; every sentence keeps its words.
 import { api } from "./ipc";
 import { useEffect, useState } from "react";
+import { tc } from "../i18n";
 
-/** The server's default (CaptureSession::BIN_HOURS) and the fallback while the core cannot say. */
-export const TRASH_KEEP_HOURS_FALLBACK = 48;
+/** The server's default (`trash.keep_hours`, 168 hours) and the fallback while the core cannot say. */
+export const TRASH_KEEP_HOURS_FALLBACK = 168;
 
 let known: number | null = null;
 
@@ -36,11 +37,14 @@ export function useTrashKeepHours(): number | null {
   return hours;
 }
 
-/** "48 hours", "1 hour"; whole days above 48 hours as days ("30 days" for 720). */
+/**
+ * The hours in the window's language, as the web's CaptureSession::binWords() says them: whole days as days ("1 day",
+ * "7 days"), else hours ("1 hour", "36 hours").
+ */
 export function hoursWords(hours: number | null | undefined): string {
   const h = hours ?? TRASH_KEEP_HOURS_FALLBACK;
-  if (h > 48 && h % 24 === 0) return `${h / 24} days`;
-  return h === 1 ? "1 hour" : `${h} hours`;
+  if (h % 24 === 0) return tc(":count day|:count days", h / 24);
+  return tc(":count hour|:count hours", h);
 }
 
 /** For tests: forget what the core said. */

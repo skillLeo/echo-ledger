@@ -82,7 +82,7 @@ describe("keep, the undo bin and storage (B17)", () => {
     fireEvent.click(within(row.closest("[role=listitem]") as HTMLElement).getByRole("button", { name: "Restore" }));
     await waitFor(() => expect(within(region).queryByText("Acme kickoff")).not.toBeInTheDocument());
     fireEvent.click(within(region).getByRole("button", { name: "Delete now" }));
-    await waitFor(() => expect(within(region).getByText("Nothing deleted in the last 48 hours.")).toBeInTheDocument());
+    await waitFor(() => expect(within(region).getByText("Nothing deleted in the last 7 days.")).toBeInTheDocument());
     expect(callsOf("session_restore")).toEqual([{ id: "s1" }]);
     expect(callsOf("bin_erase")).toEqual([{ id: "s2" }]);
     expect(notify.mock.calls.map((c) => c[0])).toEqual(["Restored · Keep forever", "Erased"]);

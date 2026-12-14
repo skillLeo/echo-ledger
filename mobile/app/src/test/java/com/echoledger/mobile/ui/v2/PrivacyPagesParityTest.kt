@@ -345,7 +345,7 @@ class PrivacyPagesParityTest : ScreenTest() {
         waitFor("Deleted recordings can be restored for 30 days.")
         compose.onNode(hasText("Recordings are deleted after 30 days unless kept.")).assertExists()
         vm.updateSettings { it.copy(trashKeepHours = 48) }
-        waitFor("Deleted recordings can be restored for 48 hours.")
+        waitFor("Deleted recordings can be restored for 2 days.")
         // Your data is part of Privacy & data's page (as on the computer): Export my data and Delete my account, in place
         // of today's button that opened another page.
         waitFor("Export my data")
@@ -378,10 +378,10 @@ class PrivacyPagesParityTest : ScreenTest() {
     fun trashTimeInWords() {
         val res = V2Testing.resources(EchoLanguage.English)
         val words = { h: Int -> com.echoledger.mobile.ui.v2.library.keepWords(res, h) }
-        assertEquals(listOf("1 hour", "24 hours", "48 hours", "3 days", "30 days", "50 hours"), listOf(1, 24, 48, 72, 720, 50).map(words))
+        assertEquals(listOf("1 hour", "1 day", "2 days", "3 days", "30 days", "50 hours"), listOf(1, 24, 48, 72, 720, 50).map(words))
         val ur = V2Testing.resources(EchoLanguage.Urdu)
         assertEquals("30 دن", com.echoledger.mobile.ui.v2.library.keepWords(ur, 720))
-        assertEquals("48 گھنٹے", com.echoledger.mobile.ui.v2.library.keepWords(ur, 48))
+        assertEquals("2 دن", com.echoledger.mobile.ui.v2.library.keepWords(ur, 48))
     }
 
     private companion object {

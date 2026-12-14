@@ -27,10 +27,6 @@
     <string name="v2_priv_storage_meter">Plan storage used</string>
     <string name="v2_priv_storage_kept">Recordings are deleted after %1$s unless kept.</string>
     <string name="v2_priv_storage_restore">Deleted recordings can be restored for %1$s.</string>
-    <string name="v2_priv_hour_one">1 hour</string>
-    <string name="v2_priv_hours">%1$d hours</string>
-    <string name="v2_priv_day_one">1 day</string>
-    <string name="v2_priv_days">%1$d days</string>
     <string name="v2_sto_keep_title">Keep recordings for</string>
     <string name="v2_sto_custom">Custom…</string>
     <string name="v2_sto_never">Never delete</string>
@@ -46,12 +42,12 @@
     <string name="v2_sto_everything">Everything</string>
     <string name="v2_sto_confirm_title">Keep recordings for %1$d days?</string>
     <plurals name="v2_sto_confirm_audio">
-        <item quantity="one">The audio of %1$d recording (%2$s) moves to Trash at the next daily cleanup, around 03:00, and stays there for %3$d days.</item>
-        <item quantity="other">The audio of %1$d recordings (%2$s) moves to Trash at the next daily cleanup, around 03:00, and stays there for %3$d days.</item>
+        <item quantity="one">The audio of %1$d recording (%2$s) moves to Trash at the next daily cleanup, around 03:00, and stays there for %3$s.</item>
+        <item quantity="other">The audio of %1$d recordings (%2$s) moves to Trash at the next daily cleanup, around 03:00, and stays there for %3$s.</item>
     </plurals>
     <plurals name="v2_sto_confirm_all">
-        <item quantity="one">%1$d recording (%2$s) moves to Trash at the next daily cleanup, around 03:00, and stays there for %3$d days.</item>
-        <item quantity="other">%1$d recordings (%2$s) move to Trash at the next daily cleanup, around 03:00, and stay there for %3$d days.</item>
+        <item quantity="one">%1$d recording (%2$s) moves to Trash at the next daily cleanup, around 03:00, and stays there for %3$s.</item>
+        <item quantity="other">%1$d recordings (%2$s) move to Trash at the next daily cleanup, around 03:00, and stay there for %3$s.</item>
     </plurals>
     <string name="v2_sto_move_to_trash">Move to Trash</string>
     <string name="v2_sto_saved">Keeping recordings for %1$d days.</string>

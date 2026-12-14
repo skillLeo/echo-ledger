@@ -244,8 +244,8 @@ fun PrivacyPage(
 /**
  * Storage: this person's recordings on the server ([load], `GET /api/storage`; never the server's own disk), the
  * plan's storage with its meter, how long recordings are kept (the server's retention days) and how long Trash can
- * restore them ([keepHours], the server's `trash.keep_hours`: "48 hours"; 720 in whole days). Signed in to a server that
- * has it (STO-A), how long is the account's own choice: Keep recordings for and What to delete ([RetentionSetting]).
+ * restore them ([keepHours], the server's `trash.keep_hours`: "7 days"; whole days in days, else hours). Signed in to
+ * a server that has it (STO-A), how long is the account's own choice: Keep recordings for and What to delete ([RetentionSetting]).
  */
 @Composable
 fun StoragePage(

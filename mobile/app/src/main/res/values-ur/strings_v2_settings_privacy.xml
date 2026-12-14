@@ -27,10 +27,6 @@
     <string name="v2_priv_storage_meter">پلان کی استعمال شدہ اسٹوریج</string>
     <string name="v2_priv_storage_kept">ریکارڈنگز %1$s بعد حذف ہو جاتی ہیں، جب تک انہیں رکھا نہ جائے۔</string>
     <string name="v2_priv_storage_restore">حذف کی ہوئی ریکارڈنگز %1$s تک واپس لائی جا سکتی ہیں۔</string>
-    <string name="v2_priv_hour_one">1 گھنٹہ</string>
-    <string name="v2_priv_hours">%1$d گھنٹے</string>
-    <string name="v2_priv_day_one">1 دن</string>
-    <string name="v2_priv_days">%1$d دن</string>
     <string name="v2_sto_keep_title">ریکارڈنگز کتنے دن رکھیں</string>
     <string name="v2_sto_custom">اپنی مرضی…</string>
     <string name="v2_sto_never">کبھی حذف نہ کریں</string>
@@ -46,12 +42,12 @@
     <string name="v2_sto_everything">سب کچھ</string>
     <string name="v2_sto_confirm_title">ریکارڈنگز %1$d دن رکھیں؟</string>
     <plurals name="v2_sto_confirm_audio">
-        <item quantity="one">%1$d ریکارڈنگ کی آڈیو (\u2066%2$s\u2069) اگلی روزانہ صفائی پر، تقریباً 03:00 بجے، ردی میں چلی جائے گی اور وہاں %3$d دن رہے گی۔</item>
-        <item quantity="other">%1$d ریکارڈنگز کی آڈیو (\u2066%2$s\u2069) اگلی روزانہ صفائی پر، تقریباً 03:00 بجے، ردی میں چلی جائے گی اور وہاں %3$d دن رہے گی۔</item>
+        <item quantity="one">%1$d ریکارڈنگ کی آڈیو (\u2066%2$s\u2069) اگلی روزانہ صفائی پر، تقریباً 03:00 بجے، ردی میں چلی جائے گی اور وہاں %3$s رہے گی۔</item>
+        <item quantity="other">%1$d ریکارڈنگز کی آڈیو (\u2066%2$s\u2069) اگلی روزانہ صفائی پر، تقریباً 03:00 بجے، ردی میں چلی جائے گی اور وہاں %3$s رہے گی۔</item>
     </plurals>
     <plurals name="v2_sto_confirm_all">
-        <item quantity="one">%1$d ریکارڈنگ (\u2066%2$s\u2069) اگلی روزانہ صفائی پر، تقریباً 03:00 بجے، ردی میں چلی جائے گی اور وہاں %3$d دن رہے گی۔</item>
-        <item quantity="other">%1$d ریکارڈنگز (\u2066%2$s\u2069) اگلی روزانہ صفائی پر، تقریباً 03:00 بجے، ردی میں چلی جائیں گی اور وہاں %3$d دن رہیں گی۔</item>
+        <item quantity="one">%1$d ریکارڈنگ (\u2066%2$s\u2069) اگلی روزانہ صفائی پر، تقریباً 03:00 بجے، ردی میں چلی جائے گی اور وہاں %3$s رہے گی۔</item>
+        <item quantity="other">%1$d ریکارڈنگز (\u2066%2$s\u2069) اگلی روزانہ صفائی پر، تقریباً 03:00 بجے، ردی میں چلی جائیں گی اور وہاں %3$s رہیں گی۔</item>
     </plurals>
     <string name="v2_sto_move_to_trash">ردی میں ڈالیں</string>
     <string name="v2_sto_saved">ریکارڈنگز اب %1$d دن رکھی جائیں گی۔</string>

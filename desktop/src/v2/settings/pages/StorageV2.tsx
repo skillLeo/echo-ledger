@@ -1,6 +1,6 @@
 // Settings › Storage in the new look, with today's data (SecuritySettings.tsx): what the account stores, against the
 // plan's limit, how many recordings, how long the plan keeps them, and how long Trash keeps a deleted one (the
-// server's setting, from the core; 48 hours from an older one).
+// server's setting, from the core; the server's default from an older one, lib/trash.ts).
 import { useEffect, useState } from "react";
 import { api, errorMessage, type StorageInfo } from "../../../lib/ipc";
 import { fillWidth } from "../../../lib/motion";

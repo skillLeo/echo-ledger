@@ -149,10 +149,10 @@ class RetentionSettingTest : ScreenTest() {
 
     private fun answerWith(r: RetentionDto) = server.on("PUT", "/api/settings/retention", FakeServer.json(200, json(r)))
 
-    private fun previewSays(count: Int, bytes: Long = 610_000_000) = server.on(
+    private fun previewSays(count: Int, bytes: Long = 610_000_000, trashDays: Int = 7) = server.on(
         "GET",
         "/api/settings/retention/preview",
-        FakeServer.json(200, """{"days": 7, "scope": "audio", "recordings": $count, "bytes": $bytes, "trash_days": 7}""")
+        FakeServer.json(200, """{"days": 7, "scope": "audio", "recordings": $count, "bytes": $bytes, "trash_days": $trashDays}""")
     )
 
     @Test
@@ -404,8 +404,8 @@ class RetentionSettingTest : ScreenTest() {
     }
 
     /** Asks for 7 days (shorter than 30) with [count] recordings to move, in [scope] and [language]; the confirm's text and button. */
-    private fun confirmFor(count: Int, scope: String, language: EchoLanguage) {
-        previewSays(count)
+    private fun confirmFor(count: Int, scope: String, language: EchoLanguage, trashDays: Int = 7) {
+        previewSays(count, trashDays = trashDays)
         page(retention(days = null, effective = 30, scope = scope), language)
         val ur = language == EchoLanguage.Urdu
         clickLast(if (ur) "ریکارڈنگز کتنے دن رکھیں" else words(R.string.v2_sto_keep_title))
@@ -476,6 +476,36 @@ class RetentionSettingTest : ScreenTest() {
     fun twoRecordingsEverythingInUrdu() {
         confirmFor(2, "all", EchoLanguage.Urdu)
         assertTrue(exists("2 ریکارڈنگز $ur610 اگلی روزانہ صفائی پر، تقریباً 03:00 بجے، ردی میں چلی جائیں گی اور وہاں 7 دن رہیں گی۔"))
+    }
+
+    /** Trash time comes from the preview's `trash_days`, with a proper singular: 1 day, never "1 days". */
+    @Test
+    fun aOneDayTrashSaysOneDayInEnglish() {
+        confirmFor(2, "audio", EchoLanguage.English, trashDays = 1)
+        assertTrue(
+            exists("The audio of 2 recordings (610 MB) moves to Trash at the next daily cleanup, around 03:00, and stays there for 1 day.")
+        )
+        assertFalse(exists("1 days", substring = true))
+    }
+
+    @Test
+    fun aOneDayTrashSaysOneDayInEnglishForEverything() {
+        confirmFor(1, "all", EchoLanguage.English, trashDays = 1)
+        assertTrue(exists("1 recording (610 MB) moves to Trash at the next daily cleanup, around 03:00, and stays there for 1 day."))
+    }
+
+    @Test
+    fun aOneDayTrashSaysOneDayInUrdu() {
+        confirmFor(2, "audio", EchoLanguage.Urdu, trashDays = 1)
+        assertTrue(
+            exists("2 ریکارڈنگز کی آڈیو $ur610 اگلی روزانہ صفائی پر، تقریباً 03:00 بجے، ردی میں چلی جائے گی اور وہاں 1 دن رہے گی۔")
+        )
+    }
+
+    @Test
+    fun aOneDayTrashSaysOneDayInUrduForEverything() {
+        confirmFor(2, "all", EchoLanguage.Urdu, trashDays = 1)
+        assertTrue(exists("2 ریکارڈنگز $ur610 اگلی روزانہ صفائی پر، تقریباً 03:00 بجے، ردی میں چلی جائیں گی اور وہاں 1 دن رہیں گی۔"))
     }
 
     /** The server's own answer (docs/api-samples/settings_retention_locked.json): every lock and its plan are the answer's. */
