@@ -53,6 +53,8 @@ abstract class AppTest {
         app.useTestCiphers()
         WorkManagerTestInitHelper.initializeTestWorkManager(app)
         com.echoledger.mobile.update.SelfUpdate.reset()
+        // Each test is a new phone: no app icon read on an earlier one (an app installed there) may show on this one.
+        com.echoledger.mobile.ui.design.AppIcons.forget()
         runBlocking { app.resetPersistedState() }
         server = FakeServer()
         // Since v1.6 the sign-in has a default server (production in builds on the owner's Mac): in tests it is the fake.

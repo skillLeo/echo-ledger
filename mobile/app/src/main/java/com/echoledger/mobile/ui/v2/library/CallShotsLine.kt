@@ -78,6 +78,7 @@ import com.echoledger.mobile.ui.v2.shell.LocalEchoToasts
 import com.echoledger.mobile.ui.v2.theme.EchoV2
 import com.echoledger.mobile.ui.v2.theme.largeText
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
+import com.echoledger.mobile.util.AppClock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
@@ -242,7 +243,7 @@ internal fun rememberCallShots(
     }
     fun openPicker() = pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
     val canAsk = remember { SystemScreenshots.canAsk(context) }
-    val recent = System.currentTimeMillis() - (start + length) < RECENT_MS
+    val recent = AppClock.millis() - (start + length) < RECENT_MS
     return CallShotsUi(
         line = {
             when (callShotsLine(found.size, access, canAsk, asked, put, call = here, recent)) {

@@ -84,7 +84,7 @@ import com.echoledger.mobile.ui.v2.shell.v2Text
 import com.echoledger.mobile.ui.v2.theme.EchoV2
 import com.echoledger.mobile.ui.v2.theme.screenLocale
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
-import java.time.ZonedDateTime
+import com.echoledger.mobile.util.AppClock
 import kotlin.math.abs
 import kotlinx.coroutines.launch
 
@@ -795,7 +795,7 @@ fun V2RecordingContent(
     val c = EchoV2.colors
     val text = v2Text
     val locale = screenLocale()
-    val row = remember(item, text, locale) { LibraryModel.row(item, ZonedDateTime.now(), text, locale) }
+    val row = remember(item, text, locale) { LibraryModel.row(item, AppClock.zonedNow(), text, locale) }
     var tab by remember { mutableIntStateOf(0) }
     // Asked for from a row's menu: the Ask tab once the page can ask (its transcript is in), and only that once.
     var askedFor by remember { mutableStateOf(startOnAsk) }

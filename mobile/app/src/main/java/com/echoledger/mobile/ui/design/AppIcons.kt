@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.graphics.ImageBitmap
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -15,6 +16,10 @@ object AppIcons {
     private class Slot(val icon: ImageBitmap?)
 
     private val cache = ConcurrentHashMap<String, Slot>()
+    private val loading = AtomicInteger()
+
+    /** True while an icon is still being read (a screen may yet swap a placeholder for it). */
+    val busy: Boolean get() = loading.get() > 0
 
     fun isCached(key: String): Boolean = cache.containsKey(key)
 
@@ -22,9 +27,14 @@ object AppIcons {
 
     suspend fun load(key: String, block: () -> ImageBitmap?): ImageBitmap? {
         cache[key]?.let { return it.icon }
-        val icon = withContext(Dispatchers.IO) { runCatching(block).getOrNull() }
-        cache[key] = Slot(icon)
-        return icon
+        loading.incrementAndGet()
+        try {
+            val icon = withContext(Dispatchers.IO) { runCatching(block).getOrNull() }
+            cache[key] = Slot(icon)
+            return icon
+        } finally {
+            loading.decrementAndGet()
+        }
     }
 
     /** Forgets every icon (tests that install an app this process already looked for). */

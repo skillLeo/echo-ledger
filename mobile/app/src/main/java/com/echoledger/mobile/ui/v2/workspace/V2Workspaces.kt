@@ -53,7 +53,7 @@ import com.echoledger.mobile.ui.v2.shell.v2Text
 import com.echoledger.mobile.ui.v2.theme.EchoV2
 import com.echoledger.mobile.ui.v2.theme.screenLocale
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
-import java.time.ZonedDateTime
+import com.echoledger.mobile.util.AppClock
 import kotlinx.coroutines.launch
 
 /**
@@ -159,7 +159,7 @@ fun V2WorkspacesContent(
     val find = if (searchable) query.trim() else ""
     val text = v2Text
     val locale = screenLocale()
-    val now = remember(library) { ZonedDateTime.now() }
+    val now = remember(library) { AppClock.zonedNow() }
     // Every row's count, last call and folders, worked out once for the list (not by each row).
     val lines = remember(everything, library) { ProjectList.lines(everything, library) }
     val row: @Composable (ClientDto) -> Unit = { project ->

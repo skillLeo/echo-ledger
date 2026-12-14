@@ -63,7 +63,7 @@ import com.echoledger.mobile.ui.v2.shell.v2Text
 import com.echoledger.mobile.ui.v2.theme.EchoV2
 import com.echoledger.mobile.ui.v2.theme.screenLocale
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
-import java.time.ZonedDateTime
+import com.echoledger.mobile.util.AppClock
 import kotlinx.coroutines.launch
 
 /** A smart folder's name in the screen's language. */
@@ -202,7 +202,7 @@ fun V2FolderPage(vm: MainViewModel, folder: SmartFolder, onBack: () -> Unit, onO
 private fun RecordingRows(items: List<LibraryItem>, onOpen: (LibraryItem) -> Unit) {
     val text = v2Text
     val locale = screenLocale()
-    val now = remember(items) { ZonedDateTime.now() }
+    val now = remember(items) { AppClock.zonedNow() }
     val c = EchoV2.colors
     items.forEach { item ->
         val row = remember(item, text, locale) { LibraryModel.row(item, now, text, locale) }
