@@ -4,7 +4,7 @@
     <string name="v2_ask_title">Ask</string>
     <string name="v2_ask_scope">Ask about</string>
     <string name="v2_ask_question">Your question</string>
-    <string name="v2_ask_question_hint">What did Bilal Traders agree on payment?</string>
+    <string name="v2_ask_question_hint">e.g. What did they agree on payment?</string>
     <string name="v2_ask_ask_button">Ask</string>
     <string name="v2_ask_asking">Asking</string>
     <string name="v2_ask_sources">From</string>

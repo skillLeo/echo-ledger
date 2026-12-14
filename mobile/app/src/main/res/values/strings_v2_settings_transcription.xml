@@ -10,7 +10,7 @@
     <string name="v2_tr_more_none">None of these</string>
     <string name="v2_tr_lang_help">Auto picks English, Urdu or Arabic. Urdu and Arabic always allow English words inside.</string>
     <string name="v2_tr_vocab">Add a custom word</string>
-    <string name="v2_tr_vocab_hint">A name or term the engine gets wrong</string>
+    <string name="v2_tr_vocab_hint">A name or term the engine gets wrong.</string>
     <string name="v2_tr_add">Add</string>
     <string name="v2_tr_vocab_project">Added to the selected project\'s words.</string>
     <string name="v2_tr_vocab_all">Added for every recording.</string>

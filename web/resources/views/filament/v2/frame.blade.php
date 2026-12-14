@@ -1,12 +1,12 @@
 {{--
     The console's three levels of navigation (docs/PLAN_NAV_3_LEVELS.md, the desktop's layout): the RAIL (the logo, which
-    opens Home; ● Record; Library, Projects, Live, Ask and Activity; at its foot Setup & health, Help, Settings and the
-    avatar), then the PANEL of the place you are in (its views and collections; ⊟ or ⌘\ hides it, its edge sets its
-    width, and both are remembered for each place), then the page with its own tabs. Under the flyout width (--el-breakpoint-flyout) the panel folds
-    away and a rail icon opens it over the page, closing once something is chosen; on a phone the whole frame is the
-    menu's drawer. Right to left the rail and the panel are on the right. It keeps Filament's sidebar contract
-    (filamentSidebar, $store.sidebar: open = the panel shown beside the page). The keys and the memory are
-    elV2Frame's (filament.v2.frame-script, resources/js/frame-core.cjs).
+    opens Home; ● Record; Library, Projects, Live, Ask and Activity; at its foot Help, Settings and the avatar; Setup &
+    health is one of Settings' groups, DES-07), then the PANEL of the place you are in (its views and collections; ⊟ or
+    ⌘\ hides it, its edge sets its width, and both are remembered for each place), then the page with its own tabs.
+    Under the flyout width (--el-breakpoint-flyout) the panel folds away and a rail icon opens it over the page, closing
+    once something is chosen; on a phone the whole frame is the menu's drawer. Right to left the rail and the panel are
+    on the right. It keeps Filament's sidebar contract (filamentSidebar, $store.sidebar: open = the panel shown beside
+    the page). The keys and the memory are elV2Frame's (filament.v2.frame-script, resources/js/frame-core.cjs).
 --}}
 @php
     use App\Filament\Support\ConsoleV2Nav;
@@ -32,11 +32,7 @@
     }
     // FIX-06: the rail is one Tab stop before any script runs: the place you are on (aria-current), else the logo; the
     // arrows move it (resources/js/a11y-core.cjs, which keeps the same stop after each redraw).
-    $railStop = match (true) {
-        $here !== null && ($places[$here]['url'] ?? null) !== null => $here,
-        (bool) ($rail['setup']['active'] ?? false) => 'setup',
-        default => 'home',
-    };
+    $railStop = $here !== null && ($places[$here]['url'] ?? null) !== null ? $here : 'home';
 @endphp
 <div>
     {{-- format-ignore-start --}}
@@ -104,15 +100,6 @@
                 </ul>
 
                 <div class="v2-rail-foot">
-                    @if ($rail['setup'] !== null)
-                        {{-- "Setup" under the icon (the rail's names are short); its full name is Setup & health. --}}
-                        <a href="{{ $rail['setup']['url'] }}" @class(['v2-rail-item', 'is-on' => $rail['setup']['active']]) @if ($rail['setup']['active']) aria-current="page" @endif
-                            title="{{ $rail['setup']['label'] }}" aria-label="{{ $rail['setup']['label'] }}{{ $rail['setup']['dot'] ? ', '.__('something to set up') : '' }}" data-module="setup"
-                            tabindex="{{ $railStop === 'setup' ? '0' : '-1' }}">
-                            <span class="v2-rail-icon"><x-el.v2.icon name="device" />@if ($rail['setup']['dot'])<span class="v2-rail-dot" aria-hidden="true"></span>@endif</span>
-                            <span class="v2-rail-label" aria-hidden="true">{{ __('Setup') }}</span>
-                        </a>
-                    @endif
                     {{-- UX-18: Help is the Help page here and in the account menu (one name, one place); the shortcuts'
                          dialog is Keyboard shortcuts, in the account menu and on ?. On the Help page Settings is the
                          place you are on (About & help is its group). --}}
