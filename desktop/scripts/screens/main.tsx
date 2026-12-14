@@ -622,9 +622,13 @@ const commands: Record<string, (args: Args) => unknown> = {
     // "At the start of the call": the banner beside the pill. No choice is made yet: nothing on the menu is ticked.
     startBanner: screen === "controls-banner",
     callChoice: null,
-    // `&screens=on|permission` (MOM-01a): screen moments on with three kept, or held for the macOS permission.
+    // `&screens=on|permission` (MOM-01a): screen moments on with three kept, or held for the macOS permission;
+    // `off` (SCR-01): turned off for this recording (a meeting started by hand), `excluded`: on but held for an
+    // excluded app on screen.
     screens: params.get("screens") === "on" ? { on: true, reason: null, count: 3 }
-      : params.get("screens") === "permission" ? { on: false, reason: "permission", count: 0 } : null,
+      : params.get("screens") === "permission" ? { on: false, reason: "permission", count: 0 }
+      : params.get("screens") === "off" ? { on: false, reason: "you", count: 0 }
+      : params.get("screens") === "excluded" ? { on: false, reason: "excluded_app", count: 3 } : null,
     // `&screensauto=off` (MOM-01b): "Capture slides automatically" turned off for this meeting's app.
     screensAuto: params.get("screensauto") === "off" ? false : undefined,
     defaultChoice: "transcribe",

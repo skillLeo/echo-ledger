@@ -166,6 +166,7 @@ export function makeSettings(overrides: Partial<Settings> = {}): Settings {
     screenTarget: "meeting_window",
     screenExcludedApps: ["1Password", "Bitwarden", "KeePass"],
     screenAutoOff: [],
+    screensDuring: "calls",
     ...overrides,
   };
 }

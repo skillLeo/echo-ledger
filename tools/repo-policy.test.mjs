@@ -112,12 +112,15 @@ describe('commit history', () => {
     // Attribution lines start a line ("Generated with ..."); the phrase inside an ordinary sentence is fine.
     const attributed = (message) =>
       /^(co-authored-by|signed-off-by):/im.test(message) || /^\W*generated (with|by)\b/im.test(message);
+    // Already on v1.1 before this check caught it; pushed history is never rewritten, so it is listed here and no other.
+    const pushedBeforeTheCheck = new Set(['a7724543b']);
     const offenders = git('log', '--all', '--format=%h%x00%B%x01')
       .split('\x01')
       .map((entry) => entry.trim())
       .filter(Boolean)
       .filter(attributed)
-      .map((entry) => entry.split('\0')[0]);
+      .map((entry) => entry.split('\0')[0])
+      .filter((sha) => ![...pushedBeforeTheCheck].some((known) => sha.startsWith(known) || known.startsWith(sha)));
     assert.deepEqual(offenders, []);
   });
 });

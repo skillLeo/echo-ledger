@@ -193,7 +193,10 @@ export const SETTINGS: readonly SettingEntry[] = [
 
   { id: "screen", title: "Screen moments", page: null, root: "Recording", kind: "page", keywords: ["screenshots", "shared screen", "capture"], ru: ["screenshot"], ur: ["اسکرین"] },
   { id: "screen.enabled", title: "Keep screen moments", page: "screen", kind: "switch", resettable: true,
-    description: "The recording controls show when screens are on. One click there pauses them.", keywords: ["screen moments", "screenshots"] },
+    description: "The recording controls turn screens on or off for each recording.", keywords: ["screen moments", "screenshots"] },
+  // SCR-01: off for voice notes, dictation and meetings started by hand; on during calls, unless every meeting is chosen.
+  { id: "screen.during", title: "Screens on during", page: "screen", kind: "choice", resettable: true,
+    options: opts(["calls", "Calls", true], ["all_meetings", "Calls and meetings you start"]), keywords: ["calls only", "meetings", "by default", "voice notes"] },
   { id: "screen.target", title: "Capture", page: "screen", kind: "choice", resettable: true,
     options: opts(["meeting_window", "The meeting window", true], ["whole_screen", "The whole screen"]), keywords: ["meeting window", "whole screen"] },
   { id: "screen.border", title: "Capture border", page: "screen", kind: "info", requires: { os: "windows" }, keywords: ["yellow border", "windows"] },

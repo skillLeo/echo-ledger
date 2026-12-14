@@ -429,6 +429,10 @@
   .ask-progress { display: none; }
 }
 
-/* The Screens chip (v1.5): on in the text colour, paused in the pause colour; the title says why and how many. */
+/* The screens button (v1.5, SCR-01): on in the text colour with an accent dot, waiting in the pause colour, off muted and
+   slashed; the title says what a click does, why screens wait and how many were kept. */
+.rec-screens { position: relative; }
 .rec-screens.on { color: var(--ctl-text); }
+.rec-screens.on::after { content: ""; position: absolute; top: 4px; right: 4px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
 .rec-screens.held { color: var(--ctl-paused); }
+.rec-screens.off { color: var(--ctl-muted); }
