@@ -13,6 +13,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { LibraryScope } from "./scope";
+import { resetLanguageForTests, setLanguage } from "../../i18n";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
@@ -570,5 +571,53 @@ describe("LibraryV2", () => {
     await act(flushAsync);
     expect(callsOf("session_restore")).toEqual([{ id: "old" }]);
     expect(screen.getByRole("status", { name: "Notifications" })).toHaveTextContent('"Sadia Hassan · Zamzam Travels" restored');
+  });
+
+  // The server spares a restored recording from automatic deletion for 7 days only (STO-A): the toast offers Keep forever,
+  // the menus' own call (sessions_bulk keep) for that recording.
+  it.each([
+    ["en", "Restore", "Notifications", "Keep forever", "Kept forever"],
+    ["ur", "واپس لائیں", "اطلاعات", "ہمیشہ رکھیں", "ہمیشہ کے لیے رکھ لی گئی"],
+  ] as const)("a restore from Trash offers Keep forever, in %s", async (lang, restoreLabel, region, label, kept) => {
+    if (lang === "ur") await setLanguage("ur", { root: false });
+    try {
+      respond("session_restore", { data: ITEMS[0] });
+      respond("sessions_bulk", 1);
+      await show();
+      await go({ kind: "trash" });
+      fireEvent.click(screen.getByRole("button", { name: restoreLabel }));
+      await act(flushAsync);
+      expect(callsOf("session_restore")).toEqual([{ id: "old" }]);
+      const toast = screen.getByRole("status", { name: region });
+      fireEvent.click(within(toast).getByRole("button", { name: label }));
+      await act(flushAsync);
+      expect(callsOf("sessions_bulk")).toEqual([{ ids: ["old"], action: "keep", clientId: null, label: null }]);
+      expect(screen.getByRole("status", { name: region })).toHaveTextContent(kept);
+    } finally {
+      resetLanguageForTests();
+    }
+  });
+
+  it("Undo after Delete brings it back and offers Keep forever for it", async () => {
+    respond("session_detail", { playback_url: null });
+    respond("transcript_detail", makeTranscript({ id: "tr-bilal" }));
+    respond("delete_session", null);
+    respond("session_restore", { data: ITEMS[0] });
+    respond("sessions_bulk", 1);
+    await show();
+    fireEvent.click(screen.getByRole("button", { name: "Bilal Qureshi · Qureshi Textiles" }));
+    await act(flushAsync);
+    respond("library_list", ITEMS.slice(1));
+    fireEvent.click(screen.getByRole("button", { name: "Recording actions" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
+    await act(flushAsync);
+    respond("library_list", ITEMS);
+    fireEvent.click(within(screen.getByRole("status", { name: "Notifications" })).getByRole("button", { name: "Undo" }));
+    await act(flushAsync);
+    const toast = screen.getByRole("status", { name: "Notifications" });
+    expect(toast).toHaveTextContent('"Bilal Qureshi · Qureshi Textiles" restored');
+    fireEvent.click(within(toast).getByRole("button", { name: "Keep forever" }));
+    await act(flushAsync);
+    expect(callsOf("sessions_bulk")).toEqual([{ ids: ["bilal"], action: "keep", clientId: null, label: null }]);
   });
 });

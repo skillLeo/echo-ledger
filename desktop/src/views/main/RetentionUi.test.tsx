@@ -1,11 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { BinPanel, BulkBar, eraseIn, OrganisePanel } from "./LibraryOrganise";
 import { StoragePage as StorageCard } from "./SecuritySettings";
 import { fileSize } from "../../lib/format";
 import { callsOf, fail, resetTauriMock, respond, respondWith } from "../../test/tauri";
 import { makeItem } from "../../test/fixtures";
+import { NO_TARGET } from "../../lib/notice";
 import { answerConfirm } from "../../test/confirm";
+import { resetLanguageForTests, setLanguage } from "../../i18n";
+import { limitText } from "./Upgrade";
+import { retentionWords } from "../../v2/settings/pages/StorageV2";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
@@ -81,7 +85,20 @@ describe("keep, the undo bin and storage (B17)", () => {
     await waitFor(() => expect(within(region).getByText("Nothing deleted in the last 48 hours.")).toBeInTheDocument());
     expect(callsOf("session_restore")).toEqual([{ id: "s1" }]);
     expect(callsOf("bin_erase")).toEqual([{ id: "s2" }]);
-    expect(notify.mock.calls.map((c) => c[0])).toEqual(["Restored", "Erased"]);
+    expect(notify.mock.calls.map((c) => c[0])).toEqual(["Restored · Keep forever", "Erased"]);
+  });
+
+  it("a restore offers Keep forever, which keeps that recording for good (the server spares a restored one 7 days only)", async () => {
+    respond("bin_list", { data: [{ id: "s1", title: "Acme kickoff", client: null, started_at: "2026-10-27T09:00:00Z", duration_ms: 1000, deleted_at: "2026-10-28T09:00:00Z", erase_at: new Date(Date.now() + 5 * 3_600_000).toISOString() }] });
+    respond("session_restore", { data: {} });
+    respond("sessions_bulk", 1);
+    const notify = vi.fn();
+    render(<BinPanel notify={notify} onClose={vi.fn()} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Restore" }));
+    await waitFor(() => expect(notify).toHaveBeenCalledWith("Restored · Keep forever", false, expect.objectContaining({ kind: "action" })));
+    await act(async () => notify.mock.calls[0][2].run());
+    await waitFor(() => expect(callsOf("sessions_bulk")).toEqual([expect.objectContaining({ ids: ["s1"], action: "keep" })]));
+    await waitFor(() => expect(notify).toHaveBeenLastCalledWith("Kept forever", false, NO_TARGET));
   });
 
   it("says Recently deleted couldn't be loaded, never that it is empty, and Try again loads it (the UX audit)", async () => {
@@ -113,5 +130,20 @@ describe("keep, the undo bin and storage (B17)", () => {
     expect(document.getElementById("setting-storage.count")).toHaveTextContent("42 recordings");
     expect(document.getElementById("setting-storage.retention")).toHaveTextContent("1 year");
     expect(screen.queryByText(/Server disk/)).not.toBeInTheDocument();
+  });
+
+  // retention_days 0 is Never delete (STO-A): never "0 days", in English or Urdu, wherever the days are said.
+  it.each([["en", "Until you delete them"], ["ur", "جب تک آپ حذف نہ کریں"]] as const)("retention_days 0 says recordings stay until deleted, in %s", async (lang, words) => {
+    if (lang === "ur") await setLanguage("ur", { root: false });
+    try {
+      respond("storage_info", { recordings_bytes: 1024, recordings_count: 3, disk_free_bytes: null, disk_total_bytes: null, retention_days: 0 });
+      render(<StorageCard limitBytes={1024 ** 3} />);
+      await waitFor(() => expect(document.getElementById("setting-storage.retention")).toHaveTextContent(words));
+      expect(document.getElementById("setting-storage.retention")).not.toHaveTextContent(/\b0\b/);
+      expect(limitText("retention_days", 0)).toBe(words);
+      expect(retentionWords(0)).toBe(words);
+    } finally {
+      resetLanguageForTests();
+    }
   });
 });

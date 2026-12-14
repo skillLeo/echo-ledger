@@ -920,6 +920,8 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
         run: () => void api.restoreSession(item.id).then(async () => {
           await load();
           setFocusAfter({ rowId: item.id, seq: ++seq.current });
+          // Back from Trash: the server spares it for 7 days only (STO-A), so Keep forever is offered.
+          if (!item.keep) say(t('":title" restored', { title }), keepAfterRestore([item.id]));
         }).catch((e) => sayProblem(say, errorMessage(e))),
       });
     } catch (e) {
@@ -932,18 +934,20 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
    */
   const restoreMany = async (ids: readonly string[]) => {
     let back = 0;
+    const backIds: string[] = [];
     let firstError: string | null = null;
     for (const id of ids) {
       try {
         await api.restoreSession(id);
         back++;
+        backIds.push(id);
       } catch (e) {
         firstError ??= errorMessage(e);
       }
     }
     await load();
     const left = ids.length - back;
-    if (left === 0) say(tc(":count recording back|:count recordings back", back));
+    if (left === 0) say(tc(":count recording back|:count recordings back", back), keepAfterRestore(backIds));
     else sayProblem(say, firstError ? tc(":back back · :left still in Trash: :error", back, { back, left, error: firstError }) : tc(":back back · :left still in Trash", back, { back, left }));
   };
   /** Delete a whole view or more than this many: asked first. */
@@ -1098,6 +1102,13 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
       sayProblem(say, errorMessage(e));
     }
   };
+  /**
+   * The toast's action once recordings are back from Trash: the server spares a restored recording from automatic
+   * deletion for 7 days only (STO-A), so Keep forever (the menus' own call) keeps it for good.
+   */
+  function keepAfterRestore(ids: readonly string[]): Message["action"] {
+    return { label: t("Keep forever"), run: () => void bulk(ids, "keep", t("Kept forever")) };
+  }
 
   /** The account's call rules while its flag is on (contract 2.0.0-w), for "Always for <name>". */
   const { rules: callRules, set: setCallRules } = useCallRules();
@@ -1254,7 +1265,7 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
       await api.restoreSession(b.id);
       setBin((list) => list?.filter((x) => x.id !== b.id) ?? list);
       await load();
-      say(t('":title" restored', { title: b.title || t("Recording") }), { label: t("Open"), run: () => { show(ALL_SCOPE, {}, true); setOpenId(b.id); } });
+      say(t('":title" restored', { title: b.title || t("Recording") }), keepAfterRestore([b.id]));
     } catch (e) {
       sayProblem(say, errorMessage(e));
     }

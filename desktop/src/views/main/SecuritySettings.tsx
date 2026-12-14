@@ -170,7 +170,8 @@ export function StoragePage({ limitBytes = null }: { limitBytes?: number | null 
         )}
       </div>
       <InfoRow id="storage.count" value={info ? (info.recordings_count === 1 ? "1 recording" : `${info.recordings_count.toLocaleString("en-US")} recordings`) : ""} />
-      <InfoRow id="storage.retention" value={info ? (info.retention_days >= 365 && info.retention_days % 365 === 0 ? (info.retention_days === 365 ? "1 year" : `${info.retention_days / 365} years`) : `${info.retention_days} days`) : ""} />
+      {/* 0: nothing is deleted (Never delete, STO-A), in the words StorageV2's retentionWords(0) uses. */}
+      <InfoRow id="storage.retention" value={info ? (info.retention_days <= 0 ? t("Until you delete them") : info.retention_days >= 365 && info.retention_days % 365 === 0 ? (info.retention_days === 365 ? "1 year" : `${info.retention_days / 365} years`) : `${info.retention_days} days`) : ""} />
       <InfoRow id="storage.bin" value="2 days" />
     </Section>
   );

@@ -379,8 +379,11 @@ export function BinPanel({ notify, onClose }: { notify: Notify; onClose: () => v
     setBusy(id);
     try {
       await fn();
-      // A restored recording is back in the Library.
-      notify(done, false, done.startsWith("Restored") ? { kind: "recording", id } : NO_TARGET);
+      // A restored recording is back in the Library, spared from automatic deletion for 7 days only (STO-A): the notice
+      // offers Keep forever, the same call as the bulk bar's.
+      if (done.startsWith("Restored")) {
+        notify(`${done} · Keep forever`, false, { kind: "action", run: () => void api.bulkSessions([id], "keep").then(() => notify("Kept forever", false, NO_TARGET), (e) => notify(errorMessage(e), true)) });
+      } else notify(done, false, NO_TARGET);
       await load();
     } catch (e) {
       notify(errorMessage(e), true);
