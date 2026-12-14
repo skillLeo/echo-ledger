@@ -46,6 +46,35 @@ final class ProjectTree
     }
 
     /**
+     * parents() of the trees the projects sit in (their maker's, in their workspace), in one query however many there
+     * are: by workspace id, then user id.
+     *
+     * @param  list<Client>  $projects
+     * @return array<int, array<int, array<string, string|null>>>
+     */
+    public function treesOf(array $projects): array
+    {
+        $owners = [];
+        foreach ($projects as $project) {
+            $owners[$project->workspace_id.':'.$project->user_id] = [$project->workspace_id, $project->user_id];
+        }
+        if ($owners === []) {
+            return [];
+        }
+        $rows = Client::acrossPeople()->where(function ($q) use ($owners): void {
+            foreach ($owners as [$workspaceId, $userId]) {
+                $q->orWhere(fn ($tree) => $tree->where('workspace_id', $workspaceId)->where('user_id', $userId));
+            }
+        })->get(['id', 'parent_id', 'workspace_id', 'user_id']);
+        $trees = [];
+        foreach ($rows as $row) {
+            $trees[$row->workspace_id][$row->user_id][(string) $row->id] = $row->parent_id === null ? null : (string) $row->parent_id;
+        }
+
+        return $trees;
+    }
+
+    /**
      * The project's subfolders at every level below it (not the project itself).
      *
      * @return list<string>
