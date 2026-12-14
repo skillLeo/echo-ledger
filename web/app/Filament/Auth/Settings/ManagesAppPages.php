@@ -10,6 +10,7 @@ use App\Filament\Pages\RecentlyDeleted;
 use App\Filament\Support\ConsoleV2;
 use App\Filament\Support\ConsoleV2Nav;
 use App\Filament\Support\Notice as Notification;
+use App\Filament\Support\NoticeTargets;
 use App\Filament\Support\SettingsContext;
 use App\Filament\Support\Shell;
 use App\Filament\Support\StorageSettings;
@@ -25,6 +26,7 @@ use App\Services\Storage\StorageAccount;
 use App\Services\Storage\StorageAddons;
 use App\Services\Storage\StorageMeter;
 use App\Services\Workspaces\PlanLimits;
+use App\Services\Workspaces\Workspaces;
 use App\Stt\LanguageChoice;
 use App\Support\Formats;
 use Filament\Actions\Action;
@@ -240,14 +242,14 @@ trait ManagesAppPages
                 ['label' => __('Files'), 'bytes' => (int) $parts['files']],
                 ['label' => __('Trash'), 'bytes' => (int) $parts['trash']],
             ],
-            'plan' => new HtmlString(e($plan->name).' · '.($planBytes === null ? e(__('Unlimited')) : '<bdi>'.e(Formats::bytes($planBytes)).'</bdi>')),
+            'plan' => new HtmlString(e($plan->name).' · '.($planBytes === null ? e(__('Unlimited')) : '<bdi>'.e(Formats::size($planBytes)).'</bdi>')),
             'changePlan' => $context->flag('buyer') ? UpgradeFlow::chooseUrl() : null,
             'running' => $addons->running($user->id)->map(fn (UserAddon $addon): array => [
-                'size' => StorageAddons::size($addon->bytes),
+                'size' => '+'.Formats::size($addon->bytes),
                 'until' => $addon->ends_at !== null ? __('Until :date', ['date' => UpgradeFlow::day($addon->ends_at, year: true)]) : __('No end date'),
             ])->all(),
             'upcoming' => $addons->upcoming($user->id)->map(fn (UserAddon $addon): array => [
-                'size' => StorageAddons::size($addon->bytes),
+                'size' => '+'.Formats::size($addon->bytes),
                 'until' => $addon->ends_at !== null
                     ? __('From :from until :date', ['from' => UpgradeFlow::day($addon->starts_at, year: true), 'date' => UpgradeFlow::day($addon->ends_at, year: true)])
                     : __('From :from', ['from' => UpgradeFlow::day($addon->starts_at, year: true)]),
@@ -257,6 +259,7 @@ trait ManagesAppPages
             'binUrl' => RecentlyDeleted::canAccess() ? RecentlyDeleted::getUrl(panel: 'app') : null,
             // Since STO-D: Get more storage (the add-ons, or the plans), with the storage request still open or the add-ons running.
             'more' => $this->moreStorage(),
+            'canFreeUp' => $this->context()->flag('own_content'),
             'freeUpDays' => self::FREE_UP_DAYS,
             'choices' => ['old' => $this->freeUpOld, 'large' => $this->freeUpLarge, 'trash' => $this->freeUpTrash],
             'freeUp' => $this->freeUpPreview !== null ? $this->freeUpLines($this->freeUpPreview) : null,
@@ -319,13 +322,16 @@ trait ManagesAppPages
     public function previewFreeUp(): void
     {
         $this->freeUpDone = null;
+        if (! $this->mayFreeUp()) {
+            return;
+        }
         $this->freeUpPreview = app(FreeUp::class)->preview($this->account(), $this->freeUpOptions());
     }
 
     /** Free up space › Free: does what the preview counted (the same choices), then says what it freed. */
     public function applyFreeUp(): void
     {
-        if ($this->freeUpPreview === null) {
+        if ($this->freeUpPreview === null || ! $this->mayFreeUp()) {
             return;
         }
         $done = app(FreeUp::class)->apply($this->account(), $this->freeUpOptions());
@@ -336,12 +342,30 @@ trait ManagesAppPages
         }
         $this->freeUpPreview = null;
         $this->freeUpDone = match (true) {
-            $now > 0 && $later === 0 => __(':size freed', ['size' => Formats::bytes($now)]),
-            $now === 0 && $later > 0 => __('Audio moved to the Trash. :size comes back when the Trash is emptied.', ['size' => Formats::bytes($later)]),
-            $now > 0 => __(':size freed. :more comes back when the Trash is emptied.', ['size' => Formats::bytes($now), 'more' => Formats::bytes($later)]),
+            $now > 0 && $later === 0 => __(':size freed', ['size' => Formats::size($now)]),
+            $now === 0 && $later > 0 => __('Audio moved to the Trash. :size comes back when the Trash is emptied.', ['size' => Formats::size($later)]),
+            $now > 0 => __(':size freed. :more comes back when the Trash is emptied.', ['size' => Formats::size($now), 'more' => Formats::size($later)]),
             default => __('Nothing was freed'),
         };
         SettingsContext::forget();
+    }
+
+    /**
+     * Whether the person may free up space in the workspace they work in: the API's ownContent (POST
+     * /api/v1/storage/free-up), checked again on every call. A viewer gets the API's words as a notice and nothing is done.
+     */
+    private function mayFreeUp(): bool
+    {
+        try {
+            app(Workspaces::class)->assertMay($this->account(), $this->context()->workspaceId(), 'ownContent');
+
+            return true;
+        } catch (ApiError $e) {
+            $this->freeUpPreview = null;
+            Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->danger()->send();
+
+            return false;
+        }
     }
 
     /** @return array{old_audio_days: int|null, large_imports: bool, large_min_mb: int|null, empty_trash: bool} */
@@ -371,11 +395,11 @@ trait ManagesAppPages
         $items = [];
         foreach ($preview['items'] as $key => $item) {
             $items[] = ['key' => $key, 'label' => $labels[$key] ?? $key,
-                'line' => trans_choice(':count item · :size|:count items · :size', $item['count'], ['count' => $item['count'], 'size' => Formats::bytes($item['bytes'])])];
+                'line' => trans_choice(':count item · :size|:count items · :size', $item['count'], ['count' => $item['count'], 'size' => Formats::size($item['bytes'])])];
         }
         $total = (int) $preview['total']['bytes'];
 
-        return ['items' => $items, 'total' => $total, 'button' => $total > 0 ? __('Free :size', ['size' => Formats::bytes($total)]) : null];
+        return ['items' => $items, 'total' => $total, 'button' => $total > 0 ? __('Free :size', ['size' => Formats::size($total)]) : null];
     }
 
     /**

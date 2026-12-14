@@ -113,7 +113,7 @@ final class SettingsRegistry
             $e('storage.extra', 'Extra storage', 'storage', 'action', ['keywords' => ['add-on', 'addon', 'add-ons', 'get more storage', 'buy storage', 'more space'],
                 'ru' => ['zyada jagah', 'aur jagah'], 'ur' => ['اضافی', 'مزید']]),
             $e('storage.free_up', 'Free up space', 'storage', 'action', ['keywords' => ['free up', 'clean up', 'clear space', 'delete old audio', 'empty trash'],
-                'ru' => ['jagah khali', 'safai'], 'ur' => ['خالی']]),
+                'ru' => ['jagah khali', 'safai'], 'ur' => ['خالی'], 'requires' => ['own_content' => true]]),
             $e('storage.retention', 'Recordings kept', 'storage', 'info', ['keywords' => ['retention', 'auto delete', 'how long'], 'ru' => ['kitne din']]),
             $e('storage.bin', 'Bin', 'storage', 'info', ['keywords' => ['trash', 'deleted', 'restore', 'recently deleted'], 'ru' => ['kachra', 'mitaya hua']]),
             $e('storage.when_full', 'When storage is full', 'storage', 'info', ['keywords' => ['full', 'kept on phone', 'kept on computer', 'offline', 'safety net']]),

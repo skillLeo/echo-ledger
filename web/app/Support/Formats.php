@@ -35,6 +35,28 @@ final class Formats
         };
     }
 
+    /**
+     * A size as the apps write it (desktop sizeText, phone StorageRules): "0 MB", "0.5 MB", "31.5 MB", "1.8 GB", "2 GB".
+     * MB below 1 GB, GB from 1 GB (1024-based), one decimal rounded half up without a trailing ".0", never KB.
+     */
+    public static function size(int|float $bytes): string
+    {
+        $bytes = is_finite((float) $bytes) ? max(0.0, (float) $bytes) : 0.0;
+        $mb = floor($bytes / 1024 ** 2 * 10 + 0.5 + 1e-9) / 10;
+
+        return $bytes < 1024 ** 3 && $mb < 1024
+            ? self::tenths($bytes / 1024 ** 2).' MB'
+            : self::tenths($bytes / 1024 ** 3).' GB';
+    }
+
+    /** [$value] with one decimal, rounded half up, without a trailing ".0" ("1.8", "2", "31.5"). */
+    private static function tenths(float $value): string
+    {
+        $tenths = (int) floor($value * 10 + 0.5 + 1e-9);
+
+        return $tenths % 10 === 0 ? (string) intdiv($tenths, 10) : number_format($tenths / 10, 1, '.', '');
+    }
+
     /** "30 days", "1 year". */
     public static function days(int $days): string
     {

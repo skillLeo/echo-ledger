@@ -2,14 +2,20 @@
 
 declare(strict_types=1);
 
+use App\Enums\WorkspaceRole;
 use App\Filament\Auth\EditProfile;
 use App\Filament\Support\NavFrame;
 use App\Filament\Support\SettingsContext;
 use App\Models\CaptureSession;
 use App\Models\Plan;
+use App\Models\User;
 use App\Models\UserAddon;
+use App\Models\Workspace;
 use App\Services\Accounts\SettingsIndex;
 use App\Services\Accounts\SettingsRegistry;
+use App\Services\Storage\FreeUp;
+use App\Services\Workspaces\Workspaces;
+use App\Support\Formats;
 use Illuminate\Support\Facades\DB;
 use Livewire\Livewire;
 use Tests\Feature\Security\Support\SecurityFixtures as Fx;
@@ -55,6 +61,15 @@ function storageHtml(object $test, string $url = '/app/settings/storage', string
     $html = (string) $test->actingAs($user->fresh(), 'web')->get($url)->assertOk()->getContent();
 
     return html_entity_decode(preg_replace('/[\x{2066}-\x{2069}]/u', '', $html) ?? $html, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+}
+
+/** Someone else joined to the person's workspace as [$role], working in it. */
+function storageTeammate(object $test, WorkspaceRole $role): User
+{
+    $mate = withoutWorkspace(Fx::user());
+    app(Workspaces::class)->addMember(Workspace::query()->findOrFail($test->person->current_workspace_id), $mate, $role);
+
+    return $mate->fresh();
 }
 
 /** The panel's Storage row as drawn. */
@@ -199,6 +214,76 @@ it('frees up space after a preview, with the same service as the apps', function
     $page->set('freeUpDays', 7)->assertDontSeeHtml('wire:click="applyFreeUp"')
         ->set('freeUpDays', 30)->call('previewFreeUp')->call('applyFreeUp')
         ->assertSee('Audio moved to the Trash. 40 MB comes back when the Trash is emptied.');
+    expect(CaptureSession::query()->find($old->id)->audio_deleted_at)->not->toBeNull();
+});
+
+it('writes sizes as the apps do: MB below 1 GB, GB from 1 GB, one decimal without a trailing .0, never KB', function (int|float $bytes, string $words) {
+    expect(Formats::size($bytes))->toBe($words);
+})->with([
+    [0, '0 MB'], [512 * St::MB, '512 MB'], [31.5 * St::MB, '31.5 MB'], [140 * St::MB, '140 MB'], [(int) round(1.8 * STO_GB), '1.8 GB'],
+    [2 * STO_GB, '2 GB'], [STO_GB, '1 GB'], [10 * STO_GB, '10 GB'], [(int) round(1023.96 * St::MB), '1 GB'],
+    [(int) round(1023.9 * St::MB), '1023.9 MB'], [-5, '0 MB'], [1.25 * St::MB, '1.3 MB'], [1.24 * St::MB, '1.2 MB'],
+    [472 * 1024, '0.5 MB'], [1, '0 MB'],
+]);
+
+it('uses the apps\' sizes everywhere on the page: the row\'s line, the breakdown and the free-up preview', function () {
+    storageWorld($this, 10 * STO_GB, 472 * 1024);
+    St::transcribed($this->person, (int) (31.5 * St::MB), ['started_at' => now()->subDays(60)]);
+    DB::table('users')->where('id', $this->person->id)->update(['used_bytes' => 472 * 1024]);
+    $html = storageHtml($this);
+
+    expect(storagePanelRow($html))->toContain('0.5 MB of 10 GB used')
+        ->and($html)->toContain('<bdi>0.5 MB</bdi> of <bdi>10 GB</bdi> used')->toContain('<bdi>31.5 MB</bdi>')
+        ->not->toMatch('~\d KB\b~');
+
+    $this->actingAs($this->person->fresh(), 'web');
+    SettingsContext::forget();
+    Livewire::test(EditProfile::class, ['subpage' => 'storage'])->set('freeUpOld', true)->set('freeUpDays', 30)
+        ->call('previewFreeUp')->assertSee('1 item · 31.5 MB')->assertSee('Free 31.5 MB')->assertDontSee('32 MB');
+});
+
+it('hides Free up space from a viewer, and refuses its preview and its Free without calling the free-up service', function () {
+    storageWorld($this, 10 * STO_GB, STO_GB);
+    $workspace = Workspace::query()->findOrFail($this->person->current_workspace_id);
+    $viewer = storageTeammate($this, WorkspaceRole::Viewer);
+    $old = St::transcribed($viewer, 40 * St::MB, ['started_at' => now()->subDays(60)]);
+    $this->person = $viewer;
+
+    // Not drawn and not found: the page keeps its other sections.
+    expect(storageHtml($this))->not->toContain('data-storage-section="free-up"')->not->toContain('id="setting-storage.free_up"')
+        ->toContain('data-storage-section="usage"')->toContain('data-storage-section="kept"');
+    $hits = array_map(fn (array $hit): string => (string) $hit['entry']['id'], (new SettingsContext($viewer->fresh()))->index()->search('free up')['settings']);
+    expect($hits)->not->toContain('storage.free_up');
+
+    // Called anyway (an old page, a crafted request): a notice, and the service is never reached.
+    app()->bind(FreeUp::class, fn () => throw new RuntimeException('the free-up service was called'));
+    $this->actingAs($viewer->fresh(), 'web');
+    SettingsContext::forget();
+    $refused = "You are a viewer in {$workspace->name}: you can open what is shared with you, not make or change recordings and projects.";
+    Livewire::test(EditProfile::class, ['subpage' => 'storage'])
+        ->set('freeUpOld', true)->set('freeUpDays', 30)
+        ->call('previewFreeUp')->assertNotified($refused)->assertSet('freeUpPreview', null);
+    Livewire::test(EditProfile::class, ['subpage' => 'storage'])
+        ->set('freeUpOld', true)->set('freeUpDays', 30)
+        ->set('freeUpPreview', ['items' => ['old_audio' => ['count' => 1, 'bytes' => 40 * St::MB, 'frees_now' => false, 'permanent' => false]], 'total' => ['count' => 1, 'bytes' => 40 * St::MB]])
+        ->call('applyFreeUp')->assertNotified($refused)->assertSet('freeUpPreview', null)->assertSet('freeUpDone', null);
+    expect(CaptureSession::query()->find($old->id)->audio_deleted_at)->toBeNull();
+});
+
+it('still frees up space for a member who records in the workspace', function () {
+    storageWorld($this, 10 * STO_GB, STO_GB);
+    $member = storageTeammate($this, WorkspaceRole::Member);
+    $old = St::transcribed($member, 40 * St::MB, ['started_at' => now()->subDays(60)]);
+    $this->person = $member;
+    expect(storageHtml($this))->toContain('data-storage-section="free-up"')
+        ->and(array_map(fn (array $hit): string => (string) $hit['entry']['id'], (new SettingsContext($member->fresh()))->index()->search('free up')['settings']))->toContain('storage.free_up');
+
+    $this->actingAs($member->fresh(), 'web');
+    SettingsContext::forget();
+    Livewire::test(EditProfile::class, ['subpage' => 'storage'])
+        ->set('freeUpOld', true)->set('freeUpDays', 30)
+        ->call('previewFreeUp')->assertSee('1 item · 40 MB')
+        ->call('applyFreeUp')->assertSee('Audio moved to the Trash. 40 MB comes back when the Trash is emptied.');
     expect(CaptureSession::query()->find($old->id)->audio_deleted_at)->not->toBeNull();
 });
 

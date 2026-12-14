@@ -43,14 +43,14 @@ final class StorageSettings
     public static function used(int $used, ?int $total): string
     {
         return $total === null
-            ? __(':used used', ['used' => Formats::bytes($used)])
-            : __(':used of :total used', ['used' => Formats::bytes($used), 'total' => Formats::bytes($total)]);
+            ? __(':used used', ['used' => Formats::size($used)])
+            : __(':used of :total used', ['used' => Formats::size($used), 'total' => Formats::size($total)]);
     }
 
     /** used() as HTML, each size in a <bdi> of its own: the sentence keeps the page's direction, a size stays whole. */
     public static function usedHtml(int $used, ?int $total): HtmlString
     {
-        $sizes = ['%%USED%%' => Formats::bytes($used), '%%TOTAL%%' => $total === null ? '' : Formats::bytes($total)];
+        $sizes = ['%%USED%%' => Formats::size($used), '%%TOTAL%%' => $total === null ? '' : Formats::size($total)];
         $text = e($total === null ? __(':used used', ['used' => '%%USED%%']) : __(':used of :total used', ['used' => '%%USED%%', 'total' => '%%TOTAL%%']));
 
         return new HtmlString(strtr($text, array_map(fn (string $size): string => '<bdi>'.e($size).'</bdi>', $sizes)));

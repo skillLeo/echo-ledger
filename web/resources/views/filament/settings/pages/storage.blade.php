@@ -20,7 +20,7 @@
         @endif
     </div>
     @foreach ($breakdown as $part)
-        <x-el.row :title="$part['label']" :value="$bdi(Formats::bytes($part['bytes']))" />
+        <x-el.row :title="$part['label']" :value="$bdi(Formats::size($part['bytes']))" />
     @endforeach
 </x-el.section>
 
@@ -39,6 +39,8 @@
     <x-el.row :title="__('Get more storage')" :value="$more['value']" :href="$more['url']" chevron />
 </x-el.section>
 
+{{-- Only for someone who may change their own recordings (the API's ownContent): a viewer never sees it. --}}
+@if ($canFreeUp)
 <x-el.section :title="__('Free up space')" setting="storage.free_up" data-storage-section="free-up" :footer="__('Audio goes to the Trash. Transcripts, notes and screens stay.')">
     <button type="button" class="el-set-row" role="switch" aria-checked="{{ $choices['old'] ? 'true' : 'false' }}" wire:click="$toggle('freeUpOld')" data-free-up="old_audio">
         <span class="el-set-text"><span class="el-set-title">{{ __('Delete old audio of transcribed recordings') }}</span></span>
@@ -86,6 +88,7 @@
         </div>
     </x-slot:after>
 </x-el.section>
+@endif
 
 <x-el.section data-storage-section="kept" :footer="__('Deleted recordings stay in Recently deleted for :time, then they are erased.', ['time' => $bin])">
     <x-el.row setting="storage.retention" :title="__('settings_context.recordings_kept')" :value="$retention" />
