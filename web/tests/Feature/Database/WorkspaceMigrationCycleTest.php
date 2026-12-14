@@ -1743,7 +1743,7 @@ it('adds Keep recordings for empty, takes it away again, and never touches the a
 
     // A recording whose audio is in Trash: its time stays through the rollback and back.
     $now = now()->startOfSecond();
-    $workspace = $db->table('workspaces')->insertGetId(['name' => 'Home', 'created_at' => $now, 'updated_at' => $now]);
+    $workspace = $db->table('workspaces')->insertGetId(['name' => 'Home', 'plan_id' => (int) $db->table('plans')->where('key', 'free')->value('id'), 'created_at' => $now, 'updated_at' => $now]);
     $user = $db->table('users')->insertGetId(['name' => 'P', 'email' => 'p@example.test', 'password' => 'x', 'current_workspace_id' => $workspace, 'created_at' => $now, 'updated_at' => $now]);
     $session = (string) Str::ulid();
     $db->table('capture_sessions')->insert(['id' => $session, 'workspace_id' => $workspace, 'user_id' => $user, 'client_ref' => 'r1', 'source_device' => 'phone',
