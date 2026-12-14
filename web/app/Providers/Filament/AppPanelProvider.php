@@ -10,10 +10,10 @@ use App\Filament\Auth\EmailVerificationPrompt;
 use App\Filament\Auth\Login;
 use App\Filament\Auth\Register;
 use App\Filament\Auth\RequestPasswordReset;
-use App\Filament\Pages\GetTheApps;
 use App\Filament\Pages\LiveAssist\AssistPreps;
 use App\Filament\Pages\LiveAssist\AssistSessions;
 use App\Filament\Pages\WorkspaceSettings;
+use App\Filament\Resources\Devices\Pages\ListDevices;
 use App\Filament\Support\CommandPalette;
 use App\Filament\Support\ConsoleV2;
 use App\Filament\Support\InitialsAvatarProvider;
@@ -97,9 +97,11 @@ class AppPanelProvider extends PanelProvider
         // Shared as one place (UX-05): With me · By me, and under By me its kinds (My links · Request links · Sent to people).
         FilamentView::registerRenderHook(PanelsRenderHook::PAGE_HEADER_WIDGETS_BEFORE, fn (): View|string => ConsoleV2::frame() ? view('filament.v2.shared-tabs', ['page' => Livewire::current()]) : '',
             scopes: SharedTabs::pages());
-        // Setup & health's tabs (Devices · Get the apps), the rail's own place, on Get the apps.
-        FilamentView::registerRenderHook(PanelsRenderHook::PAGE_HEADER_WIDGETS_BEFORE, fn (): View|string => ConsoleV2::frame() ? view('filament.v2.page-tabs', ['tabs' => NavFrame::setupTabs()]) : '',
-            scopes: [GetTheApps::class]);
+        // Setup & health's tabs (Devices · Get the apps; one of Settings' groups since DES-07) on the devices list, the
+        // open one from the page drawn, so a Livewire update keeps it (Settings › Devices and Get the apps draw their own).
+        FilamentView::registerRenderHook(PanelsRenderHook::PAGE_HEADER_WIDGETS_BEFORE, fn (): View|string => ConsoleV2::frame()
+            ? view('filament.v2.setup-tabs', ['tabs' => NavFrame::setupTabs(Livewire::current()), 'steps' => NavFrame::setupOpenSteps()]) : '',
+            scopes: [ListDevices::class]);
         // Signing out (any way: the menu, Settings, an ended session) lands here: this browser forgets where each place
         // was left (resources/js/frame-core.cjs allMemory), so nothing of it shows to the next person.
         FilamentView::registerRenderHook(PanelsRenderHook::HEAD_END, fn (): View|string => auth()->check() ? '' : view('filament.v2.forget-places'));

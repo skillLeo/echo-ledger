@@ -61,6 +61,7 @@ import com.echoledger.mobile.ui.v2.shell.v2Text
 import com.echoledger.mobile.ui.v2.theme.EchoV2
 import com.echoledger.mobile.ui.v2.theme.screenLocale
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
+import com.echoledger.mobile.util.AppClock
 import java.time.Instant
 import java.time.ZonedDateTime
 import kotlinx.coroutines.CoroutineScope
@@ -214,7 +215,7 @@ fun V2HomeContent(
     onRetryUploads: () -> Unit,
     onRetryLibrary: () -> Unit,
     modifier: Modifier = Modifier,
-    now: ZonedDateTime = ZonedDateTime.now()
+    now: ZonedDateTime = AppClock.zonedNow()
 ) {
     val c = EchoV2.colors
     val text = v2Text

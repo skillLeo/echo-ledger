@@ -5,11 +5,14 @@ declare(strict_types=1);
 use App\Filament\Auth\EditProfile;
 use App\Filament\Support\CommandPalette;
 use App\Filament\Support\SettingsContext;
+use App\Models\Device;
+use App\Models\Passkey;
 use App\Models\Plan;
 use App\Models\Workspace;
 use App\Services\Accounts\SettingsIndex;
 use App\Services\Accounts\SettingsRegistry;
 use Filament\Actions\Action;
+use Illuminate\Support\Facades\DB;
 use Livewire\Livewire;
 
 /*
@@ -272,6 +275,45 @@ it('words the values beside the Settings rows in Urdu, and keeps their English',
 
     settingsUrduAs($this, 'en');
     expect(settingsUrduHtml($this, '/app/settings'))->toContain('Two-step off')->toMatch('/\d+ of \d+ emails on/')->not->toContain('دو مرحلوں');
+});
+
+it('says when each device was last active in Urdu, its time too, and keeps its English', function () {
+    $device = Device::query()->where('user_id', $this->owner->id)->where('name', 'Galaxy S25')->firstOrFail();
+    $device->forceFill(['last_seen_at' => now()->subMinutes(6)])->save();
+    $value = function (string $html) use ($device): ?string {
+        $doc = new DOMDocument;
+        @$doc->loadHTML('<?xml encoding="utf-8"?>'.$html);
+        $node = (new DOMXPath($doc))->query('//*[@id="setting-devices.item.'.$device->id.'"]//*[contains(@class, "el-set-value")]')->item(0);
+
+        return $node !== null ? trim($node->textContent) : null;
+    };
+
+    settingsUrduAs($this, 'ur');
+    expect($value(settingsUrduHtml($this, '/app/settings/devices')))->toBe('فعال 6 منٹ قبل');
+
+    settingsUrduAs($this, 'en');
+    expect($value(settingsUrduHtml($this, '/app/settings/devices')))->toBe('Active 6m ago');
+});
+
+it('says when a passkey was last used and another browser last active in Urdu, its time too, and keeps their English', function () {
+    Passkey::query()->create(['user_id' => $this->owner->id, 'name' => 'Work laptop', 'credential_id' => 'urdu-times', 'credential' => '{}', 'last_used_at' => now()->subMinutes(6)]);
+    config(['session.driver' => 'database']);
+    DB::table('sessions')->insert(['id' => 'urdu-times-laptop', 'user_id' => $this->owner->id, 'ip_address' => '203.0.113.7',
+        'user_agent' => 'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) Version/18.0 Safari/605.1.15', 'payload' => '', 'last_activity' => now()->subMinutes(6)->timestamp]);
+    $subs = function (string $html): array {
+        $doc = new DOMDocument;
+        @$doc->loadHTML('<?xml encoding="utf-8"?>'.$html);
+
+        return collect(iterator_to_array((new DOMXPath($doc))->query('//*[@id="setting-security.passkeys" or @id="setting-security.browsers"]//*[contains(@class, "el-set-sub") or contains(@class, "el-set-value")]')))
+            ->map(fn (DOMNode $node): string => trim($node->textContent))->all();
+    };
+
+    settingsUrduAs($this, 'ur');
+    expect($subs(settingsUrduHtml($this, '/app/settings/security')))->toContain('استعمال 6 منٹ قبل')->toContain('فعال 6 منٹ قبل')
+        ->each->not->toContain('6m');
+
+    settingsUrduAs($this, 'en');
+    expect($subs(settingsUrduHtml($this, '/app/settings/security')))->toContain('Used 6m ago')->toContain('Active 6m ago');
 });
 
 it('shows a settings hit in the command palette with its Urdu title and path, and its English unchanged', function () {

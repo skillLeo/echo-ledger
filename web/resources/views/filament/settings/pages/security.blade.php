@@ -59,7 +59,7 @@
                 @svg('heroicon-o-globe-alt', ['class' => 'el-set-icon', 'aria-hidden' => 'true'])
                 <span class="el-set-text">
                     <span class="el-set-title">{{ $browser['browser'] }}</span>
-                    <span class="el-set-sub">{{ $browser['current'] ? __('This browser') : __('Active :when', ['when' => $browser['last_active']->diffForHumans(short: true)]) }}{{ $browser['country'] ? ', '.$browser['country'] : '' }}</span>
+                    <span class="el-set-sub">{{ $browser['current'] ? __('This browser') : __('Active :when', ['when' => \App\Support\Formats::ago($browser['last_active'])]) }}{{ $browser['country'] ? ', '.$browser['country'] : '' }}</span>
                 </span>
                 @unless ($browser['current'])
                     <button type="button" class="el-btn el-btn-text is-danger" wire:click="mountAction('signOutBrowser', { browser: '{{ $browser['id'] }}' })">{{ __('Sign out') }}</button>

@@ -248,7 +248,14 @@ class LongPressTwinsShotsTest : ScreenTest() {
         var open by mutableStateOf(false)
         scaled {
             V2WorkspacesContent(projects, emptyList(), onOpen = {}, onNew = {}, onBack = null, onProjectMenu = { open = true })
-            if (open) ProjectMenuSheet(projects[0], ProjectActions({}, { _, _ -> }, { _, _ -> }, {}), onDismiss = { open = false })
+            if (open) {
+                ProjectMenuSheet(
+                    projects[0],
+                    ProjectActions({}, { _, _ -> }, { _, _ -> }, {}),
+                    onDismiss = { open = false },
+                    pinnable = true
+                )
+            }
         }
         each("projects") { open = false }
         each("project-menu") { open = true }

@@ -204,6 +204,7 @@ object SettingsReset {
                 captionStyle = CaptionStyle(),
                 pillEdge = d.pillEdge,
                 pillY = d.pillY,
+                pillYLandscape = d.pillYLandscape,
                 pillDot = d.pillDot,
                 recordingKbps = d.recordingKbps,
                 phoneCalls = d.phoneCalls,

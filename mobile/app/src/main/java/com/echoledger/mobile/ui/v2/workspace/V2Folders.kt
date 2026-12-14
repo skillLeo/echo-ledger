@@ -63,7 +63,7 @@ import com.echoledger.mobile.ui.v2.shell.v2Text
 import com.echoledger.mobile.ui.v2.theme.EchoV2
 import com.echoledger.mobile.ui.v2.theme.screenLocale
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
-import java.time.ZonedDateTime
+import com.echoledger.mobile.util.AppClock
 import kotlinx.coroutines.launch
 
 /** A smart folder's name in the screen's language. */
@@ -202,7 +202,7 @@ fun V2FolderPage(vm: MainViewModel, folder: SmartFolder, onBack: () -> Unit, onO
 private fun RecordingRows(items: List<LibraryItem>, onOpen: (LibraryItem) -> Unit) {
     val text = v2Text
     val locale = screenLocale()
-    val now = remember(items) { ZonedDateTime.now() }
+    val now = remember(items) { AppClock.zonedNow() }
     val c = EchoV2.colors
     items.forEach { item ->
         val row = remember(item, text, locale) { LibraryModel.row(item, now, text, locale) }
@@ -288,22 +288,26 @@ private fun requestMeta(link: RequestLinkDto, projects: List<ClientDto>): String
  * Request files (classic's RequestLinksScreen on the new components): a request link lets anyone send voice notes and
  * audio (and files, for a project) into No project or a project. New request link takes the title they see, where the
  * files go and how long it works; the new link is shown once with Copy and Share…; Turn off asks first, as it stops
- * the link for everyone who has it.
+ * the link for everyone who has it. Opened to make one ([startNew]: Request files from a client, or a project's own
+ * Request files with its [projectId] chosen), New request link is open at once.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun V2RequestsPage(vm: MainViewModel, onBack: () -> Unit) {
+fun V2RequestsPage(vm: MainViewModel, onBack: () -> Unit, startNew: Boolean = false, projectId: String? = null) {
     val context = LocalContext.current
     val c = EchoV2.colors
     val scope = rememberCoroutineScope()
     val toasts = LocalEchoToasts.current
     val clients by vm.clients.collectAsState()
+    val archivedClients by vm.archivedClients.collectAsState()
+    // New links go into a project in use; a link's line names its project archived or not.
     val projects = remember(clients) { ProjectTree.flatten(clients).map { it.first } }
+    val linkProjects = remember(clients, archivedClients) { clients + archivedClients }
     var links by remember { mutableStateOf<List<RequestLinkDto>?>(null) }
     var reload by remember { mutableIntStateOf(0) }
-    var creating by remember { mutableStateOf(false) }
+    var creating by remember { mutableStateOf(startNew || projectId != null) }
     var title by remember { mutableStateOf("") }
-    var projectId by remember { mutableStateOf<String?>(null) }
+    var into by remember { mutableStateOf(projectId) }
     var days by remember { mutableIntStateOf(30) }
     var working by remember { mutableStateOf(false) }
     var made by remember { mutableStateOf<RequestLinkDto?>(null) }
@@ -343,8 +347,8 @@ fun V2RequestsPage(vm: MainViewModel, onBack: () -> Unit) {
                         EchoSelect(
                             stringResource(R.string.v2_req_files_go_to),
                             listOf<String?>(null) + projects.map { it.id },
-                            projectId,
-                            { projectId = it },
+                            into,
+                            { into = it },
                             { id -> projects.firstOrNull { it.id == id }?.name ?: inbox }
                         )
                         Text(stringResource(R.string.v2_share_works_for), style = EchoV2.type.label, color = c.textSecondary)
@@ -358,7 +362,7 @@ fun V2RequestsPage(vm: MainViewModel, onBack: () -> Unit) {
                             onClick = {
                                 working = true
                                 scope.launch {
-                                    vm.createRequestLink(title, projectId, LinkExpiry.at(days))?.let {
+                                    vm.createRequestLink(title, into, LinkExpiry.at(days))?.let {
                                         made = it
                                         creating = false
                                         title = ""
@@ -414,7 +418,7 @@ fun V2RequestsPage(vm: MainViewModel, onBack: () -> Unit) {
                 else -> list.forEach { link ->
                     EchoListRow(
                         title = link.title ?: stringResource(R.string.v2_req_link),
-                        meta = requestMeta(link, projects),
+                        meta = requestMeta(link, linkProjects),
                         leading = { EchoAvatar(icon = EchoIcons.Link) },
                         trailing = if (link.revokedAt == null) {
                             {

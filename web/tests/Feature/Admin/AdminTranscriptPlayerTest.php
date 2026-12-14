@@ -227,6 +227,25 @@ it('prefers the final transcript, but falls back to live captions while the fina
         ->and($data['segments'][0]['text'])->toBe('live words');
 });
 
+it('says a transcript still being made in the console\'s language, never its raw state (FIX-09)', function () {
+    $admin = $this->signInAsAdmin();
+    $session = $this->sessionWithTranscript($admin, [], transcript: ['status' => TranscriptStatus::AwaitingDevice]);
+
+    expect(TranscriptPlayerEntry::payload($session)['status_label'])->toBe('awaiting device');
+    app()->setLocale('ur');
+    expect(TranscriptPlayerEntry::payload($session)['status_label'])->toBe('ڈیوائس کا انتظار');
+    $session->transcripts()->update(['status' => TranscriptStatus::Completed]);
+    expect(TranscriptPlayerEntry::payload($session->fresh())['status_label'])->toBeNull()
+        ->and(TranscriptPlayerEntry::payload(null)['status_label'])->toBeNull();
+    app()->setLocale('en');
+
+    // The meta line shows the label the server said, not the state's own word.
+    $player = adminPlayerNode(adminPlayerPage($this, $this->sessionWithTranscript($admin, adminCallSegments(), transcript: ['status' => TranscriptStatus::Processing])));
+    $state = (new DOMXPath($player->ownerDocument))->query('.//p[contains(@class, "el-meta-line")]/span[contains(@x-show, "d.status")]', $player)->item(0);
+    expect($state)->not->toBeNull()
+        ->and($state->getAttribute('x-text'))->toContain('d.status_label')->not->toContain('d.status ||')->not->toContain('replace(');
+});
+
 it('plays the decrypted recording from the admin media route, or explains why there is no audio', function () {
     $admin = $this->signInAsAdmin();
     $session = $this->sessionWithTranscript($admin, adminCallSegments());

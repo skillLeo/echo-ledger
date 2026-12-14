@@ -131,6 +131,8 @@ data class AppSettings(
     /** Since v1.3: where the control pill sits: the edge (`right` / `left`) and the height as a fraction of the screen. */
     val pillEdge: String = "right",
     val pillY: Float = 0.22f,
+    /** Since 2.1 (PILL-08): the pill's height in landscape, kept apart so a move there leaves the upright place as it was. */
+    val pillYLandscape: Float = 0.22f,
     /** Since v1.3: the control pill shrunk to a dot. */
     val pillDot: Boolean = false,
     /** Since v1.3: Opus bitrate per side in kbps (32, 48 or 64); the recording is encoded once and uploaded as it is. */
@@ -200,6 +202,12 @@ data class AppSettings(
     val libraryViews: Map<String, com.echoledger.mobile.core.LibraryViewChoice> = emptyMap(),
     /** When each recording was last opened on this phone (ms), the latest 300, for Sort by Recently opened. */
     val libraryOpened: Map<String, Long> = emptyMap(),
+    /**
+     * The Projects list's sort (UX-09: `name` or `recent`) and the projects opened lately (newest first), each account's
+     * own on this phone ([com.echoledger.mobile.ui.v2.workspace.ProjectList.accountKey]), as the desktop keeps them.
+     */
+    val projectSorts: Map<String, String> = emptyMap(),
+    val recentProjects: Map<String, List<String>> = emptyMap(),
     /** Game and Watch translate (since v1.3, Phase B). */
     val liveTranslate: com.echoledger.mobile.translate.LiveTranslatePrefs = com.echoledger.mobile.translate.LiveTranslatePrefs(),
     /** The workspace plan's features and this person's role (since v1.5, from the server's config; this phone only). */

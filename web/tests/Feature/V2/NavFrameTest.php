@@ -6,28 +6,40 @@ use App\Enums\SessionStatus;
 use App\Enums\SourceApp;
 use App\Enums\TranscriptKind;
 use App\Enums\TranscriptStatus;
+use App\Enums\WorkspaceRole;
+use App\Filament\Auth\EditProfile;
 use App\Filament\Pages\Activity;
+use App\Filament\Pages\GetTheApps;
 use App\Filament\Pages\LiveAssist\AssistSessions;
 use App\Filament\Pages\RequestLinksPage;
 use App\Filament\Pages\SharedWithMe;
 use App\Filament\Resources\CaptureSessions\Pages\ListCaptureSessions;
 use App\Filament\Resources\Clients\Pages\ListClients;
 use App\Filament\Resources\Clients\Pages\ViewClient;
+use App\Filament\Resources\Devices\DeviceResource;
+use App\Filament\Resources\Devices\Pages\ListDevices;
 use App\Filament\Support\NavFrame;
 use App\Filament\Support\SettingsContext;
 use App\Filament\Support\Shell;
+use App\Filament\Widgets\OnboardingChecklistWidget;
 use App\Livewire\Shell\Sidebar;
 use App\Models\CaptureSession;
 use App\Models\LabelList;
 use App\Models\SentItem;
+use App\Models\Workspace;
+use App\Services\Accounts\SettingsRegistry;
 use App\Services\ActivityFeed;
 use App\Services\InterfaceFlags;
 use App\Services\Library\LibraryFilters;
 use App\Services\Library\SavedViews;
+use App\Services\OnboardingChecklist;
+use App\Services\SettingsRepository;
 use App\Services\Workspaces\CurrentWorkspace;
+use App\Services\Workspaces\Workspaces;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\Select;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Process;
 use Livewire\Features\SupportLockedProperties\CannotUpdateLockedPropertyException;
 use Livewire\Livewire;
@@ -161,12 +173,12 @@ describe('the rail', function () {
             ->and($home)->toContain('data-place="home"')->not->toMatch('~<section class="v2-panel" data-panel="[a-z]+" aria-label="[^"]+"\s+x-bind:hidden~');
     });
 
-    it('carries the needs-you count on Library, Activity\'s badge, ● Record and Setup & health, with ⌘1…⌘6 in their tooltips', function () {
+    it('carries the needs-you count on Library, Activity\'s badge and ● Record, with ⌘1…⌘6 in their tooltips; no Setup of its own (DES-07)', function () {
         $rail = navRailOf(($this->page)('/app/sessions'));
         expect($rail)->toMatch('~data-module="library".*?<span class="v2-rail-badge"><span class="v2-sr">, needs you: </span>1</span>~s')
             ->toMatch('~data-module="activity".*?<span class="v2-rail-badge">~s')
             ->toContain('href="https://echoledger.test/app/upload?record=1"')->toContain('data-record-menu')
-            ->toContain('data-module="setup"')->toContain('aria-label="Setup &amp; health')
+            ->not->toContain('data-module="setup"')->not->toContain('Setup')
             ->toContain('title="Library (Ctrl 1)"')->toContain('title="Projects (Ctrl 2)"')->toContain('title="Live (Ctrl 3)"')
             ->toContain('title="Ask (Ctrl 4)"')->toContain('title="Activity (Ctrl 5)"')->toContain('title="Settings (Ctrl 6)"');
         expect(NavFrame::rail()['places'])->toHaveCount(6);
@@ -214,8 +226,8 @@ describe('the panels', function () {
         expect(array_values(navPanelLinks(($this->page)('/app/activity'), 'activity')))->toBe(['All', 'Needs you 2', 'Done']);
         $settings = navPanelLinks(($this->page)('/app/settings'), 'settings');
         // (A transcription key is for a plan that brings its own: one page here.)
-        // (Setup & health is the rail's own, not one of these.) Two levels (UX-11): a group is one page, so no count of pages.
-        expect(array_values($settings))->toBe(['Settings', 'Transcription & language', 'Privacy & data', 'Notifications', 'Appearance', 'Account & plan', 'Shortcuts', 'About & help']);
+        // Setup & health is one of them since DES-07. Two levels (UX-11): a group is one page, so no count of pages.
+        expect(array_values($settings))->toBe(['Settings', 'Transcription & language', 'Privacy & data', 'Notifications', 'Appearance', 'Account & plan', 'Setup & health', 'Shortcuts', 'About & help']);
     });
 
     it('shows Projects\' Pinned and Recent, every level of the tree', function () {
@@ -373,22 +385,267 @@ describe('nothing twice, nothing called the Inbox', function () {
 });
 
 describe('after the desktop\'s review', function () {
-    it('keeps Setup & health on the rail only: its own place with no panel, Devices and Get the apps as its tabs', function () {
+    it('keeps Setup & health in Settings (DES-07): a group of its panel opening Devices, Settings the place on its pages, Devices and Get the apps its tabs', function () {
         $settings = ($this->page)('/app/settings');
-        expect(implode(' | ', navPanelLinks($settings, 'settings')))->not->toContain('Setup')->not->toContain('Devices')->not->toContain('Get the apps');
         $tabs = NavFrame::setupTabs();
-        expect(array_column($tabs, 'label'))->toBe(['Devices', 'Get the apps']);
+        expect(array_column($tabs, 'label'))->toBe(['Devices', 'Get the apps'])
+            ->and(navPanelLinks($settings, 'settings'))->toHaveKey($tabs[0]['url'])
+            ->and(navPanelLinks($settings, 'settings')[$tabs[0]['url']])->toBe('Setup & health')
+            ->and(navRailOf($settings))->not->toContain('data-module="setup"')->not->toContain(e($tabs[0]['url']));
         foreach ($tabs as $tab) {
             $html = ($this->page)(str_replace('https://echoledger.test', '', $tab['url']));
             $rail = navRailOf($html);
-            expect($rail)->toMatch('~class="v2-rail-item is-on"\s+aria-current="page"[^>]*data-module="setup"~', $tab['label'])
-                ->and(substr_count($rail, 'aria-current="page"'))->toBe(1, $tab['label'].': Settings not chosen')
-                ->and($html)->toContain('data-place="setup"')
-                ->not->toMatch('~<section class="v2-panel" data-panel="[a-z]+" aria-label="[^"]+"\s+x-bind:hidden~', $tab['label'].': no panel')
-                ->toMatch('~class="v2-tab is-on"\s+aria-current="page"\s+data-page-tab="'.$tab['key'].'"~', $tab['label'].' is its tab')
+            expect($rail)->toMatch('~class="v2-rail-item is-on"\s+aria-current="page"[^>]*data-module="settings"~', $tab['label'])
+                // The rail's one Tab stop (FIX-06) is Settings there.
+                ->toMatch('~data-module="settings"[^>]*tabindex="0"~', $tab['label'].': Settings takes Tab')
+                ->and(substr_count($rail, 'aria-current="page"'))->toBe(1, $tab['label'].': one place chosen')
+                ->and(substr_count($rail, 'tabindex="0"'))->toBe(1, $tab['label'].': one Tab stop')
+                ->and($html)->toContain('data-place="settings"')
+                ->toMatch('~<section class="v2-panel" data-panel="settings" aria-label="[^"]+"\s+x-bind:hidden~', $tab['label'].': Settings\' panel shown')
+                ->toMatch('~class="v2-sb-subitem is-on"\s+aria-current="page"\s+data-settings-group="setup"~', $tab['label'].': Setup & health is the open group')
+                ->and(array_keys(array_filter(navPanelActive($html, 'settings'))))->toBe([$tabs[0]['url']], $tab['label'].': only Setup & health is open')
+                ->and($html)->toMatch('~class="v2-tab is-on"\s+aria-current="page"\s+data-page-tab="'.$tab['key'].'"~', $tab['label'].' is its tab')
                 ->toContain('data-page-tab="devices"')->toContain('data-page-tab="get-the-apps"');
         }
-        expect(navRailOf($settings))->toMatch('~<a href="'.preg_quote(e($tabs[0]['url']), '~').'" class="v2-rail-item"~');
+    });
+
+    it('puts the amber dot on Settings, said "Settings, needs setup", and on its Setup & health row exactly while setting up has a step open', function () {
+        $admin = Fx::superAdmin(['name' => 'Server Owner'], twoFactor: false);
+        $as = function (object $who, string $url): string {
+            app('auth')->forgetGuards();
+            SettingsContext::forget();
+
+            return (string) $this->actingAs($who->fresh(), 'web')->get($url)->assertOk()->getContent();
+        };
+        $settingsItem = fn (string $html): string => (string) preg_replace('~^.*?(<a href="[^"]*" class="v2-rail-item[^"]*"[^>]*data-module="settings".*?</a>).*$~s', '$1', navRailOf($html));
+        $setupRow = fn (string $html): string => (string) preg_replace('~^.*?(<a href="[^"]*" class="v2-sb-subitem[^"]*"[^>]*data-settings-group="setup".*?</a>).*$~s', '$1', $html);
+        // A step open (the server's owner, two-step sign-in off): the dot on Settings and the mark on its row, said with their names.
+        foreach (['/app/sessions', '/app/settings', '/app/settings/devices'] as $url) {
+            $html = $as($admin, $url);
+            expect(app(OnboardingChecklist::class)->visibleTo($admin->fresh()))->toBeTrue()
+                ->and($settingsItem($html))->toContain('aria-label="Settings, needs setup"')->toContain('<span class="v2-rail-dot" aria-hidden="true"></span>')
+                ->and(substr_count(navRailOf($html), 'v2-rail-dot'))->toBe(1, $url.': the dot is Settings\' only')
+                ->and($setupRow($html))->toContain('aria-label="Setup &amp; health, needs setup"')->toContain('<span class="v2-sb-mark" aria-hidden="true"></span>')
+                ->and(substr_count((string) preg_replace('~^.*?(<section class="v2-panel" data-panel="settings".*?</section>).*$~s', '$1', $html), 'v2-sb-mark'))
+                ->toBe(1, $url.': in the panel the mark is Setup & health\'s only');
+        }
+        // Nothing to set up (this person, as everyone but the server's owner): no dot, no mark, the names alone.
+        $html = $as($this->owner, '/app/settings');
+        expect($settingsItem($html))->not->toContain('aria-label=')->not->toContain('v2-rail-dot')
+            ->and($setupRow($html))->not->toContain('aria-label=')->not->toContain('v2-sb-mark');
+        // Done with setting up (the checklist dismissed): gone again.
+        app(OnboardingChecklist::class)->dismiss();
+        $html = $as($admin, '/app/settings');
+        expect($settingsItem($html))->not->toContain('v2-rail-dot')->not->toContain('needs setup')
+            ->and($html)->not->toContain('v2-sb-mark');
+        // The mark is the rail's amber dot (the warning colour), not a colour of its own.
+        expect((string) file_get_contents(resource_path('css/v2/console.css')))
+            ->toMatch('~\.v2-sb-mark \{[^}]*background-color: var\(--el-role-warning-default\);~')
+            ->toMatch('~\.v2-rail-dot \{[^}]*background-color: var\(--el-role-warning-default\);~');
+    });
+
+    it('lists the setup steps still open on Setup & health while Settings has its dot, each a link to where it is done', function () {
+        $admin = Fx::superAdmin(['name' => 'Server Owner'], twoFactor: false);
+        $as = function (object $who, string $url): string {
+            app('auth')->forgetGuards();
+            SettingsContext::forget();
+
+            return (string) $this->actingAs($who->fresh(), 'web')->get($url)->assertOk()->getContent();
+        };
+        $this->actingAs($admin->fresh(), 'web');
+        $open = array_values(array_filter(OnboardingChecklistWidget::stepsFor($admin->fresh()), fn (array $step): bool => ! $step['done']));
+        expect($open)->not->toBeEmpty();
+        foreach (['/app/settings/devices', '/app/get-the-apps', '/app/devices'] as $url) {
+            $html = $as($admin, $url);
+            $steps = (string) preg_replace('~^.*?(<section class="v2-setup-steps".*?</section>).*$~s', '$1', $html);
+            expect($html)->toContain('data-setup-steps')
+                ->and($steps)->toContain('<span class="v2-sb-mark" aria-hidden="true"></span>Finish setting up</h2>')
+                ->and(substr_count($steps, '<li data-step='))->toBe(count($open), $url);
+            foreach ($open as $step) {
+                expect($steps)->toContain('<li data-step="'.$step['id'].'"><a href="'.e($step['url']).'" class="v2-link">'.e($step['title']).'</a></li>');
+            }
+        }
+        // Nothing to set up: no list (and no dot).
+        expect($as($this->owner, '/app/settings/devices'))->not->toContain('data-setup-steps');
+        app(OnboardingChecklist::class)->dismiss();
+        expect($as($admin, '/app/settings/devices'))->not->toContain('data-setup-steps');
+    });
+
+    it('reads the setup steps\' state once a request, for the rail\'s dot, the panel\'s mark and the list of open steps', function () {
+        $admin = Fx::superAdmin(['name' => 'Server Owner'], twoFactor: false);
+        // How many times a request reads the steps' state (each read asks for the person's passkeys once).
+        $reads = function () use ($admin): array {
+            app('auth')->forgetGuards();
+            SettingsContext::forget();
+            DB::flushQueryLog();
+            DB::enableQueryLog();
+            $html = (string) $this->actingAs($admin->fresh(), 'web')->get('/app/settings/devices')->assertOk()->getContent();
+            $passkeys = collect(DB::getQueryLog())->filter(fn (array $query): bool => str_contains((string) $query['query'], '"passkeys"'))->count();
+            DB::disableQueryLog();
+
+            return [$passkeys, $html];
+        };
+        [$open, $html] = $reads();
+        expect($html)->toContain('v2-rail-dot')->toContain('data-setup-steps')
+            ->and(substr_count($html, 'v2-sb-mark'))->toBe(2, 'the panel\'s mark and the list\'s heading');
+        // Dismissed, the state is not read at all; the rest of the page reads the same.
+        app(OnboardingChecklist::class)->dismiss();
+        [$dismissed, $html] = $reads();
+        expect($html)->not->toContain('v2-rail-dot')->not->toContain('data-setup-steps')
+            ->and($open - $dismissed)->toBe(1);
+    });
+
+    it('keeps Setup & health\'s open tab on a Livewire update (the pairing poll, a refresh), from the page drawn', function () {
+        $on = fn (string $key): string => '~class="v2-tab is-on"\s+aria-current="page"\s+data-page-tab="'.$key.'"~';
+        $list = Livewire::test(ListDevices::class);
+        expect($list->html())->toMatch($on('devices'))
+            ->and($list->call('pairingStatus')->html())->toMatch($on('devices'))->not->toMatch($on('get-the-apps'))
+            ->and($list->call('$refresh')->html())->toMatch($on('devices'));
+        expect(Livewire::test(EditProfile::class, ['subpage' => 'devices'])->call('pairingStatus')->html())->toMatch($on('devices'))->not->toMatch($on('get-the-apps'))
+            ->and(Livewire::test(GetTheApps::class)->call('$refresh')->html())->toMatch($on('get-the-apps'))->not->toMatch($on('devices'));
+    });
+
+    it('shows the dot, the mark and the open steps to the server\'s owner only, never to the people of the workspace', function (string $role) {
+        $admin = Fx::superAdmin(['name' => 'Server Owner'], twoFactor: false);
+        $person = withoutWorkspace(Fx::user(['name' => 'Team Person']));
+        app(Workspaces::class)->addMember(Workspace::query()->findOrFail($admin->current_workspace_id), $person, WorkspaceRole::from($role));
+        $as = function (object $who, string $url): string {
+            app('auth')->forgetGuards();
+            SettingsContext::forget();
+
+            return (string) $this->actingAs($who->fresh(), 'web')->get($url)->assertOk()->getContent();
+        };
+        foreach (['/app/settings', '/app/settings/devices'] as $url) {
+            expect($as($admin, $url))->toContain('v2-rail-dot')->toContain('v2-sb-mark')->toContain('needs setup');
+            expect($as($person, $url))->toContain('data-place="settings"')
+                ->not->toContain('v2-rail-dot')->not->toContain('v2-sb-mark')->not->toContain('data-setup-steps')->not->toContain('needs setup');
+        }
+        expect($as($admin, '/app/settings/devices'))->toContain('data-setup-steps');
+    })->with(['admin', 'member', 'viewer']);
+
+    it('dismisses the open steps from Setup & health as Home\'s card does: the list, the dots and Home\'s card go', function () {
+        $admin = Fx::superAdmin(['name' => 'Server Owner'], twoFactor: false);
+        $as = function (string $url) use ($admin): string {
+            app('auth')->forgetGuards();
+            SettingsContext::forget();
+
+            return (string) $this->actingAs($admin->fresh(), 'web')->get($url)->assertOk()->getContent();
+        };
+        $steps = (string) preg_replace('~^.*?(<section class="v2-setup-steps".*?</section>).*$~s', '$1', $as('/app/settings/devices'));
+        expect($steps)->toMatch('~<button[^>]*wire:click="dismissSetupChecklist"[^>]*>\s*(<[^>]+>\s*)*Dismiss~');
+        $this->actingAs($admin->fresh(), 'web');
+        $undo = function (): void {
+            app(SettingsRepository::class)->set(OnboardingChecklist::DISMISSED_KEY, false);
+            NavFrame::forgetSetup();
+        };
+        foreach ([[EditProfile::class, ['subpage' => 'devices'], EditProfile::settingsUrl('devices')], [GetTheApps::class, [], GetTheApps::getUrl()], [ListDevices::class, [], DeviceResource::getUrl()]] as [$page, $with, $back]) {
+            $undo();
+            Livewire::test($page, $with)->call('dismissSetupChecklist')->assertRedirect($back);
+            expect(app(OnboardingChecklist::class)->dismissed())->toBeTrue($page);
+        }
+        expect($as('/app/settings/devices'))->not->toContain('data-setup-steps')->not->toContain('v2-rail-dot')->not->toContain('v2-sb-mark')
+            ->and($as('/app'))->not->toContain('Finish setting up');
+        // Someone with nothing to set up dismisses nothing.
+        $undo();
+        $this->actingAs($this->owner->fresh(), 'web');
+        Livewire::test(EditProfile::class, ['subpage' => 'devices'])->call('dismissSetupChecklist')->assertRedirect(EditProfile::settingsUrl('devices'));
+        expect(app(OnboardingChecklist::class)->dismissed())->toBeFalse();
+    });
+
+    it('leads "Sign in your first device" to Setup & health\'s Devices tab in the new frame; classic to the devices list', function () {
+        $admin = Fx::superAdmin(['name' => 'Server Owner'], twoFactor: false);
+        $this->actingAs($admin->fresh(), 'web');
+        SettingsContext::forget();
+        $link = fn (): string => collect(OnboardingChecklistWidget::stepsFor($admin->fresh()))->firstWhere('id', 'first_device')['url'];
+        expect($link())->toBe(NavFrame::setupTabs()[0]['url'])->toBe(EditProfile::settingsUrl('devices'));
+        foreach (InterfaceFlags::UI_V2 as $flag) {
+            app(InterfaceFlags::class)->set($flag, false, 0, [], [], 'off');
+        }
+        expect($link())->toBe(DeviceResource::getUrl());
+    });
+
+    it('lays Get the apps out as Settings › Devices in the new frame: the same title, tabs and width, "Your account is ready" under the tabs', function () {
+        $ready = 'Your account is ready. Record calls on your phone and meetings on your computer: sign in there with the same email.';
+        $layout = '~<div class="el-settings-wrap">\s*<div class="el-settings is-framed" data-mode="page" data-page="(?:devices|get-the-apps)"[^>]*>.*?<main class="el-settings-main" id="el-set-content">\s*(?:<!--.*?-->\s*)*<h1 class="el-set-h1">Setup &amp; health</h1>\s*<nav class="v2-tabs v2-page-tabs"~s';
+        $apps = ($this->page)('/app/get-the-apps');
+        expect(($this->page)('/app/settings/devices'))->toMatch($layout)
+            ->and($apps)->toMatch($layout)->not->toContain('fi-header-heading')->not->toContain('fi-header-subheading')
+            ->toMatch('~</nav>\s*(?:<!--.*?-->\s*)*<p class="v2-setup-ready" data-apps-ready>'.preg_quote(e($ready), '~').'</p>~')
+            ->toContain('fi-width-full');
+        // While setup steps are open they say what's next instead.
+        $admin = Fx::superAdmin(['name' => 'Server Owner'], twoFactor: false);
+        app('auth')->forgetGuards();
+        SettingsContext::forget();
+        $html = (string) $this->actingAs($admin->fresh(), 'web')->get('/app/get-the-apps')->assertOk()->getContent();
+        expect($html)->toContain('data-setup-steps')->not->toContain('data-apps-ready');
+        // Classic: the page's own heading and the line under it, as before.
+        foreach (InterfaceFlags::UI_V2 as $flag) {
+            app(InterfaceFlags::class)->set($flag, false, 0, [], [], 'off');
+        }
+        $classic = ($this->page)('/app/get-the-apps');
+        expect($classic)->toContain('fi-header-heading')->toContain(e($ready))->not->toContain('el-settings-wrap');
+    });
+
+    it('titles Setup & health\'s pages by the group over its tabs, Devices · Get the apps, with no trail, as on the desktop', function () {
+        $title = fn (string $html): string => (string) preg_replace('~^.*?<h1 class="(?:el-set-h1|fi-header-heading)">\s*(.*?)\s*</h1>.*$~s', '$1', $html);
+        foreach (['/app/settings/devices' => 'devices', '/app/devices' => 'devices', '/app/get-the-apps' => 'get-the-apps'] as $url => $tab) {
+            $html = ($this->page)($url);
+            expect($title($html))->toBe('Setup &amp; health', $url)
+                ->and($html)->toMatch('~<title>\s*Setup &amp; health\s*-~')
+                ->toMatch('~</h1>.*?<nav class="v2-tabs v2-page-tabs"~s')
+                ->toMatch('~class="v2-tab is-on"\s+aria-current="page"\s+data-page-tab="'.$tab.'">~', $url)
+                ->toContain('data-page-tab="devices">Devices</a>')->toContain('data-page-tab="get-the-apps">Get the apps</a>')
+                ->not->toContain('class="v2-crumbs"');
+        }
+        // In Urdu: سیٹ اپ اور صحت, everywhere (the desktop's word; the panel's group says the same).
+        $this->owner->forceFill(['console_preferences' => ['shell' => ['app_language' => 'ur']]])->save();
+        foreach (['/app/settings/devices', '/app/get-the-apps'] as $url) {
+            $html = ($this->page)($url);
+            expect($title($html))->toBe('سیٹ اپ اور صحت', $url)->and($html)->not->toContain('Setup &amp; health');
+        }
+        // Classic is as it was: Devices and Get the apps by their own names.
+        foreach (InterfaceFlags::UI_V2 as $flag) {
+            app(InterfaceFlags::class)->set($flag, false, 0, [], [], 'off');
+        }
+        $this->owner->forceFill(['console_preferences' => []])->save();
+        $classic = ($this->page)('/app/get-the-apps');
+        expect($title($classic))->toBe('Get the apps')->and($classic)->not->toContain('Setup &amp; health')->not->toContain('data-page-tabs');
+    });
+
+    it('finds Setup & health in Settings\' search and ⌘K by its name, in English and Urdu; classic, which has none, as before', function () {
+        $first = function (string $words): ?string {
+            SettingsContext::forget();
+            $hits = SettingsContext::current()?->index()->search($words)['settings'] ?? [];
+
+            return isset($hits[0]) ? (string) $hits[0]['entry']['id'] : null;
+        };
+        $setup = fn (): array => collect(Shell::pages())->filter(fn (array $page): bool => str_contains($page['words'], 'setup') && str_contains($page['words'], 'health'))->pluck('id')->all();
+        foreach (['setup', 'health', 'setup & health', 'سیٹ اپ', 'صحت', 'سیٹ اپ اور صحت'] as $words) {
+            expect($first($words))->toBe('devices', $words);
+        }
+        expect($setup())->toContain('get-the-apps')->toContain('settings-devices');
+        // Classic keeps Devices under Account, and its words as they were.
+        foreach (InterfaceFlags::UI_V2 as $flag) {
+            app(InterfaceFlags::class)->set($flag, false, 0, [], [], 'off');
+        }
+        expect($first('health'))->not->toBe('devices')
+            ->and($setup())->toBe([])
+            ->and(NavFrame::withSetupWords(SettingsRegistry::byId()['devices']))->toBe(SettingsRegistry::byId()['devices']);
+    });
+
+    it('says Settings\' dot and Setup & health\'s mark in Urdu', function () {
+        $admin = Fx::superAdmin(['name' => 'Server Owner'], twoFactor: false);
+        $prefs = is_array($admin->console_preferences) ? $admin->console_preferences : [];
+        $admin->forceFill(['console_preferences' => [...$prefs, 'shell' => ['app_language' => 'ur']]])->save();
+        app('auth')->forgetGuards();
+        SettingsContext::forget();
+        $html = (string) $this->actingAs($admin->fresh(), 'web')->get('/app/settings')->assertOk()->getContent();
+        $read = fn (string $part): string => html_entity_decode(preg_replace('/[\x{2066}-\x{2069}]/u', '', $part) ?? $part, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        $rail = $read(navRailOf($html));
+        $panel = $read((string) preg_replace('~^.*?(<section class="v2-panel" data-panel="settings".*?</section>).*$~s', '$1', $html));
+        expect($rail)->toContain('aria-label="ترتیبات، سیٹ اپ باقی ہے"')->not->toContain('needs setup')
+            ->and($panel)->toContain('aria-label="سیٹ اپ اور صحت، سیٹ اپ باقی ہے"')->toContain('<span class="v2-sb-label">سیٹ اپ اور صحت</span>')
+            ->not->toContain('needs setup')->not->toContain('Setup &');
     });
 
     it('gives Settings\' home a Show groups button, for when the panel is folded away', function () {

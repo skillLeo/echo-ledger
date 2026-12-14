@@ -83,6 +83,7 @@ import com.echoledger.mobile.ui.v2.shell.sourceName
 import com.echoledger.mobile.ui.v2.theme.EchoV2
 import com.echoledger.mobile.ui.v2.theme.screenLocale
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
+import com.echoledger.mobile.util.AppClock
 import java.time.LocalDate
 import kotlinx.coroutines.launch
 
@@ -202,7 +203,7 @@ fun V2ActivityContent(
     onMissedRead: (String) -> Unit,
     onMissedDismiss: (String) -> Unit,
     modifier: Modifier = Modifier,
-    today: LocalDate = LocalDate.now(),
+    today: LocalDate = AppClock.today(),
     scrollToTop: Int = 0,
     /** The projects a waiting call can be filed under before Keep. */
     clients: List<com.echoledger.mobile.data.ClientDto> = emptyList(),

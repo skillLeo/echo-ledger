@@ -4,6 +4,7 @@ import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.ZonedDateTime
 
 /**
  * The time and time zone the screens show dates and times against: the system's by default. Screenshot tests pin it
@@ -22,6 +23,9 @@ object AppClock {
     fun millis(): Long = clock.millis()
 
     fun zone(): ZoneId = clock.zone
+
+    /** Now in [zone]: what a screen's dates ("Today", a weekday, a time of day) are measured against. */
+    fun zonedNow(): ZonedDateTime = ZonedDateTime.now(clock)
 
     fun today(zone: ZoneId = zone()): LocalDate = LocalDate.now(clock.withZone(zone))
 

@@ -142,7 +142,7 @@ object LibraryModel {
      * Days until retention moves it to Trash (docs/API.md 2.0.0-i): the hours left divided by 24, rounded up, never
      * below 0, from [expiresAt] and the phone's clock; null when it has none (kept forever, still recording).
      */
-    fun daysLeft(expiresAt: String?, now: java.time.Instant = java.time.Instant.now()): Int? {
+    fun daysLeft(expiresAt: String?, now: java.time.Instant = com.echoledger.mobile.util.AppClock.now()): Int? {
         val at = expiresAt?.let { runCatching { OffsetDateTime.parse(it).toInstant() }.getOrNull() } ?: return null
         val hours = java.time.Duration.between(now, at).toMinutes() / 60.0
         return kotlin.math.ceil(hours / 24.0).toInt().coerceAtLeast(0)
@@ -158,7 +158,7 @@ object LibraryModel {
     val VIEWS_RECHECKS: List<Long> = listOf(0L, 5 * 60_000L, 10 * 60_000L)
 
     /** A row whose view is still `making` [VIEWS_STALE] after the recording last changed (its transcript finishing). */
-    fun viewsStale(item: LibraryItem, now: java.time.Instant = java.time.Instant.now()): Boolean {
+    fun viewsStale(item: LibraryItem, now: java.time.Instant = com.echoledger.mobile.util.AppClock.now()): Boolean {
         if (item.transcript?.views?.status != "making") return false
         val changed = runCatching { OffsetDateTime.parse(item.updatedAt).toInstant() }.getOrNull() ?: return false
         return java.time.Duration.between(changed, now) > VIEWS_STALE
