@@ -10,6 +10,7 @@ import { CloseIcon, MicIcon, SourceAppIcon } from "../../components/Icons";
 import "../controls.css";
 import { useRisingCount, useUiFlags } from "../../v2/flags";
 import { useWindowShown } from "../../lib/visibility";
+import { keptWindowLanguage, useKeptLanguage } from "../../i18n/language";
 import { NotRecordedCard } from "../../v2/controls/NotRecordedCard";
 
 // The after-call card in the new look (ui_v2.after_call), loaded only when its flag is on.
@@ -38,6 +39,9 @@ const EMPTY: AfterCallState = { ask: null, hint: false, held: [], done: null, gr
  * in front of the others.
  */
 export default function ReviewApp() {
+  // The whole window speaks the main window's language, right to left in Urdu, as the other floating windows do; it is
+  // drawn only once that language is in place (never a moment of English first).
+  const lang = useKeptLanguage();
   const [state, setState] = useState<AfterCallState>(EMPTY);
   const [ask, setAsk] = useState<AskPayload | null>(null);
 
@@ -80,7 +84,7 @@ export default function ReviewApp() {
   const concealed = useConcealed();
   useHitRegions([ask?.id ?? null, state.ask?.id ?? null, state.ask?.deadlineAt ?? null, state.done?.id ?? null, state.done?.kind ?? null, !!state.done?.offerAlways, state.group?.count ?? null, state.refused?.until ?? null, concealed]);
 
-  if (concealed || flagsFor !== showKey) return <div className="review-root">{region}</div>;
+  if (concealed || flagsFor !== showKey || lang !== keptWindowLanguage()) return <div className="review-root">{region}</div>;
   const mini = !ask && state.compact === true;
   // A call not recorded (STO-C) shows only when nothing of a recording is on the card.
   const refused = !ask && !state.ask && !state.done && !state.group ? state.refused : null;
@@ -173,10 +177,10 @@ function CallCard({ item, hint, held, busy, error, onAnswer, onOpen, onRowUndo, 
   // Worked out once per deadline: the line runs on by itself from there (a new deadline, after Undo, starts it again).
   const line = useMemo(() => progressStyle(item.deadlineAt, Date.now()), [item.deadlineAt]);
   return (
-    <section className="call-card" lang="en" data-hit data-testid="keep-chip" aria-label={name} aria-describedby={`call-close-${item.id}`} style={swipe.style} {...swipe.handlers}>
+    <section className="call-card" data-hit data-testid="keep-chip" aria-label={name} aria-describedby={`call-close-${item.id}`} style={swipe.style} {...swipe.handlers}>
       <div className="call-card-head">
         <AppLogo app={item.sourceApp} />
-        <button type="button" className="call-card-name" title="Rename or choose a project" aria-label={`${name}, ${meta}. Rename or choose a project`} onClick={onOpen}>
+        <button type="button" className="call-card-name" title={t("Rename or choose a project")} aria-label={t(":name, :meta. Rename or choose a project", { name, meta })} onClick={onOpen}>
           <span className="call-card-title" dir="auto">{name}</span>
           <span className="call-card-meta" dir="auto">{meta}</span>
         </button>
@@ -237,7 +241,7 @@ function CallDoneLine({ done, busy, error, onUndo, onTranscribe, onAlways, onRul
   const offer = done.offerAlways;
   const rule = offer ? null : done.offerRule;
   return (
-    <section className="call-card call-done" lang="en" data-hit role="status" aria-label={`${doneText(done)} ${cardName(done)}`} data-testid="call-done">
+    <section className="call-card call-done" data-hit role="status" aria-label={`${doneText(done)} ${cardName(done)}`} data-testid="call-done">
       <DoneRow done={done} busy={busy} onUndo={onUndo} onTranscribe={onTranscribe} />
       {offer && (
         <div className="call-done-row" data-testid="call-always">
@@ -270,11 +274,11 @@ function CallGroupLine({ group, busy, error, onReview, onClose, onUndo, onTransc
   const calls = group.calls ?? [];
   const headline = groupHeadline(calls);
   return (
-    <section className="call-card call-done" lang="en" data-hit role="status" aria-label={headline} data-testid="call-group">
+    <section className="call-card call-done" data-hit role="status" aria-label={headline} data-testid="call-group">
       <div className="call-done-row">
         <b className="call-done-text call-group-headline" dir="auto">{headline}</b>
         <button type="button" className="call-text-btn" disabled={busy} onClick={onReview}>{CALL_WORDS.grouped_review}</button>
-        <button type="button" className="rec-btn" aria-label="Close" title="Close" disabled={busy} onClick={onClose}><CloseIcon size={15} /></button>
+        <button type="button" className="rec-btn" aria-label={t("Close")} title={t("Close")} disabled={busy} onClick={onClose}><CloseIcon size={15} /></button>
       </div>
       <CallRows calls={calls} busy={busy} onUndo={onUndo} onTranscribe={onTranscribe} />
       {error && <p className="call-error" role="alert">{error}</p>}
@@ -309,7 +313,7 @@ function AskChip({ ask, onClose }: { ask: AskPayload; onClose: (id: string) => v
 
   const subject = askSubject(ask);
   return (
-    <section className="ask-chip" data-hit data-testid="ask-chip" aria-label="Microphone in use">
+    <section className="ask-chip" lang="en" dir="ltr" data-hit data-testid="ask-chip" aria-label="Microphone in use">
       <div className="ask-head">
         <span className="ask-icon"><MicIcon size={15} /></span>
         <div className="ask-text" data-testid="ask-text" title={`${subject} is using the microphone`}>

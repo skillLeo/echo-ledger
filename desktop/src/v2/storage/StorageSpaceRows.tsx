@@ -11,6 +11,7 @@ import {
 } from "../../lib/storage";
 import { Button, ListRow, SkeletonRow } from "../components";
 import { openGetMore } from "./getMore";
+import { rowDateWithYear } from "../../lib/format";
 import { lineDir, t, useLanguage } from "../../i18n";
 import "./storage.css";
 
@@ -88,10 +89,15 @@ export function StorageSpaceView({ space, held }: { space: StorageSpace; held: S
         )}
         <div className="el-storage-space__actions">
           <Button size="sm" variant={level === "ok" || level === "notice" ? "secondary" : "primary"} onClick={openFreeUp}>{t("Free up space")}</Button>
-          {!unlimited(space) && <Button size="sm" variant="secondary" onClick={() => openGetMore(entitlements)}>{getMoreLabel(space)}</Button>}
+          {!unlimited(space) && <Button size="sm" variant="secondary" onClick={() => openGetMore(entitlements, space)}>{getMoreLabel(space)}</Button>}
         </div>
       </li>
       <ListRow compact title={t("Plan")} value={planValue} meta={extras.length > 0 ? extras.join(" · ") : undefined} />
+      {/* The running add-ons under it (STO-D), each as the server names it, with the day it ends. */}
+      {(space.addons ?? []).map((addon, i) => (
+        <ListRow key={addon.id ?? i} compact title={addon.name?.trim() || `+${sizeText(addon.bytes)}`}
+          value={addon.ends_at ? t("Until :date", { date: rowDateWithYear(addon.ends_at) }) : undefined} />
+      ))}
       {held.count > 0 && (
         <ListRow compact title={t("Waiting on this computer")} value={heldLine(held)} meta={t("They upload once there's space.")} />
       )}

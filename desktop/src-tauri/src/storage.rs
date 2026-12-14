@@ -52,6 +52,45 @@ pub struct StorageSpace {
     pub levels: StorageLevels,
     #[serde(default)]
     pub text: String,
+    /// The storage add-ons counting now (since 2.0.0-an).
+    #[serde(default)]
+    pub addons: Vec<StorageAddon>,
+    /// Where Get more storage opens on the website (since 2.0.0-an): the packs, or the plans. Opened only on the
+    /// signed-in server ([`get_more_link`]).
+    #[serde(default)]
+    pub get_more_url: Option<String>,
+}
+
+/// A running storage add-on (2.0.0-an): its name ("+5 GB"), size, period and when it ends.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StorageAddon {
+    #[serde(default)]
+    pub id: Option<u64>,
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub bytes: u64,
+    #[serde(default)]
+    pub period: Option<String>,
+    #[serde(default)]
+    pub starts_at: Option<String>,
+    #[serde(default)]
+    pub ends_at: Option<String>,
+}
+
+/// Get more storage's page (pure): `url` when it is on the signed-in `server` (the same scheme, host and port; https,
+/// or a server on this computer while building, as the sign-in allows), else none, and nothing opens.
+pub fn get_more_link(url: &str, server: Option<&str>) -> Option<String> {
+    let page = reqwest::Url::parse(url.trim()).ok()?;
+    let home = reqwest::Url::parse(server?.trim()).ok()?;
+    let secure_or_local = page.scheme() == "https" || crate::net::pinning::is_local_dev(home.as_str());
+    let same = page.scheme() == home.scheme()
+        && page.host_str().is_some()
+        && page.host_str() == home.host_str()
+        && page.port_or_known_default() == home.port_or_known_default()
+        && page.username().is_empty()
+        && page.password().is_none();
+    (secure_or_local && same).then(|| page.to_string())
 }
 
 impl Default for StorageSpace {
@@ -72,6 +111,8 @@ impl Default for StorageSpace {
             full_device_days: 0,
             levels: StorageLevels::default(),
             text: String::new(),
+            addons: Vec::new(),
+            get_more_url: None,
         }
     }
 }
@@ -961,5 +1002,39 @@ mod tests {
         for part in ["StorageSlot::default()", "storage_blind_try", "storage_notified", "take_refusal()"] {
             assert!(forget.contains(part), "forget clears {part}");
         }
+    }
+
+    #[test]
+    fn get_more_opens_only_a_page_of_the_signed_in_server() {
+        let server = "https://echo.example.test";
+        let more = "https://echo.example.test/app/settings/storage/more?pack=3&period=month";
+        assert_eq!(get_more_link(more, Some(server)).as_deref(), Some(more));
+        assert!(get_more_link("https://ECHO.example.test:443/app/settings/storage/more", Some("https://echo.example.test/")).is_some());
+        for other in ["https://elsewhere.example/app/settings/storage/more", "http://echo.example.test/more", "https://echo.example.test:8443/more",
+                      "https://echo.example.test.evil.example/more", "https://user@evil.example/more", "javascript:alert(1)", "not a url", ""] {
+            assert_eq!(get_more_link(other, Some(server)), None, "{other}");
+        }
+        assert_eq!(get_more_link(more, None), None, "signed out");
+        // A server on this computer while building, as the sign-in allows it.
+        assert!(get_more_link("http://localhost:8000/app/settings/storage/more", Some("http://localhost:8000")).is_some());
+        assert!(get_more_link("http://localhost:9000/more", Some("http://localhost:8000")).is_none());
+    }
+
+    #[test]
+    fn the_storage_says_its_running_add_ons_and_where_get_more_opens() {
+        let body = serde_json::json!({"used_bytes": 1, "total_bytes": 2, "level": "ok",
+            "addons": [{"id": 7, "name": "+5 GB", "bytes": 5368709120u64, "period": "month", "starts_at": "2026-12-15T10:00:00+00:00", "ends_at": "2027-01-15T10:00:00+00:00"}],
+            "get_more_url": "https://echo.example.test/app/settings/storage/more"});
+        let space: StorageSpace = serde_json::from_value(body).unwrap();
+        assert_eq!(space.addons.len(), 1);
+        assert_eq!(space.addons[0].name.as_deref(), Some("+5 GB"));
+        assert_eq!(space.addons[0].bytes, 5_368_709_120);
+        assert_eq!(space.addons[0].ends_at.as_deref(), Some("2027-01-15T10:00:00+00:00"));
+        assert_eq!(space.get_more_url.as_deref(), Some("https://echo.example.test/app/settings/storage/more"));
+        // Said on to the window as read; an older server sends neither.
+        let sent = serde_json::to_value(&space).unwrap();
+        assert_eq!(sent["get_more_url"], "https://echo.example.test/app/settings/storage/more");
+        let older: StorageSpace = serde_json::from_value(serde_json::json!({"used_bytes": 1, "total_bytes": 2})).unwrap();
+        assert!(older.addons.is_empty() && older.get_more_url.is_none());
     }
 }

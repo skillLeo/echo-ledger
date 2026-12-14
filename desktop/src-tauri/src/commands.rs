@@ -2202,6 +2202,16 @@ pub fn storage_open_free_up(app: AppHandle) {
     crate::actions::open_free_up(&app);
 }
 
+/// Get more storage (STO-D, 2.0.0-an): the storage's `get_more_url` in the browser, only when it is a page of the
+/// signed-in server (`storage::get_more_link`); the window keeps its own upgrade otherwise.
+#[tauri::command]
+pub fn storage_get_more_open(app: AppHandle, url: String) -> AppResult<()> {
+    use tauri_plugin_opener::OpenerExt;
+    let server = app.state::<AppState>().settings().server_url;
+    let page = crate::storage::get_more_link(&url, server.as_deref()).ok_or_else(|| AppError::msg("That page is not on your server."))?;
+    app.opener().open_url(page, None::<&str>).map_err(|e| AppError::msg(format!("The browser could not be opened: {e}")))
+}
+
 /// The after-call card of a call not recorded is answered: Free up space (`free_up`, the main window on the sheet) or
 /// Not now.
 #[tauri::command]

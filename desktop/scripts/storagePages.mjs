@@ -65,11 +65,12 @@ try {
             window.localStorage.setItem("echoledger-storage-full-sheet", day);
           });
         }
-        // The small after-call card speaks what the main window keeps on this computer, set before the page loads.
+        // The after-call window speaks what the main window keeps on this computer, set before the page loads; its own
+        // window is right to left ("&lang=ur": the fixture's floating windows share one page, the pill's beside it).
         if (lang === "ur" && fixture === "controls") {
           await page.addInitScript(() => window.localStorage.setItem("echoledger-language", JSON.stringify({ on: true, account: "ur" })));
         }
-        await page.goto(`${base}scripts/screens/index.html?screen=${fixture}${query}&uiflags=${flags}&platform=macos&lights=1&theme=${theme}`);
+        await page.goto(`${base}scripts/screens/index.html?screen=${fixture}${query}${lang === "ur" && scene.startsWith("after-call") ? "&lang=ur" : ""}&uiflags=${flags}&platform=macos&lights=1&theme=${theme}`);
         if (lang === "ur") await page.waitForFunction(() => document.documentElement.dir === "rtl", null, { timeout: 30_000 }).catch(() => undefined);
         if (fixture === "controls") {
           // One floating window alone: the pill (recording at urgent, or a call not recorded for full storage), or the

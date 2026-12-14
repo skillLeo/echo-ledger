@@ -18,6 +18,8 @@ import { FreeUpSheet } from "./FreeUpSheet";
 import { StorageSpaceRows, StorageSpaceView } from "./StorageSpaceRows";
 import { AudioTrashLine } from "./AudioTrash";
 import { StorageFullSheet } from "./StorageFullSheet";
+import { openGetMore } from "./getMore";
+import { closeUpgradeSheet, useUpgradeSheet } from "../../lib/entitlements";
 import { useFreeUpRequest } from "../../lib/storage";
 import { textsIn } from "../../i18n/rawText";
 import ur from "../../i18n/ur.json";
@@ -326,5 +328,55 @@ describe("the storage in Urdu", () => {
     expect(block.textContent).toContain("1.8 GB");
     expect(block.textContent).not.toMatch(/used|calls left|Audio/);
     expect(block.querySelector(".el-storage-space__used")).toHaveAttribute("dir", "rtl");
+  });
+});
+
+describe("Get more storage opens the website's page (STO-D, contract 2.0.0-an)", () => {
+  const MORE = "https://echo.example.test/app/settings/storage/more";
+  function Probe() {
+    const sheet = useUpgradeSheet();
+    return <p data-testid="upgrade-sheet">{sheet ? `open ${sheet.seq}` : "closed"}</p>;
+  }
+  afterEach(() => closeUpgradeSheet());
+
+  it("with get_more_url: the page, the banner and the full sheet open it in the browser, not the upgrade sheet", async () => {
+    respond("storage_get_more_open", null);
+    const space = makeSpace({ level: "full", addons_allowed: true, get_more_url: MORE });
+    render(<><Probe /><ul><StorageSpaceView space={space} held={{ count: 0, bytes: 0 }} /></ul></>);
+    fireEvent.click(within(screen.getByTestId("storage-space")).getByRole("button", { name: "Get more storage" }));
+    await flush();
+    expect(callsOf("storage_get_more_open")).toEqual([{ url: MORE }]);
+    expect(screen.getByTestId("upgrade-sheet")).toHaveTextContent("closed");
+    cleanup();
+    render(<><Probe /><StorageBanner space={space} onFreeUp={vi.fn()} onGetMore={() => openGetMore(null, space)} /></>);
+    fireEvent.click(within(screen.getByTestId("storage-banner")).getByRole("button", { name: "Get more storage" }));
+    await flush();
+    expect(callsOf("storage_get_more_open")).toHaveLength(2);
+    expect(screen.getByTestId("upgrade-sheet")).toHaveTextContent("closed");
+  });
+
+  it("without it (an older server): the app's upgrade as before", async () => {
+    render(<><Probe /><ul><StorageSpaceView space={makeSpace()} held={{ count: 0, bytes: 0 }} /></ul></>);
+    fireEvent.click(within(screen.getByTestId("storage-space")).getByRole("button", { name: "Upgrade" }));
+    await flush();
+    expect(callsOf("storage_get_more_open")).toEqual([]);
+    expect(screen.getByTestId("upgrade-sheet")).toHaveTextContent(/^open/);
+  });
+
+  it("the core refusing the page (another host) falls back to the app's upgrade", async () => {
+    fail("storage_get_more_open", "That page is not on your server.");
+    render(<><Probe /><ul><StorageSpaceView space={makeSpace({ get_more_url: "https://elsewhere.example/more" })} held={{ count: 0, bytes: 0 }} /></ul></>);
+    fireEvent.click(within(screen.getByTestId("storage-space")).getByRole("button", { name: "Upgrade" }));
+    await flush();
+    expect(callsOf("storage_get_more_open")).toHaveLength(1);
+    expect(screen.getByTestId("upgrade-sheet")).toHaveTextContent(/^open/);
+  });
+
+  it("the running add-ons under Extra storage, each with the day it ends", () => {
+    const addons = [{ id: 7, name: "+5 GB", bytes: 5 * GB, period: "month", starts_at: "2026-12-15T10:00:00+00:00", ends_at: "2027-01-15T10:00:00+00:00" }];
+    render(<ul><StorageSpaceView space={makeSpace({ addon_bytes: 5 * GB, addons })} held={{ count: 0, bytes: 0 }} /></ul>);
+    const row = screen.getByText("+5 GB").closest("li")!;
+    expect(row).toHaveTextContent("+5 GB");
+    expect(row).toHaveTextContent("Until 15 Jan 2027");
   });
 });

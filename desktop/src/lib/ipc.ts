@@ -2102,6 +2102,19 @@ export interface StorageSpace {
   full_device_days: number;
   levels: { notice: number; warning: number; urgent: number; full: number };
   text: string;
+  /** The storage add-ons counting now (since 2.0.0-an). */
+  addons?: StorageAddon[];
+  /** Where Get more storage opens on the website (since 2.0.0-an); opened only on the signed-in server. */
+  get_more_url?: string | null;
+}
+/** A running storage add-on (2.0.0-an): its name ("+5 GB"), size, period and when it ends. */
+export interface StorageAddon {
+  id: number | null;
+  name: string | null;
+  bytes: number;
+  period: string | null;
+  starts_at: string | null;
+  ends_at: string | null;
 }
 /** Recordings waiting on this computer for room in the storage. */
 export interface StorageHeld {
@@ -2622,6 +2635,8 @@ export const api = {
   storageSpace: () => invoke<StorageSpace | null>("storage_space"),
   /** Shows the main window with the Free up space sheet (the pill's "Free up space"). */
   storageOpenFreeUp: () => invoke<void>("storage_open_free_up"),
+  /** Get more storage's page on the website (`get_more_url`), refused when it isn't on the signed-in server. */
+  storageGetMoreOpen: (url: string) => invoke<void>("storage_get_more_open", { url }),
   /** The after-call card of a call not recorded: Free up space (`freeUp`, the main window on the sheet) or Not now. */
   afterCallRefused: (freeUp: boolean) => invoke<void>("after_call_refused", { freeUp }),
   /** Free up space: a preview first, then the same choices with `preview: false`. */

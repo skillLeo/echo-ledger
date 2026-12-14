@@ -4,6 +4,10 @@ import ReviewApp from "./ReviewApp";
 import { callsOf, emitEvent, fail, flushAsync, listenerCount, resetTauriMock, respond, respondAll, setWindowLabel } from "../../test/tauri";
 import { makeAfterCallState, makeAskPayload, makeCallDone, makeCallGroup, makeChipItem } from "../../test/fixtures";
 import type { AfterCallState } from "../../lib/ipc";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { resetLanguageForTests } from "../../i18n";
+import { KEPT_LANGUAGE_KEY } from "../../i18n/language";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
@@ -452,5 +456,58 @@ describe("a call not recorded for full storage (STO-C)", () => {
     await renderWindow(makeAfterCallState({ refused: refused(), ask: makeChipItem("p1") }));
     expect(chip()).not.toBeNull();
     expect(screen.queryByTestId("call-not-recorded")).toBeNull();
+  });
+});
+
+describe("the after-call window speaks the main window's language (STO-C)", () => {
+  const UR = JSON.parse(readFileSync(join(__dirname, "../../i18n/ur.json"), "utf8")) as Record<string, string>;
+  beforeEach(() => {
+    setup();
+    respondAll({ after_call_refused: undefined });
+    resetLanguageForTests(UR);
+    localStorage.setItem(KEPT_LANGUAGE_KEY, JSON.stringify({ on: true, account: "ur" }));
+  });
+  afterEach(() => {
+    localStorage.clear();
+    resetLanguageForTests();
+    vi.unstubAllGlobals();
+  });
+  const refused = () => ({ reason: "storage_full" as const, sourceApp: "whatsapp", until: new Date(Date.now() + 15_000).toISOString() });
+
+  it("the larger card's Not recorded in Urdu, right to left, its buttons too", async () => {
+    await renderWindow(makeAfterCallState({ refused: refused() }));
+    const card = await screen.findByTestId("call-not-recorded");
+    expect(document.documentElement).toHaveAttribute("dir", "rtl");
+    expect(card).toHaveTextContent("ریکارڈ نہیں ہوئی · اسٹوریج بھر گئی");
+    expect(card).not.toHaveAttribute("lang", "en");
+    expect(within(card).getByRole("button", { name: "جگہ خالی کریں" })).toBeInTheDocument();
+    expect(within(card).getByRole("button", { name: "ابھی نہیں" })).toBeInTheDocument();
+  });
+
+  it("the classic card, its confirmation and the grouped card in Urdu", async () => {
+    await renderWindow(makeAfterCallState({ ask: makeChipItem("p1", { callerName: "Ali", durationMs: 44_000 }) }));
+    const card = chip()!;
+    expect(document.documentElement).toHaveAttribute("dir", "rtl");
+    expect(card).not.toHaveAttribute("lang", "en");
+    expect(within(card).getByRole("button", { name: "ٹرانسکرائب کریں" })).toBeInTheDocument();
+    expect(within(card).getByRole("button", { name: "حذف کریں" })).toBeInTheDocument();
+    expect(card).toHaveTextContent("صرف آڈیو رکھنے کے لیے بند کریں");
+    expect(card.querySelector(".call-card-name")!.getAttribute("aria-label")).not.toMatch(/Rename/);
+    await emitEvent("aftercall:state", makeAfterCallState({ done: makeCallDone({ id: "p1", kind: "audio" }) }));
+    expect(done()).toHaveTextContent("آڈیو محفوظ ہو گئی");
+    expect(done()).not.toHaveAttribute("lang", "en");
+    await emitEvent("aftercall:state", makeAfterCallState({ group: makeCallGroup([makeCallDone({ id: "a", kind: "audio" }), makeCallDone({ id: "b", kind: "audio" })]) }));
+    const group = screen.getByTestId("call-group");
+    expect(group).not.toHaveAttribute("lang", "en");
+    expect(within(group).getByRole("button", { name: "بند کریں" })).toBeInTheDocument();
+    expect(within(group).getByRole("button", { name: "دیکھیں" })).toBeInTheDocument();
+  });
+
+  it("stays in the window's language when a card goes: never back to English by itself", async () => {
+    await renderWindow(makeAfterCallState({ refused: refused(), compact: true }));
+    await screen.findByTestId("call-not-recorded");
+    await emitEvent("aftercall:state", makeAfterCallState({ compact: true }));
+    await waitFor(() => expect(screen.queryByTestId("call-not-recorded")).toBeNull());
+    expect(document.documentElement).toHaveAttribute("dir", "rtl");
   });
 });

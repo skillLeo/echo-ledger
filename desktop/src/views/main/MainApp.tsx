@@ -1305,7 +1305,7 @@ export default function MainApp() {
       <ShareNotice />
       {status.platform === "macos" && <PermissionLossNotice />}
       {/* The account's storage (STO-C): almost full or full, with Free up space and Get more storage. */}
-      <StorageBanner space={status.storage} onFreeUp={openFreeUp} onGetMore={() => openGetMore(entitlements)} />
+      <StorageBanner space={status.storage} onFreeUp={openFreeUp} onGetMore={() => openGetMore(entitlements, status.storage)} />
       {/* The last call's side that was never heard (Phase 1C): a click opens the Ready check with its fix. */}
       <OneSidedBanner said={oneSided} onDismiss={() => setOneSided(null)} onReady={() => { setOneSided(null); goTo("record"); }} onOpen={() => goTo("record")} />
       {/* The month's limit (a state): goes to Plan & usage; closed until it changes (warning, then reached). */}
@@ -1506,7 +1506,7 @@ export default function MainApp() {
       )}
       <UpgradeSheet />
       <FreeUpHost notify={notify} />
-      {status && <StorageFullSheet space={status.storage} onGetMore={() => openGetMore(entitlements)} />}
+      {status && <StorageFullSheet space={status.storage} onGetMore={() => openGetMore(entitlements, status.storage)} />}
       <ConfirmHost />
       {menuBarView}
       {toastView}
