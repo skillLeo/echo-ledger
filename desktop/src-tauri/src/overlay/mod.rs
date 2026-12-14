@@ -10,6 +10,7 @@ pub mod drag;
 pub mod geometry;
 pub mod hud;
 pub mod pill_life;
+pub mod stack;
 #[cfg(target_os = "macos")]
 pub mod macos;
 pub mod pointer;
@@ -190,10 +191,47 @@ fn base_now(label: &str) -> Option<(f64, f64)> {
 pub fn set_pill_expanded(app: &AppHandle, open: bool, warning: bool) -> Option<geometry::PillAnchor> {
     use std::sync::atomic::Ordering::SeqCst;
     let anchor = pill_anchor_now(app);
-    PILL_OPEN.store(open, SeqCst);
-    PILL_WARNING.store(warning, SeqCst);
+    let was_open = PILL_OPEN.swap(open, SeqCst);
+    let was_warning = PILL_WARNING.swap(warning, SeqCst);
     fit_to_text_size(app, PILL);
+    // Its menu opens over the windows attached to it, including one shown after the pill was: the pill comes in front
+    // of them (PILL-06).
+    if open
+        && !was_open
+        && let Some(window) = app.get_webview_window(PILL)
+    {
+        bring_to_front(app, &window);
+    }
+    // The menu opens over the windows attached to the pill, which never move for it (PILL-06); the start banner stays
+    // under the pill until it is dealt with, so they make room for it.
+    if was_warning != warning {
+        restack_later(app);
+    }
     anchor
+}
+
+/// Brings `window` in front of the other floating windows without activating it or bringing EchoLedger forward. Not while
+/// EchoLedger's windows are hidden (a screen share, or the person hid them): ordering it in would show it.
+fn bring_to_front<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<R>) {
+    if app.try_state::<crate::privacy::Privacy>().is_some_and(|p| p.concealed()) {
+        return;
+    }
+    #[cfg(target_os = "macos")]
+    macos::order(window, true);
+    #[cfg(windows)]
+    {
+        use windows::Win32::Foundation::HWND;
+        use windows::Win32::UI::WindowsAndMessaging::{HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos};
+        if let Ok(hwnd) = window.hwnd() {
+            let hwnd = hwnd.0 as isize;
+            let _ = window.run_on_main_thread(move || {
+                // SAFETY: the window's own handle, on the thread that owns it.
+                let _ = unsafe { SetWindowPos(HWND(hwnd as *mut _), Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE) };
+            });
+        }
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    let _ = window;
 }
 
 /// The pill page's controls show or hide (`pill_controls`): while they show, Esc closes them.
@@ -478,6 +516,8 @@ pub fn create_overlay<R: Runtime>(app: &AppHandle<R>, label: &str, setup: Overla
         ASSIST => place_pill(&window, setup.assist_card_position),
         _ => place_beside_pill(app, &window),
     }
+    // In order around the pill (PILL-06): the window just built, and the rest around it.
+    restack_later(app);
     Ok(())
 }
 
@@ -524,6 +564,8 @@ fn place_review_later(app: &AppHandle) {
         if let Some(window) = app.get_webview_window(REVIEW) {
             place_beside_pill(&app, &window);
         }
+        // The windows attached to the pill keep clear of the card (PILL-06).
+        restack_later(&app);
     });
 }
 
@@ -742,6 +784,140 @@ pub fn pill_position<R: Runtime>(window: &WebviewWindow<R>) -> Option<PillPositi
     frame_of(window).map(|((x, y), _)| PillPosition { x, y })
 }
 
+/// The windows that attach to the pill while it is on the screen, nearest it first (PILL-06, [`stack`]). The after-call
+/// card goes beside the pill by its own rule (`after_call_card::card_spot`); the stack keeps clear of it.
+pub const ATTACHED: [&str; 3] = [DICTATION, OVERLAY, ASSIST];
+
+/// The room between two windows of the stack (logical px).
+const STACK_GAP_LOGICAL: f64 = 8.0;
+
+/// How long the stack waits for a burst of shows, hides and moves to end before it puts the windows in order once.
+const RESTACK_AFTER: Duration = Duration::from_millis(80);
+
+/// Counts the asks to put the stack in order: only the last of a burst does it.
+static RESTACKS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// The stack found a free place for every window it last put in order (not on a display too small for them all).
+static STACK_FITS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// Whether the last stack had room for every window (the smoke test checks the order only then).
+pub fn stack_fits() -> bool {
+    STACK_FITS.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// The floating windows on the screen now, with their frames (the smoke test's check that none covers another).
+pub fn floating_frames<R: Runtime>(app: &AppHandle<R>) -> Vec<(&'static str, stack::Frame)> {
+    WINDOWS
+        .iter()
+        .filter(|l| lifecycle::on_screen(app, l))
+        .filter_map(|l| app.get_webview_window(l).and_then(|w| frame_of(&w)).map(|(at, size)| (*l, stack::Frame::new(at, size))))
+        .collect()
+}
+
+/// Puts the windows attached to the pill in order, once a burst of shows, hides and moves is over, on a task of its own
+/// (it waits for the main thread): a window built, shown or hidden; the pill dropped somewhere, or its start banner shown
+/// or gone (never its menu, which opens over the stack); the after-call card placed or grown; the captions resized or
+/// given a corner in Settings; a window moved back onto a display; the pill or an attached window given another scale; a
+/// window the person dragged beside the pill.
+pub fn restack_later<R: Runtime>(app: &AppHandle<R>) {
+    use std::sync::atomic::Ordering::SeqCst;
+    let generation = RESTACKS.fetch_add(1, SeqCst) + 1;
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(RESTACK_AFTER).await;
+        if RESTACKS.load(SeqCst) == generation {
+            restack(&app);
+        }
+    });
+}
+
+/// The pill as the stack sees it, on its display: none while it is not on the screen.
+fn hub_now<R: Runtime>(app: &AppHandle<R>) -> Option<(stack::Hub, WorkArea, f64)> {
+    if !lifecycle::on_screen(app, PILL) {
+        return None;
+    }
+    let window = app.get_webview_window(PILL)?;
+    let (at, size) = frame_of(&window)?;
+    let desk = Desk::read(&window)?;
+    let (area, scale) = desk.holding(centre(at, size));
+    let anchor = pill_anchor_now(app).unwrap_or(geometry::PillAnchor { up: false, side: geometry::PillSide::Centre });
+    // Its window closed (the pill, a row under it, and the start banner while it shows): grown for the menu it is
+    // taller, upwards from a pill low on its display (its bottom staying put), and the menu opens over the stack.
+    let closed = scaled_size(pill_base(false, PILL_WARNING.load(std::sync::atomic::Ordering::SeqCst)), text_scale());
+    let closed = (closed.1 * frame_scale(&window)).round() as u32;
+    let pill = stack::closed_pill(stack::Frame::new(at, size), closed, anchor.up);
+    Some((stack::Hub { pill, side: anchor.side, up: anchor.up }, area, scale))
+}
+
+/// Where the person left `label` relative to the pill (logical px), if they moved it there.
+fn offset_setting(settings: &Settings, label: &str) -> Option<PillPosition> {
+    match label {
+        OVERLAY => settings.caption_offset,
+        ASSIST => settings.assist_card_offset,
+        _ => None,
+    }
+}
+
+/// An attached window on the screen: its label, the window, where it is now, and what the stack needs of it.
+type Attached<R> = (&'static str, WebviewWindow<R>, (i32, i32), stack::Item);
+
+/// The windows attached to the pill that are on the screen, put in order around it ([`stack::stack`]). With no pill on
+/// the screen they stay where their own rule put them (a corner for the captions, top-centre for the card).
+fn restack<R: Runtime>(app: &AppHandle<R>) {
+    let Some((hub, area, scale)) = hub_now(app) else { return };
+    let unit = if cfg!(target_os = "macos") { 1.0 } else { scale };
+    let others: Vec<stack::Frame> = [REVIEW].iter().filter(|l| lifecycle::on_screen(app, l)).filter_map(|l| app.get_webview_window(l)).filter_map(|w| frame_of(&w)).map(|(at, size)| stack::Frame::new(at, size)).collect();
+    let settings = app.try_state::<crate::AppState>().map(|s| s.settings()).unwrap_or_default();
+    let windows: Vec<Attached<R>> = ATTACHED
+        .iter()
+        .filter(|l| lifecycle::on_screen(app, l))
+        .filter_map(|l| app.get_webview_window(l).map(|w| (*l, w)))
+        .filter_map(|(label, window)| {
+            let (at, size) = frame_of(&window)?;
+            // On a display with another scale than the pill's (Windows), the size it will have once it is there.
+            let size = size_at(size, frame_scale(&window), scale);
+            let offset = offset_setting(&settings, label).map(|o| ((f64::from(o.x) * unit).round() as i32, (f64::from(o.y) * unit).round() as i32));
+            Some((label, window, at, stack::Item { size, offset }))
+        })
+        .collect();
+    if windows.is_empty() {
+        return;
+    }
+    let items: Vec<stack::Item> = windows.iter().map(|(_, _, _, item)| *item).collect();
+    let placed = stack::stack(area, hub, &others, &items, margin_units(scale, STACK_GAP_LOGICAL), crate::words::reads_right_to_left());
+    STACK_FITS.store(placed.iter().all(|p| p.free), std::sync::atomic::Ordering::SeqCst);
+    for ((label, window, at, _), spot) in windows.iter().zip(&placed) {
+        if !spot.free {
+            eprintln!("[echoledger] no free place for the {label} window beside the pill on this display");
+        }
+        if *at != spot.at {
+            put(window, spot.at);
+        }
+    }
+}
+
+/// The person left `label` where it is now, with the pill on the screen: that place is kept relative to the pill (it
+/// follows the pill from now on) and the stack is put in order around it. False with no pill on the screen (the window's
+/// own rule keeps its place then).
+pub fn remember_beside_pill<R: Runtime>(app: &AppHandle<R>, label: &str) -> bool {
+    let (Some((hub, _, scale)), Some(window)) = (hub_now(app), app.get_webview_window(label)) else { return false };
+    let Some((at, _)) = frame_of(&window) else { return false };
+    let unit = if cfg!(target_os = "macos") { 1.0 } else { scale };
+    let (dx, dy) = stack::offset_of(hub.pill, at);
+    let offset = Some(PillPosition { x: (f64::from(dx) / unit).round() as i32, y: (f64::from(dy) / unit).round() as i32 });
+    let Some(state) = app.try_state::<crate::AppState>() else { return false };
+    let saved = state.update_settings(|s| match label {
+        OVERLAY => s.caption_offset = offset,
+        ASSIST => s.assist_card_offset = offset,
+        _ => {}
+    });
+    if let Ok(settings) = saved {
+        let _ = app.emit("settings:changed", &settings);
+    }
+    restack_later(app);
+    true
+}
+
 /// Moves overlays back on screen after a display went away or moved. Asked about every few seconds while one is built.
 fn keep_on_screen<R: Runtime>(app: &AppHandle<R>) {
     let Some(first) = RESCUED.iter().find_map(|label| app.get_webview_window(label)) else { return };
@@ -763,6 +939,8 @@ fn keep_on_screen<R: Runtime>(app: &AppHandle<R>) {
             if label == PILL {
                 placed_pill(&window);
             }
+            // Back on a display: the windows attached to the pill are put in order there (PILL-06).
+            restack_later(app);
         }
     }
 }
@@ -773,7 +951,12 @@ pub fn resize_captions<R: Runtime>(app: &AppHandle<R>, caption_lines: u8, style:
     let (w, h) = caption_overlay_size_for(caption_lines, style.size, style.width);
     // `set_size` and the size read back by `redock` go through the same event-loop queue, in order.
     if window.set_size(LogicalSize::new(w, h)).is_ok() {
-        redock(&window, corner);
+        // With the pill on the screen the captions are in its stack (PILL-06), else in their corner.
+        if lifecycle::on_screen(app, PILL) {
+            restack_later(app);
+        } else {
+            redock(&window, corner);
+        }
     }
 }
 
@@ -791,6 +974,8 @@ pub fn spawn_clickthrough_poll<R: Runtime>(app: AppHandle<R>) {
         let (mut pill_inside, mut pill_held, mut pill_escape) = (false, false, false);
         // The pill's regions when its drawn shape was last kept for the small card (after_call_card::pill_drawn).
         let mut pill_kept: Option<Vec<RectPx>> = None;
+        // Whether Esc was held over each of the other floating windows at the last round.
+        let mut escape_over: HashMap<&'static str, bool> = HashMap::new();
         loop {
             let regions_changed = app.state::<HitRegions>();
             tokio::select! {
@@ -847,6 +1032,19 @@ pub fn spawn_clickthrough_poll<R: Runtime>(app: AppHandle<R>) {
                 if (resync || ignoring.get(label) != Some(&want_ignore)) && window.set_ignore_cursor_events(want_ignore).is_ok() {
                     ignoring.insert(label, want_ignore);
                 }
+                // Esc closes the captions, the Live Assist card or the dictation box while the pointer is over it
+                // (PILL-06), as its × does: the window never takes the keyboard, so the key is read from the system
+                // (it still reaches the app in front), only while the window shows something. Over the captions and
+                // the card: over what takes clicks; over a running dictation: anywhere on its box, whose only click is
+                // its small ×, its frame asked of the system only while Esc is held.
+                if CLOSE_ON_ESCAPE.contains(&label) {
+                    let held = regions.contains_key(label) && pointer::escape_held();
+                    let escape = held && (!want_ignore || (label == DICTATION && over_window(&window, (cursor.x, cursor.y), cursor_scale).unwrap_or(false)));
+                    if escape_news(escape_over.get(label).copied().unwrap_or(false), escape, held) {
+                        let _ = app.emit_to(label, "window:escape", ());
+                    }
+                    escape_over.insert(label, escape);
+                }
                 // The pill's page sees the pointer only while its window takes it: it hears here when the pointer comes
                 // onto the pill and leaves it, and when a press begins anywhere else (it never takes focus).
                 if label == PILL {
@@ -896,6 +1094,10 @@ pub fn spawn_clickthrough_poll<R: Runtime>(app: AppHandle<R>) {
 pub fn pointer_news(was_inside: bool, inside: bool, was_held: bool, held: bool, shown: bool) -> (Option<bool>, bool) {
     ((was_inside != inside).then_some(inside), shown && held && !was_held && !inside)
 }
+
+/// The floating windows Esc closes while the pointer is over them (each page does what its × does, `useEscape`). Not
+/// the after-call card: the key also reaches the app in front, and an Esc meant for it must not pick for the call.
+pub const CLOSE_ON_ESCAPE: [&str; 3] = [OVERLAY, ASSIST, DICTATION];
 
 /// Whether Esc is read for the pill (pure): while its menu (`menu`) or its controls (`controls`, however they opened)
 /// show; a closed pill never reads the keyboard.
@@ -998,6 +1200,8 @@ pub fn show_after_call(app: &AppHandle, state: &crate::after_call::AfterCallStat
             if let Some(window) = app.get_webview_window(REVIEW) {
                 place_beside_pill(&app, &window);
             }
+            // Grown: the windows attached to the pill keep clear of it (PILL-06).
+            restack_later(&app);
             // Only the newest state is drawn: one shown meanwhile is newer.
             if still_empty(asked) {
                 lifecycle::emit(&app, REVIEW, "aftercall:state", &state);
@@ -1044,6 +1248,8 @@ pub fn fit_review_to(app: &AppHandle, needed: f64, view: f64) {
     if height > review_height() + 0.5 {
         set_review_height(height);
         fit_to_text_size(app, REVIEW);
+        // Taller: the windows attached to the pill keep clear of it (PILL-06).
+        restack_later(app);
     }
 }
 
@@ -1052,18 +1258,100 @@ pub fn fit_review_to(app: &AppHandle, needed: f64, view: f64) {
 pub fn cursor_over(app: &AppHandle, label: &str) -> Option<bool> {
     let window = app.get_webview_window(label)?;
     let cursor = app.cursor_position().ok()?;
+    let cursor_scale = if cfg!(target_os = "macos") { app.primary_monitor().ok().flatten().map_or(1.0, |m| m.scale_factor()) } else { 1.0 };
+    over_window(&window, (cursor.x, cursor.y), cursor_scale)
+}
+
+/// Whether the system's `cursor` (scaled by `cursor_scale` on a Mac) is over `window`'s whole frame; none when the
+/// system did not say where the window is.
+fn over_window<R: Runtime>(window: &WebviewWindow<R>, cursor: (f64, f64), cursor_scale: f64) -> Option<bool> {
     let origin = window.inner_position().ok()?;
     let size = window.inner_size().ok()?;
-    let mac = cfg!(target_os = "macos");
-    let cursor_scale = if mac { app.primary_monitor().ok().flatten().map_or(1.0, |m| m.scale_factor()) } else { 1.0 };
-    let window_scale = if mac { scale_of(&window) } else { 1.0 };
+    let window_scale = if cfg!(target_os = "macos") { scale_of(window) } else { 1.0 };
     let whole = [RectPx { x: 0.0, y: 0.0, w: f64::from(size.width), h: f64::from(size.height) }];
-    Some(cursor_in_regions_scaled((cursor.x, cursor.y), cursor_scale, (origin.x, origin.y), window_scale, &whole))
+    Some(cursor_in_regions_scaled(cursor, cursor_scale, (origin.x, origin.y), window_scale, &whole))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_floating_windows_are_put_in_order_whenever_one_shows_hides_or_the_pill_moves() {
+        // PILL-06: shown or hidden (lifecycle), built, the pill dropped, its start banner shown or gone, the after-call
+        // card placed or grown, the captions resized, a window moved back onto a display, and a corner chosen in
+        // Settings with the pill on the screen.
+        let code = include_str!("mod.rs");
+        let body = |start: &str| {
+            let from = &code[code.find(start).unwrap_or_else(|| panic!("{start}"))..];
+            from[..from.find("\n}\n").unwrap()].to_string()
+        };
+        for at in ["pub fn create_overlay<", "fn place_review_later(", "pub fn resize_captions<", "pub fn show_after_call(", "pub fn fit_review_to(", "fn keep_on_screen<"] {
+            assert!(body(at).contains("restack_later("), "{at}");
+        }
+        // The pill's menu opens over the stack: only its start banner coming or going moves the windows under it.
+        let expand = body("pub fn set_pill_expanded(");
+        assert!(expand.contains("if was_warning != warning {\n        restack_later(app);\n    }"), "{expand}");
+        // Over the stack means in front of it: the pill comes in front when its menu opens, without taking focus, and
+        // not while EchoLedger's windows are hidden.
+        assert!(expand.contains("if open\n        && !was_open\n        && let Some(window) = app.get_webview_window(PILL)\n    {\n        bring_to_front(app, &window);"), "{expand}");
+        let front = body("fn bring_to_front<");
+        assert!(front.starts_with("fn bring_to_front<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<R>) {\n    if app.try_state::<crate::privacy::Privacy>().is_some_and(|p| p.concealed()) {\n        return;\n    }"), "{front}");
+        assert!(front.contains("macos::order(window, true);"), "orderFrontRegardless: never key, EchoLedger not activated");
+        assert!(front.contains("SetWindowPos(HWND(hwnd as *mut _), Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE)"));
+        assert!(body("fn hub_now<").contains("stack::closed_pill(stack::Frame::new(at, size), closed, anchor.up)"), "the pill closed, its menu not counted");
+        let lifecycle = include_str!("../lifecycle.rs");
+        for at in ["pub fn show(app: &AppHandle", "pub fn hide(app: &AppHandle"] {
+            let from = &lifecycle[lifecycle.find(at).unwrap()..];
+            assert!(from[..from.find("\n}\n").unwrap()].contains("overlay::restack_later(app);"), "{at}");
+        }
+        let drag = include_str!("drag.rs");
+        let dropped = &drag[drag.find("async fn dropped<").unwrap()..];
+        assert!(dropped[..dropped.find("\n}\n").unwrap()].contains("super::restack_later(app);"), "the stack follows the pill");
+        let commands = include_str!("../commands.rs");
+        let snap = &commands[commands.find("pub fn overlay_snap(").unwrap()..];
+        assert!(snap[..snap.find("\n}\n").unwrap()].contains("crate::overlay::remember_beside_pill(&app, crate::overlay::OVERLAY)"), "a dragged caption box keeps its place relative to the pill");
+        let live = include_str!("../assist/live.rs");
+        let moved = &live[live.find("fn rest_later(").unwrap()..];
+        let moved = &moved[..moved.find("\n}\n").unwrap()];
+        assert!(moved.contains("Rest::Skip => return,") && moved.contains("crate::overlay::remember_beside_pill(&app, WINDOW)"), "only the person's drag is kept: {moved}");
+        // Only what is on the screen counts (the dictation box kept built while idle does not), and only with the pill.
+        let restack = body("fn restack<");
+        assert!(restack.contains("let Some((hub, area, scale)) = hub_now(app) else { return };"));
+        assert!(restack.contains(".filter(|l| lifecycle::on_screen(app, l))"));
+        // A window on a display with another scale than the pill's is measured as it will be once there.
+        assert!(restack.contains("let size = size_at(size, frame_scale(&window), scale);"));
+        assert!(include_str!("../lib.rs").contains("WindowEvent::ScaleFactorChanged { .. } if window.label() == overlay::PILL || overlay::ATTACHED.contains(&window.label()) => overlay::restack_later(window.app_handle()),"), "and again once it got another scale");
+        assert!(body("fn hub_now<").contains("if !lifecycle::on_screen(app, PILL) {"));
+        assert_eq!(ATTACHED, [DICTATION, OVERLAY, ASSIST], "nearest the pill first");
+    }
+
+    #[test]
+    fn esc_closes_the_floating_window_under_the_pointer_as_its_close_button_does() {
+        // PILL-06: never focused, so Esc is read from the system, and only while the pointer is over the window.
+        assert_eq!(CLOSE_ON_ESCAPE, [OVERLAY, ASSIST, DICTATION], "not the after-call card: an Esc meant for the app in front never picks for the call");
+        let code = include_str!("mod.rs");
+        let poll = &code[code.find("pub fn spawn_clickthrough_poll<").unwrap()..];
+        let poll = &poll[..poll.find("\n}\n").unwrap()];
+        assert!(poll.contains("let held = regions.contains_key(label) && pointer::escape_held();"), "the key read only while the window shows something");
+        assert!(
+            poll.contains("let escape = held && (!want_ignore || (label == DICTATION && over_window(&window, (cursor.x, cursor.y), cursor_scale).unwrap_or(false)));"),
+            "over one of its regions, or anywhere on a running dictation's box, asked only while Esc is held"
+        );
+        assert!(poll.contains("app.emit_to(label, \"window:escape\", ())"), "to that window alone");
+        assert!(escape_news(false, true, true) && !escape_news(true, true, true), "once per press");
+        // The pages: Esc does what the × does (useEscape hears the core).
+        let use_escape = include_str!("../../../src/lib/callChoice.ts");
+        assert!(use_escape.contains("listen(\"window:escape\", () => latest.current())"));
+        for (page, call) in [
+            ("src/views/overlay/OverlayApp.tsx", "useEscape(visible, () => void api.hideCaptions()"),
+            ("src/v2/assist/AssistApp.tsx", "useEscape(showing, onHide);"),
+            ("src/views/dictation/DictationApp.tsx", "useEscape(true, cancel);"),
+        ] {
+            let text = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(page)).unwrap();
+            assert!(text.contains(call), "{page}");
+        }
+    }
 
     #[test]
     fn a_floating_window_is_see_through_until_its_page_drew() {

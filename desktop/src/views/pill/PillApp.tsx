@@ -614,6 +614,7 @@ export default function PillApp() {
                 : farSide && running ? { text: "Not hearing the other side", retry: false } : null,
               screens: live.screens ? { on: live.screens.on, count: live.screens.count, reason: live.screens.reason } : null,
               call: live.mode === "call", choice: live.callChoice ?? null, defaultChoice: live.defaultChoice ?? null, banner, shareHide, screensAuto: live.screensAuto,
+              assistHidden: !!live.assistCardHidden,
               warning: missing ? { text: missing, sentence: notRecorded?.sentence ?? live.missing?.[0]?.sentence ?? missing, notRecorded: !!notRecorded } : null,
             }}
             actions={{
@@ -625,6 +626,7 @@ export default function PillApp() {
               onOpenSettings: () => void api.openPrivacySettings("system_audio").catch(() => undefined),
               onRetrySystem: () => void api.captureRetrySystem().catch(() => undefined),
               onDismissWarning: () => setMissingDismissed(true),
+              onShowAssist: () => void api.assistCardShow().catch(() => undefined),
             }} />
         </Suspense>
       </div>
