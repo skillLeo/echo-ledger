@@ -226,8 +226,11 @@ fun V2WorkspacesContent(
                         EchoSectionHeader(stringResource(R.string.v2_ws_pinned))
                         sections.pinned.forEach { row(it) }
                     }
-                    ProjectsHeader(sort) { sorting = true }
-                    sections.rest.forEach { row(it) }
+                    // Projects and its sort only while something is left under it (every project may be pinned).
+                    if (sections.rest.isNotEmpty()) {
+                        ProjectsHeader(sort) { sorting = true }
+                        sections.rest.forEach { row(it) }
+                    }
                     if (sections.archived.isNotEmpty()) {
                         // Counted as on the desktop and the web: every archived project, its subfolders too.
                         ArchivedHeader(archived.count { it.archivedAt != null }, archivedOpen) { archivedOpen = !archivedOpen }

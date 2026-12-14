@@ -34,7 +34,7 @@ internal class ProjectActions(
  * archived project, a viewer), as on the project's page.
  */
 @Composable
-internal fun ProjectMenuSheet(project: ClientDto, actions: ProjectActions, onDismiss: () -> Unit, pinnable: Boolean = true) {
+internal fun ProjectMenuSheet(project: ClientDto, actions: ProjectActions, onDismiss: () -> Unit, pinnable: Boolean) {
     var step by remember(project.id) { mutableStateOf(0) }
     when (step) {
         0 -> EchoBottomSheet(onDismiss = onDismiss, title = project.name) {
