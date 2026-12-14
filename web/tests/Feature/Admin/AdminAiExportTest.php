@@ -111,7 +111,7 @@ it('says it in the console\'s language: Urdu right to left', function () {
 
     $page = (string) $this->get(route('admin.sessions.ai-export', ['session' => $this->session->id, 'format' => 'pdf', 'export' => $export->id]))->getContent();
 
-    expect($page)->toContain('dir="rtl"')->toContain('اے آئی کے لیے ایکسپورٹ تیار ہو رہا ہے…')->not->toContain('Preparing the export for AI…');
+    expect($page)->toContain('dir="rtl"')->toContain("\u{200F}AI کے لیے ایکسپورٹ تیار ہو رہا ہے…")->not->toContain('Preparing the export for AI…');
 });
 
 it('counts every request that is not the waiting page looking again, however `export` is written', function () {

@@ -63,7 +63,7 @@ try {
             await shot.locator(`[wire\\:click^="mountAction('download'"]`).first().evaluate((el) => el.click());
             const modal = shot.locator('.fi-modal-window:visible').first();
             await modal.waitFor();
-            const section = modal.locator('.el-download-part').filter({ hasText: lang === 'ur' ? 'اے آئی کے لیے، اسکرینز کے ساتھ' : 'For AI, with screens' });
+            const section = modal.locator('.el-download-part').filter({ hasText: lang === 'ur' ? '\u200FAI کے لیے، اسکرینز کے ساتھ' : 'For AI, with screens' });
             if ((await section.count()) === 0) {
                 problems.push(`${lang}-${theme}: no For AI section in the Download panel`);
             } else {

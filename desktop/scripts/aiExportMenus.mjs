@@ -17,7 +17,7 @@ const out = join(desktop, "..", "docs", "design", "screens", "desktop", "aix-01"
 process.env.ECHOLEDGER_DEFAULT_SERVER ??= "https://ledger.example.com";
 const WORDS = {
   en: { entry: "For AI, with screens", library: "Library" },
-  ur: { entry: "اے آئی کے لیے، اسکرینز کے ساتھ", library: "لائبریری" },
+  ur: { entry: "AI کے لیے، اسکرینز کے ساتھ", library: "لائبریری" },
 };
 const strip = (s) => (s ?? "").replace(/[⁦-⁩‎‏]/g, "").replace(/\s+/g, " ").trim();
 
