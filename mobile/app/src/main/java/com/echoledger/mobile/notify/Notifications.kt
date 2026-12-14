@@ -354,7 +354,7 @@ object Notifications {
     /**
      * The recording notification mirrors the control pill (since v1.3): "Recording call with Omar" with a running clock,
      * and Pause · Stop · Captions · Discard (four buttons, so they sit in a custom row; Android shows three actions).
-     * A tap opens the Live view in the app. [discarding]: the 5-second undo of Discard now is running.
+     * A tap opens the Live view in the app. [discarding]: the 8-second undo of Discard now is running.
      */
     fun recording(
         context: Context,

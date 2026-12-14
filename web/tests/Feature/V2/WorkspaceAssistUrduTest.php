@@ -56,7 +56,7 @@ beforeEach(function () {
         'counterpart' => 'Sara', 'mode' => 'fast', 'hint_level' => 'outline', 'language_help' => 'urdu', 'status' => 'draft']);
 });
 
-/** Signs the owner in with the console in [$language] (Settings › Appearance › Language). */
+/** Signs the owner in with the console in [$language] (Settings › Account & plan › Profile › Language). */
 function workspaceAssistAs(object $test, string $language): void
 {
     $prefs = is_array($test->owner->console_preferences) ? $test->owner->console_preferences : [];

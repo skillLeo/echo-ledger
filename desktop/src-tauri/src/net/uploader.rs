@@ -130,6 +130,10 @@ pub struct PendingUpload {
     /// it existed are transcribed, as they always were.
     #[serde(default = "transcribe_default")]
     pub transcribe: bool,
+    /// "in_person" for Record now's recording in the room (contract 2.0.0-ag, `call_guard::recording_mode`), sent when
+    /// the session is created; none for anything else.
+    #[serde(default)]
+    pub recording_mode: Option<String>,
 }
 
 fn transcribe_default() -> bool {
@@ -171,6 +175,7 @@ impl Default for PendingUpload {
             owner: None,
             recovered: false,
             transcribe: true,
+            recording_mode: None,
         }
     }
 }
@@ -227,6 +232,9 @@ pub struct UploadItem {
     /// Its recording on the server, once one was made (UX-08: Activity's group of uploads that didn't finish lists it).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub session_id: Option<String>,
+    /// "in_person" for Record now's recording in the room (REC-02), so its row says Recording, not a call.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub recording_mode: Option<String>,
 }
 
 impl From<&PendingUpload> for UploadItem {
@@ -244,6 +252,7 @@ impl From<&PendingUpload> for UploadItem {
             progress: p.progress,
             held_for: None,
             session_id: p.server_session(),
+            recording_mode: p.recording_mode.clone(),
         }
     }
 }
@@ -465,6 +474,12 @@ pub async fn upload(api: &ApiClient, pending: &PendingUpload) -> AppResult<Strin
     upload_with(api, &config, &mut item, UploadTiming::default(), &|_: &PendingUpload| {}).await.map(|o| o.session_id().to_string())
 }
 
+/// How the server transcribes a recording: a voice note as one voice; anything else with its speakers told apart, Record
+/// now's recording in the room included (REC-02: one channel, so it is created with `recording_mode` "in_person").
+pub fn use_case(source_app: &str) -> &'static str {
+    if source_app == "voice_note" { "voice_note" } else { "final_transcript" }
+}
+
 /// One upload attempt for `item`, updating it in place (new `client_ref`, cleared client, slots, restarts) and
 /// calling `persist` before each request that depends on such a change, so a crash cannot lose it.
 pub async fn upload_with(
@@ -478,7 +493,7 @@ pub async fn upload_with(
         return check_slots(api, item, timing, persist).await;
     }
 
-    let use_case = if item.source_app == "voice_note" { "voice_note" } else { "final_transcript" };
+    let use_case = use_case(&item.source_app);
     let required = config.required_artifacts(use_case);
     let mut artifacts = vec![primary_artifact(item)?];
     if required.iter().any(|r| r == "channel_1")
@@ -579,6 +594,7 @@ async fn open_slots(
                 let request = CreateSessionRequest {
                     client_ref: item.client_ref.clone(),
                     source_app: item.source_app.clone(),
+                    recording_mode: item.recording_mode.clone(),
                     client_id: item.client_id.clone(),
                     title: item.title.clone(),
                     started_at: item.started_at.clone(),

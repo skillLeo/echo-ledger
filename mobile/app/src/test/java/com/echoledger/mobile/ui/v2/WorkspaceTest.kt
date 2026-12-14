@@ -8,6 +8,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
@@ -22,8 +25,10 @@ import com.echoledger.mobile.testsupport.FakeServer
 import com.echoledger.mobile.testsupport.ScreenTest
 import com.echoledger.mobile.testsupport.bodyText
 import com.echoledger.mobile.testsupport.pumpUntil
+import com.echoledger.mobile.ui.v2.components.EchoIcons
 import com.echoledger.mobile.ui.v2.components.EchoToastHost
 import com.echoledger.mobile.ui.v2.components.rememberEchoToastState
+import com.echoledger.mobile.ui.v2.library.ActionIconKey
 import com.echoledger.mobile.ui.v2.shell.LocalEchoToasts
 import com.echoledger.mobile.ui.v2.theme.EchoLanguage
 import com.echoledger.mobile.ui.v2.theme.EchoV2Theme
@@ -34,6 +39,7 @@ import com.echoledger.mobile.ui.v2.workspace.WorkspaceTab
 import com.github.takahirom.roborazzi.captureRoboImage
 import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -88,11 +94,32 @@ class WorkspaceTest : ScreenTest() {
 
     @Test
     fun theTabsFollowThePlanAndTheProjectsAiNotes() {
-        assertEquals(WorkspaceTab.entries, WorkspaceTab.shown(aiNotesInPlan = true, aiNotesOn = true))
+        // UX-09's order; Ask only when the plan has AI notes.
         assertEquals(
-            listOf(WorkspaceTab.Recordings, WorkspaceTab.Files, WorkspaceTab.Memory, WorkspaceTab.Screens),
-            WorkspaceTab.shown(aiNotesInPlan = false, aiNotesOn = false)
+            listOf(WorkspaceTab.Recordings, WorkspaceTab.Files, WorkspaceTab.Memory, WorkspaceTab.Ask, WorkspaceTab.Members),
+            WorkspaceTab.shown(aiNotesInPlan = true)
         )
+        assertEquals(
+            listOf(WorkspaceTab.Recordings, WorkspaceTab.Files, WorkspaceTab.Memory, WorkspaceTab.Members),
+            WorkspaceTab.shown(aiNotesInPlan = false)
+        )
+        // The project's AI notes: its call notes (under Memory & instructions) only while they are on, and the plan has them.
+        assertTrue(WorkspaceTab.notesShown(aiNotesInPlan = true, aiNotesOn = true))
+        assertFalse(WorkspaceTab.notesShown(aiNotesInPlan = true, aiNotesOn = false))
+        assertFalse(WorkspaceTab.notesShown(aiNotesInPlan = false, aiNotesOn = true))
+        assertFalse(WorkspaceTab.notesShown(aiNotesInPlan = false, aiNotesOn = false))
+    }
+
+    @Test
+    fun aProjectWithItsAiNotesOffHasNoCallNotesUnderMemory() {
+        // The project's AI notes turned off: Memory & instructions keeps its lines, the call notes go.
+        val path = "/api/clients/${WorkspaceFixtures.PROJECT}/workspace"
+        server.on("GET", path, FakeServer.json(200, WorkspaceFixtures.workspaceJson(aiNotes = false)))
+        open()
+        press("Memory & instructions")
+        waitFor("Which bank opens the LC?")
+        compose.onAllNodes(hasText("Call notes")).assertCountEquals(0)
+        assertFalse(has("40% advance"))
     }
 
     @Test
@@ -162,6 +189,21 @@ class WorkspaceTest : ScreenTest() {
         assertEquals(listOf("s1" to 31_000L), opened)
     }
 
+    /** A pinned memory line offers Unpin with the crossed-out pin, a plain one Pin with the pin, both in the quiet colour (PIN-01). */
+    @Test
+    fun aPinnedMemoryLineOffersUnpinWithTheCrossedOutPin() {
+        open()
+        press("Memory & instructions")
+        val unpin = "Unpin “Which bank opens the LC?”"
+        pumpUntil(unpin) { compose.onAllNodes(hasContentDescription(unpin)).fetchSemanticsNodes().isNotEmpty() }
+        for ((words, icon) in listOf(
+            "Unpin “Which bank opens the LC?”" to EchoIcons.Unpin,
+            "Pin “40% in advance, the balance against the bill of lading”" to EchoIcons.Pin
+        )) {
+            compose.onNode(hasContentDescription(words)).assert(SemanticsMatcher.expectValue(ActionIconKey, icon.name))
+        }
+    }
+
     @Test
     fun aRemovedRuleComesBackWithUndoAndSaysSo() {
         server.on("DELETE", "/api/clients/$project/rules/7", FakeServer.empty(204))
@@ -216,9 +258,13 @@ class WorkspaceTest : ScreenTest() {
                 compose.waitForIdle()
                 val label = when (tab) {
                     "Recordings" -> if (l == EchoLanguage.Urdu) "ریکارڈنگز" else tab
+
                     "Memory & instructions" -> if (l == EchoLanguage.Urdu) "یادداشت اور ہدایات" else tab
+
                     "Files" -> if (l == EchoLanguage.Urdu) "فائلیں" else tab
-                    else -> if (l == EchoLanguage.Urdu) "کال نوٹس" else tab
+
+                    // The call notes are under Memory & instructions (UX-09).
+                    else -> if (l == EchoLanguage.Urdu) "یادداشت اور ہدایات" else "Memory & instructions"
                 }
                 press(label)
                 // A new language composes the page again, so what it shows is read again: wait for this tab's.
@@ -230,6 +276,12 @@ class WorkspaceTest : ScreenTest() {
                         else -> "40% advance"
                     }
                 )
+                if (tab == "Files") {
+                    // The project's screens load after its files, and each picture after that (here it fails to load):
+                    // the picture is of the finished tab.
+                    waitFor("Kick-off")
+                    waitFor(V2Testing.resources(l).getString(com.echoledger.mobile.R.string.v2_screens_picture_failed))
+                }
                 val name = "workspace-" + tab.substringBefore(' ').lowercase()
                 val file = "$name-${if (d) "dark" else "light"}-${if (l == EchoLanguage.Urdu) "ur" else "en"}.png"
                 compose.onRoot().captureRoboImage(File(out, file))

@@ -10,7 +10,7 @@
 //! (not 2), on a picture shrunk as the server shrinks it ([`grey_width`]: at most 3 × smaller, so one pixel always
 //! weighs at least a ninth of its box). The picture is reduced by averaging every pixel into its box, never by
 //! sampling, so a small sharp change (a digit, a cursor's click) cannot fall between samples. A frame above
-//! [`MAX_PIXELS`] or longer than [`MAX_ASPECT`] to 1 is never compared. "Capture now" and pointing words count too: the
+//! [`MAX_PIXELS`] or longer than [`MAX_ASPECT`] to 1 is never compared. "Capture screen now" and pointing words count too: the
 //! server would merge their repeat all the same.
 
 /// How close in time a repeat must be to the screen it repeats.

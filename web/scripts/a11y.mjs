@@ -46,10 +46,10 @@ const pages = {
     usage: '/app/usage',
 };
 
-/** The console's language for the account signed in (Settings › Appearance), as a person sets it. */
+/** The console's language for the account signed in (Settings › Account & plan › Profile), as a person sets it. */
 async function consoleLanguage(page, code) {
-    await page.goto(`${base}/app/settings/appearance`, { waitUntil: 'load' });
-    const radio = page.locator(`[data-setting="appearance.app_language"] [role=radio][lang=${code}]`);
+    await page.goto(`${base}/app/settings/profile`, { waitUntil: 'load' });
+    const radio = page.locator(`[data-setting="profile.language"] [role=radio][lang=${code}]`);
     if ((await radio.getAttribute('aria-checked')) === 'true') return;
     await Promise.all([page.waitForEvent('load'), radio.click()]);
     await page.waitForTimeout(1500);

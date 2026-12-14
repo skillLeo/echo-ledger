@@ -27,7 +27,7 @@ const browser = await chromium.launch();
 await mkdir(out, { recursive: true });
 const problems = [];
 
-/** Opens the panel's group at `index` (the groups' order, Setup & health being the rail's own) and scrolls to `row`. */
+/** Opens the panel's group at `index` (the groups' order; Setup & health is one of them since DES-07, after Account & plan) and scrolls to `row`. */
 const group = (index, row) => async (page) => {
   // Narrow, the rail opens the panel over the page (v21_panel_flyout); wide, it stays beside it.
   const rows = page.locator(".el-panel .el-nav-list .el-nav-item--row");

@@ -57,6 +57,16 @@ final class ConsoleV2
         return self::shell() && self::flag('v21_zoom');
     }
 
+    /**
+     * UX-02 (v21_panel_flyout): the panel docked from 1200 px (240 wide), a flyout over the page with a scrim from 760 to
+     * 1199 px (the rail stays there) unless pinned, ⊟ at the start of the top bar while it is hidden, and ⌃⌘S. Off, the
+     * frame is as before.
+     */
+    public static function panelFlyout(): bool
+    {
+        return self::frame() && self::flag('v21_panel_flyout');
+    }
+
     /** Whether any of the console's v2.0 parts is on: the design values load then. */
     public static function any(): bool
     {

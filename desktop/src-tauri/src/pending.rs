@@ -91,6 +91,8 @@ pub struct PendingItem {
     /// Back in the waiting list because its Delete was still waiting when EchoLedger closed: "Deleted just before
     /// EchoLedger closed. Choose again." on its row.
     pub restored_delete: bool,
+    /// Recovered after a restart or a problem: its row says so, in the page's own words (it has no first line yet).
+    pub recovered: bool,
 }
 
 /// The name of who the running recording `client_ref` is with, from the caller noted for it (none for a caller noted
@@ -334,6 +336,15 @@ impl PendingDecision {
         }
     }
 
+    /// A recovered recording that was Record now's recording in the room (REC-02, `recovery::IN_PERSON`): kept as that
+    /// recording, its one microphone channel (`primary` is its mono file), created `in_person`, never as a call.
+    pub fn in_the_room(mut self) -> Self {
+        self.mode = RecordingMode::MicNote;
+        self.source_app = crate::call_guard::IN_PERSON_SOURCE.into();
+        self.primary_channels = 1;
+        self
+    }
+
     /// Recovered after a restart; an entry saved before the mark existed is known by its title.
     pub fn is_recovered(&self) -> bool {
         self.recovered || self.title.as_deref() == Some(RECOVERED_TITLE)
@@ -357,6 +368,7 @@ impl PendingDecision {
             caller_name: self.caller_name().map(str::to_string),
             screens: 0,
             restored_delete: self.restored_delete,
+            recovered: self.is_recovered(),
         }
     }
 
@@ -401,6 +413,7 @@ impl PendingDecision {
             caller: self.caller.clone(),
             owner: self.owner.clone(),
             recovered: self.is_recovered(),
+            recording_mode: crate::call_guard::recording_mode(self.mode, &self.source_app).map(Into::into),
             ..PendingUpload::default()
         }
     }
@@ -694,6 +707,16 @@ impl DecisionFiles {
             d.keep_at = Some(keep_at);
             d.saves_audio_when_due = true;
         })
+    }
+
+    /// The small card's time while the mouse is over it (`after_call_card::Hover`): the card of `id`, still counting with
+    /// no choice made, keeps itself at `keep_at` instead. False when it is not such a card (answered, opened or gone).
+    pub fn hold_card(&self, id: &str, keep_at: DateTime<Utc>) -> AppResult<bool> {
+        let asking = self.load().find(id).is_some_and(|d| d.chosen.is_none() && d.discard_at.is_none() && d.keep_at.is_some());
+        if asking {
+            self.update(id, |d| d.keep_at = Some(keep_at))?;
+        }
+        Ok(asking)
     }
 
     /// The card of `id` ran out of time with no choice while on screen: it is saved as audio only at `at`, after the

@@ -6,8 +6,12 @@ import com.echoledger.mobile.ui.v2.library.trashKeepHours
 import com.echoledger.mobile.ui.v2.shell.VmMessages
 import com.echoledger.mobile.ui.v2.theme.EchoLanguage
 import java.io.File
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -31,6 +35,51 @@ class V2WordsTest {
 
     private fun args(s: String) = Regex("""%\d\$[ds]""").findAll(s).map { it.value }.toSortedSet()
 
+    /** The computer's and the website's Urdu for [english], from their word lists (desktop/src/i18n, web/lang). */
+    private fun urduElsewhere(english: String): List<String> = listOf("../../desktop/src/i18n/ur.json", "../../web/lang/ur.json").map {
+        Json.parseToJsonElement(File(it).readText()).jsonObject.getValue(english).jsonPrimitive.content
+    }
+
+    @Test
+    fun setupAndHealthHasOneUrduNameOnThePhoneTheComputerAndTheWebsite() {
+        // "Setup & health" is سیٹ اپ اور صحت on the computer and the website, never جانچ: the phone says the same.
+        val elsewhere = urduElsewhere("Setup & health")
+        assertEquals("the computer and the website agree", listOf("سیٹ اپ اور صحت"), elsewhere.distinct())
+        val named = strings("values").filterValues { it == "Setup &amp; health" }.keys
+        assertTrue("found only $named", named.size >= 3)
+        val ur = strings("values-ur")
+        for (key in named) assertEquals(key, elsewhere.first(), ur[key])
+    }
+
+    /**
+     * The place a recording goes to is called Trash, as on the computer (go.trash) and in its Urdu (ردی): never
+     * "Recently deleted", in its title or in a line that points to it.
+     */
+    @Test
+    fun theTrashHasOneNameAsOnTheComputer() {
+        val en = strings("values")
+        val ur = strings("values-ur")
+        assertEquals("Trash", en["v2_trash"])
+        assertEquals(urduElsewhere("Trash").first(), ur["v2_trash"])
+        assertEquals("ردی", ur["v2_trash"])
+        assertEquals("the Library's place and the page are one name", en["v2_trash"], en["v2_lf_trash"])
+        val other = listOf("recently deleted", "حال ہی میں حذف شدہ")
+        for ((folder, words) in listOf("values" to en, "values-ur" to ur)) {
+            val said = words.filterValues { line -> other.any { line.contains(it, ignoreCase = true) } }
+            assertTrue("$folder still says Recently deleted: ${said.keys}", said.isEmpty())
+        }
+    }
+
+    @Test
+    fun aRecordingsSendToATeammateSaysWhatTheProjectMenuSays() {
+        // Both open a sheet that asks for more, so both end in "…", in English and Urdu.
+        for (folder in listOf("values", "values-ur")) {
+            val words = strings(folder)
+            assertEquals(folder, words.getValue("v2_ws_m_send"), words.getValue("v2_rec_send"))
+            assertTrue(folder, words.getValue("v2_rec_send").endsWith("…"))
+        }
+    }
+
     @Test
     fun englishAndUrduHaveTheSameKeysAndArguments() {
         val en = strings("values")
@@ -38,6 +87,32 @@ class V2WordsTest {
         assertTrue(en.size > 100)
         assertEquals(en.keys, ur.keys)
         for ((key, text) in en) assertEquals(key, args(text), args(ur.getValue(key)))
+    }
+
+    @Test
+    fun customWordsHaveOneNameNeverVocabularyOrKeyterms() {
+        // P-146: Settings' row is "Custom words" (خاص الفاظ), as on the desktop; the Language page's field, its search
+        // entry, the toast and the project picker say custom words or a project's words, never "vocabulary" (ذخیرۂ الفاظ)
+        // or "keyterms".
+        val en = strings("values").filterValues { Regex("(?i)vocabulary|keyterm").containsMatchIn(it) }
+        val ur = strings("values-ur").filterValues { it.contains("ذخیرۂ الفاظ") }
+        assertEquals(emptyMap<String, String>(), en)
+        assertEquals(emptyMap<String, String>(), ur)
+        assertEquals("Custom words", strings("values").getValue("v2_set_page_words"))
+        assertEquals("Add a custom word", strings("values").getValue("v2_tr_vocab"))
+        assertEquals("خاص لفظ شامل کریں", strings("values-ur").getValue("v2_tr_vocab"))
+    }
+
+    @Test
+    fun undoIsWaapasKareinEverywhereAndWaapasLeinStaysRevoke() {
+        // The approved terms (desktop and web too): Undo is واپس کریں; واپس لیں is Revoke, for a share link only.
+        val en = strings("values")
+        val ur = strings("values-ur")
+        val undo = en.filterValues { Regex("""^Undo\b""").containsMatchIn(it) }.keys
+        assertTrue(undo.containsAll(listOf("cc_undo", "v2_undo", "n_undo", "v2_live_pill_undo", "n_undo_discard", "v2_vn_undo")))
+        for (key in undo) assertTrue("$key: ${ur.getValue(key)}", ur.getValue(key).contains("واپس کریں"))
+        val revoke = ur.filterValues { it.contains("واپس لیں") }.keys
+        assertEquals(setOf("v2_share_revoke", "v2_share_revoke_title"), revoke)
     }
 
     @Test
@@ -175,6 +250,17 @@ class V2WordsTest {
         assertEquals("Restored", VmMessages.localize(V2Testing.resources(EchoLanguage.English), "Restored"))
     }
 
+    /** The server's count of recordings moved to the trash is a plural: one recording, never "1 recordings". */
+    @Test
+    fun theServersCountOfRecordingsMovedToTheTrashIsAPlural() {
+        val en = V2Testing.resources(EchoLanguage.English)
+        val ur = V2Testing.resources(EchoLanguage.Urdu)
+        assertEquals("1 recording moved to trash", VmMessages.localize(en, "1 deleted"))
+        assertEquals("3 recordings moved to trash", VmMessages.localize(en, "3 deleted"))
+        assertEquals("1 ریکارڈنگ ردی میں چلی گئی", VmMessages.localize(ur, "1 deleted"))
+        assertEquals("3 ریکارڈنگز ردی میں چلی گئیں", VmMessages.localize(ur, "3 deleted"))
+    }
+
     /**
      * The UX audit: the sentences of core.Problems (can't reach, the server's problem, the certificate, sign in first)
      * come from that mapper, not from a literal in the view model, so the check above never saw them; they showed in
@@ -189,6 +275,29 @@ class V2WordsTest {
             assertTrue("no key: $english", english in VmMessages.known)
             val urdu = VmMessages.localize(ur, english)
             assertTrue("not in Urdu: $english -> $urdu", urdu != english && urdu.any { it in '\u0600'..'\u06FF' })
+        }
+    }
+
+    @Test
+    fun untranscribedAndTranscribingStartWithDifferentWords() {
+        // P-150: a status cut to "…" on a narrow row at the largest text still says which it is, in either language.
+        // Urdu: بغیر ٹرانسکرپٹ (as on the desktop) and ٹرانسکرپٹ بن رہا ہے.
+        for (folder in listOf("values", "values-ur")) {
+            val words = strings(folder)
+            val first = { key: String -> words.getValue(key).trim().split(" ").first() }
+            assertNotEquals(folder, first("v2_untranscribed"), first("v2_transcribing"))
+        }
+    }
+
+    @Test
+    fun asksHintIsAnExampleThatNamesNoSampleClient() {
+        // P-149: shown to everyone before a question is typed, so it reads as an example ("e.g." / "مثلاً:"), not as a
+        // question already typed, and names no client from the sample data.
+        val starts = mapOf("values" to "e.g. ", "values-ur" to "مثلاً: ")
+        for ((folder, start) in starts) {
+            val hint = strings(folder).getValue("v2_ask_question_hint")
+            assertTrue("$folder: “$hint”", hint.startsWith(start))
+            for (name in listOf("Bilal", "Traders", "Acme", "بلال", "ٹریڈرز")) assertFalse("$folder: “$hint” names $name", name in hint)
         }
     }
 }

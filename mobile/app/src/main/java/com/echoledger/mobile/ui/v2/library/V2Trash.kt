@@ -18,6 +18,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import com.echoledger.mobile.R
 import com.echoledger.mobile.data.BinItemDto
 import com.echoledger.mobile.ui.MainViewModel
 import com.echoledger.mobile.ui.v2.components.EchoAvatar
@@ -26,7 +28,6 @@ import com.echoledger.mobile.ui.v2.components.EchoDialog
 import com.echoledger.mobile.ui.v2.components.EchoEmptyState
 import com.echoledger.mobile.ui.v2.components.EchoIcons
 import com.echoledger.mobile.ui.v2.components.EchoListRow
-import com.echoledger.mobile.ui.v2.components.EchoSettingRow
 import com.echoledger.mobile.ui.v2.components.EchoSkeletonList
 import com.echoledger.mobile.ui.v2.components.EchoTopBar
 import com.echoledger.mobile.ui.v2.shell.v2Text
@@ -163,28 +164,39 @@ fun V2TrashContent(
     }
     actionsFor?.let { bin ->
         EchoBottomSheet(onDismiss = { actionsFor = null }, title = bin.title) {
-            EchoSettingRow(text.restore, icon = EchoIcons.Restore, onClick = {
+            ActionSettingRow(PhoneAction.Restore) {
                 actionsFor = null
                 onRestore(bin.id)
-            })
-            EchoSettingRow(text.eraseNow, icon = EchoIcons.Delete, onClick = {
+            }
+            ActionSettingRow(PhoneAction.DeleteNow) {
                 actionsFor = null
                 confirmErase = bin
-            })
+            }
         }
     }
     confirmErase?.let { bin ->
-        EchoDialog(
-            title = text.eraseTitle,
-            text = text.eraseBody,
-            confirmLabel = text.eraseNow,
-            onConfirm = {
+        DeleteNowDialog(
+            text = stringResource(R.string.v2_act_delete_now_body),
+            onDelete = {
                 confirmErase = null
                 onErase(bin.id)
             },
-            dismissLabel = text.cancel,
-            onDismiss = { confirmErase = null },
-            destructive = true
+            onDismiss = { confirmErase = null }
         )
     }
 }
+
+/**
+ * Delete immediately…, asked first in its own words (actions.json's `confirm` for recording.deleteNow): "Delete
+ * immediately?" over why ([text]), and the button says it again.
+ */
+@Composable
+internal fun DeleteNowDialog(text: String, onDelete: () -> Unit, onDismiss: () -> Unit) = EchoDialog(
+    title = stringResource(R.string.v2_act_delete_now_title),
+    text = text,
+    confirmLabel = stringResource(R.string.v2_act_delete_now_go),
+    onConfirm = onDelete,
+    dismissLabel = v2Text.cancel,
+    onDismiss = onDismiss,
+    destructive = true
+)

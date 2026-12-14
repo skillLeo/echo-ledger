@@ -84,6 +84,7 @@ class HideCardsTileServiceTest : AppTest() {
     }
 
     @Test
+    @org.robolectric.annotation.Config(sdk = [35]) // Android reports shares from 15 on, where the switch starts on
     fun `a tap while Android reports a screen share hides the windows, and the next one only gives back the choice`() {
         ShareGuard.setShared(true)
         assertFalse(ShareGuard.textVisible.value)

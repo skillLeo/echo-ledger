@@ -16,6 +16,10 @@ import { fromServer, MAX_VIEWS, syncedViewsStore, toServer, VIEW_WORDS, viewsAcc
 import { ALL_SCOPE, scopeKey, type LibraryScope } from "./scope";
 import { resetSyncClock } from "./syncClock";
 import { filterBySource } from "../../test/library";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { expectShownOnFocus } from "../../test/navPlus";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
@@ -421,6 +425,25 @@ describe("My views in the sidebar and the Library", () => {
     expect(screen.getByRole("searchbox", { name: "Search recordings" })).toHaveValue("whatsapp");
   });
 
+  it("+ New view is a row only while there are no views; the title's one + (New view) shows on hover and on keyboard focus", async () => {
+    render(<App />);
+    await act(flushAsync);
+    const names = () => myViews().getAllByRole("button").filter((b) => !b.className.includes("el-nav-row__more")).map((b) => b.textContent);
+    // None yet: the row says what to do, and opens the filters.
+    expect(names()).toEqual(["New view"]);
+    fireEvent.click(myViews().getByRole("button", { name: "New view" }));
+    await act(flushAsync);
+    expect(screen.getByTestId("filter-panel")).toBeInTheDocument();
+    // Some: only the views; the title's + is the one New view, named for a screen reader, and shown on focus.
+    await viewsStore.create("WhatsApp", SPEC);
+    await act(flushAsync);
+    expect(names()).toEqual(["WhatsApp"]);
+    expect(nav().getAllByRole("button", { name: "New view" })).toHaveLength(1);
+    const plus = nav().getByRole("button", { name: "New view" });
+    expect(plus.closest(".el-nav-section__head")).not.toBeNull();
+    expectShownOnFocus(plus, readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "styles", "v2.css"), "utf8"));
+  });
+
   it("a view changed offers Save changes, which saves it again; + New view opens the filters", async () => {
     render(<App />);
     await act(flushAsync);
@@ -436,7 +459,7 @@ describe("My views in the sidebar and the Library", () => {
     await act(flushAsync);
     expect(viewsStore.list()[0].spec.filters).toEqual({ source: { op: "is", values: ["whatsapp", "zoom"] } });
     expect(pills().queryByRole("button", { name: "Save changes" })).toBeNull();
-    fireEvent.click(myViews().getByRole("button", { name: "New view" }));
+    fireEvent.click(nav().getByRole("button", { name: "New view" }));
     await act(flushAsync);
     expect(screen.getByTestId("filter-panel")).toBeInTheDocument();
   });
@@ -447,7 +470,7 @@ describe("My views in the sidebar and the Library", () => {
     for (const name of ["One", "Two", "Three"]) await viewsStore.create(name, SPEC);
     await act(flushAsync);
     const names = () => myViews().getAllByRole("button").filter((b) => !b.className.includes("el-nav-row__more")).map((b) => b.textContent);
-    expect(names()).toEqual(["One", "Two", "Three", "New view"]);
+    expect(names()).toEqual(["One", "Two", "Three"]);
     const rowOf = (name: string) => myViews().getByRole("button", { name }).closest("li")!;
     const drag = (from: HTMLElement, to: HTMLElement | null, escape = false) => {
       document.elementFromPoint = vi.fn(() => to) as typeof document.elementFromPoint;
@@ -461,16 +484,19 @@ describe("My views in the sidebar and the Library", () => {
     // Three before One: first.
     drag(rowOf("Three"), rowOf("One"));
     await act(flushAsync);
-    expect(names()).toEqual(["Three", "One", "Two", "New view"]);
+    expect(names()).toEqual(["Three", "One", "Two"]);
     // The press that ended the drag didn't open it.
     expect(title()).toHaveTextContent(/^All/);
-    // One onto + New view: last.
-    drag(rowOf("One"), rowOf("New view"));
+    // One onto the end of the list (there while dragging): last.
+    const end = myViews().getAllByRole("listitem", { hidden: true }).at(-1)!;
+    expect(end).toHaveClass("el-nav-row--end");
+    expect(end).toHaveAttribute("aria-hidden", "true");
+    drag(rowOf("One"), end);
     await act(flushAsync);
-    expect(names()).toEqual(["Three", "Two", "One", "New view"]);
+    expect(names()).toEqual(["Three", "Two", "One"]);
     drag(rowOf("One"), rowOf("Three"), true);
     await act(flushAsync);
-    expect(names()).toEqual(["Three", "Two", "One", "New view"]);
+    expect(names()).toEqual(["Three", "Two", "One"]);
     expect(document.querySelector(".el-nav-row--drop")).toBeNull();
     // A press without a drag opens it.
     fireEvent.pointerDown(rowOf("Two"), { button: 0, clientX: 10, clientY: 10, buttons: 1 });

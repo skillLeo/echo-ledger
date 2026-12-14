@@ -15,7 +15,8 @@ import { makeItem, makePendingItem, makeScreen, makeSkippedItem, makeTranscript,
 import { forgetPictures } from "../../lib/screens";
 import { formatWhen, whenParts } from "../../lib/format";
 import { LibraryV2 } from "./LibraryV2";
-import { LabelDialog, LanguageDialog, MoveDialog, RenameDialog, TranscribeDialog, WhatsAppDialog } from "./organise";
+import { LabelDialog, MoveDialog, RenameDialog, TranscribeDialog, WhatsAppDialog } from "./organise";
+import { ImproveDialog } from "./improve";
 import { failureLine, languageChip, languageLabel, partsText, retryLine, transcribedIn } from "../../lib/languages";
 import { convertingText, etaText, transcribingLine, uploadLine } from "../../lib/progress";
 import { bulkNotice, deletedNotice, discardAllQuestion, heldLine, skippedLine, skippedMeta, skipShorterThan, uploadTitle, waitingLine, waitingSummary } from "../../lib/pending";
@@ -91,7 +92,7 @@ describe("the recording page in Urdu", () => {
     fireEvent.click(screen.getByRole("button", { name: "ریکارڈنگ کے اختیارات" }));
     const menu = screen.getByRole("menu", { name: "ریکارڈنگ کے اختیارات" });
     const items = within(menu).getAllByRole("menuitem").map((m) => m.textContent);
-    expect(items).toEqual(expect.arrayContaining(["زبان بدلیں اور دوبارہ ٹرانسکرائب کریں…", "ایکسپورٹ", "آڈیو محفوظ کریں"]));
+    expect(items).toEqual(expect.arrayContaining(["دوبارہ ٹرانسکرائب کریں…", "ایکسپورٹ", "آڈیو محفوظ کریں"]));
     // A shortcut's keys read left to right in a right-to-left menu (⇧⌘L, never L⌘⇧).
     const keys = [...menu.querySelectorAll("kbd")];
     expect(keys.length).toBeGreaterThan(0);
@@ -152,7 +153,8 @@ describe("the recording page in Urdu", () => {
     expect(header).not.toMatch(/[\u0600-\u06FF]/);
 
     const tools = screen.getByRole("toolbar", { name: "ٹرانسکرپٹ کے ٹولز" });
-    expect(tools).toHaveTextContent("حتمی ٹرانسکرپٹ");
+    // RTX-01: no "Final transcript" label over the transcript.
+    expect(tools.textContent).not.toContain("حتمی ٹرانسکرپٹ");
     expect(within(tools).getAllByRole("button").map((b) => b.textContent)).toEqual(["تلاش کریں", "متن میں ترمیم", "ڈھونڈیں اور بدلیں", "بولنے والے", "تاریخچہ"]);
     expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["ٹرانسکرپٹ", "کال نوٹس", "تفصیلات"]);
 
@@ -178,7 +180,7 @@ describe("the recording page in Urdu", () => {
     await open(call({ status: "processing" }, { final_status: "processing", final_progress: { done: 1, total: 3, eta_seconds: 40 } }),
       makeTranscript({ id: "tr-bilal", status: "processing", segments: [] }));
     const steps = within(screen.getByRole("list", { name: "پیش رفت" }));
-    expect(steps.getAllByRole("listitem").map((li) => li.textContent)).toEqual(["اپ لوڈ ہو گئی (مکمل)", "ٹرانسکرپٹ بن رہا ہے", "بہتری"]);
+    expect(steps.getAllByRole("listitem").map((li) => li.textContent)).toEqual(["اپ لوڈ ہو گئی (مکمل)", "ٹرانسکرپٹ بن رہا ہے", "بہتر بنائیں"]);
     expect(screen.getByText("ٹرانسکرپٹ بن رہا ہے…")).toBeInTheDocument();
     const empty = screen.getByRole("heading", { name: "ٹرانسکرپٹ بن رہا ہے" }).parentElement as HTMLElement;
     expect(empty).toHaveTextContent(`ٹرانسکرپٹ بن رہا ہے… ${iso(3)} میں سے حصہ ${iso(2)} · تقریباً ${iso("40 s")} باقی`);
@@ -188,7 +190,7 @@ describe("the recording page in Urdu", () => {
     expect(screen.getByText("تیار ہونے پر آپ کو اطلاع ملے گی۔")).toHaveAttribute("role", "status");
   });
 
-  it("failed: why, in the app's words, and Try again with its message", async () => {
+  it("failed: why, in the app's words, and Try again with no floating message (RTX-01)", async () => {
     respond("session_retranscribe", null);
     await open(call({ status: "failed" }, { final_status: "failed", final_error_code: "provider_timeout" }),
       makeTranscript({ id: "tr-bilal", status: "failed", error_code: "provider_timeout", segments: [] }));
@@ -198,7 +200,8 @@ describe("the recording page in Urdu", () => {
     fireEvent.click(screen.getByRole("button", { name: "دوبارہ کوشش کریں" }));
     await act(flushAsync);
     expect(callsOf("session_retranscribe")).toEqual([{ id: "bilal", language: "ur" }]);
-    expect(toast()).toHaveTextContent(`${iso("اردو")} میں دوبارہ ٹرانسکرائب ہو رہی ہے۔ نیا ٹرانسکرپٹ تیار ہونے تک موجودہ ٹرانسکرپٹ رہتا ہے۔`);
+    // The page shows how it goes (the Library read again), not a floating message.
+    expect(toast()?.textContent ?? "").toBe("");
   });
 
   it("the key's lines: no key yet (Add my Groq key), the key refused (Check my Groq key)", async () => {
@@ -372,21 +375,23 @@ describe("the organise dialogs in Urdu, with their messages", () => {
     expect(say).toHaveBeenLastCalledWith(`${iso(1)} ریکارڈنگ ٹرانسکرائب ہو رہی ہے · ${iso(1)} چھوڑ دی گئی (پہلے سے ٹرانسکرائب شدہ یا آڈیو نہیں)`);
   });
 
-  it("Change language: the choices in words, the English-only warning, the message", async () => {
-    respond("session_retranscribe", null);
-    const item = makeItem("a", { language: "ur", transcript: { final_status: "completed", final_transcript_id: "t", live_available: false, preview: null, final_language: "ur" } });
-    render(<LanguageDialog item={item} onClose={vi.fn()} say={say} />);
-    const dialog = screen.getByRole("dialog", { name: "زبان بدلیں اور دوبارہ ٹرانسکرائب کریں" });
+  it("Improve transcript (RTX-01, was Change language): the choices in words, Auto first, the English-only warning once", async () => {
+    const onImprove = vi.fn();
+    const item = makeItem("a", { language: "ur", duration_ms: 90_000, transcript: { final_status: "completed", final_transcript_id: "t", live_available: false, preview: null, final_language: "ur" } });
+    render(<ImproveDialog item={item} offer={{ estimateMinutes: 2, speakersSupported: true }} onClose={vi.fn()} onImprove={onImprove} />);
+    const dialog = screen.getByRole("dialog", { name: "ٹرانسکرپٹ بہتر بنائیں" });
     fireEvent.click(within(dialog).getByRole("combobox", { name: /^زبان/ }));
     expect(screen.getAllByRole("option").slice(0, 5).map((o) => o.textContent)).toEqual([
-      "خودکار (انگریزی / اردو / عربی)", "صرف انگریزی", "اردو (انگریزی الفاظ کے ساتھ)", "عربی (انگریزی الفاظ کے ساتھ)", "فرانسیسی",
+      "خودکار (تجویز کردہ)", "صرف انگریزی", "اردو (انگریزی الفاظ کے ساتھ)", "عربی (انگریزی الفاظ کے ساتھ)", "فرانسیسی",
     ]);
     fireEvent.click(screen.getByRole("option", { name: "صرف انگریزی" }));
-    fireEvent.click(within(dialog).getByRole("button", { name: "دوبارہ ٹرانسکرائب کریں" }));
-    expect(dialog).toHaveAccessibleDescription(/^“صرف انگریزی” پر اس ریکارڈنگ کی اردو/);
-    fireEvent.click(within(dialog).getByRole("button", { name: "پھر بھی دوبارہ ٹرانسکرائب کریں" }));
-    await act(flushAsync);
-    expect(say).toHaveBeenLastCalledWith(`${iso("انگریزی")} میں دوبارہ ٹرانسکرائب ہو رہی ہے۔ نیا ٹرانسکرپٹ تیار ہونے تک موجودہ ٹرانسکرپٹ رہتا ہے۔`);
+    expect(within(dialog).getAllByRole("radio").map((r) => r.textContent)).toEqual(["خودکار", "2", "3 یا زیادہ"]);
+    expect(dialog).toHaveTextContent(`آپ کے پلان کے تقریباً ${iso(2)} منٹ استعمال ہوں گے۔`);
+    fireEvent.click(within(dialog).getByRole("button", { name: "بہتر بنائیں" }));
+    expect(within(dialog).getByRole("alert").textContent).toMatch(/^“صرف انگریزی” پر اس ریکارڈنگ کی اردو/);
+    expect(onImprove).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole("button", { name: "پھر بھی بہتر بنائیں" }));
+    expect(onImprove).toHaveBeenCalledWith("en", null);
   });
 
   it("Send to WhatsApp: the three ways and what each sends", async () => {

@@ -2,14 +2,20 @@
 // (components/SourceLogos.tsx) for a known source, the neutral glyph otherwise, and a small badge for the device it was
 // recorded on (phone, laptop or the web), as classic's tile and the phone's row. It names both for assistive tools.
 import { hasSourceLogo, SourceLogo } from "../../components/SourceLogos";
-import { sourceLabel } from "../../lib/libraryGroups";
+import { sourceOne } from "../../lib/libraryGroups";
 import { Icon, Icons } from "../components";
 import type { LibraryItem } from "../../lib/ipc";
 import { t } from "../../i18n";
 
+/** One recording's Source: a Voice note, a Recording (Source other or none, REC-02) in the window's words; an app by its name. */
+export function sourceOneWords(item: Pick<LibraryItem, "source_app" | "source_app_label">): string {
+  const one = sourceOne(item);
+  return one === "Voice note" || one === "Recording" ? t(one) : one;
+}
+
 /** "WhatsApp, on a phone": the words the mark stands for, in the window's language. */
 export function sourceWords(item: Pick<LibraryItem, "source_app" | "source_app_label" | "source_device">): string {
-  const app = item.source_app === "voice_note" ? t("Voice note") : sourceLabel(item);
+  const app = sourceOneWords(item);
   switch (item.source_device) {
     case "phone": return t(":app, on a phone", { app });
     case "desktop": return t(":app, on a computer", { app });

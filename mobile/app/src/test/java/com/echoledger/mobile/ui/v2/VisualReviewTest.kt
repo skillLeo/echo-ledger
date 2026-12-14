@@ -122,7 +122,7 @@ class VisualReviewTest {
     private fun item(id: String, pinned: Boolean = false, keep: Boolean = false): LibraryItem =
         ApiJson.decodeFromString<LibraryItem>(ServerFixtures.libraryItem(id, title = "Call $id")).copy(pinned = pinned, keep = keep)
 
-    // Point 5: Pin / Unpin and Keep forever / Allow auto clean-up, only what applies.
+    // Point 5: Pin / Unpin and Keep forever / Delete with plan, only what applies.
 
     @Test
     fun noneSelectedPinnedOrKeptOffersPinAndKeepForeverOnly() {
@@ -133,7 +133,7 @@ class VisualReviewTest {
     }
 
     @Test
-    fun allSelectedPinnedAndKeptOffersUnpinAndAllowAutoCleanUpOnly() {
+    fun allSelectedPinnedAndKeptOffersUnpinAndDeleteWithPlanOnly() {
         assertEquals(
             OrganiseChoices(pin = false, unpin = true, keep = false, unkeep = true, important = true, unimportant = false),
             OrganiseChoices.of(listOf(item("a", pinned = true, keep = true), item("b", pinned = true, keep = true)))
@@ -142,7 +142,7 @@ class VisualReviewTest {
 
     @Test
     fun aMixedSelectionOffersBoth() {
-        // None of them is important: Mark important only.
+        // None of them is important: Mark as important only.
         assertEquals(
             OrganiseChoices.ALL.copy(unimportant = false),
             OrganiseChoices.of(listOf(item("a", pinned = true), item("b", keep = true)))
@@ -152,7 +152,7 @@ class VisualReviewTest {
             OrganiseChoices.ALL,
             OrganiseChoices.of(listOf(item("a", pinned = true).copy(important = true), item("b", keep = true)))
         )
-        // All important: Unmark important only.
+        // All important: Not important only.
         assertEquals(
             false,
             OrganiseChoices.of(listOf(item("a").copy(important = true), item("b").copy(important = true))).important
@@ -190,7 +190,11 @@ class VisualReviewTest {
                 compose.waitForIdle()
                 val title = compose.onNodeWithText(words("$n selected", "$n منتخب"), useUnmergedTree = true)
                 assertEquals("$at, $n selected", 1, title.layout().lineCount)
-                val names = listOf(words("Move to project", "پروجیکٹ میں منتقل کریں"), words("Label", "لیبل"), words("Delete", "حذف کریں"))
+                val names = listOf(
+                    words("Move to project", "پروجیکٹ میں منتقل کریں"),
+                    words("Labels", "لیبلز"),
+                    words("Move to trash…", "ردی میں ڈالیں…")
+                )
                 val width = rootWidth()
                 for (name in names + words("More", "مزید")) {
                     val icon = compose.onNode(hasContentDescription(name) and hasClickAction())
@@ -198,7 +202,7 @@ class VisualReviewTest {
                     val b = bounds(icon)
                     assertTrue("$at: $name on screen ($b in $width)", b.left >= 0f && b.right <= width + 0.5f)
                 }
-                // Share and Select all moved into ⋮.
+                // Share or export and Select all left the bar: Select all is in ⋮, the files are Export ▸'s.
                 compose.onNode(hasContentDescription(words("Share or export", "شیئر یا ایکسپورٹ"))).assertDoesNotExist()
                 compose.onNode(hasContentDescription(words("Select all", "سب منتخب کریں"))).assertDoesNotExist()
             }
@@ -210,7 +214,7 @@ class VisualReviewTest {
         var selectAll: Boolean? = null
         show { bar(1, OrganiseChoices(pin = true, unpin = false, keep = false, unkeep = true)) { selectAll = it } }
         compose.onNodeWithContentDescription("More").performClick()
-        for (shown in listOf("Select all", "Share", "Pin", "Allow auto clean-up", "Rename", "Export", "Delete")) {
+        for (shown in listOf("Select all", "Pin", "Delete with plan", "Rename…", "Export", "Move to trash…")) {
             compose.onNode(hasText(shown) and hasClickAction()).assertExists()
         }
         // Only what applies: not pinned, so no Unpin; all kept, so no Keep forever.
@@ -219,7 +223,8 @@ class VisualReviewTest {
         // The formats are one Export ▸ away, not inline.
         compose.onNodeWithText("Word (.docx)").assertDoesNotExist()
         compose.onNode(hasText("Export") and hasClickAction()).performClick()
-        for (format in listOf("Word (.docx)", "Text (.txt)", "Markdown (.md)", "Subtitles (.srt)", "Web subtitles (.vtt)", "JSON")) {
+        val formats = listOf("Word (.docx)", "Text (.txt)", "Markdown (.md)", "Subtitles (.srt)", "Web subtitles (.vtt)", "JSON (.json)")
+        for (format in formats) {
             compose.onNodeWithText(format).assertIsDisplayed()
         }
         compose.onNodeWithText("Pin").assertDoesNotExist()
@@ -228,10 +233,9 @@ class VisualReviewTest {
         compose.onNodeWithText("Pin").assertExists()
         compose.onNode(hasText("Select all") and hasClickAction()).performClick()
         assertEquals(true, selectAll)
-        // Share opens the formats as a sheet, as the bar's icon did.
+        // No Share beside it: on the computer Share is a link or people, so the files are Export ▸'s alone.
         compose.onNodeWithContentDescription("More").performClick()
-        compose.onNode(hasText("Share") and hasClickAction()).performClick()
-        compose.onNodeWithText("Export as").assertExists()
+        compose.onNodeWithText("Share").assertDoesNotExist()
     }
 
     // Point 4: a selected row is tinted.
@@ -272,7 +276,6 @@ class VisualReviewTest {
                     compact = false,
                     refreshing = false,
                     onSync = {},
-                    onSelect = {},
                     onPin = {},
                     matches = emptyList(),
                     onOpenAt = {}
@@ -409,58 +412,67 @@ class VisualReviewTest {
         assertEquals("Oct 20 2025", LibraryModel.time(lastYear, now, text, Locale.ENGLISH))
     }
 
-    // Settings home: the values classic's list shows on its rows, from the same settings, in the screen's language.
+    // Settings: what classic's list said on its rows is on the pages themselves, in the screen's language.
 
     @Test
-    fun settingsRowsShowClassicsValues() {
-        val app = androidx.test.core.app.ApplicationProvider.getApplicationContext<Application>()
-        val en = app.resources
+    fun recordingsPageShowsItsSettingsInUrduWhateverTheMode() {
+        show {
+            com.echoledger.mobile.ui.v2.theme.EchoV2Theme(darkTheme = false, language = EchoLanguage.Urdu) {
+                val toasts = com.echoledger.mobile.ui.v2.components.rememberEchoToastState()
+                CompositionLocalProvider(com.echoledger.mobile.ui.v2.shell.LocalEchoToasts provides toasts) {
+                    com.echoledger.mobile.ui.v2.settings.SettingsGroupPage(
+                        com.echoledger.mobile.ui.v2.settings.SettingsGoal.Recording,
+                        listOf("mic", "voice"),
+                        target = null,
+                        onBack = {}
+                    ) { id ->
+                        val settings = com.echoledger.mobile.data.AppSettings(micSource = "mic", dictationMode = "push_to_talk")
+                        if (id == "mic") {
+                            com.echoledger.mobile.ui.v2.settings.MicPage(settings, {}, null, {}, inputChoices = { emptyList() })
+                        } else {
+                            val history = com.echoledger.mobile.dictation.DictationHistory.of(LocalContext.current)
+                            com.echoledger.mobile.ui.v2.settings.VoicePage(settings, {}, history, null, {})
+                        }
+                    }
+                }
+            }
+        }
         val ur = V2Testing.resources(EchoLanguage.Urdu)
-        val base = com.echoledger.mobile.data.AppSettings()
-        fun v(page: String, s: com.echoledger.mobile.data.AppSettings = base, res: android.content.res.Resources = en) =
-            com.echoledger.mobile.ui.v2.settings.pageValue(res, page, s)
-        assertEquals("Automatic", v("mic"))
-        assertEquals("Raw microphone", v("mic", base.copy(micSource = "mic")))
-        // v2.1 UX-16: the real setting (the voice keyboard), never an instruction, whatever the microphone's mode.
-        assertEquals("Keyboard off", v("voice"))
-        assertEquals("Keyboard off", v("voice", base.copy(dictationMode = "push_to_talk")))
-        assertEquals("Not added", v("key"))
-        val withKey = base.copy(plan = base.plan.copy(transcriptionKey = com.echoledger.mobile.data.TranscriptionKeyDto(set = true)))
-        assertEquals("Added", v("key", withKey))
-        assertEquals("Not set up", v("games"))
-        assertEquals("Not set up", v("videos"))
-        val two = base.copy(
-            liveTranslate = base.liveTranslate.copy(
-                game = base.liveTranslate.game.copy(games = listOf("a", "b")),
-                watch = base.liveTranslate.watch.copy(apps = listOf("c"))
-            )
-        )
-        assertEquals("2 games", v("games", two))
-        assertEquals("1 app", v("videos", two))
-        assertEquals("Starter", v("plan", base.copy(plan = base.plan.copy(name = "Starter"))))
-        // The same words in Urdu.
-        assertEquals("خودکار", v("mic", res = ur))
-        assertEquals("کی بورڈ آف", v("voice", res = ur))
-        // Rows classic shows no value for show none here either.
-        for (page in listOf("calls", "words", "privacy", "storage", "account", "devices", "help")) assertEquals(page, null, v(page))
+        // The microphone as it is: the raw one chosen, any connected microphone.
+        for (chosen in listOf(com.echoledger.mobile.R.string.v2_mic_unprocessed, com.echoledger.mobile.R.string.v2_mic_automatic)) {
+            compose.onNode(hasText(ur.getString(chosen)) and androidx.compose.ui.test.isSelected()).assertExists()
+        }
+        // The real setting (the voice keyboard), never an instruction, whatever the dictation mode.
+        val keyboard = ur.getString(com.echoledger.mobile.R.string.v2_vc_keyboard)
+        compose.onNode(hasText(keyboard) and hasText("کی بورڈ آف")).assertExists()
     }
 
     @Test
-    fun theSettingsHomeShowsMicrophoneAndVoiceValues() {
+    fun recordingsPageShowsTheMicrophoneAndVoiceSettingsAsTheyAre() {
+        // UX-11, two levels: what the root's rows said is on Recording's page, as the settings themselves.
         show {
-            com.echoledger.mobile.ui.v2.settings.V2SettingsRoot(
-                settings = com.echoledger.mobile.data.AppSettings(),
-                profile = com.echoledger.mobile.ui.v2.shell.ProfileState.Loading,
-                signedIn = false,
-                onUpgrade = {},
-                onRetryProfile = {},
-                onOpen = { _, _ -> },
-                onSignOut = {},
-                onBack = {}
-            )
+            CompositionLocalProvider(
+                com.echoledger.mobile.ui.v2.shell.LocalEchoToasts provides com.echoledger.mobile.ui.v2.components.rememberEchoToastState()
+            ) {
+                com.echoledger.mobile.ui.v2.settings.SettingsGroupPage(
+                    com.echoledger.mobile.ui.v2.settings.SettingsGoal.Recording,
+                    listOf("mic", "voice"),
+                    target = null,
+                    onBack = {}
+                ) { id ->
+                    val settings = com.echoledger.mobile.data.AppSettings()
+                    if (id == "mic") {
+                        com.echoledger.mobile.ui.v2.settings.MicPage(settings, {}, null, {}, inputChoices = { emptyList() })
+                    } else {
+                        val history = com.echoledger.mobile.dictation.DictationHistory.of(LocalContext.current)
+                        com.echoledger.mobile.ui.v2.settings.VoicePage(settings, {}, history, null, {})
+                    }
+                }
+            }
         }
-        compose.onNode(hasText("Microphone & audio", substring = true) and hasText("Automatic", substring = true)).assertExists()
-        compose.onNode(hasText("Voice notes & dictation", substring = true) and hasText("Keyboard off", substring = true)).assertExists()
+        compose.onNode(hasText("Automatic") and androidx.compose.ui.test.isSelected()).assertExists()
+        compose.onNode(hasText("Reduce echo (recommended)") and androidx.compose.ui.test.isSelected()).assertExists()
+        compose.onNode(hasText("Voice keyboard", substring = true) and hasText("Keyboard off", substring = true)).assertExists()
     }
 
     // The Record sheet scrolls, so its last rows are reachable on a narrow phone at large text.

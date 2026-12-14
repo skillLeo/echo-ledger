@@ -38,13 +38,13 @@ export const LIBRARY_VIEW_NAMES: Record<LibraryViewId, string> = namesOf(LIBRARY
 
 /**
  * The Library's page tabs (PLAN_NAV_3_LEVELS §4; contract 2.0.0-q "The Library's kinds"): All, Calls, Meetings, Voice
- * notes and Other, one per kind, ANDed with the filters, so they always add up to All. Other is shown only while it has
- * recordings (or is the open tab).
+ * notes and Recordings (the `other` kind, which holds Record now's recordings in the room, REC-02), one per kind, ANDed
+ * with the filters, so they always add up to All. Recordings is shown only while it has some (or is the open tab).
  */
 export type LibraryTab = "all" | "calls" | "meetings" | "voice_notes" | "other";
 export const LIBRARY_TABS: readonly LibraryTab[] = ["all", "calls", "meetings", "voice_notes", "other"];
 const TAB_NAMES: Record<LibraryTab, (t: Say) => string> = {
-  all: (t) => t("All"), calls: (t) => t("Calls"), meetings: (t) => t("Meetings"), voice_notes: (t) => t("Voice notes"), other: (t) => t("Other"),
+  all: (t) => t("All"), calls: (t) => t("Calls"), meetings: (t) => t("Meetings"), voice_notes: (t) => t("Voice notes"), other: (t) => t("Recordings"),
 };
 /** A tab's name in the window's language, or in English with `lang` "en". */
 export const libraryTabName = (tab: LibraryTab, lang?: Lang): string => TAB_NAMES[tab](wordsIn(lang).t);
@@ -158,7 +158,8 @@ function sourceName(value: string): string {
     case "phone_call": return t("SIM calls");
     case "voice_note": return t("Voice notes");
     case "imported": return t("Imported");
-    case "other": return t("Other");
+    // REC-02: the Library's Recordings (the key stays `other`).
+    case "other": return t("Recordings");
     default: return (SOURCE_APP_LABELS[value] ?? value).replace(/^(Google|Microsoft) /, "");
   }
 }
@@ -286,6 +287,8 @@ const addDays = (day: string, n: number) => {
 export type Context = {
   /** Opened on this computer since the list was read: not unread any more, before the server says so. */
   read?: ReadonlySet<string>;
+  /** Read from the Library's preview pane in this place (UX-17): still in Unread until the place changes. */
+  stillUnread?: ReadonlySet<string>;
   /** The ids the server files as Imported (for items without the server's facets). */
   imported?: ReadonlySet<string>;
   /** The person's projects as a tree, and their labels in order (the panel offers them all, empty ones too). */
@@ -348,7 +351,7 @@ export function prepare(items: readonly LibraryItem[], context: Context = {}): {
         marked,
         bookmarks: [...new Set(bookmarks)],
       },
-      unread: item.opened === false && !context.read?.has(item.id),
+      unread: (item.opened === false && !context.read?.has(item.id)) || !!context.stillUnread?.has(item.id),
       needs: needsYou(item, now),
       title: foldText(item.title ?? ""),
       text: foldText(item.transcript?.preview ?? ""),

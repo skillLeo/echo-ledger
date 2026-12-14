@@ -26,6 +26,11 @@ export const UI_FLAG_NAMES = [
   "v21_urdu",
   // Call rules (contract 2.0.0-w and -x): the account's After each call, its rules and its remembered choices.
   "call_rules",
+  // UX-12: the small after-call card next to the pill, a notification when it can't show. The core decides what shows
+  // (after_call_card.rs) and says so in the after-call state (`compact`), not this list.
+  "v21_aftercall_card",
+  // UX-17: the Library's preview pane (a row opens beside the list from 1280 px). Off until the owner approves it.
+  "v21_preview_pane",
 ] as const;
 export type UiFlagName = (typeof UI_FLAG_NAMES)[number];
 export type UiFlags = Record<UiFlagName, boolean>;

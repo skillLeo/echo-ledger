@@ -168,6 +168,7 @@ fn past_two_hundred_pauses_the_last_gap_keeps_the_total() {
 #[test]
 fn markers_and_pauses_are_sent_only_when_there_are_some() {
     let mut create = CreateSessionRequest {
+        recording_mode: None,
         transcribe: true,
         client_ref: "r".into(),
         source_app: "zoom".into(),

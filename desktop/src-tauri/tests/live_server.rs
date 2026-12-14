@@ -88,6 +88,7 @@ async fn every_call_the_desktop_makes_passes_the_server_and_reads_back() {
     let open = log.note(
         "open session",
         api.open_session(&OpenSessionRequest {
+            recording_mode: None,
             client_ref: uuid::Uuid::new_v4().to_string(),
             source_app: "zoom".into(),
             client_id: None,
@@ -135,6 +136,7 @@ async fn every_call_the_desktop_makes_passes_the_server_and_reads_back() {
         }
     }
     let create = CreateSessionRequest {
+        recording_mode: None,
         transcribe: true,
         client_ref: uuid::Uuid::new_v4().to_string(),
         source_app: "other".into(),

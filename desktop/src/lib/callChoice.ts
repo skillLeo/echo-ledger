@@ -2,9 +2,11 @@
 // designs' after-call card, the pill's menu and Settings. The words are said in the window's language (getters through
 // t(), English as before: desktop Urdu, D3c); names and numbers stay isolated so a right-to-left window reads them right.
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
+import { listen } from "@tauri-apps/api/event";
 import type { AfterEachCall, CallChoice, CallDone, PendingItem, RuleOffer, Settings, SettingsPatch } from "./ipc";
 import { sourceAppLabel } from "./format";
 import { reviewDuration } from "./controls";
+import { inPerson } from "./pending";
 import { t, tc } from "../i18n";
 
 /**
@@ -53,15 +55,16 @@ export const groupedAudio = (count: number): string => tc(":count calls saved as
 /** The seconds the card waits before it saves the audio only (it was 12 s). */
 export const CARD_SECONDS = 8;
 /** The seconds a confirmation and its Undo stay; the choice is applied then. */
-export const CONFIRM_SECONDS = 5;
+export const CONFIRM_SECONDS = 8;
 /** The seconds the start banner stays beside the pill. */
 export const START_BANNER_SECONDS = 5;
 /** How far the card is dragged sideways before letting go saves the audio only ("Swipe away"). */
 export const SWIPE_AWAY_PX = 80;
 
-/** The card's name: the recording's title, else who the call was with, else "Call". */
-export function cardName(item: Pick<PendingItem, "title" | "callerName">): string {
-  return item.title?.trim() || item.callerName?.trim() || t("Call");
+/** The card's name: the recording's title, else who the call was with, else "Call" ("Recording" for Record now's
+ * recording in the room, REC-02). */
+export function cardName(item: Pick<PendingItem, "title" | "callerName"> & Partial<Pick<PendingItem, "mode" | "sourceApp">>): string {
+  return item.title?.trim() || item.callerName?.trim() || (inPerson(item) ? t("Recording") : t("Call"));
 }
 
 /** What a confirmation says first. */
@@ -153,8 +156,10 @@ export function progressStyle(deadlineAt: string | null, now: number): CSSProper
 }
 
 /**
- * Esc on the card: Save audio only (the window cannot take focus, so it reaches it when it has focus, as in a browser;
- * the × is always there).
+ * Esc on a floating window: what its × does (the after-call card: Save audio only). The window never takes the
+ * keyboard, so the core reads Esc while the pointer is over the captions, the Live Assist card or the dictation box and
+ * says so (`window:escape`, PILL-06); never for the after-call card, since the key also reaches the app in front. With
+ * focus, as in a browser and the tests, the key itself works too.
  */
 export function useEscape(on: boolean, action: () => void) {
   const latest = useRef(action);
@@ -165,7 +170,11 @@ export function useEscape(on: boolean, action: () => void) {
       if (e.key === "Escape") latest.current();
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    const heard = listen("window:escape", () => latest.current()).catch(() => undefined);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      void heard.then((unlisten) => unlisten?.());
+    };
   }, [on]);
 }
 

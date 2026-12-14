@@ -57,7 +57,7 @@ it('starts the engine for the new language and keeps the current transcript unti
     $this->postJson("/api/sessions/{$session->id}/retranscribe", [])->assertStatus(422);
 });
 
-it('shows the new version as the transcript when it is done and keeps the old one as the other version', function () {
+it('shows the new version as the transcript when it is done and keeps the old one as an earlier version', function () {
     Queue::fake();
     $this->asToken($this->token);
     $session = finishedRecording($this);
@@ -71,10 +71,15 @@ it('shows the new version as the transcript when it is done and keeps the old on
     $session->refresh();
     expect($session->finalTranscript->id)->toBe($run->id)
         ->and($session->finalTranscript->language)->toBe('ur')
-        ->and($session->transcripts()->where('kind', 'alternate')->sole()->id)->toBe($oldId)
+        // Since 2.1 (RTX-01) the old one is kept 30 days as an earlier version (kind previous).
+        ->and($session->transcripts()->where('kind', 'previous')->sole()->id)->toBe($oldId)
         ->and($session->final_provider)->toBe('elevenlabs');
-    $versions = collect($this->getJson("/api/sessions/{$session->id}")->assertOk()->json('transcripts'))->pluck('kind', 'id')->all();
-    expect($versions[$run->id])->toBe('final')->and($versions[$oldId])->toBe('alternate')->and($versions)->toHaveCount(2);
+    $shown = $this->getJson("/api/sessions/{$session->id}")->assertOk();
+    $versions = collect($shown->json('transcripts'))->pluck('kind', 'id')->all();
+    expect($versions[$run->id])->toBe('final')->and($versions[$oldId])->toBe('previous')->and($versions)->toHaveCount(2)
+        // Apps from before 2.1 still find it as the other version.
+        ->and($shown->json('transcript.alternate_transcript_id'))->toBe($oldId)
+        ->and($shown->json('transcript.alternate_status'))->toBe('completed');
 });
 
 it('runs a failed transcript again in the new language instead', function () {

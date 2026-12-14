@@ -1,8 +1,9 @@
 // The Library's part of the sidebar (PLAN_LIBRARY_FILTERS §1): LIBRARY (All, Needs you, Unread, Important, Not
 // transcribed, Audio only, and Shared, which opens onto Shared with me, My links and Request links), MY VIEWS (saved
-// filter combinations: rename, drag to reorder or Move up / Move down, delete; "+ New view") and LABELS (lists.tsx).
-// Counts are muted; only Needs you's and Unread's are bold. ⌘1…⌘9 (Ctrl on Windows) open the first nine views.
-// At the sidebar's foot: Trash, then "Synced 2 min ago", which syncs again when pressed (LibraryFoot).
+// filter combinations: rename, drag to reorder or Move up / Move down, delete; "+ New view" while there are none, else
+// the title's +) and LABELS (lists.tsx). Counts are muted; only Needs you's and Unread's are bold. ⌘1…⌘9 (Ctrl on
+// Windows) open the first nine views. At the panel's foot: Trash (LibraryFoot), above the panel's status line
+// (shell/PanelStatus: Synced, and Sync now in its details).
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { beginReorder, dragJustEnded, REORDER_ATTRIBUTE } from "../../lib/dragMove";
 import { Button, ContextMenu, Dialog, Icon, Icons, TextField, menuPointFor } from "../components";
@@ -11,7 +12,6 @@ import { LIBRARY_VIEWS, LIBRARY_VIEW_NAMES, type LibraryViewId } from "./facets"
 import { LabelsNav } from "./lists";
 import { nameProblem, useMyViews, VIEW_NAME_MAX, ViewError, viewsStore, type MyView } from "./myViews";
 import type { LibraryScope } from "./scope";
-import { useSyncClock } from "./syncClock";
 import { contextItems, LIBRARY_VIEW, MY_VIEW } from "../actions/contextMenus";
 import { currentPlatform, popupNative } from "../actions/popup";
 import { useActions } from "../actions/useActions";
@@ -122,11 +122,7 @@ export function LibraryNav({ current, counts, labelCounts, onScope, shared, onNe
     if (currentPlatform() !== "macos") return setViewMenu({ view, at });
     void popupNative(placeMenu(view), at).then((shown) => { if (!shown) setViewMenu({ view, at }); });
   };
-  const sharedOpen = !!current?.startsWith("shared:");
   const [libraryFolded, foldLibrary] = useFolded("library-folded");
-  // Shared open or not is kept too; it opens by itself while one of its places is shown.
-  const [sharedFolded, foldShared] = useFolded("shared-folded", true);
-  const sharedShown = !sharedFolded || sharedOpen;
 
   // Alt+1…Alt+9 (Option on a Mac): the first nine views of the panel, the library views then My views (⌘1…⌘6 are the
   // rail's places). By the key's place, not its letter: Option+1 types "¡" on a Mac.
@@ -169,28 +165,8 @@ export function LibraryNav({ current, counts, labelCounts, onScope, shared, onNe
           ))}
           {shared && shared.tabs.length > 0 && (
             <li>
-              <Row icon={Icons.UsersIcon} label={t("Shared")} current={false} aria-expanded={sharedShown} onClick={() => {
-                // Closed: it opens on Shared with me. Open: it folds (while one of its places is shown it stays open).
-                if (!sharedShown) {
-                  shared.open(shared.tabs[0][0]);
-                  if (sharedFolded) foldShared();
-                } else if (!sharedFolded) foldShared();
-              }}>
-                <span className="el-nav-item__fold" aria-hidden="true"><Icon icon={sharedShown ? Icons.ChevronDownIcon : Icons.ChevronEndIcon} directional /></span>
-              </Row>
-              {sharedShown && (
-                <ul className="el-nav-list el-nav-list--sub" aria-label={t("Shared")}>
-                  {shared.tabs.map(([tab, label]) => (
-                    <li key={tab}>
-                      <button type="button" className="el-nav-item el-nav-item--row el-nav-item--sub" aria-current={shared.current === tab ? "page" : undefined}
-                        onClick={() => shared.open(tab)}>
-                        {/* The tabs' English names (Sidebar.tsx SHARED_TABS), said in the window's language. */}
-                        <span className="el-nav-item__label">{tab === "with-me" ? t("Shared with me") : t(label)}</span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
+              {/* UX-05: one view, no chevron; the page has its two places (With me · By me) as tabs. */}
+              <Row icon={Icons.UsersIcon} label={t("Shared")} current={shared.current !== null} onClick={() => shared.open(shared.tabs[0][0])} />
             </li>
           )}
         </ul>}
@@ -204,8 +180,9 @@ export function LibraryNav({ current, counts, labelCounts, onScope, shared, onNe
 }
 
 /**
- * MY VIEWS: the person's saved views in their order, "+ New view" at the end. Each one's menu (⋮ or a right-click):
- * Rename…, Move up, Move down, Delete view…; dragging one moves it.
+ * MY VIEWS: the person's saved views in their order; "+ New view" as a row only while there are none, else the title's
+ * "+" (shown on hover and on keyboard focus). Each one's menu (⋮ or a right-click): Rename…, Move up, Move down, Delete
+ * view…; dragging one moves it (to last: onto the end of the list, shown while dragging).
  */
 function MyViewsNav({ views, current, onOpen, onGone, onNew, say, shortcut }: {
   views: readonly MyView[]; current: string | null; onOpen: (id: string) => void; onGone: () => void; onNew: () => void;
@@ -270,7 +247,7 @@ function MyViewsNav({ views, current, onOpen, onGone, onNew, say, shortcut }: {
   return (
     <section className="el-nav-section" aria-label={t("My views")}>
       <SectionHead title={t("My views")} folded={folded} onFold={fold}
-        end={<Button size="sm" variant="quiet" icon={Icons.PlusIcon} aria-label={t("New view")} title={t("New view")} onClick={onNew} />} />
+        end={<Button size="sm" variant="quiet" className="el-nav-section__add" icon={Icons.PlusIcon} aria-label={t("New view")} title={t("New view")} onClick={onNew} />} />
       {!folded && <ul className="el-nav-list" aria-label={t("My views")}>
         {views.map((v, i) => (
           <li key={v.id} className={`el-nav-row${over === i ? " el-nav-row--drop" : ""}`} {...{ [REORDER_ATTRIBUTE]: i }}
@@ -281,11 +258,16 @@ function MyViewsNav({ views, current, onOpen, onGone, onNew, say, shortcut }: {
               onClick={(e) => openMenu(v, menuPointFor(e.currentTarget))} />
           </li>
         ))}
-        <li className={over === views.length ? "el-nav-row--drop" : undefined} {...{ [REORDER_ATTRIBUTE]: views.length }}>
-          <button type="button" className="el-nav-item el-nav-item--row el-nav-item--add" onClick={onNew}>
-            <Icon icon={Icons.PlusIcon} /><span className="el-nav-item__label">{t("New view")}</span>
-          </button>
-        </li>
+        {views.length === 0 ? (
+          <li>
+            <button type="button" className="el-nav-item el-nav-item--row el-nav-item--add" onClick={onNew}>
+              <Icon icon={Icons.PlusIcon} /><span className="el-nav-item__label">{t("New view")}</span>
+            </button>
+          </li>
+        ) : (
+          // The end of the list, to drag a view to last: shown only while a view is dragged.
+          <li className={`el-nav-row--end${over === views.length ? " el-nav-row--drop" : ""}`} aria-hidden="true" {...{ [REORDER_ATTRIBUTE]: views.length }} />
+        )}
       </ul>}
       {menu && (() => {
         const i = views.findIndex((v) => v.id === menu.view.id);
@@ -345,28 +327,11 @@ export function ViewNameDialog({ title, save, start = "", except, onClose, onSav
  * The sidebar's foot for the Library: Trash, then when it last synced (pressed: sync now). The line itself is quiet
  * (it changes every few minutes); how a sync went is said once, after a press, and whenever one fails.
  */
-export function LibraryFoot({ trashCurrent, onTrash, onSync }: { trashCurrent: boolean; onTrash: () => void; onSync: () => void }) {
-  const clock = useSyncClock();
-  const pressed = useRef(false);
-  const was = useRef(clock.syncing);
-  const [said, setSaid] = useState("");
-  useEffect(() => {
-    if (was.current && !clock.syncing) {
-      if (clock.error) setSaid(t("Couldn't sync: :error", { error: clock.error }));
-      else if (pressed.current) setSaid(clock.words);
-      pressed.current = false;
-    }
-    was.current = clock.syncing;
-  }, [clock.syncing, clock.error, clock.words]);
+/** The Library panel's foot: Trash. When it last synced, and Sync now, are the panel's status line's (UX-05, PanelStatus). */
+export function LibraryFoot({ trashCurrent, onTrash }: { trashCurrent: boolean; onTrash: () => void }) {
   return (
     <div className="el-library-foot">
       <Row icon={Icons.TrashIcon} label={t("Trash")} current={trashCurrent} onClick={onTrash} />
-      <button type="button" className="el-nav-item el-nav-item--row el-shell__synced el-caption" onClick={() => { pressed.current = true; setSaid(""); onSync(); }}
-        aria-busy={clock.syncing || undefined} title={clock.error ? t("Couldn't sync: :error. Press to try again.", { error: clock.error }) : t("Sync now")} data-testid="sidebar-synced">
-        <Icon icon={Icons.RefreshIcon} />
-        <span className="el-nav-item__label">{clock.words}</span>
-      </button>
-      <span className="el-visually-hidden" role="status" data-testid="sidebar-synced-said">{said}</span>
     </div>
   );
 }

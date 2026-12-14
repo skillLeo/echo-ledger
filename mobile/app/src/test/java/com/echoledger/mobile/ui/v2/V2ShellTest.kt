@@ -2,9 +2,11 @@ package com.echoledger.mobile.ui.v2
 
 import androidx.compose.material3.Text
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.isToggleable
@@ -115,12 +117,12 @@ class V2ShellTest : ScreenTest() {
         // A long press starts selection mode (docs/PLAN_V2_PARITY.md 3); Delete asks first.
         compose.onNodeWithText("Bilal Traders", substring = true).performTouchInput { longClick() }
         compose.onNodeWithText("1 selected").assertExists()
-        compose.onNodeWithContentDescription("Delete").performClick()
-        compose.onNodeWithText("Delete this recording?").assertExists()
-        compose.onNodeWithText("Delete 1").performClick()
+        compose.onNodeWithContentDescription("Move to trash…").performClick()
+        compose.onNodeWithText("Move this recording to trash?").assertExists()
+        compose.onNode(hasText("Move to trash") and hasAnyAncestor(isDialog())).performClick()
         // Classic's path (bulk "delete"); Undo shows once it went.
         compose.waitUntil(5_000) { server.requestsTo("POST", "/api/sessions/bulk").any { it.bodyText().contains("\"delete\"") } }
-        compose.waitUntil(5_000) { compose.onAllNodesWithText("Recording deleted").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Recording moved to trash").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Undo").performClick()
         compose.waitUntil(5_000) { server.requestsTo("POST", "/api/sessions/01JA/restore").isNotEmpty() }
     }
@@ -129,8 +131,8 @@ class V2ShellTest : ScreenTest() {
     fun settingsFromTheAvatarOffersClassicLook() {
         seed()
         shell(v2)
-        // The Library's avatar opens its menu (UX-14); Settings is in it.
-        compose.onNodeWithContentDescription("Account and settings").performClick()
+        // The Library's avatar opens the account sheet (DES-08); Settings is in it.
+        compose.onNodeWithContentDescription("Account").performClick()
         compose.onNodeWithText("Settings").performClick()
         compose.onNodeWithText("Switch back to classic").performClick()
         assertEquals(listOf(true), switched)
@@ -144,6 +146,41 @@ class V2ShellTest : ScreenTest() {
         shell(v2)
         vm.showMessage("Restored")
         compose.waitUntil(5_000) { runCatching { compose.onNodeWithText("Restored").fetchSemanticsNode() }.isSuccess }
+    }
+
+    /**
+     * In the shell a recording's player lifts the toasts above it; once the page is left they sit where they did before
+     * it was opened, just above the bottom bar (only the page that lifted them puts them down).
+     */
+    @Test
+    fun aRecordingsPlayerLiftsTheToastsAndLeavingPutsThemBack() {
+        runBlocking { app.pairLocally(server) }
+        server.on("*", ".*", FakeServer.json(404, """{"message":"Not found","code":"not_found"}"""))
+        val id = ServerFixtures.SESSION_ID
+        val row = ServerFixtures.libraryItem(id, title = "Call with Acme")
+        server.on("GET", "/api/library", FakeServer.json(200, ServerFixtures.libraryPage(listOf(row))))
+        server.on("GET", "/api/sessions/$id", FakeServer.json(200, ServerFixtures.sessionDetail()))
+        server.on("GET", "/api/transcripts/.+", FakeServer.json(200, ServerFixtures.transcript()))
+        runBlocking { app.graph.library.refresh() }
+        shell(v2)
+        fun bottomOf(toast: String): Float {
+            untilShown(toast)
+            return compose.onNodeWithText(toast, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.bottom
+        }
+        vm.showMessage("Restored")
+        val before = bottomOf("Restored")
+        compose.mainClock.advanceTimeBy(10_000)
+        compose.onNodeWithText("Call with Acme", substring = true).performClick()
+        pumpUntil("the player") { compose.onAllNodes(hasContentDescription("Play")).fetchSemanticsNodes().isNotEmpty() }
+        vm.showMessage("Renamed")
+        val lifted = bottomOf("Renamed")
+        val play = compose.onNodeWithContentDescription("Play").fetchSemanticsNode().boundsInRoot
+        assertTrue("above the player: the toast ends at $lifted, Play starts at ${play.top}", lifted <= play.top)
+        compose.mainClock.advanceTimeBy(10_000)
+        compose.onNodeWithContentDescription("Back").performClick()
+        pumpUntil("the library") { compose.onAllNodes(hasText("All recordings") and isHeading()).fetchSemanticsNodes().isNotEmpty() }
+        vm.showMessage("Moved")
+        assertEquals("back where it was before the recording", before, bottomOf("Moved"), 1f)
     }
 
     private fun runWorker(worker: Class<out androidx.work.ListenableWorker>, id: String) = runBlocking {
@@ -253,6 +290,24 @@ class V2ShellTest : ScreenTest() {
         untilShown("Call discarded")
         advanceTo(deadline() + 50)
         assertTrue(!shown("Call discarded"))
+        assertEquals("discarding", state())
+    }
+
+    @Test
+    fun aDeleteOnAWaitingCallOffersUndoFor8SecondsAsThePillAndWaitingDo() {
+        homeWithWaitingCalls("r-omar")
+        val tapped = clock()
+        discard()
+        settle { state() == "discarding" }
+        // The file waits 8 s and the margin; the toast offers Undo for the 8 s (one Undo time on the phone, as the desktop's).
+        val fileGoesIn = java.time.Instant.parse(app.graph.recordings.get("r-omar")!!.discardAt).toEpochMilli() - tapped
+        assertTrue("the file waits $fileGoesIn ms", fileGoesIn in 8_000L + DISCARD_MARGIN_MS..8_000L + DISCARD_MARGIN_MS + 100)
+        untilShown("Call discarded")
+        advanceTo(tapped + 7_700)
+        assertTrue("Undo is still offered just before 8 s", shown("Call discarded"))
+        compose.onNodeWithText("Undo").assertExists()
+        advanceTo(tapped + 8_150)
+        assertTrue("the toast is gone at 8 s", !shown("Call discarded"))
         assertEquals("discarding", state())
     }
 

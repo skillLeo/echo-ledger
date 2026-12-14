@@ -102,7 +102,7 @@ try {
     // closed: open, it is cut by the dialog's body, in English as in Urdu (the shared Select in a Dialog, not D4's).
     await page.getByRole("button", { name: "ریکارڈنگ کے اختیارات" }).click();
     await page.getByRole("menu", { name: "ریکارڈنگ کے اختیارات" }).waitFor();
-    await shot("organise-menu", "زبان بدلیں اور دوبارہ ٹرانسکرائب کریں…");
+    await shot("organise-menu", "دوبارہ ٹرانسکرائب کریں…");
     await page.getByRole("menuitem", { name: "پروجیکٹ میں منتقل کریں…" }).click();
     const move = page.getByRole("dialog", { name: "پروجیکٹ میں منتقل کریں" });
     await move.waitFor();
@@ -111,7 +111,7 @@ try {
     await page.keyboard.press("Escape");
     await page.waitForTimeout(400);
 
-    // Rename (a press on the title), Send to WhatsApp, Change language and re-transcribe, each closed with Esc.
+    // Rename (a press on the title), Send to WhatsApp, Re-transcribe… (Improve's sheet, RTX-01), each closed with Esc.
     const dialog = async (step, open, name, words) => {
       await open();
       await page.getByRole("dialog", { name }).waitFor();
@@ -124,8 +124,8 @@ try {
     await dialog("whatsapp-dialog", () => page.getByRole("button", { name: "WhatsApp پر بھیجیں…" }).click(), "WhatsApp پر بھیجیں", "صرف متن");
     await dialog("language-dialog", async () => {
       await page.getByRole("button", { name: "ریکارڈنگ کے اختیارات" }).click();
-      await page.getByRole("menuitem", { name: "زبان بدلیں اور دوبارہ ٹرانسکرائب کریں…" }).click();
-    }, "زبان بدلیں اور دوبارہ ٹرانسکرائب کریں", "نیا ٹرانسکرپٹ تیار ہونے تک");
+      await page.getByRole("menuitem", { name: "دوبارہ ٹرانسکرائب کریں…" }).click();
+    }, "ٹرانسکرپٹ بہتر بنائیں", "بولنے والے");
     // A screen in its viewer: what it shows, what was said around it, the text on it, its file name.
     await dialog("screen-viewer", () => page.locator(".el-screens-strip .el-screen-thumb").first().click(), /^اسکرین/, "کیا کہا گیا");
     // The Details tab.

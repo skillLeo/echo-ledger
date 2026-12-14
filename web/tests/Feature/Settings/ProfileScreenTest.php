@@ -73,6 +73,12 @@ it('keeps the colour the person picks, and only a colour from 0 to 7', function 
 it('sets the language the apps read, English or Urdu only', function () {
     Livewire::test(EditProfile::class, ['subpage' => 'profile'])->call('setPreference', 'app_language', 'ur');
     expect(Shell::preferences($this->user->fresh())['app_language'])->toBe('ur');
+    // The same setting GET /api/account gives the apps as their language.
+    [, $token] = $this->enroll($this->user);
+    $this->asToken($token)->getJson('/api/account')->assertOk()->assertJsonPath('language', 'ur');
+    $this->app['auth']->forgetGuards();
+    $this->flushHeaders();
+    $this->actingAs($this->user->fresh(), 'web');
     Livewire::test(EditProfile::class, ['subpage' => 'profile'])->call('setPreference', 'app_language', 'fr');
     expect(Shell::preferences($this->user->fresh())['app_language'])->toBe('ur');
 });

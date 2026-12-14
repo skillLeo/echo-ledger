@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MutableRefObject, type ReactNode, type Ref } from "react";
+import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MutableRefObject, type ReactNode, type Ref, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { Button, Icon, type ButtonProps, type IconType } from "./Button";
 import { CheckIcon, ChevronDownIcon, ChevronEndIcon, MinusIcon, PlusIcon } from "./icons";
@@ -66,13 +66,15 @@ type ListProps = {
   title?: string;
   /** Shown above the items, not one of them (the account menu's avatar, name, email and plan). */
   header?: ReactNode;
+  /** A button's menu that opens over its button when it fits there (placeMenu's `up`). */
+  up?: boolean;
 };
 
 /** The gap a menu keeps from the window's edges. */
 const EDGE = 8;
 /** The gap between a button and its menu. */
 const GAP = 4;
-const rtl = (el: Element | null) => !!el && getComputedStyle(el).direction === "rtl";
+export const rtl = (el: Element | null) => !!el && getComputedStyle(el).direction === "rtl";
 
 type Box = { left: number; top: number; right: number; bottom: number };
 export type MenuPlace = { left: number; top: number; up: boolean; room?: number };
@@ -85,8 +87,10 @@ export type MenuPlace = { left: number; top: number; up: boolean; room?: number 
  * enough to stay inside. A menu wider than the region stays inside the window instead (it floats above the rest).
  * Always EDGE from the window's edges.
  */
-export function placeMenu({ anchor, size, region, view, align, rtl: rightToLeft }: {
+export function placeMenu({ anchor, size, region, view, align, rtl: rightToLeft, up: upward = false }: {
   anchor: Box; size: { width: number; height: number }; region: Box; view: { width: number; height: number }; align: "start" | "end"; rtl: boolean;
+  /** Over its button whenever it fits there, or there is more room there than below (the rail's avatar, UX-18). */
+  up?: boolean;
 }): MenuPlace {
   const win = { left: EDGE, right: view.width - EDGE };
   const inside = { left: Math.max(region.left, win.left), right: Math.min(region.right, win.right) };
@@ -98,7 +102,7 @@ export function placeMenu({ anchor, size, region, view, align, rtl: rightToLeft 
   const left = fits(first) ? first : fits(second) ? second : Math.max(room.left, Math.min(first, room.right - size.width));
   const below = view.height - EDGE - (anchor.bottom + GAP);
   const above = anchor.top - GAP - EDGE;
-  const up = size.height > below && above > below;
+  const up = upward ? size.height <= above || above > below : size.height > below && above > below;
   const space = Math.floor(up ? above : below);
   const height = Math.min(size.height, space);
   return {
@@ -132,10 +136,11 @@ export function Layer({ from, children }: { from: Element | null; children: Reac
  * The list itself: arrow keys, Home and End move; Enter, Space or ArrowRight opens a sub-menu; Esc closes a level.
  * Exported for openers of their own (SplitButton); a page uses Menu or ContextMenu.
  */
-export function MenuList({ label, items, id, className, initial, onBack, onLeave, onPick, style, listRef, inline = false, anchor, align = "end", title, header }: ListProps) {
+export function MenuList({ label, items, id, className, initial, onBack, onLeave, onPick, style, listRef, inline = false, anchor, align = "end", title, header, up: upward }: ListProps) {
   const [active, setActive] = useState(initial);
   const [sub, setSub] = useState<number | null>(null);
   const headerId = useId();
+  const titleId = useId();
   // A stepping row's description for assistive tools (its − and + buttons are the pointer's).
   const stepHintId = useId();
   const own = useRef<HTMLUListElement | null>(null);
@@ -158,7 +163,7 @@ export function MenuList({ label, items, id, className, initial, onBack, onLeave
     const put = () => {
       const box = el.getBoundingClientRect();
       const size = { width: box.width, height: Math.max(box.height, el.scrollHeight) };
-      const next = placeMenu({ anchor: anchor.getBoundingClientRect(), size, region: regionOf(anchor), view: { width: window.innerWidth, height: window.innerHeight }, align, rtl: rtl(anchor) });
+      const next = placeMenu({ anchor: anchor.getBoundingClientRect(), size, region: regionOf(anchor), view: { width: window.innerWidth, height: window.innerHeight }, align, rtl: rtl(anchor), up: upward });
       setPlace((now) => (now && now.left === next.left && now.top === next.top && now.up === next.up && now.room === next.room ? now : next));
     };
     put();
@@ -226,6 +231,11 @@ export function MenuList({ label, items, id, className, initial, onBack, onLeave
   const keyDown = (e: KeyboardEvent<HTMLUListElement>) => {
     // The nearest list handles a key; a sub-menu's keys never reach the menu around it.
     e.stopPropagation();
+    // A held Enter or Space that opened the menu repeats into it: only a fresh press picks.
+    if (e.repeat && (e.key === "Enter" || e.key === " ")) {
+      e.preventDefault();
+      return;
+    }
     const last = items.length - 1;
     const forward = rtl(own.current) ? "ArrowLeft" : "ArrowRight";
     const backward = rtl(own.current) ? "ArrowRight" : "ArrowLeft";
@@ -308,9 +318,10 @@ export function MenuList({ label, items, id, className, initial, onBack, onLeave
 
   const list = (
     <ul className={`${className}${floating ? " el-menu--floating" : ""}${items.some((i) => i.items) ? " el-menu--has-sub" : ""}`} role="menu" id={id} aria-label={label} ref={setRef}
-      aria-describedby={header ? headerId : undefined}
+      aria-describedby={header ? headerId : title ? titleId : undefined}
       onKeyDown={keyDown} style={fitted} data-flip={fit.flip || undefined} data-up={(floating ? place?.up : fit.up) || undefined}>
-      {title && <li role="presentation" className="el-menu__title el-caption el-body-strong">{title}</li>}
+      {/* The title is no item: the menu is described by it, so a screen reader hears it on opening. */}
+      {title && <li role="presentation" id={titleId} className="el-menu__title el-caption el-body-strong">{title}</li>}
       {header && <li role="none" id={headerId} className="el-menu__header">{header}</li>}
       {runs(items).map(({ group, from, to }) => {
         const rows = items.slice(from, to).map((item, k) => row(item, from + k));
@@ -351,7 +362,7 @@ function keyNames(shortcut: string): string {
  * A button that opens a list of actions (a project's menu, a recording's ⋮). The list is a menu: arrow keys, Home and
  * End move, Enter picks, Esc closes and gives focus back to the button; a press outside closes it.
  */
-export function Menu({ label, items: given, button, chip, header, align }: {
+export function Menu({ label, items: given, button, chip, header, align, up }: {
   label: string;
   /** The items, or a function that makes them when the menu opens (a row's ⋮ in a long list). */
   items: readonly MenuItem[] | (() => readonly MenuItem[]);
@@ -363,6 +374,8 @@ export function Menu({ label, items: given, button, chip, header, align }: {
   header?: ReactNode;
   /** Which edge of the button the list lines up with (default: a chip's start, a button's end). */
   align?: "start" | "end";
+  /** Opens over the button whenever it fits there (the rail's avatar at the window's foot, UX-18). */
+  up?: boolean;
 }) {
   const id = useId();
   // The items are made when the menu opens and kept while it is open.
@@ -415,7 +428,7 @@ export function Menu({ label, items: given, button, chip, header, align }: {
       )}
       {open && (
         <MenuList label={label} items={typeof given === "function" ? open.items : given} id={`${id}-menu`} className={chip ? "el-menu el-menu--start" : "el-menu el-menu--end"} initial={open.at}
-          anchor={root.current} align={align ?? (chip ? "start" : "end")} listRef={list} header={header}
+          anchor={root.current} align={align ?? (chip ? "start" : "end")} listRef={list} header={header} up={up}
           onBack={close} onLeave={close} onPick={pick} />
       )}
     </div>
@@ -427,13 +440,15 @@ export function Menu({ label, items: given, button, chip, header, align }: {
  * pointer's end side (right in English, left in right to left, D-256), and its sub-menus keep opening on that same side.
  * Moved just far enough to stay inside the window; the left is returned either way, since the list is placed by it.
  */
-export function placeContextMenu({ at, size, view, rtl: rightToLeft }: {
+export function placeContextMenu({ at, size, view, rtl: rightToLeft, above = false }: {
   at: { x: number; y: number }; size: { width: number; height: number }; view: { width: number; height: number }; rtl: boolean;
+  /** Its bottom at the point, so it opens upwards (the panel's status line at the window's foot, UX-05). */
+  above?: boolean;
 }): { x: number; y: number } {
   const left = rightToLeft ? at.x - size.width : at.x;
   return {
     x: Math.max(0, Math.min(left, view.width - size.width)),
-    y: Math.max(0, Math.min(at.y, view.height - size.height)),
+    y: Math.max(0, Math.min(above ? at.y - size.height : at.y, view.height - size.height)),
   };
 }
 
@@ -441,10 +456,16 @@ export function placeContextMenu({ at, size, view, rtl: rightToLeft }: {
  * The same menu at the pointer (a right-click on a row) or under a focused row (Shift+F10, the context-menu key).
  * It stays inside the window; Esc, a press outside or a pick closes it, and focus goes back to where it was.
  */
-export function ContextMenu({ label, items, at, onClose, title }: {
+export function ContextMenu({ label, items, at, onClose, title, wide = false, above = false, opener }: {
   label: string; items: readonly MenuItem[]; at: { x: number; y: number }; onClose: () => void;
   /** A title line on top, when several things are chosen ("3 recordings", UX-22). */
   title?: string;
+  /** Room for a long shortcut beside its words on one line (Record's Capture screen now, Ctrl+Alt+Shift+M). */
+  wide?: boolean;
+  /** Opens upwards from the point (`placeContextMenu`). */
+  above?: boolean;
+  /** The button that opens and closes it (the panel's status line): a press there is its own, not a press outside. */
+  opener?: RefObject<HTMLElement | null>;
 }) {
   const list = useRef<HTMLUListElement | null>(null);
   const back = useRef<HTMLElement | null>(document.activeElement as HTMLElement | null);
@@ -453,22 +474,22 @@ export function ContextMenu({ label, items, at, onClose, title }: {
     const el = list.current;
     if (!el) return;
     const box = el.getBoundingClientRect();
-    setPlace(placeContextMenu({ at, size: box, view: { width: window.innerWidth, height: window.innerHeight }, rtl: rtl(el) }));
-  }, [at]);
+    setPlace(placeContextMenu({ at, size: box, view: { width: window.innerWidth, height: window.innerHeight }, rtl: rtl(el), above }));
+  }, [at, above]);
   useEffect(() => {
     const away = (e: PointerEvent) => {
-      if (!list.current?.contains(e.target as Node)) onClose();
+      if (!list.current?.contains(e.target as Node) && !opener?.current?.contains(e.target as Node)) onClose();
     };
     document.addEventListener("pointerdown", away);
     return () => document.removeEventListener("pointerdown", away);
-  }, [onClose]);
+  }, [onClose, opener]);
   const close = () => {
     onClose();
     back.current?.focus();
   };
   return (
     <Layer from={back.current}>
-      <MenuList label={label} items={items} className="el-menu el-menu--context" initial={0} listRef={list} title={title}
+      <MenuList label={label} items={items} className={`el-menu el-menu--context${wide ? " el-menu--wide" : ""}`} initial={0} listRef={list} title={title}
         style={{ left: place.x, top: place.y }}
         onBack={close} onLeave={close} onPick={(item) => { close(); item.onPick?.(); }} />
     </Layer>
@@ -479,5 +500,11 @@ export function ContextMenu({ label, items, at, onClose, title }: {
 export function menuPointFor(el: Element): { x: number; y: number } {
   const box = el.getBoundingClientRect();
   return { x: rtl(el) ? box.right - box.width / 4 : box.left + box.width / 4, y: box.bottom };
+}
+
+/** Where a button's menu opens beside it, level with its top (its left in right to left): Record in the rail (REC-01). */
+export function menuPointBeside(el: Element): { x: number; y: number } {
+  const box = el.getBoundingClientRect();
+  return { x: rtl(el) ? box.left : box.right, y: box.top };
 }
 

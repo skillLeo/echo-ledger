@@ -1,6 +1,7 @@
 package com.echoledger.mobile.data
 
 import android.content.Context
+import com.echoledger.mobile.recording.RecordingShots
 import java.io.File
 import java.io.InputStream
 import java.security.MessageDigest
@@ -87,10 +88,23 @@ data class LocalRecording(
     val notDeletedYet: Boolean = false,
     /**
      * UX-08: the call's end is on its way to the session the captions opened ([com.echoledger.mobile.net.CallEndWorker]
-     * queued and not through yet). The server counts a call as waiting only once it has the end, so until then this
-     * phone counts it in Activity's number itself (offline, held for another account, or just after the call).
+     * queued and not through yet: offline, or just after the call). The server counts a call as waiting once it has the
+     * end, or once the call started more than 4 hours before (its end there or not), so this phone counts it in
+     * Activity's number itself until one of those (com.echoledger.mobile.ui.ActivityBadge.bell). A call made under
+     * another account is counted here whatever this says: only that account's number has it.
      */
-    val endPending: Boolean = false
+    val endPending: Boolean = false,
+    /**
+     * UX-08: the server said the session the captions opened is gone (404 to the call's end): it will never count this
+     * call, so this phone counts it in Activity's number until the person decides. Its upload makes a new session.
+     */
+    val sessionGone: Boolean = false,
+    /**
+     * UX-08: the `started_at` this phone sent when captions opened the call's server session (its own clock, before the
+     * ring was cut off: [startedAt] can be a few seconds later). The server counts the call as waiting 4 hours after it,
+     * by the server's clock (com.echoledger.mobile.ui.ActivityBadge.bell). Null with no session, and in older recordings.
+     */
+    val serverStartedAt: String? = null
 )
 
 /**
@@ -99,6 +113,8 @@ data class LocalRecording(
  */
 class RecordingStore(context: Context, private val cipher: RecordingCipher) {
     private val dir = File(context.noBackupFilesDir, "recordings").apply { mkdirs() }
+
+    private val app: Context = context.applicationContext ?: context
 
     private val _changes = MutableStateFlow(0L)
 
@@ -203,14 +219,21 @@ class RecordingStore(context: Context, private val cipher: RecordingCipher) {
     /**
      * Deletes the recording only while [still] holds, in the same step as the check (since v1.8.1): an [update] made
      * meanwhile (an Undo) either comes first and keeps it, or finds it gone. The deleted recording, or null.
+     * [uploaded]: see [delete].
      */
-    fun deleteIf(id: String, still: (LocalRecording) -> Boolean): LocalRecording? = synchronized(this) {
-        get(id)?.takeIf(still)?.also { delete(id) }
+    fun deleteIf(id: String, uploaded: Boolean = false, still: (LocalRecording) -> Boolean): LocalRecording? = synchronized(this) {
+        get(id)?.takeIf(still)?.also { delete(id, uploaded) }
     }
 
-    fun delete(id: String) {
+    /**
+     * Deletes the phone's copy. A recording deleted for good (Discard or Stop and delete once their Undo time is over, a
+     * Delete, an expired skipped call) also loses its list of screenshots ([RecordingShots]; the pictures stay in the
+     * gallery). [uploaded]: only the phone's copy goes because the server now has the recording, so the list stays.
+     */
+    fun delete(id: String, uploaded: Boolean = false) {
         encryptedFile(id).delete()
         metaFile(id).delete()
+        if (!uploaded) RecordingShots.forget(app, id)
         announceChange()
     }
 

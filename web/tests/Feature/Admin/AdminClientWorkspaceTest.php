@@ -233,3 +233,37 @@ it('keeps another workspace\'s client out', function () {
 
     $this->get(ViewClient::getUrl(['record' => $other]))->assertNotFound();
 });
+
+describe('PIN-01: pins are drawn as the pin', function () {
+    /** The first element in $html with $marker in its opening tag, through its closing tag. */
+    $element = function (string $html, string $tag, string $marker): string {
+        preg_match('~<'.$tag.'\b[^>]*'.preg_quote($marker, '~').'[^>]*>.*?</'.$tag.'>~s', $html, $m);
+
+        return $m[0] ?? '';
+    };
+    $pin = '<path d="M9 4h6M10 4v5.5L7 13v1.5h10V13l-3-3.5V4M12 14.5V20"/>';
+    $slash = '<path d="M3 3l18 18"/>';
+
+    it('marks a pinned memory line with the pin, and words its button as Pin or Unpin with the pin slashed, never pressed', function () use ($element, $pin, $slash) {
+        $on = ClientMemoryItem::query()->create(['workspace_id' => $this->client->workspace_id, 'client_id' => $this->client->id, 'kind' => 'decision',
+            'text' => 'Launch on Friday', 'pinned' => true, 'source_type' => 'user']);
+        $off = ClientMemoryItem::query()->create(['workspace_id' => $this->client->workspace_id, 'client_id' => $this->client->id, 'kind' => 'decision',
+            'text' => 'Weekly review', 'pinned' => false, 'source_type' => 'user']);
+        $html = workspacePage($this)->html();
+
+        $line = $element($html, 'li', 'wire:key="memory-'.$on->id.'"');
+        expect($line)->toContain('Launch on Friday')->not->toContain('heroicon-s-star')->not->toContain('heroicon-o-star');
+        $unpin = $element($line, 'button', "togglePinMemory('{$on->id}')");
+        expect($unpin)->toContain('aria-label="Unpin"')->toContain($pin)->toContain($slash)->not->toContain('aria-pressed');
+        // The line's own mark, before its words: the pin.
+        expect(str_replace($unpin, '', $line))->toContain($pin);
+        $button = $element($element($html, 'li', 'wire:key="memory-'.$off->id.'"'), 'button', "togglePinMemory('{$off->id}')");
+        expect($button)->toContain('aria-label="Pin"')->toContain($pin)->not->toContain($slash)->not->toContain('aria-pressed');
+    });
+
+    it('draws the projects list\'s Pinned toggle as the pin, never the star', function () use ($element, $pin) {
+        $this->client->update(['pinned' => true]);
+        $html = $this->panelComponent(ListClients::class)->html();
+        expect($element($html, 'div', 'el-pin el-on'))->toContain($pin)->not->toContain('heroicon');
+    });
+});

@@ -52,7 +52,8 @@ it('shows the four main actions and ⋮ with Organise, Export ▸ and Delete las
     expect($groups->map(fn ($g) => $label(collect($g->getActions())->first()))->all())->toBe(['Organise', 'Export', 'Danger'])
         ->and($groups->map(fn ($g) => collect($g->getActions())->first()->getView())->unique()->all())->toBe(['filament.v2.menu-heading'])
         ->and(collect($groups[0]->getActions())->skip(1)->map($label)->values()->all())
-        ->toBe(['Pin', 'Unpin', 'Mark important', 'Unmark important', 'Keep forever', 'Stop keeping', 'Move to project', 'Add label', 'Remove label', 'Transcribe…']);
+        // PIN-01: each on/off pair in the apps' words (Not important, Delete with plan), shown only where it fits.
+        ->toBe(['Pin', 'Unpin', 'Mark as important', 'Not important', 'Keep forever', 'Delete with plan', 'Move to project', 'Add label', 'Remove label', 'Transcribe…']);
     // Export: one Export ▸ sub-menu of every format, then Copy for AI.
     $export = collect($groups[1]->getActions())->skip(1)->values();
     expect($export->map($label)->all())->toBe(['Export', 'Copy for AI'])
@@ -80,7 +81,8 @@ it('keeps each format\'s extension left to right and reads the menu in Urdu', fu
     $page = Livewire::test(ListCaptureSessions::class)->selectTableRecords($this->recordings->pluck('id')->all());
     $organise = collect(collect(collect($page->instance()->getTable()->getToolbarActions())->last()->getActions())[0]->getActions());
     expect($organise->map(fn ($a): string => (string) $a->getLabel())->all())
-        ->toBe(['منظم کریں', 'پن کریں', 'پن ہٹائیں', 'اہم نشان لگائیں', 'اہم کا نشان ہٹائیں', 'ہمیشہ رکھیں', 'ہمیشہ رکھنا بند کریں', 'پروجیکٹ میں منتقل کریں', 'لیبل لگائیں', 'لیبل ہٹائیں', 'ٹرانسکرائب کریں…']);
+        // PIN-01: Not important and Delete with plan, as the apps say them.
+        ->toBe(['منظم کریں', 'پن کریں', 'پن ہٹائیں', 'اہم نشان لگائیں', 'اب اہم نہیں', 'ہمیشہ رکھیں', 'پلان کے مطابق حذف ہونے دیں', 'پروجیکٹ میں منتقل کریں', 'لیبل لگائیں', 'لیبل ہٹائیں', 'ٹرانسکرائب کریں…']);
 });
 
 /** The notices sent so far, as JSON (read the way assertNotified reads them, so they are taken). */

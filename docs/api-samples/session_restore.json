@@ -8,6 +8,7 @@
         "source_device_icon": "device-phone-mobile",
         "source_app": "whatsapp",
         "source_app_label": "WhatsApp",
+        "recording_mode": null,
         "device": {
             "id": "01m82z8pc8f06f192sax017vf4",
             "name": "Galaxy S25 Ultra"
@@ -22,6 +23,7 @@
         "title": "Retainer check-in, renamed",
         "title_auto": false,
         "title_source": "own",
+        "file_name": null,
         "caller": null,
         "started_at": "2026-11-22T10:15:00+00:00",
         "ended_at": "2026-11-22T10:15:19+00:00",

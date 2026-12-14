@@ -11,33 +11,38 @@ import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.automirrored.outlined.Notes
 import androidx.compose.material.icons.automirrored.outlined.PhoneCallback
 import androidx.compose.material.icons.automirrored.outlined.PhoneMissed
+import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.automirrored.outlined.Sort
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AllInclusive
+import androidx.compose.material.icons.outlined.AlternateEmail
+import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.outlined.ArrowUpward
+import androidx.compose.material.icons.outlined.AudioFile
 import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.AutoDelete
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ClosedCaption
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.CreditCard
 import androidx.compose.material.icons.outlined.DataUsage
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Devices
+import androidx.compose.material.icons.outlined.DevicesOther
 import androidx.compose.material.icons.outlined.Dns
+import androidx.compose.material.icons.outlined.Drafts
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.FileUpload
 import androidx.compose.material.icons.outlined.FilterAlt
 import androidx.compose.material.icons.outlined.FilterList
-import androidx.compose.material.icons.outlined.Flag
+import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.FolderShared
 import androidx.compose.material.icons.outlined.FormatSize
@@ -61,10 +66,14 @@ import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.ManageAccounts
 import androidx.compose.material.icons.outlined.MarkChatUnread
 import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.MicExternalOn
 import androidx.compose.material.icons.outlined.MicOff
+import androidx.compose.material.icons.outlined.MobileFriendly
 import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.MoveToInbox
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.Password
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.PlayArrow
@@ -73,6 +82,7 @@ import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.QuestionAnswer
 import androidx.compose.material.icons.outlined.RadioButtonChecked
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.RemoveCircleOutline
 import androidx.compose.material.icons.outlined.Replay10
 import androidx.compose.material.icons.outlined.RestoreFromTrash
@@ -85,6 +95,7 @@ import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Smartphone
 import androidx.compose.material.icons.outlined.Spellcheck
 import androidx.compose.material.icons.outlined.SportsEsports
+import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material.icons.outlined.StopScreenShare
 import androidx.compose.material.icons.outlined.Storage
@@ -93,11 +104,17 @@ import androidx.compose.material.icons.outlined.Support
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material.icons.outlined.Tv
+import androidx.compose.material.icons.outlined.Unarchive
+import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material.icons.outlined.Wallpaper
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material.icons.outlined.WorkspacePremium
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.PathData
+import androidx.compose.ui.graphics.vector.VectorGroup
+import androidx.compose.ui.graphics.vector.VectorPath
 
 /**
  * The one icon family of the v2 screens: Material Symbols, outlined, monochrome, mapped by the design system's names.
@@ -121,7 +138,12 @@ object EchoIcons {
     val WhatsApp: ImageVector get() = Icons.Outlined.Forum
     val WhatsAppBusiness: ImageVector get() = Icons.Outlined.Storefront
     val Meeting: ImageVector get() = Icons.Outlined.Videocam
-    val VoiceNote: ImageVector get() = Icons.Outlined.Mic
+
+    /** Audio only (a recording kept as sound, no transcript): the audio file, apart from the voice note's microphone (DES-07). */
+    val AudioOnly: ImageVector get() = Icons.Outlined.AudioFile
+
+    // DES-07: a voice note is the hand-held microphone, apart from the microphone setting's (Mic).
+    val VoiceNote: ImageVector get() = Icons.Outlined.MicExternalOn
 
     // Actions
     val Record: ImageVector get() = Icons.Outlined.RadioButtonChecked
@@ -140,11 +162,16 @@ object EchoIcons {
     val Label: ImageVector get() = Icons.AutoMirrored.Outlined.Label
     val Sort: ImageVector get() = Icons.AutoMirrored.Outlined.Sort
     val Keep: ImageVector get() = Icons.Outlined.AllInclusive
+
+    /** Delete with plan (no longer kept forever): Keep forever's sign crossed out (PIN-01). */
+    val KeepOff: ImageVector by lazy { slashed(Icons.Outlined.AllInclusive, "KeepOff") }
     val Rename: ImageVector get() = Icons.Outlined.Edit
     val Sync: ImageVector get() = Icons.Outlined.Sync
     val Export: ImageVector get() = Icons.Outlined.FileDownload
     val SelectAll: ImageVector get() = Icons.Outlined.SelectAll
-    val Unpin: ImageVector get() = Icons.Outlined.PushPin
+
+    /** Unpin: the pin crossed out, so a pinned recording never offers the same pin again (PIN-01). */
+    val Unpin: ImageVector by lazy { slashed(Icons.Outlined.PushPin, "Unpin") }
     val Unfold: ImageVector get() = Icons.AutoMirrored.Outlined.KeyboardArrowRight
     val SignOut: ImageVector get() = Icons.AutoMirrored.Outlined.Logout
     val Captions: ImageVector get() = Icons.Outlined.ClosedCaption
@@ -172,7 +199,12 @@ object EchoIcons {
     val Stop: ImageVector get() = Icons.Outlined.Stop
     val Mic: ImageVector get() = Icons.Outlined.Mic
     val MicOff: ImageVector get() = Icons.Outlined.MicOff
-    val Important: ImageVector get() = Icons.Outlined.Flag
+
+    /** Important (the Library's Important, a row's mark, Mark as important): the star, as on the desktop and the web. */
+    val Important: ImageVector get() = Icons.Outlined.StarOutline
+
+    /** Not important: the star crossed out (PIN-01). */
+    val NotImportant: ImageVector by lazy { slashed(Icons.Outlined.StarOutline, "NotImportant") }
     val Dictation: ImageVector get() = Icons.Outlined.KeyboardVoice
     val Translate: ImageVector get() = Icons.Outlined.Translate
     val Assist: ImageVector get() = Icons.Outlined.AutoAwesome
@@ -209,7 +241,9 @@ object EchoIcons {
     val SettingsRecording: ImageVector get() = Icons.Outlined.RadioButtonChecked
     val SettingsTranscription: ImageVector get() = Icons.Outlined.Description
     val SettingsAccount: ImageVector get() = Icons.Outlined.Person
-    val SettingsSetup: ImageVector get() = Icons.Outlined.CheckCircle
+
+    // DES-07: this phone, checked; apart from the ticked circle of a done step or a ready state.
+    val SettingsSetup: ImageVector get() = Icons.Outlined.MobileFriendly
     val SettingsAbout: ImageVector get() = Icons.Outlined.Support
     val SettingsVoice: ImageVector get() = Icons.Outlined.GraphicEq
     val SettingsLanguage: ImageVector get() = Icons.Outlined.Translate
@@ -219,9 +253,6 @@ object EchoIcons {
 
     /** A person's avatar when there is no name to take initials from (never a "?"). */
     val Person: ImageVector get() = Icons.Outlined.Person
-
-    /** Allow auto clean-up: the recording may go by the retention rules again. */
-    val AutoClean: ImageVector get() = Icons.Outlined.AutoDelete
 
     /** Auto-record calls (the Record sheet); mirrors in right to left. */
     val AutoRecordCalls: ImageVector get() = Icons.AutoMirrored.Outlined.PhoneCallback
@@ -235,6 +266,13 @@ object EchoIcons {
     /** A recording made on a phone (the source mark's device badge): the phone itself, not a handset. */
     val DevicePhone: ImageVector get() = Icons.Outlined.Smartphone
 
+    /** Sign-in & security's own rows (UX-16): each its own icon, none shared with another row of Account & plan. */
+    val SignInEmail: ImageVector get() = Icons.Outlined.AlternateEmail
+    val SignInPassword: ImageVector get() = Icons.Outlined.Password
+    val SignInTwoStep: ImageVector get() = Icons.Outlined.VerifiedUser
+    val SignInMethods: ImageVector get() = Icons.Outlined.Fingerprint
+    val SignInSessions: ImageVector get() = Icons.Outlined.DevicesOther
+
     /** The Inbox smart folder: recordings in no project. */
     val Inbox: ImageVector get() = Icons.Outlined.Inbox
 
@@ -246,6 +284,21 @@ object EchoIcons {
 
     /** A request link (Request files). */
     val Link: ImageVector get() = Icons.Outlined.Link
+
+    /** Request files: the tray with an arrow going in (the desktop's RequestFilesIcon), apart from a link's own icon. */
+    val RequestFiles: ImageVector get() = Icons.Outlined.MoveToInbox
+
+    /** Send to a teammate (mirrors in right-to-left, as the desktop's). */
+    val Send: ImageVector get() = Icons.AutoMirrored.Outlined.Send
+
+    /** Archive a project: the box (UX-09). */
+    val Archive: ImageVector get() = Icons.Outlined.Archive
+
+    /** Unarchive: the box with the arrow out. */
+    val Unarchive: ImageVector get() = Icons.Outlined.Unarchive
+
+    /** New folder inside a project. */
+    val NewFolder: ImageVector get() = Icons.Outlined.CreateNewFolder
 
     /** A group meeting app (Teams). */
     val Groups: ImageVector get() = Icons.Outlined.Groups
@@ -268,6 +321,110 @@ object EchoIcons {
     /** Library › Unread. */
     val Unread: ImageVector get() = Icons.Outlined.MarkChatUnread
 
+    /** Mark as read: the open envelope (the desktop's MailOpenIcon). */
+    val Read: ImageVector get() = Icons.Outlined.Drafts
+
+    /** Restore and Retry (the desktop's RefreshIcon). */
+    val Refresh: ImageVector get() = Icons.Outlined.Refresh
+
     /** An open group folds up again. */
     val Collapse: ImageVector get() = Icons.Outlined.KeyboardArrowUp
 }
+
+/**
+ * [base] crossed out, the way Material's own "…_off" icons are drawn: a slash from the top-left corner to the bottom-right
+ * one, in the icon's own ink, with a clear gap on each side so it still reads at 16 dp. The side of an on/off action that
+ * undoes a state shows it (Unpin, Not important, Delete with plan).
+ */
+internal fun slashed(base: ImageVector, name: String): ImageVector {
+    val w = base.viewportWidth
+    val h = base.viewportHeight
+    val unit = w / ICON_GRID
+    val gap = SLASH_BAND * unit
+    val inset = SLASH_INSET * unit
+    val builder = ImageVector.Builder(name, base.defaultWidth, base.defaultHeight, w, h, autoMirror = base.autoMirror)
+    // The icon, cut away along the slash: drawn only in the triangle above the band and the one below it.
+    builder.addGroup(
+        name = "cut",
+        clipPathData = PathData {
+            moveTo(gap, 0f)
+            lineTo(w, 0f)
+            lineTo(w, h - gap)
+            close()
+            moveTo(0f, gap)
+            lineTo(0f, h)
+            lineTo(w - gap, h)
+            close()
+        }
+    )
+    copyInto(builder, base.root)
+    builder.clearGroup()
+    builder.addPath(
+        PathData {
+            moveTo(inset, inset)
+            lineTo(w - inset, h - inset)
+        },
+        stroke = firstInk(base.root),
+        strokeLineWidth = SLASH_WIDTH * unit,
+        strokeLineCap = StrokeCap.Round
+    )
+    return builder.build()
+}
+
+/** The brush the icon draws with (Material's icons are one colour, tinted where they are shown). */
+private fun firstInk(group: VectorGroup): androidx.compose.ui.graphics.Brush? {
+    for (node in group) {
+        when (node) {
+            is VectorPath -> (node.fill ?: node.stroke)?.let { return it }
+            is VectorGroup -> firstInk(node)?.let { return it }
+        }
+    }
+    return null
+}
+
+private fun copyInto(builder: ImageVector.Builder, group: VectorGroup) {
+    for (node in group) {
+        when (node) {
+            is VectorPath -> builder.addPath(
+                node.pathData,
+                node.pathFillType,
+                node.name,
+                node.fill,
+                node.fillAlpha,
+                node.stroke,
+                node.strokeAlpha,
+                node.strokeLineWidth,
+                node.strokeLineCap,
+                node.strokeLineJoin,
+                node.strokeLineMiter,
+                node.trimPathStart,
+                node.trimPathEnd,
+                node.trimPathOffset
+            )
+
+            is VectorGroup -> {
+                builder.addGroup(
+                    node.name,
+                    node.rotation,
+                    node.pivotX,
+                    node.pivotY,
+                    node.scaleX,
+                    node.scaleY,
+                    node.translationX,
+                    node.translationY,
+                    node.clipPathData
+                )
+                copyInto(builder, node)
+                builder.clearGroup()
+            }
+        }
+    }
+}
+
+/** Material's 24-unit icon grid; the slash's measures below are in its units. */
+private const val ICON_GRID = 24f
+private const val SLASH_WIDTH = 2f
+private const val SLASH_INSET = 3f
+
+/** Half the cut-away band along the slash, measured along an edge: the slash's half width and a gap beside it. */
+private const val SLASH_BAND = 2.8f

@@ -7,12 +7,14 @@
     use App\Support\Formats;
 
     /** @var \App\Models\Plan $plan */
+    // Level 2 on its own page, a level under its title on a settings group's page.
+    $level = \App\Filament\Support\SettingsHeadings::level();
 @endphp
 
 {{-- The current plan --}}
 <section class="el-set-section">
     <div class="el-set-box el-plan-card-current" id="setting-plan.current" tabindex="-1" data-setting="plan.current">
-        <h2 class="el-plan-name">{{ __(':plan plan', ['plan' => $plan->name]) }}</h2>
+        <h{{ $level }} class="el-plan-name">{{ __(':plan plan', ['plan' => $plan->name]) }}</h{{ $level }}>
         @if ($managed)
             <p class="el-plan-line">{{ $managed }}</p>
         @else
@@ -143,12 +145,12 @@
 {{-- The plans above yours --}}
 @if ($cards !== [])
     <section class="el-set-section" id="el-plans">
-        <h2 class="el-set-head">{{ __('Plans') }}</h2>
+        <h{{ $level }} class="el-set-head">{{ __('Plans') }}</h{{ $level }}>
         <div class="el-plan-cards">
             @foreach ($cards as $card)
                 <article class="el-plan-card" data-plan-card="{{ $card['key'] }}">
                     <div class="el-plan-card-head">
-                        <h3 class="el-plan-card-name">{{ $card['name'] }}</h3>
+                        <h{{ $level + 1 }} class="el-plan-card-name">{{ $card['name'] }}</h{{ $level + 1 }}>
                         <span class="el-plan-card-price">{{ $card['price'] }}</span>
                     </div>
                     <ul class="el-plan-lines">

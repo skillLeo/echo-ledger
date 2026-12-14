@@ -57,7 +57,7 @@ fn part<'a>(request: &'a Recorded, name: &str) -> Option<&'a str> {
 #[tokio::test]
 async fn a_screen_goes_as_multipart_with_its_moment_size_trigger_and_hash() {
     let server = MockServer::start(Router::new().fixed("POST", &screens_path(), Reply::json(201, json!({"data": {"id": "01JE", "index": 1}}))));
-    let upload = ScreenUpload { at_ms: 872_000, width: 1920, height: 1080, trigger: "words".into(), sha256: "ab".repeat(32) };
+    let upload = ScreenUpload { at_ms: 872_000, width: 1920, height: 1080, trigger: "words".into(), sha256: "ab".repeat(32), ocr_text: None };
 
     client(&server).upload_screen(SESSION, &upload, WEBP).await.unwrap();
 
@@ -72,6 +72,21 @@ async fn a_screen_goes_as_multipart_with_its_moment_size_trigger_and_hash() {
     let body = String::from_utf8_lossy(&request.body);
     assert!(body.contains("name=\"image\"; filename=\"screen.webp\"\r\nContent-Type: image/webp"));
     assert!(request.body.windows(WEBP.len()).any(|w| w == WEBP), "the plain picture is sent, not the sealed file");
+}
+
+#[tokio::test]
+async fn a_screen_s_text_read_on_this_computer_goes_with_it_line_by_line_and_none_sends_no_part() {
+    let server = MockServer::start(Router::new().fixed("POST", &screens_path(), Reply::json(201, json!({"data": {"id": "01JE", "index": 1}}))));
+    let upload = ScreenUpload { at_ms: 1_000, width: 1920, height: 1080, trigger: "change".into(), sha256: "ab".repeat(32), ocr_text: Some("Q3 roadmap\r\nLaunch in May".into()) };
+
+    client(&server).upload_screen(SESSION, &upload, WEBP).await.unwrap();
+    let without = ScreenUpload { ocr_text: None, ..upload };
+    client(&server).upload_screen(SESSION, &without, WEBP).await.unwrap();
+
+    let body = String::from_utf8_lossy(&server.requests()[0].body).to_string();
+    assert!(body.contains("name=\"ocr_text\"\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nQ3 roadmap\nLaunch in May\r\n"), "{body}");
+    assert_eq!(part(&server.requests()[0], "sha256"), Some("ab".repeat(32).as_str()), "the other fields as before");
+    assert!(!String::from_utf8_lossy(&server.requests()[1].body).contains("ocr_text"));
 }
 
 #[tokio::test]
@@ -106,7 +121,7 @@ async fn the_server_already_keeping_a_screen_counts_as_kept() {
 
 #[tokio::test]
 async fn a_screen_s_file_name_and_what_was_said_are_the_server_s() {
-    let upload = ScreenUpload { at_ms: 872_000, width: 1920, height: 1080, trigger: "change".into(), sha256: "ab".repeat(32) };
+    let upload = ScreenUpload { at_ms: 872_000, width: 1920, height: 1080, trigger: "change".into(), sha256: "ab".repeat(32), ocr_text: None };
     let server = MockServer::start(
         Router::new()
             .fixed("POST", &screens_path(), Reply::json(200, common::fixture("screen_existing_200.json")))
@@ -168,7 +183,8 @@ async fn a_repeat_of_a_screen_the_server_refused_goes_and_the_confirmation_outla
     assert_eq!((first.sent, first.busy_for), (1, Some(5)));
     assert_eq!(store.load("rec").unwrap().last_confirmed.as_deref(), Some(f[0].as_str()), "remembered for the next round");
 
-    let second = drain(&client(&server), &store, &key(), None, now + chrono::Duration::seconds(6)).await;
+    // Past the server's 5 s, counted from when the first round ended: reading each screen's words takes its time.
+    let second = drain(&client(&server), &store, &key(), None, Utc::now() + chrono::Duration::seconds(6)).await;
     assert_eq!((second.dropped, second.repeats, second.sent), (1, 1, 1), "the third not sent; the fourth sent, as the server never took the second");
     let posts = server.requests_to("POST", &screens_path());
     assert_eq!(posts.len(), 4);
@@ -190,21 +206,21 @@ async fn screens_wait_for_their_session() {
 }
 
 #[tokio::test]
-async fn four_hundred_screens_end_the_recordings_screens() {
-    let server = MockServer::start(inbox_session().route("POST", &screens_path(), |_, nth| {
-        if nth == 0 {
-            Action::Reply(Reply::json(201, json!({"data": {}})))
-        } else {
-            Action::Reply(Reply::json(409, json!({"message": "A recording keeps at most 400 screens.", "code": "too_many_screens"})))
-        }
+async fn a_screen_over_the_recording_s_limit_is_dropped_alone_and_the_rest_are_sent() {
+    // MOM-01b: the server's refusal of one screen (`screen_limit_reached`, or an older server's `too_many_screens`,
+    // which also counted 120 an hour) drops that screen only, never the screens after it.
+    let server = MockServer::start(inbox_session().route("POST", &screens_path(), |_, nth| match nth {
+        1 => Action::Reply(Reply::json(409, json!({"message": "This recording already keeps 400 screens.", "code": "screen_limit_reached"}))),
+        2 => Action::Reply(Reply::json(409, json!({"message": "This recording already keeps 120 screens in an hour.", "code": "too_many_screens"}))),
+        _ => Action::Reply(Reply::json(201, json!({"data": {}}))),
     }));
     let (dir, store) = stored(4);
 
     let result = drain(&client(&server), &store, &key(), None, Utc::now()).await;
 
-    assert_eq!((result.sent, result.dropped, result.stopped), (1, 3, None));
-    assert_eq!(result.limited, ["rec"], "the recording is named, so its capture stops and the pill says why");
-    assert_eq!(server.requests_to("POST", &screens_path()).len(), 2, "no screen is sent after 409");
+    assert_eq!((result.sent, result.dropped, result.stopped), (2, 2, None));
+    assert_eq!(server.requests_to("POST", &screens_path()).len(), 4, "every screen was sent once, none twice");
+    assert_eq!(store.count("rec"), 0);
     assert!(!dir.path().join("screens").join("rec").exists());
 }
 
@@ -219,7 +235,6 @@ async fn a_deleted_recording_drops_its_screens() {
 
     assert_eq!(result.dropped, 2);
     assert!(server.requests_to("POST", &screens_path()).is_empty());
-    assert!(result.limited.is_empty(), "a deleted recording is not a limit reached");
     assert!(!dir.path().join("screens").join("rec").exists());
 }
 

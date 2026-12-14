@@ -203,6 +203,12 @@ impl CaptureController {
         self.lock().is_some()
     }
 
+    /// Whether the running recording's writer has stopped by itself (a write failed or it panicked): the recording still
+    /// says it runs, but nothing more is kept (the pill's watchdog ends it).
+    pub fn recorder_stopped(&self) -> bool {
+        self.lock().as_ref().is_some_and(|a| a.thread.is_finished())
+    }
+
     /// True while a recording exists and is paused.
     pub fn is_paused(&self) -> bool {
         self.lock().as_ref().is_some_and(|a| a.backend.is_none())
@@ -419,16 +425,43 @@ impl CaptureController {
     }
 
     pub fn stop(&self) -> AppResult<Option<FinishedRecording>> {
-        let active = self.lock().take();
-        let Some(active) = active else { return Ok(None) };
+        self.detach().map(Stopping::finish).transpose()
+    }
+
+    /// Stops the capture now and hands back what its writer still has to do ([`Stopping::finish`]): from here nothing
+    /// records, and another recording may start at once (a call that starts during a voice note).
+    pub fn detach(&self) -> Option<Stopping> {
+        let active = self.lock().take()?;
         let Active { info, backend, keepalive, thread, notes, capture_notes, .. } = active;
         if let Some(mut backend) = backend {
             backend.stop(); // drops the backend's senders
         }
         drop(keepalive); // the last sender: the recorder thread drains and finishes
-        let output = thread.join().map_err(|_| AppError::Audio("recorder thread panicked".into()))?.map_err(AppError::Audio)?;
         let (markers, pauses) = notes.finish();
-        Ok(Some(FinishedRecording { info, ended_at: Utc::now(), output, markers, pauses, capture_notes }))
+        Some(Stopping { info, ended_at: Utc::now(), thread, markers, pauses, capture_notes })
+    }
+}
+
+/// A recording whose capture has stopped while its writer drains what was captured and writes its files.
+pub struct Stopping {
+    info: RecordingInfo,
+    ended_at: DateTime<Utc>,
+    thread: JoinHandle<Result<RecordingOutput, String>>,
+    markers: Vec<MarkerDto>,
+    pauses: Vec<PauseDto>,
+    capture_notes: Vec<String>,
+}
+
+impl Stopping {
+    pub fn info(&self) -> &RecordingInfo {
+        &self.info
+    }
+
+    /// Waits for the writer: the recording's files, or why they could not be finished.
+    pub fn finish(self) -> AppResult<FinishedRecording> {
+        let Stopping { info, ended_at, thread, markers, pauses, capture_notes } = self;
+        let output = thread.join().map_err(|_| AppError::Audio("recorder thread panicked".into()))?.map_err(AppError::Audio)?;
+        Ok(FinishedRecording { info, ended_at, output, markers, pauses, capture_notes })
     }
 }
 

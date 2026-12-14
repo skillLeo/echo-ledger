@@ -268,6 +268,8 @@ function isoApiCases(array $b): array
         'api.clients.store' => ['POST', '/api/clients', ['name' => 'Alice new client'], fn (TestResponse $r): bool => $r->status() === 201],
         'api.clients.update' => ['PATCH', "/api/clients/{$b['client']->id}", ['name' => 'hijacked'], 404],
         'api.clients.destroy' => ['DELETE', "/api/clients/{$b['client']->id}", [], 404],
+        'api.clients.archive' => ['POST', "/api/clients/{$b['client']->id}/archive", [], 404],
+        'api.clients.unarchive' => ['POST', "/api/clients/{$b['client']->id}/unarchive", [], 404],
         'api.clients.rules' => ['GET', "/api/clients/{$b['client']->id}/rules", [], 404],
         'api.clients.rules.store' => ['POST', "/api/clients/{$b['client']->id}/rules", ['kind' => 'title', 'value' => 'hijack'], 404],
         'api.clients.rules.destroy' => ['DELETE', "/api/clients/{$b['client']->id}/rules/1", [], 404],
@@ -296,6 +298,9 @@ function isoApiCases(array $b): array
         'api.bin.destroy' => ['DELETE', "/api/bin/{$b['binned']->id}", [], 404],
         'api.sessions.markers.store' => ['POST', "/api/sessions/{$s}/markers", ['at_ms' => 10], 404],
         'api.sessions.retranscribe' => ['POST', "/api/sessions/{$s}/retranscribe", ['language' => 'ur'], 404],
+        'api.sessions.improve.store' => ['POST', "/api/sessions/{$s}/improve", [], 404],
+        'api.sessions.improve.destroy' => ['DELETE', "/api/sessions/{$s}/improve", [], 404],
+        'api.sessions.versions.use' => ['POST', "/api/sessions/{$s}/versions/{$s}/use", [], 404],
         'api.sessions.markers.destroy' => ['DELETE', "/api/sessions/{$s}/markers/{$b['marker']->id}", [], 404],
         'api.sessions.speakers' => ['PUT', "/api/sessions/{$s}/speakers", ['names' => ['A' => 'X']], 404],
         'api.sessions.shares.store' => ['POST', "/api/sessions/{$s}/shares", ['expires_in' => 3600], 404],
@@ -306,6 +311,8 @@ function isoApiCases(array $b): array
         'api.clients.send' => ['POST', "/api/clients/{$b['client']->id}/send", ['to' => [$b['bob']->email]], 404],
         // What was sent is the sender's own list: Bob's to someone is not Alice's to read or take back.
         'api.sent' => ['GET', "/api/sent?session_id={$s}", [], fn (TestResponse $r): bool => $r->status() === 200 && $r->json('data') === []],
+        // Since 2.0.0-af: with neither, everything the caller sent in their workspace, and nothing Bob sent.
+        'api.sent.all' => ['GET', '/api/sent', [], 'list'],
         'api.sent.destroy' => ['DELETE', "/api/sent/{$b['sent']->id}", [], 404],
         // Shared with me is the person's own list: nothing of B was sent to A.
         'api.shared' => ['GET', '/api/shared-with-me', [], 'list'],
@@ -350,6 +357,8 @@ function isoApiCases(array $b): array
             fn (TestResponse $r): bool => $r->status() === 409 && $r->json('code') === 'nothing_to_export'],
         'api.search' => ['GET', '/api/search?q=BOBSECRETTRANSCRIPT', [], 'list'],
         'api.sessions.show' => ['GET', "/api/sessions/{$s}", [], 404],
+        'api.sessions.improve.show' => ['GET', "/api/sessions/{$s}/improve", [], 404],
+        'api.sessions.versions' => ['GET', "/api/sessions/{$s}/versions", [], 404],
         'api.sessions.opened' => ['POST', "/api/sessions/{$s}/opened", [], 404],
         'api.sessions.unopened' => ['DELETE', "/api/sessions/{$s}/opened", [], 404],
         // Since 2.0.0-y: B's recording among many is listed back as not found, never marked, never an error.
@@ -359,6 +368,9 @@ function isoApiCases(array $b): array
         'api.sessions.unopened.many' => ['DELETE', '/api/sessions/opened', ['ids' => [$s]],
             fn (TestResponse $r): bool => $r->status() === 200 && $r->json('done') === [] && $r->json('not_found') === [$s],
             ['"not_found":["'.$s.'"]']],
+        // Since 2.0.0-ad (ADM-01): a refusal is counted server-wide, with nothing of anyone; the answer has no body.
+        'api.stt.refusals' => ['POST', '/api/v1/stt/refusals', ['kind' => 'no_credit', 'source' => 'captions'],
+            fn (TestResponse $r): bool => $r->status() === 204 && $r->getContent() === ''],
         // Live Translate holds no workspace data; without a Soniox key it says so and leaks nothing of the other one.
         'api.live-translate.token' => ['POST', '/api/live-translate/token', ['mode' => 'game', 'target_language' => 'en'],
             fn (TestResponse $r): bool => $r->status() === 503 && $r->json('code') === 'provider_not_configured'],

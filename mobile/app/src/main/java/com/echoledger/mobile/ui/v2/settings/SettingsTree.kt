@@ -15,7 +15,7 @@ enum class SettingsGoal(val title: Int, val description: Int, val icon: ImageVec
     Appearance(R.string.v2_set_group_appearance, R.string.v2_set_desc_appearance, EchoIcons.Palette),
     Account(R.string.v2_set_group_account, R.string.v2_set_desc_account, EchoIcons.Account),
     Setup(R.string.v2_set_group_setup, R.string.v2_set_desc_setup, EchoIcons.Health),
-    About(R.string.v2_set_group_about, R.string.v2_set_desc_about, EchoIcons.Info)
+    About(R.string.v2_set_group_about, R.string.v2_set_desc_about, EchoIcons.Help)
 }
 
 /**
@@ -30,10 +30,10 @@ object SettingsTree {
         SettingsGoal.Recording to listOf("calls", "mic", "voice"),
         SettingsGoal.Transcription to listOf("language", "words", "key"),
         SettingsGoal.Live to listOf("captions", "games", "videos"),
-        SettingsGoal.Privacy to listOf("lock", "privacy", "storage"),
+        SettingsGoal.Privacy to listOf("privacy", "storage", "lock"),
         SettingsGoal.Notifications to listOf("notifications"),
         SettingsGoal.Appearance to listOf("appearance"),
-        SettingsGoal.Account to listOf("plan", "account", "devices"),
+        SettingsGoal.Account to listOf("profile", "plan", "account", "devices"),
         SettingsGoal.Setup to listOf(SETUP),
         SettingsGoal.About to listOf("help", "about")
     )
@@ -64,6 +64,9 @@ object SettingsTree {
     /** Settings v2 leaves out nothing of classic's (wallpaper colours came back, docs/PLAN_V2_PARITY.md section 5). */
     val hiddenItems = emptySet<String>()
 
+    /** Settings whose home in v2 is another page than classic's: Export and Delete my account are Privacy & data's, as on the computer. */
+    val movedItems = mapOf("account.export" to "privacy", "account.delete" to "privacy")
+
     /** Each page's icon on its row (as classic had one per page). */
     val pageIcons: Map<String, ImageVector> = mapOf(
         "calls" to EchoIcons.PhoneCall,
@@ -82,6 +85,7 @@ object SettingsTree {
         "notifications" to EchoIcons.Bell,
         "appearance" to EchoIcons.Palette,
         "plan" to EchoIcons.Plan,
+        "profile" to EchoIcons.Person,
         "account" to EchoIcons.Account,
         "devices" to EchoIcons.Devices,
         SETUP to EchoIcons.Health,
@@ -91,6 +95,8 @@ object SettingsTree {
 
     /** v2's own settings, on its own pages. */
     val extraItems: List<SettingsIndex.Item> = listOf(
+        SettingsIndex.Item("profile.name", "profile", "", "Name", "name my name display full rename naam"),
+        SettingsIndex.Item("profile.photo", "profile", "", "Profile picture", "photo picture avatar image camera tasveer"),
         SettingsIndex.Item("setup.helper", SETUP, "", "Capture helper", "shizuku adb wireless debugging pairing helper capture both sides"),
         SettingsIndex.Item(
             "setup.checks",
@@ -151,6 +157,7 @@ object SettingsTree {
         "lock" to R.string.v2_set_page_lock,
         "storage" to R.string.v2_set_page_storage,
         "plan" to R.string.v2_set_page_plan,
+        "profile" to R.string.v2_acct_profile,
         "account" to R.string.v2_set_page_account,
         "devices" to R.string.v2_set_page_devices,
         "privacy" to R.string.v2_set_page_privacy,
@@ -222,6 +229,8 @@ object SettingsTree {
         "plan.upgrade" to R.string.v2_set_item_plan_upgrade,
         "plan.pay" to R.string.v2_set_item_plan_pay,
         "plan.promo" to R.string.v2_set_item_plan_promo,
+        "profile.name" to R.string.v2_acct_name,
+        "profile.photo" to R.string.v2_acct_picture,
         "account.signin" to R.string.v2_set_item_account_signin,
         "account.everywhere" to R.string.v2_set_item_account_everywhere,
         "account.export" to R.string.v2_set_item_account_export,

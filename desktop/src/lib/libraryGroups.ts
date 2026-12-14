@@ -6,12 +6,21 @@ import { dayGroup, itemState, type SortKey } from "./library";
 import { sourceLabel as appWords } from "./controls";
 
 /**
- * A recording's source as the Library names it, for Group by and the v2 Source filter alike: the server's name, else
- * the app's name, an unknown app id in words ("signal_call" → "Signal call"), "Other" when there is none.
+ * A recording's source as the Library names its group, for Group by and the v2 Source filter alike: the server's name,
+ * else the app's name, an unknown app id in words ("signal_call" → "Signal call"); Voice notes; Recordings for Source
+ * `other` or none (the Library's Recordings, REC-02: Record now's recordings in the room, which the server names Other).
  */
 export function sourceLabel(item: Pick<LibraryItem, "source_app" | "source_app_label">): string {
   if (item.source_app === "voice_note") return "Voice notes";
-  return item.source_app_label || (item.source_app ? appWords(item.source_app) : "Other");
+  if (!item.source_app || item.source_app === "other") return "Recordings";
+  return item.source_app_label || appWords(item.source_app);
+}
+
+/** One recording's source, singular (the table's App column): a Voice note, a Recording, else as [`sourceLabel`]. */
+export function sourceOne(item: Pick<LibraryItem, "source_app" | "source_app_label">): string {
+  if (item.source_app === "voice_note") return "Voice note";
+  if (!item.source_app || item.source_app === "other") return "Recording";
+  return sourceLabel(item);
 }
 
 export type GroupKey = "date" | "app" | "project" | "language" | "status" | "device" | "none";
@@ -67,7 +76,8 @@ function groupRank(by: GroupKey, label: string, sort: SortKey): number {
   return 0;
 }
 
-const LAST = new Set(["No project", "Other", "Unknown device", "Automatic"]);
+/** The app's own catch-all groups, after the named ones: Recordings is Source `other` or none (REC-02). */
+const LAST = new Set(["No project", "Recordings", "Unknown device", "Automatic"]);
 
 /** The Library in groups (pure). `None` is one group without a header. */
 export function groupBy(sorted: LibraryItem[], by: GroupKey, sort: SortKey, now: Date = new Date()): ItemGroup[] {

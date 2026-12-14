@@ -58,7 +58,7 @@ try {
     await page.close();
     // An Urdu account: the Library, right to left from the start.
     page = await open("&applang=ur");
-    await page.locator('nav[data-nav="main"]').getByRole("button", { name: /^Library/ }).click();
+    await page.locator('nav[data-nav="main"]').getByRole("button", { name: /^(Library|لائبریری)/ }).click();
     await page.waitForTimeout(1000);
     await page.mouse.move(0, 0);
     await page.screenshot({ path: shot("library-ur") });

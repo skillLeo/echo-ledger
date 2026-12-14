@@ -78,6 +78,7 @@ class ShareImportActivityTest : AppTest() {
     @Before
     fun installProvider() {
         SharedFiles.files.clear()
+        ShareImportActivity.importing = null
         Robolectric.setupContentProvider(SharedFiles::class.java, "test.audio")
     }
 
@@ -90,10 +91,18 @@ class ShareImportActivityTest : AppTest() {
     private fun multiple(uris: List<Uri>, mime: String = "audio/ogg") =
         Intent(Intent.ACTION_SEND_MULTIPLE).setType(mime).putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris))
 
-    private fun share(intent: Intent): ShareImportActivity {
-        val controller = buildActivity(ShareImportActivity::class.java, intent).create()
-        val activity = controller.get()
+    /** Shares [intent]; when the sheet asks Transcribe / Audio only (v2.1 UX-24), answers [transcribe]. */
+    private fun share(intent: Intent, transcribe: Boolean = true): ShareImportActivity {
+        val activity = open(intent)
+        if (!activity.isFinishing) activity.choose(transcribe)
         pumpUntil("the share to finish") { activity.isFinishing }
+        return activity
+    }
+
+    /** Shares [intent] up to the question (or the end, when nothing is asked). */
+    private fun open(intent: Intent): ShareImportActivity {
+        val activity = buildActivity(ShareImportActivity::class.java, intent).create().get()
+        pumpUntil("the share to ask or finish") { activity.isFinishing || activity.asking != null }
         return activity
     }
 
@@ -124,6 +133,109 @@ class ShareImportActivityTest : AppTest() {
         assertEquals(sha(bytes), stored.sha256)
         assertEquals(listOf(WorkInfo.State.ENQUEUED), workStates(stored.id))
         assertEquals(MainActivity.OPEN_SHARED_PREFIX + stored.id, opened(activity))
+    }
+
+    @Test
+    fun `it asks Transcribe or Audio only before anything is saved, and Transcribe asks for the transcript`() {
+        pair()
+        val activity = open(single(register("ask1", sampleBytes(100)), "audio/ogg"))
+
+        assertEquals(1, activity.asking?.size)
+        assertTrue("nothing saved until the person chooses", app.graph.recordings.all().isEmpty())
+        activity.choose(true)
+        pumpUntil("the share to finish") { activity.isFinishing }
+        assertEquals(true, app.graph.recordings.all().single().transcribe)
+    }
+
+    @Test
+    fun `Audio only keeps the audio with no transcript started and opens the Library on it`() {
+        pair()
+
+        val activity = share(single(register("audio1", sampleBytes(100)), "audio/ogg"), transcribe = false)
+
+        val stored = app.graph.recordings.all().single()
+        assertEquals(false, stored.transcribe)
+        assertEquals("queued", stored.state)
+        assertEquals(listOf(WorkInfo.State.ENQUEUED), workStates(stored.id))
+        // No transcript to follow, so not the shared notes' page (it would say Transcribing… for ever): the Library.
+        assertEquals(MainActivity.OPEN_LIBRARY, opened(activity))
+        assertEquals("Saved the voice note as audio.", ShadowToast.getTextOfLatestToast())
+        assertNull("nothing to follow", SharedNotes.sessionFor(app, stored.id))
+        val watch = WorkManager.getInstance(app).getWorkInfosForUniqueWork("shared-notes:${stored.id}").get(10, TimeUnit.SECONDS)
+        assertTrue(watch.isEmpty())
+    }
+
+    @Test
+    fun `closing the question saves nothing`() {
+        pair()
+        val controller = Robolectric.buildActivity(
+            ShareImportActivity::class.java,
+            single(register("close1", sampleBytes(100)), "audio/ogg")
+        )
+            .create()
+        val activity = controller.get()
+        pumpUntil("the question") { activity.asking != null }
+
+        controller.pause().stop().destroy()
+
+        assertTrue(app.graph.recordings.all().isEmpty())
+        assertNull(ShareImportActivity.importing)
+    }
+
+    @Test
+    fun `the question counts only what can be read`() {
+        pair()
+        val good = register("count-good", sampleBytes(100))
+        val bad = Uri.parse("content://test.audio/files/missing")
+
+        val activity = open(multiple(listOf(bad, good)))
+
+        assertEquals(1, activity.asking?.size)
+        activity.choose(true)
+        pumpUntil("the share to finish") { activity.isFinishing }
+        assertEquals(1, app.graph.recordings.all().size)
+    }
+
+    @Test
+    fun `turning the phone while it imports neither stops it nor imports twice`() {
+        pair()
+        val controller = Robolectric.buildActivity(
+            ShareImportActivity::class.java,
+            multiple((1..3).map { register("turn$it", sampleBytes(20_000)) })
+        ).create().start().resume()
+        pumpUntil("the question") { controller.get().asking != null }
+
+        controller.get().choose(true)
+        controller.recreate()
+        val again = controller.get()
+        pumpUntil("the share to finish") { again.isFinishing }
+
+        assertEquals(3, app.graph.recordings.all().size)
+        assertNull(again.asking)
+    }
+
+    @Test
+    fun `its words are the app's language`() {
+        runBlocking { app.graph.settings.update { it.copy(appLanguage = "ur") } }
+
+        share(single(register("ur1", sampleBytes(100)), "audio/ogg"))
+
+        assertEquals("پہلے EchoLedger کھولیں اور اس فون پر سائن اِن کریں", ShadowToast.getTextOfLatestToast())
+    }
+
+    @Test
+    fun `Audio only with Stay in the app says it was saved as audio and waits for no transcript`() {
+        pair()
+        runBlocking { app.graph.settings.update { it.copy(afterShare = SharedNotes.STAY) } }
+
+        val activity = share(multiple((1..2).map { register("stay$it", sampleBytes(100)) }), transcribe = false)
+
+        assertNull(opened(activity))
+        assertEquals("Saved 2 voice notes as audio.", ShadowToast.getTextOfLatestToast())
+        app.graph.recordings.all().forEach { stored ->
+            val watch = WorkManager.getInstance(app).getWorkInfosForUniqueWork("shared-notes:${stored.id}").get(10, TimeUnit.SECONDS)
+            assertTrue(watch.isEmpty())
+        }
     }
 
     @Test

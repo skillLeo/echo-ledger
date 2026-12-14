@@ -5,6 +5,7 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { callsOf, flushAsync, resetTauriMock, respond } from "../../test/tauri";
 import { makeItem } from "../../test/fixtures";
 import { LibraryV2 } from "./LibraryV2";
+import { resetLanguageForTests, setLanguage } from "../../i18n";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
@@ -44,6 +45,29 @@ describe("the Library as a table", () => {
     expect(rows[2]).toMatch(/^Ali18 Nov1:00WhatsAppAcmeReady/);
     expect(rows[4]).toMatch(/^Bina10 Nov10:00ZoomNo projectFailed/);
     expect(window.localStorage.getItem("echoledger-v2-library-layout")).toBe("table");
+  });
+
+  it("REC-02: the App column says a Recording and a Voice note in the window's language; an app by its name", async () => {
+    const own = [
+      makeItem("r", { title: "Room", started_at: new Date(2026, 10, 18, 11).toISOString(), source_app: "other", source_app_label: "Other" }),
+      makeItem("v", { title: "Note", started_at: new Date(2026, 10, 18, 10).toISOString(), source_app: "voice_note", source_app_label: "Voice note" }),
+      makeItem("w", { title: "Ali", started_at: new Date(2026, 10, 18, 9).toISOString(), source_app: "whatsapp", source_app_label: "WhatsApp" }),
+    ];
+    respond("library_list", own);
+    respond("library_refresh", own);
+    try {
+      await act(() => setLanguage("ur", { root: false }));
+      await show();
+      fireEvent.click(screen.getByRole("button", { name: "ترتیب اور انداز" }));
+      fireEvent.click(screen.getByRole("menuitemradio", { name: "جدول" }));
+      const rows = within(screen.getByRole("table")).getAllByRole("row").map((r) => r.textContent ?? "");
+      expect(rows.some((r) => r.includes("ریکارڈنگ") && r.includes("Room"))).toBe(true);
+      expect(rows.some((r) => r.includes("وائس نوٹ") && r.includes("Note"))).toBe(true);
+      expect(rows.some((r) => r.includes("WhatsApp") && r.includes("Ali"))).toBe(true);
+      expect(rows.join(" ")).not.toMatch(/\bRecording\b|Voice note/);
+    } finally {
+      resetLanguageForTests();
+    }
   });
 
   it("Status says Couldn't convert in the danger colour with the alert icon (U19)", async () => {

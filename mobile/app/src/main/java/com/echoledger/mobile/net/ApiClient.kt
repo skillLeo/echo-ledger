@@ -18,6 +18,7 @@ import com.echoledger.mobile.data.FilingRuleDto
 import com.echoledger.mobile.data.FilingRuleResponse
 import com.echoledger.mobile.data.FilingRulesResponse
 import com.echoledger.mobile.data.FinishSessionRequest
+import com.echoledger.mobile.data.ImproveJobDto
 import com.echoledger.mobile.data.LibraryResponse
 import com.echoledger.mobile.data.LiveTranslateToken
 import com.echoledger.mobile.data.OpenSessionRequest
@@ -49,6 +50,8 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.KSerializer
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
@@ -73,6 +76,10 @@ const val HTTPS_ONLY = "The server address must use https://"
 const val EMPTY_ANSWER = "Your server sent an empty answer. Try again in a minute."
 const val UNREADABLE_ANSWER = "Your server sent an answer this app cannot read. If this Wi-Fi has a sign-in page, open it first; " +
     "otherwise update EchoLedger."
+
+/** The names a recording's speakers have (`PUT /api/sessions/{id}/speakers`). */
+@kotlinx.serialization.Serializable
+data class SpeakerNamesResponse(@kotlinx.serialization.SerialName("speaker_names") val speakerNames: Map<String, String> = emptyMap())
 
 /** A server answer other than 2xx/401: `code` is the machine-readable reason, `retryAfterSeconds` the `Retry-After` delay. */
 class ApiException(
@@ -475,7 +482,33 @@ class ApiClient(baseUrl: String, pins: List<String>, private val token: String?,
 
     suspend fun config(): ServerConfig = call(request("config").get().build(), ServerConfig.serializer())!!
 
-    suspend fun clients(): ClientsResponse = call(request("clients").get().build(), ClientsResponse.serializer())!!
+    /**
+     * `GET /api/clients`; with [archived], the archived projects too (`?archived=1`, since 2.0.0-ai, UX-09: an older
+     * server leaves the parameter unread and sends its usual list). [ClientsResponse.archiveKnown] says whether the
+     * projects carry `archived_at` (null included), which only a server that can archive sends.
+     */
+    suspend fun clients(archived: Boolean = false): ClientsResponse {
+        val raw = call(request(if (archived) "clients?archived=1" else "clients").get().build(), JsonObject.serializer())!!
+        val answer = try {
+            ApiJson.decodeFromJsonElement(ClientsResponse.serializer(), raw)
+        } catch (e: kotlinx.serialization.SerializationException) {
+            throw IOException(UNREADABLE_ANSWER, e)
+        } catch (e: IllegalArgumentException) {
+            throw IOException(UNREADABLE_ANSWER, e)
+        }
+        val known = (raw["data"] as? JsonArray).orEmpty().any { (it as? JsonObject)?.containsKey("archived_at") == true }
+        return answer.copy(archiveKnown = known)
+    }
+
+    /**
+     * `POST /api/clients/{id}/archive` or `…/unarchive` (since 2.0.0-ai, UX-09), no body: archives a project with every
+     * subproject in it, or brings it back with them and every archived project above it. Both are idempotent and answer
+     * the project; `404 client_not_found` for one the person did not make, `403 not_allowed` for a viewer.
+     */
+    suspend fun setProjectArchived(id: String, archived: Boolean): ClientDto = call(
+        request("clients/${segment(id)}/${if (archived) "archive" else "unarchive"}").post(ByteArray(0).toRequestBody(jsonType)).build(),
+        ClientResponse.serializer()
+    )!!.data
 
     suspend fun sttToken(
         useCase: String,
@@ -553,6 +586,15 @@ class ApiClient(baseUrl: String, pins: List<String>, private val token: String?,
         call(request("usage").post(body).build(), null as KSerializer<Unit>?)
     }
 
+    /** ADM-01 (`POST /api/v1/stt/refusals`): the speech provider refused a live session ([kind] `no_credit` or `bad_key`) → `204`. */
+    suspend fun reportSttRefusal(kind: String, source: String = SttRefusals.SOURCE) {
+        val body = buildJsonObject {
+            put("kind", kind)
+            put("source", source)
+        }.toString().toRequestBody(jsonType)
+        call(request("v1/stt/refusals").post(body).build(), null as KSerializer<Unit>?)
+    }
+
     suspend fun postTranscript(sessionId: String, transcript: DeviceTranscript) {
         val body = ApiJson.encodeToString(DeviceTranscript.serializer(), transcript).toRequestBody(jsonType)
         call(request("sessions/$sessionId/transcripts").post(body).build(), null as KSerializer<Unit>?)
@@ -594,6 +636,33 @@ class ApiClient(baseUrl: String, pins: List<String>, private val token: String?,
 
     suspend fun deleteScreen(sessionId: String, screenId: String) {
         call(request("sessions/$sessionId/screens/$screenId").delete().build(), null as KSerializer<Unit>?)
+    }
+
+    /**
+     * `POST /api/sessions/{id}/screens` (since v1.5): one picture at [atMs] of the recording. The same picture again is the
+     * same screen (the server knows it by [sha256]); 403 `feature_not_in_plan` without screen moments in the plan.
+     */
+    suspend fun uploadScreen(
+        sessionId: String,
+        name: String,
+        mime: String,
+        bytes: ByteArray,
+        atMs: Long,
+        width: Int,
+        height: Int,
+        sha256: String,
+        trigger: String = "manual"
+    ): com.echoledger.mobile.data.ScreenDto {
+        val body = okhttp3.MultipartBody.Builder().setType(okhttp3.MultipartBody.FORM)
+            .addFormDataPart("image", name, bytes.toRequestBody(mime.toMediaType()))
+            .addFormDataPart("at_ms", atMs.toString())
+            .addFormDataPart("width", width.toString())
+            .addFormDataPart("height", height.toString())
+            .addFormDataPart("trigger", trigger)
+            .addFormDataPart("sha256", sha256)
+            .build()
+        val req = request("sessions/$sessionId/screens").post(body).build()
+        return call(req, com.echoledger.mobile.data.ScreenResponse.serializer())!!.data
     }
 
     /** A screen's picture from its signed link (no token: the link carries its own signature). */
@@ -659,6 +728,39 @@ class ApiClient(baseUrl: String, pins: List<String>, private val token: String?,
         val body = buildJsonObject { put("language", language) }.toString().toRequestBody(jsonType)
         call(request("sessions/$sessionId/retranscribe").post(body).build(), null as KSerializer<Unit>?)
     }
+
+    /**
+     * `POST /api/sessions/{id}/improve` (contract 2.0.0-ab): [language] a code or "auto"; [speakers] 2, 3 or null (Auto).
+     * Answers with the job started, or the one already waiting or running for this recording.
+     */
+    suspend fun improve(sessionId: String, language: String, speakers: Int?): ImproveJobDto {
+        val body = buildJsonObject {
+            put("language", language)
+            if (speakers == null) put("speakers", "auto") else put("speakers", speakers)
+        }.toString().toRequestBody(jsonType)
+        return call(
+            request("sessions/$sessionId/improve").post(body).build(),
+            com.echoledger.mobile.data.ImproveAnswer.serializer()
+        )!!.job!!
+    }
+
+    /** `GET /api/sessions/{id}/improve`: the newest Improve of the recording (or null), its estimate and whether Speakers apply. */
+    suspend fun improveStatus(sessionId: String): com.echoledger.mobile.data.ImproveAnswer =
+        call(request("sessions/$sessionId/improve").get().build(), com.echoledger.mobile.data.ImproveAnswer.serializer())!!
+
+    /** `DELETE /api/sessions/{id}/improve`: stops it; the transcript stays as it was. */
+    suspend fun cancelImprove(sessionId: String): ImproveJobDto? =
+        call(request("sessions/$sessionId/improve").delete().build(), com.echoledger.mobile.data.ImproveAnswer.serializer())!!.job
+
+    /** `GET /api/sessions/{id}/versions`: the transcript and its earlier versions, the current one first. */
+    suspend fun transcriptVersions(sessionId: String): List<com.echoledger.mobile.data.TranscriptVersionDto> =
+        call(request("sessions/$sessionId/versions").get().build(), com.echoledger.mobile.data.VersionsAnswer.serializer())!!.versions
+
+    /** `POST /api/sessions/{id}/versions/{transcript}/use`: that version becomes the transcript again. */
+    suspend fun useTranscriptVersion(sessionId: String, transcriptId: String): List<com.echoledger.mobile.data.TranscriptVersionDto> = call(
+        request("sessions/$sessionId/versions/$transcriptId/use").post("{}".toRequestBody(jsonType)).build(),
+        com.echoledger.mobile.data.VersionsAnswer.serializer()
+    )!!.versions
 
     /** `GET /api/search` (since v1.1): every recording's title and transcript. */
     suspend fun search(query: String, tag: String? = null, bookmarked: Boolean = false): SearchResponse {
@@ -879,13 +981,28 @@ class ApiClient(baseUrl: String, pins: List<String>, private val token: String?,
         return call(request("clients").post(body).build(), ClientResponse.serializer())!!.data
     }
 
-    /** `PATCH /api/clients/{id}`: rename and/or move a project ([toTop] moves it to the top level). */
-    suspend fun updateProject(id: String, name: String? = null, parentId: String? = null, toTop: Boolean = false): ClientDto {
+    /** `PATCH /api/clients/{id}`: rename, move ([toTop] moves it to the top level) and/or pin a project. */
+    suspend fun updateProject(
+        id: String,
+        name: String? = null,
+        parentId: String? = null,
+        toTop: Boolean = false,
+        pinned: Boolean? = null
+    ): ClientDto {
         val body = buildJsonObject {
             name?.let { put("name", it) }
+            pinned?.let { put("pinned", it) }
             if (toTop) put("parent_id", kotlinx.serialization.json.JsonNull) else parentId?.let { put("parent_id", it) }
         }.toString().toRequestBody(jsonType)
         return call(request("clients/$id").patch(body).build(), ClientResponse.serializer())!!.data
+    }
+
+    /** `PUT /api/sessions/{id}/speakers`: names for the recording's speakers ("Client" → "Ali"); the names it now has. */
+    suspend fun renameSpeakers(sessionId: String, names: Map<String, String>): Map<String, String> {
+        val body = buildJsonObject {
+            put("names", buildJsonObject { names.forEach { (key, name) -> put(key, name) } })
+        }.toString().toRequestBody(jsonType)
+        return call(request("sessions/$sessionId/speakers").put(body).build(), SpeakerNamesResponse.serializer())!!.speakerNames
     }
 
     /** `DELETE /api/clients/{id}`: its recordings go to No project, its subfolders up a level. */
@@ -1107,8 +1224,13 @@ class ApiClient(baseUrl: String, pins: List<String>, private val token: String?,
         call(request("activity/groups").get().build(), com.echoledger.mobile.data.ActivityGroupsResponse.serializer())!!
 
     /** `GET /api/badge` (since 2.0.0-r): Activity's one number, the same in every app. */
-    suspend fun badge(): com.echoledger.mobile.data.BadgeDto =
-        call(request("badge").get().build(), com.echoledger.mobile.data.BadgeDto.serializer())!!
+    suspend fun badge(): com.echoledger.mobile.data.BadgeRead = withContext(Dispatchers.IO) {
+        http.newCall(request("badge").get().build()).execute().use { resp ->
+            val badge = parse(resp, com.echoledger.mobile.data.BadgeDto.serializer())!!
+            // The server's clock (its Date header): this phone's may be minutes out. Without one, this phone's.
+            com.echoledger.mobile.data.BadgeRead(badge, resp.headers.getDate("Date")?.toInstant() ?: java.time.Instant.now())
+        }
+    }
 
     /** `POST /api/activity/retry-all` (since 2.0.0-r): asks the person's devices to retry their failed uploads. */
     suspend fun retryAll(group: String = "upload_failed"): com.echoledger.mobile.data.RetryAllAnswer {

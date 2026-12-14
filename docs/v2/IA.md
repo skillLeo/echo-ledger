@@ -57,7 +57,7 @@ Feature flags & rollout · Audit log.
 | Feature | Settings home | On/off | Also reachable from |
 |---|---|---|---|
 | WhatsApp / WA Business / SIM recording (Android) | Settings › Recording › Auto-record sources | One switch per source | Live › Record; Record sheet; Library's Calls chip |
-| Meet / Zoom / Teams / Slack / any site (desktop) | Settings › Recording › Auto-record sources | One switch per source | Tray / menu bar "Arm"; Live › Record |
+| Meet / Zoom / Teams / Slack / any site (desktop) | Settings › Recording › Auto-record sources | One switch per source | Record's menu (Auto-record calls & meetings); tray / menu bar; Live's Auto-record line |
 | Capture helper (Shizuku/ADB) | Settings › Setup & health | Wizard | Library setup card; banner on Record |
 | Live captions | Settings › Live & overlays | Switch + shortcut | "CC" in the live toolbar |
 | Screen moments | Settings › Live & overlays | Switch + shortcut | "Mark moment" on the pill |

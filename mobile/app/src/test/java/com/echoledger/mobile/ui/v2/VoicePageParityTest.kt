@@ -23,6 +23,7 @@ import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import com.echoledger.mobile.R
 import com.echoledger.mobile.data.AppSettings
 import com.echoledger.mobile.dictation.DictationHistory
 import com.echoledger.mobile.dictation.Replacement
@@ -34,7 +35,6 @@ import com.echoledger.mobile.ui.v2.components.rememberEchoToastState
 import com.echoledger.mobile.ui.v2.settings.DICTATION_HOLD
 import com.echoledger.mobile.ui.v2.settings.DICTATION_TAP
 import com.echoledger.mobile.ui.v2.settings.VoicePage
-import com.echoledger.mobile.ui.v2.settings.pageValue
 import com.echoledger.mobile.ui.v2.shell.LocalEchoToasts
 import com.echoledger.mobile.ui.v2.theme.EchoLanguage
 import com.echoledger.mobile.ui.v2.theme.EchoV2Theme
@@ -187,15 +187,23 @@ class VoicePageParityTest : ScreenTest() {
         assertTrue(compose.onAllNodesWithText("Tap to start").fetchSemanticsNodes().isEmpty())
     }
 
-    /** v2.1 UX-16: the v2 Settings list shows the real setting (the voice keyboard on or off), never "Tap to start". */
+    /** v2.1 UX-16: the Voice page says whether the voice keyboard is on (the real setting), never "Tap to start". */
     @Test
-    fun theSettingsListSaysWhetherTheVoiceKeyboardIsOn() {
-        val res = V2Testing.resources(EchoLanguage.English)
-        for (mode in listOf(DICTATION_TAP, DICTATION_HOLD)) {
-            assertEquals("Keyboard off", pageValue(res, "voice", AppSettings(dictationMode = mode)))
-            assertEquals("Keyboard on", pageValue(res, "voice", AppSettings(dictationMode = mode), voiceKeyboard = true))
-        }
-        assertEquals("کی بورڈ آن", pageValue(V2Testing.resources(EchoLanguage.Urdu), "voice", AppSettings(), voiceKeyboard = true))
+    fun theVoicePageSaysWhetherTheVoiceKeyboardIsOnWhateverTheMode() {
+        val keyboard = android.view.inputmethod.InputMethodInfo(
+            app.packageName,
+            com.echoledger.mobile.dictation.VoiceKeyboardService::class.java.name,
+            app.getString(R.string.app_name),
+            null
+        )
+        val keyboards = app.getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+        shadowOf(keyboards).setEnabledInputMethodInfoList(listOf(keyboard))
+        vm.updateSettings { it.copy(dictationMode = DICTATION_HOLD) }
+        pumpUntil("hold") { vm.settings.value.dictationMode == "push_to_talk" }
+        language = EchoLanguage.Urdu
+        showBoth()
+        val name = V2Testing.resources(EchoLanguage.Urdu).getString(R.string.v2_vc_keyboard)
+        compose.onNode(hasText(name) and hasText("کی بورڈ آن")).assertExists()
         // The keyboard reads the same value.
         assertEquals("push_to_talk", DICTATION_HOLD)
     }

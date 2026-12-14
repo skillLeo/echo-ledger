@@ -74,7 +74,8 @@ describe("Shared in the app", () => {
     fireEvent.click(within(sheet).getByRole("button", { name: "See your request links" }));
     await settle();
     expect(screen.queryByRole("dialog", { name: "Request files" })).toBeNull();
-    expect(screen.getByRole("tab", { name: "Request links · 1" })).toHaveAttribute("aria-selected", "true");
+    // UX-05: the request links are in By me.
+    expect(screen.getByRole("tab", { name: /^By me/ })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByRole("list", { name: "Request links" })).toHaveTextContent("2 files received");
   });
 });

@@ -22,8 +22,9 @@ import kotlinx.coroutines.launch
  *   registered for the app's uid from the application context, so it lives while only floating windows are open. Android
  *   reports the uid as recorded only while one of its activities is visible in the recorded display or task, never for
  *   an overlay window alone (AOSP ScreenRecordingCallbackController.uidHasRecordedActivity walks forAllActivities;
- *   measured on the S25, docs/SCREEN_SHARE_MATRIX.md). The live-words windows then hide their text while the setting is
- *   on, and show it again when it ends. Their FLAG_SECURE is what keeps them out of a share over another app.
+ *   measured on the S25, docs/SCREEN_SHARE_MATRIX.md). While it reports one, the live-words windows carry FLAG_SECURE and
+ *   hide their text with the setting on, and both end with the share (2.1, MOM-02: screenshots work otherwise). A share
+ *   over another app is left to Android's own screen-share protection ([PrivateWindows] marks the windows sensitive).
  */
 object ShareWatch {
     private var holders = 0

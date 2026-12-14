@@ -7,7 +7,7 @@
     <string name="v2_set_desc_privacy">App lock, sharing and storage</string>
     <string name="v2_set_desc_notifications">What tells you, and quiet hours</string>
     <string name="v2_set_desc_appearance">Theme, colours, font, text size and language</string>
-    <string name="v2_set_desc_account">Your plan, usage, sign-in and devices</string>
+    <string name="v2_set_desc_account">Your profile, plan, sign-in &amp; security and devices</string>
     <string name="v2_set_desc_setup">Call recording setup and checks</string>
     <string name="v2_set_desc_about">Help, phone check and version</string>
     <string name="v2_set_usage_title">This month</string>

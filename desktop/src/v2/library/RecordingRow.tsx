@@ -14,7 +14,7 @@ import { sourceWords } from "./SourceAvatar";
 import { t } from "../../i18n";
 import { ScreensMark } from "./screens";
 
-const AVATAR_ICONS = { mic: Icons.MicIcon, calendar: Icons.CalendarIcon, person: Icons.UserIcon, file: Icons.WaveIcon } as const;
+const AVATAR_ICONS = { mic: Icons.VoiceNoteIcon, calendar: Icons.CalendarIcon, person: Icons.UserIcon, file: Icons.WaveIcon } as const;
 
 /** Line 2's words: the first words, or the state (grey; only Failed · Retry is in the danger colour, with its icon). */
 export function RowMetaText({ r }: { r: Pick<RowModel, "meta" | "state" | "converting"> }) {
@@ -62,18 +62,20 @@ export type RecordingRowProps = {
   last?: boolean;
   /** Not opened yet by this person: the dot before its title (the web's and the phone's). */
   unread?: boolean;
+  /** UX-17: the recording the preview pane shows beside the list (aria-current; a neutral grey with a start-side bar, never the selection's accent). */
+  current?: boolean;
 };
 
-export function RecordingRow({ item, r, compact, choosing, picked, labels, onLabel, recovered, onClick, onPointerDown, onContextMenu, onPick, actions, last = false, unread = false }: RecordingRowProps) {
+export function RecordingRow({ item, r, compact, choosing, picked, labels, onLabel, recovered, onClick, onPointerDown, onContextMenu, onPick, actions, last = false, unread = false, current = false }: RecordingRowProps) {
   const id = useId();
   // Said with the row, though not all shown: pinned (its section says so), every label (up to three dots show), Recovered.
   const marks = [item.pinned ? t("Pinned") : null, ...labels.map((l) => l.name)].filter(Boolean).join(", ");
   const described = [unread && `${id}-unread`, `${id}-meta`, marks && `${id}-marks`, recovered && `${id}-recovered`, `${id}-when`, `${id}-length`].filter(Boolean).join(" ");
-  const cls = ["el-rec", compact && "el-rec--compact", choosing && "el-rec--picking", picked && "el-rec--selected", last && !picked && "el-rec--last", actions && "el-rec--actions"].filter(Boolean).join(" ");
+  const cls = ["el-rec", compact && "el-rec--compact", choosing && "el-rec--picking", picked && "el-rec--selected", last && !picked && !current && "el-rec--last", current && !picked && "el-rec--current", actions && "el-rec--actions"].filter(Boolean).join(" ");
   return (
     <li className={cls} onContextMenu={(e) => { e.preventDefault(); onContextMenu(e); }}>
       <button type="button" className="el-rec__hit" aria-labelledby={`${id}-title`} aria-describedby={described}
-        aria-pressed={choosing ? picked : undefined} onClick={onClick} onPointerDown={onPointerDown} data-row-id={item.id}
+        aria-pressed={choosing ? picked : undefined} aria-current={current || undefined} onClick={onClick} onPointerDown={onPointerDown} data-row-id={item.id}
         onKeyDown={(e) => { if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) { e.preventDefault(); onContextMenu(e as unknown as ReactMouseEvent<HTMLElement>); } }} />
       <span className="el-rec__pick">
         <PickBox checked={picked} label={t("Select :title", { title: r.title })} onClick={(e) => onPick(e)} />

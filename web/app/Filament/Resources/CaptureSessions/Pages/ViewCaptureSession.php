@@ -19,6 +19,7 @@ use App\Filament\Support\ConsoleV2;
 use App\Filament\Support\Notice as Notification;
 use App\Filament\Support\NoticeTargets;
 use App\Filament\Support\PlanLock;
+use App\Filament\Support\ProjectArchive;
 use App\Filament\Support\RecordingProgress;
 use App\Filament\Support\RecordingRow;
 use App\Filament\Support\SendsToWhatsApp;
@@ -26,13 +27,13 @@ use App\Filament\Support\SharingActions;
 use App\Filament\Support\Shell;
 use App\Filament\Support\StopsSharing;
 use App\Filament\Support\V2CopyForAi;
+use App\Filament\Support\V2Glyph;
 use App\Filament\Support\V2RecordingRow;
 use App\Filament\Support\WhatsAppActions;
 use App\Http\Controllers\AdminMediaController;
 use App\Jobs\MakeCallNotesJob;
 use App\Models\CallNote;
 use App\Models\CaptureSession;
-use App\Models\Client;
 use App\Models\SessionOpen;
 use App\Models\Transcript;
 use App\Models\User;
@@ -484,14 +485,15 @@ class ViewCaptureSession extends ViewRecord
     }
 
     /**
-     * Mark important (U9, parity plan 4): the flag the Library row and the apps show, set through the same update as
-     * PATCH /api/sessions/{id}; Unmark important when it is already flagged.
+     * Mark as important (U9, parity plan 4): the star the Library row and the apps show, set through the same update as
+     * PATCH /api/sessions/{id}; Not important, with the star slashed, when it is already important (PIN-01: the words
+     * and the glyph of what a press does, as the apps').
      */
     private function importantAction(): Action
     {
         return Action::make('important')
-            ->label(fn (): string => $this->session()->important ? __('Unmark important') : __('Mark important'))
-            ->icon(Heroicon::OutlinedFlag)
+            ->label(fn (): string => $this->session()->important ? __('Not important') : __('Mark as important'))
+            ->icon(fn (): HtmlString => V2Glyph::html($this->session()->important ? 'star-off' : 'star'))
             ->action(function (): void {
                 $this->assertCanChange();
                 $session = app(LibraryOrganiser::class)->update($this->session(), ['important' => ! $this->session()->important]);
@@ -503,7 +505,7 @@ class ViewCaptureSession extends ViewRecord
     {
         $this->assertCanChange();
         $session = app(LibraryOrganiser::class)->update($this->session(), ['keep' => ! $this->session()->keep_forever]);
-        Notification::make()->title($session->keep_forever ? __('Kept: never deleted automatically') : __('Deleted after the usual time again'))->success()->send();
+        Notification::make()->title($session->keep_forever ? __('Kept: never deleted automatically') : __('Will be deleted with your plan'))->success()->send();
     }
 
     /** The Project chip: file the recording under a project (or none), as the apps' Organise does. */
@@ -516,7 +518,9 @@ class ViewCaptureSession extends ViewRecord
             ->fillForm(fn (): array => ['client_id' => $this->session()->client_id])
             ->schema([
                 Select::make('client_id')->label(__('Project'))->placeholder(__('No project'))
-                    ->options(fn (): array => Client::query()->where('workspace_id', $this->session()->workspace_id)->where('user_id', $this->session()->user_id)->orderByDesc('pinned')->orderBy('name')->pluck('name', 'id')->all()),
+                    // No archived project (UX-09) but the one it is in now, last and marked Archived.
+                    ->options(fn (): array => ProjectArchive::fileUnderOptions((int) $this->session()->workspace_id, $this->session()->user_id,
+                        $this->session()->client_id !== null ? (string) $this->session()->client_id : null)),
             ])
             ->modalSubmitActionLabel(__('Save'))
             ->action(function (array $data): void {

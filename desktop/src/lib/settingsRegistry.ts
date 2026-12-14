@@ -177,6 +177,8 @@ export const SETTINGS: readonly SettingEntry[] = [
   { id: "captions.lines", title: "Lines", page: "captions.style", kind: "segmented", resettable: true,
     options: opts(["2", "2"], ["3", "3", true], ["5", "5"]), keywords: ["rows", "how many lines"], ru: ["lines"] },
   { id: "captions.position", title: "Position", page: "captions.style", kind: "choice", resettable: true,
+    // With the pill on the screen the captions are in its stack (PILL-06); this corner is theirs without it.
+    description: "Where captions sit when the pill is hidden.",
     options: opts(["bottom_right", "Bottom right", true], ["top_right", "Top right"], ["bottom_left", "Bottom left"], ["top_left", "Top left"]),
     keywords: ["top", "bottom", "place", "corner"], ru: ["upar", "neeche"], ur: ["اوپر", "نیچے"] },
   { id: "captions.width", title: "Width", page: "captions.style", kind: "segmented", resettable: true,
@@ -267,7 +269,7 @@ export const SETTINGS: readonly SettingEntry[] = [
   { id: "share_privacy.copy", title: "Copy diagnostics", page: "share_privacy", section: "Diagnostics", kind: "action", keywords: ["diagnostics", "copy", "support"], ru: ["copy karo"], ur: ["کاپی"] },
   { id: "appearance", title: "Appearance", page: null, root: "App", kind: "page", keywords: ["look", "display", "theme"], ru: ["shakal", "rang"], ur: ["ظاہری شکل"] },
   { id: "appearance.theme", title: "Theme", page: "appearance", kind: "segmented", resettable: true,
-    options: opts(["system", "System", true], ["light", "Light"], ["dark", "Dark"]), keywords: ["dark mode", "night mode", "light mode", "black"], ru: ["raat", "andhera", "roshni", "kala"], ur: ["ڈارک", "تھیم"] },
+    options: opts(["light", "Light"], ["dark", "Dark"], ["system", "System", true]), keywords: ["dark mode", "night mode", "light mode", "black"], ru: ["raat", "andhera", "roshni", "kala"], ur: ["ڈارک", "تھیم"] },
   { id: "appearance.sidebar", title: "Sidebar style", page: "appearance", kind: "segmented", resettable: true,
     options: opts(["light", "Light", true], ["dark", "Dark"], ["grey", "Soft grey"]), keywords: ["sidebar colour", "menu"] },
   { id: "appearance.density", title: "Density", page: "appearance", kind: "segmented", resettable: true,

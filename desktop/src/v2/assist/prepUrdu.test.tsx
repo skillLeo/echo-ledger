@@ -426,7 +426,7 @@ describe("the Live Assist card in Urdu", () => {
 
   it("the card's words from its helpers: every error code, why the mode changed, the offer; English where asked", async () => {
     await urdu();
-    for (const code of ["budget_exhausted", "provider_not_configured", "provider_timeout", "model_declined", "nothing_to_rewrite", "documents_too_large", "rate_limited", "session_active", "token_expired", "something_new"]) {
+    for (const code of ["budget_exhausted", "provider_not_configured", "provider_timeout", "model_declined", "nothing_to_rewrite", "documents_too_large", "rate_limited", "session_active", "token_expired", "captions_budget", "captions_off", "captions_unavailable", "something_new"]) {
       for (const retry of [true, false]) {
         const words = errorWords(code, retry);
         if (words !== null) expect(latinIn(words), `${code} ${retry}`).toBe(false);

@@ -42,8 +42,8 @@ import org.junit.Test
 
 /**
  * Ask beyond one project and each line's language (contract 2.0.0-o; parity.csv PH-OTH-026, PH-REC-071, 073, 074): the
- * Ask tab asks across all my recordings first (`POST /api/ask`) or a project; a recording's page has an Ask tab and Ask
- * in its action row (`POST /api/sessions/{id}/ask`); nothing transcribed yet says so; the lines of a language can be
+ * Ask tab asks across all my recordings first (`POST /api/ask`) or a project; a recording's page has an Ask tab
+ * (`POST /api/sessions/{id}/ask`); nothing transcribed yet says so; the lines of a language can be
  * skipped while lines without one always show. The answers are the server's own samples.
  */
 class V2AskEverywhereParityTest : ScreenTest() {
@@ -246,17 +246,14 @@ class V2AskEverywhereParityTest : ScreenTest() {
     }
 
     @Test
-    fun aRecordingsAskInTheActionRowAsksAboutThatRecording() {
+    fun aRecordingsAskTabAsksAboutThatRecording() {
         server.on("POST", "/api/sessions/.+/ask", FakeServer.json(200, sample("session_ask")))
         recording()
-        // The tabs are Transcript · Summary · Ask · Moments · Details.
-        assertTrue(
-            compose.onAllNodes(
-                hasText("Ask") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
-            ).fetchSemanticsNodes().isNotEmpty()
-        )
-        compose.onAllNodes(hasText("Ask") and hasClickAction() and !SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab))
-            .onFirst().performClick()
+        // The tabs are Transcript · Summary · Ask · Moments · Details; Ask is a tab only, not also in the action row.
+        val tab = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
+        assertTrue(compose.onAllNodes(hasText("Ask") and tab).fetchSemanticsNodes().isNotEmpty())
+        assertTrue(compose.onAllNodes(hasText("Ask") and hasClickAction() and !tab).fetchSemanticsNodes().isEmpty())
+        compose.onAllNodes(hasText("Ask") and tab).onFirst().performClick()
         pumpUntil("the Ask tab") { seen("Ask about this recording") }
         typeAndAsk("When do we launch?")
         pumpUntil("asked") { server.requestsTo("POST", "/api/sessions/${ServerFixtures.SESSION_ID}/ask").isNotEmpty() }

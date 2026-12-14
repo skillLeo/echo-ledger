@@ -38,7 +38,8 @@ describe("transcript tools", () => {
 
   it("Find: Ctrl/Cmd+F opens it, every match marked, N of M, Enter and Shift+Enter step, Esc closes", async () => {
     await open();
-    expect(tools()).toHaveTextContent("Final transcript");
+    // RTX-01: no "Final transcript" label over a finished transcript; the tools start with Find.
+    expect(tools()).toHaveTextContent(/^Find/);
     fireEvent.keyDown(document.body, { key: "f", metaKey: true });
     const find = screen.getByRole("searchbox", { name: "Find in this transcript" });
     expect(find).toHaveFocus();
@@ -75,7 +76,7 @@ describe("transcript tools", () => {
     await act(flushAsync);
     expect(callsOf("transcript_edit")).toEqual([{ id: "tr-1", index: 0, text: "Hello, this is Sam from Acme." }]);
     expect(lines()[0]).toBe("Hello, this is Sam from Acme.");
-    expect(tools()).toHaveTextContent("Final transcript · edited");
+    expect(tools().textContent).not.toMatch(/Final transcript/);
     fireEvent.click(screen.getByRole("button", { name: /^Edit line 2:/ }));
     box = screen.getByRole("textbox", { name: "Edit line" });
     fireEvent.change(box, { target: { value: "changed" } });
@@ -196,7 +197,7 @@ describe("transcript tools", () => {
     await act(flushAsync);
     expect(asked).toHaveBeenCalledWith("Put the original text back? Your edits stay in the history.");
     expect(callsOf("transcript_restore")).toEqual([{ id: "tr-1" }]);
-    expect(tools()).toHaveTextContent(/^Final transcriptFind/);
+    expect(tools()).toHaveTextContent(/^Find/);
   });
 
   it("an empty transcript says no speech was detected", async () => {

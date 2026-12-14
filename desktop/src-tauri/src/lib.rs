@@ -4,6 +4,7 @@ pub mod account;
 mod actions;
 pub mod activity;
 pub mod after_call;
+pub mod after_call_card;
 pub mod app_life;
 pub mod app_menu;
 pub mod assist;
@@ -30,6 +31,7 @@ pub mod native_feel;
 pub mod native_menu;
 pub mod dock;
 pub mod taskbar;
+pub mod thumbs;
 pub mod my_account;
 pub mod net;
 pub mod notifications;
@@ -47,6 +49,7 @@ pub mod recovery;
 pub mod refusal;
 pub mod screens;
 pub mod secret_copy;
+pub mod sentence;
 pub mod settings;
 pub mod share_sheet;
 pub mod sharing;
@@ -95,11 +98,15 @@ pub struct AppState {
     pub assist_auto_saved: Mutex<Option<String>>,
     pub capture: audio::CaptureController,
     pub live: stt::LiveCaptions,
+    /// The recording's one live stream (PILL-05): captions and Live Assist subscribe; `live` carries its sockets.
+    pub stream: stt::shared::SharedStream,
     pub dictation_live: stt::LiveCaptions,
     pub captions: Mutex<stt::captions::CaptionBuffer>,
     pub dictation_text: Mutex<Vec<String>>,
     pub dictation: Mutex<Option<audio::MicStream>>,
     pub dictation_stop_requested: AtomicBool,
+    /// The dictation box's cancels, which a start or a finish still waiting checks (PILL-06).
+    pub dictation_cancels: dictation::Cancels,
     pub auto_started: AtomicBool,
     pub recording_started_at: Mutex<Option<Instant>>,
     pub library: tokio::sync::Mutex<LibraryCache>,
@@ -130,6 +137,15 @@ pub struct AppState {
     pub bluetooth_mic: AtomicBool,
     /// The once-a-second `recording:state` task is running.
     pub ticker_running: AtomicBool,
+    /// A voice note is being saved for a call that starts (one recording at a time): the pill stays up for the call and
+    /// hears nothing in between.
+    pub recording_switch: AtomicBool,
+    /// The call (its client_ref) whose captions start once the voice note it took over is kept; cleared when the
+    /// person turns captions on or off meanwhile.
+    pub captions_for_call: Mutex<Option<String>>,
+    /// The voice notes calls took over that are still being kept (each one's client_ref, and its keeping once it runs),
+    /// registered when its capture is detached: Quit waits for them, and a new recording leaves their caption turns.
+    pub note_saves: Mutex<Vec<(String, Option<tauri::async_runtime::JoinHandle<()>>)>>,
     /// A test recording (B5) is running.
     pub capture_test: AtomicBool,
     /// App lock (B16): locked at start when the lock is on.
@@ -213,11 +229,13 @@ impl AppState {
             assist_auto_saved: Mutex::new(None),
             capture: audio::CaptureController::default(),
             live: stt::LiveCaptions::default(),
+            stream: stt::shared::SharedStream::default(),
             dictation_live: stt::LiveCaptions::default(),
             captions: Mutex::new(stt::captions::CaptionBuffer::default()),
             dictation_text: Mutex::new(Vec::new()),
             dictation: Mutex::new(None),
             dictation_stop_requested: AtomicBool::new(false),
+            dictation_cancels: dictation::Cancels::default(),
             auto_started: AtomicBool::new(false),
             recording_started_at: Mutex::new(None),
             library: tokio::sync::Mutex::new(library),
@@ -236,6 +254,9 @@ impl AppState {
             start_banner: Mutex::new(None),
             bluetooth_mic: AtomicBool::new(false),
             ticker_running: AtomicBool::new(false),
+            recording_switch: AtomicBool::new(false),
+            captions_for_call: Mutex::new(None),
+            note_saves: Mutex::new(Vec::new()),
             capture_test: AtomicBool::new(false),
             lock: lock::Lock::new(settings_locked),
             notified: Mutex::new(None),
@@ -576,6 +597,10 @@ pub fn run() {
             // (lifecycle.rs), so an idle app (in the Dock and the menu bar, or the notification area) runs no web view.
             audio::platform::set_preferred_mic(settings.input_device.clone());
             overlay::spawn_clickthrough_poll(handle.clone());
+            // No pill is left from before with nothing recording.
+            actions::close_orphan_pill(&handle);
+            // Nor a call's toast in the Action Centre that nothing answers now (Windows).
+            after_call_card::clear_left_over(&handle);
             let errors = shortcuts::register_all(&handle, &settings.shortcuts);
             *app.state::<AppState>().shortcut_errors.lock().unwrap() = errors;
             detect::spawn_auto_mode(handle.clone());
@@ -743,6 +768,8 @@ pub fn run() {
             commands::notification_send,
             commands::notify_when_ready,
             commands::hide_captions,
+            commands::dictation_cancel,
+            commands::retry_captions,
             commands::mic_users,
             commands::mic_last_not_recorded,
             commands::quit_and_reopen,
@@ -766,6 +793,8 @@ pub fn run() {
             commands::assist_feedback,
             commands::assist_shown,
             commands::assist_card_hide,
+            commands::assist_card_show,
+            commands::assist_card_drag,
             commands::assist_state,
             commands::ask_answer,
             commands::import_voice_notes,
@@ -886,6 +915,7 @@ pub fn run() {
             commands::screens_status,
             commands::screens_pause,
             commands::screens_capture_now,
+            commands::screens_set_automatic,
             commands::screens_permission,
             commands::session_screens,
             commands::client_screens,
@@ -916,6 +946,9 @@ pub fn run() {
             commands::dictation_history_clear,
             commands::cancel_recording,
             commands::set_pill_hidden,
+            commands::pill_check,
+            commands::pill_drag,
+            commands::pill_hide_from_shares,
             commands::pill_moved,
             commands::recording_state,
             commands::pending_list,
@@ -926,6 +959,11 @@ pub fn run() {
             commands::pending_assign_client,
             commands::pending_set_language,
             commands::session_retranscribe,
+            commands::session_improve,
+            commands::session_improve_job,
+            commands::session_improve_cancel,
+            commands::session_versions,
+            commands::session_use_version,
             commands::transcript_views,
             commands::transcript_views_make,
             commands::set_recording_language,
@@ -936,11 +974,16 @@ pub fn run() {
             commands::after_call_discard_undo,
             commands::call_card_answer,
             commands::call_undo,
+            commands::call_card_hover,
+            commands::call_card_fit,
             commands::call_done_transcribe,
             commands::call_always,
             commands::call_group_close,
             commands::call_choice,
             commands::pill_expanded,
+            commands::pill_material,
+            commands::pill_controls,
+            commands::pill_anchor,
             commands::pending_delete,
             commands::pending_delete_undo,
             commands::skipped_list,
@@ -1017,8 +1060,10 @@ fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
         }
         #[cfg(not(windows))]
         WindowEvent::CloseRequested { .. } if window.label() == lifecycle::MAIN => lifecycle::main_closing(window.app_handle()),
-        // The Live Assist card was dragged: its place is kept for the next session.
+        // The Live Assist card moved: a drag the person started on its bar is kept for the next session.
         WindowEvent::Moved(_) if window.label() == assist::live::WINDOW => assist::live::card_moved(window.app_handle()),
+        // A window attached to the pill (or the pill) got another scale, its size with it: put in order again (PILL-06).
+        WindowEvent::ScaleFactorChanged { .. } if window.label() == overlay::PILL || overlay::ATTACHED.contains(&window.label()) => overlay::restack_later(window.app_handle()),
         WindowEvent::Destroyed => {
             privacy::destroyed(window.app_handle(), window.label());
             lifecycle::on_destroyed(window.app_handle(), window.label());

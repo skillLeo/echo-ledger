@@ -24,6 +24,33 @@ pub const VALUE: char = '=';
 /// Before the number of the context menu an item is in ("action:recording.pin~4"): its picks are that menu's only.
 pub const MENU: char = '~';
 
+/// Words for a menu the system draws (muda): its "&" written "&&". The system takes a lone "&" for a mnemonic marker
+/// (a Mac drops it, Windows underlines the next letter), so "Calls & Meetings" would show "Calls  Meetings"; "&&" draws
+/// one "&". The page writes its menus' words so itself (v2/actions/registry.ts nativeWords: Record's menu, right-click
+/// menus, the menu bar); the core's own menus (the menu bar icon's and the tray's, the Dock's) go through this.
+pub fn menu_words(words: &str) -> String {
+    words.replace('&', "&&")
+}
+
+/// What the system shows for a label it is given (muda's own reading, its macOS `strip_mnemonic`; Windows hides the
+/// marker the same way): "&&" one "&", a lone "&" nothing. A Mac's popup measures its lines with it (`mac::width`).
+#[cfg(any(target_os = "macos", test))]
+pub fn shown(label: &str) -> String {
+    let mut out = String::with_capacity(label.len());
+    let mut chars = label.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '&' if chars.peek() == Some(&'&') => {
+                chars.next();
+                out.push('&');
+            }
+            '&' => {}
+            c => out.push(c),
+        }
+    }
+    out
+}
+
 /// One line of the menu, as the page sends it.
 #[derive(Debug, Clone, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -193,12 +220,13 @@ pub fn acts_outside_main(action: &str) -> bool {
 /// recording's, the captions', the pill's, Auto-record, hiding from screen shares (Hide from Screen Shares is its
 /// times' sub-menu), and the person's Hide EchoLedger Windows and Show EchoLedger Windows. The page enables them by
 /// their conditions alone (v2/actions/menuBar.ts CORE_RUNS, the same list).
-pub const CORE_RUNS: [&str; 16] = [
+pub const CORE_RUNS: [&str; 17] = [
     "file.newRecording",
     "file.newVoiceNote",
     "live.startAssist",
     "live.stopRecording",
     "live.pauseRecording",
+    "live.captureScreen",
     "live.captions",
     "live.autoRecord",
     "live.hideFromShares",
@@ -247,7 +275,7 @@ pub fn hide_from_shares(hiding: bool, macos: bool) -> Vec<HideLine> {
 /// What the core does for one of [`CORE_RUNS`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CoreStep {
-    /// Records now, as the tray's New Recording (a meeting or call on screen with both sides, else a voice note).
+    /// Records now, as the tray's Record Now (a meeting or call on screen with both sides, else the people in the room).
     NewRecording,
     /// A voice note into the microphone, or its stop.
     NewVoiceNote,
@@ -255,6 +283,8 @@ pub enum CoreStep {
     OpenLive,
     StopRecording,
     TogglePause,
+    /// Live › Capture screen now: as the pill's Capture screen now and its shortcut (MOM-01).
+    CaptureScreen,
     ToggleCaptions,
     ToggleAutoRecord,
     /// The main window hidden from screen shares for a time (`privacy::hide_main`, as the tray's times).
@@ -277,6 +307,7 @@ pub fn core_step(action: &str) -> Option<CoreStep> {
         "live.startAssist" => CoreStep::OpenLive,
         "live.stopRecording" => CoreStep::StopRecording,
         "live.pauseRecording" => CoreStep::TogglePause,
+        "live.captureScreen" => CoreStep::CaptureScreen,
         "live.captions" => CoreStep::ToggleCaptions,
         "live.autoRecord" => CoreStep::ToggleAutoRecord,
         "live.hide15" => CoreStep::HideFromShares(HideFor::Minutes15),
@@ -295,7 +326,11 @@ pub fn core_step(action: &str) -> Option<CoreStep> {
 async fn run_core(app: &AppHandle, step: CoreStep) -> crate::error::AppResult<()> {
     let state = app.state::<crate::AppState>();
     match step {
-        CoreStep::NewRecording if state.capture.is_recording() => Ok(()),
+        // One runs (the Jump List can't grey Record now): its pill comes back, hidden or not.
+        CoreStep::NewRecording if state.capture.is_recording() => {
+            crate::actions::set_pill_hidden(app, false);
+            Ok(())
+        }
         CoreStep::NewRecording => crate::actions::record_now(app).await,
         CoreStep::NewVoiceNote => crate::actions::toggle_mic_note(app).await,
         CoreStep::OpenLive => {
@@ -307,6 +342,7 @@ async fn run_core(app: &AppHandle, step: CoreStep) -> crate::error::AppResult<()
         CoreStep::StopRecording if state.capture.is_recording() => crate::actions::stop_recording(app, false).await,
         CoreStep::StopRecording => Ok(()),
         CoreStep::TogglePause => crate::actions::toggle_pause(app).await,
+        CoreStep::CaptureScreen => crate::actions::capture_screen_now(app),
         CoreStep::ToggleCaptions => crate::actions::toggle_captions(app).await,
         // One way for every control (the tray's): the account's After each call while its rules are kept.
         CoreStep::ToggleAutoRecord => {
@@ -414,9 +450,11 @@ fn native_line(app: &AppHandle, item: &NativeItem, depth: usize, menu: Option<u6
 
 /// Opens the page's menu at `x`, `y` (CSS pixels from the window's top left), drawn by the system. Nothing of it stays
 /// on the page's side: a pick comes back as `menu:action` with its id after the prefix, and with `menu` (a right-click
-/// menu's number) its every pick carries `~<menu>`.
+/// menu's number) its every pick carries `~<menu>`. With `first` it opens with its first item highlighted, as a menu
+/// opened from the keyboard does, so Enter starts it (Record's menu, REC-01). With `end` it ends at `x` (its right edge
+/// there), as a right-to-left page's own menu does.
 #[tauri::command]
-pub async fn native_menu_popup(window: Window, items: Vec<NativeItem>, x: f64, y: f64, menu: Option<u64>) -> Result<(), String> {
+pub async fn native_menu_popup(window: Window, items: Vec<NativeItem>, x: f64, y: f64, menu: Option<u64>, first: Option<bool>, end: Option<bool>) -> Result<(), String> {
     let app = window.app_handle().clone();
     let lines = Menu::new(&app).map_err(|e| e.to_string())?;
     for item in &items {
@@ -424,12 +462,219 @@ pub async fn native_menu_popup(window: Window, items: Vec<NativeItem>, x: f64, y
             lines.append(line.as_ref()).map_err(|e| e.to_string())?;
         }
     }
-    window.popup_menu_at(&lines, LogicalPosition::new(x, y)).map_err(|e| e.to_string())
+    #[cfg(target_os = "macos")]
+    {
+        // On the main thread, where the menu is measured and `popup_menu_at` runs at once (until the menu closes); the
+        // command awaits its end without holding one of the runtime's threads.
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        let shown = window.clone();
+        app.run_on_main_thread(move || {
+            let x = if end == Some(true) { x - mac::width(&items) } else { x };
+            // A ↓ once the menu tracks, never before (it would reach the page): the first item it can pick is highlighted.
+            let _arrow = (first == Some(true)).then(mac::arrow_down_once_open);
+            let _ = tx.send(shown.popup_menu_at(&lines, LogicalPosition::new(x, y)).map_err(|e| e.to_string()));
+        })
+        .map_err(|e| e.to_string())?;
+        rx.await.map_err(|e| e.to_string())?
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        // Windows' menu opens from the point by the system's own rules (right to left included); none is highlighted.
+        let _ = (first, end);
+        window.popup_menu_at(&lines, LogicalPosition::new(x, y)).map_err(|e| e.to_string())
+    }
+}
+
+/// A Tauri accelerator as a Mac menu's key and modifiers (pure): "CmdOrCtrl+Shift+N" is "n" with ⌘ and ⇧; the key
+/// as AppKit takes it ("." for Period, ↓ for Down), in lower case.
+#[cfg(any(target_os = "macos", test))]
+fn key_equivalent(accelerator: &str) -> (String, Modifiers) {
+    let mut parts: Vec<&str> = accelerator.split('+').collect();
+    let key = parts.pop().unwrap_or_default();
+    let mut mods = Modifiers::default();
+    for part in parts {
+        match part.to_ascii_lowercase().as_str() {
+            "cmdorctrl" | "commandorcontrol" | "cmd" | "command" | "super" | "meta" => mods.command = true,
+            "ctrl" | "control" => mods.control = true,
+            "alt" | "option" => mods.option = true,
+            "shift" => mods.shift = true,
+            _ => {}
+        }
+    }
+    let key = match key.to_ascii_lowercase().as_str() {
+        "period" => ".".into(),
+        "comma" => ",".into(),
+        "slash" => "/".into(),
+        "backslash" => "\\".into(),
+        "bracketleft" => "[".into(),
+        "bracketright" => "]".into(),
+        "minus" => "-".into(),
+        "equal" => "=".into(),
+        "space" => " ".into(),
+        "enter" | "return" => "\r".into(),
+        "escape" => "\u{1b}".into(),
+        "backspace" => "\u{8}".into(),
+        "delete" => "\u{7f}".into(),
+        "up" | "arrowup" => "\u{F700}".into(),
+        "down" | "arrowdown" => "\u{F701}".into(),
+        "left" | "arrowleft" => "\u{F702}".into(),
+        "right" | "arrowright" => "\u{F703}".into(),
+        other => other.into(),
+    };
+    (key, mods)
+}
+
+/// The modifier keys of a Mac menu's key equivalent.
+#[cfg(any(target_os = "macos", test))]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+struct Modifiers {
+    command: bool,
+    control: bool,
+    option: bool,
+    shift: bool,
+}
+
+#[cfg(target_os = "macos")]
+mod mac {
+    use std::ptr::NonNull;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    use objc2::rc::Retained;
+    use objc2::runtime::{AnyObject, ProtocolObject};
+    use objc2::{MainThreadMarker, MainThreadOnly};
+    use objc2_app_kit::{NSApplication, NSEvent, NSEventModifierFlags, NSEventType, NSMenu, NSMenuDidBeginTrackingNotification, NSMenuItem};
+    use objc2_foundation::{NSNotification, NSNotificationCenter, NSObjectProtocol, NSPoint, NSString};
+
+    /// How wide the system draws a menu of these lines (points), measured on a twin of it: the same words, keys, ticks
+    /// and sub-menu arrows. None off the main thread.
+    pub fn width(items: &[super::NativeItem]) -> f64 {
+        let Some(mtm) = MainThreadMarker::new() else { return 0.0 };
+        let twin = NSMenu::new(mtm);
+        for item in items {
+            if item.action.is_none() && item.label.is_empty() {
+                twin.addItem(&NSMenuItem::separatorItem(mtm));
+                continue;
+            }
+            let (key, mods) = item.accelerator.as_deref().map(super::key_equivalent).unwrap_or_default();
+            // SAFETY: no action (a line that is only measured, never shown).
+            let line = unsafe { NSMenuItem::initWithTitle_action_keyEquivalent(NSMenuItem::alloc(mtm), &NSString::from_str(&super::shown(&item.label)), None, &NSString::from_str(&key)) };
+            let mut flags = NSEventModifierFlags::empty();
+            for (on, flag) in [(mods.command, NSEventModifierFlags::Command), (mods.control, NSEventModifierFlags::Control), (mods.option, NSEventModifierFlags::Option), (mods.shift, NSEventModifierFlags::Shift)] {
+                if on {
+                    flags |= flag;
+                }
+            }
+            line.setKeyEquivalentModifierMask(flags);
+            if item.items.as_ref().is_some_and(|items| !items.is_empty()) {
+                line.setSubmenu(Some(&NSMenu::new(mtm)));
+            }
+            twin.addItem(&line);
+        }
+        twin.size().width
+    }
+
+    /// Posts one ↓ as the next menu begins tracking (this thread's next popup); stops watching when dropped.
+    pub struct ArrowOnOpen(Option<Retained<ProtocolObject<dyn NSObjectProtocol>>>);
+
+    pub fn arrow_down_once_open() -> ArrowOnOpen {
+        let posted = Arc::new(AtomicBool::new(false));
+        let block = block2::RcBlock::new(move |_: NonNull<NSNotification>| {
+            if !posted.swap(true, Ordering::SeqCst) {
+                post_arrow_down();
+            }
+        });
+        // SAFETY: AppKit's own name; no object filter; no queue, so the block runs on the main thread as the menu starts
+        // tracking (the popup runs there); it is removed when the guard drops, right after the menu closes.
+        let observer = unsafe { NSNotificationCenter::defaultCenter().addObserverForName_object_queue_usingBlock(Some(NSMenuDidBeginTrackingNotification), None, None, &block) };
+        ArrowOnOpen(Some(observer))
+    }
+
+    impl Drop for ArrowOnOpen {
+        fn drop(&mut self) {
+            if let Some(observer) = self.0.take() {
+                let object: &AnyObject = (*observer).as_ref();
+                // SAFETY: the observer addObserverForName gave.
+                unsafe { NSNotificationCenter::defaultCenter().removeObserver(object) };
+            }
+        }
+    }
+
+    /// The key code of ↓ on every Mac keyboard, and the character AppKit gives it (NSDownArrowFunctionKey).
+    const DOWN_KEY_CODE: u16 = 125;
+    const DOWN_ARROW: &str = "\u{F701}";
+
+    /// Puts a press of ↓ at the end of the application's event queue (on the main thread; nothing when not on it).
+    pub fn post_arrow_down() {
+        let Some(mtm) = MainThreadMarker::new() else { return };
+        let ns_app = NSApplication::sharedApplication(mtm);
+        let characters = NSString::from_str(DOWN_ARROW);
+        let event = NSEvent::keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode(
+            NSEventType::KeyDown,
+            NSPoint::new(0.0, 0.0),
+            NSEventModifierFlags::NumericPad | NSEventModifierFlags::Function,
+            0.0,
+            0,
+            None,
+            &characters,
+            &characters,
+            false,
+            DOWN_KEY_CODE,
+        );
+        if let Some(event) = event {
+            ns_app.postEvent_atStart(&event, false);
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_menu_s_keys_are_read_as_a_mac_menu_draws_them_so_it_is_measured_with_them() {
+        let all = |command, control, option, shift| Modifiers { command, control, option, shift };
+        assert_eq!(key_equivalent("CmdOrCtrl+N"), ("n".into(), all(true, false, false, false)));
+        assert_eq!(key_equivalent("CmdOrCtrl+Shift+N"), ("n".into(), all(true, false, false, true)));
+        assert_eq!(key_equivalent("Alt+CmdOrCtrl+."), (".".into(), all(true, false, true, false)));
+        // Capture screen now on a Mac, ⌃⌥⌘M (MOM-01).
+        assert_eq!(key_equivalent("Ctrl+Alt+CmdOrCtrl+M"), ("m".into(), all(true, true, true, false)));
+        assert_eq!(key_equivalent("CmdOrCtrl+Period"), (".".into(), all(true, false, false, false)));
+        assert_eq!(key_equivalent("Shift+Down"), ("\u{F701}".into(), all(false, false, false, true)));
+    }
+
+    #[test]
+    fn the_pill_offers_the_menus_times_through_a_command_it_may_call() {
+        let commands = include_str!("commands.rs");
+        let body = &commands[commands.find("pub fn pill_hide_from_shares(").expect("the pill's own command")..];
+        let body = &body[..body.find("\n}\n").unwrap()];
+        assert!(body.contains("crate::privacy::hide_main(&app, choice)"), "for one of the menus' times");
+        assert!(body.contains("crate::privacy::show_main_in_shares(&app, None)"), "and Stop hiding");
+        assert!(body.contains("crate::overlay::PILL"), "the pill may call it");
+        assert!(include_str!("lib.rs").contains("commands::pill_hide_from_shares,"), "registered");
+    }
+
+    #[test]
+    fn record_now_while_recording_brings_its_pill_back() {
+        // The Jump List can't grey Record now (its tasks are fixed): while a recording runs it shows that recording's pill,
+        // hidden or not, and starts nothing.
+        let source = include_str!("native_menu.rs").split("#[cfg(test)]\nmod tests").next().unwrap();
+        let step = &source[source.find("CoreStep::NewRecording if state.capture.is_recording() =>").unwrap()..];
+        let step = &step[..step.find("CoreStep::NewRecording =>").unwrap()];
+        assert!(step.contains("crate::actions::set_pill_hidden(app, false);"), "{step}");
+        assert!(!step.contains("record_now"), "{step}");
+    }
+
+    #[test]
+    fn the_popup_waits_for_the_main_thread_without_holding_a_runtime_thread() {
+        // An async command awaits the menu's end; a blocking receive would hold one of the runtime's threads meanwhile.
+        let source = include_str!("native_menu.rs").split("#[cfg(test)]\nmod tests").next().unwrap();
+        let popup = &source[source.find("pub async fn native_menu_popup(").unwrap()..];
+        let popup = &popup[..popup.find("\n}\n").unwrap()];
+        assert!(popup.contains("tokio::sync::oneshot::channel()"), "a oneshot");
+        assert!(popup.contains("rx.await"), "awaited");
+        assert!(!popup.contains("mpsc") && !popup.contains(".recv()"), "no blocking receive");
+    }
 
     #[test]
     fn a_native_items_id_carries_its_action_and_only_ours_are_answered() {
@@ -633,10 +878,20 @@ mod tests {
     }
 
     #[test]
+    fn a_label_s_ampersand_is_drawn_as_written() {
+        // REC-04: the system's menus take a lone "&" for a mnemonic marker (a Mac drops it, Windows underlines the next
+        // letter): "Auto-record Calls & Meetings" showed "Auto-record Calls  Meetings". "&&" draws one "&".
+        assert_eq!(shown("Auto-record Calls & Meetings"), "Auto-record Calls  Meetings", "muda's own reading of a lone \"&\"");
+        for words in ["Auto-record calls & meetings", "Account & Plan…", "R&&D", "&", "&&&", "New Recording", ""] {
+            assert_eq!(shown(&menu_words(words)), words);
+        }
+    }
+
+    #[test]
     fn its_picks_reach_the_main_window_through_the_menus_handler() {
         let tray = include_str!("tray.rs");
         assert!(tray.contains("id if crate::native_menu::picked_action(id).is_some() => crate::native_menu::picked(&app, id).await,"));
         assert!(include_str!("lib.rs").contains("native_menu::native_menu_popup,"));
-        assert!(include_str!("../../src/lib/ipc.ts").contains(r#"invoke<void>("native_menu_popup", { items, x, y, menu: menu ?? null })"#));
+        assert!(include_str!("../../src/lib/ipc.ts").contains(r#"invoke<void>("native_menu_popup", { items, x, y, menu: menu ?? null, first: first ?? false, end: end ?? false })"#));
     }
 }

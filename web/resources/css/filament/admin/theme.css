@@ -848,6 +848,12 @@ thead .fi-ta-selection-cell {
     opacity: 1;
 }
 
+/* The console's own glyphs where Heroicons has none (App\Filament\Support\V2Glyph): the pin, the star slashed. */
+.fi-icon > .v2-icon {
+    width: 100%;
+    height: 100%;
+}
+
 .el-list .fi-ta-record.el-current {
     background-color: var(--accent-soft);
 }

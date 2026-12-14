@@ -211,6 +211,20 @@ describe("command palette (B9)", () => {
     expect(props.run).toHaveBeenCalledTimes(1);
   });
 
+  it("offers no Stop and save voice note over Record now's recording in the room (REC-02)", () => {
+    const shown = (recording: ReturnType<typeof makeRecording>) => {
+      const view = render(<CommandPalette status={makeStatus({ recording })} onClose={vi.fn()} onGo={vi.fn()} run={vi.fn()} onOpenRecording={vi.fn()} />);
+      fireEvent.change(screen.getByRole("combobox"), { target: { value: "voice note" } });
+      const actions = within(screen.getByRole("group", { name: "Actions" })).getAllByRole("option").map((o) => o.textContent);
+      view.unmount();
+      return actions;
+    };
+    expect(shown(makeRecording({ mode: "mic_note", sourceApp: "voice_note" }))).toContain("Stop and save voice note");
+    const room = shown(makeRecording({ mode: "mic_note", sourceApp: "other" }));
+    expect(room).not.toContain("Stop and save voice note");
+    expect(room).not.toContain("Record a voice note");
+  });
+
   it("makes a new project from \"new\" and Enter, never a voice note (D-087)", () => {
     const extra = { newProject: vi.fn() };
     const run = vi.fn();

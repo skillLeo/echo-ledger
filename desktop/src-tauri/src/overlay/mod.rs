@@ -6,19 +6,24 @@
 //! `WS_EX_NOACTIVATE` and `SW_SHOWNOACTIVATE`, so one built mid-call never takes focus either); "hidden" = the view
 //! renders nothing and reports no hit regions, so the window is fully click-through. docs/research/desktop-tauri.md §2.
 
+pub mod drag;
 pub mod geometry;
+pub mod hud;
+pub mod pill_life;
+pub mod stack;
 #[cfg(target_os = "macos")]
 pub mod macos;
+pub mod pointer;
 
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::Duration;
 
-use tauri::{AppHandle, LogicalSize, Manager, Runtime, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, LogicalSize, Manager, Runtime, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 use crate::lifecycle;
 use crate::settings::{CaptionSize, CaptionStyle, CaptionWidth, Settings};
-use geometry::{Corner, PillPosition, RectPx, Spot, WorkArea, area_for, caption_overlay_size_for, cursor_in_regions_scaled, dock, nearest_corner, pill_origin_scaled, rescue_scaled, scale_or_last, settled, size_at, spot_on};
+use geometry::{Corner, PillPosition, RectPx, Spot, WorkArea, area_for, clamp_into, caption_overlay_size_for, cursor_in_regions_scaled, dock, nearest_corner, pill_origin_scaled, rescue_scaled, scale_or_last, settled, size_at, spot_on};
 
 pub const OVERLAY: &str = "overlay";
 pub const DICTATION: &str = "dictation";
@@ -34,17 +39,21 @@ pub const RESCUED: [&str; 6] = [OVERLAY, DICTATION, PILL, REVIEW, ASSIST, crate:
 pub const ASSIST: &str = crate::privacy::ASSIST;
 
 const DICTATION_SIZE: (f64, f64) = (420.0, 110.0);
-/// The pill window: the pill, and under it the bookmark tray or a warning. It never takes more of the screen than
-/// that; only while the call choice's menu or the start banner shows does it grow to [`PILL_OPEN_SIZE`].
+/// The pill window: the pill, and under it the bookmark tray or (the classic look) a one-row warning or the start
+/// banner's one line. It never takes more of the screen than that; only while its menu shows does it grow to
+/// [`PILL_OPEN_SIZE`]. (The new look's pill, 40 px in Urdu, and its shadow take 54 of the 84: any row under it, a
+/// warning or the start banner, gets [`PILL_WARNING_SIZE`].)
 pub const PILL_SIZE: (f64, f64) = (352.0, 84.0);
-/// The pill window while its menu (Transcribe this call, Save audio only, Stop and delete) or the start banner shows.
-/// (Room for a pill a little taller with a right-to-left name in Urdu metrics too.)
-pub const PILL_OPEN_SIZE: (f64, f64) = (352.0, 156.0);
+/// The pill window while its menu (More: the call's choice, Show captions, Capture screen now, Capture slides
+/// automatically, Hide from screen shares ›, Stop and delete) shows. (Room for a pill a little
+/// taller with a right-to-left name in Urdu metrics too.)
+pub const PILL_OPEN_SIZE: (f64, f64) = (352.0, 300.0);
 /// The warning under the pill (the other side not being recorded, 2.0.6): its sentence on a line of its own and its two
-/// buttons under it, kept above the open menu or banner.
-pub const PILL_WARNING_ROW: f64 = 72.0;
-/// The pill window closed with that warning under it.
-pub const PILL_WARNING_SIZE: (f64, f64) = (352.0, 124.0);
+/// buttons under it, kept above the open menu or banner: 70 px in an Urdu window, with the gap above it.
+pub const PILL_WARNING_ROW: f64 = 80.0;
+/// The pill window closed with that warning under it: the Urdu pill (40 px) over it, and the shadow under it (the new
+/// look shows any warning row in this size).
+pub const PILL_WARNING_SIZE: (f64, f64) = (352.0, 132.0);
 /// How much of the pill window the pill itself takes (the after-call card goes right under it).
 pub const PILL_VISIBLE_LOGICAL: f64 = 48.0;
 /// The after-call window for a confirmation, a short grouped card or the unknown-app chip; it grows only for what it
@@ -63,15 +72,69 @@ pub const REVIEW_MAX_HEIGHT: f64 = 480.0;
 
 /// The pill's menu or the start banner is open (the pill page says so, `pill_expanded`).
 static PILL_OPEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// The pill's controls show, however they opened (a hover, a click, the menu; the page says so, `pill_controls`): Esc is
+/// read from the system only while they or the menu show.
+static PILL_CONTROLS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// A warning row shows under the pill as well (the page says so with the menu or banner).
 static PILL_WARNING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Where the pill is drawn in its window and which way it opens (the page is told, `pill:anchor`): set where the window
+/// is placed (shown, dropped, moved to another display, put back on screen), never from a window grown for its menu.
+static PILL_ANCHOR: std::sync::Mutex<Option<geometry::PillAnchor>> = std::sync::Mutex::new(None);
+
+fn latched_anchor() -> Option<geometry::PillAnchor> {
+    *PILL_ANCHOR.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+/// The pill is drawn for `anchor` from now on: kept, and the page told (it draws the pill against that side of its
+/// window, at its bottom when it opens upwards).
+pub fn latch_anchor<R: Runtime>(app: &AppHandle<R>, anchor: geometry::PillAnchor) {
+    let changed = PILL_ANCHOR.lock().unwrap_or_else(|p| p.into_inner()).replace(anchor) != Some(anchor);
+    if changed {
+        let _ = app.emit_to(PILL, "pill:anchor", anchor);
+    }
+}
+
+/// Where the pill in its window at its place now opens towards, read from the window as a start reads it.
+fn anchor_of_window<R: Runtime>(window: &WebviewWindow<R>) -> Option<geometry::PillAnchor> {
+    let ((x, y), size) = frame_of(window)?;
+    let desk = Desk::read(window)?;
+    let (area, _) = desk.holding(centre((x, y), size));
+    Some(geometry::window_anchor(area, (x, y), size))
+}
+
+/// Whether a placed window says where the pill is drawn (pure): only the pill's own. The Live Assist card is placed the
+/// same way (`place_pill`), and must not turn the pill's anchor, nor the way its material keeps to an edge.
+fn anchors_pill(label: &str) -> bool {
+    label == PILL
+}
+
+/// The pill's window was placed: it is drawn for where it now is.
+fn placed_pill<R: Runtime>(window: &WebviewWindow<R>) {
+    if !anchors_pill(window.label()) {
+        return;
+    }
+    if let Some(anchor) = anchor_of_window(window) {
+        latch_anchor(window.app_handle(), anchor);
+    }
+}
 /// The after-call window's height now (logical px at 100 % text, as f64 bits): it grows before it draws something
 /// taller and keeps that size until it has nothing left to show.
 static REVIEW_HEIGHT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// The after-call window draws the small card (`after_call_card`, interface flag `v21_aftercall_card`).
+static REVIEW_SMALL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// The unknown-app chip is in the after-call window (it needs the window's full size).
+static REVIEW_ASKING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The after-call window's smallest size now: the small card's window while it shows, else its old size.
+fn review_floor() -> (f64, f64) {
+    use std::sync::atomic::Ordering::SeqCst;
+    if REVIEW_SMALL.load(SeqCst) && !REVIEW_ASKING.load(SeqCst) { crate::after_call_card::WINDOW } else { REVIEW_SIZE }
+}
 
 fn review_height() -> f64 {
     let bits = REVIEW_HEIGHT.load(std::sync::atomic::Ordering::SeqCst);
-    if bits == 0 { REVIEW_SIZE.1 } else { f64::from_bits(bits) }
+    let floor = review_floor().1;
+    if bits == 0 { floor } else { f64::from_bits(bits).max(floor) }
 }
 
 fn set_review_height(height: f64) {
@@ -98,6 +161,9 @@ fn rows_height(calls: &[crate::after_call::CallDone]) -> f64 {
 /// The after-call window's size at 100 % text (pure): room for what it shows (the card and the rows held under it, or
 /// the grouped card and its rows), never less than its old size and at most [`REVIEW_MAX_HEIGHT`].
 pub fn review_base(state: &crate::after_call::AfterCallState) -> (f64, f64) {
+    if state.compact {
+        return crate::after_call_card::window_size(state);
+    }
     let height = if state.ask.is_some() {
         REVIEW_CARD_SIZE.1 + rows_height(&state.held)
     } else if let Some(group) = &state.group {
@@ -113,24 +179,76 @@ fn base_now(label: &str) -> Option<(f64, f64)> {
     use std::sync::atomic::Ordering::SeqCst;
     match label {
         PILL => Some(pill_base(PILL_OPEN.load(SeqCst), PILL_WARNING.load(SeqCst))),
-        REVIEW => Some((REVIEW_SIZE.0, review_height())),
+        REVIEW => Some((review_floor().0, review_height())),
         _ => None,
     }
 }
 
 /// The pill page opens or closes its menu or the start banner: the window grows for it (before the page draws it, so
-/// nothing is clipped for a frame; call from an async command), and gives the screen back when it closes (kept where it
-/// is at the top, the pill does not move).
-pub fn set_pill_expanded(app: &AppHandle, open: bool, warning: bool) {
-    PILL_OPEN.store(open, std::sync::atomic::Ordering::SeqCst);
-    PILL_WARNING.store(warning, std::sync::atomic::Ordering::SeqCst);
+/// nothing is clipped for a frame; call from an async command), towards the middle of the screen (upwards for a pill
+/// drawn at its window's bottom, low on the screen, its bottom staying put), and gives the screen back the same way when
+/// it closes; the pill itself never moves. Says where the pill opens towards, so the page draws the menu on that side.
+pub fn set_pill_expanded(app: &AppHandle, open: bool, warning: bool) -> Option<geometry::PillAnchor> {
+    use std::sync::atomic::Ordering::SeqCst;
+    let anchor = pill_anchor_now(app);
+    let was_open = PILL_OPEN.swap(open, SeqCst);
+    let was_warning = PILL_WARNING.swap(warning, SeqCst);
     fit_to_text_size(app, PILL);
+    // Its menu opens over the windows attached to it, including one shown after the pill was: the pill comes in front
+    // of them (PILL-06).
+    if open
+        && !was_open
+        && let Some(window) = app.get_webview_window(PILL)
+    {
+        bring_to_front(app, &window);
+    }
+    // The menu opens over the windows attached to the pill, which never move for it (PILL-06); the start banner stays
+    // under the pill until it is dealt with, so they make room for it.
+    if was_warning != warning {
+        restack_later(app);
+    }
+    anchor
 }
 
-/// A recording starts with the start banner: the pill window is built at its open size, never clipped.
-pub fn preset_pill_open(open: bool) {
-    PILL_OPEN.store(open, std::sync::atomic::Ordering::SeqCst);
+/// Brings `window` in front of the other floating windows without activating it or bringing EchoLedger forward. Not while
+/// EchoLedger's windows are hidden (a screen share, or the person hid them): ordering it in would show it.
+fn bring_to_front<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<R>) {
+    if app.try_state::<crate::privacy::Privacy>().is_some_and(|p| p.concealed()) {
+        return;
+    }
+    #[cfg(target_os = "macos")]
+    macos::order(window, true);
+    #[cfg(windows)]
+    {
+        use windows::Win32::Foundation::HWND;
+        use windows::Win32::UI::WindowsAndMessaging::{HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos};
+        if let Ok(hwnd) = window.hwnd() {
+            let hwnd = hwnd.0 as isize;
+            let _ = window.run_on_main_thread(move || {
+                // SAFETY: the window's own handle, on the thread that owns it.
+                let _ = unsafe { SetWindowPos(HWND(hwnd as *mut _), Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE) };
+            });
+        }
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    let _ = window;
 }
+
+/// The pill page's controls show or hide (`pill_controls`): while they show, Esc closes them.
+pub fn set_pill_controls(open: bool) {
+    PILL_CONTROLS.store(open, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// Where the pill is drawn and opens towards now: as kept where its window was placed, else read from the window.
+pub fn pill_anchor_now<R: Runtime>(app: &AppHandle<R>) -> Option<geometry::PillAnchor> {
+    if let Some(anchor) = latched_anchor() {
+        return Some(anchor);
+    }
+    let anchor = anchor_of_window(&app.get_webview_window(PILL)?)?;
+    latch_anchor(app, anchor);
+    Some(anchor)
+}
+
 /// The pill and the after-call card grow with the system's text size (D-141), up to twice their size.
 pub const TEXT_SCALE_MAX: f64 = 2.0;
 
@@ -159,16 +277,51 @@ pub fn fit_to_text_size<R: Runtime>(app: &AppHandle<R>, label: &str) {
         return;
     }
     let before = frame_of(&window);
-    // `set_size` and the frame read back for docking go through the same event-loop queue, in order.
-    if window.set_size(LogicalSize::new(wanted.0, wanted.1)).is_err() {
-        return;
-    }
     if label == REVIEW {
-        place_beside_pill(app, &window);
-    } else if let Some(((x, y), _)) = before {
-        // Frames are in physical pixels on Windows, in points on a Mac.
+        // `set_size` and the frame read back for docking go through the same event-loop queue, in order.
+        if window.set_size(LogicalSize::new(wanted.0, wanted.1)).is_ok() {
+            place_beside_pill(app, &window);
+        }
+    } else if let Some(((x, y), (_, height))) = before {
+        // The pill keeps its centre, and its bottom when it grew upwards: size and position in one step, so it is never
+        // drawn at the new size in the old place. Frames are in physical pixels on Windows, in points on a Mac.
         let unit = if cfg!(target_os = "macos") { 1.0 } else { scale };
-        put(&window, (x - ((wanted.0 - current.0) / 2.0 * unit).round() as i32, y));
+        let x = x - ((wanted.0 - current.0) / 2.0 * unit).round() as i32;
+        let up = label == PILL && latched_anchor().is_some_and(|a| a.up);
+        let at = geometry::grown_origin((x, y), height, (wanted.1 * unit).round() as u32, up);
+        set_frame(&window, at, wanted);
+    } else {
+        let _ = window.set_size(LogicalSize::new(wanted.0, wanted.1));
+    }
+}
+
+/// Puts a window at `at` (in [`Desk`]'s units) with the inner `size` (logical px) in one step.
+fn set_frame<R: Runtime>(window: &WebviewWindow<R>, at: (i32, i32), size: (f64, f64)) {
+    #[cfg(target_os = "macos")]
+    macos::set_frame(window, at, size);
+    #[cfg(windows)]
+    {
+        use windows::Win32::Foundation::HWND;
+        use windows::Win32::UI::WindowsAndMessaging::{SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPos};
+        let scale = scale_of(window);
+        // The window's own edges, if any, on top of the inner size asked for.
+        let edges = match (window.outer_size(), window.inner_size()) {
+            (Ok(outer), Ok(inner)) => (outer.width.saturating_sub(inner.width) as i32, outer.height.saturating_sub(inner.height) as i32),
+            _ => (0, 0),
+        };
+        let (w, h) = ((size.0 * scale).round() as i32 + edges.0, (size.1 * scale).round() as i32 + edges.1);
+        if let Ok(hwnd) = window.hwnd() {
+            let hwnd = hwnd.0 as isize;
+            let _ = window.run_on_main_thread(move || {
+                // SAFETY: the window's own handle, on the thread that owns it.
+                let _ = unsafe { SetWindowPos(HWND(hwnd as *mut _), None, at.0, at.1, w, h, SWP_NOZORDER | SWP_NOACTIVATE) };
+            });
+        }
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        let _ = window.set_size(LogicalSize::new(size.0, size.1));
+        put(window, at);
     }
 }
 
@@ -273,13 +426,22 @@ fn title(label: &str) -> &'static str {
 /// `always_on_top` 615, `accept_first_mouse` 962). The capture flag is set by the privacy service before the window is
 /// first shown and checked once it is built (`privacy::window`). On a Mac it is built on the main thread as a
 /// non-activating panel from the start (`macos::build_on_main_as_panel`): once its content is in, AppKit and WebKit
-/// observe the window, and its class can no longer change.
+/// observe the window, and its class can no longer change. There it is see-through until its page has drawn ([`drawn`]).
 fn build<R: Runtime>(app: &AppHandle<R>, label: &str, size: (f64, f64)) -> tauri::Result<WebviewWindow<R>> {
     #[cfg(target_os = "macos")]
     {
         let (app, label) = (app.clone(), label.to_string());
         let on_main = app.clone();
-        macos::build_on_main_as_panel(&on_main, move || build_window(&app, &label, size)).unwrap_or(Err(tauri::Error::FailedToReceiveMessage))
+        macos::build_on_main_as_panel(&on_main, move || {
+            let window = build_window(&app, &label, size)?;
+            // The windows whose page says when it drew (`window_ready`, the lifecycle's); Live Translate's page does not.
+            if lifecycle::LABELS.contains(&label.as_str()) {
+                macos::unseen_until_drawn(&window);
+            }
+            macos::note_built(&window);
+            Ok(window)
+        })
+        .unwrap_or(Err(tauri::Error::FailedToReceiveMessage))
     }
     #[cfg(not(target_os = "macos"))]
     build_window(app, label, size)
@@ -306,6 +468,21 @@ fn build_window<R: Runtime>(app: &AppHandle<R>, label: &str, size: (f64, f64)) -
     crate::privacy::window(app, builder, label, crate::privacy::kind_for(label), |b| b)
 }
 
+/// How long a floating window waits for its page to say it drew before it shows anyway (a Mac: see-through until then,
+/// `macos::unseen_until_drawn`). A page that never says so fails the smoke test; its window still comes on here.
+pub const SHOW_FALLBACK: Duration = Duration::from_secs(10);
+
+/// The page of the floating window `label` has drawn (`lifecycle::ready`): it shows (a Mac; [`create_overlay`] shows it
+/// after [`SHOW_FALLBACK`] at the latest).
+pub fn drawn<R: Runtime>(app: &AppHandle<R>, label: &str) {
+    #[cfg(target_os = "macos")]
+    if let Some(window) = app.get_webview_window(label) {
+        macos::show_drawn(&window, false);
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = (app, label);
+}
+
 /// Builds one overlay-type window when it does not exist yet, click-through and docked or placed from the settings
 /// (call from an async task — never from a sync command or an event handler).
 pub fn create_overlay<R: Runtime>(app: &AppHandle<R>, label: &str, setup: OverlaySetup) -> tauri::Result<()> {
@@ -321,7 +498,15 @@ pub fn create_overlay<R: Runtime>(app: &AppHandle<R>, label: &str, setup: Overla
     };
     let window = build(app, label, size)?;
     #[cfg(target_os = "macos")]
-    macos::keep_above_everything(&window);
+    {
+        macos::keep_above_everything(&window);
+        // This window, not one built again under its label meanwhile (that one waits for its own page).
+        let built = window.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(SHOW_FALLBACK).await;
+            macos::show_drawn(&built, true);
+        });
+    }
     let _ = window.set_ignore_cursor_events(true);
     match label {
         OVERLAY => redock(&window, setup.corner),
@@ -331,6 +516,8 @@ pub fn create_overlay<R: Runtime>(app: &AppHandle<R>, label: &str, setup: Overla
         ASSIST => place_pill(&window, setup.assist_card_position),
         _ => place_beside_pill(app, &window),
     }
+    // In order around the pill (PILL-06): the window just built, and the rest around it.
+    restack_later(app);
     Ok(())
 }
 
@@ -340,18 +527,32 @@ pub fn place_beside_pill<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<
     let (Some(desk), Some((_, size))) = (Desk::read(window), frame_of(window)) else { return };
     let logical = scaled_size(PILL_SIZE, text_scale());
     let logical = (logical.0 as u32, logical.1 as u32);
-    let pill = match app.get_webview_window(PILL).and_then(|p| frame_of(&p)) {
-        Some(frame) => frame,
+    let (pill, built) = match app.get_webview_window(PILL).and_then(|p| frame_of(&p)) {
+        Some(frame) => (frame, true),
         None => {
             let saved = app.try_state::<crate::AppState>().and_then(|s| s.settings().pill_position);
             let Some(at) = pill_origin_scaled(saved, &desk.areas, desk.primary, logical, 1.0, PILL_MARGIN_LOGICAL) else { return };
-            (at, size_at(logical, 1.0, desk.holding(at).1))
+            ((at, size_at(logical, 1.0, desk.holding(at).1)), false)
         }
     };
     let (area, scale) = desk.holding(centre(pill.0, pill.1));
     let visible = (PILL_VISIBLE_LOGICAL * text_scale().clamp(1.0, TEXT_SCALE_MAX) * scale).round() as u32;
     let size = size_at(size, frame_scale(window), scale);
-    put(window, geometry::beside_pill(area, pill.0, pill.1, visible, size, margin_units(scale, 4.0)));
+    let gap = margin_units(scale, 4.0);
+    // The small card: next to the pill as it was last drawn in its window (its own shape, not its wider window, kept by
+    // the click-through poll: by now the pill has usually closed with its recording), on the side of the middle of the
+    // screen.
+    let small = review_floor() != REVIEW_SIZE;
+    let spot = if small {
+        let shape = if built { crate::after_call_card::last_pill() } else { None };
+        // The shape is CSS px: points on a Mac, physical pixels once scaled on Windows (as the click-through poll reads them).
+        let unit = if cfg!(target_os = "macos") { 1.0 } else { scale };
+        let drawn = crate::after_call_card::drawn_pill(pill.0, pill.1, shape, unit, visible);
+        crate::after_call_card::card_spot(area, drawn, size, gap, margin_units(scale, crate::after_call_card::SHADOW_ROOM))
+    } else {
+        geometry::beside_pill(area, pill.0, pill.1, visible, size, gap)
+    };
+    put(window, spot);
 }
 
 /// [`fit_to_text_size`] and [`place_beside_pill`] for the after-call window, on a task of its own (they wait for the
@@ -363,6 +564,8 @@ fn place_review_later(app: &AppHandle) {
         if let Some(window) = app.get_webview_window(REVIEW) {
             place_beside_pill(&app, &window);
         }
+        // The windows attached to the pill keep clear of the card (PILL-06).
+        restack_later(&app);
     });
 }
 
@@ -537,9 +740,18 @@ pub fn move_to_other_display<R: Runtime>(app: &AppHandle<R>) -> Result<(), Strin
     let index = other_display(desk.areas.len(), desk.primary).ok_or("Only one display is connected now.")?;
     let (area, scale) = desk.areas[index];
     let corner = app.try_state::<crate::AppState>().map_or(Corner::BottomRight, |s| s.settings().overlay_corner);
+    let remembered = app.try_state::<crate::AppState>().and_then(|s| geometry::spot_on_display(&s.settings().pill_displays, area));
     for label in labels {
         let Some(window) = app.get_webview_window(label) else { continue };
         let Some((_, size)) = frame_of(&window) else { continue };
+        // The pill goes back where it was last left on that display.
+        if label == PILL
+            && let Some(at) = remembered
+        {
+            put(&window, clamp_into(area, (at.x, at.y), geometry::size_at(size, frame_scale(&window), scale)));
+            placed_pill(&window);
+            continue;
+        }
         let (spot, margin) = match label {
             PILL => (Spot::TopCentre, PILL_MARGIN_LOGICAL),
             OVERLAY => (Spot::Corner(corner), MARGIN_LOGICAL),
@@ -548,6 +760,9 @@ pub fn move_to_other_display<R: Runtime>(app: &AppHandle<R>) -> Result<(), Strin
         };
         // At the size it will have on that display, which may have another scale than the one it leaves.
         put(&window, spot_on(area, scale, size, frame_scale(&window), spot, margin));
+        if label == PILL {
+            placed_pill(&window);
+        }
     }
     Ok(())
 }
@@ -560,12 +775,147 @@ pub fn place_pill<R: Runtime>(window: &WebviewWindow<R>, saved: Option<PillPosit
     if let Some(at) = pill_origin_scaled(saved, &desk.areas, desk.primary, size, window_scale, PILL_MARGIN_LOGICAL) {
         eprintln!("[echoledger] placing {} at {at:?} ({} display(s); built at scale {window_scale})", window.label(), desk.areas.len());
         put(window, at);
+        placed_pill(window);
     }
 }
 
 /// The pill's current top-left corner, for saving after the user dragged it.
 pub fn pill_position<R: Runtime>(window: &WebviewWindow<R>) -> Option<PillPosition> {
     frame_of(window).map(|((x, y), _)| PillPosition { x, y })
+}
+
+/// The windows that attach to the pill while it is on the screen, nearest it first (PILL-06, [`stack`]). The after-call
+/// card goes beside the pill by its own rule (`after_call_card::card_spot`); the stack keeps clear of it.
+pub const ATTACHED: [&str; 3] = [DICTATION, OVERLAY, ASSIST];
+
+/// The room between two windows of the stack (logical px).
+const STACK_GAP_LOGICAL: f64 = 8.0;
+
+/// How long the stack waits for a burst of shows, hides and moves to end before it puts the windows in order once.
+const RESTACK_AFTER: Duration = Duration::from_millis(80);
+
+/// Counts the asks to put the stack in order: only the last of a burst does it.
+static RESTACKS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// The stack found a free place for every window it last put in order (not on a display too small for them all).
+static STACK_FITS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// Whether the last stack had room for every window (the smoke test checks the order only then).
+pub fn stack_fits() -> bool {
+    STACK_FITS.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// The floating windows on the screen now, with their frames (the smoke test's check that none covers another).
+pub fn floating_frames<R: Runtime>(app: &AppHandle<R>) -> Vec<(&'static str, stack::Frame)> {
+    WINDOWS
+        .iter()
+        .filter(|l| lifecycle::on_screen(app, l))
+        .filter_map(|l| app.get_webview_window(l).and_then(|w| frame_of(&w)).map(|(at, size)| (*l, stack::Frame::new(at, size))))
+        .collect()
+}
+
+/// Puts the windows attached to the pill in order, once a burst of shows, hides and moves is over, on a task of its own
+/// (it waits for the main thread): a window built, shown or hidden; the pill dropped somewhere, or its start banner shown
+/// or gone (never its menu, which opens over the stack); the after-call card placed or grown; the captions resized or
+/// given a corner in Settings; a window moved back onto a display; the pill or an attached window given another scale; a
+/// window the person dragged beside the pill.
+pub fn restack_later<R: Runtime>(app: &AppHandle<R>) {
+    use std::sync::atomic::Ordering::SeqCst;
+    let generation = RESTACKS.fetch_add(1, SeqCst) + 1;
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(RESTACK_AFTER).await;
+        if RESTACKS.load(SeqCst) == generation {
+            restack(&app);
+        }
+    });
+}
+
+/// The pill as the stack sees it, on its display: none while it is not on the screen.
+fn hub_now<R: Runtime>(app: &AppHandle<R>) -> Option<(stack::Hub, WorkArea, f64)> {
+    if !lifecycle::on_screen(app, PILL) {
+        return None;
+    }
+    let window = app.get_webview_window(PILL)?;
+    let (at, size) = frame_of(&window)?;
+    let desk = Desk::read(&window)?;
+    let (area, scale) = desk.holding(centre(at, size));
+    let anchor = pill_anchor_now(app).unwrap_or(geometry::PillAnchor { up: false, side: geometry::PillSide::Centre });
+    // Its window closed (the pill, a row under it, and the start banner while it shows): grown for the menu it is
+    // taller, upwards from a pill low on its display (its bottom staying put), and the menu opens over the stack.
+    let closed = scaled_size(pill_base(false, PILL_WARNING.load(std::sync::atomic::Ordering::SeqCst)), text_scale());
+    let closed = (closed.1 * frame_scale(&window)).round() as u32;
+    let pill = stack::closed_pill(stack::Frame::new(at, size), closed, anchor.up);
+    Some((stack::Hub { pill, side: anchor.side, up: anchor.up }, area, scale))
+}
+
+/// Where the person left `label` relative to the pill (logical px), if they moved it there.
+fn offset_setting(settings: &Settings, label: &str) -> Option<PillPosition> {
+    match label {
+        OVERLAY => settings.caption_offset,
+        ASSIST => settings.assist_card_offset,
+        _ => None,
+    }
+}
+
+/// An attached window on the screen: its label, the window, where it is now, and what the stack needs of it.
+type Attached<R> = (&'static str, WebviewWindow<R>, (i32, i32), stack::Item);
+
+/// The windows attached to the pill that are on the screen, put in order around it ([`stack::stack`]). With no pill on
+/// the screen they stay where their own rule put them (a corner for the captions, top-centre for the card).
+fn restack<R: Runtime>(app: &AppHandle<R>) {
+    let Some((hub, area, scale)) = hub_now(app) else { return };
+    let unit = if cfg!(target_os = "macos") { 1.0 } else { scale };
+    let others: Vec<stack::Frame> = [REVIEW].iter().filter(|l| lifecycle::on_screen(app, l)).filter_map(|l| app.get_webview_window(l)).filter_map(|w| frame_of(&w)).map(|(at, size)| stack::Frame::new(at, size)).collect();
+    let settings = app.try_state::<crate::AppState>().map(|s| s.settings()).unwrap_or_default();
+    let windows: Vec<Attached<R>> = ATTACHED
+        .iter()
+        .filter(|l| lifecycle::on_screen(app, l))
+        .filter_map(|l| app.get_webview_window(l).map(|w| (*l, w)))
+        .filter_map(|(label, window)| {
+            let (at, size) = frame_of(&window)?;
+            // On a display with another scale than the pill's (Windows), the size it will have once it is there.
+            let size = size_at(size, frame_scale(&window), scale);
+            let offset = offset_setting(&settings, label).map(|o| ((f64::from(o.x) * unit).round() as i32, (f64::from(o.y) * unit).round() as i32));
+            Some((label, window, at, stack::Item { size, offset }))
+        })
+        .collect();
+    if windows.is_empty() {
+        return;
+    }
+    let items: Vec<stack::Item> = windows.iter().map(|(_, _, _, item)| *item).collect();
+    let placed = stack::stack(area, hub, &others, &items, margin_units(scale, STACK_GAP_LOGICAL), crate::words::reads_right_to_left());
+    STACK_FITS.store(placed.iter().all(|p| p.free), std::sync::atomic::Ordering::SeqCst);
+    for ((label, window, at, _), spot) in windows.iter().zip(&placed) {
+        if !spot.free {
+            eprintln!("[echoledger] no free place for the {label} window beside the pill on this display");
+        }
+        if *at != spot.at {
+            put(window, spot.at);
+        }
+    }
+}
+
+/// The person left `label` where it is now, with the pill on the screen: that place is kept relative to the pill (it
+/// follows the pill from now on) and the stack is put in order around it. False with no pill on the screen (the window's
+/// own rule keeps its place then).
+pub fn remember_beside_pill<R: Runtime>(app: &AppHandle<R>, label: &str) -> bool {
+    let (Some((hub, _, scale)), Some(window)) = (hub_now(app), app.get_webview_window(label)) else { return false };
+    let Some((at, _)) = frame_of(&window) else { return false };
+    let unit = if cfg!(target_os = "macos") { 1.0 } else { scale };
+    let (dx, dy) = stack::offset_of(hub.pill, at);
+    let offset = Some(PillPosition { x: (f64::from(dx) / unit).round() as i32, y: (f64::from(dy) / unit).round() as i32 });
+    let Some(state) = app.try_state::<crate::AppState>() else { return false };
+    let saved = state.update_settings(|s| match label {
+        OVERLAY => s.caption_offset = offset,
+        ASSIST => s.assist_card_offset = offset,
+        _ => {}
+    });
+    if let Ok(settings) = saved {
+        let _ = app.emit("settings:changed", &settings);
+    }
+    restack_later(app);
+    true
 }
 
 /// Moves overlays back on screen after a display went away or moved. Asked about every few seconds while one is built.
@@ -586,6 +936,11 @@ fn keep_on_screen<R: Runtime>(app: &AppHandle<R>) {
         {
             eprintln!("[echoledger] the {label} window was off screen at {position:?}: moved back to {at:?}");
             put(&window, at);
+            if label == PILL {
+                placed_pill(&window);
+            }
+            // Back on a display: the windows attached to the pill are put in order there (PILL-06).
+            restack_later(app);
         }
     }
 }
@@ -596,7 +951,12 @@ pub fn resize_captions<R: Runtime>(app: &AppHandle<R>, caption_lines: u8, style:
     let (w, h) = caption_overlay_size_for(caption_lines, style.size, style.width);
     // `set_size` and the size read back by `redock` go through the same event-loop queue, in order.
     if window.set_size(LogicalSize::new(w, h)).is_ok() {
-        redock(&window, corner);
+        // With the pill on the screen the captions are in its stack (PILL-06), else in their corner.
+        if lifecycle::on_screen(app, PILL) {
+            restack_later(app);
+        } else {
+            redock(&window, corner);
+        }
     }
 }
 
@@ -610,6 +970,12 @@ pub fn spawn_clickthrough_poll<R: Runtime>(app: AppHandle<R>) {
         let mut last_screen_check = std::time::Instant::now();
         // On a Mac the cursor comes scaled by the primary display, a window by its own (`cursor_in_regions_scaled`).
         let mut cursor_scale = 1.0;
+        // Whether the pointer was over the pill, the button held and Esc held, at the last round.
+        let (mut pill_inside, mut pill_held, mut pill_escape) = (false, false, false);
+        // The pill's regions when its drawn shape was last kept for the small card (after_call_card::pill_drawn).
+        let mut pill_kept: Option<Vec<RectPx>> = None;
+        // Whether Esc was held over each of the other floating windows at the last round.
+        let mut escape_over: HashMap<&'static str, bool> = HashMap::new();
         loop {
             let regions_changed = app.state::<HitRegions>();
             tokio::select! {
@@ -647,7 +1013,8 @@ pub fn spawn_clickthrough_poll<R: Runtime>(app: AppHandle<R>) {
                     ignoring.insert(label, true); // a rebuilt window starts click-through
                     continue;
                 };
-                let want_ignore = match regions.get(label) {
+                // A pill being dragged stays clickable until it is dropped: a flip mid-drag ends or sticks the drag.
+                let want_ignore = if drag::holds(label) { false } else { match regions.get(label) {
                     None => true,
                     Some(rects) => match window.inner_position() {
                         Ok(origin) => {
@@ -661,13 +1028,86 @@ pub fn spawn_clickthrough_poll<R: Runtime>(app: AppHandle<R>) {
                         }
                         Err(_) => true,
                     },
-                };
+                } };
                 if (resync || ignoring.get(label) != Some(&want_ignore)) && window.set_ignore_cursor_events(want_ignore).is_ok() {
                     ignoring.insert(label, want_ignore);
                 }
+                // Esc closes the captions, the Live Assist card or the dictation box while the pointer is over it
+                // (PILL-06), as its × does: the window never takes the keyboard, so the key is read from the system
+                // (it still reaches the app in front), only while the window shows something. Over the captions and
+                // the card: over what takes clicks; over a running dictation: anywhere on its box, whose only click is
+                // its small ×, its frame asked of the system only while Esc is held.
+                if CLOSE_ON_ESCAPE.contains(&label) {
+                    let held = regions.contains_key(label) && pointer::escape_held();
+                    let escape = held && (!want_ignore || (label == DICTATION && over_window(&window, (cursor.x, cursor.y), cursor_scale).unwrap_or(false)));
+                    if escape_news(escape_over.get(label).copied().unwrap_or(false), escape, held) {
+                        let _ = app.emit_to(label, "window:escape", ());
+                    }
+                    escape_over.insert(label, escape);
+                }
+                // The pill's page sees the pointer only while its window takes it: it hears here when the pointer comes
+                // onto the pill and leaves it, and when a press begins anywhere else (it never takes focus).
+                if label == PILL {
+                    let shown = regions.contains_key(PILL);
+                    // The small card goes beside the pill as it was last drawn: its shape is kept whenever it changes
+                    // (its window's height read then, and which way it opens), and stays once the pill has closed.
+                    if let Some(rects) = regions.get(PILL).filter(|r| pill_kept.as_ref() != Some(*r))
+                        && let Ok(inner) = window.inner_size()
+                    {
+                        let height = f64::from(inner.height) / scale_of(&window);
+                        crate::after_call_card::pill_drawn(rects, height, latched_anchor().is_some_and(|a| a.up));
+                        pill_kept = Some(rects.clone());
+                    }
+                    let inside = shown && !want_ignore;
+                    let held = shown && pointer::button_held();
+                    let (moved, outside) = pointer_news(pill_inside, inside, pill_held, held, shown);
+                    (pill_inside, pill_held) = (inside, held);
+                    if let Some(now) = moved {
+                        let _ = app.emit_to(PILL, "pill:pointer", now);
+                    }
+                    if outside {
+                        let _ = app.emit_to(PILL, "pill:outside", ());
+                    }
+                    // Esc closes an open pill: its window never takes the keyboard, so the key is read from the system
+                    // (and still reaches the app in front, as a press outside does), only while its controls or its
+                    // menu show.
+                    use std::sync::atomic::Ordering::SeqCst;
+                    let watching = shown && escape_watched(PILL_OPEN.load(SeqCst), PILL_CONTROLS.load(SeqCst));
+                    let escape = watching && pointer::escape_held();
+                    if escape_news(pill_escape, escape, watching) {
+                        let _ = app.emit_to(PILL, "pill:escape", ());
+                    }
+                    pill_escape = escape;
+                }
+            }
+            // The small card's page sees the pointer only while its window takes it, and a Mac never makes that window
+            // key: the card's hold follows the pointer over its hit region from here (the page's own events as well).
+            if REVIEW_SMALL.load(std::sync::atomic::Ordering::SeqCst) {
+                crate::after_call_card::pointer(regions.contains_key(REVIEW) && ignoring.get(REVIEW) == Some(&false));
             }
         }
     });
+}
+
+/// What the pill's page hears of the pointer this round (pure): that it came onto the pill or left it, and that a press
+/// began outside the pill while it showed (said once per press).
+pub fn pointer_news(was_inside: bool, inside: bool, was_held: bool, held: bool, shown: bool) -> (Option<bool>, bool) {
+    ((was_inside != inside).then_some(inside), shown && held && !was_held && !inside)
+}
+
+/// The floating windows Esc closes while the pointer is over them (each page does what its × does, `useEscape`). Not
+/// the after-call card: the key also reaches the app in front, and an Esc meant for it must not pick for the call.
+pub const CLOSE_ON_ESCAPE: [&str; 3] = [OVERLAY, ASSIST, DICTATION];
+
+/// Whether Esc is read for the pill (pure): while its menu (`menu`) or its controls (`controls`, however they opened)
+/// show; a closed pill never reads the keyboard.
+pub fn escape_watched(menu: bool, controls: bool) -> bool {
+    menu || controls
+}
+
+/// Whether the pill hears Esc this round (pure): pressed now, while it is open; once per press.
+pub fn escape_news(was_held: bool, held: bool, open: bool) -> bool {
+    open && held && !was_held
 }
 
 /// Shows the caption overlay or the dictation box (built first when needed), or hides its content; a hidden one is
@@ -694,10 +1134,10 @@ fn make_click_through(app: &AppHandle, label: &str) {
 
 /// The recording pill on or off.
 pub fn set_pill_visible(app: &AppHandle, visible: bool) {
-    // A recording's pill ends closed; the next starts at its old size unless it opens with the start banner
-    // (`preset_pill_open`, set just before).
+    // A recording's pill ends closed, and the next starts closed (its one-line start banner fits the closed window).
     if !visible {
         PILL_OPEN.store(false, std::sync::atomic::Ordering::SeqCst);
+        PILL_CONTROLS.store(false, std::sync::atomic::Ordering::SeqCst);
         PILL_WARNING.store(false, std::sync::atomic::Ordering::SeqCst);
     }
     if visible {
@@ -732,16 +1172,23 @@ pub fn show_after_call(app: &AppHandle, state: &crate::after_call::AfterCallStat
             tokio::time::sleep(AFTER_CALL_GRACE).await;
             if still_empty(asked) {
                 lifecycle::hide(&app, REVIEW, "after_call");
-                // Nothing left to show: the next time starts at the old size again.
-                set_review_height(REVIEW_SIZE.1);
+                // Nothing left to show: the next time starts at the old size again (its floor: `review_floor`).
+                set_review_height(0.0);
+                REVIEW_SMALL.store(false, std::sync::atomic::Ordering::SeqCst);
             }
         });
         return;
     }
+    // The small card or the larger one (decided while the window had nothing, `after_call_card`): a change starts from
+    // the new look's own size, grown before it is drawn.
+    let switched = REVIEW_SMALL.swap(state.compact, std::sync::atomic::Ordering::SeqCst) != state.compact;
+    if switched {
+        set_review_height(0.0);
+    }
     // It keeps its larger size while it shows something (a confirmation, then the card again after Undo) and grows
     // before it draws anything taller, so nothing is clipped for a frame.
     let wanted = review_base(state).1;
-    let grow = wanted > review_height() + 0.5;
+    let grow = wanted > review_height() + 0.5 || switched;
     if grow {
         set_review_height(wanted);
     }
@@ -753,6 +1200,8 @@ pub fn show_after_call(app: &AppHandle, state: &crate::after_call::AfterCallStat
             if let Some(window) = app.get_webview_window(REVIEW) {
                 place_beside_pill(&app, &window);
             }
+            // Grown: the windows attached to the pill keep clear of it (PILL-06).
+            restack_later(&app);
             // Only the newest state is drawn: one shown meanwhile is newer.
             if still_empty(asked) {
                 lifecycle::emit(&app, REVIEW, "aftercall:state", &state);
@@ -766,18 +1215,189 @@ pub fn show_after_call(app: &AppHandle, state: &crate::after_call::AfterCallStat
 
 /// The "ask" chip for an unrecognised call app shares the after-call window.
 pub fn show_ask<S: serde::Serialize>(app: &AppHandle, payload: S) {
+    let small = review_floor() != REVIEW_SIZE;
+    REVIEW_ASKING.store(true, std::sync::atomic::Ordering::SeqCst);
     lifecycle::show(app, REVIEW, "ask");
+    if small {
+        // The chip needs the window's full size while the small card had it.
+        fit_to_text_size_later(app, REVIEW);
+    }
     lifecycle::emit(app, REVIEW, "ask:show", payload);
 }
 
 pub fn hide_ask(app: &AppHandle) {
+    let small = REVIEW_ASKING.swap(false, std::sync::atomic::Ordering::SeqCst) && review_floor() != REVIEW_SIZE;
     lifecycle::emit(app, REVIEW, "ask:hide", ());
     lifecycle::hide(app, REVIEW, "ask");
+    if small {
+        fit_to_text_size_later(app, REVIEW);
+    }
+}
+
+/// The small card's page drew more than its window shows (`needed` of a `view` CSS px tall: Nastaliq's taller lines, a
+/// larger text size): the window grows to hold it all, up to [`REVIEW_MAX_HEIGHT`] as always, and keeps that size until
+/// it has nothing to show. Only while the small card shows. Call from an async command (it waits for the main thread).
+pub fn fit_review_to(app: &AppHandle, needed: f64, view: f64) {
+    use std::sync::atomic::Ordering::SeqCst;
+    if !REVIEW_SMALL.load(SeqCst) || REVIEW_ASKING.load(SeqCst) {
+        return;
+    }
+    let Some(window) = app.get_webview_window(REVIEW) else { return };
+    let (Ok(scale), Ok(inner)) = (window.scale_factor(), window.inner_size()) else { return };
+    let height = crate::after_call_card::fitted_height(needed, view, f64::from(inner.height) / scale, text_scale());
+    if height > review_height() + 0.5 {
+        set_review_height(height);
+        fit_to_text_size(app, REVIEW);
+        // Taller: the windows attached to the pill keep clear of it (PILL-06).
+        restack_later(app);
+    }
+}
+
+/// Whether the cursor is over the window `label` now (its whole frame); none when it is not built or the system did
+/// not say. As the click-through poll reads it: a Mac's cursor scaled by the main display, a window by its own.
+pub fn cursor_over(app: &AppHandle, label: &str) -> Option<bool> {
+    let window = app.get_webview_window(label)?;
+    let cursor = app.cursor_position().ok()?;
+    let cursor_scale = if cfg!(target_os = "macos") { app.primary_monitor().ok().flatten().map_or(1.0, |m| m.scale_factor()) } else { 1.0 };
+    over_window(&window, (cursor.x, cursor.y), cursor_scale)
+}
+
+/// Whether the system's `cursor` (scaled by `cursor_scale` on a Mac) is over `window`'s whole frame; none when the
+/// system did not say where the window is.
+fn over_window<R: Runtime>(window: &WebviewWindow<R>, cursor: (f64, f64), cursor_scale: f64) -> Option<bool> {
+    let origin = window.inner_position().ok()?;
+    let size = window.inner_size().ok()?;
+    let window_scale = if cfg!(target_os = "macos") { scale_of(window) } else { 1.0 };
+    let whole = [RectPx { x: 0.0, y: 0.0, w: f64::from(size.width), h: f64::from(size.height) }];
+    Some(cursor_in_regions_scaled(cursor, cursor_scale, (origin.x, origin.y), window_scale, &whole))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_floating_windows_are_put_in_order_whenever_one_shows_hides_or_the_pill_moves() {
+        // PILL-06: shown or hidden (lifecycle), built, the pill dropped, its start banner shown or gone, the after-call
+        // card placed or grown, the captions resized, a window moved back onto a display, and a corner chosen in
+        // Settings with the pill on the screen.
+        let code = include_str!("mod.rs");
+        let body = |start: &str| {
+            let from = &code[code.find(start).unwrap_or_else(|| panic!("{start}"))..];
+            from[..from.find("\n}\n").unwrap()].to_string()
+        };
+        for at in ["pub fn create_overlay<", "fn place_review_later(", "pub fn resize_captions<", "pub fn show_after_call(", "pub fn fit_review_to(", "fn keep_on_screen<"] {
+            assert!(body(at).contains("restack_later("), "{at}");
+        }
+        // The pill's menu opens over the stack: only its start banner coming or going moves the windows under it.
+        let expand = body("pub fn set_pill_expanded(");
+        assert!(expand.contains("if was_warning != warning {\n        restack_later(app);\n    }"), "{expand}");
+        // Over the stack means in front of it: the pill comes in front when its menu opens, without taking focus, and
+        // not while EchoLedger's windows are hidden.
+        assert!(expand.contains("if open\n        && !was_open\n        && let Some(window) = app.get_webview_window(PILL)\n    {\n        bring_to_front(app, &window);"), "{expand}");
+        let front = body("fn bring_to_front<");
+        assert!(front.starts_with("fn bring_to_front<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<R>) {\n    if app.try_state::<crate::privacy::Privacy>().is_some_and(|p| p.concealed()) {\n        return;\n    }"), "{front}");
+        assert!(front.contains("macos::order(window, true);"), "orderFrontRegardless: never key, EchoLedger not activated");
+        assert!(front.contains("SetWindowPos(HWND(hwnd as *mut _), Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE)"));
+        assert!(body("fn hub_now<").contains("stack::closed_pill(stack::Frame::new(at, size), closed, anchor.up)"), "the pill closed, its menu not counted");
+        let lifecycle = include_str!("../lifecycle.rs");
+        for at in ["pub fn show(app: &AppHandle", "pub fn hide(app: &AppHandle"] {
+            let from = &lifecycle[lifecycle.find(at).unwrap()..];
+            assert!(from[..from.find("\n}\n").unwrap()].contains("overlay::restack_later(app);"), "{at}");
+        }
+        let drag = include_str!("drag.rs");
+        let dropped = &drag[drag.find("async fn dropped<").unwrap()..];
+        assert!(dropped[..dropped.find("\n}\n").unwrap()].contains("super::restack_later(app);"), "the stack follows the pill");
+        let commands = include_str!("../commands.rs");
+        let snap = &commands[commands.find("pub fn overlay_snap(").unwrap()..];
+        assert!(snap[..snap.find("\n}\n").unwrap()].contains("crate::overlay::remember_beside_pill(&app, crate::overlay::OVERLAY)"), "a dragged caption box keeps its place relative to the pill");
+        let live = include_str!("../assist/live.rs");
+        let moved = &live[live.find("fn rest_later(").unwrap()..];
+        let moved = &moved[..moved.find("\n}\n").unwrap()];
+        assert!(moved.contains("Rest::Skip => return,") && moved.contains("crate::overlay::remember_beside_pill(&app, WINDOW)"), "only the person's drag is kept: {moved}");
+        // Only what is on the screen counts (the dictation box kept built while idle does not), and only with the pill.
+        let restack = body("fn restack<");
+        assert!(restack.contains("let Some((hub, area, scale)) = hub_now(app) else { return };"));
+        assert!(restack.contains(".filter(|l| lifecycle::on_screen(app, l))"));
+        // A window on a display with another scale than the pill's is measured as it will be once there.
+        assert!(restack.contains("let size = size_at(size, frame_scale(&window), scale);"));
+        assert!(include_str!("../lib.rs").contains("WindowEvent::ScaleFactorChanged { .. } if window.label() == overlay::PILL || overlay::ATTACHED.contains(&window.label()) => overlay::restack_later(window.app_handle()),"), "and again once it got another scale");
+        assert!(body("fn hub_now<").contains("if !lifecycle::on_screen(app, PILL) {"));
+        assert_eq!(ATTACHED, [DICTATION, OVERLAY, ASSIST], "nearest the pill first");
+    }
+
+    #[test]
+    fn esc_closes_the_floating_window_under_the_pointer_as_its_close_button_does() {
+        // PILL-06: never focused, so Esc is read from the system, and only while the pointer is over the window.
+        assert_eq!(CLOSE_ON_ESCAPE, [OVERLAY, ASSIST, DICTATION], "not the after-call card: an Esc meant for the app in front never picks for the call");
+        let code = include_str!("mod.rs");
+        let poll = &code[code.find("pub fn spawn_clickthrough_poll<").unwrap()..];
+        let poll = &poll[..poll.find("\n}\n").unwrap()];
+        assert!(poll.contains("let held = regions.contains_key(label) && pointer::escape_held();"), "the key read only while the window shows something");
+        assert!(
+            poll.contains("let escape = held && (!want_ignore || (label == DICTATION && over_window(&window, (cursor.x, cursor.y), cursor_scale).unwrap_or(false)));"),
+            "over one of its regions, or anywhere on a running dictation's box, asked only while Esc is held"
+        );
+        assert!(poll.contains("app.emit_to(label, \"window:escape\", ())"), "to that window alone");
+        assert!(escape_news(false, true, true) && !escape_news(true, true, true), "once per press");
+        // The pages: Esc does what the × does (useEscape hears the core).
+        let use_escape = include_str!("../../../src/lib/callChoice.ts");
+        assert!(use_escape.contains("listen(\"window:escape\", () => latest.current())"));
+        for (page, call) in [
+            ("src/views/overlay/OverlayApp.tsx", "useEscape(visible, () => void api.hideCaptions()"),
+            ("src/v2/assist/AssistApp.tsx", "useEscape(showing, onHide);"),
+            ("src/views/dictation/DictationApp.tsx", "useEscape(true, cancel);"),
+        ] {
+            let text = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(page)).unwrap();
+            assert!(text.contains(call), "{page}");
+        }
+    }
+
+    #[test]
+    fn a_floating_window_is_see_through_until_its_page_drew() {
+        // A busy Mac's smoke run showed the pill as a flat grey box for 4 to 6 s before its page drew: the window was
+        // built on the screen and fully shown at once.
+        let code = include_str!("mod.rs");
+        let build = &code[code.find("fn build<R: Runtime>(").unwrap()..code.find("fn build_window<").unwrap()];
+        let built = build.find("let window = build_window(&app, &label, size)?;").expect("built on the main thread");
+        let unseen = build.find("macos::unseen_until_drawn(&window);").expect("see-through");
+        let noted = build.find("macos::note_built(&window);").expect("read for the smoke test, whatever came before");
+        assert!(built < unseen && unseen < noted && noted < build.find("Ok(window)").unwrap(), "in the build's own turn on the main thread: {build}");
+        assert!(build.contains("if lifecycle::LABELS.contains(&label.as_str()) {"), "only a window whose page says it drew");
+        let mac = include_str!("macos.rs");
+        let unseen = &mac[mac.find("pub fn unseen_until_drawn<").unwrap()..];
+        let unseen = &unseen[..unseen.find("\n}\n").unwrap()];
+        assert!(unseen.contains("setAlphaValue(0.0)"), "{unseen}");
+        let noted = &mac[mac.find("pub fn note_built<").unwrap()..];
+        assert!(noted[..noted.find("\n}\n").unwrap()].contains("let seen = ns_window.isVisible() && ns_window.alphaValue() > 0.0;"));
+        let shown = &mac[mac.find("pub fn show_drawn<").unwrap()..];
+        let shown = &shown[..shown.find("\n}\n").unwrap()];
+        // Once, the first way it came on: its page, or the fallback (which the smoke test fails on).
+        let once = shown.find("if ns_window.alphaValue() < 1.0 {").expect("only while still see-through");
+        assert!(once < shown.find("setAlphaValue(1.0)").unwrap() && once < shown.find(".insert(target.label().to_string(), by_fallback);").unwrap(), "{shown}");
+        // Shown once its page says it is ready, and after SHOW_FALLBACK at the latest.
+        let lifecycle = include_str!("../lifecycle.rs");
+        let ready = &lifecycle[lifecycle.find("pub fn ready(app: &AppHandle, label: &str)").unwrap()..];
+        assert!(ready[..ready.find("\n}\n").unwrap()].contains("if label != MAIN && phase == Phase::Ready {\n        overlay::drawn(app, label);"));
+        assert!(code[code.find("pub fn drawn<").unwrap()..].contains("macos::show_drawn(&window, false);"), "its page drew");
+        let create = &code[code.find("pub fn create_overlay<").unwrap()..];
+        let create = &create[..create.find("\n}\n").unwrap()];
+        assert!(create.contains("tokio::time::sleep(SHOW_FALLBACK).await;\n            macos::show_drawn(&built, true);"), "{create}");
+        assert!(SHOW_FALLBACK >= Duration::from_secs(5) && SHOW_FALLBACK <= Duration::from_secs(15), "longer than a busy Mac's first paint");
+        // The smoke test reads it on a real Mac: clear, see-through when built, shown once drawn.
+        let facts = &mac[mac.find("pub fn window_facts<").unwrap()..];
+        for fact in ["clear: !ns_window.isOpaque() && ns_window.backgroundColor().alphaComponent() == 0.0", "shown: ns_window.alphaValue() >= 1.0", "seen_before_drawn: SEEN_AT_BUILD", "shown_by_fallback: SHOWN_BY_FALLBACK"] {
+            assert!(facts.contains(fact), "{fact}");
+        }
+    }
+
+    #[test]
+    fn only_the_pills_own_window_sets_where_the_pill_opens() {
+        // The Live Assist card is placed the same way, but must not turn the pill's anchor (nor its material's edge).
+        assert!(anchors_pill(PILL));
+        assert!(!anchors_pill(ASSIST));
+        assert!(!anchors_pill(REVIEW));
+    }
 
     #[test]
     fn live_translate_is_kept_on_screen_but_left_out_of_the_click_through_poll() {
@@ -803,12 +1423,12 @@ mod tests {
         use crate::after_call::{AfterCallState, CallChoice, CallDone, CallGroup};
         // The pill: its old size while the menu is closed, room for the menu only while it is open.
         assert_eq!(pill_base(false, false), (352.0, 84.0));
-        assert_eq!(pill_base(false, true), (352.0, 124.0), "the warning's sentence and its buttons under the pill");
-        assert_eq!(pill_base(true, false), (352.0, 156.0));
-        assert_eq!(pill_base(true, true), (352.0, 228.0), "the menu and the warning both, neither clipped");
-        assert_eq!(scaled_size(pill_base(true, false), 2.0), (704.0, 312.0), "at 200 % text too");
-        assert_eq!(scaled_size(pill_base(true, true), 2.0), (704.0, 456.0), "both at 200 % text: twice in each direction");
-        assert_eq!(scaled_size(pill_base(false, true), 2.0), (704.0, 248.0));
+        assert_eq!(pill_base(false, true), (352.0, 132.0), "the warning's sentence and its buttons under the pill");
+        assert_eq!(pill_base(true, false), (352.0, 300.0), "More's seven rows under the pill");
+        assert_eq!(pill_base(true, true), (352.0, 380.0), "the menu and the warning both, neither clipped");
+        assert_eq!(scaled_size(pill_base(true, false), 2.0), (704.0, 600.0), "at 200 % text too");
+        assert_eq!(scaled_size(pill_base(true, true), 2.0), (704.0, 760.0), "both at 200 % text: twice in each direction");
+        assert_eq!(scaled_size(pill_base(false, true), 2.0), (704.0, 264.0));
         // The after-call window: its old size for a confirmation, the grouped card or nothing; taller only for the card.
         let done = CallDone {
             kind: CallChoice::Audio, id: "a".into(), title: None, caller_name: None, source_app: "whatsapp".into(),
@@ -827,11 +1447,12 @@ mod tests {
             80.0 + 3.0 * 44.0 + 24.0, "the oldest Delete, the two newest others, and +2 more");
         assert_eq!(review_base(&AfterCallState::default()), (360.0, 168.0));
         assert_eq!(review_base(&AfterCallState { done: Some(done.clone()), ..Default::default() }), (360.0, 168.0));
+        assert_eq!(review_base(&AfterCallState { done: Some(done.clone()), compact: true, ..Default::default() }), crate::after_call_card::WINDOW, "the small card's window");
         assert_eq!(review_base(&AfterCallState { group: Some(group), ..Default::default() }), (360.0, 168.0));
         let card = crate::pending::PendingItem {
             id: "a".into(), source_app: "whatsapp".into(), auto: true, mode: crate::audio::RecordingMode::Call, title: None, client_id: None,
             client_name: None, started_at: String::new(), ended_at: String::new(), duration_ms: 44_000, first_line: None,
-            deadline_at: None, language: None, caller_name: None, screens: 0, restored_delete: false,
+            deadline_at: None, language: None, caller_name: None, screens: 0, restored_delete: false, recovered: false,
         };
         assert_eq!(review_base(&AfterCallState { ask: Some(card.clone()), hint: true, ..Default::default() }), (360.0, 240.0), "room for the card and its first-time line");
         let held = vec![CallDone { kind: CallChoice::Delete, ..done.clone() }, done.clone()];
@@ -845,7 +1466,7 @@ mod tests {
         // Grown first, then drawn: in the growing branch the resize comes before the state is sent.
         let growing = &show[show.find("if grow {\n        let (app, state)").unwrap()..];
         assert!(growing.find("fit_to_text_size(&app, REVIEW)").unwrap() < growing.find("lifecycle::emit(&app, REVIEW").unwrap());
-        assert!(show.contains("set_review_height(REVIEW_SIZE.1)"), "it gives the screen back once it has nothing to show");
+        assert!(show.contains("set_review_height(0.0)"), "it gives the screen back once it has nothing to show");
         let pill = &code[code.find("pub fn set_pill_visible(").unwrap()..];
         assert!(pill[..pill.find("\n}\n").unwrap()].contains("PILL_OPEN.store(false"), "a pill ends closed");
         let expand = &code[code.find("pub fn set_pill_expanded(").unwrap()..];
@@ -881,11 +1502,63 @@ mod tests {
     }
 
     #[test]
+    fn the_open_pill_hears_esc_once_per_press_and_never_while_closed() {
+        assert!(escape_news(false, true, true), "pressed while it is open");
+        assert!(!escape_news(true, true, true), "held: said once");
+        assert!(!escape_news(false, true, false), "closed: the key is the app's alone");
+        assert!(!escape_news(true, false, true) && !escape_news(false, false, true));
+    }
+
+    #[test]
+    fn esc_is_watched_while_the_controls_show_however_they_opened_and_never_while_closed() {
+        // Controls a hover or a click opened hear Esc as the menu does; a closed pill never reads the keyboard.
+        assert!(escape_watched(false, true), "controls opened by a hover or a click");
+        assert!(escape_watched(true, false), "the menu (or the classic menu)");
+        assert!(escape_watched(true, true));
+        assert!(!escape_watched(false, false), "closed");
+        // Through the gate: controls open, Esc pressed, said once.
+        let watching = escape_watched(false, true);
+        assert!(escape_news(false, watching && true, watching));
+    }
+
+    #[test]
     fn the_click_through_poll_slows_down_when_every_overlay_is_idle() {
         assert_eq!(poll_period(false, true), IDLE_POLL);
         assert_eq!(poll_period(true, true), ACTIVE_POLL);
         assert_eq!(poll_period(false, false), ACTIVE_POLL, "a window still accepting clicks is followed closely");
         assert!(IDLE_POLL.as_millis() >= 250 && ACTIVE_POLL.as_millis() <= 40);
+    }
+
+    #[test]
+    fn the_pill_opens_towards_the_middle_in_one_move_and_the_poll_tells_its_page_of_the_pointer() {
+        let code = include_str!("mod.rs");
+        let expand = &code[code.find("pub fn set_pill_expanded(").unwrap()..];
+        let expand = &expand[..expand.find("\n}\n").unwrap()];
+        assert!(expand.contains("-> Option<geometry::PillAnchor>"), "the page learns where it opens: {expand}");
+        let fit = &code[code.find("pub fn fit_to_text_size<").unwrap()..];
+        let fit = &fit[..fit.find("\n}\n").unwrap()];
+        let pill = &fit[fit.find("} else if let Some(((x, y), (_, height))) = before {").expect("the pill's own branch")..];
+        let pill = &pill[..pill.find("\n    } else {").unwrap()];
+        assert!(pill.contains("set_frame(&window, at, wanted);"), "size and position together: {pill}");
+        assert!(!pill.contains("set_size(") && !pill.contains("put("), "never a size and then a position: {pill}");
+        let poll = &code[code.find("pub fn spawn_clickthrough_poll<").unwrap()..];
+        let poll = &poll[..poll.find("\n}\n").unwrap()];
+        assert!(poll.contains("pointer_news(") && poll.contains("\"pill:pointer\"") && poll.contains("\"pill:outside\""));
+        // Esc while its controls or its menu show, read from the system (its window never takes the keyboard, so the key
+        // stays the app's), and only then.
+        assert!(poll.contains("let watching = shown && escape_watched(PILL_OPEN.load(SeqCst), PILL_CONTROLS.load(SeqCst));"), "{poll}");
+        assert!(poll.contains("let escape = watching && pointer::escape_held();"), "no keyboard read while closed");
+        assert!(poll.contains("escape_news(pill_escape, escape, watching)") && poll.contains("\"pill:escape\""));
+        // The page says when its controls show; a pill ends closed.
+        // A plain command: it only stores a flag, nothing to wait for (an async one would run on another thread for
+        // nothing).
+        assert!(include_str!("../commands.rs").contains("#[tauri::command]\npub fn pill_controls(open: bool) {"));
+        assert!(include_str!("../lib.rs").contains("commands::pill_controls,"));
+        let pill = &code[code.find("pub fn set_pill_visible(").unwrap()..];
+        assert!(pill[..pill.find("\n}\n").unwrap()].contains("PILL_CONTROLS.store(false"), "a pill ends closed");
+        let commands = include_str!("../commands.rs");
+        assert!(commands.contains("pub async fn pill_anchor("));
+        assert!(include_str!("../lib.rs").contains("commands::pill_anchor,"));
     }
 
     #[tokio::test]

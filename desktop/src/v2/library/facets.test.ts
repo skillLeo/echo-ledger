@@ -31,11 +31,11 @@ describe("a recording's status, one of four", () => {
     expect(ITEMS.slice(0, 7).map(statusOf)).toEqual(["transcribed", "transcribed", "transcribed", "not_transcribed", "failed", "processing", "processing"]);
     expect(statusOf(makeItem("u", { status: "uploaded", transcript: none }))).toBe("not_transcribed");
   });
-  it("an app the contract doesn't name is Other, as the server files it; WhatsApp Web is WhatsApp", () => {
-    expect(sourceOf(makeItem("u", { source_app: "facetime", source_app_label: "FaceTime" }))).toEqual({ value: "other", label: "Other" });
-    expect(sourceOf({ ...makeItem("s"), facets: { source: "carrier_pigeon" } } as LibraryItem)).toEqual({ value: "other", label: "Other" });
+  it("an app the contract doesn't name is in Recordings (Source other, REC-02), as the server files it; WhatsApp Web is WhatsApp", () => {
+    expect(sourceOf(makeItem("u", { source_app: "facetime", source_app_label: "FaceTime" }))).toEqual({ value: "other", label: "Recordings" });
+    expect(sourceOf({ ...makeItem("s"), facets: { source: "carrier_pigeon" } } as LibraryItem)).toEqual({ value: "other", label: "Recordings" });
     expect(sourceOf(makeItem("w", { source_app: "whatsapp_web" }))).toEqual({ value: "whatsapp", label: "WhatsApp" });
-    expect(sourceOf(makeItem("n", { source_app: undefined }))).toEqual({ value: "other", label: "Other" });
+    expect(sourceOf(makeItem("n", { source_app: undefined }))).toEqual({ value: "other", label: "Recordings" });
   });
   it("the server's facet when it sends one", () => {
     expect(statusOf({ ...makeItem("s"), facets: { status: "processing" } } as LibraryItem)).toBe("processing");
@@ -115,7 +115,8 @@ describe("the kinds and the page's tabs (contract 2.0.0-q)", () => {
     expect(counts).toEqual({ all: 7, calls: 2, meetings: 4, voice_notes: 0, other: 1 });
     expect(counts.calls + counts.meetings + counts.voice_notes + counts.other).toBe(counts.all);
     expect(live.filter((f) => inTab(f, "other")).map((f) => f.item.id)).toEqual(["vn1"]);
-    expect(LIBRARY_TAB_NAMES.other).toBe("Other");
+    // REC-02: the other kind's tab is Recordings: Record now's recordings in the room are there (Source "other").
+    expect(LIBRARY_TAB_NAMES.other).toBe("Recordings");
     expect(shownTabs(counts, "all")).toEqual(["all", "calls", "meetings", "voice_notes", "other"]);
     // Voice notes always shows, at 0 too; Other only while it has recordings, or while it is the open tab.
     expect(shownTabs({ ...counts, other: 0 }, "all")).toEqual(["all", "calls", "meetings", "voice_notes"]);
@@ -124,6 +125,21 @@ describe("the kinds and the page's tabs (contract 2.0.0-q)", () => {
     expect(kindOfItem({ ...makeItem("k"), facets: { source: "zoom", kind: "call" } } as LibraryItem, "zoom")).toBe("call");
     expect(kindOfItem({ ...makeItem("k"), facets: { source: "zoom", kind: "podcast" } } as LibraryItem, "zoom")).toBe("meeting");
     expect(["whatsapp", "google_meet", "voice_note", "imported", "carrier_pigeon"].map(kindOfSource)).toEqual(["call", "meeting", "voice_note", "other", "other"]);
+  });
+
+  it("REC-02: Record now's recording in the room is in Recordings, a voice note in Voice notes, and the tabs still add up", () => {
+    const items = [
+      makeItem("room", { source_app: "other", source_app_label: "Other", source_device: "desktop" }),
+      makeItem("note", { source_app: "voice_note", source_app_label: "Voice note", source_device: "desktop" }),
+      makeItem("call", { source_app: "zoom", source_app_label: "Zoom", source_device: "desktop" }),
+    ];
+    const { facts } = prepare(items, { now: NOW.getTime() });
+    expect(Object.fromEntries(facts.map((f) => [f.item.id, kindOf(f)]))).toEqual({ room: "other", note: "voice_note", call: "meeting" });
+    const counts = tabCounts(facts);
+    expect(counts).toEqual({ all: 3, calls: 0, meetings: 1, voice_notes: 1, other: 1 });
+    expect(counts.calls + counts.meetings + counts.voice_notes + counts.other).toBe(counts.all);
+    expect(facts.filter((f) => inTab(f, "other")).map((f) => f.item.id)).toEqual(["room"]);
+    expect(shownTabs(counts, "all").map((tab) => LIBRARY_TAB_NAMES[tab])).toEqual(["All", "Calls", "Meetings", "Voice notes", "Recordings"]);
   });
 });
 

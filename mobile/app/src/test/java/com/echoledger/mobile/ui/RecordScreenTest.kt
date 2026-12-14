@@ -308,11 +308,11 @@ class RecordScreenTest : ScreenTest() {
         awaitText("Deleting 1 call")
         // The screen's clock stands still from here: only the test moves it, so the undo time itself is checked.
         compose.mainClock.autoAdvance = false
-        compose.mainClock.advanceTimeBy(4_700)
+        compose.mainClock.advanceTimeBy(7_700)
         awaitAppIdle()
-        assertNotNull("nothing is deleted while Undo is offered (just before 5 s)", app.peekRecording("call-1"))
+        assertNotNull("nothing is deleted while Undo is offered (just before 8 s, as on the desktop)", app.peekRecording("call-1"))
         compose.mainClock.advanceTimeBy(400)
-        pumpUntil("the recording to be deleted at 5 s") { app.peekRecording("call-1") == null }
+        pumpUntil("the recording to be deleted at 8 s") { app.peekRecording("call-1") == null }
         compose.mainClock.autoAdvance = true
         awaitText("Nothing waiting")
 
@@ -329,7 +329,7 @@ class RecordScreenTest : ScreenTest() {
         compose.onNodeWithText("Delete all").click()
         awaitText("Deleting 2 calls")
         compose.onNodeWithText("Undo").click()
-        compose.mainClock.advanceTimeBy(6_000)
+        compose.mainClock.advanceTimeBy(9_000)
         awaitText("2 calls waiting")
         assertNotNull(app.peekRecording("call-1"))
         assertNotNull(app.peekRecording("call-2"))
@@ -338,6 +338,21 @@ class RecordScreenTest : ScreenTest() {
         awaitUi("both calls to be queued as audio only") {
             listOf("call-1", "call-2").all { app.peekRecording(it)?.let { r -> r.state == "queued" && r.transcribe == false } == true }
         }
+    }
+
+    @Test
+    fun `Delete all keeps a single Delete that is already counting down`() {
+        app.storeRecording(id = "call-1", state = "pending_decision")
+        app.storeRecording(id = "call-2", state = "pending_decision", startedAt = "2026-10-23T18:30:00Z")
+        showWaiting()
+
+        compose.onAllNodesWithText("Delete")[0].click()
+        awaitText("Deleting 1 call")
+        compose.onNodeWithText("Delete all").click()
+        // Both are on their way out under one Undo: Delete all does not bring the first one back.
+        awaitText("Deleting 2 calls")
+        compose.mainClock.advanceTimeBy(8_400)
+        pumpUntil("both calls to be deleted") { app.peekRecording("call-1") == null && app.peekRecording("call-2") == null }
     }
 
     // ---- uploads in progress -------------------------------------------------------------------------------------------------

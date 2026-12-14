@@ -230,7 +230,10 @@ class MainActivityTest : AppTest() {
         awaitText("Weekly sync")
 
         compose.onNodeWithText("Weekly sync").performClick()
-        awaitText("Final transcript")
+        pumpUntil("the transcript") {
+            compose.waitForIdle()
+            compose.onAllNodesWithTag(TRANSCRIPT_TAG).fetchSemanticsNodes().isNotEmpty()
+        }
         compose.onAllNodesWithContentDescription("Record").assertCountEquals(0)
 
         controller.get().onBackPressedDispatcher.onBackPressed()
@@ -471,6 +474,34 @@ class MainActivityTest : AppTest() {
         controller.get().simulateBiometrics(false)
         controller.start().postCreate(null).resume().visible()
         return controller.get()
+    }
+
+    @Test
+    fun `the after-call notification's Add opens the call's pictures to pick from, and adds none by itself`() {
+        serve()
+        runBlocking { app.pairLocally(server) }
+        app.storeRecording(id = "call-shots", state = "pending_decision", startedAt = "2026-10-24T09:00:00Z", durationMs = 60_000)
+        val start = java.time.Instant.parse("2026-10-24T09:00:00Z").toEpochMilli()
+        com.echoledger.mobile.calls.CallPictures.ours = com.echoledger.mobile.calls.CallShots { id ->
+            if (id == "call-shots") {
+                listOf(com.echoledger.mobile.calls.CallShot(android.net.Uri.parse("file:///shots/1.png"), start + 3_000, 3_000))
+            } else {
+                emptyList()
+            }
+        }
+        try {
+            val intent = Intent(app, MainActivity::class.java)
+                .putExtra(MainActivity.EXTRA_OPEN, MainActivity.OPEN_CALL_SHOTS_PREFIX + "call-shots")
+            val controller = buildActivity(MainActivity::class.java, intent).create()
+            controller.get().simulateBiometrics(false)
+            controller.start().postCreate(null).resume().visible()
+            // The review sheet, each picture ticked; nothing goes until its Add.
+            awaitText("Screenshots from this call")
+            awaitText("Add 1 screenshot")
+            org.junit.Assert.assertNull(com.echoledger.mobile.calls.CallShotsStore.wanted(app, "call-shots"))
+        } finally {
+            com.echoledger.mobile.calls.CallPictures.ours = com.echoledger.mobile.calls.CallShots { emptyList() }
+        }
     }
 
     @Test

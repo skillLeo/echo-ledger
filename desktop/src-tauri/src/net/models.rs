@@ -370,6 +370,8 @@ pub struct ScreenUpload {
     pub height: u32,
     pub trigger: String,
     pub sha256: String,
+    /// The text read on the picture on this computer (since 2.0.0-ak, MOM-01c; `screens::ocr`); none sends none.
+    pub ocr_text: Option<String>,
 }
 
 /// Deserialises an optional value, turning a value of the wrong shape into `None` instead of failing the parent.
@@ -620,6 +622,10 @@ pub struct PauseDto {
 pub struct CreateSessionRequest {
     pub client_ref: String,
     pub source_app: String,
+    /// Contract 2.0.0-ag (REC-02): "in_person" for Record now's recording in the room, so the server separates the
+    /// speakers of its one channel; left out (null) for anything else. An older server ignores the key.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub recording_mode: Option<String>,
     pub client_id: Option<String>,
     pub title: Option<String>,
     pub started_at: String,
@@ -649,6 +655,10 @@ pub struct CreateSessionRequest {
 pub struct OpenSessionRequest {
     pub client_ref: String,
     pub source_app: String,
+    /// Contract 2.0.0-ag (REC-02): "in_person" for Record now's recording in the room, so the server separates the
+    /// speakers of its one channel; left out (null) for anything else. An older server ignores the key.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub recording_mode: Option<String>,
     pub client_id: Option<String>,
     pub title: Option<String>,
     pub started_at: String,

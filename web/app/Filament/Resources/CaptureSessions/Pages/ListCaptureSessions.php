@@ -17,8 +17,10 @@ use App\Filament\Resources\CaptureSessions\Widgets\WaitingDecisionsWidget;
 use App\Filament\Support\ConsoleV2;
 use App\Filament\Support\LibraryFilterBar;
 use App\Filament\Support\LibraryView;
+use App\Filament\Support\NavFrame;
 use App\Filament\Support\Notice as Notification;
 use App\Filament\Support\NoticeTargets;
+use App\Filament\Support\ProjectArchive;
 use App\Filament\Support\SendsToWhatsApp;
 use App\Filament\Support\SharingActions;
 use App\Filament\Support\Shell;
@@ -64,6 +66,7 @@ use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Js;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\On;
 use Livewire\Attributes\Url;
@@ -295,10 +298,12 @@ class ListCaptureSessions extends ListRecords
         $user = (int) CurrentWorkspace::userId();
         $current = $this->kindSources() !== null ? (string) $this->kind : 'all';
         $tabs = [];
-        foreach (['all' => __('All'), 'calls' => __('Calls'), 'meetings' => __('Meetings'), 'voice_notes' => __('Voice notes'), 'other' => __('Other')] as $key => $label) {
+        // Since 2.0.0-ag (REC-02) the kind `other` reads Recordings on every platform: Record now in a room is one.
+        foreach (['all' => __('All'), 'calls' => __('Calls'), 'meetings' => __('Meetings'), 'voice_notes' => __('Voice notes'), 'other' => __('Recordings')] as $key => $label) {
             $count = $facets->total($ws, $user, $this->filterSet(), (string) $this->tableSearch, null, $this->libraryPlace(),
                 $key === 'all' ? null : LibraryFilters::kindSources(LibraryFilters::KINDS[$key]));
-            // Since 2.0.0-q: Other shows only while it has something (or is the open tab); the kind tabs add up to All.
+            // Since 2.0.0-q: Recordings (`other`) shows only while it has something (or is the open tab); the kind tabs add
+            // up to All.
             if ($key === 'other' && $count === 0 && $current !== 'other') {
                 continue;
             }
@@ -990,9 +995,11 @@ class ListCaptureSessions extends ListRecords
                         View::make('filament.v2.context-menu'),
                     ])->extraAttributes(['class' => 'v2-library el-library']),
                     // Since docs/PLAN_NAV_3_LEVELS.md section 4 (the three levels): the filters come from the right, 320 wide,
-                    // beside the list from --el-breakpoint-wide (1440) and over it below.
+                    // beside the list from --el-breakpoint-wide (1440) and over it below; their edge sets their width (UX-03),
+                    // kept with the places' memory (one person's in one workspace: the frame's scope).
                 ])->extraAttributes(fn (): array => ['class' => ConsoleV2::frame() ? 'v2-lib-shell is-right' : 'v2-lib-shell',
-                    'x-data' => 'elV2LibraryShell({ compose: '.($this->compose === 'view' ? 'true' : 'false').', edit: '.($this->compose === 'filters' ? 'true' : 'false').', side: '.(ConsoleV2::frame() ? "'--el-breakpoint-wide'" : "'--el-breakpoint-panel'").' })',
+                    'x-data' => 'elV2LibraryShell({ compose: '.($this->compose === 'view' ? 'true' : 'false').', edit: '.($this->compose === 'filters' ? 'true' : 'false').', side: '.(ConsoleV2::frame() ? "'--el-breakpoint-wide'" : "'--el-breakpoint-panel'")
+                        .(ConsoleV2::frame() ? ', widths: '.Js::from(NavFrame::FILTERS_WIDTH).', scope: '.Js::from(NavFrame::memoryScope()) : '').' })',
                     'x-bind:class' => "{ 'is-drawer': drawer, 'is-pushing': filtersOpen && ! drawer }"]),
                 View::make('filament.library.detail')->viewData(fn (): array => ['detail' => $this->selectedRecording()]),
             ]);
@@ -1325,7 +1332,8 @@ class ListCaptureSessions extends ListRecords
             'runnable' => $readOnly ? ['recording.open'] : self::MENU_ACTIONS,
             'say' => $say,
             'labels' => $readOnly ? [] : array_map(fn (array $l): array => ['value' => $l['label'], 'label' => $l['label']], app(LibraryOrganiser::class)->labels($workspaceId)),
-            'projects' => $readOnly ? [] : Client::query()->where('workspace_id', $workspaceId)->where('user_id', CurrentWorkspace::userId())->orderBy('name')->get(['id', 'name'])
+            // Move to project › never offers an archived project (UX-09): nothing new goes into one.
+            'projects' => $readOnly ? [] : Client::query()->where('workspace_id', $workspaceId)->where('user_id', CurrentWorkspace::userId())->whereNull('archived_at')->orderBy('name')->get(['id', 'name'])
                 ->map(fn (Client $c): array => ['value' => (string) $c->id, 'label' => (string) $c->name])->values()->all(),
             'formats' => array_map(fn (string $format, string $label): array => ['value' => $format, 'label' => __($label)],
                 array_keys(CaptureSessionsTable::V2_EXPORT_FORMATS), array_values(CaptureSessionsTable::V2_EXPORT_FORMATS)),
@@ -1414,8 +1422,8 @@ class ListCaptureSessions extends ListRecords
         return [
             'store' => route('admin.uploads.store'),
             'csrf' => csrf_token(),
-            'clients' => Client::query()->where('workspace_id', CurrentWorkspace::id())->where('user_id', CurrentWorkspace::userId())->orderByDesc('pinned')->orderBy('name')
-                ->get(['id', 'name'])->map(fn (Client $c): array => ['value' => $c->id, 'label' => $c->name])->values()->all(),
+            'clients' => collect(ProjectArchive::fileUnderOptions((int) CurrentWorkspace::id(), CurrentWorkspace::userId()))
+                ->map(fn (string $name, int|string $id): array => ['value' => (string) $id, 'label' => $name])->values()->all(),
             'languages' => LanguageChoice::selectOptions(),
             'language' => Shell::preferences()['language'],
             'extensions' => array_keys(ConsoleUploads::EXTENSIONS),

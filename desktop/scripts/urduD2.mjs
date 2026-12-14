@@ -84,7 +84,7 @@ try {
 
     // A recording's Share sheet, from the Library's recording page (its own words aren't in the account's language yet).
     page = await open("library");
-    await page.getByRole("button", { name: "Share", exact: true }).first().click();
+    await page.getByRole("button", { name: /^(Share|شیئر کریں)$/ }).first().click();
     await page.getByRole("dialog", { name: /شیئر کریں$/ }).waitFor();
     await page.waitForTimeout(400);
     await shot("share-sheet", "کون کھول سکتا ہے");

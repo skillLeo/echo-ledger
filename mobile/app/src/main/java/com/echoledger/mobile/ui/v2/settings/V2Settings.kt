@@ -14,6 +14,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -24,7 +25,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
-import com.echoledger.mobile.BuildConfig
 import com.echoledger.mobile.R
 import com.echoledger.mobile.core.SettingsIndex
 import com.echoledger.mobile.data.AppSettings
@@ -63,22 +63,24 @@ object SettingsSearch {
         return if (page == goal) goal else res.getString(R.string.v2_set_path, goal, page)
     }
 
-    /** Every setting v2 shows: the index's (minus the hidden ones) and v2's own. */
-    fun items(): List<SettingsIndex.Item> =
-        SettingsIndex.items.filter { it.id !in SettingsTree.hiddenItems && SettingsTree.goalOf(it.page) != null } + SettingsTree.extraItems
+    /** Every setting v2 shows: the index's (minus the hidden ones, the moved ones at their v2 home) and v2's own. */
+    fun items(): List<SettingsIndex.Item> = SettingsIndex.items
+        .filter { it.id !in SettingsTree.hiddenItems && SettingsTree.goalOf(it.page) != null }
+        .map { item -> SettingsTree.movedItems[item.id]?.let { item.copy(page = it) } ?: item } + SettingsTree.extraItems
 
     /**
      * The settings matching [query]: the index's own ranking (English and Roman Urdu words), then any whose title in
-     * the screen's language contains the query (Urdu), then v2's own by their words. Nothing for a blank query.
+     * the screen's language contains the query (Urdu), then v2's own by their words. Nothing for a blank query; signed
+     * out ([signedIn] false), nothing of Profile's, as there is no profile to open.
      */
-    fun search(res: Resources, query: String): List<SettingHit> {
+    fun search(res: Resources, query: String, signedIn: Boolean = true): List<SettingHit> {
         val q = query.trim()
         if (q.isEmpty()) return emptyList()
-        val shown = items().associateBy { it.id }
+        val shown = items().filter { signedIn || it.page != "profile" }.associateBy { it.id }
         val ranked = SettingsIndex.search(q).map { it.item.id }.filter { it in shown }
         val localized = shown.values.filter { itemTitle(res, it).contains(q, ignoreCase = true) }.map { it.id }
         val words = q.lowercase().split(' ').filter { it.isNotBlank() }
-        val extra = SettingsTree.extraItems.filter { item ->
+        val extra = SettingsTree.extraItems.filter { it.id in shown }.filter { item ->
             words.all { w -> "${item.title} ${item.keywords}".lowercase().contains(w) }
         }.map { it.id }
         return (ranked + localized + extra).distinct().map { id ->
@@ -87,69 +89,36 @@ object SettingsSearch {
     }
 }
 
-/** A page's value on its root row, in the screen's language; null for pages that show none. */
-fun pageValue(res: Resources, page: String, s: AppSettings, voiceKeyboard: Boolean = false): String? = when (page) {
-    "appearance" -> res.getString(
-        when (s.themeMode) {
-            "light" -> R.string.v2_set_value_light
-            "dark" -> R.string.v2_set_value_dark
-            else -> R.string.v2_set_value_system
-        }
-    )
-
-    "notifications" -> when {
-        !s.activityNotifications -> res.getString(R.string.v2_set_value_off)
-        s.quietHours -> res.getString(R.string.v2_set_value_quiet, s.quietFrom, s.quietTo)
-        else -> res.getString(R.string.v2_set_value_on)
-    }
-
-    "lock" -> res.getString(if (s.appLockEnabled) R.string.v2_set_value_on else R.string.v2_set_value_off)
-
-    // The values classic's Settings list shows (SettingsScreens.pageValue), from the same settings, in the screen's language.
-    "mic" -> res.getString(if (s.micSource == "mic") R.string.v2_set_value_raw_mic else R.string.v2_set_value_automatic)
-
-    // v2.1 UX-16: the real setting, never an instruction ("Tap to start"): whether the voice keyboard is on.
-    "voice" -> res.getString(if (voiceKeyboard) R.string.v2_set_value_keyboard_on else R.string.v2_set_value_keyboard_off)
-
-    "key" -> res.getString(if (s.plan.transcriptionKey?.set == true) R.string.v2_set_value_added else R.string.v2_set_value_not_added)
-
-    // Not in the plan: the plan's badge, as classic's tag.
-    "games" -> s.plan.lockFor("live_translate")?.badge
-        ?: s.liveTranslate.game.games.size.takeIf { it > 0 }?.let { res.getQuantityString(R.plurals.v2_set_value_games, it, it) }
-        ?: res.getString(R.string.v2_set_value_not_set_up)
-
-    "videos" -> s.plan.lockFor("live_translate")?.badge
-        ?: s.liveTranslate.watch.apps.size.takeIf { it > 0 }?.let { res.getQuantityString(R.plurals.v2_set_value_apps, it, it) }
-        ?: res.getString(R.string.v2_set_value_not_set_up)
-
-    "plan" -> s.plan.displayName.takeIf { s.plan.name != null || s.plan.key != null }
-
-    "captions" -> res.getString(if (s.captionsEnabled) R.string.v2_set_value_on else R.string.v2_set_value_off)
-
-    "language" -> if (s.transcriptionLanguage ==
-        null
-    ) {
-        res.getString(R.string.v2_set_value_automatic)
-    } else {
-        s.transcriptionLanguage.uppercase()
-    }
-
-    "about" -> BuildConfig.VERSION_NAME
-
-    else -> null
-}
-
 /** What the person is looking at inside Settings v2. */
 sealed interface SettingsRoute {
     data object Root : SettingsRoute
+
+    /**
+     * A group's page (UX-11, two levels): its pages as titled sections. [highlight] is a setting a search opened (lit
+     * and scrolled to), [target] a page of the group to scroll to (Check your key opens Transcription at the key).
+     */
+    data class Group(val goal: SettingsGoal, val highlight: String? = null, val target: String? = null) : SettingsRoute
+
+    /** A page on its own, under its group (Help, or a page with no group's page): Back goes to its group. */
     data class Page(val id: String, val highlight: String? = null) : SettingsRoute
 }
 
+/** Where Settings opens for a page asked for from elsewhere: its group's page at that page, else the page itself. */
+fun routeFor(page: String, highlight: String? = null): SettingsRoute {
+    val goal = SettingsTree.goalOf(page) ?: return SettingsRoute.Page(page, highlight)
+    if (page == "help") return SettingsRoute.Page(page, highlight)
+    // A page opens its group at its section; a setting a search found also lights itself and scrolls on to it once it
+    // is drawn (Storage's after it loads). Account & plan's sections load in turn, so there only the setting scrolls.
+    val target = page.takeIf { highlight == null || goal != SettingsGoal.Account }
+    return SettingsRoute.Group(goal, highlight, target)
+}
+
 /**
- * Settings v2 (behind `ui_v2.settings`): the profile card at the top, search that reaches every individual setting
- * and jumps to it, the goals of docs/v2/IA.md with their pages and values, and Sign out. The pages of
- * [SettingsTree.nativePages] are v2 pages; the others open their classic page ([openClassicPage]) with the same settings
- * and actions. Nothing here changes the view model: choices go through [MainViewModel.updateSettings] as before.
+ * Settings v2 (behind `ui_v2.settings`), in two levels (UX-11): the profile card at the top, search that reaches every
+ * individual setting and jumps to it, the nine goals of docs/v2/IA.md as one row each, and Sign out. A goal's page has
+ * its pages as titled sections ([SettingsTree.goals]); Help and the account's own pages open under it. The pages of
+ * [SettingsTree.nativePages] are v2 pages; the others open their classic page ([openClassicPage]) with the same
+ * settings and actions. Nothing here changes the view model: choices go through [MainViewModel.updateSettings].
  */
 @Composable
 fun V2SettingsScreen(
@@ -163,11 +132,13 @@ fun V2SettingsScreen(
     modifier: Modifier = Modifier,
     /** Help v2's source (the phone core's); without one, Help opens its classic page. */
     help: HelpSource? = null,
-    /** A page to open at once (a recording's "Check your key" opens the key page). */
+    /** A page to open at once (a recording's "Check your key" opens Transcription at the key). */
     initialPage: String? = null
 ) {
     val settings by vm.settings.collectAsState()
-    var route by remember(initialPage) { mutableStateOf<SettingsRoute>(initialPage?.let { SettingsRoute.Page(it) } ?: SettingsRoute.Root) }
+    // A page asked for from elsewhere (a recording's Check your key): Back from it leaves Settings for where it was asked.
+    val asked = remember(initialPage) { initialPage?.let { routeFor(it) } }
+    var route by remember(initialPage) { mutableStateOf(asked ?: SettingsRoute.Root) }
     var profile by remember { mutableStateOf<ProfileState>(ProfileState.Loading) }
     var attempt by remember { mutableIntStateOf(0) }
     var confirmSignOut by remember { mutableStateOf(false) }
@@ -180,144 +151,203 @@ fun V2SettingsScreen(
         profile =
             if (account == null && storage == null) ProfileState.Error else ProfileState.Ready(profileOf(account, storage, settings.plan))
     }
-    androidx.activity.compose.BackHandler(enabled = route != SettingsRoute.Root) { route = SettingsRoute.Root }
+    // The pages a link inside a page was followed from (Calls & meetings › Setup & health), latest last: Back returns there.
+    val trail = remember(initialPage) { mutableStateListOf<SettingsRoute>() }
+    // Back after a link returns to the page it was on; from a page, its group's page; from a group's page, Settings; from
+    // the page asked for, out of Settings.
+    val up: () -> Unit = {
+        val r = route
+        when {
+            trail.isNotEmpty() -> route = trail.removeAt(trail.lastIndex)
+
+            r == asked -> onBack()
+
+            r is SettingsRoute.Page -> route = SettingsTree.goalOf(r.id)?.let { SettingsRoute.Group(it, target = r.id) }
+                ?: SettingsRoute.Root
+
+            else -> route = SettingsRoute.Root
+        }
+    }
+    androidx.activity.compose.BackHandler(enabled = route != SettingsRoute.Root) { up() }
     // The upgrade flow in the new design (plans, payment details, promo code, receipt, status) over the page that opened it.
     flow?.let { start ->
         com.echoledger.mobile.ui.v2.plan.V2UpgradeFlow(vm, start.planKey, start.feature, start.step, given = settings.plan) { flow = null }
         return
     }
-    when (val r = route) {
-        is SettingsRoute.Page -> {
-            val back = { route = SettingsRoute.Root }
-            when (r.id) {
-                "appearance" -> AppearancePage(
+    val open: (String, String?) -> Unit = { page, highlight -> route = routeFor(page, highlight) }
+    // A link inside a page: Back comes back to that page.
+    val follow: (String, String?) -> Unit = { page, highlight ->
+        trail.add(route)
+        route = routeFor(page, highlight)
+    }
+    val accountCalls = com.echoledger.mobile.ui.v2.account.accountActions()
+    val data = DataActions(
+        account = { vm.account() },
+        startExport = { vm.startExport() },
+        exportStatus = { vm.exportStatus(it) },
+        signOutEverywhere = { vm.signOutEverywhere() },
+        deleteAccount = { password, code -> accountCalls.deleteAccount(password, code) }
+    )
+
+    @Composable
+    fun page(id: String, highlight: String?, back: () -> Unit) {
+        when (id) {
+            "appearance" -> AppearancePage(
+                settings,
+                vm::updateSettings,
+                flags,
+                onSwitchToClassic,
+                highlight,
+                back,
+                onAccountLanguage = { vm.setAccountLanguage(it) }
+            )
+
+            "notifications" -> NotificationsPage(settings, vm::updateSettings, highlight, back)
+
+            "captions" -> CaptionsPage(settings, vm::updateSettings, highlight, back)
+
+            "plan" -> PlanPage(
+                settings.plan,
+                highlight,
+                back,
+                onOpenKey = { follow("key", null) },
+                onFlow = { flow = it },
+                cancelRequest = { id -> vm.cancelUpgradeRequest(id).error },
+                loadRequest = { vm.loadUpgradeRequest() },
+                // On Account & plan this month's minutes are the bar above it and the devices Devices' own count.
+                elsewhere = if (LocalSettingsSection.current.inGroup) shownElsewhere(settings) else emptySet()
+            )
+
+            "games" -> GamesPage(settings, vm::updateSettings, highlight, back)
+
+            "videos" -> VideosPage(settings, vm::updateSettings, highlight, back)
+
+            "mic" -> {
+                val helper by vm.helper.collectAsState()
+                val live by com.echoledger.mobile.recording.RecordingService.live.collectAsState()
+                MicPage(
                     settings,
                     vm::updateSettings,
-                    flags,
-                    onSwitchToClassic,
-                    r.highlight,
+                    highlight,
                     back,
-                    onAccountLanguage = { vm.setAccountLanguage(it) }
+                    helperConnected = helper.connected,
+                    recording = live.active,
+                    onSetup = { follow(SettingsTree.SETUP, null) }
                 )
+            }
 
-                "notifications" -> NotificationsPage(settings, vm::updateSettings, r.highlight, back)
-
-                "captions" -> CaptionsPage(settings, vm::updateSettings, r.highlight, back)
-
-                "plan" -> PlanPage(
-                    settings.plan,
-                    r.highlight,
-                    back,
-                    onOpenKey = { route = SettingsRoute.Page("key") },
-                    onFlow = { flow = it },
-                    cancelRequest = { id -> vm.cancelUpgradeRequest(id).error },
-                    loadRequest = { vm.loadUpgradeRequest() }
+            "voice" -> {
+                val context = androidx.compose.ui.platform.LocalContext.current
+                VoicePage(
+                    settings,
+                    vm::updateSettings,
+                    remember {
+                        com.echoledger.mobile.dictation.DictationHistory.of(context)
+                    },
+                    highlight,
+                    back
                 )
+            }
 
-                "games" -> GamesPage(settings, vm::updateSettings, r.highlight, back)
+            SettingsTree.SETUP -> setupPage(highlight, back)
 
-                "videos" -> VideosPage(settings, vm::updateSettings, r.highlight, back)
+            "calls" -> CallsPage(settings, vm::updateSettings, highlight, back, onSetup = { follow(SettingsTree.SETUP, null) })
 
-                "mic" -> {
-                    val helper by vm.helper.collectAsState()
-                    val live by com.echoledger.mobile.recording.RecordingService.live.collectAsState()
-                    MicPage(
-                        settings,
-                        vm::updateSettings,
-                        r.highlight,
-                        back,
-                        helperConnected = helper.connected,
-                        recording = live.active,
-                        onSetup = { route = SettingsRoute.Page(SettingsTree.SETUP) }
-                    )
-                }
+            "language" -> LanguagePage(vm, settings, highlight, back)
 
-                "voice" -> {
-                    val context = androidx.compose.ui.platform.LocalContext.current
-                    VoicePage(
-                        settings,
-                        vm::updateSettings,
-                        remember {
-                            com.echoledger.mobile.dictation.DictationHistory.of(context)
-                        },
-                        r.highlight,
-                        back
-                    )
-                }
+            "words" -> WordsPage(vm, settings, highlight, back)
 
-                SettingsTree.SETUP -> setupPage(r.highlight, back)
+            "key" -> KeyPage(vm, settings.plan, highlight, back)
 
-                "calls" -> CallsPage(settings, vm::updateSettings, r.highlight, back, onSetup = {
-                    route =
-                        SettingsRoute.Page(SettingsTree.SETUP)
-                })
+            "devices" -> DevicesPage(highlight, back, limit = settings.plan.limits["devices"]?.limit)
 
-                "language" -> LanguagePage(vm, settings, r.highlight, back)
-
-                "words" -> WordsPage(vm, settings, r.highlight, back)
-
-                "key" -> KeyPage(vm, settings.plan, r.highlight, back)
-
-                "account" -> {
-                    val accountCalls = com.echoledger.mobile.ui.v2.account.accountActions()
-                    AccountSettingsPage(
-                        settings.serverUrl,
-                        r.highlight,
-                        DataActions(
-                            account = { vm.account() },
-                            startExport = { vm.startExport() },
-                            exportStatus = { vm.exportStatus(it) },
-                            signOutEverywhere = { vm.signOutEverywhere() },
-                            deleteAccount = { password, code -> accountCalls.deleteAccount(password, code) }
-                        ),
-                        { vm.unpair() },
-                        back
-                    )
-                }
-
-                "devices" -> DevicesPage(r.highlight, back)
-
-                "about" -> {
-                    val update by vm.updateStatus.collectAsState()
-                    AboutPage(
-                        settings,
-                        update,
-                        AboutActions(
-                            check = { vm.checkForUpdates() },
-                            install = { vm.installUpdate(it) },
-                            exportTo = { vm.exportSettingsTo(it) },
-                            importFrom = { vm.importSettingsFrom(it) }
-                        ),
-                        r.highlight,
-                        onSetup = { route = SettingsRoute.Page(SettingsTree.SETUP) },
-                        onBack = back
-                    )
-                }
-
-                "lock" -> AppLockPage(settings, vm::updateSettings, { vm.setWidgetHideTitles(it) }, r.highlight, back)
-
-                // Export or delete my data opens Your data on Sign-in & security, lit.
-                "privacy" -> PrivacyPage(settings, vm::updateSettings, r.highlight, { page ->
-                    route = SettingsRoute.Page(page, if (page == "account") "account.export" else null)
-                }, back)
-
-                "storage" -> StoragePage(
-                    load = { vm.storage() },
-                    planStorage = settings.plan.limits["storage_bytes"],
-                    keepHours = settings.trashKeepHours,
-                    highlight = r.highlight,
+            "about" -> {
+                val update by vm.updateStatus.collectAsState()
+                AboutPage(
+                    settings,
+                    update,
+                    AboutActions(
+                        check = { vm.checkForUpdates() },
+                        install = { vm.installUpdate(it) },
+                        exportTo = { vm.exportSettingsTo(it) },
+                        importFrom = { vm.importSettingsFrom(it) }
+                    ),
+                    highlight,
+                    onSetup = { follow(SettingsTree.SETUP, null) },
                     onBack = back
                 )
-
-                // Help v2 (guides, what's new, contact support); its phone check is the classic help page.
-                // Help v2 (guides, what's new, contact support) and its phone check; without Help's source, the phone check.
-                "help" -> {
-                    val toSetup = { route = SettingsRoute.Page(SettingsTree.SETUP) }
-                    if (help != null) HelpPage(vm, help, toSetup, back) else PhoneCheck(vm, toSetup, back)
-                }
-
-                else -> openClassicPage(r.id, back)
             }
+
+            "lock" -> AppLockPage(settings, vm::updateSettings, { vm.setWidgetHideTitles(it) }, highlight, back)
+
+            // Your data (Export my data, Delete my account) is part of Privacy & data's page, as on the computer.
+            "privacy" -> PrivacyPage(
+                settings,
+                vm::updateSettings,
+                highlight,
+                { p -> follow(p, null) },
+                back,
+                // Signed out there is no account's data: nothing in its place.
+                yourData = if (LocalSettingsSection.current.inGroup) {
+                    { if (settings.serverUrl != null) YourDataPage(data, settings.serverUrl, highlight, onBack = back, everywhere = false) }
+                } else {
+                    null
+                }
+            )
+
+            "storage" -> StoragePage(
+                load = { vm.storage() },
+                planStorage = settings.plan.limits["storage_bytes"],
+                keepHours = settings.trashKeepHours,
+                highlight = highlight,
+                onBack = back
+            )
+
+            // Help v2 (guides, what's new, contact support) and its phone check; without Help's source, the phone check.
+            // In About & help it is one row that opens it.
+            "help" -> if (LocalSettingsSection.current.inGroup) {
+                HelpSection { route = SettingsRoute.Page("help") }
+            } else {
+                val toSetup = { follow(SettingsTree.SETUP, null) }
+                if (help != null) HelpPage(vm, help, toSetup, back, lit = highlight == "help.check") else PhoneCheck(vm, toSetup, back)
+            }
+
+            else -> openClassicPage(id, back)
+        }
+    }
+
+    when (val r = route) {
+        is SettingsRoute.Page -> page(r.id, r.highlight, up)
+
+        is SettingsRoute.Group -> when (r.goal) {
+            // Setup & health is one page with its own frame (its checks and the capture helper).
+            SettingsGoal.Setup -> setupPage(r.highlight, up)
+
+            SettingsGoal.Account -> com.echoledger.mobile.ui.v2.account.AccountAndPlanPage(
+                title = stringResource(r.goal.title),
+                serverUrl = settings.serverUrl,
+                signedIn = settings.serverUrl != null,
+                highlight = r.highlight,
+                target = r.target,
+                onBack = up,
+                modifier = modifier,
+                onSignedOut = { vm.unpair() },
+                plan = {
+                    AccountPlanSection(settings, r.target) { page("plan", r.highlight, up) }
+                },
+                // Sign out everywhere is Sign-in & security's, as on the computer.
+                everywhere = { SignOutEverywhere(data, lit = r.highlight == "account.everywhere") },
+                signInLit = r.highlight == "account.signin",
+                devices = { page("devices", r.highlight, up) }
+            )
+
+            else -> SettingsGroupPage(
+                r.goal,
+                SettingsTree.goals.first { it.first == r.goal }.second,
+                target = r.target,
+                onBack = up,
+                modifier = modifier
+            ) { id -> page(id, r.highlight, up) }
         }
 
         SettingsRoute.Root -> V2SettingsRoot(
@@ -326,27 +356,75 @@ fun V2SettingsScreen(
             signedIn = settings.serverUrl != null,
             onUpgrade = onUpgrade,
             onRetryProfile = { attempt++ },
-            onOpen = { page, highlight -> route = SettingsRoute.Page(page, highlight) },
+            onOpen = open,
             onSignOut = { confirmSignOut = true },
             onBack = onBack,
             modifier = modifier,
-            onRequest = { step -> flow = com.echoledger.mobile.ui.FlowStart(settings.plan.upgrade?.plan, step = step) }
+            onRequest = { step -> flow = com.echoledger.mobile.ui.FlowStart(settings.plan.upgrade?.plan, step = step) },
+            onOpenGroup = { goal -> route = SettingsRoute.Group(goal) }
         )
     }
     if (confirmSignOut) {
-        EchoDialog(
-            title = stringResource(R.string.v2_set_sign_out_title),
-            text = stringResource(R.string.v2_set_sign_out_body),
-            confirmLabel = stringResource(R.string.v2_set_sign_out),
+        SignOutDialog(
             onConfirm = {
                 confirmSignOut = false
                 vm.unpair()
             },
-            dismissLabel = v2Text.cancel,
-            onDismiss = { confirmSignOut = false },
-            destructive = true
+            onDismiss = { confirmSignOut = false }
         )
     }
+}
+
+/**
+ * Account & plan's Plan & usage section: this month's minutes first, as a plain bar (Home's usage meter,
+ * docs/PLAN_V2_PARITY.md section 2; this page is where they live, so a tap would lead nowhere new), then [planPage],
+ * the plan's own page drawn in the section.
+ */
+@Composable
+fun AccountPlanSection(settings: AppSettings, target: String?, planPage: @Composable () -> Unit) {
+    val used = settings.plan.usedMinutes
+    if (used != null) {
+        SettingsSectionTitle(stringResource(R.string.v2_set_page_plan), Modifier.broughtIntoViewIf(target == "plan"))
+        EchoGroupCard { UsageMeter(used, settings.plan.monthlyMinutes) }
+    }
+    // With the minutes above it, the plan's page goes on under the same title.
+    androidx.compose.runtime.CompositionLocalProvider(
+        LocalSettingsSection provides LocalSettingsSection.current.copy(titles = used == null && LocalSettingsSection.current.titles)
+    ) { planPage() }
+}
+
+/**
+ * The plan's limits Account & plan shows elsewhere than on the plan's page: this month's minutes as the bar above it,
+ * and the devices as Devices' count.
+ */
+fun shownElsewhere(settings: AppSettings): Set<String> =
+    setOfNotNull("monthly_minutes".takeIf { settings.plan.usedMinutes != null }, "devices".takeIf { settings.serverUrl != null })
+
+/** About & help's Help: one row, no title over it (as on the computer), that opens Help (guides, what's new, support, the phone check). */
+@Composable
+private fun HelpSection(onOpen: () -> Unit) {
+    EchoGroupCard(Modifier.padding(top = EchoTokens.Space.s16)) {
+        EchoSettingRow(
+            stringResource(R.string.v2_set_page_help),
+            subtitle = stringResource(R.string.v2_set_help_row_sub),
+            icon = SettingsTree.pageIcons["help"],
+            onClick = onOpen
+        )
+    }
+}
+
+/** "Sign out?" before signing out, from Settings and from the account sheet. */
+@Composable
+fun SignOutDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    EchoDialog(
+        title = stringResource(R.string.v2_set_sign_out_title),
+        text = stringResource(R.string.v2_set_sign_out_body),
+        confirmLabel = stringResource(R.string.v2_set_sign_out),
+        onConfirm = onConfirm,
+        dismissLabel = v2Text.cancel,
+        onDismiss = onDismiss,
+        destructive = true
+    )
 }
 
 /** The root of Settings v2 without the view model (tests and screenshots). */
@@ -363,18 +441,16 @@ fun V2SettingsRoot(
     modifier: Modifier = Modifier,
     initialQuery: String = "",
     /** The line under the card opens the upgrade flow at a request's step (add the receipt, pay, its status). */
-    onRequest: (com.echoledger.mobile.ui.FlowStep) -> Unit = {}
+    onRequest: (com.echoledger.mobile.ui.FlowStep) -> Unit = {},
+    /** A goal's row opens its page (UX-11, two levels); by default its first page's. */
+    onOpenGroup: (SettingsGoal) -> Unit = { goal ->
+        SettingsTree.goals.first { it.first == goal }.second.firstOrNull()?.let { onOpen(it, null) }
+    }
 ) {
     val c = EchoV2.colors
-    val context = LocalContext.current
-    val res = context.resources
-    // Read again each time Settings comes back (the person may have just turned it on in Android's keyboards).
-    var voiceKeyboard by remember { mutableStateOf(com.echoledger.mobile.dictation.VoiceKeyboardState.isOn(context)) }
-    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
-        voiceKeyboard = com.echoledger.mobile.dictation.VoiceKeyboardState.isOn(context)
-    }
+    val res = LocalContext.current.resources
     var query by rememberSaveable { mutableStateOf(initialQuery) }
-    val hits = remember(query, res) { SettingsSearch.search(res, query) }
+    val hits = remember(query, res, signedIn) { SettingsSearch.search(res, query, signedIn) }
     Column(modifier.fillMaxSize().background(c.bgCanvas)) {
         EchoTopBar(v2Text.settings, onBack = onBack)
         LazyColumn(Modifier.weight(1f)) {
@@ -407,9 +483,11 @@ fun V2SettingsRoot(
                     profile,
                     onUpgrade,
                     onRetryProfile,
+                    // This month's minutes show once: as the bar in Account & plan when the plan has them, else here.
                     showMinutes = settings.plan.usedMinutes == null,
                     upgrade = com.echoledger.mobile.ui.v2.shell.upgradeLook(settings.plan, signedIn),
-                    onOpenPlan = { onOpen("plan", null) }
+                    // The card opens Profile (UX-11), the first section of Account & plan.
+                    onOpenProfile = { onOpen("profile", null) }.takeIf { signedIn }
                 )
             }
             // One line under the card while something needs the person (classic's), each opening what it is about.
@@ -422,27 +500,16 @@ fun V2SettingsRoot(
                     onRequest = onRequest
                 )
             }
-            // v2.1 UX-16: each goal's title as text only, and its pages in one rounded group under it.
-            SettingsTree.goals.forEach { (goal, pages) ->
-                item(key = goal.name) {
-                    Column {
-                        EchoSectionHeader(stringResource(goal.title))
-                        EchoGroupCard {
-                            // Account & plan: this month's minutes first (Home's usage meter, docs/PLAN_V2_PARITY.md section 2).
-                            if (goal == SettingsGoal.Account) {
-                                settings.plan.usedMinutes?.let { used ->
-                                    UsageMeter(used, settings.plan.monthlyMinutes) { onOpen("plan", "plan.usage") }
-                                }
-                            }
-                            pages.forEach { page ->
-                                EchoSettingRow(
-                                    SettingsSearch.pageTitle(res, page),
-                                    value = pageValue(res, page, settings, voiceKeyboard),
-                                    icon = SettingsTree.pageIcons[page],
-                                    onClick = { onOpen(page, null) }
-                                )
-                            }
-                        }
+            // UX-11, two levels: one row for each goal (its icon, name and what is inside), all in one rounded group.
+            item(key = "groups") {
+                EchoGroupCard(Modifier.padding(top = EchoTokens.Space.s16)) {
+                    SettingsTree.goals.forEach { (goal, _) ->
+                        EchoSettingRow(
+                            stringResource(goal.title),
+                            subtitle = stringResource(goal.description),
+                            icon = goal.icon,
+                            onClick = { onOpenGroup(goal) }
+                        )
                     }
                 }
             }
@@ -460,9 +527,9 @@ fun V2SettingsRoot(
 /** The minutes meter's icon (a gauge), never Plan & usage's. */
 val UsageMeterIcon: androidx.compose.ui.graphics.vector.ImageVector get() = EchoIcons.Usage
 
-/** This month's minutes as a bar ("120 of 300 minutes used"); it opens Plan & usage. */
+/** This month's minutes as a bar ("120 of 300 minutes used"); [onClick], if given, opens where they are counted. */
 @Composable
-fun UsageMeter(used: Long, monthly: Long?, onClick: () -> Unit) {
+fun UsageMeter(used: Long, monthly: Long?, onClick: (() -> Unit)? = null) {
     val c = EchoV2.colors
     val words = monthly?.let { stringResource(R.string.v2_set_usage_of, used.toInt(), it.toInt()) }
         ?: stringResource(R.string.v2_set_usage_unlimited, used.toInt())
@@ -510,13 +577,14 @@ fun UsageMeter(used: Long, monthly: Long?, onClick: () -> Unit) {
 }
 
 @Composable
-private fun HelpPage(vm: MainViewModel, help: HelpSource, onSetup: () -> Unit, onBack: () -> Unit) {
+private fun HelpPage(vm: MainViewModel, help: HelpSource, onSetup: () -> Unit, onBack: () -> Unit, lit: Boolean) {
     var phoneCheck by remember { mutableStateOf(false) }
     if (phoneCheck) {
         androidx.activity.compose.BackHandler { phoneCheck = false }
         PhoneCheck(vm, onSetup) { phoneCheck = false }
     } else {
-        V2HelpScreen(help, onPhoneCheck = { phoneCheck = true }, onBack = onBack)
+        // A search for the device check lights its row (Help's own page, its guides above it).
+        V2HelpScreen(help, onPhoneCheck = { phoneCheck = true }, onBack = onBack, phoneCheckLit = lit)
     }
 }
 

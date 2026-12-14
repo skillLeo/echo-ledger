@@ -54,6 +54,7 @@ trait ManagesPlanPage
         $matrixPlans = array_values(array_filter($offered, fn (Plan $p): bool => $p->key !== 'personal'));
         $features = app(Entitlements::class)->features($context->workspaceId(), $context->user->id);
         $history = UpgradeRequest::query()->where('user_id', $context->user->id)->orderByDesc('created_at')->limit(5)->get();
+        $planNames = UpgradeFlow::planNames($history->pluck('plan')->all());
         $trial = app(Entitlements::class)->trialMinutesLeft($context->workspaceId(), $context->user->id);
         $owner = $context->flag('member') && $workspace !== null ? User::query()->find(Entitlements::ownerOf($workspace->id)) : null;
 
@@ -81,7 +82,7 @@ trait ManagesPlanPage
                 'features' => array_values(array_filter(Features::keys(), fn (string $f): bool => $p->allows($f))), 'plan' => $p], $matrixPlans),
             'features' => array_map(fn (string $key): array => ['key' => $key, 'name' => Features::all()[$key]['name'], 'has' => (bool) ($features[$key] ?? false)], Features::keys()),
             'history' => $history->map(fn (UpgradeRequest $r): array => [
-                'id' => $r->id, 'title' => __(':plan, 1 month', ['plan' => UpgradeFlow::planName($r->plan)]), 'value' => UpgradeFlow::amount($r),
+                'id' => $r->id, 'title' => __(':plan, 1 month', ['plan' => $planNames[(string) $r->plan] ?? UpgradeFlow::planName(null)]), 'value' => UpgradeFlow::amount($r),
                 'line' => match (UpgradeFlow::stage($r)) {
                     'approved' => __('Approved on :date', ['date' => UpgradeFlow::day($r->decided_at ?? $r->created_at, year: true)]),
                     'declined' => __('Not approved on :date', ['date' => UpgradeFlow::day($r->decided_at ?? $r->created_at, year: true)]),

@@ -122,7 +122,8 @@ describe('the filter panel', function () {
             ->and(collect($sections['source']['options'])->pluck('count', 'value')->all())->toBe(['whatsapp' => 2, 'zoom' => 1, 'phone_call' => 1])
             ->and(collect($sections['status']['options'])->pluck('count', 'value')->all())->toBe(['transcribed' => 3, 'not_transcribed' => 0, 'processing' => 0, 'failed' => 1]);
         $css = (string) file_get_contents(resource_path('css/v2/console.css'));
-        expect($css)->toContain('inline-size: calc(var(--el-space-40) * 8);')->toContain('.v2-lib-shell.is-drawer .v2-lib-panel')
+        // 320 usually; UX-03: the width its edge set (PanelResizeTest).
+        expect($css)->toContain('inline-size: var(--el-filters-width, calc(var(--el-space-40) * 8));')->toContain('.v2-lib-shell.is-drawer .v2-lib-panel')
             ->toContain(".v2-lib-shell.is-right.is-drawer .v2-lib-panel {\n    inset-inline-start: auto;\n    inset-inline-end: 0;");
         // Custom dates: the two days show as soon as Custom is ticked, and nothing is sent until a day is set.
         expect($html)->toContain('x-show="custom"')->toContain('data-from')->toContain('data-to')->toContain('return waiting ? null : out;');
@@ -363,7 +364,8 @@ describe('the sidebar', function () {
         // Since v2.1 Not transcribed is Audio only (docs/PLAN_V2_1_POLISH.md section 1).
         expect($html)->not->toContain('data-place="not_transcribed"')->not->toContain('Not transcribed');
         expect($html)->toMatch('~data-place="needs_you".*?<span class="v2-sb-subcount is-strong">2</span>~s')
-            ->toContain('data-place="shared"')->toContain('data-place="links"')->toContain('data-place="requests"')
+            // Since UX-05 Shared is one place; My links and Request links are tabs of its By me.
+            ->toContain('data-place="shared"')->not->toContain('data-place="links"')->not->toContain('data-place="requests"')
             ->toMatch('~data-view="[0-9A-Za-z]{26}".*?Zoom calls.*?<span class="v2-sb-subcount">1</span>~s')
             ->toContain('data-label="clients"')->toContain('v2-label-dot--red')
             ->toContain('data-place="trash"')->toContain('data-record-menu')->toContain('data-import')->toContain('Import audio files')

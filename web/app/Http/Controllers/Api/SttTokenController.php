@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Api;
 
 use App\Enums\SessionStatus;
+use App\Enums\SttProviderKey;
 use App\Enums\SttUseCase;
 use App\Exceptions\ApiError;
 use App\Http\Controllers\Controller;
@@ -12,8 +13,10 @@ use App\Models\CaptureSession;
 use App\Models\Client;
 use App\Models\Device;
 use App\Services\SettingsRepository;
+use App\Services\Usage\AdmittedStart;
 use App\Services\Usage\BudgetGuard;
 use App\Services\Usage\StreamingGrants;
+use App\Services\Usage\StreamingStarts;
 use App\Services\Usage\UsageLedger;
 use App\Services\Workspaces\PlanLimits;
 use App\Stt\Data\StreamingRequest;
@@ -21,16 +24,19 @@ use App\Stt\Exceptions\ProviderNotConfigured;
 use App\Stt\LanguageChoice;
 use App\Stt\LanguageRouter;
 use App\Stt\SttManager;
+use App\Stt\SttRefusals;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\Rule;
+use Throwable;
 
 /**
  * POST /api/stt/token — mints short-lived provider streaming credentials. Never returns provider API keys.
- * Checks run in the documented order: validation → session → client → captions off → monthly limit → provider.
+ * Checks run in the documented order: validation → session → client → captions off → monthly limit → new sessions this
+ * minute → provider.
  */
 final class SttTokenController extends Controller
 {
@@ -43,7 +49,10 @@ final class SttTokenController extends Controller
     /** The same for dictation. */
     public const DICTATION_NOT_SET_UP = 'Dictation is not set up on the server yet. Ask your admin.';
 
-    public function __invoke(Request $request, SttManager $stt, SettingsRepository $settings, BudgetGuard $budget, PlanLimits $limits, LanguageRouter $router, StreamingGrants $grants): JsonResponse
+    /** `429 streaming_busy`: the account's new live sessions for this minute are used; the app asks again after Retry-After. */
+    public const BUSY = 'Many live sessions started this minute. Try again in a moment.';
+
+    public function __invoke(Request $request, SttManager $stt, SettingsRepository $settings, BudgetGuard $budget, PlanLimits $limits, LanguageRouter $router, StreamingGrants $grants, StreamingStarts $starts, SttRefusals $refusals): JsonResponse
     {
         /** @var Device $device */
         $device = $request->user();
@@ -89,34 +98,63 @@ final class SttTokenController extends Controller
         $language = LanguageChoice::normalize($data['language'] ?? null)
             ?? ($useCase === SttUseCase::LiveCaptions ? LanguageChoice::normalize(CaptureSession::query()->find($data['session_id'] ?? '')?->language) : null)
             ?? LanguageChoice::normalize($client?->language) ?? LanguageChoice::normalize($settings->get('default_language'));
-        $driver = $useCase === SttUseCase::LiveCaptions ? $stt->driver($router->live($language)->provider) : $stt->forUseCase($useCase);
+        $provider = $useCase === SttUseCase::LiveCaptions ? $router->live($language)->provider : $settings->providerFor($useCase);
+        $driver = $stt->driver($provider);
+
+        // Each channel's grant starts one provider session: AssemblyAI refuses an account's new sessions past its limit
+        // per minute (close 1008), so a start past this device's or person's share, or the account's limit, waits here
+        // instead (counts logged, nothing else). A grant that fails gives its starts back.
+        $admitted = null;
+        if ($provider === SttProviderKey::AssemblyAi) {
+            $admitted = $starts->admit((int) $device->user_id, (string) $device->id, $provider->value, count($channels));
+            if (is_int($admitted)) {
+                throw new ApiError(429, 'streaming_busy', self::BUSY, [], ['Retry-After' => (string) $admitted]);
+            }
+        }
 
         try {
-            $grant = $driver->streamingGrant(new StreamingRequest(
-                useCase: $useCase,
-                channels: $channels,
-                sampleRate: (int) ($data['sample_rate'] ?? 16000),
-                language: $language,
-                keyterms: $stt->keytermsFor($client),
-            ));
-        } catch (ProviderNotConfigured $e) {
-            // The apps get a plain sentence for people; which credential is missing (it names the provider) is for the
-            // operator, in the server log (since v1.8.1, W-003).
-            Log::warning('Streaming token refused: the speech provider is not configured', ['use_case' => $useCase->value, 'detail' => $e->getMessage()]);
+            try {
+                $grant = $driver->streamingGrant(new StreamingRequest(
+                    useCase: $useCase,
+                    channels: $channels,
+                    sampleRate: (int) ($data['sample_rate'] ?? 16000),
+                    language: $language,
+                    keyterms: $stt->keytermsFor($client),
+                ));
+            } catch (ProviderNotConfigured $e) {
+                // The apps get a plain sentence for people; which credential is missing (it names the provider) is for
+                // the operator, in the server log (since v1.8.1, W-003).
+                Log::warning('Streaming token refused: the speech provider is not configured', ['use_case' => $useCase->value, 'detail' => $e->getMessage()]);
 
-            throw new ApiError(503, 'provider_not_configured', $useCase === SttUseCase::Dictation ? self::DICTATION_NOT_SET_UP : self::NOT_SET_UP);
-        } catch (RequestException $e) {
-            report($e);
+                throw new ApiError(503, 'provider_not_configured', $useCase === SttUseCase::Dictation ? self::DICTATION_NOT_SET_UP : self::NOT_SET_UP);
+            } catch (RequestException $e) {
+                report($e);
 
-            throw new ApiError(502, 'provider_error', 'The speech provider rejected the token request.');
-        } catch (ConnectionException $e) {
-            report($e);
+                throw new ApiError(502, 'provider_error', 'The speech provider rejected the token request.');
+            } catch (ConnectionException $e) {
+                report($e);
 
-            throw new ApiError(502, 'provider_error', 'The speech provider could not be reached.');
+                throw new ApiError(502, 'provider_error', 'The speech provider could not be reached.');
+            }
+        } catch (Throwable $e) {
+            if ($admitted instanceof AdmittedStart) {
+                try {
+                    $starts->giveBack($admitted);
+                } catch (Throwable $giveBack) {
+                    // The start stays counted until its minute ends; the app hears the grant's own failure.
+                    Log::warning('Live sessions not given back after a failed grant', ['provider' => $admitted->provider, 'sessions' => $admitted->sessions, 'error' => $giveBack::class]);
+                }
+            }
+
+            throw $e;
         }
 
         // What this device reports with POST /api/usage counts from here on.
         $grants->note($device);
+        // ADM-01: only an AssemblyAI token lets the device report a refused live session for the admin's alert.
+        if ($grant->provider === SttProviderKey::AssemblyAi->value) {
+            $refusals->noteGrant($device);
+        }
         // The model this recording's captions run on (Fast English can differ from the stored one), for the usage ledger.
         if (is_string($data['session_id'] ?? null) && $data['session_id'] !== '') {
             UsageLedger::rememberStreamingModel($grant->provider, (string) $data['session_id'], $grant->grants[0]['ws_url'] ?? null);

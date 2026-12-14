@@ -22,13 +22,10 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -60,7 +57,6 @@ import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -77,6 +73,7 @@ import com.echoledger.mobile.data.AppSettings
 import com.echoledger.mobile.data.LibraryItem
 import com.echoledger.mobile.recording.ReadinessWatch
 import com.echoledger.mobile.recording.RecordingService
+import com.echoledger.mobile.shortcuts.AppShortcuts
 import com.echoledger.mobile.ui.ActivityBadge
 import com.echoledger.mobile.ui.ActivityScreen
 import com.echoledger.mobile.ui.AppLockMachine
@@ -98,6 +95,7 @@ import com.echoledger.mobile.ui.ReadyCheckSheet
 import com.echoledger.mobile.ui.RecordMode
 import com.echoledger.mobile.ui.RecordScreen
 import com.echoledger.mobile.ui.RecordSheet
+import com.echoledger.mobile.ui.ScaffoldBody
 import com.echoledger.mobile.ui.SessionScreen
 import com.echoledger.mobile.ui.SettingsScreen
 import com.echoledger.mobile.ui.SettingsState
@@ -124,10 +122,13 @@ import com.echoledger.mobile.ui.v2.shell.ClassicScreens
 import com.echoledger.mobile.ui.v2.shell.Design
 import com.echoledger.mobile.ui.v2.shell.DesignChoice
 import com.echoledger.mobile.ui.v2.shell.EchoV2Shell
+import com.echoledger.mobile.ui.v2.shell.ShellOpen
 import com.echoledger.mobile.ui.v2.shell.UiFlagLatch
 import com.echoledger.mobile.ui.v2.shell.UiFlags
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : FragmentActivity() {
     private val vm: MainViewModel by viewModels()
@@ -236,6 +237,8 @@ class MainActivity : FragmentActivity() {
         var openItemCache by remember { mutableStateOf<LibraryItem?>(null) }
         var openAtMs by rememberSaveable { mutableStateOf<Long?>(null) }
         var openSession by remember { mutableStateOf<String?>(null) }
+        // MOM-03: the call whose pictures the review sheet shows (the after-call notification's Add).
+        var reviewShots by rememberSaveable { mutableStateOf<String?>(null) }
         // A recording a link resolved to, while it is not in this phone's library yet (see the fallback below).
         var linkSession by remember { mutableStateOf<String?>(null) }
         var showSetup by rememberSaveable { mutableStateOf(false) }
@@ -244,6 +247,8 @@ class MainActivity : FragmentActivity() {
         // In the v2 shell the calls waiting for Keep or Discard are in Activity (with Rename and Project there).
         var shellActivity by rememberSaveable { mutableIntStateOf(0) }
         var shellLibrary by rememberSaveable { mutableIntStateOf(0) }
+        // An app shortcut's page (v2.1 UX-24), asked of the shell once (not again after a rotation).
+        var shellShortcut by remember { mutableStateOf(ShellOpen()) }
 
         // The tab a Record page was opened from through the New sheet: Back goes there (since v1.8.1, bug P-026).
         var recordReturnTab by rememberSaveable { mutableStateOf<String?>(null) }
@@ -405,6 +410,16 @@ class MainActivity : FragmentActivity() {
                 tab = TAB_LIBRARY
                 shellLibrary++
             }
+            // v2.1 UX-24: the icon's Voice note, Assist and Search shortcuts (Record goes through the tile's trampoline).
+            if (open in AppShortcuts.OPENS) {
+                showItem(null)
+                showSetup = false
+                showWaiting = false
+                // The classic screens' nearest place for each.
+                tab = if (open == AppShortcuts.OPEN_SEARCH) TAB_LIBRARY else TAB_RECORD
+                if (open == AppShortcuts.OPEN_VOICE_NOTE) recordMode = RecordMode.VOICE
+                shellShortcut = ShellOpen(open, shellShortcut.serial + 1)
+            }
             // Since v1.8 (0.3): a settings page (the Phone app's recordings waiting for the person).
             open?.takeIf { it.startsWith(OPEN_SETTINGS_PREFIX) }?.let {
                 showItem(null)
@@ -418,6 +433,23 @@ class MainActivity : FragmentActivity() {
                 intent?.removeExtra(EXTRA_FIX)
             }
             open?.takeIf { it.startsWith(OPEN_SESSION_PREFIX) }?.let { openSession = it.removePrefix(OPEN_SESSION_PREFIX) }
+            // MOM-03: a screenshot taken during a call can be anything (a bank app, a private chat), so the
+            // notification's Add never adds unseen. The call's pictures open in the review sheet, over its recording's
+            // page once it is on the server and chosen, else over the calls waiting (Activity in the new design).
+            open?.takeIf { it.startsWith(OPEN_CALL_SHOTS_PREFIX) }?.removePrefix(OPEN_CALL_SHOTS_PREFIX)?.let { id ->
+                reviewShots = id
+                val rec = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    (application as EchoLedgerApp).graph.recordings.get(id)
+                }
+                val session = rec?.serverSessionId?.takeIf { rec.state != "pending_decision" }
+                if (session != null) {
+                    openSession = session
+                } else {
+                    showItem(null)
+                    showSetup = false
+                    showWaiting = true
+                }
+            }
             open?.takeIf { it.startsWith(OPEN_SHARED_PREFIX) }?.let {
                 sharedNotes = it.removePrefix(OPEN_SHARED_PREFIX)
                 sharedFrom = intent?.getStringExtra(EXTRA_SOURCE_APP)
@@ -495,6 +527,17 @@ class MainActivity : FragmentActivity() {
             flagLatch.screenOpened(recording = RecordingService.live.value.active)
         }
         val shellOn = flags.shell
+        // v2.1 UX-24: the icon's shortcuts in the app's language, published at each start and again when the language or
+        // Live Assist changes.
+        val shortcutWords = com.echoledger.mobile.ui.v2.shell.AppLook.choice(settings)
+        val assistOn = flags.isOn(UiFlags.LIVE_ASSIST)
+        // Signed in and set up: the icon's shortcuts; signed out, none (v2.1 UX-24). Only once the settings are read: the
+        // defaults before that would take them away at each start.
+        val shortcutsReady = settings.paired && settings.onboardingDone
+        LaunchedEffect(loaded, shortcutWords, assistOn, shortcutsReady) {
+            if (!loaded) return@LaunchedEffect
+            withContext(Dispatchers.IO) { AppShortcuts.publish(this@MainActivity, shortcutWords, assistOn, shortcutsReady) }
+        }
         var shellPlans by rememberSaveable { mutableStateOf(false) }
         LaunchedEffect(showWaiting, shellOn) {
             if (showWaiting && shellOn) {
@@ -620,6 +663,21 @@ class MainActivity : FragmentActivity() {
         }
         CompositionLocalProvider(LocalUnlockPrompter provides prompter, com.echoledger.mobile.ui.design.LocalNotices provides notices) {
             upgradeLock?.let { lock -> com.echoledger.mobile.ui.UpgradeSheet(vm, settings.plan, lock) { upgradeLock = null } }
+            // Only over the app itself: never over the app lock, the splash, onboarding or pairing (the request waits).
+            reviewShots?.takeIf { unlocked && settings.onboardingDone && settings.paired }?.let { id ->
+                com.echoledger.mobile.ui.v2.theme.EchoV2Theme(
+                    darkTheme = isDarkTheme(settings.themeMode),
+                    language = com.echoledger.mobile.ui.v2.shell.AppLook.language(
+                        com.echoledger.mobile.ui.v2.shell.AppLook.choice(settings),
+                        com.echoledger.mobile.ui.v2.theme.systemEchoLanguage()
+                    ),
+                    phoneFont = settings.phoneFont
+                ) {
+                    com.echoledger.mobile.ui.v2.shell.AppLook.TextSize(settings.textSize) {
+                        com.echoledger.mobile.ui.v2.library.CallShotsReviewFor(id, onDone = { reviewShots = null })
+                    }
+                }
+            }
             if (showReady) {
                 ReadyCheckSheet(
                     vm,
@@ -704,12 +762,13 @@ class MainActivity : FragmentActivity() {
                                     onStop = { toggleRecording("recording strip") }
                                 )
                             }
+                            val activityBell = ActivityBadge.bell(badgeFromServer, activityItems, missed, pending, settings.account)
                             EchoBottomBar(
                                 tabs = MAIN_TABS.map {
                                     if (it.key ==
                                         TAB_ACTIVITY
                                     ) {
-                                        it.copy(bell = ActivityBadge.bell(badgeFromServer, activityItems, missed, pending))
+                                        it.copy(bell = activityBell)
                                     } else {
                                         it
                                     }
@@ -750,7 +809,7 @@ class MainActivity : FragmentActivity() {
                     }
                 }
             ) { padding ->
-                Box(Modifier.fillMaxSize().padding(padding)) {
+                ScaffoldBody(padding) {
                     // While the settings load or the app is locked nothing else is composed: no titles reach the
                     // accessibility tree and nothing behind the cover can be touched.
                     when {
@@ -953,7 +1012,10 @@ class MainActivity : FragmentActivity() {
                                 showReady = true
                             },
                             openActivity = shellActivity,
-                            openLibrary = shellLibrary
+                            openLibrary = shellLibrary,
+                            openShortcut = shellShortcut,
+                            // The Ready check or an upgrade over the shell: What's New and the tile offer wait.
+                            sheetOpen = showReady || upgradeLock != null
                         )
                     }
                 }
@@ -1033,11 +1095,20 @@ class MainActivity : FragmentActivity() {
      */
     private fun toggleRecording(from: String): Boolean {
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return false
+        // Record now started from the record button or the New sheet: the icon's Record shortcut is ranked by it (v2.1
+        // UX-24); not a stop, nor Live Assist's own record button.
+        if (!RecordingService.isRecording && reportsRecordNow(from)) AppShortcuts.reportUsed(this, AppShortcuts.RECORD)
         runCatching { startForegroundService(RecordingService.intent(this, RecordingService.ACTION_TOGGLE, from = from)) }
         return true
     }
 
     companion object {
+        /** The record button's and the New sheet's Record now ([toggleRecording]'s from), which the Record shortcut ranks by. */
+        private val RECORD_NOW_FROM = setOf("record button", "record button (hold)", "record sheet")
+
+        /** A start from [from] is the person's own Record now (not Live Assist's record button, nor a stop). */
+        internal fun reportsRecordNow(from: String): Boolean = from in RECORD_NOW_FROM
+
         /** Intent extra naming the screen to open; see [OPEN_PENDING]. */
         const val EXTRA_OPEN = "open"
         const val OPEN_LIVE = "live"
@@ -1066,6 +1137,12 @@ class MainActivity : FragmentActivity() {
 
         /** `session:<id>` opens that recording (an activity notification was tapped, B18). */
         const val OPEN_SESSION_PREFIX = "session:"
+
+        /**
+         * `call-shots:<local id>`: the after-call notification's Add screenshots (MOM-03). The call's pictures open in the
+         * review sheet to pick from, over the recording's page once it is on the server, else where the call waits.
+         */
+        const val OPEN_CALL_SHOTS_PREFIX = "call-shots:"
 
         /** `shared:<local id>,<local id>`: the voice notes just shared to EchoLedger from another app (since v1.3). */
         const val OPEN_SHARED_PREFIX = "shared:"

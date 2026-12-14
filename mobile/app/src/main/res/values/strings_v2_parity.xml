@@ -8,8 +8,6 @@
     <string name="v2_lib_upload_dismiss">Dismiss</string>
     <string name="v2_lib_upload_more">More for %1$s</string>
     <string name="v2_lib_upload_retry">Retry upload</string>
-    <string name="v2_lib_upload_delete">Delete recording…</string>
-    <string name="v2_lib_upload_delete_title">Delete this recording?</string>
     <string name="v2_lib_upload_delete_body">It was never uploaded, so this phone has the only copy. It can\'t be brought back.</string>
     <string name="v2_share_anyone">Anyone with the link</string>
     <string name="v2_share_anyone_password">Anyone with the link and a password</string>

@@ -19,6 +19,14 @@ const PLACES: Record<string, [string, string]> = {
   Backquote: ["`", "~"],
 };
 
+/**
+ * The place of an unshifted punctuation key ("." → "Period"), none for anything else. A shortcut with Shift on it
+ * answers by this place: Windows' Ctrl+Shift+. says ">" in e.key (REC-01).
+ */
+export function punctuationPlace(key: string): string | undefined {
+  return Object.keys(PLACES).find((code) => PLACES[code][0] === key);
+}
+
 /** e.key, or for a character no Latin keyboard types, the Latin key at the same place (lower case for a letter). */
 export function latinKey(e: { key: string; code?: string; shiftKey?: boolean }): string {
   const { key, code } = e;

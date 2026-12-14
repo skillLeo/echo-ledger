@@ -10,4 +10,4 @@
     <x-el.row setting="notifications.email.account" :title="__('Account & security')" :value="__('Always on')" />
     <x-el.row setting="notifications.email.plan_payments" :title="__('Plan & payments')" :value="__('Always on')" />
 </x-el.section>
-<div class="el-btn-row"><button type="button" class="el-btn el-btn-text" wire:click="mountAction('resetPage')">{{ __('Reset to defaults') }}</button></div>
+<div class="el-btn-row"><button type="button" class="el-btn el-btn-text" wire:click="mountAction('resetPage'{!! $resetArguments !!})">{{ $resetLabel }}</button></div>

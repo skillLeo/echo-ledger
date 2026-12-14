@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The recording pill (PILL-08): its buttons, short notices and the screenshot count. -->
+<resources>
+    <string name="v2_pill_close">Recording %1$s. Tap to close the controls.</string>
+    <string name="v2_pill_pause">Pause recording</string>
+    <string name="v2_pill_resume">Resume recording</string>
+    <string name="v2_pill_stop">Stop and save</string>
+    <string name="v2_pill_captions_show">Show captions</string>
+    <string name="v2_pill_captions_hide">Hide captions</string>
+    <string name="v2_pill_screenshot">Take a screenshot</string>
+    <string name="v2_pill_voice_note_saved">Voice note saved</string>
+    <string name="v2_pill_shot_saved">Screenshot saved</string>
+    <string name="v2_pill_shot_failed">Couldn\'t take the screenshot</string>
+    <string name="v2_pill_shots">Screenshots taken: %1$d</string>
+    <string name="v2_pill_auto">Auto</string>
+</resources>

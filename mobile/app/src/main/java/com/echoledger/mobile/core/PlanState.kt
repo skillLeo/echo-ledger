@@ -15,6 +15,8 @@ data class PlanState(
     val liveTranslate: Boolean = true,
     val aiNotes: Boolean = true,
     val workspace: String? = null,
+    /** The workspace's id (the config's `workspace.id`): what this phone keeps per workspace is keyed by it, never its name. */
+    val workspaceId: Long? = null,
     val role: String? = null,
     val monthlyMinutes: Long? = null,
     val usedMinutes: Long? = null,
@@ -107,6 +109,7 @@ data class PlanState(
             liveTranslate = plan?.features?.liveTranslate ?: true,
             aiNotes = plan?.features?.aiNotes ?: true,
             workspace = workspace?.name,
+            workspaceId = workspace?.id,
             role = workspace?.role,
             monthlyMinutes = plan?.limits?.monthlyMinutes,
             usedMinutes = plan?.used?.minutes

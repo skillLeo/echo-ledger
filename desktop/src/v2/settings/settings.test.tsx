@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import MainApp from "../../views/main/MainApp";
@@ -30,6 +33,13 @@ describe("the goal groups", () => {
       "Recording", "Transcription & language", "Live & overlays", "Privacy & data", "Notifications", "Appearance",
       "Account & plan", "Setup & health", "Shortcuts & start-up", "About & help",
     ]);
+  });
+
+  it("Account & plan's line names Sign-in & security as its section is named, in English and Urdu (as on the phone)", () => {
+    const account = GOAL_GROUPS.find((g) => g.title === "Account & plan")!;
+    expect(account.description.toLowerCase()).toContain("sign-in & security");
+    const ur = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../../i18n/ur.json"), "utf8")) as Record<string, string>;
+    expect(ur[account.description], account.description).toContain(ur["Sign-in & security"]);
   });
 
   it("each has an icon and a one-line description, read with the group (PLAN_V2_PARITY 5)", async () => {

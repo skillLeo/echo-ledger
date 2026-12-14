@@ -69,7 +69,9 @@ describe("classic windows in an Urdu window keep their English", () => {
     await act(flushAsync);
     const other = screen.getByTestId("pending-p2");
     expect(other).toHaveTextContent("Other call");
-    expect(other.textContent).toMatch(/^[^\u0600-\u06FF\u2066\u2067\u2069]*Other · /);
+    // One name per row, in English: a call from another app is Other call, from Other (a Recording is Record now's
+    // recording in the room, REC-02).
+    expect(other.textContent).toMatch(/^[^\u0600-\u06FF\u2066\u2067\u2069]*Other callOther · /);
     const options = [...other.querySelectorAll("option")].map((o) => o.textContent);
     expect(options).toEqual(expect.arrayContaining(["Auto (English / Urdu / Arabic)", "Urdu (with English words)", "French"]));
     expect(screen.getByTestId("upload-u1")).toHaveTextContent("Voice note");

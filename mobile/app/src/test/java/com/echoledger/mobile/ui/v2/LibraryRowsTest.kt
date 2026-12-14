@@ -7,6 +7,7 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import com.echoledger.mobile.core.LibraryViewChoice
 import com.echoledger.mobile.testsupport.FakeServer
@@ -14,12 +15,14 @@ import com.echoledger.mobile.testsupport.ScreenTest
 import com.echoledger.mobile.testsupport.ServerFixtures
 import com.echoledger.mobile.testsupport.pairLocally
 import com.echoledger.mobile.testsupport.pumpUntil
+import com.echoledger.mobile.testsupport.storeRecording
 import com.echoledger.mobile.ui.v2.components.ROW_AVATAR_TAG
 import com.echoledger.mobile.ui.v2.components.RowAvatarLook
 import com.echoledger.mobile.ui.v2.components.RowAvatarLookKey
 import com.echoledger.mobile.ui.v2.components.contactAvatarIndex
 import com.echoledger.mobile.ui.v2.components.contactKey
 import com.echoledger.mobile.ui.v2.components.rememberEchoToastState
+import com.echoledger.mobile.ui.v2.library.TRANSCRIBING_RING_TAG
 import com.echoledger.mobile.ui.v2.library.V2LibraryScreen
 import com.echoledger.mobile.ui.v2.shell.LocalEchoToasts
 import com.echoledger.mobile.ui.v2.theme.EchoLanguage
@@ -153,10 +156,86 @@ class LibraryRowsTest : ScreenTest() {
         assertTrue(compose.onAllNodesWithText("42:10", substring = true, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
     }
 
+    /**
+     * UX-16 part 2: a state on line 2 takes the snippet's place, beside it only the project; in the plan's words, as on
+     * the computer: grey "Audio only", never an "Untranscribed" chip.
+     */
+    @Test
+    fun aStateOnLineTwoTakesTheSnippetsPlaceWithOnlyTheProjectBesideIt() {
+        seed(
+            ServerFixtures.libraryItem("01JA", title = "Bilal Traders", finalStatus = null),
+            ServerFixtures.libraryItem("01JB", title = "Rehman Textiles", preview = "Sent the samples today")
+        )
+        val waiting = compose.onNode(row("Bilal Traders")).fetchSemanticsNode()
+        assertTrue(hasText("Audio only", substring = true).matches(waiting))
+        assertTrue(!hasText("Untranscribed", substring = true).matches(waiting))
+        assertTrue(hasText("Acme Holdings", substring = true).matches(waiting))
+        assertTrue("no snippet beside the state", !hasText("Thanks for calling", substring = true).matches(waiting))
+        // A transcribed row keeps its snippet.
+        val done = compose.onNode(row("Rehman Textiles")).fetchSemanticsNode()
+        assertTrue(hasText("Sent the samples today", substring = true).matches(done))
+        assertTrue(!hasText("Audio only", substring = true).matches(done))
+    }
+
+    /** UX-16 part 2, as on the computer: "Transcribing…" in grey after a small ring, never the teal "Transcribing" chip. */
+    @Test
+    fun aTranscribingRowSaysTranscribingAfterItsRingWithNoChip() {
+        seed(ServerFixtures.libraryItem("01JA", title = "Weekly sync", finalStatus = "processing"))
+        val bounds = compose.onNode(row("Weekly sync")).fetchSemanticsNode().boundsInRoot
+        val words = compose.onAllNodesWithText("Transcribing…", useUnmergedTree = true).fetchSemanticsNodes()
+            .single { it.boundsInRoot.center.y in bounds.top..bounds.bottom }
+        val ring = compose.onAllNodes(hasTestTag(TRANSCRIBING_RING_TAG), useUnmergedTree = true).fetchSemanticsNodes()
+            .single { it.boundsInRoot.center.y in bounds.top..bounds.bottom }
+        assertTrue("the ring comes first", ring.boundsInRoot.right <= words.boundsInRoot.left)
+        assertTrue("the ring is small", ring.boundsInRoot.width < words.boundsInRoot.height * 2)
+        // The chip's word had no "…": it is nowhere.
+        assertTrue(compose.onAllNodes(hasText("Transcribing"), useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
+    }
+
     /** Review of UX-16: away from the Pinned header (Group by None, App…), a pinned row carries its pin. */
     @Test
     fun underGroupByNoneAPinnedRowCarriesItsPin() {
         seed(item("01JA", "Bilal Traders", extra = "\"pinned\":true"), item("01JB", "Rehman Textiles"), groupNone = true)
         assertEquals(1, compose.onAllNodes(hasContentDescription("Pinned"), useUnmergedTree = true).fetchSemanticsNodes().size)
+    }
+
+    /**
+     * FIX-07: a failed upload keeps what the phone knew when it recorded: the person's initials with the app's own mark,
+     * as its Library row will have once it is uploaded, and "Upload failed · Tap to retry" in red in place of a badge.
+     */
+    @Test
+    fun aFailedUploadShowsThePersonWithItsAppsMarkAndUploadFailedTapToRetry() {
+        app.storeRecording(id = "bad", state = "failed", sourceApp = "whatsapp", callerName = "Omar Khan", lastError = "timeout")
+        seed(item("01JA", "Bilal Traders"))
+        pumpUntil("the failed upload") { compose.onAllNodes(row("Omar Khan")).fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(RowAvatarLook(initials = "OK", icon = null, badge = true), lookOf("Omar Khan"))
+        assertEquals(listOf("WhatsApp"), avatarOf("Omar Khan").config[androidx.compose.ui.semantics.SemanticsProperties.ContentDescription])
+        val words = compose.onNode(row("Omar Khan")).fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.Text]
+            .map { it.text }
+        assertTrue("$words", "Upload failed · Tap to retry" in words)
+        assertTrue("one problem line, no Failed badge too: $words", "Failed" !in words)
+    }
+
+    /** Review of FIX-07: a tap on one failed upload retries that one only. */
+    @Test
+    fun aTapOnAFailedUploadRetriesThatOneOnly() {
+        app.storeRecording(id = "bad1", state = "failed", sourceApp = "whatsapp", callerName = "Omar Khan", lastError = "timeout")
+        app.storeRecording(id = "bad2", state = "failed", sourceApp = "whatsapp", callerName = "Sana Malik", lastError = "timeout")
+        seed(item("01JA", "Bilal Traders"))
+        pumpUntil("both failed uploads") { compose.onAllNodesWithText("Upload failed", substring = true).fetchSemanticsNodes().size >= 2 }
+        compose.onNode(row("Omar Khan")).performClick()
+        pumpUntil("Omar Khan's upload queued") { app.graph.recordings.get("bad1")?.state == "queued" }
+        assertEquals("failed", app.graph.recordings.get("bad2")?.state)
+    }
+
+    /** FIX-07: one waiting to upload shows its app's mark too; a voice note its mic. */
+    @Test
+    fun anUploadWaitingShowsItsAppsMarkAndAVoiceNoteItsMic() {
+        app.storeRecording(id = "q1", state = "queued", sourceApp = "whatsapp", callerName = "Sana Malik")
+        app.storeRecording(id = "q2", state = "queued", sourceApp = "voice_note", title = "Shopping list")
+        seed(item("01JA", "Bilal Traders"))
+        pumpUntil("both uploads") { compose.onAllNodesWithText("Waiting to upload", substring = true).fetchSemanticsNodes().size >= 2 }
+        assertEquals(RowAvatarLook(initials = "SM", icon = null, badge = true), lookOf("Sana Malik"))
+        assertEquals(RowAvatarLook(initials = null, icon = "mic", badge = false), lookOf("Shopping list"))
     }
 }

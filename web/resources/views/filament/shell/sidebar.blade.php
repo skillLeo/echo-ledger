@@ -100,7 +100,7 @@
                                     <li @if ($p['drop']) data-el-drop="{{ $p['drop'] }}" @endif>
                                         <a href="{{ $p['url'] }}" class="el-sb-subitem" x-bind:class="{ 'el-on': place === @js($p['key']) }"
                                             x-bind:aria-current="place === @js($p['key']) ? 'true' : null">
-                                            @svg('heroicon-o-'.$p['icon'], ['aria-hidden' => 'true'])
+                                            @svg(Shell::placeIcon($p['icon']), ['aria-hidden' => 'true'])
                                             <span class="el-sb-label">{{ $p['label'] }}</span>
                                             @if ($p['count'] !== null && $p['count'] > 0)
                                                 <span class="el-sb-count">{{ number_format($p['count']) }}</span>

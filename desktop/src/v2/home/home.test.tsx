@@ -72,7 +72,7 @@ describe("HomeV2", () => {
     const p = props();
     render(<HomeV2 status={makeStatus({ recording: { clientRef: "r", mode: "call", sourceApp: "zoom", clientId: null, startedAt: "", backend: "mock" }, elapsedMs: 134_000 })} {...p} />);
     await act(flushAsync);
-    expect(screen.getByRole("region", { name: "Status" })).toHaveTextContent("Recording 02:14");
+    expect(screen.getByRole("region", { name: "Status" })).toHaveTextContent("Recording 2:14");
     fireEvent.click(screen.getByRole("button", { name: "Stop and save" }));
     expect(p.onStop).toHaveBeenCalled();
   });
@@ -125,7 +125,7 @@ describe("the app with ui_v2.home", () => {
     await act(flushAsync);
     await act(flushAsync);
     fireEvent.click(within(await screen.findByRole("navigation", { name: "Main" })).getByRole("button", { name: "More ways to record" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Record page" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Home" }));
     await act(flushAsync);
     await act(flushAsync);
     expect(await screen.findByRole("heading", { level: 1, name: "Home" })).toBeInTheDocument();

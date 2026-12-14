@@ -1,10 +1,10 @@
 // The v2 recording page (ui_v2.library): title, the one player, the transcript with speakers, and the actions. The
 // data are today's: session_detail for the audio and speaker names, transcript_detail for the text. Its ⋮ is the
-// Library's one menu (organise.tsx) with this page's parts: Change language, the Export ▸ in the view on screen with
-// PDF and the meeting packs, and Save audio. Under the player: Send to WhatsApp · Copy (the text at once, its chevron
-// for the other ways) · Export ▾; over the
-// transcript: Show as (Roman Urdu · اردو · English · Original), as classic. In the account's language (src/i18n).
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+// Library's one menu (organise.tsx) with this page's parts: Re-transcribe… (Improve's sheet, RTX-01) and Versions, the
+// Export ▸ in the view on screen with PDF and the meeting packs, and Save audio. Under the player: Send to WhatsApp ·
+// Copy (the text at once, its chevron for the other ways) · Export ▾; over the transcript: the Improve line, and
+// Show as (Roman Urdu · اردو · English · Original), as classic. In the account's language (src/i18n).
+import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from "react";
 import {
   api, errorMessage, type ExportFormat, type LearnOffer, type LibraryItem, type TranscriptionLanguage, type TranscriptSuggestion, type MeetingPackFormat, type ScreenMoment, type TranscriptDetail, type TranscriptView,
   type TranscriptViewsState,
@@ -14,8 +14,8 @@ import { screenSaid, screensByLine } from "../../lib/screens";
 import { useSessionScreens } from "../../views/main/ScreenMoments";
 import { LineScreens, ScreensStrip, ScreenViewerV2 } from "./screens";
 import { itemState } from "../../lib/library";
-import { copiedTranscript, DEFAULT_UNSURE, fileSize, formatDuration, formatWhen, providerName, SOURCE_APP_LABELS, sourceAppLabel, timestamp, type UnsureMarkers } from "../../lib/format";
-import { playerHint, activeIndex, activeWord, waveformBars, findMatches, KEY_SECONDS, markParts, newTerms, playerKey, playerLength, skipTarget, speakerLabels, speakerName, suggestionSpan, uncertainWord } from "../../lib/player";
+import { copiedTranscript, DEFAULT_UNSURE, fileSize, formatDuration, formatWhen, providerName, recordingSourceLabel, SOURCE_APP_LABELS, sourceAppLabel, timestamp, type UnsureMarkers } from "../../lib/format";
+import { playerHint, activeIndex, activeWord, waveformBars, findMatches, KEY_SECONDS, markParts, newTerms, playerKey, playerLength, skipTarget, speakerLabels, speakerName, suggestionSpan, uncertainWord, type PlayerKey } from "../../lib/player";
 import { CallNotesV2, ConvertingLine, FindBar, HistoryDialog, LineEditor, ReplaceDialog, SpeakersDialog } from "./TranscriptToolsV2";
 import { defaultViewOf, improvingView, transcribingLine, viewName, viewPercent } from "../../lib/progress";
 import { usePoll } from "../../lib/usePoll";
@@ -26,7 +26,9 @@ import { bookmarksOf, type Bookmark } from "../../lib/library";
 import { ShareDialog } from "../../views/main/ShareDialog";
 import { pdfHint, WAVE_BARS } from "../../views/main/TranscriptTools";
 import { LockedChip, needsKeyText } from "../../views/main/Upgrade";
-import { BackupEngineLine, FiledByLineV2, LearnOfferV2, RecordingStepsV2, VocabularyOfferV2 } from "./recordingExtras";
+import { FiledByLineV2, LearnOfferV2, RecordingStepsV2, VocabularyOfferV2 } from "./recordingExtras";
+import { ImproveAnnouncer, ImproveBanner, ImproveDialog, VersionsDialog, type ImproveSpeakers } from "./improve";
+import { IMPROVE_POLL_MS, improveActive, improveLine, improveRefusal, improveStateOf, jobOf, sameOffer, takeJob, type ImproveOffer, type TrackedJob } from "../../lib/improve";
 import { screenMarker } from "../../lib/screens";
 import { Waveform, Badge, Banner, Button, Card, copyMenuItems, LabelChip, EmptyState, Icons, Loading, Player, Segmented, Select, Skeleton, SplitButton, Tabs, Toggle, Transcript, type Segment } from "../components";
 import { ContextMenu, Menu, type MenuItem } from "../components/Menu";
@@ -37,7 +39,7 @@ import { choiceItems, type ActionContext } from "../actions/registry";
 import { useActions } from "../actions/useActions";
 import { SourceAvatar } from "./SourceAvatar";
 import { rowState, STATE_WORDS } from "./model";
-import { aiHeader, LanguageDialog, recordingExportItems, RenameDialog, sayProblem, TranscribeDialog, WhatsAppDialog, type Say } from "./organise";
+import { aiHeader, recordingExportItems, RenameDialog, sayProblem, TranscribeDialog, WhatsAppDialog, type Say } from "./organise";
 import type { RecordingMenuParts } from "./LibraryV2";
 import { lineDir, useT, withParts, wordsIn, type Lang } from "../../i18n";
 
@@ -94,6 +96,22 @@ export type RecordingPageProps = {
   onViews?: (views: TranscriptViewsState) => void;
   /** The recording changed here (renamed by its title, a label taken off): the Library shows it at once. */
   onItemChanged?: (item: Partial<LibraryItem> & { id: string }) => void;
+  /**
+   * UX-17: shown in the Library's preview pane beside the list: no Back (the list is right there), an "Open full page"
+   * button instead, and its keys (Space, the arrows, ⌘F, ⌘P) only while focus is in the pane, so the list keeps its own.
+   * `onOpenFull` gets the player's moment, so the full page goes on from there. `handle`: the player for the list's
+   * current row (Space and ←/→ there), and its moment for Enter or a double-click on the row. `onUse`: a key its
+   * player took (Space, ←/→), so the Library counts the recording as opened.
+   */
+  inPane?: { onOpenFull: (atMs: number) => void; handle?: MutableRefObject<PaneHandle | null>; onUse?: () => void };
+};
+
+/** The preview pane's player, for the list beside it (UX-17). */
+export type PaneHandle = {
+  /** Plays, pauses or jumps as the key would in the pane; false while there is nothing to play. */
+  key: (key: PlayerKey) => boolean;
+  /** Where the player is, in ms. */
+  at: () => number;
 };
 
 const SPEEDS = ["0.5", "0.75", "1", "1.25", "1.5", "1.75", "2"];
@@ -107,7 +125,7 @@ type ShowAs = "original" | TranscriptView;
 const inField = (target: EventTarget | null) =>
   target instanceof HTMLElement && (target.isContentEditable || !!target.closest('[role="dialog"]:not(.el-drawer), [role="alertdialog"], [role="menu"], [role="listbox"]'));
 
-export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, onOpenProject, onViews, onItemChanged }: RecordingPageProps) {
+export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, onOpenProject, onViews, onItemChanged, inPane }: RecordingPageProps) {
   const { t, tc, rtl, lang } = useT();
   const [sharing, setSharing] = useState(false);
   // Rename by pressing the title (a click, a tap, or Enter on it): the Rename dialog, as the Library's Rename… and the
@@ -132,6 +150,38 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
   const [showAs, setShowAs] = useState<ShowAs>("original");
   const [views, setViews] = useState<TranscriptViewsState | null>(null);
   const [languageOpen, setLanguageOpen] = useState(false);
+  // Improve (RTX-01): the recording's newest job as the server last said, and whether the page saw it wait or run (so
+  // its end is said here), what the sheet offers (2.0.0-ac: the plan minutes, Speakers), the sheet and ⋯ › Versions.
+  // As the phone's ImproveTracker: the page's own changes (Start, Try again, Cancel) are counted, so an answer asked for
+  // before one never undoes it (takeJob); [improveOwn] false when the recording is not the person's own (no Improve).
+  const [improve, setImprove] = useState<TrackedJob | null>(null);
+  const [improveOffer, setImproveOffer] = useState<ImproveOffer | null>(null);
+  const [improveWatched, setImproveWatched] = useState(false);
+  const [improveOwn, setImproveOwn] = useState(true);
+  const [improveActed, setImproveActed] = useState(false);
+  // The job this page's own Cancel stopped: "Stopped" is said while it is the one held (not another started elsewhere).
+  const [stoppedId, setStoppedId] = useState<string | null>(null);
+  const [cancelProblem, setCancelProblem] = useState<string | null>(null);
+  const improveChanges = useRef(0);
+  const [versionsOpen, setVersionsOpen] = useState(false);
+  useEffect(() => {
+    setImprove(null);
+    setImproveOffer(null);
+    setImproveWatched(false);
+    setImproveOwn(true);
+    setImproveActed(false);
+    setStoppedId(null);
+    setCancelProblem(null);
+  }, [item.id]);
+  /** What the server said of the Improve ([answer], asked for when the page's changes were [asked]). */
+  const takeImprove = (answer: unknown, asked: number) => {
+    const state = improveStateOf(answer);
+    if (!state) return;
+    setImproveOffer((was) => (sameOffer(was, state.offer) ? was : state.offer));
+    const job = state.job;
+    if (!job) return;
+    setImprove((was) => takeJob(was, job, asked === improveChanges.current));
+  };
   const [unsure, setUnsure] = useState<UnsureMarkers>(DEFAULT_UNSURE);
   // The transcript tools (classic's): Find, editing a line, Find and replace, Speakers, History.
   const [findOpen, setFindOpen] = useState(false);
@@ -143,6 +193,10 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
   const viewPress = useRef(0);
   const viewPicked = useRef(false);
   const page = useRef<HTMLDivElement>(null);
+  // In the preview pane (UX-17) the page's keys answer only while focus is in it: the list beside it keeps its own.
+  const inPaneRef = useRef(inPane);
+  inPaneRef.current = inPane;
+  const outsidePane = (e: KeyboardEvent) => !!inPaneRef.current && !(e.target instanceof Node && !!page.current?.contains(e.target));
   const audio = useRef<HTMLAudioElement>(null);
   const [screenOpen, setScreenOpen] = useState<number | null>(null);
   const { screens, reload: reloadScreens } = useSessionScreens(item.id, item.screen_count);
@@ -165,7 +219,7 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
     setDetail({ state: "loading" });
     setPlaybackError(null);
     refreshedLink.current = false;
-    setTranscript(transcriptId ? { state: "loading" } : { state: "ready", value: null });
+    const asked = improveChanges.current;
     api.session(item.id).then((d) => {
       if (!live) return;
       const names = d.speaker_names;
@@ -178,7 +232,22 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
           sizeBytes: primarySize(d),
         },
       });
+      // Since 2.0.0-ac the recording carries its newest Improve with what the sheet offers (null: not the person's
+      // own, so no Improve); an answer older than the page's own change, or an older job, never wins.
+      if (d.improve === null) setImproveOwn(false);
+      takeImprove(d.improve, asked);
     }).catch((e) => live && setDetail({ state: "error", message: errorMessage(e) }));
+    return () => {
+      live = false;
+    };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [item.id, transcriptId, attempt]);
+  // The transcript; read again when the recording's transcript changes state under the same id (Try again: failed →
+  // processing → completed), so the lines show without a floating message.
+  const finalStatus = item.transcript?.final_status ?? null;
+  useEffect(() => {
+    let live = true;
+    setTranscript(transcriptId ? { state: "loading" } : { state: "ready", value: null });
     if (transcriptId) {
       api.transcript(transcriptId).then((t) => live && setTranscript({ state: "ready", value: t }))
         .catch((e) => live && setTranscript({ state: "error", message: errorMessage(e) }));
@@ -186,7 +255,7 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
     return () => {
       live = false;
     };
-  }, [item.id, transcriptId, attempt]);
+  }, [item.id, transcriptId, attempt, finalStatus]);
 
   useEffect(() => {
     if (audio.current) audio.current.playbackRate = Number(speed);
@@ -470,8 +539,10 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
   };
   // The server's label is English: in another language a known app's label is the app's own (sourceAppLabel: a name as
   // it is, "Voice note" in the window's words); in English the server's, as always.
-  const source = item.source_app && lang !== "en" && item.source_app in SOURCE_APP_LABELS ? sourceAppLabel(item.source_app)
-    : item.source_app_label ?? (item.source_app ? sourceAppLabel(item.source_app) : null);
+  // Source other is a Recording (REC-02), whatever the server calls it.
+  const source = item.source_app === "other" ? recordingSourceLabel(item.source_app)
+    : item.source_app && lang !== "en" && item.source_app in SOURCE_APP_LABELS ? sourceAppLabel(item.source_app)
+      : item.source_app_label ?? (item.source_app ? sourceAppLabel(item.source_app) : null);
   // A voice note the server titled "Voice note" (its automatic title) reads in the window's words, as its Library row.
   const title = item.source_app === "voice_note" && item.title?.trim() === "Voice note" ? t("Voice note") : item.title?.trim() || t("Recording");
   // When, how long, then the project (its own button after this line).
@@ -487,21 +558,81 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
     setRenaming(false);
     titleButton.current?.focus();
   };
-  /** Try again after a failed transcription: the same language as before (classic's). */
+  /** Try again after a failed transcription: the same language as before (classic's); the page shows how it goes. */
   const tryAgain = async () => {
     const language = (item.language ?? null) as TranscriptionLanguage | null;
     setBusy(true);
     try {
       await api.retranscribe(item.id, language);
-      onMessage(t("Re-transcribing in :language. The current transcript stays until the new one is ready.", { language: languageLabel(language) }));
+      void api.refreshLibrary().catch(() => undefined);
     } catch (e) {
       sayProblem(onMessage, errorMessage(e));
     } finally {
       setBusy(false);
     }
   };
-  /** The preferred engine again, in the same language (the backup engine's Re-transcribe). */
-  const retranscribeSame = tryAgain;
+  /**
+   * Improve (RTX-01): starts one, or gets the one already running; a start that fails reads as failed in the line (never
+   * silent, never a floating message). [language] "auto" or a code; Try again repeats the failed one's choices.
+   */
+  const startImprove = async (language: string, speakers: ImproveSpeakers) => {
+    improveChanges.current += 1;
+    setImproveWatched(true);
+    setImproveActed(true);
+    setStoppedId(null);
+    setCancelProblem(null);
+    const failed: TrackedJob = { id: "", session_id: item.id, status: "failed", progress: 0, language: language === "auto" ? null : language, speakers, finished_at: null };
+    // Waiting at 0 % until the server answers, but never over a job that already runs.
+    setImprove((was) => (improveActive(was) ? was : { ...failed, status: "waiting" }));
+    try {
+      const r = await api.improve(item.id, language, speakers);
+      const job = jobOf(r?.job);
+      setImprove((was) => (job ? takeJob(was, job, true) : failed));
+    } catch (e) {
+      // A refusal reads as failed with why, in the app's words, never silent; a missing or refused key keeps its code,
+      // so the line offers Add my Groq key.
+      const code = improveRefusal(e);
+      setImprove(code === "needs_transcription_key" ? { ...failed, error_code: code } : { ...failed, refusal: code });
+    }
+  };
+  const improveAgain = () => startImprove(improve?.language ?? "auto", improve?.speakers ?? null);
+  const cancelImprove = async () => {
+    try {
+      const r = await api.cancelImprove(item.id);
+      improveChanges.current += 1;
+      setImproveActed(true);
+      setCancelProblem(null);
+      const job = jobOf(r?.job);
+      if (job) setImprove(job);
+      // A run that finished before the stop is not stopped: it says it is ready instead.
+      const now = job ?? improve;
+      setStoppedId(now?.status === "cancelled" ? now.id : null);
+    } catch (e) {
+      // Under the line, not in a floating message; and how it is now at once (it may have ended meanwhile).
+      setCancelProblem(improveRefusal(e));
+      const asked = improveChanges.current;
+      takeImprove(await api.improveJob(item.id).catch(() => null), asked);
+    }
+  };
+  const improving = improveActive(improve);
+  useEffect(() => {
+    if (improving) setImproveWatched(true);
+    // Why a Cancel did not stop it matters only while it still runs.
+    else setCancelProblem(null);
+  }, [improving]);
+  const improveStopped = stoppedId !== null && improve?.id === stoppedId && improve.status === "cancelled";
+  // How far it is, every 3 s while it waits or runs (usePoll waits while the window is hidden). Late answers never win,
+  // and nothing is drawn again when nothing changed.
+  // Not while the page's own start waits for its answer (no id yet): the server would still name the job before it.
+  usePoll(improving && !!improve?.id, async () => {
+    const asked = improveChanges.current;
+    takeImprove(await api.improveJob(item.id), asked);
+  }, IMPROVE_POLL_MS);
+  // Done while the page watched: the Library syncs, so the better transcript is the one read.
+  useEffect(() => {
+    if (improve?.status === "done" && improveWatched) void api.refreshLibrary().catch(() => undefined);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [improve?.status]);
   const answerLearn = async (yes: boolean) => {
     const offer = learn[0];
     if (!offer) return;
@@ -571,6 +702,11 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
     }).catch(() => setPlaybackError(playbackExpired()));
   };
   const engine = transcribedIn(item.transcript);
+  // A quick transcript (a backup engine wrote it) offers Improve; the line also says how far one is, and how it ended.
+  const quick = tDetail?.kind === "final" && tDetail.status === "completed" && version === "final" && usedBackupEngine(tDetail) && !isTranscribing(item.transcript?.final_status);
+  // "Better transcript ready" only over the transcript it made (the one on screen).
+  const line = improveOwn ? improveLine(improve, quick, improveWatched, version === "final" ? tDetail?.id ?? item.transcript?.final_transcript_id : null) : null;
+  const improveBanner = line && <ImproveBanner line={line} onImprove={() => setLanguageOpen(true)} onCancel={cancelImprove} onTryAgain={improveAgain} cancelProblem={cancelProblem} />;
   const warning = scriptWarning(item.transcript?.script_warning);
   const bookmarks = detail.state === "ready" ? detail.value.bookmarks : [];
 
@@ -600,7 +736,7 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
       const mod = mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
       // The P key whatever the layout types with it (Urdu, Arabic: e.code), as LibraryNav does.
       const p = e.key.toLowerCase() === "p" || (e.key.length === 1 && !/^[a-z0-9]$/i.test(e.key) && e.code === "KeyP");
-      if (e.defaultPrevented || !mod || e.altKey || e.shiftKey || !p) return;
+      if (e.defaultPrevented || !mod || e.altKey || e.shiftKey || !p || outsidePane(e)) return;
       const target = e.target instanceof HTMLElement ? e.target : null;
       if (target && (target.isContentEditable || target.closest("input, textarea, select"))) return;
       if (document.querySelector('[role="alertdialog"], [aria-modal="true"]')) return;
@@ -648,14 +784,17 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
   }), [exportView, item.screen_count, lang]);
   const exportWord = t("Export");
   const recordingMenu = useMemo(() => menu({
-    organise: canChangeLanguage ? [{ label: t("Change language and re-transcribe…"), icon: Icons.LanguagesIcon, onPick: () => setLanguageOpen(true) }] : [],
+    // RTX-01: Re-transcribe… opens Improve's sheet; Versions once an earlier version is kept.
+    // Not while an Improve runs (one at a time), nor on a recording that is not the person's own.
+    organise: canChangeLanguage && improveOwn ? [...(improving ? [] : [{ label: t("Re-transcribe…"), icon: Icons.LanguagesIcon, onPick: () => setLanguageOpen(true) }]),
+      ...(alternateId ? [{ label: t("Versions"), icon: Icons.VersionsIcon, onPick: () => setVersionsOpen(true) }] : [])] : [],
     export: canExport ? { label: exportWord, icon: Icons.DownloadIcon, group: exportWord, items: exportItems } : undefined,
     export_more: [{ label: t("Save audio"), icon: Icons.StorageIcon, onPick: () => void act(async () => { if (await api.saveAudio(item.id)) onMessage(t("Audio saved")); }) }],
     whatsapp: () => setWhatsApp(true),
     ai: () => void copyRef.current(false, true),
   }).filter((i) => canExport || i.label !== exportWord),
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  [menu, canChangeLanguage, canExport, exportItems, item.id, lang]);
+  [menu, canChangeLanguage, alternateId, canExport, exportItems, item.id, lang, improving, improveOwn]);
   const sendToWhatsApp = () => setWhatsApp(true);
 
   const toggle = () => {
@@ -776,6 +915,7 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
   // Space plays or pauses, the arrows jump 5 s and Shift with an arrow 10 s, as classic; never while typing.
   const keys = useRef<(e: KeyboardEvent) => void>(() => undefined);
   keys.current = (e: KeyboardEvent) => {
+    if (outsidePane(e)) return;
     // Nothing to find (no transcript): Cmd/Ctrl+F is left to app search.
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "f" && !e.altKey && !inField(e.target)) {
       if (!segments.length) return;
@@ -788,6 +928,7 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
     const key = playerKey(e.key, target?.tagName ?? "", !!target?.isContentEditable, e.shiftKey);
     if (!key || !audio.current) return;
     e.preventDefault();
+    inPaneRef.current?.onUse?.();
     if (key === "toggle") toggle();
     else seek(position + KEY_SECONDS[key]);
   };
@@ -796,6 +937,26 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
     document.addEventListener("keydown", on);
     return () => document.removeEventListener("keydown", on);
   }, []);
+  // UX-17: the player for the list beside the pane (Space and ←/→ on its current row), and its moment.
+  const paneKey = useRef<PaneHandle>({ key: () => false, at: () => 0 });
+  paneKey.current = {
+    key: (key) => {
+      if (!audio.current) return false;
+      if (key === "toggle") toggle();
+      else seek(position + KEY_SECONDS[key]);
+      return true;
+    },
+    at: () => Math.round(position * 1000),
+  };
+  const handle = inPane?.handle;
+  useEffect(() => {
+    if (!handle) return;
+    const mine: PaneHandle = { key: (key) => paneKey.current.key(key), at: () => paneKey.current.at() };
+    handle.current = mine;
+    return () => {
+      if (handle.current === mine) handle.current = null;
+    };
+  }, [handle]);
   // Opened at a moment: once the page has its audio and transcript, the player goes there (once per request) and the
   // line of that moment is shown and marked.
   const startedAt = useRef<number | null>(null);
@@ -839,7 +1000,7 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
   if (detail.state === "error" && transcript.state !== "ready") {
     return (
       <div className="el-page">
-        <Button variant="quiet" size="sm" icon={Icons.ChevronStartIcon} directional className="el-page__back" onClick={onBack}>{t("Library")}</Button>
+        {!inPane && <Button variant="quiet" size="sm" icon={Icons.ChevronStartIcon} directional className="el-page__back" onClick={onBack}>{t("Library")}</Button>}
         <EmptyState tone="error" icon={Icons.ErrorIcon} title={t("This recording didn't open")} body={detail.message}
           action={<Button variant="primary" onClick={() => setAttempt((n) => n + 1)}>{t("Try again")}</Button>} />
       </div>
@@ -847,8 +1008,13 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
   }
 
   return (
-    <div className="el-page" ref={page}>
-      <Button variant="quiet" size="sm" icon={Icons.ChevronStartIcon} directional className="el-page__back" onClick={onBack} aria-keyshortcuts="Escape">{t("Library")}</Button>
+    <div className={inPane ? "el-page el-page--pane" : "el-page"} ref={page}>
+      {inPane ? (
+        <Button variant="quiet" size="sm" icon={Icons.OpenFullIcon} className="el-page__back el-pane__open" onClick={() => inPane.onOpenFull(Math.round(position * 1000))}
+          aria-keyshortcuts="Enter" title={t("Open full page (Enter or double-click the row)")}>{t("Open full page")}</Button>
+      ) : (
+        <Button variant="quiet" size="sm" icon={Icons.ChevronStartIcon} directional className="el-page__back" onClick={onBack} aria-keyshortcuts="Escape">{t("Library")}</Button>
+      )}
       <header className="el-page__head el-page__head--top">
         <div className="el-page__titles">
           <span className="el-visually-hidden" id="el-recording-rename-hint">{t("Press the title to rename the recording")}</span>
@@ -883,9 +1049,6 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
           )}
           <RecordingStepsV2 item={item} improving={barView !== null && tDetail?.kind === "final"} say={onMessage} />
           {engine && <p className="el-caption el-secondary">{t("Transcribed in :engine", { engine })}</p>}
-          {tDetail?.kind === "final" && tDetail.status === "completed" && version === "final" && usedBackupEngine(tDetail) && !isTranscribing(item.transcript?.final_status) && (
-            <BackupEngineLine busy={busy} onRetranscribe={() => void retranscribeSame()} />
-          )}
           <FiledByLineV2 item={item} />
           {/* What the plan leaves out here, each with the plan that has it (classic's locked chips; none when all are in). */}
           <p className="el-recording__locked el-caption" data-testid="locked-chips">
@@ -903,6 +1066,9 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
           <Menu label={t("Recording actions")} items={recordingMenu} button={{ variant: "quiet", icon: Icons.MoreIcon, title: t("More") }} />
         </div>
       </header>
+      {/* RTX-01: the Improve line as wide as the player, not in the title's column beside Share and ⋯. */}
+      {improveBanner && <div className="el-recording__improve">{improveBanner}</div>}
+      <ImproveAnnouncer line={line} stopped={improveStopped} acted={improveActed} cancelFailed={cancelProblem !== null} />
       {screens && screens.length > 0 && <ScreensStrip screens={screens} onOpen={setScreenOpen} />}
       <Card className="el-page__player">
         {detail.state === "loading" ? (
@@ -930,7 +1096,7 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
               <ul className="el-bookmarks" aria-label={t("Bookmarks")}>
                 {bookmarks.map((b) => (
                   <li key={b.id}>
-                    <Button size="sm" variant="secondary" icon={Icons.PinIcon} title={b.note ?? undefined} disabled={!(detail.state === "ready" && detail.value.url)}
+                    <Button size="sm" variant="secondary" icon={Icons.BookmarkIcon} title={b.note ?? undefined} disabled={!(detail.state === "ready" && detail.value.url)}
                       onClick={() => { seek(b.at_ms / 1000); void audio.current?.play().catch(() => undefined); }}>
                       {`${timestamp(b.at_ms)}${b.tag ? ` ${b.tag}` : ""}`}
                     </Button>
@@ -991,7 +1157,6 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
               )}
               {canEdit && (
                 <div className="el-recording__viewbar" role="toolbar" aria-label={t("Transcript tools")}>
-                  <span className="el-caption el-secondary">{transcript.state === "ready" && transcript.value?.edited_at ? t("Final transcript · edited") : t("Final transcript")}</span>
                   <Button size="sm" variant="quiet" icon={Icons.SearchIcon} aria-pressed={findOpen} aria-keyshortcuts="Meta+F Control+F" onClick={() => setFindOpen(!findOpen)}>{t("Find")}</Button>
                   <Button size="sm" variant="quiet" icon={Icons.RenameIcon} aria-pressed={editing} onClick={() => { if (!editing) void chooseView("original"); setEditing(!editing); setEditLine(null); }}>{editing ? t("Done editing") : t("Edit text")}</Button>
                   <Button size="sm" variant="quiet" onClick={() => setTool("replace")}>{t("Find and replace")}</Button>
@@ -1049,6 +1214,7 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
             <dt>{t("Recorded")}</dt><dd>{formatWhen(item.started_at) || t("Unknown")}</dd>
             <dt>{t("Length")}</dt><dd>{formatDuration(item.duration_ms) ? <span className="el-num">{formatDuration(item.duration_ms)}</span> : t("Unknown")}</dd>
             {source && <><dt>{t("Source")}</dt><dd><span dir="auto">{source}</span></dd></>}
+            {item.file_name && <><dt>{t("File name")}</dt><dd><span dir="auto">{item.file_name}</span></dd></>}
             {item.source_device && <><dt>{t("Recorded on")}</dt><dd>{deviceWords(item.source_device)}</dd></>}
             {item.device?.name && <><dt>{t("Device")}</dt><dd><span dir="auto">{item.device.name}</span></dd></>}
             {item.client?.name && <><dt>{t("Project")}</dt><dd><span dir="auto">{item.client.name}</span></dd></>}
@@ -1087,7 +1253,9 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
         <RenameDialog item={item} onClose={closeRename} say={onMessage}
           onRenamed={(saved) => onItemChanged?.({ id: item.id, title: saved.title, title_auto: saved.title_auto ?? false, title_source: saved.title_source })} />
       )}
-      {languageOpen && <LanguageDialog item={item} onClose={() => setLanguageOpen(false)} say={onMessage} />}
+      {languageOpen && <ImproveDialog item={item} offer={improveOffer} onClose={() => setLanguageOpen(false)} onImprove={(language, speakers) => void startImprove(language, speakers)} />}
+      {versionsOpen && <VersionsDialog sessionId={item.id} onClose={() => setVersionsOpen(false)}
+        onUsed={() => { setVersion("final"); void api.refreshLibrary().catch(() => undefined); setAttempt((n) => n + 1); }} />}
       {screenOpen !== null && screens?.[screenOpen] && (
         <ScreenViewerV2 screens={screens} index={screenOpen} onIndex={setScreenOpen} onClose={() => setScreenOpen(null)} onExpired={reloadScreens}
           said={(s) => screenSaid(s, lines)}

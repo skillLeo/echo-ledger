@@ -28,7 +28,7 @@
                 @endunless
             </div>
             <div style="display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-4)" x-data="{ copied: null }">
-                <button type="button" class="el-pill" x-on:click="try { await navigator.clipboard.writeText(await $wire.bundle()); copied = 'ok' } catch (e) { copied = 'failed' } setTimeout(() => copied = null, 2000)">
+                <button type="button" class="el-pill" x-on:click="(async () => { try { await navigator.clipboard.writeText(await $wire.bundle()); copied = 'ok' } catch (e) { copied = 'failed' } setTimeout(() => copied = null, 2000) })()">
                     @svg('heroicon-o-clipboard-document', ['aria-hidden' => 'true'])
                     <span x-text="copied === 'ok' ? {{ \Illuminate\Support\Js::from(__('Copied')) }} : (copied === 'failed' ? {{ \Illuminate\Support\Js::from(__('Copy failed')) }} : {{ \Illuminate\Support\Js::from(__('Copy for AI')) }})">{{ __('Copy for AI') }}</span>
                 </button>
@@ -90,7 +90,7 @@
                         @foreach ($memory[$kind] as $item)
                             <li class="el-memory-item" wire:key="memory-{{ $item->id }}">
                                 <div class="el-memory-text">
-                                    @if ($item->pinned)@svg('heroicon-s-star', ['aria-hidden' => 'true', 'style' => 'display: inline; width: 14px; height: 14px; color: var(--warning-fill); vertical-align: -1px'])<span class="el-sr">{{ __('Pinned:') }} </span>@endif
+                                    @if ($item->pinned)<x-el.v2.icon name="pin" style="display: inline; width: 14px; height: 14px; color: var(--warning-fill); vertical-align: -1px" /><span class="el-sr">{{ __('Pinned:') }} </span>@endif
                                     {{ $item->text }}
                                     <span class="el-caption" style="display: block">
                                         {{ $item->happened_on !== null ? \App\Filament\Support\ConsoleDates::date($item->happened_on) : '' }}
@@ -102,8 +102,9 @@
                                     </span>
                                 </div>
                                 <span class="el-memory-tools">
-                                    <button type="button" class="el-icon-btn" wire:click="togglePinMemory('{{ $item->id }}')" aria-pressed="{{ $item->pinned ? 'true' : 'false' }}"
-                                        aria-label="{{ $item->pinned ? __('Unpin') : __('Pin') }}" title="{{ $item->pinned ? __('Unpin') : __('Pin') }}">@svg($item->pinned ? 'heroicon-s-star' : 'heroicon-o-star', ['aria-hidden' => 'true'])</button>
+                                    {{-- PIN-01: what a press does, Pin with the pin or Unpin with the pin slashed. --}}
+                                    <button type="button" class="el-icon-btn" wire:click="togglePinMemory('{{ $item->id }}')"
+                                        aria-label="{{ $item->pinned ? __('Unpin') : __('Pin') }}" title="{{ $item->pinned ? __('Unpin') : __('Pin') }}"><x-el.v2.icon :name="$item->pinned ? 'pin-off' : 'pin'" /></button>
                                     <button type="button" class="el-icon-btn" wire:click="removeMemory('{{ $item->id }}')" wire:confirm="{{ __('Remove this line from the memory?') }}"
                                         aria-label="{{ __('Remove') }}" title="{{ __('Remove') }}">@svg('heroicon-o-trash', ['aria-hidden' => 'true'])</button>
                                 </span>

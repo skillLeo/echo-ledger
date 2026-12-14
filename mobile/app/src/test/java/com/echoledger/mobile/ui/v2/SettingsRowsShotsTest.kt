@@ -13,6 +13,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
@@ -25,16 +26,19 @@ import com.echoledger.mobile.R
 import com.echoledger.mobile.testsupport.FakeServer
 import com.echoledger.mobile.testsupport.ScreenTest
 import com.echoledger.mobile.testsupport.ServerFixtures
+import com.echoledger.mobile.testsupport.awaitAppIcons
 import com.echoledger.mobile.testsupport.pairLocally
 import com.echoledger.mobile.ui.v2.shell.ClassicScreens
 import com.echoledger.mobile.ui.v2.shell.EchoV2Shell
 import com.echoledger.mobile.ui.v2.shell.UiFlags
 import com.echoledger.mobile.ui.v2.theme.EchoLanguage
+import com.echoledger.mobile.util.FixedClockRule
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -57,6 +61,10 @@ class SettingsRowsShotsTest : ScreenTest() {
     private var language by mutableStateOf(EchoLanguage.English)
     private var round by mutableIntStateOf(0)
 
+    /** A Saturday afternoon: the rows' "Today", "Yesterday" and weekdays are the same on every day the test runs. */
+    @get:Rule
+    val clock = FixedClockRule(java.time.Instant.parse("2026-11-21T15:00:00Z"))
+
     private val classic = ClassicScreens(
         home = { Text("") },
         library = { Text("") },
@@ -74,7 +82,7 @@ class SettingsRowsShotsTest : ScreenTest() {
     fun seed() {
         runBlocking { app.pairLocally(server) }
         server.on("*", ".*", FakeServer.json(404, """{"message":"Not found","code":"not_found"}"""))
-        val today = java.time.OffsetDateTime.now().withHour(9).withMinute(0).withSecond(0).withNano(0)
+        val today = java.time.OffsetDateTime.ofInstant(clock.now, java.time.ZoneOffset.UTC).withHour(9).withMinute(0)
         fun at(daysAgo: Long) = today.minusDays(daysAgo).toString()
         fun marked(row: String, extra: String) = row.replace("\"updated_at\"", "$extra,\"updated_at\"")
         server.on(
@@ -138,7 +146,10 @@ class SettingsRowsShotsTest : ScreenTest() {
             round++
             compose.waitForIdle()
             compose.waitUntil(5_000) { compose.onAllNodes(isHeading()).fetchSemanticsNodes().isNotEmpty() }
+            // The list has drawn its rows.
+            compose.waitUntil(5_000) { compose.onAllNodes(hasText("Bilal Traders")).fetchSemanticsNodes().isNotEmpty() }
             step()
+            awaitAppIcons()
             compose.waitForIdle()
             val variant = "${if (d) "dark" else "light"}-${if (l == EchoLanguage.Urdu) "ur" else "en"}${if (s > 1f) "-200" else ""}"
             if (record) captureScreenRoboImage(File(out, "$name-$variant.png").path)
@@ -147,12 +158,22 @@ class SettingsRowsShotsTest : ScreenTest() {
         return drawn
     }
 
-    /** The avatar's menu › Settings (the full Library's avatar opens its menu). */
+    /** The account sheet › Settings (every avatar opens the account sheet). */
     private fun openSettings() {
-        compose.onNode(hasContentDescription(words(R.string.v2_account_and_settings))).performClick()
+        // Settings reads the account as it opens: the profile card shows who is signed in, not the error.
+        // No account language, so each picture keeps the language it is drawn in.
+        val account = java.io.File("../../docs/api-samples/account.json").readText().replace("\"language\": \"en\"", "\"language\": null")
+        server.on("GET", "/api/account", FakeServer.json(200, account))
+        val storage = """{"recordings_bytes": 1500000000, "recordings_count": 12, "retention_days": 30}"""
+        server.on("GET", "/api/storage", FakeServer.json(200, storage))
+        // Signed in with a name, the avatar is heard as Account and the name.
+        val avatar = hasContentDescription(words(R.string.v2_account), substring = true) and hasClickAction()
+        compose.onAllNodes(avatar).onFirst().performClick()
         compose.waitForIdle()
         compose.onAllNodes(hasText(words(R.string.v2_settings))).onFirst().performClick()
         compose.waitUntil(5_000) { compose.onAllNodes(hasText(words(R.string.v2_set_group_recording))).fetchSemanticsNodes().isNotEmpty() }
+        // The profile card with the account's name, not its skeleton.
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("Sample Owner", substring = true)).fetchSemanticsNodes().isNotEmpty() }
     }
 
     @Test

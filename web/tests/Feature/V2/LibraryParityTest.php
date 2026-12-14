@@ -102,11 +102,11 @@ it('heads the date groups with Pinned and shows each section\'s count; the secti
     expect(substr_count($html, 'Rate for 12 mm rebar'))->toBe(1);
 });
 
-it('names the device on the row and stars a recording to pin it to the top, or unpin it', function () {
+it('names the device on the row and pins a recording with the pin, or unpins it', function () {
     $page = Livewire::test(ListCaptureSessions::class);
     $rows = libraryRows($page->html());
     expect(collect($rows)->first(fn (string $r): bool => str_contains($r, 'Payment terms')))->toContain('WhatsApp · Galaxy S25');
-    expect($page->html())->toContain('data-pin="'.$this->call->id.'"')->toContain('aria-label="Pin to the top"')->toContain('aria-label="Unpin"');
+    expect($page->html())->toContain('data-pin="'.$this->call->id.'"')->toContain('aria-label="Pin"')->toContain('aria-label="Unpin"');
 
     $page->call('togglePin', $this->call->id);
     expect($this->call->fresh()->pinned)->toBeTrue();

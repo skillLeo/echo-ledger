@@ -57,7 +57,12 @@ final class TranscriptStore
             $text = TranscriptEditor::plainText($segments);
         }
 
-        DB::transaction(function () use ($transcript, $result, $detected, $segments, $text, $flagged): void {
+        $gone = DB::transaction(function () use ($transcript, $result, $detected, $segments, $text, $flagged): bool {
+            // Since 2.1 (RTX-01): a run that was stopped (DELETE /improve) while its engine finished is gone: nothing of
+            // it is stored, and the recording keeps the transcript it had.
+            if (! Transcript::query()->whereKey($transcript->id)->lockForUpdate()->exists()) {
+                return true;
+            }
             $meta = array_merge($transcript->meta ?? [], $result->meta, array_filter(['detected_language' => $result->language]));
             if ($flagged > 0) {
                 $meta['wrong_script_segments'] = $flagged;
@@ -85,13 +90,23 @@ final class TranscriptStore
                 // The provider bills a finished job: one ledger row per job (failed jobs are free and write nothing).
                 $this->ledger->recordFinal($transcript, $result);
             }
+
+            return false;
         });
+        if ($gone) {
+            return $transcript;
+        }
 
         $this->applyVocabulary($transcript->refresh());
         // "Re-transcribe as …": the new version becomes the transcript as soon as it is ready (the old one is kept).
-        if ($transcript->kind === TranscriptKind::Alternate && ($transcript->meta['promote_when_done'] ?? false) === true) {
-            app(Retranscriber::class)->choose($transcript);
+        // Since 2.1 (RTX-01) the transcript it replaced is kept as an earlier version for 30 days; a run stopped while it
+        // was finishing is gone, and the recording keeps the transcript it had.
+        if ($transcript->kind === TranscriptKind::Alternate && ($transcript->meta['promote_when_done'] ?? false) === true
+            && app(Retranscriber::class)->choose($transcript)) {
+            app(TranscriptImprover::class)->keepReplaced($transcript->captureSession);
         }
+        // Since 2.1: an Improve waiting for this run says it is done.
+        app(TranscriptImprover::class)->settle($transcript);
         // Accuracy Lab: a comparison run of a recording with a reference is scored against it, on the queue.
         if ($transcript->kind === TranscriptKind::Trial && $transcript->captureSession->hasReference()) {
             ScoreAccuracyJob::dispatch($transcript->capture_session_id);
@@ -146,12 +161,14 @@ final class TranscriptStore
 
     /**
      * The engine a recording on Auto should go to once its language is known, or null to keep this result: only a
-     * final transcript, once, when the detected language's own list starts with another engine that has its key.
+     * final transcript, once, when the detected language's own list starts with another engine that has its key. Never
+     * one made with the person's own key: the other engine would run on the server's key, unbilled.
      */
     private function rerouteEngine(Transcript $transcript, NormalizedTranscript $result): ?SttProviderKey
     {
         $meta = $transcript->meta ?? [];
-        if ($transcript->kind !== TranscriptKind::Final || $transcript->language !== null || isset($meta['rerouted_from']) || isset($meta['forced_language'])) {
+        if ($transcript->kind !== TranscriptKind::Final || $transcript->language !== null || isset($meta['rerouted_from']) || isset($meta['forced_language'])
+            || (bool) ($meta['own_key'] ?? false)) {
             return null;
         }
         $detected = LanguageChoice::fromDetected($result->language);
@@ -343,6 +360,9 @@ final class TranscriptStore
         if ($code?->retryable() === true && $transcript->kind === TranscriptKind::Final) {
             EngineFallbackJob::dispatch($transcript->id)->afterCommit();
         }
+        // Since 2.1 (RTX-01): an Improve waiting for this run says it failed; the recording's transcript is unchanged. A
+        // final transcript going to the next engine is not settled yet (TranscriptImprover::settle).
+        app(TranscriptImprover::class)->settle($transcript);
     }
 
     /** Fails with the documented message of $code. */

@@ -1,6 +1,8 @@
 package com.echoledger.mobile.ui
 
 import android.content.ClipboardManager
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
@@ -13,6 +15,7 @@ import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
@@ -185,7 +188,9 @@ class SessionScreenTest : ScreenTest() {
         showSession()
         awaitText("Hello there.")
 
-        compose.onNodeWithText("Final transcript").assertIsDisplayed()
+        compose.onNodeWithTag(TRANSCRIPT_TAG).assertIsDisplayed()
+        // RTX-01: a finished transcript needs no label, as on the new page.
+        compose.onAllNodesWithText("Final transcript").assertCountEquals(0)
         compose.onAllNodesWithText("AssemblyAI", substring = true).assertCountEquals(0)
         compose.onNodeWithText("Hello there.").assertIsDisplayed()
         compose.onNodeWithText("Hi, thanks for calling.").assertIsDisplayed()
@@ -408,7 +413,8 @@ class SessionScreenTest : ScreenTest() {
     fun `a transcript made by the backup engine offers the best one without naming either engine`() {
         serve(ServerFixtures.transcript(backupEngine = true, providerLabel = "Groq Whisper large-v3"))
         showSession(item())
-        awaitText("Made with a backup service. Re-transcribe for the best quality?")
+        awaitText("This is a quick transcript. Make a better one?")
+        compose.onAllNodesWithText("backup service", substring = true).assertCountEquals(0)
         compose.onAllNodesWithText("Groq", substring = true).assertCountEquals(0)
         compose.onAllNodesWithText("AssemblyAI", substring = true).assertCountEquals(0)
     }
@@ -442,6 +448,46 @@ class SessionScreenTest : ScreenTest() {
         compose.onNodeWithText("Retry").performClick()
         pumpUntil("the retry") { server.requestsTo("POST", "/api/sessions/.+/retranscribe").isNotEmpty() }
         assertNull(settingsOpened)
+    }
+
+    @Test
+    fun `a failed transcript's Retry reads the recording again, so the steps show instead of the failure`() {
+        serve(ServerFixtures.transcript(status = "failed", errorCode = "provider_timeout", error = "x", segments = "[]", text = null))
+        server.on("POST", "/api/sessions/.+/retranscribe", FakeServer.empty(202))
+        // Once the retry is in, the Library and the transcript say it is being transcribed again.
+        val retried = { server.requestsTo("POST", "/api/sessions/.+/retranscribe").isNotEmpty() }
+        server.on("GET", "/api/library") {
+            val status = if (retried()) "processing" else "failed"
+            FakeServer.json(
+                200,
+                ServerFixtures.libraryPage(listOf(ServerFixtures.libraryItem(ServerFixtures.SESSION_ID, finalStatus = status)))
+            )
+        }
+        server.on("GET", "/api/transcripts/.+") {
+            val json = if (retried()) {
+                ServerFixtures.transcript(status = "processing", segments = "[]", text = null)
+            } else {
+                ServerFixtures.transcript(status = "failed", errorCode = "provider_timeout", error = "x", segments = "[]", text = null)
+            }
+            FakeServer.json(200, json)
+        }
+        val failed = item(finalStatus = "failed")
+        show {
+            // As MainActivity does: the recording as the Library has it now.
+            val library by vm.library.collectAsState()
+            SessionScreen(vm, library.firstOrNull { it.id == failed.id } ?: failed, onBack = { backTaps++ })
+        }
+
+        awaitText("Transcription took too long")
+        compose.onNodeWithText("Retry").performClick()
+        pumpUntil("the retry") { retried() }
+        pumpUntil("the failure gone", timeoutMs = 45_000) {
+            compose.waitForIdle()
+            compose.onAllNodesWithText("Transcription failed", substring = true).fetchSemanticsNodes().isEmpty()
+        }
+        awaitText("Transcribing")
+        compose.onNodeWithText("Uploaded").assertIsDisplayed()
+        assertNull(vm.message.value)
     }
 
     @Test

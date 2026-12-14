@@ -2,7 +2,6 @@ package com.echoledger.mobile.ui.v2.home
 
 import android.content.Context
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,17 +25,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import com.echoledger.mobile.R
 import com.echoledger.mobile.calls.Decisions
+import com.echoledger.mobile.core.CallUndo
 import com.echoledger.mobile.core.Readiness
 import com.echoledger.mobile.data.LocalRecording
 import com.echoledger.mobile.recording.PillMachine
 import com.echoledger.mobile.recording.RecordingService
 import com.echoledger.mobile.ui.MainViewModel
-import com.echoledger.mobile.ui.v2.components.EchoAvatar
 import com.echoledger.mobile.ui.v2.components.EchoButton
 import com.echoledger.mobile.ui.v2.components.EchoButtonKind
 import com.echoledger.mobile.ui.v2.components.EchoCard
@@ -53,6 +51,7 @@ import com.echoledger.mobile.ui.v2.components.EchoStatusKind
 import com.echoledger.mobile.ui.v2.components.EchoToastResult
 import com.echoledger.mobile.ui.v2.components.EchoToastState
 import com.echoledger.mobile.ui.v2.components.EchoTopBar
+import com.echoledger.mobile.ui.v2.components.LocalRowAvatar
 import com.echoledger.mobile.ui.v2.components.formatClock
 import com.echoledger.mobile.ui.v2.library.LibraryModel
 import com.echoledger.mobile.ui.v2.live.afterCallTitle
@@ -62,6 +61,7 @@ import com.echoledger.mobile.ui.v2.shell.v2Text
 import com.echoledger.mobile.ui.v2.theme.EchoV2
 import com.echoledger.mobile.ui.v2.theme.screenLocale
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
+import com.echoledger.mobile.util.AppClock
 import java.time.Instant
 import java.time.ZonedDateTime
 import kotlinx.coroutines.CoroutineScope
@@ -167,7 +167,10 @@ class DiscardBatch(
     fun discard(id: String) {
         scope.launch {
             val discarding =
-                withContext(Dispatchers.IO) { Decisions.discardLater(context, id, toasts.clock(), undoHere = true) } ?: return@launch
+                withContext(Dispatchers.IO) {
+                    // The phone's one Undo time for a call, and the margin the toast ends before the file goes.
+                    Decisions.discardLater(context, id, toasts.clock(), afterMs = CallUndo.MS + DISCARD_MARGIN_MS, undoHere = true)
+                } ?: return@launch
             vm.reloadLocal()
             val endsAt = runCatching { Instant.parse(discarding.discardAt).toEpochMilli() }.getOrNull() ?: return@launch
             calls += id to endsAt
@@ -212,7 +215,7 @@ fun V2HomeContent(
     onRetryUploads: () -> Unit,
     onRetryLibrary: () -> Unit,
     modifier: Modifier = Modifier,
-    now: ZonedDateTime = ZonedDateTime.now()
+    now: ZonedDateTime = AppClock.zonedNow()
 ) {
     val c = EchoV2.colors
     val text = v2Text
@@ -220,13 +223,15 @@ fun V2HomeContent(
     val locale = screenLocale()
     Column(modifier.fillMaxSize().background(c.bgCanvas)) {
         EchoTopBar(stringResource(R.string.v2_home_title), large = true) {
-            Box(
-                Modifier
-                    .size(EchoTokens.Layout.controlTouchMin)
-                    .clickable(onClickLabel = text.accountAndSettings, onClick = actions.onAccount)
-                    .semantics { contentDescription = text.accountAndSettings },
-                contentAlignment = Alignment.Center
-            ) { com.echoledger.mobile.ui.v2.shell.PersonAvatar(initials) }
+            // Inside the shell the avatar opens the account sheet; on its own (tests) it calls onAccount.
+            val account = com.echoledger.mobile.ui.v2.shell.LocalAccountEntry.current
+            com.echoledger.mobile.ui.v2.shell.AccountAvatarButton(
+                initials,
+                account?.name,
+                account?.onOpen ?: actions.onAccount,
+                avatarUrl = account?.avatarUrl,
+                avatarVersion = account?.avatarVersion
+            )
         }
         LazyColumn(Modifier.weight(1f)) {
             item { StatusStrip(state.status, actions) }
@@ -362,7 +367,9 @@ private fun StatusStrip(status: HomeStatus, actions: HomeActions) {
                 }
 
                 HomeStatus.Ready -> {
-                    EchoStatus(stringResource(R.string.v2_home_status_ready), EchoStatusKind.Success, Modifier.weight(1f, fill = false))
+                    // P-151: the chip takes the width its words need (the spacer keeps the rest), so the whole sentence
+                    // shows; sharing the row's weight gave it half the row, and Urdu's "… تیار" was cut.
+                    EchoStatus(stringResource(R.string.v2_home_status_ready), EchoStatusKind.Success)
                     Box(Modifier.weight(1f))
                 }
 
@@ -464,7 +471,7 @@ private fun WaitingCall(
             // A Delete lost when EchoLedger closed says so (2.0.5): the call is back to choose again.
             meta = stringResource(com.echoledger.mobile.calls.CallChoice.chooseAgainWords(rec) ?: R.string.v2_home_waiting_decision),
             metaEnd = { Text(formatClock(rec.durationMs + 500), style = EchoV2.type.mono, color = c.textSecondary) },
-            leading = { EchoAvatar(icon = LibraryModel.icon(com.echoledger.mobile.core.SourceApp.from(rec.sourceApp))) },
+            leading = { LocalRowAvatar(rec.sourceApp, com.echoledger.mobile.ui.v2.live.localPerson(rec)) },
             tall = true
         )
         Row(

@@ -97,11 +97,15 @@ describe("D1's words, in English as before and in Urdu", () => {
     expect(groupTitle({ key: "project:No project", label: "No project" })).toBe("کوئی پروجیکٹ نہیں");
     // Group by Source: the app's own words for voice notes and for no source; a source's own name stays.
     expect(groupTitle({ key: "app:Voice notes", label: "Voice notes", items: [{ source_app: "voice_note" }] })).toBe("وائس نوٹس");
-    expect(groupTitle({ key: "app:Other", label: "Other", items: [{ source_app: null, source_app_label: null }] })).toBe("دیگر");
+    // REC-02: no source, or Source other (Record now's recordings in the room), is the app's Recordings.
+    expect(groupTitle({ key: "app:Recordings", label: "Recordings", items: [{ source_app: null, source_app_label: null }] })).toBe("ریکارڈنگز");
+    expect(groupTitle({ key: "app:Recordings", label: "Recordings", items: [{ source_app: "other", source_app_label: "Other" }, { source_app: null }] })).toBe("ریکارڈنگز");
+    // A source the server names Other or Recordings keeps its own name.
     expect(groupTitle({ key: "app:Other", label: "Other", items: [{ source_app: "custom", source_app_label: "Other" }] })).toBe("Other");
+    expect(groupTitle({ key: "app:Recordings", label: "Recordings", items: [{ source_app: "custom", source_app_label: "Recordings" }] })).toBe("Recordings");
     // A project or a source named like one of the app's words keeps its own name.
     expect(groupTitle({ key: "project:Today", label: "Today" })).toBe("Today");
-    expect(groupTitle({ key: "app:Other", label: "Other" })).toBe("Other");
+    expect(groupTitle({ key: "app:Recordings", label: "Recordings" })).toBe("Recordings");
   });
 
   it("an unknown caller shows the person, in either language, and keeps its colour", async () => {
@@ -172,12 +176,13 @@ describe("the Library in Urdu", () => {
     viewsStore.use(null);
     viewsStore.use("https://ledger.example.test|me@example.test|1");
     await urdu();
-    render(<><LibraryNav current="view:all" counts={{ all: 2, needs: 0, unread: 1, important: 0, audio_only: 0 }} labelCounts={{}} onScope={vi.fn()} onNewView={vi.fn()} say={vi.fn()} onLibraryChanged={vi.fn()} /><LibraryFoot trashCurrent={false} onTrash={vi.fn()} onSync={vi.fn()} /></>);
+    render(<><LibraryNav current="view:all" counts={{ all: 2, needs: 0, unread: 1, important: 0, audio_only: 0 }} labelCounts={{}} onScope={vi.fn()} onNewView={vi.fn()} say={vi.fn()} onLibraryChanged={vi.fn()} /><LibraryFoot trashCurrent={false} onTrash={vi.fn()} /></>);
     await act(flushAsync);
     expect(screen.getByRole("list", { name: "لائبریری کے ویوز" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "تمام ریکارڈنگز, 2" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "ردی" })).toBeInTheDocument();
-    expect(screen.getByTestId("sidebar-synced")).toHaveAttribute("title", "ابھی سنک کریں");
+    // UX-05: Sync now is the panel's status line's (PanelStatus, panelStatus.test.tsx in Urdu), no longer a row here.
+    expect(screen.queryByTestId("sidebar-synced")).toBeNull();
     await act(async () => { await viewsStore.create("Calls", { filters: {}, search: null, sort: "newest", group: "date", density: null }); });
     await act(flushAsync);
     const duplicate = async () => {

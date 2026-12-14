@@ -81,8 +81,7 @@ function TagOf({ feature, lang }: { feature: string; lang?: Lang }) {
   return <span data-testid="tag">{tag?.tag}</span>;
 }
 const live = () => (
-  <LiveV2 status={makeStatus({ callsReady: true })} assistOn={false} projects={[]} onRecord={vi.fn()} onVoiceNote={vi.fn()} onCaptions={vi.fn()}
-    onSettings={vi.fn()} run={(fn) => fn()} />
+  <LiveV2 status={makeStatus({ callsReady: true })} assistOn={false} projects={[]} onCaptions={vi.fn()} onSettings={vi.fn()} run={(fn) => fn()} />
 );
 
 describe("a locked feature's tag (PlanBadge): the window's language in the new design, classic's English", () => {

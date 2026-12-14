@@ -5,14 +5,14 @@
 // after asking; New request link opens the Request files sheet. Every row's ⋮ is always on screen (never on hover only)
 // and its right-click is the same menu; a row press (or Enter on it) opens what it stands for. Times are number isolates
 // so they read the right way round in Urdu. Built from v2 parts only. Its words are in the account's language (useT).
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { api, errorMessage, type ClientFolder, type LibraryItem, type RequestLink, type ShareLink, type SharedItem } from "../../lib/ipc";
 import { audienceText, limitsText, linkStatus, receivedText, requestStatus, revokeLinkQuestion, revokeRequestQuestion, statusText, viewsText, type LinkStatus } from "../../lib/sharing";
 import { confirmAction } from "../../lib/confirm";
 import { isRtl, t, useT } from "../../i18n";
 import { formatWhen } from "../../lib/format";
 import { NO_TARGET, type Notify } from "../../lib/notice";
-import { SHARED_TABS, type SharedTab } from "../../views/main/Sidebar";
+import { SHARED_PLACES, sharedPlace, type SharedTab } from "../../views/main/Sidebar";
 import { BackToTop, Badge, Banner, Button, Card, EmptyState, Icons, List, ListRow, Loading, SkeletonRow, Tabs, type Tone } from "../components";
 import { ContextMenu, Menu, menuPointFor, type MenuItem } from "../components/Menu";
 import { SourceAvatar } from "../library/SourceAvatar";
@@ -188,11 +188,16 @@ export function SharedV2({ tab, onTab, notify, projects, focusId = null, onFocus
   };
   const more = (label: string, items: () => MenuItem[]) => <Menu label={label} items={items} button={{ variant: "quiet", size: "sm", icon: Icons.MoreIcon }} />;
 
-  const counts: Record<SharedTab, number | null> = {
+  const links = data.links ? data.links.filter((l) => linkStatus(l) === "active").length : null;
+  const requests = data.requests ? data.requests.filter((l) => requestStatus(l) === "active").length : null;
+  // UX-05: two places. By me counts your active links and request links.
+  const counts: Partial<Record<SharedTab, number | null>> = {
     "with-me": data.withMe?.length ?? null,
-    links: data.links ? data.links.filter((l) => linkStatus(l) === "active").length : null,
-    requests: data.requests ? data.requests.filter((l) => requestStatus(l) === "active").length : null,
+    "by-me": links === null || requests === null ? null : links + requests,
   };
+  const place = sharedPlace(tab);
+  // My links or Request links asked for by name (a notice's Open, See your request links): By me, scrolled to it.
+  const toSection = useCallback((el: HTMLElement | null) => el?.scrollIntoView?.({ block: "start" }), [tab]);
   const loading = (list: unknown[] | null, label: string) => list === null && !error && (
     <Loading label={label}><Card><div className="el-group__rows">{[0, 1, 2].map((n) => <SkeletonRow key={n} />)}</div></Card></Loading>
   );
@@ -297,10 +302,21 @@ export function SharedV2({ tab, onTab, notify, projects, focusId = null, onFocus
         </Banner>
       )}
 
-      {/* The tabs' names are the sidebar's (SHARED_TABS, in English), put in the account's language here. */}
-      <Tabs label={t("Shared")} value={tab} onChange={onTab}
-        tabs={SHARED_TABS.map(([value, label]) => ({ value, label: counts[value] === null ? t(label) : tc(":tab · :count", counts[value] ?? 0, { tab: t(label) }) }))}>
-        {tab === "with-me" ? withMePanel : tab === "links" ? linksPanel : requestsPanel}
+      {/* The places' names (SHARED_PLACES, in English), put in the account's language here. */}
+      <Tabs label={t("Shared")} value={place} onChange={onTab}
+        tabs={SHARED_PLACES.map(([value, label]) => ({ value, label: counts[value] == null ? t(label) : tc(":tab · :count", counts[value] ?? 0, { tab: t(label) }) }))}>
+        {place === "with-me" ? withMePanel : (
+          <div className="el-shared-by-me">
+            <section className="el-group" ref={tab === "links" ? toSection : undefined} aria-labelledby="el-shared-links">
+              <h2 className="el-caption el-body-strong el-group__title" id="el-shared-links">{t("My links")}</h2>
+              {linksPanel}
+            </section>
+            <section className="el-group" ref={tab === "requests" ? toSection : undefined} aria-labelledby="el-shared-requests">
+              <h2 className="el-caption el-body-strong el-group__title" id="el-shared-requests">{t("Request links")}</h2>
+              {requestsPanel}
+            </section>
+          </div>
+        )}
       </Tabs>
 
       {context && <ContextMenu label={context.label} items={context.items} at={context.at} onClose={() => setContext(null)} />}

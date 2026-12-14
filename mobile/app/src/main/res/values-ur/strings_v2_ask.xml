@@ -4,7 +4,7 @@
     <string name="v2_ask_title">پوچھیں</string>
     <string name="v2_ask_scope">کس بارے میں پوچھیں</string>
     <string name="v2_ask_question">آپ کا سوال</string>
-    <string name="v2_ask_question_hint">مثلاً: بلال ٹریڈرز نے ادائیگی پر کیا طے کیا؟</string>
+    <string name="v2_ask_question_hint">مثلاً: انہوں نے ادائیگی پر کیا طے کیا؟</string>
     <string name="v2_ask_ask_button">پوچھیں</string>
     <string name="v2_ask_asking">پوچھا جا رہا ہے</string>
     <string name="v2_ask_sources">ماخذ</string>

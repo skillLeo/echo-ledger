@@ -11,10 +11,11 @@ use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, Duration, Utc};
 
-use crate::audio::writer::encode_stereo_flac_from_wavs;
+use crate::audio::writer::{encode_mono_flac_from_wav, encode_stereo_flac_from_wavs};
 use crate::audio::types::TARGET_RATE;
 use crate::net::sync::paths;
 use crate::net::uploader::UploadQueue;
+use crate::overlay::pill_life::RECOVERED_NOTE;
 use crate::pending::{DecisionFiles, PendingDecision};
 
 /// The files a finished recording is uploaded from (`Recorder::finish`): a call, a voice note.
@@ -53,6 +54,24 @@ pub fn mark_by_hand(dir: &Path) {
 /// Whether the recording in `dir` was started by the person ([`mark_by_hand`]).
 pub fn started_by_hand(dir: &Path) -> bool {
     dir.join(BY_HAND).is_file()
+}
+
+/// The file Record now's recording in the room carries in its folder (REC-02): cut short, it comes back as that
+/// recording (the microphone alone, created `in_person`), never as a call.
+pub const IN_PERSON: &str = "recorded-in-the-room";
+
+/// Marks the recording in `dir` as Record now's recording in the room.
+pub fn mark_in_person(dir: &Path) {
+    if dir.is_dir()
+        && let Err(e) = std::fs::write(dir.join(IN_PERSON), b"")
+    {
+        eprintln!("[echoledger] marking a recording in the room: {e}");
+    }
+}
+
+/// Whether the recording in `dir` was Record now's recording in the room ([`mark_in_person`]).
+pub fn recorded_in_person(dir: &Path) -> bool {
+    dir.join(IN_PERSON).is_file()
 }
 
 /// The recordings cut short that are kept by After each call at once (pure): all of them, as before, unless the account's
@@ -138,40 +157,95 @@ pub fn recover(data_dir: &Path, now: DateTime<Utc>) -> Recovery {
             }
             continue;
         }
-        let (mic, system) = (dir.join("mic.wav"), dir.join("system.wav"));
-        if !mic.is_file() || !system.is_file() {
-            continue; // not a cut-short call recording: left alone
-        }
-        // A recording in progress writes its WAVs every two seconds: anything touched in the last minute is live.
-        let touched = std::fs::metadata(&mic).and_then(|m| m.modified()).map(DateTime::<Utc>::from).unwrap_or(now);
-        if now - touched < Duration::seconds(60) {
-            continue;
-        }
-        let frames = wav_frames(&mic).max(wav_frames(&system));
-        if frames < TARGET_RATE as u64 {
-            if std::fs::remove_dir_all(&dir).is_ok() {
-                result.removed.push(name);
+        match recover_folder(&dir, &files, now, true) {
+            Folder::Left => {}
+            Folder::Removed => result.removed.push(name),
+            Folder::Recovered { cut_short } => {
+                if cut_short {
+                    result.cut_short.push(name.clone());
+                }
+                result.recovered.push(name);
             }
-            continue;
-        }
-        let finished = UPLOAD_FILES.iter().any(|file| dir.join(file).is_file());
-        let primary = dir.join("recording.flac");
-        if let Err(e) = encode_stereo_flac_from_wavs(&mic, &system, &primary) {
-            eprintln!("[echoledger] could not recover the recording in {name}: {e}");
-            continue;
-        }
-        let duration_ms = frames * 1000 / TARGET_RATE as u64;
-        let ended_at = std::fs::metadata(&mic).and_then(|m| m.modified()).map(DateTime::<Utc>::from).unwrap_or(now);
-        let started_at = ended_at - Duration::milliseconds(duration_ms as i64);
-        let decision = PendingDecision::recovered(dir.clone(), primary, mic, system, duration_ms, started_at, ended_at, now);
-        if files.add(decision).is_ok() {
-            if !finished {
-                result.cut_short.push(name.clone());
-            }
-            result.recovered.push(name);
         }
     }
     result
+}
+
+/// A recording whose writer stopped while it ran (the pill's watchdog): its folder is kept now, as the next start would
+/// keep it, without waiting the minute a live recording could still write in. True when it waits for Keep or Discard
+/// now; false when it was kept already, held (almost) nothing (it is removed, as at start) or could not be read.
+pub fn recover_now(data_dir: &Path, dir: &Path, now: DateTime<Utc>) -> bool {
+    let files = DecisionFiles::in_dir(data_dir);
+    // Kept already, or on its way out (a call rule's Don't record): left as it is.
+    if files.load().items.iter().any(|d| d.dir() == dir) || leaving_marker(dir).is_some_and(|marker| marker.is_file()) {
+        return false;
+    }
+    matches!(recover_folder(dir, &files, now, false), Folder::Recovered { .. })
+}
+
+/// What became of one recording folder.
+enum Folder {
+    /// Not a recording cut short, still being written, or unreadable: left as it is.
+    Left,
+    /// It held (almost) nothing and was removed.
+    Removed,
+    /// It waits for Keep or Discard; `cut_short` when it stopped in the middle (no upload file yet).
+    Recovered { cut_short: bool },
+}
+
+/// Encodes one folder again and puts it with the recordings waiting for Keep or Discard, with [`RECOVERED_NOTE`] in its
+/// notes. `live_check`: a folder written in the last minute may still be recording, and is left.
+fn recover_folder(dir: &Path, files: &DecisionFiles, now: DateTime<Utc>, live_check: bool) -> Folder {
+    let name = dir.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    let (mic, system) = (dir.join("mic.wav"), dir.join("system.wav"));
+    if !mic.is_file() || !system.is_file() {
+        return Folder::Left; // not a cut-short call recording: left alone
+    }
+    // A recording in progress writes its WAVs every two seconds: anything touched in the last minute is live.
+    let touched = std::fs::metadata(&mic).and_then(|m| m.modified()).map(DateTime::<Utc>::from).unwrap_or(now);
+    if live_check && now - touched < Duration::seconds(60) {
+        return Folder::Left;
+    }
+    // Record now's recording in the room is the microphone alone, as when it is stopped; anything else both channels.
+    let in_person = recorded_in_person(dir);
+    let frames = if in_person { wav_frames(&mic) } else { wav_frames(&mic).max(wav_frames(&system)) };
+    if frames < TARGET_RATE as u64 {
+        return if std::fs::remove_dir_all(dir).is_ok() { Folder::Removed } else { Folder::Left };
+    }
+    let finished = UPLOAD_FILES.iter().any(|file| dir.join(file).is_file());
+    let primary = dir.join(if in_person { "voice-note.flac" } else { "recording.flac" });
+    let encoded = if in_person { encode_mono_flac_from_wav(&mic, &primary) } else { encode_stereo_flac_from_wavs(&mic, &system, &primary) };
+    if let Err(e) = encoded {
+        eprintln!("[echoledger] could not recover the recording in {name}: {e}");
+        return Folder::Left;
+    }
+    let duration_ms = frames * 1000 / TARGET_RATE as u64;
+    let ended_at = touched;
+    let started_at = ended_at - Duration::milliseconds(duration_ms as i64);
+    let decision = PendingDecision::recovered(dir.to_path_buf(), primary, mic, system, duration_ms, started_at, ended_at, now);
+    let decision = if in_person { decision.in_the_room() } else { decision };
+    if files.add(decision).is_err() {
+        return Folder::Left;
+    }
+    note_recovered(dir);
+    Folder::Recovered { cut_short: !finished }
+}
+
+/// Adds [`RECOVERED_NOTE`] to the folder's capture notes (`capture-notes.txt`, beside its audio), once.
+fn note_recovered(dir: &Path) {
+    let path = dir.join("capture-notes.txt");
+    let mut notes = std::fs::read_to_string(&path).unwrap_or_default();
+    if notes.lines().any(|line| line == RECOVERED_NOTE) {
+        return;
+    }
+    if !notes.is_empty() && !notes.ends_with('\n') {
+        notes.push('\n');
+    }
+    notes.push_str(RECOVERED_NOTE);
+    notes.push('\n');
+    if let Err(e) = std::fs::write(&path, notes) {
+        eprintln!("[echoledger] could not note a recovered recording: {e}");
+    }
 }
 
 /// Frames a WAV header says it holds (0 when it cannot be read).
@@ -225,6 +299,67 @@ mod tests {
         assert_eq!(waiting[0].duration_ms, 3000);
 
         assert_eq!(recover(data.path(), later), Recovery::default(), "a second start finds nothing new");
+    }
+
+    #[test]
+    fn a_recording_in_the_room_cut_short_comes_back_as_one_never_as_a_call() {
+        use crate::audio::RecordingMode;
+        let data = tempfile::tempdir().unwrap();
+        let room = recording(data.path(), "in-the-room", 3.0);
+        mark_in_person(&room);
+        let call = recording(data.path(), "a-call", 3.0);
+        recover(data.path(), Utc::now() + Duration::minutes(2));
+        let waiting = DecisionFiles::in_dir(data.path()).load().items;
+        let kept = waiting.iter().find(|d| d.dir() == room).expect("waits for Keep or Discard");
+        assert_eq!((kept.mode, kept.source_app.as_str()), (RecordingMode::MicNote, crate::call_guard::IN_PERSON_SOURCE), "Record now's recording in the room");
+        assert_eq!(kept.duration_ms, 3000);
+        let upload = kept.to_upload();
+        assert_eq!(upload.recording_mode.as_deref(), Some("in_person"), "created in person: its speakers told apart");
+        assert_eq!((upload.primary, upload.primary_channels), (room.join("voice-note.flac"), 1), "the microphone alone, as it was recorded");
+        assert!(!room.join("recording.flac").exists(), "no call's two channels");
+        // A call stays a call.
+        let other = waiting.iter().find(|d| d.dir() == call).unwrap();
+        assert_eq!(other.mode, RecordingMode::Call);
+        assert_eq!(other.to_upload().recording_mode, None);
+        // Its writer stopped while it ran: kept at once, the same way.
+        let stopped = recording(data.path(), "stopped-in-the-room", 2.0);
+        mark_in_person(&stopped);
+        assert!(recover_now(data.path(), &stopped, Utc::now()));
+        let waiting = DecisionFiles::in_dir(data.path()).load().items;
+        let kept = waiting.iter().find(|d| d.dir() == stopped).unwrap();
+        assert_eq!(kept.to_upload().recording_mode.as_deref(), Some("in_person"));
+    }
+
+    #[test]
+    fn a_recording_cut_off_by_a_problem_is_kept_with_a_note_saying_so() {
+        let data = tempfile::tempdir().unwrap();
+        let dir = recording(data.path(), "cut-short", 3.0);
+        recover(data.path(), Utc::now() + Duration::minutes(2));
+        let waiting = DecisionFiles::in_dir(data.path()).load().items;
+        // On its waiting row in the page's own words (English or Urdu), never as a line of English text.
+        let row = serde_json::to_value(waiting[0].item()).unwrap();
+        assert_eq!(row["recovered"], true, "on its waiting row");
+        assert_eq!(row["firstLine"], serde_json::Value::Null);
+        let notes = std::fs::read_to_string(dir.join("capture-notes.txt")).unwrap();
+        assert!(notes.lines().any(|l| l == crate::overlay::pill_life::RECOVERED_NOTE), "in its folder's notes: {notes}");
+    }
+
+    #[test]
+    fn a_recording_whose_writer_stopped_is_kept_at_once_never_lost() {
+        let data = tempfile::tempdir().unwrap();
+        let dir = recording(data.path(), "stopped", 3.0);
+        std::fs::write(dir.join("capture-notes.txt"), "the system audio tap delivered no audio in 3 s\n").unwrap();
+        assert!(recover_now(data.path(), &dir, Utc::now()), "kept now, without waiting a minute or for the next start");
+        let waiting = DecisionFiles::in_dir(data.path()).load().items;
+        assert_eq!(waiting.len(), 1);
+        assert_eq!(waiting[0].duration_ms, 3000);
+        assert!(waiting[0].is_recovered());
+        let notes = std::fs::read_to_string(dir.join("capture-notes.txt")).unwrap();
+        assert_eq!(notes.lines().collect::<Vec<_>>(), ["the system audio tap delivered no audio in 3 s", crate::overlay::pill_life::RECOVERED_NOTE], "added to what was there");
+        assert!(!recover_now(data.path(), &dir, Utc::now()), "once");
+        assert_eq!(recover(data.path(), Utc::now() + Duration::minutes(2)), Recovery::default(), "the next start finds nothing new");
+        let empty = recording(data.path(), "empty", 0.2);
+        assert!(!recover_now(data.path(), &empty, Utc::now()) && !empty.exists(), "near nothing is removed, as at start");
     }
 
     #[test]

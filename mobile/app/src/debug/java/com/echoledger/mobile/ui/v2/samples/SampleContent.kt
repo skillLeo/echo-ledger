@@ -49,7 +49,7 @@ data class SampleContent(
     val library: String,
     val live: String,
     val ask: String,
-    val accountAndSettings: String,
+    val account: String,
     val sourceNames: Map<SampleSource, String>,
     val items: List<SampleRecording>,
     // Recording page
@@ -90,7 +90,7 @@ data class SampleContent(
             library = "Library",
             live = "Live",
             ask = "Ask",
-            accountAndSettings = "Account and settings",
+            account = "Account",
             sourceNames = mapOf(
                 SampleSource.WhatsApp to "WhatsApp call",
                 SampleSource.WhatsAppBusiness to "WhatsApp Business call",
@@ -258,7 +258,7 @@ data class SampleContent(
             library = "لائبریری",
             live = "لائیو",
             ask = "پوچھیں",
-            accountAndSettings = "اکاؤنٹ اور ترتیبات",
+            account = "اکاؤنٹ",
             sourceNames = mapOf(
                 SampleSource.WhatsApp to "واٹس ایپ کال",
                 SampleSource.WhatsAppBusiness to "واٹس ایپ بزنس کال",
@@ -371,7 +371,7 @@ data class SampleContent(
                     )
                 ),
                 SampleGroup(
-                    "رازداری اور ڈیٹا",
+                    "پرائیویسی اور ڈیٹا",
                     listOf(
                         SampleSetting("ایپ لاک", "فنگر پرنٹ"),
                         SampleSetting("ریکارڈنگز کب تک رکھیں", "90 دن")
@@ -384,7 +384,7 @@ data class SampleContent(
                         SampleSetting("پرانا ڈیزائن", switch = false)
                     )
                 ),
-                SampleGroup("سیٹ اپ اور جانچ", listOf(SampleSetting("کیپچر ہیلپر"))),
+                SampleGroup("سیٹ اپ اور صحت", listOf(SampleSetting("کیپچر ہیلپر"))),
                 SampleGroup("معلومات اور مدد", listOf(SampleSetting("ورژن", "2.0.0")))
             ),
             ready = "تیار"

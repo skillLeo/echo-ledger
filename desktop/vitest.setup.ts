@@ -14,3 +14,8 @@ beforeEach(() => resetClosedBanners());
 // The app's confirm dialog answers nothing unless a test says so (src/test/confirm.ts).
 import { answerConfirmForTests } from "./src/lib/confirm";
 beforeEach(() => answerConfirmForTests(null));
+
+// No first-run tip (UX-19) unless a test turns them on (src/v2/shell/firstRunTips.test.tsx): the app's opens are kept
+// in the window's storage, so any test could otherwise meet one.
+import { firstRunTipsForTests } from "./src/v2/shell/FirstRunTips";
+beforeEach(() => firstRunTipsForTests(false));

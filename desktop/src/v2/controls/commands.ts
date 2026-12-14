@@ -1,4 +1,4 @@
-// The recording controls' commands (lib/ipc.ts): keep one screen moment now (the pill's Capture now), and keep a call
+// The recording controls' commands (lib/ipc.ts): keep one screen moment now (the pill's Capture screen now), and keep a call
 // as audio only (uploaded, not transcribed).
 import { api } from "../../lib/ipc";
 

@@ -256,6 +256,11 @@ describe("a right-click menu at the pointer", () => {
   it("right to left: near the window's left edge it moves right just enough to stay inside", () => {
     expect(placeContextMenu({ at: { x: 10, y: 300 }, size, view, rtl: true }).x).toBe(0);
   });
+  it("UX-05: above a point (the panel's status line at the window's foot) its bottom is at the point, never over it", () => {
+    expect(placeContextMenu({ at: { x: 40, y: 700 }, size, view, rtl: false, above: true })).toEqual({ x: 40, y: 540 });
+    expect(placeContextMenu({ at: { x: 300, y: 700 }, size, view, rtl: true, above: true })).toEqual({ x: 76, y: 540 });
+    expect(placeContextMenu({ at: { x: 40, y: 100 }, size, view, rtl: false, above: true }).y).toBe(0);
+  });
   it("either way it never starts off the window's other edge either (a pointer at or past it)", () => {
     expect(placeContextMenu({ at: { x: -4, y: 300 }, size, view, rtl: false }).x).toBe(0);
     expect(placeContextMenu({ at: { x: 1300, y: 300 }, size, view, rtl: true }).x).toBe(1280 - 224);

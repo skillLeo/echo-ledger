@@ -17,6 +17,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -32,9 +34,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.viewModelScope
 import com.echoledger.mobile.R
@@ -59,23 +66,26 @@ import com.echoledger.mobile.ui.v2.components.EchoEmptyState
 import com.echoledger.mobile.ui.v2.components.EchoErrorState
 import com.echoledger.mobile.ui.v2.components.EchoIconButton
 import com.echoledger.mobile.ui.v2.components.EchoIcons
-import com.echoledger.mobile.ui.v2.components.EchoPlayer
+import com.echoledger.mobile.ui.v2.components.EchoMiniPlayer
 import com.echoledger.mobile.ui.v2.components.EchoPlayerLabels
 import com.echoledger.mobile.ui.v2.components.EchoSettingRow
 import com.echoledger.mobile.ui.v2.components.EchoSkeletonList
 import com.echoledger.mobile.ui.v2.components.EchoStatus
 import com.echoledger.mobile.ui.v2.components.EchoStatusKind
 import com.echoledger.mobile.ui.v2.components.EchoTabs
+import com.echoledger.mobile.ui.v2.components.EchoToastState
 import com.echoledger.mobile.ui.v2.components.EchoTopBar
 import com.echoledger.mobile.ui.v2.components.EchoTranscriptLine
 import com.echoledger.mobile.ui.v2.components.formatClock
+import com.echoledger.mobile.ui.v2.components.liftsToasts
 import com.echoledger.mobile.ui.v2.shell.LocalEchoToasts
 import com.echoledger.mobile.ui.v2.shell.V2Text
 import com.echoledger.mobile.ui.v2.shell.v2Text
 import com.echoledger.mobile.ui.v2.theme.EchoV2
 import com.echoledger.mobile.ui.v2.theme.screenLocale
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
-import java.time.ZonedDateTime
+import com.echoledger.mobile.util.AppClock
+import kotlin.math.abs
 import kotlinx.coroutines.launch
 
 /** The transcript as the page shows it: loading, none yet, failed (with the server's plain sentence), or the lines. */
@@ -109,10 +119,11 @@ fun transcriptState(item: LibraryItem, loaded: TranscriptDto?, tried: Boolean): 
 }
 
 /**
- * A recording on the v2 components (behind `ui_v2.library`): the title (tap to rename), source and time, the player, the
- * action row Share · Copy (a split button) · ⋮, then the transcript with speakers, or its designed empty, loading and error states. The
- * ⋮ menu has Rename, Move to project, Labels, Pin, Keep forever, Change language & re-transcribe, Skip silences,
- * Export ▸ and Delete (asked, then Undo). Its logic is classic's recording page's ([RecordingPage]).
+ * A recording on the v2 components (behind `ui_v2.library`): the title (tap to rename), source and time, the action row
+ * Share · Copy · ⋮, the tabs, then the transcript with speakers, or its designed empty, loading and error states, and the
+ * player as one row at the bottom of the page. The
+ * ⋮ menu has Rename, Move to project, Labels, Pin, Keep forever, Change language & re-transcribe, Skip silence (also
+ * in the player's 1× menu), Export ▸ and Delete (asked, then Undo). Its logic is classic's recording page's ([RecordingPage]).
  * [startAtMs]: opened from a search match, it plays from there once ready; [backToSource]: a voice note shared from
  * another app goes back there.
  */
@@ -124,6 +135,8 @@ fun V2RecordingScreen(
     modifier: Modifier = Modifier,
     startAtMs: Long? = null,
     backToSource: Pair<String, () -> Unit>? = null,
+    /** Opens on the Ask tab once it is there (a row's Ask about this recording). */
+    startOnAsk: Boolean = false,
     /** No audio's Run capture test. */
     onCaptureTest: () -> Unit = {},
     /** Opens a Settings page by its id ("Check your key" opens the Transcription key page). */
@@ -131,12 +144,18 @@ fun V2RecordingScreen(
 ) {
     val text = v2Text
     val page = rememberRecordingPage(vm, item, startAtMs)
+    // TalkBack hears an Improve start and end (and a Cancel that worked) once, on any tab, line drawn or not, and while a
+    // screen is open over the page too.
+    ImproveAnnouncer(improveLine(page), page.improver)
     var viewing by remember(item.id) { mutableStateOf<Int?>(null) }
     val segments = page.transcript?.segments.orEmpty()
     CompositionLocalProvider(LocalScreenPictures provides { link -> vm.screenImage(link) }) {
         viewing?.let { start ->
             V2ScreenViewer(
-                moments = remember(page.screens, segments, text) { ScreenAssets.moments(page.screens, segments) { speakerName(it, text) } },
+                // P-145: the speakers as the transcript names them (the server's names first, then You / Other side).
+                moments = remember(page.screens, segments, text, page.speakerNames) {
+                    ScreenAssets.moments(page.screens, segments) { speakerLabel(it, page.speakerNames, text) }
+                },
                 startIndex = start,
                 onPlayFrom = { at ->
                     page.playFrom(at)
@@ -148,12 +167,12 @@ fun V2RecordingScreen(
             )
             return@CompositionLocalProvider
         }
-        V2RecordingPage(vm, page, text, { viewing = it }, onBack, modifier, backToSource, onCaptureTest, onOpenSettings)
+        V2RecordingPage(vm, page, text, { viewing = it }, onBack, modifier, backToSource, onCaptureTest, onOpenSettings, startOnAsk)
     }
 }
 
 /** The sheet or dialog open above the page. */
-private enum class RecordingSheet { Menu, Share, Rename, Move, Labels, Retranscribe, Delete }
+private enum class RecordingSheet { Menu, Share, Rename, Move, Labels, Retranscribe, Improve, Versions, Delete }
 
 @Composable
 private fun V2RecordingPage(
@@ -165,7 +184,8 @@ private fun V2RecordingPage(
     modifier: Modifier,
     backToSource: Pair<String, () -> Unit>?,
     onCaptureTest: () -> Unit,
-    onOpenSettings: (String) -> Unit
+    onOpenSettings: (String) -> Unit,
+    startOnAsk: Boolean
 ) {
     val context = LocalContext.current
     val toasts = LocalEchoToasts.current
@@ -178,6 +198,15 @@ private fun V2RecordingPage(
     val clients by vm.clients.collectAsState()
     var sheet by remember(item.id) { mutableStateOf<RecordingSheet?>(null) }
     val hasAudio = page.playbackUrl != null && !page.noAudio
+    // MOM-03: the call's screenshots; the added ones are read again with the recording's screens.
+    val shots = rememberCallShots(
+        item,
+        own = library.any { it.id == item.id },
+        here = recordedHere(item, settings.deviceId),
+        allowed = settings.plan.allows("screen_moments")
+    ) {
+        page.screens = vm.screens(item.id).sortedBy { it.atMs }
+    }
     val res = LocalContext.current.resources
     fun say(words: String) {
         scope.launch { toasts.show(words) }
@@ -244,6 +273,10 @@ private fun V2RecordingPage(
             sheet = RecordingSheet.Retranscribe
         }
 
+        override fun versions() {
+            sheet = RecordingSheet.Versions
+        }
+
         override fun skipSilences(on: Boolean) = player.changeSkipSilence(on)
 
         override fun export(format: ExportFormat) {
@@ -262,6 +295,8 @@ private fun V2RecordingPage(
             sheet = RecordingSheet.Delete
         }
     }
+    // The call's screenshots before any goes (MOM-03): one sheet for the line's Add and Moments' Add screenshots.
+    shots?.review?.invoke()
     when (sheet) {
         RecordingSheet.Menu -> RecordingMenuSheet(
             item = item,
@@ -332,11 +367,34 @@ private fun V2RecordingPage(
             onDismiss = { sheet = null }
         )
 
-        RecordingSheet.Retranscribe -> RetranscribeSheet(item, onRetranscribe = { language ->
-            sheet = null
-            // The view model says it ("Re-transcribing in Urdu…"), as for classic's page: one toast.
-            scope.launch { vm.retranscribe(item.id, language) }
-        }, onDismiss = { sheet = null })
+        // Improve (RTX-01): its banner says how far it is; no floating message.
+        // The plan minutes and whether Speakers apply are the server's (estimate_minutes, speakers_supported).
+        RecordingSheet.Retranscribe, RecordingSheet.Improve -> ImproveSheet(
+            item,
+            estimateMinutes = page.improver.estimateMinutes,
+            speakersSupported = page.improver.speakersSupported,
+            onImprove = { language, speakers ->
+                sheet = null
+                scope.launch { page.improver.start(language, speakers) }
+            },
+            onDismiss = { sheet = null },
+            again = sheet == RecordingSheet.Retranscribe
+        )
+
+        RecordingSheet.Versions -> VersionsSheet(
+            load = { vm.transcriptVersions(item.id) },
+            onUse = { id ->
+                vm.useTranscriptVersion(item.id, id).onSuccess {
+                    vm.refreshQuietly().join()
+                    page.retry()
+                }
+            },
+            onDismiss = { sheet = null },
+            // The server does not say which version is which: the finished Improve's run, and a transcript the page knows
+            // a backup engine wrote.
+            improvedId = page.improver.job?.takeIf { it.status == "done" }?.transcriptId,
+            quickId = page.transcript?.takeIf { it.backupEngine && it.kind == "final" && it.status == "completed" }?.id
+        )
 
         RecordingSheet.Delete -> DeleteRecordingDialog(onDelete = {
             sheet = null
@@ -367,11 +425,28 @@ private fun V2RecordingPage(
     }
     val found = if (finding) findHits.getOrNull(findAt.coerceIn(0, (findHits.size - 1).coerceAtLeast(0))) else null
     var lineActions by remember(item.id) { mutableStateOf<LineUi?>(null) }
+    // UX-23: the speaker named from a line's menu (its key: "Me", "Client", "Speaker 2").
+    var naming by remember(item.id) { mutableStateOf<LineUi?>(null) }
+    // UX-23: the Ask tab's question, started from words selected in the transcript.
+    var askAbout by remember(item.id) { mutableStateOf<String?>(null) }
     lineActions?.let { line ->
         LineActionsSheet(line, player.ready, onCopy = { words ->
             copyToClipboard(context, "EchoLedger line", words)
             say(res.getString(R.string.v2_rec_line_copied))
-        }, onPlay = { page.playFrom(it) }, onDismiss = { lineActions = null })
+        }, onPlay = { page.playFrom(it) }, onDismiss = { lineActions = null }, onCopyTurn = {
+            copyToClipboard(context, "EchoLedger paragraph", LineMenu.turnText(segments, shown, line.index, line.speaker))
+            say(res.getString(R.string.v2_rec_copied))
+        }, onRenameSpeaker = if (library.any { it.id == item.id }) ({ naming = line }) else null)
+    }
+    naming?.let { line ->
+        SpeakerNameSheet(line.speaker, onSave = { name ->
+            naming = null
+            scope.launch {
+                val names = vm.renameSpeaker(item.id, line.segment.speaker, name)
+                if (names != null) page.speakerNames = names
+                say(res.getString(if (names != null) R.string.v2_line_speaker_renamed else R.string.v2_line_speaker_failed))
+            }
+        }, onDismiss = { naming = null })
     }
     // Views not in the plan: said, with the plans one tap away (classic's plan badge).
     val viewsLock = settings.plan.lockFor("views")
@@ -399,6 +474,8 @@ private fun V2RecordingPage(
         canPlay = player.ready,
         onPlay = { player.seekTo(it) },
         onLineActions = { lineActions = it },
+        onShareWords = if (page.canCopy) ({ words -> shareText(context, words) }) else null,
+        onAskAbout = { words -> askAbout = res.getString(R.string.v2_ask_about_words, words.take(ASK_WORDS_MAX)) + " " },
         onFind = if (page.canCopy) ({ finding = true }) else null,
         finding = finding && page.canCopy,
         findQuery = findQuery,
@@ -414,7 +491,7 @@ private fun V2RecordingPage(
             finding = false
             findQuery = ""
         },
-        top = transcriptTop(vm, page, scope),
+        top = transcriptTop(vm, page, scope) { sheet = RecordingSheet.Improve },
         instead = transcriptInstead(
             vm,
             page,
@@ -438,7 +515,7 @@ private fun V2RecordingPage(
         speed = player.speed,
         onPlayPause = { player.toggle() },
         onSeek = { player.seekTo(it) },
-        onSpeed = { player.changeSpeed(nextSpeed(player.speed)) },
+        onSpeed = { player.changeSpeed(it) },
         onShare = { sheet = RecordingSheet.Share },
         onDelete = { sheet = RecordingSheet.Delete },
         onRetry = { page.retry() },
@@ -449,13 +526,14 @@ private fun V2RecordingPage(
         onCopy = if (page.canCopy) ::copy else null,
         onMore = { sheet = RecordingSheet.Menu },
         onRename = { sheet = RecordingSheet.Rename },
+        startOnAsk = startOnAsk,
         tools = tools,
         // Ask about the person's own recordings with a finished transcript (a teammate's, opened from Shared with me, is
         // not theirs to ask about); a plan without AI notes gets Summary's lock and See plans.
         ask = if (library.any { it.id == item.id } && finalReady) {
             {
                 if (settings.plan.aiNotes) {
-                    com.echoledger.mobile.ui.v2.ask.V2AskRecording(vm, item.id, onPlayFrom = { page.playFrom(it) })
+                    com.echoledger.mobile.ui.v2.ask.V2AskRecording(vm, item.id, onPlayFrom = { page.playFrom(it) }, about = askAbout)
                 } else {
                     AskLocked(onPlans = { upgrading = "ai_notes" })
                 }
@@ -481,21 +559,34 @@ private fun V2RecordingPage(
             onSkipSilence = if (hasAudio) ({ player.changeSkipSilence(it) }) else null,
             showPlayer = hasAudio,
             showShare = !page.noAudio,
-            fileBytes = page.fileBytes
-        )
+            fileBytes = page.fileBytes,
+            callShots = shots?.line,
+            addShots = shots?.add
+        ),
+        toasts = toasts
     )
 }
 
 /** Classic's speeds (PLAYER_SPEEDS): 0.75× to 2×. */
 private val SPEEDS = com.echoledger.mobile.ui.PLAYER_SPEEDS
 
-/** The next playback speed: 0.75×, 1×, 1.25×, 1.5×, 2×, then 0.75× again. */
-fun nextSpeed(current: Float): Float = SPEEDS.firstOrNull { it > current + 0.01f } ?: SPEEDS.first()
-
 fun speedLabel(speed: Float): String = java.math.BigDecimal(speed.toString()).stripTrailingZeros().toPlainString() + "×"
 
-/** Above a readable transcript (classic's order): Improving…, the backup engine's offer, suggested fixes. */
-private fun transcriptTop(vm: MainViewModel, page: RecordingPage, scope: kotlinx.coroutines.CoroutineScope): (@Composable () -> Unit)? {
+/** A quick transcript (a backup engine wrote it) offers Improve; a running, finished or failed Improve says so. */
+private fun improveLine(page: RecordingPage): ImproveLines.Line? {
+    val t = page.transcript ?: return null
+    val quick =
+        t.backupEngine && t.kind == "final" && t.status == "completed" && page.version == com.echoledger.mobile.ui.TranscriptVersion.CURRENT
+    return page.improver.line(quick, t.id)
+}
+
+/** Above a readable transcript (classic's order): Improving…, Improve's line (RTX-01), suggested fixes. */
+private fun transcriptTop(
+    vm: MainViewModel,
+    page: RecordingPage,
+    scope: kotlinx.coroutines.CoroutineScope,
+    onImprove: () -> Unit
+): (@Composable () -> Unit)? {
     val t = page.transcript ?: return null
     val steps = page.steps
     // Converting to Roman Urdu… while the default view is made, unless the page shows it already (U19).
@@ -507,8 +598,8 @@ private fun transcriptTop(vm: MainViewModel, page: RecordingPage, scope: kotlinx
     // Asked again from here: the page's own views say how far it is until the Library hears of it.
     val retrying =
         !improving && page.views?.status == "making" && page.shown == null && page.showAs != com.echoledger.mobile.ui.ShowAs.ORIGINAL
-    val backup = t.backupEngine && t.kind == "final"
-    if (!improving && !convertFailed && !retrying && !backup && t.suggestions.isEmpty()) return null
+    val improveLine = improveLine(page)
+    if (!improving && !convertFailed && !retrying && improveLine == null && t.suggestions.isEmpty()) return null
     return {
         Column(verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)) {
             if (improving && steps != null) ImprovingLine(page.item, t, steps)
@@ -521,7 +612,15 @@ private fun transcriptTop(vm: MainViewModel, page: RecordingPage, scope: kotlinx
                     page.chooseView(com.echoledger.mobile.ui.ShowAs.of(page.item.transcript?.views?.default))
                 }
             }
-            if (backup) BackupBanner { vm.retranscribe(page.item.id, t.language) }
+            if (improveLine != null) {
+                ImproveBanner(
+                    improveLine,
+                    onImprove = onImprove,
+                    onCancel = { page.improver.cancel() },
+                    onTryAgain = { page.improver.again() },
+                    cancelProblem = page.improver.cancelProblem
+                )
+            }
             if (t.suggestions.isNotEmpty()) {
                 SuggestedFixesCard(t.suggestions, t.segments, onPlay = { page.playFrom(it) }) { id, accept ->
                     scope.launch { vm.decideSuggestion(t.id, id, accept)?.let { page.transcript = it } }
@@ -570,7 +669,14 @@ private fun transcriptInstead(
                 FailedBanner(
                     t,
                     checkKey,
-                    onRetry = { vm.retranscribe(item.id, t.language) },
+                    // The recording's own language (null = Auto), never what the failed run came back in (RTX-01).
+                    // Started: the Library and the page read it again, so the failure gives way to the steps.
+                    onRetry = {
+                        if (vm.retranscribe(item.id, item.language)) {
+                            vm.refreshQuietly().join()
+                            page.retry()
+                        }
+                    },
                     onCheckKey = { onOpenSettings(com.echoledger.mobile.ui.TRANSCRIPTION_KEY_PAGE) }
                 )
             }
@@ -628,6 +734,10 @@ data class TranscriptTools(
     val canPlay: Boolean = false,
     val onPlay: (Long) -> Unit = {},
     val onLineActions: (LineUi) -> Unit = {},
+    /** Selected words' Share (UX-23); null: words can't be selected (the line's long press opens its menu). */
+    val onShareWords: ((String) -> Unit)? = null,
+    /** Selected words' Ask about this: the Ask tab, its question started with them. */
+    val onAskAbout: ((String) -> Unit)? = null,
     val onFind: (() -> Unit)? = null,
     val finding: Boolean = false,
     val findQuery: String = "",
@@ -654,7 +764,8 @@ fun V2RecordingContent(
     speed: Float,
     onPlayPause: () -> Unit,
     onSeek: (Long) -> Unit,
-    onSpeed: () -> Unit,
+    /** A speed picked in the player's 1× menu. */
+    onSpeed: (Float) -> Unit,
     onShare: () -> Unit,
     onDelete: () -> Unit,
     onRetry: () -> Unit,
@@ -662,9 +773,9 @@ fun V2RecordingContent(
     modifier: Modifier = Modifier,
     screens: List<ScreenDto> = emptyList(),
     onOpenScreen: (index: Int) -> Unit = {},
-    /** Copy: the split button's main part copies the text at once, its chevron the other kinds (null while there is nothing to copy). */
+    /** Copy: a tap copies the text at once, its ▾ offers the other kinds (null while there is nothing to copy). */
     onCopy: ((CopyKind) -> Unit)? = null,
-    /** The ⋮ menu; without it Delete stays in the action row. */
+    /** The ⋮ menu; without it Move to trash… stays in the action row. */
     onMore: (() -> Unit)? = null,
     /** A tap on the title (Rename); null: the title is plain text. */
     onRename: (() -> Unit)? = null,
@@ -674,15 +785,27 @@ fun V2RecordingContent(
     head: RecordingHead = RecordingHead(),
     /** The Summary tab (call notes); null: says there is no summary here. */
     summary: (@Composable () -> Unit)? = null,
-    /** The Ask tab (since 2.0.0-o, `POST /api/sessions/{id}/ask`); null: no Ask tab and no Ask in the action row. */
-    ask: (@Composable () -> Unit)? = null
+    /** The Ask tab (since 2.0.0-o, `POST /api/sessions/{id}/ask`); null: no Ask tab. */
+    ask: (@Composable () -> Unit)? = null,
+    /** The page's toasts: they sit above the player while it shows (null: a page drawn on its own). */
+    toasts: EchoToastState? = null,
+    /** Opens on the Ask tab once there is one (a row's Ask about this recording). */
+    startOnAsk: Boolean = false
 ) {
     val res = LocalContext.current.resources
     val c = EchoV2.colors
     val text = v2Text
     val locale = screenLocale()
-    val row = remember(item, text, locale) { LibraryModel.row(item, ZonedDateTime.now(), text, locale) }
+    val row = remember(item, text, locale) { LibraryModel.row(item, AppClock.zonedNow(), text, locale) }
     var tab by remember { mutableIntStateOf(0) }
+    // Asked for from a row's menu: the Ask tab once the page can ask (its transcript is in), and only that once.
+    var askedFor by remember { mutableStateOf(startOnAsk) }
+    LaunchedEffect(askedFor && ask != null) {
+        if (askedFor && ask != null) {
+            tab = TAB_ASK
+            askedFor = false
+        }
+    }
     Column(modifier.fillMaxSize().background(c.bgCanvas)) {
         val list = rememberLazyListState()
         // The title moves into the bar once the page's head has scrolled away (classic's collapsing title).
@@ -694,7 +817,7 @@ fun V2RecordingContent(
             FindBar(tools.findQuery, tools.onFindQuery, tools.findAt, tools.findTotal, tools.onFindStep, tools.onFindClose)
         }
         // The find match in view: the lines come after the head, the actions, the screens, the tabs and the toolbar.
-        val firstLine = 4 + (if (screens.isNotEmpty()) 1 else 0)
+        val firstLine = 4 + (if (screens.isNotEmpty()) 1 else 0) + (if (head.callShots != null) 1 else 0)
         // A line of a skipped language is not on screen: the match is scrolled to among the lines shown.
         val lineSegments = (transcript as? TranscriptState.Lines)?.segments.orEmpty()
         fun hidden(i: Int) = lineSegments.getOrNull(i)?.language.let { it != null && it in tools.skipped }
@@ -761,42 +884,13 @@ fun V2RecordingContent(
                             }
                         }
                     }
-                    if (head.showPlayer) {
-                        EchoPlayer(
-                            positionMs = positionMs,
-                            durationMs = durationMs,
-                            playing = playing,
-                            speed = speedLabel(speed),
-                            labels = EchoPlayerLabels(text.play, text.pause, text.back10, text.forward10, text.position, text.speed),
-                            onPlayPause = onPlayPause,
-                            onSeek = onSeek,
-                            onSpeed = onSpeed,
-                            modifier = Modifier.padding(top = EchoTokens.Space.s8),
-                            markers = head.bookmarks.map { it.atMs }
-                        )
-                    }
-                    head.onSkipSilence?.takeIf { head.showPlayer }?.let { onSkip ->
-                        com.echoledger.mobile.ui.v2.components.EchoSwitch(
-                            head.skipSilence,
-                            onSkip,
-                            label = stringResource(R.string.v2_rec_skip_silence)
-                        )
-                    }
                 }
             }
+            // One style for every action: its icon over its word. Ask is a tab, so it isn't here twice.
             item {
                 Row(Modifier.fillMaxWidth().padding(horizontal = EchoTokens.Space.s8, vertical = EchoTokens.Space.s8)) {
                     if (head.showShare) EchoActionItem(EchoIcons.Share, text.share, onClick = onShare, modifier = Modifier.weight(1f))
-                    onCopy?.let {
-                        Box(Modifier.weight(1f).align(Alignment.CenterVertically), contentAlignment = Alignment.Center) {
-                            RecordingCopyButton(onCopy = it)
-                        }
-                    }
-                    if (ask != null) {
-                        EchoActionItem(EchoIcons.Ask, stringResource(R.string.v2_rec_ask), onClick = {
-                            tab = TAB_ASK
-                        }, modifier = Modifier.weight(1f))
-                    }
+                    onCopy?.let { RecordingCopyAction(onCopy = it, modifier = Modifier.weight(1f)) }
                     if (onMore != null) {
                         EchoActionItem(
                             EchoIcons.More,
@@ -805,10 +899,16 @@ fun V2RecordingContent(
                             modifier = Modifier.weight(1f)
                         )
                     } else {
-                        EchoActionItem(EchoIcons.Delete, text.delete, onClick = onDelete, modifier = Modifier.weight(1f))
+                        EchoActionItem(
+                            PhoneAction.MoveToTrash.icon()!!,
+                            stringResource(PhoneAction.MoveToTrash.label),
+                            onClick = onDelete,
+                            modifier = Modifier.weight(1f).actionId(PhoneAction.MoveToTrash)
+                        )
                     }
                 }
             }
+            head.callShots?.let { line -> item { line() } }
             if (screens.isNotEmpty()) {
                 item { ScreensStrip(screens, onOpen = onOpenScreen, modifier = Modifier.padding(bottom = EchoTokens.Space.s8)) }
             }
@@ -834,6 +934,7 @@ fun V2RecordingContent(
             } else if (tab == TAB_ASK && ask != null) {
                 item { ask() }
             } else if (tab == TAB_MOMENTS) {
+                head.addShots?.let { add -> item { add() } }
                 item { MomentsPane(head.bookmarks, screens, head.onBookmark, onOpenScreen) }
             } else if (tab == TAB_DETAILS) {
                 item { DetailRows(item, row, text, head) }
@@ -862,13 +963,17 @@ fun V2RecordingContent(
                     is TranscriptState.Lines -> {
                         item {
                             Column(
-                                Modifier.padding(horizontal = EchoTokens.Layout.pagePaddingMobile, vertical = EchoTokens.Space.s8),
+                                Modifier
+                                    // The same stable tag as the classic page's transcript, for tests on either page.
+                                    .semantics { testTagsAsResourceId = true }
+                                    .testTag(com.echoledger.mobile.ui.TRANSCRIPT_TAG)
+                                    .padding(horizontal = EchoTokens.Layout.pagePaddingMobile, vertical = EchoTokens.Space.s8),
                                 verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)
                             ) {
                                 tools.version?.let { (version, onVersion) -> VersionSwitch(item, version, onVersion) }
                                 when {
                                     tools.viewsLocked -> ViewsLocked(tools.onPlans)
-                                    tools.available.isNotEmpty() -> ViewSwitch(tools.available, tools.showAs, tools.views, tools.onView)
+                                    tools.available.isNotEmpty() -> ScriptMenu(tools.available, tools.showAs, tools.views, tools.onView)
                                 }
                                 tools.final?.let { TranscriptKind(it) }
                                 tools.onSkip?.let { onSkip -> LanguageSkip(transcript.segments, tools.skipped, onSkip) }
@@ -894,7 +999,24 @@ fun V2RecordingContent(
                         itemsIndexed(kept, key = { _, line -> "line-${line.index}" }) { _, line ->
                             val i = line.index
                             Column {
-                                TranscriptRow(line, tools.canPlay, tools.onPlay, onActions = { tools.onLineActions(line) })
+                                TranscriptRow(
+                                    line,
+                                    tools.canPlay,
+                                    tools.onPlay,
+                                    onActions = { tools.onLineActions(line) },
+                                    words = tools.onShareWords?.let { share ->
+                                        WordsActions(
+                                            share = share,
+                                            ask = tools.onAskAbout?.takeIf { ask != null }?.let { about ->
+                                                { words: String ->
+                                                    about(words)
+                                                    tab = TAB_ASK
+                                                }
+                                            },
+                                            playFrom = tools.onPlay.takeIf { tools.canPlay }
+                                        )
+                                    }
+                                )
                                 screensAfter[i].orEmpty().forEach { screen ->
                                     ScreenInline(screen, onOpen = { onOpenScreen(screens.indexOf(screen)) })
                                 }
@@ -905,12 +1027,70 @@ fun V2RecordingContent(
             }
             item { Spacer(Modifier.height(EchoTokens.Space.s24)) }
         }
+        // The player: one row that stays at the bottom while the transcript is read (a podcast app's mini-player).
+        if (head.showPlayer) {
+            EchoMiniPlayer(
+                positionMs = positionMs,
+                durationMs = durationMs,
+                playing = playing,
+                speed = speedLabel(speed),
+                labels = EchoPlayerLabels(text.play, text.pause, text.back10, text.forward10, text.position, text.speed),
+                onPlayPause = onPlayPause,
+                onSeek = onSeek,
+                modifier = Modifier.liftsToasts(toasts),
+                markers = head.bookmarks.map { it.atMs }
+            ) { close -> SpeedMenu(speed, onSpeed, head, close) }
+        }
     }
 }
+
+/** The player's 1× menu: the speeds (the one playing ticked), then Skip silence, on or off. */
+@Composable
+private fun SpeedMenu(speed: Float, onSpeed: (Float) -> Unit, head: RecordingHead, close: () -> Unit) {
+    val c = EchoV2.colors
+    Text(
+        stringResource(R.string.v2_speed),
+        style = EchoV2.type.captionStrong,
+        color = c.textSecondary,
+        modifier = Modifier.padding(horizontal = EchoTokens.Space.s16, vertical = EchoTokens.Space.s8).semantics { heading() }
+    )
+    SPEEDS.forEach { s ->
+        val on = abs(s - speed) < SPEED_TOLERANCE
+        DropdownMenuItem(
+            // "1.5×" reads left to right in Urdu too, as on the player's chip ("×1.5" otherwise).
+            text = { Text(speedLabel(s), style = EchoV2.type.mono.copy(textDirection = TextDirection.Ltr), color = c.textPrimary) },
+            trailingIcon = if (on) ({ Icon(EchoIcons.Check, null, tint = c.accentText) }) else null,
+            onClick = {
+                close()
+                onSpeed(s)
+            },
+            modifier = Modifier.semantics { selected = on }
+        )
+    }
+    head.onSkipSilence?.let { onSkip ->
+        com.echoledger.mobile.ui.v2.components.EchoDivider()
+        com.echoledger.mobile.ui.v2.components.EchoSwitch(head.skipSilence, onSkip, label = stringResource(R.string.v2_rec_skip_silence))
+    }
+}
+
+/** Two speeds this close are the same one (a speed is a float). */
+private const val SPEED_TOLERANCE = 0.01f
 
 private const val TAB_TRANSCRIPT = 0
 private const val TAB_SUMMARY = 1
 private const val TAB_ASK = 2
+
+/** At most this much of the selected words starts Ask's question (its box takes 500 characters). */
+private const val ASK_WORDS_MAX = 300
+
+/** The system's share sheet for [words] (selected words in the transcript). */
+private fun shareText(context: android.content.Context, words: String) {
+    val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
+        .putExtra(android.content.Intent.EXTRA_TEXT, words)
+    context.startActivity(
+        android.content.Intent.createChooser(send, null).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+    )
+}
 private const val TAB_MOMENTS = 3
 private const val TAB_DETAILS = 4
 
@@ -998,5 +1178,9 @@ data class RecordingHead(
     /** Share shows unless nothing was heard (classic). */
     val showShare: Boolean = true,
     /** The recording file's size (Details), null until read. */
-    val fileBytes: Long? = null
+    val fileBytes: Long? = null,
+    /** The call's screenshots under the actions, "2 screenshots from this call · Add" (MOM-03); null: none. */
+    val callShots: (@Composable () -> Unit)? = null,
+    /** Moments' Add screenshots (MOM-03); null: none. */
+    val addShots: (@Composable () -> Unit)? = null
 )

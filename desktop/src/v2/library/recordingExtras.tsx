@@ -1,6 +1,6 @@
 // Parts of the v2 recording page that classic's recording view has (docs/v2/audit/parity.csv DT-REC-033, DT-REC-034,
 // DT-REC-037, DT-REC-049, DT-REC-104, DT-REC-105): the three steps while a recording is on its way with "Notify me when
-// ready", the backup engine's line with Re-transcribe, the "Filed by" line, and the offers after an edit (always write
+// ready", the "Filed by" line, and the offers after an edit (always write
 // a word this way for the project, add new words to the vocabulary). Same commands as classic. In the account's language.
 import { useEffect, useState } from "react";
 import { api, errorMessage, type FilingRule, type LearnOffer, type LibraryItem } from "../../lib/ipc";
@@ -78,17 +78,6 @@ export function RecordingStepsV2({ item, improving, say }: {
         ? <span className="el-caption el-secondary" role="status">{notifyAsked()}</span>
         : <Button size="sm" variant="quiet" icon={Icons.BellIcon} loading={asking} loadingLabel={t("Asking…")} onClick={() => void ask()}>{t("Notify me when ready")}</Button>)}
     </div>
-  );
-}
-
-/** "Backup engine": the preferred engine was busy, so another one wrote it. Re-transcribe tries the preferred one again. */
-export function BackupEngineLine({ busy, onRetranscribe }: { busy: boolean; onRetranscribe: () => void }) {
-  const { t } = useT();
-  return (
-    <p className="el-caption el-secondary el-recording__note" data-testid="backup-engine">
-      <span role="status">{t("Transcribed with the backup engine. Re-transcribe?")}</span>
-      <Button size="sm" variant="quiet" loading={busy} loadingLabel={t("Starting…")} title={t("Tries the preferred engine again, in the same language")} onClick={onRetranscribe}>{t("Re-transcribe")}</Button>
-    </p>
   );
 }
 

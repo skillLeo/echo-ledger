@@ -129,14 +129,14 @@ describe("the title row's search of everything (UX-20)", () => {
     respond("search_library", { data: [], next_page: null });
     const { rerender } = render(<CommandPalette {...props} />);
     const input = screen.getByRole("combobox");
-    fireEvent.change(input, { target: { value: "new recording" } });
-    // Chosen with the arrows: away from New recording and back to it.
+    fireEvent.change(input, { target: { value: "record now" } });
+    // Chosen with the arrows: away from Record now and back to it.
     fireEvent.keyDown(input, { key: "ArrowDown" });
     fireEvent.keyDown(input, { key: "ArrowUp" });
-    expect(screen.getByRole("option", { selected: true })).toHaveTextContent("New recording");
-    // A recording starts: New recording goes from the list; the best match is chosen instead.
+    expect(screen.getByRole("option", { selected: true })).toHaveTextContent("Record now");
+    // A recording starts: Record now goes from the list; the best match is chosen instead.
     rerender(<CommandPalette {...props} actionState={{ canRecord: true, recording: true }} />);
-    expect(screen.queryByRole("option", { name: /^New recording/ })).toBeNull();
+    expect(screen.queryByRole("option", { name: /^Record now/ })).toBeNull();
     expect(screen.getByRole("option", { selected: true })).toHaveTextContent(/^Ask about/);
   });
 
@@ -211,13 +211,13 @@ describe("the title row's search of everything (UX-20)", () => {
     }
   });
 
-  it("the action list's commands follow the window: no New recording where recording can't start; a tick's state is said", () => {
+  it("the action list's commands follow the window: no Record now where recording can't start; a tick's state is said", () => {
     const record = vi.fn();
     const auto = vi.fn();
     offs.push(registerAction("file.newRecording", record), registerAction("live.autoRecord", auto));
     search({ actionState: { canRecord: false, autoRecord: true } });
-    fireEvent.change(screen.getByRole("combobox"), { target: { value: "new recording" } });
-    expect(screen.queryByRole("option", { name: /^New recording/ })).toBeNull();
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "record now" } });
+    expect(screen.queryByRole("option", { name: /^Record now/ })).toBeNull();
     fireEvent.change(screen.getByRole("combobox"), { target: { value: "auto-record" } });
     const tick = group("Commands").getByRole("option", { name: /Auto-record calls & meetings/ });
     expect(tick).toHaveTextContent("On");

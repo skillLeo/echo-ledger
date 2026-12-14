@@ -37,7 +37,7 @@ const PLAIN_CODES: [&str; 11] = [
 
 /// Projects, filing rules and sending (since v1.5): what the app says, whatever words the server chose. The commands
 /// that know more (which project has the rule, which address has no account) say that instead.
-const CODE_TEXT: [(&str, &str); 41] = [
+const CODE_TEXT: [(&str, &str); 44] = [
     ("invalid_parent", "A project can't go inside itself or one of its own folders. Pick another folder."),
     ("too_deep", "Projects can be nested 4 levels deep at most. Pick a folder higher up."),
     ("rule_exists", "Another project already has this rule. Remove it there first, or file these recordings by something else."),
@@ -81,6 +81,10 @@ const CODE_TEXT: [(&str, &str); 41] = [
     // shows "Add my Groq key" beside this sentence (desktop/src/v2/library/organise.tsx keeps the same words).
     ("needs_transcription_key", "This plan transcribes with your own Groq key. Add it in Settings › Transcription key."),
     ("cannot_retranscribe", "This recording's audio isn't on the server yet, so it can't be transcribed again. Try again once it has uploaded."),
+    // Improve a transcript (2.0.0-ab, RTX-01).
+    ("not_running", "The transcript isn't being improved any more."),
+    ("cannot_cancel", "This is the recording's first transcript, so it can't be stopped."),
+    ("busy", "The transcript is being improved. Try again when it is done."),
     ("too_large", "This file is too large for the server."),
     ("too_many_labels", "A recording can have 20 labels at most. Remove one first."),
     ("session_required", "Captions need a recording to belong to. Start the recording again."),

@@ -134,6 +134,8 @@ final class AuditLog
         'list_created' => 'List made',
         'list_renamed' => 'List renamed',
         'list_deleted' => 'List deleted',
+        // Since 2.0.0-ad (ADM-01): an admin hid the alert of live sessions the speech engine refused.
+        'stt_refusals_cleared' => 'Refused live sessions alert hidden',
     ];
 
     /** Events whose summary names a recording or a project (its title): staff read the event's name instead. */

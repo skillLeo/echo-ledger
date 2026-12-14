@@ -33,9 +33,10 @@ import org.junit.Assert.assertTrue
 
 /**
  * A screen at each text size of [scales] (Android 14's scaling), light and dark, English and Urdu. Each run checks that
- * every control can still be reached with a finger (48 dp) at the largest size. With a `build/bugbash` folder present
- * it also draws each variant, the screen's end at the largest size, and a contact sheet per theme there (never into the
- * repo).
+ * every control can still be reached with a finger (48 dp) at the largest size, and that TalkBack can name every
+ * control in every variant (FIX-06, the phone's automated accessibility check: the desktop's is axe). With a
+ * `build/bugbash` folder present it also draws each variant, the screen's end at the largest size, and a contact sheet
+ * per theme there (never into the repo).
  */
 class BugBash(private val compose: ComposeContentTestRule, private val scales: List<Float>) {
     private val out = File("build/bugbash")
@@ -65,6 +66,7 @@ class BugBash(private val compose: ComposeContentTestRule, private val scales: L
         val shoot = out.isDirectory
         val largest = scales.max()
         val small = mutableListOf<String>()
+        val unnamed = mutableListOf<String>()
         val sheets = mutableMapOf<Boolean, MutableList<Bitmap>>()
         for (d in listOf(false, true)) {
             for (l in EchoLanguage.entries) {
@@ -77,6 +79,7 @@ class BugBash(private val compose: ComposeContentTestRule, private val scales: L
                     compose.waitForIdle()
                     val variant = "${(s * 100).toInt()}-${if (d) "dark" else "light"}-${if (l == EchoLanguage.Urdu) "ur" else "en"}"
                     if (s == largest && !d) small += tooSmall(variant)
+                    unnamed += nameless(variant)
                     if (shoot) {
                         val bitmap = compose.onRoot().captureToImage().asAndroidBitmap()
                         save(bitmap, File(out, "$name/$variant.png"))
@@ -92,6 +95,36 @@ class BugBash(private val compose: ComposeContentTestRule, private val scales: L
         }
         sheets.forEach { (d, list) -> save(sheet(list), File(out, "$name-sheet-${if (d) "dark" else "light"}.png")) }
         assertTrue("$name: controls under 48 dp at ${(largest * 100).toInt()} %:\n" + small.joinToString("\n"), small.isEmpty())
+        assertTrue("$name: controls TalkBack can't name:\n" + unnamed.distinct().joinToString("\n"), unnamed.isEmpty())
+    }
+
+    /**
+     * Controls with no name (FIX-06): a node that answers a tap, a long press or a toggle, as TalkBack meets it (merged),
+     * with no words, no content description and no text field's text. TalkBack would say only "Button" or "Double tap
+     * to activate". Each is listed with its place on the screen and its role, to find it.
+     */
+    private fun nameless(variant: String): List<String> {
+        val found = mutableListOf<String>()
+        fun visit(node: SemanticsNode) {
+            val c = node.config
+            val acts = c.getOrNull(SemanticsActions.OnClick) != null || c.getOrNull(SemanticsActions.OnLongClick) != null ||
+                c.getOrNull(SemanticsProperties.ToggleableState) != null
+            val hidden = c.getOrNull(SemanticsProperties.HideFromAccessibility) != null
+            if (acts && !hidden && node.size.width > 0) {
+                val words = c.getOrNull(SemanticsProperties.Text).orEmpty().joinToString("") { it.text } +
+                    c.getOrNull(SemanticsProperties.ContentDescription).orEmpty().joinToString("") +
+                    (c.getOrNull(SemanticsProperties.EditableText)?.text ?: "")
+                if (words.isBlank()) {
+                    val b = node.boundsInRoot
+                    val role = c.getOrNull(SemanticsProperties.Role)?.toString() ?: "no role"
+                    val px = compose.density.density
+                    found += "$variant: $role at ${(b.left / px).toInt()},${(b.top / px).toInt()} dp"
+                }
+            }
+            node.children.forEach(::visit)
+        }
+        visit(compose.onRoot(useUnmergedTree = false).fetchSemanticsNode())
+        return found
     }
 
     /** Controls a finger can't hit: clickable nodes under 48 dp high or wide. */

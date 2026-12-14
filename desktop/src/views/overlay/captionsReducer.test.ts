@@ -84,6 +84,14 @@ describe("captionsReducer", () => {
     expect(ids[199]).toBe(202);
   });
 
+  it("keeps whether the window offers Retry with the status, off unless the core says so", () => {
+    const trouble = captionsReducer(initialCaptions, { kind: "status", live: false, recording: true, provider: null, message: "Captions paused · reconnecting", retry: true });
+    expect(trouble.retry).toBe(true);
+    const live = captionsReducer(trouble, { kind: "status", live: true, recording: true, provider: "assemblyai", message: null });
+    expect(live.retry).toBe(false);
+    expect(live.message).toBeNull();
+  });
+
   it("tracks live status and message, and clears on clear", () => {
     const live = captionsReducer(initialCaptions, { kind: "status", live: true, recording: true, provider: "assemblyai", message: null });
     expect(live.live).toBe(true);

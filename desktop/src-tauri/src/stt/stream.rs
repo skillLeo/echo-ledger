@@ -7,10 +7,14 @@ use std::time::Duration;
 use futures_util::{SinkExt, StreamExt};
 use tokio::sync::mpsc::UnboundedReceiver;
 use tokio::sync::watch;
+use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
 use tokio_tungstenite::tungstenite::{ClientRequestBuilder, Message, http::Uri};
 use tokio_tungstenite::{Connector, connect_async_tls_with_config};
 
-use super::protocol::{ASSEMBLYAI_FORCE_ENDPOINT, ASSEMBLYAI_TERMINATE, SttEvent, assemblyai_session_seconds, elevenlabs_audio_message, parse_assemblyai, parse_elevenlabs};
+use super::protocol::{
+    ASSEMBLYAI_FORCE_ENDPOINT, ASSEMBLYAI_KEEPALIVE, ASSEMBLYAI_TERMINATE, SttEvent, assemblyai_session_seconds, elevenlabs_audio_message, parse_assemblyai, parse_elevenlabs,
+    provider_error_text,
+};
 use crate::net::models::Grant;
 use crate::net::pinning::public_tls_config;
 
@@ -64,28 +68,51 @@ pub struct SessionOptions {
     pub pre_begin: Duration,
     /// The latency probe (development and tests only, [`super::latency`]): timings of speech sent and words back.
     pub probe: Option<std::sync::Arc<super::latency::Probe>>,
+    /// AssemblyAI: after this long with nothing sent (a quiet side whose capture sends no packets, a paused capture,
+    /// audio held back) a KeepAlive goes, so the session's inactivity timeout (3006) never ends it.
+    pub keepalive: Duration,
+    /// The one stream's gate (PILL-05): while it is false no feature listens, so the audio is dropped here and only
+    /// KeepAlive goes. None: always open.
+    pub audio: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
 }
 
 impl PartialEq for SessionOptions {
     fn eq(&self, other: &Self) -> bool {
-        self.pre_begin == other.pre_begin
-            && match (&self.probe, &other.probe) {
+        fn same<T>(a: &Option<std::sync::Arc<T>>, b: &Option<std::sync::Arc<T>>) -> bool {
+            match (a, b) {
                 (None, None) => true,
                 (Some(a), Some(b)) => std::sync::Arc::ptr_eq(a, b),
                 _ => false,
             }
+        }
+        self.pre_begin == other.pre_begin && self.keepalive == other.keepalive && same(&self.probe, &other.probe) && same(&self.audio, &other.audio)
     }
 }
 
 impl SessionOptions {
     /// Captions and Live Assist: one second, so a provider throttled to about 1.25x real time never starts behind.
-    pub const LIVE: Self = Self { pre_begin: Duration::from_secs(1), probe: None };
+    pub const LIVE: Self = Self { pre_begin: Duration::from_secs(1), probe: None, keepalive: KEEPALIVE_AFTER, audio: None };
     /// Dictation: ten seconds, because its first words are the result.
-    pub const DICTATION: Self = Self { pre_begin: Duration::from_secs(10), probe: None };
+    pub const DICTATION: Self = Self { pre_begin: Duration::from_secs(10), probe: None, keepalive: KEEPALIVE_AFTER, audio: None };
 
     /// The same options with a latency probe.
     pub fn with_probe(self, probe: Option<std::sync::Arc<super::latency::Probe>>) -> Self {
         Self { probe, ..self }
+    }
+
+    /// The same options with another KeepAlive interval.
+    pub fn with_keepalive(self, keepalive: Duration) -> Self {
+        Self { keepalive, ..self }
+    }
+
+    /// The same options with the one stream's audio gate.
+    pub fn with_audio_gate(self, audio: std::sync::Arc<std::sync::atomic::AtomicBool>) -> Self {
+        Self { audio: Some(audio), ..self }
+    }
+
+    /// Whether audio may go to the provider now.
+    fn audio_open(&self) -> bool {
+        self.audio.as_ref().is_none_or(|gate| gate.load(std::sync::atomic::Ordering::SeqCst))
     }
 
     /// The options for a token's use case (pure): `dictation` keeps its first words, everything else is live.
@@ -180,6 +207,10 @@ async fn stream_socket(
     // Once Terminate is sent, the provider gets this long to confirm before the socket is closed (A6.DR11).
     let mut terminate_deadline: Option<tokio::time::Instant> = None;
     let mut idle = tokio::time::interval(Duration::from_secs(5));
+    // The last time anything went to the provider: KeepAlive follows `options.keepalive` of silence (AssemblyAI).
+    let mut last_sent = tokio::time::Instant::now();
+    // The provider's own words for an error, kept for the close that follows it (its reason is only "See Error message").
+    let mut provider_error: Option<String> = None;
 
     loop {
         tokio::select! {
@@ -228,6 +259,9 @@ async fn stream_socket(
                         {
                             *provider_seconds = Some(seconds);
                         }
+                        if let Some(error) = provider_error_text(text.as_str()) {
+                            provider_error = Some(error);
+                        }
                         // The answer to a forced end: with text, a caption; without (or throttled, or "not enough
                         // audio"), the wait grows. A refusal after a forced commit is no failure: logged, never shown.
                         if let Some(answer) = commit_answer(protocol, text.as_str())
@@ -262,12 +296,18 @@ async fn stream_socket(
                                         probe_sent(&options, frame);
                                     }
                                     pending.drain(..whole);
+                                    last_sent = tokio::time::Instant::now();
                                 }
                                 SttEvent::Terminated => { on_event(event); let _ = tx.send(Message::Close(None)).await; return Ok(()); }
                                 _ => {}
                             }
                             on_event(event);
                         }
+                    }
+                    // A close with a code other than normal is a refusal or a failure, told with the provider's reason (a
+                    // 1008 for too many new sessions is retried later, every other 1008 never: `one_stream::classify`).
+                    Some(Ok(Message::Close(Some(frame)))) if !matches!(frame.code, CloseCode::Normal | CloseCode::Away) => {
+                        return Err(super::one_stream::closed_error(u16::from(frame.code), frame.reason.as_str(), provider_error.as_deref()));
                     }
                     Some(Ok(Message::Close(_))) | None => return Ok(()),
                     Some(Ok(_)) => {}
@@ -276,6 +316,8 @@ async fn stream_socket(
             }
             audio = pcm.recv(), if !terminating => {
                 match audio {
+                    // No feature listens: the audio stays on this computer (KeepAlive keeps the session).
+                    Some(_) if !options.audio_open() => {}
                     Some(bytes) => {
                         pending.extend_from_slice(&bytes);
                         if started {
@@ -284,6 +326,7 @@ async fn stream_socket(
                                 send_audio(&mut tx, protocol, &frame).await?;
                                 waits.sent(&frame);
                                 probe_sent(&options, &frame);
+                                last_sent = tokio::time::Instant::now();
                             }
                         } else if pending.len() > max_buffer {
                             let excess = pending.len() - max_buffer;
@@ -312,6 +355,12 @@ async fn stream_socket(
                 eprintln!("[echoledger] captions: no caption {waited} ms after speech, the turn is ended now ({protocol:?})");
                 waits.forced_end();
                 end_turn(&mut tx, protocol).await?;
+                last_sent = tokio::time::Instant::now();
+            }
+            _ = tokio::time::sleep_until(last_sent + options.keepalive), if started && !terminating && protocol == Protocol::AssemblyAiV3 => {
+                // Silence, or audio held back: the session stays open without a new one being started (PILL-05).
+                tx.send(Message::text(ASSEMBLYAI_KEEPALIVE)).await.map_err(|e| e.to_string())?;
+                last_sent = tokio::time::Instant::now();
             }
             _ = idle.tick(), if started && !terminating && protocol == Protocol::ElevenLabsRealtime => {
                 // ElevenLabs closes after 15 s without frames; keep the session alive with silence.
@@ -329,6 +378,9 @@ fn probe_sent(options: &SessionOptions, frame: &[u8]) {
         probe.sent(voiced(frame), std::time::Instant::now());
     }
 }
+
+/// AssemblyAI KeepAlive after this long with nothing sent (the server's grants set `inactivity_timeout` to 120 s).
+pub const KEEPALIVE_AFTER: Duration = Duration::from_secs(10);
 
 /// How long a stopped session waits for the provider's end-of-session message.
 const TERMINATE_WAIT: Duration = Duration::from_secs(3);

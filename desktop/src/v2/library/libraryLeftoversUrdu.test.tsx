@@ -80,7 +80,8 @@ afterEach(async () => {
 describe("the facets' names in Urdu", () => {
   it("the views, the tabs and the sections are read when shown; a view's English name stays for what the server reserves", () => {
     expect(Object.values(LIBRARY_VIEW_NAMES)).toEqual(["تمام ریکارڈنگز", "آپ کی توجہ چاہیے", "نہ پڑھی گئی", "اہم", "صرف آڈیو"]);
-    expect(Object.values(LIBRARY_TAB_NAMES)).toEqual(["سب", "کالز", "میٹنگز", "وائس نوٹس", "دیگر"]);
+    // REC-02: the other kind's tab is Recordings (Record now's recordings in the room).
+    expect(Object.values(LIBRARY_TAB_NAMES)).toEqual(["سب", "کالز", "میٹنگز", "وائس نوٹس", "ریکارڈنگز"]);
     expect(Object.values(SECTION_NAMES)).toEqual(["تاریخ", "ذریعہ", "ڈیوائس", "پروجیکٹ", "زبان", "حالت", "لیبلز", "نشان زد", "بک مارکس"]);
     expect(libraryViewName("unread", "en")).toBe("Unread");
     expect([GROUP_NAMES.app, GROUP_NAMES.none, SORT_NAMES.newest, SORT_NAMES.title]).toEqual(["ذریعہ", "کچھ نہیں", "نئی پہلے", "نام (حروفِ تہجی)"]);
@@ -90,7 +91,8 @@ describe("the facets' names in Urdu", () => {
     const source = (app: string) => sourceOf(makeItem(app, { source_app: app })).label;
     expect(["whatsapp", "whatsapp_web", "google_meet", "microsoft_teams", "zoom", "whatsapp_business"].map(source))
       .toEqual(["WhatsApp", "WhatsApp", "Meet", "Teams", "Zoom", "WhatsApp Business"]);
-    expect(["phone_call", "voice_note", "other", "facetime"].map(source)).toEqual(["سم کالز", "وائس نوٹس", "دیگر", "دیگر"]);
+    // REC-02: Source other (and an app the contract doesn't name) is the Library's Recordings.
+    expect(["phone_call", "voice_note", "other", "facetime"].map(source)).toEqual(["سم کالز", "وائس نوٹس", "ریکارڈنگز", "ریکارڈنگز"]);
     expect(sourceOf(makeItem("i"), new Set(["i"])).label).toBe("امپورٹ شدہ");
   });
 
@@ -240,19 +242,19 @@ describe("labels in Urdu", () => {
    */
   const action = (id: string) => document.querySelector<HTMLElement>(`[role^="menuitem"][data-action="${id}"]`)!;
 
-  it("the section, each label by its own name and count, its ⋮, and + New label", async () => {
+  it("the section, each label by its own name and count, its ⋮, and the title's + New label", async () => {
     await show();
     expect(screen.getByRole("region", { name: "لیبلز" })).toBeInTheDocument();
     expect(labels().getAllByRole("button").filter((b) => !b.className.includes("el-nav-row__more")).map((b) => b.getAttribute("aria-label") ?? b.textContent))
-      .toEqual(["Clients, 2", "Home, 1", "Family, 0", "نیا لیبل"]);
+      .toEqual(["Clients, 2", "Home, 1", "Family, 0"]);
     expect(labels().getByRole("button", { name: `${iso("Clients")} کے مزید اختیارات` })).toBeInTheDocument();
-    expect(screen.getAllByRole("button", { name: "نیا لیبل" })).toHaveLength(2);
+    expect(screen.getAllByRole("button", { name: "نیا لیبل" })).toHaveLength(1);
   });
 
   it("New label: its words, the colours' names, and a name in use or a library view's refused, in English or Urdu", async () => {
     respond("list_create", { key: "suppliers", name: "Suppliers", color: "#8e8a80", position: 3, count: 0 });
     await show();
-    fireEvent.click(labels().getByRole("button", { name: "نیا لیبل" }));
+    fireEvent.click(screen.getByRole("button", { name: "نیا لیبل" }));
     const dialog = within(screen.getByRole("dialog", { name: "نیا لیبل" }));
     expect(dialog.getByRole("radiogroup", { name: "رنگ" })).toBeInTheDocument();
     expect(dialog.getAllByRole("radio").map((r) => r.getAttribute("aria-label"))).toEqual(["سرمئی", "سرخ", "نارنجی", "کہربائی", "سبز", "فیروزی", "نیلا", "گلابی"]);
@@ -269,7 +271,7 @@ describe("labels in Urdu", () => {
     fireEvent.click(dialog.getByRole("button", { name: "بنائیں" }));
     await act(flushAsync);
     expect(callsOf("list_create")).toEqual([{ name: "Suppliers", color: "#8e8a80" }]);
-    fireEvent.click(labels().getByRole("button", { name: "نیا لیبل" }));
+    fireEvent.click(screen.getByRole("button", { name: "نیا لیبل" }));
     fireEvent.click(within(screen.getByRole("dialog", { name: "نیا لیبل" })).getByRole("button", { name: "منسوخ کریں" }));
     expect(screen.queryByRole("dialog")).toBeNull();
   });

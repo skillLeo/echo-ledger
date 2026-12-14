@@ -56,6 +56,20 @@ reconciler and the 30-day retention cleanup.
 10. In **Admin → API Credentials** paste the AssemblyAI API key and press **Generate** for the webhook secret.
    In **Admin → Settings** pick providers per use-case and add the certificate pins (see below).
 
+## Imported files' names (contract 2.0.0-ah, LIST-07)
+- **Migration `2027_01_08_000001_add_file_name_to_capture_sessions`:** recordings get `file_name` (null for every one). For imports from before it, the
+  migration keeps the name where that is safe (nobody renamed the recording, the server did not title it, and its title
+  is still the file's name: a request link's own record of the name, or a phone's, recorder's or meeting app's naming
+  pattern); it changes no title. How many it kept is in the log ("LIST-07: kept the file name of earlier imports"). If
+  that part fails, the migration still finishes: the log says so ("…were not kept") and those imports keep their titles.
+- **After** the migration, give those imports their automatic titles (their transcripts are done, so nothing else will):
+  1. `php artisan echoledger:backfill-titles --dry-run` lists what would change; check that only file-name titles
+     ("WhatsApp Video 2026-12-02 at 12.07.41 (1)", "VID_20261102_123456") are in it.
+  2. `php artisan echoledger:backfill-titles` changes them and prints the log's name (undo: `--undo=<log name>`, as in
+     "Automatic titles for older recordings" under Updating).
+- **Rollback** (`migrate:rollback --step=1`) drops the column: the kept file names go; titles stay as they are then.
+- **Check after:** `GET /api/library?limit=5` with a device token carries `file_name` (null except for imports).
+
 ## Row indicators (contract 2.0.0-i)
 - **Migration `2026_12_21_000001`:** recordings get `important` (false for every one, with an index next to
   `pinned`'s) and the new table `label_colors` (one row per coloured label of a person in a workspace; it goes with the
@@ -170,6 +184,14 @@ whose access log you cannot change, turn the raw access log off in the hosting p
   emails are now encrypted in the queue; those already waiting are still sent.
 - **Usage reports count only after a token.** The record of which device was given a token is in the cache: clearing the
   cache (`cache:clear`) makes the reports of streams open at that moment count as 0, until the device's next token.
+
+## Refused live sessions (since v2.1)
+- **What the cache holds.** Which device was given an AssemblyAI token, and which accounts reported a refusal
+  ("Reported by N accounts"), are kept in the cache only. A deploy's `optimize:clear` empties it: reports from streams
+  open at that moment are dropped until the device's next token, and the banner's account list starts again.
+- **What a deploy keeps.** The counts, when the alert was hidden, the first refusal after that (the banner's "the first
+  at …") and when the last email went out are in the database, so the times stay right and the day's email is not sent
+  twice.
 
 ## Claude and ChatGPT connector (since v1.5)
 People add `https://YOUR_DOMAIN/mcp` in Claude or ChatGPT and read their recordings there (`docs/CONNECTOR.md`).

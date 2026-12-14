@@ -86,9 +86,11 @@ describe("one icon family", () => {
 describe("the phone's metaphors (DESIGN_SYSTEM.md \"Icons\")", () => {
   const html = (node: React.ReactElement) => render(node).container.innerHTML;
 
-  it("draws Calls as the handset, a voice note as the microphone, a video call as the camera", () => {
+  it("draws Calls as the handset, a voice note as the singer's microphone, a video call as the camera", () => {
     expect(html(<Icons.SourceAppIcon app="phone_call" />)).toBe(html(<Icons.CallIcon />));
-    expect(html(<Icons.SourceAppIcon app="voice_note" />)).toBe(html(<Icons.MicIcon />));
+    // The voice note has a glyph of its own, apart from the microphone (input, mute) (DES-07).
+    expect(html(<Icons.SourceAppIcon app="voice_note" />)).toBe(html(<Icons.LucideMicVocalIcon />));
+    expect(html(<Icons.SourceAppIcon app="voice_note" />)).not.toBe(html(<Icons.MicIcon />));
     expect(html(<Icons.SourceAppIcon app="zoom" />)).toBe(html(<Icons.VideoIcon />));
   });
 

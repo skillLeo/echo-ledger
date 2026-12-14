@@ -59,6 +59,7 @@ import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -309,13 +310,17 @@ fun SearchPill(placeholder: String, onClick: () -> Unit, modifier: Modifier = Mo
     }
 }
 
-/** Filter chip: 32 dp, radius 10; active = brand subtle with brand text and the number of choices. */
+/**
+ * Filter chip: 32 dp, radius 10, in a 48 dp touch area (P-031: the space around it is kept clear); active = brand subtle
+ * with brand text and the number of choices.
+ */
 @Composable
 fun EchoFilterChip(label: String, active: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, count: Int = 0) {
     val c = LocalEchoColors.current
     val shape = RoundedCornerShape(Radius.sm)
     Row(
         modifier
+            .minimumInteractiveComponentSize()
             .height(32.dp)
             .clip(shape)
             .background(if (active) c.accentSoft else Color.Transparent)
@@ -818,7 +823,8 @@ private class BannerRow(private val gap: Dp, private val actionInset: Dp, privat
 }
 
 /**
- * The undo message after a delete or discard: dark, radius 12, 5 s (the caller times it). Since v1.6.1 × and a swipe
+ * The undo message after a delete or discard: dark, radius 12, for as long as its caller says (a call's Delete: 8 s, as
+ * on the desktop; the Library's delete: 5 s). Since v1.6.1 × and a swipe
  * either way close it without undoing ([onDismiss]).
  */
 @Composable

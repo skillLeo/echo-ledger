@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 import type { LibraryItem, ViewsSummary } from "../../lib/ipc";
 import type { ItemGroup } from "../../lib/libraryGroups";
-import { formatDuration, formatWhen, sourceAppLabel } from "../../lib/format";
+import { formatDuration, formatWhen, recordingSourceLabel, sourceAppLabel } from "../../lib/format";
 import { itemState, recordingName } from "../../lib/library";
 import { rowViewsLine, stepOf } from "../../lib/progress";
 import { AlertIcon, AppTileIcon, appKind, PinIcon } from "../../components/Icons";
@@ -44,7 +44,8 @@ function cell(item: LibraryItem, column: TableColumn, views: ViewsSummary | null
     case "length":
       return formatDuration(item.duration_ms);
     case "app":
-      return item.source_app_label ?? (item.source_app ? sourceAppLabel(item.source_app, "en") : "");
+      // Source other is a Recording (REC-02: Record now's recordings in the room), whatever the server calls it.
+      return item.source_app === "other" ? recordingSourceLabel("other", "en") : item.source_app_label ?? (item.source_app ? sourceAppLabel(item.source_app, "en") : "");
     case "project":
       return item.client?.name ?? "Inbox";
     case "status": {

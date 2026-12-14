@@ -25,12 +25,12 @@ beforeEach(function () {
     $this->actingAs($this->owner->fresh(), 'web');
 });
 
-it('marks the recording important from More, flags it under the title, and offers Unmark important then', function () {
+it('marks the recording important from More, flags it under the title, and offers Not important then (PIN-01: what a press does)', function () {
     foreach (InterfaceFlags::UI_V2 as $flag) {
         app(InterfaceFlags::class)->set($flag, true, 0, [], [], 'everyone');
     }
     $page = Livewire::test(ViewCaptureSession::class, ['record' => $this->recording->id]);
-    $page->assertActionExists('important', fn (Action $a): bool => $a->getLabel() === 'Mark important');
+    $page->assertActionExists('important', fn (Action $a): bool => $a->getLabel() === 'Mark as important');
     expect($page->html())->not->toContain('data-important-flag');
 
     Carbon::setTestNow(Carbon::parse('2026-11-17 12:00:00', 'UTC'));
@@ -40,13 +40,13 @@ it('marks the recording important from More, flags it under the title, and offer
         ->and($this->recording->fresh()->updated_at->eq(Carbon::parse('2026-11-17 12:00:00')))->toBeTrue();
 
     $page = Livewire::test(ViewCaptureSession::class, ['record' => $this->recording->id]);
-    $page->assertActionExists('important', fn (Action $a): bool => $a->getLabel() === 'Unmark important');
+    $page->assertActionExists('important', fn (Action $a): bool => $a->getLabel() === 'Not important');
     expect((string) $this->get('/app/sessions/'.$this->recording->id)->getContent())->toContain('data-important-flag');
     $page->callAction('important')->assertNotified('No longer important');
     expect($this->recording->fresh()->important)->toBeFalse();
 });
 
-it('reads Mark important in Urdu when the console is in Urdu', function () {
+it('reads Mark as important in Urdu when the console is in Urdu', function () {
     foreach (InterfaceFlags::UI_V2 as $flag) {
         app(InterfaceFlags::class)->set($flag, true, 0, [], [], 'everyone');
     }

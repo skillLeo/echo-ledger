@@ -51,6 +51,14 @@
 .pill-root { display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: var(--space-1); padding: 4px; font-size: var(--text-xs); }
 /* Nothing under the pill squeezes it: the window grows for what it shows instead (overlay::pill_base). */
 .pill-root > * { flex-shrink: 0; }
+/* A pill low on the screen sits at its window's bottom and the menu opens over it (the window grows upwards around it);
+   near a side of the screen it is drawn against that side of its window and opens towards the middle. The sides are
+   the screen's: in a right-to-left window "left" is the end. The 4 px padding is the room the core keeps around it. */
+.pill-root.pill-root--up { flex-direction: column-reverse; }
+.pill-root.pill-root--left { align-items: flex-start; }
+.pill-root.pill-root--right { align-items: flex-end; }
+:root[dir="rtl"] .pill-root.pill-root--left { align-items: flex-end; }
+:root[dir="rtl"] .pill-root.pill-root--right { align-items: flex-start; }
 
 .rec-pill {
   display: flex;
@@ -92,7 +100,7 @@
 }
 .rec-state { font-size: 11px; font-weight: 600; color: var(--ctl-muted); }
 .rec-pill:not(.paused) .rec-state,
-.rec-source:not(.rec-error) .rec-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
+.rec-source:not(.rec-error):not(.rec-notice) .rec-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
 .rec-pill.paused .rec-dot { background: var(--ctl-paused); }
 .rec-pill.paused .rec-dot::after { animation: none; opacity: 0; }
 .rec-pill.paused .rec-state { color: var(--ctl-paused); }
@@ -125,6 +133,9 @@
 }
 .rec-lang:hover { background: var(--ctl-hover); color: var(--ctl-text); }
 .rec-error { color: var(--danger); flex: 1 1 auto; }
+/* "Recording stopped · saved 0:12": the pill's one line for a few seconds, in place of its controls. */
+.rec-notice { color: var(--ctl-text); flex: 1 1 auto; }
+.rec-pill.stopped { width: max-content; padding: 0 14px; }
 
 /* Two 3 px level bars: Me and Client, the speaker colours of the captions. */
 .rec-meters { display: inline-flex; align-items: flex-end; gap: 2px; height: 14px; flex: none; }

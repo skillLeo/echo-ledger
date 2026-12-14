@@ -9,12 +9,14 @@
             "source_device_icon": "globe-alt",
             "source_app": "voice_note",
             "source_app_label": "Voice note",
+            "recording_mode": null,
             "device": null,
             "client": null,
             "filed_by": null,
             "title": "Voice note from Ali",
             "title_auto": false,
             "title_source": "own",
+            "file_name": null,
             "caller": null,
             "started_at": "2026-11-14T14:15:00+00:00",
             "ended_at": "2026-11-14T14:15:07+00:00",
@@ -76,6 +78,7 @@
             "source_device_icon": "device-phone-mobile",
             "source_app": "whatsapp_business",
             "source_app_label": "WhatsApp Business",
+            "recording_mode": null,
             "device": {
                 "id": "01m82z8pc8f06f192sax017vf4",
                 "name": "Galaxy S25 Ultra"
@@ -90,6 +93,7 @@
             "title": "WhatsApp Business call",
             "title_auto": false,
             "title_source": "app",
+            "file_name": null,
             "caller": null,
             "started_at": "2026-11-16T13:15:00+00:00",
             "ended_at": "2026-11-16T13:15:09+00:00",
@@ -151,6 +155,7 @@
             "source_device_icon": "computer-desktop",
             "source_app": "google_meet",
             "source_app_label": "Google Meet",
+            "recording_mode": null,
             "device": {
                 "id": "01m82z8pcng7m77vn369nykh9r",
                 "name": "Work laptop"
@@ -160,6 +165,7 @@
             "title": "Weekly sync",
             "title_auto": false,
             "title_source": "own",
+            "file_name": null,
             "caller": null,
             "started_at": "2026-11-18T12:15:00+00:00",
             "ended_at": "2026-11-18T12:15:16+00:00",
@@ -221,6 +227,7 @@
             "source_device_icon": "computer-desktop",
             "source_app": "zoom",
             "source_app_label": "Zoom",
+            "recording_mode": null,
             "device": {
                 "id": "01m82z8pcng7m77vn369nykh9r",
                 "name": "Work laptop"
@@ -235,6 +242,7 @@
             "title": "Telehealth rollout",
             "title_auto": false,
             "title_source": "own",
+            "file_name": null,
             "caller": null,
             "started_at": "2026-11-20T11:15:00+00:00",
             "ended_at": "2026-11-20T11:15:18+00:00",
@@ -296,6 +304,7 @@
             "source_device_icon": "device-phone-mobile",
             "source_app": "whatsapp",
             "source_app_label": "WhatsApp",
+            "recording_mode": null,
             "device": {
                 "id": "01m82z8pc8f06f192sax017vf4",
                 "name": "Galaxy S25 Ultra"
@@ -310,6 +319,7 @@
             "title": "Retainer check-in",
             "title_auto": false,
             "title_source": "own",
+            "file_name": null,
             "caller": null,
             "started_at": "2026-11-22T10:15:00+00:00",
             "ended_at": "2026-11-22T10:15:19+00:00",

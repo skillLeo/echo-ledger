@@ -108,14 +108,15 @@ const menuOf = (title: string) => {
 };
 
 describe("Shared in Urdu", () => {
-  it("the page: its title, description, New request link and the three tabs with their counts, each value isolated", async () => {
+  it("the page: its title, description, New request link and its two places with their counts, each value isolated (UX-05)", async () => {
     await show();
     expect(screen.getByRole("heading", { level: 1, name: "شیئر شدہ" })).toBeInTheDocument();
     expect(screen.getByText("ساتھیوں کی بھیجی ہوئی چیزیں، آپ کے بنائے ہوئے لنکس، اور وہ لنکس جن سے لوگ آپ کو فائلیں بھیجتے ہیں۔")).toHaveAttribute("dir", "auto");
     expect(screen.getByRole("button", { name: "نیا درخواست کا لنک" })).toBeInTheDocument();
     const tabs = within(screen.getByRole("tablist", { name: "شیئر شدہ" })).getAllByRole("tab").map((t) => t.textContent);
-    expect(tabs).toEqual([`${iso("میرے ساتھ")} · ${iso(3)}`, `${iso("میرے لنکس")} · ${iso(2)}`, `${iso("درخواست کے لنکس")} · ${iso(2)}`]);
-    fireEvent.click(screen.getByRole("tab", { name: `${iso("میرے لنکس")} · ${iso(2)}` }));
+    expect(tabs).toEqual([`${iso("میرے ساتھ")} · ${iso(3)}`, `${iso("میری طرف سے")} · ${iso(4)}`]);
+    fireEvent.click(screen.getByRole("tab", { name: `${iso("میری طرف سے")} · ${iso(4)}` }));
+    expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(["میرے لنکس", "درخواست کے لنکس"]);
     expect(screen.getByRole("list", { name: "میرے لنکس" })).toBeInTheDocument();
   });
 
@@ -172,9 +173,8 @@ describe("Shared in Urdu", () => {
     await show();
     expect(screen.getByText("ابھی آپ کو کچھ نہیں بھیجا گیا")).toBeInTheDocument();
     expect(screen.getByText("جب کوئی ساتھی آپ کو ریکارڈنگ یا پروجیکٹ بھیجے گا، وہ یہاں نظر آئے گا۔")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("tab", { name: `${iso("میرے لنکس")} · ${iso(0)}` }));
+    fireEvent.click(screen.getByRole("tab", { name: `${iso("میری طرف سے")} · ${iso(0)}` }));
     expect(screen.getByText("ابھی کوئی لنک نہیں")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("tab", { name: `${iso("درخواست کے لنکس")} · ${iso(0)}` }));
     expect(screen.getByText("ابھی کوئی درخواست کا لنک نہیں")).toBeInTheDocument();
     expect(screen.getByText("درخواست کے لنک سے کوئی بھی، بغیر اکاؤنٹ کے، آپ کو وائس نوٹس اور فائلیں بھیج سکتا ہے۔")).toBeInTheDocument();
     cleanup();
@@ -184,7 +184,8 @@ describe("Shared in Urdu", () => {
     await show("links");
     expect(screen.getByRole("alert")).toHaveTextContent(`سب کچھ لوڈ نہیں ہو سکا۔ ${iso("The server is unreachable.")}`);
     expect(screen.getByRole("button", { name: "دوبارہ کوشش کریں" })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("tab", { name: "درخواست کے لنکس" }));
+    // By me (My links asked for): the request links still loading show no skeleton under the error.
+    expect(screen.getByRole("tab", { name: "میری طرف سے" })).toHaveAttribute("aria-selected", "true");
     expect(screen.queryByText("آپ کے درخواست کے لنکس لوڈ ہو رہے ہیں…")).toBeNull();
   });
 

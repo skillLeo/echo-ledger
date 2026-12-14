@@ -10,7 +10,7 @@
     <string name="n_pause">روکیں</string>
     <string name="n_captions">کیپشنز</string>
     <string name="n_stop">بند کریں</string>
-    <string name="n_undo_discard">ہٹانا واپس لیں</string>
+    <string name="n_undo_discard">ہٹانا واپس کریں</string>
     <string name="n_discard">ہٹائیں</string>
     <string name="n_ready_whatsapp">WhatsApp کالز ریکارڈ کرنے کے لیے تیار</string>
     <string name="n_capture_not_ready">کال ریکارڈنگ تیار نہیں — ٹھیک کرنے کے لیے تھپتھپائیں</string>
@@ -25,7 +25,7 @@
     <string name="n_keep">رکھیں</string>
     <string name="n_saved">محفوظ · %1$s · %2$s</string>
     <string name="n_call_saved">کال محفوظ ہو گئی</string>
-    <string name="n_undo">واپس لیں</string>
+    <string name="n_undo">واپس کریں</string>
     <string name="n_discarded">حذف ہو گئی · %1$s · %2$s</string>
     <string name="n_call_line">%1$s · %2$s</string>
     <string name="n_call_discarded">کال ہٹا دی گئی</string>
@@ -122,7 +122,7 @@
     <string name="c_sharing_d">کسی نے آپ کے ساتھ ریکارڈنگ یا پروجیکٹ شیئر کیا</string>
     <string name="c_sharing_t">Ana نے ایک ریکارڈنگ شیئر کی</string>
     <string name="c_sharing_b">ہفتہ وار جائزہ · 32:10</string>
-    <string name="c_account">اکاؤنٹ اور سیکیورٹی</string>
+    <string name="c_account">اکاؤنٹ اور سکیورٹی</string>
     <string name="c_account_d">ایک نئی ڈیوائس سائن اِن ہوئی، اور اکاؤنٹ کی دوسری تبدیلیاں</string>
     <string name="c_account_t">نئی ڈیوائس سائن اِن ہوئی</string>
     <string name="c_account_b">Pixel 9 · ابھی</string>
@@ -146,4 +146,5 @@
     <string name="c_decisions_d">کال کے بعد پوچھتا ہے کہ اسے رکھیں یا نہیں، اور بتاتا ہے جب کوئی کال ریکارڈ نہ ہو سکے</string>
     <string name="c_after_call">کال کے بعد</string>
     <string name="c_after_call_d">ہر کال کے بعد خاموشی سے پوچھتا ہے کہ ٹرانسکرائب کریں یا حذف کریں</string>
+    <string name="n_taking_screenshot">اسکرین شاٹ لیا جا رہا ہے</string>
 </resources>

@@ -84,6 +84,9 @@ const LEFTOVER_FRAME = ['Help & shortcuts', 'Search recordings, transcripts, pag
  * activity, and the project's language is in its Settings, not on the card (docs/PLAN_NAV_3_LEVELS.md section 3).
  */
 const LEFTOVER_FRAMED = ['projects' => ['Automatic' => null, 'Last call Nov 17' => 'Last activity Nov 17'],
+    // FIX-09 (W-244): a project's page has no column of projects in the new frame (the panel is that tree), so no
+    // "+ New project" of its own.
+    'project-recordings' => ['="New project"' => null],
     // UX-18: the plan's page is Plan & billing in the new console, as the account menu says.
     'settings' => ['Plan & usage' => 'Plan & billing']];
 
@@ -113,7 +116,8 @@ const LEFTOVER_ENGLISH = [
     // (A brand name such as Zoom stays Latin in every language: decision 26.)
     'project-recordings' => [true, ['Nov 15', '9:00 AM', '="Nov 15, 2026 · 5:00 PM"', 'Last call Nov 17',
         '="Projects"', '="New project"']],
-    'projects' => [true, ['Name', 'Ascending', 'Descending', 'Automatic', 'Pin to the top', 'Loading...', '1 result', 'Last call Nov 17']],
+    // (The pin's Pin, PIN-01, as a word of its own: " Pin ", not the start of Pinned.)
+    'projects' => [true, ['Name', 'Ascending', 'Descending', 'Automatic', ' Pin ', 'Loading...', '1 result', 'Last call Nov 17']],
     'usage' => [true, ['November 2026', 'October 2026', 'Nov 2026']],
     // W-213: Activity's headings and dates, a new project's form.
     'activity' => [true, ['Mark all as read', 'Needs action', 'Unread:', '="Nov 17, 2026 · 11:42 AM"']],

@@ -3,7 +3,17 @@
 Server: `web/` (Laravel). Clients: `desktop/` (Tauri, all HTTP in Rust) and `mobile/` (Kotlin, OkHttp).
 If implementation and this file disagree, fix one of them in the same change — never leave drift.
 
-**Contract revision: 2.0.0-aa (2026-11-25; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+**Contract revision: 2.0.0-ak (2026-12-11; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+2.0.0-ak (proposed 2026-12-11, accepted when merged; MOM-01c, built on 2.0.0-aj): `POST /api/sessions/{id}/screens` takes an optional `ocr_text`, the text the device read on the picture (at most 20000 characters; kept without control characters or bidi overrides, trimmed to 4000, searchable at once). The server's own reading replaces it when it has text; the device's is the fallback.
+2.0.0-aj (proposed 2026-12-11, accepted when merged; MOM-01b, built on 2.0.0-ah): `POST /api/sessions/{id}/screens` no longer refuses screens per hour (it refused the 121st of any hour); 400 a recording stays, and its refusal is now `409 screen_limit_reached`, for that one screen only (`too_many_screens` before, which older apps took as "send no more" for the whole recording). Apps refuse the one screen and keep capturing and sending the rest.
+2.0.0-ai (proposed 2026-12-12, accepted when merged; UX-09, archived projects, built on 2.0.0-ah; lands after 2.0.0-aj, which it leaves as it is): every project object gains `archived_at` (ISO-8601 or `null`). `POST /api/clients/{id}/archive` archives a project with every subproject in it; `POST /api/clients/{id}/unarchive` brings it back with its subprojects and any archived project above it. Both answer `200 {"data": <client>}`, are idempotent and are for the person who made the project only, like `PATCH`. `GET /api/clients` leaves archived projects out, and `?archived=1` lists them with the rest. Making or moving a project into an archived one is `409 project_archived`, and a name taken by an archived project in the same folder is the usual `422 validation_failed` with its own message. `nested_session_count` counts every recording below a project, archived subfolders' included (what `include_subfolders=1` lists); `children_count` counts only the subfolders listed under it. See "Archived projects (since 2.0.0-ai)". Additions only: an older app does not show archived projects in its list. **Clients** (Mac, Windows and Android ship together): the desktop's Projects panel asks `GET /api/clients?archived=1` and folds the archived ones last; the project menu's Archive and Unarchive send the two routes. The phone shows the default list, with Archived (`?archived=1`, the rows with `archived_at`) at its end.
+2.0.0-ah (proposed 2026-12-11, accepted when merged; LIST-07, imported files and the row's snippet): an imported file (`skip_duplicate`, the console's Upload, or a file sent through a request link) gets the automatic title like any recording, as its file's name is not a title anybody chose; the name is kept in the new `file_name` of Library items and `GET /api/sessions/{id}` (null when the recording was not imported), for Details. The apps send the name as the `title`, as before. A rename still always wins. A Library item's `transcript.preview` names no speaker when one person spoke ("Remember to send the invoice.", not "Speaker: Remember…"), and the speakers by their names where the person named them when more did ("Me: Hello.\nOmar Khan: Hi."). Only an addition and a change of words: older apps show the new title and snippet as they are, and ignore `file_name`.
+2.0.0-ag (proposed 2026-12-11, accepted when merged; REC-02, a recording of several people in one room): `POST /api/sessions` takes `recording_mode`, `"in_person"` or `null` (absent = `null`): several people in one room on one microphone, the desktop's Record now with no meeting (Source `other`). Its final transcript tells the speakers apart on one channel (AssemblyAI speaker labels, ElevenLabs diarize, Soniox speaker diarization; Groq Whisper cannot, and keeps one speaker), each line on channel 1 as `Speaker 1`, `Speaker 2`, … in the order they first speak, the same on every engine (AssemblyAI's `Speaker A` before is `Speaker 1` now). A library item carries `recording_mode`. A voice note, and any recording without the mode, stays one speaker. Improve's Speakers (2.0.0-ab) applies to the same three engines on one channel, so `speakers_supported` is true for a one-channel recording whose engine is AssemblyAI, ElevenLabs or Soniox (it was AssemblyAI only). A recording in one room goes to the first engine on its language's list that tells speakers apart and has its key (Groq Whisper only after them; the console can switch this off for cost, on by default); the Free plan's own Groq key stays Groq. `recording_mode` on a voice note is a `422`. The Library's kind `other` is labelled **Recordings** on every platform; the kind, the address word and the facets stay `other`. Additions, and two changes to what was there: one channel's speakers are `Speaker 1`, `Speaker 2`, … on every engine (AssemblyAI's were `Speaker A`, `Speaker B`; one speaker found when they were asked for is `Speaker 1`), and `speakers_supported` is true for ElevenLabs and Soniox too. **Clients** (Mac, Windows and Android ship together): the desktop's Record now with no meeting sends `"source_app": "other", "recording_mode": "in_person"`; every app labels the `other` tab Recordings (Urdu ریکارڈنگز).
+2.0.0-af (proposed 2026-12-11, accepted when merged; UX-05, Shared › By me; lands after 2.0.0-ak, which it leaves as it is): `GET /api/sent` with neither `session_id` nor `client_id` lists everything the person sent in the workspace, newest first (at most 200), instead of `422`; each row gains `session_id` (a recording sent, else `null`) and `client_id` (a project sent, else `null`). Additions only. **Clients** (Mac, Windows and Android ship together): Shared becomes one view with two tabs, With me (`GET /api/shared-with-me`) and By me: what you sent to people (`GET /api/sent`), your links (`GET /api/shares`) and your request links (`GET /api/request-links`); on a server before this one `GET /api/sent` answers `422`, and By me shows your links and request links only.
+2.0.0-ae (proposed 2026-12-11, accepted when merged; PILL-05, built on 2.0.0-ad, which lands just before it): `POST /api/stt/token` for AssemblyAI live captions answers `429 streaming_busy` (with `Retry-After`) when a new live session would take more than this device's or this person's share of the account's new sessions this minute (half the limit, at least 2) or more than the account allows (Admin › Settings › AssemblyAI › New live sessions per minute: 200 by default, 5 for a free account); one session is counted per channel and a grant that fails is given back. Also answered, with `Retry-After: 2`, when the server is too busy to count within 3 s. Nothing was started. **Clients** (Mac, Windows and Android ship together): show a calm "Connecting…" (never an error, never stopping the recording) and ask again after `Retry-After`; the desktop keeps one live stream per recording for captions and Live Assist. The refusal reports of 2.0.0-ad come from AssemblyAI sessions only, each kind once a recording; Live Translate (Soniox) sends none.
+2.0.0-ad (proposed 2026-12-11, accepted when merged; ADM-01, the no-credit alert): `POST /api/v1/stt/refusals` `{"kind": "no_credit" | "bad_key" | "too_many" | "other", "source": "captions" | "assist" | "dictation" | "phone"}` → `204`, with `stt:token`, 12 a minute per device and 24 a minute per person, counted only from a device the server gave an AssemblyAI streaming token (`stt/token`) in the last 4 hours and a minute, as long as a recording may still get one and longer than the 3 hours one token's live session lasts (`403 not_allowed` for a role that cannot record). The server counts refusals per day, kind and source (nothing about the device or the provider's words), and its own AssemblyAI token requests refused for no credit or a bad key count too; for `no_credit` and `bad_key` it also keeps, for two days, which accounts reported one. One report can raise the alert: the admin console shows a red banner while there was a `no_credit` or `bad_key` refusal in the last 24 hours, with how many accounts reported it (and which, for super admins), and the super admins get at most one email a calendar day while new ones come; while it cannot be sent, a `server_problem` Activity item instead. See "Refused live sessions (since 2.0.0-ad)". Additions only. **Clients** (Mac, Windows and Android ship together): when AssemblyAI closes or refuses a live session for no credit (insufficient funds, a negative balance), a key it does not accept, or too many sessions at once, send one report per refused session (not per retry) through the usual queue, and drop it on `403`, `404` (a server before this one), `422` and `429`. Live Translate's refusals are not reported: it runs on another engine.
+2.0.0-ac (proposed 2026-12-11, accepted when merged; RTX-01 review, ships with -ab): `GET /api/sessions/{id}/improve` answers `{"job": {…} | null, "estimate_minutes": int | null, "speakers_supported": bool}`, and the session's `improve` is that same object. `estimate_minutes` is what an Improve would use of the plan, as the usage ledger bills it (the length in minutes times the channels its engine bills); `null` when nothing is billed (the person's own key on the Free plan), and the apps then hide "Uses about N min". `speakers_supported` is false when the Speakers choice is not used (Urdu and Arabic, and calls, whose two channels already tell the sides apart), and the apps then hide Speakers. The job's `minutes` follows the same rule and is `null` when nothing is billed. `DELETE /improve` and `POST /versions/{transcript}/use` answer `409 busy` while another start, stop or switch of the same recording is under way; a run that finished before the stop is not stopped (the job is `done`). A job that ends `done` or `failed` posts `transcript_ready` or `transcript_failed` to the person's Activity, as any transcript does. **Clients** (Mac, Windows and Android ship together): show `estimate_minutes` and hide its line when it is `null`; hide Speakers when `speakers_supported` is false; read `improve.job` from the session instead of `improve`.
+2.0.0-ab (proposed 2026-12-11, accepted when merged; RTX-01, Improve a transcript, see "Improve a transcript (since 2.0.0-ab)"): `POST`, `GET` and `DELETE /api/sessions/{id}/improve` (one job per recording, its state `waiting` · `running` · `done` · `failed` · `cancelled` and `progress` 0–100; the recording's own language unless one is picked, never English by itself; `speakers`), `GET /api/sessions/{id}/versions` and `POST /api/sessions/{id}/versions/{transcript}/use` (the transcript an Improve replaced is kept 30 days as kind `previous` and can become the transcript again); `GET /api/sessions/{id}` gains `improve`. `POST /api/sessions/{id}/retranscribe` is an Improve with the language it names: a second request while one waits or runs answers with that run and `job`. A library item's `alternate_*` fields fall back to the newest `previous`, so older apps still show it as the previous version. Additions only.
 2.0.0-aa (proposed 2026-11-25, accepted when merged; UX-18, avatars in Activity): each item of `GET /api/activity` gains `actor`, the person the item is about, or `null`: `{"id", "name", "avatar_url", "avatar_version", "avatar_color"}`, the same person fields the API gives everywhere else (2.0.0-l, 2.0.0-r §6). It is set only on items about one person (a recording sent to you: its sender; a receipt asked for by staff: that staff member; unusual use: the person), and only in the recipient's own list. The picture's URL is the usual signed, versioned one, given only here where the person is shown. Additions only. **Clients** (Mac, Windows and Android ship together): the desktop and the phone show the actor's picture in the item's icon place, or their initials in `avatar_color` without one, cached by `id` and `avatar_version` like every avatar; with `actor` `null`, the kind's icon as today.
 2.0.0-z (accepted 2026-11-25; decision 20, the badge's waiting calls): a call still being recorded is not waiting. `PATCH /api/sessions/{id}` takes `ended_at` (and `duration_ms`) while the session is still `recording`: the call is over and the person's choice is pending. A call is **waiting** when its session is `recording` and has `ended_at`, or started more than 4 hours ago (older apps that never send it). That one rule is used by the `waiting` view, the badge, Needs you and `facets.state`; a `recording` session that is not waiting has the state `waiting_to_upload`. Additions only. (Built on 2.0.0-w, -x and -y, which land just before it.) **Clients** (Mac, Windows and Android ship together): when a call with an open session ends, both apps send `PATCH /api/sessions/{id}` with `ended_at` and `duration_ms` before they show the choice (the after-call card or notification). It goes through their retry queue; `409 not_recording` and `422` drop it. Both read the waiting rule the same way: the desktop's `facets.ts` and the phone's `LibraryFacets.kt` make a `recording` session `waiting` only with `ended_at` or more than 4 hours after `started_at`, and `waiting_to_upload` otherwise, checked against the shared `web/tests/Fixtures/library-facets.json` (recording 41 has `ended_at`).
 2.0.0-y (accepted 2026-11-25; bulk Mark as read / unread): `POST /api/sessions/opened` and `DELETE /api/sessions/opened` take up to 200 ids and do for each what `POST` and `DELETE /api/sessions/{id}/opened` do for one, in one call: `200 {"done": [...], "not_found": [...]}`, a recording the person cannot read listed back, never an error for the whole batch. Additions only. (Built on 2.0.0-w and -x, which land just before it.) **Clients** (Mac, Windows and Android ship together): Mark as read and Mark as unread on a selection send one `POST` or `DELETE /api/sessions/opened` per 200 ids instead of one request each. Both apps set `opened` on the rows from `done` and drop the ids in `not_found` from the selection without an error. The phone also gains Mark as read and Mark as unread for one recording (2.0.0-t's `DELETE /api/sessions/{id}/opened`), which it lacks (decision 25).
@@ -113,7 +123,7 @@ Every addition below is marked **(since v1.1)**.
 | 404 | `suggestion_not_found` | Since v1.4: the suggested fix is unknown or was already accepted or dismissed | Refresh the transcript |
 | 404 | `rule_not_found` | Since v1.5: the filing rule is unknown or belongs to another project | Refresh the rules |
 | 409 | `rule_exists` | Since v1.5: another project already has a rule with that kind and value | Show which project has it |
-| 409 | `too_many_screens` | Since v1.5: a recording keeps at most 400 screen moments | Stop sending screens for this recording |
+| 409 | `screen_limit_reached` | Since 2.0.0-aj: a recording keeps at most 400 screen moments (`too_many_screens` from older servers, also for 120 in an hour) | Drop that one screen; keep sending the others |
 | 401 | `otp_required` | Since v1.5: the account has two-factor sign-in; send `otp` | Ask for the code and send again |
 | 403 | `email_not_verified` | Since v1.5: the account's email is not verified yet | Say so; the console's email has the link |
 | 409 | `owner_of_team` | Since v1.5: the owner of a workspace with other members must hand it over before deleting the account | Open the console's Workspace page |
@@ -123,6 +133,7 @@ Every addition below is marked **(since v1.1)**.
 | 429 | `too_many_attempts` | Since v1.5: sign-in locked for a while after failures | Wait for `Retry-After` |
 | 422 | `invalid_parent` | Since v1.5: a project cannot go under itself or one of its own subfolders | Pick another folder |
 | 422 | `too_deep` | Since v1.5: projects nest at most 4 levels | Pick a higher folder |
+| 409 | `project_archived` | Since 2.0.0-ai: a project cannot be made in or moved into an archived project | Unarchive it first |
 | 405 | `method_not_allowed` | Wrong HTTP method | Permanent |
 | 409 | `upload_complete` | Chunk sent after the recording started assembling | Stop sending chunks; poll `GET /api/recordings/{id}` |
 | 409 | `session_not_recording` | `stt/token`: the session is not in status `recording`, or is 4 hours old or older | Captions are unavailable for this recording; keep recording |
@@ -150,6 +161,7 @@ Every addition below is marked **(since v1.1)**.
 | 422 | `views_limit` | Since 2.0.0-p: the person already keeps 30 saved views in this workspace (`limit`: 30); nothing was saved | Say "You can keep up to 30 views. Delete one to save another." |
 | 404 | `view_not_found` | Since 2.0.0-p: no saved view of the person's has this id (another person's view answers the same) | Read `GET /api/views` again |
 | 429 | `rate_limited` | Throttled; `Retry-After` is always set | Wait `Retry-After` seconds |
+| 429 | `streaming_busy` | Since 2.0.0-ae (PILL-05): `stt/token` for AssemblyAI would start more new live sessions this minute than this device's or this person's share (half the account's limit, at least 2) or than the account allows (Admin › Settings › AssemblyAI › New live sessions per minute: 200 by default, AssemblyAI's paid starting limit; 5 for a free account); one session is counted per channel, and a grant that fails is not counted. `Retry-After` is the seconds to the next minute; also answered, with `Retry-After: 2`, when the server is too busy to count within 3 s | Nothing was started: show "Connecting…" and ask again after `Retry-After`; never shown as an error, never stops the recording |
 | 502 | `provider_error` | `stt/token`: the provider refused or could not be reached | Retry later |
 | 503 | `provider_not_configured` | `stt/token`: provider key or region missing. Since 1.8.1-b the `message` is "Live captions are not set up on the server yet. Ask your admin." (or "Dictation …" for dictation); it never names an engine | Show the message; retry later |
 
@@ -163,7 +175,7 @@ Every addition below is marked **(since v1.1)**.
 | recording `role` | `primary` (stereo or mono file used for playback + multichannel providers), `channel_1` (mono "Me"), `channel_2` (mono "Client") |
 | upload `status` | `pending`, `uploading`, `assembling`, `ready`, `failed` |
 | library item `facets.state` (since 2.0.0-r) | `transcribed`, `audio_only`, `transcribing`, `waiting_to_upload`, `failed`, `waiting`: the glossary's states, see "v2.1: flags, Activity, upload retries, the badge, states and the profile (since 2.0.0-r)" |
-| transcript `kind` / `status` | `live`, `final`, `alternate` (since v1.1), `trial` (since v1.1.2: a Compare engines run, never in the library or search) / `pending`, `submitted`, `processing`, `awaiting_device`, `completed`, `failed` |
+| transcript `kind` / `status` | `live`, `final`, `alternate` (since v1.1), `trial` (since v1.1.2: a Compare engines run, never in the library or search), `previous` (since 2.0.0-ab: the transcript an Improve replaced, kept 30 days) / `pending`, `submitted`, `processing`, `awaiting_device`, `completed`, `failed` |
 | provider | `assemblyai`, `elevenlabs`, `azure_mai`, `whispercpp_local`, `parakeet_local`, `soniox` (since v1.1.2, final transcripts only), `groq` (since v1.2: Whisper large-v3, final transcripts only), `gemini` (since v1.5: Google Gemini, final transcripts only) |
 | use case | `live_captions`, `dictation`, `final_transcript`, `voice_note`, `game_translate`, `watch_translate` |
 | transcript `error_code` (since v1.1, set when `status` is `failed`) | `no_audio`, `budget_exceeded`, `provider_unreachable`, `provider_rejected`, `provider_not_configured`, `provider_timeout`, `interrupted`, `recording_missing`, `needs_transcription_key` (since v1.6: the Free plan without the person's own key), `own_key_rejected` (since 1.8.1-b: the provider refused the person's own key) |
@@ -821,8 +833,8 @@ so nothing changes for anyone who does not choose.
 ### `GET /api/clients` — `library:read`
 `200 {"data": [{"id": "01JB…", "name": "Acme Holdings", "color": "#8B5CF6", "avatar": "AH", "pinned": true, "retention_days": null, "keyterm_count": 12, "session_count": 40, "updated_at": "…"}]}`
 
-Pinned folders come first, then by name. `avatar` (one emoji or up to two letters), `pinned` and `session_count`
-are since v1.1; client folders are created and changed with `POST /api/clients` and `PATCH /api/clients/{id}`
+Pinned folders come first, then by name. Archived projects only with `?archived=1` (since 2.0.0-ai; see "Archived
+projects"). `avatar` (one emoji or up to two letters), `pinned` and `session_count` are since v1.1; client folders are created and changed with `POST /api/clients` and `PATCH /api/clients/{id}`
 (see "Organising the library").
 
 ---
@@ -922,6 +934,49 @@ device answers `403 not_allowed`.
 - Reports are accepted even when the monthly limit is reached. `billed_ms = streamed_ms × channels`;
   `cost_usd = billed_ms / 3 600 000 × price(provider, use_case)` from the price table at the time of the report.
 
+### `POST /api/v1/stt/refusals` — `stt:token`, throttled (12/min/device) (24/min/person) (since 2.0.0-ad)
+Refused live sessions (ADM-01): an app tells the server that AssemblyAI refused one of its live sessions, so the admin
+knows before people complain. The path carries `v1/` (the only one that does); the token and ability are those of
+`stt/token`.
+```json
+// request
+{"kind": "no_credit", "source": "captions"}
+// 204, no body
+```
+- `kind`: `no_credit` (the account has no credit: "Insufficient funds", a negative balance), `bad_key` (AssemblyAI does
+  not accept the server's key: "Invalid API key", "API key is disabled"), `too_many` (too many sessions at once,
+  1008 "Too many concurrent sessions"), `other`. Map AssemblyAI's close code and reason to one of them on the device;
+  never send its words.
+- `source`: `captions` (live captions on the desktop), `assist` (Live Assist), `dictation`, `phone` (any live session of
+  the phone app). Not Live Translate: it runs on another engine, whose refusals are not this alert's.
+- `422` for any other kind or source; `429` past 12 a minute for one device, or past 24 a minute for one person (all
+  their devices); `403 not_allowed` for a role that cannot record (a viewer), as on `stt/token`. Send one report per
+  refused session, not per retry; drop it on `403`, `404` (a server before 2.0.0-ad), `422` and `429`.
+- A report counts only from a device the server gave an AssemblyAI streaming token (`stt/token`) in the last 4 hours and
+  a minute: as long as a recording may still get a token, longer than the 3 hours one token's live session lasts (redeemed
+  within a minute), so a refusal at the end of the longest session still counts. A Live Translate token or another
+  engine's does not count. Any other report gets the same `204` and is dropped.
+- One report can raise the alert and its email: the server cannot see no credit itself (AssemblyAI gives it a token and
+  says "Insufficient funds" only to the app, closing the live session with 1008), and in a real outage there may be one
+  device recording. So that a report that was not true can be traced, the server keeps, for two days and in its cache
+  only, which accounts reported `no_credit` or `bad_key`: the banner says "Reported by N accounts" and, for super admins,
+  lists them (the first 10, then "and N more"), each a link to its page, where the account can be suspended. The email
+  says how many, not who, and goes out at most once a calendar day however many reports come, also after a deploy empties
+  the cache (the server keeps when it last went out).
+- The server keeps counts per day, kind and source only (90 days), never the device, the workspace or the provider's
+  text. It also counts its own refused AssemblyAI token requests (`stt/token`) for no credit or a bad key; those still
+  answer `502 provider_error`.
+- While there was a `no_credit` or `bad_key` refusal in the last 24 hours, the admin console shows a red banner on the
+  dashboard and on Settings: how many, since when and the last one (in the console's time zone), how many accounts
+  reported it, "Open AssemblyAI dashboard", "API Credentials" (for staff who manage the credentials; the main button when
+  only the key is refused) and "I've added credit" or "I've fixed the key" (both: "I've added credit and fixed the
+  key"), which hides it until the next refusal and is written to the activity log. For a bad key it says whether the
+  server's own request to AssemblyAI was refused too or only the apps reported it; for no credit, that the server cannot
+  see it itself, unless its own request was refused too. The super admins are emailed at most once a calendar day in the
+  console's time zone while new ones come (`stt:refusal-alert`, every 15 minutes), with the banner's words and button
+  names. A send that fails is tried again an hour later, and meanwhile each super admin gets a `server_problem` Activity
+  item (see "Activity centre"). `too_many` and `other` are counted only.
+
 ---
 
 ## Sessions, recordings, uploads
@@ -970,6 +1025,13 @@ Idempotent on `(device, client_ref)`: repeating the call returns `200` with the 
 {"session": { …Library item, "status": "recording"… }, "recordings": [], "required_artifacts": ["primary"]}
 ```
 - `source_device` is derived from the calling device (never sent by clients). `final_provider` is fixed at creation.
+- `recording_mode` (since 2.0.0-ag, optional): `"in_person"` for several people in one room on one microphone (the
+  desktop's Record now with no meeting, with `"source_app": "other"`); `null` or absent otherwise. Its final transcript
+  tells the speakers apart on one channel (`Speaker 1`, `Speaker 2`, …), on the engines that can (AssemblyAI,
+  ElevenLabs, Soniox): it goes to the first of them on its language's list that has its key, Groq Whisper only after
+  them (unless the console switches this off; the Free plan's own key stays Groq). A two-channel file is told apart by
+  its channels as always. Any other value is a `422`, and so is the mode on a voice note (`"source_app": "voice_note"`,
+  one speaker).
 - `artifacts`, when present, must hold 1–3 entries with exactly one `primary` and unique roles (`422`). An empty
   array is a `422`.
 - Artifact `sample_rate` is an integer 8000–192000 or `null`; `0` means unknown and is stored as `null`; anything
@@ -1095,10 +1157,10 @@ when `status=recording`, `view=waiting` or, since 2.0.0-p, `view=needs_you` is g
 {"data": [
    {"id": "01JB…", "client_ref": "3f2b…", "deleted": false,
     "source_device": "desktop", "source_device_label": "Desktop", "source_device_icon": "computer-desktop",
-    "source_app": "zoom", "source_app_label": "Zoom",
+    "source_app": "zoom", "source_app_label": "Zoom", "recording_mode": null,
     "device": {"id": "01JB…", "name": "Work laptop"},
     "client": {"id": "01JB…", "name": "Acme Holdings", "color": "#8B5CF6", "avatar": "AH"},
-    "title": "Zoom call", "started_at": "…", "ended_at": "…", "duration_ms": 2530000, "status": "completed",
+    "title": "Zoom call", "file_name": null, "started_at": "…", "ended_at": "…", "duration_ms": 2530000, "status": "completed",
     "transcript": {"final_status": "completed", "final_transcript_id": "01JB…", "live_available": true,
                    "live_transcript_id": "01JB…", "preview": "first 160 characters…", "preview_view": "roman"},
     "marker_count": 2, "tags": ["Budget"], "pinned": false, "keep": false, "labels": ["Invoice"], "opened": false,
@@ -1109,6 +1171,16 @@ when `status=recording`, `view=waiting` or, since 2.0.0-p, `view=needs_you` is g
  ],
  "next_cursor": null, "server_time": "2026-10-24T09:05:00+00:00", "views_version": 4}
 ```
+`file_name` (since 2.0.0-ah): for Details, the name an imported recording came in under: for an app's import the
+`title` the app sent with `skip_duplicate` as it is (the apps send the file's name without its extension, so this is
+that title, not the file's full name), and for a file uploaded on the console or sent through a request link the file's
+own name with its extension. Null for every other recording, and for anyone but the person whose recording it is (a
+teammate's Shared with me). Imports from before 2.0.0-ah have it only where their title still looks like a file's name
+(a phone's or recorder's name such as "WhatsApp Video 2026-12-02 at 12.07.41 (1)" or "VID_20261102_123456", or one with
+a sound or video extension) and nobody renamed them. `transcript.preview` (since 2.0.0-ah): the first lines of what was
+said with no speaker when one person spoke, else each line starting with the speaker's name where the person named them
+(`speaker_names`), else the speaker's label ("Speaker 2", "Client"); the same in the view a recording opens in
+(`preview_view`). Who spoke is read from the start of the transcript (its first 600 characters), as the console does.
 `facets` (since 2.0.0-p): the recording's value in the Library's Source, Status and Language filters, worked out by the
 server as "Library filters" says; the apps count with these instead of working them out again. Since 2.0.0-q also `kind`,
 the recording's one kind (`call`, `meeting`, `voice_note` or `other`, see "The Library's kinds"). `processing_since`
@@ -1317,8 +1389,8 @@ A library item carries it as `facets.kind`. An app that meets a `facets.kind` it
 (cached before 2.0.0-q), works it out from `facets.source` with this table, and a Source it does not know is `other`.
 
 **The Library's tabs** (docs/PLAN_NAV_3_LEVELS.md section 4): **All** · **Calls** (`call`) · **Meetings** (`meeting`) ·
-**Voice notes** (`voice_note`) · **Other** (`other`). Other shows only while its count is above 0; the other tabs always
-show. Every recording is in All and in exactly one other tab, so the kind tabs always add up to All, whatever the place,
+**Voice notes** (`voice_note`) · **Recordings** (`other`; labelled Other before 2.0.0-ag, the kind stays `other`).
+Recordings shows only while its count is above 0; the other tabs always show. Every recording is in All and in exactly one other tab, so the kind tabs always add up to All, whatever the place,
 the filters and the search. A tab narrows the place, the filters and the search (AND with them; a Source filter still
 applies inside it), and each tab's count is how many the place, the filters and the search keep in it. On the web,
 `GET /api/library/facets` gives the counts for the filters and the search (`kinds`); the desktop and the phone count
@@ -1471,7 +1543,7 @@ project can sit inside another one (subfolders, at most 4 levels), and recording
 - Client objects (in `GET /api/clients`, `POST`/`PATCH /api/clients…` answers) gain `parent_id` (string or `null` =
   top level), `path` (the ancestors from the top: `[{"id": "01JB…", "name": "Acme"}]`, empty at the top),
   `children_count` and `nested_session_count` (recordings in it and its subfolders; `session_count` stays the
-  recordings directly in it).
+  recordings directly in it). Since 2.0.0-ai see "Archived projects" for what each counts.
 - `POST /api/clients` and `PATCH /api/clients/{id}` accept `parent_id` (a project of the same workspace, or `null`).
   A move under itself or one of its own subfolders is `422 invalid_parent`; deeper than 4 levels is `422 too_deep`.
 - `DELETE /api/clients/{id}` — `sessions:write`: deletes the project. Its recordings go to the Inbox (nothing is
@@ -1485,6 +1557,36 @@ project can sit inside another one (subfolders, at most 4 levels), and recording
   of its subfolders. `GET /api/library/views` gains `folders`: `{"inbox": 4, "whatsapp": 31, …, "shared": 1}`.
 - Library items gain `filed_by`: `user` (moved by hand or chosen when recording), `contact` (the caller is one of the
   project's contacts), `rule` (a filing rule) or `null` (Inbox).
+
+### Archived projects (since 2.0.0-ai)
+A person archives a project they are done with (UX-09): it leaves the default list with every subproject in it, and
+nothing in it changes. Its recordings stay in the Library, in search and in their place; its files, brief, notes,
+memory, filing rules and links stay as they are; `PATCH` (rename, pin, colour) still works on it.
+
+- Every project object (`GET /api/clients`, the `POST` / `PATCH /api/clients…` answers and the two below) carries
+  `archived_at`: when it was archived (ISO-8601), or `null`.
+- `GET /api/clients` leaves archived projects out, and with them their subprojects. `GET /api/clients?archived=1`
+  lists every project, the archived ones included.
+- `nested_session_count` counts the recordings in the project and in every subfolder below it, archived subfolders
+  included: the same recordings `GET /api/library?client_id=…&include_subfolders=1` lists. `children_count` counts only
+  the subfolders listed under it, those in the same state as it: a project that is not archived leaves its archived
+  subfolders out (they are under Archived), and an archived one counts all of its own (they are all archived). The
+  same holds in `GET /api/clients`, with or without `?archived=1`, and in the `POST` / `PATCH` answers.
+- Making a project inside an archived one, or moving one into it, is `409 project_archived` ("That project is
+  archived. Unarchive it first."). A project already in it keeps its place through a rename.
+- A name is unique in its folder whether or not the project with it is archived. When only an archived project has
+  it, the `422 validation_failed` on `name` says "An archived project has this name. Unarchive it or pick another
+  name." instead of "A project with this name is already in this folder."
+
+### `POST /api/clients/{id}/archive` — `sessions:write` (since 2.0.0-ai)
+No body → `200 {"data": <client>}`. Archives the project and every subproject in it, at one time. Already archived:
+`200`, and nothing changes (each keeps its `archived_at`). Like `PATCH`: `404 client_not_found` for a project the
+person did not make (another person's or another workspace's), `403 not_allowed` for a viewer.
+
+### `POST /api/clients/{id}/unarchive` — `sessions:write` (since 2.0.0-ai)
+No body → `200 {"data": <client>}`. Brings the project back with every subproject in it and every archived project
+above it, so a project in the default list never sits inside an archived one. Not archived: `200`, and nothing
+changes. The same `404` and `403` as archive.
 
 ### Filing rules (since v1.5)
 A recording that ends without a project is filed by the first match: the caller is one of a project's contacts
@@ -1533,9 +1635,11 @@ Share links can now be for a project too, and say who may open them.
 - **What a sent project holds:** the recordings in it (and in its subfolders) when it was sent, while they stay there.
   A recording filed in it later is not sent until the project is sent again; its brief, notes and files stay current.
   Saving a copy keeps it whatever happens next.
-- `GET /api/sent?session_id=…` or `?client_id=…` — `library:read` (one of the two is required, else `422`): what you
-  sent of that recording or project, newest first: `{"data": [{"id": "01JD…", "kind": "session" | "project", "to": {"name": "Ana", "email": "…"}, "title": "Call
-  with Omar", "note": "…", "sent_at": "…", "saved_at": null}]}`.
+- `GET /api/sent?session_id=…` or `?client_id=…` — `library:read`: what you sent of that recording or project, newest
+  first: `{"data": [{"id": "01JD…", "kind": "session" | "project", "to": {"name": "Ana", "email": "…"}, "title": "Call
+  with Omar", "note": "…", "sent_at": "…", "saved_at": null, "session_id": "01JC…" | null, "client_id": null | "01JB…"}]}`.
+  Since 2.0.0-af, with neither: everything you sent in the workspace, newest first, at most 200 (Shared › By me; it
+  was `422` before). `session_id` and `client_id` (since 2.0.0-af) name what was sent.
 - `DELETE /api/sent/{id}` — `sessions:write`: **stop sharing** what you sent → `204`; it leaves the person's list and
   they can no longer open it. A copy they already saved stays theirs. Someone else's id is `404`.
 - Removing a person from a workspace ends what was sent to them from that workspace (copies they saved stay theirs) and
@@ -1590,10 +1694,15 @@ unless a share link of the recording allows downloads.
   `height`, `trigger` (`change` = the picture changed and settled, `words` = someone said "this page", "click
   here", "yeh dekhein" …, `manual` = the person pressed the button) and `sha256` (of the image; the same image twice
   for one recording is `200` with the existing screen, not a copy). → `201 {"data": <screen>}`. At most 400 screens
-  per recording (`409 too_many_screens`); a recording in the undo bin is `404 session_not_found`. `at_ms` may be at
-  most the recording's length (else its audio's, else the time since it started) plus 60 s; `width` and `height` are
-  1 to 16384; a picture over 25 megapixels is refused (`422`). The server needs PHP's GD with WebP and an upload
-  limit of at least 4 MB (web/DEPLOY.md).
+  per recording (`409 screen_limit_reached` since 2.0.0-aj, for that screen only; `too_many_screens` before); a
+  recording in the undo bin is `404 session_not_found`. `at_ms` may be at most the recording's length (else its
+  audio's, else the time since it started) plus 60 s; `width` and `height` are 1 to 16384; a picture over 25
+  megapixels is refused (`422`). The server needs PHP's GD with WebP and an upload limit of at least 4 MB
+  (web/DEPLOY.md). Since 2.0.0-ak (MOM-01c) an optional `ocr_text`: the text the device read on the picture (Apple
+  Vision, Windows OCR), at most 20000 characters (`422` past it), kept without control characters (line breaks and
+  tabs stay) or bidi embeddings, overrides and isolates, trimmed to 4000, and searchable at once. When the server reads
+  the picture itself (Describe screens) its text replaces the device's (it reads Urdu, which device OCR does not); the
+  device's stays when the server's reading has no text or Describe screens is off.
 - A screen: `{"id": "01JE…", "index": 7, "at_ms": 872000, "width": 1920, "height": 1080, "trigger": "change",
   "ocr_text": "Invoice #2041 …" | null, "description": "The client's invoice page with the Pay button" | null,
   "image_url": "…", "thumb_url": "…", "created_at": "…"}`. `index` numbers the screens of the recording in time
@@ -1631,9 +1740,9 @@ unless a share link of the recording allows downloads.
 - `503 server_busy` (since 2.0.0-f): `POST /sessions/{id}/screens` and `POST /upgrade-requests/{id}/proofs` when the
   server is already decoding as many pictures as it allows. Nothing is kept; `Retry-After: 5`. Apps send the same picture
   again later; it is not a failure of the picture.
-- At most 400 screens a recording and at most 120 in any hour of it; both answer `409 too_many_screens` ("This
-  recording already keeps 120 screens in an hour."). Thumbnails are 320 px wide WebP from v1.8 (480 before; payment
-  receipts stay 480).
+- At most 400 screens a recording (`409 screen_limit_reached`, "This recording already keeps 400 screens."). Before
+  2.0.0-aj also at most 120 in any hour of it, and both answered `409 too_many_screens`. Thumbnails are 320 px wide WebP
+  from v1.8 (480 before; payment receipts stay 480).
 - `GET /sessions/{id}/pack?format=html|zip|text`. `text`: a plain-text file for an AI (a one-line note, the title and
   facts, then `[mm:ss] Speaker: text` lines with `[Screen N at mm:ss — description]` lines in time order). `zip`: the
   pictures in `screens/` (was `images/`) under their `file_name`, a `screens.md` table (`# | Time | File | Description |
@@ -1874,15 +1983,83 @@ run once more as Urdu. New fields:
 
 ### `POST /api/sessions/{id}/retranscribe` — `sessions:write` (since v1.2)
 "Re-transcribe as": `{"language": "ur"}` (`null` is automatic; the key is required) →
-`202 {"transcript": {"id","kind","provider","status","language"}}`. The session's language becomes the new one and the
-engine is chosen by the routing for that language. A finished transcript stays the transcript until the new run is
-ready (`kind` `alternate`); then the new one becomes the `final` transcript and the old one is kept as the
-`alternate`. Two versions are kept, the newest and the one before it; a new request replaces a run that is still
-going. A failed or unfinished transcript is simply run again in the new language (`kind` `final`).
+`202 {"transcript": {"id","kind","provider","status","language"}, "job": {…}}`. The session's language becomes the new
+one and the engine is chosen by the routing for that language. A finished transcript stays the transcript until the new
+run is ready (`kind` `alternate`); then the new one becomes the `final` transcript and the old one is kept for 30 days
+as an earlier version (`kind` `previous`, since 2.0.0-ab; before, `alternate`). A failed or unfinished transcript is
+simply run again in the new language (`kind` `final`). Since 2.0.0-ab it is an Improve with that language (see
+"Improve a transcript"): a request while one waits or runs starts nothing and answers with that run and its `job`.
 `409 cannot_retranscribe` when the recording's audio is not on the server (not uploaded yet, or erased).
 (Since 2.0.0-j:) on an `audio_only` recording it starts the first transcript exactly as `POST /sessions/{id}/transcribe`
 does (budget, key, the same errors) and is throttled like it (30/min/device); the new language is kept only when the
 transcript starts.
+
+### Improve a transcript (since 2.0.0-ab)
+RTX-01 (docs/PLAN_BUGS_PILL.md): the apps' "This is a quick transcript. Make a better one?" [Improve]. The recording is
+transcribed again; the current transcript stays the transcript until the new one is done, then the new one replaces it
+and the old one is kept 30 days as a version the person can switch back to. Only the person's own recording.
+
+The job (`job` below; nothing of the transcript's text):
+`{"id", "session_id", "status", "progress", "language", "speakers", "minutes", "transcript_id", "previous_transcript_id",
+"error_code", "started_at", "finished_at"}`
+- `status`: `waiting` (queued, or waiting for its engine) · `running` · `done` (the new transcript is the recording's
+  transcript now) · `failed` (it did not finish; the transcript is unchanged) · `cancelled`.
+- `progress`: 0 while waiting, 5–95 while running (the parts done of a recording made in parts, else the time it has
+  run against how long its engine usually takes for this length), 99 while the finished run takes the transcript's
+  place (`running` still: `done` only once it is the recording's transcript), 100 when done. It never goes back.
+- `language`: what it runs in, `null` = Auto. `speakers`: `null` (Auto), `2`, or `3` for "3 or more" (a hint for the
+  engines that tell speakers apart on one channel; channels already separate a call's two sides).
+- `minutes`: the plan minutes it was estimated to use when it started, as the usage ledger bills them (the audio's
+  length rounded up to minutes, times the channels its engine bills; since 2.0.0-ac); `null` when it bills nothing
+  (the person's own key on the Free plan, an engine on the device).
+- `transcript_id`: the new run, which becomes the `final` transcript when done. `previous_transcript_id`: the
+  transcript the recording had when it started.
+- `error_code` when `failed`: the transcript's codes (`provider_unreachable`, `provider_rejected`, `budget_exceeded`,
+  `needs_transcription_key`, `no_audio`, `recording_missing`, `interrupted`, …).
+- `started_at`, `finished_at`: ISO 8601, `finished_at` `null` until it ends.
+
+### `POST /api/sessions/{id}/improve` — `sessions:write` (since 2.0.0-ab)
+`{"language": "ur" | "auto" | null, "speakers": "auto" | 2 | 3}`, both optional. Without `language` it runs in the
+recording's own language (the session's `language`; `null` there is Auto): never English unless English is asked
+for. A picked language becomes the recording's language, as with Re-transcribe as. → `202 {"job": {…}}` when it
+started, or `200 {"job": {…}}` with the job already waiting or running for this recording (one at a time; the body
+of the second request is ignored). Errors as `POST /api/sessions/{id}/retranscribe` (`409 cannot_retranscribe`; an
+`audio_only` recording starts its first transcript with Transcribe's checks and errors); `409 busy` when another
+request for the same recording is being answered. `422` for a `speakers` other than those. Throttled like Transcribe.
+
+### `GET /api/sessions/{id}/improve` — `library:read` (since 2.0.0-ab)
+`200 {"job": {…} | null, "estimate_minutes": 6 | null, "speakers_supported": false}`. `job`: the job waiting or running
+now, else the newest one (done, failed or cancelled), else `null`. Since 2.0.0-ac, for the sheet before it starts:
+`estimate_minutes`, the plan minutes an Improve would use now, as the usage ledger bills them (the length in minutes
+times the channels its engine bills), `null` when nothing is billed (the person's own key on the Free plan): the apps
+hide "Uses about N min" then; `speakers_supported`, whether the Speakers choice is used (only on one channel, by an
+engine that tells speakers apart: AssemblyAI, and since 2.0.0-ag ElevenLabs and Soniox; not Groq Whisper): the apps hide
+Speakers when it is false. The apps read it while the recording is open (every 3 s while one runs); `GET /api/sessions/{id}` carries the same
+object as `improve` (since 2.0.0-ac; `null` for a recording that is not the person's own).
+
+When a job ends `done` or `failed`, the person gets `transcript_ready` or `transcript_failed` in Activity (and its
+notification and emails), as for any transcript. A final transcript that failed goes to the next engine first (see
+"Error codes"): its job stays `running` until one finishes it or none is left, and at most 15 minutes after it failed
+(since 2.0.0-ag: then it is `failed` with the run's code).
+
+### `DELETE /api/sessions/{id}/improve` — `sessions:write` (since 2.0.0-ab)
+Stops the job waiting or running: its run is removed with the engine's copy, the transcript stays as it was →
+`200 {"job": {…, "status": "cancelled"}}`. `409 not_running` when nothing runs (a run that finished just before is not
+stopped: its job is `done` once it has replaced the transcript); `409 cannot_cancel` when the run is the recording's only transcript (it had none finished);
+`409 busy` while another start, stop or switch of the same recording is under way (since 2.0.0-ac).
+
+### `GET /api/sessions/{id}/versions` — `library:read` (since 2.0.0-ab)
+`200 {"versions": [{"transcript_id", "current", "language", "provider", "provider_label", "completed_at",
+"kept_until"}]}`: the transcript (`current: true`, `kept_until: null`) first, then the earlier versions newest first —
+those an Improve replaced (kept until `kept_until`, 30 days after they were replaced; one per engine, so a newer one of
+the same engine takes its place sooner) and a finished second version.
+A run still going is not listed. Read a version's text with `GET /api/transcripts/{id}`.
+
+### `POST /api/sessions/{id}/versions/{transcript}/use` — `sessions:write` (since 2.0.0-ab)
+That version becomes the recording's transcript again; the one it replaces is kept 30 days from now →
+`200 {"versions": [...]}` as above. `409 busy` while an Improve waits or runs, or (since 2.0.0-ac) while another start,
+stop or switch of the same recording is under way; `404 not_found` for a transcript that is not a version of this
+recording (or no longer kept).
 
 ### Audio only and "Transcribe later" (since v1.8, contract 1.8.0-e; served since 2.0.0-j)
 v1.8 P1: when Ready, a call is always recorded as audio, but transcribed only with the person's permission (the
@@ -2686,7 +2863,7 @@ the same `call_rules` flag; while it is off, each app keeps these on the device 
 
 | Key | Default | What it is |
 |---|---|---|
-| `hide_live_words` | `true` | "Hide EchoLedger's live words from screenshots and screen shares" (captions, Live Assist, Live Translate). Each app hides them in the way its system allows. |
+| `hide_live_words` | `true` | "Hide EchoLedger's live words in screen shares" (captions, Live Assist, Live Translate). Each app hides them in the way its system allows; on Android 14 and older the phone starts with it off (2.1, MOM-02). |
 | `block_screenshots` | `false` | "Block screenshots of EchoLedger" (the app's screens). |
 | `hint_seen` | `false` | The card's first-time line "You can change this in Settings › After each call" has been shown. |
 | `always_offered` | `false` | The card has offered "Always do this?" once; it never offers it again. |
@@ -2725,7 +2902,10 @@ title says what breaks and what is missing ("Uploads are failing: the server's P
 command that fixes it, as plain text; `session_id` is `null`. There is one item per problem: while it lasts the item only
 takes the newest words, and once the server's check passes it reads "Fixed: uploads work again" and is `resolved`. It
 counts as a problem on the badge (its kind contains `problem`). An app that does not know the kind shows its title
-and body as they are.
+and body as they are. Since 2.0.0-ad a `server_problem` also says that AssemblyAI refuses live sessions for no credit or
+a bad key while the super admins' email about it cannot be sent, its title naming what is refused, as the banner's does
+("Live sessions refused: no AssemblyAI credit", "…: AssemblyAI does not accept the key", or both): one item per super
+admin, `resolved` once the email goes out, the alert is hidden or it ends (see "Refused live sessions").
 Recordings in the undo bin make none. Read notifications are kept 90 days, unread ones 180. Device apps poll and show
 new ones as OS notifications that open `session_id`, outside the quiet hours the person chose on that device.
 
@@ -2811,12 +2991,14 @@ the usage ledger:
   Roman Urdu when that view is made (never a title a person gave). English and Arabic titles stay in their language. Library
   items and `GET /api/sessions/{id}` carry `title_auto: true` for such a title, and only for such a title (since 2.0.0-k
   it is `title_source == "auto"`). A title set by a person (`PATCH` with `title`, or a title an app sent at upload that is
-  not generic) is never replaced. Setting `title` to `null` asks for the automatic one again.
+  not generic) is never replaced. Setting `title` to `null` asks for the automatic one again. Since 2.0.0-ah an imported
+  file's name is not such a title: an import gets the automatic title too, and keeps the name in `file_name`.
 - **Title from the person** (since 2.0.0-k). Every `title` the API gives to the person and their workspace (Library
   items, `GET /api/sessions/{id}`, search, Shared with me, activity, call notes) follows one order:
   1. a title the person chose: any title given by renaming (`PATCH` with `title`, the console's Rename), even an app's
      generic name ("WhatsApp call"); or a title an app sent at upload that is not a generic name ("WhatsApp call",
-     "Voice note", a file name such as "PTT-20261108-WA0012"). It always wins, and a transcript never changes it;
+     "Voice note", a file name such as "PTT-20261108-WA0012") and, since 2.0.0-ah, not an imported file's own name
+     (`file_name`). It always wins, and a transcript never changes it;
   2. the person called, unless it is a voice note: "Call with <name>" from `caller.name` (a `window_title` or `calendar`
      name as it is), or, without a name, "Call with <number>" from `caller.number`, for every call app. A name that is
      only an app's label ("WhatsApp", "WhatsApp call", "Unknown", "Private number") counts as no name;

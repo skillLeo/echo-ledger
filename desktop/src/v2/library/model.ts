@@ -275,11 +275,14 @@ export function trashTime(hours: number | null | undefined): string {
  * Pinned, Recordings, the fallbacks); a project's, a source's or a device's name stays as it is.
  */
 const OWN_GROUP = /^(date|status):|^(pinned|none|project:No project|device:Unknown device|language:Automatic)$/;
-/** Group by Source: lib/libraryGroups' own words for voice notes and for no source at all, not a source's name. */
+/**
+ * Group by Source: lib/libraryGroups' own words for voice notes and for Recordings (Source `other` or none: REC-02, Record
+ * now's recordings in the room), not a source's name.
+ */
 const ownSource = (g: { key: string; items?: readonly Pick<LibraryItem, "source_app" | "source_app_label">[] }): boolean => {
   if (!g.items?.length) return false;
   if (g.key === "app:Voice notes") return g.items.every((i) => i.source_app === "voice_note");
-  if (g.key === "app:Other") return g.items.every((i) => !i.source_app_label && !i.source_app);
+  if (g.key === "app:Recordings") return g.items.every((i) => !i.source_app || i.source_app === "other");
   return false;
 };
 export const groupTitle = (g: { key: string; label: string; items?: readonly Pick<LibraryItem, "source_app" | "source_app_label">[] }): string =>

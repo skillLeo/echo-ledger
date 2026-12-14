@@ -22,6 +22,19 @@ fn a_patch_without_client_id_keeps_the_selected_client() {
 }
 
 #[test]
+fn a_corner_picked_in_settings_forgets_where_the_captions_were_left_beside_the_pill() {
+    // PILL-06: the corner is where they sit with the pill hidden, and with it on the screen they go back into its stack.
+    let left = Settings { caption_offset: Some(crate::overlay::geometry::PillPosition { x: 40, y: 120 }), ..Settings::default() };
+    let mut s = left.clone();
+    patch(json!({"overlayCorner": "top_left"})).apply(&mut s);
+    assert_eq!(s.caption_offset, None);
+    assert_eq!(s.overlay_corner, crate::overlay::geometry::Corner::TopLeft);
+    let mut s = left.clone();
+    patch(json!({"captionLines": 3})).apply(&mut s);
+    assert_eq!(s.caption_offset, left.caption_offset, "another caption setting keeps it");
+}
+
+#[test]
 fn a_null_client_id_clears_the_client() {
     // A6.DU4: "No client" in Settings sends `clientId: null`.
     let mut s = with_client();

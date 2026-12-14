@@ -6,7 +6,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { AFTER_EACH_CALL_OPTIONS, CALL_WORDS, afterEachCallOf, alwaysOffer, groupHeadline, groupedMixed, visibleRows, afterEachCallPatch, cardMeta, cardName, doneText, groupedAudio, progressStyle } from "./callChoice";
+import { AFTER_EACH_CALL_OPTIONS, CALL_WORDS, CONFIRM_SECONDS, afterEachCallOf, alwaysOffer, groupHeadline, groupedMixed, visibleRows, afterEachCallPatch, cardMeta, cardName, doneText, groupedAudio, progressStyle } from "./callChoice";
 import { makeSettings, makePrivacyStatus } from "../test/fixtures";
 import { resetTauriMock, respond } from "../test/tauri";
 import { CallsPage } from "../views/main/CaptureSettings";
@@ -41,6 +41,10 @@ describe("the words", () => {
     expect(cardName({ title: " Budget review ", callerName: "Omar" })).toBe("Budget review");
     expect(cardName({ title: null, callerName: "Muneeb Quraishi" })).toBe("Muneeb Quraishi");
     expect(cardName({ title: null, callerName: " " })).toBe("Call");
+    // REC-02: Record now's recording in the room is a Recording on "Transcribing… · Undo", a call still a Call.
+    expect(cardName({ title: null, callerName: null, mode: "mic_note", sourceApp: "other" })).toBe("Recording");
+    expect(cardName({ title: "Standup", callerName: null, mode: "mic_note", sourceApp: "other" })).toBe("Standup");
+    expect(cardName({ title: null, callerName: null, mode: "call", sourceApp: "other" })).toBe("Call");
     expect([doneText({ kind: "transcribe" }), doneText({ kind: "audio" }), doneText({ kind: "delete" })]).toEqual(["Transcribing…", "Saved as audio", "Deleted"]);
     // "Always do this?" names what Yes sets, in the deck's words.
     expect(alwaysOffer("always_transcribe")).toBe("Always do this? Transcribe every call");
@@ -50,6 +54,12 @@ describe("the words", () => {
     expect(progressStyle("2026-11-22T10:00:08Z", now)).toMatchObject({ animationDuration: "8s", "--from": "1" });
     expect(progressStyle("2026-11-22T10:00:04Z", now)).toMatchObject({ animationDuration: "4s", "--from": "0.5" });
     expect(progressStyle("2026-11-22T09:59:00Z", now)).toMatchObject({ animationDuration: "0s", "--from": "0" });
+  });
+});
+
+describe("Undo", () => {
+  it("lasts 8 s after a choice, as the plan says", () => {
+    expect(CONFIRM_SECONDS).toBe(8);
   });
 });
 

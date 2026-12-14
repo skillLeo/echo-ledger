@@ -125,11 +125,15 @@ final class ElevenLabsDriver implements ClipTranscriber, SttProvider
         $parts = [
             ['name' => 'model_id', 'contents' => (string) $this->settings->get('elevenlabs.model_id', 'scribe_v2')],
             ['name' => 'use_multi_channel', 'contents' => $request->isStereo() ? 'true' : 'false'],
-            ['name' => 'diarize', 'contents' => 'false'],
+            // Since 2.1: speakers told apart on one channel, for a recording in one room (REC-02) or Improve's Speakers.
+            ['name' => 'diarize', 'contents' => $request->separatesSpeakers() ? 'true' : 'false'],
             ['name' => 'timestamps_granularity', 'contents' => 'word'],
             ['name' => 'tag_audio_events', 'contents' => 'false'],
             ['name' => 'webhook', 'contents' => $useWebhook ? 'true' : 'false'],
         ];
+        if ($request->separatesSpeakers() && $request->speakers() === 2) {
+            $parts[] = ['name' => 'num_speakers', 'contents' => '2'];
+        }
         if ($useWebhook) {
             $parts[] = ['name' => 'webhook_id', 'contents' => (string) $webhookId];
             $parts[] = ['name' => 'webhook_metadata', 'contents' => json_encode(
@@ -162,7 +166,7 @@ final class ElevenLabsDriver implements ClipTranscriber, SttProvider
             // Scribe keeps the transcript: its id is the copy deleted once the result is stored.
             $id = (string) ($data['transcription_id'] ?? '');
 
-            return SubmitResult::completed($this->normalize($data), $id, $id !== '' ? $id : null);
+            return SubmitResult::completed($this->normalize($data, $request->separatesSpeakers()), $id, $id !== '' ? $id : null);
         }
 
         return SubmitResult::submitted((string) ($data['request_id'] ?? ''), isset($data['transcription_id']) ? (string) $data['transcription_id'] : null);
@@ -250,7 +254,7 @@ final class ElevenLabsDriver implements ClipTranscriber, SttProvider
                     $transcript->update(['provider_transcript_id' => (string) $transcription['transcription_id']]);
                 }
 
-                return $this->normalize($transcription);
+                return $this->normalize($transcription, FinalJobRequest::asksSpeakers($transcript->captureSession, $transcript));
             }
         }
 
@@ -263,11 +267,15 @@ final class ElevenLabsDriver implements ClipTranscriber, SttProvider
             return null; // still processing
         }
 
-        return $this->normalize((array) $response->throw()->json());
+        return $this->normalize((array) $response->throw()->json(), FinalJobRequest::asksSpeakers($transcript->captureSession, $transcript));
     }
 
-    /** @param array<string, mixed> $data single-channel or multichannel transcription body */
-    public function normalize(array $data): NormalizedTranscript
+    /**
+     * @param  array<string, mixed>  $data  single-channel or multichannel transcription body
+     * @param  bool  $toldApart  the speakers were asked for (diarize): one channel with one speaker is "Speaker 1" then, as
+     *                           on every engine (REC-02)
+     */
+    public function normalize(array $data, bool $toldApart = false): NormalizedTranscript
     {
         $channels = [];
         if (is_array($data['transcripts'] ?? null) && $data['transcripts'] !== []) {
@@ -283,12 +291,23 @@ final class ElevenLabsDriver implements ClipTranscriber, SttProvider
         $segments = [];
         foreach ($channels as $channel => $rawWords) {
             $words = [];
+            $speakers = [];
             foreach ($rawWords as $w) {
                 if (($w['type'] ?? 'word') !== 'word') {
                     continue; // skip spacing + audio_event tokens
                 }
-                $words[] = new Word(trim((string) $w['text']), TranscriptNormalizer::secondsToMs($w['start'] ?? 0),
+                $word = new Word(trim((string) $w['text']), TranscriptNormalizer::secondsToMs($w['start'] ?? 0),
                     TranscriptNormalizer::secondsToMs($w['end'] ?? 0), isset($w['logprob']) ? round(exp((float) $w['logprob']), 4) : null);
+                $words[] = $word;
+                $speakers[] = [(string) ($w['speaker_id'] ?? ''), $word];
+            }
+            // Since 2.1 (REC-02): one channel told apart (diarize), each speaker's turns as "Speaker 1", "Speaker 2", …; one
+            // speaker found when they were asked for is "Speaker 1" too.
+            $ids = array_unique(array_filter(array_column($speakers, 0), fn (string $s): bool => $s !== ''));
+            if (! $multichannel && (count($ids) > 1 || ($toldApart && $ids !== []))) {
+                array_push($segments, ...TranscriptNormalizer::segmentTurns($speakers, (int) $channel));
+
+                continue;
             }
             $speaker = TranscriptNormalizer::speakerFor((int) $channel, $multichannel ? 2 : 1);
             array_push($segments, ...TranscriptNormalizer::segmentWords($words, (int) $channel, $speaker));

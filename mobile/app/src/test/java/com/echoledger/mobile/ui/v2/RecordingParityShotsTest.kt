@@ -20,12 +20,14 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import com.echoledger.mobile.R
 import com.echoledger.mobile.data.LibraryItem
 import com.echoledger.mobile.data.NamedRef
 import com.echoledger.mobile.data.TranscriptSummary
 import com.echoledger.mobile.testsupport.FakeServer
 import com.echoledger.mobile.testsupport.ScreenTest
 import com.echoledger.mobile.testsupport.ServerFixtures
+import com.echoledger.mobile.testsupport.awaitAppIcons
 import com.echoledger.mobile.testsupport.pairLocally
 import com.echoledger.mobile.testsupport.pumpUntil
 import com.echoledger.mobile.ui.EchoLedgerTheme
@@ -36,10 +38,12 @@ import com.echoledger.mobile.ui.v2.library.V2RecordingScreen
 import com.echoledger.mobile.ui.v2.shell.LocalEchoToasts
 import com.echoledger.mobile.ui.v2.theme.EchoLanguage
 import com.echoledger.mobile.ui.v2.theme.EchoV2Theme
+import com.echoledger.mobile.util.FixedClockRule
 import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -61,6 +65,10 @@ class RecordingParityShotsTest : ScreenTest() {
     private var open by mutableStateOf(true)
     private var dark by mutableStateOf(false)
     private var language by mutableStateOf(EchoLanguage.English)
+
+    /** The call's date shows the same on every day the test runs. */
+    @get:Rule
+    val clock = FixedClockRule()
 
     @Before
     fun pair() {
@@ -139,6 +147,7 @@ class RecordingParityShotsTest : ScreenTest() {
 
     /** Every window on screen (the page, and a menu, sheet or dialog over it), as Android draws them. */
     private fun screen(name: String): Bitmap? {
+        awaitAppIcons()
         compose.waitForIdle()
         if (!record) return null
         val file = File(tmp, "$name.png")
@@ -179,6 +188,13 @@ class RecordingParityShotsTest : ScreenTest() {
     private var ready = "Hi, thanks for calling."
     private var readyV2: String? = null
 
+    /**
+     * The parts each half loads after the transcript, waited for so a picture never catches the page half loaded: the
+     * call's marker (with the call's details), and classic's call notes (only under a finished transcript).
+     */
+    private val marker = "0:12 Price"
+    private var classicNotes = true
+
     private fun view(name: String, classicSteps: () -> Unit, v2Steps: () -> Unit) {
         classic = true
         if (!shown) {
@@ -186,12 +202,15 @@ class RecordingParityShotsTest : ScreenTest() {
             shown = true
         }
         awaitText(ready)
+        awaitText(marker)
+        if (classicNotes) awaitText("Write call notes")
         classicSteps()
         val left = screen("classic")
         classic = false
         open = true
         compose.waitForIdle()
         awaitText(readyV2 ?: ready)
+        awaitText(marker)
         v2Steps()
         sideBySide(name, left, screen("v2"))
     }
@@ -208,8 +227,9 @@ class RecordingParityShotsTest : ScreenTest() {
 
     private val urdu get() = language == EchoLanguage.Urdu
 
+    // Classic loads its call notes after the transcript; the picture waits for them so it shows the whole page.
     @Test
-    fun thePage() = everyVariant("page", {}, {})
+    fun thePage() = everyVariant("page", { awaitText("Write call notes") }, {})
 
     @Test
     fun theMoreMenu() = everyVariant("more-menu", { press("More") }, { press(if (urdu) "مزید" else "More") })
@@ -230,7 +250,11 @@ class RecordingParityShotsTest : ScreenTest() {
             Triple("moments", "Moments", "لمحات"),
             Triple("details", "Details", "تفصیلات")
         )) {
-            everyVariant("tab-$name", {}, { press(if (urdu) ur else en) })
+            everyVariant("tab-$name", {}, {
+                press(if (urdu) ur else en)
+                // The summary's call notes load once the tab opens.
+                if (name == "summary") awaitText(V2Testing.resources(language).getString(R.string.v2_rec_write_notes))
+            })
         }
     }
 
@@ -243,6 +267,7 @@ class RecordingParityShotsTest : ScreenTest() {
         item = item.copy(transcript = item.transcript!!.copy(finalStatus = "failed"))
         transcript(failed("no_audio"))
         ready = "Nothing was heard"
+        classicNotes = false
         readyV2 = if (urdu) "کوئی آواز نہیں" else "Nothing was heard"
         for (l in EchoLanguage.entries) {
             for (d in listOf(false, true)) {
@@ -259,6 +284,7 @@ class RecordingParityShotsTest : ScreenTest() {
         item = item.copy(transcript = item.transcript!!.copy(finalStatus = "failed"))
         transcript(failed("provider_timeout"))
         ready = "Transcription failed."
+        classicNotes = false
         for (l in EchoLanguage.entries) {
             for (d in listOf(false, true)) {
                 language = l
@@ -274,6 +300,7 @@ class RecordingParityShotsTest : ScreenTest() {
         server.on("GET", "/api/transcripts/.+", FakeServer.json(404, """{"message":"No query results."}"""))
         item = item.copy(transcript = item.transcript!!.copy(finalStatus = "processing"))
         ready = "Notify me when ready"
+        classicNotes = false
         for (l in EchoLanguage.entries) {
             for (d in listOf(false, true)) {
                 language = l
@@ -287,12 +314,12 @@ class RecordingParityShotsTest : ScreenTest() {
     @Test
     fun backupEngine() {
         transcript(ServerFixtures.transcript(backupEngine = true))
-        ready = "Made with a backup service"
+        ready = "This is a quick transcript"
         for (l in EchoLanguage.entries) {
             for (d in listOf(false, true)) {
                 language = l
                 dark = d
-                readyV2 = if (urdu) "بیک اپ سروس" else "Made with a backup service"
+                readyV2 = if (urdu) "یہ فوری ٹرانسکرپٹ ہے" else "This is a quick transcript"
                 view("state-backup-engine", {}, {})
             }
         }
@@ -304,14 +331,14 @@ class RecordingParityShotsTest : ScreenTest() {
         press("Delete")
     }, {
         press(if (urdu) "مزید" else "More")
-        press(if (urdu) "حذف کریں" else "Delete")
+        press(if (urdu) "ردی میں ڈالیں…" else "Move to trash…")
     })
 
     @Test
     fun undoToast() = everyVariant("undo-toast", {}, {
         press(if (urdu) "مزید" else "More")
-        press(if (urdu) "حذف کریں" else "Delete")
-        val deletes = compose.onAllNodes(hasText(if (urdu) "حذف کریں" else "Delete") and hasClickAction())
+        press(if (urdu) "ردی میں ڈالیں…" else "Move to trash…")
+        val deletes = compose.onAllNodes(hasText(if (urdu) "ردی میں ڈالیں" else "Move to trash") and hasClickAction())
         deletes[deletes.fetchSemanticsNodes().size - 1].performClick()
         compose.waitForIdle()
     })

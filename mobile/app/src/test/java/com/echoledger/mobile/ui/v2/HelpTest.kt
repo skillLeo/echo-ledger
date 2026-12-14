@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
@@ -53,9 +54,9 @@ class HelpTest {
     private var language by mutableStateOf(EchoLanguage.English)
     private var dark by mutableStateOf(false)
 
-    private fun show(source: FixtureHelpSource, tab: Int = 0, onPhoneCheck: () -> Unit = {}) = compose.setContent {
+    private fun show(source: FixtureHelpSource, tab: Int = 0, onPhoneCheck: () -> Unit = {}, lit: Boolean = false) = compose.setContent {
         EchoV2Theme(darkTheme = dark, language = language) {
-            V2HelpScreen(source, onPhoneCheck = onPhoneCheck, onBack = {}, startTab = tab)
+            V2HelpScreen(source, onPhoneCheck = onPhoneCheck, onBack = {}, startTab = tab, phoneCheckLit = lit)
         }
     }
 
@@ -172,6 +173,18 @@ class HelpTest {
         show(FixtureHelpSource(), onPhoneCheck = { opened++ })
         press("Phone check")
         assertEquals(1, opened)
+    }
+
+    /** A Settings search for the device check opens Help with its row lit and focused, below the guides. */
+    @Test
+    fun aSearchForThePhoneCheckLightsItsRow() {
+        show(FixtureHelpSource(), lit = true)
+        val lit = androidx.compose.ui.test.SemanticsMatcher.expectValue(com.echoledger.mobile.ui.v2.settings.Highlighted, true)
+        compose.waitForIdle()
+        val words = androidx.compose.ui.test.hasAnyDescendant(hasText("Phone check", substring = true))
+        val row = compose.onNode(lit and words, useUnmergedTree = true)
+        row.assertExists()
+        row.assertIsFocused()
     }
 
     @Test

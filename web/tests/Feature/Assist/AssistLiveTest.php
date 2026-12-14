@@ -127,6 +127,8 @@ it('counts open streams with a fresh lifetime on every change, never below 0', f
 });
 
 it('allows 10 messages a second and 4 open streams per session', function () {
+    // The eleven messages are sent in one second whatever the computer's speed: the clock moves only when the test says.
+    $this->freezeTime();
     [$api, $id] = httpSession($this);
     for ($i = 0; $i < 10; $i++) {
         $api->postJson("/api/assist/sessions/{$id}/live", ['type' => 'context_update'])->assertOk()->streamedContent();

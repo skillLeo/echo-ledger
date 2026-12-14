@@ -7,20 +7,24 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * EchoLedger's floating windows in screenshots and screen shares (since v1.8.1; the owner's decision of 2.0.5 in
- * docs/PLAN_CALL_CHOICE.md, words in docs/v2/copy/call-choice.md `hide_live_words`).
+ * EchoLedger's floating windows in screenshots and screen shares (since v1.8.1; the owner's decisions of 2.0.5 in
+ * docs/PLAN_CALL_CHOICE.md and of 2.1 in docs/PLAN_BUGS_PILL.md, MOM-02; words in docs/v2/copy/call-choice.md).
  *
- * - The recording controls (the pill and its menu) and the after-call card never carry FLAG_SECURE: they show in every
- *   screenshot and screen share.
- * - The windows with live words (captions, the Live Assist card, Live Translate's box, grip, dot and toolbar) carry it
- *   while Settings › Privacy & data › "Hide EchoLedger's live words from screenshots and screen shares" is on
- *   ([hideLive], on by default), on every Android version: a screenshot, recording or share shows a black box where they
- *   are, while the person sees them as usual. Off, every floating window is plain. The flag cannot wait for a signal:
- *   Android's screen-recording callback (Android 15+, [com.echoledger.mobile.overlay.ShareWatch]) counts only an app's
- *   visible activities, never its overlay windows (AOSP ScreenRecordingCallbackController.uidHasRecordedActivity;
- *   measured on the S25, docs/SCREEN_SHARE_MATRIX.md).
- * - Where that callback does fire (one of the app's own screens is in the share), the live-words windows also hide their
- *   text ([textVisible]) while the setting is on.
+ * - The recording controls (the pill and its menu), the after-call card, its bar and the start banner never carry
+ *   FLAG_SECURE: they show in every screenshot and screen share, and never stop a screenshot.
+ * - The windows with live words (captions, the Live Assist card, Live Translate's box, grip, dot and toolbar) follow
+ *   Settings › Privacy & data › "Hide EchoLedger's live words in screen shares" ([hideLive]):
+ *   - Android 15 and later ([detectsShares]; on by default): FLAG_SECURE only while Android's screen-recording callback
+ *     reports a share or recording ([shared], [com.echoledger.mobile.overlay.ShareWatch]), cleared when it ends, so the
+ *     person's own screenshots work during a call. The callback counts only the app's visible activities, never its
+ *     overlay windows (AOSP ScreenRecordingCallbackController.uidHasRecordedActivity; measured on the S25,
+ *     docs/SCREEN_SHARE_MATRIX.md), so the windows are also marked content-sensitive
+ *     ([com.echoledger.mobile.overlay.PrivateWindows]), which asks Android's own screen-share protection to leave them out
+ *     of a share it does not tell the app about, without touching screenshots.
+ *   - Android 14 and older: nothing reports a share, so the switch alone decides and it is off by default ([defaultHideLive]).
+ *     On, the windows carry the flag while they are open and the captions say screenshots are blocked
+ *     ([blocksScreenshots]).
+ * - While Android reports a share the live-words windows also hide their text ([textVisible]) while the setting is on.
  * - The person's own Hide EchoLedger windows (the pill's menu, the Quick Settings tile) shrinks every floating window to
  *   a grey dot until they show them again; it lasts the session only.
  *
@@ -35,8 +39,30 @@ object ShareGuard {
     /** The live-words windows show their text: never while the person hid them, nor while shared with the setting on. */
     fun showsText(hideLive: Boolean, shared: Boolean, hiddenByUser: Boolean): Boolean = !hiddenByUser && !(shared && hideLive)
 
-    /** Whether a floating window carries FLAG_SECURE: one with live words, while Hide live words is on. */
-    fun secureWindow(liveWords: Boolean, hideLive: Boolean): Boolean = liveWords && hideLive
+    /** Android reports screen shares and recordings to the app: the screen-recording callback, Android 15 and later. */
+    fun detectsShares(sdk: Int = platform()): Boolean = sdk >= 35
+
+    /**
+     * The switch's first value: on where Android reports shares, so screenshots still work; off on Android 14 and older,
+     * where on blocks screenshots while live words are open.
+     */
+    fun defaultHideLive(sdk: Int = platform()): Boolean = detectsShares(sdk)
+
+    /**
+     * Whether a floating window carries FLAG_SECURE: one with live words, while Hide live words is on and, where Android
+     * reports shares ([detects]), only while it reports one ([shared]).
+     */
+    fun secureWindow(liveWords: Boolean, hideLive: Boolean, shared: Boolean, detects: Boolean): Boolean =
+        liveWords && hideLive && (shared || !detects)
+
+    /** Screenshots are blocked while live words are open: Android 14 and older with the switch on (the captions' note). */
+    fun blocksScreenshots(hideLive: Boolean, detects: Boolean): Boolean = hideLive && !detects
+
+    /** The Android version the rules above follow (tests of the pure rules pick one). */
+    internal fun platform(): Int = platformForTest ?: android.os.Build.VERSION.SDK_INT
+
+    @Volatile
+    private var platformForTest: Int? = null
 
     /** A floating window's [flags] with FLAG_SECURE set or cleared for [secure]; every other flag stays as it is. */
     fun windowFlags(flags: Int, secure: Boolean): Int = if (secure) {
@@ -57,15 +83,20 @@ object ShareGuard {
 
     private val lock = Any()
     private var memory: Memory? = null
-    private val _hideLive = MutableStateFlow(true)
+    private val _hideLive = MutableStateFlow(defaultHideLive())
     private val _shared = MutableStateFlow(false)
     private val _hiddenByUser = MutableStateFlow(false)
     private val _textVisible = MutableStateFlow(true)
+    private val _liveSecure = MutableStateFlow(false)
     private val listeners = CopyOnWriteArrayList<(Boolean) -> Unit>()
     private val secureListeners = CopyOnWriteArrayList<(Boolean) -> Unit>()
+    private val liveSecureListeners = CopyOnWriteArrayList<(Boolean) -> Unit>()
 
-    /** Hide EchoLedger's live words; on until it has been read, so a window that opens first is never readable in a share. */
+    /** Hide EchoLedger's live words; [defaultHideLive] until it has been read. */
     val hideLive: StateFlow<Boolean> = _hideLive.asStateFlow()
+
+    /** Whether the live-words windows carry FLAG_SECURE now ([secureWindow]). */
+    val liveSecure: StateFlow<Boolean> = _liveSecure.asStateFlow()
 
     /** Android reported the app in a screen share or recording (Android 15+, its own screens only). */
     val shared: StateFlow<Boolean> = _shared.asStateFlow()
@@ -93,15 +124,15 @@ object ShareGuard {
     }
 
     /**
-     * At process start: the last saved setting (on when nothing was saved), the floating windows shown and nothing in a
-     * screen share; every later change of the setting is saved to [memory].
+     * At process start: the last saved setting ([defaultHideLive] when nothing was saved), the floating windows shown and
+     * nothing in a screen share; every later change of the setting is saved to [memory].
      */
     fun restore(memory: Memory) {
         val saved = runCatching { memory.read() }.getOrNull()
         synchronized(lock) {
             this.memory = null
             change {
-                _hideLive.value = saved?.hideLive ?: true
+                _hideLive.value = saved?.hideLive ?: defaultHideLive()
                 _hiddenByUser.value = false
                 _shared.value = false
             }
@@ -118,13 +149,22 @@ object ShareGuard {
         return { listeners -= listener }
     }
 
-    /** Calls [listener] with [hideLive] now and on every change; returns how to stop (the live-words windows' flag). */
+    /** Calls [listener] with [hideLive] now and on every change; returns how to stop (the windows' content sensitivity). */
     fun observeHideLive(listener: (Boolean) -> Unit): () -> Unit {
         synchronized(lock) {
             secureListeners += listener
             listener(_hideLive.value)
         }
         return { secureListeners -= listener }
+    }
+
+    /** Calls [listener] with [liveSecure] now and on every change; returns how to stop (the live-words windows' flag). */
+    fun observeLiveSecure(listener: (Boolean) -> Unit): () -> Unit {
+        synchronized(lock) {
+            liveSecureListeners += listener
+            listener(_liveSecure.value)
+        }
+        return { liveSecureListeners -= listener }
     }
 
     /** Applies [block] and tells the listeners what changed, all under the lock, so no thread sees a stale result. */
@@ -137,6 +177,11 @@ object ShareGuard {
                 memory?.let { m -> runCatching { m.write(Saved(hide)) } }
                 secureListeners.forEach { it(hide) }
             }
+            val secure = secureWindow(liveWords = true, hideLive = hide, shared = _shared.value, detects = detectsShares())
+            if (secure != _liveSecure.value) {
+                _liveSecure.value = secure
+                liveSecureListeners.forEach { it(secure) }
+            }
             val visible = showsText(hide, _shared.value, _hiddenByUser.value)
             if (visible != _textVisible.value) {
                 _textVisible.value = visible
@@ -146,17 +191,19 @@ object ShareGuard {
     }
 
     /**
-     * Back to the defaults (tests). Secure-flag listeners stay: the floating windows' own one is registered once per
-     * process (PrivateWindows), and a test stops the ones it added.
+     * Back to the defaults (tests), on Android's own version or, for the pure rules, on [platform]. Secure-flag listeners
+     * stay: the floating windows' own ones are registered once per process (PrivateWindows), and a test stops the ones it
+     * added.
      */
-    internal fun resetForTest() {
+    internal fun resetForTest(platform: Int? = null) {
         synchronized(lock) {
+            platformForTest = platform
             memory = null
             listeners.clear()
             _shared.value = false
             _hiddenByUser.value = false
             _textVisible.value = true
         }
-        setHideLive(true)
+        setHideLive(defaultHideLive())
     }
 }

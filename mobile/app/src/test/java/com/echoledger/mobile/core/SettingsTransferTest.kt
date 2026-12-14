@@ -77,14 +77,28 @@ class SettingsTransferTest {
 
     @Test
     fun `a file from before 2_0_5 brings its old choices as the store's migration reads them`() {
-        assertEquals(false, applied(before205(""""screenShareMode":"show"""")).hideLiveWords)
-        assertEquals(true, applied(before205(""""screenShareMode":"hide""""), AppSettings(hideLiveWords = false)).hideLiveWords)
-        assertEquals(true, applied(before205(""""screenShareMode":"black_box""""), AppSettings(hideLiveWords = false)).hideLiveWords)
         assertEquals("ask", applied(before205(""""afterCall":"keep""""), AppSettings(afterEachCall = "transcribe")).afterEachCall)
         assertEquals("ask", applied(before205(""""afterCall":"ask""""), AppSettings(afterEachCall = "audio")).afterEachCall)
         // A newer file's own choice wins over its old key.
-        assertEquals(true, applied(before205(""""screenShareMode":"show","hideLiveWords":true""")).hideLiveWords)
         assertEquals("off", applied(before205(""""afterCall":"keep","afterEachCall":"off"""")).afterEachCall)
+    }
+
+    /**
+     * Review of MOM-02: Hide live words, in its old form or its new one, stays as this phone has it. What it does and its
+     * first value depend on the Android version (on Android 14 and older it blocks screenshots), and a file can come from
+     * a phone on another one.
+     */
+    @Test
+    fun `a file never changes this phone's Hide live words`() {
+        for (mine in listOf(true, false)) {
+            val phone = AppSettings(hideLiveWords = mine)
+            assertEquals(mine, applied(before205(""""screenShareMode":"show""""), phone).hideLiveWords)
+            assertEquals(mine, applied(before205(""""screenShareMode":"hide""""), phone).hideLiveWords)
+            assertEquals(mine, applied(before205(""""screenShareMode":"black_box""""), phone).hideLiveWords)
+            assertEquals(mine, applied(before205(""""hideLiveWords":${!mine}"""), phone).hideLiveWords)
+        }
+        val text = SettingsTransfer.export(AppSettings(hideLiveWords = true))
+        assertFalse("not in the file: $text", "hideLiveWords" in text || "screenShareMode" in text)
     }
 
     @Test

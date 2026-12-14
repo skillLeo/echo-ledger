@@ -1,6 +1,6 @@
 //! FIX-11 (PLAN_V2_1_POLISH): EchoLedger's icon in the Dock.
 //!
-//! - Its menu (a right click on the Dock icon): New Recording or Stop Recording, New Voice Note, Start Live Assist…,
+//! - Its menu (a right click on the Dock icon): Record Now or Stop Recording, New Voice Note, Start Live Assist…,
 //!   Hide from Screen Shares › (15 Minutes, 1 Hour, Until I Quit, or Stop Hiding while hidden). Tauri has no Dock menu,
 //!   so the application delegate is taught `applicationDockMenu:` (as `app_life` teaches it `applicationShouldTerminate:`),
 //!   which builds the menu afresh each time it opens. Its items carry the menu bar's ids (`native_menu::item_id`), so a
@@ -110,7 +110,7 @@ pub enum DockLine {
     Submenu { label: String, items: Vec<DockLine> },
 }
 
-/// The Dock's menu for the moment (pure): New Recording or Stop Recording, New Voice Note (Stop Voice Note while one
+/// The Dock's menu for the moment (pure): Record Now or Stop Recording, New Voice Note (Stop Voice Note while one
 /// runs), Start Live Assist…, Hide from Screen Shares › (the set every menu has, native_menu::hide_from_shares). A
 /// viewer's computer has only the last two.
 pub fn dock_lines(recording: bool, mic_note: bool, can_record: bool, hiding: bool) -> Vec<DockLine> {
@@ -121,7 +121,7 @@ pub fn dock_lines(recording: bool, mic_note: bool, can_record: bool, hiding: boo
         lines.push(if recording {
             DockLine::Item { id: "action:live.stopRecording", label: tr("Stop Recording") }
         } else {
-            DockLine::Item { id: "action:file.newRecording", label: tr("New Recording") }
+            DockLine::Item { id: "action:file.newRecording", label: tr("Record Now") }
         });
         if !recording || mic_note {
             lines.push(DockLine::Item { id: "action:file.newVoiceNote", label: if mic_note { tr("Stop Voice Note") } else { tr("New Voice Note") } });
@@ -139,6 +139,18 @@ pub fn dock_lines(recording: bool, mic_note: bool, can_record: bool, hiding: boo
             .collect(),
     });
     lines
+}
+
+/// The lines as the system is given them (pure): every label's "&" written "&&" (`native_menu::menu_words`).
+pub fn drawn(lines: &[DockLine]) -> Vec<DockLine> {
+    lines
+        .iter()
+        .map(|line| match line {
+            DockLine::Item { id, label } => DockLine::Item { id, label: crate::native_menu::menu_words(label) },
+            DockLine::Submenu { label, items } => DockLine::Submenu { label: crate::native_menu::menu_words(label), items: drawn(items) },
+            DockLine::Separator => DockLine::Separator,
+        })
+        .collect()
 }
 
 #[cfg(target_os = "macos")]
@@ -193,11 +205,11 @@ pub mod mac {
         let Some(app) = APP.get() else { return std::ptr::null_mut() };
         let state = app.state::<crate::AppState>();
         let recording = state.capture.info();
-        let mic_note = recording.as_ref().is_some_and(|r| r.mode == crate::audio::RecordingMode::MicNote);
+        let mic_note = recording.as_ref().is_some_and(|r| crate::call_guard::is_mic_note(r.mode, &r.source_app));
         let settings = state.settings();
         let hiding = crate::privacy::share::main_hidden(settings.main_share_hide.as_ref(), crate::privacy::now_ms());
         let lines = dock_lines(recording.is_some(), mic_note, state.viewer_refusal().is_none(), hiding);
-        let Ok(menu) = build(&lines) else { return std::ptr::null_mut() };
+        let Ok(menu) = build(&super::drawn(&lines)) else { return std::ptr::null_mut() };
         let ns_menu = menu.ns_menu().cast::<AnyObject>();
         SHOWN.with(|shown| *shown.borrow_mut() = Some(menu));
         ns_menu
@@ -290,8 +302,34 @@ mod tests {
     }
 
     #[test]
+    fn the_dock_menu_shows_its_words_as_written_ampersands_too() {
+        // REC-04: the system takes a lone "&" for a mnemonic marker; the Dock's menu is given "&&" (`drawn`).
+        let shows = |lines: &[DockLine]| -> Vec<String> {
+            drawn(lines)
+                .iter()
+                .flat_map(|l| match l {
+                    DockLine::Item { label, .. } => vec![crate::native_menu::shown(label)],
+                    DockLine::Submenu { label, items } => std::iter::once(crate::native_menu::shown(label))
+                        .chain(items.iter().filter_map(|i| match i { DockLine::Item { label, .. } => Some(crate::native_menu::shown(label)), _ => None }))
+                        .collect(),
+                    DockLine::Separator => vec![],
+                })
+                .collect()
+        };
+        let lines = vec![
+            DockLine::Item { id: "action:live.autoRecord", label: "Auto-record Calls & Meetings".into() },
+            DockLine::Separator,
+            DockLine::Submenu { label: "Q&A".into(), items: vec![DockLine::Item { id: "action:live.hide15", label: "Now & Later".into() }] },
+        ];
+        assert_eq!(shows(&lines), ["Auto-record Calls & Meetings", "Q&A", "Now & Later"]);
+        let menu = dock_lines(false, false, true, true);
+        assert_eq!(shows(&menu), ["Record Now", "New Voice Note", "Start Live Assist…", "Hide from Screen Shares", "For 15 Minutes", "For 1 Hour", "Until I Quit", "Until I Turn It Off", "Stop Hiding"]);
+        assert!(include_str!("dock.rs").contains("let Ok(menu) = build(&super::drawn(&lines))"));
+    }
+
+    #[test]
     fn the_dock_menu_is_the_plan_s_and_its_picks_go_through_the_menu_bar_s_routing() {
-        assert_eq!(words(&dock_lines(false, false, true, false)), ["New Recording", "New Voice Note", "Start Live Assist…", "Hide from Screen Shares"]);
+        assert_eq!(words(&dock_lines(false, false, true, false)), ["Record Now", "New Voice Note", "Start Live Assist…", "Hide from Screen Shares"]);
         assert_eq!(words(&dock_lines(true, false, true, false)), ["Stop Recording", "Start Live Assist…", "Hide from Screen Shares"]);
         assert_eq!(words(&dock_lines(true, true, true, false)), ["Stop Recording", "Stop Voice Note", "Start Live Assist…", "Hide from Screen Shares"]);
         assert_eq!(words(&dock_lines(false, false, false, false)), ["Start Live Assist…", "Hide from Screen Shares"], "a viewer records nothing");
@@ -373,5 +411,41 @@ mod tests {
         assert_eq!(ext, ["m4a", "mp3", "wav", "aac", "ogg", "opus", "amr", "flac", "webm"]);
         let lib = include_str!("lib.rs");
         assert!(lib.contains("dock::opened(handle, dock::opened_files(urls));"));
+    }
+
+    #[test]
+    fn every_dock_line_says_its_action_s_words_in_title_case() {
+        // REC-04: each line runs an action (its id) and reads as the menu bar's, ⌘K's and Record's menu, in Title Case.
+        // Stop Voice Note is New voice note's stop, which has no words of its own in actions.json.
+        let words = |id: &str, on: bool| crate::tray::tests::mac_title(&crate::tray::tests::action_words(id, on));
+        let mut compared = std::collections::BTreeSet::new();
+        for (recording, mic_note, can_record, hiding) in [(false, false, true, true), (true, true, true, false)] {
+            for line in dock_lines(recording, mic_note, can_record, hiding) {
+                let lines = match line {
+                    DockLine::Submenu { label, items } => {
+                        assert_eq!(label, words("live.hideFromShares", false));
+                        items
+                    }
+                    item => vec![item],
+                };
+                for line in lines {
+                    let DockLine::Item { id, label } = line else { continue };
+                    let action = id.strip_prefix("action:").expect("a Dock line runs an action");
+                    if mic_note && action == "file.newVoiceNote" {
+                        assert_eq!(label, "Stop Voice Note");
+                        continue;
+                    }
+                    assert_eq!(label, words(action, false), "{id}");
+                    compared.insert(action);
+                }
+            }
+        }
+        assert_eq!(
+            compared.into_iter().collect::<Vec<_>>(),
+            [
+                "file.newRecording", "file.newVoiceNote", "live.hide15", "live.hide60", "live.hideUntilOff", "live.hideUntilQuit",
+                "live.startAssist", "live.stopHiding", "live.stopRecording",
+            ]
+        );
     }
 }

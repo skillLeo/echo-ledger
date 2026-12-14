@@ -17,6 +17,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.robolectric.annotation.Config
 
 /** Non-secret settings in DataStore and the encrypted device token, under Robolectric. */
 class SettingsStoreTest : AppTest() {
@@ -342,12 +343,14 @@ class SettingsStoreTest : AppTest() {
     // ---- 2.0.5, the owner's decision: During screen sharing became Hide EchoLedger's live words --------------------
 
     @Test
+    @Config(sdk = [35])
     fun `Hide live words is on on a new phone`() = runBlocking {
         assertEquals(true, AppSettings().hideLiveWords)
         assertEquals(true, store.current().hideLiveWords)
     }
 
     @Test
+    @Config(sdk = [35])
     fun `each old During screen sharing value becomes the switch, and a later choice stays`() = runBlocking {
         listOf("show" to false, "hide" to true, "black_box" to true).forEach { (mode, hide) ->
             plantRaw("settings_json", "$before205,\"screenShareMode\":\"$mode\"}")
@@ -360,6 +363,69 @@ class SettingsStoreTest : AppTest() {
         store.update { it.copy(hideLiveWords = false) }
         store.update { it.copy(micSource = "mic") }
         assertEquals("written with the next change, so it stays off", false, store.current().hideLiveWords)
+    }
+
+    // ---- 2.1 (MOM-02): on Android 14 and older Hide live words starts off, so screenshots work during calls ---------
+
+    @Test
+    fun `on Android 14 Hide live words is off on a new phone`() = runBlocking {
+        assertEquals(false, AppSettings().hideLiveWords)
+        assertEquals(false, store.current().hideLiveWords)
+    }
+
+    @Test
+    fun `on Android 14 a switch stored on before 2_1 reads as off once, and a later choice stays`() = runBlocking {
+        plantRaw("settings_json", "$before205,\"hideLiveWords\":true}")
+        assertEquals("on only by the old default", false, store.current().hideLiveWords)
+        plantRaw("settings_json", "$before205,\"screenShareMode\":\"hide\"}")
+        assertEquals(false, store.current().hideLiveWords)
+
+        store.update { it.copy(hideLiveWords = true) }
+        store.update { it.copy(micSource = "mic") }
+        assertEquals("chosen after 2.1: kept", true, store.current().hideLiveWords)
+        assertTrue(app.rawSettingsValue("settings_json").orEmpty().contains("\"liveWordsRule\":2"))
+    }
+
+    @Test
+    fun `on Android 14 a switch the update turned off is said once, and nothing is said where it was off`() = runBlocking {
+        plantRaw("settings_json", "$before205,\"hideLiveWords\":true}")
+        assertEquals(true, store.current().liveWordsTurnedOff)
+        plantRaw("settings_json", "$before205,\"screenShareMode\":\"hide\"}")
+        assertEquals("Private before 2.0.5 was on too", true, store.current().liveWordsTurnedOff)
+        plantRaw("settings_json", "$before205,\"hideLiveWords\":false}")
+        assertEquals("it was off: nothing changed", false, store.current().liveWordsTurnedOff)
+
+        plantRaw("settings_json", "$before205,\"hideLiveWords\":true}")
+        store.update { it.copy(liveWordsTurnedOff = false) }
+        store.update { it.copy(micSource = "mic") }
+        assertEquals("put away: it stays away", false, store.current().liveWordsTurnedOff)
+    }
+
+    /** Review of MOM-02: the line stays through saves of anything else, until it is put away or the switch changes. */
+    @Test
+    fun `on Android 14 the line about the update survives an unrelated save`() = runBlocking {
+        plantRaw("settings_json", "$before205,\"hideLiveWords\":true}")
+        assertEquals(true, store.current().liveWordsTurnedOff)
+        store.update { it.copy(micSource = "mic") }
+        store.update { it.copy(widgetHideTitles = true) }
+        assertEquals("still said", true, store.current().liveWordsTurnedOff)
+        assertEquals("and still off", false, store.current().hideLiveWords)
+    }
+
+    @Test
+    @Config(sdk = [35])
+    fun `from Android 15 nothing is turned off, so nothing is said`() = runBlocking {
+        plantRaw("settings_json", "$before205,\"hideLiveWords\":true}")
+        assertEquals(false, store.current().liveWordsTurnedOff)
+    }
+
+    @Test
+    @Config(sdk = [35])
+    fun `from Android 15 a switch stored before 2_1 stays as it was`() = runBlocking {
+        plantRaw("settings_json", "$before205,\"hideLiveWords\":true}")
+        assertEquals(true, store.current().hideLiveWords)
+        plantRaw("settings_json", "$before205,\"hideLiveWords\":false}")
+        assertEquals(false, store.current().hideLiveWords)
     }
 
     // ---- 2.0.5: "After a call" became After each call ------------------------------------------------------------

@@ -15,11 +15,19 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.echoledger.mobile.R
 import com.echoledger.mobile.core.Languages
 import com.echoledger.mobile.data.LibraryItem
+import com.echoledger.mobile.ui.design.BannerKind
+import com.echoledger.mobile.ui.design.InlineBanner
 import com.echoledger.mobile.ui.design.TextButton
+import com.echoledger.mobile.ui.v2.library.ImproveLines
+import com.echoledger.mobile.ui.v2.library.ImproveTracker
+import com.echoledger.mobile.ui.v2.library.improveFailedWords
+import com.echoledger.mobile.ui.v2.library.improvingWords
 import kotlinx.coroutines.launch
 
 /** Which version of the transcript the recording screen shows: the newest (the default) or the previous one. */
@@ -32,12 +40,21 @@ internal fun previousVersionId(item: LibraryItem): String? =
 internal const val ENGLISH_ONLY_WARNING =
     "This recording has Urdu in it. English only makes the engine translate the Urdu into English. Choose UR to keep every word, or tap Re-transcribe anyway."
 
+/** The classic page's transcript, for tests (a stable tag, so copy changes do not break them). */
+const val TRANSCRIPT_TAG = "session-transcript"
+
 /**
  * Under the player: Current / Previous (when the recording has two versions) and "Re-transcribe as…", which asks
- * for the language. The current transcript stays until the new one is ready (since v1.2).
+ * for the language (null = Auto). The current transcript stays until the new one is ready (since v1.2); since RTX-01
+ * [onRetranscribe] starts an Improve, whose line above the transcript says how far it is.
  */
 @Composable
-internal fun RetranscribeRow(vm: MainViewModel, item: LibraryItem, version: TranscriptVersion, onVersion: (TranscriptVersion) -> Unit) {
+internal fun RetranscribeRow(
+    item: LibraryItem,
+    version: TranscriptVersion,
+    onVersion: (TranscriptVersion) -> Unit,
+    onRetranscribe: suspend (String?) -> Unit
+) {
     val scope = rememberCoroutineScope()
     var asking by remember(item.id) { mutableStateOf(false) }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -81,10 +98,60 @@ internal fun RetranscribeRow(vm: MainViewModel, item: LibraryItem, version: Tran
                         return@TextButton
                     }
                     asking = false
-                    scope.launch { vm.retranscribe(item.id, chosen) }
+                    scope.launch { onRetranscribe(chosen) }
                 }) { Text(if (risk && warned) "Re-transcribe anyway" else "Re-transcribe") }
             },
             dismissButton = { TextButton(onClick = { asking = false }) { Text("Cancel") } }
         )
+    }
+}
+
+/**
+ * The Improve line on the classic page (RTX-01), in the new page's words and its neutral style: a quick transcript offers
+ * Improve (in the recording's own [language]); while it runs, how far it is with Cancel; then "Better transcript ready",
+ * or that it failed, why, and Try again. TalkBack hears the start and the end only, from the page's ImproveAnnouncer.
+ */
+@Composable
+internal fun ClassicImproveLine(line: ImproveLines.Line, improver: ImproveTracker, language: String?, modifier: Modifier = Modifier) {
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    fun once(action: suspend () -> Unit) {
+        if (busy) return
+        busy = true
+        scope.launch {
+            action()
+            busy = false
+        }
+    }
+    val starting = stringResource(R.string.v2_rec_starting)
+    Column(modifier) {
+        when (line) {
+            ImproveLines.Line.Quick -> InlineBanner(
+                stringResource(R.string.v2_rec_quick),
+                action = if (busy) starting else stringResource(R.string.v2_rec_improve),
+                onAction = { once { improver.start(language, null) } }
+            )
+
+            is ImproveLines.Line.Running -> InlineBanner(
+                improvingWords(line.progress, improver.cancelProblem),
+                action = stringResource(R.string.v2_rec_improve_cancel).takeIf { line.cancellable },
+                onAction = { once { improver.cancel() } },
+                // Only Cancel stops it: a tap on the line by the way does not.
+                onClick = null
+            )
+
+            ImproveLines.Line.Done -> InlineBanner(stringResource(R.string.v2_rec_improved))
+
+            is ImproveLines.Line.Failed -> InlineBanner(
+                improveFailedWords(line.reason),
+                kind = BannerKind.Warning,
+                action = when {
+                    !ImproveLines.retryable(line.reason) -> null
+                    busy -> starting
+                    else -> stringResource(R.string.v2_rec_improve_again)
+                },
+                onAction = { once { improver.again() } }
+            )
+        }
     }
 }

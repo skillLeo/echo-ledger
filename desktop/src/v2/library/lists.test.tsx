@@ -8,6 +8,10 @@ import { useState } from "react";
 import type { LibraryItem, ListItem } from "../../lib/ipc";
 import { callsOf, emitEvent, fail, flushAsync, resetTauriMock, respond, respondWith } from "../../test/tauri";
 import { makeItem } from "../../test/fixtures";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { expectShownOnFocus } from "../../test/navPlus";
 import { LibraryV2 } from "./LibraryV2";
 import { LibraryNav } from "./LibraryNav";
 import { libraryViewCounts, prepare } from "./facets";
@@ -56,7 +60,7 @@ function App() {
 
 const nav = () => within(screen.getByRole("navigation", { name: "Main" }));
 const labels = () => within(nav().getByRole("list", { name: "Labels" }));
-/** The labels' rows as the sidebar names them ("Clients, 2"), then + New label. */
+/** The labels' rows as the sidebar names them ("Clients, 2"); + New label while there are none. */
 const labelRows = () => labels().getAllByRole("button").filter((b) => !b.className.includes("el-nav-row__more")).map((b) => b.getAttribute("aria-label") ?? b.textContent);
 const label = (name: string) => labels().getByRole("button", { name: new RegExp(`^${name}, `) });
 const rowTitles = () => [...screen.getByRole("list", { name: "Recordings" }).querySelectorAll<HTMLButtonElement>("button[data-row-id]")].map((b) => b.dataset.rowId);
@@ -85,13 +89,33 @@ describe("labels in the sidebar and the Library", () => {
     await act(flushAsync);
   };
 
-  it("LABELS lists them in their order with their colour and count (none at 0), then + New label", async () => {
+  it("LABELS lists them in their order with their colour and count (none at 0)", async () => {
     await show();
-    expect(labelRows()).toEqual(["Clients, 2", "Home, 1", "Family, 0", "New label"]);
+    expect(labelRows()).toEqual(["Clients, 2", "Home, 1", "Family, 0"]);
     expect(label("Clients").querySelector(".el-label-dot")).not.toBeNull();
     // A space between the name and its count, so the visible words are the name's (FIX-06, label in name).
     expect(label("Clients")).toHaveTextContent("Clients 2");
     expect(label("Family")).toHaveTextContent(/^Family$/);
+  });
+
+  it("+ New label is a row only while there are no labels; the title's one + (New label) shows on hover and on keyboard focus", async () => {
+    respond("lists_get", []);
+    const { unmount } = render(<App />);
+    await act(flushAsync);
+    // None yet: the row says what to do, and opens the dialog.
+    expect(labelRows()).toEqual(["New label"]);
+    fireEvent.click(labels().getByRole("button", { name: "New label" }));
+    expect(screen.getByRole("dialog", { name: "New label" })).toBeInTheDocument();
+    unmount();
+    // Some: only the labels; the title's + is the one New label, named for a screen reader, and shown on focus.
+    respond("lists_get", LISTS);
+    await show();
+    expect(labelRows()).toEqual(["Clients, 2", "Home, 1", "Family, 0"]);
+    const plus = nav().getByRole("button", { name: "New label" });
+    expect(plus.closest(".el-nav-section__head")).not.toBeNull();
+    expectShownOnFocus(plus, readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "styles", "v2.css"), "utf8"));
+    fireEvent.click(plus);
+    expect(screen.getByRole("dialog", { name: "New label" })).toBeInTheDocument();
   });
 
   it("choosing a label shows only its recordings (its name in any capitals), marked in the sidebar and named in the toolbar", async () => {
@@ -123,7 +147,7 @@ describe("labels in the sidebar and the Library", () => {
   it("+ New label opens with the least used colour chosen; Create sends the name and colour and opens the new label", async () => {
     respond("list_create", { key: "suppliers", name: "Suppliers", color: "#8e8a80", position: 3, count: 0 });
     await show();
-    fireEvent.click(labels().getByRole("button", { name: "New label" }));
+    fireEvent.click(nav().getByRole("button", { name: "New label" }));
     const dialog = screen.getByRole("dialog", { name: "New label" });
     // Teal and amber are taken; grey is the first colour no label has.
     expect(within(dialog).getByRole("radio", { name: "Grey" })).toBeChecked();
@@ -131,17 +155,17 @@ describe("labels in the sidebar and the Library", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Create" }));
     await act(flushAsync);
     expect(callsOf("list_create")).toEqual([{ name: "Suppliers", color: "#8e8a80" }]);
-    expect(labelRows()).toEqual(["Clients, 2", "Home, 1", "Family, 0", "Suppliers, 0", "New label"]);
+    expect(labelRows()).toEqual(["Clients, 2", "Home, 1", "Family, 0", "Suppliers, 0"]);
     expect(label("Suppliers")).toHaveAttribute("aria-current", "page");
     expect(screen.getByText("Nothing in Suppliers yet")).toBeInTheDocument();
-    // The section's own "+" opens the same dialog.
-    fireEvent.click(nav().getAllByRole("button", { name: "New label" })[0]);
+    // The section's own "+" opens it again.
+    fireEvent.click(nav().getByRole("button", { name: "New label" }));
     expect(screen.getByRole("dialog", { name: "New label" })).toBeInTheDocument();
   });
 
   it("New label refuses a name in use and the Library's views' words before anything is sent", async () => {
     await show();
-    fireEvent.click(labels().getByRole("button", { name: "New label" }));
+    fireEvent.click(nav().getByRole("button", { name: "New label" }));
     const dialog = screen.getByRole("dialog", { name: "New label" });
     for (const name of ["clients", "UNREAD"]) {
       fireEvent.change(within(dialog).getByLabelText("Label name"), { target: { value: name } });

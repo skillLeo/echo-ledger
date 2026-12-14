@@ -31,7 +31,7 @@ const steps = (...all) => async (page) => {
 const SCREENS = [
   ["library", "library", place("Library")],
   ["recording", "library", async (page) => { await place("Library")(page); await page.locator("button[data-row-id]").first().click(); await page.waitForTimeout(1500); }],
-  ["record-menu-win", "library", async (page) => { await rail(page).getByRole("button", { name: "More ways to record" }).click(); await page.getByRole("menu").waitFor(); }],
+  ["record-menu-win", "library", async (page) => { await rail(page).getByRole("button", { name: "Record", exact: true }).click(); await page.getByRole("menu").waitFor(); }],
   ["avatar-menu", "library", async (page) => { await rail(page).getByRole("button", { name: /^Account/ }).click(); await page.getByRole("menu").waitFor(); }],
   ["title-search", "library", async (page) => { await place("Library")(page); await page.getByTestId("title-row").getByRole("searchbox").first().click(); await page.keyboard.type("invoice"); await page.waitForTimeout(800); }],
   ["projects", "projects", place("Projects")],
@@ -41,7 +41,8 @@ const SCREENS = [
   ["ask", "library", place("Ask")],
   ["settings", "settings", place("Settings")],
   ["settings-page", "settings", steps(place("Settings"), async (page) => { await page.getByTestId("nav-panel").getByRole("button", { name: "Recording", exact: true }).click(); await page.waitForTimeout(1200); })],
-  ["setup", "settings-mac", place("Setup")],
+  // Setup & health lives in Settings (DES-07): the panel's row.
+  ["setup", "settings-mac", steps(place("Settings"), async (page) => { await page.getByTestId("nav-panel").getByRole("button", { name: /^Setup & health/ }).click(); await page.waitForTimeout(1200); })],
 ];
 const LANGS = { library: ["en", "ur"], recording: ["en", "ur"] };
 /** The window each screen is checked in: 1280 for all; 1024 with the panel's flyout open, and 1280 at 200%, for these. */

@@ -19,7 +19,7 @@ use desktop_lib::net::uploader::{
     AfterAttempt, CallEnd, DiscardQueue, EndQueue, PendingUpload, UNVERIFIABLE, UploadItem, UploadOutcome, UploadQueue,
     UploadTiming, UsageQueue, after_attempt, delete_local_audio, drain_discards, drain_ends, drain_usage,
     effective_ended_at, file_sha256, flac_stream_info, is_final_failure, missing_chunks, mime_for,
-    plan_chunks, states, upload, upload_percent, upload_with,
+    plan_chunks, states, upload, upload_percent, upload_with, use_case,
 };
 
 const SESSION_ID: &str = "01JB8QA0M1X2C3V4B5N6M7K8J9";
@@ -332,6 +332,14 @@ const ACCEPTED: [&str; 10] = [
 // ---- Pure planning helpers -------------------------------------------------------------------------------------
 
 #[test]
+fn a_voice_note_is_transcribed_as_one_voice_and_record_now_s_recording_as_several_speakers() {
+    assert_eq!(use_case("voice_note"), "voice_note");
+    // REC-02: Record now with no meeting on is a recording in the room (Source `other`): its speakers are told apart.
+    assert_eq!(use_case(desktop_lib::call_guard::IN_PERSON_SOURCE), "final_transcript");
+    assert_eq!(use_case("zoom"), "final_transcript");
+}
+
+#[test]
 fn chunk_plans_cover_every_byte_exactly_once() {
     for chunk in [1u64, 2, 3, 7, 100, 1_000, 5_242_880] {
         for size in [
@@ -502,6 +510,30 @@ async fn the_session_request_declares_the_file_it_is_about_to_send() {
         (Some(2), Some(16_000), Some(size), Some(2_530_000))
     );
     assert_eq!(a["sha256"], hash.as_str());
+}
+
+#[tokio::test]
+async fn record_now_s_recording_in_the_room_is_created_in_person_and_anything_else_without_the_key() {
+    // Contract 2.0.0-ag (REC-02): "recording_mode": "in_person" asks the server to separate the speakers of its one
+    // channel; absent is null, and an older server ignores the key (it still answers 201).
+    let dir = tempfile::tempdir().unwrap();
+    let primary = write_file(dir.path(), "recording.flac", 4_321, 3);
+    let room = PendingUpload {
+        source_app: desktop_lib::call_guard::IN_PERSON_SOURCE.into(),
+        primary_channels: 1,
+        recording_mode: Some("in_person".into()),
+        ..pending(dir.path(), primary.clone())
+    };
+    let (server, _) = Flow::new(5_000, vec![Slot::fresh("primary", 4_321)]).start();
+    upload(&api(&server), &room).await.unwrap();
+    let request = server.requests_to("POST", "/api/sessions")[0].json();
+    assert_acceptable_to_the_server(&request, &ACCEPTED);
+    assert_eq!((request["source_app"].as_str(), request["recording_mode"].as_str()), (Some("other"), Some("in_person")));
+
+    let (server, _) = Flow::new(5_000, vec![Slot::fresh("primary", 4_321)]).start();
+    upload(&api(&server), &pending(dir.path(), primary)).await.unwrap();
+    let request = server.requests_to("POST", "/api/sessions")[0].json();
+    assert!(request.get("recording_mode").is_none(), "a call sends no key: {request}");
 }
 
 #[tokio::test]

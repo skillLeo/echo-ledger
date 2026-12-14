@@ -136,14 +136,14 @@ it('shows the console\'s Other tab only while it has something, and the kind tab
     Livewire::withQueryParams([]);
 });
 
-it('names the Other tab in English and in Urdu, with its count, and keeps it in the address', function () {
+it('names the other tab Recordings in English and in Urdu (since 2.0.0-ag), with its count, and keeps it in the address', function () {
     Filament::setCurrentPanel('app');
     foreach (InterfaceFlags::UI_V2 as $flag) {
         app(InterfaceFlags::class)->set($flag, true, 0, [], [], 'everyone');
     }
     [$owner] = kindsAccounts()['imported and requested files'];
     $tab = fn (string $html): string => (string) preg_replace('~^.*?(<button[^>]*data-library-tab="other">.*?</button>).*$~s', '$1', $html);
-    foreach (['en' => 'Other', 'ur' => 'دیگر'] as $language => $word) {
+    foreach (['en' => 'Recordings', 'ur' => 'ریکارڈنگز'] as $language => $word) {
         $owner->forceFill(['console_preferences' => ['shell' => ['app_language' => $language]]])->save();
         $html = (string) $this->actingAs($owner->fresh(), 'web')->get('/app/sessions?kind=other')->assertOk()->getContent();
         expect($tab($html))->toContain('<span>'.$word.'</span>')->toMatch('~<span class="v2-tab-count">\D*3\D*</span>~')

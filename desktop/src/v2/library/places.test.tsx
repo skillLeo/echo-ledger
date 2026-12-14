@@ -138,6 +138,30 @@ describe("the Library's places", () => {
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(/^Audio only/);
   });
 
+  it("UX-05: in the app, Shared is one view with no chevron; it opens With me, and the page's tabs are With me · By me", async () => {
+    inTheApp();
+    respond("shared_with_me", { data: [] });
+    respond("shares_of", { data: [] });
+    respond("request_links", { data: [] });
+    await settle();
+    const list = await screen.findByRole("list", { name: "Library views" });
+    const shared = within(list).getByRole("button", { name: "Shared" });
+    expect(shared).not.toHaveAttribute("aria-expanded");
+    expect(shared.querySelector(".el-nav-item__fold")).toBeNull();
+    expect(screen.queryByRole("list", { name: "Shared" })).toBeNull();
+    fireEvent.click(shared);
+    await settle();
+    expect(shared).toHaveAttribute("aria-current", "page");
+    const tabs = within(screen.getByRole("tablist", { name: "Shared" })).getAllByRole("tab");
+    expect(tabs.map((tab) => tab.textContent?.split(" · ")[0])).toEqual(["With me", "By me"]);
+    expect(tabs[0]).toHaveAttribute("aria-selected", "true");
+    fireEvent.click(tabs[1]);
+    await settle();
+    expect(within(screen.getByRole("tablist", { name: "Shared" })).getAllByRole("tab")[1]).toHaveAttribute("aria-selected", "true");
+    expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(expect.arrayContaining(["My links", "Request links"]));
+    expect(shared).toHaveAttribute("aria-current", "page");
+  });
+
   it("in the app, Needs you counts and lists the server's waiting recordings (a call waiting for Keep or Discard); no other view has them", async () => {
     const call = makeItem("call", { title: "Phone call with Bilal", source_app: "phone_call", started_at: "2026-11-17T07:00:00Z", status: "recording", transcript: none });
     respond("pending_list", []);

@@ -214,8 +214,8 @@ fn the_check_knows_a_window_that_went_off_screen() {
 
 #[test]
 fn the_shortcuts_settings_lists_read_as_a_mac_writes_them() {
-    assert_eq!(shortcuts::label("CommandOrControl+Alt+Shift+R", true), "⌘⌥⇧R");
-    assert_eq!(shortcuts::label("CommandOrControl+Shift+Space", true), "⌘⇧Space");
+    assert_eq!(shortcuts::label("CommandOrControl+Alt+Shift+R", true), "⌥⇧⌘R");
+    assert_eq!(shortcuts::label("CommandOrControl+Shift+Space", true), "⇧⌘Space");
     assert_eq!(shortcuts::label("Control+KeyK", true), "⌃K");
     assert_eq!(shortcuts::label("CommandOrControl+Alt+Shift+R", false), "Ctrl + Alt + Shift + R");
     assert_eq!(shortcuts::label("Alt+Shift+D", false), "Alt + Shift + D");
@@ -345,7 +345,7 @@ fn a_resume_starts_on_fresh_devices_so_an_old_warning_does_not_stay() {
 // ---- the device report ---------------------------------------------------------------------------------------------
 
 fn report() -> CheckReport {
-    let item = |key, state, detail: &str| CheckItem { key, title: "t", state, detail: detail.into(), fix: None };
+    let item = |key, state, detail: &str| CheckItem { key, title: "t", state, detail: detail.into(), sentence: None, fix: None };
     CheckReport {
         items: vec![item("macos_version", CheckState::Ok, "macOS 15.1."), item("microphone_test", CheckState::Limited, "Heard nothing."), item("screen_permission", CheckState::Off, "Off."), item("system_audio_test", CheckState::Failed, "No tone.")],
         stopped: None,

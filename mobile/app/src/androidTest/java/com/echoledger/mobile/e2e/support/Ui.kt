@@ -52,6 +52,9 @@ object Ui {
 
     fun hasDescription(description: String): Boolean = device.hasObject(By.desc(description))
 
+    /** A node by its test tag (shown as a resource id where the screen allows it, as the transcript does). */
+    fun hasTag(tag: String): Boolean = device.hasObject(By.res(tag))
+
     fun await(selector: BySelector, timeoutMs: Long = NORMAL, what: String = selector.toString()): UiObject2 =
         device.wait(Until.findObject(selector), timeoutMs)
             ?: throw AssertionError("Timed out after ${timeoutMs}ms waiting for $what\n${hierarchySummary()}")
@@ -63,6 +66,8 @@ object Ui {
 
     fun awaitDescription(description: String, timeoutMs: Long = NORMAL): UiObject2 =
         await(By.desc(description), timeoutMs, "content description \"$description\"")
+
+    fun awaitTag(tag: String, timeoutMs: Long = NORMAL): UiObject2 = await(By.res(tag), timeoutMs, "test tag \"$tag\"")
 
     fun awaitGone(selector: BySelector, timeoutMs: Long = NORMAL, what: String = selector.toString()) {
         if (!device.wait(Until.gone(selector), timeoutMs)) {

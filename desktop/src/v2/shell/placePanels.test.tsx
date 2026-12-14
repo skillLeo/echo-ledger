@@ -20,19 +20,15 @@ describe("the places' panels", () => {
     respond("storage_info", null);
   });
 
-  it("Live: call recording On or Off (as the Live page's switch), then each part of the Live page", () => {
+  it("Live: each part of the Live page, and no second Auto-record (UX-10: the Live page's one line has it, with one name)", () => {
     const onPart = vi.fn();
-    const onCalls = vi.fn();
-    const { rerender } = render(<LivePanel callRecording onCalls={onCalls} onPart={onPart} />);
-    expect(screen.getByRole("button", { name: /Call recording/ })).toHaveTextContent(/^Call recording ?On$/);
-    fireEvent.click(screen.getByRole("button", { name: /Call recording/ }));
-    expect(onCalls).toHaveBeenCalled();
+    render(<LivePanel onPart={onPart} />);
+    expect(screen.queryByRole("button", { name: /Call recording|Auto-record/ })).toBeNull();
+    expect(document.body.textContent).not.toMatch(/Call recording|Auto-record/);
     for (const [name, part] of [["Live Assist", "assist"], ["Live Translate", "translate"], ["Dictation", "dictation"], ["Captions", "captions"]] as const) {
       fireEvent.click(screen.getByRole("button", { name }));
       expect(onPart).toHaveBeenLastCalledWith(part);
     }
-    rerender(<LivePanel callRecording={false} onCalls={onCalls} onPart={onPart} />);
-    expect(screen.getByRole("button", { name: /Call recording/ })).toHaveTextContent(/^Call recording ?Off$/);
   });
 
   it("Ask: a new question, or one about a project", () => {
@@ -65,9 +61,19 @@ describe("the places' panels", () => {
     expect(screen.queryByRole("button", { name: "Recording" })).toBeNull();
   });
 
-  it("Settings' panel leaves Setup & health to the rail; the home's Show groups asks for the panel", () => {
-    render(<SettingsPanel current={null} onOpen={() => undefined} available={everything} />);
-    expect(screen.queryByRole("button", { name: "Setup & health" })).toBeNull();
+  it("Settings' panel has Setup & health when its page is on, with the dot when something needs setting up (DES-07); the home's Show groups asks for the panel", () => {
+    const { unmount } = render(<SettingsPanel current={null} onOpen={() => undefined} available={everything} />);
+    expect(screen.queryByRole("button", { name: /^Setup & health/ })).toBeNull();
+    unmount();
+    const onOpen = vi.fn();
+    const { rerender, unmount: done } = render(<SettingsPanel current={null} onOpen={onOpen} available={everything} setup={{ attention: true }} />);
+    const row = screen.getByRole("button", { name: "Setup & health, needs setup" });
+    expect(row.querySelector(".el-nav-item__mark")).not.toBeNull();
+    fireEvent.click(row);
+    expect(onOpen).toHaveBeenLastCalledWith("setup_health");
+    rerender(<SettingsPanel current={null} onOpen={onOpen} available={everything} setup={{ attention: false }} />);
+    expect(screen.getByRole("button", { name: "Setup & health" }).querySelector(".el-nav-item__mark")).toBeNull();
+    done();
     const asked = vi.fn();
     window.addEventListener(SHOW_PANEL_EVENT, asked);
     render(<SettingsV2 available={everything} renderPage={() => null} inPanel />);

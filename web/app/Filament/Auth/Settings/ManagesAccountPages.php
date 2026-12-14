@@ -6,6 +6,7 @@ namespace App\Filament\Auth\Settings;
 
 use App\Exceptions\ApiError;
 use App\Filament\Pages\AccountBeingDeleted;
+use App\Filament\Support\ConsoleDates;
 use App\Filament\Support\ConsoleV2;
 use App\Filament\Support\InitialsAvatarProvider;
 use App\Filament\Support\Notice as Notification;
@@ -30,6 +31,7 @@ use App\Support\Formats;
 use App\Support\RecordingConsent;
 use chillerlan\QRCode\QRCode;
 use Closure;
+use DateTimeInterface;
 use Filament\Actions\Action;
 use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Select;
@@ -63,7 +65,7 @@ trait ManagesAccountPages
                 }
             });
         }
-        foreach (['profile.name' => [$name, 'Name'], 'profile.email' => [$email, 'Email']] as $id => [$field, $label]) {
+        foreach (['profile.name' => [$name, __('Name')], 'profile.email' => [$email, __('Email')]] as $id => [$field, $label]) {
             if ($field instanceof TextInput) {
                 $field->label($label)->markAsRequired(false)->autofocus(false)
                     ->extraFieldWrapperAttributes(['id' => 'setting-'.$id, 'tabindex' => '-1', 'data-setting' => $id]);
@@ -85,7 +87,7 @@ trait ManagesAccountPages
     /** @return array<int|string, Action> */
     protected function getFormActions(): array
     {
-        return [$this->getSaveFormAction()->label('Save changes')->extraAttributes(['x-show' => 'changed', 'x-cloak' => true])];
+        return [$this->getSaveFormAction()->label(__('Save changes'))->extraAttributes(['x-show' => 'changed', 'x-cloak' => true])];
     }
 
     /** @return array<string, mixed> */
@@ -98,7 +100,7 @@ trait ManagesAccountPages
 
         return [
             'team' => $context->flag('team_member') && $workspace !== null,
-            'workspace' => $workspace !== null ? $workspace->name.($context->role() !== null ? ', '.$context->role()->label() : '') : null,
+            'workspace' => $workspace !== null ? ($context->role() !== null ? __(':workspace, :role', ['workspace' => $workspace->name, 'role' => __($context->role()->label())]) : $workspace->name) : null,
             // BE-06 (contract 2.0.0-r §6): the photo, the initials' colour and the language, as the apps' profile has them.
             'photo' => Avatars::of($user)['avatar_url'],
             // DES-08: the new console draws it with the one avatar component (x-el.avatar) from the person.
@@ -123,6 +125,12 @@ trait ManagesAccountPages
         }
         $this->account()->forceFill(['avatar_color' => $color])->save();
         SettingsContext::forget();
+        // Not the whole group's page drawn again for a colour: the person's own avatars (the profile's, the rail's, the
+        // account menu's and its card's) take it in place.
+        $this->skipRender();
+        $this->js('document.querySelectorAll(".v2-avatar.is-profile, .v2-avatar.is-rail, .v2-avatar.is-large, .v2-avatar.is-xl").forEach((el) => {'
+            .' el.dataset.avatarColor = "'.$color.'"; el.style.backgroundColor = "var(--el-role-avatar-'.$color.')" });'
+            .' document.querySelector("[data-setting=\\"profile.color\\"]")?.setAttribute("data-avatar-color", "'.$color.'")');
 
         return true;
     }
@@ -202,9 +210,10 @@ trait ManagesAccountPages
                 'name' => $d->readableName(),
                 'computer' => in_array($d->platform->value, ['windows', 'macos', 'linux', 'desktop'], true),
                 'status' => $d->status(),
+                // In the console's language, the time too (English reads exactly as before).
                 'value' => match ($d->status()) {
-                    Device::ACTIVE => $d->last_seen_at !== null ? 'Active '.$d->last_seen_at->diffForHumans(short: true) : 'Signed in',
-                    default => Device::STATUS_LABELS[$d->status()],
+                    Device::ACTIVE => $d->last_seen_at !== null ? __('Active :when', ['when' => Formats::ago($d->last_seen_at)]) : __('Signed in'),
+                    default => __(Device::STATUS_LABELS[$d->status()]),
                 },
             ])->all(),
             'connectorLocked' => ! PlanLock::allows('connector'),
@@ -213,7 +222,7 @@ trait ManagesAccountPages
             'apps' => app(ConnectedApps::class)->forUser($this->account())->map(fn (ConnectedApp $app): array => [
                 'id' => $app->id,
                 'name' => ConnectedApps::name($app->client_id),
-                'value' => $app->last_used_at !== null ? 'Used '.$app->last_used_at->diffForHumans(short: true) : 'Connected '.Formats::shortDate($app->created_at->copy()->setTimezone($timezone)),
+                'value' => $app->last_used_at !== null ? __('Used :when', ['when' => Formats::ago($app->last_used_at)]) : 'Connected '.Formats::shortDate($app->created_at->copy()->setTimezone($timezone)),
             ])->all(),
         ];
     }
@@ -329,6 +338,28 @@ trait ManagesAccountPages
         Notification::make()->title($done ? 'App disconnected' : 'That app was already disconnected')->success()->send();
     }
 
+    /** A day as Privacy & data says it: "11 Dec 2026" in English, "11 دسمبر 2026" in Urdu (Urdu month names). */
+    private static function privacyDay(DateTimeInterface|string|null $at, bool $year = false): string
+    {
+        $local = Formats::local($at);
+        if ($local === null || ! ConsoleDates::urdu()) {
+            return Formats::shortDate($at, $year);
+        }
+
+        return ConsoleDates::format($local, 'j M Y', ! $year && $local->year === Formats::local(now())?->year ? 'j F' : 'j F Y');
+    }
+
+    /** A time as Privacy & data says it: "3:05 pm" in English, "3:05 شام" in Urdu (Carbon's Urdu, never "pm"). */
+    private static function privacyTime(DateTimeInterface|string|null $at): string
+    {
+        $local = Formats::local($at);
+        if ($local === null || ! ConsoleDates::urdu()) {
+            return Formats::time($at);
+        }
+
+        return ConsoleDates::time($local, Shell::timeFormat());
+    }
+
     /** @return array<string, mixed> Privacy & data */
     public function privacyData(): array
     {
@@ -337,18 +368,19 @@ trait ManagesAccountPages
         $until = $user->support_access_until;
 
         return [
-            'consent' => $user->consent_seen_at !== null ? 'Acknowledged on '.Formats::shortDate($user->consent_seen_at, year: true) : 'Not yet',
+            // In the person's language, as the page around them (FIX-09: these stayed English on an Urdu page).
+            'consent' => $user->consent_seen_at !== null ? __('Acknowledged on :date', ['date' => self::privacyDay($user->consent_seen_at, year: true)]) : __('Not yet'),
             'export' => match (true) {
                 $export === null => null,
-                $export->status === 'making' => 'Making your export…',
-                $export->downloadable() => 'Ready until '.Formats::shortDate($export->expires_at).', '.Formats::time($export->expires_at),
-                $export->status === 'failed' => "Couldn't make the export",
+                $export->status === 'making' => __('Making your export…'),
+                $export->downloadable() => __('Ready until :date, :time', ['date' => self::privacyDay($export->expires_at), 'time' => self::privacyTime($export->expires_at)]),
+                $export->status === 'failed' => __("Couldn't make the export"),
                 default => null,
             },
             'exportUrl' => $export?->downloadable() === true ? $export->downloadUrl() : null,
-            'support' => $until !== null && $until->isFuture() ? 'On until '.Formats::shortDate($until).', '.Formats::time($until) : 'Off',
+            'support' => $until !== null && $until->isFuture() ? __('On until :date, :time', ['date' => self::privacyDay($until), 'time' => self::privacyTime($until)]) : __('Off'),
             'supportOn' => $until !== null && $until->isFuture(),
-            'deleting' => $user->deletes_at !== null ? 'Deletes on '.Formats::shortDate($user->deletes_at, year: true) : null,
+            'deleting' => $user->deletes_at !== null ? __('Deletes on :date', ['date' => self::privacyDay($user->deletes_at, year: true)]) : null,
             'deleteUrl' => route('account.delete'),
             'keepUrl' => AccountBeingDeleted::getUrl(panel: 'app'),
         ];

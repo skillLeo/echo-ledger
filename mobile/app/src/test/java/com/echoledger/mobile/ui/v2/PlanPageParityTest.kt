@@ -10,12 +10,14 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import com.echoledger.mobile.core.PlanState
+import com.echoledger.mobile.data.AppSettings
 import com.echoledger.mobile.data.FeatureDto
 import com.echoledger.mobile.data.LimitDto
 import com.echoledger.mobile.data.PaymentDto
@@ -28,8 +30,11 @@ import com.echoledger.mobile.testsupport.pumpUntil
 import com.echoledger.mobile.ui.FlowStart
 import com.echoledger.mobile.ui.FlowStep
 import com.echoledger.mobile.ui.SettingsScreen
+import com.echoledger.mobile.ui.v2.settings.GamesPage
 import com.echoledger.mobile.ui.v2.settings.PlanPage
-import com.echoledger.mobile.ui.v2.settings.pageValue
+import com.echoledger.mobile.ui.v2.settings.SettingsGoal
+import com.echoledger.mobile.ui.v2.settings.SettingsGroupPage
+import com.echoledger.mobile.ui.v2.settings.VideosPage
 import com.echoledger.mobile.ui.v2.theme.EchoLanguage
 import com.echoledger.mobile.ui.v2.theme.EchoV2Theme
 import java.time.LocalDate
@@ -267,10 +272,28 @@ class PlanPageParityTest : ScreenTest() {
         assertTrue(compose.onAllNodes(hasContentDescription("Included")).fetchSemanticsNodes().isNotEmpty())
         press("Live Translate")
         assertEquals(FlowStart("business", "Live Translate"), flows.last())
-        // The Settings list shows a locked page's plan instead of its value.
-        val res = V2Testing.resources(EchoLanguage.English)
-        val locked = com.echoledger.mobile.data.AppSettings(plan = free())
-        assertEquals(free().lockFor("live_translate")?.badge, pageValue(res, "games", locked))
+    }
+
+    @Test
+    fun aLockedLivePageShowsItsPlansBadgeBesideItsTitle() {
+        val locked = AppSettings(plan = free())
+        show {
+            EchoV2Theme(darkTheme = false, language = EchoLanguage.English) {
+                androidx.compose.runtime.CompositionLocalProvider(
+                    com.echoledger.mobile.ui.v2.shell.LocalEchoToasts provides
+                        com.echoledger.mobile.ui.v2.components.rememberEchoToastState()
+                ) {
+                    SettingsGroupPage(SettingsGoal.Live, listOf("games", "videos"), null, {}) { id ->
+                        if (id == "games") GamesPage(locked, {}, null, {}) else VideosPage(locked, {}, null, {})
+                    }
+                }
+            }
+        }
+        val badge = free().lockFor("live_translate")!!.badge
+        assertEquals("Ultra", badge)
+        for (title in listOf("Games", "Videos")) {
+            compose.onNode(isHeading() and hasText(title) and hasText(badge)).assertExists()
+        }
     }
 
     @Test

@@ -125,6 +125,27 @@ describe('AssemblyAI submission', function () {
         expect(sentBody('POST', '/v2/transcript')['multichannel'])->toBeFalse();
     });
 
+    it('tells the speakers apart on one channel when Improve gave their number, and never on a call\'s two', function () {
+        $this->fakeAssemblyAi();
+        $sent = function (array $meta, array $artifact = ['channels' => 1]): array {
+            $run = pendingFinal($this->makeReadySession($this->device, $this->audio, [], $artifact));
+            $run->update(['meta' => $meta]);
+            runFinalJob($run);
+            $last = collect(Http::recorded())->filter(fn (array $pair): bool => $pair[0]->method() === 'POST'
+                && parse_url($pair[0]->url(), PHP_URL_PATH) === '/v2/transcript')->last();
+
+            return $last[0]->data();
+        };
+
+        $two = $sent(['speakers' => 2]);
+        expect($two['speaker_labels'])->toBeTrue()->and($two['speakers_expected'])->toBe(2);
+        $many = $sent(['speakers' => 3]);
+        expect($many['speaker_labels'])->toBeTrue()->and($many['speaker_options'])->toBe(['min_speakers_expected' => 3])
+            ->and($many)->not->toHaveKey('speakers_expected');
+        expect($sent(['speakers' => 2], []))->not->toHaveKey('speaker_labels')
+            ->and($sent([]))->not->toHaveKey('speaker_labels');
+    });
+
     it('prefers the session language, then the client language, then auto-detection', function (?string $session, ?string $client, ?string $expected) {
         $this->fakeAssemblyAi();
         $owner = $this->device->user;

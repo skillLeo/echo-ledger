@@ -1163,6 +1163,7 @@ dependencies = [
  "hound",
  "image",
  "keyring",
+ "mac-notification-sys",
  "muda",
  "objc2",
  "objc2-app-kit",

@@ -1,5 +1,7 @@
 package com.echoledger.mobile.ui.v2.library
 
+import androidx.annotation.StringRes
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -22,17 +24,23 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import com.echoledger.mobile.R
 import com.echoledger.mobile.core.Bookmarks
@@ -61,6 +69,7 @@ import com.echoledger.mobile.ui.v2.theme.EchoV2
 import com.echoledger.mobile.ui.v2.theme.ProvidePageLook
 import com.echoledger.mobile.ui.v2.theme.rememberPageLook
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
+import kotlin.math.abs
 
 /** The actions of Library's selection mode (docs/PLAN_V2_PARITY.md section 3), the same as classic's selection bar. */
 sealed interface SelectionAction {
@@ -88,22 +97,27 @@ sealed interface SelectionAction {
 /** The selection's export formats: classic's (Organise.EXPORT_FORMATS, in its order), then a Web page (.html). */
 val SELECTION_EXPORTS: List<String> = Organise.EXPORT_FORMATS.map { it.first } + "html"
 
-/** The export formats, in classic's order (Organise.EXPORT_FORMATS), with their names. */
+/**
+ * An export format's name, one per format wherever it is offered (the recording's Export ▸ too): the desktop's
+ * (desktop/src/v2/library/organise.tsx) and the website's.
+ */
+@StringRes
+fun exportWords(format: String): Int = when (format) {
+    "html" -> R.string.v2_rec_export_html
+    "docx" -> R.string.v2_lib_fmt_docx
+    "txt" -> R.string.v2_lib_fmt_txt
+    "md" -> R.string.v2_lib_fmt_md
+    "srt" -> R.string.v2_lib_fmt_srt
+    "vtt" -> R.string.v2_lib_fmt_vtt
+    else -> R.string.v2_lib_fmt_json
+}
+
+/** The export formats, in classic's order (Organise.EXPORT_FORMATS), with their names ([exportWords]). */
 @Composable
-fun exportName(format: String): String = stringResource(
-    when (format) {
-        "html" -> R.string.v2_rec_export_html
-        "docx" -> R.string.v2_lib_fmt_docx
-        "txt" -> R.string.v2_lib_fmt_txt
-        "md" -> R.string.v2_lib_fmt_md
-        "srt" -> R.string.v2_lib_fmt_srt
-        "vtt" -> R.string.v2_lib_fmt_vtt
-        else -> R.string.v2_lib_fmt_json
-    }
-)
+fun exportName(format: String): String = stringResource(exportWords(format))
 
 /**
- * Which of Pin / Unpin and Keep forever / Allow auto clean-up the selection's ⋮ offers: only the one that applies, both
+ * Which of Pin / Unpin and Keep forever / Delete with plan the selection's ⋮ offers: only the one that applies, both
  * only when the selection is mixed (some pinned and some not).
  */
 data class OrganiseChoices(
@@ -111,7 +125,7 @@ data class OrganiseChoices(
     val unpin: Boolean,
     val keep: Boolean,
     val unkeep: Boolean,
-    /** Mark important unless all are, Unmark important unless none is (both when mixed). */
+    /** Mark as important unless all are, Not important unless none is (both when mixed). */
     val important: Boolean = false,
     val unimportant: Boolean = false
 ) {
@@ -135,7 +149,7 @@ data class OrganiseChoices(
 
 /**
  * Selection mode's top bar: ✕, "3 selected" on one line, three actions as icons (Move to project, Label, Delete) and
- * the rest in ⋮: Select all or Unselect all, Share; Organise (Pin or Unpin, Keep forever or Allow auto clean-up, as
+ * the rest in ⋮: Select all or Unselect all, Share; Organise (Pin or Unpin, Keep forever or Delete with plan, as
  * [choices] says, and Rename for one); Export ▸ with each format; Delete last.
  */
 @Composable
@@ -150,6 +164,8 @@ fun SelectionBar(
     onSelectAll: (Boolean) -> Unit,
     onAction: (SelectionAction) -> Unit,
     choices: OrganiseChoices = OrganiseChoices.ALL,
+    /** Mark as read and Mark as unread: only what applies to the selection. */
+    reads: ReadChoices = ReadChoices.BOTH,
     /** ⋮ › Add to list (D14 §3), when the person's lists are known. */
     onAddToList: (() -> Unit)? = null,
     /** ⋮ › Transcribe…, when some of the selection is kept as audio only. */
@@ -176,9 +192,10 @@ fun SelectionBar(
             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f).semantics { heading() }
         )
-        EchoIconButton(EchoIcons.Move, stringResource(R.string.v2_lib_move), { sheet = "move" })
-        EchoIconButton(EchoIcons.Label, stringResource(R.string.v2_lib_label), { sheet = "label" })
-        EchoIconButton(EchoIcons.Delete, stringResource(R.string.v2_lib_delete), { sheet = "delete" })
+        // UX-21: each button is a command of actions.json, in its words.
+        ActionButton(PhoneAction.MoveToProject) { sheet = "move" }
+        ActionButton(PhoneAction.Labels) { sheet = "label" }
+        ActionButton(PhoneAction.MoveToTrash) { sheet = "delete" }
         Box {
             EchoIconButton(EchoIcons.More, stringResource(R.string.v2_lib_more), {
                 exportOpen = false
@@ -202,31 +219,37 @@ fun SelectionBar(
                         }
                         return@ProvidePageLook
                     }
-                    MenuItem(
-                        EchoIcons.SelectAll,
-                        stringResource(if (allSelected) R.string.v2_lib_unselect_all else R.string.v2_lib_select_all)
-                    ) {
-                        close()
-                        onSelectAll(!allSelected)
-                    }
-                    MenuItem(EchoIcons.Share, stringResource(R.string.v2_lib_share)) {
-                        close()
-                        sheet = "export"
+                    // Unselect all is the phone's own: Select all once every row is picked.
+                    if (allSelected) {
+                        MenuItem(EchoIcons.SelectAll, stringResource(R.string.v2_lib_unselect_all)) {
+                            close()
+                            onSelectAll(false)
+                        }
+                    } else {
+                        ActionItem(PhoneAction.SelectAll) {
+                            close()
+                            onSelectAll(true)
+                        }
                     }
                     if (canTranscribe) {
-                        MenuItem(EchoIcons.Transcribe, stringResource(R.string.v2_tx_menu)) {
+                        ActionItem(PhoneAction.Transcribe) {
                             close()
                             onAction(SelectionAction.Transcribe)
                         }
                     }
                     MenuHeader(stringResource(R.string.v2_lib_organise))
-                    MenuItem(EchoIcons.Check, stringResource(R.string.v2_lib_mark_read)) {
-                        close()
-                        onAction(SelectionAction.MarkRead)
+                    // PIN-01: only the side that applies; both when the selection is mixed, each with its own icon.
+                    if (reads.read) {
+                        OnOffItem(OnOffActions.read(read = false)) {
+                            close()
+                            onAction(SelectionAction.MarkRead)
+                        }
                     }
-                    MenuItem(EchoIcons.Unread, stringResource(R.string.v2_lib_mark_unread)) {
-                        close()
-                        onAction(SelectionAction.MarkUnread)
+                    if (reads.unread) {
+                        OnOffItem(OnOffActions.read(read = true)) {
+                            close()
+                            onAction(SelectionAction.MarkUnread)
+                        }
                     }
                     onAddToList?.let { add ->
                         MenuItem(EchoIcons.Label, stringResource(R.string.v2_lists_add_to)) {
@@ -235,49 +258,49 @@ fun SelectionBar(
                         }
                     }
                     if (choices.pin) {
-                        MenuItem(EchoIcons.Pin, stringResource(R.string.v2_lib_pin)) {
+                        OnOffItem(OnOffActions.pin(pinned = false)) {
                             close()
                             onAction(SelectionAction.Pin(true))
                         }
                     }
                     if (choices.unpin) {
-                        MenuItem(EchoIcons.Unpin, stringResource(R.string.v2_lib_unpin)) {
+                        OnOffItem(OnOffActions.pin(pinned = true)) {
                             close()
                             onAction(SelectionAction.Pin(false))
                         }
                     }
                     if (choices.important) {
-                        MenuItem(EchoIcons.Important, stringResource(R.string.v2_lib_mark_important)) {
+                        OnOffItem(OnOffActions.important(important = false)) {
                             close()
                             onAction(SelectionAction.Important(true))
                         }
                     }
                     if (choices.unimportant) {
-                        MenuItem(EchoIcons.Important, stringResource(R.string.v2_lib_unmark_important)) {
+                        OnOffItem(OnOffActions.important(important = true)) {
                             close()
                             onAction(SelectionAction.Important(false))
                         }
                     }
                     if (choices.keep) {
-                        MenuItem(EchoIcons.Keep, stringResource(R.string.v2_lib_keep)) {
+                        OnOffItem(OnOffActions.keep(kept = false)) {
                             close()
                             onAction(SelectionAction.Keep(true))
                         }
                     }
                     if (choices.unkeep) {
-                        MenuItem(com.echoledger.mobile.ui.v2.shell.PendingIcons.AutoDelete, stringResource(R.string.v2_lib_unkeep)) {
+                        OnOffItem(OnOffActions.keep(kept = true)) {
                             close()
                             onAction(SelectionAction.Keep(false))
                         }
                     }
                     if (oneTitle != null) {
-                        MenuItem(EchoIcons.Rename, stringResource(R.string.v2_lib_rename)) {
+                        ActionItem(PhoneAction.Rename) {
                             close()
                             sheet = "rename"
                         }
                     }
-                    SubMenuItem(EchoIcons.Export, stringResource(R.string.v2_lib_export_header)) { exportOpen = true }
-                    MenuItem(EchoIcons.Delete, stringResource(R.string.v2_lib_delete), danger = true) {
+                    SubMenuItem(PhoneAction.Export) { exportOpen = true }
+                    ActionItem(PhoneAction.MoveToTrash, danger = true) {
                         close()
                         sheet = "delete"
                     }
@@ -294,19 +317,6 @@ fun SelectionBar(
         "label" -> LabelSheet(labels, { sheet = null }) {
             sheet = null
             onAction(it)
-        }
-
-        "export" -> EchoBottomSheet(onDismiss = { sheet = null }, title = stringResource(R.string.v2_lib_export_as)) {
-            SELECTION_EXPORTS.forEach { format ->
-                EchoSettingRow(exportName(format), icon = EchoIcons.Export, onClick = {
-                    sheet = null
-                    onAction(SelectionAction.Export(format))
-                })
-            }
-            EchoSettingRow(stringResource(R.string.v2_rec_copy_ai), icon = RecordingIcons.Copy, onClick = {
-                sheet = null
-                onAction(SelectionAction.CopyForAi)
-            })
         }
 
         "rename" -> SelectionRenameSheet(oneTitle.orEmpty(), { sheet = null }) {
@@ -326,14 +336,15 @@ fun SelectionBar(
                 R.string.v2_lib_delete_body,
                 keepWords(androidx.compose.ui.platform.LocalContext.current.resources, keepHours)
             ),
-            confirmLabel = stringResource(R.string.v2_lib_delete_confirm, count),
+            confirmLabel = stringResource(PhoneAction.SwipeToTrash.label),
             onConfirm = {
                 sheet = null
                 onAction(SelectionAction.Delete)
             },
             dismissLabel = stringResource(R.string.v2_lib_cancel),
             onDismiss = { sheet = null },
-            destructive = true
+            destructive = true,
+            confirmModifier = Modifier.actionId(PhoneAction.SwipeToTrash)
         )
     }
 }
@@ -347,25 +358,44 @@ private fun MenuHeader(words: String) = Text(
 )
 
 @Composable
-private fun MenuItem(icon: ImageVector, words: String, danger: Boolean = false, onClick: () -> Unit) {
+private fun MenuItem(icon: ImageVector, words: String, danger: Boolean = false, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val tint = if (danger) EchoV2.colors.danger else EchoV2.colors.textPrimary
     DropdownMenuItem(
         text = { Text(words, style = EchoV2.type.body, color = tint) },
         leadingIcon = { Icon(icon, null, tint = tint) },
-        onClick = onClick
+        onClick = onClick,
+        modifier = modifier.actionIcon(icon)
     )
 }
 
-/** A menu row that opens a sub-menu: its icon, its words and ▸ (mirrored in right-to-left). */
+/** A bar button that is [action] (UX-21): its icon, its words (read by TalkBack) and its id, all the action's. */
+@Composable
+private fun ActionButton(action: PhoneAction, onClick: () -> Unit) {
+    val icon = action.icon()!!
+    EchoIconButton(icon, stringResource(action.label), onClick, Modifier.actionId(action).actionIcon(icon))
+}
+
+/** A line that is [action] (UX-21): its words and its icon for the state now, and its id, all the action's. */
+@Composable
+private fun ActionItem(action: PhoneAction, stateOn: Boolean = false, danger: Boolean = false, onClick: () -> Unit) =
+    MenuItem(action.icon(stateOn)!!, stringResource(action.words(stateOn)), danger, Modifier.actionId(action), onClick)
+
+/** One side of an on/off action ([OnOffActions]): its words and its icon. */
+@Composable
+private fun OnOffItem(side: OnOffAction, onClick: () -> Unit) = ActionItem(side.action, side.stateOn, onClick = onClick)
+
+/** A menu row that is [action] and opens a sub-menu: its icon, its words and ▸ (mirrored in right-to-left). */
 // TODO-DS: belongs with the shared menu component.
 @Composable
-private fun SubMenuItem(icon: ImageVector, words: String, onClick: () -> Unit) {
+private fun SubMenuItem(action: PhoneAction, onClick: () -> Unit) {
     val tint = EchoV2.colors.textPrimary
+    val icon = action.icon()!!
     DropdownMenuItem(
-        text = { Text(words, style = EchoV2.type.body, color = tint) },
+        text = { Text(stringResource(action.label), style = EchoV2.type.body, color = tint) },
         leadingIcon = { Icon(icon, null, tint = tint) },
         trailingIcon = { Icon(EchoIcons.Next, null, tint = EchoV2.colors.textSecondary) },
-        onClick = onClick
+        onClick = onClick,
+        modifier = Modifier.actionId(action).actionIcon(icon)
     )
 }
 
@@ -383,7 +413,7 @@ private fun SubMenuHeader(words: String, onBack: () -> Unit) {
 }
 
 @Composable
-private fun MoveSheet(folders: List<ClientDto>, onDismiss: () -> Unit, onAction: (SelectionAction) -> Unit) {
+internal fun MoveSheet(folders: List<ClientDto>, onDismiss: () -> Unit, onAction: (SelectionAction) -> Unit) {
     var naming by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("") }
     EchoBottomSheet(onDismiss = onDismiss, title = stringResource(R.string.v2_lib_move_to)) {
@@ -394,7 +424,7 @@ private fun MoveSheet(folders: List<ClientDto>, onDismiss: () -> Unit, onAction:
             EchoSettingRow(f.name, icon = EchoIcons.Folder, content = true, onClick = { onAction(SelectionAction.Move(f.id)) })
         }
         if (!naming) {
-            EchoSettingRow(stringResource(R.string.v2_lib_new_project), icon = EchoIcons.Add, onClick = { naming = true })
+            ActionSettingRow(PhoneAction.NewProject) { naming = true }
         } else {
             Row(
                 Modifier.padding(horizontal = EchoTokens.Layout.pagePaddingMobile, vertical = EchoTokens.Space.s8),
@@ -411,7 +441,7 @@ private fun MoveSheet(folders: List<ClientDto>, onDismiss: () -> Unit, onAction:
 }
 
 @Composable
-private fun LabelSheet(labels: List<String>, onDismiss: () -> Unit, onAction: (SelectionAction) -> Unit) {
+internal fun LabelSheet(labels: List<String>, onDismiss: () -> Unit, onAction: (SelectionAction) -> Unit) {
     var label by remember { mutableStateOf("") }
     EchoBottomSheet(onDismiss = onDismiss, title = stringResource(R.string.v2_lib_labels)) {
         Row(
@@ -452,7 +482,7 @@ private fun LabelSheet(labels: List<String>, onDismiss: () -> Unit, onAction: (S
 }
 
 @Composable
-private fun SelectionRenameSheet(title: String, onDismiss: () -> Unit, onSave: (String) -> Unit) {
+internal fun SelectionRenameSheet(title: String, onDismiss: () -> Unit, onSave: (String) -> Unit) {
     var words by remember { mutableStateOf(title) }
     EchoBottomSheet(onDismiss = onDismiss, title = stringResource(R.string.v2_lib_rename)) {
         Column(
@@ -626,28 +656,50 @@ fun SwipeRow(pinned: Boolean, enabled: Boolean, onPin: () -> Unit, onDelete: () 
         enableDismissFromEndToStart = enabled,
         backgroundContent = {
             val toPin = state.dismissDirection == SwipeToDismissBoxValue.StartToEnd
+            // The words need this much of the row (with the icon and the row's sides): until the row has moved that far
+            // they would show cut off, so only the icon shows at first and the words fade in once all of them fit.
+            var need by remember { mutableIntStateOf(Int.MAX_VALUE) }
+            val fits by remember { derivedStateOf { abs(runCatching { state.requireOffset() }.getOrDefault(0f)) >= need } }
+            val shown by animateFloatAsState(if (fits) 1f else 0f, label = "swipe words")
+            val sides = with(LocalDensity.current) { (EchoTokens.Space.s16 * 2 + EchoTokens.Icon.lg).roundToPx() }
             Row(
                 Modifier.fillMaxSize().background(if (toPin) c.accentSoft else c.dangerSoft).padding(horizontal = EchoTokens.Space.s16),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = if (toPin) Arrangement.Start else Arrangement.End
             ) {
                 val ink = if (toPin) c.accentText else c.danger
-                Icon(if (toPin) EchoIcons.Pin else EchoIcons.Delete, null, tint = ink)
-                Text(
-                    stringResource(
-                        if (!toPin) {
-                            R.string.v2_lib_delete
-                        } else if (pinned) {
-                            R.string.v2_lib_unpin
-                        } else {
-                            R.string.v2_lib_pin
-                        }
-                    ),
-                    style = EchoV2.type.label,
-                    color = ink,
-                    modifier = Modifier.padding(start = EchoTokens.Space.s8)
-                )
+                // UX-21: Pin or Unpin (the crossed-out pin, PIN-01), or Move to trash (at once, with Undo after): the
+                // action's words and icon. The icon is at the edge the row leaves, so it shows first.
+                val side = if (toPin) OnOffActions.pin(pinned) else OnOffAction(PhoneAction.SwipeToTrash, stateOn = false)
+                val gap = if (toPin) Modifier.padding(start = EchoTokens.Space.s8) else Modifier.padding(end = EchoTokens.Space.s8)
+                val words = @Composable {
+                    Text(
+                        stringResource(side.label),
+                        style = EchoV2.type.label,
+                        color = ink,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier
+                            .onSizeChanged { need = it.width + sides }
+                            .then(gap)
+                            .graphicsLayer { alpha = shown }
+                            .semantics { if (!fits) hideFromAccessibility() }
+                            .actionId(side.action)
+                    )
+                }
+                if (!toPin) words()
+                side.icon?.let { Icon(it, null, Modifier.size(EchoTokens.Icon.lg).actionIcon(it), tint = ink) }
+                if (toPin) words()
             }
         }
     ) { Box(Modifier.background(c.bgCanvas)) { content() } }
+}
+
+/** Every export format, then Copy for AI: a row's Export (UX-23); the selection's Export ▸ lists the same formats. */
+@Composable
+internal fun ExportChoices(onAction: (SelectionAction) -> Unit) {
+    SELECTION_EXPORTS.forEach { format ->
+        EchoSettingRow(exportName(format), icon = EchoIcons.Export, onClick = { onAction(SelectionAction.Export(format)) })
+    }
+    EchoSettingRow(stringResource(R.string.v2_rec_copy_ai), icon = RecordingIcons.Copy, onClick = { onAction(SelectionAction.CopyForAi) })
 }

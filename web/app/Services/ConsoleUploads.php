@@ -114,6 +114,22 @@ final class ConsoleUploads
         return $title === '' ? 'Imported file' : $title;
     }
 
+    /**
+     * The uploaded file's name as Details shows it (since 2.0.0-ah): the last part of the path, without control
+     * characters, at most 255 characters with its extension kept (a longer name loses the end of its stem).
+     */
+    public static function fileName(string $name): ?string
+    {
+        $name = trim((string) preg_replace('/\p{C}+/u', '', self::baseName($name)));
+        if (mb_strlen($name) > 255) {
+            $dot = mb_strrpos($name, '.');
+            $extension = $dot !== false && $dot > 0 && mb_strlen($name) - $dot <= 11 ? mb_substr($name, $dot) : '';
+            $name = rtrim(mb_substr($name, 0, 255 - mb_strlen($extension))).$extension;
+        }
+
+        return $name === '' ? null : $name;
+    }
+
     /** The last part of a path: browsers send a bare name, but nothing from the client is trusted to be one. */
     private static function baseName(string $name): string
     {
@@ -177,6 +193,8 @@ final class ConsoleUploads
                 // Imported files are filed like the phone's imports and voice notes.
                 'source_app' => SourceApp::VoiceNote,
                 'title' => self::titleFromFileName($file['name']),
+                // Since 2.0.0-ah: the file's own name for Details; the title from it counts as nobody's (automatic title).
+                'file_name' => self::fileName($file['name']),
                 'language' => LanguageChoice::normalize($file['language'] ?? null),
                 'started_at' => now()->subMilliseconds($duration ?? 0),
                 'ended_at' => now(),

@@ -60,7 +60,7 @@ class SettingsTest : E2eTest() {
         Ui.awaitText("Your microphone")
         Ui.device.pressBack()
         openPage("Custom words")
-        Ui.awaitText("Project keyterms")
+        Ui.awaitText("A project's words")
     }
 
     @Test

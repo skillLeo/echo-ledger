@@ -77,7 +77,25 @@ final class UpgradeFlow
             return __('a plan');
         }
 
-        return (string) (Plan::query()->where('key', $key)->value('name') ?? ucfirst($key));
+        return self::planNames([$key])[$key];
+    }
+
+    /**
+     * The names of several plans in one query (a list of requests), each as planName() gives it.
+     *
+     * @param  list<string|null>  $keys
+     * @return array<string, string> key => name, for the keys that are not empty
+     */
+    public static function planNames(array $keys): array
+    {
+        $keys = array_values(array_unique(array_filter($keys, fn (?string $key): bool => $key !== null && $key !== '')));
+        $names = $keys === [] ? [] : Plan::query()->whereIn('key', $keys)->pluck('name', 'key')->all();
+        $out = [];
+        foreach ($keys as $key) {
+            $out[$key] = (string) ($names[$key] ?? ucfirst($key));
+        }
+
+        return $out;
     }
 
     /** The amount to pay, "Rs 2,999". */

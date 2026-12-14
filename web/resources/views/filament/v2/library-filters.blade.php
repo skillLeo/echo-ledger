@@ -12,6 +12,8 @@
     $total = \App\Filament\Support\ConsoleV2::frame() ? (int) (collect($this->libraryTabs())->firstWhere('active', true)['count'] ?? 0) : null;
     $totalHtml = $total === null ? '' : ' <span class="v2-lib-panel-total" data-filters-total>'
         .e($total === 1 ? __(':n recording', ['n' => 1]) : __(':n recordings', ['n' => \Illuminate\Support\Number::format($total)])).'</span>';
+    // UX-03: with the three levels the filters come from the page's end, and their edge sets their width.
+    $edge = \App\Filament\Support\ConsoleV2::frame() ? \App\Filament\Support\NavFrame::FILTERS_WIDTH : null;
 @endphp
 <div class="v2-lib-scrim" x-show="drawer && filtersOpen" x-cloak x-on:click="closeFilters()" aria-hidden="true"></div>
 {{-- Beside the list it is a region of the page; as a drawer it is a modal dialog that keeps the focus inside until closed. --}}
@@ -34,7 +36,8 @@
             });
             return waiting ? null : out;
         } }"
-    x-on:change="if ($event.target.closest('[data-section]') && ! $event.target.matches('[data-find]')) send()">
+    x-on:change="if ($event.target.closest('[data-section]') && ! $event.target.matches('[data-find]')) send()"
+    @if ($edge !== null) x-bind:style="{ '--el-filters-width': filtersWidth === null ? null : filtersWidth + 'px' }" @endif>
     <header class="v2-lib-panel-head">
         <h2 class="v2-lib-panel-title">{{ __('Filters') }}{!! $totalHtml !!}</h2>
         <button type="button" class="v2-icon-btn" x-on:click="closeFilters()" aria-label="{{ __('Close filters') }}" title="{{ __('Close filters') }} (Esc)">
@@ -104,4 +107,13 @@
             <x-el.v2.icon name="plus" />{{ __('Save as view') }}
         </button>
     </footer>
+    @if ($edge !== null)
+        {{-- UX-03: their edge sets their width (280 to 420 px, kept in this browser), as the place's panel's: drag it, or ← →
+             (Shift for 32 px; right to left they mirror), Home and End; a double click or Enter puts 320 back, and let go
+             below 160 px the filters close. --}}
+        <div class="v2-lib-panel-edge" role="separator" aria-orientation="vertical" tabindex="0" aria-controls="v2-lib-filters" aria-label="{{ __('Resize the filters') }}"
+            aria-valuemin="{{ $edge['min'] }}" aria-valuemax="{{ $edge['max'] }}" aria-valuenow="{{ $edge['usual'] }}" x-bind:aria-valuenow="filtersWidth ?? @js($edge['usual'])"
+            title="{{ __('Drag to resize. Double-click for the usual width.') }}"
+            x-on:pointerdown="filtersEdgeDown($event)" x-on:dblclick="setFiltersWidth(null)" x-on:keydown="filtersEdgeKeys($event)" data-filters-edge></div>
+    @endif
 </aside>

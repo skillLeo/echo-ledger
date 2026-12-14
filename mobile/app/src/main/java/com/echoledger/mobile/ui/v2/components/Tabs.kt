@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
@@ -17,6 +18,8 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -25,59 +28,123 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.isSpecified
 import com.echoledger.mobile.ui.v2.theme.EchoV2
 import com.echoledger.mobile.ui.v2.theme.largeText
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
+import kotlinx.coroutines.launch
 
 /**
- * Tabs inside a page (Transcript · Summary · Ask · Moments · Details). They scroll sideways when they don't fit; the
- * selected tab has the accent underline and the strong text colour.
+ * Tabs inside a page (Transcript · Summary · Ask · Moments · Details). When they fit they share the page's whole width
+ * (closer together first, if that is what it takes); when they don't (a narrow phone, large text, Urdu) they scroll
+ * sideways and the edge they go on past fades into the page, so a cut tab reads as "more this way". A tapped tab scrolls
+ * fully into view. The selected tab has the accent underline and the strong text colour.
  */
 @Composable
 fun EchoTabs(tabs: List<String>, selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
     val c = EchoV2.colors
+    val scroll = rememberScrollState()
+    val scope = rememberCoroutineScope()
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    // Read here, so the fades (and what they tell tests) follow the scroll.
+    val more = buildSet {
+        if (scroll.canScrollForward) add(TabsMore.END)
+        if (scroll.canScrollBackward) add(TabsMore.START)
+    }
     Column(modifier.fillMaxWidth()) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = EchoTokens.Space.s8)
-                .selectableGroup()
-        ) {
-            tabs.forEachIndexed { index, label ->
-                val selected = index == selectedIndex
-                Column(
-                    Modifier
-                        .width(IntrinsicSize.Max)
-                        .selectable(selected = selected, role = Role.Tab, onClick = { onSelect(index) })
-                        .defaultMinSize(minHeight = EchoTokens.Layout.controlTouchMin),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Text(
-                        label,
-                        style = EchoV2.type.label,
-                        color = if (selected) c.textPrimary else c.textSecondary,
-                        maxLines = 1,
-                        modifier = Modifier.padding(horizontal = EchoTokens.Space.s12, vertical = EchoTokens.Space.s12)
-                    )
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = EchoTokens.Space.s8)
-                            .height(EchoTokens.Component.tabsIndicator)
-                            .background(if (selected) c.accent else EchoV2.colors.clear)
-                    )
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val room = if (constraints.hasBoundedWidth) constraints.maxWidth else 0
+            Layout(
+                content = {
+                    tabs.forEachIndexed { index, label ->
+                        val selected = index == selectedIndex
+                        val seen = remember { BringIntoViewRequester() }
+                        Column(
+                            Modifier
+                                .bringIntoViewRequester(seen)
+                                .selectable(selected = selected, role = Role.Tab, onClick = {
+                                    onSelect(index)
+                                    scope.launch { seen.bringIntoView() }
+                                })
+                                .defaultMinSize(minHeight = EchoTokens.Layout.controlTouchMin),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(
+                                label,
+                                style = EchoV2.type.label,
+                                color = if (selected) c.textPrimary else c.textSecondary,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.padding(vertical = EchoTokens.Space.s12)
+                            )
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = EchoTokens.Space.s8)
+                                    .height(EchoTokens.Component.tabsIndicator)
+                                    .background(if (selected) c.accent else EchoV2.colors.clear)
+                            )
+                        }
+                    }
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .semantics { this[TabsMoreKey] = more }
+                    .drawWithContent {
+                        drawContent()
+                        val w = EchoTokens.Space.s32.toPx()
+                        val right = if (rtl) TabsMore.START in more else TabsMore.END in more
+                        val left = if (rtl) TabsMore.END in more else TabsMore.START in more
+                        if (right) {
+                            val fade = Brush.horizontalGradient(listOf(c.clear, c.bgCanvas), startX = size.width - w, endX = size.width)
+                            drawRect(fade, topLeft = Offset(size.width - w, 0f), size = Size(w, size.height))
+                        }
+                        if (left) {
+                            val fade = Brush.horizontalGradient(listOf(c.bgCanvas, c.clear), startX = 0f, endX = w)
+                            drawRect(fade, topLeft = Offset.Zero, size = Size(w, size.height))
+                        }
+                    }
+                    .horizontalScroll(scroll)
+                    .selectableGroup()
+            ) { measurables, _ ->
+                val words = measurables.map { it.maxIntrinsicWidth(Constraints.Infinity) }
+                fun row(pad: Int) = words.map { it + 2 * pad }
+                val loose = row(EchoTokens.Space.s12.roundToPx())
+                val tight = row(EchoTokens.Space.s8.roundToPx())
+                val fits = listOf(loose, tight).firstOrNull { it.sum() <= room }
+                // They fit: they span the page, each with a share of the room left over. They don't: they keep close
+                // together, with a margin at each end of the scrolling row.
+                val widths = fits?.let { n -> n.map { it + (room - n.sum()) * it / n.sum() } } ?: tight
+                val edge = if (fits == null) EchoTokens.Space.s8.roundToPx() else 0
+                val placeables = measurables.mapIndexed { i, m -> m.measure(Constraints.fixedWidth(widths[i])) }
+                layout(widths.sum() + 2 * edge, placeables.maxOfOrNull { it.height } ?: 0) {
+                    var x = edge
+                    placeables.forEach {
+                        it.placeRelative(x, 0)
+                        x += it.width
+                    }
                 }
             }
         }
@@ -85,49 +152,78 @@ fun EchoTabs(tabs: List<String>, selectedIndex: Int, onSelect: (Int) -> Unit, mo
     }
 }
 
+/** Which way a row of [EchoTabs] goes on past the page's edge (and fades there): toward its end, its start, or both. */
+enum class TabsMore { START, END }
+
+/** The sides a row of [EchoTabs] goes on past (tests: an empty set when every tab is on the page). */
+val TabsMoreKey = SemanticsPropertyKey<Set<TabsMore>>("TabsMore")
+
 /**
  * A segmented control: two to four options of one setting (System · Light · Dark), all visible at once. Each segment is
- * 48 dp high; the selected one is tinted and checked.
+ * 48 dp high; the selected one is tinted and checked. A word is never broken: when the longest word of a label can't fit
+ * its segment (the largest text sizes, long translations), the options stand one under the other, full width.
  */
 @Composable
 fun EchoSegmented(options: List<String>, selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
     val c = EchoV2.colors
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(EchoTokens.Component.buttonRadius),
-        color = c.bgSurface,
-        border = BorderStroke(EchoTokens.Border.hairline, c.borderStrong)
-    ) {
-        val largeText = largeText()
-        Row(Modifier.height(IntrinsicSize.Min).selectableGroup()) {
-            options.forEachIndexed { index, label ->
-                val selected = index == selectedIndex
-                if (index > 0) Box(Modifier.width(EchoTokens.Border.hairline).fillMaxHeight().background(c.borderStrong))
-                Row(
-                    Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .defaultMinSize(minHeight = EchoTokens.Layout.controlTouchMin)
-                        .background(if (selected) c.accentSoft else c.bgSurface)
-                        .selectable(selected = selected, role = Role.RadioButton, onClick = { onSelect(index) })
-                        .padding(horizontal = EchoTokens.Space.s8, vertical = EchoTokens.Space.s8),
-                    horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4, Alignment.CenterHorizontally),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    // At large text sizes a third of the width can't hold the check and a word, so the tint alone marks
-                    // the choice there (screen readers still hear "selected").
-                    if (selected && !largeText) Icon(EchoIcons.Check, null, Modifier.size(EchoTokens.Icon.md), tint = c.accentText)
-                    Text(
-                        label,
-                        style = EchoV2.type.label,
-                        color = if (selected) c.accentText else c.textPrimary,
-                        textAlign = TextAlign.Center,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
+    val style = EchoV2.type.label
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val widestWord = remember(options, style, density) {
+        options.flatMap { it.split(Regex("\\s+")) }.maxOfOrNull { measurer.measure(it, style, density = density).size.width } ?: 0
+    }
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val segment = (maxWidth - EchoTokens.Border.hairline * (options.size - 1)) / options.size - EchoTokens.Space.s8 * 2
+        val stacked = with(density) { widestWord.toDp() } > segment
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(EchoTokens.Component.buttonRadius),
+            color = c.bgSurface,
+            border = BorderStroke(EchoTokens.Border.hairline, c.borderStrong)
+        ) {
+            if (stacked) {
+                Column(Modifier.selectableGroup()) {
+                    options.forEachIndexed { index, label ->
+                        if (index > 0) Box(Modifier.fillMaxWidth().height(EchoTokens.Border.hairline).background(c.borderStrong))
+                        SegmentOption(label, index == selectedIndex, check = true, Modifier.fillMaxWidth()) { onSelect(index) }
+                    }
+                }
+            } else {
+                // At large text sizes a third of the width can't hold the check and a word, so the tint alone marks the
+                // choice there (screen readers still hear "selected").
+                val check = !largeText()
+                Row(Modifier.height(IntrinsicSize.Min).selectableGroup()) {
+                    options.forEachIndexed { index, label ->
+                        if (index > 0) Box(Modifier.width(EchoTokens.Border.hairline).fillMaxHeight().background(c.borderStrong))
+                        SegmentOption(label, index == selectedIndex, check, Modifier.weight(1f).fillMaxHeight()) { onSelect(index) }
+                    }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun SegmentOption(label: String, selected: Boolean, check: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val c = EchoV2.colors
+    Row(
+        modifier
+            .defaultMinSize(minHeight = EchoTokens.Layout.controlTouchMin)
+            .background(if (selected) c.accentSoft else c.bgSurface)
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+            .padding(horizontal = EchoTokens.Space.s8, vertical = EchoTokens.Space.s8),
+        horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (selected && check) Icon(EchoIcons.Check, null, Modifier.size(EchoTokens.Icon.md), tint = c.accentText)
+        Text(
+            label,
+            style = EchoV2.type.label,
+            color = if (selected) c.accentText else c.textPrimary,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 

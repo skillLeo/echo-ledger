@@ -1,6 +1,6 @@
 // The v2 recording page's remaining parts against classic's recording view (docs/v2/audit/parity.csv DT-REC-033,
 // DT-REC-034, DT-REC-037, DT-REC-044, DT-REC-049, DT-REC-058, DT-REC-071, DT-REC-088, DT-REC-104, DT-REC-105): the
-// steps and Notify me when ready, the backup engine's Re-transcribe, Current / Previous, Filed by, the Groq key, the
+// steps and Notify me when ready, Improve over a quick transcript, Current / Previous, Filed by, the Groq key, the
 // converting bar, speaker turns, and the offers after an edit. Each asserts the command sent and what the page shows.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
@@ -106,25 +106,23 @@ describe("the recording page's progress", () => {
 });
 
 describe("the recording page's engine and versions", () => {
-  it("DT-REC-037: written by the backup engine: Re-transcribe tries again in the same language", async () => {
-    respond("session_retranscribe", null);
+  it("DT-REC-037, RTX-01: a quick transcript (a backup engine wrote it) offers Improve, which opens its sheet", async () => {
     await open(call(), makeTranscript({ id: "tr-bilal", backup_engine: true }));
-    const line = screen.getByTestId("backup-engine");
-    expect(line).toHaveTextContent("Transcribed with the backup engine. Re-transcribe?");
-    fireEvent.click(within(line).getByRole("button", { name: "Re-transcribe" }));
-    await act(flushAsync);
-    expect(callsOf("session_retranscribe")).toEqual([{ id: "bilal", language: "ur" }]);
-    expect(toast()).toHaveTextContent("Re-transcribing in Urdu");
+    const line = screen.getByTestId("improve");
+    expect(line).toHaveTextContent("This is a quick transcript. Make a better one?");
+    fireEvent.click(within(line).getByRole("button", { name: "Improve" }));
+    expect(screen.getByRole("dialog", { name: "Improve transcript" })).toBeInTheDocument();
+    expect(callsOf("session_retranscribe")).toEqual([]);
   });
 
-  it("DT-REC-037: no backup line for the preferred engine, or while it is transcribed again", async () => {
+  it("DT-REC-037: no Improve line for the preferred engine, or while it is transcribed again", async () => {
     await open(call(), makeTranscript({ id: "tr-bilal", backup_engine: false }));
-    expect(screen.queryByTestId("backup-engine")).toBeNull();
+    expect(screen.queryByTestId("improve")).toBeNull();
   });
 
-  it("DT-REC-037: a backup engine's transcript being transcribed again has no backup line", async () => {
+  it("DT-REC-037: a quick transcript being transcribed again has no Improve line", async () => {
     await open(call({ status: "processing" }, { final_status: "processing" }), makeTranscript({ id: "tr-bilal", backup_engine: true }));
-    expect(screen.queryByTestId("backup-engine")).toBeNull();
+    expect(screen.queryByTestId("improve")).toBeNull();
     expect(screen.getByRole("list", { name: "Progress" })).toBeInTheDocument();
   });
 

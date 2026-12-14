@@ -1,4 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { resetLanguageForTests, setLanguage } from "../i18n";
 import {
   deleteWaitingQuestion,
   deletedNotice,
@@ -105,6 +108,26 @@ describe("recordingTitle", () => {
     expect(pendingTitle(makePendingItem("p", { mode: "mic_note", sourceApp: "voice_note" }))).toBe("Voice note");
     expect(uploadTitle(makeUploadItem("u", { title: "Board" }))).toBe("Board");
     expect(uploadTitle(makeUploadItem("u", { sourceApp: "whatsapp" }))).toBe("WhatsApp call");
+  });
+
+  it("REC-02: Record now's recording in the room is a Recording, waiting or uploading; never a voice note or a call", async () => {
+    expect(recordingTitle(null, "other", "mic_note")).toBe("Recording");
+    expect(pendingTitle(makePendingItem("p", { mode: "mic_note", sourceApp: "other", title: null }))).toBe("Recording");
+    expect(pendingTitle(makePendingItem("p", { mode: "mic_note", sourceApp: "other", title: "Standup" }))).toBe("Standup");
+    expect(uploadTitle(makeUploadItem("u", { sourceApp: "other", recordingMode: "in_person" }))).toBe("Recording");
+    expect(uploadTitle(makeUploadItem("u", { sourceApp: "other", recordingMode: "in_person", title: "Standup" }))).toBe("Standup");
+    // A call with no app named is still a call, and a voice note a voice note.
+    expect(uploadTitle(makeUploadItem("u", { sourceApp: "other" }))).toBe("Other call");
+    expect(pendingTitle(makePendingItem("p", { mode: "mic_note", sourceApp: "voice_note" }))).toBe("Voice note");
+    // In Urdu: ریکارڈنگ.
+    resetLanguageForTests(JSON.parse(readFileSync(join(__dirname, "../i18n/ur.json"), "utf8")) as Record<string, string>);
+    await setLanguage("ur", { root: false });
+    try {
+      expect(recordingTitle(null, "other", "mic_note", null, "ur")).toBe("ریکارڈنگ");
+      expect(uploadTitle(makeUploadItem("u", { sourceApp: "other", recordingMode: "in_person" }), "ur")).toBe("ریکارڈنگ");
+    } finally {
+      resetLanguageForTests();
+    }
   });
 
   it("names the other side of an untitled call when the meeting app did (v1.5)", () => {

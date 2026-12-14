@@ -2,20 +2,47 @@ package com.echoledger.mobile.ui.v2.library
 
 import android.content.Context
 import android.content.Intent
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import com.echoledger.mobile.R
 import com.echoledger.mobile.core.Languages
 import com.echoledger.mobile.core.SourceApp
@@ -30,7 +57,6 @@ import com.echoledger.mobile.ui.SendSheet
 import com.echoledger.mobile.ui.v2.components.EchoBottomSheet
 import com.echoledger.mobile.ui.v2.components.EchoIcons
 import com.echoledger.mobile.ui.v2.components.EchoSectionHeader
-import com.echoledger.mobile.ui.v2.components.EchoSplitButton
 import com.echoledger.mobile.ui.v2.theme.EchoV2
 import com.echoledger.mobile.ui.v2.theme.ProvidePageLook
 import com.echoledger.mobile.ui.v2.theme.rememberPageLook
@@ -113,30 +139,100 @@ object RecordingCopy {
 }
 
 /**
- * Copy on the recording page: one split button. Its main part copies the text without timestamps at once ([CopyKind.Text])
- * and the page confirms; its chevron opens the other ways to copy ([CopyChoices]).
+ * Copy on the recording page, one item in the action row's style: its icon over "Copy ⌄", the ⌄ on the word's line in
+ * the word's colour. As on the desktop's split button, a tap on the icon or the word copies the text without timestamps
+ * at once (the page confirms), and a tap from the ⌄ to the item's end opens the other ways to copy ([CopyChoices]). Each
+ * part is its own button for screen readers. In right to left the ⌄ follows the word on its left, and so does its part.
  */
 @Composable
-fun RecordingCopyButton(onCopy: (CopyKind) -> Unit, modifier: Modifier = Modifier) {
+fun RecordingCopyAction(onCopy: (CopyKind) -> Unit, modifier: Modifier = Modifier) {
     val look = rememberPageLook()
-    EchoSplitButton(
-        text = stringResource(R.string.v2_rec_copy),
-        onClick = { onCopy(CopyKind.Text) },
-        menuLabel = stringResource(R.string.v2_rec_copy_more),
-        mainLabel = stringResource(R.string.v2_rec_copy_main),
-        icon = RecordingIcons.Copy,
-        modifier = modifier
-    ) { close ->
-        ProvidePageLook(look) {
-            CopyChoices(onCopy = {
-                close()
-                onCopy(it)
-            })
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val density = LocalDensity.current
+    var open by remember { mutableStateOf(false) }
+    // Where the menu's part begins, from the item's start edge: just before the ⌄, and never so late that the part is
+    // under a finger wide (controlTouchMin). Null until laid out; worked out again on every layout, so a new text size
+    // or language moves it with the ⌄.
+    var split by remember { mutableStateOf<Float?>(null) }
+    val laidOut = remember { arrayOfNulls<LayoutCoordinates>(2) }
+    val gap = with(density) { EchoTokens.Space.s4.toPx() }
+    val finger = with(density) { EchoTokens.Layout.controlTouchMin.toPx() }
+    fun measure() {
+        val box = laidOut[0]?.takeIf { it.isAttached } ?: return
+        val mark = laidOut[1]?.takeIf { it.isAttached } ?: return
+        val at = box.localPositionOf(mark, Offset.Zero).x
+        val fromStart = if (rtl) box.size.width - (at + mark.size.width) else at
+        split = (fromStart - gap).coerceAtMost(box.size.width - finger).coerceIn(0f, box.size.width.toFloat())
+    }
+    val main = stringResource(R.string.v2_rec_copy_main)
+    val more = stringResource(R.string.v2_rec_copy_more)
+    Box(
+        modifier
+            .defaultMinSize(minWidth = EchoTokens.Space.s64, minHeight = EchoTokens.Space.s64)
+            .clip(RoundedCornerShape(EchoTokens.Component.buttonRadius))
+            .onGloballyPositioned {
+                laidOut[0] = it
+                measure()
+            }
+    ) {
+        CompositionLocalProvider(LocalContentColor provides EchoV2.colors.textPrimary) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clearAndSetSemantics {}
+                    .padding(horizontal = EchoTokens.Space.s8, vertical = EchoTokens.Space.s8),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4)
+            ) {
+                Icon(RecordingIcons.Copy, contentDescription = null, Modifier.size(EchoTokens.Icon.lg))
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s2)) {
+                    Text(
+                        stringResource(R.string.v2_rec_copy),
+                        style = EchoV2.type.caption,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    Icon(
+                        EchoIcons.Expand,
+                        contentDescription = null,
+                        Modifier.size(EchoTokens.Icon.sm).onGloballyPositioned {
+                            laidOut[1] = it
+                            measure()
+                        }
+                    )
+                }
+            }
+        }
+        Row(Modifier.matchParentSize()) {
+            val copyPart = Modifier
+                .fillMaxHeight()
+                .clickable(role = Role.Button) { onCopy(CopyKind.Text) }
+                .semantics { contentDescription = main }
+            val at = split
+            if (at != null) Box(copyPart.width(with(density) { at.toDp() })) else Box(copyPart.weight(1f))
+            Box(
+                Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .clickable(role = Role.DropdownList) { open = true }
+                    .semantics { contentDescription = more }
+            ) {
+                DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                    ProvidePageLook(look) {
+                        CopyChoices(onCopy = {
+                            open = false
+                            onCopy(it)
+                        })
+                    }
+                }
+            }
         }
     }
 }
 
-/** The split button's other choices: Copy with timestamps, Copy without timestamps, Copy for AI (with what its header holds). */
+/** Copy's other choices: Copy with timestamps, Copy without timestamps, Copy for AI (with what its header holds). */
 @Composable
 fun CopyChoices(onCopy: (CopyKind) -> Unit) {
     val tint = EchoV2.colors.textPrimary
@@ -180,7 +276,11 @@ fun copiedWords(kind: CopyKind): String = stringResource(
 fun RecordingShareSheet(
     vm: MainViewModel,
     item: LibraryItem,
-    shareText: () -> String,
+    /**
+     * The transcript as text for Share transcript; it may be read from the server first (the Library's ⋮). Null: it
+     * could not be read, and nothing is shared (the sheet stays and says so).
+     */
+    shareText: suspend () -> String?,
     transcriptId: String?,
     hasAudio: Boolean,
     view: String?,
@@ -199,8 +299,6 @@ fun RecordingShareSheet(
         return
     }
     val target = remember { WhatsAppShare.target(WhatsAppShare.installed(context)) }
-    val savingVoice = stringResource(R.string.v2_rec_wa_saving)
-    val loading = EchoV2.strings.loading
     val say: (String) -> Unit = vm::showMessage
 
     // The WhatsApp choice being prepared: the sheet stays (its scope with it) until the message is handed over; closed
@@ -222,49 +320,113 @@ fun RecordingShareSheet(
         }
     }
     fun idle(action: () -> Unit): () -> Unit = { if (working == null) action() else waitNote() }
-    val free = working == null
     EchoBottomSheet(onDismiss = onDismiss, title = stringResource(R.string.v2_rec_share)) {
-        Column(Modifier.fillMaxWidth()) {
-            MenuRow(
-                EchoIcons.Share,
-                stringResource(R.string.v2_rec_share_text),
-                idle {
-                    onDismiss()
-                    shareTranscript(context, item.title.orEmpty(), shareText())
-                },
-                enabled = free
-            )
-            MenuRow(RecordingIcons.Link, stringResource(R.string.v2_rec_share_link), idle { linkSheet = true }, enabled = free)
-            MenuRow(RecordingIcons.Send, stringResource(R.string.v2_rec_send), idle { sendSheet = true }, enabled = free)
-            if (transcriptId != null) {
-                EchoSectionHeader(
-                    stringResource(if (target == WhatsAppShare.BUSINESS) R.string.v2_rec_whatsapp_business else R.string.v2_rec_whatsapp)
-                )
-                suspend fun transcriptText(): String? = vm.export(transcriptId, "txt", view)?.readText()
-                MenuRow(EchoIcons.WhatsApp, stringResource(R.string.v2_rec_wa_text), {
-                    run("text") { transcriptText()?.let { WhatsAppShare.send(context, WhatsAppShare.textIntent(it, target), say) } }
-                }, busy = loading.takeIf { working == "text" }, enabled = free)
-                if (hasAudio) {
-                    MenuRow(EchoIcons.VoiceNote, stringResource(R.string.v2_rec_wa_voice), {
-                        run("voice") {
-                            val text = transcriptText() ?: return@run
-                            WhatsAppShare.sendTextAndVoice(
-                                context,
-                                text,
-                                target,
-                                save = { dir -> vm.downloadAudio(item.id, "EchoLedger recording", dir) },
-                                say = say
-                            )
+        suspend fun transcriptText(): String? = transcriptId?.let { vm.export(it, "txt", view)?.readText() }
+        ShareLines(
+            whatsApp = transcriptId != null,
+            business = target == WhatsAppShare.BUSINESS,
+            hasAudio = hasAudio,
+            working = working,
+            lines = ShareLineActions(
+                text = idle {
+                    // The sheet stays while the text is read (its scope with it), then hands it over; a text that could
+                    // not be read is said, and nothing is shared.
+                    working = "share"
+                    scope.launch {
+                        val text = shareText()
+                        working = null
+                        if (text == null) {
+                            say(context.getString(R.string.v2_rec_share_text_failed))
+                            return@launch
                         }
-                    }, busy = savingVoice.takeIf { working == "voice" }, enabled = free)
-                }
-                MenuRow(RecordingIcons.Link, stringResource(R.string.v2_rec_wa_link), {
+                        onDismiss()
+                        shareTranscript(context, item.title.orEmpty(), text)
+                    }
+                },
+                link = idle { linkSheet = true },
+                send = idle { sendSheet = true },
+                whatsAppText = {
+                    run("text") { transcriptText()?.let { WhatsAppShare.send(context, WhatsAppShare.textIntent(it, target), say) } }
+                },
+                whatsAppVoice = {
+                    run("voice") {
+                        val text = transcriptText() ?: return@run
+                        WhatsAppShare.sendTextAndVoice(
+                            context,
+                            text,
+                            target,
+                            save = { dir -> vm.downloadAudio(item.id, "EchoLedger recording", dir) },
+                            say = say
+                        )
+                    }
+                },
+                whatsAppLink = {
                     run("link") {
                         val link = vm.createShare(item.id, 7L * 24 * 3600, null, includeAudio = hasAudio)?.url ?: return@run
                         WhatsAppShare.send(context, WhatsAppShare.textIntent(link, target), say)
                     }
-                }, busy = loading.takeIf { working == "link" }, enabled = free)
+                }
+            )
+        )
+    }
+}
+
+/** What the share sheet's lines do ([RecordingShareSheet] has the work; [ShareLines] the lines). */
+internal class ShareLineActions(
+    val text: () -> Unit,
+    val link: () -> Unit,
+    val send: () -> Unit,
+    val whatsAppText: () -> Unit,
+    val whatsAppVoice: () -> Unit,
+    val whatsAppLink: () -> Unit
+)
+
+/**
+ * The share sheet's lines, the phone's own (none is a command of actions.json): Share the transcript, Share link (who may
+ * open it, unlike the desktop's Copy link), Send to a teammate (the website's words), and under WhatsApp (or WhatsApp
+ * Business, [business]; once the transcript is ready, [whatsApp]) Text only, Text and voice ([hasAudio]) and a Link. While one is at work
+ * ([working]: "share", "text", "voice" or "link") it says so and the others wait.
+ */
+@Composable
+internal fun ShareLines(whatsApp: Boolean, business: Boolean, hasAudio: Boolean, working: String?, lines: ShareLineActions) {
+    val loading = EchoV2.strings.loading
+    val savingVoice = stringResource(R.string.v2_rec_wa_saving)
+    val free = working == null
+    Column(Modifier.fillMaxWidth()) {
+        MenuRow(
+            EchoIcons.Share,
+            stringResource(R.string.v2_rec_share_text),
+            lines.text,
+            busy = loading.takeIf { working == "share" },
+            enabled = free
+        )
+        MenuRow(RecordingIcons.Link, stringResource(R.string.v2_rec_share_link), lines.link, enabled = free)
+        MenuRow(RecordingIcons.Send, stringResource(R.string.v2_rec_send), lines.send, enabled = free)
+        if (whatsApp) {
+            EchoSectionHeader(stringResource(if (business) R.string.v2_rec_whatsapp_business else R.string.v2_rec_whatsapp))
+            MenuRow(
+                EchoIcons.WhatsApp,
+                stringResource(R.string.v2_rec_wa_text),
+                lines.whatsAppText,
+                busy = loading.takeIf { working == "text" },
+                enabled = free
+            )
+            if (hasAudio) {
+                MenuRow(
+                    EchoIcons.VoiceNote,
+                    stringResource(R.string.v2_rec_wa_voice),
+                    lines.whatsAppVoice,
+                    busy = savingVoice.takeIf { working == "voice" },
+                    enabled = free
+                )
             }
+            MenuRow(
+                RecordingIcons.Link,
+                stringResource(R.string.v2_rec_wa_link),
+                lines.whatsAppLink,
+                busy = loading.takeIf { working == "link" },
+                enabled = free
+            )
         }
     }
 }
@@ -300,7 +462,14 @@ internal suspend fun copyForAi(vm: MainViewModel, context: Context, items: List<
 internal const val COPY_AT_ONCE = 4
 
 /** One recording's part of Copy for AI (header and lines, no note); null without a finished transcript. */
-private suspend fun copyPart(vm: MainViewModel, item: LibraryItem, settings: AppSettings): String? {
+private suspend fun copyPart(vm: MainViewModel, item: LibraryItem, settings: AppSettings): String? =
+    transcriptPart(vm, item, settings, CopyKind.ForAi)
+
+/**
+ * [item]'s finished transcript as [kind]'s text, in its default view (as Copy and Copy for AI give it); null when it has
+ * none or it could not be read.
+ */
+internal suspend fun transcriptPart(vm: MainViewModel, item: LibraryItem, settings: AppSettings, kind: CopyKind): String? {
     run {
         val summary = item.transcript ?: return null
         val id = summary.finalTranscriptId?.takeIf { summary.finalStatus == "completed" } ?: return null
@@ -318,7 +487,7 @@ private suspend fun copyPart(vm: MainViewModel, item: LibraryItem, settings: App
         }
         val screens = if ((item.screenCount ?: 0) > 0) vm.screens(item.id) else emptyList()
         return RecordingCopy.text(
-            CopyKind.ForAi,
+            kind,
             item,
             transcript.segments,
             shown,

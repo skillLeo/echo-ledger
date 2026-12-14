@@ -336,6 +336,8 @@ it('keeps the shape of every answer the apps read', function () {
     $record('recording_chunk', $this->putChunk($token, $recordingId, 0, $plain));
     $record('recording_complete', $api()->postJson("/api/recordings/{$recordingId}/complete"));
     $record('session_create', $api()->postJson('/api/sessions', Fx::sessionPayload()));
+    // Several people in one room on one microphone (since 2.0.0-ag): the recording keeps its mode and gives it back.
+    $record('session_create_in_person', $api()->postJson('/api/sessions', Fx::sessionPayload(['source_app' => 'other', 'recording_mode' => 'in_person'])));
     // A transcript while it is being made, in parts, with the time left (since v1.5, Phase 1C).
     $making = unscoped(fn () => Transcript::query()->updateOrCreate(
         ['capture_session_id' => $open['session']['id'], 'kind' => 'final'],

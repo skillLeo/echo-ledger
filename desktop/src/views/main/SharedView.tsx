@@ -75,7 +75,8 @@ export function SharedView({ tab, onTab, notify, projects, onOpenShared, onOpenR
     }
   };
 
-  const counts: Record<SharedTab, number | null> = {
+  // Classic's three tabs (the new design's By me is not one of them).
+  const counts: Partial<Record<SharedTab, number | null>> = {
     "with-me": data.withMe?.length ?? null,
     links: data.links ? data.links.filter((l) => linkStatus(l) === "active").length : null,
     requests: data.requests ? data.requests.filter((l) => requestStatus(l) === "active").length : null,

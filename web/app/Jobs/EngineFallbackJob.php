@@ -12,6 +12,7 @@ use App\Enums\TranscriptStatus;
 use App\Models\Transcript;
 use App\Services\ActivityFeed;
 use App\Services\EngineWait;
+use App\Services\TranscriptImprover;
 use App\Stt\LanguageRouter;
 use App\Stt\Support\PartCache;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -44,11 +45,17 @@ final class EngineFallbackJob implements ShouldQueue
         }
         $code = TranscriptErrorCode::tryFrom((string) $transcript->error_code);
         $session = $transcript->captureSession()->withTrashed()->first();
+        // Since 2.1 (RTX-01): an Improve of this transcript, which ran on while it could go to the next engine, ends now
+        // when it will not (a deleted recording, a code no engine retries, the person's own key).
         if ($code === null || ! $code->retryable() || $session === null || $session->trashed()) {
+            app(TranscriptImprover::class)->settle($transcript, fallbackOver: true);
+
             return;
         }
         // Since v1.6 a transcript made with the person's own key never goes to one of the server's engines.
         if ((bool) (($transcript->meta ?? [])['own_key'] ?? false)) {
+            app(TranscriptImprover::class)->settle($transcript, fallbackOver: true);
+
             return;
         }
 
@@ -84,6 +91,8 @@ final class EngineFallbackJob implements ShouldQueue
             $transcript->update(['meta' => [...$meta, 'route' => [...$route, 'tried' => $tried]], 'error' => mb_substr($error, 0, 2000)]);
             // The activity feed held "Transcription failed" back while another engine could still try (ActivityFeed).
             app(ActivityFeed::class)->transcriptFailed($transcript, $session);
+            // Since 2.1 (RTX-01): an Improve of this transcript ran on while engines were tried; it failed now.
+            app(TranscriptImprover::class)->settle($transcript, fallbackOver: true);
 
             return;
         }

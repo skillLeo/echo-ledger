@@ -125,6 +125,11 @@ impl Slots {
         self.0.get(label).is_some_and(|s| !s.uses.is_empty())
     }
 
+    /// Whether something asks for `label` on the screen, not only kept built while idle ([`WARM`]: the dictation box).
+    pub fn on_screen(&self, label: &str) -> bool {
+        self.0.get(label).is_some_and(|s| s.uses.iter().any(|u| *u != WARM))
+    }
+
     /// Sends, keeps (only the latest of each event name, in the order last sent) or drops an event for `label`.
     pub fn event(&mut self, label: &str, name: &str, payload: Value) -> Delivery {
         let slot = self.slot(label);
@@ -235,6 +240,20 @@ pub fn show(app: &AppHandle, label: &'static str, reason: &'static str) {
     if slots(app).show(label, reason, Instant::now()) {
         spawn_build(app, label);
     }
+    // The floating windows stay in order around the pill (PILL-06): one built now is put in order once it is.
+    overlay::restack_later(app);
+}
+
+/// Whether something still asks for `label` to be on screen (the pill: its recording).
+pub fn in_use(app: &AppHandle, label: &str) -> bool {
+    slots(app).in_use(label)
+}
+
+/// Whether `label` is asked for on the screen now ([`Slots::on_screen`]); false with no lifecycle (a test's app). It
+/// waits for the lifecycle's lock, so it is never called with that lock held (a show or a hide asks for the stack
+/// after letting it go).
+pub fn on_screen<R: tauri::Runtime>(app: &tauri::AppHandle<R>, label: &str) -> bool {
+    app.try_state::<WindowLifecycle>().is_some_and(|l| l.inner().slots.lock().unwrap_or_else(|p| p.into_inner()).on_screen(label))
 }
 
 /// The main window's phase now, or none while the lifecycle's lock is held (by this thread too): never waits for it.
@@ -249,6 +268,8 @@ pub fn hide(app: &AppHandle, label: &'static str, reason: &'static str) {
     if let Some(generation) = generation {
         schedule_expiry(app, label, generation);
     }
+    // The rest close up around the pill (PILL-06).
+    overlay::restack_later(app);
 }
 
 /// `emit_to` for an on-demand window: kept while the window is being built, dropped when there is none.
@@ -275,10 +296,15 @@ pub fn ready(app: &AppHandle, label: &str) {
     if let Some(latency) = ready.latency {
         eprintln!("[echoledger] {label} window ready {} ms after it was asked for", latency.as_millis());
     }
+    // A floating window is see-through until its page has drawn (a Mac, `overlay::drawn`).
+    if label != MAIN && phase == Phase::Ready {
+        overlay::drawn(app, label);
+    }
     if label == MAIN && phase == Phase::Ready {
         reveal_main(app, quiet_open(app));
-        // FIX-12: a window built while recording shows the taskbar's red dot too (Windows).
+        // FIX-12: a window built while recording shows the taskbar's red dot too (Windows), and its thumbnail buttons.
         crate::taskbar::overlay(app, app.state::<crate::AppState>().capture.is_recording());
+        crate::thumbs::window_ready(app);
     }
     if let Some(generation) = ready.expire {
         schedule_expiry(app, label, generation);
@@ -391,10 +417,13 @@ pub fn bring_forward_quietly(app: &AppHandle) {
     }
 }
 
-/// `WindowEvent::Destroyed`: forgets the window's hit regions and caption channel; builds it again when it was asked
-/// for while closing.
+/// `WindowEvent::Destroyed`: forgets the window's hit regions, caption channel and the pill's material; builds it again
+/// when it was asked for while closing.
 pub fn on_destroyed(app: &AppHandle, label: &str) {
     let Some(label) = known(label) else { return };
+    if label == PILL {
+        overlay::hud::forget(app, label);
+    }
     if let Ok(mut regions) = app.state::<overlay::HitRegions>().0.lock() {
         regions.remove(label);
     }

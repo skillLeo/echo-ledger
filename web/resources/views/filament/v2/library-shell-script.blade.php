@@ -5,7 +5,9 @@
     then; the keys: F opens or closes the filters while the Library has the focus (WCAG 2.1.4), ⌘F / Ctrl+F goes to the
     search, and Esc closes the panel before it clears a selection (the numbers are the frame's: filament.v2.frame-script).
     ElLibraryKeysCore.shellKey decides (tests/js). On every page
-    of the console, ⌘[ / ⌘] (Ctrl+[ / Ctrl+] off a Mac) go Back and Forward (ElLibraryKeysCore.historyKey).
+    of the console, ⌘[ / ⌘] (Ctrl+[ / Ctrl+] off a Mac) go Back and Forward (ElLibraryKeysCore.historyKey). UX-03: with
+    the three levels (config.widths) the filters' edge sets their width, kept in this browser with the places' memory
+    (ElFrameCore.memoryKey under config.scope: one person's in one workspace, forgotten on signing out).
 --}}
 <script>
     (() => {
@@ -13,10 +15,18 @@
         window.elV2LibraryShell = true;
         const remembered = () => { try { return localStorage.getItem('el-lib-filters') === 'open'; } catch (e) { return false; } };
         const remember = (open) => { try { localStorage.setItem('el-lib-filters', open ? 'open' : 'closed'); } catch (e) { /* private window */ } };
+        const keptWidth = (key) => { try { return localStorage.getItem(key); } catch (e) { return null; } };
+        const keepWidth = (key, width) => {
+            try { if (width === null) localStorage.removeItem(key); else localStorage.setItem(key, String(width)); } catch (e) { /* private window */ }
+        };
         const register = () => window.Alpine.data('elV2LibraryShell', (config) => ({
             filtersOpen: false,
             drawer: false,
+            // UX-03: the filters' width as their edge set it (null: the usual 320), read before they first open.
+            filtersWidth: null,
             init() {
+                const widths = config && config.widths;
+                if (widths && window.ElFrameCore) this.filtersWidth = window.ElFrameCore.keptWidth(keptWidth(this.widthKey()), widths.min, widths.max);
                 // The design token --el-breakpoint-panel (1280): narrower than it, the panel is a drawer over the list. With
                 // the three levels (config.side) the filters come from the right and stay beside the list from --el-breakpoint-wide.
                 const panel = getComputedStyle(document.documentElement).getPropertyValue((config && config.side) || '--el-breakpoint-panel').trim() || '0';
@@ -24,6 +34,7 @@
                 const decide = () => { this.drawer = ! wide.matches; this.filtersOpen = this.drawer ? false : remembered(); };
                 decide();
                 wide.addEventListener('change', decide);
+                this.offWide = () => wide.removeEventListener('change', decide);
                 this.onFilters = (e) => {
                     const d = e.detail || {};
                     if (d.action === 'close') this.closeFilters(); else if (d.action === 'open' || d.open) this.openFilters(d.section); else this.toggleFilters();
@@ -38,7 +49,10 @@
             destroy() {
                 window.removeEventListener('el-filters', this.onFilters);
                 window.removeEventListener('el-new-view', this.onNewView);
+                this.offWide?.();
             },
+            // The filters' width's key: the place 'filters' in the places' memory.
+            widthKey() { return window.ElFrameCore.memoryKey(config.scope, 'width', 'filters'); },
             toggleFilters() { this.filtersOpen ? this.closeFilters() : this.openFilters(); },
             openFilters(section) {
                 this.filtersOpen = true;
@@ -55,6 +69,64 @@
                 this.filtersOpen = false;
                 if (! this.drawer) remember(false);
                 this.$nextTick(() => this.$el.querySelector('[data-filters-button]')?.focus());
+            },
+            // null forgets the width: the usual one again.
+            setFiltersWidth(width) {
+                this.filtersWidth = width;
+                keepWidth(this.widthKey(), width);
+            },
+            filtersEdgeKeys(e) {
+                const widths = config.widths;
+                const act = window.ElFrameCore.edgeKey(e, { width: this.filtersWidth ?? widths.usual, min: widths.min, max: widths.max,
+                    rtl: getComputedStyle(e.currentTarget).direction === 'rtl', side: 'start' });
+                if (act === null) return;
+                e.preventDefault();
+                this.setFiltersWidth(act.reset ? null : act.width);
+            },
+            // As the place's panel's edge (filament.v2.frame-script): the pointer captured, only the filters' own width
+            // changing while it moves, fading below the closing width; let go there they close, keeping their width.
+            filtersEdgeDown(e) {
+                if (e.button !== 0) return;
+                e.preventDefault();
+                const core = window.ElFrameCore;
+                const widths = config.widths;
+                const edge = e.currentTarget;
+                const panel = edge.closest('.v2-lib-panel');
+                const rtl = getComputedStyle(edge).direction === 'rtl';
+                const start = this.filtersWidth ?? widths.usual;
+                const before = panel?.style.getPropertyValue('--el-filters-width') ?? '';
+                const from = e.clientX;
+                let raw = start;
+                const move = (m) => {
+                    raw = core.dragWidth(start, from, m.clientX, rtl, 'start');
+                    const width = core.clampWidth(raw, widths.min, widths.max);
+                    panel?.style.setProperty('--el-filters-width', width + 'px');
+                    panel?.toggleAttribute('data-closing', raw < widths.close);
+                    edge.setAttribute('aria-valuenow', String(width));
+                };
+                const end = (keep) => {
+                    edge.removeEventListener('pointermove', move);
+                    edge.removeEventListener('pointerup', up);
+                    edge.removeEventListener('pointercancel', cancel);
+                    edge.removeEventListener('lostpointercapture', cancel);
+                    window.removeEventListener('blur', cancel);
+                    document.body.classList.remove('el-resizing');
+                    panel?.removeAttribute('data-closing');
+                    if (before) panel?.style.setProperty('--el-filters-width', before); else panel?.style.removeProperty('--el-filters-width');
+                    edge.setAttribute('aria-valuenow', String(this.filtersWidth ?? widths.usual));
+                    if (! keep) return;
+                    const done = core.dragEnd(raw, widths.min, widths.max, widths.close);
+                    if (done.close) this.closeFilters(); else if (done.width !== start) this.setFiltersWidth(done.width);
+                };
+                const up = () => end(true);
+                const cancel = () => end(false);
+                try { edge.setPointerCapture(e.pointerId); } catch (err) { /* a pointer already gone */ }
+                document.body.classList.add('el-resizing');
+                edge.addEventListener('pointermove', move);
+                edge.addEventListener('pointerup', up);
+                edge.addEventListener('pointercancel', cancel);
+                edge.addEventListener('lostpointercapture', cancel);
+                window.addEventListener('blur', cancel);
             },
         }));
         if (window.Alpine) register(); else document.addEventListener('alpine:init', register);

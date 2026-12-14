@@ -8,7 +8,7 @@ import { formatWhen } from "../../lib/format";
 import { MAX_LABEL_CHARS, withLabel } from "../../lib/organise";
 import { projectLabel, projectTree, visibleRows } from "../../lib/projects";
 import { MAX_TITLE_CHARS } from "../../lib/importFiles";
-import { CloseIcon, PinIcon } from "../../components/Icons";
+import { CloseIcon, PinIcon, PinOffIcon } from "../../components/Icons";
 import { ChevronDownIcon, MoreIcon } from "../../components/ControlIcons";
 import { MoveRecordingsDialog } from "./ProjectDialogs";
 import { FiledByLine } from "./FilingRules";
@@ -243,13 +243,15 @@ export function OrganisePanel({ item, clients, knownLabels, notify, onClientCrea
           </span>
         </span>
       </span>
-      <button type="button" className={`btn ghost compact ${item.pinned ? "pinned" : ""}`} aria-pressed={!!item.pinned} disabled={busy}
+      {/* PIN-01: each says what a press does: Unpin with the pin slashed while pinned, Delete with plan while kept. */}
+      <button type="button" className={`btn ghost compact ${item.pinned ? "pinned" : ""}`} disabled={busy} title={item.pinned ? "Unpin" : "Pin"}
         onClick={() => void save({ pinned: !item.pinned }, item.pinned ? "Unpinned" : "Pinned")}>
-        <PinIcon size={15} />{item.pinned ? "Pinned" : "Pin"}
+        {item.pinned ? <PinOffIcon size={15} /> : <PinIcon size={15} />}{item.pinned ? "Unpin" : "Pin"}
       </button>
-      <button type="button" className="btn ghost compact" aria-pressed={!!item.keep} disabled={busy} title="Kept recordings are never deleted automatically"
-        onClick={() => void save({ keep: !item.keep }, item.keep ? "No longer kept" : "Kept forever")}>
-        {item.keep ? "Kept forever" : "Keep forever"}
+      <button type="button" className="btn ghost compact" disabled={busy}
+        title={item.keep ? "Lets your plan delete it after the usual time" : "Kept recordings are never deleted automatically"}
+        onClick={() => void save({ keep: !item.keep }, item.keep ? "Will be deleted with your plan" : "Kept forever")}>
+        {item.keep ? "Delete with plan" : "Keep forever"}
       </button>
     </div>
     <FiledByLine item={item} />
@@ -333,7 +335,7 @@ export function BulkBar({ ids, clients, knownLabels, notify, onDone, onClientCre
             <div className="bulk-pop card">
               <button type="button" className="btn ghost small" disabled={busy} onClick={() => void run("unpin")}>Unpin</button>
               <button type="button" className="btn ghost small" disabled={busy} onClick={() => void run("keep")}>Keep forever</button>
-              <button type="button" className="btn ghost small" disabled={busy} onClick={() => void run("unkeep")}>Stop keeping</button>
+              <button type="button" className="btn ghost small" disabled={busy} onClick={() => void run("unkeep")}>Delete with plan</button>
               <div className="row">
                 <label htmlFor={formatId} className="sr-only">Export format</label>
                 <select id={formatId} className="select" value={format} disabled={busy} onChange={(e) => setFormat(e.target.value as BulkExportFormat)}>

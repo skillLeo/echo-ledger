@@ -160,7 +160,7 @@ describe('sending a screen', function () {
         screenRows($this->session, ScreenStore::MAX_PER_RECORDING - 1, 10_000);
 
         sendScreen($this, $this->session->id, screenPicture(seed: 11))->assertStatus(409)
-            ->assertExactJson(['message' => 'This recording already keeps 400 screens.', 'code' => 'too_many_screens']);
+            ->assertExactJson(['message' => 'This recording already keeps 400 screens.', 'code' => 'screen_limit_reached']);
         sendScreen($this, $this->session->id, $kept)->assertOk();
         expect(unscoped(fn () => Screen::query()->count()))->toBe(400);
     });

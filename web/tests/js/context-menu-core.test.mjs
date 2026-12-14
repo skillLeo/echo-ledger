@@ -29,11 +29,24 @@ test('one recording: only what fits and runs, in 3b\'s groups, in the file\'s wo
     });
     // Unpin while pinned; Mark as unread while read; Export with no formats goes; Transcribe can't run here.
     assert.deepEqual(words(items), ['Open', '| Unpin', 'Mark as important', 'Mark as unread', 'Labels', 'Move to project', '| Rename…', '| Move to trash']);
-    assert.equal(items.find((i) => i.label === 'Mark as important').checked, false);
+    // PIN-01: an action, never a tick.
+    assert.equal(items.find((i) => i.label === 'Mark as important').checked, undefined);
     assert.equal(items.find((i) => i.label === 'Move to trash').danger, true);
     assert.deepEqual(items.find((i) => i.label === 'Labels').items, [{ action: 'recording.labels', choice: 'q4', label: 'Q4', checked: true }]);
     // Every word is the action list's.
     for (const item of items) assert.ok(actions.some((a) => a.id === item.action && [a.label, a.state && a.state.on].includes(item.label)), item.label);
+});
+
+test('PIN-01: an on/off item says and draws what a press does (Unpin with the slashed pin, Not important, Mark as read), never a tick', () => {
+    const at = (state) => core.menu(actions, ['recording.pin', 'recording.important', 'recording.unread'], { targets: ['a'], state, runnable: ALL })
+        .map((i) => [i.label, i.icon, i.checked]);
+    assert.deepEqual(at({}), [['Pin', 'PinIcon', undefined], ['Mark as important', 'StarIcon', undefined], ['Mark as unread', 'MailIcon', undefined]]);
+    assert.deepEqual(at({ pinned: true, important: true, unread: true }),
+        [['Unpin', 'PinOffIcon', undefined], ['Not important', 'StarOffIcon', undefined], ['Mark as read', 'MailOpenIcon', undefined]]);
+    // A project's Pin the same way.
+    const project = (state) => core.objectMenu({ actions, runnable: { project: ['project.pin'] } }, 'project', { id: '7', state }).items.map((i) => [i.label, i.icon]);
+    assert.deepEqual(project({ pinned: true }), [['Unpin', 'PinOffIcon']]);
+    assert.deepEqual(project({}), [['Pin', 'PinIcon']]);
 });
 
 test('several: Rename and Open need one; the title says how many', () => {
@@ -75,13 +88,13 @@ test('a row\'s menu from what it shows: Transcribe only while Audio only, its la
     assert.ok(! words(core.recordingMenu(DATA, [rowOf('b')]).items).includes('Transcribe'));
 });
 
-test('several rows: titled with the count; Unpin and a tick only when every one is so; Transcribe while any is Audio only', () => {
+test('several rows: titled with the count; Unpin and Not important only when every one is so; Transcribe while any is Audio only', () => {
     const rows = [rowOf('a', { pinned: true, important: true, labels: ['q4'] }), rowOf('b', { pinned: false, important: true, state: 'audio_only', labels: ['q4', 'clients'] })];
     const { items, title, targets } = core.recordingMenu(DATA, rows);
     assert.equal(title, '2 recordings');
     assert.deepEqual(targets, ['a', 'b']);
-    assert.deepEqual(words(items), ['Transcribe', '| پن کریں', 'Mark as important', 'Labels', 'Move to project', '| Export', '| Move to trash']);
-    assert.equal(items.find((i) => i.label === 'Mark as important').checked, true);
+    assert.deepEqual(words(items), ['Transcribe', '| پن کریں', 'Not important', 'Labels', 'Move to project', '| Export', '| Move to trash']);
+    assert.equal(items.find((i) => i.label === 'Not important').icon, 'StarOffIcon');
     const labels = items.find((i) => i.label === 'Labels').items;
     assert.deepEqual(labels.slice(0, 2).map((i) => i.checked), [true, false]);
     // Neither in a project: No project is ticked; one in Acme and one not: nothing is.
@@ -158,6 +171,52 @@ test('a label: Show recordings | Rename… · Colour › (its own ticked) | Dele
 test('a project: Open · Pin (Unpin while pinned) | Rename… | Delete project…; what the web lacks is left out', () => {
     assert.deepEqual(shown(core.objectMenu(objects, 'project', { id: '7' })), ['Open', 'Pin', '| Rename…', '| Delete project…']);
     assert.deepEqual(shown(core.objectMenu(objects, 'project', { id: '7', state: { pinned: true } })), ['Open', 'Unpin', '| Rename…', '| Delete project…']);
+});
+
+test('a glyph is the action list\'s, as the desktop registry reads it: state.onIcon while the state is on, else icon', () => {
+    const list = [
+        { id: 'project.pin', label: 'Pin', icon: 'PinIcon', appliesTo: 'one', state: { key: 'pinned', on: 'Unpin', onIcon: 'PinOffIcon' } },
+        { id: 'project.archive', label: 'Archive', icon: 'ArchiveIcon', appliesTo: 'one', state: { key: 'archived', on: 'Unarchive' } },
+        { id: 'project.rename', label: 'Rename…', appliesTo: 'one' },
+    ];
+    const glyphs = (state) => Object.fromEntries(core.menu(list, ['project.pin', 'project.archive', 'project.rename'],
+        { targets: ['7'], state, runnable: list.map((a) => a.id) }).map((i) => [i.label, i.icon]));
+    assert.deepEqual(glyphs({}), { Pin: 'PinIcon', Archive: 'ArchiveIcon', 'Rename…': null });
+    assert.deepEqual(glyphs({ pinned: true, archived: true }), { Unpin: 'PinOffIcon', Unarchive: 'ArchiveIcon', 'Rename…': null });
+    // The console's own list: every glyph is the one it names, nothing the web makes up.
+    for (const a of objects.actions) {
+        assert.equal(core.icon(a, {}), a.icon || null, a.id);
+        if (a.state && a.state.key && a.state.on) assert.equal(core.icon(a, { [a.state.key]: true }), a.state.onIcon || a.icon || null, a.id);
+    }
+});
+
+test('a menu draws its glyphs from its own set, never from the other set on the page', () => {
+    // The Library page: the panel's object menus come first, the row's menu after, each set with glyphs of its own
+    // (here the same name drawn two ways, so a lookup in the wrong set shows).
+    const sets = [
+        { set: 'object', icons: { PinIcon: 'pin', PinOffIcon: 'pin-off', check: 'check' } },
+        { set: 'recording', icons: { PinIcon: 'star', PinOffIcon: 'star', check: 'check' } },
+    ];
+    const asked = [];
+    const page = {
+        querySelector(selector) {
+            asked.push(selector);
+            const m = /^\[data-v2-menu-icons(?:="([^"]*)")?\] template\[data-icon="([^"]*)"\]$/.exec(selector);
+            const found = m && sets.find((s) => (m[1] === undefined || s.set === m[1]) && s.icons[m[2]]);
+            return found ? { content: { cloneNode: () => found.icons[m[2]] } } : null;
+        },
+    };
+    assert.equal(core.glyph(page, 'recording', 'PinIcon'), 'star');
+    assert.equal(core.glyph(page, 'recording', 'PinOffIcon'), 'star');
+    assert.equal(core.glyph(page, 'object', 'PinIcon'), 'pin');
+    assert.equal(core.glyph(page, 'object', 'PinOffIcon'), 'pin-off');
+    assert.equal(core.glyph(page, 'recording', 'ArchiveIcon'), null);
+    assert.equal(core.glyph(page, 'object', null), null);
+    assert.equal(core.glyph(null, 'object', 'PinIcon'), null);
+    // Every lookup names its set, and a quote in a name cannot reach out of the selector.
+    core.glyph(page, 'object', 'Pin"] *[x="');
+    assert.ok(asked.every((q) => /^\[data-v2-menu-icons="(object|recording)"\] /.test(q)), asked.join(' '));
+    assert.equal(asked.at(-1), '[data-v2-menu-icons="object"] template[data-icon="Pin] *[x="]');
 });
 
 test('an Activity item: Open · Mark as read | Retry, each only where it fits', () => {

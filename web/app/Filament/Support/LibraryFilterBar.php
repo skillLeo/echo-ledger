@@ -6,9 +6,7 @@ namespace App\Filament\Support;
 
 use App\Enums\SourceApp;
 use App\Filament\Pages\RecentlyDeleted;
-use App\Filament\Pages\RequestLinksPage;
 use App\Filament\Pages\SharedWithMe;
-use App\Filament\Pages\Shares;
 use App\Filament\Resources\CaptureSessions\CaptureSessionResource;
 use App\Models\User;
 use App\Services\Library\LibraryFacets;
@@ -241,7 +239,7 @@ final class LibraryFilterBar
         $counts = $facets->libraryCounts($workspaceId, $user->id);
 
         $places = [];
-        $icons = ['all' => 'library', 'needs_you' => 'alert', 'unread' => 'inbox', 'important' => 'flag', 'audio_only' => 'mic'];
+        $icons = ['all' => 'library', 'needs_you' => 'alert', 'unread' => 'mail', 'important' => 'star', 'audio_only' => 'mic'];
         $names = self::placeNames();
         foreach (array_keys($names) as $place) {
             // Audio only counts what its rows say (the engine's `not_transcribed`, LibraryFilters::state).
@@ -254,13 +252,15 @@ final class LibraryFilterBar
                 'count' => $count, 'strong' => in_array($place, ['needs_you', 'unread'], true),
                 'active' => $plain && ($place === 'all' ? in_array($tab, ['all', ''], true) : $tab === $place)];
         }
+        // Since UX-05 one place, Shared: its pages are tabs, With me · By me (SharedTabs). It counts what was shared with
+        // the person, and is the open place on any of its pages.
         $shared = [];
-        foreach ([[SharedWithMe::class, 'shared', __('Shared with me')], [Shares::class, 'links', __('My links')], [RequestLinksPage::class, 'requests', __('Request links')]] as [$page, $key, $label]) {
-            if ($page::canAccess()) {
-                $url = $page::getUrl();
-                $shared[] = ['key' => $key, 'label' => $label, 'url' => $url, 'count' => $key === 'shared' ? app(Teammates::class)->sharedCount($user) : 0,
-                    'active' => rtrim($path, '/') === rtrim((string) parse_url($url, PHP_URL_PATH), '/')];
-            }
+        $sharedTabs = SharedTabs::tabs(null);
+        if ($sharedTabs !== []) {
+            $here = rtrim($path, '/');
+            $shared[] = ['key' => 'shared', 'label' => __('Shared'), 'url' => $sharedTabs[0]['url'],
+                'count' => SharedWithMe::canAccess() ? app(Teammates::class)->sharedCount($user) : 0,
+                'active' => collect(SharedTabs::pages())->contains(fn (string $page): bool => $page::canAccess() && $here === rtrim((string) parse_url($page::getUrl(), PHP_URL_PATH), '/'))];
         }
 
         $views = [];

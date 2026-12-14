@@ -1,21 +1,27 @@
 {{--
-    The v2.0 Library selection's page side (parity plan 3), only under ui_v2.library: which of Mark important and Unmark
-    important ⋮ offers for the selected rows (resources/js/library-selection-core.cjs decides), and Copy for AI's last
-    step, the text on the clipboard with its notice (the server writes the text: App\Filament\Support\V2CopyForAi). A browser
-    that refuses a copy made after the round trip (Safari) gets the text with its own Copy button instead.
+    The v2.0 Library selection's page side (parity plan 3), only under ui_v2.library: which of Mark as important / Not
+    important, Pin / Unpin and Keep forever / Delete with plan ⋮ offers for the selected rows (PIN-01;
+    resources/js/library-selection-core.cjs decides), and Copy for AI's last step, the text on the clipboard with its
+    notice (the server writes the text: App\Filament\Support\V2CopyForAi). A browser that refuses a copy made after the
+    round trip (Safari) gets the text with its own Copy button instead.
 --}}
 <script>
     {!! file_get_contents(resource_path('js/library-selection-core.cjs')) !!}
 
     window.elV2Selection = window.elV2Selection || {
-        /** For x-show on ⋮'s items: selected is the table's set of selected keys; tracking, a selection of every page. */
+        /**
+         * For x-show on ⋮'s on/off items (Pin / Unpin, Mark as important / Not important, Keep forever / Delete with plan):
+         * selected is the table's set of selected keys; tracking, a selection of every page.
+         */
         shows(which, selected, tracking) {
-            if (tracking) return true;
+            const core = window.ElLibrarySelectionCore;
+            const flag = core.flagOf(which);
+            if (tracking || ! flag) return true;
             const flags = [...(selected || [])].map((id) => {
                 const row = document.querySelector('.v2-lib-row[data-recording="' + String(id).replace(/["\\]/g, '') + '"]');
-                return row ? row.dataset.important : null;
+                return row ? row.dataset[flag] : null;
             });
-            return window.ElLibrarySelectionCore.importantShows(which, flags);
+            return core.shows(which, flags);
         },
         async copy(text, done, failed) {
             try {

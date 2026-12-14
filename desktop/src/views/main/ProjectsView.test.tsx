@@ -530,7 +530,17 @@ describe("Notes", () => {
     const decisions = screen.getByRole("group", { name: "Decisions" });
     fireEvent.click(within(decisions).getByRole("button", { name: "Pin “Launch on November 15”" }));
     await waitFor(() => expect(callsOf("client_memory_update")).toEqual([{ id: "c1", item: "m1", patch: { pinned: true } }]));
-    expect(await within(decisions).findByRole("button", { name: "Unpin “Launch on November 15”" })).toHaveAttribute("aria-pressed", "true");
+    // PIN-01: what a press does, Unpin with the pin slashed; not a pressed toggle that also says Unpin.
+    const unpin = await within(decisions).findByRole("button", { name: "Unpin “Launch on November 15”" });
+    expect(unpin).not.toHaveAttribute("aria-pressed");
+    expect(unpin.querySelector('svg path[d="m2 2 20 20"]')).not.toBeNull();
+    // At rest a pinned line shows a small pin before its text, read as "Pinned:".
+    const pinnedLine = unpin.closest(".memory-line")!;
+    expect(pinnedLine.querySelector(".memory-pinned svg")).not.toBeNull();
+    expect(pinnedLine.querySelector(".memory-pinned")?.compareDocumentPosition(within(pinnedLine as HTMLElement).getByText("Launch on November 15")))
+      .toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(pinnedLine).toHaveTextContent(/^Pinned: Launch on November 15/);
+    expect(screen.getByRole("button", { name: "Pin “Guest checkout added”" }).closest(".memory-line")!.querySelector(".memory-pinned")).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "Remove “Guest checkout added”" }));
     await waitFor(() => expect(callsOf("client_memory_delete")).toEqual([{ id: "c1", item: "m3" }]));

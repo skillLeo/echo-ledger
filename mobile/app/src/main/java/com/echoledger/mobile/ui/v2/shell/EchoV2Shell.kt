@@ -18,7 +18,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -36,6 +35,9 @@ import com.echoledger.mobile.calls.MissedFix
 import com.echoledger.mobile.core.Readiness
 import com.echoledger.mobile.privilege.AppCallCapture
 import com.echoledger.mobile.recording.RecordingService
+import com.echoledger.mobile.shortcuts.AppShortcuts
+import com.echoledger.mobile.shortcuts.RecordTileOffer
+import com.echoledger.mobile.shortcuts.RecordTileOfferSheet
 import com.echoledger.mobile.translate.TranslateMode
 import com.echoledger.mobile.ui.ActivityBadge
 import com.echoledger.mobile.ui.MainViewModel
@@ -102,7 +104,9 @@ sealed interface V2Route {
         val id: String,
         val from: V2Route = Tabs,
         val atMs: Long? = null,
-        val item: com.echoledger.mobile.data.LibraryItem? = null
+        val item: com.echoledger.mobile.data.LibraryItem? = null,
+        /** Opened on its Ask tab (a row's Ask about this recording, UX-23). */
+        val ask: Boolean = false
     ) : V2Route
     data object Projects : V2Route
     data class Project(val id: String) : V2Route
@@ -111,9 +115,16 @@ sealed interface V2Route {
     /** A smart folder of Projects (No project, an app, Imported, Shared with me); Back goes to [from]. */
     data class Folder(val key: String, val from: V2Route = Tabs) : V2Route
 
-    /** Request files; Back goes to [from]. */
-    data class Requests(val from: V2Route = Tabs) : V2Route
+    /**
+     * Request files; Back goes to [from]. [startNew] opens New request link at once (Request files from a client), for
+     * [projectId] when a project's page asked (UX-09).
+     */
+    data class Requests(val from: V2Route = Tabs, val startNew: Boolean = false, val projectId: String? = null) : V2Route
 }
+
+/** A page an app shortcut asks the shell for (v2.1 UX-24): [target] is one of AppShortcuts' OPEN_*; [serial] counts the asks. */
+@androidx.compose.runtime.Immutable
+data class ShellOpen(val target: String? = null, val serial: Int = 0)
 
 /**
  * The classic screens the shell shows where the v2 one is not on yet (each `ui_v2.*` flag switches one area). The
@@ -164,7 +175,11 @@ fun EchoV2Shell(
     /** Goes up by one each time Activity should open (the after-call card's title: rename it or pick a project there). */
     openActivity: Int = 0,
     /** Goes up by one each time the Library should open (the after-call card's Review). */
-    openLibrary: Int = 0
+    openLibrary: Int = 0,
+    /** The page an app shortcut asks for (v2.1 UX-24): Voice note, Live Assist's start, or the Library's search. */
+    openShortcut: ShellOpen = ShellOpen(),
+    /** A sheet the activity shows over the shell (the Ready check, an upgrade): the shell's own one-time sheets wait. */
+    sheetOpen: Boolean = false
 ) {
     val settings by vm.settings.collectAsState()
     val shown = AppLook.language(AppLook.choice(settings), language)
@@ -177,7 +192,21 @@ fun EchoV2Shell(
                 MessagesToToasts(vm, toasts)
                 CallLinesHost(toasts)
                 Box(modifier.fillMaxSize().background(EchoV2.colors.bgCanvas)) {
-                    ShellBody(vm, flags, classic, onSwitchToClassic, help, onRecordNow, onReadyCheck, clock, openActivity, openLibrary, bar)
+                    ShellBody(
+                        vm,
+                        flags,
+                        classic,
+                        onSwitchToClassic,
+                        help,
+                        onRecordNow,
+                        onReadyCheck,
+                        clock,
+                        openActivity,
+                        openLibrary,
+                        openShortcut,
+                        sheetOpen,
+                        bar
+                    )
                     EchoToastHost(toasts, Modifier.align(Alignment.BottomCenter).aboveBar(bar.intValue))
                 }
             }
@@ -243,6 +272,8 @@ private fun ShellBody(
     clock: () -> Long,
     openActivity: Int = 0,
     openLibrary: Int = 0,
+    openShortcut: ShellOpen = ShellOpen(),
+    sheetOpen: Boolean = false,
     /** Set to the bottom bar's height while it shows, 0 while it doesn't. */
     bar: MutableIntState = mutableIntStateOf(0)
 ) {
@@ -276,7 +307,8 @@ private fun ShellBody(
         }
     }
     LaunchedEffect(settings.appOpens) {
-        if (!hintAsked && RecordHint.due(settings)) {
+        // Not under What's New: the hint waits for the next opening.
+        if (!hintAsked && RecordHint.due(settings) && !WhatsNew.due(settings)) {
             hintAsked = true
             recordHint = true
             vm.updateSettings { it.copy(recordHintShows = it.recordHintShows + 1) }
@@ -292,6 +324,44 @@ private fun ShellBody(
     // Only whether a recording runs: the elapsed time ticks every second, and only the strip above the bar reads it.
     val recording by remember { RecordingService.live.map { it.active }.distinctUntilChanged() }
         .collectAsState(RecordingService.live.value.active)
+    // v2.1 UX-24: "Add the Record tile?" once, after the first recording finished on this phone (Android 13+); Add tile,
+    // Not now and closing it all answer it.
+    // v2.1 What's New: once after the update; closing it either way counts. Not over a recording or another sheet (the
+    // Ready check, an upgrade): it waits, and a recording that starts closes it without counting it as seen.
+    var whatsNew by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(settings.paired, settings.onboardingDone, settings.whatsNewSeen, recording, sheetOpen) {
+        whatsNew = WhatsNew.due(settings) && !recording && !sheetOpen
+    }
+    if (whatsNew) {
+        val items = WhatsNew.items(
+            afterCallNotice = com.echoledger.mobile.calls.CallChoice.notifies(settings),
+            library = flags.library,
+            assist = flags.isOn(UiFlags.LIVE_ASSIST)
+        )
+        WhatsNewSheet(items) {
+            whatsNew = false
+            vm.updateSettings { it.copy(whatsNewSeen = WhatsNew.RELEASE) }
+        }
+    }
+    var tileOffer by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(settings.recordedOnce, settings.recordTileAnswered, recording, settings.whatsNewSeen, sheetOpen) {
+        // A recording that starts closes it, unanswered: it comes back once that one is over. It waits while What's New
+        // is due, or another sheet is open (one sheet at a time).
+        tileOffer = RecordTileOffer.due(settings, recording) && !WhatsNew.due(settings) && !sheetOpen
+    }
+    if (tileOffer) {
+        fun answered() {
+            tileOffer = false
+            vm.updateSettings { it.copy(recordTileAnswered = true) }
+        }
+        RecordTileOfferSheet(
+            onAdd = {
+                answered()
+                if (RecordTileOffer.canAsk()) RecordTileOffer.ask(context)
+            },
+            onLater = ::answered
+        )
+    }
     val translating by com.echoledger.mobile.translate.LiveTranslateService.state.collectAsState()
     val setup = rememberSetupFacts(vm, 0)
     val readiness = remember(setup) { Readiness.evaluate(setup.ready) }
@@ -301,7 +371,7 @@ private fun ShellBody(
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) { vm.refreshBadge() }
     val badgeFromServer by vm.badge.collectAsState()
     val activityItems by vm.activityItems.collectAsState()
-    val bell = ActivityBadge.bell(badgeFromServer, activityItems, missed, pending)
+    val bell = ActivityBadge.bell(badgeFromServer, activityItems, missed, pending, settings.account)
     // A project, Shared with me or request link opened in the app lands on the new pages while Projects is v2.
     val projectsTarget by vm.projectsTarget.collectAsState()
     LaunchedEffect(projectsTarget) {
@@ -325,10 +395,52 @@ private fun ShellBody(
             else -> V2Route.Tabs
         }
     }
-    val accountName by produceState<String?>(null) { value = vm.accountQuietly()?.name }
-    val initials = initialsOf(accountName ?: settings.plan.workspace)
+    // The avatar on every main screen opens the account sheet (DES-08, UX-18), whose rows open these pages.
+    val accountSheet = rememberAccountSheet(vm)
+    val account = accountSheet.entry(settings.account?.email)
+    val accountRoutes = AccountSheetRoutes(
+        // Profile on its own page with Settings v2; Sign-in & security (where Profile is) with classic Settings.
+        onProfile = { route = V2Route.SettingsPage(if (flags.settings) "profile" else "account") },
+        onPlan = { route = V2Route.SettingsPage("plan") },
+        onSettings = { route = V2Route.Settings },
+        onHelp = { route = V2Route.SettingsPage("help") }
+    )
     fun open(entry: LiveEntry) {
         route = V2Route.Live(entry)
+    }
+
+    /**
+     * A Live page the person picked (the New sheet, the Live tab): the icon's Voice note and Assist shortcuts are ranked
+     * by these (v2.1 UX-24); not by the recording strip, nor the voice page opened when the microphone isn't allowed.
+     */
+    fun choose(entry: LiveEntry) {
+        when (entry) {
+            LiveEntry.VoiceNote -> AppShortcuts.reportUsed(context, AppShortcuts.VOICE_NOTE)
+            LiveEntry.LiveAssist -> AppShortcuts.reportUsed(context, AppShortcuts.ASSIST)
+            else -> Unit
+        }
+        open(entry)
+    }
+    // An app shortcut's page (v2.1 UX-24); Search opens over the Library.
+    var searchAsked by remember { mutableIntStateOf(0) }
+    LaunchedEffect(openShortcut.serial) {
+        when (openShortcut.target.takeIf { openShortcut.serial > 0 }) {
+            AppShortcuts.OPEN_VOICE_NOTE -> route = V2Route.Live(LiveEntry.VoiceNote)
+
+            // A pinned Assist outlives Live Assist being on for the person: then the Live tab.
+            AppShortcuts.OPEN_ASSIST -> if (flags.isOn(UiFlags.LIVE_ASSIST)) {
+                route = V2Route.Live(LiveEntry.LiveAssist)
+            } else {
+                route = V2Route.Tabs
+                tab = V2Tab.Live
+            }
+
+            AppShortcuts.OPEN_SEARCH -> {
+                route = V2Route.Tabs
+                tab = V2Tab.Library
+                searchAsked++
+            }
+        }
     }
     val guard = remember { RecordTapGuard(clock) }
 
@@ -358,9 +470,9 @@ private fun ShellBody(
             ),
             RecordSheetActions(
                 onRecordNow = ::recordNow,
-                onVoiceNote = { open(LiveEntry.VoiceNote) },
+                onVoiceNote = { choose(LiveEntry.VoiceNote) },
                 onImport = { open(LiveEntry.ImportAudio) },
-                onLiveAssist = { open(LiveEntry.LiveAssist) },
+                onLiveAssist = { choose(LiveEntry.LiveAssist) },
                 onDictation = { open(LiveEntry.Dictation) },
                 // Game and video translate, with their state: the Live tab.
                 onTranslate = {
@@ -375,7 +487,7 @@ private fun ShellBody(
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             CompositionLocalProvider(
-                LocalAccountEntry provides AccountEntry(initials) { route = V2Route.Settings },
+                LocalAccountEntry provides account,
                 LocalAvatarColour provides (settings.avatarColor ?: settings.account?.email?.let(::personColour))
             ) {
                 when (val r = route) {
@@ -456,7 +568,8 @@ private fun ShellBody(
                         onOpen = { route = V2Route.Project(it) },
                         onFolder = { route = V2Route.Folder(it.key, from = V2Route.Projects) },
                         onRequests = { route = V2Route.Requests(from = V2Route.Projects) },
-                        onBack = { route = V2Route.Tabs }
+                        onBack = { route = V2Route.Tabs },
+                        onRequestNew = { route = V2Route.Requests(from = V2Route.Projects, startNew = true) }
                     )
 
                     V2Route.ClassicProjects -> classic.ask()
@@ -475,18 +588,25 @@ private fun ShellBody(
                         }
                     }
 
-                    is V2Route.Requests -> com.echoledger.mobile.ui.v2.workspace.V2RequestsPage(vm, onBack = { route = r.from })
+                    is V2Route.Requests -> com.echoledger.mobile.ui.v2.workspace.V2RequestsPage(
+                        vm,
+                        onBack = { route = r.from },
+                        startNew = r.startNew,
+                        projectId = r.projectId
+                    )
 
                     is V2Route.Project -> V2WorkspaceScreen(
                         vm,
                         r.id,
                         onBack = {
-                            val parent = vm.clients.value.firstOrNull { it.id == r.id }?.parentId
+                            // An archived project's folder goes back to it too (UX-09: both lists are the projects).
+                            val parent = (vm.clients.value + vm.archivedClients.value).firstOrNull { it.id == r.id }?.parentId
                             route = parent?.let { V2Route.Project(it) } ?: V2Route.Tabs
                         },
                         onOpenProject = { id -> route = id?.let { V2Route.Project(it) } ?: V2Route.Tabs },
                         onOpenRecording = { route = V2Route.Recording(it.id, from = r) },
-                        onOpenAt = { id, at -> route = V2Route.Recording(id, from = r, atMs = at) }
+                        onOpenAt = { id, at -> route = V2Route.Recording(id, from = r, atMs = at) },
+                        onRequest = { id -> route = V2Route.Requests(from = r, projectId = id) }
                     )
 
                     V2Route.Trash -> V2TrashScreen(vm, configKeepHours = settings.trashKeepHours, onBack = { route = V2Route.Tabs })
@@ -501,6 +621,7 @@ private fun ShellBody(
                                 item,
                                 onBack = { route = r.from },
                                 startAtMs = r.atMs,
+                                startOnAsk = r.ask,
                                 onCaptureTest = { route = V2Route.Setup },
                                 onOpenSettings = { page -> route = V2Route.SettingsPage(page) }
                             )
@@ -540,7 +661,8 @@ private fun ShellBody(
                                 failedIds,
                                 reselected,
                                 settings.serverNotices,
-                                settings.closedAnnouncements
+                                settings.closedAnnouncements,
+                                searchAsked
                             ) {
                                 LibraryExtras(
                                     actions = { ActivityBell(badge) { route = V2Route.Activity } },
@@ -574,7 +696,8 @@ private fun ShellBody(
                                             )
                                         )
                                     },
-                                    scrollToTop = reselected
+                                    scrollToTop = reselected,
+                                    openSearch = searchAsked
                                 )
                             }
                             SideEffect { ShellStats.libraryCompositions++ }
@@ -582,12 +705,13 @@ private fun ShellBody(
                             tabState.SaveableStateProvider(V2Tab.Library.name) {
                                 V2LibraryScreen(
                                     vm = vm,
-                                    initials = initials,
+                                    initials = account.initials,
                                     onOpen = { route = V2Route.Recording(it.id) },
                                     onTrash = { route = V2Route.Trash },
-                                    onAccount = { route = V2Route.Settings },
+                                    onAccount = account.onOpen,
                                     initialViews = libraryViews,
                                     onOpenAt = { item, at -> route = V2Route.Recording(item.id, atMs = at) },
+                                    onAsk = { route = V2Route.Recording(it.id, ask = true) },
                                     extras = extras,
                                     onSharedWithMe = { route = V2Route.Folder(com.echoledger.mobile.ui.SmartFolder.SHARED.key) },
                                     onRequests = { route = V2Route.Requests() },
@@ -596,8 +720,8 @@ private fun ShellBody(
                             }
                         } else {
                             Column(Modifier.fillMaxSize()) {
-                                // Without v2 Library the bell and the avatar still lead to Activity and to Settings
-                                // (where Switch back to classic is).
+                                // Without v2 Library the bell and the avatar still lead to Activity and to the account
+                                // sheet (whose Settings has Switch back to classic).
                                 androidx.compose.foundation.layout.Row(
                                     Modifier.fillMaxWidth().padding(horizontal = com.echoledger.mobile.ui.v2.tokens.EchoTokens.Space.s4),
                                     horizontalArrangement = androidx.compose.foundation.layout.Arrangement.End,
@@ -616,7 +740,8 @@ private fun ShellBody(
                                 onOpen = { route = V2Route.Project(it) },
                                 onFolder = { route = V2Route.Folder(it.key) },
                                 onRequests = { route = V2Route.Requests() },
-                                onBack = null
+                                onBack = null,
+                                onRequestNew = { route = V2Route.Requests(startNew = true) }
                             )
                         } else {
                             classic.ask()
@@ -627,7 +752,7 @@ private fun ShellBody(
                             V2LiveTab(
                                 liveAssist = flags.isOn(UiFlags.LIVE_ASSIST),
                                 liveTranslate = true,
-                                onOpen = ::open,
+                                onOpen = ::choose,
                                 status = liveStatus(setup.ready.capabilities, settings.autoRecordArmed, translating, ::arm)
                             )
                         } else {
@@ -644,6 +769,7 @@ private fun ShellBody(
                         }
                     }
                 }
+                AccountSheetHost(accountSheet, vm, accountRoutes)
             }
         }
         if (route != V2Route.Tabs) SideEffect { bar.intValue = 0 }

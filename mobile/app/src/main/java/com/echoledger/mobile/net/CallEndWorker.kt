@@ -49,6 +49,10 @@ class CallEndWorker(context: Context, params: WorkerParameters) : CoroutineWorke
             // 409: no longer recording, so the server has its end already (or it was decided). Any other refusal leaves
             // the server without the end: this phone goes on counting the call as waiting.
             if (e.status == 409) arrived(rec.id)
+            // 404: the server no longer has the session, so it will never count the call: this phone counts it.
+            if (e.status == 404) {
+                (applicationContext as EchoLedgerApp).graph.recordings.update(rec.id) { it.copy(sessionGone = true) }
+            }
             if (e.status in DROPPED || UploadWorker.isPermanent(e.status)) Result.success() else Result.retry()
         } catch (e: IOException) {
             Result.retry()

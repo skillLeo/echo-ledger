@@ -253,14 +253,19 @@ class V2LibraryParityTest : ScreenTest() {
         compose.onNodeWithText("Deleted recordings stay here for 48 hours", substring = true).assertExists()
         compose.onNodeWithText("Erased on", substring = true, useUnmergedTree = true).assertExists()
         compose.onNodeWithText("Old call").performClick()
-        compose.onNodeWithText("Erase now").performClick()
-        compose.onNodeWithText("Erase this recording now?").assertExists()
+        // Its sheet's lines are actions.json's (UX-21).
+        compose.onNode(androidx.compose.ui.test.hasTestTag("action:trash.restore"), useUnmergedTree = true).assertExists()
+        compose.onNode(androidx.compose.ui.test.hasTestTag("action:recording.deleteNow"), useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("Delete immediately…").performClick()
+        // Asked in Delete immediately's words (actions.json's confirm), never "Erase".
+        compose.onNodeWithText("Delete immediately?").assertExists()
+        compose.onNodeWithText("It can't be brought back from the trash.").assertExists()
         assertTrue(server.requestsTo("DELETE", "/api/bin/01JT").isEmpty())
         compose.onNodeWithText("Cancel").performClick()
         assertTrue(server.requestsTo("DELETE", "/api/bin/01JT").isEmpty())
         compose.onNodeWithText("Old call").performClick()
-        compose.onNodeWithText("Erase now").performClick()
-        compose.onAllNodes(hasText("Erase now") and hasClickAction()).onFirst().performClick()
+        compose.onNodeWithText("Delete immediately…").performClick()
+        compose.onAllNodes(hasText("Delete immediately") and hasClickAction()).onFirst().performClick()
         pumpUntil("erased") { server.requestsTo("DELETE", "/api/bin/01JT").isNotEmpty() }
         pumpUntil("listed again") { compose.onAllNodesWithText("Old call").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Old call").performClick()
@@ -275,9 +280,9 @@ class V2LibraryParityTest : ScreenTest() {
         compose.onAllNodes(hasContentDescription("Important"), useUnmergedTree = true).assertCountEquals(1)
         compose.onNodeWithText("Rehman and Sons Textiles", substring = true).performTouchInput { longClick() }
         compose.onNodeWithContentDescription("More").performClick()
-        // Only Rehman is selected and it is not important: Mark important, no Unmark.
-        compose.onAllNodesWithText("Unmark important").assertCountEquals(0)
-        compose.onAllNodes(hasText("Mark important") and hasClickAction()).onFirst().performClick()
+        // Only Rehman is selected and it is not important: Mark as important, no Not important.
+        compose.onAllNodesWithText("Not important").assertCountEquals(0)
+        compose.onAllNodes(hasText("Mark as important") and hasClickAction()).onFirst().performClick()
         pumpUntil("marked") {
             server.requestsTo("POST", "/api/sessions/bulk").any {
                 it.bodyText().contains("\"important\"") && it.bodyText().contains("01JB")
