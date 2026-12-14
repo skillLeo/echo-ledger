@@ -388,13 +388,22 @@ fn title(label: &str) -> &'static str {
 /// `always_on_top` 615, `accept_first_mouse` 962). The capture flag is set by the privacy service before the window is
 /// first shown and checked once it is built (`privacy::window`). On a Mac it is built on the main thread as a
 /// non-activating panel from the start (`macos::build_on_main_as_panel`): once its content is in, AppKit and WebKit
-/// observe the window, and its class can no longer change.
+/// observe the window, and its class can no longer change. There it is see-through until its page has drawn ([`drawn`]).
 fn build<R: Runtime>(app: &AppHandle<R>, label: &str, size: (f64, f64)) -> tauri::Result<WebviewWindow<R>> {
     #[cfg(target_os = "macos")]
     {
         let (app, label) = (app.clone(), label.to_string());
         let on_main = app.clone();
-        macos::build_on_main_as_panel(&on_main, move || build_window(&app, &label, size)).unwrap_or(Err(tauri::Error::FailedToReceiveMessage))
+        macos::build_on_main_as_panel(&on_main, move || {
+            let window = build_window(&app, &label, size)?;
+            // The windows whose page says when it drew (`window_ready`, the lifecycle's); Live Translate's page does not.
+            if lifecycle::LABELS.contains(&label.as_str()) {
+                macos::unseen_until_drawn(&window);
+            }
+            macos::note_built(&window);
+            Ok(window)
+        })
+        .unwrap_or(Err(tauri::Error::FailedToReceiveMessage))
     }
     #[cfg(not(target_os = "macos"))]
     build_window(app, label, size)
@@ -421,6 +430,21 @@ fn build_window<R: Runtime>(app: &AppHandle<R>, label: &str, size: (f64, f64)) -
     crate::privacy::window(app, builder, label, crate::privacy::kind_for(label), |b| b)
 }
 
+/// How long a floating window waits for its page to say it drew before it shows anyway (a Mac: see-through until then,
+/// `macos::unseen_until_drawn`). A page that never says so fails the smoke test; its window still comes on here.
+pub const SHOW_FALLBACK: Duration = Duration::from_secs(10);
+
+/// The page of the floating window `label` has drawn (`lifecycle::ready`): it shows (a Mac; [`create_overlay`] shows it
+/// after [`SHOW_FALLBACK`] at the latest).
+pub fn drawn<R: Runtime>(app: &AppHandle<R>, label: &str) {
+    #[cfg(target_os = "macos")]
+    if let Some(window) = app.get_webview_window(label) {
+        macos::show_drawn(&window, false);
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = (app, label);
+}
+
 /// Builds one overlay-type window when it does not exist yet, click-through and docked or placed from the settings
 /// (call from an async task — never from a sync command or an event handler).
 pub fn create_overlay<R: Runtime>(app: &AppHandle<R>, label: &str, setup: OverlaySetup) -> tauri::Result<()> {
@@ -436,7 +460,15 @@ pub fn create_overlay<R: Runtime>(app: &AppHandle<R>, label: &str, setup: Overla
     };
     let window = build(app, label, size)?;
     #[cfg(target_os = "macos")]
-    macos::keep_above_everything(&window);
+    {
+        macos::keep_above_everything(&window);
+        // This window, not one built again under its label meanwhile (that one waits for its own page).
+        let built = window.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(SHOW_FALLBACK).await;
+            macos::show_drawn(&built, true);
+        });
+    }
     let _ = window.set_ignore_cursor_events(true);
     match label {
         OVERLAY => redock(&window, setup.corner),
@@ -1032,6 +1064,44 @@ pub fn cursor_over(app: &AppHandle, label: &str) -> Option<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_floating_window_is_see_through_until_its_page_drew() {
+        // A busy Mac's smoke run showed the pill as a flat grey box for 4 to 6 s before its page drew: the window was
+        // built on the screen and fully shown at once.
+        let code = include_str!("mod.rs");
+        let build = &code[code.find("fn build<R: Runtime>(").unwrap()..code.find("fn build_window<").unwrap()];
+        let built = build.find("let window = build_window(&app, &label, size)?;").expect("built on the main thread");
+        let unseen = build.find("macos::unseen_until_drawn(&window);").expect("see-through");
+        let noted = build.find("macos::note_built(&window);").expect("read for the smoke test, whatever came before");
+        assert!(built < unseen && unseen < noted && noted < build.find("Ok(window)").unwrap(), "in the build's own turn on the main thread: {build}");
+        assert!(build.contains("if lifecycle::LABELS.contains(&label.as_str()) {"), "only a window whose page says it drew");
+        let mac = include_str!("macos.rs");
+        let unseen = &mac[mac.find("pub fn unseen_until_drawn<").unwrap()..];
+        let unseen = &unseen[..unseen.find("\n}\n").unwrap()];
+        assert!(unseen.contains("setAlphaValue(0.0)"), "{unseen}");
+        let noted = &mac[mac.find("pub fn note_built<").unwrap()..];
+        assert!(noted[..noted.find("\n}\n").unwrap()].contains("let seen = ns_window.isVisible() && ns_window.alphaValue() > 0.0;"));
+        let shown = &mac[mac.find("pub fn show_drawn<").unwrap()..];
+        let shown = &shown[..shown.find("\n}\n").unwrap()];
+        // Once, the first way it came on: its page, or the fallback (which the smoke test fails on).
+        let once = shown.find("if ns_window.alphaValue() < 1.0 {").expect("only while still see-through");
+        assert!(once < shown.find("setAlphaValue(1.0)").unwrap() && once < shown.find(".insert(target.label().to_string(), by_fallback);").unwrap(), "{shown}");
+        // Shown once its page says it is ready, and after SHOW_FALLBACK at the latest.
+        let lifecycle = include_str!("../lifecycle.rs");
+        let ready = &lifecycle[lifecycle.find("pub fn ready(app: &AppHandle, label: &str)").unwrap()..];
+        assert!(ready[..ready.find("\n}\n").unwrap()].contains("if label != MAIN && phase == Phase::Ready {\n        overlay::drawn(app, label);"));
+        assert!(code[code.find("pub fn drawn<").unwrap()..].contains("macos::show_drawn(&window, false);"), "its page drew");
+        let create = &code[code.find("pub fn create_overlay<").unwrap()..];
+        let create = &create[..create.find("\n}\n").unwrap()];
+        assert!(create.contains("tokio::time::sleep(SHOW_FALLBACK).await;\n            macos::show_drawn(&built, true);"), "{create}");
+        assert!(SHOW_FALLBACK >= Duration::from_secs(5) && SHOW_FALLBACK <= Duration::from_secs(15), "longer than a busy Mac's first paint");
+        // The smoke test reads it on a real Mac: clear, see-through when built, shown once drawn.
+        let facts = &mac[mac.find("pub fn window_facts<").unwrap()..];
+        for fact in ["clear: !ns_window.isOpaque() && ns_window.backgroundColor().alphaComponent() == 0.0", "shown: ns_window.alphaValue() >= 1.0", "seen_before_drawn: SEEN_AT_BUILD", "shown_by_fallback: SHOWN_BY_FALLBACK"] {
+            assert!(facts.contains(fact), "{fact}");
+        }
+    }
 
     #[test]
     fn only_the_pills_own_window_sets_where_the_pill_opens() {

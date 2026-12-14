@@ -40,6 +40,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -1040,8 +1041,11 @@ internal fun ConfirmDialog(text: String, confirmLabel: String, onConfirm: () -> 
  */
 @Composable
 private fun ChoiceRow(selected: Boolean, label: String, help: String?, enabled: Boolean = true, onClick: () -> Unit) {
+    // A 48 dp row a finger can hit (P-031): the radio and words are drawn as before, centred in it.
     Row(
-        Modifier.fillMaxWidth().selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick),
+        Modifier.fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick),
         verticalAlignment = Alignment.CenterVertically
     ) {
         RadioButton(selected = selected, onClick = null, enabled = enabled)
@@ -1058,9 +1062,11 @@ internal fun DecisionTimeoutSection(vm: MainViewModel, settings: AppSettings) {
     SectionCard {
         Text(androidx.compose.ui.res.stringResource(com.echoledger.mobile.R.string.cc_setting_title), fontWeight = FontWeight.SemiBold)
         val current = com.echoledger.mobile.calls.CallChoice.setting(settings)
-        com.echoledger.mobile.calls.CallChoice.SETTING_WORDS.forEach { (value, label, help) ->
-            ChoiceRow(current == value, androidx.compose.ui.res.stringResource(label), androidx.compose.ui.res.stringResource(help)) {
-                vm.updateSettings { it.copy(afterEachCall = value) }
+        Column(Modifier.selectableGroup()) {
+            com.echoledger.mobile.calls.CallChoice.SETTING_WORDS.forEach { (value, label, help) ->
+                ChoiceRow(current == value, androidx.compose.ui.res.stringResource(label), androidx.compose.ui.res.stringResource(help)) {
+                    vm.updateSettings { it.copy(afterEachCall = value) }
+                }
             }
         }
     }
@@ -1068,9 +1074,11 @@ internal fun DecisionTimeoutSection(vm: MainViewModel, settings: AppSettings) {
         Text(androidx.compose.ui.res.stringResource(com.echoledger.mobile.R.string.cc_when_title), fontWeight = FontWeight.SemiBold)
         val asking = com.echoledger.mobile.calls.CallChoice.setting(settings) == com.echoledger.mobile.calls.CallChoice.ASK
         val current = com.echoledger.mobile.calls.CallChoice.whenToAsk(settings)
-        com.echoledger.mobile.calls.CallChoice.WHEN_WORDS.forEach { (value, label) ->
-            ChoiceRow(current == value, androidx.compose.ui.res.stringResource(label), null, enabled = asking) {
-                vm.updateSettings { it.copy(whenToAsk = value) }
+        Column(Modifier.selectableGroup()) {
+            com.echoledger.mobile.calls.CallChoice.WHEN_WORDS.forEach { (value, label) ->
+                ChoiceRow(current == value, androidx.compose.ui.res.stringResource(label), null, enabled = asking) {
+                    vm.updateSettings { it.copy(whenToAsk = value) }
+                }
             }
         }
     }
@@ -1081,38 +1089,44 @@ internal fun DecisionTimeoutSection(vm: MainViewModel, settings: AppSettings) {
             color = Brand.Muted,
             fontSize = 12.sp
         )
-        SkippedCalls.SHORTER_THAN_CHOICES.forEach { seconds ->
-            Row(
-                Modifier.fillMaxWidth()
-                    .selectable(
-                        selected = settings.skipCallsShorterThanS == seconds,
-                        role = Role.RadioButton,
-                        onClick = { vm.updateSettings { it.copy(skipCallsShorterThanS = seconds) } }
-                    ),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                RadioButton(selected = settings.skipCallsShorterThanS == seconds, onClick = null)
-                val label =
-                    SkippedCalls.shorterThanLabel(seconds) + if (seconds == SkippedCalls.DEFAULT_SHORTER_THAN_S) " (default)" else ""
-                Text(label, modifier = Modifier.padding(start = 8.dp))
+        Column(Modifier.selectableGroup()) {
+            SkippedCalls.SHORTER_THAN_CHOICES.forEach { seconds ->
+                Row(
+                    Modifier.fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .selectable(
+                            selected = settings.skipCallsShorterThanS == seconds,
+                            role = Role.RadioButton,
+                            onClick = { vm.updateSettings { it.copy(skipCallsShorterThanS = seconds) } }
+                        ),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    RadioButton(selected = settings.skipCallsShorterThanS == seconds, onClick = null)
+                    val label =
+                        SkippedCalls.shorterThanLabel(seconds) + if (seconds == SkippedCalls.DEFAULT_SHORTER_THAN_S) " (default)" else ""
+                    Text(label, modifier = Modifier.padding(start = 8.dp))
+                }
             }
         }
     }
     SectionCard {
         Text("Undecided calls", fontWeight = FontWeight.SemiBold)
         Text("Keep automatically, so a call you forgot is never lost", color = Brand.Muted, fontSize = 12.sp)
-        com.echoledger.mobile.calls.UndecidedKeepWorker.CHOICES.forEach { (hours, label) ->
-            Row(
-                Modifier.fillMaxWidth()
-                    .selectable(
-                        selected = settings.undecidedKeepHours == hours,
-                        role = Role.RadioButton,
-                        onClick = { vm.updateSettings { it.copy(undecidedKeepHours = hours) } }
-                    ),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                RadioButton(selected = settings.undecidedKeepHours == hours, onClick = null)
-                Text(label, modifier = Modifier.padding(start = 8.dp))
+        Column(Modifier.selectableGroup()) {
+            com.echoledger.mobile.calls.UndecidedKeepWorker.CHOICES.forEach { (hours, label) ->
+                Row(
+                    Modifier.fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .selectable(
+                            selected = settings.undecidedKeepHours == hours,
+                            role = Role.RadioButton,
+                            onClick = { vm.updateSettings { it.copy(undecidedKeepHours = hours) } }
+                        ),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    RadioButton(selected = settings.undecidedKeepHours == hours, onClick = null)
+                    Text(label, modifier = Modifier.padding(start = 8.dp))
+                }
             }
         }
     }
@@ -1165,18 +1179,21 @@ internal fun AppLockSection(vm: MainViewModel, settings: AppSettings) {
         if (on) {
             Text("Lock after", color = Brand.Muted, fontSize = 12.sp)
             val lockAfter = LockAfter.normalize(settings.lockAfterMs)
-            LockAfter.choices.forEach { (ms, label) ->
-                Row(
-                    Modifier.fillMaxWidth()
-                        .selectable(
-                            selected = lockAfter == ms,
-                            role = Role.RadioButton,
-                            onClick = { vm.updateSettings { it.copy(lockAfterMs = ms) } }
-                        ),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    RadioButton(selected = lockAfter == ms, onClick = null)
-                    Text(label, modifier = Modifier.padding(start = 8.dp))
+            Column(Modifier.selectableGroup()) {
+                LockAfter.choices.forEach { (ms, label) ->
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .selectable(
+                                selected = lockAfter == ms,
+                                role = Role.RadioButton,
+                                onClick = { vm.updateSettings { it.copy(lockAfterMs = ms) } }
+                            ),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RadioButton(selected = lockAfter == ms, onClick = null)
+                        Text(label, modifier = Modifier.padding(start = 8.dp))
+                    }
                 }
             }
             // Hiding the app's content in screenshots and Recents is Privacy & data's Block screenshots now (2.0.5).

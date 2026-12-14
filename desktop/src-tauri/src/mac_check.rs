@@ -121,12 +121,20 @@ pub struct WindowFacts {
     /// What the window server says of it, `kCGWindowSharingState` in `CGWindowListCopyWindowInfo` (the same numbers);
     /// none when the window server did not list it. The capture policy is held to this one when it is there.
     pub server_sharing: Option<u64>,
+    /// Not opaque, with a clear background: the window itself never paints a box around its page.
+    pub clear: bool,
+    /// Fully shown (alpha 1). A floating window is see-through only until its page has drawn.
+    pub shown: bool,
+    /// A floating window its build left on the screen and not see-through, before its page could draw.
+    pub seen_before_drawn: bool,
+    /// A floating window that came on by the 10 s fallback, not when its page said it drew.
+    pub shown_by_fallback: bool,
 }
 
 impl WindowFacts {
     /// A window that could not be read.
     pub fn missing(label: &'static str) -> Self {
-        Self { label, exists: false, visible: false, on_screen: false, level_ok: false, spaces_ok: false, class: String::new(), style: 0, panel: false, ns_panel: false, activation_setter: false, sharing: 0, server_sharing: None }
+        Self { label, exists: false, visible: false, on_screen: false, level_ok: false, spaces_ok: false, class: String::new(), style: 0, panel: false, ns_panel: false, activation_setter: false, sharing: 0, server_sharing: None, clear: false, shown: false, seen_before_drawn: false, shown_by_fallback: false }
     }
 
     /// Left out of screen capture (`NSWindowSharingNone`): the privacy service's flag, kept through the class change, as
@@ -556,7 +564,7 @@ mod tests {
     }
 
     fn good_windows() -> Vec<WindowFacts> {
-        ["overlay", "pill"].map(|label| WindowFacts { label, exists: true, visible: true, on_screen: true, level_ok: true, spaces_ok: true, class: "EchoLedgerFloatingPanel".into(), style: 0x80, panel: true, ns_panel: true, activation_setter: true, sharing: 0, server_sharing: Some(0) }).to_vec()
+        ["overlay", "pill"].map(|label| WindowFacts { label, exists: true, visible: true, on_screen: true, level_ok: true, spaces_ok: true, class: "EchoLedgerFloatingPanel".into(), style: 0x80, panel: true, ns_panel: true, activation_setter: true, sharing: 0, server_sharing: Some(0), clear: true, shown: true, seen_before_drawn: false, shown_by_fallback: false }).to_vec()
     }
 
     /// A Mac on which everything works; each test changes what it is about. It records which tests really ran.

@@ -75,6 +75,10 @@ const val EMPTY_ANSWER = "Your server sent an empty answer. Try again in a minut
 const val UNREADABLE_ANSWER = "Your server sent an answer this app cannot read. If this Wi-Fi has a sign-in page, open it first; " +
     "otherwise update EchoLedger."
 
+/** The names a recording's speakers have (`PUT /api/sessions/{id}/speakers`). */
+@kotlinx.serialization.Serializable
+data class SpeakerNamesResponse(@kotlinx.serialization.SerialName("speaker_names") val speakerNames: Map<String, String> = emptyMap())
+
 /** A server answer other than 2xx/401: `code` is the machine-readable reason, `retryAfterSeconds` the `Retry-After` delay. */
 class ApiException(
     val status: Int,
@@ -597,6 +601,33 @@ class ApiClient(baseUrl: String, pins: List<String>, private val token: String?,
         call(request("sessions/$sessionId/screens/$screenId").delete().build(), null as KSerializer<Unit>?)
     }
 
+    /**
+     * `POST /api/sessions/{id}/screens` (since v1.5): one picture at [atMs] of the recording. The same picture again is the
+     * same screen (the server knows it by [sha256]); 403 `feature_not_in_plan` without screen moments in the plan.
+     */
+    suspend fun uploadScreen(
+        sessionId: String,
+        name: String,
+        mime: String,
+        bytes: ByteArray,
+        atMs: Long,
+        width: Int,
+        height: Int,
+        sha256: String,
+        trigger: String = "manual"
+    ): com.echoledger.mobile.data.ScreenDto {
+        val body = okhttp3.MultipartBody.Builder().setType(okhttp3.MultipartBody.FORM)
+            .addFormDataPart("image", name, bytes.toRequestBody(mime.toMediaType()))
+            .addFormDataPart("at_ms", atMs.toString())
+            .addFormDataPart("width", width.toString())
+            .addFormDataPart("height", height.toString())
+            .addFormDataPart("trigger", trigger)
+            .addFormDataPart("sha256", sha256)
+            .build()
+        val req = request("sessions/$sessionId/screens").post(body).build()
+        return call(req, com.echoledger.mobile.data.ScreenResponse.serializer())!!.data
+    }
+
     /** A screen's picture from its signed link (no token: the link carries its own signature). */
     suspend fun screenImage(url: String): ByteArray = withContext(Dispatchers.IO) {
         http.newCall(Request.Builder().url(url).get().build()).execute().use { resp ->
@@ -914,12 +945,27 @@ class ApiClient(baseUrl: String, pins: List<String>, private val token: String?,
     }
 
     /** `PATCH /api/clients/{id}`: rename and/or move a project ([toTop] moves it to the top level). */
-    suspend fun updateProject(id: String, name: String? = null, parentId: String? = null, toTop: Boolean = false): ClientDto {
+    suspend fun updateProject(
+        id: String,
+        name: String? = null,
+        parentId: String? = null,
+        toTop: Boolean = false,
+        pinned: Boolean? = null
+    ): ClientDto {
         val body = buildJsonObject {
             name?.let { put("name", it) }
+            pinned?.let { put("pinned", it) }
             if (toTop) put("parent_id", kotlinx.serialization.json.JsonNull) else parentId?.let { put("parent_id", it) }
         }.toString().toRequestBody(jsonType)
         return call(request("clients/$id").patch(body).build(), ClientResponse.serializer())!!.data
+    }
+
+    /** `PUT /api/sessions/{id}/speakers`: names for the recording's speakers ("Client" → "Ali"); the names it now has. */
+    suspend fun renameSpeakers(sessionId: String, names: Map<String, String>): Map<String, String> {
+        val body = buildJsonObject {
+            put("names", buildJsonObject { names.forEach { (key, name) -> put(key, name) } })
+        }.toString().toRequestBody(jsonType)
+        return call(request("sessions/$sessionId/speakers").put(body).build(), SpeakerNamesResponse.serializer())!!.speakerNames
     }
 
     /** `DELETE /api/clients/{id}`: its recordings go to No project, its subfolders up a level. */

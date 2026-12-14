@@ -18,7 +18,8 @@ require_once __DIR__.'/Support/screen_helpers.php';
 
 /*
  * The server's capture limits (v1.8 P4.1): a near-duplicate (the same screen sent again, re-compressed) is the screen
- * kept already, conservatively, so a genuinely different screen is never dropped; and 120 screens in any hour.
+ * kept already, conservatively, so a genuinely different screen is never dropped; and 400 screens a recording, past which
+ * only that one screen is refused (`409 screen_limit_reached`, since 2.0.0-aj; no cap per hour any more).
  */
 
 beforeEach(function () {
@@ -319,15 +320,30 @@ it('waits 4 seconds for a slot by default', function () {
     expect((float) config('echoledger.picture_decodes.wait_seconds'))->toBe(4.0);
 });
 
-it('keeps at most 120 screens in any hour of a recording, on top of 400 in all', function () {
-    foreach (range(1, 120) as $i) {
+it('keeps any number of screens in an hour: only 400 a recording bound them (MOM-01b)', function () {
+    // A busy hour of slides and presses: 200 automatic screens and the person's own, all within minutes.
+    foreach (range(1, 200) as $i) {
         Screen::query()->withoutGlobalScopes()->create(['workspace_id' => $this->session->workspace_id, 'capture_session_id' => $this->session->id,
-            'at_ms' => $i * 25000, 'width' => 1920, 'height' => 1080, 'trigger' => 'change', 'sha256' => hash('sha256', (string) $i), 'mime' => 'image/webp', 'bytes' => 1]);
+            'at_ms' => $i * 5000, 'width' => 1920, 'height' => 1080, 'trigger' => 'change', 'sha256' => hash('sha256', (string) $i), 'mime' => 'image/webp', 'bytes' => 1]);
     }
-    // The 121st within the hour up to its moment: refused.
-    expect(fn () => keepScreen($this->session, appScreen(['A new screen']), ['at_ms' => 3_000_000]))
-        ->toThrow(ApiError::class, '120 screens in an hour');
-    // An hour after the first ones: fits.
-    expect(keepScreen($this->session, appScreen(['Later on']), ['at_ms' => 3_000_000 + 3_600_000])->wasRecentlyCreated)->toBeTrue()
+    expect(keepScreen($this->session, appScreen(['A new screen']), ['at_ms' => 1_001_000])->wasRecentlyCreated)->toBeTrue()
+        ->and(defined(ScreenStore::class.'::MAX_PER_HOUR'))->toBeFalse()
         ->and(ScreenStore::MAX_PER_RECORDING)->toBe(400);
+});
+
+it('refuses the 401st screen of a recording with its own code, and that screen only', function () {
+    foreach (range(1, ScreenStore::MAX_PER_RECORDING) as $i) {
+        Screen::query()->withoutGlobalScopes()->create(['workspace_id' => $this->session->workspace_id, 'capture_session_id' => $this->session->id,
+            'at_ms' => $i * 1000, 'width' => 1920, 'height' => 1080, 'trigger' => 'change', 'sha256' => hash('sha256', (string) $i), 'mime' => 'image/webp', 'bytes' => 1]);
+    }
+    try {
+        keepScreen($this->session, appScreen(['One too many']), ['at_ms' => 401_000]);
+        $this->fail('the 401st screen was kept');
+    } catch (ApiError $e) {
+        expect([$e->getStatusCode(), $e->apiCode(), $e->getMessage()])->toBe([409, 'screen_limit_reached', 'This recording already keeps 400 screens.']);
+    }
+    expect(Screen::query()->withoutGlobalScopes()->where('capture_session_id', $this->session->id)->count())->toBe(400);
+    // Another recording of the same person is not held by it.
+    $other = $this->makeReadySession($this->device, Fixtures::audio(3000), ['status' => SessionStatus::Completed]);
+    expect(keepScreen($other, appScreen(['Another call']), ['at_ms' => 1000])->wasRecentlyCreated)->toBeTrue();
 });

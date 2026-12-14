@@ -178,6 +178,14 @@ impl CaptionBuffer {
         self.turns.retain(|(r, _)| r != recording);
     }
 
+    /// A new recording starts: only the turns of `recordings` stay (voice notes calls took over, still being kept, read
+    /// theirs once they are), every other recording's go; with none, the buffer empties. The new recording's untimed
+    /// turns are placed from its own start.
+    pub fn keep_only(&mut self, recordings: &[String]) {
+        self.turns.retain(|(r, _)| recordings.iter().any(|kept| kept == r));
+        self.last_untimed_start = None;
+    }
+
     fn segments_from<'a>(turns: impl Iterator<Item = &'a FinalTurn>) -> Vec<SegmentDto> {
         let mut out: Vec<SegmentDto> = turns
             .map(|t| SegmentDto {

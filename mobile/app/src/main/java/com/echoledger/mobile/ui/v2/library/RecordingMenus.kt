@@ -112,6 +112,7 @@ enum class ExportFormat(val label: Int, val pack: Boolean = false) {
  * One line of a menu: its icon and words, 48 dp or more; [danger] draws it in the danger colour. While [busy] (the task
  * in words: "Saving the voice…") those words replace the label and the row waits, like a loading button. [enabled]
  * false (another row is working) keeps its look but says disabled; a tap still reaches [onClick] (to say "wait").
+ * [action]: the command of actions.json the line is (UX-21), so tests hold its words to that file.
  */
 @Composable
 internal fun MenuRow(
@@ -121,12 +122,13 @@ internal fun MenuRow(
     danger: Boolean = false,
     trailing: ImageVector? = null,
     busy: String? = null,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    action: PhoneAction? = null
 ) {
     val c = EchoV2.colors
     val tint = if (danger) c.danger else c.textPrimary
     Row(
-        Modifier
+        (action?.let { Modifier.actionId(it) } ?: Modifier)
             .fillMaxWidth()
             .defaultMinSize(minHeight = EchoTokens.Layout.controlTouchMin)
             .clickable(enabled = busy == null, role = Role.Button, onClick = onClick)
@@ -227,40 +229,49 @@ fun RecordingMenuContent(
             return@Column
         }
         MenuGroup(stringResource(R.string.v2_rec_menu_organise))
-        MenuRow(RecordingIcons.Rename, stringResource(R.string.v2_rec_rename), { pick(actions::rename) })
-        MenuRow(RecordingIcons.Move, stringResource(R.string.v2_rec_move), { pick(actions::move) })
-        MenuRow(RecordingIcons.Label, stringResource(R.string.v2_rec_labels), { pick(actions::labels) })
+        // UX-21: each line is a command of actions.json, in its words (PhoneAction).
+        Line(RecordingIcons.Rename, PhoneAction.Rename) { pick(actions::rename) }
+        Line(RecordingIcons.Move, PhoneAction.MoveToProject) { pick(actions::move) }
+        Line(RecordingIcons.Label, PhoneAction.Labels) { pick(actions::labels) }
         // PIN-01: each on/off line says what a tap does; the side that undoes a state has the crossed-out icon.
-        val pin = OnOffActions.pin(item.pinned)
-        MenuRow(pin.icon, stringResource(pin.label), { pick { actions.pin(!item.pinned) } })
-        val keep = OnOffActions.keep(item.keep)
-        MenuRow(keep.icon, stringResource(keep.label), { pick { actions.keep(!item.keep) } })
-        val important = OnOffActions.important(item.important)
-        MenuRow(important.icon, stringResource(important.label), { pick { actions.important(!item.important) } })
+        OnOffLine(OnOffActions.pin(item.pinned)) { pick { actions.pin(!item.pinned) } }
+        OnOffLine(OnOffActions.keep(item.keep)) { pick { actions.keep(!item.keep) } }
+        OnOffLine(OnOffActions.important(item.important)) { pick { actions.important(!item.important) } }
         val read = item.opened != false
-        val reading = OnOffActions.read(read)
-        MenuRow(reading.icon, stringResource(reading.label), { pick { actions.read(!read) } })
+        OnOffLine(OnOffActions.read(read)) { pick { actions.read(!read) } }
         if (canRetranscribe || hasAudio) MenuGroup(stringResource(R.string.v2_rec_menu_transcript))
-        if (canRetranscribe) MenuRow(RecordingIcons.Language, stringResource(R.string.v2_rec_retranscribe), { pick(actions::retranscribe) })
+        // Transcribe again… (the transcript there, so Transcribe's on side): another language or engine.
+        if (canRetranscribe) Line(RecordingIcons.Language, PhoneAction.Transcribe, stateOn = true) { pick(actions::retranscribe) }
         // RTX-01: switch back to the transcript an Improve replaced (the server keeps it for a month).
         if (canRetranscribe && com.echoledger.mobile.ui.previousVersionId(item) != null) {
             MenuRow(RecordingIcons.Versions, stringResource(R.string.v2_rec_versions), { pick(actions::versions) })
         }
         if (hasAudio) {
-            MenuRow(
-                RecordingIcons.SkipSilence,
-                stringResource(if (skipSilence) R.string.v2_rec_play_silences else R.string.v2_rec_skip_silences),
-                { pick { actions.skipSilences(!skipSilence) } }
-            )
+            Line(RecordingIcons.SkipSilence, PhoneAction.SkipSilence, stateOn = skipSilence) { pick { actions.skipSilences(!skipSilence) } }
         }
         MenuGroup(stringResource(R.string.v2_rec_menu_export))
-        MenuRow(RecordingIcons.Export, stringResource(R.string.v2_rec_menu_export), { onExporting(true) }, trailing = RecordingIcons.Open)
+        MenuRow(
+            RecordingIcons.Export,
+            stringResource(PhoneAction.Export.label),
+            { onExporting(true) },
+            trailing = RecordingIcons.Open,
+            action = PhoneAction.Export
+        )
         backToSource?.let { (label, go) ->
             MenuRow(EchoIcons.Back, stringResource(R.string.v2_rec_back_to, label), { pick(go) })
         }
-        MenuRow(EchoIcons.Delete, stringResource(R.string.v2_rec_delete), { pick(actions::delete) }, danger = true)
+        Line(EchoIcons.Delete, PhoneAction.MoveToTrash, danger = true) { pick(actions::delete) }
     }
 }
+
+/** A line that is [action] (UX-21): its words for the state now, and its id for the tests. */
+@Composable
+private fun Line(icon: ImageVector, action: PhoneAction, stateOn: Boolean = false, danger: Boolean = false, onClick: () -> Unit) =
+    MenuRow(icon, stringResource(action.words(stateOn)), onClick, danger = danger, action = action)
+
+/** One side of an on/off action ([OnOffActions]): its words and its icon. */
+@Composable
+private fun OnOffLine(side: OnOffAction, onClick: () -> Unit) = Line(side.icon, side.action, side.stateOn, onClick = onClick)
 
 /** Delete, asked first (the same question as classic's): it goes to Trash on every device. */
 @Composable

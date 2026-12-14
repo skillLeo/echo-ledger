@@ -70,17 +70,18 @@ fun AppearancePage(
     /** Signed in: the language is the account's, so a choice goes to the server (every device), never "as on the phone". */
     onAccountLanguage: (String) -> Unit = {}
 ) {
-    val modes = listOf("system", "light", "dark")
+    // Light, Dark, System: the account sheet's order (DES-08).
+    val modes = com.echoledger.mobile.ui.v2.shell.AccountSheetThemes
     SettingsPageFrame(stringResource(R.string.v2_set_page_appearance), onBack, modifier, id = "appearance") {
         Column(Modifier.highlightedIf(highlight == "appearance.theme")) {
             EchoSectionHeader(stringResource(R.string.v2_set_theme))
             EchoSegmented(
                 options = listOf(
-                    stringResource(R.string.v2_set_value_system),
                     stringResource(R.string.v2_set_value_light),
-                    stringResource(R.string.v2_set_value_dark)
+                    stringResource(R.string.v2_set_value_dark),
+                    stringResource(R.string.v2_set_value_system)
                 ),
-                selectedIndex = modes.indexOf(settings.themeMode).coerceAtLeast(0),
+                selectedIndex = modes.indexOf(settings.themeMode).takeIf { it >= 0 } ?: modes.lastIndex,
                 onSelect = { i -> update { it.copy(themeMode = modes[i]) } },
                 modifier = Modifier.padding(horizontal = EchoTokens.Layout.pagePaddingMobile, vertical = EchoTokens.Space.s8)
             )

@@ -4,7 +4,7 @@
 // While recording: Stop recording ⌘., Pause recording ⌥⌘., Capture screen now (calls and meetings), Stop and delete;
 // Record now greyed. The button: an idle red dot; recording, a red square with the time under it; paused, amber. The
 // keys act at once without the menu; the tooltip is "Record (⌘N)". On a Mac the menu is the system's own. Every item
-// is an action of actions.json (UX-21). Home records nothing and is not in it (⌘K has Go to Record page).
+// is an action of actions.json (UX-21). Home records nothing and is not in it (⌘K has Go to Home).
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { NavShell } from "./NavShell";
@@ -103,6 +103,22 @@ describe("Record, one button and one menu (REC-01)", () => {
       fireEvent.click(screen.getByRole("menuitem", { name }));
       expect(call, name).toHaveBeenCalledTimes(1);
     }
+  });
+
+  it("Capture screen now shows the keys the person set for it (Settings › Shortcuts), as the menu bar does", () => {
+    render(<NavShell {...recording({ captureKeys: "Control+Alt+Super+P" })} />);
+    fireEvent.click(record());
+    expect(screen.getByRole("menuitem", { name: /^Capture Screen Now/ })).toHaveTextContent("Capture Screen Now⌃⌥⌘P");
+  });
+
+  it("Capture screen now is greyed while paused, there and focusable, as Record now is while recording", () => {
+    const p = recording({ paused: true });
+    render(<NavShell {...p} />);
+    fireEvent.click(record());
+    const capture = screen.getByRole("menuitem", { name: /^Capture Screen Now/ });
+    expect(capture).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(capture);
+    expect(p.onCapture).not.toHaveBeenCalled();
   });
 
   it("Capture screen now only while the recording captures screens (screensOn): a voice note, or screens off, has none", () => {

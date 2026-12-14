@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { AfterCallState, PendingItem, RecordingState } from "../../lib/ipc";
 import { callsOf, emitEvent, fail, flushAsync, resetTauriMock, respond, respondWith } from "../../test/tauri";
 import { RecordingPill, type PillActions, type PillModel } from "./RecordingPill";
@@ -23,6 +23,7 @@ beforeEach(() => resetTauriMock());
 const MODEL: PillModel = { elapsed: "02:14", name: "Omar", paused: false, captions: false, language: "UR+EN", screens: { on: true, count: 3 } };
 const actions = (): PillActions => ({
   onCaptions: vi.fn(), onPause: vi.fn(), onStop: vi.fn(), onScreens: vi.fn(), onCapture: vi.fn(), onLanguage: vi.fn(), onChoice: vi.fn(),
+  onAutoSlides: vi.fn(),
   onAllowScreens: vi.fn(),
 });
 
@@ -103,7 +104,7 @@ describe("the recording pill", () => {
     fireEvent.click(screen.getByRole("button", { name: "Capture screen now" }));
     expect([a.onCaptions, a.onPause, a.onStop, a.onCapture].map((f) => (f as ReturnType<typeof vi.fn>).mock.calls.length)).toEqual([1, 1, 1, 1]);
     fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Capture slides automatically" }));
-    expect(a.onScreens).toHaveBeenCalledTimes(1);
+    expect(a.onAutoSlides, "for this meeting's app (MOM-01b)").toHaveBeenCalledWith(false);
     const more = () => {
       fireEvent.click(screen.getByRole("button", { name: /Show the controls$/ }));
       fireEvent.click(screen.getByRole("button", { name: "More" }));
@@ -253,6 +254,50 @@ describe("the recording pill", () => {
     rerender(<RecordingPill model={{ ...MODEL, shortcuts: { capture: "⌃⌥⌘M" }, screens: { on: false, count: 0, reason: "permission" } }} actions={a} defaultOpen />);
     const allow = screen.getByRole("button", { name: "Allow screen capture" });
     expect(glyph(allow), "a camera with a warning mark, not a padlock").toBe(warned);
+  });
+
+  it("Capture slides automatically is a tick under More, on unless turned off for this app, and a click switches it", () => {
+    const a = actions();
+    const more = () => {
+      fireEvent.click(screen.getByRole("button", { name: /Show the controls$/ }));
+      fireEvent.click(screen.getByRole("button", { name: "More" }));
+    };
+    const { rerender } = render(<RecordingPill model={MODEL} actions={a} />);
+    more();
+    const auto = screen.getByRole("menuitemcheckbox", { name: "Capture slides automatically" });
+    expect(auto).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(auto);
+    expect(a.onAutoSlides).toHaveBeenCalledWith(false);
+    expect(a.onScreens, "not the recording's pause of screens").not.toHaveBeenCalled();
+    expect(screen.queryByRole("menu"), "the menu closes, as after any choice").toBeNull();
+    rerender(<RecordingPill model={{ ...MODEL, screensAuto: false }} actions={a} />);
+    more();
+    expect(screen.getByRole("menuitemcheckbox", { name: "Capture slides automatically" })).toHaveAttribute("aria-checked", "false");
+    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Capture slides automatically" }));
+    expect(a.onAutoSlides).toHaveBeenLastCalledWith(true);
+  });
+
+  it("Capture slides automatically is set apart from the call's choices, and only a tick says it is on", async () => {
+    render(<RecordingPill model={MODEL} actions={actions()} />);
+    fireEvent.click(screen.getByRole("button", { name: /Show the controls$/ }));
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    const menu = screen.getByRole("menu", { name: "More" });
+    const rows = [...menu.children];
+    const auto = within(menu).getByRole("menuitemcheckbox", { name: "Capture slides automatically" });
+    const lastChoice = rows.findLastIndex((r) => r.getAttribute("role") === "menuitemradio");
+    // A separator between the call's choices and it: not one of them.
+    expect(rows.slice(lastChoice + 1, rows.indexOf(auto)).some((r) => r.getAttribute("role") === "separator")).toBe(true);
+    // Ticked, it keeps the menu's text colour and weight: the accent and bold mark the chosen radio only.
+    const { readFileSync } = await import("node:fs");
+    const { dirname, join } = await import("node:path");
+    const { fileURLToPath } = await import("node:url");
+    const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "styles", "v2.css"), "utf8");
+    expect(css).toMatch(/\n\.el-pill-menu__item\[role="menuitemradio"\]\[aria-checked="true"\] \{ color: var\(--el-role-accent-text\); font-weight: var\(--el-text-body-strong-weight\); \}/);
+    // The HUD look (PILL-07) restates the menu's own text colour for any ticked item: never the accent, never bold.
+    const ticked = [...css.matchAll(/\n\.el-pill-menu__item\[aria-checked="true"\] \{([^}]*)\}/g)].map((m) => m[1]);
+    for (const rule of ticked) {
+      expect(rule).not.toMatch(/accent|strong-weight|font-weight: *(bold|[6-9]00)/);
+    }
   });
 
   it("paused says so; without screens there is no automatic slide capture; a problem replaces the name, with Retry", () => {
@@ -562,6 +607,27 @@ describe("the windows with the flags", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: /controls$/ })).toHaveTextContent("Couldn't capture the screen"), { timeout: 10_000 });
     expect(screen.getByRole("button", { name: /controls$/ })).not.toHaveTextContent("IO error");
     expect(screen.getByRole("button", { name: /Retry$/ })).toBeInTheDocument();
+  });
+
+  it("ui_v2.recording_controls: Capture slides automatically switches it for this app in the core", async () => {
+    respond("ui_flags", { ui_flags: { "ui_v2.recording_controls": true } });
+    respond("recording_state", { ...REC, screens: { on: true, reason: null, count: 2 }, screensAuto: true });
+    respond("set_hit_regions", null);
+    respond("window_ready", null);
+    respond("pill_expanded", null);
+    respond("screens_set_automatic", { ...REC, screens: { on: true, reason: null, count: 2 }, screensAuto: false });
+    render(<PillApp />);
+    await act(flushAsync);
+    await act(() => emitEvent("pill:visibility", true));
+    await act(flushAsync);
+    fireEvent.click(await screen.findByRole("button", { name: /Show the controls$/ }));
+    await act(flushAsync);
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    await act(flushAsync);
+    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Capture slides automatically" }));
+    await act(flushAsync);
+    await waitFor(() => expect(callsOf("screens_set_automatic")).toEqual([{ on: false }]));
+    expect(callsOf("screens_pause"), "never the recording's pause of screens").toEqual([]);
   });
 
   it("ui_v2.recording_controls: the new pill's menu is drawn only once the window has grown for it", async () => {

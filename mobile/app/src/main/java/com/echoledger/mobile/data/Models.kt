@@ -1369,6 +1369,10 @@ data class ScreenDto(
 @Serializable
 data class ScreensResponse(val data: List<ScreenDto> = emptyList())
 
+/** One screen just sent (`POST /api/sessions/{id}/screens`). */
+@Serializable
+data class ScreenResponse(val data: ScreenDto)
+
 /** `GET /api/account` (since v1.5): who this phone is signed in as, and their workspace and role. */
 @Serializable
 data class AccountDto(

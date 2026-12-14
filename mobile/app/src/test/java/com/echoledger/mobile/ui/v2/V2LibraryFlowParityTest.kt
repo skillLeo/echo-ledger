@@ -134,7 +134,8 @@ class V2LibraryFlowParityTest : ScreenTest() {
     fun aFailedUploadsMenuRetriesIt() {
         app.storeRecording(id = "bad", state = "failed", sourceApp = "whatsapp", lastError = "timeout")
         library()
-        shows("Failed")
+        // FIX-07: the red problem line in place of the Failed badge.
+        shows("Upload failed · Tap to retry")
         compose.onNode(hasContentDescription("More for", substring = true)).performClick()
         compose.onNodeWithText("Retry upload").performClick()
         pumpUntil("it to wait to upload again") { app.graph.recordings.get("bad")?.state == "queued" }

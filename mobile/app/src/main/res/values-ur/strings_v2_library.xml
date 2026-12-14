@@ -6,10 +6,11 @@
     <string name="v2_lib_select_all">سب منتخب کریں</string>
     <string name="v2_lib_unselect_all">کوئی منتخب نہیں</string>
     <string name="v2_lib_move">پروجیکٹ میں منتقل کریں</string>
-    <string name="v2_lib_label">لیبل</string>
+    <string name="v2_act_rename">نام بدلیں…</string>
+    <string name="v2_act_move_to_trash">ردی میں ڈالیں</string>
+    <string name="v2_act_move_to_trash_ask">ردی میں ڈالیں…</string>
     <string name="v2_lib_export">شیئر یا ایکسپورٹ</string>
     <string name="v2_lib_share">شیئر کریں</string>
-    <string name="v2_lib_delete">حذف کریں</string>
     <string name="v2_lib_more">مزید</string>
     <string name="v2_lib_organise">منظم کریں</string>
     <string name="v2_lib_export_header">ایکسپورٹ</string>
@@ -117,6 +118,7 @@
         <item quantity="other">آڈیو · %d دن باقی</item>
     </plurals>
     <string name="v2_lib_row_failed">ٹرانسکرپشن ناکام · وجہ جاننے کے لیے ٹیپ کریں</string>
+    <string name="v2_lib_upload_failed_row">اپ لوڈ ناکام · دوبارہ کوشش کے لیے ٹیپ کریں</string>
     <string name="v2_lib_row_no_audio">کوئی آواز نہیں</string>
     <string name="v2_lib_not_opened">ابھی کھولی نہیں گئی</string>
     <!-- Contract 2.0.0-y: پڑھی ہوئی / نہ پڑھی گئی، انتخاب، ان پڑھی کی "سب کو پڑھی ہوئی کریں" اور ایک ریکارڈنگ۔ -->
@@ -138,4 +140,6 @@
     <string name="v2_lib_marked_unread_one">نہ پڑھی گئی نشان زد ہو گئی</string>
     <string name="v2_lib_read_needs_newer">پڑھی ہوئی کرنے کے لیے EchoLedger کا نیا سرور چاہیے۔ اسے چلانے والے سے اپ ڈیٹ کرنے کو کہیں۔</string>
     <string name="v2_lib_unread_needs_newer">نہ پڑھی گئی کرنے کے لیے EchoLedger کا نیا سرور چاہیے۔ اسے چلانے والے سے اپ ڈیٹ کرنے کو کہیں۔</string>
+    <!-- The list's pull down, and its action for TalkBack, Switch Access and a keyboard (UX-18). -->
+    <string name="v2_lib_sync">ابھی سنک کریں</string>
 </resources>

@@ -4,12 +4,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.semantics
-import com.echoledger.mobile.R
 import com.echoledger.mobile.data.LibraryItem
 import com.echoledger.mobile.ui.v2.components.EchoIcons
 
-/** One side of an on/off action: the words for what a tap does, and its icon. */
-data class OnOffAction(val label: Int, val icon: ImageVector)
+/** One side of an on/off action: its command ([PhoneAction], so its words are actions.json's), and its icon. */
+data class OnOffAction(val action: PhoneAction, val stateOn: Boolean, val icon: ImageVector) {
+    /** The words for what a tap does. */
+    val label: Int get() = action.words(stateOn)
+}
 
 /**
  * PIN-01: an on/off action names what a tap will do, and the side that undoes a state shows the crossed-out icon, so a
@@ -17,31 +19,16 @@ data class OnOffAction(val label: Int, val icon: ImageVector)
  * offers them: the recording's ⋮, the selection's ⋮ and a row's swipe.
  */
 object OnOffActions {
-    fun pin(pinned: Boolean) = if (pinned) {
-        OnOffAction(R.string.v2_lib_unpin, EchoIcons.Unpin)
-    } else {
-        OnOffAction(R.string.v2_lib_pin, EchoIcons.Pin)
-    }
+    fun pin(pinned: Boolean) = OnOffAction(PhoneAction.Pin, pinned, if (pinned) EchoIcons.Unpin else EchoIcons.Pin)
 
-    fun important(important: Boolean) = if (important) {
-        OnOffAction(R.string.v2_lib_unmark_important, EchoIcons.NotImportant)
-    } else {
-        OnOffAction(R.string.v2_lib_mark_important, EchoIcons.Important)
-    }
+    fun important(important: Boolean) =
+        OnOffAction(PhoneAction.Important, important, if (important) EchoIcons.NotImportant else EchoIcons.Important)
 
     /** Keep forever, or Delete with plan: the plan's clean-up applies to it again. */
-    fun keep(kept: Boolean) = if (kept) {
-        OnOffAction(R.string.v2_lib_unkeep, EchoIcons.KeepOff)
-    } else {
-        OnOffAction(R.string.v2_lib_keep, EchoIcons.Keep)
-    }
+    fun keep(kept: Boolean) = OnOffAction(PhoneAction.KeepForever, kept, if (kept) EchoIcons.KeepOff else EchoIcons.Keep)
 
     /** Mark as unread for a recording that has been read (or that an older server says nothing about), else Mark as read. */
-    fun read(read: Boolean) = if (read) {
-        OnOffAction(R.string.v2_lib_mark_unread, EchoIcons.Unread)
-    } else {
-        OnOffAction(R.string.v2_lib_mark_read, EchoIcons.Check)
-    }
+    fun read(read: Boolean) = OnOffAction(PhoneAction.Unread, !read, if (read) EchoIcons.Unread else EchoIcons.Check)
 }
 
 /**

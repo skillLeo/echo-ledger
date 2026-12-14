@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
@@ -56,6 +57,8 @@ fun ReadyChipView(chip: ReadyChip, onClick: () -> Unit, modifier: Modifier = Mod
     }
     Row(
         modifier
+            // A 48 dp touch area around the 32 dp chip (P-031): the space is kept clear, the chip is drawn as before.
+            .minimumInteractiveComponentSize()
             .heightIn(min = 32.dp)
             .clip(CircleShape)
             .background(fill)

@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, Duration, Utc};
 
-use crate::audio::writer::encode_stereo_flac_from_wavs;
+use crate::audio::writer::{encode_mono_flac_from_wav, encode_stereo_flac_from_wavs};
 use crate::audio::types::TARGET_RATE;
 use crate::net::sync::paths;
 use crate::net::uploader::UploadQueue;
@@ -54,6 +54,24 @@ pub fn mark_by_hand(dir: &Path) {
 /// Whether the recording in `dir` was started by the person ([`mark_by_hand`]).
 pub fn started_by_hand(dir: &Path) -> bool {
     dir.join(BY_HAND).is_file()
+}
+
+/// The file Record now's recording in the room carries in its folder (REC-02): cut short, it comes back as that
+/// recording (the microphone alone, created `in_person`), never as a call.
+pub const IN_PERSON: &str = "recorded-in-the-room";
+
+/// Marks the recording in `dir` as Record now's recording in the room.
+pub fn mark_in_person(dir: &Path) {
+    if dir.is_dir()
+        && let Err(e) = std::fs::write(dir.join(IN_PERSON), b"")
+    {
+        eprintln!("[echoledger] marking a recording in the room: {e}");
+    }
+}
+
+/// Whether the recording in `dir` was Record now's recording in the room ([`mark_in_person`]).
+pub fn recorded_in_person(dir: &Path) -> bool {
+    dir.join(IN_PERSON).is_file()
 }
 
 /// The recordings cut short that are kept by After each call at once (pure): all of them, as before, unless the account's
@@ -188,13 +206,16 @@ fn recover_folder(dir: &Path, files: &DecisionFiles, now: DateTime<Utc>, live_ch
     if live_check && now - touched < Duration::seconds(60) {
         return Folder::Left;
     }
-    let frames = wav_frames(&mic).max(wav_frames(&system));
+    // Record now's recording in the room is the microphone alone, as when it is stopped; anything else both channels.
+    let in_person = recorded_in_person(dir);
+    let frames = if in_person { wav_frames(&mic) } else { wav_frames(&mic).max(wav_frames(&system)) };
     if frames < TARGET_RATE as u64 {
         return if std::fs::remove_dir_all(dir).is_ok() { Folder::Removed } else { Folder::Left };
     }
     let finished = UPLOAD_FILES.iter().any(|file| dir.join(file).is_file());
-    let primary = dir.join("recording.flac");
-    if let Err(e) = encode_stereo_flac_from_wavs(&mic, &system, &primary) {
+    let primary = dir.join(if in_person { "voice-note.flac" } else { "recording.flac" });
+    let encoded = if in_person { encode_mono_flac_from_wav(&mic, &primary) } else { encode_stereo_flac_from_wavs(&mic, &system, &primary) };
+    if let Err(e) = encoded {
         eprintln!("[echoledger] could not recover the recording in {name}: {e}");
         return Folder::Left;
     }
@@ -202,6 +223,7 @@ fn recover_folder(dir: &Path, files: &DecisionFiles, now: DateTime<Utc>, live_ch
     let ended_at = touched;
     let started_at = ended_at - Duration::milliseconds(duration_ms as i64);
     let decision = PendingDecision::recovered(dir.to_path_buf(), primary, mic, system, duration_ms, started_at, ended_at, now);
+    let decision = if in_person { decision.in_the_room() } else { decision };
     if files.add(decision).is_err() {
         return Folder::Left;
     }
@@ -277,6 +299,35 @@ mod tests {
         assert_eq!(waiting[0].duration_ms, 3000);
 
         assert_eq!(recover(data.path(), later), Recovery::default(), "a second start finds nothing new");
+    }
+
+    #[test]
+    fn a_recording_in_the_room_cut_short_comes_back_as_one_never_as_a_call() {
+        use crate::audio::RecordingMode;
+        let data = tempfile::tempdir().unwrap();
+        let room = recording(data.path(), "in-the-room", 3.0);
+        mark_in_person(&room);
+        let call = recording(data.path(), "a-call", 3.0);
+        recover(data.path(), Utc::now() + Duration::minutes(2));
+        let waiting = DecisionFiles::in_dir(data.path()).load().items;
+        let kept = waiting.iter().find(|d| d.dir() == room).expect("waits for Keep or Discard");
+        assert_eq!((kept.mode, kept.source_app.as_str()), (RecordingMode::MicNote, crate::call_guard::IN_PERSON_SOURCE), "Record now's recording in the room");
+        assert_eq!(kept.duration_ms, 3000);
+        let upload = kept.to_upload();
+        assert_eq!(upload.recording_mode.as_deref(), Some("in_person"), "created in person: its speakers told apart");
+        assert_eq!((upload.primary, upload.primary_channels), (room.join("voice-note.flac"), 1), "the microphone alone, as it was recorded");
+        assert!(!room.join("recording.flac").exists(), "no call's two channels");
+        // A call stays a call.
+        let other = waiting.iter().find(|d| d.dir() == call).unwrap();
+        assert_eq!(other.mode, RecordingMode::Call);
+        assert_eq!(other.to_upload().recording_mode, None);
+        // Its writer stopped while it ran: kept at once, the same way.
+        let stopped = recording(data.path(), "stopped-in-the-room", 2.0);
+        mark_in_person(&stopped);
+        assert!(recover_now(data.path(), &stopped, Utc::now()));
+        let waiting = DecisionFiles::in_dir(data.path()).load().items;
+        let kept = waiting.iter().find(|d| d.dir() == stopped).unwrap();
+        assert_eq!(kept.to_upload().recording_mode.as_deref(), Some("in_person"));
     }
 
     #[test]

@@ -5,6 +5,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
@@ -16,6 +17,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
@@ -125,6 +127,8 @@ class V2LibraryActionsTest : ScreenTest() {
         compose.onAllNodes(hasText("Acme Holdings") and hasClickAction()).onLast().performSemanticsAction(SemanticsActions.OnClick)
         compose.waitForIdle()
         assertTrue(bulk("move").contains("01JA"))
+        // The ticks clear once the server has answered, not when the request leaves; a long press before that unticks.
+        pumpUntil("the ticks cleared") { compose.onAllNodesWithContentDescription("Move to project").fetchSemanticsNodes().isEmpty() }
         select("Bilal Traders")
         compose.onNodeWithContentDescription("Move to project").performClick()
         click("New project")
@@ -138,7 +142,7 @@ class V2LibraryActionsTest : ScreenTest() {
     fun labelAddsANewLabel() {
         seed()
         select("Bilal Traders")
-        compose.onNodeWithContentDescription("Label").performClick()
+        compose.onNodeWithContentDescription("Labels").performClick()
         compose.onNode(hasSetTextAction()).performTextInput("Urgent")
         click("Add")
         assertTrue(bulk("label").contains("Urgent"))
@@ -210,7 +214,7 @@ class V2LibraryActionsTest : ScreenTest() {
         bulk("unkeep")
         select("Bilal Traders")
         compose.onNodeWithContentDescription("More").performClick()
-        click("Rename")
+        click("Rename…")
         compose.onNode(hasSetTextAction()).performTextInput(", rate")
         click("Save")
         pumpUntil("renamed") { server.requestsTo("PATCH", "/api/sessions/01JA").isNotEmpty() }
@@ -266,7 +270,7 @@ class V2LibraryActionsTest : ScreenTest() {
         server.on("POST", "/api/sessions/01JB/restore", FakeServer.empty(204))
         select("Bilal Traders")
         compose.onNodeWithText("Rehman and Sons Textiles", substring = true).performClick()
-        compose.onNodeWithContentDescription("Delete").performClick()
+        compose.onNodeWithContentDescription("Move to trash…").performClick()
         click("Delete 2")
         val body = bulk("delete")
         assertTrue(body, body.contains("01JA") && body.contains("01JB"))
@@ -301,7 +305,7 @@ class V2LibraryActionsTest : ScreenTest() {
                 )
             )
         )
-        compose.onNodeWithContentDescription("Delete").performClick()
+        compose.onNodeWithContentDescription("Move to trash…").performClick()
         click("Delete 2")
         bulk("delete")
         pumpUntil("Recording deleted · Undo") { compose.onAllNodesWithText("Recording deleted").fetchSemanticsNodes().isNotEmpty() }
@@ -318,7 +322,7 @@ class V2LibraryActionsTest : ScreenTest() {
         compose.onNodeWithText("Rehman and Sons Textiles", substring = true).performClick()
         // The sync after the delete fails: which one went is not known.
         server.on("GET", "/api/library", FakeServer.json(500, """{"message":"Server error","code":"server_error"}"""))
-        compose.onNodeWithContentDescription("Delete").performClick()
+        compose.onNodeWithContentDescription("Move to trash…").performClick()
         click("Delete 2")
         bulk("delete")
         pumpUntil("Recording deleted") { compose.onAllNodesWithText("Recording deleted").fetchSemanticsNodes().isNotEmpty() }
@@ -345,7 +349,7 @@ class V2LibraryActionsTest : ScreenTest() {
         runBlocking { app.graph.library.refresh() }
         pumpUntil("synced") { compose.onAllNodesWithText("Rehman and Sons Textiles", substring = true).fetchSemanticsNodes().isEmpty() }
         compose.onNodeWithText("1 selected").assertExists()
-        compose.onNodeWithContentDescription("Delete").performClick()
+        compose.onNodeWithContentDescription("Move to trash…").performClick()
         click("Delete 1")
         val body = bulk("delete")
         assertTrue(body, body.contains("01JA") && !body.contains("01JB"))
@@ -412,6 +416,20 @@ class V2LibraryActionsTest : ScreenTest() {
         val before = server.requestsTo("GET", "/api/library").size
         compose.onNode(hasScrollToIndexAction()).performTouchInput { swipeDown(startY = top + 10f, endY = bottom, durationMillis = 400) }
         pumpUntil("synced") { server.requestsTo("GET", "/api/library").size > before }
+    }
+
+    @Test
+    fun syncNowIsAlsoAnActionOfTheListForTalkBackSwitchAccessAndAKeyboard() {
+        seed()
+        val before = server.requestsTo("GET", "/api/library").size
+        // No pull down needed: the list itself offers "Sync now".
+        val list = compose.onNode(hasCustomAction("Sync now")).fetchSemanticsNode()
+        compose.runOnIdle { list.config[SemanticsActions.CustomActions].single { it.label == "Sync now" }.action() }
+        pumpUntil("synced") { server.requestsTo("GET", "/api/library").size > before }
+    }
+
+    private fun hasCustomAction(label: String) = SemanticsMatcher("has the action $label") { node ->
+        node.config.getOrNull(SemanticsActions.CustomActions)?.any { it.label == label } == true
     }
 
     @Test

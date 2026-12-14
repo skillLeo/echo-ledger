@@ -249,7 +249,9 @@ suspend fun EchoLedgerApp.pairLocally(server: FakeServer, token: String = "7|eld
             deviceId = "01JDEVICE0000000000000000A",
             deviceName = "Test phone",
             pins = pins,
-            onboardingDone = true
+            onboardingDone = true,
+            // As the first steps leave it: What's New is for a phone updated from before (its own tests ask for it).
+            whatsNewSeen = com.echoledger.mobile.ui.v2.shell.WhatsNew.RELEASE
         )
     }
     graph.invalidateApi()

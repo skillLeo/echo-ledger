@@ -3,15 +3,20 @@ package com.echoledger.mobile.ui.v2.library
 import android.content.Intent
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -29,10 +34,13 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -179,15 +187,31 @@ fun lines(
 
 /**
  * One transcript line: the speaker and time at a new turn, then the words. A tap plays from the line (a tap on an unsure
- * word, from that word); a long press offers Copy line, Share line and Play from here. The line being played is tinted
- * and the word being spoken marked; a find match is tinted in the warning colour. Unsure words are underlined with dots.
+ * word, from that word). The line being played is tinted and the word being spoken marked; a find match is tinted in the
+ * warning colour. Unsure words are underlined with dots.
+ *
+ * With [words] (UX-23): a long press on the words selects them, with the text toolbar's Copy · Share · Ask about this ·
+ * Play from here · Select all; a long press on the speaker or the time, or the turn's ⋮, opens the line's menu
+ * ([onActions]); screen readers get the line's menu as an action of the line. Without, a long press anywhere on the line
+ * opens its menu.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun TranscriptRow(line: LineUi, canPlay: Boolean, onPlay: (Long) -> Unit, onActions: () -> Unit) {
+fun TranscriptRow(line: LineUi, canPlay: Boolean, onPlay: (Long) -> Unit, onActions: () -> Unit, words: WordsActions? = null) {
     val c = EchoV2.colors
     val haptics = LocalHapticFeedback.current
     val s = line.segment
+    val playHere = stringResource(R.string.v2_rec_play_here)
+    val lineActions = stringResource(R.string.v2_rec_line_actions)
+    val longPress = Modifier.combinedClickable(
+        onClickLabel = playHere,
+        onClick = { if (canPlay) onPlay(s.startMs) },
+        onLongClickLabel = lineActions,
+        onLongClick = {
+            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            onActions()
+        }
+    )
     Column(
         Modifier
             .fillMaxWidth()
@@ -200,20 +224,33 @@ fun TranscriptRow(line: LineUi, canPlay: Boolean, onPlay: (Long) -> Unit, onActi
                     else -> c.clear
                 }
             )
-            .combinedClickable(
-                onClickLabel = stringResource(R.string.v2_rec_play_here),
-                onClick = { if (canPlay) onPlay(s.startMs) },
-                onLongClickLabel = stringResource(R.string.v2_rec_line_actions),
-                onLongClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onActions()
+            .then(
+                if (words == null) {
+                    longPress
+                } else {
+                    Modifier
+                        .clickable(onClickLabel = playHere, onClick = { if (canPlay) onPlay(s.startMs) })
+                        .semantics {
+                            customActions = listOf(
+                                CustomAccessibilityAction(lineActions) {
+                                    onActions()
+                                    true
+                                }
+                            )
+                        }
                 }
             )
             .padding(horizontal = EchoTokens.Space.s8, vertical = EchoTokens.Space.s8),
         verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4)
     ) {
         if (line.newTurn) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)) {
+            Row(
+                // The speaker and the time are the line's handle: a long press there opens its menu, and the ⋮ at the
+                // end is the same menu for those who don't know the long press.
+                if (words != null) Modifier.fillMaxWidth().then(longPress) else Modifier,
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)
+            ) {
                 Text(
                     line.speaker,
                     style = EchoV2.type.label,
@@ -221,9 +258,14 @@ fun TranscriptRow(line: LineUi, canPlay: Boolean, onPlay: (Long) -> Unit, onActi
                     maxLines = 1
                 )
                 Text(formatClock(s.startMs), style = EchoV2.type.mono, color = c.textSecondary)
+                if (words != null) {
+                    Spacer(Modifier.weight(1f))
+                    // A full 48 dp target, as every icon button (the icon alone was 20 dp).
+                    EchoIconButton(EchoIcons.More, lineActions, onActions, tint = c.textSecondary)
+                }
             }
         }
-        LineWords(line, canPlay, onPlay)
+        if (words != null) SelectableWords(s, words) { LineWords(line, canPlay, onPlay) } else LineWords(line, canPlay, onPlay)
         s.check?.let { check ->
             Text(stringResource(R.string.v2_rec_second_engine, check.text), style = EchoV2.type.meta, color = c.textSecondary)
         }
@@ -251,6 +293,7 @@ private fun LineWords(line: LineUi, canPlay: Boolean, onPlay: (Long) -> Unit) {
         else -> null
     }
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    val press = LocalWordsPress.current
     val dot = EchoTokens.Border.strong
     val gap = EchoTokens.Space.s4
     Text(
@@ -265,6 +308,17 @@ private fun LineWords(line: LineUi, canPlay: Boolean, onPlay: (Long) -> Unit) {
         onTextLayout = { layout = it },
         modifier = Modifier
             .then(if (described != null) Modifier.semantics { stateDescription = described } else Modifier)
+            .then(
+                press?.let { held ->
+                    // Where a long press selects: Play from here starts at those words, not where they first come.
+                    Modifier.pointerInput(s) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                            layout?.let { held.offset = it.getOffsetForPosition(down.position) }
+                        }
+                    }
+                } ?: Modifier
+            )
             .drawBehind { layout?.let { l -> marked.forEach { dottedUnderline(l, it, c.warning, dot.toPx(), gap.toPx()) } } }
             .then(
                 if (canPlay && unsure.isNotEmpty()) {
@@ -317,13 +371,42 @@ private fun DrawScope.dottedUnderline(layout: TextLayoutResult, range: IntRange,
     }
 }
 
-/** Long-press a line: Copy line, Share line, Play from here (when the recording can play). */
+/**
+ * Long-press a line, its time or its speaker (UX-23): as the desktop's, Play from here (when the recording can play),
+ * Copy paragraph (the speaker's whole turn) and Rename speaker…; then Copy line and Share line.
+ */
 @Composable
-fun LineActionsSheet(line: LineUi, canPlay: Boolean, onCopy: (String) -> Unit, onPlay: (Long) -> Unit, onDismiss: () -> Unit) {
+fun LineActionsSheet(
+    line: LineUi,
+    canPlay: Boolean,
+    onCopy: (String) -> Unit,
+    onPlay: (Long) -> Unit,
+    onDismiss: () -> Unit,
+    onCopyTurn: (() -> Unit)? = null,
+    onRenameSpeaker: (() -> Unit)? = null
+) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val words = "${line.speaker}: ${line.words ?: line.segment.text}"
     EchoBottomSheet(onDismiss = onDismiss, title = stringResource(R.string.v2_rec_line_actions)) {
         Column(Modifier.fillMaxWidth()) {
+            if (canPlay) {
+                MenuRow(EchoIcons.Play, stringResource(R.string.v2_rec_play_here), {
+                    onDismiss()
+                    onPlay(line.segment.startMs)
+                })
+            }
+            onCopyTurn?.let { copy ->
+                MenuRow(RecordingIcons.Copy, stringResource(R.string.v2_line_copy_turn), {
+                    onDismiss()
+                    copy()
+                })
+            }
+            onRenameSpeaker?.let { rename ->
+                MenuRow(RecordingIcons.Rename, stringResource(R.string.v2_line_rename_speaker), {
+                    onDismiss()
+                    rename()
+                })
+            }
             MenuRow(RecordingIcons.Copy, stringResource(R.string.v2_rec_copy_line), {
                 onDismiss()
                 onCopy(words)
@@ -333,12 +416,6 @@ fun LineActionsSheet(line: LineUi, canPlay: Boolean, onCopy: (String) -> Unit, o
                 val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, words)
                 context.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             })
-            if (canPlay) {
-                MenuRow(EchoIcons.Play, stringResource(R.string.v2_rec_play_here), {
-                    onDismiss()
-                    onPlay(line.segment.startMs)
-                })
-            }
         }
     }
 }

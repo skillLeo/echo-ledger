@@ -21,6 +21,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -290,10 +291,18 @@ fun AccountAvatarButton(
                 name,
                 avatarUrl,
                 avatarVersion,
-                com.echoledger.mobile.account.AvatarCache.personOf(avatarUrl, "me")
+                com.echoledger.mobile.account.AvatarCache.personOf(avatarUrl, "me"),
+                Modifier.testTag(ACCOUNT_AVATAR_TAG),
+                size = HEADER_AVATAR
             )
         } else {
-            PersonAvatar(initials)
+            PersonAvatar(initials, Modifier.testTag(ACCOUNT_AVATAR_TAG).size(HEADER_AVATAR))
         }
     }
 }
+
+/** The avatar in a top bar (DES-08: 32 dp, inside the 48 dp touch target). */
+private val HEADER_AVATAR = EchoTokens.Space.s32
+
+/** The top bar avatar's circle, for tests. */
+const val ACCOUNT_AVATAR_TAG = "account-avatar"
