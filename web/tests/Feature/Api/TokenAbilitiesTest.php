@@ -137,6 +137,9 @@ function abilityRoutes(): array
         'revoke device' => ['DELETE', "/api/devices/{$id}", 'sessions:write'],
         'undo bin' => ['GET', '/api/bin', 'library:read'],
         'storage meter' => ['GET', '/api/storage', 'library:read'],
+        'storage (STO-B)' => ['GET', '/api/v1/storage', 'library:read'],
+        'free up storage' => ['POST', '/api/v1/storage/free-up', 'sessions:write'],
+        'restore audio from Trash' => ['POST', "/api/sessions/{$id}/audio/restore", 'sessions:write'],
         'restore session' => ['POST', "/api/sessions/{$id}/restore", 'sessions:write'],
         'erase from bin' => ['DELETE', "/api/bin/{$id}", 'sessions:write'],
         'activity' => ['GET', '/api/activity', 'library:read'],
@@ -183,7 +186,7 @@ function abilityRoutes(): array
         'get account/security' => ['GET', '/api/account/security', 'config:read'],
         'post account/proof-code' => ['POST', '/api/account/proof-code', 'sessions:write'],
         'patch account' => ['PATCH', '/api/account', 'sessions:write'],
-        // Since 2.0.0-al (STO-A): Keep recordings for and What to delete.
+        // Since 2.0.0-am (STO-A): Keep recordings for and What to delete.
         'retention, read' => ['GET', '/api/settings/retention', 'config:read'],
         'retention preview' => ['GET', '/api/settings/retention/preview', 'config:read'],
         'retention, change' => ['PUT', '/api/settings/retention', 'sessions:write'],

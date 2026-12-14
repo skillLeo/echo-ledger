@@ -260,7 +260,7 @@ final class OrganiseController extends Controller
             'avatar' => ['sometimes', 'nullable', 'string', 'max:16'],
             'pinned' => ['sometimes', 'boolean'],
             'retention_days' => ['sometimes', 'nullable', 'integer', 'min:1', 'max:365'],
-            // Since 2.0.0-al (STO-A): "Keep this project's recordings forever".
+            // Since 2.0.0-am (STO-A): "Keep this project's recordings forever".
             'keep_forever' => ['sometimes', 'boolean'],
             // Since v1.1.2: the client's default language ("Use Urdu for Ali from now on").
             'language' => ['sometimes', 'nullable', 'string', 'max:16'],

@@ -69,9 +69,9 @@ use Illuminate\Support\Carbon;
  * @property bool $keep_forever never deleted by the retention rules (B17)
  * @property bool $important flagged by the person (contract 2.0.0-i); changes nothing else
  * @property bool $transcribe the person's choice at create or finish (contract 1.8.0-e): false keeps it audio only
+ * @property int $size_bytes what the recording takes: its stored audio and screen moments (STO-B, StorageMeter)
+ * @property Carbon|null $audio_deleted_at when its audio went to Trash; the transcript and screens stay (STO-B, AudioBin)
  * @property Carbon|null $media_erased_at when a deleted recording's audio and text were erased (end of the undo bin)
- * @property Carbon|null $audio_deleted_at STO-A: when retention moved its audio (only) to Trash; null = the audio is here
- * @property Carbon|null $audio_erased_at STO-A: when Trash erased that audio for good
  * @property-read Collection<int, SessionLabel> $labels
  * @property-read Collection<int, Screen> $screens
  * @property string|null $final_provider
@@ -478,8 +478,8 @@ class CaptureSession extends Model
             'important' => 'boolean',
             'transcribe' => 'boolean',
             'media_erased_at' => 'datetime',
+            'size_bytes' => 'integer',
             'audio_deleted_at' => 'datetime',
-            'audio_erased_at' => 'datetime',
         ];
     }
 }

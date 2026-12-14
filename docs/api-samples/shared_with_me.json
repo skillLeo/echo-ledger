@@ -1,22 +1,22 @@
 {
     "data": [
         {
-            "id": "01m9ssrq0p6xdqshxedd8tpjye",
+            "id": "01m9t13npm7n7323yrtgqb0we6",
             "kind": "session",
             "from": {
                 "name": "Sample Owner",
                 "email": "sample.new@example.test",
-                "avatar_url": "https://echoledger.test/api/avatars/1/1797235955?expires=sample&signature=sample",
-                "avatar_version": 1797235955,
+                "avatar_url": "https://echoledger.test/api/avatars/1/1797243655?expires=sample&signature=sample",
+                "avatar_version": 1797243655,
                 "avatar_color": 1
             },
             "note": "Please look.",
             "title": "Retainer check-in, renamed",
-            "sent_at": "2026-12-14T08:12:36+00:00",
+            "sent_at": "2026-12-14T10:20:55+00:00",
             "saved_at": null,
             "session": {
-                "id": "01m9ssrm8wa5878a7hwrqbecey",
-                "client_ref": "2f142e71-8e37-48f8-a3a8-c440bf77ba4a",
+                "id": "01m9t13kwg9kew7abgqb3d3s6m",
+                "client_ref": "fd3ca3d7-53b9-4d47-a34f-3b8d1c233d15",
                 "deleted": false,
                 "source_device": "phone",
                 "source_device_label": "Phone",
@@ -40,7 +40,7 @@
                 "language_chip": "EN",
                 "transcript": {
                     "final_status": "completed",
-                    "final_transcript_id": "01m9ssrmdv0bdc7zw8hsy3rycq",
+                    "final_transcript_id": "01m9t13m2xg7pbkx6qqvk8xkns",
                     "live_available": false,
                     "live_transcript_id": null,
                     "preview": "Ali: Hi Farah, thanks for making time today.\nClient: Of course. I wanted to confirm the Q3 retainer scope.\nAli: Sure. We kept the Karachi office onboarding in …",
@@ -74,7 +74,7 @@
                 ],
                 "important": false,
                 "label_colors": {},
-                "expires_at": "2026-12-28T08:12:33+00:00",
+                "expires_at": "2026-12-28T10:20:54+00:00",
                 "expires_scope": "audio",
                 "audio_deleted_at": null,
                 "transcribe_estimate": null,
@@ -85,8 +85,8 @@
                     "kind": "call",
                     "state": "transcribed"
                 },
-                "processing_since": "2026-12-14T08:12:34+00:00",
-                "updated_at": "2026-12-14T08:12:36+00:00"
+                "processing_since": "2026-12-14T10:20:54+00:00",
+                "updated_at": "2026-12-14T10:20:55+00:00"
             },
             "client": null
         }

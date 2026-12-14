@@ -134,7 +134,7 @@ class Plans extends Page implements HasTable
                     ->color(fn (Plan $record): array => Color::hex($record->colorOrDefault())),
                 TextColumn::make('price_usd')->label('Price')->state(fn (Plan $record): string => $record->displayPrice()),
                 TextColumn::make('monthly_minutes')->label('Minutes')->numeric()->placeholder('No limit'),
-                TextColumn::make('storage_bytes')->label('Storage')->formatStateUsing(fn ($state): string => round((int) $state / 1024 ** 3, 1).' GB')->placeholder('No limit'),
+                TextColumn::make('storage_bytes')->label('Storage')->formatStateUsing(fn ($state): string => round((int) $state / 1024 ** 3, 1).' GB')->placeholder('Unlimited'),
                 TextColumn::make('max_devices')->label('Devices')->placeholder('No limit'),
                 TextColumn::make('retention_days')->label('Retention')->suffix(' days')->placeholder('No limit'),
                 TextColumn::make('seats')->placeholder('No limit'),
@@ -258,6 +258,7 @@ class Plans extends Page implements HasTable
                     ])
                     // A new plan grants no paid feature until someone switches it on (each costs money to run).
                     ->fillForm(fn (): array => ['price_usd' => 0, 'trial_minutes' => 0, 'sort_order' => 50, 'color' => '#64748b', 'engines' => Features::OWN_ENGINES,
+                        'addons_allowed' => true, 'full_device_days' => Plan::FULL_DEVICE_DAYS_DEFAULT,
                         ...array_fill_keys(array_map(fn (string $f): string => "feature_{$f}", Plan::FEATURES), false)])
                     ->action(function (array $data): void {
                         $plan = Plan::query()->create(['key' => $data['key'], ...self::fromForm($data)]);
@@ -389,7 +390,6 @@ class Plans extends Page implements HasTable
             ]),
             Grid::make(['default' => 2])->schema([
                 TextInput::make('monthly_minutes')->label('Minutes a month')->integer()->minValue(0)->maxValue(100000000),
-                TextInput::make('storage_gb')->label('Storage (GB)')->numeric()->minValue(0)->maxValue(1000000),
                 TextInput::make('max_devices')->label('Devices per person')->integer()->minValue(0)->maxValue(100000),
                 TextInput::make('retention_days')->label('Retention (days)')->integer()->minValue(1)->maxValue(3650)
                     ->helperText('Applies to recordings made after it is set; older ones are never deleted by it.'),
@@ -398,6 +398,16 @@ class Plans extends Page implements HasTable
                 TextInput::make('max_file_minutes')->label('Longest recording (minutes)')->integer()->minValue(1)->maxValue(100000),
                 TextInput::make('uploads_per_day')->label('Recordings a day')->integer()->minValue(1)->maxValue(100000),
             ]),
+            // Since STO-B (docs/PLAN_STORAGE.md §6): the person's storage on this plan, add-ons and the device's safety net.
+            Section::make('Storage')->description('Each person\'s storage on this plan: audio, screen moments, files and Trash. 1 GB = 1,024 MB. When it is full, new recordings are not saved to the account; nothing is ever deleted for it.')
+                ->columns(['default' => 2])->schema([
+                    TextInput::make('storage_gb')->label('Storage limit (GB)')->numeric()->minValue(0)->maxValue(1000000)->step(0.5)
+                        ->placeholder('Unlimited')->helperText('Empty: Unlimited.'),
+                    Toggle::make('addons_allowed')->label('Allow storage add-ons')->default(true)->helperText('People on this plan may buy extra storage.'),
+                    TextInput::make('full_device_days')->label('When full, keep new calls on the device (days)')->integer()->required()
+                        ->minValue(0)->maxValue(Plan::FULL_DEVICE_DAYS_MAX)->default(Plan::FULL_DEVICE_DAYS_DEFAULT)
+                        ->helperText('0 = off: calls are not recorded while full. 1 to 14: kept on the phone or computer and uploaded once there is space.'),
+                ]),
             // Since v2.0: Live Assist's monthly allowances; empty is the server's default for the plan (config/assist.php).
             Section::make('Live Assist')->description('A month\'s allowance per person. Live: the assist time and AI budget of live calls and meetings. Practice: its own, counted apart. Leave a box empty for the default.')
                 ->columns(['default' => 2])->schema([
@@ -482,6 +492,8 @@ class Plans extends Page implements HasTable
             'price_pkr' => $plan->price_pkr,
             'monthly_minutes' => $plan->monthly_minutes,
             'storage_gb' => $plan->storage_bytes === null ? null : round($plan->storage_bytes / 1024 ** 3, 2),
+            'addons_allowed' => $plan->addons_allowed,
+            'full_device_days' => $plan->full_device_days,
             'max_devices' => $plan->max_devices,
             'retention_days' => $plan->retention_days,
             'max_retention_days' => $plan->max_retention_days,
@@ -526,6 +538,8 @@ class Plans extends Page implements HasTable
             'price_pkr' => $number('price_pkr'),
             'monthly_minutes' => $number('monthly_minutes'),
             'storage_bytes' => filled($data['storage_gb'] ?? null) ? (int) round((float) $data['storage_gb'] * 1024 ** 3) : null,
+            'addons_allowed' => (bool) ($data['addons_allowed'] ?? true),
+            'full_device_days' => max(0, min(Plan::FULL_DEVICE_DAYS_MAX, (int) ($data['full_device_days'] ?? Plan::FULL_DEVICE_DAYS_DEFAULT))),
             'max_devices' => $number('max_devices'),
             'retention_days' => $number('retention_days'),
             ...self::retentionChoice($number('max_retention_days'), (bool) ($data['never_delete_allowed'] ?? false), $number('default_retention_days')),

@@ -332,7 +332,8 @@ final class MeetingPack
             }
             if ($withAudio) {
                 $primary = $session->recordings()->where('role', RecordingRole::Primary->value)->first();
-                if ($primary instanceof Recording && $primary->isReady()) {
+                // Audio in the Trash (since STO-B) is left out.
+                if ($primary instanceof Recording && $primary->isReady() && $session->audio_deleted_at === null) {
                     $audio = $this->uploads->decryptToTemp($primary);
                     $temp[] = $audio;
                     $entry = pathinfo(TranscriptExporter::filename($session, 'txt'), PATHINFO_FILENAME).'.'.AdminMediaController::extensionFor($primary->mime);

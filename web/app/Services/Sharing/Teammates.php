@@ -254,7 +254,7 @@ final class Teammates
     /**
      * Saves a copy into the workspace: a recording with its audio (encrypted again under the copy's id), final
      * transcript, views, bookmarks and screen moments, in the Inbox; a project with its subfolders and their
-     * recordings, at the top. `403 storage_limit_reached` when the copy does not fit the plan. The copy is independent
+     * recordings, at the top. `507 storage_full` (since STO-B) when the copy does not fit the person's storage. The copy is independent
      * of the original.
      *
      * @return array{session_id: string}|array{client_id: string}
@@ -276,7 +276,7 @@ final class Teammates
                 // One copy at a time in the workspace, with its projects' other changes waiting: two saves at once
                 // cannot both pass the plan's storage, and copied folders take names that are free (ProjectTree::place).
                 ProjectTree::lock($workspaceId);
-                app(PlanLimits::class)->assertStorage($workspaceId, $bytes);
+                app(PlanLimits::class)->assertStorage($workspaceId, $bytes, $person->id);
                 if ($item->kind === 'project' && $item->client !== null) {
                     $folders = $this->copyTree($item->client, null, $workspaceId, $person);
                     foreach ($sessions as $session) {

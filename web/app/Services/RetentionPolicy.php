@@ -17,6 +17,7 @@ use App\Models\User;
 use App\Models\Workspace;
 use App\Services\Entitlements\Entitlements;
 use App\Services\Retention\RetentionChoice;
+use App\Services\Storage\AudioBin;
 use App\Services\Storage\RecordingFiles;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
@@ -441,7 +442,8 @@ final class RetentionPolicy
                 if ($scope === 'all') {
                     $session->delete();
                 } else {
-                    $session->forceFill(['audio_deleted_at' => now()])->save();
+                    // The storage work's audio Trash: the provider's copy goes, the meter counts it as Trash.
+                    app(AudioBin::class)->trash($session);
                 }
                 $moved++;
             }
@@ -467,15 +469,7 @@ final class RetentionPolicy
                     $erased++;
                 }
             });
-        // STO-A: audio that retention moved to Trash goes for good; the recording, its transcript and screens stay.
-        CaptureSession::query()->whereNotNull('audio_deleted_at')->whereNull('audio_erased_at')->where('audio_deleted_at', '<=', now()->subHours(CaptureSession::binHours()))
-            ->chunkById(100, function (Collection $sessions) use (&$erased): void {
-                foreach ($sessions as $session) {
-                    /** @var CaptureSession $session */
-                    $this->eraseAudio($session);
-                    $erased++;
-                }
-            });
+        // Audio alone in Trash (retention's Audio only, or Free up space) goes with AudioBin::purgeExpired().
 
         return $erased;
     }
@@ -492,13 +486,13 @@ final class RetentionPolicy
     }
 
     /**
-     * Recordings whose audio only retention moved to Trash (STO-A), still restorable, most recent first.
+     * Recordings whose audio alone is in Trash (retention's Audio only, or Free up space), still restorable, most recent first.
      *
      * @return Collection<int, CaptureSession>
      */
     public function audioBin(int $workspaceId): Collection
     {
-        return CaptureSession::query()->where('workspace_id', $workspaceId)->ofPerson()->whereNull('audio_erased_at')
+        return CaptureSession::query()->where('workspace_id', $workspaceId)->ofPerson()->whereHas('recordings', fn (Builder $r) => $r->whereNotNull('stored_path'))
             ->where('audio_deleted_at', '>', now()->subHours(CaptureSession::binHours()))->with('client')->orderByDesc('audio_deleted_at')->get();
     }
 
@@ -509,10 +503,9 @@ final class RetentionPolicy
     public function restore(CaptureSession $session): CaptureSession
     {
         if (! $session->trashed() && $session->audio_deleted_at !== null) {
-            if ($session->audio_erased_at !== null || $session->audio_deleted_at->lte(now()->subHours(CaptureSession::binHours()))) {
+            if ($session->audio_deleted_at->lte(now()->subHours(CaptureSession::binHours())) || ! app(AudioBin::class)->restore($session)) {
                 throw new ApiError(410, 'restore_expired', 'This recording can no longer be restored.');
             }
-            $session->forceFill(['audio_deleted_at' => null])->save();
 
             return $session->refresh();
         }
@@ -529,19 +522,9 @@ final class RetentionPolicy
     {
         if ($session->trashed() && $session->media_erased_at === null) {
             $session->purgeMedia();
-        } elseif (! $session->trashed() && $session->audio_deleted_at !== null && $session->audio_erased_at === null) {
-            $this->eraseAudio($session);
+        } elseif (! $session->trashed() && $session->audio_deleted_at !== null) {
+            app(AudioBin::class)->purge($session);
         }
-    }
-
-    /** STO-A: the audio files of [$session] go for good; the recording, its transcript and screen moments stay. */
-    private function eraseAudio(CaptureSession $session): void
-    {
-        $session->recordings()->whereNotNull('stored_path')->get()->each(function (Recording $recording): void {
-            $recording->deleteFiles();
-            $recording->forceFill(['stored_path' => null])->saveQuietly();
-        });
-        $session->forceFill(['audio_erased_at' => now()])->saveQuietly();
     }
 
     /**

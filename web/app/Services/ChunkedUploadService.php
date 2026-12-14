@@ -15,7 +15,9 @@ use App\Models\CaptureSession;
 use App\Models\Device;
 use App\Models\Recording;
 use App\Services\Data\CompleteOutcome;
+use App\Services\Storage\AudioBin;
 use App\Services\Storage\RecordingFiles;
+use App\Services\Storage\StorageAlerts;
 use App\Services\Workspaces\PlanLimits;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
@@ -67,7 +69,15 @@ final class ChunkedUploadService
         if ($size > (int) config('echoledger.max_recording_bytes')) {
             throw ValidationException::withMessages(['artifacts' => 'Recording exceeds the maximum allowed size.']);
         }
-        app(PlanLimits::class)->assertStorage($session->workspace_id, $size, $session->user_id);
+        try {
+            app(PlanLimits::class)->assertStorage($session->workspace_id, $size, $session->user_id);
+        } catch (ApiError $e) {
+            // Since STO-B a recording refused for a full account is told at once (once per file), whatever the hour.
+            if ($e->apiCode() === 'storage_full') {
+                app(StorageAlerts::class)->refused((int) $session->user_id, strtolower((string) ($artifact['sha256'] ?? $session->id)));
+            }
+            throw $e;
+        }
 
         return $session->recordings()->create([
             'role' => $artifact['role'],
@@ -438,6 +448,10 @@ final class ChunkedUploadService
     {
         if (! $recording->isReady()) {
             throw new RuntimeException("Recording {$recording->id} is not ready.");
+        }
+        // Since STO-B nothing transcribes, copies or packs audio that is in Trash.
+        if (AudioBin::binned($recording)) {
+            throw new ApiError(409, 'audio_in_trash', AudioBin::IN_TRASH_MESSAGE);
         }
         $path = $this->tempPath($recording->role === RecordingRole::Primary ? 'primary' : $recording->role->value);
         $this->files()->decryptToFile((string) $recording->stored_path, $path, $recording->id);

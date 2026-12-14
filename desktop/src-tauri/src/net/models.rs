@@ -499,13 +499,13 @@ pub struct AccountDto {
     /// The apps' and the console's interface language, "en" or "ur" (since 2.0.0-r, BE-06): the same setting everywhere.
     #[serde(default, deserialize_with = "lenient", skip_serializing_if = "Option::is_none")]
     pub language: Option<String>,
-    /// How long the person's recordings are kept and what goes (since 2.0.0-al, STO-A), the same on every device; `None`
+    /// How long the person's recordings are kept and what goes (since 2.0.0-am, STO-A), the same on every device; `None`
     /// from an older server (or an answer this can't read), which leaves Settings' rows out.
     #[serde(default, deserialize_with = "lenient", skip_serializing_if = "Option::is_none")]
     pub retention: Option<Retention>,
 }
 
-/// `account.retention` and `GET /api/settings/retention` (2.0.0-al): the person's choice, what applies now and with no
+/// `account.retention` and `GET /api/settings/retention` (2.0.0-am): the person's choice, what applies now and with no
 /// choice, the plan's most, each choice and Custom…'s range, and how long Trash keeps what goes. Every `None` is sent to
 /// the window as `null`, which means something there (never chose, never deleted, no limit).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -552,7 +552,7 @@ pub struct RetentionRange {
     pub max: u32,
 }
 
-/// `GET /api/settings/retention/preview` (2.0.0-al): what a choice would move to Trash at the next run.
+/// `GET /api/settings/retention/preview` (2.0.0-am): what a choice would move to Trash at the next run.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct RetentionPreview {
     #[serde(default)]

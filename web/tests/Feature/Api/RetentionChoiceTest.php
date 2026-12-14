@@ -185,7 +185,7 @@ describe('the daily run', function () {
         $this->travel(8)->days();
         runRetention($this);
         unscoped(function () use ($mine): void {
-            expect($mine->refresh()->audio_erased_at)->not->toBeNull()
+            expect($mine->refresh()->audio_deleted_at)->not->toBeNull()->and($mine->trashed())->toBeFalse()
                 ->and(Recording::query()->where('capture_session_id', $mine->id)->whereNotNull('stored_path')->count())->toBe(0);
         });
     });
@@ -269,12 +269,17 @@ it('runs daily at 03:00 Pakistan time', function () {
     expect($event->expression)->toBe('0 3 * * *')->and((string) $event->timezone)->toBe('Asia/Karachi');
 });
 
-it('is reversible', function () {
-    $migration = require database_path('migrations/2027_01_09_000001_add_retention_choice.php');
+it('is reversible and leaves the storage work\'s audio Trash column alone', function () {
+    $migration = require database_path('migrations/2027_01_10_000002_add_retention_choice.php');
     $migration->down();
     expect(Schema::hasColumn('users', 'retention_days'))->toBeFalse()
-        ->and(Schema::hasColumn('plans', 'max_retention_days'))->toBeFalse();
+        ->and(Schema::hasColumn('plans', 'max_retention_days'))->toBeFalse()
+        ->and(Schema::hasColumn('clients', 'keep_forever'))->toBeFalse()
+        ->and(Schema::hasColumn('capture_sessions', 'audio_deleted_at'))->toBeTrue()
+        ->and(Schema::hasTable('audio_deleted_at_made_by_storage'))->toBeTrue();
     $migration->up();
+    $migration->up(); // again is nothing
     expect(Schema::hasColumn('capture_sessions', 'audio_deleted_at'))->toBeTrue()
+        ->and(Schema::hasColumns('users', ['retention_days', 'retention_scope']))->toBeTrue()
         ->and(Schema::hasColumn('clients', 'keep_forever'))->toBeTrue();
 });

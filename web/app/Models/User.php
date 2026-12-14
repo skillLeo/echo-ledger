@@ -75,6 +75,10 @@ use Laravel\Passport\HasApiTokens;
  * @property array<string, mixed>|null $email_restore since 2.0.0-l: the open "Put my address back" window (EmailChange), encrypted
  * @property int|null $avatar_version since 2.0.0-l: the profile picture's version (App\Services\Accounts\Avatars); null = initials
  * @property int|null $avatar_color since 2.0.0-r §6 (BE-06): the initials' colour the person chose, 0 to 7; null = their id's (avatarColor())
+ * @property int $used_bytes what the person's recordings, screens, files and Trash take (STO-B, App\Services\Storage\StorageMeter)
+ * @property Carbon|null $storage_counted_at when used_bytes was last counted
+ * @property string|null $alert_level notice | warning | urgent | full; null below the first storage level (STO-B)
+ * @property array<string, mixed>|null $alert_sent_at what was sent about the storage level, per level and channel (App\Services\Storage\StorageAlerts)
  * @property Carbon|null $support_access_until since v1.6 (P2.2): until then the person lets support open their recordings (Profile → Support access)
  * @property Carbon|null $created_at
  * @property-read Workspace|null $currentWorkspace
@@ -239,6 +243,9 @@ class User extends Authenticatable implements FilamentUser, HasAppAuthentication
             'suspended_at' => 'datetime',
             'terms_accepted_at' => 'datetime',
             'support_access_until' => 'datetime',
+            'used_bytes' => 'integer',
+            'storage_counted_at' => 'datetime',
+            'alert_sent_at' => 'array',
             'staff_role_id' => 'integer',
             'ui_classic' => 'boolean',
         ];

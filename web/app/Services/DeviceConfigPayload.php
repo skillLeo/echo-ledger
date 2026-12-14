@@ -61,7 +61,7 @@ final class DeviceConfigPayload
                 'source_device' => $device->sourceDevice()->value,
             ],
             'server_time' => now()->toAtomString(),
-            // Since 2.0.0-al (STO-A): the person's own (their choice, held to the plan); 0 = never deleted.
+            // Since 2.0.0-am (STO-A): the person's own (their choice, held to the plan); 0 = never deleted.
             'retention_days' => app(RetentionChoice::class)->effectiveDays($device->user, $device->workspace_id) ?? 0,
             'upload' => [
                 'chunk_size_bytes' => ChunkedUploadService::advertisedChunkSize(),

@@ -1,7 +1,7 @@
 {
     "session": {
-        "id": "01m9ssrpxyj97pqcp62zv58gs7",
-        "client_ref": "56a3968c-730c-4a07-8ec2-50e89891cc44",
+        "id": "01m9t13njgmaqrfvw7q1v4yet7",
+        "client_ref": "44686b9d-88e6-400c-9983-c1c3dd247603",
         "deleted": false,
         "source_device": "phone",
         "source_device_label": "Phone",
@@ -10,7 +10,7 @@
         "source_app_label": "WhatsApp",
         "recording_mode": null,
         "device": {
-            "id": "01m9ssrmyqxf3y5z2xxmxnsckw",
+            "id": "01m9t13mnxnre593khyc56e3hs",
             "name": "Sample phone"
         },
         "client": null,
@@ -65,12 +65,12 @@
             "kind": "call",
             "state": "waiting_to_upload"
         },
-        "processing_since": "2026-12-14T08:12:36+00:00",
-        "updated_at": "2026-12-14T08:12:36+00:00"
+        "processing_since": "2026-12-14T10:20:55+00:00",
+        "updated_at": "2026-12-14T10:20:55+00:00"
     },
     "recordings": [
         {
-            "id": "01m9ssrpxyj97pqcp62zv58gs8",
+            "id": "01m9t13njh5th150t3w22a80d7",
             "role": "primary",
             "upload": {
                 "chunk_size_bytes": 5242880,

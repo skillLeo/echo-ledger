@@ -524,7 +524,7 @@ data class LibraryItem(
     @SerialName("label_colors") val labelColors: Map<String, String> = emptyMap(),
     /** When retention moves it to Trash (contract 2.0.0-i); null when kept forever or still recording. */
     @SerialName("expires_at") val expiresAt: String? = null,
-    /** Since 2.0.0-al (STO-A): what retention deletes at [expiresAt], "audio" or "all"; null without a date. */
+    /** Since 2.0.0-am (STO-A): what retention deletes at [expiresAt], "audio" or "all"; null without a date. */
     @SerialName("expires_scope") val expiresScope: String? = null,
     /** Since 2.0.0-al (STO-A): when retention moved its audio to Trash (the transcript stays); null while it has audio. */
     @SerialName("audio_deleted_at") val audioDeletedAt: String? = null,
@@ -1015,7 +1015,7 @@ data class ClientDto(
     @SerialName("nested_session_count") val nestedSessionCount: Int? = null,
     /** Since 2.0.0-ai (UX-09): when it was archived (ISO-8601), or null while it is not (and on an older server). */
     @SerialName("archived_at") val archivedAt: String? = null,
-    /** Since 2.0.0-al (STO-A): its recordings are never deleted by retention. */
+    /** Since 2.0.0-am (STO-A): its recordings are never deleted by retention. */
     @SerialName("keep_forever") val keepForever: Boolean = false
 )
 
@@ -1287,7 +1287,7 @@ data class BinItemDto(
     @SerialName("started_at") val startedAt: String? = null,
     @SerialName("deleted_at") val deletedAt: String? = null,
     @SerialName("erase_at") val eraseAt: String? = null,
-    /** Since 2.0.0-al (STO-A): only its audio is in Trash (retention); restoring brings the audio back. */
+    /** Since 2.0.0-am (STO-A): only its audio is in Trash (retention); restoring brings the audio back. */
     @SerialName("audio_only") val audioOnly: Boolean = false
 )
 
@@ -1415,12 +1415,12 @@ data class AccountDto(
     val language: String? = null,
     /** The initials circle's colour, 0-7 (role.avatar), picked once by the server (BE-06, DES-08). */
     @SerialName("avatar_color") val avatarColor: Int? = null,
-    /** Since 2.0.0-al (STO-A): how long recordings are kept, the same on every device; null from an older server. */
+    /** Since 2.0.0-am (STO-A): how long recordings are kept, the same on every device; null from an older server. */
     val retention: RetentionDto? = null
 )
 
 /**
- * "Keep recordings for" and "What to delete" (contract 2.0.0-al, STO-A), from `GET /api/account` and
+ * "Keep recordings for" and "What to delete" (contract 2.0.0-am, STO-A), from `GET /api/account` and
  * `GET /api/settings/retention`: the person's choice ([days]: 0 is Never delete, null when they never chose), what to
  * delete ([scope], "audio" or "all"), what applies now ([effectiveDays], null = never deleted), the plan's default
  * ([defaultDays], null = never) and longest ([maxDays], null = up to 3,650), the choices with whether the plan allows

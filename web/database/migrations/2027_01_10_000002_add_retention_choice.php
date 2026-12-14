@@ -11,7 +11,8 @@ use Illuminate\Support\Facades\Schema;
  * - users.retention_days: the person's "Keep recordings for" (1-3650 days, 0 = Never delete; null = never chose, the
  *   plan's default applies), users.retention_scope: "What to delete" (audio | all; null = audio).
  * - clients.keep_forever: "Keep this project's recordings forever" (null = off).
- * - capture_sessions.audio_deleted_at: retention moved the audio to Trash; audio_erased_at: Trash erased it.
+ * capture_sessions.audio_deleted_at (audio alone in Trash) belongs to the storage migration of 2027_01_09
+ * (App\Services\Storage\AudioBin): this one neither adds nor drops it.
  * - plans.max_retention_days (null = no limit), default_retention_days (0 = never, null = the console's retention),
  *   never_delete_allowed (null = no).
  * Every column is nullable and added only, and nothing is filled in: an empty plan field means today's value (the
@@ -30,10 +31,6 @@ return new class extends Migration
         $this->add('clients', function (Blueprint $table): void {
             $table->boolean('keep_forever')->nullable();
         }, ['keep_forever']);
-        $this->add('capture_sessions', function (Blueprint $table): void {
-            $table->timestamp('audio_deleted_at')->nullable();
-            $table->timestamp('audio_erased_at')->nullable();
-        }, ['audio_deleted_at', 'audio_erased_at']);
         $this->add('plans', function (Blueprint $table): void {
             $table->unsignedSmallInteger('max_retention_days')->nullable();
             $table->unsignedSmallInteger('default_retention_days')->nullable();
@@ -44,7 +41,6 @@ return new class extends Migration
     public function down(): void
     {
         $this->drop('plans', ['max_retention_days', 'default_retention_days', 'never_delete_allowed']);
-        $this->drop('capture_sessions', ['audio_deleted_at', 'audio_erased_at']);
         $this->drop('clients', ['keep_forever']);
         $this->drop('users', ['retention_days', 'retention_scope']);
     }

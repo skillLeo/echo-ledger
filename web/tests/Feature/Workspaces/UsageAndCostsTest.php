@@ -326,7 +326,7 @@ describe('alerts to owners', function () {
         expect(limitNotices($t['owner']))->toBe(['budget_reached:ai_credits', 'budget_warn:ai_credits']);
     });
 
-    it('tells the owners at 80 % and 100 % of the plan\'s storage, screens included', function () {
+    it('leaves storage to the person\'s own storage alerts (since STO-B), screens included', function () {
         $t = usageTeam();
         Plan::personal()->update(['storage_bytes' => 1000]);
         $session = Fx::session($t['owner'], null);
@@ -334,16 +334,13 @@ describe('alerts to owners', function () {
             'trigger' => 'manual', 'sha256' => str_repeat($sha, 64), 'mime' => 'image/png', 'bytes' => $bytes, 'stored_bytes' => $bytes]);
 
         $screen('a', 700);
-        expect(limitNotices($t['owner']))->toBe([]);
+        expect(limitNotices($t['owner']))->toBe([])->and($t['owner']->fresh()->alert_level)->toBeNull();
         $screen('b', 100);
-        expect(limitNotices($t['owner']))->toBe(['budget_warn:storage']);
+        expect(limitNotices($t['owner']))->toBe([])->and($t['owner']->fresh()->alert_level)->toBe('notice');
         $screen('c', 300);
-        expect(limitNotices($t['owner']))->toBe(['budget_reached:storage', 'budget_warn:storage']);
-        // In the same notification list the apps read, with the kinds they know.
-        $session2 = Fx::session($t['owner'], null);
-        Screen::query()->create(['workspace_id' => $t['ws']->id, 'capture_session_id' => $session2->id, 'at_ms' => 1, 'width' => 1, 'height' => 1, 'trigger' => 'manual',
-            'sha256' => str_repeat('d', 64), 'mime' => 'image/png', 'bytes' => 1, 'stored_bytes' => 1]);
-        expect(limitNotices($t['owner']))->toHaveCount(2);
+        // No monthly storage notice any more: tests/Feature/Storage/StorageAlertsTest.php covers the storage alerts.
+        expect(limitNotices($t['owner']))->toBe([])->and($t['owner']->fresh()->alert_level)->toBe('full')
+            ->and($t['admin']->fresh()->alert_level)->toBeNull();
     });
 
     it('tells nobody when the plan has no limit', function () {

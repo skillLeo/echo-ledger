@@ -1,7 +1,7 @@
 {
     "session": {
-        "id": "01m9ssrpvr91y43naqyr586zca",
-        "client_ref": "a413a405-6fd0-4cb8-90b8-656c150b56d1",
+        "id": "01m9t13ngehasz96dexzzf1agn",
+        "client_ref": "de004233-1ef2-4eee-af18-92b21198d423",
         "deleted": false,
         "source_device": "phone",
         "source_device_label": "Phone",
@@ -10,7 +10,7 @@
         "source_app_label": "WhatsApp",
         "recording_mode": null,
         "device": {
-            "id": "01m9ssrmyqxf3y5z2xxmxnsckw",
+            "id": "01m9t13mnxnre593khyc56e3hs",
             "name": "Sample phone"
         },
         "client": null,
@@ -66,7 +66,7 @@
             "state": "waiting"
         },
         "processing_since": null,
-        "updated_at": "2026-12-14T08:12:36+00:00"
+        "updated_at": "2026-12-14T10:20:55+00:00"
     },
     "recordings": [],
     "required_artifacts": [

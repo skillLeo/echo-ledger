@@ -398,7 +398,7 @@ export interface Account {
   retention?: Retention | null;
 }
 
-/** How long the person's recordings are kept (`account.retention`, `GET /api/settings/retention`, 2.0.0-al). */
+/** How long the person's recordings are kept (`account.retention`, `GET /api/settings/retention`, 2.0.0-am). */
 export interface Retention {
   /** The person's choice in days (1–3650), 0 for Never delete; null when they never chose, so the plan's days apply. */
   days: number | null;
@@ -1044,7 +1044,7 @@ export interface LibraryItem {
   updated_at: string;
   /** When retention moved its audio to Trash (since 2.0.0-al); its transcripts stay. */
   audio_deleted_at?: string | null;
-  /** What goes at `expires_at` (since 2.0.0-al): its audio only, or all of it. */
+  /** What goes at `expires_at` (since 2.0.0-am): its audio only, or all of it. */
   expires_scope?: RetentionScope | null;
   client_ref?: string;
   source_device?: "phone" | "desktop" | "web";
@@ -1151,7 +1151,7 @@ export interface ClientFolder {
   nested_session_count?: number;
   /** Screen moments are kept for its meetings (since v1.5, default on); missing on a server without them. */
   screens?: boolean;
-  /** Its recordings are never deleted automatically (since 2.0.0-al, STO-A); missing on an older server. */
+  /** Its recordings are never deleted automatically (since 2.0.0-am, STO-A); missing on an older server. */
   keep_forever?: boolean;
   /**
    * Archived (UX-09: listed last in the Projects panel). No server sends it yet; the server piece is to come, as either
@@ -1393,7 +1393,7 @@ export interface BinItem {
   duration_ms: number | null;
   deleted_at: string;
   erase_at: string;
-  /** Only its audio is in Trash (retention, since 2.0.0-al); restoring brings the audio back. */
+  /** Only its audio is in Trash (retention, since 2.0.0-am); restoring brings the audio back. */
   audio_only?: boolean;
 }
 export interface StorageInfo {
@@ -2193,11 +2193,11 @@ export const api = {
   /** One account change of 2.0.0-l, answered whole (lib/account.ts `call`). */
   accountCall: (action: string, body: Record<string, unknown> | null, id: string | null) => invoke<unknown>("account_call", { action, id, body }),
   /**
-   * `PUT /api/settings/retention` (2.0.0-al): the days (1–3650, 0 for Never delete, null for the plan's) and/or What to
+   * `PUT /api/settings/retention` (2.0.0-am): the days (1–3650, 0 for Never delete, null for the plan's) and/or What to
    * delete. Answered whole as an account action (lib/account.ts `AccountReply`), the `retention` object in its data.
    */
   setRetention: (change: { days?: number | null; scope?: RetentionScope }) => invoke<unknown>("account_call", { action: "retention", id: null, body: change }),
-  /** `GET /api/settings/retention/preview` (2.0.0-al): how many recordings, and how much, a choice would move to Trash now. */
+  /** `GET /api/settings/retention/preview` (2.0.0-am): how many recordings, and how much, a choice would move to Trash now. */
   retentionPreview: (days: number, scope: RetentionScope) => invoke<RetentionPreview>("retention_preview", { days, scope }),
   /** Change picture…: the picker, then the upload; null when the person cancels the picker. */
   chooseAvatar: () => invoke<unknown>("account_avatar_choose"),

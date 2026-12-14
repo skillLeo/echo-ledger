@@ -1,7 +1,7 @@
 {
     "session": {
-        "id": "01m9ssrmegp39nfap5tfrw99fj",
-        "client_ref": "908133c5-6d27-427e-a150-c29f51e12232",
+        "id": "01m9t13m352q26bayxszqs9817",
+        "client_ref": "039a2146-7c42-433f-9a6c-3747b09e5f07",
         "deleted": false,
         "source_device": "desktop",
         "source_device_label": "Desktop",
@@ -10,11 +10,11 @@
         "source_app_label": "Zoom",
         "recording_mode": null,
         "device": {
-            "id": "01m9ssrm8p41r6ntdeas5b435j",
+            "id": "01m9t13kwcy8qf7vg8rwwqn0gq",
             "name": "Work laptop"
         },
         "client": {
-            "id": "01m9ssrm30q9qg79e883yfy4cs",
+            "id": "01m9t13kv39sq8h5wad9g0tvbn",
             "name": "Nova Clinics",
             "color": "#22D3EE",
             "avatar": null
@@ -33,7 +33,7 @@
         "language_chip": "Auto",
         "transcript": {
             "final_status": "pending",
-            "final_transcript_id": "01m9ssrppfq2hmgj4wc5qbhp8j",
+            "final_transcript_id": "01m9t13nbg86vnj2hxafy244xy",
             "live_available": false,
             "live_transcript_id": null,
             "preview": null,
@@ -75,11 +75,11 @@
             "kind": "meeting",
             "state": "transcribing"
         },
-        "processing_since": "2026-12-14T08:12:36+00:00",
-        "updated_at": "2026-12-14T08:12:36+00:00"
+        "processing_since": "2026-12-14T10:20:55+00:00",
+        "updated_at": "2026-12-14T10:20:55+00:00"
     },
     "transcript": {
-        "id": "01m9ssrppfq2hmgj4wc5qbhp8j",
+        "id": "01m9t13nbg86vnj2hxafy244xy",
         "kind": "final",
         "provider": "assemblyai",
         "status": "pending",

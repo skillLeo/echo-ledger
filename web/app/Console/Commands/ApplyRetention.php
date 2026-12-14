@@ -7,6 +7,7 @@ namespace App\Console\Commands;
 use App\Models\User;
 use App\Services\ActivityFeed;
 use App\Services\RetentionPolicy;
+use App\Services\Storage\AudioBin;
 use Illuminate\Console\Command;
 
 /**
@@ -35,6 +36,8 @@ final class ApplyRetention extends Command
             }
         }
         $erased = $policy->emptyBin();
+        // Since STO-B: audio sent to Trash on its own (Free up space) goes once Trash's hours are over.
+        $erased += app(AudioBin::class)->purgeExpired();
         $notifications = ActivityFeed::prune();
         $this->info($dry
             ? "Dry run: {$moved} would move to Trash (logged, nothing moved), {$erased} erased from Trash, {$notifications} old notifications removed."

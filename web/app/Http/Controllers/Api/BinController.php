@@ -33,7 +33,7 @@ final class BinController extends Controller
             'duration_ms' => $s->duration_ms,
             'deleted_at' => ($audioOnly ? $s->audio_deleted_at : $s->deleted_at)?->toAtomString(),
             'erase_at' => ($audioOnly ? $s->audio_deleted_at : $s->deleted_at)?->copy()->addHours(CaptureSession::binHours())->toAtomString(),
-            // Since 2.0.0-al (STO-A): only its audio is in Trash (retention's "Audio only"); the recording and its text stay.
+            // Since 2.0.0-am (STO-A): only its audio is in Trash (retention's "Audio only"); the recording and its text stay.
             'audio_only' => $audioOnly,
         ];
         $items = $this->policy->bin($workspaceId)->map(fn (CaptureSession $s): array => $row($s, false))
@@ -69,7 +69,7 @@ final class BinController extends Controller
     {
         return response()->json([
             ...$this->policy->storage($this->device($request)->workspace_id),
-            // Since 2.0.0-al (STO-A): the person's own (their choice, held to the plan); 0 = never deleted.
+            // Since 2.0.0-am (STO-A): the person's own (their choice, held to the plan); 0 = never deleted.
             'retention_days' => app(RetentionChoice::class)->effectiveDays($this->device($request)->user, $this->device($request)->workspace_id) ?? 0,
         ]);
     }
@@ -77,7 +77,7 @@ final class BinController extends Controller
     private function binned(Request $request, string $id): CaptureSession
     {
         $session = CaptureSession::onlyTrashed()->where('workspace_id', $this->device($request)->workspace_id)->where('user_id', $this->device($request)->user_id)->find($id)
-            // Since 2.0.0-al (STO-A): a recording whose audio only retention moved to Trash.
+            // Since 2.0.0-am (STO-A): a recording whose audio only retention moved to Trash.
             ?? CaptureSession::query()->where('workspace_id', $this->device($request)->workspace_id)->where('user_id', $this->device($request)->user_id)->whereNotNull('audio_deleted_at')->find($id);
         if (! $session instanceof CaptureSession) {
             throw new ApiError(404, 'session_not_found', 'Session not found.');

@@ -145,7 +145,7 @@ final class LibraryItemResource extends JsonResource
             'important' => (bool) $session->important,
             'label_colors' => (object) self::labelColors($session),
             'expires_at' => $expires?->toAtomString(),
-            // Since 2.0.0-al (STO-A): what goes then (the owner's What to delete: "audio" or "all"; null when never), and when
+            // Since 2.0.0-am (STO-A): what goes then (the owner's What to delete: "audio" or "all"; null when never), and when
             // retention moved its audio only to Trash (the recording and its text stay; restorable from Trash).
             'expires_scope' => $expires === null ? null : app(RetentionPolicy::class)->expiresScope($session),
             'audio_deleted_at' => $session->audio_deleted_at?->toAtomString(),
@@ -159,6 +159,9 @@ final class LibraryItemResource extends JsonResource
             // Since 2.0.0-p: when the current upload or transcript attempt began (a retry starts it again), or null when
             // none is stored; "Needs you" counts a recording stuck after 24 hours of processing from it.
             'processing_since' => self::processingSince($session, $final)?->toAtomString(),
+            // Since 2.0.0-al (STO-B): when the recording's audio went to Trash on its own (Free up space), or null. While
+            // it is set the audio does not play, export or transcribe; POST /api/sessions/{id}/audio/restore brings it back.
+            'audio_deleted_at' => $session->audio_deleted_at?->toAtomString(),
             'updated_at' => $session->updated_at->toAtomString(),
         ];
     }

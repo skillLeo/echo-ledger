@@ -218,22 +218,22 @@ final class RequestLinks
     }
 
     /**
-     * `403 storage_limit_reached` when the plan's storage cannot also hold $incoming bytes and every file still being
-     * sent through the workspace's request links (they are stored once they finish).
+     * `507 storage_full` (since STO-B) when the link owner's storage cannot also hold $incoming bytes and every document still
+     * being sent through the workspace's request links (they are stored once they finish). Recordings still coming are
+     * the owner's own uploads, which StorageAccount counts already.
      */
     private function assertRoom(RequestLink $link, int $incoming): void
     {
         $links = RequestLink::acrossPeople()->where('workspace_id', $link->workspace_id)->select('id');
         $coming = (int) RequestUpload::query()->whereIn('request_link_id', $links)->where('status', 'uploading')
             ->where('updated_at', '>=', now()->subHours(self::ABANDONED_HOURS))
-            // A recording already put together is counted as stored.
-            ->where(fn ($q) => $q->whereNull('recording_id')->orWhereIn('recording_id', Recording::query()->whereNull('stored_path')->select('id')))
+            ->whereNull('recording_id')
             ->sum('size_bytes');
         try {
-            app(PlanLimits::class)->assertStorage($link->workspace_id, $coming + $incoming);
-        } catch (ApiError) {
-            // The plan's own wording asks the owner to raise a setting; the sender only needs to know it did not go.
-            throw new ApiError(403, 'storage_limit_reached', 'This link cannot take more files right now.');
+            app(PlanLimits::class)->assertStorage($link->workspace_id, $coming + $incoming, (int) $link->user_id);
+        } catch (ApiError $e) {
+            // The owner's words are about their account; the sender only needs to know it did not go (since STO-B 507).
+            throw new ApiError($e->getStatusCode(), $e->apiCode(), 'This link cannot take more files right now.');
         }
     }
 

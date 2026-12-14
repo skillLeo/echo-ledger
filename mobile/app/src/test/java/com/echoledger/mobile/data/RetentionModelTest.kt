@@ -6,7 +6,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** `retention` (contract 2.0.0-al, STO-A) as the phone reads it, its absence on an older server, and the fields around it. */
+/** `retention` (contract 2.0.0-am, STO-A) as the phone reads it, its absence on an older server, and the fields around it. */
 class RetentionModelTest {
     @Test
     fun readsTheChoiceTheDaysInUseTheRangeAndEveryOption() {

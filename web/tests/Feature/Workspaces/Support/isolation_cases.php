@@ -7,6 +7,7 @@ use App\Models\AssistSession;
 use App\Models\AssistTurn;
 use App\Models\CallDeclinedOffer;
 use App\Models\CallRule;
+use App\Models\CaptureSession;
 use App\Models\LabelList;
 use App\Models\MissedRecording;
 use App\Models\Passkey;
@@ -26,6 +27,7 @@ use App\Services\InterfaceFlags;
 use App\Services\Library\SavedViews;
 use App\Services\ShareLinks;
 use App\Services\Sharing\RequestLinks;
+use App\Services\Storage\StorageMeter;
 use App\Services\Workspaces\Workspaces;
 use Illuminate\Routing\Route as RouteDefinition;
 use Illuminate\Support\Facades\Route;
@@ -343,6 +345,15 @@ function isoApiCases(array $b): array
         'api.views.order' => ['PUT', '/api/views/order', ['ids' => [$b['bobView']['id']]], fn (TestResponse $r): bool => $r->status() === 422],
         'api.bin' => ['GET', '/api/bin', [], 'list'],
         'api.storage' => ['GET', '/api/storage', [], fn (TestResponse $r): bool => $r->status() === 200 && $r->json('recordings_count') === 1],
+        // Since STO-B: always the device's own person's storage, and freeing up only ever touches their own recordings.
+        'api.v1.storage' => ['GET', '/api/v1/storage', [], fn (TestResponse $r): bool => $r->status() === 200
+            && $r->json('data.used_bytes') === app(StorageMeter::class)->count($b['alice']->id)['total']],
+        'api.storage.free-up' => ['POST', '/api/v1/storage/free-up', ['preview' => false, 'old_audio_days' => 0, 'large_imports' => true, 'large_min_mb' => 1, 'empty_trash' => true,
+            'user_id' => $b['bob']->id, 'session_id' => $s], fn (TestResponse $r): bool => $r->status() === 200
+            && unscoped(fn (): bool => CaptureSession::query()->withTrashed()->whereKey($b['binned']->id)->exists()
+                && CaptureSession::query()->whereKey($s)->whereNull('audio_deleted_at')->exists())],
+        // Since STO-B: only the person's own audio comes back from Trash; anyone else's recording is not found.
+        'api.sessions.audio.restore' => ['POST', "/api/sessions/{$s}/audio/restore", [], 404],
         'api.activity' => ['GET', '/api/activity', [], 'list'],
         'api.activity.read' => ['POST', '/api/activity/read', [], 'list'],
         // Since 2.0.0-r: the badge counts the person's own only (tests/Feature/Api/BadgeTest.php).
@@ -397,7 +408,7 @@ function isoApiCases(array $b): array
         'api.account.ui' => ['PUT', '/api/account/ui', ['classic' => true], fn (TestResponse $r): bool => $r->status() === 200 && $r->json('ui_classic') === true],
         // Since 2.0.0-g: the calling person's own design switch.
         'api.account.ui.show' => ['GET', '/api/account/ui', [], 'list'],
-        // Since 2.0.0-al (STO-A): the calling person's own retention; the preview counts only their own recordings.
+        // Since 2.0.0-am (STO-A): the calling person's own retention; the preview counts only their own recordings.
         'api.settings.retention' => ['GET', '/api/settings/retention', [], fn (TestResponse $r): bool => $r->status() === 200 && $r->json('days') === null],
         'api.settings.retention.preview' => ['GET', '/api/settings/retention/preview?days=1&scope=all', [], fn (TestResponse $r): bool => $r->status() === 200 && $r->json('recordings') === 0],
         'api.settings.retention.update' => ['PUT', '/api/settings/retention', ['days' => 7], fn (TestResponse $r): bool => $r->status() === 200 && $r->json('days') === 7],

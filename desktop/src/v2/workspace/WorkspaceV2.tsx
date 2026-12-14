@@ -305,7 +305,7 @@ export function WorkspaceV2({
 }
 
 /**
- * "Keep this project's recordings forever" (STO-A, since 2.0.0-al): its recordings are never deleted automatically. Shown
+ * "Keep this project's recordings forever" (STO-A, since 2.0.0-am): its recordings are never deleted automatically. Shown
  * once the server says it for the project.
  */
 function KeepForever({ projectId, on, onProjectChanged, say }: {

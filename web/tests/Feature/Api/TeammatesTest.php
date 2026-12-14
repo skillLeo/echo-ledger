@@ -249,12 +249,14 @@ describe('saving a copy', function () {
     });
 
     it('refuses a copy that does not fit the plan and copies nothing', function () {
+        // Since STO-B an app from 2.2.0 gets 507 storage_full (older ones the 403 their version knows).
+        $this->omarDevice->forceFill(['app_version' => '2.2.0'])->save();
         $this->postJson("/api/sessions/{$this->call->id}/send", ['to' => ['omar@example.com']])->assertCreated();
         $item = received($this)[0];
         $small = Plan::query()->create(['key' => 'tiny', 'name' => 'Tiny', 'storage_bytes' => 10]);
         Workspace::query()->whereKey($this->omar->current_workspace_id)->update(['plan_id' => $small->id]);
 
-        $this->postJson("/api/shared-with-me/{$item['id']}/save")->assertForbidden()->assertJsonPath('code', 'storage_limit_reached');
+        $this->postJson("/api/shared-with-me/{$item['id']}/save")->assertStatus(507)->assertJsonPath('code', 'storage_full');
         expect(unscoped(fn () => CaptureSession::query()->where('workspace_id', $this->omar->current_workspace_id)->count()))->toBe(0)
             ->and(SentItem::query()->sole()->saved_at)->toBeNull();
     });
@@ -262,6 +264,8 @@ describe('saving a copy', function () {
 
 describe('saving again', function () {
     it('checks the plan\'s storage on every save, so saving the same item again cannot pass it', function () {
+        // Since STO-B an app from 2.2.0 gets 507 storage_full (older ones the 403 their version knows).
+        $this->omarDevice->forceFill(['app_version' => '2.2.0'])->save();
         $this->postJson("/api/sessions/{$this->call->id}/send", ['to' => ['omar@example.com']])->assertCreated();
         $item = received($this)[0];
         $one = (int) Recording::query()->where('capture_session_id', $this->call->id)->sum('stored_size_bytes');
@@ -269,7 +273,7 @@ describe('saving again', function () {
         Workspace::query()->whereKey($this->omar->current_workspace_id)->update(['plan_id' => $plan->id]);
 
         $this->postJson("/api/shared-with-me/{$item['id']}/save")->assertCreated();
-        $this->postJson("/api/shared-with-me/{$item['id']}/save")->assertForbidden()->assertJsonPath('code', 'storage_limit_reached');
+        $this->postJson("/api/shared-with-me/{$item['id']}/save")->assertStatus(507)->assertJsonPath('code', 'storage_full');
         expect(unscoped(fn () => CaptureSession::query()->where('workspace_id', $this->omar->current_workspace_id)->count()))->toBe(1);
     });
 });

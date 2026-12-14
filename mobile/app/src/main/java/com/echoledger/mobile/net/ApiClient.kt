@@ -1478,7 +1478,7 @@ class ApiClient(baseUrl: String, pins: List<String>, private val token: String?,
     suspend fun updateLanguage(language: String): com.echoledger.mobile.data.AccountDto =
         call(request("account").patch(jsonBody { put("language", language) }).build(), com.echoledger.mobile.data.AccountDto.serializer())!!
 
-    /** `GET /api/settings/retention` (contract 2.0.0-al, STO-A): Keep recordings for and What to delete. */
+    /** `GET /api/settings/retention` (contract 2.0.0-am, STO-A): Keep recordings for and What to delete. */
     suspend fun retention(): com.echoledger.mobile.data.RetentionDto =
         call(request("settings/retention").get().build(), com.echoledger.mobile.data.RetentionDto.serializer())!!
 
