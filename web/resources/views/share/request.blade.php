@@ -150,7 +150,9 @@
             }
 
             // The server's own trouble is no refusal of the file: what was sent waits, and choosing it again goes on from there.
+            // A full account (507 storage_full) is no trouble of the server: its own words say the link takes no more now.
             function refusal(res) {
+                if (res.json && res.json.code === 'storage_full') return res.json.message || 'This link cannot take more files right now.';
                 return res.status >= 500 ? 'The server could not finish this file now. Choose it again in a while to go on.' : (res.json.message || 'The file was not taken.');
             }
 

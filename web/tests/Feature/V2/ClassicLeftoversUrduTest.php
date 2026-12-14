@@ -293,22 +293,22 @@ it('says a limited plan\'s meters in Urdu: amounts of their limits, the near, pa
             'use_case' => 'final_transcript', 'provider' => 'assemblyai', 'duration_ms' => $used * 60000, 'channels' => 1, 'billed_ms' => $used * 60000,
             'unit_price_usd' => 0, 'cost_usd' => 0, 'billable' => true, 'occurred_at' => now()]);
     };
-    // Free: the storage full (2 GB stored on a 1 GB plan), so its line shows; the devices of their limit.
+    // Free: the storage full (2 GB stored on the 2 GB plan; 1 GB until STO-B), so its line shows; the devices of their limit.
     $plan('free');
     $full = Fx::readyRecording(Fx::session($this->owner), 'full');
     $full->forceFill(['stored_size_bytes' => 2 * 1024 ** 3])->save();
-    $english = ['Your Groq key', 'Not added.', 'Add key', ' of 1 GB', ' of 2', "New recordings can't upload", '="Storage, ', '="Devices, ', '="Transcription, '];
+    $english = ['Your Groq key', 'Not added.', 'Add key', ' of 2 GB', ' of 2', "New recordings can't upload", '="Storage, ', '="Devices, ', '="Transcription, '];
     foreach (['settings', 'settings-plan'] as $page) {
         $html = leftoverPage($this, true, 'ur', $page);
         foreach ($english as $phrase) {
             expect(leftoverHas(leftoverMeters($html), $phrase))->toBeFalse("Free {$page}: \"{$phrase}\" is still in English");
         }
         expect(leftoverMeters($html))->not->toBe('');
-        expect(leftoverWords(leftoverMeters($html)))->toContain('1 GB میں سے')->toContain('نئی ریکارڈنگز اپ لوڈ نہیں ہو سکتیں')->toContain('آپ کی Groq کلید');
+        expect(leftoverWords(leftoverMeters($html)))->toContain('2 GB میں سے')->toContain('نئی ریکارڈنگز اپ لوڈ نہیں ہو سکتیں')->toContain('آپ کی Groq کلید');
         expect(leftoverBare(html_entity_decode(leftoverMeters($html))))->toContain('aria-label="اسٹوریج، ')->toContain('aria-label="ڈیوائسز، ');
         // In English nothing changes.
         $en = leftoverMeters(leftoverPage($this, true, 'en', $page));
-        foreach (['Your Groq key', ' of 1 GB', "New recordings can't upload until you free up space or upgrade.", '="Storage, ', '="Devices, '] as $phrase) {
+        foreach (['Your Groq key', ' of 2 GB', "New recordings can't upload until you free up space or upgrade.", '="Storage, ', '="Devices, '] as $phrase) {
             expect(leftoverHas($en, $phrase))->toBeTrue("Free {$page}: \"{$phrase}\" is missing in English");
         }
     }

@@ -154,6 +154,9 @@ final class LibraryItemResource extends JsonResource
             // Since 2.0.0-p: when the current upload or transcript attempt began (a retry starts it again), or null when
             // none is stored; "Needs you" counts a recording stuck after 24 hours of processing from it.
             'processing_since' => self::processingSince($session, $final)?->toAtomString(),
+            // Since 2.0.0-al (STO-B): when the recording's audio went to Trash on its own (Free up space), or null. While
+            // it is set the audio does not play, export or transcribe; POST /api/sessions/{id}/audio/restore brings it back.
+            'audio_deleted_at' => $session->audio_deleted_at?->toAtomString(),
             'updated_at' => $session->updated_at->toAtomString(),
         ];
     }

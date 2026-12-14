@@ -233,18 +233,18 @@ describe('storage', function () {
 
     it('stops a new upload at the plan\'s storage when screens fill it', function () {
         $owner = Fx::user();
-        $session = Fx::session($owner, $device = Fx::device($owner));
+        $session = Fx::session($owner, $device = Fx::device($owner, ['app_version' => '2.2.0']));
         Screen::query()->create(['workspace_id' => $session->workspace_id, 'capture_session_id' => $session->id, 'at_ms' => 1, 'width' => 1, 'height' => 1, 'trigger' => 'manual',
             'sha256' => str_repeat('e', 64), 'mime' => 'image/png', 'bytes' => 900, 'stored_bytes' => 900]);
         onPlan($owner, ['storage_bytes' => 1000]);
 
         $this->api(Fx::token($device))->postJson('/api/sessions', Fx::sessionPayload(['artifacts' => [Fx::artifact(['size_bytes' => 200])]]))
-            ->assertForbidden()->assertJsonPath('code', 'storage_limit_reached');
+            ->assertStatus(507)->assertJsonPath('code', 'storage_full');
     });
 
     it('refuses a screen past the plan\'s storage, and records what a kept screen takes', function () {
         $owner = Fx::user();
-        $session = Fx::session($owner, $device = Fx::device($owner));
+        $session = Fx::session($owner, $device = Fx::device($owner, ['app_version' => '2.2.0']));
         $file = pngUpload();
         $sha = hash_file('sha256', $file->getPathname());
 
@@ -265,7 +265,7 @@ describe('storage', function () {
         $this->app['auth']->forgetGuards();
         $this->api(Fx::token($device))->post("/api/sessions/{$session->id}/screens", [
             'image' => new UploadedFile($path, 'two.png', 'image/png', null, true), 'at_ms' => 1, 'width' => 9, 'height' => 9, 'trigger' => 'manual', 'sha256' => hash('sha256', $bytes),
-        ])->assertForbidden()->assertJsonPath('code', 'storage_limit_reached');
+        ])->assertStatus(507)->assertJsonPath('code', 'storage_full');
     });
 
     it('checks a screen-heavy copy against the plan in Save to my library', function () {
@@ -278,9 +278,9 @@ describe('storage', function () {
         $this->app['auth']->forgetGuards();
         onPlan($receiver, ['storage_bytes' => 4000]);
 
-        $token = Fx::token(Fx::device($receiver));
+        $token = Fx::token(Fx::device($receiver, ['app_version' => '2.2.0']));
         $item = $this->api($token)->getJson('/api/shared-with-me')->assertOk()->json('data.0.id');
-        $this->api($token)->postJson("/api/shared-with-me/{$item}/save")->assertForbidden()->assertJsonPath('code', 'storage_limit_reached');
+        $this->api($token)->postJson("/api/shared-with-me/{$item}/save")->assertStatus(507)->assertJsonPath('code', 'storage_full');
     });
 
     it('reports screens in GET /api/storage, the person\'s own', function () {

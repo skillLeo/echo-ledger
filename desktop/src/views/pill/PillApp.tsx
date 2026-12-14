@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
-import { announceReady, api, errorMessage, listenTo, type CallChoice, type FarSidePayload, type MarkPayload, type MainShareHide, type PillAnchor, type RecordingState, type ScreenHoldReason, type ScreensPill, type Settings } from "../../lib/ipc";
+import { announceReady, api, errorMessage, listenTo, type CallChoice, type FarSidePayload, type MarkPayload, type MainShareHide, type PillAnchor, type RecordingState, type Settings } from "../../lib/ipc";
 import { prettyShortcut } from "../../lib/format";
-import { pillLabel, type PillModel } from "../../v2/controls/RecordingPill";
+import { pillLabel, screensButton, type PillModel } from "../../v2/controls/RecordingPill";
 import { CALL_WORDS, PILL_MENU } from "../../lib/callChoice";
 import { useHitRegions } from "../../lib/hitRegions";
 import { usePillMaterial } from "./material";
@@ -11,7 +11,8 @@ import { fillHeight } from "../../lib/motion";
 import { languageChip, languageLabel, nextLanguage } from "../../lib/languages";
 import { elapsedAt, formatTimer, isTwoChannel, meterLevel, missingShort, nextAnchor, otherSideNotRecorded, sourceLabel, type TimerAnchor } from "../../lib/controls";
 import { BLUETOOTH_NOTE } from "../../lib/microphone";
-import { CaptionsIcon, MicIcon, MonitorIcon, SourceAppIcon, TrashIcon } from "../../components/Icons";
+import { CaptionsIcon, LucideMonitorOffIcon, MicIcon, MonitorIcon, SourceAppIcon, TrashIcon } from "../../components/Icons";
+import { useKeptLanguage } from "../../i18n/language";
 import { BookmarkIcon, CheckIcon, MinimizeIcon, PauseIcon, PlayIcon, StopIcon, WarningIcon } from "../../components/ControlIcons";
 import "../controls.css";
 import { useRisingCount, useUiFlags } from "../../v2/flags";
@@ -32,17 +33,6 @@ export const MARK_TRAY_MS = 6000;
 export const BLUETOOTH_NOTICE_MS = 8000;
 /** How long "Screens on" stays under the pill the first time screens are kept in a recording (v1.5). */
 export const SCREENS_NOTICE_MS = 6000;
-
-/** Why screens are paused, as the Screens chip says it (v1.5). */
-export const SCREEN_HOLD_TEXT: Record<ScreenHoldReason, string> = {
-  you: "paused by you",
-  recording_paused: "paused with the recording",
-  minimised: "paused while the meeting window is minimised or hidden",
-  no_window: "waiting for the meeting window",
-  excluded_app: "paused while an excluded app is on screen",
-  permission: "paused: macOS needs the Screen Recording permission",
-  starting: "starting",
-};
 
 /** With no word from the recorder for this long while the pill shows it running, the pill asks the core (watchdog). */
 export const WATCHDOG_MS = 3000;
@@ -70,14 +60,6 @@ export function stoppedLine(elapsedMs: number): string {
 /** What the pill last heard of the recorder: which recording, its time, and when that time last moved. */
 type Heard = { id: string | null | undefined; elapsedMs: number; at: number };
 const NOT_HEARD: Heard = { id: undefined, elapsedMs: -1, at: 0 };
-
-/** "Screens on · 3 kept. Click to pause screens" */
-export function screensChipText(screens: ScreensPill): string {
-  const kept = screens.count === 1 ? "1 kept" : `${screens.count} kept`;
-  if (screens.on) return `Screens on · ${kept}. Click to pause screens`;
-  if (screens.reason === "you") return `Screens paused by you · ${kept}. Click to resume`;
-  return `Screens ${SCREEN_HOLD_TEXT[screens.reason ?? "starting"]} · ${kept}. Click to pause screens`;
-}
 
 type Action = "pause" | "stop" | "cancel" | "choice" | "captions" | "hide" | "mark" | "language" | "screens" | "slides" | "shares";
 
@@ -130,6 +112,9 @@ const FAILED_MS = 8000;
  */
 export default function PillApp() {
   const [rec, setRec] = useState<RecordingState | null>(null);
+  // The words given to t() (the screens button's, SCR-01) follow the main window's language; the pill keeps its own
+  // left-to-right layout, as media controls never mirror.
+  useKeptLanguage({ root: false });
   // The interface flags are read again at each recording's start, before the pill shows, and never in the middle of one
   // (v2/flags.ts): a flag turned on or off, or "Switch back to classic", reaches the next recording. `ui:flags` is
   // left alone, even the core's first answer, so the pill never changes its look during a recording.
@@ -504,7 +489,7 @@ export default function PillApp() {
 
   const markNow = () => void run("mark", api.markMoment);
 
-  // One click pauses screens for this recording (the recording goes on); a pause by the person is undone the same way.
+  // One click turns screens off for this recording (the recording goes on), and on again the same way (SCR-01).
   const toggleScreens = () => {
     if (!rec?.screens || busy.current) return;
     const resume = rec.screens.reason === "you";
@@ -594,6 +579,7 @@ export default function PillApp() {
   }
 
   const paused = live.paused;
+  const screens = live.screens ? screensButton(live.screens) : null;
   const label = sourceLabel(live.sourceApp);
   const elapsed = formatTimer(elapsedAt(anchor, now));
   const [me, client] = live.levels;
@@ -688,10 +674,10 @@ export default function PillApp() {
               aria-label={`Language: ${languageLabel(live.language, "en")}. Click to change`} title={`Language: ${languageLabel(live.language, "en")} (click to change)`}>
               {languageChip(live.language, "en")}
             </button>
-            {live.screens && (
-              <button type="button" className={`rec-btn rec-screens${live.screens.on ? " on" : " held"}`} data-testid="pill-screens"
-                aria-label={screensChipText(live.screens)} title={screensChipText(live.screens)} onClick={toggleScreens}>
-                <MonitorIcon size={15} />
+            {screens && live.screens && (
+              <button type="button" className={`rec-btn rec-screens${live.screens.on ? " on" : screens.on ? " held" : " off"}`} data-testid="pill-screens"
+                aria-label={screens.name} title={screens.tip} onClick={toggleScreens}>
+                {screens.on ? <MonitorIcon size={15} /> : <LucideMonitorOffIcon size={15} />}
               </button>
             )}
             <PillButton label={live.captions ? "Turn captions off" : "Turn captions on"} pressed={live.captions} onClick={toggleCaptions}>

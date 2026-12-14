@@ -44,10 +44,11 @@ describe("one layout for every recording", () => {
     expect(document.getElementById("el-pill-controls")).toBeNull();
   });
 
-  it("a call opens to Pause, Stop, Captions, Capture screen and More, each with its name and shortcut; no screens switch, grey dot or Auto", () => {
+  it("a call opens to Pause, Stop, Captions, Screens, Capture screen and More, each with its name and shortcut; no grey dot or Auto", () => {
     render(<RecordingPill model={CALL} actions={actions()} />);
     open();
-    expect(buttonNames()).toEqual(["Pause recording", "Stop and save", "Turn captions on", "Capture screen now", "More"]);
+    // SCR-01: the screens button turns them on or off for the recording.
+    expect(buttonNames()).toEqual(["Pause recording", "Stop and save", "Turn captions on", "Turn screens off", "Capture screen now", "More"]);
     expect(screen.getByRole("button", { name: "Stop and save" })).toHaveAttribute("data-tip", "Stop and save (⌘⌥⇧R)");
     expect(screen.getByRole("button", { name: "Capture screen now" })).toHaveAttribute("data-tip", "Capture screen now (⌘⌥⇧M)");
     expect(screen.getByRole("button", { name: "Turn captions on" })).toHaveAttribute("data-tip", "Turn captions on (⌘⇧Space)");
@@ -56,7 +57,6 @@ describe("one layout for every recording", () => {
     // Our own tooltip: a window that never takes focus may never show a title.
     expect(document.querySelectorAll("#el-pill-controls [title]")).toHaveLength(0);
     expect(screen.queryByRole("button", { name: /^Language/ }), "no Auto chip").toBeNull();
-    expect(screen.queryByRole("button", { name: /Screens on|Turn screens on/ }), "no screens switch").toBeNull();
     expect(document.querySelectorAll("#el-pill-controls button[disabled]"), "no greyed button").toHaveLength(0);
   });
 
