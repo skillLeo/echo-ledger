@@ -1,6 +1,7 @@
 package com.echoledger.mobile.data
 
 import android.content.Context
+import com.echoledger.mobile.recording.RecordingShots
 import java.io.File
 import java.io.InputStream
 import java.security.MessageDigest
@@ -113,6 +114,8 @@ data class LocalRecording(
 class RecordingStore(context: Context, private val cipher: RecordingCipher) {
     private val dir = File(context.noBackupFilesDir, "recordings").apply { mkdirs() }
 
+    private val app: Context = context.applicationContext ?: context
+
     private val _changes = MutableStateFlow(0L)
 
     /** Counts every save and delete, so a screen listing the recordings reloads the moment one changes (A6.M12). */
@@ -216,14 +219,21 @@ class RecordingStore(context: Context, private val cipher: RecordingCipher) {
     /**
      * Deletes the recording only while [still] holds, in the same step as the check (since v1.8.1): an [update] made
      * meanwhile (an Undo) either comes first and keeps it, or finds it gone. The deleted recording, or null.
+     * [uploaded]: see [delete].
      */
-    fun deleteIf(id: String, still: (LocalRecording) -> Boolean): LocalRecording? = synchronized(this) {
-        get(id)?.takeIf(still)?.also { delete(id) }
+    fun deleteIf(id: String, uploaded: Boolean = false, still: (LocalRecording) -> Boolean): LocalRecording? = synchronized(this) {
+        get(id)?.takeIf(still)?.also { delete(id, uploaded) }
     }
 
-    fun delete(id: String) {
+    /**
+     * Deletes the phone's copy. A recording deleted for good (Discard or Stop and delete once their Undo time is over, a
+     * Delete, an expired skipped call) also loses its list of screenshots ([RecordingShots]; the pictures stay in the
+     * gallery). [uploaded]: only the phone's copy goes because the server now has the recording, so the list stays.
+     */
+    fun delete(id: String, uploaded: Boolean = false) {
         encryptedFile(id).delete()
         metaFile(id).delete()
+        if (!uploaded) RecordingShots.forget(app, id)
         announceChange()
     }
 

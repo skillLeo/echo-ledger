@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The account sheet the avatar opens (DES-08, UX-18). -->
+    <string name="v2_account">اکاؤنٹ</string>
+    <string name="v2_account_named">اکاؤنٹ، %1$s</string>
+    <string name="v2_acct_sheet_add_photo">تصویر لگائیں</string>
+    <string name="v2_acct_sheet_edit_profile">پروفائل میں ترمیم کریں</string>
+    <string name="v2_acct_sheet_plan_minutes">%1$s · اس مہینے %3$d میں سے %2$d منٹ استعمال ہوئے</string>
+    <plurals name="v2_acct_sheet_plan_minutes_unlimited">
+        <item quantity="one">%1$s · اس مہینے %2$d منٹ استعمال ہوا</item>
+        <item quantity="other">%1$s · اس مہینے %2$d منٹ استعمال ہوئے</item>
+    </plurals>
+</resources>

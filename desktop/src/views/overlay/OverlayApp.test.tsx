@@ -212,6 +212,13 @@ describe("caption overlay", () => {
     expect(screen.getByText("Captions aren't available right now. Your recording is safe.")).toBeInTheDocument();
   });
 
+  it("Esc over the captions hides them, as their × does: the core reads the key for a window that never takes it (PILL-06)", async () => {
+    await renderOverlay();
+    await emitEvent("overlay:visibility", true);
+    await emitEvent("window:escape", null);
+    await waitFor(() => expect(callsOf("hide_captions")).toHaveLength(1));
+  });
+
   it("close button calls hide_captions", async () => {
     await renderOverlay();
     fireEvent.click(screen.getByRole("button", { name: "Hide captions" }));

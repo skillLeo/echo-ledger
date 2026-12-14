@@ -129,9 +129,19 @@ class AvatarCache(private val dir: File, private val origin: String) {
         dir.listFiles { f -> f.name.startsWith(safe(person) + "_") }?.forEach { it.delete() }
     }
 
-    /** The picture of [version]: the kept copy, else downloaded once with [fetch] and kept. */
-    suspend fun load(person: String, version: Long, fetch: suspend () -> ByteArray?): ByteArray? =
-        get(person, version) ?: fetch()?.also { put(person, version, it) }
+    /**
+     * The picture of [version]: the kept copy, else downloaded once with [fetch] and kept. One that could not be had is
+     * not asked for again until the app starts again or signs in again ([broken]): the initials show meanwhile.
+     */
+    suspend fun load(person: String, version: Long, fetch: suspend () -> ByteArray?): ByteArray? {
+        get(person, version)?.let { return it }
+        val key = "$origin\n$person\n$version"
+        if (key in broken) return null
+        return fetch()?.also { put(person, version, it) } ?: run {
+            broken += key
+            null
+        }
+    }
 
     companion object {
         private fun dir(context: Context) = File(context.cacheDir, "avatars")
@@ -139,6 +149,9 @@ class AvatarCache(private val dir: File, private val origin: String) {
         fun of(context: Context, origin: String) = AvatarCache(dir(context), origin)
 
         private val cleared = java.util.concurrent.CopyOnWriteArrayList<() -> Unit>()
+
+        /** The pictures that could not be had while the app runs (server, person and version): not fetched again. */
+        private val broken: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 
         /** [forget] runs with every [clearAll] (the pictures kept in memory, [ActorPictures]). */
         fun onClearAll(forget: () -> Unit) {
@@ -150,6 +163,7 @@ class AvatarCache(private val dir: File, private val origin: String) {
          * go first, so a load running in between can't write the old account's picture back into a folder made again.
          */
         fun clearAll(context: Context) {
+            broken.clear()
             cleared.forEach { it() }
             dir(context).deleteRecursively()
         }

@@ -12,7 +12,6 @@
     <string name="v2_live_pill_stop_again">Tap again to stop</string>
     <string name="v2_live_pill_language">Language: %1$s</string>
     <string name="v2_live_pill_discard">Discard</string>
-    <string name="v2_live_pill_discarded">Discarded</string>
     <string name="v2_live_pill_undo">Undo %1$d</string>
     <string name="v2_live_pill_hide">Hide controls</string>
     <string name="v2_live_card_saved">Saved</string>
