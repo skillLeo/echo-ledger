@@ -190,6 +190,23 @@ describe("one layout for every recording", () => {
     expect(a.onScreens).not.toHaveBeenCalled();
   });
 
+  it("More shows the Live Assist card again while its session runs with the card hidden, and only then (PILL-06)", () => {
+    respondAll({ privacy_hide_all: undefined, privacy_move_to_other_display: undefined, privacy_open_check: undefined });
+    const a = { ...actions(), onShowAssist: vi.fn() };
+    const { unmount } = render(<RecordingPill model={CALL} actions={a} />);
+    open();
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    expect(items(screen.getByRole("menu"))).not.toContain("Show Live Assist card");
+    unmount();
+    render(<RecordingPill model={{ ...CALL, assistHidden: true }} actions={a} />);
+    open();
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    const menu = screen.getByRole("menu");
+    expect(items(menu).slice(2, 4)).toEqual(["Show captions", "Show Live Assist card"]);
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "Show Live Assist card" }));
+    expect(a.onShowAssist).toHaveBeenCalledTimes(1);
+  });
+
   it("Hide from screen shares offers the menus' times in place of its list, the one in force ticked, and the way back", () => {
     respondAll({ privacy_open_check: undefined });
     const a = { ...actions(), onHideFromShares: vi.fn() };

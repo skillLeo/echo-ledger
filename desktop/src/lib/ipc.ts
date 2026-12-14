@@ -494,6 +494,8 @@ export interface Settings {
   pillPosition: PillPosition | null;
   pillDisplays: { display: [number, number, number, number]; at: PillPosition }[]; // the pill's last place per display (its usable area x, y, w, h), newest first
   assistCardPosition: PillPosition | null;
+  assistCardOffset: PillPosition | null; // where the person left the Live Assist card relative to the pill (logical px; PILL-06)
+  captionOffset: PillPosition | null; // the same for the captions
   browserAutomation: boolean;
   autoRecordApps: Record<string, boolean>;
   captionStyle: CaptionStyle;
@@ -1669,6 +1671,8 @@ export interface RecordingState {
   startBanner?: boolean;
   /** A call is taking over from a voice note: nothing records for this moment, and the call comes next in the same pill. */
   switching?: boolean;
+  /** A Live Assist session runs and its card is hidden: More offers "Show Live Assist card" (PILL-06). */
+  assistCardHidden?: boolean;
   /** What happens when it ends if nothing is chosen on the pill: "After a call", or transcribed for a voice note. */
   defaultChoice?: CallChoice | null;
 }
@@ -2475,6 +2479,10 @@ export const api = {
   assistShown: (suggestionId: string, renderMs: number) => invoke<void>("assist_shown", { suggestionId, renderMs }),
   /** Hides the card; the session goes on. */
   assistCardHide: () => invoke<void>("assist_card_hide"),
+  /** The pill's More › Show Live Assist card: the running session's card comes back (PILL-06). */
+  assistCardShow: () => invoke<void>("assist_card_show"),
+  /** The pointer went down on the card's bar: the drag that follows is the person's, its place saved (PILL-06). */
+  assistCardDrag: () => invoke<void>("assist_card_drag"),
   assistState: () => invoke<AssistSnapshot | null>("assist_state"),
   permissionNoticeDismiss: () => invoke<void>("permission_notice_dismiss"),
   /** The After a call notice: Always transcribe (true) or closed (false); said once either way. */
@@ -2513,6 +2521,8 @@ export const api = {
   revokeShare: (id: string) => invoke<void>("share_revoke", { id }),
   addToVocabulary: (term: string, clientId: string | null) => invoke<{ keyterms: string[] }>("vocabulary_add", { term, clientId }),
   dictationHistory: () => invoke<DictationHistoryEntry[]>("dictation_history"),
+  /** The dictation box's × and Esc: the dictation ends without typing anything (or the refused box closes). */
+  dictationCancel: () => invoke<void>("dictation_cancel"),
   lockStatus: () => invoke<LockStatus>("lock_status"),
   lockNow: () => invoke<LockStatus>("lock_now"),
   lockTouch: () => invoke<void>("lock_touch"),
