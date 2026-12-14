@@ -80,7 +80,7 @@ class SettingsTwoLevelsTest : ScreenTest() {
         themed {
             V2SettingsRoot(AppSettings(), ProfileState.Loading, true, {}, {}, { _, _ -> }, {}, {}, onOpenGroup = { opened = it })
         }
-        assertEquals(9, SettingsTree.goals.size)
+        assertEquals("nine goals and Storage on its own", 10, SettingsTree.goals.size)
         for ((goal, _) in SettingsTree.goals) {
             val title = en.getString(goal.title)
             val row = hasClickAction() and hasText(title) and hasText(en.getString(goal.description))

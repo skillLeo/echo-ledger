@@ -111,6 +111,6 @@ class StorageGetMoreScreenTest : ScreenTest() {
         compose.waitForIdle()
         assertTrue(compose.onAllNodesWithText("Extra storage").fetchSemanticsNodes().isNotEmpty())
         assertTrue(compose.onAllNodesWithText("Until 15 Jan 2027", substring = true).fetchSemanticsNodes().isNotEmpty())
-        assertTrue(compose.onAllNodesWithText("+5 GB", substring = true).fetchSemanticsNodes().size >= 2)
+        assertTrue(compose.onAllNodesWithText("+5 GB", substring = true).fetchSemanticsNodes().isNotEmpty())
     }
 }

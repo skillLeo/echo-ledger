@@ -104,6 +104,8 @@ class StorageBannerRoutesTest : ScreenTest() {
             V2Route.Settings,
             V2Route.SettingsPage("language"),
             V2Route.SettingsPage("plan"),
+            // Privacy & data, now that Storage is its own row (and page) beside it.
+            V2Route.SettingsPage("privacy"),
             V2Route.Activity,
             V2Route.Trash,
             V2Route.Requests(),
@@ -114,6 +116,15 @@ class StorageBannerRoutesTest : ScreenTest() {
             route = page
             pumpUntil("the banner on $page") { has(banner) }
         }
+    }
+
+    @Test
+    fun `the Storage page itself has no banner over it`() {
+        seed()
+        route = V2Route.SettingsPage("storage")
+        shell()
+        pumpUntil("the Storage page") { has("What's using space") }
+        assertFalse(has(banner))
     }
 
     @Test

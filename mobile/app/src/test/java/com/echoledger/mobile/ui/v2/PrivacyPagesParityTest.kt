@@ -340,15 +340,18 @@ class PrivacyPagesParityTest : ScreenTest() {
                 }
             }
         }
-        // UX-11, two levels: Storage is a section of Privacy & data's page.
-        press("Privacy & data")
+        // Storage is its own row in Settings (as WhatsApp's "Storage and data"), no longer a section of Privacy & data.
+        press("Storage")
         waitFor("Deleted recordings can be restored for 30 days.")
         compose.onNode(hasText("Recordings are deleted after 30 days unless kept.")).assertExists()
         vm.updateSettings { it.copy(trashKeepHours = 48) }
         waitFor("Deleted recordings can be restored for 48 hours.")
+        press("Back")
         // Your data is part of Privacy & data's page (as on the computer): Export my data and Delete my account, in place
         // of today's button that opened another page.
+        press("Privacy & data")
         waitFor("Export my data")
+        assertTrue(compose.onAllNodes(hasText("Deleted recordings can be restored for 48 hours.")).fetchSemanticsNodes().isEmpty())
         compose.onNode(hasText("Delete my account…") and hasClickAction()).assertExists()
         assertTrue(compose.onAllNodes(hasText("Export or delete my data")).fetchSemanticsNodes().isEmpty())
     }

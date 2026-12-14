@@ -381,12 +381,36 @@ fun AudioTrashLine(gone: Boolean, restoring: Boolean, onRestore: () -> Unit, mod
 data class HeldSummary(val count: Int, val bytes: Long)
 
 /**
- * Settings › Storage from `GET /api/v1/storage`: the used line with the hours left, the bar (or Unlimited), the notice
- * line at notice, what uses space, the plan with bonus and extra storage, Free up space and Get more storage, the safety
- * net in a sentence, and the recordings waiting on this phone.
+ * Settings › Storage from `GET /api/v1/storage`, top to bottom: the space used (the line with the hours left, the bar or
+ * Unlimited, the notice line, what uses space and [recordings]), the plan with Change plan, Extra storage (the running
+ * and upcoming add-ons, [addons] or the storage answer's own, with Get more storage), Free up space with the recordings
+ * waiting on this phone, and the safety net in a sentence ([StorageSafetyNet], drawn by the page after how long
+ * recordings are kept).
  */
 @Composable
-fun StorageOverview(info: StorageInfoDto, held: HeldSummary?, onFreeUp: (() -> Unit)?, onGetMore: (() -> Unit)?) {
+fun StorageOverview(
+    info: StorageInfoDto,
+    held: HeldSummary?,
+    onFreeUp: (() -> Unit)?,
+    onGetMore: (() -> Unit)?,
+    onChangePlan: (() -> Unit)? = null,
+    addons: com.echoledger.mobile.data.StorageAddonsDto? = null
+) {
+    StorageSections(info, held, onFreeUp, onGetMore, onChangePlan, addons)
+    StorageSafetyNet(info)
+}
+
+/** Storage's sections down to Free up space ([StorageOverview] without the safety net's sentence). */
+@Composable
+fun StorageSections(
+    info: StorageInfoDto,
+    held: HeldSummary?,
+    onFreeUp: (() -> Unit)?,
+    onGetMore: (() -> Unit)?,
+    onChangePlan: (() -> Unit)?,
+    addons: com.echoledger.mobile.data.StorageAddonsDto?,
+    recordings: @Composable () -> Unit = {}
+) {
     val c = EchoV2.colors
     val margin = LocalPageMargin.current
     val level = StorageRules.Level.of(info.level)
@@ -428,6 +452,8 @@ fun StorageOverview(info: StorageInfoDto, held: HeldSummary?, onFreeUp: (() -> U
         EchoSettingRow(stringResource(R.string.sto_files), value = isolated(StorageRules.size(info.breakdown.files)))
         EchoSettingRow(stringResource(R.string.sto_trash), value = isolated(StorageRules.size(info.breakdown.trash)))
     }
+    recordings()
+    // The plan (and any bonus), with Change plan.
     EchoGroupCard(Modifier.padding(top = EchoTokens.Space.s12)) {
         val planSize = info.plan?.storageBytes?.let { isolated(StorageRules.size(it)) } ?: stringResource(R.string.sto_unlimited)
         val planName = info.plan?.name
@@ -441,32 +467,71 @@ fun StorageOverview(info: StorageInfoDto, held: HeldSummary?, onFreeUp: (() -> U
                 value = stringResource(R.string.sto_plus, StorageRules.size(info.bonusBytes))
             )
         }
-        if (info.addonBytes > 0) {
-            EchoSettingRow(
-                stringResource(R.string.sto_addon),
-                value = stringResource(R.string.sto_plus, StorageRules.size(info.addonBytes))
-            )
-        }
-        // The running add-ons under it (STO-D), each as the server names it, with the day it ends.
-        info.addons.forEach { addon ->
-            EchoSettingRow(
-                addon.name?.let(::isolated) ?: stringResource(R.string.sto_plus, StorageRules.size(addon.bytes)),
-                subtitle = com.echoledger.mobile.core.PlanFormat.dateWithYear(addon.endsAt)?.let {
-                    stringResource(R.string.sto_addon_until, it)
+    }
+    onChangePlan?.let { WideButton(stringResource(R.string.sto_change_plan), it, margin) }
+    // Extra storage (STO-D): the running add-ons, each with its end, the renewals that start later, and Get more storage.
+    val running = addons?.active ?: info.addons
+    val upcoming = addons?.upcoming.orEmpty()
+    val bought = running.isNotEmpty() || upcoming.isNotEmpty() || info.addonBytes > 0
+    if (!info.unlimited && (bought || info.addonsAllowed || addons?.allowed == true)) {
+        EchoSectionHeader(stringResource(R.string.sto_addon))
+        if (bought) {
+            EchoGroupCard {
+                if (running.isEmpty() && info.addonBytes > 0) {
+                    EchoSettingRow(stringResource(R.string.sto_plus, StorageRules.size(info.addonBytes)))
                 }
+                running.forEach { AddonRow(it, com.echoledger.mobile.core.PlanFormat.dateWithYear(it.endsAt), R.string.sto_addon_until) }
+                upcoming.forEach {
+                    AddonRow(it, com.echoledger.mobile.core.PlanFormat.dateWithYear(it.startsAt), R.string.sto_addon_starts)
+                }
+            }
+        }
+        onGetMore?.let { WideButton(getMoreWords(info), it, margin) }
+    }
+    // Free up space, and the recordings waiting on this phone for it.
+    onFreeUp?.let { WideButton(stringResource(R.string.sto_free_up), it, margin, top = EchoTokens.Space.s16) }
+    if (held != null && held.count > 0) {
+        EchoSectionHeader(stringResource(R.string.sto_waiting_title))
+        EchoGroupCard {
+            EchoSettingRow(
+                pluralStringResource(R.plurals.sto_waiting_count, held.count, held.count, StorageRules.size(held.bytes)),
+                subtitle = stringResource(R.string.sto_waiting_line),
+                icon = EchoIcons.DevicePhone
             )
         }
     }
-    if (onFreeUp != null || onGetMore != null) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = margin).padding(top = EchoTokens.Space.s16),
-            horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)
-        ) {
-            onFreeUp?.let { EchoButton(stringResource(R.string.sto_free_up), it, Modifier.weight(1f), kind = EchoButtonKind.Secondary) }
-            // Unlimited storage: nothing more to get.
-            if (!info.unlimited) onGetMore?.let { EchoButton(getMoreWords(info), it, Modifier.weight(1f), kind = EchoButtonKind.Secondary) }
-        }
-    }
+}
+
+/** An add-on as the server names it ("+5 GB", kept left to right in Urdu), with the day it ends or starts. */
+@Composable
+private fun AddonRow(addon: com.echoledger.mobile.data.StorageAddonDto, day: String?, words: Int) {
+    EchoSettingRow(
+        addon.name?.let(::isolated) ?: stringResource(R.string.sto_plus, StorageRules.size(addon.bytes)),
+        subtitle = day?.let { stringResource(words, it) }
+    )
+}
+
+/** One of the page's actions, as wide as the page. */
+@Composable
+private fun WideButton(
+    label: String,
+    onClick: () -> Unit,
+    margin: androidx.compose.ui.unit.Dp,
+    top: androidx.compose.ui.unit.Dp = EchoTokens.Space.s12
+) {
+    EchoButton(
+        label,
+        onClick,
+        Modifier.fillMaxWidth().padding(horizontal = margin).padding(top = top),
+        kind = EchoButtonKind.Secondary
+    )
+}
+
+/** The phone's safety net in a sentence, where the storage can fill up (none with Unlimited). */
+@Composable
+fun StorageSafetyNet(info: StorageInfoDto) {
+    val c = EchoV2.colors
+    val margin = LocalPageMargin.current
     // The safety net only matters where storage can fill up.
     if (!info.unlimited) {
         Text(
@@ -481,16 +546,6 @@ fun StorageOverview(info: StorageInfoDto, held: HeldSummary?, onFreeUp: (() -> U
         )
     } else {
         androidx.compose.foundation.layout.Spacer(Modifier.height(EchoTokens.Space.s12))
-    }
-    if (held != null && held.count > 0) {
-        EchoSectionHeader(stringResource(R.string.sto_waiting_title))
-        EchoGroupCard {
-            EchoSettingRow(
-                pluralStringResource(R.plurals.sto_waiting_count, held.count, held.count, StorageRules.size(held.bytes)),
-                subtitle = stringResource(R.string.sto_waiting_line),
-                icon = EchoIcons.DevicePhone
-            )
-        }
     }
 }
 

@@ -254,7 +254,9 @@ fun EchoSettingRow(
     /** The icon in the warning colour: something needs the person (the line under the profile card). */
     warning: Boolean = false,
     /** For the line itself (the node a tap and TalkBack reach), where [modifier] is for its place. */
-    lineModifier: Modifier = Modifier
+    lineModifier: Modifier = Modifier,
+    /** The subtitle's colour when it says a state (Storage's line at warning or full); the secondary text otherwise. */
+    subtitleColor: androidx.compose.ui.graphics.Color? = null
 ) {
     val c = EchoV2.colors
     val type = EchoV2.type
@@ -278,7 +280,7 @@ fun EchoSettingRow(
                     subtitle?.let { Text(it, style = type.content(it, type.meta), color = c.textSecondary, textAlign = startAlign()) }
                 } else {
                     Text(title, style = type.body, color = c.textPrimary)
-                    subtitle?.let { Text(it, style = type.meta, color = c.textSecondary) }
+                    subtitle?.let { Text(it, style = type.meta, color = subtitleColor ?: c.textSecondary) }
                 }
             }
             value?.let {

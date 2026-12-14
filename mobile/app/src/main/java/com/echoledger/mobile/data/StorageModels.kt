@@ -43,6 +43,20 @@ data class StorageAddonDto(
     @SerialName("ends_at") val endsAt: String? = null
 )
 
+/**
+ * `GET /api/v1/storage/addons` (2.0.0-an): whether the plan takes add-ons, the ones counting now ([active]) and the
+ * renewals that start when those end ([upcoming]). The packs and the request are the website's Get more storage's.
+ */
+@Serializable
+data class StorageAddonsDto(
+    val allowed: Boolean = false,
+    val active: List<StorageAddonDto> = emptyList(),
+    val upcoming: List<StorageAddonDto> = emptyList()
+)
+
+@Serializable
+data class StorageAddonsAnswer(val data: StorageAddonsDto)
+
 @Serializable
 data class StorageBreakdownDto(val audio: Long = 0, val screens: Long = 0, val files: Long = 0, val trash: Long = 0)
 

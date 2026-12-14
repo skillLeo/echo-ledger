@@ -182,7 +182,7 @@ class StorageShotsTest : ScreenTest() {
     private val full get() = info(2 * gb, 2 * gb, "full", 0.0, free)
 
     @Composable
-    private fun Page(storage: StorageInfoDto, held: HeldSummary? = null) {
+    private fun Page(storage: StorageInfoDto, held: HeldSummary? = null, addons: com.echoledger.mobile.data.StorageAddonsDto? = null) {
         StoragePage(
             load = { StorageDto(recordingsBytes = storage.breakdown.audio, recordingsCount = 214, retentionDays = 30) },
             planStorage = null,
@@ -192,7 +192,36 @@ class StorageShotsTest : ScreenTest() {
             storage = storage,
             held = held,
             onFreeUp = {},
-            onGetMore = {}
+            onGetMore = {},
+            onChangePlan = {},
+            loadAddons = { addons }
+        )
+    }
+
+    /** Settings' list with Storage's own row, its line the storage now ([storage]) and how long recordings are kept. */
+    @Composable
+    private fun SettingsList(storage: StorageInfoDto) {
+        androidx.compose.runtime.LaunchedEffect(storage) { com.echoledger.mobile.net.StorageWatch.take(app, storage) }
+        com.echoledger.mobile.ui.v2.settings.V2SettingsRoot(
+            com.echoledger.mobile.data.AppSettings(),
+            com.echoledger.mobile.ui.v2.shell.ProfileState.Ready(
+                com.echoledger.mobile.ui.v2.shell.Profile(
+                    name = "Ayesha Siddiqui",
+                    email = "ayesha@example.com",
+                    plan = "Pro",
+                    usedMinutes = null,
+                    monthlyMinutes = null,
+                    storageBytes = storage.usedBytes,
+                    recordings = 214,
+                    retentionDays = 30
+                )
+            ),
+            true,
+            {},
+            {},
+            { _, _ -> },
+            {},
+            {}
         )
     }
 
@@ -222,6 +251,40 @@ class StorageShotsTest : ScreenTest() {
             HeaderStorageBanner(banner, storage, {}, {}, onClose = if (StorageRules.closable(banner)) ({}) else null)
         }
         CompositionLocalProvider(LocalHeaderBanner provides header) { content() }
+    }
+
+    @Test
+    fun theSettingsListWithStorageOnItsOwnRow() {
+        screen { SettingsList(info(1_288_490_189, 10 * gb, "ok", 80.0, pro)) }
+        shoot("settings-list-normal", "1.2 GB of 10 GB used · kept 30 days", "30 دن تک رکھی جاتی ہیں")
+    }
+
+    @Test
+    fun theSettingsListWhenStorageIsFull() {
+        screen { SettingsList(full) }
+        shoot("settings-list-full", "2 GB of 2 GB used · kept 30 days", "30 دن تک رکھی جاتی ہیں")
+    }
+
+    /** The whole page, top to bottom, on a phone tall enough to hold it. */
+    @Test
+    @Config(sdk = [34], qualifiers = "w393dp-h1760dp-xhdpi")
+    fun theStoragePageTopToBottom() {
+        val renewal = com.echoledger.mobile.data.StorageAddonDto(
+            8,
+            "+5 GB",
+            5 * gb,
+            "month",
+            "2027-01-15T10:00:00+00:00",
+            "2027-02-15T10:00:00+00:00"
+        )
+        screen {
+            Page(
+                near,
+                HeldSummary(2, 18 * mb),
+                com.echoledger.mobile.data.StorageAddonsDto(allowed = true, active = near.addons, upcoming = listOf(renewal))
+            )
+        }
+        shoot("storage-page-full-length", "When storage is full", "اسٹوریج بھر جانے پر")
     }
 
     @Test

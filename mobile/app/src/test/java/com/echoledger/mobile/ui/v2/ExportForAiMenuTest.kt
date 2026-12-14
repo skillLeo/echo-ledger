@@ -73,7 +73,7 @@ class ExportForAiMenuTest {
         val en = V2Testing.resources(EchoLanguage.English)
         val ur = V2Testing.resources(EchoLanguage.Urdu)
         assertEquals("For AI, with screens", en.getString(PhoneAction.ExportForAi.label))
-        assertEquals("AI کے لیے، اسکرینز کے ساتھ", ur.getString(PhoneAction.ExportForAi.label))
+        assertEquals("\u200fAI کے لیے، اسکرینز کے ساتھ", ur.getString(PhoneAction.ExportForAi.label))
         assertEquals(listOf("ai_zip", "ai_pdf"), ExportFormat.entries.filter { it.ai }.map { it.wire })
     }
 
@@ -85,10 +85,10 @@ class ExportForAiMenuTest {
         assertEquals("Preparing the export for AI…", en.getString(R.string.v2_rec_export_ai_preparing))
         assertEquals("The export for AI could not be made. Try again.", en.getString(R.string.v2_rec_export_ai_failed))
         assertEquals("The export for AI is taking too long. Try again in a few minutes.", en.getString(R.string.v2_rec_export_ai_slow))
-        assertEquals("AI کے لیے ایکسپورٹ تیار ہو رہا ہے…", ur.getString(R.string.v2_rec_export_ai_preparing))
-        assertEquals("AI کے لیے ایکسپورٹ نہیں بن سکا۔ دوبارہ کوشش کریں۔", ur.getString(R.string.v2_rec_export_ai_failed))
+        assertEquals("\u200fAI کے لیے ایکسپورٹ تیار ہو رہا ہے…", ur.getString(R.string.v2_rec_export_ai_preparing))
+        assertEquals("\u200fAI کے لیے ایکسپورٹ نہیں بن سکا۔ دوبارہ کوشش کریں۔", ur.getString(R.string.v2_rec_export_ai_failed))
         assertEquals(
-            "AI کے لیے ایکسپورٹ میں بہت دیر لگ رہی ہے۔ چند منٹ بعد دوبارہ کوشش کریں۔",
+            "\u200fAI کے لیے ایکسپورٹ میں بہت دیر لگ رہی ہے۔ چند منٹ بعد دوبارہ کوشش کریں۔",
             ur.getString(R.string.v2_rec_export_ai_slow)
         )
         assertEquals(

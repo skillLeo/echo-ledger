@@ -1545,6 +1545,13 @@ class ApiClient(baseUrl: String, pins: List<String>, private val token: String?,
         if (e.status == 404 || e.status == 405) null else throw e
     }
 
+    /** `GET /api/v1/storage/addons` (2.0.0-an): the running and upcoming add-ons. Null from an older server. */
+    suspend fun storageAddons(): com.echoledger.mobile.data.StorageAddonsDto? = try {
+        call(request("v1/storage/addons").get().build(), com.echoledger.mobile.data.StorageAddonsAnswer.serializer())!!.data
+    } catch (e: ApiException) {
+        if (e.status == 404 || e.status == 405) null else throw e
+    }
+
     /**
      * `POST /api/v1/storage/free-up` (2.0.0-al): what each choice frees ([preview]), or does it and answers the new
      * storage. [oldAudioDays] null skips old audio; the server keeps its own size for large imports.

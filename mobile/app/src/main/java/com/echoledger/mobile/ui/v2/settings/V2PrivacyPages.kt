@@ -259,9 +259,15 @@ fun StoragePage(
     /** The recordings kept on this phone because the storage is full. */
     held: com.echoledger.mobile.ui.v2.storage.HeldSummary? = null,
     onFreeUp: (() -> Unit)? = null,
-    onGetMore: (() -> Unit)? = null
+    onGetMore: (() -> Unit)? = null,
+    /** The plans flow Plan & usage opens; null where the person can't change it. */
+    onChangePlan: (() -> Unit)? = null,
+    /** `GET /api/v1/storage/addons` (2.0.0-an): the running and upcoming add-ons; null from an older server. */
+    loadAddons: suspend () -> com.echoledger.mobile.data.StorageAddonsDto? = { null }
 ) {
     val res = LocalContext.current.resources
+    var addons by remember { mutableStateOf<com.echoledger.mobile.data.StorageAddonsDto?>(null) }
+    LaunchedEffect(Unit) { addons = runCatching { loadAddons() }.getOrNull() }
     var info by remember { mutableStateOf<StorageDto?>(null) }
     var loaded by remember { mutableStateOf(false) }
     var attempt by remember { mutableIntStateOf(0) }
@@ -290,23 +296,29 @@ fun StoragePage(
             )
 
             // Only the person's storage answered (`GET /api/storage` did not): the space, without the recordings' lines.
-            current == null -> StorageSpace(storage, null, planStorage, held, highlight, onFreeUp, onGetMore)
+            current == null -> {
+                StorageSpace(storage, null, planStorage, held, highlight, onFreeUp, onGetMore, onChangePlan, addons)
+                storage?.let { com.echoledger.mobile.ui.v2.storage.StorageSafetyNet(it) }
+            }
 
             else -> {
-                StorageSpace(storage, current, planStorage, held, highlight, onFreeUp, onGetMore)
+                StorageSpace(storage, current, planStorage, held, highlight, onFreeUp, onGetMore, onChangePlan, addons)
                 Column(Modifier.highlightedIf(highlight == "storage.kept")) {
                     EchoSectionHeader(stringResource(R.string.v2_set_item_storage_kept))
                     Note(stringResource(R.string.v2_priv_storage_kept, daysWords(res, current.retentionDays)))
                     Note(stringResource(R.string.v2_priv_storage_restore, keepWords(res, keepHours)))
                 }
+                // The phone's safety net last, under how long recordings are kept.
+                storage?.let { com.echoledger.mobile.ui.v2.storage.StorageSafetyNet(it) }
             }
         }
     }
 }
 
 /**
- * Space used (STO-C): the person's storage, its level, what uses it and the ways to free or add space ([storage], `GET
- * /api/v1/storage`), then this person's recordings on the server ([current]).
+ * Space used (STO-C): the person's storage, its level and what uses it, this person's recordings on the server
+ * ([current]), the plan, extra storage and Free up space ([storage], `GET /api/v1/storage`). From an older server, the
+ * recordings with the plan's storage meter.
  */
 @Composable
 private fun StorageSpace(
@@ -316,13 +328,20 @@ private fun StorageSpace(
     held: com.echoledger.mobile.ui.v2.storage.HeldSummary?,
     highlight: String?,
     onFreeUp: (() -> Unit)?,
-    onGetMore: (() -> Unit)?
+    onGetMore: (() -> Unit)?,
+    onChangePlan: (() -> Unit)?,
+    addons: com.echoledger.mobile.data.StorageAddonsDto?
 ) {
     Column(Modifier.highlightedIf(highlight == "storage.space")) {
         EchoSectionHeader(stringResource(R.string.v2_set_item_storage_space))
-        if (storage != null) com.echoledger.mobile.ui.v2.storage.StorageOverview(storage, held, onFreeUp, onGetMore)
+        if (storage != null) {
+            com.echoledger.mobile.ui.v2.storage.StorageSections(storage, held, onFreeUp, onGetMore, onChangePlan, addons) {
+                // Lit once, by the section around it.
+                if (current != null) StorageRecordings(current, null, highlight = null, spaced = true)
+            }
+        }
     }
-    if (current != null) StorageRecordings(current, planStorage.takeIf { storage == null }, highlight, spaced = storage != null)
+    if (storage == null && current != null) StorageRecordings(current, planStorage, highlight, spaced = false)
 }
 
 /**

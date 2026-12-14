@@ -78,7 +78,10 @@ object SettingsSearch {
         if (q.isEmpty()) return emptyList()
         val shown = items().filter { signedIn || it.page != "profile" }.associateBy { it.id }
         val ranked = SettingsIndex.search(q).map { it.item.id }.filter { it in shown }
-        val localized = shown.values.filter { itemTitle(res, it).contains(q, ignoreCase = true) }.map { it.id }
+        // In the screen's language, by a setting's title or its page's ("اسٹوریج" finds Storage's settings).
+        val localized = shown.values.filter {
+            itemTitle(res, it).contains(q, ignoreCase = true) || pageTitle(res, it.page).contains(q, ignoreCase = true)
+        }.map { it.id }
         val words = q.lowercase().split(' ').filter { it.isNotBlank() }
         val extra = SettingsTree.extraItems.filter { it.id in shown }.filter { item ->
             words.all { w -> "${item.title} ${item.keywords}".lowercase().contains(w) }
@@ -321,7 +324,16 @@ fun V2SettingsScreen(
                         storage = storage,
                         held = held,
                         onFreeUp = actions?.freeUp,
-                        onGetMore = actions?.getMore ?: onUpgrade
+                        onGetMore = actions?.getMore ?: onUpgrade,
+                        // Change plan: the plans flow Plan & usage opens, where the person may change it.
+                        onChangePlan = {
+                            flow = com.echoledger.mobile.ui.FlowStart(settings.plan.higherPlans.firstOrNull()?.key)
+                        }.takeIf { com.echoledger.mobile.ui.v2.shell.upgradeLook(settings.plan, settings.serverUrl != null) != null },
+                        loadAddons = {
+                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                (context.applicationContext as com.echoledger.mobile.EchoLedgerApp).graph.api()?.storageAddons()
+                            }
+                        }
                     )
                 }
             }
@@ -345,6 +357,9 @@ fun V2SettingsScreen(
         is SettingsRoute.Group -> when (r.goal) {
             // Setup & health is one page with its own frame (its checks and the capture helper).
             SettingsGoal.Setup -> setupPage(r.highlight, up)
+
+            // Storage is one page, on its own with its bar (no banner over it: it says all the banner would).
+            SettingsGoal.Storage -> page("storage", r.highlight, up)
 
             SettingsGoal.Account -> com.echoledger.mobile.ui.v2.account.AccountAndPlanPage(
                 title = stringResource(r.goal.title),
@@ -474,6 +489,8 @@ fun V2SettingsRoot(
     val res = LocalContext.current.resources
     var query by rememberSaveable { mutableStateOf(initialQuery) }
     val hits = remember(query, res, signedIn) { SettingsSearch.search(res, query, signedIn) }
+    val storage by com.echoledger.mobile.net.StorageWatch.info.collectAsState()
+    val storageLine = com.echoledger.mobile.ui.v2.storage.storageRowLine(res, storage, (profile as? ProfileState.Ready)?.profile)
     Column(modifier.fillMaxSize().background(c.bgCanvas)) {
         EchoTopBar(v2Text.settings, onBack = onBack)
         LazyColumn(Modifier.weight(1f)) {
@@ -527,11 +544,18 @@ fun V2SettingsRoot(
             item(key = "groups") {
                 EchoGroupCard(Modifier.padding(top = EchoTokens.Space.s16)) {
                     SettingsTree.goals.forEach { (goal, _) ->
+                        // Storage's line is the storage now, in the level's colour (its icon stays as the others').
+                        val line = storageLine.takeIf { goal == SettingsGoal.Storage }
                         EchoSettingRow(
                             stringResource(goal.title),
-                            subtitle = stringResource(goal.description),
+                            subtitle = line?.text ?: stringResource(goal.description),
                             icon = goal.icon,
-                            onClick = { onOpenGroup(goal) }
+                            onClick = { onOpenGroup(goal) },
+                            subtitleColor = when (line?.tone) {
+                                com.echoledger.mobile.ui.v2.storage.StorageRowTone.WARNING -> c.warning
+                                com.echoledger.mobile.ui.v2.storage.StorageRowTone.DANGER -> c.danger
+                                else -> null
+                            }
                         )
                     }
                 }
