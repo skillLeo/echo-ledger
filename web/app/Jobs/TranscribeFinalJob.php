@@ -10,6 +10,7 @@ use App\Enums\SttProviderKey;
 use App\Enums\TranscriptErrorCode;
 use App\Enums\TranscriptKind;
 use App\Enums\TranscriptStatus;
+use App\Exceptions\ApiError;
 use App\Exceptions\RecordingUndecryptable;
 use App\Models\Transcript;
 use App\Services\ActivityFeed;
@@ -153,6 +154,14 @@ final class TranscribeFinalJob implements ShouldQueue
                 $channel2Path = $useChannels ? ($temps[] = $uploads->decryptToTemp($channel2)) : null;
             } catch (RecordingUndecryptable $e) {
                 Log::warning('Final transcript: the stored audio is missing or damaged', ['transcript' => $transcript->id, 'error' => mb_substr($e->getMessage(), 0, 300)]);
+                $store->failWith($transcript, TranscriptErrorCode::RecordingMissing);
+
+                return;
+            } catch (ApiError $e) {
+                // Since STO-B: the audio went to Trash while this waited; nothing to transcribe until it is restored.
+                if ($e->apiCode() !== 'audio_in_trash') {
+                    throw $e;
+                }
                 $store->failWith($transcript, TranscriptErrorCode::RecordingMissing);
 
                 return;

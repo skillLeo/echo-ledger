@@ -11,6 +11,7 @@ use App\Models\Scopes\WorkspaceScope;
 use App\Models\Screen;
 use App\Services\ChunkedUploadService;
 use App\Services\Storage\RecordingFiles;
+use App\Services\Storage\StorageMeter;
 use App\Services\Workspaces\PlanLimits;
 use Closure;
 use Illuminate\Contracts\Cache\Lock;
@@ -81,8 +82,8 @@ class ScreenStore
 
     /**
      * Keeps a picture of the recording: the same picture (by SHA-256) twice is the screen already kept, not a copy.
-     * `409 screen_limit_reached` at the cap (that one screen is refused), and since v1.5 `403 storage_limit_reached` at
-     * the plan's storage. The text and
+     * `409 screen_limit_reached` at the cap (that one screen is refused), and since STO-B `507 storage_full` when the
+     * person's storage is full. The text and
      * description are made afterwards on the queue.
      *
      * @param  array{mime: string, width: int, height: int}  $picture  what sniff() found
@@ -238,6 +239,8 @@ class ScreenStore
     {
         $this->deleteFiles([$screen->image_path, $screen->thumb_path]);
         Screen::query()->withoutGlobalScope(WorkspaceScope::class)->whereKey($screen->id)->delete();
+        // A bulk delete tells no model event: the recording's size and its maker's storage are counted here (STO-B).
+        app(StorageMeter::class)->touchSession($screen->capture_session_id);
     }
 
     /** Erases every screen of a recording, files first (the undo bin's end, retention, an erase now). */
@@ -249,6 +252,7 @@ class ScreenStore
         }
         $this->deleteFiles($screens->flatMap(fn (Screen $s): array => [$s->image_path, $s->thumb_path])->all());
         Screen::query()->withoutGlobalScope(WorkspaceScope::class)->where('capture_session_id', $session->id)->delete();
+        app(StorageMeter::class)->touchSession($session->id);
     }
 
     /**

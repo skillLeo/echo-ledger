@@ -43,6 +43,8 @@ use Illuminate\Support\Carbon;
  * @property string|null $price_amount since v1.6 (P2.3): the display price's amount, with $currency
  * @property string|null $currency ISO 4217, e.g. PKR or USD
  * @property int|null $price_pkr since v1.7: what a month costs by bank transfer, in whole rupees (null = free or not set)
+ * @property bool $addons_allowed since STO-B: whether people on the plan may buy storage add-ons
+ * @property int $full_device_days since STO-B: days a device keeps new calls while the account is full (0 = off, 1 to 14)
  */
 class Plan extends Model
 {
@@ -88,10 +90,10 @@ class Plan extends Model
 
     /**
      * Free (since v1.6, the default plan; the migration of the v1.6 plans sets the same): the free features only, 2
-     * devices, 1 GB, 30 days, one seat, no minutes of the server's own transcription (the person's own Groq key or the
+     * devices, 2 GB (since STO-B; 1 GB before), 30 days, one seat, no minutes of the server's own transcription (the person's own Groq key or the
      * computer), no AI work.
      */
-    public const FREE_DEFAULTS = ['name' => 'Free', 'badge' => 'FREE', 'color' => '#64748b', 'price_label' => 'Free', 'monthly_minutes' => 0, 'storage_bytes' => 1024 ** 3,
+    public const FREE_DEFAULTS = ['name' => 'Free', 'badge' => 'FREE', 'color' => '#64748b', 'price_label' => 'Free', 'monthly_minutes' => 0, 'storage_bytes' => 2 * 1024 ** 3,
         'max_devices' => 2, 'retention_days' => 30, 'seats' => 1, 'ai_credits_usd' => 0, 'price_usd' => 0, 'max_file_minutes' => 180, 'uploads_per_day' => 50,
         'on_offer' => true, 'engines' => ['own_groq', 'on_device'],
         'features' => ['platform_transcription' => false, 'views' => false, 'double_check' => false, 'screen_moments' => false, 'connector' => false,
@@ -100,7 +102,14 @@ class Plan extends Model
     protected $fillable = ['key', 'name', 'price_usd', 'monthly_minutes', 'storage_bytes', 'max_devices', 'retention_days', 'seats', 'ai_credits_usd', 'features',
         'badge', 'color', 'description', 'price_label', 'sort_order', 'on_offer', 'is_default', 'trial_minutes', 'max_file_minutes', 'uploads_per_day', 'engines', 'retention_from', 'archived_at', 'price_amount', 'currency', 'price_pkr',
         // Since v2.0: Live Assist's monthly allowances (AssistPlans); empty is config/assist.php's value.
-        'assist_minutes', 'assist_usd', 'practice_minutes', 'practice_usd'];
+        'assist_minutes', 'assist_usd', 'practice_minutes', 'practice_usd',
+        // Since STO-B (docs/PLAN_STORAGE.md §6): storage add-ons and the device's safety net when full.
+        'addons_allowed', 'full_device_days'];
+
+    /** STO-B: the most days a device may keep new calls while the account is full (0 = off). */
+    public const FULL_DEVICE_DAYS_MAX = 14;
+
+    public const FULL_DEVICE_DAYS_DEFAULT = 7;
 
     protected static function booted(): void
     {
@@ -246,6 +255,7 @@ class Plan extends Model
             'max_file_minutes' => 'integer', 'uploads_per_day' => 'integer', 'engines' => 'array', 'retention_from' => 'datetime',
             'archived_at' => 'datetime', 'price_amount' => 'decimal:2', 'price_pkr' => 'integer',
             'assist_minutes' => 'integer', 'assist_usd' => 'decimal:2', 'practice_minutes' => 'integer', 'practice_usd' => 'decimal:2',
+            'addons_allowed' => 'boolean', 'full_device_days' => 'integer',
         ];
     }
 }

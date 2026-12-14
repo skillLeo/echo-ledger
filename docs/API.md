@@ -3,7 +3,8 @@
 Server: `web/` (Laravel). Clients: `desktop/` (Tauri, all HTTP in Rust) and `mobile/` (Kotlin, OkHttp).
 If implementation and this file disagree, fix one of them in the same change — never leave drift.
 
-**Contract revision: 2.0.0-ak (2026-12-11; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+**Contract revision: 2.0.0-al (2026-12-14; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
+2.0.0-al (proposed 2026-12-14, accepted when merged; STO-B, storage limits, built on 2.0.0-ak, see "Storage (since 2.0.0-al)"): storage is counted per person (their own recordings, screen moments and project files, the Trash included; a recording shared with someone counts for its owner only) against their plan's storage plus any bonus storage. `GET /api/v1/storage` (`library:read`) gives used, total, the breakdown, the level and the hours left; `POST /api/v1/storage/free-up` (`sessions:write`) previews and applies freeing space. An upload that would pass the person's storage now answers `507 storage_full` (with `used_bytes`, `total_bytes`, `level` and `full_device_days`) instead of `403 storage_limit_reached` / `403 limit_reached` (`limit: storage_bytes`); reads, search, Ask, export, delete and transcribing stored audio keep working. Activity gains the kind `storage_alert` (with `level`), one item per person. Audio that Free up space sent to the Trash shows as the session's `audio_deleted_at`, does not play, export or transcribe while there (`409 audio_in_trash`), and comes back with `POST /api/sessions/{id}/audio/restore` (`sessions:write`, `409 audio_gone` once the Trash let go of it). Apps before 2.2.0 (by the device's `app_version`, desktop and phone alike: every shipped 2.0.x and 2.1.0 included) never see the `507`: they get the code they already treat as "keep it, do not retry", with the same message and fields: `403 limit_reached` from v1.6.0, `403 storage_limit_reached` before; browsers, the console and request links get the `507`. **Clients** (2.2.0 and later, STO-C): treat `507 storage_full` as "keep it on the device, show Free up space / Get more storage", not as an error to retry.
 2.0.0-ak (proposed 2026-12-11, accepted when merged; MOM-01c, built on 2.0.0-aj): `POST /api/sessions/{id}/screens` takes an optional `ocr_text`, the text the device read on the picture (at most 20000 characters; kept without control characters or bidi overrides, trimmed to 4000, searchable at once). The server's own reading replaces it when it has text; the device's is the fallback.
 2.0.0-aj (proposed 2026-12-11, accepted when merged; MOM-01b, built on 2.0.0-ah): `POST /api/sessions/{id}/screens` no longer refuses screens per hour (it refused the 121st of any hour); 400 a recording stays, and its refusal is now `409 screen_limit_reached`, for that one screen only (`too_many_screens` before, which older apps took as "send no more" for the whole recording). Apps refuse the one screen and keep capturing and sending the rest.
 2.0.0-ai (proposed 2026-12-12, accepted when merged; UX-09, archived projects, built on 2.0.0-ah; lands after 2.0.0-aj, which it leaves as it is): every project object gains `archived_at` (ISO-8601 or `null`). `POST /api/clients/{id}/archive` archives a project with every subproject in it; `POST /api/clients/{id}/unarchive` brings it back with its subprojects and any archived project above it. Both answer `200 {"data": <client>}`, are idempotent and are for the person who made the project only, like `PATCH`. `GET /api/clients` leaves archived projects out, and `?archived=1` lists them with the rest. Making or moving a project into an archived one is `409 project_archived`, and a name taken by an archived project in the same folder is the usual `422 validation_failed` with its own message. `nested_session_count` counts every recording below a project, archived subfolders' included (what `include_subfolders=1` lists); `children_count` counts only the subfolders listed under it. See "Archived projects (since 2.0.0-ai)". Additions only: an older app does not show archived projects in its list. **Clients** (Mac, Windows and Android ship together): the desktop's Projects panel asks `GET /api/clients?archived=1` and folds the archived ones last; the project menu's Archive and Unarchive send the two routes. The phone shows the default list, with Archived (`?archived=1`, the rows with `archived_at`) at its end.
@@ -105,7 +106,8 @@ Every addition below is marked **(since v1.1)**.
 | 401 | `unauthenticated` | Token missing, expired or revoked | Stop syncing and uploading, keep local recordings, show the signed-out state |
 | 403 | `missing_ability` | Token lacks the route's ability | Permanent: do not retry |
 | 403 | `budget_exceeded` | Monthly limit reached: the server cap (message `Monthly transcription limit reached`) or, since B20, the workspace plan's minutes (message `Monthly limit reached — raise it in Settings`) | Keep recording without captions; show the message; do not retry until `usage.limit_reached` is false |
-| 403 | `storage_limit_reached` | Since B20: a new recording would pass the workspace plan's storage (message `Storage limit reached — raise it in Settings`) | Permanent for this upload: keep the recording on the device, show the message |
+| 403 | `storage_limit_reached` | Until 2.0.0-al: a new recording would pass the workspace plan's storage (since then `507 storage_full`, which apps before v1.6 still get as this code); since v1.6, to apps older than v1.6, the plan's recordings a day or longest recording (message `Storage limit reached — raise it in Settings`) | Permanent for this upload: keep the recording on the device, show the message |
+| 507 | `storage_full` | Since 2.0.0-al: the person's storage is full or the upload would pass it, counting uploads still under way (message `Storage full: new recordings can't be saved to your account. Free up space or get more storage.`); body as in "Storage (since 2.0.0-al)". Only to apps from 2.2.0 (by `app_version`, desktop and phone), browsers, the console and request links: an app before 2.2.0 (every 2.0.x and 2.1.x) gets the same message and fields as `403 limit_reached` (from v1.6) or `403 storage_limit_reached` (before v1.6) | Keep the recording on the device (at most `full_device_days` days), offer Free up space and Get more storage; send it again once `GET /api/v1/storage` shows room |
 | 403 | `device_limit_reached` | Since B20: pairing would pass the workspace plan's devices (message `Device limit reached — raise it in Settings`) | Show the message; do not retry |
 | 403 | `not_allowed` | The role does not allow it: since v1.5 a viewer recording or uploading, or a non-admin device changing the shared vocabulary (someone else's recording or project answers `404` since v1.5: it is private to its maker) | Permanent; show the message |
 | 403 | `ai_budget_reached` | Since v1.4: the workspace's monthly AI budget for client workspaces (`client_ai.monthly_usd`, default $5) is used up; since v1.5 the plan's AI credits | Show the message; client notes and Ask wait until next month or a higher budget |
@@ -143,6 +145,8 @@ Every addition below is marked **(since v1.1)**.
 | 409 | `nothing_to_export` | `sessions/export`: none of the chosen recordings has a finished transcript | Permanent for those recordings |
 | 409 | `duplicate_recording` | `POST /api/sessions` with `skip_duplicate`: the same file (by SHA-256) is already a live recording of this workspace; `session_id` names it (since v1.4) | Mark the import as skipped (already in the Library); do not retry |
 | 409 | `views_unavailable` | `transcripts/{id}/views`: the transcript is not finished, or no Anthropic key is set (since v1.2) | Add the key, or wait for the transcript |
+| 409 | `audio_in_trash` | Since 2.0.0-al: `sessions/{id}/retranscribe`, Transcribe or a copy of a recording whose audio is in the Trash (`audio_deleted_at`) | Offer Restore audio (`POST /api/sessions/{id}/audio/restore`) |
+| 409 | `audio_gone` | Since 2.0.0-al: `sessions/{id}/audio/restore` after the Trash let go of the audio | Permanent: the audio is erased; the transcript stays |
 | 409 | `cannot_retranscribe` | `sessions/{id}/retranscribe`: the recording's audio is not on the server (not uploaded yet, or erased; since v1.2) | Retry once the upload has finished |
 | 409 | `ai_unavailable` | Since v1.4: client notes, brief or Ask without an Anthropic key in API Credentials | Show the message; retry after the key is added |
 | 409 | `no_client` | Since v1.4: `POST sessions/{id}/notes` for a recording not filed under a project | File it under a project first |
@@ -226,7 +230,8 @@ limited to that workspace: an id from another workspace answers exactly like an 
 members of a workspace shared its library (a member deleted, restored and erased only recordings they made, `403
 not_allowed` otherwise; owners any); since v1.5 each person's recordings and projects are private to them until they
 share them (see "Workspaces, roles and privacy"). Plan limits (minutes per month, storage, devices) answer
-`403 budget_exceeded`, `403 storage_limit_reached` and `403 device_limit_reached`. The shared vocabulary (no
+`403 budget_exceeded`, `403 storage_limit_reached` and `403 device_limit_reached`; since 2.0.0-al storage is the person's and
+answers `507 storage_full`. The shared vocabulary (no
 `client_id`) is server-wide and only a super admin's device may change it.
 
 ## Pairing & configuration
@@ -2946,7 +2951,8 @@ and body as they are. Since 2.0.0-ad a `server_problem` also says that AssemblyA
 a bad key while the super admins' email about it cannot be sent, its title naming what is refused, as the banner's does
 ("Live sessions refused: no AssemblyAI credit", "…: AssemblyAI does not accept the key", or both): one item per super
 admin, `resolved` once the email goes out, the alert is hidden or it ends (see "Refused live sessions").
-Recordings in the undo bin make none. Read notifications are kept 90 days, unread ones 180. Device apps poll and show
+Since 2.0.0-al, `storage_alert` (with `level`: `notice`, `warning`, `urgent`, `full` or `refused`, a call that could not be
+saved): see "Storage (since 2.0.0-al)"; it opens the app's storage settings. Recordings in the undo bin make none. Read notifications are kept 90 days, unread ones 180. Device apps poll and show
 new ones as OS notifications that open `session_id`, outside the quiet hours the person chose on that device.
 
 ### `GET /api/activity?limit=` — `library:read` (since v1.1)
@@ -2969,6 +2975,87 @@ picture, or the initials in `avatar_color`, where the item's icon is.
 
 ### `POST /api/activity/read` — `library:read` (since v1.1)
 `{"ids": ["9b1c…"]}` marks those as read; without `ids`, everything. `200 {"unread_count": 0}`.
+
+---
+
+## Storage (since 2.0.0-al)
+
+Storage is counted per person, in bytes (1 GB = 1024 MB = 1024³ bytes): the audio of their own recordings, their screen
+moments and the files of their projects, the Trash included until it is emptied. A recording shared with someone counts
+for its owner only. The count changes on every upload and delete; a nightly recount corrects any drift. The total is the
+plan's storage (the biggest of the person's workspaces' plans; `null` = Unlimited), plus bonus storage an admin gave,
+plus add-ons. A downgrade never deletes anything: the person is over the new total and can only free up space.
+
+Levels (admin-configurable, defaults): `notice` at 80%, `warning` 90%, `urgent` 95%, `full` 100%, else `ok`. The
+person is told by Activity (`storage_alert`, one item per person that takes the newest words; it is `resolved` once
+space is freed below every level) and by email (English or Urdu, the account's language; off with the Usage email
+choice), at most: notice once each way; warning a notice a day and one email; urgent two notices a day and an email a
+day; full three notices a day and an email a day. None go out in the quiet hours (22:00–08:00 Asia/Karachi by default).
+
+At `full` (used ≥ total), new recordings, screen moments, project files and files sent through request links answer
+`507 storage_full`; so does a recording that would not fit with the person's uploads still under way (started, not
+stored yet, active in the last 24 hours). Apps before 2.2.0 (by the device's `app_version`, desktop and phone; every 2.0.x and 2.1.x) get the same body as
+`403 limit_reached` (from v1.6) or `403 storage_limit_reached` (before v1.6), the codes they already keep the recording for. Everything else keeps working: reading, playing, search, Ask, export, delete, restore and
+transcribing audio already stored.
+```json
+{"message": "Storage full: new recordings can't be saved to your account. Free up space or get more storage.",
+ "code": "storage_full", "limit": "storage_bytes", "used_bytes": 2147483648, "total_bytes": 2147483648,
+ "incoming_bytes": 5242880, "level": "full", "full_device_days": 7, "actions": ["free_up", "get_more"]}
+```
+`full_device_days` (0–14, the plan's) is how long the app keeps a recording it could not send before it asks the
+person what to do with it.
+
+### `GET /api/v1/storage` — `library:read`
+Always the device's own person, whatever workspace:
+```json
+{"data": {"used_bytes": 1932735283, "total_bytes": 2147483648, "free_bytes": 214748365, "percent": 90.0,
+          "level": "warning", "hours_left": 14.6, "bytes_per_hour": 14680064,
+          "breakdown": {"audio": 1800000000, "screens": 100000000, "files": 20000000, "trash": 12735283},
+          "plan": {"key": "free", "name": "Free", "storage_bytes": 2147483648},
+          "bonus_bytes": 0, "addon_bytes": 0, "addons_allowed": false, "full_device_days": 7,
+          "levels": {"notice": 80, "warning": 90, "urgent": 95, "full": 100},
+          "text": "1.8 GB of 2 GB used"}}
+```
+`used_bytes` is the person's counter, kept on every upload and delete and checked every night; reading this changes
+nothing, so apps may ask it for their banners. `total_bytes`, `free_bytes`, `percent` and `hours_left` are `null` when the storage is Unlimited. `hours_left` is the
+free space over the person's own average bytes per recorded hour (14 MB an hour until they have ten minutes of audio).
+
+### `POST /api/v1/storage/free-up` — `sessions:write`
+Throttled to 60 a minute per device. Only ever the device's own person's recordings.
+```json
+{"preview": true, "old_audio_days": 90, "large_imports": true, "large_min_mb": 20, "empty_trash": true}
+```
+- `old_audio_days` (0–3650, absent or `null` = skip): the audio of transcribed recordings older than that many days.
+  The transcript, notes and screens stay; the audio goes to the Trash and can be restored until the Trash keeps it no
+  longer.
+- `large_imports` (with `large_min_mb`, 1–10240, default 20): the audio of transcribed imported files at least that big.
+- `empty_trash`: everything in the Trash, for good.
+Recordings marked Keep forever, still recording or uploading, or without a finished transcript are never picked.
+`preview: true` changes nothing; `preview: false` does it and answers the same counts plus the new `storage`:
+```json
+{"data": {"preview": false, "items": {"old_audio": {"count": 3, "bytes": 31457280, "frees_now": false, "permanent": false},
+          "large_imports": {"count": 1, "bytes": 26214400, "frees_now": false, "permanent": false},
+          "empty_trash": {"count": 2, "bytes": 8388608, "frees_now": true, "permanent": true}},
+          "total": {"count": 6, "bytes": 66060288},
+          "storage": {"used_bytes": …, "total_bytes": …, "level": "ok", "…": "as GET /api/v1/storage"}}}
+```
+`frees_now: false` means the space comes back when the Trash is emptied (or on its own when the Trash lets go).
+`permanent: true` (only `empty_trash`) means it cannot be undone: the app says so in its own words.
+`422` for a bad field; `403 missing_ability` without `sessions:write`.
+
+While a recording's audio is in the Trash its session says so in `audio_deleted_at` (the time it went, else `null`),
+its `playback_url` is `null`, the audio does not play (`404`), is left out of exports, and transcribing it again
+answers `409 audio_in_trash`. The transcript, notes and screens stay.
+
+### `POST /api/sessions/{id}/audio/restore` — `sessions:write`
+Brings the audio of the device's own person's recording back from the Trash. Answers the session (as in the library)
+and the new `storage`:
+```json
+{"data": {"id": "01J…", "audio_deleted_at": null, "…": "as the library item"},
+ "storage": {"used_bytes": …, "level": "ok", "…": "as GET /api/v1/storage"}}
+```
+Audio not in the Trash answers the same (nothing to do). `409 audio_gone` when the Trash has already let go of it;
+`404 session_not_found` for anyone else's recording.
 
 ---
 

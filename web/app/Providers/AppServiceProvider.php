@@ -48,6 +48,7 @@ use App\Services\Screens\ScreenDescriber;
 use App\Services\SettingsRepository;
 use App\Services\Storage\ObjectStorageDisk;
 use App\Services\Storage\S3Adapter;
+use App\Services\Storage\StorageMeter;
 use App\Services\Titles\ClaudeTitleWriter;
 use App\Services\Titles\TitleWriter;
 use App\Services\TranscriptionSpeed;
@@ -207,6 +208,8 @@ class AppServiceProvider extends ServiceProvider
         AuditLog::listen();
         // The activity centre (B18).
         ActivityFeed::listen();
+        // Since STO-B: every person's storage counter follows each upload and delete.
+        StorageMeter::listen();
         // Since 2.0.0-p: the Library's filter counts are read again once a recording of the person changes.
         LibraryFacets::listen();
         Event::listen(JobProcessing::class, function (JobProcessing $event): void {

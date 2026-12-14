@@ -24,6 +24,7 @@ use App\Models\UsageLedgerEntry;
 use App\Services\CredentialVault;
 use App\Services\SettingsRepository;
 use App\Services\Storage\RecordingFiles;
+use App\Services\Storage\StorageAccount;
 use App\Services\TranscriptEditor;
 use App\Services\Workspaces\PlanLimits;
 use App\Stt\SttManager;
@@ -503,10 +504,12 @@ final class ClientWorkspace
 
     /**
      * Stores a file already on disk encrypted, and reads its text on the queue. Images (since v1.5, from request
-     * links) are kept as they are: there is no text to read.
+     * links) are kept as they are: there is no text to read. Since STO-B `507 storage_full` when the person's storage
+     * cannot hold it.
      */
     public function storeFile(Client $client, string $plainPath, string $name, string $mime, int $size, int $userId): ClientFile
     {
+        app(StorageAccount::class)->assertRoom($userId, $size);
         $image = str_starts_with($mime, 'image/');
         $file = ClientFile::query()->withoutGlobalScopes()->create([
             'workspace_id' => $client->workspace_id,

@@ -43,6 +43,7 @@ use App\Http\Controllers\Api\SessionController;
 use App\Http\Controllers\Api\ShareBarsController;
 use App\Http\Controllers\Api\ShareCheckController;
 use App\Http\Controllers\Api\ShareController;
+use App\Http\Controllers\Api\StorageController;
 use App\Http\Controllers\Api\SttRefusalController;
 use App\Http\Controllers\Api\SttTokenController;
 use App\Http\Controllers\Api\SttWebhookController;
@@ -259,6 +260,9 @@ Route::middleware(['auth:sanctum', EnsureNotSuspended::class, TouchDevice::class
             Route::delete('account', [AccountController::class, 'destroy'])->name('api.account.destroy');
             Route::post('sessions/{id}/restore', [BinController::class, 'restore'])->whereUlid('id')->middleware($own)->name('api.sessions.restore');
             Route::delete('bin/{id}', [BinController::class, 'destroy'])->middleware($own)->name('api.bin.destroy');
+            // Since 2.0.0-al (STO-B): Free up space, counted first (preview) then done; the person's own recordings only.
+            Route::post('v1/storage/free-up', [StorageController::class, 'freeUp'])->middleware([$own, 'throttle:60,1'])->name('api.storage.free-up');
+            Route::post('sessions/{id}/audio/restore', [StorageController::class, 'restoreAudio'])->whereUlid('id')->middleware($own)->name('api.sessions.audio.restore');
             Route::post('sessions/{id}/markers', [SessionController::class, 'storeMarker'])->whereUlid('id')->middleware($own)->name('api.sessions.markers.store');
             // Since 2.0.0-j throttled like "Transcribe": on an audio-only recording it starts the first transcript.
             Route::post('sessions/{id}/retranscribe', [SessionController::class, 'retranscribe'])->whereUlid('id')->middleware([$own, 'throttle:transcribe'])->name('api.sessions.retranscribe');
@@ -304,6 +308,8 @@ Route::middleware(['auth:sanctum', EnsureNotSuspended::class, TouchDevice::class
             Route::post('sessions/transcribe-estimate', [TranscribeLaterController::class, 'estimate'])->name('api.sessions.transcribe.estimate');
             Route::get('bin', [BinController::class, 'index'])->name('api.bin');
             Route::get('storage', [BinController::class, 'storage'])->name('api.storage');
+            // Since 2.0.0-al (STO-B): the person's storage: used, total, breakdown, level and hours left.
+            Route::get('v1/storage', [StorageController::class, 'show'])->name('api.v1.storage');
             Route::get('activity', [ActivityController::class, 'index'])->name('api.activity');
             Route::post('activity/read', [ActivityController::class, 'read'])->name('api.activity.read');
             // Since 2.0.0-r (BE-04): the one number on the Activity icon.

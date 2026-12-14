@@ -238,9 +238,11 @@ describe('plan limits', function () {
     it('refuses a new upload that would pass the storage limit', function () {
         $t = team();
         Plan::personal()->update(['storage_bytes' => 1000]);
+        // Since STO-B an app from 2.2.0 gets 507 (older ones the 403 their version knows: EntitlementsTest).
+        $t['ownerDevice']->forceFill(['app_version' => '2.2.0'])->save();
 
         $this->api(Fx::token($t['ownerDevice']))->postJson('/api/sessions', Fx::sessionPayload(['artifacts' => [Fx::artifact(['size_bytes' => 4096])]]))
-            ->assertForbidden()->assertJson(['code' => 'storage_limit_reached', 'message' => PlanLimits::STORAGE_MESSAGE]);
+            ->assertStatus(507)->assertJson(['code' => 'storage_full', 'message' => PlanLimits::STORAGE_MESSAGE]);
     });
 
     it('refuses pairing past the device limit, in the console and at redeem time', function () {

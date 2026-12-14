@@ -211,7 +211,8 @@ describe('chunked upload', function () {
 
     it('refuses an upload past the plan\'s storage or monthly minutes, in the plan\'s words', function () {
         Plan::personal()->update(['storage_bytes' => 1000]);
-        uplStart($this, uplWav())->assertForbidden()->assertJson(['code' => 'storage_limit_reached', 'message' => PlanLimits::STORAGE_MESSAGE]);
+        // Since STO-B a full account answers 507 storage_full (docs/API.md "Storage").
+        uplStart($this, uplWav())->assertStatus(507)->assertJson(['code' => 'storage_full', 'message' => PlanLimits::STORAGE_MESSAGE]);
 
         Plan::personal()->update(['storage_bytes' => null, 'monthly_minutes' => 1]);
         UsageLedgerEntry::query()->create([
