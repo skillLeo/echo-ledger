@@ -177,7 +177,14 @@ const MENU_COMMANDS = [
 ] as const;
 
 export default function MainApp() {
-  const [status, setStatus] = useState<AppStatus | null>(null);
+  const [status, setStatusNow] = useState<AppStatus | null>(null);
+  // Statuses an action, an event or a page handed over (signing out's, say): a status read that was asked before one of
+  // them and answered after it is older than what shows, so it is dropped (it would put the signed-in app back).
+  const statusHanded = useRef(0);
+  const setStatus = useCallback((next: AppStatus) => {
+    statusHanded.current += 1;
+    setStatusNow(next);
+  }, []);
   const [tab, setTab] = useState<Tab>("library");
   // Interface flags: read at start, on each page change and when a recording ends, never while recording; the core's
   // first config answer (ui:flags) applies at once when the window read before it (v2/flags.ts).
@@ -585,7 +592,10 @@ export default function MainApp() {
   const clearRequestFocus = useCallback(() => setRequestFocus(null), []);
 
   const refreshStatus = useCallback(() => {
-    api.status().then(setStatus).catch(() => undefined);
+    const asked = statusHanded.current;
+    api.status().then((next) => {
+      if (statusHanded.current === asked) setStatusNow(next);
+    }).catch(() => undefined);
   }, []);
 
   // C9: the status poll runs only while the window is on screen; the tray and events keep it current otherwise.
