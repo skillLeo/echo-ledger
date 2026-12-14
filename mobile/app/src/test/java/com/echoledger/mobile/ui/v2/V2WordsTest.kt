@@ -52,6 +52,16 @@ class V2WordsTest {
     }
 
     @Test
+    fun aRecordingsSendToATeammateSaysWhatTheProjectMenuSays() {
+        // Both open a sheet that asks for more, so both end in "…", in English and Urdu.
+        for (folder in listOf("values", "values-ur")) {
+            val words = strings(folder)
+            assertEquals(folder, words.getValue("v2_ws_m_send"), words.getValue("v2_rec_send"))
+            assertTrue(folder, words.getValue("v2_rec_send").endsWith("…"))
+        }
+    }
+
+    @Test
     fun englishAndUrduHaveTheSameKeysAndArguments() {
         val en = strings("values")
         val ur = strings("values-ur")

@@ -322,6 +322,14 @@ class ProjectsArchiveTest : ScreenTest() {
     }
 
     @Test
+    fun everyProjectMenuIsToldWhetherItOffersPin() {
+        // No default: a new caller has to say whether Pin is offered (not for an archived project or a viewer).
+        val menu = java.io.File("src/main/java/com/echoledger/mobile/ui/v2/workspace/ProjectMenu.kt").readText()
+        assertTrue(Regex("""fun ProjectMenuSheet\([\s\S]*?pinnable: Boolean[\s\S]*?\) \{""").containsMatchIn(menu))
+        assertFalse(Regex("""pinnable: Boolean\s*=""").containsMatchIn(menu))
+    }
+
+    @Test
     fun aRequestLinkIntoAnArchivedProjectIsNamedForIt() {
         serve(canArchive = true)
         server.on(

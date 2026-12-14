@@ -129,6 +129,14 @@ class ProjectsUx09Test : ScreenTest() {
     }
 
     @Test
+    fun withEveryProjectPinnedThereIsNoEmptyProjectsHeading() {
+        list({ listOf(ClientDto("b", "Bilal Traders", pinned = true), ClientDto("a", "Acme", pinned = true)) })
+        inOrder("Pinned", "Bilal Traders", "Folders")
+        // Nothing is left under Projects, so neither its heading nor its sort is shown.
+        listOf("Projects", "Sort: Name").forEach { none(it) }
+    }
+
+    @Test
     fun theListIsPinnedThenProjectsThenArchivedFoldedAtTheEnd() {
         val live = listOf(
             ClientDto("b", "Bilal Traders", pinned = true),
