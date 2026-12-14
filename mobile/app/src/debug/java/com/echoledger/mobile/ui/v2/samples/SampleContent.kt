@@ -384,7 +384,7 @@ data class SampleContent(
                         SampleSetting("پرانا ڈیزائن", switch = false)
                     )
                 ),
-                SampleGroup("سیٹ اپ اور جانچ", listOf(SampleSetting("کیپچر ہیلپر"))),
+                SampleGroup("سیٹ اپ اور صحت", listOf(SampleSetting("کیپچر ہیلپر"))),
                 SampleGroup("معلومات اور مدد", listOf(SampleSetting("ورژن", "2.0.0")))
             ),
             ready = "تیار"
