@@ -9,7 +9,7 @@ import { callsOf, flushAsync, resetTauriMock, respond } from "../test/tauri";
 import { makeStatus } from "../test/fixtures";
 import { resetLanguageForTests, setLanguage } from "../i18n";
 import { KEPT_LANGUAGE_KEY, useFollowLanguage } from "../i18n/language";
-import { CORE_LINES, CoreWords, coreWordLines } from "./coreWords";
+import { CORE_LINES, CoreWords, coreLine, coreWordLines } from "./coreWords";
 import { AfterCallNoticeV2 } from "../v2/shell/AfterCallNotice";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../test/tauri")).coreModule);
@@ -112,5 +112,22 @@ describe("the core's own words in the window's language (D-252)", () => {
     const settings = readFileSync(join(__dirname, "../../src-tauri/src/settings.rs"), "utf8");
     expect(settings).toContain(`pub const AFTER_CALL_NOTICE: &str = "${NOTICE}";`);
     expect(UR[NOTICE]).toBeTruthy();
+  });
+});
+
+describe("a core line with a list (D-295)", () => {
+  const SENTENCE = { line: "Not recorded by themselves: :apps.", values: { apps: ["Zoom", "Google Meet"] } };
+
+  it("in Urdu says each item in its own isolate, the list in a right-to-left one: the first item on the right", async () => {
+    await setLanguage("ur", { root: false });
+    const said = coreLine("Not recorded by themselves: Zoom, Google Meet.", SENTENCE);
+    // Zoom first, read from the right: one left-to-right run "Zoom, Google Meet" would put Zoom on the left.
+    expect(said).toContain("\u2067\u2068Zoom\u2069، \u2068Google Meet\u2069\u2069");
+    expect(said.replace(/[\u2066-\u2069]/g, "")).toBe("ان کی کالز خودبخود ریکارڈ نہیں ہوتیں: Zoom، Google Meet۔");
+  });
+
+  it("in English joins the items as they are, with no marks", () => {
+    expect(coreLine("Not recorded by themselves: Zoom, Google Meet.", SENTENCE)).toBe("Not recorded by themselves: Zoom, Google Meet.");
+    expect(coreLine("x", { line: "Not recorded by themselves: :apps.", values: { apps: [] } })).toBe("Not recorded by themselves: none.");
   });
 });
