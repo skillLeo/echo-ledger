@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Export ▸ For AI, with screens (AIX-01). values/ is English, values-ur/ Urdu: keep the keys the same. -->
+<resources>
+    <string name="v2_rec_export_for_ai">For AI, with screens</string>
+    <string name="v2_rec_export_ai_zip">ZIP (.zip)</string>
+    <string name="v2_rec_export_ai_pdf">PDF (.pdf)</string>
+    <string name="v2_rec_export_ai_preparing">Preparing the export for AI…</string>
+    <string name="v2_rec_export_ai_queued">This recording is long, so the export is being made on the server. It can take a few minutes.</string>
+    <string name="v2_rec_export_ai_failed">The export for AI could not be made. Try again.</string>
+    <string name="v2_rec_export_ai_slow">The export for AI is taking too long. Try again later.</string>
+    <string name="v2_rec_export_ai_off_server">The export\'s link is not on your server, so it was not downloaded.</string>
+</resources>

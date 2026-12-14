@@ -11,6 +11,7 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
@@ -1008,8 +1009,10 @@ class RecordingPageTest : ScreenTest() {
         press("Export")
         listOf(
             "PDF (print)", "Word (.docx)", "Text (.txt)", "Markdown (.md)", "Subtitles (.srt)", "Web subtitles (.vtt)", "JSON (.json)",
-            "Web page (.html)", "Meeting pack (PDF, with screens)", "Meeting pack (ZIP)"
+            "Web page (.html)", "Meeting pack (PDF, with screens)", "Meeting pack (ZIP)", "For AI, with screens", "ZIP (.zip)", "PDF (.pdf)"
         ).forEach { compose.onNodeWithText(it).assertExists() }
+        // For AI, with screens (AIX-01) is the desktop's sub-menu: a group with its action id.
+        compose.onNode(hasTestTag("action:recording.exportForAi") and hasText("For AI, with screens")).assertExists()
         press("Word (.docx)")
         pumpUntil("export asked") { server.requestsTo("GET", "/api/transcripts/.+/export").isNotEmpty() }
         assertEquals("docx", server.requestsTo("GET", "/api/transcripts/.+/export").last().url.queryParameter("format"))
@@ -1018,9 +1021,16 @@ class RecordingPageTest : ScreenTest() {
         press("Meeting pack (ZIP)")
         pumpUntil("pack asked") { server.requestsTo("GET", "/api/sessions/.+/pack").isNotEmpty() }
         assertEquals("zip", server.requestsTo("GET", "/api/sessions/.+/pack").last().url.queryParameter("format"))
+        // For AI, with screens ▸ ZIP asks the server's one builder for its package.
+        openMenu()
+        press("Export")
+        press("ZIP (.zip)")
+        pumpUntil("export for AI asked") {
+            server.requestsTo("GET", "/api/transcripts/.+/export").any { it.url.queryParameter("format") == "ai_zip" }
+        }
         // Every format names the server's own one.
         assertEquals(
-            listOf("html", "docx", "txt", "md", "srt", "vtt", "json", "html", "html", "zip"),
+            listOf("html", "docx", "txt", "md", "srt", "vtt", "json", "html", "html", "zip", "ai_zip", "ai_pdf"),
             ExportFormat.entries.map { it.wire }
         )
     }

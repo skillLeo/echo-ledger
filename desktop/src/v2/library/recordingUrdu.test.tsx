@@ -100,7 +100,10 @@ describe("the recording page in Urdu", () => {
     fireEvent.click(within(menu).getByRole("menuitem", { name: "ایکسپورٹ" }));
     expect(within(screen.getByRole("menu", { name: "ایکسپورٹ" })).getAllByRole("menuitem").map((m) => m.textContent)).toEqual([
       "ورڈ (.docx)", "PDF (پرنٹ)", "متن (.txt)", "مارک ڈاؤن (.md)", "سب ٹائٹلز (.srt)", "ویب سب ٹائٹلز (.vtt)", "JSON (.json)",
+      // AIX-01: اے آئی کے لیے، اسکرینز کے ساتھ (its group's name).
+      "ZIP (.zip)", "PDF (.pdf)",
     ]);
+    expect(within(screen.getByRole("menu", { name: "ایکسپورٹ" })).getByRole("group", { name: "اے آئی کے لیے، اسکرینز کے ساتھ" })).toBeInTheDocument();
   });
 
   it("the player: its controls, the time read out, the keys' hint with each key isolated, the bookmarks", async () => {

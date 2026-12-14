@@ -2825,5 +2825,9 @@
   "Not tested. Allowed in System Settings, but macOS has not applied it, even after EchoLedger reopened. Switch EchoLedger off and on again there.": "ٹیسٹ نہیں ہوا۔ System Settings میں اجازت ہے، لیکن EchoLedger دوبارہ کھلنے کے بعد بھی macOS نے اسے لاگو نہیں کیا۔ وہاں EchoLedger کو بند کر کے دوبارہ آن کریں۔",
   "Not tested. macOS does not say whether EchoLedger may use this. Check it in System Settings → Privacy & Security → Screen & System Audio Recording.": "ٹیسٹ نہیں ہوا۔ macOS نہیں بتاتا کہ EchoLedger اسے استعمال کر سکتا ہے یا نہیں۔ اسے System Settings → Privacy & Security → Screen & System Audio Recording میں دیکھیں۔",
   "Not tested. macOS has not asked yet: turn on screen moments in Settings → Screen moments and press Allow Screen Recording.": "ٹیسٹ نہیں ہوا۔ macOS نے ابھی نہیں پوچھا: ترتیبات › اسکرین کے لمحات میں اسکرین کے لمحات آن کریں اور «Screen Recording کی اجازت دیں» دبائیں۔",
-  "Options": "اختیارات"
+  "Options": "اختیارات",
+  "For AI, with screens": "اے آئی کے لیے، اسکرینز کے ساتھ",
+  "ZIP (.zip)": "ZIP (.zip)",
+  "PDF (.pdf)": "PDF (.pdf)",
+  "Preparing the export for AI…": "اے آئی کے لیے ایکسپورٹ تیار ہو رہا ہے…"
 }

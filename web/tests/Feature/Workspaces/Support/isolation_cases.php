@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Models\AiExport;
 use App\Models\AssistPrep;
 use App\Models\AssistSession;
 use App\Models\AssistTurn;
@@ -107,6 +108,7 @@ const ISO_WEB_BYPASS = [
     'account.email.restore' => 'signed, expiring link mailed to the old address of one person\'s own email change (since 2.0.0-l)',
     'account.email.restore.store' => 'signed, expiring link mailed to the old address of one person\'s own email change (since 2.0.0-l)',
     'account.export.download' => 'signed, expiring link of one person\'s own data export',
+    'ai-exports.download' => 'signed, expiring link of one person\'s own For AI export (since 2.1)',
     'legal.terms' => 'public legal page: no workspace data',
     'sign-up' => 'a redirect to the sign-up or sign-in page, before any workspace',
     'legal.privacy' => 'public legal page: no workspace data',
@@ -194,9 +196,13 @@ function isoWorld(bool $sameWorkspace = false): array
     // Since 2.0.0-x: an offer Bob turned down, naming the same person.
     CallDeclinedOffer::query()->create(['user_id' => $bob->id, 'kind' => 'contact', 'number' => '+923009990001', 'name' => 'BOB-SECRET-CLIENT declined',
         'match_key' => '+923009990001', 'declined_at' => now()]);
+    // Since 2.1 (AIX-01): a For AI export of Bob's recording, made on the queue.
+    $aiExport = AiExport::query()->create(['user_id' => $bob->id, 'workspace_id' => $session->workspace_id, 'capture_session_id' => $session->id,
+        'transcript_id' => $transcript->id, 'format' => 'ai_zip', 'status' => 'ready', 'filename' => 'BOB-SECRET-TITLE (for AI).zip',
+        'path' => 'exports/ai/bob.zip.elr', 'bytes' => 1, 'expires_at' => now()->addDay(), 'completed_at' => now()]);
     app('auth')->forgetGuards();
 
-    return compact('bobRule', 'bobView', 'bobPasskey', 'alice', 'aliceDevice', 'bob', 'device', 'client', 'session', 'recording', 'transcript', 'marker', 'share', 'binned', 'upload', 'requestLink', 'shareUrl', 'screen', 'sent', 'upgrade', 'proof', 'missed', 'assistPrep', 'assistSession', 'bobInvitation', 'bobLink');
+    return compact('aiExport', 'bobRule', 'bobView', 'bobPasskey', 'alice', 'aliceDevice', 'bob', 'device', 'client', 'session', 'recording', 'transcript', 'marker', 'share', 'binned', 'upload', 'requestLink', 'shareUrl', 'screen', 'sent', 'upgrade', 'proof', 'missed', 'assistPrep', 'assistSession', 'bobInvitation', 'bobLink');
 }
 
 /** Every id of workspace B; none may appear in an answer to workspace A. */
@@ -377,6 +383,10 @@ function isoApiCases(array $b): array
         'api.transcripts.show' => ['GET', "/api/transcripts/{$t}", [], 404],
         'api.transcripts.revisions' => ['GET', "/api/transcripts/{$t}/revisions", [], 404],
         'api.transcripts.export' => ['GET', "/api/transcripts/{$t}/export?format=txt", [], 404],
+        // Since 2.1 (AIX-01): For AI, with screens, and a For AI export of Bob's made on the queue.
+        'api.transcripts.export.ai_zip' => ['GET', "/api/transcripts/{$t}/export?format=ai_zip", [], 404],
+        'api.transcripts.export.ai_pdf' => ['GET', "/api/transcripts/{$t}/export?format=ai_pdf", [], 404],
+        'api.ai-exports.show' => ['GET', "/api/ai-exports/{$b['aiExport']->id}", [], 404],
         'api.transcripts.views' => ['GET', "/api/transcripts/{$t}/views", [], 404],
         'api.transcripts.views.make' => ['POST', "/api/transcripts/{$t}/views", [], 404],
         'api.sessions.shares' => ['GET', "/api/sessions/{$s}/shares", [], 404],

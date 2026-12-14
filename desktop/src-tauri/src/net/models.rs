@@ -545,6 +545,25 @@ pub struct AccountExport {
     pub expires_at: Option<String>,
 }
 
+/// An export for AI the server makes on its queue (since 2.1, AIX-01): the `202` of
+/// `GET /api/transcripts/{id}/export?format=ai_zip|ai_pdf` and `GET /api/ai-exports/{id}`.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct AiExport {
+    pub id: String,
+    /// `making`, `ready` or `failed`.
+    pub status: String,
+    /// The signed link to the file (no token), once `ready`.
+    #[serde(default)]
+    pub url: Option<String>,
+    #[serde(default)]
+    pub filename: Option<String>,
+    #[serde(default)]
+    pub expires_at: Option<String>,
+    /// Why it failed, in the person's words.
+    #[serde(default)]
+    pub error: Option<String>,
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct AudioSpec {
     pub encoding: String,

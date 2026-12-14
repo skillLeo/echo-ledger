@@ -1767,6 +1767,77 @@ impl ApiClient {
         Ok((bytes, filename_from_disposition(&disposition).unwrap_or_else(|| format!("meeting-pack.{format}"))))
     }
 
+    /// Export ▸ For AI, with screens (since 2.1, AIX-01, docs/API.md "For AI, with screens"):
+    /// `GET /api/transcripts/{id}/export?format=ai_zip|ai_pdf`. A small recording answers with the file; a large one is
+    /// made on the server's queue (`202`), asked after every 2 s for up to 15 minutes, then fetched from its signed link.
+    pub async fn export_for_ai(&self, id: &str, format: &str) -> AppResult<AiExportReady> {
+        self.export_for_ai_paced(id, format, AI_EXPORT_POLL, AI_EXPORT_WAIT).await
+    }
+
+    /// [`Self::export_for_ai`] with its own pace (the tests ask quicker).
+    pub async fn export_for_ai_paced(&self, id: &str, format: &str, poll: std::time::Duration, max_wait: std::time::Duration) -> AppResult<AiExportReady> {
+        if !AI_EXPORT_FORMATS.contains(&format) {
+            return Err(AppError::msg("That export format is not available."));
+        }
+        let fallback = ai_export_fallback_name(format);
+        // A package with many screens takes longer than the client's usual 120 s.
+        let resp = self
+            .authed(self.http.get(self.url(&format!("transcripts/{id}/export"))).query(&[("format", format)]))?
+            .timeout(std::time::Duration::from_secs(600))
+            .send()
+            .await?;
+        if !resp.status().is_success() {
+            return Err(Self::error(resp).await);
+        }
+        if resp.status() != reqwest::StatusCode::ACCEPTED {
+            let disposition = resp.headers().get(reqwest::header::CONTENT_DISPOSITION).and_then(|v| v.to_str().ok()).unwrap_or_default().to_string();
+            let filename = filename_from_disposition(&disposition).unwrap_or(fallback);
+            return Ok(AiExportReady { file: AiExportFile::Body(resp), filename });
+        }
+        let mut export: AiExport = Self::parse(resp).await?;
+        let started = std::time::Instant::now();
+        loop {
+            match ai_export_step(&self.base, &export) {
+                AiExportStep::Ready(url) => {
+                    let filename = export.filename.filter(|n| !n.trim().is_empty()).unwrap_or(fallback);
+                    return Ok(AiExportReady { file: AiExportFile::Link(url), filename });
+                }
+                AiExportStep::Failed(message) => return Err(AppError::msg(message)),
+                AiExportStep::Wait if started.elapsed() >= max_wait => {
+                    return Err(AppError::msg("The export for AI is taking too long. Try again in a few minutes."));
+                }
+                AiExportStep::Wait => {}
+            }
+            tokio::time::sleep(poll).await;
+            export = self.ai_export_status(&export.id).await?;
+        }
+    }
+
+    /// `GET /api/ai-exports/{id}` (since 2.1): `making`, `ready` (with its link) or `failed`.
+    pub async fn ai_export_status(&self, id: &str) -> AppResult<AiExport> {
+        let resp = self.authed(self.http.get(self.url(&format!("ai-exports/{id}"))))?.send().await?;
+        Self::parse(resp).await
+    }
+
+    /// Writes an export for AI into `path`: the answer's body, or the file behind its signed link (no bearer; the link
+    /// was checked to be this server's). The file appears only once it is complete.
+    pub async fn save_ai_export(&self, file: AiExportFile, path: &std::path::Path) -> AppResult<u64> {
+        let resp = match file {
+            AiExportFile::Body(resp) => resp,
+            AiExportFile::Link(url) => {
+                if !crate::account::export_link_ok(&self.base, &url) {
+                    return Err(AppError::msg("The server sent an export link of another site."));
+                }
+                let resp = self.http.get(&url).timeout(std::time::Duration::from_secs(1800)).send().await?;
+                if !resp.status().is_success() {
+                    return Err(Self::error(resp).await);
+                }
+                resp
+            }
+        };
+        stream_to_file(resp, path).await
+    }
+
     /// A screen's signed `image_url` or `thumb_url` (no bearer), fetched through the pinned client so the picture never
     /// comes from anywhere but this server. Images only, at most 4 MB.
     pub async fn screen_image(&self, url: &str) -> AppResult<(Vec<u8>, String)> {
@@ -1791,8 +1862,6 @@ impl ApiClient {
     /// Streams a recording's signed `playback_url` (no bearer) into `path`. The file appears only once it is complete,
     /// so a cut-off download leaves nothing half-written behind.
     pub async fn download_audio(&self, url: &str, path: &std::path::Path) -> AppResult<u64> {
-        use futures_util::StreamExt;
-        use std::io::Write;
         if !(url.starts_with("https://") || super::pinning::is_local_dev(url)) {
             return Err(AppError::msg("The server sent an audio link that is not secure."));
         }
@@ -1801,32 +1870,91 @@ impl ApiClient {
         if !resp.status().is_success() {
             return Err(Self::error(resp).await);
         }
-        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        let part = path.with_file_name(format!("{name}.part"));
-        let written = async {
-            let mut file = std::fs::File::create(&part)?;
-            let mut size = 0u64;
-            let mut body = resp.bytes_stream();
-            while let Some(chunk) = body.next().await {
-                let chunk = chunk?;
-                file.write_all(&chunk)?;
-                size += chunk.len() as u64;
-            }
-            file.sync_all()?;
-            AppResult::Ok(size)
+        stream_to_file(resp, path).await
+    }
+}
+
+/// Streams an answer's body into `path` through `<name>.part`, renamed once complete, so a cut-off download leaves
+/// nothing half-written behind.
+async fn stream_to_file(resp: reqwest::Response, path: &std::path::Path) -> AppResult<u64> {
+    use futures_util::StreamExt;
+    use std::io::Write;
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let part = path.with_file_name(format!("{name}.part"));
+    let written = async {
+        let mut file = std::fs::File::create(&part)?;
+        let mut size = 0u64;
+        let mut body = resp.bytes_stream();
+        while let Some(chunk) = body.next().await {
+            let chunk = chunk?;
+            file.write_all(&chunk)?;
+            size += chunk.len() as u64;
         }
-        .await;
-        match written {
-            Ok(size) => {
-                std::fs::rename(&part, path)?;
-                Ok(size)
-            }
-            Err(e) => {
-                let _ = std::fs::remove_file(&part);
-                Err(e)
-            }
+        file.sync_all()?;
+        AppResult::Ok(size)
+    }
+    .await;
+    match written {
+        Ok(size) => {
+            std::fs::rename(&part, path)?;
+            Ok(size)
+        }
+        Err(e) => {
+            let _ = std::fs::remove_file(&part);
+            Err(e)
         }
     }
+}
+
+/// The formats of Export ▸ For AI, with screens (since 2.1, AIX-01).
+pub const AI_EXPORT_FORMATS: [&str; 2] = ["ai_zip", "ai_pdf"];
+/// How often a queued export for AI is asked after.
+pub const AI_EXPORT_POLL: std::time::Duration = std::time::Duration::from_secs(2);
+/// How long the app waits for one before it gives up.
+pub const AI_EXPORT_WAIT: std::time::Duration = std::time::Duration::from_secs(15 * 60);
+
+/// An export for AI, ready to be saved: the answer that carries it, or the signed link of one the queue made.
+pub enum AiExportFile {
+    Body(reqwest::Response),
+    Link(String),
+}
+
+/// An export for AI and the name the server gives it.
+pub struct AiExportReady {
+    pub file: AiExportFile,
+    pub filename: String,
+}
+
+/// What a queued export for AI says to do next (pure).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AiExportStep {
+    /// Still being made: ask again.
+    Wait,
+    /// Ready at this link of the server.
+    Ready(String),
+    /// It failed, or its link is not the server's: the sentence to show.
+    Failed(String),
+}
+
+/// The next step for `export` of the server at `base` (pure). A ready export's link must be an https (or local
+/// development) page of the same server, since it is fetched without the token's protection of the API routes.
+pub fn ai_export_step(base: &str, export: &AiExport) -> AiExportStep {
+    match export.status.as_str() {
+        "ready" => match export.url.as_deref().map(str::trim).filter(|u| !u.is_empty()) {
+            Some(url) if crate::account::export_link_ok(base, url) => AiExportStep::Ready(url.to_string()),
+            Some(_) => AiExportStep::Failed("The server sent an export link of another site.".to_string()),
+            None => AiExportStep::Failed("The server said the export is ready but sent no link. Try again.".to_string()),
+        },
+        "failed" => AiExportStep::Failed(
+            export.error.as_deref().map(str::trim).filter(|e| !e.is_empty()).unwrap_or("The export for AI could not be made. Try again.").to_string(),
+        ),
+        _ => AiExportStep::Wait,
+    }
+}
+
+/// The name an export for AI is saved under when the server gives none (pure).
+pub fn ai_export_fallback_name(format: &str) -> String {
+    if format == "ai_pdf" { "transcript (for AI).pdf".to_string() } else { "transcript (for AI).zip".to_string() }
 }
 
 /// Runs `call` with the selected client and, when the server answers `404 client_not_found` (the client was

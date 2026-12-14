@@ -28,6 +28,8 @@ use Illuminate\Support\Carbon;
  * @property string|null $thumb_path
  * @property int $bytes
  * @property int|null $stored_bytes the encrypted picture and thumbnail on disk (since v1.5; null for older screens)
+ * @property string|null $app the app it was taken from, when the device says (since 2.1, AIX-01)
+ * @property string|null $window_title the window's title then (since 2.1, AIX-01)
  * @property string|null $ocr_text the text read on the picture, by Claude or the device (since 2.0.0-ak)
  * @property string|null $description one sentence about what the screen shows
  * @property string|null $search_text
@@ -48,7 +50,7 @@ class Screen extends Model
 
     protected $fillable = [
         'workspace_id', 'capture_session_id', 'at_ms', 'width', 'height', 'trigger', 'sha256', 'mime', 'image_path', 'thumb_path',
-        'bytes', 'stored_bytes', 'ocr_text', 'description', 'search_text', 'described_at',
+        'bytes', 'stored_bytes', 'ocr_text', 'app', 'window_title', 'description', 'search_text', 'described_at',
     ];
 
     /** @return BelongsTo<CaptureSession, $this> */

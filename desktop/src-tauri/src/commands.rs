@@ -1759,6 +1759,23 @@ pub async fn export_transcript(app: AppHandle, id: String, format: String, times
     Ok(Some(path.to_string_lossy().into_owned()))
 }
 
+/// Export ▸ For AI, with screens (since 2.1, AIX-01): the transcript and the recording's screens as one package from
+/// the server (`ai_zip` for agent tools, `ai_pdf` for chat apps), saved where the person chooses. A large recording
+/// is made on the server's queue first; this waits for it. Returns the path, or `None` when they cancel.
+#[tauri::command]
+pub async fn export_for_ai(app: AppHandle, id: String, format: String) -> AppResult<Option<String>> {
+    let state = app.state::<AppState>();
+    ensure_unlocked(&state)?;
+    if !crate::net::api::AI_EXPORT_FORMATS.contains(&format.as_str()) {
+        return Err(AppError::msg("That export format is not available."));
+    }
+    let api = state.api()?;
+    let ready = api.export_for_ai(&id, &format).await?;
+    let Some(path) = crate::files::ask_save_path(&app, &ready.filename, crate::files::format_label(&format)).await else { return Ok(None) };
+    api.save_ai_export(ready.file, &path).await?;
+    Ok(Some(path.to_string_lossy().into_owned()))
+}
+
 /// Saves the recording's audio (its primary file) where the person chooses; `None` when they cancel.
 #[tauri::command]
 pub async fn save_audio(app: AppHandle, id: String) -> AppResult<Option<String>> {

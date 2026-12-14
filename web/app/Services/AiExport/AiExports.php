@@ -1,0 +1,99 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\AiExport;
+
+use App\Jobs\MakeAiExportJob;
+use App\Models\AiExport;
+use App\Models\CaptureSession;
+use App\Models\Transcript;
+use App\Services\Storage\RecordingFiles;
+use Illuminate\Support\Facades\Log;
+use Throwable;
+
+/**
+ * For AI exports of large recordings (AIX-01): made on the queue, kept encrypted for 24 hours. Asking again for the same
+ * transcript and format while one is being made answers that one; `echoledger:prune-exports` removes old ones.
+ */
+final class AiExports
+{
+    /** An export whose worker died counts as failed after this long. */
+    public const STALE_HOURS = 2;
+
+    public function __construct(private readonly AiExportBuilder $builder, private readonly RecordingFiles $files) {}
+
+    public function start(int $userId, Transcript $transcript, string $format): AiExport
+    {
+        $making = AiExport::query()->where('user_id', $userId)->where('transcript_id', $transcript->id)->where('format', $format)
+            ->where('status', 'making')->where('created_at', '>', now()->subHours(self::STALE_HOURS))->latest('created_at')->first();
+        if ($making instanceof AiExport) {
+            return $making;
+        }
+        /** @var CaptureSession $session */
+        $session = $transcript->captureSession;
+        $export = AiExport::query()->create([
+            'user_id' => $userId, 'workspace_id' => $session->workspace_id, 'capture_session_id' => $session->id, 'transcript_id' => $transcript->id,
+            'format' => $format, 'status' => 'making', 'filename' => AiExportBuilder::filename($session, $format),
+        ]);
+        MakeAiExportJob::dispatch($export->id);
+
+        return $export->refresh();
+    }
+
+    /** Builds [$export] and stores it encrypted; a recording deleted meanwhile fails it. */
+    public function make(AiExport $export): void
+    {
+        $transcript = Transcript::query()->with('captureSession')->find($export->transcript_id);
+        $session = $transcript?->captureSession;
+        if (! $transcript instanceof Transcript || ! $session instanceof CaptureSession || $session->trashed()) {
+            $this->failed($export, null, 'The recording is no longer there.');
+
+            return;
+        }
+        $file = $this->builder->build($transcript, $export->format);
+        try {
+            $relative = 'exports/ai/'.$export->id.($export->format === 'ai_pdf' ? '.pdf' : '.zip').'.elr';
+            $bytes = (int) filesize($file['path']);
+            $this->files->encryptInto($file['path'], $relative, $export->id);
+        } finally {
+            @unlink($file['path']);
+        }
+        $export->forceFill(['status' => 'ready', 'path' => $relative, 'bytes' => $bytes, 'error' => null, 'completed_at' => now(), 'expires_at' => now()->addHours(AiExport::HOURS)])->save();
+    }
+
+    public function failed(AiExport $export, ?Throwable $e, string $message = 'The export could not be made. Try again.'): void
+    {
+        if ($e !== null) {
+            Log::warning('For AI export failed', ['export' => $export->id, 'error' => $e->getMessage()]);
+        }
+        $export->forceFill(['status' => 'failed', 'error' => $message])->save();
+    }
+
+    /** Ready exports past their 24 hours, failed ones after a day and ones whose worker died; how many were removed. */
+    public function prune(): int
+    {
+        $old = AiExport::query()
+            ->where(fn ($q) => $q->where('status', 'ready')->where('expires_at', '<=', now()))
+            ->orWhere(fn ($q) => $q->where('status', 'failed')->where('updated_at', '<=', now()->subHours(AiExport::HOURS)))
+            ->orWhere(fn ($q) => $q->where('status', 'making')->where('created_at', '<=', now()->subHours(self::STALE_HOURS)))
+            ->get();
+        $old->each(fn (AiExport $export) => $this->remove($export));
+
+        return $old->count();
+    }
+
+    /** Every export of [$userId] (the account is being deleted). */
+    public function removeAllOf(int $userId): void
+    {
+        AiExport::query()->where('user_id', $userId)->get()->each(fn (AiExport $export) => $this->remove($export));
+    }
+
+    private function remove(AiExport $export): void
+    {
+        if ($export->path !== null) {
+            $this->files->erase($export->path);
+        }
+        $export->delete();
+    }
+}

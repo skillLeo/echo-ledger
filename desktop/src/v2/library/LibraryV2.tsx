@@ -57,7 +57,7 @@ import { columnsMenu, LibraryTable, loadColumns, loadLayout, saveColumns, saveLa
 import { ContextMenu, Menu, menuPointFor, type MenuItem } from "../components/Menu";
 import {
   copyForAiToClipboard, exportMenu, exportRecordings, knownLabels, shownExportView, LabelDialog, MoveDialog, RenameDialog,
-  sayProblem, TranscribeDialog, WhatsAppDialog, ZIP_FORMATS,
+  sayProblem, TranscribeDialog, WhatsAppDialog, ZIP_FORMATS, AI_EXPORT_FORMATS, exportForAi,
 } from "./organise";
 import { moveRecordings } from "../../views/main/ProjectDialogs";
 import { projectLabel } from "../../lib/projects";
@@ -1212,6 +1212,12 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
     }
     for (const item of own.organise ?? []) add(item.label, { group: organise, ...item });
     add("export", own.export ?? exportMenu((format) => void exportRecordings(ids, format, say, shownExportView(chosen))));
+    // Export ▸ For AI, with screens (AIX-01) for one transcribed row; the recording page has it in its own Export.
+    const aiTranscript = one && !own.export && !isUntranscribed(one) ? one.transcript?.final_transcript_id ?? one.transcript?.live_transcript_id ?? null : null;
+    if (aiTranscript) {
+      add("exportForAi", { label: t("For AI, with screens"), icon: Icons.DownloadIcon, group: exporting,
+        items: AI_EXPORT_FORMATS.map(({ format, label }) => ({ label, onPick: () => void exportForAi(aiTranscript, format, say) })) });
+    }
     for (const item of own.export_more ?? []) add(item.label, { group: exporting, ...item });
     add("ai", { label: t("Copy for AI"), icon: Icons.SparkleIcon, group: exporting, onPick: own.ai ?? (() => void copyForAiToClipboard(chosen, say)) });
     if (one) add("whatsapp", { label: t("Send to WhatsApp…"), icon: Icons.SendIcon, group: exporting, onPick: own.whatsapp ?? (() => setOrganise({ kind: "whatsapp", item: one })) });
@@ -1699,6 +1705,7 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
           ...[...(projects ?? [])].sort((a, b) => a.name.localeCompare(b.name)).map((p) => ({ value: p.id, label: p.name, checked: where === p.id })),
         ], ctx).map(oneOf),
         "recording.exportAs": choiceItems("recording.exportAs", ZIP_FORMATS.map((f) => ({ value: f.format, label: appWords(t(f.label), ctx.platform) })), ctx),
+        "recording.exportForAi": choiceItems("recording.exportForAi", AI_EXPORT_FORMATS.map((f) => ({ value: f.format, label: appWords(f.label, ctx.platform) })), ctx),
       }, LIBRARY_KEYS))).map((item) => (paneOn && item.action === "recording.open" ? { ...item, label: t("Open full page") } : item)),
     };
   };
@@ -1813,6 +1820,12 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
     "recording.exportAs": (c) => {
       const chosen = (items ?? []).filter((i) => c.targets?.includes(i.id));
       if (c.value) void exportRecordings(c.targets ?? [], c.value as BulkExportFormat, say, shownExportView(chosen));
+    },
+    // Export ▸ For AI, with screens (AIX-01): one recording's package from the server, of its finished transcript.
+    "recording.exportForAi": (c) => {
+      const one = (items ?? []).find((i) => i.id === c.targets?.[0]);
+      const transcriptId = one?.transcript?.final_transcript_id ?? one?.transcript?.live_transcript_id ?? null;
+      if (transcriptId && c.targets?.length === 1 && (c.value === "ai_zip" || c.value === "ai_pdf")) void exportForAi(transcriptId, c.value, say);
     },
     "recording.moveToTrash": (c) => deleteOrAsk(c.targets ?? []),
     "file.newRecording": onRecord ? () => onRecord() : undefined,

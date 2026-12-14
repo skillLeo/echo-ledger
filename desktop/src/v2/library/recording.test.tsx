@@ -5,7 +5,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import type { LibraryItem, TranscriptViewsState } from "../../lib/ipc";
-import { callsOf, flushAsync, resetTauriMock, respond, respondWith } from "../../test/tauri";
+import { callsOf, fail, flushAsync, resetTauriMock, respond, respondWith } from "../../test/tauri";
 import { makeItem, makeTranscript } from "../../test/fixtures";
 import { LibraryV2 } from "./LibraryV2";
 
@@ -62,7 +62,33 @@ describe("the recording page", () => {
     fireEvent.click(menuItem("Export"));
     expect(within(screen.getByRole("menu", { name: "Export" })).getAllByRole("menuitem").map((m) => m.textContent)).toEqual([
       "Word (.docx)", "PDF (print)", "Text (.txt)", "Markdown (.md)", "Subtitles (.srt)", "Web subtitles (.vtt)", "JSON (.json)",
+      // AIX-01: For AI, with screens, for a recording without screens too.
+      "ZIP (.zip)", "PDF (.pdf)",
     ]);
+    expect(within(screen.getByRole("menu", { name: "Export" })).getByRole("group", { name: "For AI, with screens" })).toBeInTheDocument();
+  });
+
+  it("Export ▸ For AI, with screens: the server's ZIP or PDF of the open transcript, saved where the person chooses (AIX-01)", async () => {
+    respond("export_for_ai", "/Users/me/Downloads/Bilal Qureshi 2026-11-17 (for AI).zip");
+    await open();
+    const tools = screen.getByRole("toolbar", { name: "Share, copy and export" });
+    fireEvent.click(within(tools).getByRole("button", { name: "Export" }));
+    fireEvent.click(menuItem("ZIP (.zip)"));
+    await act(flushAsync);
+    expect(callsOf("export_for_ai").at(-1)).toEqual({ id: "tr-bilal", format: "ai_zip" });
+    expect(screen.getByRole("status", { name: "Notifications" })).toHaveTextContent("Saved to /Users/me/Downloads/Bilal Qureshi 2026-11-17 (for AI).zip");
+
+    respond("export_for_ai", null);
+    fireEvent.click(within(tools).getByRole("button", { name: "Export" }));
+    fireEvent.click(menuItem("PDF (.pdf)"));
+    await act(flushAsync);
+    expect(callsOf("export_for_ai").at(-1)).toEqual({ id: "tr-bilal", format: "ai_pdf" });
+
+    fail("export_for_ai", "The transcript is not finished yet.");
+    fireEvent.click(within(tools).getByRole("button", { name: "Export" }));
+    fireEvent.click(menuItem("ZIP (.zip)"));
+    await act(flushAsync);
+    expect(screen.getByRole("status", { name: "Notifications" })).toHaveTextContent("The transcript is not finished yet.");
   });
 
   it("⌘P (Ctrl+P on Windows) prints the open transcript: its print page; never from a text field, never Ctrl+P on a Mac (FIX-10)", async () => {

@@ -485,6 +485,15 @@ fun V2LibraryScreen(
 
                 is SelectionAction.Export -> vm.exportSelected(ids, action.format)?.let { com.echoledger.mobile.ui.shareFile(context, it) }
 
+                is SelectionAction.ExportForAi -> {
+                    val transcriptId = items.singleOrNull()?.transcript?.takeIf { it.finalStatus == "completed" }?.finalTranscriptId
+                    if (transcriptId == null) {
+                        toasts.show(res.getString(R.string.v2_rec_export_not_ready))
+                    } else {
+                        shareExportForAi(vm, context, res, toasts, transcriptId, action.format)
+                    }
+                }
+
                 is SelectionAction.Rename -> ids.singleOrNull()?.let { vm.organise(it, title = action.title) }
 
                 SelectionAction.Transcribe -> {
@@ -524,8 +533,9 @@ fun V2LibraryScreen(
                     toasts.show(openedWords(res, run, action == SelectionAction.MarkRead))
                 }
             }
-            val keepsSelection = action is SelectionAction.Export || action is SelectionAction.CopyForAi ||
-                action is SelectionAction.Transcribe || action == SelectionAction.MarkRead || action == SelectionAction.MarkUnread
+            val keepsSelection =
+                action is SelectionAction.Export || action is SelectionAction.ExportForAi || action is SelectionAction.CopyForAi ||
+                    action is SelectionAction.Transcribe || action == SelectionAction.MarkRead || action == SelectionAction.MarkUnread
             if (!keepsSelection) picked = emptySet()
         }
     }

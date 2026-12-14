@@ -19,6 +19,10 @@ reconciler and the 30-day retention cleanup.
 - Recommended PHP limits: `post_max_size >= 8M` (chunks are ≤ 5 MiB raw bodies), `upload_max_filesize >= 4M`
   (since v1.5 a screen moment is a multipart upload of up to 3 MB), `memory_limit >= 256M` (playback decrypts in
   memory; a large screen is decoded by GD for its thumbnail), `max_execution_time >= 60` for web requests.
+- Since 2.1 (AIX-01) the For AI PDF is made with mPDF (`mpdf/mpdf`, GPL-2.0, server only, never in the apps; it
+  brings `setasign/fpdi`, `mpdf/psr-log-aware-trait` and `mpdf/psr-http-message-shim`, and `myclabs/deep-copy` is now
+  needed outside dev): upload the new `vendor/` once. It writes its font cache to `storage/framework/cache/mpdf`, and
+  a large recording's export is made by the queue worker, which may use up to 1 GB while it writes the PDF.
 
 ## First deploy
 1. Upload the `web/` folder above `public_html` and point the domain's document root at `web/public`.

@@ -7,24 +7,30 @@ namespace App\Http\Controllers\Api;
 use App\Enums\TranscriptStatus;
 use App\Exceptions\ApiError;
 use App\Http\Controllers\Controller;
+use App\Models\AiExport;
 use App\Models\Device;
 use App\Models\Transcript;
+use App\Services\AiExport\AiExportBuilder;
+use App\Services\AiExport\AiExports;
 use App\Services\AuditLog;
 use App\Services\TranscriptExporter;
 use App\Services\Views\TranscriptViews;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpFoundation\HeaderUtils;
 
-/** GET /api/transcripts/{id}/export (since v1.1): the transcript as a file. */
+/** GET /api/transcripts/{id}/export (since v1.1): the transcript as a file; since 2.1 also For AI, with screens. */
 final class ExportController extends Controller
 {
-    public function show(Request $request, string $id, TranscriptExporter $exporter): Response
+    public function show(Request $request, string $id, TranscriptExporter $exporter): Response|JsonResponse|BinaryFileResponse
     {
         $data = $request->validate([
-            'format' => ['required', Rule::in(TranscriptExporter::FORMATS)],
+            // Since 2.1 (AIX-01): ai_zip and ai_pdf, For AI with screens.
+            'format' => ['required', Rule::in([...TranscriptExporter::FORMATS, ...AiExportBuilder::FORMATS])],
             'timestamps' => ['sometimes', 'boolean'],
             'speakers' => ['sometimes', 'boolean'],
             // Since v1.2: a Show as view (Roman Urdu or English) instead of the original words, when it is ready.
@@ -41,6 +47,9 @@ final class ExportController extends Controller
         if ($transcript->status !== TranscriptStatus::Completed) {
             throw new ApiError(409, 'transcript_not_ready', 'The transcript is not finished yet.');
         }
+        if (in_array($data['format'], AiExportBuilder::FORMATS, true)) {
+            return $this->forAi($transcript, $data['format'], $device);
+        }
         $file = $exporter->export($transcript, $data['format'], [
             'timestamps' => $request->boolean('timestamps', true),
             'speakers' => $request->boolean('speakers', true),
@@ -54,6 +63,48 @@ final class ExportController extends Controller
             'Cache-Control' => 'private, no-store',
             'X-Content-Type-Options' => 'nosniff',
         ]);
+    }
+
+    /**
+     * For AI, with screens (AIX-01): the package while the app waits, or for a large recording `202` and an export made
+     * on the queue (GET /api/ai-exports/{id}).
+     */
+    private function forAi(Transcript $transcript, string $format, Device $device): JsonResponse|BinaryFileResponse
+    {
+        app(AuditLog::class)->record('transcript_exported', $device->user_id, $transcript->captureSession, "Transcript exported for AI as {$format}", ['format' => $format]);
+        if (AiExportBuilder::large($transcript, $format)) {
+            return response()->json(app(AiExports::class)->start($device->user_id, $transcript, $format)->toApi(), 202);
+        }
+
+        $file = app(AiExportBuilder::class)->build($transcript, $format);
+
+        return self::sendFile($file['path'], $file['name'], $file['mime']);
+    }
+
+    /** A written file as an attachment, deleted once it is sent. */
+    public static function sendFile(string $path, string $name, string $mime): BinaryFileResponse
+    {
+        $response = response()->download($path, $name, [
+            'Content-Type' => $mime,
+            'Cache-Control' => 'private, no-store',
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
+        $response->headers->set('Content-Disposition', self::disposition($name));
+
+        return $response->deleteFileAfterSend(true);
+    }
+
+    /** GET /api/ai-exports/{id} — `library:read` (since 2.1, AIX-01): a For AI export made on the queue. */
+    public function aiExport(Request $request, string $id): JsonResponse
+    {
+        /** @var Device $device */
+        $device = $request->user();
+        $export = AiExport::query()->where('user_id', $device->user_id)->where('workspace_id', $device->workspace_id)->find($id);
+        if (! $export instanceof AiExport) {
+            throw new ApiError(404, 'not_found', 'Not found.');
+        }
+
+        return response()->json($export->toApi());
     }
 
     /** `attachment` with the UTF-8 name and an ASCII fallback for old clients. */

@@ -65,7 +65,7 @@ describe("the Library's right-click menus (UX-22)", () => {
     const menu = screen.getByRole("menu", { name: "Recording actions" });
     // Transcribed: no Transcribe; Ask about this and Share wait for what runs them (left out, not greyed). Read: Mark as
     // unread (contract 2.0.0-t).
-    expect(groups(menu)).toEqual([["Open"], ["Pin", "Mark as important", "Mark as unread", "Labels", "Move to project"], ["Rename…", "Export"], ["Move to trash"]]);
+    expect(groups(menu)).toEqual([["Open"], ["Pin", "Mark as important", "Mark as unread", "Labels", "Move to project"], ["Rename…", "Export", "For AI, with screens"], ["Move to trash"]]);
     expect(within(menu).queryByText(/Select|Keep forever|Copy for AI|WhatsApp/)).toBeNull();
     expect(within(menu).getByRole("menuitem", { name: "Move to trash" })).toHaveClass("el-menu__option--danger");
     // No title for one recording.
@@ -98,7 +98,7 @@ describe("the Library's right-click menus (UX-22)", () => {
     await show();
     fireEvent.click(screen.getByRole("button", { name: "More for Bilal Qureshi" }));
     const more = screen.getByRole("menu", { name: "More for Bilal Qureshi" });
-    expect(words(more)).toEqual(["Open", "Pin", "Mark as important", "Mark as unread", "Labels", "Move to project", "Rename…", "Export", "Move to trash"]);
+    expect(words(more)).toEqual(["Open", "Pin", "Mark as important", "Mark as unread", "Labels", "Move to project", "Rename…", "Export", "For AI, with screens", "Move to trash"]);
     fireEvent.click(within(more).getByRole("menuitem", { name: "Move to project" }));
     const projects = screen.getByRole("menu", { name: "Move to project" });
     expect(words(projects)).toEqual(["No project", "Qureshi Textiles"]);
@@ -114,6 +114,22 @@ describe("the Library's right-click menus (UX-22)", () => {
     fireEvent.click(within(screen.getByRole("menu", { name: "Export" })).getByRole("menuitem", { name: "Text (.txt)" }));
     await act(flushAsync);
     expect(callsOf("sessions_export")).toEqual([{ ids: ["bilal"], format: "txt", view: undefined }]);
+  });
+
+  it("For AI, with screens › (AIX-01): one transcribed recording's ZIP or PDF from the server; not for audio only, nor several", async () => {
+    respond("export_for_ai", "/Users/me/Downloads/Usman Chaudhry 2026-11-24 (for AI).pdf");
+    await show();
+    fireEvent.contextMenu(row("Usman Chaudhry"), { clientX: 40, clientY: 60 });
+    const menu = screen.getByRole("menu", { name: "Recording actions" });
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "For AI, with screens" }));
+    const formats = screen.getByRole("menu", { name: "For AI, with screens" });
+    expect(words(formats)).toEqual(["ZIP (.zip)", "PDF (.pdf)"]);
+    fireEvent.click(within(formats).getByRole("menuitem", { name: "PDF (.pdf)" }));
+    await act(flushAsync);
+    expect(callsOf("export_for_ai")).toEqual([{ id: "t2", format: "ai_pdf" }]);
+
+    fireEvent.contextMenu(row("Voice note"), { clientX: 40, clientY: 60 });
+    expect(within(screen.getByRole("menu", { name: "Recording actions" })).queryByRole("menuitem", { name: "For AI, with screens" })).toBeNull();
   });
 
   it("only the file's words and keys: checkMenu finds nothing in any of them", async () => {
@@ -351,7 +367,7 @@ describe("the Library's right-click menus (UX-22)", () => {
     const [call] = callsOf("native_menu_popup") as { items: Line[]; x: number; y: number; menu: number }[];
     expect([call.x, call.y]).toEqual([40, 60]);
     expect(call.items.map((i) => (i.action === null && !i.label ? "—" : i.label))).toEqual([
-      "Open", "—", "Pin", "Mark as Important", "Mark as Unread", "Labels", "Move to Project", "—", "Rename…", "Export", "—", "Move to Trash",
+      "Open", "—", "Pin", "Mark as Important", "Mark as Unread", "Labels", "Move to Project", "—", "Rename…", "Export", "For AI, with Screens", "—", "Move to Trash",
     ]);
     expect(call.items.every((i) => !i.accelerator)).toBe(true);
     // PIN-01: an action that says what it does (Not Important once it is), never a tick.
