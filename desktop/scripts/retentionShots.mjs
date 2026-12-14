@@ -8,7 +8,7 @@
 //   custom    Custom… with 21 days typed, and the line saying what goes
 //   confirm   7 days chosen: what the server would move to Trash now, asked before it is saved
 // The group is opened by its place in the panel and the row by its id, never by an English name, so the same run works
-// in either language; the run fails when a scene doesn't show.
+// in either language; the run fails when a scene doesn't show. KEEP_SCENES=confirm,choices takes only those.
 //   node scripts/retentionShots.mjs
 import { createServer } from "vite";
 import { chromium } from "playwright";
@@ -27,6 +27,7 @@ const base = server.resolvedUrls.local[0];
 const browser = await chromium.launch();
 await mkdir(out, { recursive: true });
 const problems = [];
+const scenes = (process.env.KEEP_SCENES ?? "row,choices,custom,confirm").split(",").map((s) => s.trim()).filter(Boolean);
 /** Privacy & data's place among the panel's groups (Storage is a section of its page). */
 const PRIVACY_GROUP = 3;
 
@@ -45,7 +46,7 @@ const openPrivacy = async (page) => {
 try {
   for (const lang of ["en", "ur"]) {
     for (const theme of ["light", "dark"]) {
-      for (const scene of ["row", "choices", "custom", "confirm"]) {
+      for (const scene of scenes) {
         const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, colorScheme: theme, reducedMotion: "reduce" });
         page.setDefaultTimeout(120_000);
         const urdu = lang === "ur" ? ",v21_urdu" : "";

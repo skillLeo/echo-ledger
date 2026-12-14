@@ -157,10 +157,10 @@ export function RetentionGroup({ account, onAccount, run }: { account: Account; 
       {asking && (
         <Dialog open alert title={t("Keep recordings for :days days?", { days: asking.effective })}
           description={asking.scope === "audio"
-            ? t("The audio of :count recordings (:size) moves to Trash at the next daily cleanup, around 03:00, and stays there for :trash days.", { count: asking.preview.recordings, size: fileSize(asking.preview.bytes), trash })
-            : t(":count recordings (:size) move to Trash at the next daily cleanup, around 03:00, and stay there for :trash days.", { count: asking.preview.recordings, size: fileSize(asking.preview.bytes), trash })}
+            ? tc("The audio of :count recording (:size) moves to Trash at the next daily cleanup, around 03:00, and stays there for :trash days.|The audio of :count recordings (:size) moves to Trash at the next daily cleanup, around 03:00, and stays there for :trash days.", asking.preview.recordings, { size: fileSize(asking.preview.bytes), trash })
+            : tc(":count recording (:size) moves to Trash at the next daily cleanup, around 03:00, and stays there for :trash days.|:count recordings (:size) move to Trash at the next daily cleanup, around 03:00, and stay there for :trash days.", asking.preview.recordings, { size: fileSize(asking.preview.bytes), trash })}
           onClose={() => setAsking(null)}
-          actions={<><Button onClick={() => setAsking(null)}>{t("Cancel")}</Button><Button variant="danger" onClick={() => void save(asking.change, asking.effective)}>{t("Delete")}</Button></>} />
+          actions={<><Button onClick={() => setAsking(null)}>{t("Cancel")}</Button><Button variant="danger" onClick={() => void save(asking.change, asking.effective)}>{t("Move to Trash")}</Button></>} />
       )}
     </>
   );

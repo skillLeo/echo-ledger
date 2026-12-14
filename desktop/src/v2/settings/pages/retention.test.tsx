@@ -146,7 +146,7 @@ describe("Keep recordings for", () => {
     expect(keep()).toHaveTextContent("30 days");
 
     await choose(keep(), "7 days");
-    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Delete" }));
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Move to Trash" }));
     await act(flushAsync);
     expect(writes()).toEqual([{ days: 7 }]);
     expect(said.ok).toEqual(["Keeping recordings for 7 days."]);
@@ -246,7 +246,7 @@ describe("Keep recordings for", () => {
     expect(asked()).toEqual([{ days: 30, scope: "all" }]);
     const dialog = screen.getByRole("alertdialog", { name: "Keep recordings for 30 days?" });
     expect(dialog).toHaveTextContent("42 recordings (3.1 GB) move to Trash at the next daily cleanup, around 03:00, and stay there for 7 days.");
-    fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Move to Trash" }));
     await act(flushAsync);
     expect(writes()).toEqual([{ scope: "all" }]);
     expect(scope()).toHaveTextContent("Everything");
@@ -279,6 +279,46 @@ describe("Keep recordings for", () => {
     expect(ids("keep recordings")[0]).toBe("storage.retention");
     expect(ids("auto delete")).toContain("storage.retention");
     expect(ids("kitne din")).toContain("storage.retention");
+  });
+});
+
+describe("the confirm's words: one recording or more, and what its button does", () => {
+  const confirmOf = async (recordings: number, scopeTo: "audio" | "all", lang: "en" | "ur") => {
+    if (lang === "ur") await setLanguage("ur", { root: false });
+    respond("retention_preview", { ...preview(recordings, recordings === 1 ? 52_428_800 : 104_857_600), scope: scopeTo });
+    await show(withRetention({}));
+    if (scopeTo === "audio") {
+      fireEvent.click(screen.getAllByRole("combobox")[0]);
+      fireEvent.click(screen.getAllByRole("option")[0]);
+    } else {
+      fireEvent.click(screen.getAllByRole("combobox")[1]);
+      fireEvent.click(screen.getAllByRole("option")[1]);
+    }
+    await act(flushAsync);
+    return screen.getByRole("alertdialog");
+  };
+  const cases: [number, "audio" | "all", "en" | "ur", string][] = [
+    [1, "audio", "en", "The audio of 1 recording (50 MB) moves to Trash at the next daily cleanup, around 03:00, and stays there for 7 days."],
+    [2, "audio", "en", "The audio of 2 recordings (100 MB) moves to Trash at the next daily cleanup, around 03:00, and stays there for 7 days."],
+    [1, "all", "en", "1 recording (50 MB) moves to Trash at the next daily cleanup, around 03:00, and stays there for 7 days."],
+    [2, "all", "en", "2 recordings (100 MB) move to Trash at the next daily cleanup, around 03:00, and stay there for 7 days."],
+    [1, "audio", "ur", "1 ریکارڈنگ کی آڈیو (50 MB) اگلی روزانہ صفائی پر، تقریباً 03:00 بجے، ردی میں چلی جائے گی اور وہاں 7 دن رہے گی۔"],
+    [2, "audio", "ur", "2 ریکارڈنگز کی آڈیو (100 MB) اگلی روزانہ صفائی پر، تقریباً 03:00 بجے، ردی میں چلی جائے گی اور وہاں 7 دن رہے گی۔"],
+    [1, "all", "ur", "1 ریکارڈنگ (50 MB) اگلی روزانہ صفائی پر، تقریباً 03:00 بجے، ردی میں چلی جائے گی اور وہاں 7 دن رہے گی۔"],
+    [2, "all", "ur", "2 ریکارڈنگز (100 MB) اگلی روزانہ صفائی پر، تقریباً 03:00 بجے، ردی میں چلی جائیں گی اور وہاں 7 دن رہیں گی۔"],
+  ];
+  it.each(cases)("%i recording(s), %s, in %s", async (recordings, scopeTo, lang, text) => {
+    const dialog = await confirmOf(recordings, scopeTo, lang);
+    expect(words(dialog)).toContain(text);
+  });
+
+  it.each([["en", "Move to Trash", "Delete"], ["ur", "ردی میں ڈالیں", "حذف کریں"]] as const)("the button says Move to Trash, in %s", async (lang, label, old) => {
+    const dialog = await confirmOf(2, "audio", lang);
+    expect(within(dialog).getByRole("button", { name: label })).toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: old })).toBeNull();
+    fireEvent.click(within(dialog).getByRole("button", { name: label }));
+    await act(flushAsync);
+    expect(writes()).toEqual([{ days: 7 }]);
   });
 });
 
@@ -390,7 +430,7 @@ describe("Keep recordings for, in Urdu", () => {
     await act(flushAsync);
     const dialog = screen.getByRole("alertdialog", { name: named("ریکارڈنگز 7 دن رکھیں؟") });
     expect(words(dialog)).toContain("42 ریکارڈنگز کی آڈیو (3.1 GB) اگلی روزانہ صفائی پر، تقریباً 03:00 بجے، ردی میں چلی جائے گی اور وہاں 7 دن رہے گی۔");
-    fireEvent.click(within(dialog).getByRole("button", { name: "حذف کریں" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "ردی میں ڈالیں" }));
     await act(flushAsync);
     expect(said.ok.map(bare)).toEqual(["ریکارڈنگز اب 7 دن رکھی جائیں گی۔"]);
   });
