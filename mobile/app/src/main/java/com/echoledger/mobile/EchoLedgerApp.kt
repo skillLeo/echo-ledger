@@ -36,6 +36,19 @@ class EchoLedgerApp : Application() {
         // The capture journal (since v1.8): a call the last process left open was lost with it.
         com.echoledger.mobile.recording.CallJournal.processStarted(this)
         graph = AppGraph(this)
+        // The screenshots taken on the pill during recordings are read without a context (MOM-03).
+        com.echoledger.mobile.recording.RecordingShots.attach(this)
+        // They are the call's own pictures on its recording page, by the phone's id or the reference a copy went with.
+        com.echoledger.mobile.calls.CallPictures.ours = com.echoledger.mobile.calls.CallShots { ref ->
+            com.echoledger.mobile.recording.RecordingShots.forReference(ref, ::recordingWithReference)
+                .map { com.echoledger.mobile.calls.CallShot(it.uri, it.timeMs, it.offsetMs) }
+        }
+        // ADM-01: a live session the provider refused is reported to the server; signed out, nothing is (and nothing waits).
+        com.echoledger.mobile.net.SttRefusals.install(
+            graph.scope,
+            graph.accountEpoch::get,
+            com.echoledger.mobile.net.SttRefusals.through(graph::api)
+        )
         Notifications.createChannels(this)
         graph.helper.autoConnect()
         // This phone's Live Assist card comes and goes with its session.
@@ -66,6 +79,16 @@ class EchoLedgerApp : Application() {
         }
         // Send to WhatsApp's voice copies an hour old or more (WhatsApp has read them by then).
         graph.scope.launch(Dispatchers.IO) { com.echoledger.mobile.share.WhatsAppShare.clearOldCopies(this@EchoLedgerApp) }
+    }
+
+    /**
+     * The phone's id for the recording whose copy sent again went with [ref] as its client reference; null when [ref] is
+     * the phone's id itself or no recording here has it.
+     */
+    private fun recordingWithReference(ref: String): String? {
+        val store = graph.recordings
+        if (store.get(ref) != null) return null
+        return runCatching { store.all().firstOrNull { it.clientRef == ref }?.id }.getOrNull()
     }
 
     /** Calls off the auto-record check and the settings read of this process start (tests set up their own state). */

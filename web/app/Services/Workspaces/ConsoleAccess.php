@@ -10,8 +10,9 @@ use App\Services\SettingsRepository;
 /**
  * How much of the console a person gets (since v1.5): the super admin every page (still only their own content),
  * owners and admins their workspace's pages, members and viewers a small read-only console (their own library,
- * Shared with me, the profile with its devices, the Workspace page to switch or leave, and a member's own usage)
- * while Settings → "Members can use the console" is on, else only a page that points to the apps.
+ * Shared with me and, in the new frame, Shared › By me › Sent to people (UX-05), the profile with its devices, the
+ * Workspace page to switch or leave, and a member's own usage) while Settings → "Members can use the console" is on,
+ * else only a page that points to the apps.
  */
 final class ConsoleAccess
 {
@@ -49,7 +50,7 @@ final class ConsoleAccess
         return app(self::class)->level() === self::FULL;
     }
 
-    /** The small console's pages (the library to read, Shared with me, the Workspace page, a member's usage). */
+    /** The small console's pages (the library to read, Shared, the Workspace page, a member's usage). */
     public static function open(): bool
     {
         return app(self::class)->level() !== self::CLOSED;

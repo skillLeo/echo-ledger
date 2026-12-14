@@ -149,6 +149,43 @@ it('counts what a teammate sent in the shared folder, as its list holds it', fun
     expect($shared)->toBe(2)->and($shared)->toBe(listed($this, 'folder=shared'));
 });
 
+it('counts the shared folder in the same queries for one sent project or four, from two workspaces', function () {
+    $me = User::query()->findOrFail($this->owner);
+    $counted = function () use ($me): array {
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        $count = app(Teammates::class)->sharedCount($me);
+        $queries = count(DB::getQueryLog());
+        DB::disableQueryLog();
+
+        return [$count, $queries];
+    };
+    // A project with a subfolder, a recording in each, sent to me.
+    $send = function (User $from, int $workspaceId, string $name) use ($me): void {
+        $project = Client::acrossPeople()->create(['workspace_id' => $workspaceId, 'user_id' => $from->id, 'name' => $name]);
+        $folder = Client::acrossPeople()->create(['workspace_id' => $workspaceId, 'user_id' => $from->id, 'name' => $name.' folder', 'parent_id' => $project->id]);
+        foreach ([$project, $folder] as $in) {
+            CaptureSession::factory()->create(['user_id' => $from->id, 'workspace_id' => $workspaceId, 'client_id' => $in->id, 'started_at' => now()->subHour()]);
+        }
+        app(Teammates::class)->send($from, $project, [$me->email], null);
+    };
+    $mate = User::factory()->create();
+    app(Workspaces::class)->addMember(Workspace::query()->findOrFail($this->device->workspace_id), $mate);
+    $send($mate, $this->device->workspace_id, 'Acme');
+    [$count, $one] = $counted();
+    expect($count)->toBe(2);
+
+    // One more of the same teammate's, and two of someone in a workspace of their own.
+    $send($mate, $this->device->workspace_id, 'Bilal');
+    $other = User::factory()->create();
+    $send($other, (int) $other->current_workspace_id, 'Karachi');
+    $send($other, (int) $other->current_workspace_id, 'Lahore');
+    [$count, $four] = $counted();
+
+    // Before: one more query for each project sent; now the trees are read once.
+    expect($count)->toBe(8)->and($four)->toBe($one);
+});
+
 it('measures only local or testing databases', function () {
     app()['env'] = 'production';
     try {

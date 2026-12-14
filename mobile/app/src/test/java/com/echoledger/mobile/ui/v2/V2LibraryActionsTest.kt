@@ -5,16 +5,19 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -24,6 +27,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import com.echoledger.mobile.testsupport.FakeServer
@@ -54,6 +58,7 @@ import org.junit.Test
  */
 class V2LibraryActionsTest : ScreenTest() {
     private var openedAt: Pair<String, Long>? = null
+    private var accountOpened = 0
 
     private fun seed(rows: List<String>? = null, first: String = if (rows == null) "Bilal Traders" else "Caller 001") {
         runBlocking { app.pairLocally(server) }
@@ -84,7 +89,7 @@ class V2LibraryActionsTest : ScreenTest() {
                             initials = "AS",
                             onOpen = {},
                             onTrash = {},
-                            onAccount = {},
+                            onAccount = { accountOpened++ },
                             onOpenAt = { item, ms -> openedAt = item.id to ms }
                         )
                         // Where the app's shell puts it, so a toast never covers the top bar here either.
@@ -119,6 +124,8 @@ class V2LibraryActionsTest : ScreenTest() {
         compose.onNodeWithContentDescription("Move to project").performClick()
         click("Acme Holdings")
         assertTrue(bulk("move").contains("01JA"))
+        // The ticks clear once the server has answered, not when the request leaves; a long press before that unticks.
+        pumpUntil("the ticks cleared") { compose.onAllNodesWithContentDescription("Move to project").fetchSemanticsNodes().isEmpty() }
         select("Bilal Traders")
         compose.onNodeWithContentDescription("Move to project").performClick()
         click("New project")
@@ -398,13 +405,28 @@ class V2LibraryActionsTest : ScreenTest() {
     }
 
     @Test
-    fun syncNowAsksTheServerAgain() {
+    fun theAvatarOpensTheAccountAndAPullDownSyncs() {
+        seed()
+        // DES-08: the avatar opens the account sheet, with no menu of its own; Sync now is the list's pull down.
+        compose.onNodeWithContentDescription("Account").performClick()
+        assertEquals(1, accountOpened)
+        val before = server.requestsTo("GET", "/api/library").size
+        compose.onNode(hasScrollToIndexAction()).performTouchInput { swipeDown(startY = top + 10f, endY = bottom, durationMillis = 400) }
+        pumpUntil("synced") { server.requestsTo("GET", "/api/library").size > before }
+    }
+
+    @Test
+    fun syncNowIsAlsoAnActionOfTheListForTalkBackSwitchAccessAndAKeyboard() {
         seed()
         val before = server.requestsTo("GET", "/api/library").size
-        // The avatar's menu (v2.1 UX-14: no ⋮).
-        compose.onNodeWithContentDescription("Account and settings").performClick()
-        click("Sync now")
+        // No pull down needed: the list itself offers "Sync now".
+        val list = compose.onNode(hasCustomAction("Sync now")).fetchSemanticsNode()
+        compose.runOnIdle { list.config[SemanticsActions.CustomActions].single { it.label == "Sync now" }.action() }
         pumpUntil("synced") { server.requestsTo("GET", "/api/library").size > before }
+    }
+
+    private fun hasCustomAction(label: String) = SemanticsMatcher("has the action $label") { node ->
+        node.config.getOrNull(SemanticsActions.CustomActions)?.any { it.label == label } == true
     }
 
     @Test

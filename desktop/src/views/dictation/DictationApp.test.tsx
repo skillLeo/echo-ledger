@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import DictationApp, { ENDED_MESSAGE_MS } from "./DictationApp";
+import { language, setLanguage } from "../../i18n";
+import { KEPT_LANGUAGE_KEY } from "../../i18n/language";
 import { callsOf, emitEvent, listenerCount, pushChannelMessage, resetTauriMock, respond } from "../../test/tauri";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
@@ -154,6 +156,45 @@ describe("dictation box", () => {
     expect(screen.getByText("Dictating — let go of the shortcut to insert")).toBeInTheDocument();
   });
 
+  it("has a × that ends the dictation without typing anything, and Esc over the box does the same (PILL-06)", async () => {
+    respond("dictation_cancel", null);
+    const { container } = await renderDictation();
+    await emitEvent("overlay:visibility", true);
+    await emitEvent("dictation:state", { active: true, sounds: false, mode: "toggle" });
+    const close = within(container.querySelector(".dictation-card") as HTMLElement).getByRole("button", { name: "Cancel dictation" });
+    // Its only region: the rest of the box lets clicks through to the app being typed into.
+    expect(close).toHaveAttribute("data-hit");
+    fireEvent.click(close);
+    await waitFor(() => expect(callsOf("dictation_cancel")).toHaveLength(1));
+    // The window never takes the keyboard: the core reads Esc while the pointer is over it.
+    await emitEvent("window:escape", null);
+    await waitFor(() => expect(callsOf("dictation_cancel")).toHaveLength(2));
+  });
+
+  it("speaks the main window's language: Urdu, right to left, the × too", async () => {
+    localStorage.setItem(KEPT_LANGUAGE_KEY, JSON.stringify({ on: true, account: "ur" }));
+    try {
+      await renderDictation();
+      await waitFor(() => expect(language()).toBe("ur"));
+      await emitEvent("overlay:visibility", true);
+      await emitEvent("dictation:state", { active: true, sounds: false, mode: "toggle" });
+      expect(screen.getByText("ڈکٹیشن جاری ہے — لکھنے کے لیے شارٹ کٹ دوبارہ دبائیں")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "ڈکٹیشن منسوخ کریں" })).toBeInTheDocument();
+      expect(screen.getByRole("meter", { name: "مائیکروفون کی سطح" })).toBeInTheDocument();
+      expect(document.documentElement).toHaveAttribute("dir", "rtl");
+      // The core's line for a dictation that ended, in Urdu too, in its own direction.
+      await act(async () => pushChannelMessage({ kind: "status", live: false, recording: false, provider: null, message: "Dictation lost its connection. Try again." }));
+      expect(screen.getByRole("status")).toHaveTextContent("ڈکٹیشن کا رابطہ ٹوٹ گیا۔ دوبارہ کوشش کریں۔");
+      expect(screen.getByRole("status")).toHaveAttribute("dir", "auto");
+      // One the catalogue doesn't have stays as the core said it.
+      await act(async () => pushChannelMessage({ kind: "status", live: false, recording: false, provider: null, message: "Audio device error 42" }));
+      expect(screen.getByRole("status")).toHaveTextContent("Audio device error 42");
+    } finally {
+      localStorage.removeItem(KEPT_LANGUAGE_KEY);
+      await act(() => setLanguage("en"));
+    }
+  });
+
   it("removes its visibility listener on unmount", async () => {
     const { unmount } = await renderDictation();
     await waitFor(() => expect(listenerCount("overlay:visibility")).toBe(1));
@@ -197,8 +238,11 @@ describe("dictation box", () => {
       expect(callsOf("open_privacy_settings")).toEqual([{ kind: "microphone" }]);
       expect(root(container)).not.toHaveClass("overlay-hidden");
 
+      respond("dictation_cancel", null);
       fireEvent.click(within(card).getByRole("button", { name: "Close" }));
       expect(root(container)).toHaveClass("overlay-hidden");
+      // The core lets the box go too: nothing keeps a place for it beside the pill (PILL-06).
+      expect(callsOf("dictation_cancel")).toHaveLength(1);
       // Hidden, nothing in it takes clicks any more.
       expect(callsOf("overlay_set_hit_regions").at(-1)).toEqual({ regions: [], scale: 1 });
     });
@@ -238,14 +282,15 @@ describe("dictation box", () => {
       expect(root(container)).toHaveClass("overlay-hidden");
     });
 
-    it("a dictation that starts has no settings button, no close and takes no clicks", async () => {
+    it("a dictation that starts has no settings button, and only its × takes clicks", async () => {
       const { container } = await renderDictation();
       await refuse();
       await emitEvent("overlay:visibility", true);
       await emitEvent("dictation:state", { active: true, sounds: false, mode: "toggle", permission: null });
       expect(screen.getByText("Dictating — press the shortcut again to insert")).toBeInTheDocument();
-      expect(screen.queryByRole("button")).not.toBeInTheDocument();
-      expect(container.querySelector("[data-hit]")).toBeNull();
+      // PILL-06: every floating window closes with its × (and Esc over it); nothing else in the box takes a click.
+      expect(screen.getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["Cancel dictation"]);
+      expect([...container.querySelectorAll("[data-hit]")].map((e) => e.getAttribute("aria-label"))).toEqual(["Cancel dictation"]);
     });
   });
 });

@@ -223,7 +223,7 @@ parts), `mobile/app/src/full/AndroidManifest.xml` (adds the updater), and the me
 |---|---|---|---|---|
 | `RECORD_AUDIO` | Yes | Yes | The Record button, the voice keyboard, live captions | None (runtime permission) |
 | `FOREGROUND_SERVICE` + `FOREGROUND_SERVICE_MICROPHONE` (RecordingService, type `microphone`) | Yes | Yes | A recording the person starts | Foreground service declaration and video (2.7) |
-| `FOREGROUND_SERVICE_MEDIA_PROJECTION` (LiveTranslateService, type `mediaProjection`) | Yes | Yes | Live Translate subtitles from Android's screen-audio capture | Foreground service declaration and video (2.7) |
+| `FOREGROUND_SERVICE_MEDIA_PROJECTION` (LiveTranslateService and ScreenshotService, type `mediaProjection`) | Yes | Yes | Live Translate subtitles from Android's screen-audio capture; one screenshot when the person taps Take a screenshot on the recording pill | Foreground service declaration and video (2.7) |
 | `FOREGROUND_SERVICE_SPECIAL_USE` (both services, with a special-use subtype) | Yes | **Removed** | Keeps the call pipeline ready for the capture helper | Would need a declaration; not in the Play build |
 | `POST_NOTIFICATIONS` | Yes | Yes | The recording notification with Stop | None |
 | `SYSTEM_ALERT_WINDOW` | Yes | Yes | The caption bubble and the Live Translate subtitle window | None; the person allows "display over other apps" in Android settings ([reference](https://developer.android.com/reference/android/Manifest.permission#SYSTEM_ALERT_WINDOW)) |
@@ -263,6 +263,7 @@ Device and Network Abuse policy also asks that foreground services be started by
 |---|---|---|---|---|
 | `microphone` (RecordingService) | Records a voice note or an in-person meeting that the person starts with the Record button. A notification with Stop is shown for the whole recording. *Draft — Hassam confirms.* | The start of what the person says is not recorded. *Draft.* | The rest of the meeting is not recorded. *Draft.* | Audio recording started by the user. *Draft.* |
 | `mediaProjection` (LiveTranslateService) | Live Translate shows translated subtitles of another app's audio (a video, a game's voice chat) in a floating window. The audio comes from Android's screen-audio capture after the person agrees on Android's prompt. A notification with Stop is shown while it runs. *Draft — Hassam confirms.* | The first sentences are not translated. *Draft.* | Subtitles stop in the middle of the video or conversation. *Draft.* | Capturing another app's audio for live subtitles. *Draft.* |
+| `mediaProjection` (ScreenshotService) | During a recording, the person taps Take a screenshot on the recording pill. After they agree on Android's prompt, the app takes one picture of the screen, saves it to Pictures/Screenshots like the phone's own screenshots, notes it for that recording and stops at once. A notification shows while the picture is taken. *Draft — Hassam confirms.* | The picture shows the screen a moment later than the tap. *Draft.* | No picture is saved; the pill says so and nothing else changes. *Draft.* | A screenshot the user asks for during their own recording. *Draft.* |
 
 **Videos to record** (on a phone with the Play build from the internal test track, 30–60 seconds each):
 
@@ -271,6 +272,9 @@ Device and Network Abuse policy also asks that foreground services be started by
    the Library.
 2. *Media projection:* open Live Translate → pick a video app → Start → accept Android's screen-capture prompt → play a
    video and show the subtitle window and the notification → stop from the notification.
+3. *Media projection (screenshot):* start a recording → open the pill → tap Take a screenshot → accept Android's
+   screen-capture prompt → show "Screenshot saved" on the pill and the picture in the gallery's Screenshots → stop the
+   recording.
 
 Google's page sets no hosting rule; use a link the reviewer can open without signing in (an unlisted YouTube video is
 the usual choice).
