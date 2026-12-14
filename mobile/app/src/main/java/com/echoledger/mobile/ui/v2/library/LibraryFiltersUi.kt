@@ -530,9 +530,10 @@ fun LibraryMenuSheet(data: LibraryMenuData, actions: LibraryMenuActions, onDismi
     }
 }
 
-/** The command of actions.json a place is (UX-21); null for the phone's own places (Needs you's Urdu is its own too). */
+/** The command of actions.json a place is (UX-21); null for the phone's own places. */
 internal fun placeAction(place: LibraryPlace): PhoneAction? = when (place) {
     LibraryPlace.ALL -> PhoneAction.AllRecordings
+    LibraryPlace.NEEDS_YOU -> PhoneAction.NeedsYou
     LibraryPlace.UNREAD -> PhoneAction.GoUnread
     LibraryPlace.AUDIO_ONLY -> PhoneAction.AudioOnly
     else -> null

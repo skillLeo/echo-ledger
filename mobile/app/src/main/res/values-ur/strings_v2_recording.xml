@@ -35,9 +35,8 @@
     <string name="v2_rec_skip_silences">خاموشی چھوڑ دیں</string>
     <string name="v2_rec_play_silences">خاموشی چھوڑنا بند کریں</string>
     <string name="v2_rec_back_to">%1$s پر واپس</string>
-    <string name="v2_rec_delete">حذف کریں</string>
     <string name="v2_rec_delete_title">یہ ریکارڈنگ ردی میں ڈالیں؟</string>
-    <string name="v2_rec_delete_body">یہ ہر ڈیوائس سے ہٹا دی جائے گی۔ آپ اسے حال ہی میں حذف شدہ سے واپس لا سکتے ہیں۔</string>
+    <string name="v2_rec_delete_body">یہ ہر ڈیوائس سے ہٹا دی جائے گی۔ آپ اسے ردی سے واپس لا سکتے ہیں۔</string>
     <string name="v2_rec_cancel">منسوخ کریں</string>
     <string name="v2_rec_export_pdf">PDF (پرنٹ)</string>
     <string name="v2_rec_export_html">ویب صفحہ (.html)</string>

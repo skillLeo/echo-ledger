@@ -17,10 +17,12 @@ import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -53,6 +55,7 @@ import com.echoledger.mobile.ui.v2.library.LibraryTarget
 import com.echoledger.mobile.ui.v2.library.LineActionsSheet
 import com.echoledger.mobile.ui.v2.library.LineUi
 import com.echoledger.mobile.ui.v2.library.MoveSheet
+import com.echoledger.mobile.ui.v2.library.NoAudioCard
 import com.echoledger.mobile.ui.v2.library.OrganiseChoices
 import com.echoledger.mobile.ui.v2.library.PhoneAction
 import com.echoledger.mobile.ui.v2.library.ReadChoices
@@ -64,7 +67,9 @@ import com.echoledger.mobile.ui.v2.library.SelectionBar
 import com.echoledger.mobile.ui.v2.library.ShareLineActions
 import com.echoledger.mobile.ui.v2.library.ShareLines
 import com.echoledger.mobile.ui.v2.library.SwipeRow
+import com.echoledger.mobile.ui.v2.library.TranscriptState
 import com.echoledger.mobile.ui.v2.library.UploadMenuContent
+import com.echoledger.mobile.ui.v2.library.V2RecordingContent
 import com.echoledger.mobile.ui.v2.library.V2TrashContent
 import com.echoledger.mobile.ui.v2.library.exportWords
 import com.echoledger.mobile.ui.v2.library.rowTalkBack
@@ -227,13 +232,18 @@ class ActionsJsonTest {
     private fun lines(): List<Pair<String?, String>> {
         val nodes = compose.onAllNodes(SemanticsMatcher("taps or names an action") { it.taps() || it.actionId() != null })
             .fetchSemanticsNodes()
-        return nodes.map { node ->
+        return nodes.flatMap { node ->
             val texts = node.config.getOrNull(SemanticsProperties.Text)?.map { it.text }
             val said = node.config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString("")
             val id = node.actionId()
-            // An action's line says its words first (a count may follow them); any other line, what TalkBack says of it.
-            val words = if (id != null) texts?.firstOrNull() ?: said else said ?: texts?.joinToString("")
-            id to words.orEmpty()
+            // An action's line says its words first (a count may follow them). Any other line is judged on both what it
+            // shows and what TalkBack says of it, so action words never hide behind a description of the phone's own.
+            if (id != null) {
+                listOf(id to (texts?.firstOrNull() ?: said).orEmpty())
+            } else {
+                listOfNotNull(said, texts?.joinToString("")).filter { it.isNotEmpty() }.distinct().ifEmpty { listOf("") }
+                    .map { null to it }
+            }
         }
     }
 
@@ -252,6 +262,12 @@ class ActionsJsonTest {
         val on = (action["state"] as? JsonObject)?.text("on")?.let(::said)
         val asks = PhoneAction.entries.any { it.id == id && it.asksFirst }
         return setOfNotNull(label, on, "$label…".takeIf { asks && !label.endsWith("…") })
+    }
+
+    /** The open question's confirm button says [words] and carries Move to trash's id (recording.moveToTrash). */
+    private fun confirmIsTheAction(words: String) {
+        compose.onNode(hasText(words) and hasClickAction() and hasAnyAncestor(isDialog()) and hasTestTag(TAG + "recording.moveToTrash"))
+            .assertExists()
     }
 
     /**
@@ -357,13 +373,14 @@ class ActionsJsonTest {
             aboutTheTrash("the selection's question", r.getString(R.string.v2_lib_delete_one_title))
             aboutTheTrash("the selection's question for many", r.getString(R.string.v2_lib_delete_title, 2))
             compose.onNodeWithText(r.getString(R.string.v2_lib_delete_one_title)).assertExists()
-            compose.onNode(hasText(trash) and hasClickAction()).assertExists()
+            // Its button is the action itself: its words and its id, as the line that asked.
+            confirmIsTheAction(trash)
 
             // A recording's ⋮ and a row's ⋮ › Move to trash…
             show(language) { DeleteRecordingDialog(onDelete = {}, onDismiss = {}) }
             aboutTheTrash("a recording's question", r.getString(R.string.v2_rec_delete_title))
             compose.onNodeWithText(r.getString(R.string.v2_rec_delete_title)).assertExists()
-            compose.onNode(hasText(trash) and hasClickAction()).assertExists()
+            confirmIsTheAction(trash)
 
             // What it says after: one, many, and many as the server counted them.
             aboutTheTrash("the toast for one", r.getString(R.string.v2_lib_one_moved))
@@ -393,9 +410,8 @@ class ActionsJsonTest {
             compose.onNode(hasText(now) and hasClickAction()).assertExists()
             assertEquals("Recently deleted's question ($language)", now + if (language == EchoLanguage.English) "?" else "؟", question)
             val confirm = ACTIONS.getValue("recording.deleteNow").text("confirm")!!
-            (if (language == EchoLanguage.English) confirm else URDU[confirm])?.let {
-                assertEquals("Recently deleted's question and why ($language)", it, "$question $why")
-            }
+            val asked = if (language == EchoLanguage.English) confirm else URDU.getValue(confirm)
+            assertEquals("the question and why ($language)", asked, "$question $why")
             for (erase in listOf("Erase", "erase", "مٹا")) assertTrue("“$erase” ($language)", erase !in question + why + now)
         }
     }
@@ -419,6 +435,65 @@ class ActionsJsonTest {
             compose.onNode(hasText("Old call") and hasClickAction()).performClick()
             compose.waitForIdle()
             assertEquals("Restore and Delete immediately…", 2, check("Recently deleted's sheet", language, content = setOf("Old call")))
+        }
+    }
+
+    /** Nothing was heard: Run capture test is the phone's; its Move to trash… is the action, as in the ⋮ it asks the same. */
+    @Test
+    fun theNoAudioCardSaysTheActionsOfActionsJson() {
+        for (language in languages) {
+            show(language) { NoAudioCard(onCaptureTest = {}, onDelete = {}) }
+            assertEquals("Move to trash…", 1, check("the no-audio card", language))
+        }
+    }
+
+    /** A recording page without its ⋮ keeps Move to trash… in the action row: the action's words, icon and id. */
+    @Test
+    fun aRecordingsActionRowWithoutItsMenuSaysTheActionsOfActionsJson() {
+        for (language in languages) {
+            show(language) {
+                V2RecordingContent(
+                    item = item(on = true),
+                    transcript = TranscriptState.Loading,
+                    positionMs = 0,
+                    durationMs = 60_000,
+                    playing = false,
+                    speed = 1f,
+                    onPlayPause = {},
+                    onSeek = {},
+                    onSpeed = {},
+                    onShare = {},
+                    onDelete = {},
+                    onRetry = {},
+                    onBack = {}
+                )
+            }
+            val trash = compose.onNode(hasTestTag(TAG + "recording.moveToTrash")).fetchSemanticsNode()
+            assertEquals(
+                "the action row's Move to trash… ($language)",
+                wordsOf("recording.moveToTrash", language).single { it.endsWith("…") },
+                trash.config.getOrNull(SemanticsProperties.Text)?.joinToString("") { it.text }
+                    ?: trash.config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString("")
+            )
+        }
+    }
+
+    /**
+     * Every menu helper that draws an action's icon without a fallback (a bar button, a ⋮ line, a sub-menu, the pill's
+     * buttons and lines) is only ever given an action that has one, so none can crash for want of an icon.
+     */
+    @Test
+    fun everyActionAHelperDrawsHasAnIcon() {
+        val helpers = Regex("""\b(ActionButton|ActionItem|SubMenuItem|PillButton|MenuRow)\(\s*PhoneAction\.(\w+)""")
+        val src = repoFile("mobile/app/src/main/java/com/echoledger/mobile/ui/v2/library/PhoneActions.kt").parentFile.parentFile
+        val used = src.walkTopDown().filter { it.extension == "kt" }
+            .flatMap { file -> helpers.findAll(file.readText()).map { "${file.name}: ${it.groupValues[1]}" to it.groupValues[2] } }
+            .toList()
+        assertTrue("the helpers are used: $used", used.size >= 10)
+        for ((where, name) in used) {
+            val action = PhoneAction.valueOf(name)
+            assertNotNull("$where draws $name, which has no icon", action.icon())
+            if (action.on != null) assertNotNull("$where draws $name on, which has no icon", action.icon(stateOn = true))
         }
     }
 
@@ -466,8 +541,9 @@ class ActionsJsonTest {
         for (language in languages) {
             val r = res(language)
             val time = PillMachine.timer(0L)
-            // What the pill's own line says (its time), and the language it hears.
+            // What the pill's own line says (its time, also shown on its own), and the language it hears.
             val said = setOf(
+                time,
                 r.getString(R.string.v2_pill_close, time),
                 r.getString(R.string.v2_live_pill_recording, time),
                 r.getString(R.string.v2_live_pill_language, r.getString(R.string.v2_pill_auto))
@@ -517,8 +593,8 @@ class ActionsJsonTest {
             show(language) { LibraryMenuSheet(data, menuActions) {} }
             compose.onNode(hasContentDescription(r.getString(R.string.v2_lf_shared)) and hasClickAction()).performScrollTo().performClick()
             compose.waitForIdle()
-            // All recordings, Unread, Audio only, Shared, New label… and Trash.
-            assertEquals("the Library's places", 6, check("the Library's places", language, content))
+            // All recordings, Unread, Needs you, Audio only, Shared, New label… and Trash.
+            assertEquals("the Library's places", 7, check("the Library's places", language, content))
             for (owner in owners) {
                 show(language) { LibraryMenuSheet(data, menuActions) {} }
                 compose.onNode(hasContentDescription(r.getString(R.string.v2_lf_item_options, owner)) and hasClickAction())
@@ -645,6 +721,7 @@ class ActionsJsonTest {
         /**
          * The phone's own lines, not (yet) in actions.json, each with why:
          * - Versions: the transcript an Improve replaced (RTX-01); the desktop shows it on the transcript, not in a menu.
+         * - Run capture test: a recording nothing was heard in checks the phone's capture (Android only).
          * - Back to WhatsApp: a voice note goes back to the app it came from (phone only).
          * - Stop skipping silence: the desktop ticks Skip silence; a phone menu has no ticks, so its on side has words.
          * - Unselect all: Select all once every row is picked.
@@ -663,6 +740,7 @@ class ActionsJsonTest {
          */
         private val PHONE_ONLY: List<Pair<Int, Array<Any>>> = listOf(
             R.string.v2_rec_versions to emptyArray(),
+            R.string.v2_rec_capture_test to emptyArray(),
             R.string.v2_rec_back_to to arrayOf("WhatsApp"),
             R.string.v2_rec_play_silences to emptyArray(),
             R.string.v2_lib_unselect_all to emptyArray(),
@@ -697,12 +775,9 @@ class ActionsJsonTest {
         private class Lookalike(val words: Int, val id: String, val urduDiffers: Boolean = false)
 
         /**
-         * - Needs you: go.needsYou, but the phone's Urdu (آپ کی ضرورت ہے) is not the desktop's (آپ کی توجہ چاہیے); it
-         *   takes the id once they agree.
          * - Rename… of a view or a label: file.rename's words, but file.rename renames a recording.
          */
         private val LOOKALIKES = listOf(
-            Lookalike(R.string.v2_lib_needs_you, "go.needsYou", urduDiffers = true),
             Lookalike(R.string.v2_lf_rename, "file.rename")
         )
 

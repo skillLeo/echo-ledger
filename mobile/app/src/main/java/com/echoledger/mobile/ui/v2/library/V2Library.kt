@@ -1344,10 +1344,10 @@ fun V2LibraryContent(
     }
     actionsFor?.let { row ->
         EchoBottomSheet(onDismiss = { actionsFor = null }, title = row.title) {
-            EchoSettingRow(text.delete, icon = EchoIcons.Delete, onClick = {
+            ActionSettingRow(PhoneAction.MoveToTrash) {
                 actionsFor = null
                 onDelete(row)
-            })
+            }
         }
     }
 }

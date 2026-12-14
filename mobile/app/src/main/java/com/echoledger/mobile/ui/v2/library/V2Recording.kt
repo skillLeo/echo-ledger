@@ -775,7 +775,7 @@ fun V2RecordingContent(
     onOpenScreen: (index: Int) -> Unit = {},
     /** Copy: a tap copies the text at once, its ▾ offers the other kinds (null while there is nothing to copy). */
     onCopy: ((CopyKind) -> Unit)? = null,
-    /** The ⋮ menu; without it Delete stays in the action row. */
+    /** The ⋮ menu; without it Move to trash… stays in the action row. */
     onMore: (() -> Unit)? = null,
     /** A tap on the title (Rename); null: the title is plain text. */
     onRename: (() -> Unit)? = null,
@@ -899,7 +899,12 @@ fun V2RecordingContent(
                             modifier = Modifier.weight(1f)
                         )
                     } else {
-                        EchoActionItem(EchoIcons.Delete, text.delete, onClick = onDelete, modifier = Modifier.weight(1f))
+                        EchoActionItem(
+                            PhoneAction.MoveToTrash.icon()!!,
+                            stringResource(PhoneAction.MoveToTrash.label),
+                            onClick = onDelete,
+                            modifier = Modifier.weight(1f).actionId(PhoneAction.MoveToTrash)
+                        )
                     }
                 }
             }

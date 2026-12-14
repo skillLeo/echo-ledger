@@ -314,7 +314,8 @@ fun DeleteRecordingDialog(onDelete: () -> Unit, onDismiss: () -> Unit) = EchoDia
     onConfirm = onDelete,
     dismissLabel = stringResource(R.string.v2_rec_cancel),
     onDismiss = onDismiss,
-    destructive = true
+    destructive = true,
+    confirmModifier = Modifier.actionId(PhoneAction.SwipeToTrash)
 )
 
 /** Rename: the title as it is, Save (an empty title clears it, as in classic). */

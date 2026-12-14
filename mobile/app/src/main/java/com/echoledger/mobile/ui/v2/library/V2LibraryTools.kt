@@ -343,7 +343,8 @@ fun SelectionBar(
             },
             dismissLabel = stringResource(R.string.v2_lib_cancel),
             onDismiss = { sheet = null },
-            destructive = true
+            destructive = true,
+            confirmModifier = Modifier.actionId(PhoneAction.SwipeToTrash)
         )
     }
 }
@@ -694,7 +695,7 @@ fun SwipeRow(pinned: Boolean, enabled: Boolean, onPin: () -> Unit, onDelete: () 
     ) { Box(Modifier.background(c.bgCanvas)) { content() } }
 }
 
-/** Every export format, then Copy for AI: the selection's Share and a row's Share and Export (UX-23). */
+/** Every export format, then Copy for AI: a row's Export (UX-23); the selection's Export ▸ lists the same formats. */
 @Composable
 internal fun ExportChoices(onAction: (SelectionAction) -> Unit) {
     SELECTION_EXPORTS.forEach { format ->

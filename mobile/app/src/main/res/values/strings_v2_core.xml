@@ -9,7 +9,7 @@
     <string name="v2_search_recordings">Search recordings</string>
     <string name="v2_today">Today</string>
     <string name="v2_untranscribed">Untranscribed</string>
-    <string name="v2_trash">Recently deleted</string>
+    <string name="v2_trash">Trash</string>
     <string name="v2_yesterday">Yesterday</string>
     <string name="v2_transcribing">Transcribing</string>
     <string name="v2_uploading">Uploading</string>
@@ -28,8 +28,8 @@
     <string name="v2_delete">Delete</string>
     <string name="v2_cancel">Cancel</string>
     <string name="v2_restore">Restore</string>
-    <string name="v2_trash_empty_title">Nothing deleted recently</string>
-    <string name="v2_trash_error">Couldn\'t load Recently deleted. Check the internet connection.</string>
+    <string name="v2_trash_empty_title">Trash is empty</string>
+    <string name="v2_trash_error">Couldn\'t load the trash. Check the internet connection.</string>
     <string name="v2_trash_keeps">Deleted recordings stay here for %1$s, then their audio and transcripts are erased.</string>
     <string name="v2_erases_on">Erased on %1$s</string>
     <string name="v2_share">Share</string>

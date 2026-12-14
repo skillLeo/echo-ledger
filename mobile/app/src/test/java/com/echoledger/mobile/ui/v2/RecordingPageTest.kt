@@ -1378,7 +1378,7 @@ class RecordingPageTest : ScreenTest() {
         compose.waitForIdle()
         press("Run capture test")
         assertEquals(1, captureTests)
-        press("Delete")
+        press("Move to trash…")
         compose.onNodeWithText("Move this recording to trash?").assertExists()
     }
 

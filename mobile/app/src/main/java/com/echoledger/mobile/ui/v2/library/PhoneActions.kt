@@ -111,6 +111,7 @@ enum class PhoneAction(
 
     // The Library's places (its title's menu) and what a place, a view or a label offers.
     AllRecordings("go.allRecordings", R.string.v2_lf_all_recordings, phoneIcon = { EchoIcons.Library }),
+    NeedsYou("go.needsYou", R.string.v2_lib_needs_you, phoneIcon = { EchoIcons.Error }),
     GoUnread("go.unread", R.string.v2_lists_unread, phoneIcon = { EchoIcons.Unread }),
     AudioOnly("go.audioOnly", R.string.v2_lib_audio_only, phoneIcon = { EchoIcons.AudioOnly }),
     Shared("go.shared", R.string.v2_lf_shared, phoneIcon = { EchoIcons.SharedWithMe }),

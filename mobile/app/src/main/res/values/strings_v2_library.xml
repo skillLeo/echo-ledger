@@ -44,13 +44,12 @@
     <string name="v2_lib_remove_label">Remove %1$s</string>
     <string name="v2_lib_delete_title">Move %1$d recordings to trash?</string>
     <string name="v2_lib_delete_one_title">Move this recording to trash?</string>
-    <string name="v2_lib_delete_body">You can restore them from Recently deleted for %1$s.</string>
+    <string name="v2_lib_delete_body">You can restore them from the trash for %1$s.</string>
     <string name="v2_lib_cancel">Cancel</string>
     <string name="v2_lib_title">Title</string>
     <string name="v2_lib_save">Save</string>
     <string name="v2_lib_select">Select</string>
     <string name="v2_lib_search_in">Search in %1$s</string>
-    <string name="v2_lib_recently_deleted">Recently deleted</string>
     <string name="v2_lib_views">Views</string>
     <string name="v2_lib_source">Source</string>
     <string name="v2_lib_date">Date</string>
