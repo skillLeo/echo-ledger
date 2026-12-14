@@ -6,6 +6,9 @@ import com.echoledger.mobile.ui.v2.library.trashKeepHours
 import com.echoledger.mobile.ui.v2.shell.VmMessages
 import com.echoledger.mobile.ui.v2.theme.EchoLanguage
 import java.io.File
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -31,6 +34,22 @@ class V2WordsTest {
         .toMap()
 
     private fun args(s: String) = Regex("""%\d\$[ds]""").findAll(s).map { it.value }.toSortedSet()
+
+    /** The computer's and the website's Urdu for [english], from their word lists (desktop/src/i18n, web/lang). */
+    private fun urduElsewhere(english: String): List<String> = listOf("../../desktop/src/i18n/ur.json", "../../web/lang/ur.json").map {
+        Json.parseToJsonElement(File(it).readText()).jsonObject.getValue(english).jsonPrimitive.content
+    }
+
+    @Test
+    fun setupAndHealthHasOneUrduNameOnThePhoneTheComputerAndTheWebsite() {
+        // "Setup & health" is سیٹ اپ اور صحت on the computer and the website, never جانچ: the phone says the same.
+        val elsewhere = urduElsewhere("Setup & health")
+        assertEquals("the computer and the website agree", listOf("سیٹ اپ اور صحت"), elsewhere.distinct())
+        val named = strings("values").filterValues { it == "Setup &amp; health" }.keys
+        assertTrue("found only $named", named.size >= 3)
+        val ur = strings("values-ur")
+        for (key in named) assertEquals(key, elsewhere.first(), ur[key])
+    }
 
     @Test
     fun englishAndUrduHaveTheSameKeysAndArguments() {

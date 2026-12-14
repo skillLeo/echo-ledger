@@ -8,7 +8,7 @@
     <string name="v2_set_group_notifications">اطلاعات</string>
     <string name="v2_set_group_appearance">ظاہری شکل</string>
     <string name="v2_set_group_account">اکاؤنٹ اور پلان</string>
-    <string name="v2_set_group_setup">سیٹ اپ اور جانچ</string>
+    <string name="v2_set_group_setup">سیٹ اپ اور صحت</string>
     <string name="v2_set_group_about">معلومات اور مدد</string>
     <string name="v2_set_page_calls">کالز اور میٹنگز</string>
     <string name="v2_set_page_mic">مائیکروفون اور آڈیو</string>
@@ -29,7 +29,7 @@
     <string name="v2_set_page_privacy">رازداری اور ڈیٹا</string>
     <string name="v2_set_page_help">مدد</string>
     <string name="v2_set_page_about">معلومات</string>
-    <string name="v2_set_page_setup">سیٹ اپ اور جانچ</string>
+    <string name="v2_set_page_setup">سیٹ اپ اور صحت</string>
     <string name="v2_set_item_calls_autorecord">کالز کی خودکار ریکارڈنگ</string>
     <string name="v2_set_item_calls_auto">خودکار ریکارڈنگ والی ایپس</string>
     <string name="v2_set_item_calls_after">کال کے بعد</string>
