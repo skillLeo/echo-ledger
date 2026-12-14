@@ -16,6 +16,7 @@ use Filament\Pages\Page;
 use Filament\Schemas\Components\EmbeddedTable;
 use Filament\Schemas\Components\View;
 use Filament\Schemas\Schema;
+use Filament\Support\Enums\FontFamily;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Concerns\InteractsWithTable;
@@ -53,6 +54,15 @@ class StorageReports extends Page implements HasTable
         return StaffAccess::can('customers.view') || StaffAccess::can('usage.view');
     }
 
+    /**
+     * The same person keeps the same id on this server, and nobody can tell who it is without the server's key: for staff
+     * who see usage but not customers.
+     */
+    public static function anonymousId(int $userId): string
+    {
+        return 'Person '.substr(hash_hmac('sha256', 'storage-report:'.$userId, (string) config('app.key')), 0, 8);
+    }
+
     public function getSubheading(): ?string
     {
         return 'People whose storage is filling up, and the server\'s disk. Sizes only, never anyone\'s recordings.';
@@ -84,13 +94,16 @@ class StorageReports extends Page implements HasTable
     {
         $account = app(StorageAccount::class);
         $percents = app(StorageAlertSettings::class)->percents();
+        $names = StaffAccess::can('customers.view');
 
         return $table
             ->query(fn (): Builder => User::query()->whereNotNull('alert_level'))
             ->defaultSort('used_bytes', 'desc')
             ->columns([
-                TextColumn::make('name')->searchable()->weight('semibold')->description(fn (User $record): string => $record->email),
-                TextColumn::make('email')->searchable()->toggleable(isToggledHiddenByDefault: true),
+                // Names and emails only for staff who may see customers; with usage.view alone, an id that names nobody.
+                TextColumn::make('name')->searchable()->weight('semibold')->description(fn (User $record): string => $record->email)->visible($names),
+                TextColumn::make('email')->searchable()->toggleable(isToggledHiddenByDefault: true)->visible($names),
+                TextColumn::make('person')->label('Person')->state(fn (User $record): string => self::anonymousId($record->id))->fontFamily(FontFamily::Mono)->visible(! $names),
                 TextColumn::make('used_bytes')->label('Used')->sortable()->formatStateUsing(fn ($state): string => Formats::bytes((int) $state)),
                 TextColumn::make('total')->label('Of')->state(fn (User $record): string => ($t = $account->totalBytes($record->id)) === null ? 'Unlimited' : Formats::bytes($t)),
                 TextColumn::make('percent')->label('Full')->state(fn (User $record): string => ($p = StorageAccount::percent((int) $record->used_bytes, $account->totalBytes($record->id))) === null ? '—' : $p.'%'),
@@ -106,7 +119,7 @@ class StorageReports extends Page implements HasTable
                     ->options(['notice' => "{$percents['notice']}%", 'warning' => "{$percents['warning']}%", 'urgent' => "{$percents['urgent']}%", 'full' => 'Full'])
                     ->query(fn (Builder $query, array $data): Builder => blank($data['value'] ?? null) ? $query : $query->whereIn('alert_level', self::AT_LEAST[$data['value']] ?? [])),
             ])
-            ->recordUrl(fn (User $record): ?string => StaffAccess::can('customers.view') ? ViewCustomer::getUrl(['record' => $record]) : null)
+            ->recordUrl(fn (User $record): ?string => $names ? ViewCustomer::getUrl(['record' => $record]) : null)
             ->emptyStateIcon(Heroicon::OutlinedCircleStack)
             ->emptyStateHeading('Nobody is near full')
             ->emptyStateDescription('People show here from '.$percents['notice'].'% of their storage.');

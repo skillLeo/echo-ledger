@@ -9,6 +9,7 @@ use App\Filament\Admin\Resources\Customers\Pages\ViewCustomer;
 use App\Mail\StorageAlertMail;
 use App\Models\AuditEvent;
 use App\Models\Plan;
+use App\Models\StaffRole;
 use App\Models\StorageBonus;
 use App\Models\User;
 use App\Services\Storage\StorageAccount;
@@ -144,4 +145,61 @@ it('reports who is above each level and the disk, sizes only', function () {
     Livewire::test(StorageReports::class)
         ->assertSee('Server disk')->assertCanSeeTableRecords([$near, $full])->assertCanNotSeeTableRecords([$fine])->assertDontSee('Secret title')
         ->filterTable('level', 'full')->assertCanSeeTableRecords([$full])->assertCanNotSeeTableRecords([$near]);
+});
+
+/** A staff member whose own role grants only these permissions (two-step sign-in set, as /admin asks). */
+function stoStaffWith(array $permissions): User
+{
+    $role = StaffRole::query()->create(['key' => 'sto-'.implode('-', str_replace('.', '_', $permissions)), 'name' => 'Storage test', 'permissions' => $permissions, 'is_system' => false]);
+    $staff = Fx::user();
+    $staff->forceFill(['staff_role_id' => $role->id, 'app_authentication_secret' => Fx::STAFF_TOTP_SECRET])->save();
+    test()->actingAs($staff->fresh(), 'web');
+    Filament::setCurrentPanel('admin');
+
+    return $staff;
+}
+
+/** Two people above a level, one each side of a search. */
+function stoNearFull(): array
+{
+    $near = Fx::user(['name' => 'Near Full', 'email' => 'near.full@example.test']);
+    St::plan($near, 100 * St::MB);
+    St::recording($near, 92 * St::MB);
+    $other = Fx::user(['name' => 'Other Person', 'email' => 'other@example.test']);
+    St::plan($other, 100 * St::MB);
+    St::recording($other, 100 * St::MB);
+
+    return [$near, $other];
+}
+
+it('shows names and emails, searchable, with a link to the customer, to staff who may see customers', function () {
+    [$near, $other] = stoNearFull();
+    stoStaffWith(['customers.view']);
+
+    $this->get(StorageReports::getUrl(panel: 'admin'))->assertOk()->assertSee('Near Full')->assertSee('near.full@example.test');
+    Livewire::test(StorageReports::class)
+        ->assertTableColumnVisible('name')->assertTableColumnHidden('person')->assertCanSeeTableRecords([$near, $other])
+        ->searchTable('near.full')->assertCanSeeTableRecords([$near])->assertCanNotSeeTableRecords([$other])
+        ->assertSee(ViewCustomer::getUrl(['record' => $near], panel: 'admin'), false);
+});
+
+it('shows only counts and ids that name nobody to staff who see usage but not customers', function () {
+    [$near, $other] = stoNearFull();
+    stoStaffWith(['usage.view']);
+
+    $page = $this->get(StorageReports::getUrl(panel: 'admin'))->assertOk()
+        ->assertDontSee('Near Full')->assertDontSee('near.full@example.test')->assertDontSee('Other Person')->assertDontSee('other@example.test')
+        ->assertSee(StorageReports::anonymousId($near->id))->assertSee(StorageReports::anonymousId($other->id));
+    expect(StorageReports::anonymousId($near->id))->not->toContain((string) $near->id)->not->toBe(StorageReports::anonymousId($other->id));
+
+    Livewire::test(StorageReports::class)
+        ->assertTableColumnHidden('name')->assertTableColumnHidden('email')->assertTableColumnVisible('person')
+        ->assertCanSeeTableRecords([$near, $other])
+        ->assertDontSee(ViewCustomer::getUrl(['record' => $near], panel: 'admin'), false)
+        // No search by name or email either: a search finds nobody's name.
+        ->searchTable('near.full')->assertDontSee('Near Full');
+
+    // Neither permission: no page.
+    stoStaffWith(['plans.view']);
+    $this->get(StorageReports::getUrl(panel: 'admin'))->assertForbidden();
 });
