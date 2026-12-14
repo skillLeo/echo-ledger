@@ -8,6 +8,8 @@
 import { PanelToggle } from "../shell/NavRail";
 import { useEffect, useRef, useState } from "react";
 import { api, errorMessage, listenTo, type ActivityGroup, type ActivityItem, type AppStatus, type PendingItem, type SkippedItem, type UploadItem } from "../../lib/ipc";
+import { openSettings } from "../../lib/entitlements";
+import { opensStorage } from "../../lib/storage";
 import { dayGroup } from "../../lib/library";
 // What Retry all uploads says it did (the panel's status line says it too); Activity's words are English.
 import { retryAllWords } from "../../lib/retryWords";
@@ -147,6 +149,8 @@ export function ActivityV2({ status, show = "all", needsYou: badge, onOpenRecord
       setItems((list) => list?.map((i) => (i.id === item.id ? { ...i, read: true } : i)) ?? null);
     }
     if (item.session_id) onOpenRecording(item.session_id);
+    // The storage almost full, full, or a call that couldn't be saved (contract 2.0.0-al): Settings › Storage.
+    else if (opensStorage(item)) openSettings("storage");
   };
   /** Marks one read (its Mark read, its menu's Mark as read): never by being shown, so a problem stays until it is seen to. */
   const markRead = (item: ActivityItem) => {
@@ -244,7 +248,7 @@ export function ActivityV2({ status, show = "all", needsYou: badge, onOpenRecord
       <ListRow key={i.id} icon={iconOf(i)} leading={person ? <ActorAvatar actor={person} /> : undefined} title={i.title ?? ""} strong={!i.read}
         meta={[i.session_id && recovered.has(i.session_id) ? RECOVERED_CHIP : null, i.body, repeatWords(i.repeat_count)].filter(Boolean).join(" · ")}
         badge={!i.read ? <Badge tone="accent">Unread</Badge> : undefined}
-        endTop={i.at ? shortWhen(i.at) : undefined} onClick={i.session_id ? () => void choose(i) : undefined}
+        endTop={i.at ? shortWhen(i.at) : undefined} onClick={i.session_id || opensStorage(i) ? () => void choose(i) : undefined}
         control={!i.session_id && !i.read
           ? <Button size="sm" variant="quiet" aria-label={`Mark read: ${i.title ?? "Activity"}`} onClick={() => markRead(i)}>Mark read</Button> : undefined}
         onContextMenu={(e) => openMenu(i, "clientX" in e && (e.clientX || e.clientY) ? { x: e.clientX, y: e.clientY } : menuPointFor(e.currentTarget))} />

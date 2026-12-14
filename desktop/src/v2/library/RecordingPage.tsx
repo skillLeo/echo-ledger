@@ -9,6 +9,8 @@ import {
   api, errorMessage, type ExportFormat, type LearnOffer, type LibraryItem, type TranscriptionLanguage, type TranscriptSuggestion, type MeetingPackFormat, type ScreenMoment, type TranscriptDetail, type TranscriptView,
   type TranscriptViewsState,
 } from "../../lib/ipc";
+import { AUDIO_IN_TRASH_TEXT } from "../../lib/ipc";
+import { AudioTrashLine, audioInTrash, type AudioTrashState } from "../storage/AudioTrash";
 import { confirmAction } from "../../lib/confirm";
 import { screenSaid, screensByLine } from "../../lib/screens";
 import { useSessionScreens } from "../../views/main/ScreenMoments";
@@ -139,6 +141,10 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
   const refreshedLink = useRef(false);
   const [transcript, setTranscript] = useState<Load<TranscriptDetail | null>>({ state: "loading" });
   const [attempt, setAttempt] = useState(0);
+  // Its audio in the Trash (Free up space, contract 2.0.0-al): the line in place of the player, with Restore audio; or
+  // gone for good once the Trash let go of it.
+  const [audioTrash, setAudioTrash] = useState<AudioTrashState | null>(audioInTrash(item) ? "trash" : null);
+  useEffect(() => setAudioTrash(audioInTrash(item) ? "trash" : null), [item.id, item.audio_deleted_at]); // eslint-disable-line react-hooks/exhaustive-deps
   const [playing, setPlaying] = useState(false);
   const [position, setPosition] = useState(0);
   const [speed, setSpeed] = useState("1");
@@ -566,7 +572,9 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
       await api.retranscribe(item.id, language);
       void api.refreshLibrary().catch(() => undefined);
     } catch (e) {
-      sayProblem(onMessage, errorMessage(e));
+      // Its audio is in the Trash (2.0.0-al): the page offers Restore audio instead of the player.
+      if (errorMessage(e) === AUDIO_IN_TRASH_TEXT) setAudioTrash("trash");
+      sayProblem(onMessage, errorMessage(e) === AUDIO_IN_TRASH_TEXT ? t("Audio is in the Trash. The transcript stays.") : errorMessage(e));
     } finally {
       setBusy(false);
     }
@@ -1071,7 +1079,16 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
       <ImproveAnnouncer line={line} stopped={improveStopped} acted={improveActed} cancelFailed={cancelProblem !== null} />
       {screens && screens.length > 0 && <ScreensStrip screens={screens} onOpen={setScreenOpen} />}
       <Card className="el-page__player">
-        {detail.state === "loading" ? (
+        {audioTrash ? (
+          <AudioTrashLine id={item.id} state={audioTrash} say={(text, error) => (error ? sayProblem(onMessage, text) : onMessage(text))}
+            onGone={() => setAudioTrash("gone")}
+            onRestored={(restored) => {
+              setAudioTrash(null);
+              onItemChanged?.({ id: item.id, audio_deleted_at: restored?.audio_deleted_at ?? null });
+              setAttempt((n) => n + 1);
+              void api.refreshLibrary().catch(() => undefined);
+            }} />
+        ) : detail.state === "loading" ? (
           <Loading label={t("Loading the audio")}><Skeleton shape="block" /></Loading>
         ) : (
           <>

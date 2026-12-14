@@ -15,6 +15,8 @@ export const BANNER_ORDER = [
   "one-sided",
   // macOS forgot a permission: calls are not fully recorded.
   "permission-loss",
+  // The account's storage is almost full or full (STO-C): new recordings stop reaching the account when it is full.
+  "storage",
   "maintenance",
   "budget",
   "update-ready",

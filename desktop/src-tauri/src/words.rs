@@ -298,6 +298,7 @@ mod tests {
             ("privacy/mod.rs", include_str!("privacy/mod.rs")),
             ("privacy/share.rs", include_str!("privacy/share.rs")),
             ("after_call_card.rs", include_str!("after_call_card.rs")),
+            ("storage.rs", include_str!("storage.rs")),
         ];
         // tr("…"), tr_with("…", …) and tr_count("…", …), and the tray's w("Mac", "Windows") pairs.
         let called = regex::Regex::new(r#"\btr(?:_with|_count)?\("((?:[^"\\]|\\.)*)""#).unwrap();

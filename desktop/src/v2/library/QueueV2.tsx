@@ -15,6 +15,8 @@ import { Banner, Button, Card, Dialog, Icons, List, ListRow, Progress, Status, T
 import { Menu, type MenuItem } from "../components/Menu";
 import { SourceAvatar } from "./SourceAvatar";
 import { CALL_WORDS } from "../../lib/callChoice";
+import { heldRowLine, openFreeUp, useKnownStorage } from "../../lib/storage";
+import "../storage/storage.css";
 import { isRtl, lineDir, t, tc, useLanguage } from "../../i18n";
 
 const MAX_TITLE_CHARS = 200;
@@ -67,6 +69,9 @@ export function QueueV2({ queue: q, reviewRequest, openWaiting = false, parts = 
   parts?: "all" | "needs" | "progress";
 }) {
   const { pending, failed, verifying, importing, held, clients, busy, bulkBusy, learn } = q;
+  // Recordings kept here while the account's storage is full (STO-C), and how long the plan keeps them here.
+  const storageFull = q.storageFull ?? [];
+  const storageDays = useKnownStorage()?.full_device_days ?? null;
   // Drawn again in the new language when it changes.
   useLanguage();
   const [open, setOpen] = useState(false);
@@ -102,7 +107,8 @@ export function QueueV2({ queue: q, reviewRequest, openWaiting = false, parts = 
   }, [pending.length]);
   const needs = parts !== "progress";
   const progress = parts !== "needs";
-  if ((!needs || (pending.length === 0 && failed.length === 0 && held.length === 0)) && (!progress || (verifying.length === 0 && importing.length === 0))) return null;
+  // Recordings kept here for full storage show in every part: on their way, and waiting on the person to free up space.
+  if ((!needs || (pending.length === 0 && failed.length === 0 && held.length === 0)) && (!progress || (verifying.length === 0 && importing.length === 0)) && storageFull.length === 0) return null;
   const shown = open && pending.length > 0;
 
   const review = () => {
@@ -213,6 +219,21 @@ export function QueueV2({ queue: q, reviewRequest, openWaiting = false, parts = 
                 <Button size="sm" disabled={busy === item.id} onClick={() => void q.discardUpload(item)}>{t("Discard")}</Button>
               </span>} />
           ))}
+        </Section>
+      )}
+      {storageFull.length > 0 && (
+        <Section title={t("On this computer only")} heading={tc("On this computer only · :count", storageFull.length)} testId="storage-full-uploads"
+          note={t("Your storage is full. These upload by themselves once there's space.")}
+          end={<Button size="sm" variant="primary" onClick={openFreeUp}>{t("Free up space")}</Button>}>
+          {storageFull.map((item) => {
+            const line = heldRowLine(item.storageFullAt, storageDays);
+            return (
+              <UploadRow key={item.id} item={item} meta={<>
+                {meta(item, item.startedAt, item.durationMs)}
+                <span className="el-held-note" data-testid="held-line" dir={lineDir(line)}>{line}</span>
+              </>} control={<Status kind="setup">{t("Waiting for space")}</Status>} />
+            );
+          })}
         </Section>
       )}
       {needs && held.map(([account, items]) => (

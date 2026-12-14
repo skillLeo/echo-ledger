@@ -2782,6 +2782,8 @@ pub fn spawn_upload_worker(app: AppHandle) {
 async fn run_upload_cycle(app: &AppHandle) {
     let state = app.state::<crate::AppState>();
     let data_dir = state.data_dir.clone();
+    // Recordings kept here for full storage go again once the last word on the storage has room (no request here).
+    crate::storage::release_held(app);
     let (usage, discards, ends, uploads, waiting) = {
         let _guard = state.queue_lock.lock().unwrap_or_else(|p| p.into_inner());
         let uploads = UploadQueue::load(&paths::uploads(&data_dir));
@@ -2918,13 +2920,20 @@ async fn run_upload_cycle(app: &AppHandle) {
 
     let mut uploaded = 0usize;
     let mut duplicates = 0usize;
+    // The storage said full this cycle: no more new recordings are sent until it has room (those verifying still are).
+    let mut storage_full = false;
     for id in pending_uploads {
         // Work on the current copy: the item may have been discarded or changed since the snapshot.
         let Some(mut item) = current_item(app, &id) else { continue };
-        if item.is_failed() {
+        if item.is_failed() || item.is_storage_full() {
             continue;
         }
         let was_verifying = item.state == states::VERIFYING;
+        if storage_full && !was_verifying {
+            continue;
+        }
+        // Told once per recording, the first time the storage keeps it here.
+        let first_hold = item.storage_full_at.is_none();
         if !was_verifying {
             item.state = states::UPLOADING.into();
             item.progress = None;
@@ -2994,8 +3003,20 @@ async fn run_upload_cycle(app: &AppHandle) {
                 emit_status(app);
                 break;
             }
+            // The storage is full (contract 2.0.0-al): this recording stays here, and so do the new ones after it.
+            Err(e) if e.is_storage_full() => {
+                storage_full = true;
+                crate::storage::note_refused(app);
+                if first_hold {
+                    let (title, body) = crate::storage::held_notification();
+                    crate::notifications::send(app, crate::notifications::Category::Usage, &title, &body);
+                }
+            }
             _ => {}
         }
+    }
+    if storage_full {
+        let _ = crate::storage::refresh(app).await;
     }
     // Screen moments of the recordings that reached the server (this cycle or before).
     let screens_sent = crate::screens::send(app, &api).await;
@@ -3135,6 +3156,11 @@ pub fn toast_to(app: &AppHandle, text: &str, target: Target) {
 /// Polls the activity centre every minute and shows new notifications (B18), outside the quiet hours.
 pub fn spawn_activity_poll(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
+        // The storage banner and the tray know the storage soon after the start, not a minute later.
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        if app.state::<crate::AppState>().is_paired() {
+            let _ = crate::storage::refresh(&app).await;
+        }
         loop {
             tokio::time::sleep(Duration::from_secs(60)).await;
             // The account's choices that wait to be sent (2.0.0-x) go once the server answers again (the flag on).
@@ -3161,6 +3187,15 @@ async fn refresh_config(app: &AppHandle) -> bool {
             // Back from maintenance: what waited goes now rather than at the next 30-second turn.
             if was_held && !state.uploads_held() {
                 state.upload_notify.notify_one();
+            }
+            // The person's storage (2.0.0-al), for the banner, the tray and the recordings kept here for room; reading
+            // it changes nothing on the server. A failure keeps the last answer.
+            match api.storage_space().await {
+                Ok(space) => {
+                    let missing = space.is_none();
+                    crate::storage::keep(app, space, missing);
+                }
+                Err(e) => eprintln!("[echoledger] storage not read: {e}"),
             }
             emit_status(app);
             // The account's call rules (2.0.0-w): read again when their version moved; gone with the flag.

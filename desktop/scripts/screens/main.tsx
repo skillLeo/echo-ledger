@@ -670,6 +670,52 @@ commands.app_status = (args) => (callFromNow
   await emit("app:status", commands.app_status({}));
 };
 
+// STO-C: the person's storage (contract 2.0.0-al), `&storage=normal|near|urgent|full|unlimited`: the status and Settings ›
+// Storage say it (the banner shows from near up), Free up space previews 12 old recordings, 2 large imports and the Trash,
+// and at full two recordings wait on this computer ("&uploads=held" lists them in the Library). `&audiotrash=1`: the
+// opened recording's audio is in the Trash (Restore audio puts it back). Older servers (no `&storage`) say nothing.
+const storageScene = params.get("storage");
+if (storageScene) {
+  const GiB = 1024 ** 3;
+  const MiB = 1024 ** 2;
+  const used = { normal: 0.8, near: 1.8, urgent: 1.9, full: 2, unlimited: 41.3 }[storageScene] ?? 0.8;
+  const level = { normal: "ok", near: "warning", urgent: "urgent", full: "full", unlimited: "ok" }[storageScene] ?? "ok";
+  const unlimitedHere = storageScene === "unlimited";
+  const space = {
+    used_bytes: Math.round(used * GiB), total_bytes: unlimitedHere ? null : 2 * GiB, free_bytes: unlimitedHere ? null : Math.max(0, Math.round((2 - used) * GiB)),
+    percent: unlimitedHere ? null : Math.round((used / 2) * 100), level, hours_left: unlimitedHere ? null : Math.max(0, ((2 - used) * 1024) / 14),
+    bytes_per_hour: 14 * MiB,
+    breakdown: { audio: Math.round(used * 0.78 * GiB), screens: Math.round(used * 0.12 * GiB), files: Math.round(used * 0.06 * GiB), trash: Math.round(used * 0.04 * GiB) },
+    plan: unlimitedHere ? { key: "business", name: "Business", storage_bytes: null } : { key: "free", name: "Free", storage_bytes: 2 * GiB },
+    bonus_bytes: 0, addon_bytes: 0, addons_allowed: false, full_device_days: 7, levels: { notice: 80, warning: 90, urgent: 95, full: 100 }, text: "",
+  };
+  const held = storageScene === "full" ? { count: 2, bytes: 140 * MiB } : { count: 0, bytes: 0 };
+  const items = {
+    old_audio: { count: 12, bytes: Math.round(1.1 * GiB), frees_now: false, permanent: false },
+    large_imports: { count: 2, bytes: 300 * MiB, frees_now: false, permanent: false },
+    empty_trash: { count: 4, bytes: 30 * MiB, frees_now: true, permanent: true },
+  };
+  const statusBefore = commands.app_status;
+  commands.app_status = (args) => ({ ...(statusBefore(args) as object), storage: space, storageHeld: held });
+  commands.storage_space = () => space;
+  commands.storage_free_up = (args) => ({ preview: (args.request as { preview: boolean }).preview, items, total: { count: 18, bytes: items.old_audio.bytes + items.large_imports.bytes + items.empty_trash.bytes }, storage: space });
+}
+if (params.get("uploads") === "held") {
+  const since = new Date(Date.now() - 2 * 86_400_000).toISOString();
+  commands.upload_list = () => [
+    { id: "u-full1", sourceApp: "zoom", title: "Client onboarding call", startedAt: since, durationMs: 2_820_000, state: "storage_full", lastError: null, attempts: 0, imported: false, progress: null, heldFor: null, storageFullAt: since },
+    { id: "u-full2", sourceApp: "whatsapp", title: null, startedAt: new Date(Date.now() - 3_600_000).toISOString(), durationMs: 540_000, state: "storage_full", lastError: null, attempts: 0, imported: false, progress: null, heldFor: null, storageFullAt: new Date(Date.now() - 3_600_000).toISOString() },
+  ] satisfies UploadItem[];
+}
+if (params.get("audiotrash") === "1") {
+  const binned = (list: unknown) => (list as { id: string }[]).map((i) => (i.id === opened ? { ...i, audio_deleted_at: new Date(Date.now() - 86_400_000).toISOString() } : i));
+  const listBefore = commands.library_list;
+  const refreshBefore = commands.library_refresh;
+  commands.library_list = (args) => binned(listBefore(args));
+  commands.library_refresh = (args) => binned(refreshBefore(args));
+  commands.session_audio_restore = () => ({ ...(listBefore({}) as { id: string }[]).find((i) => i.id === opened), audio_deleted_at: null });
+}
+
 mockWindows("main");
 mockIPC((cmd, args) => (commands[cmd] ?? (() => null))((args ?? {}) as Args), { shouldMockEvents: true });
 window.addEventListener("beforeunload", () => clearMocks());

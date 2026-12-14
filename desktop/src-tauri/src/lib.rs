@@ -57,6 +57,7 @@ pub mod shortcuts;
 pub mod skipped;
 pub mod smoke;
 pub mod stall;
+pub mod storage;
 pub mod spaces;
 pub mod stt;
 pub mod title_click;
@@ -198,6 +199,10 @@ pub struct AppState {
     pub ready_wake: tokio::sync::Notify,
     /// Recordings whose transcript the person asked to be told about ("Notify me when ready", Phase 1C).
     pub notify_ready: Mutex<std::collections::HashSet<String>>,
+    /// The person's storage as the server last said it (contract 2.0.0-al), read with the config every minute.
+    pub storage: Mutex<storage::StorageSlot>,
+    /// The last time recordings held for full storage were sent again without knowing the room (an older server).
+    pub storage_blind_try: Mutex<Option<Instant>>,
 }
 
 impl AppState {
@@ -282,6 +287,8 @@ impl AppState {
             ready_watch: Mutex::new(readiness::ReadyWatch::default()),
             ready_wake: tokio::sync::Notify::new(),
             notify_ready: Mutex::new(std::collections::HashSet::new()),
+            storage: Mutex::new(storage::StorageSlot::default()),
+            storage_blind_try: Mutex::new(None),
         }
     }
 
@@ -853,6 +860,9 @@ pub fn run() {
             commands::session_restore,
             commands::bin_erase,
             commands::storage_info,
+            commands::storage_space,
+            commands::storage_free_up,
+            commands::session_audio_restore,
             commands::activity_list,
             commands::activity_group_list,
             commands::activity_groups,

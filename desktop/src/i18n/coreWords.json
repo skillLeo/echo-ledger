@@ -113,5 +113,9 @@
   "Meeting detection stopped.",
   "Options",
   "Recent recordings",
-  "Transcribe with EchoLedger"
+  "Transcribe with EchoLedger",
+  "Storage full",
+  "Storage almost full: :used of :total",
+  "Not saved to your account: storage full",
+  "It's kept on this computer."
 ]

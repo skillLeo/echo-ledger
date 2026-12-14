@@ -10,6 +10,7 @@ import { count } from "../../../lib/format";
 import { trashTime } from "../../library/model";
 import { storageValue } from "../../../views/main/SecuritySettings";
 import { ListRow } from "../../components";
+import { StorageSpaceRows } from "../../storage/StorageSpaceRows";
 import { Group } from "./rows";
 import { t, tc } from "../../../i18n";
 
@@ -34,13 +35,14 @@ export function StoragePageV2({ limitBytes = null }: { limitBytes?: number | nul
       <p>{t("Recordings are deleted after the time your plan keeps them, unless you keep them or their project does. Deleted recordings stay in Trash for :time.", { time: trashTime(trashHours) })}</p>
       {error && <p className="el-field__error" role="alert">{error}</p>}
     </>}>
-      <ListRow compact anchor="storage.used" title={setting("storage.used").title}
+      {/* The account's storage (STO-C) from a server that says it; this row from an older one. */}
+      <StorageSpaceRows fallback={<ListRow compact anchor="storage.used" title={setting("storage.used").title}
         value={<span className={tone ? `el-storage-value el-storage-value--${tone}` : "el-storage-value"}>{used}</span>}
         meta={percent !== null ? (
           <span className={`el-meter el-meter--wide${tone ? ` el-meter--${tone}` : ""}`} role="meter" aria-label={t("Storage, :value used", { value: used })} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
             <span className="el-meter__fill" style={fillWidth(percent / 100)} />
           </span>
-        ) : undefined} />
+        ) : undefined} />} />
       <ListRow compact anchor="storage.count" title={setting("storage.count").title}
         value={info ? tc(":count recording|:count recordings", info.recordings_count, { count: count(info.recordings_count) }) : undefined} />
       <ListRow compact anchor="storage.retention" title={setting("storage.retention").title} value={info ? retentionWords(info.retention_days) : undefined} />

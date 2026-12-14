@@ -1,0 +1,295 @@
+// The person's storage in the app (contract 2.0.0-al, STO-C): sizes in words, which banner a level gets, the warning
+// closed for a day, Get more storage or Upgrade, and how long a recording has waited on this computer. Plain rules:
+// the server's answer decides the level, the sizes and the days; nothing here knows a plan's size or a level's percent.
+// The phone keeps the same rules (mobile StorageRules.kt) and the core the same sizes (src-tauri/src/storage.rs).
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { api, listenTo, type AppStatus, type FreeUp, type FreeUpItem, type StorageHeld, type StorageLevel, type StorageSpace } from "./ipc";
+import { wordsIn, type Lang } from "../i18n";
+
+export const MB = 1024 * 1024;
+export const GB = 1024 * MB;
+export const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Old audio's choices in the Free up space sheet, in days; 90 is chosen first. */
+export const OLD_AUDIO_DAYS = [30, 60, 90, 180, 365] as const;
+export const OLD_AUDIO_DEFAULT = 90;
+/** The sheet's "large imported files": at least this many MB (the server's default). */
+export const LARGE_MIN_MB = 20;
+
+/** `n` with one decimal, rounded half up, without a trailing ".0" ("1.8", "2", "31.5"). */
+function oneDecimal(n: number): string {
+  const tenths = Math.floor(n * 10 + 0.5 + 1e-9);
+  return tenths % 10 === 0 ? String(tenths / 10) : (tenths / 10).toFixed(1);
+}
+
+/**
+ * "1.8 GB", "2 GB", "512 MB", "31.5 MB": GB from 1 GB (1024³ bytes), else MB, one decimal without a trailing .0. Units
+ * stay Latin in every language (as the phone shows them).
+ */
+export function sizeText(bytes: number): string {
+  const b = Math.max(0, Number.isFinite(bytes) ? bytes : 0);
+  const mb = Math.floor((b / MB) * 10 + 0.5 + 1e-9) / 10;
+  if (b < GB && mb < 1024) return `${oneDecimal(b / MB)} MB`;
+  return `${oneDecimal(b / GB)} GB`;
+}
+
+const LEVELS: readonly StorageLevel[] = ["ok", "notice", "warning", "urgent", "full"];
+
+/** A level the app knows; anything else ("refused" is an Activity item's, not the storage's) reads as ok. */
+export function levelOf(space: Pick<StorageSpace, "level"> | null | undefined): StorageLevel {
+  const level = space?.level as StorageLevel | undefined;
+  return level && LEVELS.includes(level) ? level : "ok";
+}
+const rank = (level: StorageLevel) => LEVELS.indexOf(level);
+
+/** Unlimited storage: no total, so no banner, no bar and no level. */
+export const unlimited = (space: Pick<StorageSpace, "total_bytes"> | null | undefined): boolean => !!space && space.total_bytes === null;
+
+export type StorageBanner = "warning" | "urgent" | "full";
+/** The warning the person closed: at which level, and when (ms). */
+export interface ClosedBanner {
+  level: StorageLevel;
+  at: number;
+}
+
+/**
+ * The banner for the storage now: none below warning, with Unlimited storage, or on a server without storage; warning
+ * (closable: gone for 24 hours once closed, back at once when the level rises above the one closed, or when the clock
+ * went back); urgent and full can't be closed.
+ */
+export function storageBanner(space: StorageSpace | null | undefined, closed: ClosedBanner | null, now: number = Date.now()): StorageBanner | null {
+  if (!space || unlimited(space)) return null;
+  const level = levelOf(space);
+  if (level === "full") return "full";
+  if (level === "urgent") return "urgent";
+  if (level !== "warning") return null;
+  const hidden = !!closed && rank(closed.level) >= rank(level) && now - closed.at >= 0 && now - closed.at < DAY_MS;
+  return hidden ? null : "warning";
+}
+
+export const closable = (banner: StorageBanner | null): boolean => banner === "warning";
+
+const CLOSED_KEY = "echoledger-storage-banner-closed";
+
+/** The warning closed last (kept on this computer, so a restart doesn't bring it back within the day). */
+export function closedBanner(): ClosedBanner | null {
+  try {
+    const saved = JSON.parse(window.localStorage.getItem(CLOSED_KEY) ?? "null") as Partial<ClosedBanner> | null;
+    if (!saved || typeof saved.at !== "number" || !LEVELS.includes(saved.level as StorageLevel)) return null;
+    return { level: saved.level as StorageLevel, at: saved.at };
+  } catch {
+    return null;
+  }
+}
+
+export function closeBanner(level: StorageLevel, now: number = Date.now()): ClosedBanner {
+  const closed = { level, at: now };
+  try {
+    window.localStorage.setItem(CLOSED_KEY, JSON.stringify(closed));
+  } catch {
+    // Not kept: it stays closed until the window is drawn again.
+  }
+  return closed;
+}
+
+/** The banner's sentence: the sizes in it are the server's, in GB or MB. */
+export function bannerText(banner: StorageBanner, space: StorageSpace, lang?: Lang): string {
+  const { t } = wordsIn(lang);
+  if (banner === "full") return t("Storage full: new recordings can't be saved to your account. They stay on this computer.");
+  return t("Storage almost full: :used of :total. New recordings won't be saved to your account when it's full.", {
+    used: sizeText(space.used_bytes), total: sizeText(space.total_bytes ?? 0),
+  });
+}
+
+/** Get more storage when the plan takes storage add-ons, else Upgrade (both open the plans). */
+export function getMoreLabel(space: Pick<StorageSpace, "addons_allowed"> | null | undefined, lang?: Lang): string {
+  const { t } = wordsIn(lang);
+  return space?.addons_allowed ? t("Get more storage") : t("Upgrade");
+}
+
+/** "1.8 GB of 2 GB used", or "1.8 GB used" with Unlimited storage. */
+export function usedLine(space: StorageSpace, lang?: Lang): string {
+  const { t } = wordsIn(lang);
+  return space.total_bytes === null
+    ? t(":used used", { used: sizeText(space.used_bytes) })
+    : t(":used of :total used", { used: sizeText(space.used_bytes), total: sizeText(space.total_bytes) });
+}
+
+/** "about 14 hours of calls left", "less than an hour of calls left"; null with Unlimited storage or no answer. */
+export function hoursLeftLine(space: StorageSpace, lang?: Lang): string | null {
+  const { t, tc } = wordsIn(lang);
+  if (space.total_bytes === null || space.hours_left === null || !Number.isFinite(space.hours_left)) return null;
+  const hours = Math.max(0, Math.floor(space.hours_left));
+  if (hours === 0) return levelOf(space) === "full" ? null : t("less than an hour of calls left");
+  return tc("about :count hour of calls left|about :count hours of calls left", hours, { count: hours.toLocaleString("en-US") });
+}
+
+/** "You've used 80% of your storage" from notice up (the server's own percent, rounded down); null below. */
+export function usedPercentLine(space: StorageSpace, lang?: Lang): string | null {
+  if (space.total_bytes === null || space.percent === null || rank(levelOf(space)) < rank("notice")) return null;
+  return wordsIn(lang).t("You've used :percent% of your storage", { percent: Math.min(100, Math.floor(space.percent)) });
+}
+
+/** How full the bar is, 0–1 (none with Unlimited storage). */
+export function fillOf(space: StorageSpace): number | null {
+  if (!space.total_bytes) return space.total_bytes === null ? null : 1;
+  return Math.min(1, Math.max(0, space.used_bytes / space.total_bytes));
+}
+
+/** The bar's tone: the level's colour from warning up. */
+export function toneOf(space: StorageSpace): "" | "warn" | "full" {
+  const level = levelOf(space);
+  return level === "urgent" || level === "full" ? "full" : level === "warning" ? "warn" : "";
+}
+
+/** The safety net in words: how long a recording waits on this computer while the storage is full. */
+export function safetyNetLine(space: Pick<StorageSpace, "full_device_days">, lang?: Lang): string {
+  const { t, tc } = wordsIn(lang);
+  const days = Math.max(0, Math.floor(space.full_device_days));
+  return days > 0
+    ? tc("When storage is full, new recordings stay on this computer for up to :count day and upload once there's space.|When storage is full, new recordings stay on this computer for up to :count days and upload once there's space.", days)
+    : t("When storage is full, new recordings stay on this computer until there's space, then upload.");
+}
+
+/** "2 recordings · 140 MB" waiting on this computer. */
+export function heldLine(held: StorageHeld, lang?: Lang): string {
+  return wordsIn(lang).tc(":count recording · :size|:count recordings · :size", held.count, { size: sizeText(held.bytes) });
+}
+
+/**
+ * Held longer than the plan's `full_device_days`: the row asks the person to free up space (it is never deleted by
+ * itself). 0 days: it waits until there's space and is never asked about.
+ */
+export function heldTooLong(storageFullAt: string | null | undefined, fullDeviceDays: number | null | undefined, now: number = Date.now()): boolean {
+  if (!storageFullAt || !fullDeviceDays || fullDeviceDays <= 0) return false;
+  const at = Date.parse(storageFullAt);
+  return Number.isFinite(at) && now - at > fullDeviceDays * DAY_MS;
+}
+
+/** A held recording's line in the Library. */
+export function heldRowLine(storageFullAt: string | null | undefined, fullDeviceDays: number | null | undefined, lang?: Lang, now: number = Date.now()): string {
+  const { t } = wordsIn(lang);
+  return heldTooLong(storageFullAt, fullDeviceDays, now) ? t("Storage still full. Free up space to upload it.") : t("On this computer only · storage full");
+}
+
+/** An Activity item about the storage (`storage_alert`, contract 2.0.0-al): it opens Settings › Storage. */
+export const opensStorage = (item: { kind?: string | null }): boolean => item.kind === "storage_alert";
+
+export type FreeUpChoice = "old_audio" | "large_imports" | "empty_trash";
+export const FREE_UP_CHOICES: readonly FreeUpChoice[] = ["old_audio", "large_imports", "empty_trash"];
+
+/** "Free 1.4 GB": the sum of the chosen items that have something to free. */
+export function chosenBytes(preview: Pick<FreeUp, "items"> | null | undefined, chosen: ReadonlySet<FreeUpChoice>): number {
+  if (!preview) return 0;
+  return FREE_UP_CHOICES.reduce((sum, c) => sum + (chosen.has(c) && preview.items[c].count > 0 ? preview.items[c].bytes : 0), 0);
+}
+
+/** Nothing any choice could free. */
+export const nothingToFree = (preview: Pick<FreeUp, "items"> | null | undefined): boolean =>
+  !!preview && FREE_UP_CHOICES.every((c) => preview.items[c].count === 0);
+
+/** One choice's line: "12 recordings · 1.1 GB" ("items" for the Trash, which holds more than recordings). */
+export function choiceLine(choice: FreeUpChoice, item: FreeUpItem, lang?: Lang): string {
+  const { t, tc } = wordsIn(lang);
+  if (item.count === 0) return t("Nothing to free");
+  return choice === "empty_trash"
+    ? tc(":count item · :size|:count items · :size", item.count, { size: sizeText(item.bytes) })
+    : tc(":count recording · :size|:count recordings · :size", item.count, { size: sizeText(item.bytes) });
+}
+
+/** The request for the chosen items (only the chosen ones are sent; the others are skipped). */
+export function freeUpRequest(chosen: ReadonlySet<FreeUpChoice>, days: number, preview: boolean) {
+  return {
+    preview,
+    old_audio_days: chosen.has("old_audio") ? days : null,
+    large_imports: chosen.has("large_imports"),
+    large_min_mb: LARGE_MIN_MB,
+    empty_trash: chosen.has("empty_trash"),
+  };
+}
+
+/** The request that previews every choice at once (the sheet shows each one's count and size). */
+export const previewAll = (days: number) => freeUpRequest(new Set(FREE_UP_CHOICES), days, true);
+
+/** What the toast says once space is freed: "1.4 GB freed", or that it comes back when the Trash is emptied. */
+export function freedText(done: FreeUp, chosen: ReadonlySet<FreeUpChoice>, lang?: Lang): string {
+  const { t } = wordsIn(lang);
+  const now = FREE_UP_CHOICES.filter((c) => chosen.has(c) && done.items[c].frees_now).reduce((s, c) => s + done.items[c].bytes, 0);
+  const later = FREE_UP_CHOICES.filter((c) => chosen.has(c) && !done.items[c].frees_now).reduce((s, c) => s + done.items[c].bytes, 0);
+  if (now > 0 && later === 0) return t(":size freed", { size: sizeText(now) });
+  if (now === 0 && later > 0) return t("Audio moved to the Trash. :size comes back when the Trash is emptied.", { size: sizeText(later) });
+  if (now > 0) return t(":size freed. :more comes back when the Trash is emptied.", { size: sizeText(now), more: sizeText(later) });
+  return t("Nothing was freed");
+}
+
+// What the main window's status said last (MainApp notes it): read by the rows that only need the plan's days, without a
+// command or a listener of their own.
+let known: StorageSpace | null = null;
+const knownListeners = new Set<() => void>();
+
+/** The main window's status said this storage (MainApp, on each status). */
+export function noteStorage(space: StorageSpace | null | undefined): void {
+  const next = space ?? null;
+  if (next === known) return;
+  known = next;
+  knownListeners.forEach((l) => l());
+}
+
+/** The storage the main window's status said last (null before, or from a server without it). */
+export function useKnownStorage(): StorageSpace | null {
+  return useSyncExternalStore((l) => {
+    knownListeners.add(l);
+    return () => knownListeners.delete(l);
+  }, () => known);
+}
+
+/**
+ * Settings › Storage: the storage read from the server now, then kept up to date with the core's status (`app:status`);
+ * `undefined` until the first answer, null from a server without storage.
+ */
+export function useStorageSpace(): { space: StorageSpace | null | undefined; held: StorageHeld } {
+  const [space, setSpace] = useState<StorageSpace | null | undefined>(undefined);
+  const [held, setHeld] = useState<StorageHeld>({ count: 0, bytes: 0 });
+  useEffect(() => {
+    let live = true;
+    // A status from before the storage was read says none: what was read stays.
+    const take = (s: AppStatus | null | undefined) => {
+      if (!live || !s) return;
+      if (s.storage) setSpace(s.storage);
+      if (s.storageHeld) setHeld(s.storageHeld);
+    };
+    api.storageSpace().then((s) => live && setSpace(s ?? null), () => live && setSpace((was) => was ?? null));
+    api.status().then(take, () => undefined);
+    const stop = listenTo("app:status", take);
+    return () => {
+      live = false;
+      void stop.then((un) => un());
+    };
+  }, []);
+  return { space, held };
+}
+
+// Free up space opens from the banner, Settings › Storage and a held recording's row: one sheet for the window
+// (FreeUpHost in MainApp), asked for from anywhere, as the upgrade sheet is.
+let freeUpSeq = 0;
+let freeUpOpen = 0;
+const freeUpListeners = new Set<() => void>();
+
+/** Opens the Free up space sheet. */
+export function openFreeUp(): void {
+  freeUpOpen = ++freeUpSeq;
+  freeUpListeners.forEach((l) => l());
+}
+
+export function closeFreeUp(): void {
+  freeUpOpen = 0;
+  freeUpListeners.forEach((l) => l());
+}
+
+/** The sheet's request now: 0 when closed, else a new number each time it is asked for. */
+export function useFreeUpRequest(): number {
+  return useSyncExternalStore((l) => {
+    freeUpListeners.add(l);
+    return () => freeUpListeners.delete(l);
+  }, () => freeUpOpen);
+}

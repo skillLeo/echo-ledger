@@ -10,6 +10,7 @@ use serde_json::json;
 use super::models::*;
 use super::pinning::build_http_client;
 use crate::error::{AppError, AppResult};
+use crate::storage::{FreeUp, FreeUpRequest, StorageSpace};
 
 /// Ids per `POST` / `DELETE /api/sessions/opened` request (contract 2.0.0-y: 1 to 200).
 pub const OPENED_IDS_PER_REQUEST: usize = 200;
@@ -53,6 +54,17 @@ pub const STT_REFUSALS: &str = "v1/stt/refusals";
 
 /// A transcript the month's minutes can't cover (`budget_exceeded` with `minutes_needed` and `minutes_left`), in the
 /// person's words (pure).
+/// The `code` of an error answer. `403 limit_reached` with `limit: storage_bytes` is what the server sends an app before
+/// 2.2.0 when the person's storage is full (contract 2.0.0-al): it is read as `storage_full`, so the recording is kept
+/// here and waits for room like a `507`, never shown as a failure with Retry.
+pub fn answer_code(body: &serde_json::Value) -> Option<String> {
+    let code = body.get("code").and_then(|c| c.as_str())?;
+    if code == "limit_reached" && body.get("limit").and_then(|l| l.as_str()) == Some("storage_bytes") {
+        return Some("storage_full".into());
+    }
+    Some(code.to_string())
+}
+
 pub fn budget_sentence(needed: u64, left: u64) -> String {
     let needs = if needed == 1 { "1 minute".to_string() } else { format!("{needed} minutes") };
     match left {
@@ -134,7 +146,7 @@ impl ApiClient {
             .and_then(|v| v.to_str().ok())
             .and_then(|v| v.trim().parse::<u64>().ok());
         let body: serde_json::Value = resp.json().await.unwrap_or_default();
-        let code = body.get("code").and_then(|c| c.as_str()).map(str::to_string);
+        let code = answer_code(&body);
         let minutes = |key: &str| body.get(key).and_then(serde_json::Value::as_u64);
         let message = if code.as_deref() == Some("feature_not_in_plan") {
             crate::plan::feature_text_with(body.get("feature").and_then(|f| f.as_str()), body.get("lowest_plan").and_then(|f| f.as_str()))
@@ -1524,6 +1536,33 @@ impl ApiClient {
     pub async fn erase_from_bin(&self, id: &str) -> AppResult<()> {
         let resp = self.authed(self.http.delete(self.url(&format!("bin/{id}"))))?.send().await?;
         Self::ok_empty(resp).await
+    }
+
+    /// `GET /api/v1/storage` (since 2.0.0-al): the person's storage, its level and what uses it. None from an older
+    /// server (the route is missing), which shows nothing new.
+    pub async fn storage_space(&self) -> AppResult<Option<StorageSpace>> {
+        let resp = self.authed(self.http.get(self.url("v1/storage")))?.send().await?;
+        match Self::parse::<serde_json::Value>(resp).await {
+            Ok(body) => Ok(Some(serde_json::from_value(body.get("data").cloned().unwrap_or(body))?)),
+            Err(e) if e.is_missing_route() => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// `POST /api/v1/storage/free-up` (since 2.0.0-al): what each choice frees (`preview`), or frees it.
+    pub async fn free_up(&self, request: &FreeUpRequest) -> AppResult<FreeUp> {
+        let resp = self.authed(self.http.post(self.url("v1/storage/free-up")))?.json(request).send().await?;
+        let body: serde_json::Value = Self::parse(resp).await?;
+        Ok(serde_json::from_value(body.get("data").cloned().unwrap_or(body))?)
+    }
+
+    /// `POST /api/sessions/{id}/audio/restore` (since 2.0.0-al): the recording's audio back from the Trash. The session
+    /// (as in the library) and the new storage; `409 audio_gone` once the Trash let go of it.
+    pub async fn restore_audio(&self, id: &str) -> AppResult<(serde_json::Value, Option<StorageSpace>)> {
+        let resp = self.authed(self.http.post(self.url(&format!("sessions/{id}/audio/restore"))))?.send().await?;
+        let body: serde_json::Value = Self::parse(resp).await?;
+        let storage = body.get("storage").cloned().and_then(|s| serde_json::from_value(s).ok());
+        Ok((body.get("data").cloned().unwrap_or(serde_json::Value::Null), storage))
     }
 
     /// `GET /api/storage` (since v1.1): the storage meter and the retention in days.

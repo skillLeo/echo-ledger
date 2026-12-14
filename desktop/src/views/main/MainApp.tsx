@@ -15,6 +15,10 @@ import { SharedView } from "./SharedView";
 import { RequestLinksSheet } from "./RequestLinks";
 import { settingsAvailability, signOutBody } from "./SettingsView";
 import { ConfirmHost } from "./ConfirmHost";
+import { StorageBanner } from "../../v2/storage/StorageBanner";
+import { FreeUpHost } from "../../v2/storage/FreeUpSheet";
+import { openGetMore } from "../../v2/storage/getMore";
+import { noteStorage, openFreeUp } from "../../lib/storage";
 import { roleOf } from "./AccountSettings";
 import { palettePages, paletteSettings } from "../../v2/settings/palette";
 import { OnboardingView } from "./OnboardingView";
@@ -185,6 +189,8 @@ export default function MainApp() {
     statusHanded.current += 1;
     setStatusNow(next);
   }, []);
+  // The storage the status carries, for the rows that only need the plan's days (the upload queue's held line).
+  useEffect(() => noteStorage(status?.storage), [status?.storage]);
   const [tab, setTab] = useState<Tab>("library");
   // Interface flags: read at start, on each page change and when a recording ends, never while recording; the core's
   // first config answer (ui:flags) applies at once when the window read before it (v2/flags.ts).
@@ -1284,6 +1290,8 @@ export default function MainApp() {
       {!ui.flags["ui_v2.shell"] && <ShareDefaultNotice text={status.shareNotice} />}
       <ShareNotice />
       {status.platform === "macos" && <PermissionLossNotice />}
+      {/* The account's storage (STO-C): almost full or full, with Free up space and Get more storage. */}
+      <StorageBanner space={status.storage} onFreeUp={openFreeUp} onGetMore={() => openGetMore(entitlements)} />
       {/* The last call's side that was never heard (Phase 1C): a click opens the Ready check with its fix. */}
       <OneSidedBanner said={oneSided} onDismiss={() => setOneSided(null)} onReady={() => { setOneSided(null); goTo("record"); }} onOpen={() => goTo("record")} />
       {/* The month's limit (a state): goes to Plan & usage; closed until it changes (warning, then reached). */}
@@ -1483,6 +1491,7 @@ export default function MainApp() {
         </Suspense>
       )}
       <UpgradeSheet />
+      <FreeUpHost notify={notify} />
       <ConfirmHost />
       {menuBarView}
       {toastView}

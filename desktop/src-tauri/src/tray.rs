@@ -55,6 +55,15 @@ pub fn tray_state(
     }
 }
 
+/// The tray state when the person's storage is almost full or full (pure, contract 2.0.0-al): the attention dot, under a
+/// recording; never with unlimited storage.
+pub fn with_storage(state: TrayState, space: Option<&crate::storage::StorageSpace>) -> TrayState {
+    match state {
+        TrayState::Idle | TrayState::Uploading if crate::storage::alarming(space) => TrayState::Attention,
+        other => other,
+    }
+}
+
 /// The tray state when the Ready check says calls will not be recorded (pure): the attention dot, under a recording.
 pub fn with_readiness(state: TrayState, calls_not_ready: bool) -> TrayState {
     match state {
@@ -275,6 +284,8 @@ struct MenuShape {
     hidden: Option<Hidden>,
     /// Live Translate is listening ([`TRANSLATE_LISTENING`]).
     translate: bool,
+    /// "Storage full" or "Storage almost full: 1.9 GB of 2 GB" (contract 2.0.0-al), opening Settings › Storage.
+    storage: Option<String>,
 }
 
 /// The main window in screen shares, as the tray says it (v2.0).
@@ -401,6 +412,9 @@ pub fn status_line(shape_recording: bool, paused: bool, calls_ready: Option<bool
     if auto { tr("Ready · Auto-record on") } else { tr("Ready · Auto-record off") }
 }
 
+/// The storage line's id: it opens Settings › Storage.
+pub const STORAGE_ID: &str = "storage";
+
 /// The status line's id: its words change every second while recording (`tick`), in place.
 pub const STATUS_ID: &str = "status";
 
@@ -433,6 +447,10 @@ fn menu_entries_for(shape: &MenuShape, macos: bool) -> Vec<Entry> {
     }
     if let Some(line) = &shape.held_back {
         entries.push(greyed("held_back", line.clone()));
+    }
+    // The storage almost full or full: its line opens Settings › Storage (Free up space, Get more storage).
+    if let Some(line) = &shape.storage {
+        entries.push(item(STORAGE_ID, line.clone()));
     }
     entries.push(Entry::Separator);
     if viewer.is_none() {
@@ -574,6 +592,10 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
                         crate::actions::navigate(&app, "record", None, false);
                         Ok(())
                     }
+                    STORAGE_ID => {
+                        crate::actions::open_settings(&app, "storage");
+                        Ok(())
+                    }
                     "pause" => crate::actions::toggle_pause(&app).await,
                     "controls" => {
                         crate::actions::set_pill_hidden(&app, false);
@@ -693,6 +715,8 @@ pub struct Switches {
     pub hidden: Option<Hidden>,
     /// Live Translate is listening to an app now.
     pub translate: bool,
+    /// The storage line ([`crate::storage::tray_line`]): none unless almost full or full.
+    pub storage: Option<String>,
 }
 
 /// While Live Translate runs, whatever its window shows (hidden, or every EchoLedger window off the screen): the tray
@@ -718,6 +742,7 @@ pub fn update(app: &AppHandle, generation: u64, state: TrayState, paused: bool, 
         held_back: switches.held_back,
         hidden: switches.hidden,
         translate: switches.translate,
+        storage: switches.storage,
     };
     // The tray is drawn on the main thread and never waited for: a sync command there (Hide EchoLedger windows, a setting)
     // refreshes the status while other threads (the safety net, uploads) do too, so nobody holds the tray's locks while
@@ -1013,7 +1038,7 @@ pub(crate) mod tests {
 
     #[test]
     fn recording_says_its_state_and_time_with_stop_pause_and_the_review_queue() {
-        let shape = MenuShape { recording: true, paused: true, mic_note: false, review: 2, auto: false, auto_locked: false, calls_ready: Some(false), viewer: None, main_share: Some(MainShare::Shown), held_back: None, hidden: None, translate: false };
+        let shape = MenuShape { recording: true, paused: true, mic_note: false, review: 2, auto: false, auto_locked: false, calls_ready: Some(false), viewer: None, main_share: Some(MainShare::Shown), held_back: None, hidden: None, translate: false, storage: None };
         let labels = labels(&shape);
         assert_eq!(labels[0], "Paused", "its time comes once a second (tick)");
         assert!(!labels.contains(&"Fix…".to_string()), "while recording the first line is the recording's");
@@ -1194,6 +1219,30 @@ pub(crate) mod tests {
         for waits in ["set_menu", "set_tooltip", "set_icon", "build_menu", "Menu::new", "run_on_main_thread"] {
             assert!(!changes.contains(waits), "{waits} under the tray's locks");
         }
+    }
+
+    #[test]
+    fn a_storage_almost_full_or_full_shows_on_the_icon_and_in_the_menu() {
+        use crate::storage::{GB, StorageSpace, tray_line};
+        let at = |level: &str, total: Option<u64>| StorageSpace { level: level.into(), total_bytes: total, used_bytes: GB * 19 / 10, ..StorageSpace::default() };
+        let (full, urgent, warning, unlimited) = (at("full", Some(2 * GB)), at("urgent", Some(2 * GB)), at("warning", Some(2 * GB)), at("full", None));
+        // The dot: urgent and full, under a recording, never unlimited.
+        assert_eq!(with_storage(TrayState::Idle, Some(&full)), TrayState::Attention);
+        assert_eq!(with_storage(TrayState::Uploading, Some(&urgent)), TrayState::Attention);
+        assert_eq!(with_storage(TrayState::Recording, Some(&full)), TrayState::Recording);
+        assert_eq!(with_storage(TrayState::Idle, Some(&warning)), TrayState::Idle);
+        assert_eq!(with_storage(TrayState::Idle, Some(&unlimited)), TrayState::Idle);
+        assert_eq!(with_storage(TrayState::Idle, None), TrayState::Idle);
+        // The line, under the status line, opening Settings › Storage.
+        let menu = |space: &StorageSpace| labels(&MenuShape { storage: tray_line(Some(space)), ..MenuShape::default() });
+        assert_eq!(menu(&full)[1], "Storage full");
+        assert_eq!(menu(&urgent)[1], "Storage almost full: 1.9 GB of 2 GB");
+        assert_eq!(menu(&warning), labels(&MenuShape::default()), "warning: the banner says it, not the tray");
+        assert_eq!(menu(&unlimited), labels(&MenuShape::default()));
+        let line = menu_entries(&MenuShape { storage: tray_line(Some(&full)), ..MenuShape::default() }).into_iter().nth(1).unwrap();
+        assert!(matches!(line, Entry::Item { id: STORAGE_ID, enabled: true, .. }), "an action");
+        let code = include_str!("tray.rs").split("#[cfg(test)]").next().unwrap();
+        assert!(code.contains("STORAGE_ID => {\n                        crate::actions::open_settings(&app, \"storage\");"));
     }
 
     #[test]

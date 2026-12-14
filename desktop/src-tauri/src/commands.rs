@@ -66,6 +66,11 @@ pub struct AppStatus {
     pub after_call_notice: Option<&'static str>,
     /// Said once after the v2.0 update, on the main window, with Hide ([`crate::privacy::share::SHARE_NOTICE`]).
     pub share_notice: Option<&'static str>,
+    /// The person's storage as the server last said it (contract 2.0.0-al); none before the first answer, from an older
+    /// server, or signed out.
+    pub storage: Option<crate::storage::StorageSpace>,
+    /// The recordings kept on this computer because the storage is full: how many, and their size.
+    pub storage_held: crate::storage::HeldSummary,
 }
 
 pub fn status(app: &AppHandle) -> AppStatus {
@@ -101,9 +106,22 @@ pub fn status(app: &AppHandle) -> AppStatus {
     // While the account's call rules decide (2.0.0-w), calls record by themselves unless its After each call is Don't record.
     let auto_mode = crate::call_rules::records_by_themselves(&state, &settings);
     let auto_locked = crate::call_rules::kept(&state).is_some() && state.lock.is_locked();
-    let switches = crate::tray::Switches { captions: state.stream.captions_on(), auto: auto_mode, auto_locked, calls_ready: calls_ready.filter(|_| state.is_paired()), main_share, held_back, hidden, translate: crate::translate::is_running() };
+    let storage = state.storage.lock().unwrap_or_else(|p| p.into_inner()).space.clone().filter(|_| state.is_paired());
+    let switches = crate::tray::Switches {
+        captions: state.stream.captions_on(),
+        auto: auto_mode,
+        auto_locked,
+        calls_ready: calls_ready.filter(|_| state.is_paired()),
+        main_share,
+        held_back,
+        hidden,
+        translate: crate::translate::is_running(),
+        storage: crate::storage::tray_line(storage.as_ref()),
+    };
     // Calls that will not be recorded show on the icon itself, not only in its menu (Phase 1C).
     let tray_state = crate::tray::with_readiness(tray_state, switches.calls_ready == Some(false) && state.viewer_refusal().is_none());
+    // The person's storage almost full or full (2.0.0-al): the dot, and its line in the menu.
+    let tray_state = crate::tray::with_storage(tray_state, storage.as_ref());
     crate::tray::update(app, generation, tray_state, paused, mic_note, pending_decisions, switches.clone(), state.viewer_refusal());
     // The Dock icon's number follows the calls waiting (FIX-11).
     crate::dock::follow_with(app, pending_decisions_here);
@@ -143,6 +161,8 @@ pub fn status(app: &AppHandle) -> AppStatus {
         server: state.server_notices(),
         after_call_notice: settings.after_call_notice.then_some(crate::settings::AFTER_CALL_NOTICE),
         share_notice: settings.share_notice.then_some(crate::privacy::share::SHARE_NOTICE),
+        storage,
+        storage_held: crate::storage::held_summary(&queue),
     }
 }
 
@@ -2149,6 +2169,49 @@ pub async fn bin_erase(state: State<'_, AppState>, id: String) -> AppResult<()> 
 pub async fn storage_info(state: State<'_, AppState>) -> AppResult<serde_json::Value> {
     state.api()?.storage().await
 }
+/// The person's storage now (`GET /api/v1/storage`, contract 2.0.0-al): kept, said with the status, and the held
+/// recordings that fit go again. None from an older server.
+#[tauri::command]
+pub async fn storage_space(app: AppHandle) -> AppResult<Option<crate::storage::StorageSpace>> {
+    crate::storage::refresh(&app).await
+}
+
+/// Free up space (`POST /api/v1/storage/free-up`): a preview changes nothing; applied, the new storage is kept and the
+/// Library is read again (the audio of those recordings is in the Trash now).
+#[tauri::command]
+pub async fn storage_free_up(app: AppHandle, request: crate::storage::FreeUpRequest) -> AppResult<crate::storage::FreeUp> {
+    let state = app.state::<AppState>();
+    ensure_unlocked(&state)?;
+    let answer = state.api()?.free_up(&request).await?;
+    if !request.preview {
+        match answer.storage.clone() {
+            Some(space) => crate::storage::keep(&app, Some(space), false),
+            None => {
+                let _ = crate::storage::refresh(&app).await;
+            }
+        }
+        let _ = refresh_library_inner(&app).await;
+    }
+    Ok(answer)
+}
+
+/// Restore audio (`POST /api/sessions/{id}/audio/restore`): the recording as the Library has it now. `409 audio_gone`
+/// reads as [`crate::error::AUDIO_GONE_TEXT`].
+#[tauri::command]
+pub async fn session_audio_restore(app: AppHandle, id: String) -> AppResult<serde_json::Value> {
+    let state = app.state::<AppState>();
+    ensure_unlocked(&state)?;
+    let (session, storage) = state.api()?.restore_audio(&id).await?;
+    match storage {
+        Some(space) => crate::storage::keep(&app, Some(space), false),
+        None => {
+            let _ = crate::storage::refresh(&app).await;
+        }
+    }
+    let _ = refresh_library_inner(&app).await;
+    Ok(session)
+}
+
 /// The activity centre (B18): newest notifications with the unread count.
 #[tauri::command]
 pub async fn activity_list(state: State<'_, AppState>, limit: Option<u32>) -> AppResult<serde_json::Value> {

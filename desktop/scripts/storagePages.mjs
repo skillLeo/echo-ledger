@@ -1,0 +1,103 @@
+// STO-C: the person's storage in the main window (contract 2.0.0-al). Settings › Storage at ok, near full and full (the
+// bar, what uses it, the hours left, the plan, the safety net, what waits on this computer), the banner under the title
+// row at warning, urgent and full, the Free up space sheet, the Library's recordings kept on this computer while the
+// storage is full, and a recording whose audio is in the Trash. In English and in Urdu (right to left), on a Mac, light
+// and dark, at 1280 × 800, in the screens fixture with &storage=<level>. Each picture is
+// docs/design/screens/desktop/sto-c/<scene>-<lang>-<theme>.png. The run fails when a scene doesn't show.
+//   node scripts/storagePages.mjs            (ONLY=free-up,audio-trash takes those scenes only)
+import { createServer } from "vite";
+import { chromium } from "playwright";
+import { mkdir } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { FLAGS } from "../src/v2/gallery/cases.mjs";
+
+const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
+const out = join(desktop, "..", "docs", "design", "screens", "desktop", "sto-c");
+process.env.ECHOLEDGER_DEFAULT_SERVER ??= "https://ledger.example.com";
+const server = await createServer({ root: desktop, logLevel: "error", server: { port: 5276, strictPort: false } });
+await server.listen();
+const base = server.resolvedUrls.local[0];
+const browser = await chromium.launch();
+await mkdir(out, { recursive: true });
+const problems = [];
+// [scene, the fixture's screen, its query, what must show]
+const SCENES = [
+  ["storage-normal", "settings", "&storage=normal", "[data-testid=storage-space][data-level=ok]"],
+  ["storage-near", "settings", "&storage=near", "[data-testid=storage-space][data-level=warning]"],
+  ["storage-full", "settings", "&storage=full", "[data-testid=storage-space][data-level=full]"],
+  ["storage-unlimited", "settings", "&storage=unlimited", "[data-testid=storage-space]"],
+  ["banner-warning", "library", "&storage=near", "[data-testid=storage-banner][data-level=warning]"],
+  ["banner-urgent", "library", "&storage=urgent", "[data-testid=storage-banner][data-level=urgent]"],
+  ["banner-full", "library", "&storage=full", "[data-testid=storage-banner][data-level=full]"],
+  ["free-up", "library", "&storage=near", "[data-testid=free-up-sheet] [data-choice=old_audio]"],
+  ["row-device-only", "library", "&storage=full&uploads=held", "[data-testid=storage-full-uploads] ~ * [data-testid=held-line], [data-testid=storage-full-uploads] + * [data-testid=held-line]"],
+  ["audio-trash", "library", "&storage=normal&audiotrash=1", "[data-testid=audio-trash][data-state=trash]"],
+];
+try {
+  for (const lang of ["en", "ur"]) {
+    for (const theme of ["light", "dark"]) {
+      for (const [scene, fixture, query, must] of SCENES.filter(([scene]) => !process.env.ONLY || process.env.ONLY.split(",").includes(scene))) {
+        const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, colorScheme: theme, reducedMotion: "reduce" });
+        page.setDefaultTimeout(120_000);
+        const flags = `${FLAGS}${lang === "ur" ? ",v21_urdu&applang=ur" : ""}`;
+        await page.goto(`${base}scripts/screens/index.html?screen=${fixture}${query}&uiflags=${flags}&platform=macos&lights=1&theme=${theme}`);
+        if (lang === "ur") await page.waitForFunction(() => document.documentElement.dir === "rtl", null, { timeout: 30_000 }).catch(() => undefined);
+        if (fixture === "settings") {
+          await page.locator("[data-v2=settings]").first().waitFor();
+          await page.waitForTimeout(1000);
+          await page.evaluate(() => window.dispatchEvent(new CustomEvent("echoledger:open-settings-section", { detail: "storage.used" })));
+          await page.waitForTimeout(1500);
+          // The row gone to is highlighted for a while: a press anywhere ends it, as it does for a person. Then the page from
+          // its top, where the storage block is.
+          await page.evaluate(() => window.dispatchEvent(new PointerEvent("pointerdown")));
+          await page.waitForTimeout(700);
+          await page.evaluate(() => {
+            document.querySelectorAll(".is-highlighted").forEach((el) => el.classList.remove("is-highlighted", "is-fading"));
+            document.activeElement?.blur?.();
+            const block = document.querySelector("[data-testid=storage-space]");
+            let box = block?.parentElement;
+            while (box && box.scrollHeight <= box.clientHeight + 1) box = box.parentElement;
+            // The page's Storage heading in view, under the banner.
+            if (box && block) box.scrollTop += block.getBoundingClientRect().top - 190;
+          });
+        } else {
+          await page.locator('.el-rail__item[data-place="library"]').first().click().catch(() => undefined);
+          await page.locator("[data-row-id]").first().waitFor();
+          await page.waitForTimeout(1200);
+          if (scene === "free-up") {
+            await page.locator("[data-testid=storage-banner] button").first().click();
+            await page.locator("[data-testid=free-up-sheet] [data-choice]").first().waitFor();
+            await page.waitForTimeout(600);
+          }
+          if (scene === "audio-trash") {
+            await page.locator('button[data-row-id="r5"]').first().click();
+            await page.locator("[data-testid=audio-trash]").first().waitFor();
+            await page.waitForTimeout(600);
+          }
+          if (scene === "row-device-only") {
+            await page.evaluate(() => document.querySelector("[data-testid=storage-full-uploads]")?.scrollIntoView({ block: "center" }));
+          }
+        }
+        await page.evaluate(() => document.fonts.ready);
+        await page.waitForTimeout(500);
+        const shown = await page.evaluate((must) => !!document.querySelector(must), must);
+        const name = `${scene}-${lang}-${theme}`;
+        await page.mouse.move(0, 0);
+        await page.screenshot({ path: join(out, `${name}.png`) });
+        const dir = await page.evaluate(() => document.documentElement.dir || "-");
+        console.log(`${name}: shown ${shown}; dir ${dir}`);
+        if (!shown) problems.push(`${name}: the scene didn't show`);
+        if (lang === "ur" && dir !== "rtl") problems.push(`${name}: not right to left`);
+        await page.close();
+      }
+    }
+  }
+} finally {
+  await browser.close();
+  await server.close();
+}
+if (problems.length) {
+  console.error(problems.join("\n"));
+  process.exit(1);
+}

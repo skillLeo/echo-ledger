@@ -141,6 +141,9 @@ const ours = (items: readonly UploadItem[]): UploadItem[] => items.filter((i) =>
 /** Uploads that stopped for good and wait for Retry or Discard, oldest first (the queue order). */
 export const failedUploads = (items: readonly UploadItem[]): UploadItem[] => ours(items).filter((i) => i.state === "failed");
 
+/** Recordings kept on this computer because the account's storage was full (STO-C): they upload once there's room. */
+export const storageFullUploads = (items: readonly UploadItem[]): UploadItem[] => ours(items).filter((i) => i.state === "storage_full");
+
 /** Uploads whose chunks are all sent and that wait for the server to verify the file. */
 export const verifyingUploads = (items: readonly UploadItem[]): UploadItem[] => ours(items).filter((i) => i.state === "verifying");
 

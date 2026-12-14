@@ -50,6 +50,8 @@ export const CONVERTED: readonly string[] = [
   "v2/settings/pages/SharePrivacyV2.tsx",
   "v2/settings/pages/StartupV2.tsx",
   "v2/settings/pages/StorageV2.tsx",
+  // STO-C: the storage banner, Settings › Storage's block, Free up space and audio in the Trash.
+  "v2/storage/",
   "v2/settings/pages/TranscriptionV2.tsx",
   "v2/settings/pages/VoiceV2.tsx",
   "v2/settings/pages/route.ts",

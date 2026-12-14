@@ -48,7 +48,8 @@ export type CaptionSize = "small" | "medium" | "large";
 export type CaptionWidth = "narrow" | "normal" | "wide";
 /** `reopen`: Screen Recording allowed in System Settings while EchoLedger ran, used once it is quit and reopened. */
 export type PermissionState = "allowed" | "denied" | "unknown" | "reopen";
-export type UploadState = "queued" | "uploading" | "verifying" | "failed";
+/** `storage_full` (STO-C): the account's storage was full, so the recording waits on this computer and goes once there is room. */
+export type UploadState = "queued" | "uploading" | "verifying" | "failed" | "storage_full";
 
 export interface RecordingInfo {
   clientRef: string;
@@ -102,6 +103,10 @@ export interface AppStatus {
   afterCallNotice?: string | null;
   /** Said once after the v2.0 update: the main window now shows in screen shares unless the person hides it. */
   shareNotice?: string | null;
+  /** The account's storage (STO-C, `GET /api/v1/storage`): null while signed out, before it is read, or from an older server. */
+  storage?: StorageSpace | null;
+  /** Recordings kept on this computer because the storage was full, and their size. */
+  storageHeld?: StorageHeld;
 }
 
 /** `config.app_update`: this version is below the server's minimum; `refused`: its other requests are refused. */
@@ -1623,6 +1628,8 @@ export interface UploadItem {
   progress: number | null;
   /** The account it waits for: it was made while another account was signed in here (since v1.5). */
   heldFor?: string | null;
+  /** When the storage was first full for it (STO-C): it waits on this computer since then. */
+  storageFullAt?: string | null;
   /** "in_person" for Record now's recording in the room (REC-02, contract 2.0.0-ag): its row says Recording. */
   recordingMode?: string | null;
 }
@@ -2061,6 +2068,59 @@ export type AppEvent = keyof EventPayloads;
 /** The server's public pages the app opens in the browser (since v1.5). */
 /** The server's pages the apps open in the browser (v1.6: the console's admin panel, workspace and profile pages). */
 export type ServerPage = "terms" | "privacy" | "account/delete" | "downloads" | "admin" | "app/workspace" | "app/profile" | "app/settings/security/passkeys";
+/** The person's storage level (contract 2.0.0-al): the server decides it, from its own percents. */
+export type StorageLevel = "ok" | "notice" | "warning" | "urgent" | "full";
+/** `GET /api/v1/storage` (contract 2.0.0-al, STO-C), as the core keeps it. Sizes in bytes; `total_bytes` null is Unlimited. */
+export interface StorageSpace {
+  used_bytes: number;
+  total_bytes: number | null;
+  free_bytes: number | null;
+  percent: number | null;
+  level: StorageLevel | string;
+  hours_left: number | null;
+  bytes_per_hour: number;
+  breakdown: { audio: number; screens: number; files: number; trash: number };
+  plan: { key: string; name: string; storage_bytes: number | null };
+  bonus_bytes: number;
+  addon_bytes: number;
+  addons_allowed: boolean;
+  full_device_days: number;
+  levels: { notice: number; warning: number; urgent: number; full: number };
+  text: string;
+}
+/** Recordings waiting on this computer for room in the storage. */
+export interface StorageHeld {
+  count: number;
+  bytes: number;
+}
+/** `POST /api/v1/storage/free-up`: what to free (`preview` asks without changing anything). */
+export interface FreeUpRequest {
+  preview: boolean;
+  old_audio_days: number | null;
+  large_imports: boolean;
+  large_min_mb: number | null;
+  empty_trash: boolean;
+}
+/** One choice of Free up space: how many, how much, whether the space comes back now, and whether it can be undone. */
+export interface FreeUpItem {
+  count: number;
+  bytes: number;
+  frees_now: boolean;
+  permanent: boolean;
+}
+export interface FreeUp {
+  preview: boolean;
+  items: { old_audio: FreeUpItem; large_imports: FreeUpItem; empty_trash: FreeUpItem };
+  total: { count: number; bytes: number };
+  storage: StorageSpace | null;
+}
+/** A recording whose audio Free up space sent to the Trash (contract 2.0.0-al): it doesn't play until it is restored. */
+export interface LibraryItem {
+  audio_deleted_at?: string | null;
+}
+/** The core's words for `409 audio_in_trash` and `409 audio_gone` (error.rs: AUDIO_IN_TRASH_TEXT, AUDIO_GONE_TEXT). */
+export const AUDIO_IN_TRASH_TEXT = "Audio is in the Trash. The transcript stays.";
+export const AUDIO_GONE_TEXT = "This audio was deleted for good. The transcript stays.";
 /** The words the core uses while the server holds this computer's work (error.rs: MAINTENANCE_TEXT, UPDATE_REQUIRED_TEXT). */
 export const MAINTENANCE_TEXT = "The server is in maintenance for a while. Your recordings wait on this computer and upload when it is back.";
 export const UPDATE_REQUIRED_TEXT = "This version of EchoLedger is no longer accepted by the server. Update it: your recordings wait on this computer and upload after the update.";
@@ -2539,6 +2599,12 @@ export const api = {
   restoreSession: (id: string) => invoke<{ data: LibraryItem }>("session_restore", { id }),
   eraseFromBin: (id: string) => invoke<void>("bin_erase", { id }),
   storage: () => invoke<StorageInfo>("storage_info"),
+  /** The account's storage, read again now (STO-C); null from a server without it. */
+  storageSpace: () => invoke<StorageSpace | null>("storage_space"),
+  /** Free up space: a preview first, then the same choices with `preview: false`. */
+  freeUp: (request: FreeUpRequest) => invoke<FreeUp>("storage_free_up", { request }),
+  /** Brings a recording's audio back from the Trash; fails with AUDIO_GONE_TEXT once the Trash let go of it. */
+  restoreAudio: (id: string) => invoke<LibraryItem>("session_audio_restore", { id }),
   activity: (limit = 30) => invoke<{ data: ActivityItem[]; unread_count: number; retry_requested_at?: string | null }>("activity_list", { limit }),
   /** "Auto-record calls & meetings" (every control of it): the account's After each call while its call rules are
    * kept (Don't record, or back to its last choice that records), this computer's own switch otherwise. */
