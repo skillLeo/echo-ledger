@@ -1795,6 +1795,32 @@ pub async fn save_audio(app: AppHandle, id: String) -> AppResult<Option<String>>
     Ok(Some(path.to_string_lossy().into_owned()))
 }
 
+/// A recording's audio as FLAC bytes for the player, where the web view cannot play Ogg Opus (STO-E: the desktop
+/// uploads Ogg Opus, as the phone always has; WebKit plays Ogg only from macOS 15.4). The signed playback link is
+/// downloaded, decoded here and the copies removed at once; the player makes a blob of the answer.
+#[tauri::command]
+pub async fn playable_audio(app: AppHandle, url: String) -> AppResult<tauri::ipc::Response> {
+    let state = app.state::<AppState>();
+    ensure_unlocked(&state)?;
+    let dir = app.path().app_cache_dir().unwrap_or_else(|_| state.data_dir.clone()).join("playback");
+    std::fs::create_dir_all(&dir)?;
+    let name = uuid::Uuid::new_v4().to_string();
+    let (source, flac) = (dir.join(format!("{name}.ogg")), dir.join(format!("{name}.flac")));
+    let made = async {
+        state.api()?.download_audio(&url, &source).await?;
+        let (from, to) = (source.clone(), flac.clone());
+        tokio::task::spawn_blocking(move || crate::audio::opus::playable_flac(&from, &to))
+            .await
+            .map_err(|e| AppError::msg(e.to_string()))?
+            .map_err(AppError::msg)?;
+        AppResult::Ok(std::fs::read(&flac)?)
+    }
+    .await;
+    let _ = std::fs::remove_file(&source);
+    let _ = std::fs::remove_file(&flac);
+    made.map(tauri::ipc::Response::new)
+}
+
 /// Send to WhatsApp → Text and voice (v1.6, P5.5): the recording's audio saved in Downloads under a free name, without
 /// a dialog, so the person can attach it in WhatsApp; returns its path.
 #[tauri::command]

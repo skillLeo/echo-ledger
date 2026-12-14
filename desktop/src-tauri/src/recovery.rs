@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, Duration, Utc};
 
-use crate::audio::writer::{encode_mono_flac_from_wav, encode_stereo_flac_from_wavs};
+use crate::audio::recorder::encode_upload;
 use crate::audio::types::TARGET_RATE;
 use crate::net::sync::paths;
 use crate::net::uploader::UploadQueue;
@@ -19,7 +19,7 @@ use crate::overlay::pill_life::RECOVERED_NOTE;
 use crate::pending::{DecisionFiles, PendingDecision};
 
 /// The files a finished recording is uploaded from (`Recorder::finish`): a call, a voice note.
-const UPLOAD_FILES: [&str; 2] = ["recording.flac", "voice-note.flac"];
+const UPLOAD_FILES: [&str; 4] = ["recording.ogg", "voice-note.ogg", "recording.flac", "voice-note.flac"];
 
 /// The marker a recording folder gets beside it (`<folder>.leaving`) just before it is deleted. Beside it rather than
 /// in it: a delete that stops half-way may already have taken the files inside.
@@ -213,12 +213,14 @@ fn recover_folder(dir: &Path, files: &DecisionFiles, now: DateTime<Utc>, live_ch
         return if std::fs::remove_dir_all(dir).is_ok() { Folder::Removed } else { Folder::Left };
     }
     let finished = UPLOAD_FILES.iter().any(|file| dir.join(file).is_file());
-    let primary = dir.join(if in_person { "voice-note.flac" } else { "recording.flac" });
-    let encoded = if in_person { encode_mono_flac_from_wav(&mic, &primary) } else { encode_stereo_flac_from_wavs(&mic, &system, &primary) };
-    if let Err(e) = encoded {
-        eprintln!("[echoledger] could not recover the recording in {name}: {e}");
-        return Folder::Left;
-    }
+    let encoded = if in_person { encode_upload(dir, &[&mic]) } else { encode_upload(dir, &[&mic, &system]) };
+    let primary = match encoded {
+        Ok(primary) => primary,
+        Err(e) => {
+            eprintln!("[echoledger] could not recover the recording in {name}: {e}");
+            return Folder::Left;
+        }
+    };
     let duration_ms = frames * 1000 / TARGET_RATE as u64;
     let ended_at = touched;
     let started_at = ended_at - Duration::milliseconds(duration_ms as i64);
@@ -290,7 +292,7 @@ mod tests {
         assert_eq!(done.recovered, vec!["cut-short".to_string()]);
         assert_eq!(done.cut_short, vec!["cut-short".to_string()]);
         assert_eq!(done.removed, vec!["empty".to_string()]);
-        assert!(cut.join("recording.flac").is_file());
+        assert!(cut.join("recording.ogg").is_file(), "encoded as the recorder does");
         assert!(!empty.exists());
         assert!(other.exists(), "a folder that is not a cut-short call is left alone");
         let waiting = DecisionFiles::in_dir(data.path()).load().items;
@@ -315,8 +317,8 @@ mod tests {
         assert_eq!(kept.duration_ms, 3000);
         let upload = kept.to_upload();
         assert_eq!(upload.recording_mode.as_deref(), Some("in_person"), "created in person: its speakers told apart");
-        assert_eq!((upload.primary, upload.primary_channels), (room.join("voice-note.flac"), 1), "the microphone alone, as it was recorded");
-        assert!(!room.join("recording.flac").exists(), "no call's two channels");
+        assert_eq!((upload.primary, upload.primary_channels), (room.join("voice-note.ogg"), 1), "the microphone alone, as it was recorded");
+        assert!(!room.join("recording.ogg").exists() && !room.join("recording.flac").exists(), "no call's two channels");
         // A call stays a call.
         let other = waiting.iter().find(|d| d.dir() == call).unwrap();
         assert_eq!(other.mode, RecordingMode::Call);

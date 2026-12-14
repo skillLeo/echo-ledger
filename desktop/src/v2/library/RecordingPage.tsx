@@ -22,6 +22,7 @@ import { usePoll } from "../../lib/usePoll";
 import { canTryAgain, failureLine, languageLabel, needsKeyAction, normalizeLanguage, partsText, retryLine, scriptWarning, transcribedIn, usedBackupEngine } from "../../lib/languages";
 import { openSettingsSection } from "../../lib/entitlements";
 import { playbackExpired } from "../shared/SharedReader";
+import { playbackUrlNow } from "../../lib/playable";
 import { bookmarksOf, type Bookmark } from "../../lib/library";
 import { ShareDialog } from "../../views/main/ShareDialog";
 import { pdfHint, WAVE_BARS } from "../../views/main/TranscriptTools";
@@ -226,7 +227,8 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
       setDetail({
         state: "ready",
         value: {
-          url: typeof d.playback_url === "string" ? d.playback_url : null,
+          // STO-E: a Mac that cannot play Ogg gets the app's playable copy a moment later.
+          url: playbackUrlNow(d, (url) => live && setDetail((s) => (s.state === "ready" ? { state: "ready", value: { ...s.value, url } } : s))),
           names: names && typeof names === "object" && !Array.isArray(names) ? (names as Record<string, string>) : {},
           bookmarks: bookmarksOf(d),
           sizeBytes: primarySize(d),

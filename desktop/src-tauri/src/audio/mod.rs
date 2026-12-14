@@ -11,6 +11,7 @@ pub mod dsp;
 pub mod health;
 pub mod mock;
 pub mod notes;
+pub mod opus;
 pub mod platform;
 pub mod recorder;
 pub mod sleep;

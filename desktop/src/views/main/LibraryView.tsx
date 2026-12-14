@@ -44,6 +44,7 @@ import { NO_TARGET, type Notify } from "../../lib/notice";
 import { RECOVERED_CHIP, useRecovered } from "../../lib/recovered";
 import { confirmAction } from "../../lib/confirm";
 import { useChipKey } from "../../lib/chipSelect";
+import { playbackUrlNow } from "../../lib/playable";
 
 type SourceFilter = "all" | "phone" | "desktop" | "web";
 
@@ -550,7 +551,8 @@ export function LibraryView({ notify, focus = null, onFocusHandled, openRequest 
         .session(current.id)
         .then((d) => {
           if (!latest()) return;
-          setPlaybackUrl(playbackUrlOf(d));
+          // STO-E: a Mac that cannot play Ogg gets the app's playable copy a moment later.
+          setPlaybackUrl(playbackUrlNow(d, (url) => latest() && setPlaybackUrl(url)));
           setBookmarks(bookmarksOf(d));
           const names = d.speaker_names;
           setSpeakerNames(names && typeof names === "object" && !Array.isArray(names) ? (names as Record<string, string>) : {});

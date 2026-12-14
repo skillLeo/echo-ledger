@@ -25,6 +25,7 @@ import { SourceAvatar } from "../library/SourceAvatar";
 import { FindBar } from "../library/TranscriptToolsV2";
 import { aiHeader } from "../library/organise";
 import { quoted, sentLine, sharedTitle, when } from "./model";
+import { playbackUrlNow } from "../../lib/playable";
 
 type Load<T> = { state: "loading" } | { state: "error"; message: string } | { state: "ready"; value: T };
 type ShowAs = "original" | TranscriptView;
@@ -93,7 +94,8 @@ export function SharedReader({ item, busy, notify, onBack, onSave, onRemove }: {
       setDetail({
         state: "ready",
         value: {
-          url: typeof d.playback_url === "string" ? d.playback_url : null,
+          // STO-E: a Mac that cannot play Ogg gets the app's playable copy a moment later.
+          url: playbackUrlNow(d, (url) => live && setDetail((s) => (s.state === "ready" ? { state: "ready", value: { ...s.value, url } } : s))),
           names: names && typeof names === "object" && !Array.isArray(names) ? (names as Record<string, string>) : {},
           bookmarks: bookmarksOf(d),
         },
