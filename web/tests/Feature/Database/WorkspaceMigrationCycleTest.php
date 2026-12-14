@@ -1771,9 +1771,23 @@ it('adds storage add-ons and storage requests, keeps every upgrade request, and 
 
     cycleArtisan('migrate');
     expect($db->table('upgrade_requests')->where('id', $request)->value('kind'))->toBe('plan')
-        ->and($db->table('upgrade_requests')->count())->toBe(1);
+        ->and($db->table('upgrade_requests')->count())->toBe(1)
+        ->and($schema->hasColumn('upgrade_requests', 'currency'))->toBeTrue()
+        ->and($schema->hasColumns('user_addons', ['ending_notice_at', 'ended_notice_at']))->toBeTrue();
 
+    // A storage request still waiting is cancelled on the way back (it would read as a plan request for the plan the
+    // person is on); a decided one stays as history, and the plan request is untouched.
+    $waiting = (string) Str::ulid();
+    $decided = (string) Str::ulid();
+    foreach ([$waiting => 'pending', $decided => 'approved'] as $id => $status) {
+        $db->table('upgrade_requests')->insert(['id' => $id, 'user_id' => $user, 'workspace_id' => $workspace, 'plan' => 'pro', 'kind' => 'storage', 'addon_bytes' => 5 * 1024 ** 3,
+            'addon_period' => 'month', 'currency' => 'PKR', 'status' => $status, 'created_at' => $now, 'updated_at' => $now]);
+    }
     cycleArtisan('migrate:rollback', ['--step' => ADDON_STEPS]);
-    expect($db->table('upgrade_requests')->where('id', $request)->exists())->toBeTrue();
+    $rows = $db->table('upgrade_requests')->get()->keyBy('id');
+    expect($rows)->toHaveCount(3)
+        ->and($rows[$waiting]->status)->toBe('declined')->and($rows[$waiting]->cancelled_at)->not->toBeNull()
+        ->and($rows[$decided]->status)->toBe('approved')->and($rows[$decided]->cancelled_at)->toBeNull()
+        ->and($rows[$request]->status)->toBe('pending')->and($rows[$request]->cancelled_at)->toBeNull();
     cycleArtisan('migrate');
 });

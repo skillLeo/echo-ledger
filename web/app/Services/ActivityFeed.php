@@ -68,7 +68,8 @@ final class ActivityFeed
      */
     public const KINDS = ['transcript_ready', 'transcript_failed', 'upload_failed', 'device_paired', 'budget_warn', 'budget_reached', 'shared_with_you',
         'upgrade_approved', 'upgrade_declined', 'upgrade_requested', 'unusual_usage', 'cost_alert', 'upgrade_receipt_requested', 'missed_recording',
-        self::SERVER_PROBLEM, self::STORAGE_ALERT, 'storage_addon_requested', 'storage_addon_approved', 'storage_addon_declined'];
+        self::SERVER_PROBLEM, self::STORAGE_ALERT, 'storage_addon_requested', 'storage_addon_approved', 'storage_addon_declined',
+        'storage_addon_ending', 'storage_addon_ended'];
 
     /**
      * Since STO-B (docs/PLAN_STORAGE.md §3): the person's storage level (notice, warning, urgent, full) or a recording

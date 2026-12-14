@@ -153,9 +153,9 @@ class StorageAddonsPage extends Page implements HasTable
             Grid::make(2)->schema([
                 TextInput::make('name')->label('Name')->required()->maxLength(80)->placeholder('+5 GB'),
                 TextInput::make('gb')->label('Storage (GB)')->required()->numeric()->minValue(0.5)->maxValue(100000)->step(0.5),
-                TextInput::make('price')->label('Price a month')->required()->integer()->minValue(0)->maxValue(100000000)
+                TextInput::make('price')->label('Price a month')->required()->integer()->minValue(1)->maxValue(100000000)
                     ->helperText('Whole units of the currency, e.g. 500 for Rs 500.'),
-                TextInput::make('yearly_price')->label('Price a year (optional)')->integer()->minValue(0)->maxValue(100000000)->placeholder('Only by the month'),
+                TextInput::make('yearly_price')->label('Price a year (optional)')->integer()->minValue(1)->maxValue(100000000)->placeholder('Only by the month'),
                 Select::make('currency')->label('Currency')->required()->selectablePlaceholder(false)
                     ->options(array_combine(array_keys(Plan::CURRENCIES), array_keys(Plan::CURRENCIES))),
                 TextInput::make('sort_order')->label('Order')->integer()->minValue(0)->maxValue(1000),

@@ -43,12 +43,21 @@ use Throwable;
  *   is decided, in their language; each step is in the audit log.
  * - When an add-on's period is over, or staff end it as a refund, it stops counting. Nothing the person stored is ever
  *   deleted for it: an account over its storage is full, and only new uploads wait (StorageAccount::assertRoom).
+ * - Payment is by bank transfer, so nothing renews by itself and nothing is prorated. The person is told 3 days before
+ *   the end and on the end day, with a Renew link to the same pack and period. Renewing is a new request; approved
+ *   before the end, the new period starts when the old one ends (no gap, no overlap). Not renewing is how to cancel.
  */
 final class StorageAddons
 {
     public const PERIODS = StorageAddon::PERIODS;
 
     public const GB = 1024 ** 3;
+
+    /** Requests a day per person, apps and website together (AppServiceProvider's `upgrade-request` limiter). */
+    public const REQUESTS_A_DAY = 5;
+
+    /** The person is told this many days before an add-on ends. */
+    public const REMIND_DAYS = 3;
 
     public function __construct(
         private readonly StorageAccount $account,
@@ -98,6 +107,17 @@ final class StorageAddons
     {
         return UserAddon::query()->with('pack:id,name')->where('user_id', $userId)->running()
             ->orderByRaw('CASE WHEN ends_at IS NULL THEN 1 ELSE 0 END')->orderBy('ends_at')->orderBy('id')->get();
+    }
+
+    /**
+     * The person's add-ons that start later (renewals approved before the current one ends).
+     *
+     * @return Collection<int, UserAddon>
+     */
+    public function upcoming(int $userId): Collection
+    {
+        return UserAddon::query()->with('pack:id,name')->where('user_id', $userId)->whereNull('ended_reason')->where('starts_at', '>', now())
+            ->orderBy('starts_at')->orderBy('id')->get();
     }
 
     /** The person's newest storage request, open or decided. */
@@ -156,6 +176,7 @@ final class StorageAddons
                 'message' => filled($message) ? mb_substr(trim((string) $message), 0, 1000) : null,
                 'amount_due' => $pack->priceText($period),
                 'amount_due_pkr' => $pack->currency === 'PKR' ? $amount : null,
+                'currency' => $pack->currency,
                 'status' => UpgradeRequest::PENDING,
             ]);
         });
@@ -167,9 +188,28 @@ final class StorageAddons
     }
 
     /**
-     * Approves a storage request: the pack's storage counts from now until [$until] (by default the end of the month or
-     * year asked for), with an optional word to the person. `403` for anyone but staff who answer upgrade requests,
-     * `409 request_decided` once decided, `409 wrong_kind` for a plan request.
+     * When the storage of [$request] would start if approved now: when the person's add-on of the same pack ends, while
+     * one is running or waiting to start (a renewal: no gap, no overlap); otherwise now.
+     */
+    public function startsAt(UpgradeRequest $request): Carbon
+    {
+        $end = $request->storage_addon_id === null ? null : UserAddon::query()->where('user_id', $request->user_id)
+            ->where('storage_addon_id', $request->storage_addon_id)->whereNull('ended_reason')->where('ends_at', '>', now())->max('ends_at');
+
+        return $end !== null ? Carbon::parse($end) : now();
+    }
+
+    /** Until when [$request]'s storage lasts by default: its month or year from startsAt(). */
+    public function defaultUntil(UpgradeRequest $request): Carbon
+    {
+        return self::addPeriod($this->startsAt($request), $request->addon_period ?? 'month');
+    }
+
+    /**
+     * Approves a storage request: the pack's storage counts from startsAt() (now, or when the same pack's add-on ends
+     * for a renewal) until [$until] (by default the end of the month or year asked for), with an optional word to the
+     * person. `403` for anyone but staff who answer upgrade requests, `409 request_decided` once decided, `409
+     * wrong_kind` for a plan request, `422 validation_failed` for an end before the start.
      */
     public function approve(UpgradeRequest $request, User $staff, ?Carbon $until = null, ?string $message = null): UserAddon
     {
@@ -184,14 +224,18 @@ final class StorageAddons
             if ($bytes <= 0) {
                 throw new ApiError(409, 'addon_not_found', 'This request has no storage add-on any more.');
             }
-            $ends = $until ?? ($current->addon_period === 'year' ? now()->addYearNoOverflow() : now()->addMonthNoOverflow());
+            $starts = $this->startsAt($current);
+            $ends = $until ?? self::addPeriod($starts, $current->addon_period ?? 'month');
+            if ($ends->lessThanOrEqualTo($starts)) {
+                throw new ApiError(422, 'validation_failed', 'Choose an end after '.$starts->toDayDateTimeString().'.', ['errors' => ['until' => ['Choose an end after the start.']]]);
+            }
             $addon = UserAddon::query()->create([
                 'user_id' => $current->user_id,
                 'storage_addon_id' => $current->storage_addon_id,
                 'upgrade_request_id' => $current->id,
                 'bytes' => $bytes,
                 'period' => $current->addon_period ?? 'month',
-                'starts_at' => now(),
+                'starts_at' => $starts,
                 'ends_at' => $ends,
             ]);
             $current->forceFill([
@@ -204,7 +248,7 @@ final class StorageAddons
         $this->meter->refresh($request->user_id);
         $this->audit->record('storage_addon_approved', $staff->id, $request, self::label($addon->bytes).' approved for '.Str::limit($request->user->email, 120, '')
             .' until '.$addon->ends_at?->toDateString(), ['user_addon_id' => $addon->id, 'bytes' => $addon->bytes, 'ends_at' => $addon->ends_at?->toIso8601String()]);
-        $this->tell($request, StorageAddonMail::APPROVED);
+        $this->tell($request, StorageAddonMail::APPROVED, $addon->starts_at->isFuture() ? $addon->starts_at : null);
 
         return $addon;
     }
@@ -267,12 +311,84 @@ final class StorageAddons
                     $this->audit->record('storage_addon_expired', null, $user, self::label($addon->bytes).' ended'.($user !== null ? ' for '.Str::limit($user->email, 120, '') : ''),
                         ['user_addon_id' => $addon->id, 'bytes' => $addon->bytes]);
                     $this->meter->refresh($addon->user_id);
+                    // The end day: the person is told once, unless a renewal carries on from here.
+                    if (! $this->renewed($addon) && UserAddon::query()->whereKey($addon->id)->whereNull('ended_notice_at')->update(['ended_notice_at' => now()]) === 1) {
+                        $this->tellEnd($addon, StorageAddonMail::ENDED);
+                    }
                 } catch (Throwable $e) {
                     report($e);
                 }
             });
 
         return $count;
+    }
+
+    /**
+     * Add-ons ending within 3 days (scheduled with expire()): the person is told once, with a Renew link, unless a
+     * renewal already carries on from the end.
+     */
+    public function remind(): int
+    {
+        $count = 0;
+        UserAddon::query()->whereNull('ended_reason')->whereNull('ending_notice_at')->where('starts_at', '<=', now())
+            ->whereNotNull('ends_at')->where('ends_at', '>', now())->where('ends_at', '<=', now()->addDays(self::REMIND_DAYS))
+            ->lazyById(200)
+            ->each(function (UserAddon $addon) use (&$count): void {
+                if (UserAddon::query()->whereKey($addon->id)->whereNull('ending_notice_at')->update(['ending_notice_at' => now()]) === 0 || $this->renewed($addon)) {
+                    return;
+                }
+                $count++;
+                try {
+                    $this->tellEnd($addon, StorageAddonMail::ENDING);
+                } catch (Throwable $e) {
+                    report($e);
+                }
+            });
+
+        return $count;
+    }
+
+    /** Whether an add-on of the same pack starts by [$addon]'s end and lasts past it: a renewal. */
+    public function renewed(UserAddon $addon): bool
+    {
+        return $addon->storage_addon_id !== null && $addon->ends_at !== null && UserAddon::query()->where('user_id', $addon->user_id)
+            ->where('storage_addon_id', $addon->storage_addon_id)->whereKeyNot($addon->id)->whereNull('ended_reason')
+            ->where('starts_at', '<=', $addon->ends_at)->where('ends_at', '>', $addon->ends_at)->exists();
+    }
+
+    /** Renew: Get more storage with [$addon]'s pack and period chosen. */
+    public static function renewUrl(UserAddon $addon): string
+    {
+        if ($addon->storage_addon_id === null) {
+            return self::packsUrl();
+        }
+        $query = ['pack' => $addon->storage_addon_id, 'period' => $addon->period];
+        try {
+            return GetMoreStorage::getUrl($query, panel: 'app');
+        } catch (Throwable) {
+            return url('/app/settings/storage/more').'?'.http_build_query($query);
+        }
+    }
+
+    /**
+     * The rate limiter key of [$userId]'s requests: the one `throttle:upgrade-request` uses for the person's devices
+     * (Illuminate\Routing\Middleware\ThrottleRequests hashes the limiter's name with its key), so the website and the
+     * apps share one bucket.
+     */
+    public static function requestLimiterKey(int $userId): string
+    {
+        return md5('upgrade-request'.'upgrade-request:'.$userId);
+    }
+
+    /** Settings › Storage on the website. */
+    public static function storageUrl(): string
+    {
+        return StorageAlerts::freeUpUrl();
+    }
+
+    private static function addPeriod(Carbon $from, string $period): Carbon
+    {
+        return $period === 'year' ? $from->copy()->addYearNoOverflow() : $from->copy()->addMonthNoOverflow();
     }
 
     /** @return array<string, mixed> a pack as the API lists it */
@@ -347,6 +463,8 @@ final class StorageAddons
             'plan' => ['key' => $plan->key, 'name' => $plan->name],
             'packs' => $this->packsFor($user)->map(fn (StorageAddon $pack): array => self::packPayload($pack))->values()->all(),
             'active' => $this->running($user->id)->map(fn (UserAddon $addon): array => self::addonPayload($addon))->values()->all(),
+            // Renewals approved before the current one ends, starting then.
+            'upcoming' => $this->upcoming($user->id)->map(fn (UserAddon $addon): array => self::addonPayload($addon))->values()->all(),
             'request' => $latest !== null ? app(UpgradeRequests::class)->payload($latest) : null,
             'buy_url' => self::packsUrl(),
             'upgrade_url' => UpgradeFlow::chooseUrl(),
@@ -361,8 +479,33 @@ final class StorageAddons
         }
     }
 
+    /** The email and the Activity item when [$addon] ends in 3 days ([$state] ENDING) or ended (ENDED), with Renew. */
+    private function tellEnd(UserAddon $addon, string $state): void
+    {
+        $user = User::query()->find($addon->user_id);
+        if ($user === null || $addon->ends_at === null) {
+            return;
+        }
+        $size = self::size($addon->bytes);
+        $language = StorageAlerts::language($user);
+        $end = $addon->ends_at->copy()->setTimezone(app(SettingsRepository::class)->displayTimezone());
+        $renew = self::renewUrl($addon);
+        try {
+            Mail::to($user->email)->queue(new StorageAddonMail(state: $state, language: $language, size: $size, amount: '', reference: '',
+                until: ConsoleDates::date($end, $language), reply: null, url: $renew));
+        } catch (Throwable $e) {
+            report($e);
+        }
+        $date = $end->format('M j, Y');
+        $state === StorageAddonMail::ENDING
+            ? app(ActivityFeed::class)->post($user, 'storage_addon_ending', ActivityFeed::line(':size storage ends on :date', ['size' => $size, 'date' => $date]),
+                ActivityFeed::line("Add-ons don't renew on their own. Renew to keep it; the new period starts when this one ends."), null, 'heroicon-o-clock', url: $renew)
+            : app(ActivityFeed::class)->post($user, 'storage_addon_ended', ActivityFeed::line(':size storage ended', ['size' => $size]),
+                ActivityFeed::line('Nothing you stored was deleted. Renew to get the storage back.'), null, 'heroicon-o-circle-stack', url: $renew);
+    }
+
     /** The email and the Activity item of [$state], in the person's language. */
-    private function tell(UpgradeRequest $request, string $state): void
+    private function tell(UpgradeRequest $request, string $state, ?Carbon $from = null): void
     {
         $user = $request->user;
         $bytes = $request->addonBytes();
@@ -370,6 +513,7 @@ final class StorageAddons
         $language = StorageAlerts::language($user);
         $zone = app(SettingsRepository::class)->displayTimezone();
         $until = $request->approved_until?->copy()->setTimezone($zone);
+        $from = $from?->copy()->setTimezone($zone);
         $amount = $request->amount_due_pkr !== null ? Plan::rupees($request->amount_due_pkr) : trim(str_replace([' a month', ' a year'], '', (string) $request->amount_due));
         $statusUrl = UpgradeFlow::statusUrl($request);
         try {
@@ -382,10 +526,11 @@ final class StorageAddons
                 until: $until !== null ? ConsoleDates::date($until, $language) : null,
                 reply: $state === StorageAddonMail::REQUESTED ? null : $request->reply,
                 url: match ($state) {
-                    StorageAddonMail::APPROVED => StorageAlerts::freeUpUrl(),
+                    StorageAddonMail::APPROVED => self::storageUrl(),
                     StorageAddonMail::REQUESTED => UpgradeFlow::payUrl($request),
                     default => $statusUrl,
                 },
+                startsOn: $from !== null ? ConsoleDates::date($from, $language) : null,
             ));
         } catch (Throwable $e) {
             report($e);
@@ -393,8 +538,12 @@ final class StorageAddons
         $feed = app(ActivityFeed::class);
         match ($state) {
             StorageAddonMail::APPROVED => $feed->post($user, 'storage_addon_approved', ActivityFeed::line(':size storage added', ['size' => $size]),
-                $request->reply ?? ($until !== null ? ActivityFeed::line('Until :date. Thank you!', ['date' => $until->format('M j, Y')]) : ActivityFeed::line('Thank you!')),
-                null, 'heroicon-o-check-badge', url: StorageAlerts::freeUpUrl()),
+                $request->reply ?? match (true) {
+                    $from !== null && $until !== null => ActivityFeed::line('From :from until :date. Thank you!', ['from' => $from->format('M j, Y'), 'date' => $until->format('M j, Y')]),
+                    $until !== null => ActivityFeed::line('Until :date. Thank you!', ['date' => $until->format('M j, Y')]),
+                    default => ActivityFeed::line('Thank you!'),
+                },
+                null, 'heroicon-o-check-badge', url: self::storageUrl()),
             StorageAddonMail::DECLINED => $feed->post($user, 'storage_addon_declined', ActivityFeed::line('Your request for :size storage was declined', ['size' => $size]),
                 $request->reply ?? ActivityFeed::line('Write to us if you have a question.'), null, 'heroicon-o-x-circle', url: $statusUrl),
             default => $feed->post($user, 'storage_addon_requested', ActivityFeed::line('You asked for :size storage', ['size' => $size]),

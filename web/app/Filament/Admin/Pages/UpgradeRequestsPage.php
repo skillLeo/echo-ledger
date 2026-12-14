@@ -209,16 +209,21 @@ class UpgradeRequestsPage extends Page implements HasTable
                 Action::make('approve')->label('Approve')->icon(Heroicon::OutlinedCheck)->color('success')
                     ->authorize(fn (): bool => StaffAccess::can('upgrades.manage'))
                     ->visible(fn (UpgradeRequest $r): bool => ! $r->isDecided())
-                    ->modalDescription(fn (UpgradeRequest $r): string => $r->isStorage()
-                        ? 'The storage is added to the person\'s account at once, on top of their plan, until the date below. Their plan does not change.'
-                        : 'The person\'s workspace goes on the plan at once. With an end date it goes back to the default plan then.')
-                    // With a promo code the plan lasts the code's months unless staff choose otherwise; storage lasts its month or year.
+                    ->modalDescription(fn (UpgradeRequest $r): string => match (true) {
+                        ! $r->isStorage() => 'The person\'s workspace goes on the plan at once. With an end date it goes back to the default plan then.',
+                        app(StorageAddons::class)->startsAt($r)->isFuture() => 'A renewal: the storage carries on from '.app(StorageAddons::class)->startsAt($r)->format('M j, Y H:i')
+                            .', when their current add-on of this size ends (no gap, no overlap), until the date below. Their plan does not change.',
+                        default => 'The storage is added to the person\'s account at once, on top of their plan, until the date below. Their plan does not change.',
+                    })
+                    // With a promo code the plan lasts the code's months unless staff choose otherwise; storage lasts its
+                    // month or year from its start (a renewal starts when the current add-on ends).
                     ->fillForm(fn (UpgradeRequest $r): array => $r->isStorage()
-                        ? ['until' => ($r->addon_period === 'year' ? now()->addYearNoOverflow() : now()->addMonthNoOverflow())->format('Y-m-d H:i')]
+                        ? ['until' => app(StorageAddons::class)->defaultUntil($r)->format('Y-m-d H:i')]
                         : ['plan' => $r->plan, 'until' => self::promoUntil($r)])
                     ->schema(fn (UpgradeRequest $record): array => [
                         ...($record->isStorage() ? [] : [Select::make('plan')->required()->options(fn (): array => Plan::query()->whereNull('archived_at')->orderBy('sort_order')->orderBy('id')->pluck('name', 'key')->all())->selectablePlaceholder(false)]),
-                        DateTimePicker::make('until')->label($record->isStorage() ? 'Until' : 'Until (optional)')->required($record->isStorage())->minDate(now())->seconds(false),
+                        DateTimePicker::make('until')->label($record->isStorage() ? 'Until' : 'Until (optional)')->required($record->isStorage())
+                            ->minDate($record->isStorage() ? app(StorageAddons::class)->startsAt($record) : now())->seconds(false),
                         Textarea::make('message')->label('A word to them (optional)')->maxLength(1000)->rows(2)
                             ->helperText('Sent with the good news by email and shown in their apps.'),
                     ])

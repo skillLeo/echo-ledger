@@ -18,6 +18,7 @@ use App\Services\Workspaces\ConsoleAccess;
 use App\Support\Formats;
 use Filament\Pages\Page;
 use Filament\Panel;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -68,9 +69,12 @@ class GetMoreStorage extends Page
 
             return;
         }
+        // A Renew link chooses the pack and the period it had (a period the pack no longer sells falls back to a month).
         $wanted = (int) request()->query('pack', '0');
         $packs = $this->packs();
         $this->pack = in_array($wanted, array_map(fn (StorageAddon $p): int => $p->id, $packs), true) ? $wanted : ($packs[0]->id ?? null);
+        $this->period = 'month';
+        $this->choosePeriod((string) request()->query('period', 'month'));
     }
 
     /** @return list<StorageAddon> */
@@ -120,6 +124,14 @@ class GetMoreStorage extends Page
 
             return;
         }
+        // The same daily bucket as POST /api/v1/storage/addon-requests and /api/upgrade-requests (throttle:upgrade-request).
+        $key = StorageAddons::requestLimiterKey($context->user->id);
+        if (RateLimiter::tooManyAttempts($key, StorageAddons::REQUESTS_A_DAY)) {
+            $this->error = __('Too many tries today. Please try again later.');
+
+            return;
+        }
+        RateLimiter::hit($key, 86400);
         try {
             $request = app(StorageAddons::class)->request($context->user, $context->workspaceId(), $pack->id, $this->period);
         } catch (ApiError $e) {
@@ -189,6 +201,13 @@ class GetMoreStorage extends Page
             'running' => $addons->running($user->id)->map(fn (UserAddon $addon): array => [
                 'size' => StorageAddons::size($addon->bytes),
                 'until' => $addon->ends_at !== null ? __('Until :date', ['date' => UpgradeFlow::day($addon->ends_at, year: true)]) : __('No end date'),
+            ])->all(),
+            // Renewals approved before the current one ends: they start then.
+            'upcoming' => $addons->upcoming($user->id)->map(fn (UserAddon $addon): array => [
+                'size' => StorageAddons::size($addon->bytes),
+                'until' => $addon->ends_at !== null
+                    ? __('From :from until :date', ['from' => UpgradeFlow::day($addon->starts_at, year: true), 'date' => UpgradeFlow::day($addon->ends_at, year: true)])
+                    : __('From :from', ['from' => UpgradeFlow::day($addon->starts_at, year: true)]),
             ])->all(),
             'cards' => $cards,
             'selected' => $selected,

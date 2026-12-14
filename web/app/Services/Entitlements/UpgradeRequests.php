@@ -262,7 +262,8 @@ final class UpgradeRequests
         $receipts = [
             'reference_code' => $request->reference_code,
             'amount_due_pkr' => $request->amount_due_pkr,
-            'currency' => $request->isStorage() ? ($request->storageAddon->currency ?? 'PKR') : 'PKR',
+            // Saved with the request since STO-D (a pack's currency may change later); PKR before.
+            'currency' => $request->currency ?? 'PKR',
             'payment' => $this->paymentPayload($request),
             'timeline' => self::timeline($request),
             // Since STO-D (additive, last): `plan`, or `storage` with the pack in `addon` (null for a plan).

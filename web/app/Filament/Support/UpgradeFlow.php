@@ -122,7 +122,7 @@ final class UpgradeFlow
             return Formats::rupees($payload['amount_due_pkr']);
         }
 
-        return trim(str_replace([' a month', ' / month'], '', (string) ($payload['amount_due'] ?? '')));
+        return trim(str_replace([' a month', ' / month', ' a year', ' / year'], '', (string) ($payload['amount_due'] ?? '')));
     }
 
     /** The amount as digits only, for the copy button ("2999"). */

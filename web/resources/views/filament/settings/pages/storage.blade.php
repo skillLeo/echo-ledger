@@ -8,7 +8,7 @@
         @endif
     </div>
     @if ($more ?? null)
-        <x-el.row :title="__('Get more storage')" :value="new \Illuminate\Support\HtmlString('<bdi>'.e($more['value']).'</bdi>')" :href="$more['url']" chevron />
+        <x-el.row :title="__('Get more storage')" :value="$more['value'] !== null ? new \Illuminate\Support\HtmlString('<bdi>'.e($more['value']).'</bdi>') : null" :href="$more['url']" chevron />
     @endif
     <x-el.row setting="storage.retention" :title="__('settings_context.recordings_kept')" :value="$retention" />
     <x-el.row setting="storage.bin" :title="__('Bin')" :value="$bin" :href="$binUrl" :chevron="$binUrl !== null" />

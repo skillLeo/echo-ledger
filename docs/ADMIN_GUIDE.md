@@ -245,9 +245,16 @@ storage at once until the end of its month or year (change the date if you like)
 **Decline** needs a reason. The person gets an email and a notification either way, in English or Urdu. Only staff
 with the upgrade-requests permission approve or decline.
 
-When an add-on's date passes it stops counting by itself (the hourly `storage:expire-addons` writes it in the activity
-log). To refund one, open the customer, then **Storage → End a storage add-on**. Nothing the person stored is ever
-deleted: if they are over their storage, new recordings wait until they free up space.
+Nothing renews by itself: payment is by bank transfer, so there are no automatic payments and no part-period charges.
+3 days before an add-on ends, and again on the end day, the person gets an email and a notification with a **Renew**
+button (Get more storage with the same pack and period). Renewing is a new request: approve it before the end and the
+new period starts exactly when the old one ends (the approve form shows the start and fills in the end); approved later,
+it starts then. Not renewing is how a person cancels: the add-on simply ends.
+
+When an add-on's date passes it stops counting by itself (the hourly `storage:expire-addons` sends the reminders and
+writes the end in the activity log). To refund one, open the customer, then **Storage → End a storage add-on**. Nothing
+the person stored is ever deleted: if they are over their storage, new recordings wait until they free up space. A
+pack's prices are at least 1.
 
 ### Upgrade requests (since v1.6)
 

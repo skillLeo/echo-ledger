@@ -44,6 +44,7 @@ use Illuminate\Support\Carbon;
  * @property int|null $storage_addon_id the pack of a storage request
  * @property int|null $addon_bytes the pack's size when it was asked for
  * @property string|null $addon_period `month` or `year`, of a storage request
+ * @property string|null $currency the currency of the amount when asked for (since STO-D; null before: PKR)
  * @property-read StorageAddon|null $storageAddon
  * @property-read User $user
  * @property-read Workspace $workspace
@@ -84,7 +85,7 @@ class UpgradeRequest extends Model
 
     protected $fillable = ['user_id', 'workspace_id', 'plan', 'message', 'promo_code', 'percent', 'amount_due', 'status', 'reply', 'approved_plan', 'approved_until', 'decided_by', 'decided_at',
         'reference_code', 'amount_due_pkr', 'payment_reference', 'payer_name', 'paid_at', 'proof_requested_at', 'proof_request_note', 'cancelled_at',
-        'kind', 'storage_addon_id', 'addon_bytes', 'addon_period'];
+        'kind', 'storage_addon_id', 'addon_bytes', 'addon_period', 'currency'];
 
     /** @var array<string, mixed> */
     protected $attributes = ['kind' => self::KIND_PLAN];

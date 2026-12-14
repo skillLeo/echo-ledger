@@ -212,24 +212,25 @@ trait ManagesAppPages
             'retention' => $retention !== null ? Formats::days($retention) : __('Until you delete them'),
             'bin' => __(':hours hours', ['hours' => CaptureSession::binHours()]),
             'binUrl' => RecentlyDeleted::canAccess() ? RecentlyDeleted::getUrl(panel: 'app') : null,
-            // Since STO-D: Get more storage (the add-ons), with the storage request still open or the add-ons running.
+            // Since STO-D: Get more storage (the add-ons, or the plans), with the storage request still open or the add-ons running.
             'more' => $this->moreStorage(),
         ];
     }
 
-    /** @return array{url: string, value: string|null}|null Settings › Storage › Get more storage, when the plan takes add-ons */
-    private function moreStorage(): ?array
+    /**
+     * @return array{url: string, value: string|null} Settings › Storage › Get more storage, always: where the API's
+     *                                                get_more_url goes (the add-ons, or the plans when the plan takes none)
+     */
+    private function moreStorage(): array
     {
         $user = $this->account();
         $addons = app(StorageAddons::class);
-        if (! $addons->allowed($user)) {
-            return null;
-        }
-        $open = $addons->openFor($user);
-        $bytes = (int) $addons->running($user->id)->sum('bytes');
+        $allowed = $addons->allowed($user);
+        $open = $allowed ? $addons->openFor($user) : null;
+        $bytes = $allowed ? (int) $addons->running($user->id)->sum('bytes') : 0;
 
         return [
-            'url' => $open !== null ? UpgradeFlow::statusUrl($open) : StorageAddons::packsUrl(),
+            'url' => $addons->buyUrl($user),
             'value' => match (true) {
                 $open !== null => UpgradeFlow::card($open)['tag'],
                 $bytes > 0 => StorageAddons::size($bytes),

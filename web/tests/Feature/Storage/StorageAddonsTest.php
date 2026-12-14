@@ -6,8 +6,9 @@ use App\Exceptions\ApiError;
 use App\Filament\Admin\Pages\StorageAddonsPage;
 use App\Filament\Admin\Pages\UpgradeRequestsPage;
 use App\Filament\Admin\Resources\Customers\Pages\ViewCustomer;
+use App\Filament\Auth\EditProfile;
 use App\Filament\Pages\Storage\GetMoreStorage;
-use App\Filament\Pages\Upgrade\RequestStatus;
+use App\Filament\Pages\Upgrade\SendReceipt;
 use App\Filament\Support\SettingsContext;
 use App\Filament\Support\UpgradeFlow;
 use App\Mail\StorageAddonMail;
@@ -21,12 +22,14 @@ use App\Models\User;
 use App\Models\UserAddon;
 use App\Services\Entitlements\Entitlements;
 use App\Services\Entitlements\PaymentProofs;
+use App\Services\Entitlements\UpgradeRequests;
 use App\Services\InterfaceFlags;
 use App\Services\Storage\StorageAccount;
 use App\Services\Storage\StorageAddons;
 use App\Services\Storage\StorageMeter;
 use Filament\Facades\Filament;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Mail;
 use Livewire\Livewire;
@@ -189,8 +192,62 @@ describe('deciding', function () {
         Mail::assertQueued(StorageAddonMail::class, fn (StorageAddonMail $m): bool => $m->state === 'approved');
         expect($this->person->notifications()->where('data->viewData->kind', 'storage_addon_approved')->exists())->toBeTrue()
             ->and(AuditEvent::query()->where('event', 'storage_addon_approved')->count())->toBe(1);
-        // A plan approval does not take a storage request, nor the other way round.
-        expect(fn () => app(StorageAddons::class)->approve($request->fresh(), Fx::superAdmin()))->toThrow(ApiError::class);
+        // Deciding again changes nothing: one add-on, and the request is decided.
+        try {
+            app(StorageAddons::class)->approve($request->fresh(), Fx::superAdmin());
+            $this->fail('approved twice');
+        } catch (ApiError $e) {
+            expect($e->apiCode())->toBe('request_decided');
+        }
+        expect(UserAddon::query()->count())->toBe(1);
+    });
+
+    it('opens the approval email and Activity item on Settings › Storage', function () {
+        $request = UpgradeRequest::query()->findOrFail(addonRequest($this)->json('id'));
+        app(StorageAddons::class)->approve($request, Fx::superAdmin());
+        $storage = EditProfile::settingsUrl('storage');
+
+        Mail::assertQueued(StorageAddonMail::class, fn (StorageAddonMail $m): bool => $m->state === 'approved' && $m->url === $storage);
+        $item = $this->person->notifications()->where('data->viewData->kind', 'storage_addon_approved')->sole();
+        expect($item->data['viewData']['url'] ?? null)->toBe($storage);
+    });
+
+    it('keeps plan and storage requests apart when deciding', function () {
+        $storage = UpgradeRequest::query()->findOrFail(addonRequest($this)->json('id'));
+        $plan = UpgradeRequest::query()->findOrFail($this->api($this->token)->postJson('/api/upgrade-requests', ['plan' => 'pro'])->assertCreated()->json('id'));
+
+        foreach ([fn () => app(StorageAddons::class)->approve($plan, Fx::superAdmin()), fn () => app(StorageAddons::class)->decline($plan, Fx::superAdmin(), 'no'),
+            fn () => app(UpgradeRequests::class)->approve($storage, Fx::superAdmin(), 'pro', null), fn () => app(UpgradeRequests::class)->decline($storage, Fx::superAdmin(), 'no')] as $decide) {
+            try {
+                $decide();
+                $this->fail('decided the wrong kind');
+            } catch (ApiError $e) {
+                expect($e->apiCode())->toBe('wrong_kind')->and($e->getStatusCode())->toBe(409);
+            }
+        }
+        expect($storage->fresh()->status)->toBe(UpgradeRequest::PENDING)->and($plan->fresh()->status)->toBe(UpgradeRequest::PENDING)
+            ->and(UserAddon::query()->count())->toBe(0);
+    });
+
+    it('keeps the currency the request was made in', function () {
+        $this->pack->forceFill(['currency' => 'USD', 'price' => 5, 'yearly_price' => 50])->save();
+        $made = addonRequest($this, null, ['period' => 'year'])->assertCreated()->assertJsonPath('currency', 'USD')->assertJsonPath('amount_due_pkr', null);
+        $request = UpgradeRequest::query()->findOrFail($made->json('id'));
+        expect($request->currency)->toBe('USD');
+
+        // Staff change the pack later: the request still says what was asked.
+        $this->pack->forceFill(['currency' => 'PKR'])->save();
+        $this->api($this->token)->getJson('/api/v1/storage/addons')->assertJsonPath('data.request.currency', 'USD');
+        // The amount without its period, a year too.
+        expect(UpgradeFlow::amount($request->fresh()))->not->toContain('a year')->toContain('50');
+    });
+
+    it('makes one add-on per request', function () {
+        $request = UpgradeRequest::query()->findOrFail(addonRequest($this)->json('id'));
+        app(StorageAddons::class)->approve($request, Fx::superAdmin());
+
+        expect(fn () => UserAddon::query()->create(['user_id' => $this->person->id, 'storage_addon_id' => $this->pack->id, 'upgrade_request_id' => $request->id,
+            'bytes' => ADDON_GB, 'period' => 'month', 'starts_at' => now(), 'ends_at' => now()->addMonth()]))->toThrow(QueryException::class);
     });
 
     it('adds nothing on decline, and tells the person why', function () {
@@ -230,6 +287,73 @@ describe('deciding', function () {
             ->and(app(StorageAccount::class)->addonBytes($this->person->id))->toBe(0)
             ->and(AuditEvent::query()->where('event', 'storage_addon_refunded')->count())->toBe(1)
             ->and(CaptureSession::query()->whereKey($kept->id)->exists())->toBeTrue();
+    });
+});
+
+describe('the end of an add-on', function () {
+    it('reminds 3 days before the end and on the end day, with a Renew link to the same pack and period', function () {
+        $request = UpgradeRequest::query()->findOrFail(addonRequest($this, null, ['period' => 'year'])->json('id'));
+        $addon = app(StorageAddons::class)->approve($request, Fx::superAdmin(), now()->addDays(10));
+        $renew = GetMoreStorage::getUrl(['pack' => $this->pack->id, 'period' => 'year'], panel: 'app');
+
+        // Not yet.
+        Artisan::call('storage:expire-addons');
+        Mail::assertNotQueued(StorageAddonMail::class, fn (StorageAddonMail $m): bool => $m->state === 'ending');
+
+        // 3 days before: an email and an Activity item, once.
+        $this->travelTo($addon->ends_at->copy()->subDays(3)->addMinute());
+        Artisan::call('storage:expire-addons');
+        Artisan::call('storage:expire-addons');
+        Mail::assertQueued(StorageAddonMail::class, fn (StorageAddonMail $m): bool => $m->state === 'ending' && $m->url === $renew && $m->language === 'en'
+            && str_contains($m->envelope()->subject, '5 GB') && $m->until !== null);
+        expect(collect(Mail::queued(StorageAddonMail::class))->where('state', 'ending')->count())->toBe(1);
+        $ending = $this->person->notifications()->where('data->viewData->kind', 'storage_addon_ending')->get();
+        expect($ending)->toHaveCount(1)->and($ending->first()->data['viewData']['url'] ?? null)->toBe($renew);
+        // Still counting.
+        expect(app(StorageAccount::class)->addonBytes($this->person->id))->toBe(5 * ADDON_GB);
+
+        // The end day, in Urdu for a person who chose it: it ended, nothing is deleted, Renew again.
+        $this->person->forceFill(['console_preferences' => ['shell' => ['app_language' => 'ur']]])->save();
+        $this->travelTo($addon->ends_at->copy()->addMinutes(5));
+        Artisan::call('storage:expire-addons');
+        Artisan::call('storage:expire-addons');
+        Mail::assertQueued(StorageAddonMail::class, fn (StorageAddonMail $m): bool => $m->state === 'ended' && $m->url === $renew && $m->language === 'ur'
+            && preg_match('/\p{Arabic}/u', $m->envelope()->subject) === 1);
+        expect(collect(Mail::queued(StorageAddonMail::class))->where('state', 'ended')->count())->toBe(1)
+            ->and($this->person->notifications()->where('data->viewData->kind', 'storage_addon_ended')->count())->toBe(1)
+            ->and(app(StorageAccount::class)->addonBytes($this->person->id))->toBe(0);
+    });
+
+    it('starts a renewal approved before the end when the old one ends, with no gap and no overlap', function () {
+        $ask = fn (): UpgradeRequest => app(StorageAddons::class)->request($this->person, (int) $this->person->current_workspace_id, $this->pack->id);
+        $first = app(StorageAddons::class)->approve($ask(), Fx::superAdmin());
+        $end = $first->ends_at->copy();
+
+        // Renewing is a new request for the same pack, approved before the end.
+        $this->travelTo($end->copy()->subDays(5));
+        $second = app(StorageAddons::class)->approve($ask(), Fx::superAdmin());
+        expect($second->starts_at->equalTo($end))->toBeTrue()
+            ->and($second->ends_at->equalTo($end->copy()->addMonthNoOverflow()))->toBeTrue()
+            ->and(app(StorageAccount::class)->addonBytes($this->person->id))->toBe(5 * ADDON_GB);
+        Mail::assertQueued(StorageAddonMail::class, fn (StorageAddonMail $m): bool => $m->state === 'approved' && $m->startsOn !== null);
+
+        // Renewed: no reminder and no "ended" for the first.
+        $this->travelTo($end->copy()->subDays(2));
+        Artisan::call('storage:expire-addons');
+        $this->travelTo($end->copy()->subSecond());
+        expect(app(StorageAccount::class)->addonBytes($this->person->id))->toBe(5 * ADDON_GB);
+        $this->travelTo($end);
+        expect(app(StorageAccount::class)->addonBytes($this->person->id))->toBe(5 * ADDON_GB);
+        $this->travelTo($end->copy()->addHour());
+        Artisan::call('storage:expire-addons');
+        expect(collect(Mail::queued(StorageAddonMail::class))->whereIn('state', ['ending', 'ended'])->count())->toBe(0)
+            ->and($first->fresh()->ended_reason)->toBe('expired')
+            ->and(app(StorageAccount::class)->addonBytes($this->person->id))->toBe(5 * ADDON_GB);
+
+        // The admin form starts the renewal at the old end too.
+        $third = $ask();
+        expect(app(StorageAddons::class)->startsAt($third)->equalTo($second->ends_at))->toBeTrue()
+            ->and(app(StorageAddons::class)->defaultUntil($third)->equalTo($second->ends_at->copy()->addMonthNoOverflow()))->toBeTrue();
     });
 });
 
@@ -294,6 +418,7 @@ describe('the admin pages', function () {
         Livewire::test(StorageAddonsPage::class)->callTableAction('toggle', $pack);
         expect($pack->fresh()->active)->toBeFalse();
         Livewire::test(StorageAddonsPage::class)->callAction('create', ['name' => 'Bad', 'gb' => 0, 'price' => -1, 'currency' => 'PKR'])->assertHasActionErrors(['gb', 'price']);
+        Livewire::test(StorageAddonsPage::class)->callAction('create', ['name' => 'Free', 'gb' => 5, 'price' => 0, 'yearly_price' => 0, 'currency' => 'PKR'])->assertHasActionErrors(['price', 'yearly_price']);
         expect(AuditEvent::query()->where('event', 'storage_addon_created')->count())->toBe(1)
             ->and(AuditEvent::query()->where('event', 'storage_addon_changed')->count())->toBe(2);
 
@@ -348,11 +473,85 @@ describe('the console', function () {
         expect($html)->toContain('مزید اسٹوریج لیں')->not->toContain('>Get more storage<');
     });
 
-    it('opens no other person\'s request page and shows a plan without add-ons the way up', function () {
+    it('opens no other person\'s storage request page', function () {
+        $other = Fx::user();
+        St::plan($other, 2 * ADDON_GB, ['addons_allowed' => true]);
+        $theirs = app(StorageAddons::class)->request($other, (int) $other->current_workspace_id, $this->pack->id);
+
+        $this->get(UpgradeFlow::statusUrl($theirs))->assertNotFound();
+        $this->get(UpgradeFlow::payUrl($theirs))->assertNotFound();
+        $this->get(SendReceipt::getUrl(['request' => $theirs->id], panel: 'app'))->assertNotFound();
+        // Their own opens.
+        $this->actingAs($other, 'web');
+        SettingsContext::forget();
+        $this->get(UpgradeFlow::statusUrl($theirs))->assertOk()->assertSee($theirs->reference_code);
+    });
+
+    it('shows a plan without add-ons the way up, and always offers Get more storage in Settings', function () {
+        // With add-ons: the packs, as the API's get_more_url.
+        $url = $this->api($this->token)->getJson('/api/v1/storage')->json('data.get_more_url');
+        $this->actingAs($this->person, 'web');
+        $this->get('/app/settings/storage')->assertOk()->assertSee('Get more storage')->assertSee('href="'.e($url).'"', false);
+
         $this->plan->forceFill(['addons_allowed' => false])->save();
         app(Entitlements::class)->forget();
         SettingsContext::forget();
         $this->get('/app/settings/storage/more')->assertOk()->assertSee("Your plan doesn't include storage add-ons.");
-        expect(RequestStatus::class)->toBeString();
+        // Without add-ons the row stays, and opens the plans: the same place as get_more_url.
+        $url = $this->api($this->token)->getJson('/api/v1/storage')->json('data.get_more_url');
+        expect($url)->toBe(UpgradeFlow::chooseUrl());
+        $this->actingAs($this->person, 'web');
+        SettingsContext::forget();
+        $this->get('/app/settings/storage')->assertOk()->assertSee('Get more storage')->assertSee('href="'.e($url).'"', false);
+    });
+
+    it('uses the same daily limit as the API for requests from the website', function () {
+        // Five tries from the apps (each counted, found or not) use up the day; the website's sixth is refused.
+        foreach (range(1, 5) as $_) {
+            addonRequest($this, null, ['addon_id' => 999999])->assertNotFound();
+        }
+        addonRequest($this, null, ['addon_id' => 999999])->assertStatus(429);
+        $this->actingAs($this->person, 'web');
+        Livewire::test(GetMoreStorage::class)->call('choose', $this->pack->id)->call('submit')
+            ->assertSet('error', __('Too many tries today. Please try again later.'))->assertNoRedirect();
+        expect(UpgradeRequest::query()->count())->toBe(0);
+
+        // And the other way: five from the website use up the apps' day.
+        $other = Fx::user();
+        St::plan($other, 2 * ADDON_GB, ['addons_allowed' => true]);
+        $this->actingAs($other, 'web');
+        foreach (range(1, 5) as $_) {
+            SettingsContext::forget();
+            Livewire::test(GetMoreStorage::class)->call('choose', $this->pack->id)->call('submit');
+            app(StorageAddons::class)->openFor($other)?->forceFill(['status' => UpgradeRequest::DECLINED, 'cancelled_at' => now()])->save();
+        }
+        addonRequest($this, Fx::token(Fx::device($other)))->assertStatus(429);
+    });
+
+    it('moves between packs with the arrow keys', function () {
+        StorageAddon::query()->create(['name' => '+20 GB', 'bytes' => 20 * ADDON_GB, 'price' => 1500, 'currency' => 'PKR', 'active' => true, 'sort_order' => 2]);
+        $html = (string) $this->get('/app/settings/storage/more')->assertOk()->getContent();
+
+        // One tab stop for the group (the chosen pack), and the arrows move the choice.
+        expect(substr_count($html, 'role="radio"'))->toBeGreaterThanOrEqual(2)
+            ->and($html)->toContain('x-on:keydown.arrow-down.prevent')->toContain('x-on:keydown.arrow-up.prevent')
+            ->toContain('x-on:keydown.arrow-right.prevent')->toContain('x-on:keydown.arrow-left.prevent')
+            ->and(preg_match_all('/data-addon-card="\d+"\s+tabindex="0"/', $html))->toBe(1)
+            ->and(preg_match_all('/data-addon-card="\d+"\s+tabindex="-1"/', $html))->toBe(1);
+    });
+
+    it('opens on the pack and period of a Renew link', function () {
+        Livewire::withQueryParams(['pack' => $this->pack->id, 'period' => 'year'])->test(GetMoreStorage::class)
+            ->assertSet('pack', $this->pack->id)->assertSet('period', 'year');
+        // A period the pack does not sell falls back to a month.
+        $this->pack->forceFill(['yearly_price' => null])->save();
+        Livewire::withQueryParams(['pack' => $this->pack->id, 'period' => 'year'])->test(GetMoreStorage::class)->assertSet('period', 'month');
+    });
+
+    it('says add-ons do not renew on their own, and how renewing and cancelling work', function () {
+        $this->get('/app/settings/storage/more')->assertOk()
+            ->assertSee("Add-ons don't renew on their own: you pay by bank transfer, with no automatic payments and no part-period charges.", false)
+            ->assertSee('We remind you 3 days before one ends. Renewing is a new request; once approved before the end date, the new period starts when the old one ends, with no gap and no overlap.', false)
+            ->assertSee("To cancel, don't renew: the add-on simply ends. Nothing you stored is deleted.", false);
     });
 });
