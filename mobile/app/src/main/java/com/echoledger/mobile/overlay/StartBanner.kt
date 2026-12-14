@@ -13,6 +13,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -63,8 +64,8 @@ object StartBanner {
     fun due(settings: AppSettings, fromCall: Boolean, connected: Boolean, shown: Boolean): Boolean =
         fromCall && connected && !shown && CallChoice.asksAtStart(settings)
 
-    /** Shows the banner; [onDontRecord] runs on Don't record. False without the overlay permission. */
-    fun show(context: Context, themeMode: String, onDontRecord: () -> Unit): Boolean {
+    /** Puts [content] in the banner window, drawn inside OverlayLook with the stored settings. False without the overlay permission. */
+    private fun present(context: Context, themeMode: String, content: @Composable () -> Unit): Boolean {
         hide()
         val app = context.applicationContext
         if (!Settings.canDrawOverlays(app)) return false
@@ -84,13 +85,7 @@ object StartBanner {
                     else -> isSystemInDarkTheme()
                 }
                 com.echoledger.mobile.ui.v2.shell.OverlayLook(com.echoledger.mobile.ui.v2.shell.overlaySettings(app), dark = dark) {
-                    StartBannerContent(
-                        onDontRecord = {
-                            hide()
-                            onDontRecord()
-                        },
-                        modifier = Modifier.padding(horizontal = EchoTokens.Space.s16, vertical = EchoTokens.Space.s8)
-                    )
+                    content()
                 }
             }
         }
@@ -117,6 +112,31 @@ object StartBanner {
         timeout = task
         handler.postDelayed(task, SHOW_MS)
         return true
+    }
+
+    /** Shows the banner; [onDontRecord] runs on Don't record. False without the overlay permission. */
+    fun show(context: Context, themeMode: String, onDontRecord: () -> Unit): Boolean = present(context, themeMode) {
+        StartBannerContent(
+            onDontRecord = {
+                hide()
+                onDontRecord()
+            },
+            modifier = Modifier.padding(horizontal = EchoTokens.Space.s16, vertical = EchoTokens.Space.s8)
+        )
+    }
+
+    /**
+     * "Not recorded · storage full · [Free up space]" in the same place when a call connects while the storage is full and
+     * the plan keeps nothing on the phone (STO-C). [onFreeUp] opens Free up space. False without the overlay permission.
+     */
+    fun showNotRecorded(context: Context, themeMode: String, onFreeUp: () -> Unit): Boolean = present(context, themeMode) {
+        NotRecordedBannerContent(
+            onFreeUp = {
+                hide()
+                onFreeUp()
+            },
+            modifier = Modifier.padding(horizontal = EchoTokens.Space.s16, vertical = EchoTokens.Space.s8)
+        )
     }
 
     /** The status bar and any cutout above the banner, in pixels. */
@@ -166,6 +186,55 @@ internal fun StartBannerContent(onDontRecord: () -> Unit, modifier: Modifier = M
             Box(Modifier.size(EchoTokens.Space.s8).background(c.record, CircleShape))
             Text(stringResource(R.string.cc_start_banner), style = EchoV2.type.bodyStrong, modifier = Modifier.weight(1f))
             EchoButton(stringResource(R.string.cc_dont_record), onDontRecord, kind = EchoButtonKind.Quiet)
+        }
+    }
+}
+
+/** "Not recorded · storage full" with Free up space: the start banner's surface, the storage icon in the danger ink. */
+@Composable
+internal fun NotRecordedBannerContent(onFreeUp: () -> Unit, modifier: Modifier = Modifier) {
+    val c = EchoV2.colors
+    Surface(
+        shape = RoundedCornerShape(EchoTokens.Radius.sheet),
+        color = c.bgOverlay.copy(alpha = 1f),
+        contentColor = c.textPrimary,
+        border = androidx.compose.foundation.BorderStroke(EchoTokens.Border.hairline, c.borderDefault),
+        shadowElevation = EchoTokens.Space.s4,
+        modifier = modifier.widthIn(max = EchoTokens.Space.s64 * 7).fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }
+    ) {
+        // The words get the whole width (one line on a phone), the button sits under them at the end.
+        Column(
+            Modifier.padding(
+                start = EchoTokens.Space.s16,
+                end = EchoTokens.Space.s4,
+                top = EchoTokens.Space.s12,
+                bottom = EchoTokens.Space.s4
+            )
+        ) {
+            Row(
+                Modifier.padding(end = EchoTokens.Space.s12),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)
+            ) {
+                androidx.compose.material3.Icon(
+                    com.echoledger.mobile.ui.v2.components.EchoIcons.Storage,
+                    null,
+                    Modifier.size(EchoTokens.Icon.md),
+                    tint = c.danger
+                )
+                Text(
+                    stringResource(R.string.sto_not_recorded),
+                    // Balanced lines when the words wrap (Urdu), so no word is left alone on a line.
+                    style = EchoV2.type.bodyStrong.copy(lineBreak = androidx.compose.ui.text.style.LineBreak.Heading),
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            EchoButton(
+                stringResource(R.string.sto_free_up),
+                onFreeUp,
+                kind = EchoButtonKind.Quiet,
+                modifier = Modifier.align(Alignment.End)
+            )
         }
     }
 }

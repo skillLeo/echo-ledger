@@ -774,6 +774,23 @@ class RecordingService : LifecycleService() {
             CallJournal.finish(this, event.recordingId, CallJournal.Result.NOT_WANTED, CallJournal.NotWanted.CALLS_OFF)
             return
         }
+        if (event is CallEvent.CallStarted && !com.echoledger.mobile.net.StorageWatch.recordsCalls(this)) {
+            // Storage full with the safety net off (STO-C, full_device_days 0): calls aren't recorded until there's space.
+            // Record and the pill still record by hand; a recording refused mid-way is still kept on the phone.
+            CallJournal.finish(this, event.recordingId, CallJournal.Result.NOT_WANTED, CallJournal.NotWanted.STORAGE_FULL)
+            CaptureLog.add(this, "call not recorded", "storage full")
+            Notifications.storageNotRecorded(this)
+            com.echoledger.mobile.overlay.StartBanner.showNotRecorded(this, settings.themeMode) {
+                runCatching {
+                    startActivity(
+                        Intent(this, com.echoledger.mobile.MainActivity::class.java)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                            .putExtra(com.echoledger.mobile.MainActivity.EXTRA_OPEN, com.echoledger.mobile.MainActivity.OPEN_FREE_UP)
+                    )
+                }
+            }
+            return
+        }
         if (event is CallEvent.CallStarted && event.app == SourceApp.PHONE_CALL) {
             // SIM calls follow "Record phone calls" (since v1.2): off, ask each time, or always.
             when (PhoneCalls.mode(settings.phoneCalls)) {
@@ -1218,7 +1235,9 @@ class RecordingService : LifecycleService() {
                 call = session.fromCall,
                 who = session.who,
                 source = session.sourceApp,
-                inCall = session.inCall
+                inCall = session.inCall,
+                // "Storage almost full" / "Storage full" (STO-C), as the storage stood when it started.
+                storage = com.echoledger.mobile.net.StorageWatch.recordNote(this)
             )
         captionFeed.value = CaptionFeed()
         publish(session)

@@ -202,7 +202,9 @@ class StorageFullUploadTest : AppTest() {
         assertTrue(preview.items.emptyTrash.permanent)
         assertNull("a preview changes nothing", StorageWatch.info.value)
         val sent = server.requestsTo("POST", "/api/v1/storage/free-up").first().bodyText()
-        assertTrue(sent, sent.contains("\"old_audio_days\":30") && sent.contains("\"large_min_mb\":20"))
+        assertTrue(sent, sent.contains("\"old_audio_days\":30"))
+        // The server keeps its own size for large imports.
+        assertFalse(sent, sent.contains("large_min_mb"))
 
         runBlocking { StorageWatch.freeUp(app, preview = false, oldAudioDays = null, largeImports = false, emptyTrash = true) }
         assertEquals("ok", StorageWatch.info.value?.level)
@@ -230,5 +232,62 @@ class StorageFullUploadTest : AppTest() {
 
         server.on("POST", "/api/sessions/s2/audio/restore", FakeServer.json(409, """{"message":"Gone","code":"audio_gone"}"""))
         assertEquals(StorageWatch.Restored.Gone, runBlocking { StorageWatch.restoreAudio(app, "s2") })
+    }
+
+    @Test
+    fun `every request says which version of the app sent it`() {
+        server.on("GET", "/api/v1/storage", FakeServer.json(200, """{"data":{"used_bytes":5,"total_bytes":100,"level":"ok"}}"""))
+        server.on("GET", "/api/library", FakeServer.json(200, com.echoledger.mobile.testsupport.ServerFixtures.libraryPage(emptyList())))
+        runBlocking { StorageWatch.refresh(app) }
+        runBlocking { app.graph.library.refresh() }
+        val sent = server.requestsTo("GET", "/api/v1/storage") + server.requestsTo("GET", "/api/library")
+        assertTrue(sent.isNotEmpty())
+        sent.forEach { assertEquals(com.echoledger.mobile.BuildConfig.VERSION_NAME, it.headers["X-App-Version"]) }
+    }
+
+    @Test
+    fun `when the storage read says room but the upload is refused again, held recordings wait for more room and the backoff`() {
+        val gb = StorageRules.GB
+        val min = 60_000L
+        var now = 50 * StorageRules.DAY_MS
+        StorageWatch.clock = { now }
+        app.storeRecording(id = id)
+        server.on("POST", "/api/sessions", FakeServer.json(507, full507))
+        server.on("GET", "/api/v1/storage", FakeServer.json(404, """{"message":"Not found"}"""))
+        run()
+        assertEquals(StorageRules.HELD, recording()!!.state)
+        val size = recording()!!.plainSize
+        fun read(used: Long) = StorageWatch.take(
+            app,
+            StorageInfoDto(
+                usedBytes = used,
+                totalBytes = 2 * gb,
+                freeBytes = 2 * gb - used + 10 * size,
+                level = "urgent",
+                fullDeviceDays = 7
+            )
+        )
+
+        // The read leaves out uploads still under way: it says there's room, but nothing was freed since the refusal.
+        now += 30 * min
+        read(2 * gb)
+        assertEquals(StorageRules.HELD, recording()!!.state)
+
+        // Space freed: it goes again.
+        read(gb)
+        assertEquals("queued", recording()!!.state)
+
+        // Refused again with no more room than before: the wait doubles to 4 minutes.
+        run()
+        assertEquals(StorageRules.HELD, recording()!!.state)
+        assertEquals(2, server.requestsTo("POST", "/api/sessions").size)
+        now += 3 * min
+        read(gb)
+        assertEquals("the wait hasn't passed", StorageRules.HELD, recording()!!.state)
+        now += min
+        read(2 * gb)
+        assertEquals("no more room than at the refusal", StorageRules.HELD, recording()!!.state)
+        read(gb)
+        assertEquals("queued", recording()!!.state)
     }
 }

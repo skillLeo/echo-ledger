@@ -140,4 +140,114 @@ class StorageRulesTest {
     fun `the days to choose for old audio`() {
         assertEquals(listOf(30, 60, 90, 180, 365), StorageRules.OLD_AUDIO_DAYS)
     }
+
+    // ---- second round ------------------------------------------------------------------------------------------
+
+    @Test
+    fun `the percent shown is rounded to a tenth then down to a whole one, never past 100`() {
+        assertEquals(80, StorageRules.percentShown(79.96))
+        assertEquals(79, StorageRules.percentShown(79.94))
+        assertEquals(80, StorageRules.percentShown(80.0))
+        assertEquals(100, StorageRules.percentShown(100.04))
+        assertEquals(100, StorageRules.percentShown(130.0))
+        assertEquals(0, StorageRules.percentShown(-3.0))
+    }
+
+    @Test
+    fun `old audio starts at 30 days`() {
+        assertEquals(30, StorageRules.OLD_AUDIO_DEFAULT)
+        assertEquals(StorageRules.OLD_AUDIO_DAYS.first(), StorageRules.OLD_AUDIO_DEFAULT)
+    }
+
+    @Test
+    fun `at full the hours left are not shown`() {
+        assertNull(StorageRules.hoursShown(Level.FULL, 0.4))
+        assertNull(StorageRules.hoursShown(Level.FULL, 3.0))
+        assertEquals(0, StorageRules.hoursShown(Level.URGENT, 0.4))
+        assertEquals(14, StorageRules.hoursShown(Level.WARNING, 14.6))
+        assertNull(StorageRules.hoursShown(Level.OK, null))
+    }
+
+    @Test
+    fun `calls are not recorded only when storage is known full and the safety net is off`() {
+        assertFalse(StorageRules.recordsCalls(known = true, unlimited = false, level = Level.FULL, fullDeviceDays = 0))
+        assertTrue(StorageRules.recordsCalls(known = true, unlimited = false, level = Level.FULL, fullDeviceDays = 7))
+        assertTrue(StorageRules.recordsCalls(known = true, unlimited = false, level = Level.URGENT, fullDeviceDays = 0))
+        assertTrue(StorageRules.recordsCalls(known = true, unlimited = true, level = Level.FULL, fullDeviceDays = 0))
+        assertTrue(StorageRules.recordsCalls(known = false, unlimited = false, level = Level.FULL, fullDeviceDays = 0))
+    }
+
+    @Test
+    fun `record and the pill say almost full at urgent, full while calls are still recorded`() {
+        assertEquals(StorageRules.RecordNote.ALMOST_FULL, StorageRules.recordNote(Level.URGENT, unlimited = false))
+        assertEquals(StorageRules.RecordNote.FULL, StorageRules.recordNote(Level.FULL, unlimited = false))
+        assertEquals(StorageRules.RecordNote.NONE, StorageRules.recordNote(Level.WARNING, unlimited = false))
+        assertEquals(StorageRules.RecordNote.NONE, StorageRules.recordNote(Level.FULL, unlimited = true))
+    }
+
+    @Test
+    fun `the backoff after refusals doubles from 2 minutes to a 6 hour cap`() {
+        val min = 60_000L
+        assertEquals(2 * min, StorageRules.backoffMs(1))
+        assertEquals(4 * min, StorageRules.backoffMs(2))
+        assertEquals(8 * min, StorageRules.backoffMs(3))
+        assertEquals(6 * 60 * min, StorageRules.backoffMs(12))
+        assertEquals(6 * 60 * min, StorageRules.backoffMs(60))
+    }
+
+    @Test
+    fun `held recordings are released only when the room grew since the refusal and the backoff passed`() {
+        val min = 60_000L
+        val refused = StorageRules.refused(null, usedBytes = 2 * gb, totalBytes = 2 * gb, nowMs = 0)
+        assertEquals(1, refused.count)
+        // The GET leaves out uploads under way: it says there is room, but the used bytes did not go down.
+        assertFalse(StorageRules.mayRelease(refused, 2 * gb, 2 * gb, unlimited = false, nowMs = 10 * min))
+        // Space freed, but the backoff has not passed yet.
+        assertFalse(StorageRules.mayRelease(refused, gb, 2 * gb, unlimited = false, nowMs = min))
+        assertTrue(StorageRules.mayRelease(refused, gb, 2 * gb, unlimited = false, nowMs = 2 * min))
+        // More storage, or Unlimited.
+        assertTrue(StorageRules.mayRelease(refused, 2 * gb, 3 * gb, unlimited = false, nowMs = 2 * min))
+        assertTrue(StorageRules.mayRelease(refused, 2 * gb, null, unlimited = true, nowMs = 2 * min))
+        // Nothing refused yet: nothing to wait for.
+        assertTrue(StorageRules.mayRelease(null, 2 * gb, 2 * gb, unlimited = false, nowMs = 0))
+        // A refusal whose storage isn't known yet waits for the next read.
+        val unknown = StorageRules.refused(null, usedBytes = null, totalBytes = null, nowMs = 0)
+        assertFalse(StorageRules.mayRelease(unknown, gb, 2 * gb, unlimited = false, nowMs = 60 * min))
+        assertEquals(gb, StorageRules.snapshot(unknown, gb, 2 * gb).usedBytes)
+    }
+
+    @Test
+    fun `refused again without more room waits longer, and more room starts the wait over`() {
+        val min = 60_000L
+        val first = StorageRules.refused(null, 2 * gb, 2 * gb, nowMs = 0)
+        val second = StorageRules.refused(first, 2 * gb, 2 * gb, nowMs = 3 * min)
+        assertEquals(2, second.count)
+        assertFalse(StorageRules.mayRelease(second, gb, 2 * gb, unlimited = false, nowMs = 6 * min))
+        assertTrue(StorageRules.mayRelease(second, gb, 2 * gb, unlimited = false, nowMs = 7 * min))
+        // Refused with more room than at the last refusal: the wait goes back to 2 minutes.
+        val third = StorageRules.refused(second, gb, 2 * gb, nowMs = 10 * min)
+        assertEquals(1, third.count)
+    }
+
+    @Test
+    fun `the safety net reminds on the last three days, then once past them`() {
+        val held = 0L
+        assertEquals(listOf(5, 6, 7), StorageRules.reminderDays(7))
+        assertEquals(listOf(1, 2), StorageRules.reminderDays(2))
+        assertEquals(listOf(1), StorageRules.reminderDays(1))
+        assertEquals(emptyList<Int>(), StorageRules.reminderDays(0))
+        assertNull(StorageRules.reminderDue(held, 7, nowMs = 4 * day + 1, shown = emptySet()))
+        assertEquals(StorageRules.Reminder.Day(5), StorageRules.reminderDue(held, 7, nowMs = 5 * day, shown = emptySet()))
+        assertNull(StorageRules.reminderDue(held, 7, nowMs = 5 * day + 1, shown = setOf("5")))
+        assertEquals(StorageRules.Reminder.Day(6), StorageRules.reminderDue(held, 7, nowMs = 6 * day, shown = setOf("5")))
+        assertEquals(StorageRules.Reminder.Day(7), StorageRules.reminderDue(held, 7, nowMs = 7 * day, shown = setOf("5", "6")))
+        assertEquals(StorageRules.Reminder.Over, StorageRules.reminderDue(held, 7, nowMs = 7 * day + 1, shown = setOf("5", "6", "7")))
+        assertNull(StorageRules.reminderDue(held, 7, nowMs = 9 * day, shown = setOf("5", "6", "7", "over")))
+        // Past the limit before any reminder (the phone was off): only the last one.
+        assertEquals(StorageRules.Reminder.Over, StorageRules.reminderDue(held, 7, nowMs = 8 * day, shown = emptySet()))
+        // A missed earlier day is not sent late once a later one is due.
+        assertEquals(StorageRules.Reminder.Day(6), StorageRules.reminderDue(held, 7, nowMs = 6 * day, shown = emptySet()))
+        // Safety net off: no reminders.
+        assertNull(StorageRules.reminderDue(held, 0, nowMs = 30 * day, shown = emptySet()))
+    }
 }

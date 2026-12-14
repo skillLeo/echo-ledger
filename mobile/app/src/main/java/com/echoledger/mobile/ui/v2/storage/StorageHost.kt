@@ -48,7 +48,18 @@ fun StorageHost(onGetMore: () -> Unit, clock: () -> Long, sheetsAllowed: Boolean
     suspend fun read() {
         withContext(Dispatchers.IO) { runCatching { StorageWatch.refresh(context) } }
     }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { scope.launch { read() } }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        scope.launch {
+            read()
+            // The background watch and the safety net's reminders follow what is held on this phone now.
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    StorageWatch.ensureWatch(context)
+                    com.echoledger.mobile.notify.StorageReminders.post(context)
+                }
+            }
+        }
+    }
     LaunchedEffect(Unit) {
         while (true) {
             delay(StorageWatch.REFRESH_MS)
@@ -109,7 +120,8 @@ fun StorageHost(onGetMore: () -> Unit, clock: () -> Long, sheetsAllowed: Boolean
                     fullSheet = false
                     onGetMore()
                 },
-                onNotNow = { fullSheet = false }
+                onNotNow = { fullSheet = false },
+                safetyNet = current.fullDeviceDays > 0
             )
         }
     }

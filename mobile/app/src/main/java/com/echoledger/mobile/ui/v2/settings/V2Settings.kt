@@ -310,17 +310,20 @@ fun V2SettingsScreen(
                         .let { com.echoledger.mobile.ui.v2.storage.HeldSummary(it.size, it.sumOf { r -> r.plainSize }) }
                 }
                 val actions = com.echoledger.mobile.ui.v2.storage.LocalStorageActions.current
-                StoragePage(
-                    load = { vm.storage() },
-                    planStorage = settings.plan.limits["storage_bytes"],
-                    keepHours = settings.trashKeepHours,
-                    highlight = highlight,
-                    onBack = back,
-                    storage = storage,
-                    held = held,
-                    onFreeUp = actions?.freeUp,
-                    onGetMore = actions?.getMore ?: onUpgrade
-                )
+                // The page says all the banner would, with the same two buttons: no banner over it.
+                androidx.compose.runtime.CompositionLocalProvider(com.echoledger.mobile.ui.v2.components.LocalHeaderBanner provides null) {
+                    StoragePage(
+                        load = { vm.storage() },
+                        planStorage = settings.plan.limits["storage_bytes"],
+                        keepHours = settings.trashKeepHours,
+                        highlight = highlight,
+                        onBack = back,
+                        storage = storage,
+                        held = held,
+                        onFreeUp = actions?.freeUp,
+                        onGetMore = actions?.getMore ?: onUpgrade
+                    )
+                }
             }
 
             // Help v2 (guides, what's new, contact support) and its phone check; without Help's source, the phone check.

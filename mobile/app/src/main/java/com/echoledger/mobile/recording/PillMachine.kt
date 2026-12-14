@@ -45,7 +45,9 @@ data class PillState(
     val shots: Int = 0,
     /** A short line the pill shows for [PillMachine.NOTICE_TICKS] seconds; null: none. */
     val notice: Notice? = null,
-    val noticeTicks: Int = 0
+    val noticeTicks: Int = 0,
+    /** "Storage almost full" or "Storage full" (STO-C): the recording may not reach the account; null: nothing to say. */
+    val storage: String? = null
 ) {
     /**
      * PILL: the small pill ("● 1:40  Omar · WhatsApp"); MENU: the open pill with its buttons (Pause, Stop, Captions,
@@ -88,6 +90,9 @@ sealed interface PillEvent {
     data class Language(val chip: String) : PillEvent
     data class Held(val held: Boolean) : PillEvent
     data class Warning(val text: String?) : PillEvent
+
+    /** What the pill says about the storage (STO-C). */
+    data class Storage(val text: String?) : PillEvent
     data class Paused(val paused: Boolean) : PillEvent
 
     /** Transcribe this call or Save audio only on a call's pill (since 2.0.5): no question after the call. */
@@ -145,7 +150,8 @@ object PillMachine {
         val (next, effects) = step(s, e)
         // Any touch in the open menu keeps it open a while longer.
         val touched = next.mode == PillState.Mode.MENU && e !is PillEvent.Tick && e !is PillEvent.Warning && e !is PillEvent.Language &&
-            e !is PillEvent.Held && e !is PillEvent.Paused && e !is PillEvent.Captured && e !is PillEvent.Who && e !is PillEvent.Note
+            e !is PillEvent.Held && e !is PillEvent.Paused && e !is PillEvent.Captured && e !is PillEvent.Who && e !is PillEvent.Note &&
+            e !is PillEvent.Storage
         return (if (touched) next.copy(menuIdleTicks = 0) else next) to effects
     }
 
@@ -241,6 +247,8 @@ object PillMachine {
         is PillEvent.Held -> s.copy(held = e.held) to emptyList()
 
         is PillEvent.Warning -> s.copy(warning = e.text) to emptyList()
+
+        is PillEvent.Storage -> s.copy(storage = e.text) to emptyList()
 
         is PillEvent.Paused -> (if (s.discarding) s else s.copy(paused = e.paused)) to emptyList()
 

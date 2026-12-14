@@ -1109,7 +1109,7 @@ object Notifications {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         val notification = NotificationCompat.Builder(context, channel)
-            .setSmallIcon(R.drawable.ic_stat_rec)
+            .setSmallIcon(if (category == NotifyCategory.STORAGE) R.drawable.ic_stat_storage else R.drawable.ic_stat_rec)
             .setContentTitle(com.echoledger.mobile.notify.NoticeWords.say(context, title))
             .setContentText(com.echoledger.mobile.notify.NoticeWords.say(context, body))
             .setStyle(NotificationCompat.BigTextStyle().bigText(com.echoledger.mobile.notify.NoticeWords.say(context, body)))
@@ -1153,38 +1153,92 @@ object Notifications {
      */
     @SuppressLint("MissingPermission") // canPost() first
     fun storageHeld(context: Context, rec: LocalRecording) {
+        val words = com.echoledger.mobile.notify.AppWords.resources(context)
+        fun said(id: Int) = com.echoledger.mobile.notify.NoticeWords.drawn(words, words.getString(id))
+        // Its call's own id: the after-call notification of that call becomes this one.
+        storageNotice(
+            context,
+            rec.id.hashCode(),
+            "held:${rec.id}",
+            said(R.string.sto_n_not_saved),
+            said(R.string.sto_n_kept),
+            MainActivity.OPEN_STORAGE
+        )
+    }
+
+    /** The id of the safety net's reminder (one at a time: each stage replaces the one before). */
+    const val STORAGE_REMINDER_ID = 0x5701
+
+    /**
+     * The safety net's reminder (STO-C): [count] recordings have waited [days] days on this phone, or ([over]) longer than
+     * the plan keeps them. It opens Free up space. Nothing is ever deleted by itself.
+     */
+    fun storageReminder(context: Context, count: Int, days: Int, over: Boolean) {
+        val words = com.echoledger.mobile.notify.AppWords.resources(context)
+        fun said(text: String) = com.echoledger.mobile.notify.NoticeWords.drawn(words, text)
+        val title = said(words.getString(R.string.sto_n_still_full))
+        val dayWords = words.getQuantityString(R.plurals.sto_days, days, days)
+        val text = said(
+            if (over) {
+                words.getQuantityString(R.plurals.sto_n_over, count, count, dayWords)
+            } else {
+                words.getQuantityString(R.plurals.sto_n_waited, count, count, dayWords)
+            }
+        )
+        storageNotice(context, STORAGE_REMINDER_ID, "reminder", title, text, MainActivity.OPEN_FREE_UP)
+    }
+
+    /** The id of "Not recorded · storage full" (one at a time). */
+    const val STORAGE_NOT_RECORDED_ID = 0x5702
+
+    /** A call not recorded because the storage is full and the plan keeps nothing on the phone (STO-C). */
+    fun storageNotRecorded(context: Context) {
+        val words = com.echoledger.mobile.notify.AppWords.resources(context)
+        fun said(id: Int) = com.echoledger.mobile.notify.NoticeWords.drawn(words, words.getString(id))
+        storageNotice(
+            context,
+            STORAGE_NOT_RECORDED_ID,
+            "not-recorded",
+            said(R.string.sto_not_recorded),
+            said(R.string.sto_not_recorded_body),
+            MainActivity.OPEN_FREE_UP
+        )
+    }
+
+    /** One storage notification: on the Storage channel (unless switched off), tapping it [opens] a page; Free up space. */
+    private fun storageNotice(context: Context, id: Int, key: String, title: String, text: String, opens: String) {
         if (!canPost(context)) return
         val off = liveSettings(context)?.notifyOff?.toSet() ?: rememberedOff(context)
         if (NotifyCategory.STORAGE.key in off) return
         val words = com.echoledger.mobile.notify.AppWords.resources(context)
-        fun said(id: Int) = com.echoledger.mobile.notify.NoticeWords.drawn(words, words.getString(id))
         fun opening(what: String, code: Int) = PendingIntent.getActivity(
             context,
-            ("storage:$what:${rec.id}").hashCode() + code,
+            ("storage:$what:$key").hashCode() + code,
             Intent(context, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                 .putExtra(MainActivity.EXTRA_OPEN, what),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
-        val title = said(R.string.sto_n_not_saved)
         val public = NotificationCompat.Builder(context, NotifyCategory.STORAGE.channelId)
-            .setSmallIcon(R.drawable.ic_stat_rec)
+            .setSmallIcon(R.drawable.ic_stat_storage)
             .setContentTitle(title)
             .build()
-        val notification = NotificationCompat.Builder(context, NotifyCategory.STORAGE.channelId)
-            .setSmallIcon(R.drawable.ic_stat_rec)
+        val builder = NotificationCompat.Builder(context, NotifyCategory.STORAGE.channelId)
+            .setSmallIcon(R.drawable.ic_stat_storage)
             .setContentTitle(title)
-            .setContentText(said(R.string.sto_n_kept))
-            .setStyle(NotificationCompat.BigTextStyle().bigText(said(R.string.sto_n_kept)))
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPublicVersion(public)
             .setCategory(NotificationCompat.CATEGORY_STATUS)
             .setAutoCancel(true)
-            .setContentIntent(opening(MainActivity.OPEN_STORAGE, 0))
-            .addAction(0, said(R.string.sto_free_up), opening(MainActivity.OPEN_FREE_UP, 1))
-            .build()
-        // Its call's own id: the after-call notification of that call becomes this one.
-        runCatching { NotificationManagerCompat.from(context).notify(rec.id.hashCode(), notification) }
+            .setContentIntent(opening(opens, 0))
+        builder.addAction(
+            0,
+            com.echoledger.mobile.notify.NoticeWords.drawn(words, words.getString(R.string.sto_free_up)),
+            opening(MainActivity.OPEN_FREE_UP, 1)
+        )
+        runCatching { NotificationManagerCompat.from(context).notify(id, builder.build()) }
     }
 
     fun cancelDecision(context: Context, recordingId: String) {
