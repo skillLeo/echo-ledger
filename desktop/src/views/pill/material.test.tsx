@@ -10,11 +10,11 @@ function boxed(el: HTMLElement, box: { x: number; y: number; width: number; heig
 
 type Listen = (cb: () => void) => Promise<() => void>;
 
-function Page({ apply, menu = false, onChanged }: { apply: (s: MaterialShape[], v: [number, number]) => Promise<Material>; menu?: boolean; onChanged?: Listen }) {
+function Page({ apply, menu = false, pill = true, onChanged }: { apply: (s: MaterialShape[], v: [number, number]) => Promise<Material>; menu?: boolean; pill?: boolean; onChanged?: Listen }) {
   usePillMaterial(apply, onChanged);
   return (
     <div>
-      <div data-material="" data-testid="pill" ref={(el) => { if (el) boxed(el, { x: 8, y: 8, width: 180, height: 32 }, "999px"); }} />
+      {pill ? <div data-material="" data-testid="pill" ref={(el) => { if (el) boxed(el, { x: 8, y: 8, width: 180, height: 32 }, "999px"); }} /> : null}
       {menu ? <div data-material="" data-testid="menu" ref={(el) => { if (el) boxed(el, { x: 8, y: 44, width: 200, height: 120 }, "8px"); }} /> : null}
     </div>
   );
@@ -166,5 +166,27 @@ describe("the pill's material (PILL-07)", () => {
     await waitFor(() => expect(apply).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(document.documentElement.dataset.material).toBe("solid"));
     expect(on("pill"), "Reduce transparency on: solid again").toBe(false);
+  });
+
+  it("never names the page's root, whose data-material only says which surface to draw (D-300)", async () => {
+    // In the pill's window the root's box is the whole window: named, it put the material over all of it, and kept it
+    // there after the pill was gone.
+    const root = document.documentElement;
+    boxed(root, { x: 0, y: 0, width: 352, height: 84 }, "0px");
+    try {
+      root.dataset.material = "hud";
+      expect(materialShapes(), "a page with no pill names nothing").toEqual([]);
+      const apply = vi.fn(() => Promise.resolve<Material>("hud"));
+      const { rerender } = render(<Page apply={apply} />);
+      await waitFor(() => expect(apply).toHaveBeenCalledTimes(1));
+      expect(apply.mock.calls[0][0], "the pill only").toEqual([{ x: 8, y: 8, width: 180, height: 32, radius: 16 }]);
+      // The pill hides (its page draws nothing, the window stays up see-through): no shape at all, nothing left on screen.
+      rerender(<Page apply={apply} pill={false} />);
+      await waitFor(() => expect(apply).toHaveBeenCalledTimes(2));
+      expect(apply.mock.calls[1][0], "no material once the pill is gone").toEqual([]);
+    } finally {
+      delete (root as { getBoundingClientRect?: unknown }).getBoundingClientRect;
+      root.style.borderTopLeftRadius = "";
+    }
   });
 });
