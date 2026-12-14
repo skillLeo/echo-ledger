@@ -59,15 +59,36 @@ final class AiExports
         } finally {
             @unlink($file['path']);
         }
-        $export->forceFill(['status' => 'ready', 'path' => $relative, 'bytes' => $bytes, 'error' => null, 'completed_at' => now(), 'expires_at' => now()->addHours(AiExport::HOURS)])->save();
+        // Only an export still being made becomes ready: one given up on, pruned or erased meanwhile keeps no file.
+        $done = $this->settle($export, ['status' => 'ready', 'path' => $relative, 'bytes' => $bytes, 'error' => null, 'completed_at' => now(),
+            'expires_at' => now()->addHours(AiExport::HOURS)]);
+        if (! $done) {
+            $this->files->erase($relative);
+        }
     }
 
-    public function failed(AiExport $export, ?Throwable $e, string $message = 'The export could not be made. Try again.'): void
+    /** The export could not be made; an export no longer being made (ready, or failed already) is left as it is. */
+    public function failed(AiExport $export, ?Throwable $e, string $message = AiExport::FAILED): void
     {
         if ($e !== null) {
             Log::warning('For AI export failed', ['export' => $export->id, 'error' => $e->getMessage()]);
         }
-        $export->forceFill(['status' => 'failed', 'error' => $message])->save();
+        $this->settle($export, ['status' => 'failed', 'error' => $message]);
+    }
+
+    /**
+     * Sets [$values] on [$export] only while its row is still `making`; true when it did.
+     *
+     * @param  array<string, mixed>  $values
+     */
+    private function settle(AiExport $export, array $values): bool
+    {
+        $changed = AiExport::query()->whereKey($export->id)->where('status', 'making')->update([...$values, 'updated_at' => now()]) === 1;
+        if ($changed) {
+            $export->forceFill($values)->syncOriginal();
+        }
+
+        return $changed;
     }
 
     /** Ready exports past their 24 hours, failed ones after a day and ones whose worker died; how many were removed. */

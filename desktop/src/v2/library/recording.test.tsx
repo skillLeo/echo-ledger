@@ -8,6 +8,8 @@ import type { LibraryItem, TranscriptViewsState } from "../../lib/ipc";
 import { callsOf, fail, flushAsync, resetTauriMock, respond, respondWith } from "../../test/tauri";
 import { makeItem, makeTranscript } from "../../test/fixtures";
 import { LibraryV2 } from "./LibraryV2";
+import { exportForAi } from "./organise";
+import { resetLanguageForTests, setLanguage } from "../../i18n";
 
 vi.mock("@tauri-apps/api/core", async () => (await import("../../test/tauri")).coreModule);
 vi.mock("@tauri-apps/api/event", async () => (await import("../../test/tauri")).eventModule);
@@ -89,6 +91,36 @@ describe("the recording page", () => {
     fireEvent.click(menuItem("ZIP (.zip)"));
     await act(flushAsync);
     expect(screen.getByRole("status", { name: "Notifications" })).toHaveTextContent("The transcript is not finished yet.");
+  });
+
+  it("Export has no For AI, with screens while the recording has only its live transcript (AIX-01: the final one only)", async () => {
+    const live = { ...BILAL, status: "completed", transcript: { final_status: null, final_transcript_id: null, live_available: true, live_transcript_id: "tr-live", preview: "Hi" } } as LibraryItem;
+    respond("library_list", [live]);
+    respond("library_refresh", [live]);
+    await open(makeTranscript({ id: "tr-live", views: { available: [], status: "none" } }));
+    fireEvent.click(within(screen.getByRole("toolbar", { name: "Share, copy and export" })).getByRole("button", { name: "Export" }));
+    const formats = within(screen.getByRole("menu", { name: "Export" })).getAllByRole("menuitem").map((m) => m.textContent);
+    expect(formats).toContain("Text (.txt)");
+    expect(formats).not.toContain("ZIP (.zip)");
+    expect(screen.queryByRole("group", { name: "For AI, with screens" })).toBeNull();
+  });
+
+  it("a failed or slow export for AI is said in the app's language, the same Urdu on every app (AIX-01)", async () => {
+    await act(() => setLanguage("ur", { root: false }));
+    try {
+      const said: string[] = [];
+      const say = (text: string) => void said.push(text);
+      for (const message of ["The export for AI is taking too long. Try again in a few minutes.", "The export for AI could not be made. Try again."]) {
+        fail("export_for_ai", message);
+        await exportForAi("tr-bilal", "ai_zip", say);
+      }
+      expect(said).toEqual([
+        "اے آئی کے لیے ایکسپورٹ تیار ہو رہا ہے…", "اے آئی کے لیے ایکسپورٹ میں بہت دیر لگ رہی ہے۔ چند منٹ بعد دوبارہ کوشش کریں۔",
+        "اے آئی کے لیے ایکسپورٹ تیار ہو رہا ہے…", "اے آئی کے لیے ایکسپورٹ نہیں بن سکا۔ دوبارہ کوشش کریں۔",
+      ]);
+    } finally {
+      resetLanguageForTests();
+    }
   });
 
   it("⌘P (Ctrl+P on Windows) prints the open transcript: its print page; never from a text field, never Ctrl+P on a Mac (FIX-10)", async () => {

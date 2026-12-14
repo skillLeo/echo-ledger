@@ -14,11 +14,14 @@ use App\Models\Screen;
 use App\Models\Transcript;
 use App\Models\User;
 use App\Models\Workspace;
+use App\Services\Accounts\AccountEraser;
 use App\Services\AiExport\AiExportBuilder;
 use App\Services\AiExport\AiExportPdf;
 use App\Services\AiExport\AiExports;
+use App\Services\ChunkedUploadService;
 use App\Services\Screens\ScreenStore;
 use App\Services\Workspaces\Workspaces;
+use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
@@ -76,6 +79,14 @@ function aiZip(string $path): array
     $zip->close();
 
     return $entries;
+}
+
+/** When a signed download link stops working (its `expires`). */
+function aiLinkExpires(?string $url): int
+{
+    parse_str((string) parse_url((string) $url, PHP_URL_QUERY), $query);
+
+    return (int) ($query['expires'] ?? 0);
 }
 
 function aiFile(TestResponse $response): string
@@ -193,6 +204,31 @@ describe('zip', function () {
             ->and(json_decode($zip['manifest.json'], true)['segments'][0]['text'])->toBe('قیمت ٹھیک ہے، ہم کل بات کریں گے');
     });
 
+    it('keeps only a few pictures in temp files at once while it writes the zip', function () {
+        for ($i = 0; $i < 60; $i++) {
+            keepScreen($this->session, screenPicture('jpeg', 320, 200, seed: 300 + $i), ['at_ms' => 100_000 + $i * 1_000, 'width' => 320 + $i]);
+        }
+        $spy = new class(app(ChunkedUploadService::class)) extends ScreenStore
+        {
+            public int $most = 0;
+
+            public function pictureToFile(Screen $screen, string $dstPath): ?int
+            {
+                $this->most = max($this->most, count(glob(config('echoledger.tmp_dir').'/ai-export-screen-*') ?: []));
+
+                return parent::pictureToFile($screen, $dstPath);
+            }
+        };
+        app()->instance(ScreenStore::class, $spy);
+        $file = app(AiExportBuilder::class)->build($this->transcript->fresh(), 'ai_zip');
+        $zip = aiZip($file['path']);
+        @unlink($file['path']);
+
+        expect(count(array_filter(array_keys($zip), fn (string $n): bool => str_starts_with($n, 'screens/'))))->toBe(62)
+            ->and($spy->most)->toBeLessThanOrEqual(25)
+            ->and(glob(config('echoledger.tmp_dir').'/ai-export-screen-*') ?: [])->toBe([]);
+    });
+
     it('marks a screen whose picture is gone instead of pointing at a missing file', function () {
         Storage::disk('recordings')->delete($this->second->image_path);
         $zip = aiZip(aiFile(aiExport($this, 'ai_zip')->assertOk()));
@@ -264,7 +300,30 @@ describe('pdf', function () {
         }
     });
 
-    it('makes a two-hour meeting\'s PDF on the queue without running out of memory', function () {
+    it('makes the largest PDF made while the app waits well inside a web request\'s 60 s', function () {
+        // The most a PDF may have and still be made at once (AiExportBuilder::SYNC_LIMITS): 1500 Urdu lines and 25 screens
+        // of 2880 × 1800 with a page of text each. Measured about 10 s here; a slower server has room under 60 s.
+        $limits = AiExportBuilder::SYNC_LIMITS['ai_pdf'];
+        $segments = [];
+        for ($i = 0; $i < $limits['segments']; $i++) {
+            $segments[] = ['channel' => 1 + $i % 2, 'speaker' => $i % 2 ? 'Client' : 'Me', 'start_ms' => $i * 5_000, 'end_ms' => $i * 5_000 + 4_500,
+                'text' => 'قیمت ٹھیک ہے، لیکن ہوسٹنگ والی لائن دوبارہ دیکھ لیں اور پھر ہم کل اس پر بات کریں گے۔ '.$i];
+        }
+        $this->transcript->update(['language' => 'ur', 'segments' => $segments]);
+        for ($m = 2; $m < $limits['screens']; $m++) {
+            keepScreen($this->session, screenPicture('jpeg', 2880, 1800, seed: 500 + $m), ['at_ms' => $m * 290_000 + 2_500, 'width' => 2880 + $m, 'height' => 1800])
+                ->forceFill(['ocr_text' => str_repeat("قیمت ٹھیک ہے Invoice total PKR 85,000\n", 40)])->save();
+        }
+        expect(AiExportBuilder::large($this->transcript->fresh(), 'ai_pdf'))->toBeFalse();
+
+        $started = microtime(true);
+        $response = aiExport($this, 'ai_pdf')->assertOk();
+
+        expect(microtime(true) - $started)->toBeLessThan(30.0)
+            ->and(preg_match_all('#/Subtype\s*/Image#', (string) file_get_contents(aiFile($response))))->toBe($limits['screens']);
+    });
+
+    it('makes a two-hour meeting\'s PDF with the most screens a recording keeps on the queue, in memory and in time', function () {
         Queue::fake();
         $segments = [];
         for ($i = 0; $i < 1_440; $i++) {
@@ -273,9 +332,10 @@ describe('pdf', function () {
         }
         $this->transcript->update(['segments' => $segments]);
         $this->session->update(['duration_ms' => 7_200_000]);
-        // One screen a minute, each 2880 × 1800 (a Retina screen), besides the two of every test.
-        for ($m = 2; $m < 120; $m++) {
-            keepScreen($this->session, screenPicture('jpeg', 2880, 1800, seed: 100 + $m), ['at_ms' => $m * 60_000 + 2_500, 'width' => 2880 + $m, 'height' => 1800]);
+        // As many screens as a recording keeps (ScreenStore::MAX_PER_RECORDING), one every 18 s, each 2880 × 1800 (a Retina
+        // screen), besides the two of every test.
+        for ($m = 2; $m < ScreenStore::MAX_PER_RECORDING; $m++) {
+            keepScreen($this->session, screenPicture('jpeg', 2880, 1800, seed: 100 + $m), ['at_ms' => $m * 18_000 + 2_500, 'width' => 2880 + $m, 'height' => 1800]);
         }
 
         $answer = aiExport($this, 'ai_pdf')->assertStatus(202)->assertJsonPath('status', 'making')->assertJsonPath('url', null);
@@ -286,12 +346,16 @@ describe('pdf', function () {
 
         memory_reset_peak_usage();
         $before = memory_get_usage();
+        $started = microtime(true);
         (new MakeAiExportJob($answer->json('id')))->handle(app(AiExports::class));
+        $seconds = microtime(true) - $started;
         $peak = memory_get_peak_usage() - $before;
 
         $export = AiExport::query()->findOrFail($answer->json('id'));
+        // Well inside the worker's 900 s (a slower server has room) and its memory.
         expect($export->status)->toBe('ready', (string) $export->error)
-            ->and($peak)->toBeLessThan(256 * 1024 * 1024);
+            ->and($peak)->toBeLessThan(256 * 1024 * 1024)
+            ->and($seconds)->toBeLessThan(300.0);
         $status = $this->get('/api/ai-exports/'.$export->id, ['Authorization' => 'Bearer '.$this->token])->assertOk();
         expect($status->json('status'))->toBe('ready')->and($status->json('url'))->toContain('/ai-exports/'.$export->id.'/download')->toContain('signature=');
 
@@ -299,7 +363,7 @@ describe('pdf', function () {
         $pdf = $download->streamedContent();
         expect($download->headers->get('Content-Type'))->toBe('application/pdf')
             ->and($pdf)->toStartWith('%PDF-')
-            ->and(preg_match_all('#/Subtype\s*/Image#', $pdf))->toBe(120)
+            ->and(preg_match_all('#/Subtype\s*/Image#', $pdf))->toBe(ScreenStore::MAX_PER_RECORDING)
             ->and(strlen($pdf))->toBeLessThan(60 * 1024 * 1024);
     });
 });
@@ -342,6 +406,79 @@ describe('who may export', function () {
         expect(app(AiExports::class)->prune())->toBe(1)
             ->and(AiExport::query()->count())->toBe(0)
             ->and(Storage::disk('recordings')->allFiles('exports/ai'))->toBe([]);
+    });
+
+    it('gives a download link good for 15 minutes at most, and a fresh one each time it is asked', function () {
+        Queue::fake();
+        $export = app(AiExports::class)->start($this->device->user_id, $this->transcript, 'ai_zip');
+        app(AiExports::class)->make($export);
+        $first = $this->get('/api/ai-exports/'.$export->id, ['Authorization' => 'Bearer '.$this->token])->assertOk()->json('url');
+        expect(aiLinkExpires($first))->toBeLessThanOrEqual(now()->addMinutes(15)->getTimestamp())->toBeGreaterThan(now()->addMinutes(14)->getTimestamp());
+
+        $this->travel(20)->minutes();
+        $this->get($first)->assertForbidden();
+        $second = $this->get('/api/ai-exports/'.$export->id, ['Authorization' => 'Bearer '.$this->token])->assertOk()->json('url');
+        expect($second)->not->toBe($first);
+        $this->get($second)->assertOk();
+        // Near its 24 hours, the link ends when the export does.
+        $export->refresh()->forceFill(['expires_at' => now()->addMinutes(5)])->save();
+        expect(aiLinkExpires($export->downloadUrl()))->toBe($export->expires_at->getTimestamp());
+    });
+
+    it('removes an account\'s exports and their files when the account is erased', function () {
+        Queue::fake();
+        $exports = app(AiExports::class);
+        $ready = $exports->start($this->device->user_id, $this->transcript, 'ai_pdf');
+        $exports->make($ready);
+        $exports->start($this->device->user_id, $this->transcript, 'ai_zip');
+        expect(Storage::disk('recordings')->allFiles('exports/ai'))->toHaveCount(1)
+            ->and(AiExport::query()->where('user_id', $this->device->user_id)->count())->toBe(2);
+
+        app('auth')->forgetGuards();
+        app(AccountEraser::class)->erase(User::query()->findOrFail($this->device->user_id));
+
+        expect(AiExport::query()->count())->toBe(0)
+            ->and(Storage::disk('recordings')->allFiles('exports/ai'))->toBe([]);
+    });
+
+    it('leaves an export that is no longer being made as it is, and keeps no file of it', function () {
+        Queue::fake();
+        $exports = app(AiExports::class);
+        $export = $exports->start($this->device->user_id, $this->transcript, 'ai_zip');
+        // Given up on (its worker counted as dead) while this worker was still making it.
+        AiExport::query()->whereKey($export->id)->update(['status' => 'failed', 'error' => 'gone']);
+
+        $exports->make($export);
+
+        expect($export->fresh()->status)->toBe('failed')->and($export->fresh()->path)->toBeNull()
+            ->and(Storage::disk('recordings')->allFiles('exports/ai'))->toBe([]);
+        // Nor does a failure overwrite a ready one.
+        $ready = $exports->start($this->device->user_id, $this->transcript, 'ai_pdf');
+        $exports->make($ready);
+        $exports->failed($ready, null);
+        expect($ready->fresh()->status)->toBe('ready');
+    });
+
+    it('makes them on a queue of their own that gives a job back only after it can have finished', function () {
+        $job = new MakeAiExportJob('x');
+        expect($job->tries)->toBe(1)->and($job->timeout)->toBe(900)
+            ->and($job->connection)->toBe('ai-exports')->and($job->queue)->toBe('ai-exports')
+            ->and(config('queue.connections.ai-exports.retry_after'))->toBeGreaterThan(900)
+            ->and(config('queue.connections.ai-exports.queue'))->toBe('ai-exports');
+
+        Queue::fake();
+        app(AiExports::class)->start($this->device->user_id, $this->transcript, 'ai_pdf');
+        Queue::connection('ai-exports')->assertPushedOn('ai-exports', MakeAiExportJob::class);
+        $events = collect(app(Schedule::class)->events())->map(fn ($e): string => (string) $e->command);
+        expect($events->contains(fn (string $c): bool => str_contains($c, 'queue:work ai-exports --queue=ai-exports') && str_contains($c, '--timeout=900') && str_contains($c, '--tries=1')))->toBeTrue();
+    });
+
+    it('limits how often one person starts a For AI export, and leaves the other formats alone', function () {
+        foreach (range(1, 10) as $i) {
+            aiExport($this, 'ai_zip')->assertOk();
+        }
+        aiExport($this, 'ai_pdf')->assertStatus(429);
+        $this->get("/api/transcripts/{$this->transcript->id}/export?format=txt", ['Authorization' => 'Bearer '.$this->token])->assertOk();
     });
 
     it('answers 409 before the transcript is finished and 422 for an unknown format', function () {

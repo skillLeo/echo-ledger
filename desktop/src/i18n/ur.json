@@ -2829,6 +2829,8 @@
   "ZIP (.zip)": "ZIP (.zip)",
   "PDF (.pdf)": "PDF (.pdf)",
   "Preparing the export for AI…": "اے آئی کے لیے ایکسپورٹ تیار ہو رہا ہے…",
+  "The export for AI could not be made. Try again.": "اے آئی کے لیے ایکسپورٹ نہیں بن سکا۔ دوبارہ کوشش کریں۔",
+  "The export for AI is taking too long. Try again in a few minutes.": "اے آئی کے لیے ایکسپورٹ میں بہت دیر لگ رہی ہے۔ چند منٹ بعد دوبارہ کوشش کریں۔",
   "Turn screens off": "اسکرینز آف کریں",
   "Turn screens on": "اسکرینز آن کریں",
   ":count screen kept|:count screens kept": ":count اسکرین محفوظ ہوئی|:count اسکرینز محفوظ ہوئیں",

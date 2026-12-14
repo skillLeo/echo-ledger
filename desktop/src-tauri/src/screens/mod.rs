@@ -435,11 +435,21 @@ pub fn automatic_for(off: &[String], app: &str) -> bool {
 /// The most characters of a window title the server keeps (`window_title`, docs/API.md).
 pub const WINDOW_TITLE_CHARS: usize = 255;
 
-/// What a kept screen shows (AIX-01, pure): the meeting's app (else the recording's own, when it is an app) and the
-/// meeting window's title when that window was captured. Nothing at all when the app is on the excluded list, by its
-/// process, its name or its key. Sent with the screen so the For AI export can say where each screen came from.
-pub fn about_screen(source_app: &str, meeting: Option<&platform::MeetingTree>, window_title: Option<&str>, excluded: &[String]) -> store::ScreenAbout {
+/// What a kept screen shows (AIX-01, pure): for a capture of the meeting window (`target`), the meeting's app (else
+/// the recording's own, when it is an app) and the window's title. Nothing for a whole screen, which may show any app,
+/// nor when the app is on the excluded list, by its process, its name or its key. Sent with the screen so the For AI
+/// export can say where each screen came from.
+pub fn about_screen(
+    source_app: &str,
+    meeting: Option<&platform::MeetingTree>,
+    target: Option<platform::Target>,
+    window_title: Option<&str>,
+    excluded: &[String],
+) -> store::ScreenAbout {
     use crate::detect::classify::SourceApp;
+    if !matches!(target, Some(platform::Target::Window(_))) {
+        return store::ScreenAbout::default();
+    }
     let app = meeting.map(|m| m.app).or_else(|| SourceApp::from_wire(source_app)).filter(|a| !matches!(a, SourceApp::Other | SourceApp::VoiceNote | SourceApp::PhoneCall));
     let listed = meeting.is_some_and(|m| privacy::is_excluded(&m.name, excluded))
         || app.is_some_and(|a| privacy::is_excluded(a.label(), excluded) || privacy::is_excluded(a.as_str(), excluded));
@@ -664,8 +674,9 @@ fn capture_loop(app: &AppHandle, recording: &str, source_app: &str, live: &Live,
         };
         // The moment on the recording's clock, read before encoding takes its time.
         let at_ms = state.capture.elapsed_ms();
-        // The app and window it shows, as this computer knows them (never for an excluded app).
-        let about = about_screen(source_app, meeting.as_ref(), sampler.target().and_then(|t| system.window_title(t)).as_deref(), &settings.screen_excluded_apps);
+        // The app and window it shows, for a capture of the meeting window only (never a whole screen, nor an excluded app).
+        let target = sampler.target();
+        let about = about_screen(source_app, meeting.as_ref(), target, target.and_then(|t| system.window_title(t)).as_deref(), &settings.screen_excluded_apps);
         let print = repeat::Fingerprint::of(&frame.bgra, frame.width, frame.height, frame.stride, at_ms);
         let repeat_of = match (print.as_ref(), base.as_ref()) {
             (Some(print), Some((last, file))) if print.repeats(last) => Some(file.clone()),
@@ -1000,27 +1011,31 @@ mod tests {
     }
 
     #[test]
-    fn a_kept_screen_says_its_meeting_app_and_window_and_nothing_for_an_excluded_app() {
+    fn a_kept_screen_says_its_meeting_app_and_window_and_nothing_for_a_whole_screen_or_an_excluded_app() {
         use crate::detect::classify::SourceApp;
-        use platform::MeetingTree;
+        use platform::{MeetingTree, Target};
         let zoom = MeetingTree { root_pid: 1, app: SourceApp::Zoom, name: "Zoom.exe".into(), browser: false };
         let none: Vec<String> = Vec::new();
+        let window = Some(Target::Window(7));
         assert_eq!(
-            about_screen("zoom", Some(&zoom), Some("  Acme weekly\nsync "), &none),
+            about_screen("zoom", Some(&zoom), window, Some("  Acme weekly\nsync "), &none),
             store::ScreenAbout { app: Some("Zoom".into()), window_title: Some("Acme weekly sync".into()) }
         );
-        // A whole screen: the app only.
-        assert_eq!(about_screen("zoom", Some(&zoom), None, &none), store::ScreenAbout { app: Some("Zoom".into()), window_title: None });
+        // The meeting window without a title: the app only.
+        assert_eq!(about_screen("zoom", Some(&zoom), window, None, &none), store::ScreenAbout { app: Some("Zoom".into()), window_title: None });
+        // A whole screen may show any app: neither the app nor a title.
+        assert_eq!(about_screen("zoom", Some(&zoom), Some(Target::Display(1)), Some("Acme weekly sync"), &none), store::ScreenAbout::default());
+        assert_eq!(about_screen("zoom", Some(&zoom), None, None, &none), store::ScreenAbout::default());
         // No meeting known: the recording's own app, when it is one.
-        assert_eq!(about_screen("google_meet", None, None, &none).app.as_deref(), Some("Google Meet"));
-        assert_eq!(about_screen("other", None, Some("Notes"), &none), store::ScreenAbout { app: None, window_title: Some("Notes".into()) });
-        assert_eq!(about_screen("voice_note", None, None, &none), store::ScreenAbout::default());
+        assert_eq!(about_screen("google_meet", None, window, None, &none).app.as_deref(), Some("Google Meet"));
+        assert_eq!(about_screen("other", None, window, Some("Notes"), &none), store::ScreenAbout { app: None, window_title: Some("Notes".into()) });
+        assert_eq!(about_screen("voice_note", None, window, None, &none), store::ScreenAbout::default());
         // An excluded app, by its process, its name or its key: nothing at all.
         for listed in ["Zoom.exe", "Zoom", "zoom"] {
-            assert_eq!(about_screen("zoom", Some(&zoom), Some("Acme weekly sync"), &[listed.to_string()]), store::ScreenAbout::default(), "{listed}");
+            assert_eq!(about_screen("zoom", Some(&zoom), window, Some("Acme weekly sync"), &[listed.to_string()]), store::ScreenAbout::default(), "{listed}");
         }
-        assert_eq!(about_screen("google_meet", None, Some("Meet"), &["Google Meet".to_string()]), store::ScreenAbout::default());
+        assert_eq!(about_screen("google_meet", None, window, Some("Meet"), &["Google Meet".to_string()]), store::ScreenAbout::default());
         // A long title is cut as the server keeps it.
-        assert_eq!(about_screen("zoom", Some(&zoom), Some(&"x".repeat(400)), &none).window_title.map(|t| t.chars().count()), Some(255));
+        assert_eq!(about_screen("zoom", Some(&zoom), window, Some(&"x".repeat(400)), &none).window_title.map(|t| t.chars().count()), Some(255));
     }
 }

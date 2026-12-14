@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 use common::{MockServer, Reply, Router, query_value};
 use desktop_lib::error::AppError;
-use desktop_lib::net::api::{AiExportStep, ApiClient, ai_export_fallback_name, ai_export_step, filename_from_disposition};
+use desktop_lib::net::api::{AiExportStep, ApiClient, ai_export_fallback_name, ai_export_step, filename_from_disposition, keep_where_chosen};
 use desktop_lib::net::models::AiExport;
 
 const TOKEN: &str = "7|eld_TOKEN_PLACEHOLDER";
@@ -169,6 +169,42 @@ async fn an_export_for_ai_of_a_small_recording_is_the_answer_s_file_streamed_to_
     let r = &server.requests()[0];
     assert_eq!(query_value(r.query(), "format").as_deref(), Some("ai_zip"));
     assert!(r.header("authorization").is_some_and(|a| a.starts_with("Bearer ")));
+}
+
+#[tokio::test]
+async fn the_save_dialog_opens_only_once_the_export_is_on_disk_and_cancelling_leaves_nothing() {
+    // The answer is never held open while the person picks a place: the package is downloaded first, then asked about.
+    let package = b"PK\x03\x04 the whole package".to_vec();
+    let server = MockServer::start(Router::new().fixed(
+        "GET",
+        &format!("/api/transcripts/{ID}/export"),
+        zip_reply(&package).header("Content-Disposition", "attachment; filename=\"Acme 2026-10-24 (for AI).zip\""),
+    ));
+    let api = client(&server);
+    let temp = tempfile::tempdir().unwrap();
+    let chosen = tempfile::tempdir().unwrap();
+    let target = chosen.path().join("Acme 2026-10-24 (for AI).zip");
+
+    let downloaded = api.download_ai_export_paced(ID, "ai_zip", temp.path(), QUICK, LONG).await.unwrap();
+    assert_eq!(downloaded.filename, "Acme 2026-10-24 (for AI).zip");
+    let saved = keep_where_chosen(&downloaded.path, || {
+        // By the time the dialog is up the request is over and the file is complete.
+        assert_eq!(server.requests().len(), 1);
+        assert_eq!(std::fs::read(&downloaded.path).unwrap(), package);
+        let target = target.clone();
+        async move { Some(target) }
+    })
+    .await
+    .unwrap();
+    assert_eq!(saved.as_deref(), Some(target.as_path()));
+    assert_eq!(std::fs::read(&target).unwrap(), package);
+    assert!(!downloaded.path.exists(), "moved, not copied");
+
+    // Cancelled: the downloaded file goes, nothing is saved.
+    let again = api.download_ai_export_paced(ID, "ai_zip", temp.path(), QUICK, LONG).await.unwrap();
+    assert_eq!(keep_where_chosen(&again.path, || async { None }).await.unwrap(), None);
+    assert!(!again.path.exists());
+    assert_eq!(std::fs::read_dir(temp.path()).unwrap().count(), 0, "nothing left in the temporary folder");
 }
 
 #[tokio::test]

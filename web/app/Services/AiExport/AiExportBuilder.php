@@ -28,6 +28,9 @@ final class AiExportBuilder
 {
     public const FORMATS = ['ai_zip', 'ai_pdf'];
 
+    /** Pictures written to temp files at a time while the zip is made: the zip is closed (and they are deleted) after each batch. */
+    public const ZIP_BATCH = 25;
+
     /**
      * Up to these sizes the export is made while the app waits; past any of them it is made on the queue
      * (MakeAiExportJob) so a long meeting never runs a request out of time or memory.
@@ -301,12 +304,17 @@ final class AiExportBuilder
         if ($zip->open($path, ZipArchive::CREATE | ZipArchive::OVERWRITE) !== true) {
             throw new RuntimeException('Could not create the zip file.');
         }
-        // Pictures are added from temp files, read when the zip closes, and deleted right after.
+        // Pictures are added from temp files, which the zip reads only when it closes: it is closed and opened again after
+        // every ZIP_BATCH of them, and they are deleted then, so a recording's 400 screens are never all on disk at once.
         $temp = [];
         try {
             foreach ($package['items'] as $i => $item) {
                 if ($item['type'] !== 'screen') {
                     continue;
+                }
+                if (count($temp) >= self::ZIP_BATCH) {
+                    $zip = $this->reopen($zip, $path, $temp);
+                    $temp = [];
                 }
                 $file = $this->uploads->tempPath('ai-export-screen');
                 $temp[] = $file;
@@ -331,6 +339,27 @@ final class AiExportBuilder
                 @unlink($file);
             }
         }
+    }
+
+    /**
+     * Closes [$zip] (it reads its batch of pictures then), deletes those temp files and opens it again to add more.
+     *
+     * @param  list<string>  $temp
+     */
+    private function reopen(ZipArchive $zip, string $path, array $temp): ZipArchive
+    {
+        if (! $zip->close()) {
+            throw new RuntimeException('Could not write the zip file.');
+        }
+        foreach ($temp as $file) {
+            @unlink($file);
+        }
+        $again = new ZipArchive;
+        if ($again->open($path, ZipArchive::CREATE) !== true) {
+            throw new RuntimeException('Could not open the zip file again.');
+        }
+
+        return $again;
     }
 
     private static function optional(mixed $value): ?string

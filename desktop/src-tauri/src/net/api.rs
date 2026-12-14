@@ -1818,6 +1818,28 @@ impl ApiClient {
         }
     }
 
+    /// [`Self::export_for_ai`] and the file saved complete in `dir` under a name of its own: done before the save
+    /// dialog opens, so no answer is held open while the person picks a place ([`keep_where_chosen`]).
+    pub async fn download_ai_export(&self, id: &str, format: &str, dir: &std::path::Path) -> AppResult<AiExportDownloaded> {
+        self.download_ai_export_paced(id, format, dir, AI_EXPORT_POLL, AI_EXPORT_WAIT).await
+    }
+
+    /// [`Self::download_ai_export`] with its own pace (the tests ask quicker).
+    pub async fn download_ai_export_paced(
+        &self,
+        id: &str,
+        format: &str,
+        dir: &std::path::Path,
+        poll: std::time::Duration,
+        max_wait: std::time::Duration,
+    ) -> AppResult<AiExportDownloaded> {
+        let ready = self.export_for_ai_paced(id, format, poll, max_wait).await?;
+        std::fs::create_dir_all(dir)?;
+        let path = dir.join(format!("ai-export-{}.download", uuid::Uuid::new_v4().simple()));
+        self.save_ai_export(ready.file, &path).await?;
+        Ok(AiExportDownloaded { path, filename: ready.filename })
+    }
+
     /// `GET /api/ai-exports/{id}` (since 2.1): `making`, `ready` (with its link) or `failed`.
     pub async fn ai_export_status(&self, id: &str) -> AppResult<AiExport> {
         let resp = self.authed(self.http.get(self.url(&format!("ai-exports/{id}"))))?.send().await?;
@@ -1928,6 +1950,46 @@ pub enum AiExportFile {
 pub struct AiExportReady {
     pub file: AiExportFile,
     pub filename: String,
+}
+
+/// An export for AI downloaded complete into a temporary file, and the name the server gives it.
+pub struct AiExportDownloaded {
+    pub path: std::path::PathBuf,
+    pub filename: String,
+}
+
+/// Asks where to keep the finished download `downloaded` (`ask`: the save dialog) and moves it there; on cancel it is
+/// deleted. Returns where it went. The download is over before `ask` runs, so the dialog never holds a request open.
+pub async fn keep_where_chosen<F, Fut>(downloaded: &std::path::Path, ask: F) -> AppResult<Option<std::path::PathBuf>>
+where
+    F: FnOnce() -> Fut,
+    Fut: Future<Output = Option<std::path::PathBuf>>,
+{
+    let Some(target) = ask().await else {
+        let _ = std::fs::remove_file(downloaded);
+        return Ok(None);
+    };
+    let moved = move_file(downloaded, &target);
+    if moved.is_err() {
+        let _ = std::fs::remove_file(downloaded);
+    }
+    moved.map(|()| Some(target))
+}
+
+/// Moves `from` to `to`: a rename, else (another disk) a copy through `<name>.part`, so `to` appears only complete.
+fn move_file(from: &std::path::Path, to: &std::path::Path) -> AppResult<()> {
+    if std::fs::rename(from, to).is_ok() {
+        return Ok(());
+    }
+    let name = to.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let part = to.with_file_name(format!("{name}.part"));
+    let copied = std::fs::copy(from, &part).and_then(|_| std::fs::rename(&part, to));
+    if copied.is_err() {
+        let _ = std::fs::remove_file(&part);
+    }
+    copied?;
+    std::fs::remove_file(from)?;
+    Ok(())
 }
 
 /// What a queued export for AI says to do next (pure).

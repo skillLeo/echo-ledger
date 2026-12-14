@@ -39,7 +39,7 @@ import { choiceItems, type ActionContext } from "../actions/registry";
 import { useActions } from "../actions/useActions";
 import { SourceAvatar } from "./SourceAvatar";
 import { rowState, STATE_WORDS } from "./model";
-import { aiHeader, exportForAi, recordingExportItems, RenameDialog, sayProblem, TranscribeDialog, WhatsAppDialog, type Say } from "./organise";
+import { aiHeader, aiTranscriptOf, exportForAi, recordingExportItems, RenameDialog, sayProblem, TranscribeDialog, WhatsAppDialog, type Say } from "./organise";
 import type { RecordingMenuParts } from "./LibraryV2";
 import { lineDir, useT, withParts, wordsIn, type Lang } from "../../i18n";
 
@@ -768,8 +768,10 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
     }
   };
   // Export ▸ For AI, with screens (AIX-01): the server's package of this transcript and the recording's screens.
+  // Of the finished final transcript only (as the console and the phone), whichever version is on screen.
+  const aiTranscript = aiTranscriptOf(item);
   const aiAs = async (format: AiExportFormat) => {
-    if (tDetail) await exportForAi(tDetail.id, format, onMessage);
+    if (aiTranscript) await exportForAi(aiTranscript, format, onMessage);
   };
   const canExport = !!tDetail && tDetail.segments.length > 0;
   // Classic offers Re-transcribe only on a recording that has a final transcript and some audio (LibraryView 1452).
@@ -783,10 +785,10 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
   const exportItems: MenuItem[] = useMemo(() => recordingExportItems({
     exportAs: (f) => void exportsRef.current.exportAs(f),
     packAs: (item.screen_count ?? 0) > 0 ? (f, a) => void exportsRef.current.packAs(f, a) : undefined,
-    aiAs: (f) => void exportsRef.current.aiAs(f),
+    aiAs: aiTranscript ? (f) => void exportsRef.current.aiAs(f) : undefined,
     view: exportView ? viewLabel(exportView) : null,
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }), [exportView, item.screen_count, lang]);
+  }), [exportView, item.screen_count, lang, aiTranscript]);
   const exportWord = t("Export");
   const recordingMenu = useMemo(() => menu({
     // RTX-01: Re-transcribe… opens Improve's sheet; Versions once an earlier version is kept.

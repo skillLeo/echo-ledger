@@ -122,7 +122,7 @@ Route::get('/admin-export/sessions/{session}/pack/{format}', AdminPackController
 // Download → For AI, with screens (since 2.1, AIX-01): the transcript and its screens as a ZIP or a PDF for AI tools.
 Route::get('/admin-export/sessions/{session}/ai/{format}', AdminAiExportController::class)
     ->whereUlid('session')->whereIn('format', ['zip', 'pdf'])
-    ->middleware($console)
+    ->middleware([...$console, 'throttle:ai-export'])
     ->name('admin.sessions.ai-export');
 
 // Library → Upload: the browser's chunked, resumable uploads (the devices' chunk path, behind the console session).

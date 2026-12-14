@@ -6,6 +6,7 @@ namespace App\Http\Controllers;
 
 use App\Enums\TranscriptKind;
 use App\Enums\TranscriptStatus;
+use App\Filament\Support\ConsoleV2;
 use App\Http\Controllers\Api\ExportController;
 use App\Models\AiExport;
 use App\Models\CaptureSession;
@@ -14,7 +15,9 @@ use App\Services\AiExport\AiExportBuilder;
 use App\Services\AiExport\AiExports;
 use App\Services\AuditLog;
 use App\Services\Workspaces\CurrentWorkspace;
+use Filament\Facades\Filament;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\App;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -38,11 +41,13 @@ final class AdminAiExportController extends Controller
         if (is_string($waiting) && $waiting !== '') {
             $export = AiExport::query()->where('user_id', (int) auth()->id())->where('capture_session_id', $model->id)->where('format', $format)->find($waiting);
             abort_unless($export instanceof AiExport, 404);
-            if ($export->downloadable()) {
-                return redirect()->away((string) $export->downloadUrl());
-            }
+            // The page outside the panel speaks the console's language too (ConsoleLanguage does it inside).
+            Filament::setCurrentPanel(Filament::getPanel('app'));
+            App::setLocale(ConsoleV2::language());
 
-            return response()->view('exports.ai-waiting', ['export' => $export, 'title' => $model->outsideTitle()])
+            // Making: the page looks again every few seconds. Ready: it says so, starts the download and keeps a link
+            // (fresh, 15 minutes). Failed or slow: it says so.
+            return response()->view('exports.ai-waiting', ['export' => $export, 'title' => $model->outsideTitle(), 'url' => $export->downloadUrl()])
                 ->header('Cache-Control', 'private, no-store');
         }
 

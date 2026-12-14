@@ -24,6 +24,13 @@ Schedule::command('queue:work assist-reports --queue=assist-reports --stop-when-
     ->runInBackground()
     ->when(fn (): bool => (bool) config('queue.via_scheduler', true));
 
+// Since 2.1 (AIX-01): For AI exports of large recordings on their own queue, one at a time (a PDF can take minutes).
+Schedule::command('queue:work ai-exports --queue=ai-exports --stop-when-empty --max-time=55 --tries=1 --timeout=900')
+    ->everyMinute()
+    ->withoutOverlapping(20)
+    ->runInBackground()
+    ->when(fn (): bool => (bool) config('queue.via_scheduler', true));
+
 // Since v1.9: Live Assist's reservations left behind and reports that never came (AssistBudget, MakeAssistReportJob).
 Schedule::command('assist:sweep')->everyFiveMinutes()->withoutOverlapping(10);
 // Since B4: the relay's health once every 5 minutes, for the admin's up/down and uptime (7 days kept).

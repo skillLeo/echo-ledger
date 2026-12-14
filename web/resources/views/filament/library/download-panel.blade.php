@@ -74,7 +74,8 @@
             <h3 class="el-download-heading">{{ __('For AI, with screens') }}</h3>
             <div class="el-download-formats">
                 @foreach ($ai as $format)
-                    <x-filament::button tag="a" :href="$format['url']" color="gray" size="sm" icon="heroicon-o-document-arrow-down">
+                    {{-- A new tab: a long recording's waits there while it is made, and the recording page stays. --}}
+                    <x-filament::button tag="a" :href="$format['url']" target="_blank" rel="noopener" color="gray" size="sm" icon="heroicon-o-document-arrow-down">
                         {{ $format['label'] }}
                     </x-filament::button>
                 @endforeach

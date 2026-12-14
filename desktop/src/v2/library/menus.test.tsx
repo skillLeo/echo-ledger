@@ -132,6 +132,27 @@ describe("the Library's right-click menus (UX-22)", () => {
     expect(within(screen.getByRole("menu", { name: "Recording actions" })).queryByRole("menuitem", { name: "For AI, with screens" })).toBeNull();
   });
 
+  it("For AI, with screens is of the finished final transcript only: never the live one (AIX-01, as the console and the phone)", async () => {
+    // Finished on the server, but only its live transcript exists (or its final one is still being written).
+    const liveOnly = makeItem("live", { title: "Live only", source_app: "zoom", status: "completed", started_at: new Date(2026, 10, 24, 8).toISOString(),
+      transcript: { final_status: null, final_transcript_id: null, live_available: true, live_transcript_id: "live-1", preview: "Hello" } as LibraryItem["transcript"] });
+    const writing = makeItem("writing", { title: "Still writing", source_app: "zoom", status: "completed", started_at: new Date(2026, 10, 24, 7).toISOString(),
+      transcript: { final_status: "processing", final_transcript_id: "t9", live_available: true, live_transcript_id: "live-2", preview: "Hi" } as LibraryItem["transcript"] });
+    respond("library_list", [...ITEMS, liveOnly, writing]);
+    respond("library_refresh", [...ITEMS, liveOnly, writing]);
+    await show();
+    for (const title of ["Live only", "Still writing"]) {
+      fireEvent.contextMenu(row(title), { clientX: 40, clientY: 60 });
+      expect(within(screen.getByRole("menu", { name: "Recording actions" })).queryByRole("menuitem", { name: "For AI, with screens" }), title).toBeNull();
+      fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+      await act(flushAsync);
+    }
+    // Run from elsewhere (the menu bar, a shortcut) on the live-only one: nothing is asked of the server.
+    runAction("recording.exportForAi", { platform: "windows", kind: "recording", targets: ["live"], value: "ai_zip", state: { hasTranscript: true } });
+    await act(flushAsync);
+    expect(callsOf("export_for_ai")).toEqual([]);
+  });
+
   it("only the file's words and keys: checkMenu finds nothing in any of them", async () => {
     await show();
     fireEvent.contextMenu(row("Bilal Qureshi"), { clientX: 40, clientY: 60 });

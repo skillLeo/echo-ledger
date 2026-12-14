@@ -78,6 +78,26 @@ class ExportForAiMenuTest {
     }
 
     @Test
+    fun preparingFailedAndSlowHaveTheOneUrduFormOfTheWebAndTheDesktop() {
+        // "ایکسپورٹ" is masculine everywhere: تیار ہو رہا ہے، نہیں بن سکا، بن رہا ہے.
+        val en = V2Testing.resources(EchoLanguage.English)
+        val ur = V2Testing.resources(EchoLanguage.Urdu)
+        assertEquals("Preparing the export for AI…", en.getString(R.string.v2_rec_export_ai_preparing))
+        assertEquals("The export for AI could not be made. Try again.", en.getString(R.string.v2_rec_export_ai_failed))
+        assertEquals("The export for AI is taking too long. Try again in a few minutes.", en.getString(R.string.v2_rec_export_ai_slow))
+        assertEquals("اے آئی کے لیے ایکسپورٹ تیار ہو رہا ہے…", ur.getString(R.string.v2_rec_export_ai_preparing))
+        assertEquals("اے آئی کے لیے ایکسپورٹ نہیں بن سکا۔ دوبارہ کوشش کریں۔", ur.getString(R.string.v2_rec_export_ai_failed))
+        assertEquals(
+            "اے آئی کے لیے ایکسپورٹ میں بہت دیر لگ رہی ہے۔ چند منٹ بعد دوبارہ کوشش کریں۔",
+            ur.getString(R.string.v2_rec_export_ai_slow)
+        )
+        assertEquals(
+            "یہ ریکارڈنگ لمبی ہے، اس لیے ایکسپورٹ سرور پر بن رہا ہے۔ اس میں چند منٹ لگ سکتے ہیں۔",
+            ur.getString(R.string.v2_rec_export_ai_queued)
+        )
+    }
+
+    @Test
     fun eachFailureIsSaidInThePagesLanguage() {
         val ur = V2Testing.resources(EchoLanguage.Urdu)
         assertEquals(

@@ -35,6 +35,17 @@ class AiExport extends Model
 
     public const HOURS = 24;
 
+    /** A download link works this long at most (a fresh one each time the status is asked for). */
+    public const LINK_MINUTES = 15;
+
+    /** What a failed export says, the same words in every app. */
+    public const FAILED = 'The export for AI could not be made. Try again.';
+
+    /** What an export still being made after this long says (STALE in AiExports gives it up later). */
+    public const SLOW_MINUTES = 15;
+
+    public const SLOW = 'The export for AI is taking too long. Try again in a few minutes.';
+
     protected $fillable = ['user_id', 'workspace_id', 'capture_session_id', 'transcript_id', 'format', 'status', 'filename', 'path', 'bytes', 'error', 'expires_at', 'completed_at'];
 
     public function downloadable(): bool
@@ -42,12 +53,18 @@ class AiExport extends Model
         return $this->status === 'ready' && $this->path !== null && $this->expires_at !== null && $this->expires_at->isFuture();
     }
 
-    /** The signed link (no token needed) that works until the export expires. */
+    /** A signed link (no token needed) that works for 15 minutes, or until the export expires when that is sooner. */
     public function downloadUrl(): ?string
     {
         return $this->downloadable() && $this->expires_at !== null
-            ? URL::temporarySignedRoute('ai-exports.download', $this->expires_at, ['export' => $this->id])
+            ? URL::temporarySignedRoute('ai-exports.download', $this->expires_at->copy()->min(now()->addMinutes(self::LINK_MINUTES)), ['export' => $this->id])
             : null;
+    }
+
+    /** Still being made after SLOW_MINUTES. */
+    public function slow(): bool
+    {
+        return $this->status === 'making' && $this->created_at->lt(now()->subMinutes(self::SLOW_MINUTES));
     }
 
     public function mime(): string
@@ -64,7 +81,7 @@ class AiExport extends Model
             'url' => $this->downloadUrl(),
             'filename' => $this->filename,
             'expires_at' => $this->status === 'ready' ? $this->expires_at?->toAtomString() : null,
-            ...($this->status === 'failed' ? ['error' => (string) ($this->error ?? 'The export could not be made. Try again.')] : []),
+            ...($this->status === 'failed' ? ['error' => (string) ($this->error ?? self::FAILED)] : []),
         ];
     }
 

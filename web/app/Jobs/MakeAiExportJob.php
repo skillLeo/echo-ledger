@@ -17,10 +17,16 @@ final class MakeAiExportJob implements ShouldQueue
 
     public int $tries = 1;
 
-    /** The queue worker's own limit (--timeout=900). */
+    /** Its worker's own limit (--timeout=900), below its connection's retry_after (960). */
     public int $timeout = 900;
 
-    public function __construct(public readonly string $exportId) {}
+    /** The queue (and its connection) of its own: config/queue.php `ai-exports`, so transcription never waits behind it. */
+    public const QUEUE = 'ai-exports';
+
+    public function __construct(public readonly string $exportId)
+    {
+        $this->onConnection(self::QUEUE)->onQueue(self::QUEUE);
+    }
 
     public function handle(AiExports $exports): void
     {

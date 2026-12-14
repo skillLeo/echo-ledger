@@ -88,8 +88,17 @@ export async function exportForAi(transcriptId: string, format: AiExportFormat, 
     const path = await api.exportForAi(transcriptId, format);
     if (path) say(t("Saved to :path", { path }));
   } catch (e) {
-    sayProblem(say, errorMessage(e));
+    // The app's own sentences (failed, too slow) in the app's language; the server's words as they come.
+    sayProblem(say, t(errorMessage(e)));
   }
+}
+
+/**
+ * The transcript Export ▸ For AI, with screens exports (AIX-01): the recording's final transcript once it is finished,
+ * as on the console and the phone; never its live one. None: the entry is not offered.
+ */
+export function aiTranscriptOf(item: Pick<LibraryItem, "transcript">): string | null {
+  return item.transcript?.final_status === "completed" ? item.transcript.final_transcript_id ?? null : null;
 }
 
 /** Says something in the page's toast; `error`: a problem (a newer message waits for it instead of replacing it). */

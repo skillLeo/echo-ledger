@@ -1918,8 +1918,12 @@ goes with which words. Both come from one builder on the server, so every app ge
   of pictures or 1500 lines) is made on the queue instead: `202 {"id": "01JF…", "status": "making", "url": null,
   "filename": "…", "expires_at": null}`. Asking again while it is made answers the same export. Then
   `GET /api/ai-exports/{id}` — `library:read` → the same shape with `"status": "making" | "ready" | "failed"`; once
-  `ready`, `url` is a signed link (no token needed) to the file until `expires_at` (24 hours). Another person's id →
-  `404`.
+  `ready`, `url` is a signed link (no token needed) to the file. A link works for 15 minutes at most (until
+  `expires_at`, 24 hours after the export was made, when that is sooner); every answer gives a fresh one, so ask
+  again for a new link. A `failed` export has `error` ("The export for AI could not be made. Try again."). Another
+  person's id → `404`. The export is made on its own queue, never behind transcription.
+- Starting a For AI export is limited to 10 a minute per person, from the console and all their devices together
+  (`429` with `Retry-After`); the other export formats and `GET /api/ai-exports/{id}` are not counted.
 - Only the person's own recordings, as every export (`404 transcript_not_found` otherwise, also for a recording a
   teammate shares with them to read).
 

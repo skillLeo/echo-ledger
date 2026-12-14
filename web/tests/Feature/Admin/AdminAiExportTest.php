@@ -8,6 +8,7 @@ use App\Jobs\MakeAiExportJob;
 use App\Models\AiExport;
 use App\Models\User;
 use App\Services\AiExport\AiExports;
+use App\Services\InterfaceFlags;
 use Filament\Facades\Filament;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
@@ -72,8 +73,53 @@ it('waits on a page for a large recording\'s export, then downloads it', functio
     expect($waiting->getContent())->toContain('Preparing the export for AI…')->toContain('http-equiv="refresh"');
 
     app(AiExports::class)->make($export);
-    $ready = $this->get(route('admin.sessions.ai-export', ['session' => $this->session->id, 'format' => 'pdf', 'export' => $export->id]));
-    expect($ready->headers->get('Location'))->toContain('/ai-exports/'.$export->id.'/download')->toContain('signature=');
+    // Ready: the page says so, starts the download and keeps a link to it (a fresh one, good for 15 minutes).
+    $ready = $this->get(route('admin.sessions.ai-export', ['session' => $this->session->id, 'format' => 'pdf', 'export' => $export->id]))->assertOk();
+    $html = (string) $ready->getContent();
+    expect($html)->toContain('Ready, downloading…')->toContain('Download the file')
+        ->toContain('/ai-exports/'.$export->id.'/download')->toContain('signature=')
+        ->not->toContain('Preparing the export for AI…');
+});
+
+it('opens For AI in a new tab, and its waiting page follows the light or dark look', function () {
+    $modal = $this->modalHtml($this->panelComponent(ViewCaptureSession::class, ['record' => $this->session->id])->mountAction('download'));
+    $zip = e(route('admin.sessions.ai-export', ['session' => $this->session->id, 'format' => 'zip']));
+    preg_match('#<a\b[^>]*href="'.preg_quote($zip, '#').'"[^>]*>#', $modal, $tag);
+    expect($tag[0] ?? '')->toContain('target="_blank"')->toContain('rel="noopener"');
+
+    Queue::fake();
+    $export = app(AiExports::class)->start($this->admin->id, $this->session->finalTranscript()->firstOrFail(), 'ai_pdf');
+    $page = (string) $this->get(route('admin.sessions.ai-export', ['session' => $this->session->id, 'format' => 'pdf', 'export' => $export->id]))->getContent();
+    expect($page)->toContain('<meta name="color-scheme" content="light dark">')->toContain('prefers-color-scheme: dark');
+
+    // Still being made after 15 minutes: it says it is slow; a failure says to try again.
+    $this->travel(16)->minutes();
+    expect((string) $this->get(route('admin.sessions.ai-export', ['session' => $this->session->id, 'format' => 'pdf', 'export' => $export->id]))->getContent())
+        ->toContain('The export for AI is taking too long. Try again in a few minutes.');
+    app(AiExports::class)->failed($export->refresh(), null);
+    expect((string) $this->get(route('admin.sessions.ai-export', ['session' => $this->session->id, 'format' => 'pdf', 'export' => $export->id]))->getContent())
+        ->toContain('The export for AI could not be made. Try again.');
+});
+
+it('says it in the console\'s language: Urdu right to left', function () {
+    foreach (InterfaceFlags::UI_V2 as $flag) {
+        app(InterfaceFlags::class)->set($flag, true, 0, [], [], 'everyone');
+    }
+    $this->admin->forceFill(['console_preferences' => ['shell' => ['app_language' => 'ur']]])->save();
+    Queue::fake();
+    $export = app(AiExports::class)->start($this->admin->id, $this->session->finalTranscript()->firstOrFail(), 'ai_pdf');
+
+    $page = (string) $this->get(route('admin.sessions.ai-export', ['session' => $this->session->id, 'format' => 'pdf', 'export' => $export->id]))->getContent();
+
+    expect($page)->toContain('dir="rtl"')->toContain('اے آئی کے لیے ایکسپورٹ تیار ہو رہا ہے…')->not->toContain('Preparing the export for AI…');
+});
+
+it('limits how often one person starts a For AI export', function () {
+    $url = route('admin.sessions.ai-export', ['session' => $this->session->id, 'format' => 'zip']);
+    foreach (range(1, 10) as $i) {
+        $this->get($url)->assertOk();
+    }
+    $this->get($url)->assertStatus(429);
 });
 
 it('answers 404 for someone else\'s recording, an export of theirs, or before the transcript is finished', function () {
