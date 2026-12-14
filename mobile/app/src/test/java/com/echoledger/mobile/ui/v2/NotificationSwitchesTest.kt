@@ -96,14 +96,19 @@ class NotificationSwitchesTest : ScreenTest() {
 
         // Off in the app: Android no longer has the channel. On again: it is back with the same id.
         flip("Uploads")
-        pumpUntil("uploads off") { "uploads" in vm.settings.value.notifyOff }
+        // The setting is saved first; the app then takes the channel away on its own coroutine (EchoLedgerApp, P-133).
+        pumpUntil("uploads off, its channel gone") {
+            "uploads" in vm.settings.value.notifyOff && manager.getNotificationChannel(NotifyCategory.UPLOADS.channelId) == null
+        }
         assertNull(manager.getNotificationChannel(NotifyCategory.UPLOADS.channelId))
         assertEquals(false, isOn("Uploads"))
         // No channel for a test or a sound while it is off here.
         compose.onAllNodes(hasContentDescription("Test Uploads"), useUnmergedTree = true).onFirst().assertIsNotEnabled()
         compose.onAllNodes(hasContentDescription("Sound and vibration for Uploads"), useUnmergedTree = true).onFirst().assertIsNotEnabled()
         flip("Uploads")
-        pumpUntil("uploads on") { "uploads" !in vm.settings.value.notifyOff }
+        pumpUntil("uploads on, its channel back") {
+            "uploads" !in vm.settings.value.notifyOff && manager.getNotificationChannel(NotifyCategory.UPLOADS.channelId) != null
+        }
         assertNotNull(manager.getNotificationChannel(NotifyCategory.UPLOADS.channelId))
         assertEquals(true, isOn("Uploads"))
         compose.onAllNodes(hasContentDescription("Test Uploads"), useUnmergedTree = true).onFirst().assertIsEnabled()
