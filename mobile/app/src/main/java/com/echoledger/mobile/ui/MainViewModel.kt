@@ -1264,15 +1264,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Undo of [deleteMany]: restores each of [ids], then syncs once. Returns how many came back; a failure says why. */
-    suspend fun restoreMany(ids: List<String>): Int {
+    suspend fun restoreMany(ids: List<String>): Int = restoreManyIds(ids).size
+
+    /** [restoreMany], with which of [ids] came back (in their order). */
+    suspend fun restoreManyIds(ids: List<String>): List<String> {
         val back = withContext(Dispatchers.IO) {
-            val api = graph.api() ?: return@withContext 0
+            val api = graph.api() ?: return@withContext emptyList()
             var failure: Throwable? = null
-            val ok = ids.count { id -> runCatching { api.restoreSession(id) }.onFailure { failure = it }.isSuccess }
+            val ok = ids.filter { id -> runCatching { api.restoreSession(id) }.onFailure { failure = it }.isSuccess }
             failure?.let { _message.value = com.echoledger.mobile.core.Problems.text(it, "The recording could not be restored.") }
             ok
         }
-        if (back > 0) refresh().join()
+        if (back.isNotEmpty()) refresh().join()
         return back
     }
 
@@ -2017,11 +2020,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         runCatching { (graph.api() ?: throw NotPairedException()).bin().data }
     }
 
-    /** Restores a recording from the bin and syncs it back into the library. */
-    suspend fun restore(id: String): Boolean {
+    /**
+     * Restores a recording from the bin and syncs it back into the library; [quiet]: the caller says "Restored" itself
+     * (with its Keep forever), so no message of its own.
+     */
+    suspend fun restore(id: String, quiet: Boolean = false): Boolean {
         val ok = withContext(Dispatchers.IO) {
             runCatching { graph.api()?.restoreSession(id) ?: error("Not signed in") }
-                .onSuccess { _message.value = "Restored" }
+                .onSuccess { if (!quiet) _message.value = "Restored" }
                 .onFailure {
                     _message.value = com.echoledger.mobile.core.Problems.text(it, "The recording could not be restored.")
                 }.isSuccess

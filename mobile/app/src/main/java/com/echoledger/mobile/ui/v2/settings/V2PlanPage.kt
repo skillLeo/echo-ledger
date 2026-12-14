@@ -78,7 +78,7 @@ fun planLimitWords(res: Resources, key: String, used: Long?, limit: Long?): Stri
     fun value(v: Long): String = when (key) {
         "storage_bytes" -> PlanFormat.fileSize(v)
         "monthly_minutes" -> res.getString(R.string.v2_pl_min, number(v))
-        "retention_days" -> planDays(res, v)
+        "retention_days" -> planKept(res, v)
         "max_file_minutes" -> planHours(res, v)
         else -> number(v)
     }
@@ -89,6 +89,9 @@ fun planLimitWords(res: Resources, key: String, used: Long?, limit: Long?): Stri
         else -> res.getString(R.string.v2_pl_of, value(used), value(limit))
     }
 }
+
+/** How long a plan keeps recordings: 0 is never deleted ("Forever"), else [planDays]. */
+fun planKept(res: Resources, d: Long): String = if (d <= 0) res.getString(R.string.v2_rec_detail_kept_forever) else planDays(res, d)
 
 /** 365 → "1 year", 90 → "90 days" (classic's PlanFormat.days, in the screen's language). */
 fun planDays(res: Resources, d: Long): String = if (d >= DAYS_IN_YEAR && d % DAYS_IN_YEAR == 0L) {
@@ -456,7 +459,7 @@ private fun Meter(title: String, words: String, fraction: Float?, note: String?)
 @Composable
 private fun Included(res: Resources, plan: PlanState, canPay: Boolean, onEveryFeature: () -> Unit) {
     val facts = buildList {
-        plan.limits["retention_days"]?.limit?.let { add(R.string.v2_pl_kept to planDays(res, it)) }
+        plan.limits["retention_days"]?.limit?.let { add(R.string.v2_pl_kept to planKept(res, it)) }
         plan.limits["max_file_minutes"]?.limit?.let { add(R.string.v2_pl_longest to planHours(res, it)) }
         plan.limits["uploads_per_day"]?.limit?.let {
             add(R.string.v2_pl_uploads to res.getString(R.string.v2_pl_up_to, "%,d".format(Locale.ENGLISH, it)))

@@ -95,11 +95,21 @@ fun V2TrashScreen(vm: MainViewModel, configKeepHours: Int?, onBack: () -> Unit, 
         failed = items == null
     }
     val scope = rememberCoroutineScope()
+    val toasts = com.echoledger.mobile.ui.v2.shell.LocalEchoToasts.current
+    val res = androidx.compose.ui.platform.LocalContext.current.resources
     V2TrashContent(
         items = items,
         keepHours = trashKeepHours(configKeepHours, items),
         onBack = onBack,
-        onRestore = { id -> scope.launch { if (vm.restore(id)) reload++ } },
+        // Restored, with Keep forever: the clean-up only spares it for 7 days.
+        onRestore = { id ->
+            scope.launch {
+                if (vm.restore(id, quiet = true)) {
+                    reload++
+                    offerKeepForever(toasts, vm, res, listOf(id), res.getString(R.string.v2_restored))
+                }
+            }
+        },
         onErase = { id -> scope.launch { if (vm.eraseNow(id)) reload++ } },
         modifier = modifier,
         failed = failed,

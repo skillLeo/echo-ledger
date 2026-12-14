@@ -224,7 +224,7 @@ class RetentionSettingTest : ScreenTest() {
         openChoices()
         clickLast("7 days")
         pumpUntil("asked again") { exists(words(R.string.v2_sto_confirm_title, 7)) }
-        clickLast(words(R.string.v2_delete))
+        clickLast("Move to Trash")
         pumpUntil("written") { puts().size == 1 }
         assertEquals(7, sent()["days"]!!.jsonPrimitive.int)
         pumpUntil("said") { exists(words(R.string.v2_sto_saved, 7)) }
@@ -373,7 +373,7 @@ class RetentionSettingTest : ScreenTest() {
         assertEquals("all", previews().single().url.queryParameter("scope"))
         assertEquals("30", previews().single().url.queryParameter("days"))
         assertTrue(puts().isEmpty())
-        clickLast(words(R.string.v2_delete))
+        clickLast("Move to Trash")
         pumpUntil("written") { puts().size == 1 }
         assertEquals("all", sent()["scope"]!!.jsonPrimitive.content)
         assertFalse("scope only", "days" in sent())
@@ -401,6 +401,81 @@ class RetentionSettingTest : ScreenTest() {
             )
         )
         assertTrue("nothing written before Delete", puts().isEmpty())
+    }
+
+    /** Asks for 7 days (shorter than 30) with [count] recordings to move, in [scope] and [language]; the confirm's text and button. */
+    private fun confirmFor(count: Int, scope: String, language: EchoLanguage) {
+        previewSays(count)
+        page(retention(days = null, effective = 30, scope = scope), language)
+        val ur = language == EchoLanguage.Urdu
+        clickLast(if (ur) "ریکارڈنگز کتنے دن رکھیں" else words(R.string.v2_sto_keep_title))
+        clickLast(if (ur) "7 دن" else "7 days")
+        pumpUntil("asked") { exists(if (ur) "ریکارڈنگز 7 دن رکھیں؟" else words(R.string.v2_sto_confirm_title, 7)) }
+    }
+
+    private fun button(label: String) = compose.onAllNodes(hasText(label) and hasClickAction()).fetchSemanticsNodes().isNotEmpty()
+
+    private val ur610 = "(\u2066610 MB\u2069)"
+
+    @Test
+    fun oneRecordingsAudioInEnglish() {
+        confirmFor(1, "audio", EchoLanguage.English)
+        assertTrue(
+            exists("The audio of 1 recording (610 MB) moves to Trash at the next daily cleanup, around 03:00, and stays there for 7 days.")
+        )
+        assertTrue("the button says what happens", button("Move to Trash"))
+        assertFalse(button(words(R.string.v2_delete)))
+    }
+
+    @Test
+    fun twoRecordingsAudioInEnglish() {
+        confirmFor(2, "audio", EchoLanguage.English)
+        assertTrue(
+            exists("The audio of 2 recordings (610 MB) moves to Trash at the next daily cleanup, around 03:00, and stays there for 7 days.")
+        )
+    }
+
+    @Test
+    fun oneRecordingEverythingInEnglish() {
+        confirmFor(1, "all", EchoLanguage.English)
+        assertTrue(exists("1 recording (610 MB) moves to Trash at the next daily cleanup, around 03:00, and stays there for 7 days."))
+        assertTrue("the button says what happens", button("Move to Trash"))
+    }
+
+    @Test
+    fun twoRecordingsEverythingInEnglish() {
+        confirmFor(2, "all", EchoLanguage.English)
+        assertTrue(exists("2 recordings (610 MB) move to Trash at the next daily cleanup, around 03:00, and stay there for 7 days."))
+    }
+
+    @Test
+    fun oneRecordingsAudioInUrdu() {
+        confirmFor(1, "audio", EchoLanguage.Urdu)
+        assertTrue(
+            exists("1 ریکارڈنگ کی آڈیو $ur610 اگلی روزانہ صفائی پر، تقریباً 03:00 بجے، ردی میں چلی جائے گی اور وہاں 7 دن رہے گی۔")
+        )
+        assertTrue("the button says what happens", button("ردی میں ڈالیں"))
+    }
+
+    @Test
+    fun twoRecordingsAudioInUrdu() {
+        confirmFor(2, "audio", EchoLanguage.Urdu)
+        assertTrue(
+            exists("2 ریکارڈنگز کی آڈیو $ur610 اگلی روزانہ صفائی پر، تقریباً 03:00 بجے، ردی میں چلی جائے گی اور وہاں 7 دن رہے گی۔")
+        )
+    }
+
+    @Test
+    fun oneRecordingEverythingInUrdu() {
+        confirmFor(1, "all", EchoLanguage.Urdu)
+        assertTrue(exists("1 ریکارڈنگ $ur610 اگلی روزانہ صفائی پر، تقریباً 03:00 بجے، ردی میں چلی جائے گی اور وہاں 7 دن رہے گی۔"))
+        assertTrue("the button says what happens", button("ردی میں ڈالیں"))
+    }
+
+    @Test
+    fun twoRecordingsEverythingInUrdu() {
+        confirmFor(2, "all", EchoLanguage.Urdu)
+        assertTrue(exists("2 ریکارڈنگز $ur610 اگلی روزانہ صفائی پر، تقریباً 03:00 بجے، ردی میں چلی جائیں گی اور وہاں 7 دن رہیں گی۔"))
     }
 
     /** The server's own answer (docs/api-samples/settings_retention_locked.json): every lock and its plan are the answer's. */

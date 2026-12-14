@@ -193,9 +193,14 @@ fun StorageSection(
                         fontSize = 12.sp
                     )
                 }
+                // retention_days 0: never deleted (STO-A), in the words the storage page uses.
+                val kept = if (current.retentionDays <= 0) {
+                    androidx.compose.ui.res.stringResource(com.echoledger.mobile.R.string.v2_sto_saved_never)
+                } else {
+                    "Recordings are deleted after ${current.retentionDays} days unless kept."
+                }
                 Text(
-                    "Recordings are deleted after ${current.retentionDays} days unless kept. Deleted recordings can be restored " +
-                        "for $keepHours hours.",
+                    "$kept Deleted recordings can be restored for $keepHours hours.",
                     color = Brand.Muted,
                     fontSize = 12.sp
                 )

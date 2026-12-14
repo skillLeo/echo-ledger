@@ -16,6 +16,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import com.echoledger.mobile.R
@@ -311,13 +312,14 @@ fun RetentionSetting(
         val everything = (ask.scope ?: retention.scope) == RetentionDto.SCOPE_ALL
         EchoDialog(
             title = stringResource(R.string.v2_sto_confirm_title, ask.shownDays),
-            text = stringResource(
-                if (everything) R.string.v2_sto_confirm_all else R.string.v2_sto_confirm_audio,
+            text = pluralStringResource(
+                if (everything) R.plurals.v2_sto_confirm_all else R.plurals.v2_sto_confirm_audio,
+                ask.preview.recordings,
                 ask.preview.recordings,
                 LibraryModel.size(ask.preview.bytes),
                 ask.preview.trashDays
             ),
-            confirmLabel = stringResource(R.string.v2_delete),
+            confirmLabel = stringResource(R.string.v2_sto_move_to_trash),
             onConfirm = {
                 asking = null
                 write(ask.days, ask.scope)

@@ -50,7 +50,7 @@ object PlanFormat {
         fun value(v: Long) = when (key) {
             "storage_bytes" -> fileSize(v)
             "monthly_minutes" -> "%,d".format(Locale.ENGLISH, v) + " min"
-            "retention_days" -> days(v)
+            "retention_days" -> kept(v)
             "max_file_minutes" -> hours(v)
             else -> "%,d".format(Locale.ENGLISH, v)
         }
@@ -68,6 +68,9 @@ object PlanFormat {
         if (used == null || limit == null || limit <= 0) return null
         return (used.toFloat() / limit).coerceIn(0f, 1f)
     }
+
+    /** How long a plan keeps recordings: 0 is never deleted ("Forever"), else [days]. */
+    fun kept(d: Long): String = if (d <= 0) "Forever" else days(d)
 
     /** 365 → "1 year", 730 → "2 years", 30 → "30 days". */
     fun days(d: Long): String = when {
