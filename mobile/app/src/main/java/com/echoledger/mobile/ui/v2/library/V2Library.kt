@@ -1343,8 +1343,9 @@ fun V2LibraryContent(
         )
     }
     actionsFor?.let { row ->
+        // Moves it at once, as the swipe does: the swipe's words, with no "…".
         EchoBottomSheet(onDismiss = { actionsFor = null }, title = row.title) {
-            ActionSettingRow(PhoneAction.MoveToTrash) {
+            ActionSettingRow(PhoneAction.SwipeToTrash) {
                 actionsFor = null
                 onDelete(row)
             }
