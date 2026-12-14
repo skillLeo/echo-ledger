@@ -144,6 +144,11 @@ pub fn tr_with(english: &str, values: &[(&str, &str)]) -> String {
     }
 }
 
+/// The words spoken now (none before the window sent any: the core's English).
+pub fn now() -> Words {
+    WORDS.read().unwrap_or_else(|p| p.into_inner()).clone().unwrap_or_default()
+}
+
 /// Whether the window's language now reads right to left (the floating windows' stack goes beside the pill on its left
 /// first, `overlay::stack`).
 pub fn reads_right_to_left() -> bool {

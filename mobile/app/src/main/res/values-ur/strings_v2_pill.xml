@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The recording pill (PILL-08): its buttons, short notices and the screenshot count. -->
+<resources>
+    <string name="v2_pill_close">ریکارڈنگ %1$s۔ کنٹرولز بند کرنے کے لیے ٹیپ کریں۔</string>
+    <string name="v2_pill_pause">ریکارڈنگ روکیں</string>
+    <string name="v2_pill_resume">ریکارڈنگ جاری رکھیں</string>
+    <string name="v2_pill_stop">بند کریں اور محفوظ کریں</string>
+    <string name="v2_pill_captions_show">کیپشنز دکھائیں</string>
+    <string name="v2_pill_captions_hide">کیپشنز چھپائیں</string>
+    <string name="v2_pill_screenshot">اسکرین شاٹ لیں</string>
+    <string name="v2_pill_voice_note_saved">وائس نوٹ محفوظ ہو گیا</string>
+    <string name="v2_pill_shot_saved">اسکرین شاٹ محفوظ ہو گیا</string>
+    <string name="v2_pill_shot_failed">اسکرین شاٹ نہیں لیا جا سکا</string>
+    <string name="v2_pill_shots">لیے گئے اسکرین شاٹس: %1$d</string>
+    <string name="v2_pill_auto">خودکار</string>
+</resources>
