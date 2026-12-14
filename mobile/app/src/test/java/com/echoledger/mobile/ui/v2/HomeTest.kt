@@ -15,6 +15,8 @@ import androidx.compose.ui.test.performScrollTo
 import com.echoledger.mobile.core.ReadyChip
 import com.echoledger.mobile.data.LocalRecording
 import com.echoledger.mobile.recording.LiveRecording
+import com.echoledger.mobile.testsupport.awaitAppIcons
+import com.echoledger.mobile.testsupport.installWhatsAppStandIn
 import com.echoledger.mobile.ui.v2.components.rememberEchoToastState
 import com.echoledger.mobile.ui.v2.home.ChecklistItem
 import com.echoledger.mobile.ui.v2.home.HomeActions
@@ -179,6 +181,9 @@ class HomeTest {
 
     @Test
     fun screenshots() {
+        // The waiting call and the recent rows show the app's own mark (FIX-07) on a phone with WhatsApp, always: the
+        // icon cache outlives a test class, so without this the mark came from whichever class ran before.
+        androidx.test.core.app.ApplicationProvider.getApplicationContext<android.app.Application>().installWhatsAppStandIn()
         var language by mutableStateOf(EchoLanguage.English)
         var dark by mutableStateOf(false)
         var which by mutableStateOf("home")
@@ -218,6 +223,8 @@ class HomeTest {
                     which = name
                     language = l
                     dark = d
+                    compose.waitForIdle()
+                    awaitAppIcons()
                     compose.waitForIdle()
                     val file = "$name-${if (d) "dark" else "light"}-${if (l == EchoLanguage.Urdu) "ur" else "en"}.png"
                     compose.onRoot().captureRoboImage(File(File(outDir, folder), file))

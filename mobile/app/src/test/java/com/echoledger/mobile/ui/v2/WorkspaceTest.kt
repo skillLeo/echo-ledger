@@ -276,6 +276,12 @@ class WorkspaceTest : ScreenTest() {
                         else -> "40% advance"
                     }
                 )
+                if (tab == "Files") {
+                    // The project's screens load after its files, and each picture after that (here it fails to load):
+                    // the picture is of the finished tab.
+                    waitFor("Kick-off")
+                    waitFor(V2Testing.resources(l).getString(com.echoledger.mobile.R.string.v2_screens_picture_failed))
+                }
                 val name = "workspace-" + tab.substringBefore(' ').lowercase()
                 val file = "$name-${if (d) "dark" else "light"}-${if (l == EchoLanguage.Urdu) "ur" else "en"}.png"
                 compose.onRoot().captureRoboImage(File(out, file))
