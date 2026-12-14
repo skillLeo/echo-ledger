@@ -72,6 +72,7 @@ use Illuminate\Support\Carbon;
  * @property int $size_bytes what the recording takes: its stored audio and screen moments (STO-B, StorageMeter)
  * @property Carbon|null $audio_deleted_at when its audio went to Trash; the transcript and screens stay (STO-B, AudioBin)
  * @property Carbon|null $restored_at when it last came back from Trash; retention leaves it alone for 7 days (STO-A)
+ * @property Carbon|null $retention_warned_at when its owner was told retention moves it in 3 days (STO-A)
  * @property Carbon|null $media_erased_at when a deleted recording's audio and text were erased (end of the undo bin)
  * @property-read Collection<int, SessionLabel> $labels
  * @property-read Collection<int, Screen> $screens
@@ -437,6 +438,10 @@ class CaptureSession extends Model
         // How it was filed (v1.5): a recording in no project is in the Inbox; a project set without saying how was
         // chosen by a person (moved, picked when recording or uploading). Contact matches and rules say so themselves.
         static::saving(function (CaptureSession $session): void {
+            // Keep forever turned on or off: a warning given before no longer counts (retention warns again first).
+            if ($session->exists && $session->isDirty('keep_forever')) {
+                $session->retention_warned_at = null;
+            }
             if ($session->client_id === null) {
                 $session->filed_by = null;
             } elseif ($session->isDirty('client_id') && ! $session->isDirty('filed_by')) {
@@ -482,6 +487,7 @@ class CaptureSession extends Model
             'size_bytes' => 'integer',
             'audio_deleted_at' => 'datetime',
             'restored_at' => 'datetime',
+            'retention_warned_at' => 'datetime',
         ];
     }
 }

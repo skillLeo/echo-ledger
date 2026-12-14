@@ -64,8 +64,8 @@ final class AudioBin
         if (! $this->hasAudio($session)) {
             return false;
         }
-        // restored_at (STO-A): retention leaves a recording that just came back alone for 7 days.
-        $session->forceFill(['audio_deleted_at' => null, 'restored_at' => now()])->save();
+        // restored_at (STO-A): retention leaves a recording that just came back alone for 7 days, then warns again first.
+        $session->forceFill(['audio_deleted_at' => null, 'restored_at' => now(), 'retention_warned_at' => null])->save();
         $this->meter->refresh((int) $session->user_id);
 
         return true;

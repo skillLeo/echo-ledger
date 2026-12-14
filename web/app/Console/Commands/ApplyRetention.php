@@ -12,9 +12,10 @@ use Illuminate\Console\Command;
 
 /**
  * Daily at 03:00 PKT since STO-A (plan B17 before, hourly): recordings past their retention go to Trash (their audio
- * only, unless the person chose everything), people hear 3 days before, Trash erases what has waited its time, and old
+ * only, unless the person chose everything) once their owner was told 3 days before, Trash erases what has waited its time, and old
  * activity notifications go (B18). Until an admin turns real deletion on it is a dry run: it logs what it would move
- * (counts and ids, never content), moves nothing and warns nobody. Stopped part-way, the next run carries on.
+ * (counts and ids, never content), moves nothing and warns nobody, so turning real deletion on warns first and moves
+ * 3 days later. Stopped part-way, the next run carries on.
  */
 final class ApplyRetention extends Command
 {
@@ -28,7 +29,7 @@ final class ApplyRetention extends Command
         $moved = $policy->applyRetention($dry);
         $warned = 0;
         if (! $dry) {
-            foreach ($policy->expiringSoon() as $userId => $ids) {
+            foreach ($policy->warnedLastRun() as $userId => $ids) {
                 $user = User::query()->find($userId);
                 if ($user instanceof User && $feed->retentionWarning($user, count($ids))) {
                     $warned++;

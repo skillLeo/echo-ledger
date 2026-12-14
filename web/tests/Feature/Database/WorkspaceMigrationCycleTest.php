@@ -1733,11 +1733,10 @@ it('adds Keep recordings for empty, takes it away again, and never touches the a
     $db = cycleConnection();
     cycleArtisan('migrate:fresh');
     $schema = $db->getSchemaBuilder();
-    expect($schema->hasColumns('users', ['retention_days', 'retention_scope', 'retention_shortened_at']))->toBeTrue()
+    expect($schema->hasColumns('users', ['retention_days', 'retention_scope']))->toBeTrue()
         ->and($schema->hasColumns('plans', ['max_retention_days', 'default_retention_days', 'never_delete_allowed']))->toBeTrue()
         ->and($schema->hasColumn('clients', 'keep_forever'))->toBeTrue()
-        ->and($schema->hasColumn('capture_sessions', 'restored_at'))->toBeTrue()
-        ->and($schema->hasTable('retention_states'))->toBeTrue()
+        ->and($schema->hasColumns('capture_sessions', ['restored_at', 'retention_warned_at']))->toBeTrue()
         ->and($schema->hasColumn('capture_sessions', 'audio_deleted_at'))->toBeTrue()
         ->and($schema->hasTable('audio_deleted_at_made_by_storage'))->toBeTrue();
     // Every plan keeps today's values: the new fields start empty.
@@ -1756,16 +1755,15 @@ it('adds Keep recordings for empty, takes it away again, and never touches the a
         ->and($schema->hasColumn('users', 'retention_scope'))->toBeFalse()
         ->and($schema->hasColumn('clients', 'keep_forever'))->toBeFalse()
         ->and($schema->hasColumn('plans', 'max_retention_days'))->toBeFalse()
-        ->and($schema->hasColumn('users', 'retention_shortened_at'))->toBeFalse()
         ->and($schema->hasColumn('capture_sessions', 'restored_at'))->toBeFalse()
-        ->and($schema->hasTable('retention_states'))->toBeFalse()
+        ->and($schema->hasColumn('capture_sessions', 'retention_warned_at'))->toBeFalse()
         ->and($schema->hasColumn('capture_sessions', 'audio_deleted_at'))->toBeTrue()
         ->and($schema->hasTable('audio_deleted_at_made_by_storage'))->toBeTrue()
         ->and($db->table('capture_sessions')->where('id', $session)->value('audio_deleted_at'))->not->toBeNull();
 
     cycleArtisan('migrate', ['--step' => 1]);
-    expect($schema->hasColumns('users', ['retention_days', 'retention_scope', 'retention_shortened_at']))->toBeTrue()
-        ->and($schema->hasTable('retention_states'))->toBeTrue()
+    expect($schema->hasColumns('users', ['retention_days', 'retention_scope']))->toBeTrue()
+        ->and($schema->hasColumns('capture_sessions', ['restored_at', 'retention_warned_at']))->toBeTrue()
         ->and($schema->hasColumns('plans', ['max_retention_days', 'default_retention_days', 'never_delete_allowed']))->toBeTrue()
         ->and($schema->hasColumn('clients', 'keep_forever'))->toBeTrue()
         ->and($db->table('capture_sessions')->where('id', $session)->value('audio_deleted_at'))->not->toBeNull();

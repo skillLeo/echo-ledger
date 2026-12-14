@@ -20,12 +20,24 @@ uses(TestCase::class, RefreshDatabase::class)->in('Feature');
 
 /**
  * Retention as it ran before STO-A, for the tests of its rules: the run moves for real (no dry run) and moves whole
- * recordings (everyone's What to delete is Everything).
+ * recordings (everyone's What to delete is Everything), and every owner was already told (retentionAlreadyWarned).
  */
 function retentionMovesEverything(): void
 {
     app(SettingsRepository::class)->set('retention.dry_run', false);
     User::query()->update(['retention_scope' => 'all']);
+    retentionAlreadyWarned();
+}
+
+/**
+ * Since STO-A nothing moves to Trash unless its owner was told 3 days before. For the tests of the rules (not of the
+ * warning): every recording not warned yet (or whose warning no longer counts) counts as warned exactly that long ago.
+ */
+function retentionAlreadyWarned(): void
+{
+    CaptureSession::query()->withoutGlobalScopes()
+        ->where(fn ($q) => $q->whereNull('retention_warned_at')->orWhere('retention_warned_at', '<=', now()->subDays(RetentionPolicy::WARNING_LASTS_DAYS)))
+        ->update(['retention_warned_at' => now()->subDays(RetentionPolicy::WARN_DAYS)]);
 }
 
 /**

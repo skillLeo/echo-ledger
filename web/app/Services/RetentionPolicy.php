@@ -62,23 +62,23 @@ final class RetentionPolicy
     /** Days after coming back from Trash that retention leaves a recording alone. */
     public const RESTORED_DAYS = 7;
 
-    /** move: move to Trash; dry: only note what would move; warn: note what moves within WARN_DAYS. */
-    private string $mode = 'move';
-
-    /** @var array<string, array{user: int, scope: string}> session id => its owner and what would go (dry and warn runs) */
-    private array $noted = [];
+    /**
+     * Days a warning counts for. A recording warned but not moved within them (it was kept, restored, still being
+     * transcribed meanwhile) is warned again before it moves.
+     */
+    public const WARNING_LASTS_DAYS = 7;
 
     /** @var array<int, true>|null owners who chose "Everything" */
     private ?array $everything = null;
 
-    /** @var array<string, true>|null recordings reachable through a sent item (a recording or a project sent to a teammate) */
-    private ?array $shared = null;
-
     /** @var array<string, true>|null projects kept forever and every folder below them */
     private ?array $keptProjects = null;
 
-    /** @var array<string, array{user: int, scope: string}> what this run moved (for its log and the storage meters) */
-    private array $moved = [];
+    /** @var array<string, mixed>|null what a run reads once (null outside a run: then once a request) */
+    private ?array $cache = null;
+
+    /** @var array<int, list<string>> who the last real run warned: owner => session ids */
+    private array $warned = [];
 
     public function __construct(private readonly SettingsRepository $settings) {}
 
@@ -126,139 +126,129 @@ final class RetentionPolicy
     }
 
     /**
-     * Moves recordings past their retention to the bin (only their audio for owners who did not choose "Everything");
-     * kept recordings and those still recording, uploading or being transcribed stay. Returns how many were moved, or
-     * with [$dryRun] how many would be (logged with their ids, never their content). Safe to stop and run again: what
-     * was moved is left out of the next run, which carries on with the rest.
+     * The daily run. Every recording gets its date the way its row shows it (expiresAt). Nothing moves to Trash unless
+     * its owner was warned at least WARN_DAYS before (a warning counts for WARNING_LASTS_DAYS), except what the person
+     * moved themselves by confirming a shorter period: so a shorter limit they did not choose (a downgrade, a plan
+     * that ended, an admin lowering a plan or an override), a missed run, the end of a restore's wait, a recording
+     * that got its transcript or lost its Keep forever, and the day real deletion is turned on all warn first and
+     * move WARN_DAYS later. Each move checks the exceptions again in the same UPDATE.
+     *
+     * Returns how many recordings were moved, or with [$dryRun] how many are past their date (logged with their ids,
+     * never their content; nobody is warned and no warning is used up). Safe to stop and run again.
      */
     public function applyRetention(?bool $dryRun = null): int
     {
         $dryRun ??= $this->dryRun();
-        $this->mode = $dryRun ? 'dry' : 'move';
-        $this->noted = [];
-        $this->moved = [];
-        $this->forget();
-        $this->trackLimits();
-        $moved = $this->eachExpired();
+        $this->cache = [];
+        $this->everything = null;
+        $this->keptProjects = null;
+        $this->warned = [];
+        $done = [];
+        $candidates = $this->leaveOut(CaptureSession::query()->withoutGlobalScopes()->whereNull('capture_sessions.deleted_at'), array_keys($this->everything()), [], false)
+            ->withExists(['recordings as has_audio' => fn ($r) => $r->whereNotNull('stored_path')]);
+        $candidates->chunkById(500, function (Collection $sessions) use (&$done, $dryRun): void {
+            foreach ($sessions as $session) {
+                /** @var CaptureSession $session */
+                $scope = $this->expiresScope($session);
+                if ($scope === 'audio' && ($session->audio_deleted_at !== null || in_array($session->status, self::AUDIO_KEPT, true) || ! $session->getAttribute('has_audio'))) {
+                    continue;
+                }
+                $due = $this->dueWithWaits($session);
+                if ($due === null) {
+                    continue;
+                }
+                $row = ['user' => (int) $session->user_id, 'scope' => $scope];
+                if ($dryRun) {
+                    if ($due->lte(now())) {
+                        $done[(string) $session->id] = $row;
+                    }
+
+                    continue;
+                }
+                if ($due->lte(now()) && self::warnedLongEnough($session->retention_warned_at)) {
+                    if ($this->moveGuarded($session, $scope)) {
+                        $done[(string) $session->id] = $row;
+                    }
+                } elseif ($due->lte(now()->addDays(self::WARN_DAYS)) && ! self::warningCounts($session->retention_warned_at)) {
+                    $stamped = CaptureSession::query()->withoutGlobalScopes()->whereKey($session->id)
+                        ->where(fn (Builder $q) => $q->whereNull('retention_warned_at')->orWhere('retention_warned_at', '<=', now()->subDays(self::WARNING_LASTS_DAYS)))
+                        ->update(['retention_warned_at' => now()]);
+                    if ($stamped === 1) {
+                        $this->warned[(int) $session->user_id][] = (string) $session->id;
+                    }
+                }
+            }
+        }, 'capture_sessions.id', 'id');
+        $this->cache = null;
+        $scopes = array_count_values(array_column($done, 'scope'));
+        $people = array_unique(array_column($done, 'user'));
+        Log::info($dryRun ? 'Retention dry run: nothing was moved' : 'Retention moved recordings to Trash', [
+            'recordings' => count($done), 'audio_only' => $scopes['audio'] ?? 0, 'everything' => $scopes['all'] ?? 0,
+            'people' => count($people), 'ids' => array_slice(array_keys($done), 0, 1000),
+        ]);
         if (! $dryRun) {
-            // Real moves are logged too (counts and ids, never content), and each person's storage counted once.
-            $scopes = array_count_values(array_column($this->moved, 'scope'));
-            Log::info('Retention moved recordings to Trash', [
-                'recordings' => count($this->moved), 'audio_only' => $scopes['audio'] ?? 0, 'everything' => $scopes['all'] ?? 0,
-                'people' => count(array_unique(array_column($this->moved, 'user'))), 'ids' => array_slice(array_keys($this->moved), 0, 1000),
-            ]);
-            foreach (array_unique(array_column($this->moved, 'user')) as $userId) {
+            // Each person's storage counted once, at the end.
+            foreach ($people as $userId) {
                 app(StorageMeter::class)->refresh((int) $userId);
             }
-            $this->moved = [];
         }
-        if ($dryRun) {
-            $noted = $this->takeNoted();
-            $moved = count($noted);
-            $scopes = array_count_values(array_column($noted, 'scope'));
-            Log::info('Retention dry run: nothing was moved', [
-                'recordings' => $moved, 'audio_only' => $scopes['audio'] ?? 0, 'everything' => $scopes['all'] ?? 0,
-                'people' => count(array_unique(array_column($noted, 'user'))), 'ids' => array_slice(array_keys($noted), 0, 1000),
-            ]);
-        }
-        $this->mode = 'move';
 
-        return $moved;
+        return count($done);
     }
 
     /**
-     * What moves within the next WARN_DAYS days, per owner: session ids that are not past their date yet.
+     * Who the last real run warned, with the recordings it warned them about: owner id => session ids. Each recording
+     * is warned once (retention_warned_at), whichever run first finds it due within WARN_DAYS.
      *
-     * @return array<int, list<string>> user id => session ids
+     * @return array<int, list<string>>
      */
-    public function expiringSoon(): array
+    public function warnedLastRun(): array
     {
-        $this->mode = 'warn';
-        $this->noted = [];
-        $this->forget();
-        $this->eachExpired();
-        $soon = [];
-        foreach ($this->takeNoted() as $id => $row) {
-            $soon[$row['user']][] = (string) $id;
-        }
-        $this->mode = 'move';
-
-        return $soon;
-    }
-
-    /** What a run reads once: who chose Everything, what is shared, which projects are kept forever. */
-    private function forget(): void
-    {
-        $this->everything = null;
-        $this->shared = null;
-        $this->keptProjects = null;
+        return $this->warned;
     }
 
     /**
-     * Notes, per person and workspace, the days retention applies now. When a limit the person did not choose makes them
-     * shorter (a downgrade, a plan that ended, an admin lowering the plan or the person's override), `shortened_at`
-     * holds what was already past the new date for WARN_DAYS: it is warned first and moved after. The person's own
-     * shorter choice (they saw what it moves before saving) applies at once.
+     * The person confirmed a shorter period after seeing what it moves (RetentionChoice::preview): the dialog was their
+     * warning, so those recordings go at the next run instead of WARN_DAYS later.
+     *
+     * @param  list<string>  $sessionIds
      */
-    private function trackLimits(): void
+    public function confirmed(array $sessionIds): void
     {
-        $choice = app(RetentionChoice::class);
-        $states = DB::table('retention_states')->get()->keyBy(fn (object $row): string => $row->workspace_id.':'.$row->user_id);
-        $pairs = CaptureSession::query()->withoutGlobalScopes()->whereNull('deleted_at')->select(['workspace_id', 'user_id'])->distinct()->get();
-        $people = User::query()->whereIn('id', $pairs->pluck('user_id')->unique())->get(['id', 'retention_days'])->keyBy('id');
-        $general = [];
-        foreach ($pairs as $pair) {
-            $workspaceId = (int) $pair->workspace_id;
-            $person = $people->get((int) $pair->user_id);
-            if (! $person instanceof User) {
-                continue;
-            }
-            $own = $person->retention_days;
-            if ($own !== null) {
-                $days = $choice->effectiveDays($person, $workspaceId);
-            } else {
-                $general[$workspaceId] ??= $this->daysForWorkspace($workspaceId);
-                $days = $general[$workspaceId] > 0 ? $general[$workspaceId] : null;
-            }
-            $state = $states->get($workspaceId.':'.$person->id);
-            if ($state === null) {
-                DB::table('retention_states')->insert(['workspace_id' => $workspaceId, 'user_id' => $person->id, 'days' => $days, 'choice' => $own,
-                    'shortened_at' => null, 'created_at' => now(), 'updated_at' => now()]);
-
-                continue;
-            }
-            $before = $state->days === null ? null : (int) $state->days;
-            $shorter = $days !== null && ($before === null || $days < $before);
-            $chosen = $own !== null && $own !== ($state->choice === null ? null : (int) $state->choice) && $days === $own;
-            $shortenedAt = match (true) {
-                $shorter && $chosen => null,
-                $shorter => now(),
-                default => $state->shortened_at,
-            };
-            if ($before !== $days || $state->choice !== $own || $shortenedAt !== $state->shortened_at) {
-                DB::table('retention_states')->where('id', $state->id)->update(['days' => $days, 'choice' => $own, 'shortened_at' => $shortenedAt, 'updated_at' => now()]);
-            }
-            if ($shorter && ! $chosen) {
-                // Read with the person (no query more for the dates their rows show); held for all their workspaces.
-                DB::table('users')->where('id', $person->id)->update(['retention_shortened_at' => now()]);
-            }
+        foreach (array_chunk($sessionIds, 500) as $chunk) {
+            CaptureSession::query()->withoutGlobalScopes()->whereKey($chunk)->update(['retention_warned_at' => now()->subDays(self::WARN_DAYS)]);
         }
     }
 
-    /** @return array<string, true> every recording reachable through a sent item, whoever it was sent to */
-    private function shared(): array
+    /** Whether a warning given at [$at] still counts (it was not over WARNING_LASTS_DAYS ago). */
+    private static function warningCounts(?Carbon $at): bool
     {
-        return $this->shared ??= array_fill_keys(app(Teammates::class)->everySentSessionId(), true);
+        return $at !== null && $at->gt(now()->subDays(self::WARNING_LASTS_DAYS));
     }
 
-    /** @return array<string, true> projects kept forever and every folder below them */
+    /** Whether a warning given at [$at] counts and was WARN_DAYS ago (an hour's slack: the run starts at slightly different times). */
+    private static function warnedLongEnough(?Carbon $at): bool
+    {
+        return self::warningCounts($at) && $at->lte(now()->subDays(self::WARN_DAYS)->addHour());
+    }
+
+    /** @return array<string, true> projects kept forever and every folder below them, across people (read once a run) */
     private function keptProjects(): array
     {
         if ($this->keptProjects !== null) {
             return $this->keptProjects;
         }
-        $kept = Client::acrossPeople()->where('keep_forever', true)->get(['id', 'parent_id', 'workspace_id', 'user_id']);
-        $trees = app(ProjectTree::class)->treesOf($kept->all());
+
+        return $this->keptProjects = $this->keptBelow(Client::acrossPeople()->where('keep_forever', true)->get(['id', 'parent_id', 'workspace_id', 'user_id'])->all());
+    }
+
+    /**
+     * @param  list<Client>  $kept
+     * @return array<string, true> [$kept] and every folder below them
+     */
+    private function keptBelow(array $kept): array
+    {
+        $trees = app(ProjectTree::class)->treesOf($kept);
         $ids = [];
         foreach ($kept as $project) {
             $ids[(string) $project->id] = true;
@@ -267,30 +257,31 @@ final class RetentionPolicy
             }
         }
 
-        return $this->keptProjects = $ids;
+        return $ids;
     }
 
     /**
      * What retention never moves, the same in the run, its preview and the dates the rows show: recordings kept forever
      * or in a project kept forever (or below one), still recording, uploading or processing, with a transcript still
-     * being made, or back from Trash for less than RESTORED_DAYS; for "Audio only", audio already gone (or none) and
-     * recordings that have no transcript (audio only, failed).
+     * being made, or (with [$restored]) back from Trash for less than RESTORED_DAYS; for "Audio only", audio already
+     * gone (or none) and recordings that have no transcript (audio only, failed).
      *
      * @param  Builder<CaptureSession>  $query
-     * @param  list<int>  $everything  people whose recordings move whole (their shared ones stay audio only)
+     * @param  list<int>  $everything  people whose recordings may move whole
+     * @param  list<string>  $shared  recordings of theirs sent to a teammate (those stay "Audio only")
      * @return Builder<CaptureSession>
      */
-    public function leaveOut(Builder $query, array $everything = []): Builder
+    public function leaveOut(Builder $query, array $everything = [], array $shared = [], bool $restored = true): Builder
     {
-        $shared = array_keys($this->shared());
         $kept = array_keys($this->keptProjects());
 
         return $query->where('capture_sessions.keep_forever', false)
             ->whereNotIn('capture_sessions.status', array_map(fn (SessionStatus $s): string => $s->value, self::WAITING))
             ->when($kept !== [], fn (Builder $q) => $q->where(fn (Builder $q) => $q->whereNull('capture_sessions.client_id')->orWhereNotIn('capture_sessions.client_id', $kept)))
+            ->whereNotExists(fn ($q) => $q->from('clients')->whereColumn('clients.id', 'capture_sessions.client_id')->where('clients.keep_forever', true))
             ->whereNotExists(fn ($q) => $q->from('transcripts')->whereColumn('transcripts.capture_session_id', 'capture_sessions.id')
                 ->whereIn('transcripts.status', array_map(fn (TranscriptStatus $s): string => $s->value, self::TRANSCRIBING)))
-            ->where(fn (Builder $q) => $q->whereNull('capture_sessions.restored_at')->orWhere('capture_sessions.restored_at', '<=', now()->subDays(self::RESTORED_DAYS)))
+            ->when($restored, fn (Builder $q) => $q->where(fn (Builder $q) => $q->whereNull('capture_sessions.restored_at')->orWhere('capture_sessions.restored_at', '<=', now()->subDays(self::RESTORED_DAYS))))
             ->where(fn (Builder $q) => $q
                 ->when($everything !== [], fn (Builder $q) => $q->where(fn (Builder $all) => $all->whereIn('capture_sessions.user_id', $everything)
                     ->when($shared !== [], fn (Builder $all) => $all->whereNotIn('capture_sessions.id', $shared))))
@@ -299,104 +290,12 @@ final class RetentionPolicy
                     ->whereExists(fn ($r) => $r->from('recordings')->whereColumn('recordings.capture_session_id', 'capture_sessions.id')->whereNotNull('recordings.stored_path'))));
     }
 
-    /** @return array<string, array{user: int, scope: string}> what the last dry or warning pass noted (then forgotten) */
-    private function takeNoted(): array
-    {
-        $noted = $this->noted;
-        $this->noted = [];
-
-        return $noted;
-    }
-
     /**
-     * Every pass of the rules: a project's own days; the plan's default (else the console's retention) for people who
-     * never chose; each plan's days (or its owner's override) for those people's recordings made since it was set; and
-     * each person's own choice, never longer than their plan allows (RetentionChoice). Whichever comes first moves it.
-     */
-    private function eachExpired(): int
-    {
-        $moved = 0;
-        $chose = User::query()->whereNotNull('retention_days')->select('id');
-        $custom = Client::query()->withoutGlobalScopes()->whereNotNull('retention_days')->get(['id', 'retention_days']);
-        foreach ($custom as $client) {
-            $moved += $this->binExpired(CaptureSession::query()->where('client_id', $client->id), $this->daysFor($client));
-        }
-        // People who never chose, and every recording that was sent to a teammate (those stay on the workspace's rules).
-        $shared = array_keys($this->shared());
-        $workspaceRules = fn (): Builder => CaptureSession::query()->where(fn (Builder $q) => $q->whereNotIn('user_id', $chose)
-            ->when($shared !== [], fn (Builder $q) => $q->orWhereIn('id', $shared)));
-        $general = fn () => $workspaceRules()
-            ->where(fn (Builder $q) => $q->whereNull('client_id')->orWhereNotIn('client_id', $custom->modelKeys()));
-        // The general days: per plan since STO-A (its default), the console's retention for workspaces on no plan. A
-        // plan's default counts from its `retention_from`; older recordings never go sooner than the console's days.
-        $plans = Plan::query()->get(['id', 'default_retention_days', 'retention_from']);
-        foreach ($plans as $plan) {
-            $days = $this->generalDays($plan);
-            $inPlan = fn (): Builder => $general()->whereIn('workspace_id', Workspace::query()->where('plan_id', $plan->id)->select('id'));
-            if ($plan->default_retention_days !== null && $plan->retention_from !== null) {
-                if ($days !== null) {
-                    $moved += $this->binExpired($inPlan()->where('created_at', '>=', $plan->retention_from), $days);
-                    $moved += $this->binExpired($inPlan()->where('created_at', '<', $plan->retention_from), max($days, $this->settings->retentionDays()));
-                }
-            } elseif ($days !== null) {
-                $moved += $this->binExpired($inPlan(), $days);
-            }
-        }
-        $moved += $this->binExpired(
-            $general()->whereIn('workspace_id', Workspace::query()->where(fn (Builder $q) => $q->whereNull('plan_id')->orWhereNotIn('plan_id', $plans->modelKeys()))->select('id')),
-            $this->settings->retentionDays(),
-        );
-        // Since v1.5 each plan's days too: whichever comes first moves a recording, a client's longer days included. Since
-        // v1.6 only recordings made since the plan's retention was set (`retention_from`; none = every one, as before),
-        // and a workspace whose owner has their own retention (the super admin's override) keeps that instead. Since
-        // STO-A only for people who never chose: a choice is held to the plan's longest below.
-        $own = $this->ownRetention();
-        foreach (Plan::query()->whereNotNull('retention_days')->get(['id', 'retention_days', 'retention_from']) as $plan) {
-            $query = $workspaceRules()->whereIn('workspace_id', Workspace::query()->where('plan_id', $plan->id)->whereNotIn('id', array_keys($own))->select('id'));
-            $moved += $this->binExpired($plan->retention_from !== null ? $query->where('created_at', '>=', $plan->retention_from) : $query, max(1, (int) $plan->retention_days));
-        }
-        foreach ($own as $workspaceId => $days) {
-            if ($days !== null) {
-                $from = Workspace::query()->with('plan')->find($workspaceId)?->plan?->retention_from;
-                $query = $workspaceRules()->where('workspace_id', $workspaceId);
-                $moved += $this->binExpired($from !== null ? $query->where('created_at', '>=', $from) : $query, max(1, $days));
-            }
-        }
-        // STO-A: each person's own choice, in each workspace they have recordings in, except what they sent to a teammate.
-        // When the plan holds the choice shorter, the plan's limit counts from its `retention_from`: older recordings
-        // keep the console's days at least (never more than the choice).
-        $choice = app(RetentionChoice::class);
-        foreach (User::query()->whereNotNull('retention_days')->get(['id', 'retention_days']) as $user) {
-            $workspaces = CaptureSession::query()->where('user_id', $user->id)->distinct()->pluck('workspace_id');
-            foreach ($workspaces as $workspaceId) {
-                $days = $choice->effectiveDays($user, (int) $workspaceId);
-                if ($days === null) {
-                    continue;
-                }
-                $mine = fn (): Builder => CaptureSession::query()->where('user_id', $user->id)->where('workspace_id', $workspaceId)
-                    ->when($shared !== [], fn (Builder $q) => $q->whereNotIn('id', $shared));
-                $from = app(Entitlements::class)->plan((int) $workspaceId)->retention_from;
-                $own = (int) $user->retention_days;
-                $held = $own === RetentionChoice::NEVER || $own > $days;
-                if ($held && $from !== null) {
-                    $older = max($days, $this->settings->retentionDays());
-                    $older = $own === RetentionChoice::NEVER ? $older : min($own, $older);
-                    $moved += $this->binExpired($mine()->where('created_at', '>=', $from), $days);
-                    $moved += $this->binExpired($mine()->where('created_at', '<', $from), $older);
-                } else {
-                    $moved += $this->binExpired($mine(), $days);
-                }
-            }
-        }
-
-        return $moved;
-    }
-
-    /**
-     * When the hourly clean-up (applyRetention) moves [$session] to Trash, worked out the same way: the project's own
-     * days, else the general setting; and the workspace's plan days (or its owner's own) when they come first, for
-     * recordings made since the plan's retention was set. Null when it is kept forever or still recording (contract
-     * 2.0.0-i `expires_at`).
+     * When retention moves [$session] to Trash (contract 2.0.0-i `expires_at`), worked out as the daily run does: the
+     * rules' date (dueBy), not before a restore's wait ends, and not before WARN_DAYS after its warning; one due within
+     * WARN_DAYS and not warned yet is warned at the next run and moves WARN_DAYS after it. Null when it never moves:
+     * kept forever (or its project, or a project above it), still recording, being transcribed, or with nothing left to
+     * take. Only its owner sees it (LibraryItemResource).
      */
     public function expiresAt(CaptureSession $session): ?Carbon
     {
@@ -407,37 +306,93 @@ final class RetentionPolicy
         if ($scope === 'audio' && ($session->audio_deleted_at !== null || in_array($session->status, self::AUDIO_KEPT, true))) {
             return null;
         }
-        $at = $this->dueBy($session);
+        $at = $this->dueWithWaits($session);
         if ($at === null) {
             return null;
         }
-        // Back from Trash lately, or a limit the person did not choose got shorter: not sooner than those allow.
-        if ($session->restored_at !== null) {
-            $at = $at->max($session->restored_at->copy()->addDays(self::RESTORED_DAYS));
+        if (self::warningCounts($session->retention_warned_at)) {
+            return $at->max($session->retention_warned_at->copy()->addDays(self::WARN_DAYS));
         }
-        $shortened = $this->owner((int) $session->user_id)->retention_shortened_at;
-        if ($shortened !== null && $shortened->gt(now()->subDays(self::WARN_DAYS))) {
-            $at = $at->max($shortened->copy()->addDays(self::WARN_DAYS));
+        if ($at->lte(now()->addDays(self::WARN_DAYS))) {
+            return $at->max(self::nextRun()->addDays(self::WARN_DAYS));
         }
 
         return $at;
     }
 
-    /** The date by the rules alone (the owner's choice, the project's days, the plan's), before the waits expiresAt adds. */
+    /** The next daily run: 03:00 Pakistan time (routes/console.php). */
+    private static function nextRun(): Carbon
+    {
+        $run = now('Asia/Karachi')->setTime(3, 0);
+        if ($run->lte(now())) {
+            $run->addDay();
+        }
+
+        return $run->setTimezone(config('app.timezone'));
+    }
+
+    /** The rules' date (dueBy), not before a restore's wait is over. */
+    private function dueWithWaits(CaptureSession $session): ?Carbon
+    {
+        $at = $this->dueBy($session);
+        if ($at !== null && $session->restored_at !== null) {
+            $at = $at->max($session->restored_at->copy()->addDays(self::RESTORED_DAYS));
+        }
+
+        return $at;
+    }
+
+    /**
+     * The date by the rules alone. A project's own days count for everyone. The owner's own choice (STO-A), held to
+     * their plan's longest; when the plan holds it shorter, the plan's limit counts from its `retention_from` (older
+     * recordings keep the console's days at least, never more than the choice). Otherwise the workspace's rules: the
+     * plan's default (else the console's), from the plan's `retention_from` when it has a default, and the plan's days
+     * (or its owner's override) for recordings made since `retention_from`, whichever comes first. A recording sent to
+     * a teammate keeps the longer of the owner's date and the workspace's.
+     */
     private function dueBy(CaptureSession $session): ?Carbon
     {
-        $project = $this->projectDays($session);
-        $own = $this->sharedWithTeammate($session) ? false : $this->ownChoice($session);
-        if ($own !== false) {
-            // STO-A: the owner's own choice (null = never), held to their plan's longest; a project's own days still count.
-            $at = $own === null ? null : $session->created_at->copy()->addDays($own);
-            if ($project !== null) {
-                $byProject = $session->created_at->copy()->addDays($project);
-                $at = $at === null ? $byProject : $at->min($byProject);
-            }
-
-            return $at;
+        $workspace = $this->workspaceDue($session);
+        $own = $this->ownChoice($session);
+        if ($own === false) {
+            return $workspace;
         }
+        $at = $this->ownDue($session, $own);
+        if ($this->sharedWithTeammate($session)) {
+            return $at === null || $workspace === null ? null : $at->max($workspace);
+        }
+
+        return $at;
+    }
+
+    /** The owner's own date for [$session]: their effective days [$days] (null = never), the plan's split, a project's days. */
+    private function ownDue(CaptureSession $session, ?int $days): ?Carbon
+    {
+        $project = $this->projectDays($session);
+        $at = null;
+        if ($days !== null) {
+            $own = $this->owner((int) $session->user_id)->retention_days;
+            $own = $own === null ? null : (int) $own;
+            $held = $own === RetentionChoice::NEVER || ($own !== null && $own > $days);
+            $from = $this->workspaceRetention((int) $session->workspace_id)[1];
+            if ($held && $from !== null && $session->created_at->lt($from)) {
+                $older = max($days, $this->settings->retentionDays());
+                $days = $own === RetentionChoice::NEVER ? $older : min((int) $own, $older);
+            }
+            $at = $session->created_at->copy()->addDays($days);
+        }
+        if ($project !== null) {
+            $byProject = $session->created_at->copy()->addDays($project);
+            $at = $at === null ? $byProject : $at->min($byProject);
+        }
+
+        return $at;
+    }
+
+    /** The workspace's date for [$session] (the rules for people who never chose). */
+    private function workspaceDue(CaptureSession $session): ?Carbon
+    {
+        $project = $this->projectDays($session);
         [$days, $from, $planGeneral, $hasDefault] = $this->workspaceRetention((int) $session->workspace_id);
         $general = $project ?? $planGeneral;
         // A plan's own default counts from its retention_from; older recordings never go sooner than the console's days.
@@ -465,8 +420,8 @@ final class RetentionPolicy
     }
 
     /**
-     * Whether [$session] was sent to a teammate (on its own or in a project): then the workspace's rules apply to it,
-     * never its owner's own choice, and only its audio goes. Read once a request, and only for owners who chose.
+     * Whether [$session] was sent to a teammate (on its own or in a project): then it keeps the longer of its owner's
+     * date and the workspace's, and only its audio goes. Only for owners who chose; their sent items read once.
      */
     private function sharedWithTeammate(CaptureSession $session): bool
     {
@@ -474,12 +429,7 @@ final class RetentionPolicy
         if ($owner->retention_days === null && $owner->retention_scope !== 'all') {
             return false;
         }
-        $key = 'el.retention-shared';
-        $ids = request()->attributes->get($key);
-        if (! is_array($ids)) {
-            $ids = array_fill_keys(app(Teammates::class)->everySentSessionId(), true);
-            request()->attributes->set($key, $ids);
-        }
+        $ids = $this->remember('sent.'.$session->user_id, fn (): array => array_fill_keys(app(Teammates::class)->sentSessionIdsOf((int) $session->user_id), true));
 
         return isset($ids[(string) $session->id]);
     }
@@ -490,24 +440,15 @@ final class RetentionPolicy
         return $this->sharedWithTeammate($session) ? 'audio' : $this->scopeOf((int) $session->user_id);
     }
 
-    /**
-     * The owner's own days for [$session] (null = never), or false when they never chose. Read once a request per owner
-     * and workspace.
-     */
+    /** The owner's own days for [$session] (null = never), or false when they never chose. Read once per owner and workspace. */
     private function ownChoice(CaptureSession $session): int|false|null
     {
-        $key = 'el.retention-choice.'.$session->user_id.'.'.$session->workspace_id;
-        if (request()->attributes->has($key)) {
-            /** @var int|false|null $cached */
-            $cached = request()->attributes->get($key);
+        /** @var int|false|null */
+        return $this->remember('choice.'.$session->user_id.'.'.$session->workspace_id, function () use ($session): int|false|null {
+            $owner = $this->owner((int) $session->user_id);
 
-            return $cached;
-        }
-        $owner = $this->owner((int) $session->user_id);
-        $days = $owner->retention_days !== null ? app(RetentionChoice::class)->effectiveDays($owner, (int) $session->workspace_id) : false;
-        request()->attributes->set($key, $days);
-
-        return $days;
+            return $owner->retention_days !== null ? app(RetentionChoice::class)->effectiveDays($owner, (int) $session->workspace_id) : false;
+        });
     }
 
     /** "audio" unless the person chose "Everything" (users.retention_scope). */
@@ -516,50 +457,67 @@ final class RetentionPolicy
         return $this->owner($userId)->retention_scope === 'all' ? 'all' : 'audio';
     }
 
-    /** The owner's retention choice and scope, read once a request per person. */
+    /** The owner's retention choice and scope, read once per person. */
     private function owner(int $userId): User
     {
-        $key = 'el.retention-owner.'.$userId;
-        $owner = request()->attributes->get($key);
-        if (! $owner instanceof User) {
+        /** @var User */
+        return $this->remember('owner.'.$userId, function () use ($userId): User {
             // The person asking is already loaded (a device's person on the API): their own recordings cost no query.
-            $me = request()->user();
+            $me = $this->cache === null ? request()->user() : null;
             if ($me instanceof Device) {
                 $me = $me->relationLoaded('user') ? $me->user : null;
             }
-            $owner = $me instanceof User && (int) $me->id === $userId
-                ? $me
-                : (User::query()->find($userId, ['id', 'retention_days', 'retention_scope', 'retention_shortened_at']) ?? new User);
-            request()->attributes->set($key, $owner);
-        }
 
-        return $owner;
+            return $me instanceof User && (int) $me->id === $userId
+                ? $me
+                : (User::query()->find($userId, ['id', 'retention_days', 'retention_scope']) ?? new User);
+        });
     }
 
-    /** Whether [$session]'s project has "Keep this project's recordings forever" on; read once a request per workspace. */
+    /**
+     * [$make]'s answer under [$key]: once a run during the daily run (its own memory, so a later run reads afresh),
+     * otherwise once a request (a library page costs the same whatever its size).
+     */
+    private function remember(string $key, \Closure $make): mixed
+    {
+        if ($this->cache !== null) {
+            if (! array_key_exists($key, $this->cache)) {
+                $this->cache[$key] = $make();
+            }
+
+            return $this->cache[$key];
+        }
+        $key = 'el.retention.'.$key;
+        if (! request()->attributes->has($key)) {
+            request()->attributes->set($key, $make());
+        }
+
+        return request()->attributes->get($key);
+    }
+
+    /** Whether [$session]'s project, or a project above it, has "Keep this project's recordings forever" on. */
     private function projectKeptForever(CaptureSession $session): bool
     {
         if ($session->client_id === null) {
             return false;
         }
         $client = $session->relationLoaded('client') ? $session->client : null;
-        if ($client instanceof Client) {
+        if ($client instanceof Client && ($client->keep_forever === true || $client->parent_id === null)) {
+            // Kept itself, or a top-level project that is not: no project above it to ask.
             return $client->keep_forever === true;
         }
-        $key = 'el.project-forever.'.$session->workspace_id;
-        $ids = request()->attributes->get($key);
-        if (! is_array($ids)) {
-            $ids = array_flip(Client::acrossPeople()->where('workspace_id', $session->workspace_id)->where('keep_forever', true)->pluck('id')->all());
-            request()->attributes->set($key, $ids);
-        }
+        $kept = $this->cache !== null
+            ? $this->keptProjects()
+            : $this->remember('kept.'.$session->user_id, fn (): array => $this->keptBelow(
+                Client::acrossPeople()->where('user_id', $session->user_id)->where('keep_forever', true)->get(['id', 'parent_id', 'workspace_id', 'user_id'])->all()));
 
-        return isset($ids[$session->client_id]);
+        return isset($kept[(string) $session->client_id]);
     }
 
     /**
-     * The days of [$session]'s project when it has its own (1 to 365), as applyRetention reads them. The loaded project
-     * when there is one; otherwise, as on a recording a teammate sent (Teammates::readOnly hides the sender's project),
-     * the workspace's projects with their own days, read once a request whoever is asking.
+     * The days of [$session]'s project when it has its own (1 to 365). The loaded project when there is one; otherwise,
+     * as on a recording a teammate sent (Teammates::readOnly hides the sender's project), the workspace's projects with
+     * their own days, read once.
      */
     private function projectDays(CaptureSession $session): ?int
     {
@@ -570,130 +528,66 @@ final class RetentionPolicy
         if ($client instanceof Client) {
             return $client->retention_days !== null ? $this->daysFor($client) : null;
         }
-        $key = 'el.project-days.'.$session->workspace_id;
-        $days = request()->attributes->get($key);
-        if (! is_array($days)) {
-            $days = Client::acrossPeople()->where('workspace_id', $session->workspace_id)->whereNotNull('retention_days')
-                ->pluck('retention_days', 'id')->map(fn ($d): int => max(1, min(365, (int) $d)))->all();
-            request()->attributes->set($key, $days);
-        }
+        /** @var array<string, int> $days */
+        $days = $this->remember('project-days.'.$session->workspace_id, fn (): array => Client::acrossPeople()->where('workspace_id', $session->workspace_id)
+            ->whereNotNull('retention_days')->pluck('retention_days', 'id')->map(fn ($d): int => max(1, min(365, (int) $d)))->all());
 
         return $days[$session->client_id] ?? null;
     }
 
     /**
-     * The plan's retention of a workspace as applyRetention reads it (its owner's own days instead, when they have
-     * them: ownRetention(), the last owner by id winning), and since when it counts. One query, read once a request,
-     * so a library page costs the same whatever its size and however many people have their own limits.
-     *
-     * Since STO-A also the general days of its plan (generalDays(): its default, else the console's; null = never).
+     * The plan's retention of a workspace (its owner's own days instead, when they have them, the last owner by id
+     * winning), since when it counts, and since STO-A the general days of its plan (generalDays(): its default, else
+     * the console's; null = never) and whether it has a default. One query, read once.
      *
      * @return array{0: int|null, 1: Carbon|null, 2: int|null, 3: bool}
      */
     private function workspaceRetention(int $workspaceId): array
     {
-        $key = 'el.retention.'.$workspaceId;
-        $cached = request()->attributes->get($key);
-        if (is_array($cached)) {
-            /** @var array{0: int|null, 1: Carbon|null, 2: int|null, 3: bool} $cached */
-            return $cached;
-        }
-        $rows = DB::table('workspaces')
-            ->leftJoin('plans', 'plans.id', '=', 'workspaces.plan_id')
-            ->leftJoin('workspace_user', fn ($join) => $join->on('workspace_user.workspace_id', '=', 'workspaces.id')->where('workspace_user.role', 'owner'))
-            ->leftJoin('users', fn ($join) => $join->on('users.id', '=', 'workspace_user.user_id')->whereNotNull('users.entitlement_overrides'))
-            ->where('workspaces.id', $workspaceId)->orderBy('users.id')
-            ->get(['plans.retention_days', 'plans.retention_from', 'plans.default_retention_days', 'users.entitlement_overrides as overrides']);
-        $first = $rows->first();
-        $days = $first?->retention_days !== null ? (int) $first->retention_days : null;
-        $from = $first?->retention_from !== null ? Carbon::parse((string) $first->retention_from) : null;
-        foreach ($rows as $row) {
-            $limits = is_string($row->overrides) ? (json_decode($row->overrides, true)['limits'] ?? null) : null;
-            if (is_array($limits) && array_key_exists('retention_days', $limits)) {
-                $days = is_numeric($limits['retention_days']) ? (int) $limits['retention_days'] : null;
+        /** @var array{0: int|null, 1: Carbon|null, 2: int|null, 3: bool} */
+        return $this->remember('workspace.'.$workspaceId, function () use ($workspaceId): array {
+            $rows = DB::table('workspaces')
+                ->leftJoin('plans', 'plans.id', '=', 'workspaces.plan_id')
+                ->leftJoin('workspace_user', fn ($join) => $join->on('workspace_user.workspace_id', '=', 'workspaces.id')->where('workspace_user.role', 'owner'))
+                ->leftJoin('users', fn ($join) => $join->on('users.id', '=', 'workspace_user.user_id')->whereNotNull('users.entitlement_overrides'))
+                ->where('workspaces.id', $workspaceId)->orderBy('users.id')
+                ->get(['plans.retention_days', 'plans.retention_from', 'plans.default_retention_days', 'users.entitlement_overrides as overrides']);
+            $first = $rows->first();
+            $days = $first?->retention_days !== null ? (int) $first->retention_days : null;
+            $from = $first?->retention_from !== null ? Carbon::parse((string) $first->retention_from) : null;
+            foreach ($rows as $row) {
+                $limits = is_string($row->overrides) ? (json_decode($row->overrides, true)['limits'] ?? null) : null;
+                if (is_array($limits) && array_key_exists('retention_days', $limits)) {
+                    $days = is_numeric($limits['retention_days']) ? (int) $limits['retention_days'] : null;
+                }
             }
-        }
-        $plan = new Plan;
-        $plan->default_retention_days = $first?->default_retention_days !== null ? (int) $first->default_retention_days : null;
-        $result = [$days, $from, $this->generalDays($plan), $plan->default_retention_days !== null];
-        request()->attributes->set($key, $result);
+            $plan = new Plan;
+            $plan->default_retention_days = $first?->default_retention_days !== null ? (int) $first->default_retention_days : null;
 
-        return $result;
-    }
-
-    /** @return array<int, int|null> workspace id => its owner's own retention days (null = none) */
-    private function ownRetention(): array
-    {
-        $own = [];
-        User::query()->whereNotNull('entitlement_overrides')->get(['id', 'entitlement_overrides'])->each(function (User $user) use (&$own): void {
-            $limits = $user->entitlement_overrides['limits'] ?? null;
-            if (! is_array($limits) || ! array_key_exists('retention_days', $limits)) {
-                return;
-            }
-            $days = is_numeric($limits['retention_days']) ? (int) $limits['retention_days'] : null;
-            foreach (DB::table('workspace_user')->where('user_id', $user->id)->where('role', 'owner')->pluck('workspace_id') as $workspaceId) {
-                $own[(int) $workspaceId] = $days;
-            }
+            return [$days, $from, $this->generalDays($plan), $plan->default_retention_days !== null];
         });
-
-        return $own;
     }
 
     /**
-     * Moves what [$query] holds past [$days] to Trash, 100 at a time: the whole recording for owners who chose
-     * "Everything" (never one they sent to a teammate), otherwise its audio only (STO-A). A dry or warning run only
-     * notes them. What a limit the person did not choose made due at once waits WARN_DAYS (trackLimits). Each move
-     * checks every exception again in the same UPDATE, so a transcription started meanwhile keeps the recording.
-     *
-     * @param  Builder<CaptureSession>  $query
+     * Moves [$session] (whole, or its audio) only if it still qualifies, in one UPDATE that checks every exception again:
+     * kept (itself, its project or one above), still recording, being transcribed, back from Trash lately, its warning
+     * (given, WARN_DAYS old, still counting), its owner's choice as the date was worked out with, and for a whole move
+     * that its owner still chose "Everything" and it was not sent to a teammate on its own. True when it moved. The
+     * delete's own listeners run as for any delete (the provider's copy, the audit, the Activity).
      */
-    private function binExpired(Builder $query, int $days): int
+    private function moveGuarded(CaptureSession $session, string $scope): bool
     {
-        $everything = array_keys($this->everything());
-        $cutoff = now()->subDays($days);
-        $this->leaveOut($query, $everything);
-        $grace = fn ($q, Carbon $since) => $q->from('users')->whereColumn('users.id', 'capture_sessions.user_id')->where('users.retention_shortened_at', '>', $since);
-        if ($this->mode === 'warn') {
-            // Once, on the day an item has WARN_DAYS left (more than WARN_DAYS - 1, at most WARN_DAYS: one daily run
-            // sees it); on the day a limit got shorter, everything it makes due.
-            $query->where(fn (Builder $q) => $q
-                ->where(fn (Builder $q) => $q->where('created_at', '>', $cutoff->copy()->addDays(self::WARN_DAYS - 1))->where('created_at', '<=', $cutoff->copy()->addDays(self::WARN_DAYS)))
-                ->orWhere(fn (Builder $q) => $q->where('created_at', '<=', $cutoff->copy()->addDays(self::WARN_DAYS))->whereExists(fn ($g) => $grace($g, now()->subDay()))));
-        } else {
-            $query->where('created_at', '<', $cutoff)->whereNotExists(fn ($g) => $grace($g, now()->subDays(self::WARN_DAYS)));
-        }
-        $everyone = array_fill_keys($everything, true);
-        $shared = $this->shared();
-        $moved = 0;
-        $query->chunkById(100, function (Collection $sessions) use (&$moved, $everyone, $shared, $everything): void {
-            foreach ($sessions as $session) {
-                /** @var CaptureSession $session */
-                $scope = isset($everyone[(int) $session->user_id]) && ! isset($shared[(string) $session->id]) ? 'all' : 'audio';
-                if ($this->mode !== 'move') {
-                    $this->noted[(string) $session->id] ??= ['user' => (int) $session->user_id, 'scope' => $scope];
-
-                    continue;
-                }
-                if ($this->moveGuarded($session, $scope, $everything)) {
-                    $this->moved[(string) $session->id] = ['user' => (int) $session->user_id, 'scope' => $scope];
-                    $moved++;
-                }
-            }
-        });
-
-        return $moved;
-    }
-
-    /**
-     * Moves [$session] (whole, or its audio) only if it still qualifies: one UPDATE with every exception in it. True
-     * when it moved. The delete's own listeners run as for any delete (the provider's copy, the audit, the Activity).
-     *
-     * @param  list<int>  $everything
-     */
-    private function moveGuarded(CaptureSession $session, string $scope, array $everything): bool
-    {
-        $guard = $this->leaveOut(CaptureSession::query()->withoutGlobalScopes()->whereKey($session->id)->whereNull('capture_sessions.deleted_at'), $everything);
+        $owner = $this->owner((int) $session->user_id);
+        $guard = $this->leaveOut(CaptureSession::query()->withoutGlobalScopes()->whereKey($session->id)->whereNull('capture_sessions.deleted_at'), $scope === 'all' ? [(int) $session->user_id] : [])
+            ->where('capture_sessions.created_at', $session->created_at)
+            ->whereNotNull('capture_sessions.retention_warned_at')
+            ->where('capture_sessions.retention_warned_at', '>', now()->subDays(self::WARNING_LASTS_DAYS))
+            ->where('capture_sessions.retention_warned_at', '<=', now()->subDays(self::WARN_DAYS)->addHour())
+            ->whereExists(fn ($u) => $u->from('users')->whereColumn('users.id', 'capture_sessions.user_id')
+                ->when($owner->retention_days === null, fn ($u) => $u->whereNull('users.retention_days'), fn ($u) => $u->where('users.retention_days', $owner->retention_days))
+                ->when($scope === 'all', fn ($u) => $u->where('users.retention_scope', 'all')));
         if ($scope === 'all') {
+            $guard->whereNotExists(fn ($s) => $s->from('sent_items')->whereColumn('sent_items.capture_session_id', 'capture_sessions.id'));
             if ($guard->update(['deleted_at' => now(), 'updated_at' => now()]) !== 1) {
                 return false;
             }
@@ -773,8 +667,8 @@ final class RetentionPolicy
             throw new ApiError(410, 'restore_expired', 'This recording can no longer be restored.');
         }
         $session->restore();
-        // Since STO-A retention leaves it alone for RESTORED_DAYS (Keep forever keeps it for good).
-        $session->forceFill(['restored_at' => now()])->saveQuietly();
+        // Since STO-A retention leaves it alone for RESTORED_DAYS (Keep forever keeps it for good), and warns again first.
+        $session->forceFill(['restored_at' => now(), 'retention_warned_at' => null])->saveQuietly();
 
         return $session->refresh();
     }

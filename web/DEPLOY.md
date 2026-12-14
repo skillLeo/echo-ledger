@@ -123,7 +123,8 @@ The scheduler (`routes/console.php`) runs:
   recovery rounds (15 minutes apart at first, doubling up to 8 hours), after which the device is asked for the file.
 - `recordings:retention` daily at 03:00 Asia/Karachi (since STO-A: recordings past their retention go to Trash, their
   audio only unless the person chose Everything; people are told 3 days before). It is a dry run until an admin turns
-  off Admin › Settings › Storage › Retention dry run: it then only logs counts and ids. `recordings:empty-trash` hourly
+  off Admin › Settings › Storage › Retention dry run: until then it only logs counts and ids and warns nobody, so the
+  first real run only warns and moves start 3 days later. `recordings:empty-trash` hourly
   (Trash erases what has waited 7 days, 168 hours; a server that stored the old 48 is raised to 168 by the migration,
   any other value stays) and `model:prune` daily (webhook events, old tombstones and other expired rows)
 - `sanctum:prune-expired --hours=24` daily

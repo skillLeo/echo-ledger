@@ -209,14 +209,15 @@ final class Teammates
     }
 
     /**
-     * Every recording reachable through a sent item, whoever it was sent to (STO-A: retention leaves them to the
-     * workspace's rules, never the owner's own choice). Trashed ones included.
+     * The recordings of [$userId] reachable through what they sent to a teammate, on its own or in a project (STO-A:
+     * retention keeps them the longer of their own period and the workspace's, and takes only their audio). Their own
+     * sent items only, trashed recordings included.
      *
      * @return list<string>
      */
-    public function everySentSessionId(): array
+    public function sentSessionIdsOf(int $userId): array
     {
-        $items = SentItem::query()->get(['kind', 'capture_session_id', 'client_id', 'session_ids']);
+        $items = SentItem::query()->where('from_user_id', $userId)->get(['kind', 'capture_session_id', 'client_id', 'session_ids']);
         if ($items->isEmpty()) {
             return [];
         }

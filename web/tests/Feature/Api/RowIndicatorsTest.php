@@ -281,6 +281,8 @@ describe('expires_at', function () {
         $long = rowSession($onPlan(['retention_days' => 90, 'retention_from' => now()->subYear()]), ['created_at' => now()->subDays(3)]);
         $own = rowSession($onPlan(['retention_days' => 10, 'retention_from' => now()->subYear()], ['retention_days' => 4]), ['created_at' => now()->subDays(3)]);
         $never = rowSession($onPlan(['retention_days' => 10, 'retention_from' => now()->subYear()], ['retention_days' => null]), ['created_at' => now()->subDays(3)]);
+        // The rules' own dates: every owner already told (one due within 3 days and not told goes 3 days after its warning).
+        retentionAlreadyWarned();
 
         $at = fn (CaptureSession $s): ?string => $policy->expiresAt(stored($s->id))?->toAtomString();
         $made = now()->subDays(3);

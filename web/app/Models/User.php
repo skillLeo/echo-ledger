@@ -57,7 +57,6 @@ use Laravel\Passport\HasApiTokens;
  * @property bool $has_password whether its owner chose a password (since v1.6: an account made with a code or Google has none)
  * @property int|null $retention_days Settings › Storage › Keep recordings for (STO-A): 1-3650 days, 0 = Never delete; null = never chose
  * @property string|null $retention_scope Settings › Storage › What to delete (STO-A): audio | all; null = audio
- * @property Carbon|null $retention_shortened_at when a limit the person did not choose last made their retention shorter (STO-A)
  * @property array<string, mixed>|null $call_settings After each call, When to ask, short calls, the rules' version (since 2.0.0-w)
  * @property array{features?: array<string, bool>, limits?: array<string, int|float|null>}|null $entitlement_overrides the super admin's own settings for this person (since v1.6)
  * @property string|null $transcription_key the person's own Groq key, encrypted (since v1.6; never sent back)
@@ -235,7 +234,6 @@ class User extends Authenticatable implements FilamentUser, HasAppAuthentication
             'avatar_version' => 'integer',
             'avatar_color' => 'integer',
             'retention_days' => 'integer',
-            'retention_shortened_at' => 'datetime',
             'email_restore' => 'encrypted:array',
             'email_restore_until' => 'datetime',
             'recovery_codes_generated_at' => 'datetime',

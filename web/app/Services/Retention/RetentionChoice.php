@@ -143,7 +143,12 @@ final class RetentionChoice
         if (array_key_exists('scope', $input)) {
             $changes['retention_scope'] = $scope;
         }
+        $before = $this->previewIds($user, $user->retention_days === null ? null : (int) $user->retention_days, self::scope($user));
         $user->forceFill($changes)->save();
+        // The person saw what a shorter period (or Everything) moves and confirmed it: that was their warning, so it goes
+        // at the next run. What the old choice already moved stays as it was.
+        $now = $this->previewIds($user, $user->retention_days === null ? null : (int) $user->retention_days, self::scope($user));
+        $this->policy->confirmed(array_values(array_diff($now, $before)));
     }
 
     /**
@@ -157,24 +162,49 @@ final class RetentionChoice
     {
         $count = 0;
         $bytes = 0;
-        $workspaces = CaptureSession::query()->withoutGlobalScopes()->where('user_id', $user->id)->whereNull('deleted_at')->distinct()->pluck('workspace_id');
-        $shared = app(Teammates::class)->everySentSessionId();
-        foreach ($workspaces as $workspaceId) {
-            $effective = $this->apply($days, $this->limits((int) $workspaceId));
-            if ($effective === null) {
-                continue;
-            }
-            // The run's own exceptions (RetentionPolicy::leaveOut); what was sent to a teammate keeps the workspace's rules.
-            $query = $this->policy->leaveOut(CaptureSession::query()->withoutGlobalScopes()->whereNull('capture_sessions.deleted_at')
-                ->where('user_id', $user->id)->where('workspace_id', $workspaceId)
-                ->where('created_at', '<', now()->subDays($effective))
-                ->when($shared !== [], fn (Builder $q) => $q->whereNotIn('capture_sessions.id', $shared)), $scope === 'all' ? [(int) $user->id] : []);
+        foreach ($this->previewQueries($user, $days, $scope) as $query) {
             $ids = (clone $query)->select('capture_sessions.id');
             $count += $query->count();
             $bytes += (int) Recording::query()->whereIn('capture_session_id', $ids)->whereNotNull('stored_path')->sum('stored_size_bytes');
         }
 
         return ['days' => $days ?? 0, 'scope' => $scope, 'recordings' => $count, 'bytes' => $bytes, 'trash_days' => intdiv(CaptureSession::binHours() + 23, 24)];
+    }
+
+    /** @return list<string> the recordings preview() counts */
+    private function previewIds(User $user, ?int $days, string $scope): array
+    {
+        $ids = [];
+        foreach ($this->previewQueries($user, $days, $scope) as $query) {
+            array_push($ids, ...$query->pluck('capture_sessions.id')->map(fn ($id): string => (string) $id)->all());
+        }
+
+        return $ids;
+    }
+
+    /**
+     * One query per workspace the person has recordings in: theirs past [$days] (held to the plan), with the run's own
+     * exceptions (RetentionPolicy::leaveOut), never one they sent to a teammate (those keep the longer period).
+     *
+     * @return list<Builder<CaptureSession>>
+     */
+    private function previewQueries(User $user, ?int $days, string $scope): array
+    {
+        $queries = [];
+        $workspaces = CaptureSession::query()->withoutGlobalScopes()->where('user_id', $user->id)->whereNull('deleted_at')->distinct()->pluck('workspace_id');
+        $shared = $workspaces->isEmpty() ? [] : app(Teammates::class)->sentSessionIdsOf((int) $user->id);
+        foreach ($workspaces as $workspaceId) {
+            $effective = $this->apply($days, $this->limits((int) $workspaceId));
+            if ($effective === null) {
+                continue;
+            }
+            $queries[] = $this->policy->leaveOut(CaptureSession::query()->withoutGlobalScopes()->whereNull('capture_sessions.deleted_at')
+                ->where('user_id', $user->id)->where('workspace_id', $workspaceId)
+                ->where('created_at', '<', now()->subDays($effective))
+                ->when($shared !== [], fn (Builder $q) => $q->whereNotIn('capture_sessions.id', $shared)), $scope === 'all' ? [(int) $user->id] : []);
+        }
+
+        return $queries;
     }
 
     /**
