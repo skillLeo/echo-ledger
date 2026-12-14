@@ -381,7 +381,10 @@ class AppServiceProvider extends ServiceProvider
         // Since 2.1 (AIX-01): starting a For AI export (a ZIP or a PDF built on the server), per person from the console and
         // all their devices. The transcript's other export formats, and the console's waiting page looking again, are not counted.
         RateLimiter::for('ai-export', function (Request $request) use ($person) {
-            $ai = ($request->route('format') !== null && $request->query('export') === null) || str_starts_with((string) $request->query('format'), 'ai_');
+            // AdminAiExportController's own test of its waiting page (one non-empty string): anything else counts.
+            $waiting = is_string($request->query('export')) && $request->query('export') !== '';
+            $format = $request->query('format');
+            $ai = ($request->route('format') !== null && ! $waiting) || (is_string($format) && str_starts_with($format, 'ai_'));
 
             return $ai ? Limit::perMinute(10)->by('ai-export:'.$person($request)) : Limit::none();
         });

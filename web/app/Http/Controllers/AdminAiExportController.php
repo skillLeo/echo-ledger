@@ -37,7 +37,10 @@ final class AdminAiExportController extends Controller
         abort_unless($transcript instanceof Transcript, 404);
         $transcript->setRelation('captureSession', $model);
 
+        // The waiting page's export id, one non-empty string; anything else written as `export` is refused (the
+        // ai-export limiter counts every request but this one).
         $waiting = $request->query('export');
+        abort_if($request->query->has('export') && (! is_string($waiting) || $waiting === ''), 422);
         if (is_string($waiting) && $waiting !== '') {
             $export = AiExport::query()->where('user_id', (int) auth()->id())->where('capture_session_id', $model->id)->where('format', $format)->find($waiting);
             abort_unless($export instanceof AiExport, 404);

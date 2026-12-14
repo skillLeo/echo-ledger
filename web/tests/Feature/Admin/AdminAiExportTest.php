@@ -114,6 +114,19 @@ it('says it in the console\'s language: Urdu right to left', function () {
     expect($page)->toContain('dir="rtl"')->toContain('اے آئی کے لیے ایکسپورٹ تیار ہو رہا ہے…')->not->toContain('Preparing the export for AI…');
 });
 
+it('counts every request that is not the waiting page looking again, however `export` is written', function () {
+    $url = route('admin.sessions.ai-export', ['session' => $this->session->id, 'format' => 'zip']);
+    // Not a waiting page's export id: refused, and counted like a start.
+    $this->get($url.'?export[]=x')->assertStatus(422);
+    $this->get($url.'?export=')->assertStatus(422);
+    foreach (range(1, 4) as $i) {
+        $this->get($url.'?export[]=x')->assertStatus(422);
+        $this->get($url.'?export=')->assertStatus(422);
+    }
+    $this->get($url.'?export[]=x')->assertStatus(429);
+    $this->get($url)->assertStatus(429);
+});
+
 it('limits how often one person starts a For AI export', function () {
     $url = route('admin.sessions.ai-export', ['session' => $this->session->id, 'format' => 'zip']);
     foreach (range(1, 10) as $i) {

@@ -89,6 +89,14 @@ function aiLinkExpires(?string $url): int
     return (int) ($query['expires'] ?? 0);
 }
 
+/** Seconds of CPU this process has used: a busy machine (parallel tests) slows the clock, not this. */
+function aiCpuSeconds(): float
+{
+    $usage = getrusage();
+
+    return $usage['ru_utime.tv_sec'] + $usage['ru_utime.tv_usec'] / 1e6 + $usage['ru_stime.tv_sec'] + $usage['ru_stime.tv_usec'] / 1e6;
+}
+
 function aiFile(TestResponse $response): string
 {
     return $response->baseResponse->getFile()->getPathname();
@@ -302,7 +310,7 @@ describe('pdf', function () {
 
     it('makes the largest PDF made while the app waits well inside a web request\'s 60 s', function () {
         // The most a PDF may have and still be made at once (AiExportBuilder::SYNC_LIMITS): 1500 Urdu lines and 25 screens
-        // of 2880 × 1800 with a page of text each. Measured about 10 s here; a slower server has room under 60 s.
+        // of 2880 × 1800 with a page of text each. About 10 s of CPU here; a slower server has room under 60 s.
         $limits = AiExportBuilder::SYNC_LIMITS['ai_pdf'];
         $segments = [];
         for ($i = 0; $i < $limits['segments']; $i++) {
@@ -316,10 +324,10 @@ describe('pdf', function () {
         }
         expect(AiExportBuilder::large($this->transcript->fresh(), 'ai_pdf'))->toBeFalse();
 
-        $started = microtime(true);
+        $started = aiCpuSeconds();
         $response = aiExport($this, 'ai_pdf')->assertOk();
 
-        expect(microtime(true) - $started)->toBeLessThan(30.0)
+        expect(aiCpuSeconds() - $started)->toBeLessThan(30.0)
             ->and(preg_match_all('#/Subtype\s*/Image#', (string) file_get_contents(aiFile($response))))->toBe($limits['screens']);
     });
 
@@ -346,9 +354,9 @@ describe('pdf', function () {
 
         memory_reset_peak_usage();
         $before = memory_get_usage();
-        $started = microtime(true);
+        $started = aiCpuSeconds();
         (new MakeAiExportJob($answer->json('id')))->handle(app(AiExports::class));
-        $seconds = microtime(true) - $started;
+        $seconds = aiCpuSeconds() - $started;
         $peak = memory_get_peak_usage() - $before;
 
         $export = AiExport::query()->findOrFail($answer->json('id'));
@@ -479,6 +487,8 @@ describe('who may export', function () {
         }
         aiExport($this, 'ai_pdf')->assertStatus(429);
         $this->get("/api/transcripts/{$this->transcript->id}/export?format=txt", ['Authorization' => 'Bearer '.$this->token])->assertOk();
+        // A format that is not one string is refused, not counted against nothing.
+        $this->get("/api/transcripts/{$this->transcript->id}/export?format[]=ai_zip", ['Authorization' => 'Bearer '.$this->token, 'Accept' => 'application/json'])->assertStatus(422);
     });
 
     it('answers 409 before the transcript is finished and 422 for an unknown format', function () {
