@@ -285,7 +285,13 @@ trait ManagesAppPages
                 ];
             })
             ->extraModalFooterActions(fn (): array => $this->context()->flag('can_upgrade') ? [Action::make('seePlans')->label(__('See plans'))->color('gray')->url(fn (): string => EditProfile::settingsUrl('plan'))] : [])
-            ->modalSubmitActionLabel(__('Save'))
+            // The button says what happens: a shorter period that moves something says so.
+            ->modalSubmitActionLabel(function (): string {
+                $data = $this->mountedActions[0]['data'] ?? [];
+                $line = is_array($data) ? $this->retentionPreviewLine(self::chosenDays($data['choice'] ?? null, $data['custom'] ?? null)) : '';
+
+                return $line !== '' ? __('Move to Trash') : __('Save');
+            })
             ->action(function (array $data) use ($choice): void {
                 $days = self::chosenDays($data['choice'] ?? null, $data['custom'] ?? null);
                 $user = $this->account();
@@ -368,8 +374,8 @@ trait ManagesAppPages
         $words = ['count' => number_format($preview['recordings']), 'size' => Formats::bytes($preview['bytes']), 'trash' => number_format($preview['trash_days'])];
 
         return $scope === 'all'
-            ? __(':count recordings (:size) move to Trash at the next daily cleanup, around 03:00, and stay there for :trash days.', $words)
-            : __('The audio of :count recordings (:size) moves to Trash at the next daily cleanup, around 03:00, and stays there for :trash days.', $words);
+            ? trans_choice(':count recording (:size) moves to Trash at the next daily cleanup, around 03:00, and stays there for :trash days.|:count recordings (:size) move to Trash at the next daily cleanup, around 03:00, and stay there for :trash days.', $preview['recordings'], $words)
+            : trans_choice('The audio of :count recording (:size) moves to Trash at the next daily cleanup, around 03:00, and stays there for :trash days.|The audio of :count recordings (:size) moves to Trash at the next daily cleanup, around 03:00, and stays there for :trash days.', $preview['recordings'], $words);
     }
 
     /** @return array<string, mixed> Transcription key */

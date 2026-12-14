@@ -46,6 +46,8 @@ Schedule::command('sessions:sweep-open')->everyFifteenMinutes()->withoutOverlapp
 
 // Since STO-A daily at 03:00 Pakistan time (docs/PLAN_STORAGE.md §7); a dry run until an admin turns real deletion on.
 Schedule::command('recordings:retention')->dailyAt('03:00')->timezone('Asia/Karachi')->withoutOverlapping(180);
+// Trash still lets go every hour (whole recordings, and audio sent to Trash on its own, STO-B).
+Schedule::command('recordings:empty-trash')->hourly()->withoutOverlapping(30);
 
 // Since STO-B (docs/PLAN_STORAGE.md §2-§3): each person's storage level told by push and email, hourly within the admin's
 // counts and quiet hours; every counter counted again at night (02:30 server time, like the other nightly jobs), drift

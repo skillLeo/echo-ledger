@@ -292,6 +292,24 @@ it('runs daily at 03:00 Pakistan time', function () {
     expect($event->expression)->toBe('0 3 * * *')->and((string) $event->timezone)->toBe('Asia/Karachi');
 });
 
+it('still empties Trash every hour, audio sent there on its own included', function () {
+    $event = collect(app(Schedule::class)->events())->first(fn ($e) => str_contains((string) $e->command, 'recordings:empty-trash'));
+    expect($event)->not->toBeNull()->and($event->expression)->toBe('0 * * * *');
+
+    // Audio in Trash past its hours goes; a recording deleted just now stays.
+    $this->user->forceFill(['retention_days' => 7])->save();
+    $binned = oldRecording($this, 9);
+    unscoped(fn () => $binned->forceFill(['audio_deleted_at' => now()->subHours(CaptureSession::binHours() + 1)])->saveQuietly());
+    $fresh = oldRecording($this, 1);
+    unscoped(fn () => $fresh->delete());
+    $this->app['auth']->forgetGuards();
+
+    Artisan::call('recordings:empty-trash');
+
+    expect(Recording::query()->where('capture_session_id', $binned->id)->count())->toBe(0)
+        ->and(unscoped(fn () => CaptureSession::onlyTrashed()->whereKey($fresh->id)->whereNull('media_erased_at')->exists()))->toBeTrue();
+});
+
 it('is reversible and leaves the storage work\'s audio Trash column alone', function () {
     $migration = require database_path('migrations/2027_01_10_000002_add_retention_choice.php');
     $migration->down();

@@ -67,26 +67,49 @@ it('shows what a shorter period moves before it is saved', function () {
 
     $below = fn (string $field, string $words): Closure => fn ($component): bool => str_contains(html_entity_decode((string) $component->getChildSchema('below_content')?->toHtmlString()), $words);
     Livewire::test(EditProfile::class, ['subpage' => 'storage'])->mountAction('keepRecordings')->fillForm(['choice' => '14'])
-        ->assertFormFieldExists('choice', 'mountedActionSchema0', $below('choice', 'The audio of 1 recordings (5 MB) moves to Trash at the next daily cleanup, around 03:00, and stays there for 7 days.'))
+        ->assertFormFieldExists('choice', 'mountedActionSchema0', $below('choice', 'The audio of 1 recording (5 MB) moves to Trash at the next daily cleanup, around 03:00, and stays there for 7 days.'))
         ->fillForm(['choice' => '30'])
         ->assertFormFieldExists('choice', 'mountedActionSchema0', fn ($component): bool => ! $below('choice', 'moves to Trash')($component))
         ->fillForm(['choice' => 'custom', 'custom' => 10])
-        ->assertFormFieldExists('custom', 'mountedActionSchema0', $below('custom', 'Audio of recordings older than 10 days will be deleted The audio of 1 recordings (5 MB) moves to Trash'));
+        ->assertFormFieldExists('custom', 'mountedActionSchema0', $below('custom', 'Audio of recordings older than 10 days will be deleted The audio of 1 recording (5 MB) moves to Trash'));
     expect(User::query()->find($this->owner->id)->retention_days)->toBeNull();
 });
 
-it('says in Urdu when a shorter period moves the recordings: at the next daily cleanup, then 7 days in Trash', function () {
-    $device = Fx::device($this->owner);
-    $session = Fx::session($this->owner, $device);
-    Recording::query()->forceCreate(['capture_session_id' => $session->id, 'role' => 'primary', 'mime' => 'audio/ogg', 'stored_path' => 'x/a.ogg', 'stored_size_bytes' => 5 * 1024 ** 2,
-        'declared_size_bytes' => 5 * 1024 ** 2, 'sha256' => str_repeat('a', 64), 'chunk_size_bytes' => 1024, 'total_chunks' => 1, 'received_chunks' => [0], 'upload_status' => 'ready']);
-    CaptureSession::query()->withoutGlobalScopes()->whereKey($session->id)->update(['created_at' => now()->subDays(20), 'status' => 'completed']);
-    app()->setLocale('ur');
+/** [$count] recordings of 5 MB, made 20 days ago, of the owner. */
+function keepRecordingsOld(User $owner, int $count): void
+{
+    $device = Fx::device($owner);
+    foreach (range(1, $count) as $i) {
+        $session = Fx::session($owner, $device);
+        Recording::query()->forceCreate(['capture_session_id' => $session->id, 'role' => 'primary', 'mime' => 'audio/ogg', 'stored_path' => "x/{$i}.ogg", 'stored_size_bytes' => 5 * 1024 ** 2,
+            'declared_size_bytes' => 5 * 1024 ** 2, 'sha256' => str_repeat('a', 64), 'chunk_size_bytes' => 1024, 'total_chunks' => 1, 'received_chunks' => [0], 'upload_status' => 'ready']);
+        CaptureSession::query()->withoutGlobalScopes()->whereKey($session->id)->update(['created_at' => now()->subDays(20), 'status' => 'completed']);
+    }
+}
 
-    $below = fn (string $words): Closure => fn ($component): bool => str_contains(html_entity_decode((string) $component->getChildSchema('below_content')?->toHtmlString()), $words);
-    Livewire::test(EditProfile::class, ['subpage' => 'storage'])->mountAction('keepRecordings')->fillForm(['choice' => '14'])
-        ->assertFormFieldExists('choice', 'mountedActionSchema0', $below('ریکارڈنگز کی آڈیو'))
-        // The numbers come wrapped in direction marks; the words around them are the agreed ones.
-        ->assertFormFieldExists('choice', 'mountedActionSchema0', $below('اگلی روزانہ صفائی پر، تقریباً 03:00 بجے، ردی میں چلی جائے گی اور وہاں'))
-        ->assertFormFieldExists('choice', 'mountedActionSchema0', $below('دن رہے گی۔'));
-});
+it('says 1 recording and 2 recordings, in English and Urdu, and its button says Move to Trash', function (string $locale, int $count, string $scope, array $words, string $button) {
+    keepRecordingsOld($this->owner, $count);
+    $this->owner->forceFill(['retention_scope' => $scope])->save();
+    app()->setLocale($locale);
+
+    $below = fn (string $part): Closure => fn ($component): bool => str_contains(html_entity_decode((string) $component->getChildSchema('below_content')?->toHtmlString()), $part);
+    $page = Livewire::test(EditProfile::class, ['subpage' => 'storage'])->mountAction('keepRecordings')->fillForm(['choice' => '14']);
+    foreach ($words as $part) {
+        $page->assertFormFieldExists('choice', 'mountedActionSchema0', $below($part));
+    }
+    expect($page->instance()->getMountedAction()?->getModalSubmitAction()?->getLabel())->toBe($button);
+
+    // A longer period moves nothing: the button only saves.
+    $page->fillForm(['choice' => '30']);
+    expect($page->instance()->getMountedAction()?->getModalSubmitAction()?->getLabel())->toBe($locale === 'ur' ? 'محفوظ کریں' : 'Save');
+})->with([
+    'English, 1, audio' => ['en', 1, 'audio', ['The audio of 1 recording (5 MB) moves to Trash'], 'Move to Trash'],
+    'English, 2, audio' => ['en', 2, 'audio', ['The audio of 2 recordings (10 MB) moves to Trash'], 'Move to Trash'],
+    'English, 1, everything' => ['en', 1, 'all', ['1 recording (5 MB) moves to Trash at the next daily cleanup, around 03:00, and stays there for 7 days.'], 'Move to Trash'],
+    'English, 2, everything' => ['en', 2, 'all', ['2 recordings (10 MB) move to Trash at the next daily cleanup, around 03:00, and stay there for 7 days.'], 'Move to Trash'],
+    // The numbers come wrapped in direction marks; the words around them are the agreed ones.
+    'Urdu, 1, audio' => ['ur', 1, 'audio', ['ریکارڈنگ کی آڈیو', 'ردی میں چلی جائے گی اور وہاں'], 'ردی میں ڈالیں'],
+    'Urdu, 2, audio' => ['ur', 2, 'audio', ['ریکارڈنگز کی آڈیو', 'ردی میں چلی جائے گی اور وہاں'], 'ردی میں ڈالیں'],
+    'Urdu, 1, everything' => ['ur', 1, 'all', ['ریکارڈنگ (', 'ردی میں چلی جائے گی اور وہاں'], 'ردی میں ڈالیں'],
+    'Urdu, 2, everything' => ['ur', 2, 'all', ['ریکارڈنگز (', 'ردی میں چلی جائیں گی اور وہاں'], 'ردی میں ڈالیں'],
+]);

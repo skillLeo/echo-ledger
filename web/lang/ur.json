@@ -2128,8 +2128,8 @@
     "Recordings, transcripts, summaries and screen moments.": "ریکارڈنگز، ٹرانسکرپٹ، خلاصے اور اسکرین لمحات۔",
     "Recordings older than :days days will be deleted": ":days دن سے پرانی ریکارڈنگز حذف ہو جائیں گی",
     "Audio of recordings older than :days days will be deleted": ":days دن سے پرانی ریکارڈنگز کی آڈیو حذف ہو جائے گی",
-    ":count recordings (:size) move to Trash at the next daily cleanup, around 03:00, and stay there for :trash days.": ":count ریکارڈنگز (:size) اگلی روزانہ صفائی پر، تقریباً 03:00 بجے، ردی میں چلی جائیں گی اور وہاں :trash دن رہیں گی۔",
-    "The audio of :count recordings (:size) moves to Trash at the next daily cleanup, around 03:00, and stays there for :trash days.": ":count ریکارڈنگز کی آڈیو (:size) اگلی روزانہ صفائی پر، تقریباً 03:00 بجے، ردی میں چلی جائے گی اور وہاں :trash دن رہے گی۔",
+    ":count recording (:size) moves to Trash at the next daily cleanup, around 03:00, and stays there for :trash days.|:count recordings (:size) move to Trash at the next daily cleanup, around 03:00, and stay there for :trash days.": ":count ریکارڈنگ (:size) اگلی روزانہ صفائی پر، تقریباً 03:00 بجے، ردی میں چلی جائے گی اور وہاں :trash دن رہے گی۔|:count ریکارڈنگز (:size) اگلی روزانہ صفائی پر، تقریباً 03:00 بجے، ردی میں چلی جائیں گی اور وہاں :trash دن رہیں گی۔",
+    "The audio of :count recording (:size) moves to Trash at the next daily cleanup, around 03:00, and stays there for :trash days.|The audio of :count recordings (:size) moves to Trash at the next daily cleanup, around 03:00, and stays there for :trash days.": ":count ریکارڈنگ کی آڈیو (:size) اگلی روزانہ صفائی پر، تقریباً 03:00 بجے، ردی میں چلی جائے گی اور وہاں :trash دن رہے گی۔|:count ریکارڈنگز کی آڈیو (:size) اگلی روزانہ صفائی پر، تقریباً 03:00 بجے، ردی میں چلی جائے گی اور وہاں :trash دن رہے گی۔",
     "Recordings you keep forever, projects kept forever, and recordings still uploading or transcribing are never deleted automatically.": "ہمیشہ کے لیے رکھی گئی ریکارڈنگز، ہمیشہ رکھے گئے پروجیکٹ، اور اپ لوڈ یا ٹرانسکرائب ہوتی ریکارڈنگز خود بخود کبھی حذف نہیں ہوتیں۔",
     "Keep this project's recordings forever": "اس پروجیکٹ کی ریکارڈنگز ہمیشہ رکھیں",
     "They are never deleted automatically, whatever Keep recordings for says.": "یہ خود بخود کبھی حذف نہیں ہوتیں، چاہے ریکارڈنگز کتنے دن رکھنے کی ترتیب کچھ بھی ہو۔",
@@ -2165,5 +2165,6 @@
     "New calls are not recorded until there is space.": "جب تک جگہ نہ ہو، نئی کالز ریکارڈ نہیں ہوں گی۔",
     "Free up space": "جگہ خالی کریں",
     "Get more storage": "مزید اسٹوریج لیں",
-    "You get this email because your storage is nearly full. Turn these emails off in Settings › Notifications › Usage & limits.": "آپ کو یہ ای میل اس لیے ملی ہے کہ آپ کی اسٹوریج تقریباً بھر چکی ہے۔ یہ ای میلز سیٹنگز › نوٹیفیکیشنز › استعمال اور حدود میں بند کریں۔"
+    "You get this email because your storage is nearly full. Turn these emails off in Settings › Notifications › Usage & limits.": "آپ کو یہ ای میل اس لیے ملی ہے کہ آپ کی اسٹوریج تقریباً بھر چکی ہے۔ یہ ای میلز سیٹنگز › نوٹیفیکیشنز › استعمال اور حدود میں بند کریں۔",
+    "Move to Trash": "ردی میں ڈالیں"
 }
