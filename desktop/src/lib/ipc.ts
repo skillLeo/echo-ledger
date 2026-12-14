@@ -520,10 +520,13 @@ export interface Settings {
   screenTarget: ScreenTarget;
   screenExcludedApps: string[];
   screenAutoOff: string[];
+  screensDuring: ScreensDuring; // SCR-01: calls (the default), or every meeting, also one started by hand
 }
 
 /** What screen moments capture (since v1.5): the meeting app's window, or the whole screen it is on. */
 export type ScreenTarget = "meeting_window" | "whole_screen";
+/** Which recordings start with screens on (SCR-01): voice notes and dictation never keep any. */
+export type ScreensDuring = "calls" | "all_meetings";
 
 /** One notification of the activity centre (B18). */
 export interface ActivityItem {
@@ -712,6 +715,7 @@ export interface SettingsPatch {
   screenMoments?: boolean;
   screenTarget?: ScreenTarget;
   screenExcludedApps?: string[];
+  screensDuring?: ScreensDuring;
 }
 
 /** A bookmark just made on the current recording (`recording:marked`); `count` is how many it has now. */

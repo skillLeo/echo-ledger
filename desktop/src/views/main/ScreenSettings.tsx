@@ -2,7 +2,7 @@
 // the apps never captured (a sub-page), and what this computer and the server allow: the yellow border of Windows 10,
 // the macOS Screen Recording permission (asked again about once a month from macOS 15), the plan and an older server.
 import { useEffect, useId, useState } from "react";
-import { api, type ScreensStatus, type ScreenTarget, type Settings, type SettingsPatch } from "../../lib/ipc";
+import { api, type ScreensDuring, type ScreensStatus, type ScreenTarget, type Settings, type SettingsPatch } from "../../lib/ipc";
 import { setting } from "../../lib/settingsRegistry";
 import { useLockedTag, useLocked } from "./Upgrade";
 import { EntityRow, InfoRow, LinkRow, ResetRow, Section, SelectRow, SwitchRow } from "./SettingsControls";
@@ -21,6 +21,18 @@ export const WINDOWS_WHOLE_SCREEN = " On Windows, EchoLedger's windows (the pill
 /** A name as the excluded list compares it (the core cleans the list the same way): no capitals, spaces or `.exe`. */
 export function comparableApp(name: string): string {
   return name.trim().toLowerCase().replace(/\.exe$/, "").replace(/[\s_-]/g, "");
+}
+
+/** Settings › Recording's word for Screen moments (SCR-01): off, on during calls (the default); on for every meeting; off. */
+export function screensRule(settings: Pick<Settings, "screenMoments" | "screensDuring">): string {
+  if (!settings.screenMoments) return t("Off");
+  return settings.screensDuring === "all_meetings" ? t("On during calls and meetings you start") : t("Off, on during calls");
+}
+
+/** The same rule as one plain line under Keep screen moments. */
+export function screensRuleLine(settings: Pick<Settings, "screenMoments" | "screensDuring">): string {
+  if (!settings.screenMoments) return t("Screens: off");
+  return settings.screensDuring === "all_meetings" ? t("Screens: on during calls and meetings you start") : t("Screens: off, on during calls");
 }
 
 /** What the page says about this computer, the plan and the server; null when nothing stops screen moments. */
@@ -49,7 +61,8 @@ export function ScreenMomentsPage({ settings, patch, onExcluded }: { settings: S
   };
   const footer = [
     blocked,
-    setting("screen.enabled").description,
+    // SCR-01: the rule in one plain line ("Screens: off, on during calls"); a plan without screens says what they are.
+    locked ? setting("screen.enabled").description : screensRuleLine({ ...settings, screenMoments: on }),
     on ? TARGET_HINT[settings.screenTarget] + (settings.screenTarget === "whole_screen" && status?.platform === "windows" ? WINDOWS_WHOLE_SCREEN : "") : null,
     on && status?.platform === "windows" ? (status.borderless
       ? "Windows 11 captures without the yellow border. If it still shows, allow borderless capture for EchoLedger in Windows Settings."
@@ -71,6 +84,8 @@ export function ScreenMomentsPage({ settings, patch, onExcluded }: { settings: S
           onChange={(v) => void patch({ screenMoments: v })} />
         {!locked && status?.inPlan !== false && (
           <>
+            {on && <SelectRow id="screen.during" value={settings.screensDuring}
+              options={(setting("screen.during").options ?? []).map((o) => [o.value as ScreensDuring, o.label] as const)} onChange={(v) => void patch({ screensDuring: v })} />}
             {on && <SelectRow id="screen.target" value={settings.screenTarget}
               options={(setting("screen.target").options ?? []).map((o) => [o.value as ScreenTarget, o.label] as const)} onChange={(v) => void patch({ screenTarget: v })} />}
             {on && status?.platform === "windows" && (
@@ -88,7 +103,7 @@ export function ScreenMomentsPage({ settings, patch, onExcluded }: { settings: S
           </>
         )}
       </Section>
-      <ResetRow page="Screen moments" onReset={() => void patch({ screenMoments: true, screenTarget: "meeting_window" })} />
+      <ResetRow page="Screen moments" onReset={() => void patch({ screenMoments: true, screenTarget: "meeting_window", screensDuring: "calls" })} />
     </div>
   );
 }

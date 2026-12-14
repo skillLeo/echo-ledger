@@ -10,7 +10,7 @@ uses the same values through `EchoTokens`.
 
 ```
 collapsed   (  ●  1:40  Muneeb · WhatsApp  )                       32 px tall, radius 16
-open        (  ●  1:40  Muneeb · WhatsApp  ┊  ⏸  ■  CC  📷  ⋯  )   the same height, only wider
+open        (  ●  1:40  Muneeb · WhatsApp  ┊  ⏸  ■  CC  🖥  📷  ⋯  )   the same height, only wider
 ```
 
 | | value |
@@ -88,6 +88,24 @@ Contrast, checked by tokens/test:
   dot stays red; only the line's words turn `warning`, and Retry is in `accent`.
 - **Focus:** a 2 px accent ring 2 px outside the pill or button. It shows for keyboard focus only.
 
+## Screens (SCR-01)
+- **The default.** Screens are off for a voice note, dictation and a meeting started by hand with no call on. They turn
+  on by themselves while a call is recorded: one detected (auto record, the Record? chip, the backup start), one
+  started for a meeting app (Record now with Zoom on, Live Assist beside Meet), or a meeting app that comes on during
+  the recording. The next recording starts from its own default again.
+- **The button.** Between Captions and Capture screen now, for calls and meetings (a voice note has none). On: the
+  monitor in `text` with a 6 px `accent` dot at its top end corner. Off: the monitor slashed (Lucide monitor-off) in
+  `text-secondary`. Its name says what a press does: "Turn screens off" / "Turn screens on". Its tooltip adds how many
+  were kept ("Turn screens off · 3 screens kept"), or, while screens wait, why: an excluded app, the permission, the
+  meeting window hidden or not found, the recording paused ("Turn screens off · Paused: an excluded app is showing").
+  It stays on one line; a tooltip longer than the room on its side moves back inside the 352 px window.
+- **A choice stands.** A press decides for the rest of that recording, whatever comes on. Keep screen moments off in
+  Settings means no screens and no button. Settings › Recording › Screen moments says the rule in one line
+  ("Screens: off, on during calls"), and Screens on during › Calls and meetings you start keeps them on for meetings
+  started by hand too.
+- **Urdu.** The name and the tooltip come from the catalogue; the tooltip reads right to left in the Urdu face. The
+  monitor and its slash are not mirrored.
+
 ## Opening and closing
 - Opening the controls doesn't grow the window (352 fits): they fade in and grow from 96 %, taking
   `component.pill.open` (200 ms). Closing, they go at once; only the menu fades out.
@@ -113,7 +131,7 @@ Contrast, checked by tokens/test:
 
 ## Right to left (Urdu)
 - The row runs from the right: the dot is at the start (the right edge), and the buttons follow towards the left.
-- Icons aren't mirrored (pause, stop, captions, camera and ⋯ are media and object symbols). The ‹ › arrows in menus are
+- Icons aren't mirrored (pause, stop, captions, the monitor, camera and ⋯ are media and object symbols). The ‹ › arrows in menus are
   mirrored.
 - The time stays left-to-right, isolated.
 - The Urdu pill is 40 px tall, so Nastaliq fits on one line without clipping. Its radius is 20, and its material shape

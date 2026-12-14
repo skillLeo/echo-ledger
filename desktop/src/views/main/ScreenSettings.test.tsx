@@ -3,7 +3,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, renderHook, screen, within } from "@testing-library/react";
 import { useState } from "react";
-import { ExcludedAppsPage, ScreenMomentsPage, comparableApp, screensBlocked } from "./ScreenSettings";
+import { ExcludedAppsPage, ScreenMomentsPage, comparableApp, screensBlocked, screensRule, screensRuleLine } from "./ScreenSettings";
 import type { ScreensStatus, Settings, SettingsPatch } from "../../lib/ipc";
 import { callsOf, flushAsync, resetTauriMock, respond } from "../../test/tauri";
 import { makeSettings, sampleEntitlements } from "../../test/fixtures";
@@ -53,6 +53,25 @@ describe("Settings › Screen moments", () => {
     await flushAsync();
     expect(patches).toEqual([{ screenTarget: "whole_screen" }, { screenMoments: false }]);
     expect(screen.queryByLabelText("Capture")).not.toBeInTheDocument();
+  });
+
+  it("says the rule in one plain line: off, on during calls by default; every meeting once chosen (SCR-01)", async () => {
+    expect(screensRule(makeSettings())).toBe("Off, on during calls");
+    expect(screensRule(makeSettings({ screensDuring: "all_meetings" }))).toBe("On during calls and meetings you start");
+    expect(screensRule(makeSettings({ screenMoments: false, screensDuring: "all_meetings" })), "an explicit off stays off").toBe("Off");
+    expect(screensRuleLine(makeSettings())).toBe("Screens: off, on during calls");
+    await setup();
+    expect(foot()).toHaveTextContent("Screens: off, on during calls");
+    const during = screen.getByLabelText("Screens on during");
+    expect(during).toHaveValue("calls");
+    fireEvent.change(during, { target: { value: "all_meetings" } });
+    await flushAsync();
+    expect(patches).toEqual([{ screensDuring: "all_meetings" }]);
+    expect(foot()).toHaveTextContent("Screens: on during calls and meetings you start");
+    fireEvent.click(screen.getByRole("switch", { name: "Keep screen moments" }));
+    await flushAsync();
+    expect(foot()).toHaveTextContent("Screens: off");
+    expect(screen.queryByLabelText("Screens on during"), "no choice while screens are off").not.toBeInTheDocument();
   });
 
   it("counts the apps never captured", async () => {
