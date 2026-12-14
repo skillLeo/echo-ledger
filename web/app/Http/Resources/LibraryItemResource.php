@@ -47,7 +47,10 @@ final class LibraryItemResource extends JsonResource
     {
         /** @var CaptureSession $session */
         $session = $this->resource;
-        $expires = app(RetentionPolicy::class)->expiresAt($session);
+        // When retention moves it, and what goes: for its owner only (a teammate it was sent to never sees the owner's dates).
+        $viewer = $request->user();
+        $viewerId = $viewer instanceof Device ? $viewer->user_id : ($viewer instanceof User ? $viewer->id : null);
+        $expires = $viewerId !== null && (int) $viewerId === (int) $session->user_id ? app(RetentionPolicy::class)->expiresAt($session) : null;
 
         if ($session->trashed()) {
             return [
@@ -145,10 +148,9 @@ final class LibraryItemResource extends JsonResource
             'important' => (bool) $session->important,
             'label_colors' => (object) self::labelColors($session),
             'expires_at' => $expires?->toAtomString(),
-            // Since 2.0.0-am (STO-A): what goes then (the owner's What to delete: "audio" or "all"; null when never), and when
-            // retention moved its audio only to Trash (the recording and its text stay; restorable from Trash).
+            // Since 2.0.0-am (STO-A): what goes then (the owner's What to delete: "audio" or "all"; null when never, and for
+            // anyone but the owner). Retention's audio-only move shows in audio_deleted_at below (STO-B).
             'expires_scope' => $expires === null ? null : app(RetentionPolicy::class)->expiresScope($session),
-            'audio_deleted_at' => $session->audio_deleted_at?->toAtomString(),
             // Since v1.8 (contract 1.8.0-e): what transcribing an audio-only recording would use; null otherwise.
             // Only for the person whose recording it is: the minutes left are theirs, never a sender's (a recording a
             // teammate sent shows none).

@@ -152,6 +152,26 @@ describe('the console', function () {
             ->and(CaptureSession::withTrashed()->find($erase->id)->media_erased_at)->not->toBeNull();
     });
 
+    it('lists audio alone in Trash, restores it and deletes it through the audio Trash, and keeps it forever from the notice', function () {
+        $admin = $this->signInAsAdmin();
+        $audio = retainedSession($this, 1, ['title' => 'Audio gone']);
+        $erase = retainedSession($this, 1, ['title' => 'Erase my audio']);
+        CaptureSession::query()->withoutGlobalScopes()->whereKey([$audio->id, $erase->id])
+            ->update(['user_id' => $admin->id, 'workspace_id' => $admin->current_workspace_id, 'audio_deleted_at' => now()->subHour()]);
+
+        $page = $this->panelComponent(RecentlyDeleted::class)->assertCanSeeTableRecords([$audio, $erase])->assertSee('Audio only')
+            ->callTableAction('restore', $audio)->assertNotified('Audio restored')
+            ->callTableAction('eraseNow', $erase)->assertNotified('Audio erased');
+        $page->call('keepRestoredForever', $audio->id)->assertNotified('Kept: never deleted automatically');
+
+        $back = CaptureSession::query()->withoutGlobalScopes()->findOrFail($audio->id);
+        $gone = CaptureSession::query()->withoutGlobalScopes()->findOrFail($erase->id);
+        expect($back->audio_deleted_at)->toBeNull()->and($back->restored_at)->not->toBeNull()->and($back->keep_forever)->toBeTrue()
+            ->and($gone->trashed())->toBeFalse()->and($gone->audio_deleted_at)->not->toBeNull()
+            ->and(Recording::query()->where('capture_session_id', $erase->id)->whereNotNull('stored_path')->exists())->toBeFalse()
+            ->and(Recording::query()->where('capture_session_id', $audio->id)->whereNotNull('stored_path')->exists())->toBeTrue();
+    });
+
     it('offers 7, 14 and 30 days and a custom number', function () {
         $this->signInAsAdmin();
         $page = $this->panelComponent(Settings::class)->assertSet('data.retention_preset', '30');

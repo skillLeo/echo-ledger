@@ -121,14 +121,17 @@ The scheduler (`routes/console.php`) runs:
   the `schedule:run` cron runs: `php artisan schedule:list` must show it. Meanwhile an upload that cannot be assembled keeps its parts, and
   `recordings:recover` finishes it once PHP is fixed, with no new upload: for up to 48 hours after `complete` or 8
   recovery rounds (15 minutes apart at first, doubling up to 8 hours), after which the device is asked for the file.
-- `recordings:retention` hourly (recordings past their retention go to the 48-hour undo bin; the bin erases what has
-  waited 48 hours) and `model:prune` daily (webhook events, old tombstones and other expired rows)
+- `recordings:retention` daily at 03:00 Asia/Karachi (since STO-A: recordings past their retention go to Trash, their
+  audio only unless the person chose Everything; people are told 3 days before). It is a dry run until an admin turns
+  off Admin › Settings › Storage › Retention dry run: it then only logs counts and ids. `recordings:empty-trash` hourly
+  (Trash erases what has waited 7 days, 168 hours; a server that stored the old 48 is raised to 168 by the migration,
+  any other value stays) and `model:prune` daily (webhook events, old tombstones and other expired rows)
 - `sanctum:prune-expired --hours=24` daily
 - `echoledger:erase-accounts` hourly (since v1.5: accounts past their 7-day deletion grace are erased with every file
   only they own) and `echoledger:prune-exports` hourly ("Export my data" ZIPs go 24 hours after they are made)
 
 Check what the daily clean-up would delete without deleting: `php artisan model:prune --pretend`. Deleted recordings can
-be restored from the console's Recently deleted page for 48 hours.
+be restored from the console's Recently deleted page for 7 days (Trash's hours, Admin › Settings › Storage).
 `--timeout` is enforced only when `pcntl` exists; every provider HTTP call also has its own timeout.
 
 ## Invitation addresses in the logs (since v1.8 P6.3)

@@ -205,7 +205,34 @@ final class Teammates
      */
     public function sharedSessions(User $person): Builder
     {
-        $items = SentItem::query()->where('to_user_id', $person->id)->get(['kind', 'capture_session_id', 'client_id', 'session_ids']);
+        return $this->reachable(SentItem::query()->where('to_user_id', $person->id)->get(['kind', 'capture_session_id', 'client_id', 'session_ids']));
+    }
+
+    /**
+     * Every recording reachable through a sent item, whoever it was sent to (STO-A: retention leaves them to the
+     * workspace's rules, never the owner's own choice). Trashed ones included.
+     *
+     * @return list<string>
+     */
+    public function everySentSessionId(): array
+    {
+        $items = SentItem::query()->get(['kind', 'capture_session_id', 'client_id', 'session_ids']);
+        if ($items->isEmpty()) {
+            return [];
+        }
+
+        return $this->reachable($items)->withTrashed()->pluck('id')->map(fn ($id): string => (string) $id)->all();
+    }
+
+    /**
+     * The recordings [$items] reach: sent on their own, or held by a sent project (or one of its subfolders) when it
+     * was sent and in it still.
+     *
+     * @param  Collection<int, SentItem>  $items
+     * @return Builder<CaptureSession>
+     */
+    private function reachable(Collection $items): Builder
+    {
         $sessionIds = $items->where('kind', 'session')->pluck('capture_session_id')->filter()->values()->all();
         $projects = Client::acrossPeople()->whereIn('id', $items->where('kind', 'project')->pluck('client_id')->filter())->get()->keyBy('id');
         // Every tree the sent projects sit in, read once (not once per project): this runs on every console page.

@@ -6,13 +6,13 @@ namespace App\Services\Retention;
 
 use App\Exceptions\ApiError;
 use App\Models\CaptureSession;
-use App\Models\Client;
 use App\Models\Plan;
 use App\Models\Recording;
 use App\Models\User;
 use App\Services\Entitlements\Entitlements;
 use App\Services\RetentionPolicy;
 use App\Services\SettingsRepository;
+use App\Services\Sharing\Teammates;
 use App\Support\Api\FieldErrors;
 use Illuminate\Database\Eloquent\Builder;
 
@@ -148,7 +148,8 @@ final class RetentionChoice
 
     /**
      * What the person's recordings would lose at the next run with [$days] and [$scope]: how many and their audio's
-     * bytes (with screen moments' for everything). Only their own recordings, with the same exceptions as the run.
+     * bytes. Only their own recordings, with the same exceptions as the run (RetentionPolicy::leaveOut), and never one
+     * they sent to a teammate.
      *
      * @return array{days: int, scope: string, recordings: int, bytes: int, trash_days: int}
      */
@@ -157,20 +158,18 @@ final class RetentionChoice
         $count = 0;
         $bytes = 0;
         $workspaces = CaptureSession::query()->withoutGlobalScopes()->where('user_id', $user->id)->whereNull('deleted_at')->distinct()->pluck('workspace_id');
+        $shared = app(Teammates::class)->everySentSessionId();
         foreach ($workspaces as $workspaceId) {
             $effective = $this->apply($days, $this->limits((int) $workspaceId));
             if ($effective === null) {
                 continue;
             }
-            $query = CaptureSession::query()->withoutGlobalScopes()->whereNull('deleted_at')
-                ->where('user_id', $user->id)->where('workspace_id', $workspaceId)->where('keep_forever', false)
-                ->whereNotIn('status', array_map(fn ($s): string => $s->value, RetentionPolicy::WAITING))
+            // The run's own exceptions (RetentionPolicy::leaveOut); what was sent to a teammate keeps the workspace's rules.
+            $query = $this->policy->leaveOut(CaptureSession::query()->withoutGlobalScopes()->whereNull('capture_sessions.deleted_at')
+                ->where('user_id', $user->id)->where('workspace_id', $workspaceId)
                 ->where('created_at', '<', now()->subDays($effective))
-                ->where(fn (Builder $q) => $q->whereNull('client_id')->orWhereNotIn('client_id', Client::query()->withoutGlobalScopes()->where('keep_forever', true)->select('id')));
-            if ($scope === 'audio') {
-                $query->whereNull('audio_deleted_at')->whereHas('recordings', fn (Builder $r) => $r->whereNotNull('stored_path'));
-            }
-            $ids = (clone $query)->select('id');
+                ->when($shared !== [], fn (Builder $q) => $q->whereNotIn('capture_sessions.id', $shared)), $scope === 'all' ? [(int) $user->id] : []);
+            $ids = (clone $query)->select('capture_sessions.id');
             $count += $query->count();
             $bytes += (int) Recording::query()->whereIn('capture_session_id', $ids)->whereNotNull('stored_path')->sum('stored_size_bytes');
         }

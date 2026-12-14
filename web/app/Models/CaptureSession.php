@@ -71,6 +71,7 @@ use Illuminate\Support\Carbon;
  * @property bool $transcribe the person's choice at create or finish (contract 1.8.0-e): false keeps it audio only
  * @property int $size_bytes what the recording takes: its stored audio and screen moments (STO-B, StorageMeter)
  * @property Carbon|null $audio_deleted_at when its audio went to Trash; the transcript and screens stay (STO-B, AudioBin)
+ * @property Carbon|null $restored_at when it last came back from Trash; retention leaves it alone for 7 days (STO-A)
  * @property Carbon|null $media_erased_at when a deleted recording's audio and text were erased (end of the undo bin)
  * @property-read Collection<int, SessionLabel> $labels
  * @property-read Collection<int, Screen> $screens
@@ -372,7 +373,7 @@ class CaptureSession extends Model
 
     /**
      * Hours a deleted recording waits in Trash before its audio and text are erased: the operator's setting (Admin ›
-     * Settings › Storage, `trash.keep_hours`, 1 to 720, 48 by default), the same the apps read in `trash.keep_hours`.
+     * Settings › Storage, `trash.keep_hours`, 1 to 720, 168 (7 days) by default), the same the apps read in `trash.keep_hours`.
      */
     public static function binHours(): int
     {
@@ -480,6 +481,7 @@ class CaptureSession extends Model
             'media_erased_at' => 'datetime',
             'size_bytes' => 'integer',
             'audio_deleted_at' => 'datetime',
+            'restored_at' => 'datetime',
         ];
     }
 }

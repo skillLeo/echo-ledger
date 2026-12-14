@@ -14,6 +14,7 @@ use App\Filament\Support\NoticeTargets;
 use App\Filament\Support\ObjectMenus;
 use App\Filament\Support\RtlIcons;
 use App\Models\CaptureSession;
+use App\Services\LibraryOrganiser;
 use App\Services\RetentionPolicy;
 use App\Services\Workspaces\ConsoleAccess;
 use App\Services\Workspaces\CurrentWorkspace;
@@ -32,9 +33,10 @@ use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Gate;
+use Livewire\Attributes\On;
 use UnitEnum;
 
-/** The 48-hour undo bin (plan B17): restore a deleted recording, or erase it now. */
+/** Trash (plan B17; 7 days since STO-A): restore a deleted recording or audio sent there alone, or erase it now. */
 class RecentlyDeleted extends Page implements HasTable
 {
     use FullConsoleOnly;
@@ -106,15 +108,33 @@ class RecentlyDeleted extends Page implements HasTable
         }
     }
 
+    /** The restore notice's Keep forever: the recording that just came back is never deleted automatically. */
+    #[On('keepRestoredForever')]
+    public function keepRestoredForever(string $id): void
+    {
+        $record = CaptureSession::query()->where('workspace_id', CurrentWorkspace::id())->where('user_id', CurrentWorkspace::userId())->find($id);
+        if (! $record instanceof CaptureSession || ! Gate::allows('restore', $record)) {
+            return;
+        }
+        app(LibraryOrganiser::class)->update($record, ['keep' => true]);
+        Notification::make()->title(__('Kept: never deleted automatically'))->success()->send();
+    }
+
     public function table(Table $table): Table
     {
         return $table
-            ->query(fn (): Builder => CaptureSession::onlyTrashed()->where('workspace_id', CurrentWorkspace::id())->where('user_id', CurrentWorkspace::userId())->whereNull('media_erased_at')
-                ->where('deleted_at', '>', now()->subHours(CaptureSession::binHours())))
-            ->defaultSort('deleted_at', 'desc')
+            // Deleted recordings, and since STO-A recordings whose audio alone is in Trash (retention's Audio only, Free up
+            // space): the recording and its transcript stay, the audio comes back with Restore or goes with Delete now.
+            ->query(fn (): Builder => CaptureSession::withTrashed()->where('workspace_id', CurrentWorkspace::id())->where('user_id', CurrentWorkspace::userId())
+                ->where(fn (Builder $q) => $q
+                    ->where(fn (Builder $q) => $q->whereNotNull('deleted_at')->whereNull('media_erased_at')->where('deleted_at', '>', now()->subHours(CaptureSession::binHours())))
+                    ->orWhere(fn (Builder $q) => $q->whereNull('deleted_at')->where('audio_deleted_at', '>', now()->subHours(CaptureSession::binHours()))
+                        ->whereHas('recordings', fn (Builder $r) => $r->whereNotNull('stored_path')))))
+            ->defaultSort(fn (Builder $query): Builder => $query->orderByRaw('coalesce(deleted_at, audio_deleted_at) desc'))
             ->description(__('Deleted recordings stay here for :time, then their audio and transcripts are erased for good.', ['time' => CaptureSession::binWords()]))
             ->columns([
                 TextColumn::make('title')->label(__('Title'))->state(fn (CaptureSession $r): string => $r->displayTitle())->limit(48)
+                    ->description(fn (CaptureSession $r): ?string => $r->trashed() ? null : __('Audio only'))
                     // UX-22 3b: the row's right-click menu (Restore | Delete immediately…), under the new design.
                     ->extraAttributes(fn (CaptureSession $r): array => ConsoleV2::any() ? ['data-v2-object' => 'trashItem', 'data-v2-object-id' => (string) $r->getKey()] : []),
                 TextColumn::make('client.name')->label(__('Project'))->placeholder('—'),
@@ -122,27 +142,34 @@ class RecentlyDeleted extends Page implements HasTable
                 TextColumn::make('started_at')->label(__('library_context.col_recorded'))->dateTime('M j, Y · g:i A')
                     ->formatStateUsing(fn (TextColumn $column, mixed $state): ?string => blank($state) ? null
                         : ConsoleDates::dateTime(Carbon::parse($state)->setTimezone($column->getTimezone()), 'g:i A')),
-                TextColumn::make('deleted_at')->label(__('library_context.col_deleted'))->since(),
+                TextColumn::make('deleted_at')->label(__('library_context.col_deleted'))->state(fn (CaptureSession $r): mixed => $r->deleted_at ?? $r->audio_deleted_at)->since(),
                 TextColumn::make('erase_at')->label(__('library_context.col_erased'))
-                    ->state(fn (CaptureSession $r): string => $r->deleted_at?->copy()->addHours(CaptureSession::binHours())->diffForHumans() ?? ''),
+                    ->state(fn (CaptureSession $r): string => ($r->deleted_at ?? $r->audio_deleted_at)?->copy()->addHours(CaptureSession::binHours())->diffForHumans() ?? ''),
             ])
             ->recordActions([
                 Action::make('restore')->label(__('Restore'))->icon(RtlIcons::icon(Heroicon::OutlinedArrowUturnLeft))
                     ->authorize(fn (CaptureSession $record): bool => Gate::allows('restore', $record))
                     ->action(function (CaptureSession $record): void {
                         try {
+                            $audioOnly = ! $record->trashed();
                             app(RetentionPolicy::class)->restore($record);
-                            Notification::make()->title(__('Recording restored'))->url(CaptureSessionResource::getUrl('view', ['record' => $record]))->success()->send();
+                            // Back for 7 days before retention looks at it again; Keep forever keeps it for good.
+                            Notification::make()->title($audioOnly ? __('Audio restored') : __('Recording restored'))->url(CaptureSessionResource::getUrl('view', ['record' => $record]))->success()
+                                ->actions([Action::make('keepForever')->label(__('Keep forever'))->button()
+                                    ->dispatch('keepRestoredForever', ['id' => (string) $record->getKey()])->close()])->send();
                         } catch (ApiError $e) {
                             Notification::make()->title($e->getMessage())->url(NoticeTargets::forError($e))->warning()->send();
                         }
                     }),
                 Action::make('eraseNow')->label(__('Delete now'))->icon(Heroicon::OutlinedTrash)->color('danger')
                     ->authorize(fn (CaptureSession $record): bool => Gate::allows('forceDelete', $record))
-                    ->requiresConfirmation()->modalDescription(__('The audio and transcript are erased now. This cannot be undone.'))
+                    ->requiresConfirmation()->modalDescription(fn (CaptureSession $record): string => $record->trashed()
+                        ? __('The audio and transcript are erased now. This cannot be undone.')
+                        : __('The audio is erased now. The recording and its transcript stay. This cannot be undone.'))
                     ->action(function (CaptureSession $record): void {
+                        $audioOnly = ! $record->trashed();
                         app(RetentionPolicy::class)->deleteNow($record);
-                        Notification::make()->title(__('Recording erased'))->success()->send();
+                        Notification::make()->title($audioOnly ? __('Audio erased') : __('Recording erased'))->success()->send();
                     }),
             ])
             ->emptyStateIcon(Heroicon::OutlinedTrash)
