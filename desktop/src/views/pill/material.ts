@@ -32,9 +32,17 @@ function shapeOf(el: HTMLElement): MaterialShape | null {
   return { ...box, radius: Math.min(corner, box.height / 2, box.width / 2) };
 }
 
+/**
+ * The elements marked `data-material`, never the page's root: `<html data-material>` only says which surface the page
+ * draws ("hud" or "solid"), and its box is the whole window, so named as a shape it put the material over all of it.
+ */
+function markedElements(root: ParentNode = document): HTMLElement[] {
+  return Array.from(root.querySelectorAll<HTMLElement>("[data-material]")).filter((el) => el !== document.documentElement);
+}
+
 function marked(root: ParentNode = document): { el: HTMLElement; shape: MaterialShape }[] {
   const found: { el: HTMLElement; shape: MaterialShape }[] = [];
-  root.querySelectorAll<HTMLElement>("[data-material]").forEach((el) => {
+  markedElements(root).forEach((el) => {
     const shape = shapeOf(el);
     if (shape) found.push({ el, shape });
   });
@@ -130,7 +138,7 @@ export function usePillMaterial(
       for (const el of watched) {
         if (!el.isConnected || !el.hasAttribute("data-material")) { sizes?.unobserve(el); watched.delete(el); }
       }
-      document.querySelectorAll("[data-material]").forEach((el) => {
+      markedElements().forEach((el) => {
         if (!watched.has(el)) { sizes?.observe(el); watched.add(el); }
       });
     };

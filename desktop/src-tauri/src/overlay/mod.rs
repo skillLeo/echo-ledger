@@ -1146,6 +1146,8 @@ pub fn set_pill_visible(app: &AppHandle, visible: bool) {
     }
     lifecycle::emit(app, PILL, "pill:visibility", visible);
     if !visible {
+        // Its window stays up, see-through, until it expires: no material may stay in it meanwhile.
+        hud::clear(app);
         lifecycle::hide(app, PILL, "pill");
     }
 }
