@@ -139,8 +139,8 @@ class V2NavigationTest : ScreenTest() {
         compose.onNodeWithText("Projects").performClick()
         // No project yet: New project is the empty state's (UX-09), not the top bar's too.
         compose.onNode(hasText("New project") and hasClickAction()).assertExists()
-        // Settings from the avatar on every main screen.
-        compose.onNodeWithContentDescription("Account and settings").assertExists()
+        // The account sheet from the avatar on every main screen ("Account" until the name is known).
+        compose.onNodeWithContentDescription("Account").assertExists()
     }
 
     /** v2.1 FIX-03: the app's messages (an after-call choice's line too) sit just above the bottom bar, never on it. */

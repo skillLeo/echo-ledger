@@ -3,6 +3,7 @@ import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { announceReady, api, errorMessage, listenTo, subscribeCaptions, type CaptionEvent, type CaptionSize, type CaptionStyle, type TranscriptionLanguage } from "../../lib/ipc";
 import { LANGUAGE_OPTIONS, languageLabel, menuLabel, normalizeLanguage } from "../../lib/languages";
 import { useHitRegions } from "../../lib/hitRegions";
+import { useEscape } from "../../lib/callChoice";
 import { useConcealed } from "../../lib/privacy";
 import { WindowShareBadge } from "../../components/ShareVisibility";
 import { CloseIcon, CopyIcon, GripIcon } from "../../components/Icons";
@@ -259,6 +260,8 @@ export default function OverlayApp() {
 
   const concealed = useConcealed();
   useHitRegions([visible, idle, state.lines.length, lines, scrollBucket, following, concealed, choosing, language === undefined]);
+  // Esc over the captions hides them, as their × does (PILL-06).
+  useEscape(visible, () => void api.hideCaptions().catch(() => undefined));
 
   /** The recording's language, chosen here: its captions and its transcript follow it. */
   const chooseLanguage = (value: TranscriptionLanguage | null) => {
