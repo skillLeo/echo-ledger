@@ -1,5 +1,6 @@
 package com.echoledger.mobile.data
 
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -69,5 +70,29 @@ class RetentionModelTest {
         assertEquals(3_328_599_654L, p.bytes)
         assertTrue(ApiJson.decodeFromString(ClientDto.serializer(), """{"id": "c1", "name": "Acme", "keep_forever": true}""").keepForever)
         assertTrue(ApiJson.decodeFromString(BinItemDto.serializer(), """{"id": "s1", "audio_only": true}""").audioOnly)
+    }
+
+    /** The server's own answer with some choices locked (docs/api-samples): every option's lock and plan as it sent them. */
+    @Test
+    fun readsTheServersLockedChoices() {
+        val r = ApiJson.decodeFromString(
+            RetentionDto.serializer(),
+            File("../../docs/api-samples/settings_retention_locked.json").readText()
+        )
+        assertEquals(
+            listOf(
+                Triple(7, true, null),
+                Triple(14, true, null),
+                Triple(30, true, null),
+                Triple(60, false, "pro"),
+                Triple(90, false, "pro"),
+                Triple(0, false, "business")
+            ),
+            r.options.map { Triple(it.days, it.available, it.lowestPlan) }
+        )
+        assertEquals(14, r.days)
+        assertEquals(14, r.effectiveDays)
+        assertEquals(30, r.maxDays)
+        assertEquals(1..30, r.custom!!.min..r.custom!!.max)
     }
 }

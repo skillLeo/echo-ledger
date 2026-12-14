@@ -3,14 +3,13 @@
 // (docs/API.md "Interface flags"). Today's Settings already shows the profile, so the app shows the storage numbers
 // and the switch above it; the profile card waits for Settings' own flag (ui_v2.settings).
 import { useEffect, useState } from "react";
-import { api, errorMessage, type Account } from "../../lib/ipc";
+import { api, errorMessage, type Account, type StorageInfo } from "../../lib/ipc";
 import { fileSize } from "../../lib/format";
 import { openUpgradeSheet, plansAbove, useEntitlements } from "../../lib/entitlements";
 import { Avatar, Badge, Button, Card, EmptyState, Icons, List, ListRow, Loading, Progress, Skeleton, SkeletonRow } from "../components";
 import { useDesignSwitch, type UiState } from "../flags";
 import { initials } from "./initials";
 import { useAvatar } from "../../views/main/AccountFlows";
-import { useStorageInfo } from "./storageInfo";
 import { t, tc } from "../../i18n";
 
 export { initials };
@@ -88,9 +87,15 @@ export function AccountCard() {
 
 /** The storage numbers (v1.8 P2.5): the account's from the plan, this computer's free space, how long recordings stay. */
 export function StorageCard() {
-  // Read again after Keep recordings for changed here, so "Recordings are kept" says the new days at once.
-  const { info: storage } = useStorageInfo();
+  const [storage, setStorage] = useState<StorageInfo | null | undefined>(undefined);
   const entitlements = useEntitlements();
+  useEffect(() => {
+    let live = true;
+    api.storage().then((s) => live && setStorage(s ?? null)).catch(() => live && setStorage(null));
+    return () => {
+      live = false;
+    };
+  }, []);
   const stored = entitlements?.limits.storage_bytes;
   const usedBytes = stored?.used ?? storage?.recordings_bytes ?? null;
   if (storage === undefined) {

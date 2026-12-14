@@ -5,6 +5,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasClickAction
@@ -43,6 +46,7 @@ import com.echoledger.mobile.ui.v2.shell.V2Text
 import com.echoledger.mobile.ui.v2.theme.EchoLanguage
 import com.echoledger.mobile.ui.v2.theme.EchoV2Theme
 import com.echoledger.mobile.ui.v2.workspace.V2WorkspaceScreen
+import java.io.File
 import java.time.ZonedDateTime
 import java.util.Locale
 import kotlinx.coroutines.runBlocking
@@ -145,7 +149,7 @@ class RetentionSettingTest : ScreenTest() {
 
     private fun answerWith(r: RetentionDto) = server.on("PUT", "/api/settings/retention", FakeServer.json(200, json(r)))
 
-    private fun previewSays(count: Int, bytes: Long = 3_328_599_654) = server.on(
+    private fun previewSays(count: Int, bytes: Long = 610_000_000) = server.on(
         "GET",
         "/api/settings/retention/preview",
         FakeServer.json(200, """{"days": 7, "scope": "audio", "recordings": $count, "bytes": $bytes, "trash_days": 7}""")
@@ -210,7 +214,8 @@ class RetentionSettingTest : ScreenTest() {
         val preview = previews().single().url
         assertEquals("7", preview.queryParameter("days"))
         assertEquals("audio", preview.queryParameter("scope"))
-        assertTrue(exists(words(R.string.v2_sto_confirm_audio, 42, LibraryModel.size(3_328_599_654), 7)))
+        val says = "The audio of 42 recordings (610 MB) moves to Trash at the next daily cleanup, around 03:00, and stays there for 7 days."
+        assertTrue("says what really happens", exists(says))
         assertTrue("nothing written before Delete", puts().isEmpty())
         clickLast(words(R.string.v2_lib_cancel))
         assertFalse(exists(words(R.string.v2_sto_confirm_title, 7)))
@@ -362,7 +367,9 @@ class RetentionSettingTest : ScreenTest() {
         clickLast(words(R.string.v2_sto_what))
         assertTrue(exists(words(R.string.v2_sto_audio_only_line)))
         clickLast(words(R.string.v2_sto_everything))
-        pumpUntil("asked") { exists(words(R.string.v2_sto_confirm_all, 5, LibraryModel.size(1_048_576), 7)) }
+        pumpUntil("asked") {
+            exists("5 recordings (1 MB) move to Trash at the next daily cleanup, around 03:00, and stay there for 7 days.")
+        }
         assertEquals("all", previews().single().url.queryParameter("scope"))
         assertEquals("30", previews().single().url.queryParameter("days"))
         assertTrue(puts().isEmpty())
@@ -379,6 +386,109 @@ class RetentionSettingTest : ScreenTest() {
         pumpUntil("written again") { puts().size == 2 }
         assertEquals("audio", sent(1)["scope"]!!.jsonPrimitive.content)
         assertEquals(1, previews().size)
+    }
+
+    @Test
+    fun theConfirmSaysWhatHappensInUrdu() {
+        previewSays(42)
+        page(retention(days = null, effective = 30), EchoLanguage.Urdu)
+        clickLast("ریکارڈنگز کتنے دن رکھیں")
+        clickLast("7 دن")
+        pumpUntil("asked") { exists("ریکارڈنگز 7 دن رکھیں؟") }
+        assertTrue(
+            exists(
+                "42 ریکارڈنگز کی آڈیو (\u2066610 MB\u2069) اگلی روزانہ صفائی پر، تقریباً 03:00 بجے، ردی میں چلی جائے گی اور وہاں 7 دن رہے گی۔"
+            )
+        )
+        assertTrue("nothing written before Delete", puts().isEmpty())
+    }
+
+    /** The server's own answer (docs/api-samples/settings_retention_locked.json): every lock and its plan are the answer's. */
+    @Test
+    fun theLocksAreExactlyTheServersAnswer() {
+        val r = ApiJson.decodeFromString(
+            RetentionDto.serializer(),
+            File("../../docs/api-samples/settings_retention_locked.json").readText()
+        )
+        page(r)
+        openChoices()
+
+        fun row(label: String) = compose.onAllNodes(hasText(label) and hasClickAction()).let { it[it.fetchSemanticsNodes().size - 1] }
+        fun says(label: String) = row(label).fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text }
+
+        for (open in listOf("7 days", "14 days", "30 days")) {
+            assertEquals("$open is open", listOf(open), says(open))
+            row(open).assertIsEnabled()
+        }
+        assertEquals(listOf("60 days", words(R.string.v2_sto_available_on, "Pro")), says("60 days"))
+        assertEquals(listOf("90 days", words(R.string.v2_sto_available_on, "Pro")), says("90 days"))
+        val never = words(R.string.v2_sto_never)
+        assertEquals(listOf(never, words(R.string.v2_sto_available_on, "Business")), says(never))
+        assertEquals(
+            "three locked, no more",
+            3,
+            compose.onAllNodesWithText("Available on", substring = true, useUnmergedTree = true).fetchSemanticsNodes().size
+        )
+
+        clickLast("60 days")
+        openChoices()
+        clickLast(never)
+        assertEquals(listOf("pro", "business"), locked.map { it.planKey })
+        assertTrue("a locked choice writes nothing", puts().isEmpty())
+    }
+
+    /** The row says what the server answered, not what was tapped: here the admin's limit holds it at 45. */
+    @Test
+    fun theRowShowsTheServersAnswerNotTheChoice() {
+        answerWith(retention(days = 60, effective = 45))
+        page(retention(days = 14, effective = 14))
+        openChoices()
+        clickLast("60 days")
+        pumpUntil("written") { puts().size == 1 }
+        assertEquals(60, sent()["days"]!!.jsonPrimitive.int)
+        pumpUntil("the server's days") { exists("45 days") }
+        assertFalse(exists("60 days"))
+        assertEquals(45, saved.single().effectiveDays)
+    }
+
+    /** A choice made on another device: Settings reads the account again as it opens and shows the server's days. */
+    @Test
+    fun aChoiceMadeOnAnotherDeviceShowsWhenSettingsOpensAgain() {
+        runBlocking { app.pairLocally(server) }
+        server.on("*", ".*", FakeServer.json(404, """{"code":"not_found"}"""))
+        var held = retention(days = 30, effective = 30)
+        server.on("GET", "/api/account") {
+            FakeServer.json(200, ApiJson.encodeToString(AccountDto.serializer(), AccountDto(name = "Ayesha", retention = held)))
+        }
+        server.on("GET", "/api/storage") {
+            FakeServer.json(200, """{"recordings_bytes": 1, "recordings_count": 1, "retention_days": ${held.effectiveDays ?: 0}}""")
+        }
+        var opened by mutableStateOf(0)
+        show {
+            EchoV2Theme(darkTheme = false, language = EchoLanguage.English) {
+                CompositionLocalProvider(LocalEchoToasts provides rememberEchoToastState()) {
+                    androidx.compose.runtime.key(opened) {
+                        com.echoledger.mobile.ui.v2.settings.V2SettingsScreen(
+                            vm,
+                            com.echoledger.mobile.ui.v2.shell.UiFlags.Off,
+                            {},
+                            {},
+                            { p, _ -> androidx.compose.material3.Text("classic $p") },
+                            { _, _ -> },
+                            {},
+                            initialPage = "storage"
+                        )
+                    }
+                }
+            }
+        }
+        pumpUntil("the server's days") { exists("30 days") }
+        // Changed on the computer: this phone writes nothing.
+        held = retention(days = 60, effective = 60)
+        opened++
+        pumpUntil("read again") { exists("60 days") && !exists("30 days") }
+        assertTrue(puts().isEmpty())
+        assertTrue(server.requestsTo("GET", "/api/account").size >= 2)
     }
 
     @Test

@@ -866,7 +866,7 @@ more days than the plan allows, or Never delete when it does not.
 `GET /api/settings/retention/preview?days=&scope=` — `config:read`: what that choice would move to Trash at the next run,
 from the person's own recordings, without the exceptions below:
 `{"days": 7, "scope": "audio", "recordings": 42, "bytes": 3328599654, "trash_days": 7}`. The apps show it before saving a
-shorter period ("This deletes the audio of 42 recordings (3.1 GB) now. They stay in Trash for 7 days.") and save without
+shorter period ("The audio of 42 recordings (3.1 GB) moves to Trash at the next daily cleanup, around 03:00, and stays there for 7 days.") and save without
 asking when `recordings` is 0 or the period is longer.
 
 The run (`recordings:retention`, daily at 03:00 PKT, 100 at a time; stopped part-way, the next run carries on):

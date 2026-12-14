@@ -67,10 +67,26 @@ it('shows what a shorter period moves before it is saved', function () {
 
     $below = fn (string $field, string $words): Closure => fn ($component): bool => str_contains(html_entity_decode((string) $component->getChildSchema('below_content')?->toHtmlString()), $words);
     Livewire::test(EditProfile::class, ['subpage' => 'storage'])->mountAction('keepRecordings')->fillForm(['choice' => '14'])
-        ->assertFormFieldExists('choice', 'mountedActionSchema0', $below('choice', 'This deletes the audio of 1 recordings (5 MB) now. They stay in Trash for 7 days.'))
+        ->assertFormFieldExists('choice', 'mountedActionSchema0', $below('choice', 'The audio of 1 recordings (5 MB) moves to Trash at the next daily cleanup, around 03:00, and stays there for 7 days.'))
         ->fillForm(['choice' => '30'])
-        ->assertFormFieldExists('choice', 'mountedActionSchema0', fn ($component): bool => ! $below('choice', 'This deletes')($component))
+        ->assertFormFieldExists('choice', 'mountedActionSchema0', fn ($component): bool => ! $below('choice', 'moves to Trash')($component))
         ->fillForm(['choice' => 'custom', 'custom' => 10])
-        ->assertFormFieldExists('custom', 'mountedActionSchema0', $below('custom', 'Audio of recordings older than 10 days will be deleted This deletes the audio of 1 recordings'));
+        ->assertFormFieldExists('custom', 'mountedActionSchema0', $below('custom', 'Audio of recordings older than 10 days will be deleted The audio of 1 recordings (5 MB) moves to Trash'));
     expect(User::query()->find($this->owner->id)->retention_days)->toBeNull();
+});
+
+it('says in Urdu when a shorter period moves the recordings: at the next daily cleanup, then 7 days in Trash', function () {
+    $device = Fx::device($this->owner);
+    $session = Fx::session($this->owner, $device);
+    Recording::query()->forceCreate(['capture_session_id' => $session->id, 'role' => 'primary', 'mime' => 'audio/ogg', 'stored_path' => 'x/a.ogg', 'stored_size_bytes' => 5 * 1024 ** 2,
+        'declared_size_bytes' => 5 * 1024 ** 2, 'sha256' => str_repeat('a', 64), 'chunk_size_bytes' => 1024, 'total_chunks' => 1, 'received_chunks' => [0], 'upload_status' => 'ready']);
+    CaptureSession::query()->withoutGlobalScopes()->whereKey($session->id)->update(['created_at' => now()->subDays(20), 'status' => 'completed']);
+    app()->setLocale('ur');
+
+    $below = fn (string $words): Closure => fn ($component): bool => str_contains(html_entity_decode((string) $component->getChildSchema('below_content')?->toHtmlString()), $words);
+    Livewire::test(EditProfile::class, ['subpage' => 'storage'])->mountAction('keepRecordings')->fillForm(['choice' => '14'])
+        ->assertFormFieldExists('choice', 'mountedActionSchema0', $below('ریکارڈنگز کی آڈیو'))
+        // The numbers come wrapped in direction marks; the words around them are the agreed ones.
+        ->assertFormFieldExists('choice', 'mountedActionSchema0', $below('اگلی روزانہ صفائی پر، تقریباً 03:00 بجے، ردی میں چلی جائے گی اور وہاں'))
+        ->assertFormFieldExists('choice', 'mountedActionSchema0', $below('دن رہے گی۔'));
 });

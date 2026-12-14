@@ -1,9 +1,10 @@
 // Settings › Storage › Keep recordings for and What to delete (STO-A), in the screens fixture with every v2 flag on and the
-// account saying how long recordings are kept (&keep=1: the plan's 30 days, 60 and 90 in Pro, Never delete in Ultra), on a
+// account saying how long recordings are kept (&keep=1: the server's docs/api-samples/settings_retention_locked.json, 14
+// days chosen, 7, 14 and 30 open, 60 and 90 in Pro, Never delete in Business), on a
 // Mac window of 1280 × 800, English and Urdu ("&applang=ur" with v21_urdu), light and dark. Each picture is
 // docs/v2/design-review/RET-01/desktop/<scene>-<lang>-<theme>.png:
 //   row       Privacy & data's page at Storage: the two rows and the line under them
-//   choices   Keep recordings for's choices open: 60 and 90 days with Pro's tag, Custom…, Never delete with Ultra's
+//   choices   Keep recordings for's choices open: 60 and 90 days with Pro's tag, Custom…, Never delete with Business's
 //   custom    Custom… with 21 days typed, and the line saying what goes
 //   confirm   7 days chosen: what the server would move to Trash now, asked before it is saved
 // The group is opened by its place in the panel and the row by its id, never by an English name, so the same run works
@@ -19,7 +20,8 @@ import { FLAGS } from "../src/v2/gallery/cases.mjs";
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = process.env.KEEP_OUT ?? join(desktop, "..", "docs", "v2", "design-review", "RET-01", "desktop");
 process.env.ECHOLEDGER_DEFAULT_SERVER ??= "https://ledger.example.com";
-const server = await createServer({ root: desktop, logLevel: "error", server: { port: 5291, strictPort: false } });
+// The repository's folder too: the fixture reads the server's sample from docs/api-samples.
+const server = await createServer({ root: desktop, logLevel: "error", server: { port: 5291, strictPort: false, fs: { allow: [join(desktop, "..")] } } });
 await server.listen();
 const base = server.resolvedUrls.local[0];
 const browser = await chromium.launch();

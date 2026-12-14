@@ -12,10 +12,9 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import com.echoledger.mobile.account.AccountActions
+import com.echoledger.mobile.data.ApiJson
 import com.echoledger.mobile.data.LimitDto
 import com.echoledger.mobile.data.RetentionDto
-import com.echoledger.mobile.data.RetentionOptionDto
-import com.echoledger.mobile.data.RetentionRangeDto
 import com.echoledger.mobile.data.StorageDto
 import com.echoledger.mobile.net.ApiClient
 import com.echoledger.mobile.testsupport.FakeServer
@@ -48,19 +47,10 @@ class RetentionShotsTest : ScreenTest() {
     private var language by mutableStateOf(EchoLanguage.English)
     private var dark by mutableStateOf(false)
 
-    private val retention = RetentionDto(
-        days = null,
-        scope = "audio",
-        effectiveDays = 30,
-        defaultDays = 30,
-        maxDays = 60,
-        neverAllowed = false,
-        options = listOf(7, 14, 30, 60, 90).map { days ->
-            RetentionOptionDto(days, available = days <= 60, lowestPlan = if (days > 60) "pro" else null)
-        } + RetentionOptionDto(0, available = false, lowestPlan = "ultra"),
-        custom = RetentionRangeDto(1, 60),
-        trashDays = 7,
-        trashHours = 168
+    /** The server's own answer (the same file the desktop's pictures use): 7, 14 and 30 open, 60 and 90 Pro, Never Business. */
+    private val retention = ApiJson.decodeFromString(
+        RetentionDto.serializer(),
+        File("../../docs/api-samples/settings_retention_locked.json").readText()
     )
 
     private fun click(text: String) {
@@ -75,10 +65,12 @@ class RetentionShotsTest : ScreenTest() {
         server.on(
             "GET",
             "/api/settings/retention/preview",
-            FakeServer.json(200, """{"days": 7, "scope": "audio", "recordings": 42, "bytes": 3328599654, "trash_days": 7}""")
+            FakeServer.json(200, """{"days": 7, "scope": "audio", "recordings": 42, "bytes": 610000000, "trash_days": 7}""")
         )
         val client = ApiClient(server.baseUrl, emptyList(), token = "7|eld_test")
-        val storage = StorageDto(recordingsBytes = 1_500_000_000, recordingsCount = 12, retentionDays = 30)
+        // GET /api/storage and the plan's storage_bytes, as the page reads them: 128 recordings in 1.5 GB, of which the
+        // shorter time moves 42 (610 MB).
+        val storage = StorageDto(recordingsBytes = 1_500_000_000, recordingsCount = 128, retentionDays = 14)
         val plan = LimitDto(limit = 10_000_000_000, used = 1_500_000_000)
         show {
             EchoV2Theme(darkTheme = dark, language = language) {
@@ -108,7 +100,7 @@ class RetentionShotsTest : ScreenTest() {
             click(if (ur) "ریکارڈنگز کتنے دن رکھیں" else "Keep recordings for")
             captureScreenRoboImage(File(out, "storage-retention-choices-$variant.png"))
             click(if (ur) "اپنی مرضی…" else "Custom…")
-            compose.onAllNodes(hasSetTextAction()).onFirst().performTextReplacement("45")
+            compose.onAllNodes(hasSetTextAction()).onFirst().performTextReplacement("21")
             compose.mainClock.advanceTimeBy(1_000)
             compose.waitForIdle()
             captureScreenRoboImage(File(out, "storage-retention-custom-$variant.png"))

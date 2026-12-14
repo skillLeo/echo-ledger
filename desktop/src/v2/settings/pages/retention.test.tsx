@@ -2,15 +2,17 @@
 // capped by the plan. The row says the days in use; a longer choice the plan leaves out wears its plan's tag and opens the
 // plans; Custom… takes a number of days with a live line; a shorter choice first asks the server what it would delete now,
 // and asks the person when that is anything. A project can keep its recordings forever.
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import type { Account, Retention } from "../../../lib/ipc";
+import type { Account, Entitlements, Retention } from "../../../lib/ipc";
 import { callsOf, flushAsync, resetTauriMock, respond, respondWith } from "../../../test/tauri";
 import { makeItem, makeSettings, makeStatus, sampleEntitlements } from "../../../test/fixtures";
 import { closeUpgradeSheet, resetEntitlementsForTests, useUpgradeSheet } from "../../../lib/entitlements";
 import { resetLanguageForTests, setLanguage } from "../../../i18n";
 import { SettingsPagesV2 } from "./SettingsPagesV2";
-import { STORAGE_CHANGED_EVENT } from "../storageInfo";
 import { setting } from "../../../lib/settingsRegistry";
 import { searchSettings } from "../../../lib/settingsIndex";
 import { WorkspaceV2 } from "../../workspace/WorkspaceV2";
@@ -22,9 +24,12 @@ vi.mock("@tauri-apps/api/event", async () => (await import("../../../test/tauri"
 const option = (days: number, available = true, lowest_plan: string | null = null) => ({ days, available, lowest_plan });
 const RETENTION: Retention = {
   days: null, scope: "audio", effective_days: 30, default_days: 30, max_days: 30, never_allowed: false,
-  options: [option(7), option(14), option(30), option(60, false, "pro"), option(90, false, "pro"), option(0, false, "ultra")],
+  options: [option(7), option(14), option(30), option(60, false, "pro"), option(90, false, "pro"), option(0, false, "business")],
   custom: { min: 1, max: 30 }, trash_days: 7, trash_hours: 168,
 };
+/** The server's own answers (docs/api-samples, kept true by the server's ApiSamplesTest), read from disk. */
+const realSample = <T,>(name: string): T =>
+  JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), `../../../../../docs/api-samples/${name}.json`), "utf8")) as T;
 const ACCOUNT: Account = { name: "Ayesha Siddiqui", email: "ayesha@qureshitextiles.pk", email_verified: true, two_factor: false, google: false, created_at: null,
   workspace: null, deletes_at: null };
 const withRetention = (over: Partial<Retention> | null): Account => ({ ...ACCOUNT, retention: over ? { ...RETENTION, ...over } : undefined });
@@ -107,18 +112,25 @@ describe("Keep recordings for", () => {
     expect(screen.queryByRole("combobox", { name: /^What to delete/ })).toBeNull();
   });
 
-  it("lengthening saves at once without asking, says so, and reads the storage again", async () => {
+  it("lengthening saves at once without asking, and says so", async () => {
     await show(withRetention({ days: 14, effective_days: 14 }));
-    const heard = vi.fn();
-    window.addEventListener(STORAGE_CHANGED_EVENT, heard);
     await choose(keep(), "30 days");
-    window.removeEventListener(STORAGE_CHANGED_EVENT, heard);
     expect(asked()).toEqual([]);
     expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(writes()).toEqual([{ days: 30 }]);
     expect(said.ok).toEqual(["Keeping recordings for 30 days."]);
     expect(keep()).toHaveTextContent("30 days");
-    expect(heard).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows what the server answers to the PUT, not the choice made here", async () => {
+    // The server keeps 14 days (another device chose them a moment ago, or it held the choice back): the row says 14.
+    respond("account_call", answered({ days: 14, effective_days: 14 }));
+    await show(withRetention({ days: 7, effective_days: 7 }));
+    await choose(keep(), "30 days");
+    expect(writes()).toEqual([{ days: 30 }]);
+    expect(keep()).toHaveTextContent("14 days");
+    fireEvent.click(keep());
+    expect(screen.getByRole("option", { name: "14 days" })).toHaveAttribute("aria-selected", "true");
   });
 
   it("shortening asks the server what goes now, then asks before deleting; nothing is saved until Delete", async () => {
@@ -126,7 +138,7 @@ describe("Keep recordings for", () => {
     await choose(keep(), "7 days");
     expect(asked()).toEqual([{ days: 7, scope: "audio" }]);
     const dialog = screen.getByRole("alertdialog", { name: "Keep recordings for 7 days?" });
-    expect(dialog).toHaveTextContent("This deletes the audio of 42 recordings (3.1 GB) now. They stay in Trash for 7 days.");
+    expect(dialog).toHaveTextContent("The audio of 42 recordings (3.1 GB) moves to Trash at the next daily cleanup, around 03:00, and stays there for 7 days.");
     expect(writes()).toEqual([]);
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("alertdialog")).toBeNull();
@@ -159,9 +171,9 @@ describe("Keep recordings for", () => {
     await act(flushAsync);
     expect(screen.getByTestId("sheet")).toHaveTextContent("|pro");
     fireEvent.click(keep());
-    fireEvent.click(screen.getByRole("option", { name: "Never delete, in Ultra" }));
+    fireEvent.click(screen.getByRole("option", { name: "Never delete, in Business" }));
     await act(flushAsync);
-    expect(screen.getByTestId("sheet")).toHaveTextContent("|ultra");
+    expect(screen.getByTestId("sheet")).toHaveTextContent("|business");
     expect(writes()).toEqual([]);
     expect(asked()).toEqual([]);
   });
@@ -187,7 +199,7 @@ describe("Keep recordings for", () => {
   });
 
   it("Custom… takes a number of days within the plan, with a live line; a longer one says the plan's most", async () => {
-    await show(withRetention({ max_days: 365, custom: { min: 1, max: 365 }, options: [7, 14, 30, 60, 90].map((d) => option(d)).concat(option(0, false, "ultra")) }));
+    await show(withRetention({ max_days: 365, custom: { min: 1, max: 365 }, options: [7, 14, 30, 60, 90].map((d) => option(d)).concat(option(0, false, "business")) }));
     await choose(keep(), "Custom…");
     const dialog = screen.getByRole("dialog", { name: "Keep recordings for" });
     const days = within(dialog).getByRole("spinbutton", { name: "Number of days" });
@@ -233,7 +245,7 @@ describe("Keep recordings for", () => {
     await choose(scope(), "Everything");
     expect(asked()).toEqual([{ days: 30, scope: "all" }]);
     const dialog = screen.getByRole("alertdialog", { name: "Keep recordings for 30 days?" });
-    expect(dialog).toHaveTextContent("This deletes 42 recordings (3.1 GB) now. They stay in Trash for 7 days.");
+    expect(dialog).toHaveTextContent("42 recordings (3.1 GB) move to Trash at the next daily cleanup, around 03:00, and stay there for 7 days.");
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
     await act(flushAsync);
     expect(writes()).toEqual([{ scope: "all" }]);
@@ -251,6 +263,15 @@ describe("Keep recordings for", () => {
     expect(keep()).toHaveTextContent("7 days");
   });
 
+  it("the confirm for Everything says the whole recordings move, in Urdu too", async () => {
+    await setLanguage("ur", { root: false });
+    await show(withRetention({}));
+    fireEvent.click(screen.getByRole("combobox", { name: /^کیا حذف ہو/ }));
+    fireEvent.click(screen.getByRole("option", { name: named("سب کچھ") }));
+    await act(flushAsync);
+    expect(words(screen.getByRole("alertdialog"))).toContain("42 ریکارڈنگز (3.1 GB) اگلی روزانہ صفائی پر، تقریباً 03:00 بجے، ردی میں چلی جائیں گی اور وہاں 7 دن رہیں گی۔");
+  });
+
   it("is in the registry on Storage, found by how long recordings are kept", () => {
     expect(setting("storage.retention")).toMatchObject({ title: "Keep recordings for", page: "storage", kind: "choice" });
     expect(setting("storage.retention_scope")).toMatchObject({ title: "What to delete", page: "storage", kind: "choice" });
@@ -258,6 +279,54 @@ describe("Keep recordings for", () => {
     expect(ids("keep recordings")[0]).toBe("storage.retention");
     expect(ids("auto delete")).toContain("storage.retention");
     expect(ids("kitne din")).toContain("storage.retention");
+  });
+});
+
+describe("the locks are the server's (docs/api-samples/settings_retention_locked.json)", () => {
+  const locked = realSample<Retention>("settings_retention_locked");
+  /** Each choice in the open list: its words, whether it is open, and the plan its tag names ("" when none). */
+  const shown = () => {
+    fireEvent.click(keep());
+    return screen.getAllByRole("option").map((o) => ({
+      label: o.querySelector(".el-menu__label")?.textContent ?? o.textContent ?? "",
+      plan: o.querySelector(".plan-badge")?.textContent ?? "",
+      off: o.getAttribute("aria-disabled") === "true",
+    }));
+  };
+  const expected = [
+    { label: "7 days", plan: "", off: false }, { label: "14 days", plan: "", off: false }, { label: "30 days", plan: "", off: false },
+    { label: "60 days", plan: "Pro", off: false }, { label: "90 days", plan: "Pro", off: false }, { label: "Custom…", plan: "", off: false },
+    { label: "Never delete", plan: "Business", off: false },
+  ];
+
+  it("locks exactly 60 and 90 in Pro and Never delete in Business, and leaves 7, 14 and 30 open, with the real plans", async () => {
+    resetEntitlementsForTests(realSample<Entitlements>("entitlements"));
+    await show({ ...ACCOUNT, retention: locked });
+    expect(shown()).toEqual(expected);
+    expect(screen.getByRole("option", { name: "60 days, in Pro" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "90 days, in Pro" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Never delete, in Business" })).toBeInTheDocument();
+    for (const open of ["7 days", "14 days", "30 days"]) expect(screen.getByRole("option", { name: open })).toBeInTheDocument();
+  });
+
+  it("names the same plans before the plans are known (the key with a capital)", async () => {
+    resetEntitlementsForTests(null);
+    await show({ ...ACCOUNT, retention: locked });
+    expect(shown()).toEqual(expected);
+  });
+
+  it("follows the options even where the plan's longest says otherwise", async () => {
+    // No longest (max_days null) and Never delete allowed, yet the server's options lock 90 and Never delete: they stay locked.
+    await show(withRetention({ max_days: null, never_allowed: true, custom: { min: 1, max: 3650 },
+      options: [option(7), option(14), option(30), option(60), option(90, false, "pro"), option(0, false, "business")] }));
+    const all = shown();
+    expect(all.find((o) => o.label === "60 days")).toEqual({ label: "60 days", plan: "", off: false });
+    expect(all.find((o) => o.label === "90 days")).toEqual({ label: "90 days", plan: "Pro", off: false });
+    expect(all.find((o) => o.label === "Never delete")).toEqual({ label: "Never delete", plan: "Business", off: false });
+    fireEvent.click(screen.getByRole("option", { name: "90 days, in Pro" }));
+    await act(flushAsync);
+    expect(writes()).toEqual([]);
+    expect(screen.getByTestId("sheet")).toHaveTextContent("|pro");
   });
 });
 
@@ -320,7 +389,7 @@ describe("Keep recordings for, in Urdu", () => {
     fireEvent.click(screen.getByRole("option", { name: named("7 دن") }));
     await act(flushAsync);
     const dialog = screen.getByRole("alertdialog", { name: named("ریکارڈنگز 7 دن رکھیں؟") });
-    expect(words(dialog)).toContain("اس سے ابھی 42 ریکارڈنگز کی آڈیو (3.1 GB) حذف ہو گی۔ یہ 7 دن تک ردی میں رہیں گی۔");
+    expect(words(dialog)).toContain("42 ریکارڈنگز کی آڈیو (3.1 GB) اگلی روزانہ صفائی پر، تقریباً 03:00 بجے، ردی میں چلی جائے گی اور وہاں 7 دن رہے گی۔");
     fireEvent.click(within(dialog).getByRole("button", { name: "حذف کریں" }));
     await act(flushAsync);
     expect(said.ok.map(bare)).toEqual(["ریکارڈنگز اب 7 دن رکھی جائیں گی۔"]);

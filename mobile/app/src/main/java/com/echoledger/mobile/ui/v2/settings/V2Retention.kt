@@ -53,8 +53,7 @@ object Retention {
     const val KEEP_ID = "storage.retention"
     const val SCOPE_ID = "storage.retention_scope"
 
-    /** The fixed choices, in days; 0 is Never delete. */
-    val DAYS = listOf(7, 14, 30, 60, 90)
+    /** Never delete, in the server's list of choices. */
     const val NEVER = 0
 
     /** What the sheet shows as chosen. */
@@ -66,16 +65,17 @@ object Retention {
     }
 
     /** "Plan default (N days)" is offered (first) whenever the plan's default is none of the fixed days: so people can go back. */
-    fun planDefaultShown(r: RetentionDto): Boolean = r.defaultDays.let { it != null && it > 0 && it !in DAYS }
+    fun planDefaultShown(r: RetentionDto): Boolean = r.defaultDays.let { it != null && it > 0 && it !in fixedDays(r) }
 
     /** The choice shown as chosen: the person's, else the days in use, else the plan's default. */
     fun selected(r: RetentionDto): Choice {
         val days = r.days
+        val fixed = fixedDays(r)
         return when {
             days == NEVER -> Choice.Never
-            days != null -> if (days in DAYS) Choice.Days(days) else Choice.Custom(days)
+            days != null -> if (days in fixed) Choice.Days(days) else Choice.Custom(days)
             r.effectiveDays == null -> Choice.Never
-            r.effectiveDays in DAYS -> Choice.Days(r.effectiveDays)
+            r.effectiveDays in fixed -> Choice.Days(r.effectiveDays)
             planDefaultShown(r) -> Choice.PlanDefault
             else -> Choice.Custom(r.effectiveDays)
         }
@@ -94,12 +94,14 @@ object Retention {
         return r.effectiveDays.let { it == null || after < it }
     }
 
-    /** The choice of [days] from the server's list (Never delete is days 0); a missing Never follows [RetentionDto.neverAllowed]. */
-    fun option(r: RetentionDto, days: Int): RetentionOptionDto =
-        r.options.firstOrNull { it.days == days } ?: RetentionOptionDto(days, available = days != NEVER || r.neverAllowed)
+    /**
+     * The choice of [days] exactly as the server's list has it (Never delete is days 0): whether it is open and which plan
+     * has it come only from there; one the server doesn't list is not shown.
+     */
+    fun option(r: RetentionDto, days: Int): RetentionOptionDto? = r.options.firstOrNull { it.days == days }
 
-    /** The fixed days the server offers, in its order (the five when it sends none). */
-    fun fixedDays(r: RetentionDto): List<Int> = r.options.map { it.days }.filter { it != NEVER }.ifEmpty { DAYS }
+    /** The fixed days the server offers, in its order. */
+    fun fixedDays(r: RetentionDto): List<Int> = r.options.map { it.days }.filter { it != NEVER }
 
     /** The days Custom… allows now. */
     fun customRange(r: RetentionDto): IntRange {
@@ -108,9 +110,10 @@ object Retention {
         return min..maxOf(min, max)
     }
 
-    /** The plan's name for a choice it doesn't include ("Pro"). */
+    /** The name of the plan the server names for a choice ("pro" → "Pro"): its name in the server's plans, else the key capitalised. */
     fun planName(plan: PlanState, lowestPlan: String): String =
-        PlanState.badgeText(plan.offers.firstOrNull { it.key == lowestPlan }?.name?.ifBlank { null } ?: PlanState.planName(lowestPlan))
+        plan.offers.firstOrNull { it.key == lowestPlan }?.name?.trim()?.ifBlank { null }
+            ?: lowestPlan.trim().lowercase().replaceFirstChar { it.titlecase() }
 }
 
 /** A change waiting for Delete: new [days] (when [scope] is null) or a new [scope], with what it deletes now. */
@@ -252,7 +255,7 @@ fun RetentionSetting(
                 }
                 Retention.fixedDays(retention).forEach { days ->
                     ChoiceRow(
-                        Retention.option(retention, days),
+                        Retention.option(retention, days) ?: return@forEach,
                         daysWords(res, days),
                         selected == Retention.Choice.Days(days),
                         plan,
@@ -271,13 +274,15 @@ fun RetentionSetting(
                     stringResource(R.string.v2_sto_custom),
                     supporting = customDays?.let { daysWords(res, it) }
                 )
-                ChoiceRow(
-                    Retention.option(retention, Retention.NEVER),
-                    stringResource(R.string.v2_sto_never),
-                    selected == Retention.Choice.Never,
-                    plan,
-                    ::locked
-                ) { pick(Retention.NEVER, Retention.Choice.Never) }
+                Retention.option(retention, Retention.NEVER)?.let { never ->
+                    ChoiceRow(
+                        never,
+                        stringResource(R.string.v2_sto_never),
+                        selected == Retention.Choice.Never,
+                        plan,
+                        ::locked
+                    ) { pick(Retention.NEVER, Retention.Choice.Never) }
+                }
             }
         }
     }
@@ -287,7 +292,7 @@ fun RetentionSetting(
             plan,
             start = (selected as? Retention.Choice.Custom)?.days ?: retention.effectiveDays,
             onDismiss = { custom = false }
-        ) { days -> pick(days, if (days in Retention.DAYS) Retention.Choice.Days(days) else Retention.Choice.Custom(days)) }
+        ) { days -> pick(days, if (days in Retention.fixedDays(retention)) Retention.Choice.Days(days) else Retention.Choice.Custom(days)) }
     }
     if (choosingScope) {
         EchoBottomSheet(onDismiss = { choosingScope = false }, title = stringResource(R.string.v2_sto_what)) {
@@ -364,9 +369,12 @@ private fun CustomDaysSheet(retention: RetentionDto, plan: PlanState, start: Int
     val line = days?.takeIf { it in range }?.let {
         stringResource(if (retention.scope == RetentionDto.SCOPE_ALL) R.string.v2_sto_custom_all else R.string.v2_sto_custom_audio, it)
     }
-    // A longer time a higher plan allows: which plan, as on the locked choices.
+    // A longer time a higher plan allows: the plan the server names for the first locked choice that long, else for Never delete.
     val higher = if (over) {
-        retention.options.lastOrNull { !it.available && !it.lowestPlan.isNullOrBlank() }?.lowestPlan?.let { Retention.planName(plan, it) }
+        val locked = retention.options.filter { !it.available && !it.lowestPlan.isNullOrBlank() }
+        (locked.firstOrNull { it.days != Retention.NEVER && it.days >= (days ?: 0) } ?: locked.firstOrNull { it.days == Retention.NEVER })
+            ?.lowestPlan
+            ?.let { Retention.planName(plan, it) }
     } else {
         null
     }

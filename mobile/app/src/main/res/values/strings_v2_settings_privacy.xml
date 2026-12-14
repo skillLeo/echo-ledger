@@ -45,8 +45,8 @@
     <string name="v2_sto_audio_only_line">Keep transcripts, summaries and screen moments. Recommended.</string>
     <string name="v2_sto_everything">Everything</string>
     <string name="v2_sto_confirm_title">Keep recordings for %1$d days?</string>
-    <string name="v2_sto_confirm_audio">This deletes the audio of %1$d recordings (%2$s) now. They stay in Trash for %3$d days.</string>
-    <string name="v2_sto_confirm_all">This deletes %1$d recordings (%2$s) now. They stay in Trash for %3$d days.</string>
+    <string name="v2_sto_confirm_audio">The audio of %1$d recordings (%2$s) moves to Trash at the next daily cleanup, around 03:00, and stays there for %3$d days.</string>
+    <string name="v2_sto_confirm_all">%1$d recordings (%2$s) move to Trash at the next daily cleanup, around 03:00, and stay there for %3$d days.</string>
     <string name="v2_sto_saved">Keeping recordings for %1$d days.</string>
     <string name="v2_sto_saved_never">Recordings are kept until you delete them.</string>
     <string name="v2_sto_footer">Recordings you keep forever, projects kept forever, and recordings still uploading or transcribing are never deleted automatically.</string>

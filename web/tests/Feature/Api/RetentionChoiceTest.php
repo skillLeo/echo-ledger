@@ -128,6 +128,18 @@ describe('the setting', function () {
             ->and($this->getJson('/api/config')->assertOk()->json('retention_days'))->toBe(14);
     });
 
+    it('is the same on every device of the person: a change on one is what the others read', function () {
+        [$computer, $computerToken] = $this->enroll($this->user);
+        $this->putJson('/api/settings/retention', ['days' => 14, 'scope' => 'all'])->assertOk();
+
+        $this->app['auth']->forgetGuards();
+        $other = $this->asToken($computerToken)->getJson('/api/settings/retention')->assertOk()->json();
+        expect($other['days'])->toBe(14)->and($other['scope'])->toBe('all')->and($other['effective_days'])->toBe(14)
+            ->and($this->getJson('/api/account')->json('retention.days'))->toBe(14)
+            ->and($this->getJson('/api/config')->json('retention_days'))->toBe(14)
+            ->and($computer->user_id)->toBe($this->device->user_id);
+    });
+
     it('needs a device token, and changes only the person\'s own setting', function () {
         [$otherDevice] = $this->enroll();
         $this->putJson('/api/settings/retention', ['days' => 7])->assertOk();
@@ -209,6 +221,17 @@ describe('the daily run', function () {
         unscoped(function () use ($at89, $at91): void {
             expect($at89->refresh()->audio_deleted_at)->toBeNull()->and($at91->refresh()->audio_deleted_at)->not->toBeNull();
         });
+    });
+
+    it('never moves anything for a person who chose Never delete on a plan that allows it', function () {
+        $this->plan->forceFill(['never_delete_allowed' => true, 'retention_days' => null])->save();
+        $this->user->forceFill(['retention_days' => 0])->save();
+        $ancient = oldRecording($this, 800);
+
+        runRetention($this);
+
+        expect(unscoped(fn () => $ancient->refresh()->audio_deleted_at))->toBeNull()
+            ->and(unscoped(fn () => CaptureSession::onlyTrashed()->count()))->toBe(0);
     });
 
     it('never moves kept recordings, kept projects, or recordings still uploading or transcribing', function () {

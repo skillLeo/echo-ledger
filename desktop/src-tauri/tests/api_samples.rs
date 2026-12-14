@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use desktop_lib::net::models::{
     AccountDto, AccountExport, CompleteResponse, CreateSessionResponse, Entitlements, LibraryResponse, ListDeleted, ListResponse, ListsResponse,
-    RecordingUpload, RegisterResponse, ServerConfig, SttTokenResponse,
+    RecordingUpload, RegisterResponse, Retention, RetentionPreview, ServerConfig, SttTokenResponse,
 };
 use desktop_lib::translate::protocol::LiveTranslateToken;
 use serde::de::DeserializeOwned;
@@ -44,6 +44,11 @@ fn the_desktop_reads_every_real_answer_it_has_a_model_for() {
     reads::<ListResponse>("list_create", &mut failures);
     reads::<ListResponse>("list_update", &mut failures);
     reads::<ListDeleted>("list_delete", &mut failures);
+    // Since 2.0.0-am: keeping recordings.
+    reads::<Retention>("settings_retention", &mut failures);
+    reads::<Retention>("settings_retention_locked", &mut failures);
+    reads::<Retention>("settings_retention_update", &mut failures);
+    reads::<RetentionPreview>("settings_retention_preview", &mut failures);
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
@@ -103,6 +108,19 @@ fn the_account_carries_how_long_recordings_are_kept_since_2_0_0_al() {
     // The preview of a shorter choice.
     let preview: desktop_lib::net::models::RetentionPreview = serde_json::from_str(r#"{"days":7,"scope":"all","recordings":42,"bytes":3328599654,"trash_days":7}"#).unwrap();
     assert_eq!((preview.days, preview.scope.as_str(), preview.recordings, preview.bytes, preview.trash_days), (7, "all", 42, 3_328_599_654, Some(7)));
+}
+
+#[test]
+fn the_locks_on_keeping_recordings_are_the_servers_since_2_0_0_am() {
+    // The window shows these as they come: 60 and 90 days in Pro, Never delete in Business, 7, 14 and 30 open.
+    let locked: Retention = serde_json::from_str(&sample("settings_retention_locked")).unwrap();
+    assert_eq!(
+        locked.options.iter().map(|o| (o.days, o.available, o.lowest_plan.as_deref())).collect::<Vec<_>>(),
+        [(7, true, None), (14, true, None), (30, true, None), (60, false, Some("pro")), (90, false, Some("pro")), (0, false, Some("business"))]
+    );
+    let shown = serde_json::to_value(&locked).unwrap();
+    assert_eq!(shown["options"][5]["lowest_plan"], "business");
+    assert!(shown["options"][0].get("lowest_plan").is_some_and(serde_json::Value::is_null));
 }
 
 #[test]

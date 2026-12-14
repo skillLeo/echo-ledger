@@ -350,8 +350,8 @@ trait ManagesAppPages
     }
 
     /**
-     * What a shorter choice moves to Trash now, or '' when it moves nothing or is not shorter: "This deletes the audio
-     * of 42 recordings (3.1 GB) now. They stay in Trash for 7 days."
+     * What a shorter choice moves to Trash at the next daily cleanup, or '' when it moves nothing or is not shorter: "The
+     * audio of 42 recordings (3.1 GB) moves to Trash at the next daily cleanup, around 03:00, and stays there for 7 days."
      */
     private function retentionPreviewLine(int|false|null $days, ?string $scope = null): string
     {
@@ -368,8 +368,8 @@ trait ManagesAppPages
         $words = ['count' => number_format($preview['recordings']), 'size' => Formats::bytes($preview['bytes']), 'trash' => number_format($preview['trash_days'])];
 
         return $scope === 'all'
-            ? __('This deletes :count recordings (:size) now. They stay in Trash for :trash days.', $words)
-            : __('This deletes the audio of :count recordings (:size) now. They stay in Trash for :trash days.', $words);
+            ? __(':count recordings (:size) move to Trash at the next daily cleanup, around 03:00, and stay there for :trash days.', $words)
+            : __('The audio of :count recordings (:size) moves to Trash at the next daily cleanup, around 03:00, and stays there for :trash days.', $words);
     }
 
     /** @return array<string, mixed> Transcription key */

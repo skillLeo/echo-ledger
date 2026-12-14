@@ -45,8 +45,8 @@
     <string name="v2_sto_audio_only_line">ٹرانسکرپٹ، خلاصے اور اسکرین لمحات رہیں گے۔ تجویز کردہ۔</string>
     <string name="v2_sto_everything">سب کچھ</string>
     <string name="v2_sto_confirm_title">ریکارڈنگز %1$d دن رکھیں؟</string>
-    <string name="v2_sto_confirm_audio">اس سے ابھی %1$d ریکارڈنگز کی آڈیو (\u2066%2$s\u2069) حذف ہو گی۔ یہ %3$d دن تک ردی میں رہیں گی۔</string>
-    <string name="v2_sto_confirm_all">اس سے ابھی %1$d ریکارڈنگز (\u2066%2$s\u2069) حذف ہوں گی۔ یہ %3$d دن تک ردی میں رہیں گی۔</string>
+    <string name="v2_sto_confirm_audio">%1$d ریکارڈنگز کی آڈیو (\u2066%2$s\u2069) اگلی روزانہ صفائی پر، تقریباً 03:00 بجے، ردی میں چلی جائے گی اور وہاں %3$d دن رہے گی۔</string>
+    <string name="v2_sto_confirm_all">%1$d ریکارڈنگز (\u2066%2$s\u2069) اگلی روزانہ صفائی پر، تقریباً 03:00 بجے، ردی میں چلی جائیں گی اور وہاں %3$d دن رہیں گی۔</string>
     <string name="v2_sto_saved">ریکارڈنگز اب %1$d دن رکھی جائیں گی۔</string>
     <string name="v2_sto_saved_never">ریکارڈنگز تب تک رہیں گی جب تک آپ حذف نہ کریں۔</string>
     <string name="v2_sto_footer">ہمیشہ کے لیے رکھی گئی ریکارڈنگز، ہمیشہ رکھے گئے پروجیکٹ، اور اپ لوڈ یا ٹرانسکرائب ہوتی ریکارڈنگز خود بخود کبھی حذف نہیں ہوتیں۔</string>

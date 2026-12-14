@@ -1,6 +1,7 @@
 // Settings › Storage › Keep recordings for and What to delete (STO-A, contract 2.0.0-al): how long the person's
 // recordings are kept and what goes then, kept on the server for the person so the phone, this computer and the web say
-// the same. The plan sets the longest choice: a longer one wears its plan's tag and opens the plans. A shorter choice
+// the same. The choices, and which of them the plan leaves out, are the server's (`options`): one it leaves out wears the
+// tag of the plan the server names and opens the plans, or says Not available when it names none. A shorter choice
 // (or Everything in place of Audio only) first asks the server what it would move to Trash now, and asks the person when
 // that is anything.
 import { useState } from "react";
@@ -10,12 +11,9 @@ import { openUpgradeSheet, planName, useEntitlements } from "../../../lib/entitl
 import { fileSize } from "../../../lib/format";
 import { setting } from "../../../lib/settingsRegistry";
 import { Button, Dialog, ListRow, Select, TextField, type SelectOption } from "../../components";
-import { storageChanged } from "../storageInfo";
 import { Group, type Run } from "./rows";
 import { t, tc } from "../../../i18n";
 
-/** The choices in days, before Custom… and Never delete. */
-const CHOICES: readonly number[] = [7, 14, 30, 60, 90];
 /** The choice values that aren't days: the plan's days (null on the server), Custom…, Never delete (0). */
 const PLAN_DEFAULT = "default";
 const CUSTOM = "custom";
@@ -26,6 +24,10 @@ const MOST_DAYS = 3650;
 const daysWords = (days: number) => tc(":days days", days, { days });
 /** What the row says: the days in use, or Never delete. */
 const keptWords = (effective: number | null) => (effective === null ? t("Never delete") : daysWords(effective));
+/** A plan as people read it: its name from the plans on offer, else its key with a capital ("business" → "Business"). */
+function planWords(key: string, plans: readonly { key: string; name: string }[] | undefined): string {
+  return planName(plans?.find((p) => p.key === key) ?? { key, name: key.charAt(0).toUpperCase() + key.slice(1) });
+}
 /** Days compared: never deleted is the longest. */
 const span = (days: number | null) => (days === null ? Infinity : days);
 
@@ -81,10 +83,11 @@ export function RetentionGroup({ account, onAccount, run }: { account: Account; 
     }, words);
     setBusy(false);
     if (!reply) return;
-    // The server's retention as it answers; the storage's days with it (Recordings kept, the profile card).
-    const fresh = retentionOf({ retention: reply.data }) ?? { ...r, ...change, effective_days: effective };
-    onAccount({ ...account, retention: fresh });
-    storageChanged();
+    // What shows is the server's answer, never the choice made here; an answer this can't read reads the account again.
+    const fresh = retentionOf({ retention: reply.data });
+    if (fresh) return onAccount({ ...account, retention: fresh });
+    const again = await api.account().catch(() => null);
+    if (again) onAccount(again);
   };
   /** Asks the server what would go now; asks the person when that is anything, else saves. */
   const ask = async (change: Change, effective: number, scope: RetentionScope) => {
@@ -117,23 +120,27 @@ export function RetentionGroup({ account, onAccount, run }: { account: Account; 
     else void save({ scope }, r.effective_days);
   };
 
-  const planDefault = (r.days === null && r.effective_days !== null && !CHOICES.includes(r.effective_days))
-    || (r.default_days !== null && !CHOICES.includes(r.default_days));
+  // The server's choices in its order: the days, then Custom…, then Never delete (0).
+  const dayOptions = r.options.filter((o) => o.days > 0);
+  const never = r.options.find((o) => o.days === 0);
+  const listed = (days: number) => dayOptions.some((o) => o.days === days);
+  const planDefault = (r.days === null && r.effective_days !== null && !listed(r.effective_days))
+    || (r.default_days !== null && !listed(r.default_days));
   const value = r.days !== null
-    ? (r.days === 0 ? NEVER : CHOICES.includes(r.days) ? String(r.days) : CUSTOM)
-    : r.effective_days === null ? NEVER : CHOICES.includes(r.effective_days) ? String(r.effective_days) : PLAN_DEFAULT;
-  const choice = (days: number, label: string): SelectOption => {
-    const o = r.options.find((x) => x.days === days)!;
-    if (o.available) return { value: String(days), label };
-    if (!o.lowest_plan) return { value: String(days), label, disabled: true, end: <span className="el-menu__shortcut el-caption" aria-hidden="true">{t("Not available")}</span> };
-    const plan = planName(entitlements?.plans.find((p) => p.key === o.lowest_plan) ?? { key: o.lowest_plan, name: "" });
-    return { value: String(days), label, name: t(":title, in :plan", { title: label, plan }), end: <span className="plan-badge static mark" aria-hidden="true">{plan}</span> };
+    ? (r.days === 0 ? NEVER : listed(r.days) ? String(r.days) : CUSTOM)
+    : r.effective_days === null ? NEVER : listed(r.effective_days) ? String(r.effective_days) : PLAN_DEFAULT;
+  /** One server option: open, locked with the plan the server names, or not available. */
+  const choice = (o: Retention["options"][number], label: string): SelectOption => {
+    if (o.available) return { value: String(o.days), label };
+    if (!o.lowest_plan) return { value: String(o.days), label, disabled: true, end: <span className="el-menu__shortcut el-caption" aria-hidden="true">{t("Not available")}</span> };
+    const plan = planWords(o.lowest_plan, entitlements?.plans);
+    return { value: String(o.days), label, name: t(":title, in :plan", { title: label, plan }), end: <span className="plan-badge static mark" aria-hidden="true">{plan}</span> };
   };
   const options: SelectOption[] = [
     ...(planDefault && r.default_days !== null ? [{ value: PLAN_DEFAULT, label: t("Plan default (:days days)", { days: r.default_days }) }] : []),
-    ...CHOICES.filter((days) => r.options.some((o) => o.days === days)).map((days) => choice(days, daysWords(days))),
+    ...dayOptions.map((o) => choice(o, daysWords(o.days))),
     { value: CUSTOM, label: t("Custom…") },
-    ...(r.options.some((o) => o.days === 0) ? [choice(0, t("Never delete"))] : []),
+    ...(never ? [choice(never, t("Never delete"))] : []),
   ];
   const scopes: SelectOption[] = [{ value: "audio", label: t("Audio only") }, { value: "all", label: t("Everything") }];
   const trash = asking?.preview.trash_days ?? r.trash_days ?? 7;
@@ -150,8 +157,8 @@ export function RetentionGroup({ account, onAccount, run }: { account: Account; 
       {asking && (
         <Dialog open alert title={t("Keep recordings for :days days?", { days: asking.effective })}
           description={asking.scope === "audio"
-            ? t("This deletes the audio of :count recordings (:size) now. They stay in Trash for :trash days.", { count: asking.preview.recordings, size: fileSize(asking.preview.bytes), trash })
-            : t("This deletes :count recordings (:size) now. They stay in Trash for :trash days.", { count: asking.preview.recordings, size: fileSize(asking.preview.bytes), trash })}
+            ? t("The audio of :count recordings (:size) moves to Trash at the next daily cleanup, around 03:00, and stays there for :trash days.", { count: asking.preview.recordings, size: fileSize(asking.preview.bytes), trash })
+            : t(":count recordings (:size) move to Trash at the next daily cleanup, around 03:00, and stay there for :trash days.", { count: asking.preview.recordings, size: fileSize(asking.preview.bytes), trash })}
           onClose={() => setAsking(null)}
           actions={<><Button onClick={() => setAsking(null)}>{t("Cancel")}</Button><Button variant="danger" onClick={() => void save(asking.change, asking.effective)}>{t("Delete")}</Button></>} />
       )}
