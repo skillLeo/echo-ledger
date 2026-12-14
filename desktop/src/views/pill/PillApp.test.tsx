@@ -642,7 +642,7 @@ describe("Bluetooth microphone notice (v1.5)", () => {
   });
 });
 
-describe("Screens chip (v1.5)", () => {
+describe("Screens button (v1.5, SCR-01)", () => {
   beforeEach(() => {
     resetTauriMock();
     setWindowLabel("pill");
@@ -661,15 +661,17 @@ describe("Screens chip (v1.5)", () => {
     await renderPill(makeRecordingState({ screens: null }));
     expect(chip()).not.toBeInTheDocument();
     await emitEvent("recording:state", on());
-    expect(chip()).toHaveAccessibleName("Screens on · 3 kept. Click to pause screens");
+    expect(chip()).toHaveAccessibleName("Turn screens off");
+    expect(chip()).toHaveAttribute("title", "Turn screens off · 3 screens kept");
     expect(chip()).toHaveClass("on");
   });
 
-  it("pauses screens in one click and resumes them the same way; the recording goes on", async () => {
+  it("turns screens off in one click and on again the same way; the recording goes on", async () => {
     respondWith("screens_pause", ({ paused }) => makeRecordingState({ screens: { on: !paused, reason: paused ? "you" : null, count: 3 } }));
     await renderPill(on());
     fireEvent.click(chip()!);
-    expect(chip()).toHaveAccessibleName("Screens paused by you · 3 kept. Click to resume");
+    expect(chip()).toHaveAccessibleName("Turn screens on");
+    expect(chip(), "muted, the monitor slashed").toHaveClass("off");
     await flushAsync();
     expect(callsOf("screens_pause")).toEqual([{ paused: true }]);
     expect(callsOf("pause_recording")).toEqual([]);
@@ -679,14 +681,26 @@ describe("Screens chip (v1.5)", () => {
     expect(callsOf("screens_pause")).toEqual([{ paused: true }, { paused: false }]);
   });
 
-  it("says why screens wait: a minimised meeting window, an excluded app, the permission", async () => {
+  it("says why screens wait in its tooltip: a minimised meeting window, an excluded app, the permission", async () => {
     await renderPill(makeRecordingState({ screens: { on: false, reason: "minimised", count: 1 } }));
-    expect(chip()).toHaveAccessibleName("Screens paused while the meeting window is minimised or hidden · 1 kept. Click to pause screens");
+    expect(chip()).toHaveAccessibleName("Turn screens off");
+    expect(chip()).toHaveAttribute("title", "Turn screens off · Paused: meeting window hidden");
     expect(chip()).toHaveClass("held");
     await emitEvent("recording:state", makeRecordingState({ screens: { on: false, reason: "excluded_app", count: 1 } }));
-    expect(chip()).toHaveAccessibleName("Screens paused while an excluded app is on screen · 1 kept. Click to pause screens");
+    expect(chip()).toHaveAttribute("title", "Turn screens off · Paused: an excluded app is showing");
     await emitEvent("recording:state", makeRecordingState({ screens: { on: false, reason: "permission", count: 0 } }));
-    expect(chip()).toHaveAccessibleName("Screens paused: macOS needs the Screen Recording permission · 0 kept. Click to pause screens");
+    expect(chip()).toHaveAttribute("title", "Turn screens off · Paused: allow Screen Recording");
+  });
+
+  it("off for a meeting started by hand: Turn screens on, and the click asks the core to turn them on", async () => {
+    respondWith("screens_pause", ({ paused }) => makeRecordingState({ screens: { on: !paused, reason: paused ? "you" : null, count: 0 } }));
+    await renderPill(makeRecordingState({ sourceApp: "other", screens: { on: false, reason: "you", count: 0 } }));
+    expect(chip()).toHaveAccessibleName("Turn screens on");
+    expect(chip()).toHaveAttribute("title", "Turn screens on · 0 screens kept");
+    fireEvent.click(chip()!);
+    expect(chip()).toHaveAccessibleName("Turn screens off");
+    await flushAsync();
+    expect(callsOf("screens_pause")).toEqual([{ paused: false }]);
   });
 
   it("says Screens on under the pill once per recording, with Pause", async () => {

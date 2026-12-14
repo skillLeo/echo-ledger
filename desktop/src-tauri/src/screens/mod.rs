@@ -29,6 +29,7 @@ use tauri::{AppHandle, Emitter, Manager};
 use crate::audio::{RecordingInfo, RecordingMode};
 use crate::net::api::ApiClient;
 use crate::net::models::ServerConfig;
+use crate::settings::ScreensDuring;
 use platform::ScreenSystem;
 use privacy::{Facts, HoldReason};
 use sampler::{Sample, Sampler};
@@ -154,6 +155,56 @@ struct Live {
     pill: Mutex<Option<ScreensPill>>,
     /// The last sample found screens off for this recording (Settings, the plan, the server, the project).
     off: AtomicBool,
+    /// The person turned screens on or off in the pill during this recording (SCR-01): their choice stands until the
+    /// recording ends, whatever the default says.
+    chosen: AtomicBool,
+    /// This recording is a call: it started as one, or a meeting app came on while it ran (it stays one until it ends).
+    call: AtomicBool,
+}
+
+/// Whether a recording of `mode` can keep screens at all (pure): a two-sided recording (a call, or a meeting started by
+/// hand); a voice note never does, and dictation is no recording.
+pub fn captures(mode: RecordingMode) -> bool {
+    mode == RecordingMode::Call
+}
+
+/// Whether a recording starts with screens on (pure, SCR-01): a call does; a meeting started by hand only when the
+/// person chose every meeting in Settings.
+pub fn starts_on(during: ScreensDuring, call: bool) -> bool {
+    call || during == ScreensDuring::AllMeetings
+}
+
+/// Whether a two-sided recording is a call (pure, SCR-01): started by itself (call detection, the Record? chip, the
+/// backup start), for a meeting app (Record now with Zoom on, Live Assist beside Meet), or with a meeting app on now.
+/// A recording started by hand with nothing on (the shortcut, Captions, the Record page) is not.
+pub fn is_call(auto: bool, source_app: &str, meeting_on: bool) -> bool {
+    auto || meeting_on || (!source_app.is_empty() && source_app != crate::detect::classify::SourceApp::Other.as_str())
+}
+
+impl Live {
+    /// A new recording: nothing kept or chosen yet, and screens on or off as the default says for it. What the last
+    /// recording was (a call, the person's choice) ends with it: the next one starts from its own default.
+    fn begin(&self, call: bool, during: ScreensDuring) {
+        self.words.store(false, Ordering::SeqCst);
+        self.manual.store(false, Ordering::SeqCst);
+        self.count.store(0, Ordering::SeqCst);
+        self.off.store(false, Ordering::SeqCst);
+        self.chosen.store(false, Ordering::SeqCst);
+        self.call.store(call, Ordering::SeqCst);
+        self.user_paused.store(!starts_on(during, call), Ordering::SeqCst);
+        *lock(&self.pill) = None;
+    }
+
+    /// Each sample: a meeting app that came on makes the recording a call, and screens follow the default for it until
+    /// the person chose in the pill (their choice and a `screenMoments: false` in Settings always stand).
+    fn follow(&self, during: ScreensDuring, meeting_on: bool) {
+        if meeting_on {
+            self.call.store(true, Ordering::SeqCst);
+        }
+        if !self.chosen.load(Ordering::SeqCst) {
+            self.user_paused.store(!starts_on(during, self.call.load(Ordering::SeqCst)), Ordering::SeqCst);
+        }
+    }
 }
 
 /// The recording's project switch, one per recording (a read still going for the last recording never reaches the
@@ -278,8 +329,9 @@ impl Screens {
         lock(&self.live.pill).clone()
     }
 
-    /// One tap in the pill: pause or resume screens for this recording.
+    /// One tap in the pill: screens off or on for this recording; the choice stands until it ends (SCR-01).
     pub fn set_paused(&self, paused: bool) {
+        self.live.chosen.store(true, Ordering::SeqCst);
         self.live.user_paused.store(paused, Ordering::SeqCst);
         let mut pill = lock(&self.live.pill);
         if let Some(pill) = pill.as_mut() {
@@ -389,10 +441,12 @@ pub fn with_automatic(off: &[String], app: &str, on: bool) -> Vec<String> {
     list
 }
 
-/// A call recording started: its capture thread starts too (it keeps nothing until the rules allow it). Voice notes and
-/// dictation never capture. The sound tests never come here, and a real call that starts during one keeps its moments.
+/// A two-sided recording started: its capture thread starts too (it keeps nothing until the rules allow it). Voice
+/// notes and dictation never capture. A call starts with screens on, a meeting started by hand with them off (SCR-01:
+/// `screensDuring`), and the pill turns them on or off. The sound tests never come here, and a real call that starts
+/// during one keeps its moments.
 pub fn on_recording_started(app: &AppHandle, info: &RecordingInfo) {
-    if info.mode != RecordingMode::Call {
+    if !captures(info.mode) {
         return;
     }
     let state = app.state::<crate::AppState>();
@@ -402,12 +456,8 @@ pub fn on_recording_started(app: &AppHandle, info: &RecordingInfo) {
         return;
     }
     let live = screens.live.clone();
-    live.user_paused.store(false, Ordering::SeqCst);
-    live.words.store(false, Ordering::SeqCst);
-    live.manual.store(false, Ordering::SeqCst);
-    live.count.store(0, Ordering::SeqCst);
-    live.off.store(false, Ordering::SeqCst);
-    *lock(&live.pill) = None;
+    let auto = state.auto_started.load(Ordering::SeqCst);
+    live.begin(is_call(auto, &info.source_app, state.detect.meeting().is_some()), state.settings().screens_during);
     let wake = Arc::new(Wake::default());
     // The Inbox keeps screens; a project's switch is read first.
     let project = Arc::new(AtomicU8::new(if info.client_id.is_some() { 0 } else { 1 }));
@@ -550,6 +600,8 @@ fn capture_loop(app: &AppHandle, recording: &str, source_app: &str, live: &Live,
     let mut base: Option<(repeat::Fingerprint, String)> = None;
     while !wake.wait(SAMPLE_EVERY) {
         let settings = state.settings();
+        let meeting = state.detect.meeting();
+        live.follow(settings.screens_during, meeting.is_some());
         sampler.set_automatic(automatic_for(&settings.screen_auto_off, source_app));
         let facts = Facts {
             enabled: settings.screen_moments,
@@ -563,7 +615,6 @@ fn capture_loop(app: &AppHandle, recording: &str, source_app: &str, live: &Live,
             user_paused: live.user_paused.load(Ordering::SeqCst),
             recording_paused: state.capture.is_paused(),
         };
-        let meeting = state.detect.meeting();
         let wanted = platform::Wanted { mode: &settings.screen_target, meeting: meeting.as_ref(), excluded: &settings.screen_excluded_apps, site_rules: &settings.site_rules };
         let asked = live.manual.load(Ordering::SeqCst);
         let sample = sampler.tick_asked(facts, &wanted, clock.elapsed().as_millis() as u64, &live.words, &live.manual);
@@ -836,6 +887,78 @@ mod tests {
         assert!(automatic_for(&off, "google_meet"), "remembered per app");
         assert_eq!(with_automatic(&off, "zoom", false), ["zoom"], "never twice");
         assert!(with_automatic(&off, "zoom", true).is_empty());
+    }
+
+    /// Whether the running recording's screens are on (not turned off by the default or the person).
+    fn screens_on(s: &Screens) -> bool {
+        !s.live.user_paused.load(Ordering::SeqCst)
+    }
+
+    #[test]
+    fn a_voice_note_and_a_meeting_started_by_hand_start_with_screens_off() {
+        assert!(!captures(RecordingMode::VoiceNote) && !captures(RecordingMode::MicNote), "a voice note never keeps screens");
+        assert!(captures(RecordingMode::Call));
+        // The shortcut, Captions or the Record page with no call on: no call.
+        assert!(!is_call(false, "other", false));
+        assert!(!is_call(false, "", false));
+        let s = screens();
+        s.live.begin(is_call(false, "other", false), ScreensDuring::default());
+        assert!(!screens_on(&s), "off by default");
+        s.live.follow(ScreensDuring::Calls, false);
+        assert!(!screens_on(&s), "and it stays off while no call comes on");
+    }
+
+    #[test]
+    fn a_call_starts_with_screens_on() {
+        assert!(is_call(true, "other", false), "detected: the watchdog, the Record? chip");
+        assert!(is_call(false, "zoom", false), "Record now with a meeting app on");
+        assert!(is_call(false, "other", true), "a meeting app on when it started");
+        let s = screens();
+        s.live.begin(is_call(true, "google_meet", false), ScreensDuring::Calls);
+        assert!(screens_on(&s));
+        // A meeting started by hand where a call comes on later: screens turn on with it, and stay on after it.
+        s.live.begin(false, ScreensDuring::Calls);
+        s.live.follow(ScreensDuring::Calls, true);
+        assert!(screens_on(&s));
+        s.live.follow(ScreensDuring::Calls, false);
+        assert!(screens_on(&s), "still the call's recording");
+    }
+
+    #[test]
+    fn the_persons_choice_stands() {
+        let s = screens();
+        // Every meeting, chosen in Settings: a meeting started by hand keeps screens too.
+        s.live.begin(false, ScreensDuring::AllMeetings);
+        assert!(screens_on(&s));
+        // Turned on in the pill during a meeting started by hand: on until it ends.
+        s.live.begin(false, ScreensDuring::Calls);
+        s.set_paused(false);
+        s.live.follow(ScreensDuring::Calls, false);
+        assert!(screens_on(&s));
+        // Turned off during a call: a call app coming on again never turns them back on.
+        s.live.begin(true, ScreensDuring::Calls);
+        s.set_paused(true);
+        s.live.follow(ScreensDuring::Calls, true);
+        assert!(!screens_on(&s));
+        assert!(!starts_on(ScreensDuring::Calls, false));
+        assert!(starts_on(ScreensDuring::AllMeetings, false));
+    }
+
+    #[test]
+    fn the_default_comes_back_when_the_call_recording_ends() {
+        let s = screens();
+        s.live.begin(true, ScreensDuring::Calls);
+        assert!(screens_on(&s));
+        s.set_paused(true);
+        s.live.count.store(3, Ordering::SeqCst);
+        // The call ended; the next recording is started by hand: off, nothing chosen, nothing counted.
+        s.live.begin(false, ScreensDuring::Calls);
+        assert!(!screens_on(&s));
+        assert!(!s.live.chosen.load(Ordering::SeqCst) && !s.live.call.load(Ordering::SeqCst));
+        assert_eq!(s.live.count.load(Ordering::SeqCst), 0);
+        // And the next call is on again, though the last one was turned off.
+        s.live.begin(true, ScreensDuring::Calls);
+        assert!(screens_on(&s));
     }
 
     #[test]

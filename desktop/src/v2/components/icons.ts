@@ -27,6 +27,8 @@ export {
   LucideUserIcon as UserIcon,
   LucideCreditCardIcon as PlanIcon,
   LucideMonitorIcon as ScreenIcon,
+  // SCR-01: the pill's screens button while screens are off for the recording.
+  LucideMonitorOffIcon as ScreenOffIcon,
   LucideMaximize2Icon as OpenFullIcon,
   LucideCameraWarningIcon as CameraWarningIcon,
   LucideAudioLinesIcon as WaveIcon,
