@@ -23,10 +23,25 @@ data class StorageInfoDto(
     @SerialName("addons_allowed") val addonsAllowed: Boolean = false,
     @SerialName("full_device_days") val fullDeviceDays: Int = 0,
     val levels: StorageLevelsDto? = null,
-    val text: String? = null
+    val text: String? = null,
+    /** Since 2.0.0-an: the storage add-ons counting now. */
+    val addons: List<StorageAddonDto> = emptyList(),
+    /** Since 2.0.0-an: where Get more storage opens on the website (kept only on the signed-in server). */
+    @SerialName("get_more_url") val getMoreUrl: String? = null
 ) {
     val unlimited: Boolean get() = totalBytes == null
 }
+
+/** A running storage add-on (2.0.0-an): its name ("+5 GB"), size, period and when it ends. */
+@Serializable
+data class StorageAddonDto(
+    val id: Long? = null,
+    val name: String? = null,
+    val bytes: Long = 0,
+    val period: String? = null,
+    @SerialName("starts_at") val startsAt: String? = null,
+    @SerialName("ends_at") val endsAt: String? = null
+)
 
 @Serializable
 data class StorageBreakdownDto(val audio: Long = 0, val screens: Long = 0, val files: Long = 0, val trash: Long = 0)

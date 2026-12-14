@@ -250,4 +250,25 @@ class StorageRulesTest {
         // Safety net off: no reminders.
         assertNull(StorageRules.reminderDue(held, 0, nowMs = 30 * day, shown = emptySet()))
     }
+
+    @Test
+    fun `get more storage follows the website's page only on the signed-in server`() {
+        val server = "https://echo.example/"
+        val page = "https://echo.example/app/settings/storage/more"
+        assertEquals(page, StorageRules.getMoreLink(page, server))
+        assertEquals("the host in any case", page, StorageRules.getMoreLink(page, "https://ECHO.example"))
+        assertEquals(
+            "a server on plain http",
+            "http://10.0.2.2:8000/app/x",
+            StorageRules.getMoreLink("http://10.0.2.2:8000/app/x", "http://10.0.2.2:8000")
+        )
+        assertNull("another host", StorageRules.getMoreLink("https://elsewhere.example/app/settings/storage/more", server))
+        assertNull("a look-alike host", StorageRules.getMoreLink("https://echo.example.evil.example/more", server))
+        assertNull("another port", StorageRules.getMoreLink("https://echo.example:8443/more", server))
+        assertNull("down to http from https", StorageRules.getMoreLink("http://echo.example/more", server))
+        assertNull("not a web link", StorageRules.getMoreLink("intent://echo.example/more", server))
+        assertNull("none given", StorageRules.getMoreLink(null, server))
+        assertNull("not signed in", StorageRules.getMoreLink(page, null))
+        assertNull("not a link", StorageRules.getMoreLink("not a url", server))
+    }
 }

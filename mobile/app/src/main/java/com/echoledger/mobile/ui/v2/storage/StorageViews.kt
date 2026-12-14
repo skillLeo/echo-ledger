@@ -447,6 +447,15 @@ fun StorageOverview(info: StorageInfoDto, held: HeldSummary?, onFreeUp: (() -> U
                 value = stringResource(R.string.sto_plus, StorageRules.size(info.addonBytes))
             )
         }
+        // The running add-ons under it (STO-D), each as the server names it, with the day it ends.
+        info.addons.forEach { addon ->
+            EchoSettingRow(
+                addon.name?.let(::isolated) ?: stringResource(R.string.sto_plus, StorageRules.size(addon.bytes)),
+                subtitle = com.echoledger.mobile.core.PlanFormat.dateWithYear(addon.endsAt)?.let {
+                    stringResource(R.string.sto_addon_until, it)
+                }
+            )
+        }
     }
     if (onFreeUp != null || onGetMore != null) {
         Row(

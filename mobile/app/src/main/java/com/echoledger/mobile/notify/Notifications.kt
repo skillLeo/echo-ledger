@@ -21,6 +21,7 @@ import com.echoledger.mobile.calls.SaveDecisionReceiver
 import com.echoledger.mobile.core.NotifyCategory
 import com.echoledger.mobile.core.ReadyProblem
 import com.echoledger.mobile.core.SourceApp
+import com.echoledger.mobile.core.StorageRules
 import com.echoledger.mobile.data.LocalRecording
 import com.echoledger.mobile.data.SegmentDto
 import com.echoledger.mobile.recording.RecordingService
@@ -1205,7 +1206,10 @@ object Notifications {
         )
     }
 
-    /** One storage notification: on the Storage channel (unless switched off), tapping it [opens] a page; Free up space. */
+    /**
+     * One storage notification: on the Storage channel (unless switched off), tapping it [opens] a page; Free up space,
+     * and Get more storage (or Upgrade) unless the storage is Unlimited.
+     */
     private fun storageNotice(context: Context, id: Int, key: String, title: String, text: String, opens: String) {
         if (!canPost(context)) return
         val off = liveSettings(context)?.notifyOff?.toSet() ?: rememberedOff(context)
@@ -1238,6 +1242,30 @@ object Notifications {
             com.echoledger.mobile.notify.NoticeWords.drawn(words, words.getString(R.string.sto_free_up)),
             opening(MainActivity.OPEN_FREE_UP, 1)
         )
+        // Get more storage (or Upgrade): the website's page when the storage answer gives one (STO-D), else the plan's
+        // page in the app; none with Unlimited.
+        val storage = com.echoledger.mobile.net.StorageWatch.known(context)
+        if (storage?.unlimited != true) {
+            val label = words.getString(
+                if (StorageRules.getMore(storage?.addonsAllowed == true) == StorageRules.GetMore.ADD_STORAGE) {
+                    R.string.sto_get_more
+                } else {
+                    R.string.sto_upgrade
+                }
+            )
+            val page = com.echoledger.mobile.net.GetMoreStorage.link(storage)
+            val getMore = if (page != null) {
+                PendingIntent.getActivity(
+                    context,
+                    ("storage:more:$key").hashCode() + 2,
+                    com.echoledger.mobile.net.GetMoreStorage.browser(context, page).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+                )
+            } else {
+                opening(MainActivity.OPEN_SETTINGS_PREFIX + "plan", 2)
+            }
+            builder.addAction(0, com.echoledger.mobile.notify.NoticeWords.drawn(words, label), getMore)
+        }
         runCatching { NotificationManagerCompat.from(context).notify(id, builder.build()) }
     }
 

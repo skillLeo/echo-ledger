@@ -23,6 +23,7 @@
     <string name="sto_plan_value">%1$s · %2$s</string>
     <string name="sto_bonus">Bonus storage</string>
     <string name="sto_addon">Extra storage</string>
+    <string name="sto_addon_until">Until %1$s</string>
     <string name="sto_plus">+%1$s</string>
     <string name="sto_free_up">Free up space</string>
     <string name="sto_get_more">Get more storage</string>

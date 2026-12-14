@@ -164,7 +164,19 @@ class StorageShotsTest : ScreenTest() {
     private val pro = StoragePlanDto("pro", "Pro", 10 * gb)
 
     private val normal get() = info(1_181_116_006, 2 * gb, "ok", 62.4, free)
-    private val near get() = info(13_743_895_347, 16 * gb, "notice", 172.0, pro, bonus = 1 * gb, addon = 5 * gb, addons = true)
+    private val near get() = info(13_743_895_347, 16 * gb, "notice", 172.0, pro, bonus = 1 * gb, addon = 5 * gb, addons = true).copy(
+        // A running add-on under Extra storage, with its end (STO-D).
+        addons = listOf(
+            com.echoledger.mobile.data.StorageAddonDto(
+                7,
+                "+5 GB",
+                5 * gb,
+                "month",
+                "2026-12-15T10:00:00+00:00",
+                "2027-01-15T10:00:00+00:00"
+            )
+        )
+    )
     private val warning get() = info(1_932_735_283, 2 * gb, "warning", 14.6, free)
     private val urgent get() = info(2_040_109_465, 2 * gb, "urgent", 7.2, free)
     private val full get() = info(2 * gb, 2 * gb, "full", 0.0, free)

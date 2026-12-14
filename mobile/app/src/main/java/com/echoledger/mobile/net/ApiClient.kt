@@ -1540,7 +1540,7 @@ class ApiClient(baseUrl: String, pins: List<String>, private val token: String?,
      * (404 or 405), which has none of it: the app then shows nothing new.
      */
     suspend fun storageInfo(): com.echoledger.mobile.data.StorageInfoDto? = try {
-        call(request("v1/storage").get().build(), com.echoledger.mobile.data.StorageAnswer.serializer())!!.data
+        ownLinks(call(request("v1/storage").get().build(), com.echoledger.mobile.data.StorageAnswer.serializer())!!.data)
     } catch (e: ApiException) {
         if (e.status == 404 || e.status == 405) null else throw e
     }
@@ -1561,14 +1561,19 @@ class ApiClient(baseUrl: String, pins: List<String>, private val token: String?,
             put("large_imports", largeImports)
             put("empty_trash", emptyTrash)
         }
-        return call(request("v1/storage/free-up").post(body).build(), com.echoledger.mobile.data.FreeUpAnswer.serializer())!!.data
+        val done = call(request("v1/storage/free-up").post(body).build(), com.echoledger.mobile.data.FreeUpAnswer.serializer())!!.data
+        return done.copy(storage = done.storage?.let(::ownLinks))
     }
+
+    /** The storage with its Get more storage page kept only when it is on this server (STO-D); never another site. */
+    private fun ownLinks(info: com.echoledger.mobile.data.StorageInfoDto) =
+        info.copy(getMoreUrl = com.echoledger.mobile.core.StorageRules.getMoreLink(info.getMoreUrl, base))
 
     /** `POST /api/sessions/{id}/audio/restore` (2.0.0-al): the audio back from the Trash; `409 audio_gone` once erased. */
     suspend fun restoreAudio(id: String): com.echoledger.mobile.data.AudioRestoreAnswer = call(
         request("sessions/${segment(id)}/audio/restore").post("{}".toRequestBody(jsonType)).build(),
         com.echoledger.mobile.data.AudioRestoreAnswer.serializer()
-    )!!
+    )!!.let { it.copy(storage = it.storage?.let(::ownLinks)) }
 
     /** `GET /api/security` (since v1.1): paired devices and the recent audit log. */
     suspend fun security(): SecurityResponse = call(request("security").get().build(), SecurityResponse.serializer())!!

@@ -87,6 +87,30 @@ object StorageRules {
 
     private fun plain(n: BigDecimal): String = n.stripTrailingZeros().let { if (it.scale() < 0) it.setScale(0) else it }.toPlainString()
 
+    /**
+     * Where Get more storage opens in the browser (STO-D): the storage answer's [url] only on the signed-in [server]'s
+     * own host and port, as a web link no weaker than the server's (https stays https). Else null: the app's own upgrade.
+     */
+    fun getMoreLink(url: String?, server: String?): String? {
+        if (url == null || server == null) return null
+        val page = runCatching { java.net.URI(url) }.getOrNull() ?: return null
+        val home = runCatching { java.net.URI(server) }.getOrNull() ?: return null
+        val scheme = page.scheme?.lowercase() ?: return null
+        val homeScheme = home.scheme?.lowercase() ?: return null
+        if (scheme != "https" && scheme != homeScheme) return null
+        if (scheme != "https" && scheme != "http") return null
+        val host = page.host ?: return null
+        if (!host.equals(home.host ?: return null, ignoreCase = true)) return null
+        fun port(u: java.net.URI, s: String) = if (u.port != -1) {
+            u.port
+        } else if (s == "https") {
+            443
+        } else {
+            80
+        }
+        return url.takeIf { port(page, scheme) == port(home, homeScheme) }
+    }
+
     fun getMore(addonsAllowed: Boolean): GetMore = if (addonsAllowed) GetMore.ADD_STORAGE else GetMore.UPGRADE
 
     /** About how many whole hours of calls are left (null when the server can't say). */

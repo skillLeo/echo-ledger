@@ -72,7 +72,13 @@ fun StorageHost(onGetMore: () -> Unit, clock: () -> Long, sheetsAllowed: Boolean
     val current = info
     val level = StorageRules.Level.of(current?.level)
     val banner = if (current == null) StorageRules.Banner.NONE else StorageRules.banner(level, current.unlimited, closed, clock())
-    val actions = remember(onGetMore) { StorageActions(freeUp = { freeUp = true }, getMore = onGetMore) }
+    // Get more storage: the website's page when the storage answer gives one (STO-D), else the app's own upgrade.
+    val actions = remember(onGetMore) {
+        StorageActions(
+            freeUp = { freeUp = true },
+            getMore = { if (!com.echoledger.mobile.net.GetMoreStorage.open(context, StorageWatch.info.value)) onGetMore() }
+        )
+    }
     val header: (@Composable () -> Unit)? = if (current != null && banner != StorageRules.Banner.NONE) {
         {
             HeaderStorageBanner(
@@ -118,7 +124,7 @@ fun StorageHost(onGetMore: () -> Unit, clock: () -> Long, sheetsAllowed: Boolean
                 },
                 onGetMore = {
                     fullSheet = false
-                    onGetMore()
+                    actions.getMore()
                 },
                 onNotNow = { fullSheet = false },
                 safetyNet = current.fullDeviceDays > 0

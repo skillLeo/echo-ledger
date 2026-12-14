@@ -23,6 +23,7 @@
     <string name="sto_plan_value">%1$s · %2$s</string>
     <string name="sto_bonus">بونس اسٹوریج</string>
     <string name="sto_addon">اضافی اسٹوریج</string>
+    <string name="sto_addon_until">%1$s تک</string>
     <string name="sto_plus">⁦+%1$s⁩</string>
     <string name="sto_free_up">جگہ خالی کریں</string>
     <string name="sto_get_more">مزید اسٹوریج لیں</string>
