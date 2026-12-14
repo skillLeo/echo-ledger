@@ -67,4 +67,22 @@
             </p>
         </section>
     @endif
+
+    @if (($ai ?? []) !== [])
+        {{-- Since 2.1 (AIX-01): the transcript and its screens as one package an AI tool reads exactly. --}}
+        <section class="el-download-part" aria-label="{{ __('For AI, with screens') }}">
+            <h3 class="el-download-heading">{{ __('For AI, with screens') }}</h3>
+            <div class="el-download-formats">
+                @foreach ($ai as $format)
+                    {{-- A new tab: a long recording's waits there while it is made, and the recording page stays. --}}
+                    <x-filament::button tag="a" :href="$format['url']" target="_blank" rel="noopener" color="gray" size="sm" icon="heroicon-o-document-arrow-down">
+                        {{ $format['label'] }}
+                    </x-filament::button>
+                @endforeach
+            </div>
+            <p class="el-download-hint">
+                {{ __('Each screen sits in the transcript at the moment it was taken. The ZIP is for AI tools that read files; the PDF is for AI chat apps.') }}
+            </p>
+        </section>
+    @endif
 </div>

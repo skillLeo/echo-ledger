@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Export ▸ For AI, with screens (AIX-01). values/ is English, values-ur/ Urdu: keep the keys the same. -->
+<resources>
+    <string name="v2_rec_export_for_ai">AI کے لیے، اسکرینز کے ساتھ</string>
+    <string name="v2_rec_export_ai_zip">ZIP (.zip)</string>
+    <string name="v2_rec_export_ai_pdf">PDF (.pdf)</string>
+    <string name="v2_rec_export_ai_preparing">AI کے لیے ایکسپورٹ تیار ہو رہا ہے…</string>
+    <string name="v2_rec_export_ai_queued">یہ ریکارڈنگ لمبی ہے، اس لیے ایکسپورٹ سرور پر بن رہا ہے۔ اس میں چند منٹ لگ سکتے ہیں۔</string>
+    <string name="v2_rec_export_ai_failed">AI کے لیے ایکسپورٹ نہیں بن سکا۔ دوبارہ کوشش کریں۔</string>
+    <string name="v2_rec_export_ai_slow">AI کے لیے ایکسپورٹ میں بہت دیر لگ رہی ہے۔ چند منٹ بعد دوبارہ کوشش کریں۔</string>
+    <string name="v2_rec_export_ai_off_server">ایکسپورٹ کا لنک آپ کے سرور پر نہیں، اس لیے ڈاؤن لوڈ نہیں کی گئی۔</string>
+</resources>

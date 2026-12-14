@@ -842,6 +842,7 @@ pub fn run() {
             commands::transcript_revisions,
             commands::speakers_rename,
             commands::export_transcript,
+            commands::export_for_ai,
             commands::lock_status,
             commands::lock_now,
             commands::lock_touch,

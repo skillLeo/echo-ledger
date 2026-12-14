@@ -33,10 +33,10 @@ const iso = (value: string | number) => `${FSI}${value}${PDI}`;
 const mac: ActionContext = { platform: "macos" };
 const win: ActionContext = { platform: "windows" };
 /**
- * The names kept as they are inside Urdu (decision 30, terms-7): the app's, the brands' and the plans'. The longer
- * names first, so "WhatsApp Business" goes whole.
+ * The names kept as they are inside Urdu (decision 30, terms-7): the app's, the brands' and the plans', and "AI" in
+ * "For AI, with screens" (written as the phone writes it). The longer names first, so "WhatsApp Business" goes whole.
  */
-const KEPT = ["WhatsApp Business", "WhatsApp Web", "WhatsApp", "EchoLedger", "Google", "Meet", "Zoom", "Teams", "Groq", "Ultra", "Pro", "Free"];
+const KEPT = ["WhatsApp Business", "WhatsApp Web", "WhatsApp", "EchoLedger", "Google", "Meet", "Zoom", "Teams", "Groq", "Ultra", "Pro", "Free", "AI"];
 /** Latin letters, but in the kept names: what an Urdu label must not have. */
 const latinIn = (words: string) => /[A-Za-z]/.test(KEPT.reduce((rest, name) => rest.split(name).join(""), words));
 /** Any Arabic-script letter, or an isolate mark: what an English line must not have. */
@@ -173,7 +173,7 @@ describe("the Library's menus in Urdu", () => {
     fireEvent.contextMenu(row("bilal"), { clientX: 40, clientY: 60 });
     const menu = screen.getByRole("menu", { name: t("Recording actions") });
     expect(groups(menu)).toEqual([
-      ["کھولیں"], ["پن کریں", "اہم نشان لگائیں", "نہ پڑھی گئی کریں", "لیبلز", "پروجیکٹ میں منتقل کریں"], ["نام بدلیں…", "ایکسپورٹ"], ["ردی میں ڈالیں"],
+      ["کھولیں"], ["پن کریں", "اہم نشان لگائیں", "نہ پڑھی گئی کریں", "لیبلز", "پروجیکٹ میں منتقل کریں"], ["نام بدلیں…", "ایکسپورٹ", "\u200FAI کے لیے، اسکرینز کے ساتھ"], ["ردی میں ڈالیں"],
     ]);
     const keys = [...menu.querySelectorAll("kbd.el-menu__shortcut")];
     expect(keys.map((k) => k.textContent)).toEqual(expect.arrayContaining(["Ctrl+Shift+U", "F2", "Delete"]));
@@ -192,7 +192,7 @@ describe("the Library's menus in Urdu", () => {
     // The row's ⋯ is the same menu.
     fireEvent.click(screen.getByRole("button", { name: t("More for :name", { name: "Bilal Qureshi" }) }));
     expect(labelsOf(screen.getByRole("menu", { name: t("More for :name", { name: "Bilal Qureshi" }) }))).toEqual([
-      "کھولیں", "پن کریں", "اہم نشان لگائیں", "نہ پڑھی گئی کریں", "لیبلز", "پروجیکٹ میں منتقل کریں", "نام بدلیں…", "ایکسپورٹ", "ردی میں ڈالیں",
+      "کھولیں", "پن کریں", "اہم نشان لگائیں", "نہ پڑھی گئی کریں", "لیبلز", "پروجیکٹ میں منتقل کریں", "نام بدلیں…", "ایکسپورٹ", "\u200FAI کے لیے، اسکرینز کے ساتھ", "ردی میں ڈالیں",
     ]);
   });
 
@@ -233,7 +233,7 @@ describe("the Library's menus in Urdu", () => {
     type Line = { action: string | null; label?: string; items?: Line[] };
     const [call] = callsOf("native_menu_popup") as { items: Line[] }[];
     expect(call.items.map((i) => (i.action === null && !i.label ? "—" : i.label))).toEqual([
-      "کھولیں", "—", "پن کریں", "اہم نشان لگائیں", "نہ پڑھی گئی کریں", "لیبلز", "پروجیکٹ میں منتقل کریں", "—", "نام بدلیں…", "ایکسپورٹ", "—", "ردی میں ڈالیں",
+      "کھولیں", "—", "پن کریں", "اہم نشان لگائیں", "نہ پڑھی گئی کریں", "لیبلز", "پروجیکٹ میں منتقل کریں", "—", "نام بدلیں…", "ایکسپورٹ", "\u200FAI کے لیے، اسکرینز کے ساتھ", "—", "ردی میں ڈالیں",
     ]);
     // The app's own word in its sub-menu, as written too.
     expect(call.items.find((i) => i.action === "recording.moveToProject")!.items!.map((i) => i.label)).toEqual([t("No project"), "Qureshi Textiles"]);

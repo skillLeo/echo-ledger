@@ -1,5 +1,5 @@
 //! ScreenCaptureKit (macOS 14 and later) through `objc2-screen-capture-kit`. Once a second the shareable content is
-//! read (every window with its app and title, the displays), [`choose`] picks the meeting window or the display it is
+//! read (every window with its app and title, the displays), [`super::choose`] picks the meeting window or the display it is
 //! on, and one screenshot is taken of the window (`SCContentFilter::initWithDesktopIndependentWindow`) or of the display
 //! without EchoLedger's own windows (`initWithDisplay_excludingWindows`), with `SCScreenshotManager` at 1920 px on the
 //! long side at most (the size a screen is stored at), no cursor. It needs Screen Recording
@@ -20,7 +20,7 @@ use objc2_core_graphics::{CGDataProvider, CGImage, CGMainDisplayID, CGPreflightS
 use objc2_foundation::{NSArray, NSError};
 use objc2_screen_capture_kit::{SCContentFilter, SCScreenshotManager, SCShareableContent, SCStreamConfiguration, SCWindow};
 
-use super::{Frame, Grab, Snapshot, SysWindow, Target, Wanted, choose, pixel_order, to_bgra};
+use super::{Frame, Grab, Snapshot, SysWindow, Target, Wanted, choose_noting, pixel_order, to_bgra};
 use crate::detect::classify::app_bundle_id;
 use crate::screens::privacy::{HoldReason, WindowFacts, is_excluded};
 
@@ -118,7 +118,7 @@ fn intersects(a: CGRect, b: CGRect) -> bool {
     a.origin.x < b.origin.x + b.size.width && b.origin.x < a.origin.x + a.size.width && a.origin.y < b.origin.y + b.size.height && b.origin.y < a.origin.y + a.size.height
 }
 
-/// The window as [`choose`] sees it. A window that is minimised, hidden (Cmd-H), on another Space or in Stage Manager's
+/// The window as [`super::choose`] sees it. A window that is minimised, hidden (Cmd-H), on another Space or in Stage Manager's
 /// strip is not on screen; floating panels sit above the normal layer and are never the meeting (Zoom's share bar).
 /// The meeting app's windows are those of its bundle (a browser's helpers are grouped with it as auto mode does).
 fn sys_window(w: MacWindow, displays: &[(isize, CGRect)], meeting_bundle: Option<&str>) -> SysWindow {
@@ -140,7 +140,7 @@ fn sys_window(w: MacWindow, displays: &[(isize, CGRect)], meeting_bundle: Option
     }
 }
 
-/// The windows of other apps and the displays (the main one, else the first) as [`choose`] reads them.
+/// The windows of other apps and the displays (the main one, else the first) as [`super::choose`] reads them.
 fn snapshot_of(windows: Vec<MacWindow>, displays: &[(isize, CGRect)], main: isize, own_pid: i32, meeting_bundle: Option<&str>) -> Snapshot {
     let windows = windows.into_iter().filter(|w| w.pid != own_pid).map(|w| sys_window(w, displays, meeting_bundle)).collect();
     let main = displays.iter().map(|(id, _)| *id).find(|id| *id == main).or_else(|| displays.first().map(|(id, _)| *id));
@@ -159,7 +159,7 @@ pub fn find_target(wanted: &Wanted<'_>) -> Result<Target, HoldReason> {
         let displays: Vec<(isize, CGRect)> = unsafe { content.displays() }.iter().map(|d| (unsafe { d.displayID() } as isize, unsafe { d.frame() })).collect();
         let windows: Vec<MacWindow> = unsafe { content.windows() }.iter().filter_map(|w| mac_window(&w)).collect();
         let snapshot = snapshot_of(windows, &displays, CGMainDisplayID() as isize, std::process::id() as i32, wanted.meeting.map(|m| m.name.as_str()));
-        let target = choose(wanted, &snapshot)?;
+        let target = choose_noting(wanted, &snapshot)?;
         *last() = Some(Sendable(content));
         *excluded_now() = wanted.excluded.to_vec();
         Ok(target)
@@ -320,7 +320,7 @@ pub fn main_display_unfiltered() -> Result<(Frame, CGRect), String> {
 mod tests {
     use super::*;
     use crate::detect::classify::SourceApp;
-    use crate::screens::platform::MeetingTree;
+    use crate::screens::platform::{MeetingTree, choose};
     use crate::screens::privacy::{DEFAULT_EXCLUDED, MEETING_WINDOW, WHOLE_SCREEN};
     use objc2_core_foundation::{CGPoint, CGSize};
 

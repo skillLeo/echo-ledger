@@ -280,6 +280,11 @@ private fun V2RecordingPage(
         override fun skipSilences(on: Boolean) = player.changeSkipSilence(on)
 
         override fun export(format: ExportFormat) {
+            if (format.ai) {
+                val id = page.exportId ?: return
+                scope.launch { shareExportForAi(vm, context, res, toasts, id, format.wire) }
+                return
+            }
             scope.launch {
                 val file = if (format.pack) {
                     vm.meetingPack(item.id, format.wire, page.viewKey)

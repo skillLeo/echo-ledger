@@ -6,7 +6,7 @@
 // Show as (Roman Urdu · اردو · English · Original), as classic. In the account's language (src/i18n).
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from "react";
 import {
-  api, errorMessage, type ExportFormat, type LearnOffer, type LibraryItem, type TranscriptionLanguage, type TranscriptSuggestion, type MeetingPackFormat, type ScreenMoment, type TranscriptDetail, type TranscriptView,
+  api, errorMessage, type AiExportFormat, type ExportFormat, type LearnOffer, type LibraryItem, type TranscriptionLanguage, type TranscriptSuggestion, type MeetingPackFormat, type ScreenMoment, type TranscriptDetail, type TranscriptView,
   type TranscriptViewsState,
 } from "../../lib/ipc";
 import { confirmAction } from "../../lib/confirm";
@@ -39,7 +39,7 @@ import { choiceItems, type ActionContext } from "../actions/registry";
 import { useActions } from "../actions/useActions";
 import { SourceAvatar } from "./SourceAvatar";
 import { rowState, STATE_WORDS } from "./model";
-import { aiHeader, recordingExportItems, RenameDialog, sayProblem, TranscribeDialog, WhatsAppDialog, type Say } from "./organise";
+import { aiHeader, aiTranscriptOf, exportForAi, recordingExportItems, RenameDialog, sayProblem, TranscribeDialog, WhatsAppDialog, type Say } from "./organise";
 import type { RecordingMenuParts } from "./LibraryV2";
 import { lineDir, useT, withParts, wordsIn, type Lang } from "../../i18n";
 
@@ -767,21 +767,28 @@ export function RecordingPage({ item, startAt = null, onBack, onMessage, menu, o
       sayProblem(onMessage, errorMessage(e));
     }
   };
+  // Export ▸ For AI, with screens (AIX-01): the server's package of this transcript and the recording's screens.
+  // Of the finished final transcript only (as the console and the phone), whichever version is on screen.
+  const aiTranscript = aiTranscriptOf(item);
+  const aiAs = async (format: AiExportFormat) => {
+    if (aiTranscript) await exportForAi(aiTranscript, format, onMessage);
+  };
   const canExport = !!tDetail && tDetail.segments.length > 0;
   // Classic offers Re-transcribe only on a recording that has a final transcript and some audio (LibraryView 1452).
   const canChangeLanguage = item.transcript?.final_error_code !== "no_audio" && !!item.transcript?.final_status;
   const [whatsApp, setWhatsApp] = useState(false);
   // The menus are made once per recording, view and transcript: never on the player's position.
-  const exportsRef = useRef({ exportAs, packAs });
+  const exportsRef = useRef({ exportAs, packAs, aiAs });
   const copyRef = useRef(copy);
   copyRef.current = copy;
-  exportsRef.current = { exportAs, packAs };
+  exportsRef.current = { exportAs, packAs, aiAs };
   const exportItems: MenuItem[] = useMemo(() => recordingExportItems({
     exportAs: (f) => void exportsRef.current.exportAs(f),
     packAs: (item.screen_count ?? 0) > 0 ? (f, a) => void exportsRef.current.packAs(f, a) : undefined,
+    aiAs: aiTranscript ? (f) => void exportsRef.current.aiAs(f) : undefined,
     view: exportView ? viewLabel(exportView) : null,
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }), [exportView, item.screen_count, lang]);
+  }), [exportView, item.screen_count, lang, aiTranscript]);
   const exportWord = t("Export");
   const recordingMenu = useMemo(() => menu({
     // RTX-01: Re-transcribe… opens Improve's sheet; Versions once an earlier version is kept.

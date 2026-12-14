@@ -119,7 +119,8 @@ pub fn format_label(format: &str) -> &'static str {
         "md" => "Markdown",
         "srt" | "vtt" => "Subtitles",
         "json" => "JSON",
-        "zip" => "Zip archive",
+        "zip" | "ai_zip" => "Zip archive",
+        "ai_pdf" => "PDF document",
         _ => "File",
     }
 }

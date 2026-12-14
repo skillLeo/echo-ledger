@@ -26,6 +26,7 @@ use App\Models\User;
 use App\Models\Workspace;
 use App\Models\WorkspaceInvitation;
 use App\Models\WorkspaceInviteLink;
+use App\Services\AiExport\AiExports;
 use App\Services\AuditLog;
 use App\Services\Connector\ConnectedApps;
 use App\Services\Entitlements\PaymentProofs;
@@ -106,6 +107,8 @@ final class AccountEraser
             self::deleteFile($export->path);
             $export->delete();
         });
+        // Since 2.1 (AIX-01): For AI exports of large recordings, their encrypted files first.
+        app(AiExports::class)->removeAllOf($user->id);
 
         // Payment receipts (v1.7): their rows go with the account by its foreign key; the encrypted files go first.
         $proofs = app(PaymentProofs::class);

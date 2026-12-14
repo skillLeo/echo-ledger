@@ -67,6 +67,14 @@ final class ScreenController extends Controller
         return $text === '' ? null : mb_substr($text, 0, ClaudeScreenDescriber::MAX_TEXT);
     }
 
+    /** One line of the device's (an app or a window title): safe characters, spaces folded, at most [$chars]; null when empty. */
+    private static function deviceLine(?string $text, int $chars): ?string
+    {
+        $text = trim((string) preg_replace('/\s+/u', ' ', (string) preg_replace(self::UNSAFE_TEXT, '', (string) $text)));
+
+        return $text === '' ? null : mb_substr($text, 0, $chars);
+    }
+
     /** POST /api/sessions/{id}/screens — a picture of the shared screen at `at_ms`. */
     public function store(Request $request, string $id): JsonResponse
     {
@@ -87,6 +95,9 @@ final class ScreenController extends Controller
             'sha256' => ['required', 'string', 'regex:/^[0-9a-fA-F]{64}$/'],
             // Since 2.0.0-ak (MOM-01c): the text the device read on the picture (Apple Vision, Windows OCR), optional.
             'ocr_text' => ['nullable', 'string', 'max:'.self::MAX_DEVICE_TEXT],
+            // Since 2.1 (AIX-01): the app and window the screen was taken from, optional (For AI exports).
+            'app' => ['nullable', 'string', 'max:1000'],
+            'window_title' => ['nullable', 'string', 'max:1000'],
         ]);
         /** @var UploadedFile $upload */
         $path = (string) $upload->getRealPath();
@@ -106,6 +117,8 @@ final class ScreenController extends Controller
                 'at_ms' => (int) $data['at_ms'], 'width' => (int) $data['width'], 'height' => (int) $data['height'],
                 'trigger' => (string) $data['trigger'], 'sha256' => (string) $data['sha256'],
                 'ocr_text' => self::deviceText($data['ocr_text'] ?? null),
+                'app' => self::deviceLine($data['app'] ?? null, 80),
+                'window_title' => self::deviceLine($data['window_title'] ?? null, 255),
             ]);
         } catch (UnreadablePicture) {
             throw ValidationException::withMessages(['image' => 'The picture could not be read.']);

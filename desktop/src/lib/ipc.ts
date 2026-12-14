@@ -1825,6 +1825,8 @@ export interface ProjectScreensPage {
 
 /** Export → Meeting pack: the print page (Save as PDF in the browser) or a ZIP with the pictures. */
 export type MeetingPackFormat = "pdf" | "zip";
+/** Export ▸ For AI, with screens (since 2.1, AIX-01): a ZIP for agent tools, a PDF for chat apps. */
+export type AiExportFormat = "ai_zip" | "ai_pdf";
 
 /** "Transcribing…", "Saved as audio · Transcribe", "Deleted", each with Undo; `until` is when it goes and the choice is
  * applied. `offerAlways`: "Always do this?" [Yes] sets After each call to it (offered once). */
@@ -2556,6 +2558,9 @@ export const api = {
   /** Saved where the person chooses (null when they cancel); `html` opens the print page in the browser instead. */
   exportTranscript: (id: string, format: ExportFormat, timestamps = true, speakers = true, view: TranscriptView | null = null) =>
     invoke<string | null>("export_transcript", { id, format, timestamps, speakers, view }),
+  /** Export ▸ For AI, with screens (since 2.1): the server's package of the transcript and its screens, saved where the
+   *  person chooses (null when they cancel). A large recording is made on the server's queue first; the core waits. */
+  exportForAi: (id: string, format: AiExportFormat) => invoke<string | null>("export_for_ai", { id, format }),
   /** The recording's audio file, saved where the person chooses; null when they cancel. */
   saveAudio: (id: string) => invoke<string | null>("save_audio", { id }),
   /** Send to WhatsApp → Text and voice (v1.6): the audio saved in Downloads without a dialog; its path. */

@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 use App\Filament\Auth\EditProfile;
 use App\Http\Controllers\AccountPageController;
+use App\Http\Controllers\AdminAiExportController;
 use App\Http\Controllers\AdminExportController;
 use App\Http\Controllers\AdminMediaController;
 use App\Http\Controllers\AdminPackController;
+use App\Http\Controllers\AiExportDownloadController;
 use App\Http\Controllers\AppLinksController;
 use App\Http\Controllers\Auth\DeviceSignInController;
 use App\Http\Controllers\Auth\EmailRestoreController;
@@ -117,6 +119,12 @@ Route::get('/admin-export/sessions/{session}/pack/{format}', AdminPackController
     ->middleware($console)
     ->name('admin.sessions.pack');
 
+// Download → For AI, with screens (since 2.1, AIX-01): the transcript and its screens as a ZIP or a PDF for AI tools.
+Route::get('/admin-export/sessions/{session}/ai/{format}', AdminAiExportController::class)
+    ->whereUlid('session')->whereIn('format', ['zip', 'pdf'])
+    ->middleware($console)
+    ->name('admin.sessions.ai-export');
+
 // Library → Upload: the browser's chunked, resumable uploads (the devices' chunk path, behind the console session).
 Route::middleware(['auth:web', AuthenticateSession::class, $consoleVerified, EnsureWorkspaceMember::class, EnsureConsoleAccess::class.':full', AccountGate::class, 'throttle:uploads'])
     ->prefix('/admin-upload/recordings')->name('admin.uploads.')->group(function (): void {
@@ -196,6 +204,9 @@ Route::middleware(['signed', 'throttle:account'])->group(function (): void {
 // Signed for its 24 hours and fetched without a session, as the apps download it too.
 Route::get('/account/export/{export}/download', [AccountPageController::class, 'download'])
     ->whereUlid('export')->withoutMiddleware('web')->middleware(['signed', 'throttle:account'])->name('account.export.download');
+// For AI, with screens (since 2.1, AIX-01): a large recording's export, made on the queue, by its signed 24-hour link.
+Route::get('/ai-exports/{export}/download', AiExportDownloadController::class)
+    ->whereUlid('export')->withoutMiddleware('web')->middleware(['signed', 'throttle:account'])->name('ai-exports.download');
 
 // The apps' browser sign-in (v1.5, docs/API.md "Signing in with an account"): PKCE S256, the approval page behind the
 // console's sign-in, then the app's echoledger://signed-in link with a one-time code. With the console's session check:

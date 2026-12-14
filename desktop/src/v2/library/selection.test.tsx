@@ -256,8 +256,9 @@ describe("selection mode", () => {
     await show();
     fireEvent.click(screen.getByRole("button", { name: "More for Habib & Co." }));
     const menu = screen.getByRole("menu", { name: "More for Habib & Co." });
-    // From the foot: Move to trash, then Export (UX-22's order).
+    // From the foot: Move to trash, For AI, with screens (AIX-01), then Export (UX-22's order).
     fireEvent.keyDown(menu, { key: "End" });
+    fireEvent.keyDown(menu, { key: "ArrowUp" });
     fireEvent.keyDown(menu, { key: "ArrowUp" });
     expect(menuItem("Export")).toHaveFocus();
     fireEvent.keyDown(menu, { key: "ArrowRight" });
@@ -361,7 +362,7 @@ describe("the row ⋮ and the right-click menu", () => {
     fireEvent.click(screen.getByRole("button", { name: "More for Usman Chaudhry" }));
     const menu = screen.getByRole("menu", { name: "More for Usman Chaudhry" });
     const words = () => [...menu.querySelectorAll('[role^="menuitem"]')].map((m) => m.querySelector(".el-menu__label")?.textContent);
-    expect(words()).toEqual(["Open", "Unpin", "Mark as important", "Mark as unread", "Labels", "Move to project", "Rename…", "Export", "Move to trash"]);
+    expect(words()).toEqual(["Open", "Unpin", "Mark as important", "Mark as unread", "Labels", "Move to project", "Rename…", "Export", "For AI, with screens", "Move to trash"]);
     // Hairlines between 3b's groups, no group headers; every item without a tick has its icon.
     expect(menu.querySelectorAll(".el-menu__separator")).toHaveLength(3);
     expect(menu.querySelectorAll(".el-menu__group")).toHaveLength(0);

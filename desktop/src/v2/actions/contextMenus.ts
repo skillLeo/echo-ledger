@@ -33,11 +33,11 @@ export function keyMatches(e: Pick<KeyboardEvent, "key" | "ctrlKey" | "altKey" |
 }
 
 /** One recording: Open · Transcribe (Audio only) or Ask about this | Pin · Important · Unread · Labels › · Move › |
- * Rename… · Share › · Export › | Move to trash. */
+ * Rename… · Share › · Export › · For AI, with screens › | Move to trash. */
 export const RECORDING_ONE = [
   "recording.open", "recording.transcribe", "recording.ask",
   "-", "recording.pin", "recording.important", "recording.unread", "recording.labels", "recording.moveToProject",
-  "-", "file.rename", "file.share", "recording.exportAs",
+  "-", "file.rename", "file.share", "recording.exportAs", "recording.exportForAi",
   "-", "recording.moveToTrash",
 ] as const;
 /** Several (titled "3 recordings"): Transcribe | Pin · Important · Unread · Labels › · Move › | Export › | Move to trash. */

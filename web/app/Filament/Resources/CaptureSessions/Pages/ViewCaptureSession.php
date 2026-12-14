@@ -742,7 +742,7 @@ class ViewCaptureSession extends ViewRecord
             ->modalCancelActionLabel(__('Close'));
     }
 
-    /** @return array{audio: array{url: string, label: string}|null, links: array<string, list<array{label: string, url: string, print: bool}>>, pack: array<string, list<array{label: string, url: string, print: bool}>>, screens: int, views: array<string, string>, default: string, unsure: bool} */
+    /** @return array{audio: array{url: string, label: string}|null, links: array<string, list<array{label: string, url: string, print: bool}>>, pack: array<string, list<array{label: string, url: string, print: bool}>>, ai: list<array{label: string, url: string}>, screens: int, views: array<string, string>, default: string, unsure: bool} */
     private function downloadOptions(): array
     {
         $recording = $this->session()->primaryRecording;
@@ -768,6 +768,12 @@ class ViewCaptureSession extends ViewRecord
                 $pack[$view][] = ['label' => __('Meeting pack with audio (.zip)'), 'print' => false, 'url' => route('admin.sessions.pack', [...$at, 'format' => 'zip', 'include_audio' => 1])];
             }
         }
+        // Since 2.1 (AIX-01): For AI, with screens, the same package the apps export (the original words, always).
+        $finished = $transcript !== null && $this->session()->transcripts()->where('kind', TranscriptKind::Final->value)->where('status', TranscriptStatus::Completed->value)->exists();
+        $ai = $finished ? [
+            ['label' => __('ZIP (.zip)'), 'url' => route('admin.sessions.ai-export', ['session' => $this->session()->id, 'format' => 'zip'])],
+            ['label' => __('PDF (.pdf)'), 'url' => route('admin.sessions.ai-export', ['session' => $this->session()->id, 'format' => 'pdf'])],
+        ] : [];
         // Since U19 the view being read (the player tells the page; it opens in the default view once that is made).
         $default = $this->readingView;
 
@@ -778,6 +784,7 @@ class ViewCaptureSession extends ViewRecord
             ] : null,
             'links' => $links,
             'pack' => $pack,
+            'ai' => $ai,
             'screens' => $this->session()->screens()->count(),
             'views' => $views,
             'default' => array_key_exists($default, $views) ? $default : 'original',
