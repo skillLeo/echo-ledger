@@ -208,12 +208,31 @@ function produceError(object $test, string $code): TestResponse
 
             // No Anthropic key is set.
             return $test->postJson("/api/transcripts/{$transcript->id}/views");
+        case 'audio_in_trash':
+            // Since STO-B: the audio Free up space sent to Trash is restored before it is transcribed again.
+            $session = $test->makeReadySession($test->device, $test->bytes, ['status' => SessionStatus::Completed]);
+            $session->forceFill(['audio_deleted_at' => now()])->save();
+
+            return $test->postJson("/api/sessions/{$session->id}/retranscribe", ['language' => 'ur']);
+        case 'audio_gone':
+            // Its Trash hours are over: the audio is erased, the mark stays.
+            $session = CaptureSession::factory()->create(['user_id' => $test->device->user_id, 'device_id' => $test->device->id, 'status' => SessionStatus::Completed]);
+            $session->forceFill(['audio_deleted_at' => now()])->save();
+
+            return $test->postJson("/api/sessions/{$session->id}/audio/restore");
         case 'cannot_retranscribe':
             // No audio on the server for this recording.
             $session = CaptureSession::factory()->create(['user_id' => $test->device->user_id, 'device_id' => $test->device->id, 'status' => SessionStatus::Completed]);
 
             return $test->postJson("/api/sessions/{$session->id}/retranscribe", ['language' => 'ur']);
         case 'storage_limit_reached':
+            // Since STO-B storage answers 507 storage_full; older apps still get this code for the plan's recordings a day.
+            Plan::personal()->update(['uploads_per_day' => 0]);
+
+            return $test->createSession($test->bytes);
+        case 'storage_full':
+            // Since STO-B; an app before 2.2.0 gets the 403 its version knows (EntitlementsTest).
+            $test->device->forceFill(['app_version' => '2.2.0'])->save();
             Plan::personal()->update(['storage_bytes' => 1]);
 
             return $test->createSession($test->bytes);
@@ -341,14 +360,16 @@ it('produces each documented code with its status, a message and nothing interna
     expect($response->json('message'))->toBeString()->not->toBe('');
     // Since v1.5 rule_exists names the project that has the rule and feature_not_in_plan the feature; since v1.6 a limit
     // names its key (`limit`) and feature_not_in_plan the plan that has it (`lowest_plan`); since 2.0.0-m list_exists names
-    // the list that has the name (`name`).
-    expect(array_diff(array_keys($response->json()), ['message', 'code', 'errors', 'missing_chunks', 'session_id', 'client_id', 'client_name', 'feature', 'lowest_plan', 'limit', 'name']))->toBe([]);
+    // the list that has the name (`name`); since 2.0.0-al storage_full the person's storage in bytes, the level, the days a
+    // device keeps a recording and what the app offers (`actions`).
+    expect(array_diff(array_keys($response->json()), ['message', 'code', 'errors', 'missing_chunks', 'session_id', 'client_id', 'client_name', 'feature', 'lowest_plan', 'limit', 'name',
+        'used_bytes', 'total_bytes', 'incoming_bytes', 'level', 'full_device_days', 'actions']))->toBe([]);
     expectNoInternals($response);
 })->with(array_diff_key(documentedErrorCodes(), array_flip(ENVELOPE_PENDING_CODES)));
 
 it('reads every row of the documented table', function () {
     expect(array_keys(documentedErrorCodes()))->toContain('unauthenticated', 'rate_limited', 'session_required', ...ENVELOPE_PENDING_CODES)
-        ->and(count(documentedErrorCodes()))->toBe(62);
+        ->and(count(documentedErrorCodes()))->toBe(65);
 });
 
 it('answers 403 budget_exceeded when the monthly limit is reached', function () {

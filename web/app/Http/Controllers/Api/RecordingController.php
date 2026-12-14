@@ -12,6 +12,7 @@ use App\Models\Device;
 use App\Models\Recording;
 use App\Services\ChunkedUploadService;
 use App\Services\Data\CompleteOutcome;
+use App\Services\Storage\AudioBin;
 use App\Services\Storage\RecordingFiles;
 use App\Services\Workspaces\PlanLimits;
 use Illuminate\Http\Exceptions\HttpResponseException;
@@ -93,6 +94,9 @@ final class RecordingController extends Controller
      */
     public static function streamDecrypted(Recording $recording): BinaryFileResponse
     {
+        // Since STO-B: audio in Trash (Free up space) does not play anywhere, a link signed before included; restoring it
+        // brings it back.
+        abort_if(AudioBin::binned($recording), 404);
         $plain = app(ChunkedUploadService::class)->tempPath('play');
         app(RecordingFiles::class)->decryptToFile((string) $recording->stored_path, $plain, $recording->id);
         $headers = ['X-Content-Type-Options' => 'nosniff', 'Cache-Control' => 'private, no-store'];

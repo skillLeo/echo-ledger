@@ -64,6 +64,7 @@
             "state": "waiting_to_upload"
         },
         "processing_since": "2026-12-11T19:01:11+00:00",
+        "audio_deleted_at": null,
         "updated_at": "2026-12-11T19:01:11+00:00"
     },
     "recordings": [

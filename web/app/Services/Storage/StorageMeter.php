@@ -1,0 +1,192 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\Storage;
+
+use App\Models\CaptureSession;
+use App\Models\ClientFile;
+use App\Models\Recording;
+use App\Models\Screen;
+use Illuminate\Database\Query\Builder;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Throwable;
+
+/**
+ * What each person's storage holds (STO-B, docs/PLAN_STORAGE.md §2): the stored audio of their recordings (imports
+ * included), their screen moments, their project files, and Trash (deleted recordings whose audio and screens are not
+ * erased yet, and audio sent to Trash on its own). A recording counts for the person who made it only: sharing it
+ * copies nothing, and a copy someone saves is theirs.
+ *
+ * `users.used_bytes` is the counter: counted again for the person on every upload and delete (the model events below
+ * and the bulk deletes that call touchSession()), so it is right at once and never adds a delete twice. The nightly
+ * `storage:recount` counts every person again and logs any drift it corrects (no names, no content). Counted from the
+ * rows' stored sizes, which are measured from the encrypted files when they are written.
+ */
+final class StorageMeter
+{
+    public const PARTS = ['audio', 'screens', 'files', 'trash'];
+
+    /** Hooks the events. Called once at boot. */
+    public static function listen(): void
+    {
+        $meter = fn (): self => app(self::class);
+        Recording::created(fn (Recording $r) => $r->stored_path === null || $meter()->touchSession($r->capture_session_id));
+        Recording::updated(fn (Recording $r) => ! $r->wasChanged(['stored_path', 'stored_size_bytes']) || $meter()->touchSession($r->capture_session_id));
+        Recording::deleted(fn (Recording $r) => $meter()->touchSession($r->capture_session_id));
+        Screen::created(fn (Screen $s) => $meter()->touchSession($s->capture_session_id));
+        Screen::deleted(fn (Screen $s) => $meter()->touchSession($s->capture_session_id));
+        ClientFile::created(fn (ClientFile $f) => $meter()->refresh((int) $f->user_id));
+        ClientFile::updated(fn (ClientFile $f) => ! $f->wasChanged('size_bytes') || $meter()->refresh((int) $f->user_id));
+        ClientFile::deleted(fn (ClientFile $f) => $meter()->refresh((int) $f->user_id));
+        // A recording erased with its rows (the database removes them without events) or given to someone else.
+        CaptureSession::forceDeleted(fn (CaptureSession $s) => $meter()->refresh((int) $s->user_id));
+        CaptureSession::updated(function (CaptureSession $s) use ($meter): void {
+            if ($s->wasChanged('user_id')) {
+                $meter()->refresh((int) $s->getOriginal('user_id'));
+                $meter()->refresh((int) $s->user_id);
+            }
+        });
+    }
+
+    /**
+     * The person's storage now, by part, from the rows.
+     *
+     * @return array{audio: int, screens: int, files: int, trash: int, total: int}
+     */
+    public function count(int $userId): array
+    {
+        $audio = DB::table('recordings as r')->join('capture_sessions as s', 's.id', '=', 'r.capture_session_id')
+            ->where('s.user_id', $userId)->whereNotNull('r.stored_path')
+            ->selectRaw('COALESCE(SUM(CASE WHEN s.deleted_at IS NULL AND s.audio_deleted_at IS NULL THEN COALESCE(r.stored_size_bytes, 0) ELSE 0 END), 0) AS live')
+            ->selectRaw('COALESCE(SUM(CASE WHEN s.deleted_at IS NULL AND s.audio_deleted_at IS NULL THEN 0 ELSE COALESCE(r.stored_size_bytes, 0) END), 0) AS trash')
+            ->first();
+        $screens = DB::table('screens as c')->join('capture_sessions as s', 's.id', '=', 'c.capture_session_id')
+            ->where('s.user_id', $userId)
+            ->selectRaw('COALESCE(SUM(CASE WHEN s.deleted_at IS NULL THEN COALESCE(c.stored_bytes, c.bytes, 0) ELSE 0 END), 0) AS live')
+            ->selectRaw('COALESCE(SUM(CASE WHEN s.deleted_at IS NULL THEN 0 ELSE COALESCE(c.stored_bytes, c.bytes, 0) END), 0) AS trash')
+            ->first();
+        $files = (int) DB::table('client_files')->where('user_id', $userId)->sum('size_bytes');
+
+        $parts = [
+            'audio' => (int) ($audio->live ?? 0),
+            'screens' => (int) ($screens->live ?? 0),
+            'files' => $files,
+            'trash' => (int) ($audio->trash ?? 0) + (int) ($screens->trash ?? 0),
+        ];
+
+        return [...$parts, 'total' => array_sum($parts)];
+    }
+
+    /**
+     * Counts the person again and keeps the counter; a level that went down is cleared at once (StorageAlerts). Never
+     * throws: an upload or a delete must not fail because counting did; the nightly recount catches up.
+     */
+    public function refresh(int $userId): int
+    {
+        try {
+            $total = $this->count($userId)['total'];
+            DB::table('users')->where('id', $userId)->update(['used_bytes' => $total, 'storage_counted_at' => now()]);
+            app(StorageAlerts::class)->settle($userId);
+
+            return $total;
+        } catch (Throwable $e) {
+            report($e);
+
+            return 0;
+        }
+    }
+
+    /** A recording's audio or screens changed: its size, then its maker's counter. */
+    public function touchSession(string $sessionId): void
+    {
+        try {
+            $size = (int) DB::table('recordings')->where('capture_session_id', $sessionId)->whereNotNull('stored_path')->sum(DB::raw('COALESCE(stored_size_bytes, 0)'))
+                + (int) DB::table('screens')->where('capture_session_id', $sessionId)->sum(DB::raw('COALESCE(stored_bytes, bytes, 0)'));
+            DB::table('capture_sessions')->where('id', $sessionId)->update(['size_bytes' => $size]);
+            $userId = DB::table('capture_sessions')->where('id', $sessionId)->value('user_id');
+            if ($userId !== null) {
+                $this->refresh((int) $userId);
+            }
+        } catch (Throwable $e) {
+            report($e);
+        }
+    }
+
+    /**
+     * The nightly recount: every recording's size and every person's counter from the rows, correcting and logging what
+     * drifted (the person's id and the two numbers only). A person who looks drifted is counted once more on their own
+     * and written only if the counter is still what was read: an upload or delete landing meanwhile has counted them
+     * already, and is never overwritten. [$log] false (the first count, when the counter is new) logs nothing.
+     *
+     * @return array{people: int, corrected: int, drift: list<array{user_id: int, was: int, now: int}>}
+     */
+    public function recountAll(bool $log = true): array
+    {
+        $this->recountSessions();
+        $totals = $this->totalsByPerson();
+        $people = 0;
+        $drift = [];
+        DB::table('users')->orderBy('id')->select(['id', 'used_bytes'])->chunkById(500, function ($users) use ($totals, &$people, &$drift): void {
+            foreach ($users as $user) {
+                $people++;
+                $was = (int) $user->used_bytes;
+                if ($was === ($totals[(int) $user->id] ?? 0)) {
+                    continue;
+                }
+                $now = $this->count((int) $user->id)['total'];
+                if ($now !== $was && DB::table('users')->where('id', $user->id)->where('used_bytes', $was)->update(['used_bytes' => $now]) === 1) {
+                    $drift[] = ['user_id' => (int) $user->id, 'was' => $was, 'now' => $now];
+                }
+            }
+        });
+        DB::table('users')->update(['storage_counted_at' => now()]);
+        if ($log) {
+            foreach ($drift as $row) {
+                Log::warning('Storage counter drifted and was corrected', $row);
+            }
+        }
+
+        return ['people' => $people, 'corrected' => count($drift), 'drift' => $drift];
+    }
+
+    /** Every recording's size_bytes from its stored audio and screens. */
+    private function recountSessions(): void
+    {
+        $audio = DB::table('recordings')->whereColumn('recordings.capture_session_id', 'capture_sessions.id')->whereNotNull('stored_path')
+            ->selectRaw('COALESCE(SUM(COALESCE(stored_size_bytes, 0)), 0)');
+        $screens = DB::table('screens')->whereColumn('screens.capture_session_id', 'capture_sessions.id')
+            ->selectRaw('COALESCE(SUM(COALESCE(stored_bytes, bytes, 0)), 0)');
+        DB::table('capture_sessions')->update(['size_bytes' => DB::raw('('.self::sql($audio).') + ('.self::sql($screens).')')]);
+    }
+
+    /** @return array<int, int> every person's total, by id */
+    private function totalsByPerson(): array
+    {
+        $totals = [];
+        $add = function (iterable $rows) use (&$totals): void {
+            foreach ($rows as $row) {
+                $totals[(int) $row->user_id] = ($totals[(int) $row->user_id] ?? 0) + (int) $row->bytes;
+            }
+        };
+        $add(DB::table('recordings as r')->join('capture_sessions as s', 's.id', '=', 'r.capture_session_id')->whereNotNull('r.stored_path')
+            ->groupBy('s.user_id')->selectRaw('s.user_id AS user_id, COALESCE(SUM(COALESCE(r.stored_size_bytes, 0)), 0) AS bytes')->get());
+        $add(DB::table('screens as c')->join('capture_sessions as s', 's.id', '=', 'c.capture_session_id')
+            ->groupBy('s.user_id')->selectRaw('s.user_id AS user_id, COALESCE(SUM(COALESCE(c.stored_bytes, c.bytes, 0)), 0) AS bytes')->get());
+        $add(DB::table('client_files')->groupBy('user_id')->selectRaw('user_id, COALESCE(SUM(size_bytes), 0) AS bytes')->get());
+
+        return $totals;
+    }
+
+    /** A subquery's SQL with its bindings in place (they are column names and constants only here). */
+    private static function sql(Builder $query): string
+    {
+        $sql = $query->toSql();
+        foreach ($query->getBindings() as $binding) {
+            $sql = preg_replace('/\?/', is_numeric($binding) ? (string) $binding : DB::getPdo()->quote((string) $binding), $sql, 1) ?? $sql;
+        }
+
+        return $sql;
+    }
+}

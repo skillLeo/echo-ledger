@@ -84,6 +84,7 @@
                     "state": "transcribed"
                 },
                 "processing_since": "2026-11-24T13:15:51+00:00",
+                "audio_deleted_at": null,
                 "updated_at": "2026-11-24T13:15:54+00:00"
             },
             "client": null

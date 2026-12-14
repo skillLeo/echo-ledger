@@ -75,6 +75,7 @@
                 "state": "transcribed"
             },
             "processing_since": "2026-11-23T01:10:29+00:00",
+            "audio_deleted_at": null,
             "updated_at": "2026-11-23T01:10:29+00:00"
         }
     ],

@@ -6,6 +6,7 @@ use App\Enums\SttProviderKey;
 use App\Enums\SttUseCase;
 use App\Enums\WorkspaceRole;
 use App\Exceptions\ApiError;
+use App\Exceptions\ApiExceptionRenderer;
 use App\Filament\Admin\Pages\Plans;
 use App\Models\AuditEvent;
 use App\Models\Plan;
@@ -17,6 +18,7 @@ use App\Services\DoubleCheck;
 use App\Services\Entitlements\Entitlements;
 use App\Services\Entitlements\Features;
 use App\Services\SettingsRepository;
+use App\Services\Storage\StorageAccount;
 use App\Services\Workspaces\Workspaces;
 use App\Stt\LanguageRouter;
 use Illuminate\Console\Scheduling\Schedule;
@@ -189,13 +191,41 @@ describe('every paid route asks', function () {
 });
 
 describe('limits', function () {
-    it('answers limit_reached to v1.6 apps and the old code to older ones', function (string $version, string $code) {
+    it('answers 507 storage_full to apps that know it, and the 403 its version knows to an older app (since STO-B)', function (string $platform, ?string $version, int $status, string $code) {
         $person = Fx::user();
         putOnPlan($person, offerPlan('tiny', 0, Plan::FEATURES, ['storage_bytes' => 10]));
+        $device = Fx::device($person, ['platform' => $platform, 'app_version' => $version]);
+
+        // The same words and fields whatever the code: an old app keeps the recording and shows the message.
+        $this->api(Fx::token($device))->postJson('/api/sessions', Fx::sessionPayload(['artifacts' => [Fx::artifact(['size_bytes' => 4096])]]))
+            ->assertStatus($status)->assertJson(['code' => $code, 'message' => StorageAccount::FULL_MESSAGE, 'limit' => 'storage_bytes',
+                'used_bytes' => 0, 'total_bytes' => 10, 'incoming_bytes' => 4096, 'actions' => ['free_up', 'get_more']]);
+    })->with(['desktop' => ['windows'], 'mac' => ['macos'], 'phone' => ['android']])->with([
+        // The shipped 2.0.x apps and 2.1.0 do not know storage_full yet: only 2.2.0 (STO-C) does, on every platform.
+        'unknown' => [null, 403, 'storage_limit_reached'],
+        'v1.5' => ['1.5.0', 403, 'storage_limit_reached'],
+        'v1.6 beta' => ['1.6.0-beta.1', 403, 'limit_reached'],
+        'v1.6' => ['1.6.0', 403, 'limit_reached'],
+        'v2.0.13' => ['2.0.13', 403, 'limit_reached'],
+        'v2.0.20' => ['2.0.20', 403, 'limit_reached'],
+        'v2.1.0' => ['2.1.0', 403, 'limit_reached'],
+        'v2.1.9' => ['2.1.9', 403, 'limit_reached'],
+        'v2.2.0' => ['2.2.0', 507, 'storage_full'],
+        'v2.2.0 beta' => ['2.2.0-beta.1', 507, 'storage_full'],
+        'v3' => ['3.0', 507, 'storage_full'],
+    ]);
+
+    it('holds the release that knows storage_full in one constant', function () {
+        expect(ApiExceptionRenderer::STORAGE_FULL_SINCE)->toBe('2.2.0');
+    });
+
+    it('answers limit_reached to v1.6 apps and the old code to older ones', function (string $version, string $code) {
+        $person = Fx::user();
+        putOnPlan($person, offerPlan('tiny', 0, Plan::FEATURES, ['uploads_per_day' => 0]));
         $device = Fx::device($person, ['app_version' => $version]);
 
         $this->api(Fx::token($device))->postJson('/api/sessions', Fx::sessionPayload(['artifacts' => [Fx::artifact(['size_bytes' => 4096])]]))
-            ->assertForbidden()->assertJson(['code' => $code, 'limit' => 'storage_bytes']);
+            ->assertForbidden()->assertJson(['code' => $code, 'limit' => 'uploads_per_day']);
     })->with([
         'v1.5' => ['1.5.0', 'storage_limit_reached'],
         'v1.6 beta' => ['1.6.0-beta.1', 'limit_reached'],
