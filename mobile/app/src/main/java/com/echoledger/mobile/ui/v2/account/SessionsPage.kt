@@ -73,7 +73,9 @@ fun SessionsPage(
     lit: Boolean = false,
     /** Settings' Devices section (UX-11) has its own title; Browsers and devices otherwise. */
     title: Int = R.string.v2_acct_sessions,
-    id: String? = null
+    id: String? = null,
+    /** The plan's devices: the count says "2 of 3 devices", and that a full plan needs one signed out first. */
+    limit: Long? = null
 ) {
     val res = LocalContext.current.resources
     val locale = res.configuration.locales[0] ?: Locale.getDefault()
@@ -118,16 +120,15 @@ fun SessionsPage(
                 }
             }
         }
-        EchoSectionHeader(stringResource(R.string.v2_acct_s_devices), Modifier.highlightedIf(lit))
-        EchoGroupCard {
-            // The real count first (UX-16): how many devices are signed in to the account.
-            val n = security.devices.size
-            EchoSettingRow(
-                stringResource(R.string.v2_acct_s_devices),
-                value = androidx.compose.ui.res.pluralStringResource(R.plurals.v2_set_value_devices, n, n)
-            )
-            DeviceRows(security, thisPhone) { ask = it }
-        }
+        // The real count as the devices' heading (UX-16), against the plan's limit when it has one: "2 of 3 devices".
+        val n = security.devices.size
+        val counted = limit?.takeIf { it > 0 }?.let { most ->
+            val of = androidx.compose.ui.res.pluralStringResource(R.plurals.v2_set_value_devices, most.toInt(), most.toInt())
+            stringResource(R.string.v2_pl_of, n.toString(), of)
+        } ?: androidx.compose.ui.res.pluralStringResource(R.plurals.v2_set_value_devices, n, n)
+        EchoSectionHeader(counted, Modifier.highlightedIf(lit))
+        if (limit != null && limit > 0 && n >= limit) FormColumn { HelpLine(stringResource(R.string.v2_pl_devices_full)) }
+        EchoGroupCard { DeviceRows(security, thisPhone) { ask = it } }
         if (activity) RecentActivity(security.events)
     }
 

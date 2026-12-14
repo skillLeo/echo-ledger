@@ -185,7 +185,9 @@ fun PrivacyPage(
     highlight: String?,
     onOpenPage: (String) -> Unit,
     onBack: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** Settings' Privacy & data (UX-11): Your data (Export, Delete my account) in the page, as on the computer. */
+    yourData: (@Composable () -> Unit)? = null
 ) {
     SettingsPageFrame(stringResource(R.string.v2_set_page_privacy), onBack, modifier, id = "privacy") {
         Column(Modifier.highlightedIf(highlight == "privacy.consent")) {
@@ -226,12 +228,16 @@ fun PrivacyPage(
                 closeLabel = stringResource(R.string.v2_close)
             )
         }
-        EchoButton(
-            stringResource(R.string.v2_priv_export),
-            { onOpenPage("account") },
-            Modifier.padding(horizontal = EchoTokens.Space.s8, vertical = EchoTokens.Space.s8),
-            kind = EchoButtonKind.Quiet
-        )
+        if (yourData != null) {
+            yourData()
+        } else {
+            EchoButton(
+                stringResource(R.string.v2_priv_export),
+                { onOpenPage("account") },
+                Modifier.padding(horizontal = EchoTokens.Space.s8, vertical = EchoTokens.Space.s8),
+                kind = EchoButtonKind.Quiet
+            )
+        }
     }
 }
 

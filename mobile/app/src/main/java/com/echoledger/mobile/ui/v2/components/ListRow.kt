@@ -34,6 +34,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -94,14 +95,16 @@ fun EchoListRow(
             )
             .then(
                 when {
+                    // Read as a button ("Double-tap to open"), as the computer's rows are.
                     onLongClick != null -> Modifier.combinedClickable(
                         onClickLabel = onClickLabel,
+                        role = Role.Button,
                         onLongClickLabel = onLongClickLabel,
                         onLongClick = onLongClick,
                         onClick = onClick ?: {}
                     )
 
-                    onClick != null -> Modifier.clickable(onClickLabel = onClickLabel, onClick = onClick)
+                    onClick != null -> Modifier.clickable(onClickLabel = onClickLabel, role = Role.Button, onClick = onClick)
 
                     else -> Modifier
                 }
@@ -260,7 +263,7 @@ fun EchoSettingRow(
             Modifier
                 .fillMaxWidth()
                 .defaultMinSize(minHeight = EchoTokens.Layout.rowMobile)
-                .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+                .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
                 .semantics(mergeDescendants = true) {}
                 .padding(horizontal = EchoTokens.Layout.pagePaddingMobile, vertical = EchoTokens.Space.s8),
             verticalAlignment = Alignment.CenterVertically,

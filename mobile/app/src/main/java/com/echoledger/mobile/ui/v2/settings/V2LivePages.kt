@@ -136,7 +136,9 @@ fun GamesPage(
     fun style(next: (BoxStyle) -> BoxStyle) = save { it.copy(style = next(it.style.sanitized()).sanitized()) }
     var picking by remember { mutableStateOf(false) }
     val box = game.style.sanitized()
-    SettingsPageFrame(stringResource(R.string.v2_set_page_games), onBack, modifier, id = "games") {
+    // Not in the plan: the plan's badge beside the title, as on the computer.
+    val badge = settings.plan.lockFor("live_translate")?.badge
+    SettingsPageFrame(stringResource(R.string.v2_set_page_games), onBack, modifier, id = "games", badge = badge) {
         Column(Modifier.highlightedIf(highlight == "games.list")) {
             Heading(stringResource(R.string.v2_gm_games), stringResource(R.string.v2_gm_games_help))
             PickedApps(
@@ -267,7 +269,8 @@ fun VideosPage(
     fun style(next: (SubtitleStyle) -> SubtitleStyle) = save { it.copy(style = next(it.style.sanitized()).sanitized()) }
     var picking by remember { mutableStateOf(false) }
     val sub = watch.style.sanitized()
-    SettingsPageFrame(stringResource(R.string.v2_set_page_videos), onBack, modifier, id = "videos") {
+    val badge = settings.plan.lockFor("live_translate")?.badge
+    SettingsPageFrame(stringResource(R.string.v2_set_page_videos), onBack, modifier, id = "videos", badge = badge) {
         Column(Modifier.highlightedIf(highlight == "videos.apps")) {
             Heading(stringResource(R.string.v2_vd_apps), stringResource(R.string.v2_vd_apps_help))
             PickedApps(

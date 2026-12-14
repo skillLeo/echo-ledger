@@ -3,8 +3,8 @@ package com.echoledger.mobile.ui.v2.account
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -33,6 +33,7 @@ import com.echoledger.mobile.ui.v2.components.EchoSectionHeader
 import com.echoledger.mobile.ui.v2.components.EchoSettingRow
 import com.echoledger.mobile.ui.v2.components.EchoSkeletonList
 import com.echoledger.mobile.ui.v2.settings.broughtIntoViewIf
+import com.echoledger.mobile.ui.v2.settings.focusedIf
 import com.echoledger.mobile.ui.v2.settings.highlightedIf
 import com.echoledger.mobile.ui.v2.shell.v2Text
 import com.echoledger.mobile.ui.v2.theme.EchoV2
@@ -183,7 +184,25 @@ fun AccountHubRows(
             icon = EchoIcons.Person,
             onClick = { onOpen(AccountRoute.Profile) }
         )
+        EchoSettingRow(
+            stringResource(R.string.v2_acct_email),
+            value = if (account.pendingEmail != null) {
+                stringResource(R.string.v2_acct_email_waiting_value)
+            } else {
+                account.email?.let(AccountFormat::ltr)
+            },
+            icon = EchoIcons.SignInEmail,
+            onClick = { onOpen(AccountRoute.Email) }
+        )
         SignInRows(account, security, onOpen)
+        if (security != null) {
+            EchoSettingRow(
+                stringResource(R.string.v2_acct_sessions),
+                subtitle = stringResource(R.string.v2_acct_sessions_sub),
+                icon = EchoIcons.SignInSessions,
+                onClick = { onOpen(AccountRoute.Sessions) }
+            )
+        }
     }
     onYourData?.let { open ->
         EchoSectionHeader(stringResource(R.string.v2_acct_section_data))
@@ -192,49 +211,42 @@ fun AccountHubRows(
 }
 
 /**
- * Email, Password, Two-step sign-in, Google and passkeys, and Browsers and devices: each opens its page, each with its
- * own icon (UX-16: no row of Account & plan shares one).
+ * Password, Two-step sign-in, and Google and passkeys (the computer's Sign-in & security): each opens its page, each
+ * with its own icon (UX-16: no row of Account & plan shares one). [back] is the row a page was opened from, focused
+ * again when Back returns here.
  */
 @Composable
-fun SignInRows(account: AccountDto, security: AccountSecurityDto?, onOpen: (AccountRoute) -> Unit) {
-    EchoSettingRow(
-        stringResource(R.string.v2_acct_email),
-        value = if (account.pendingEmail != null) {
-            stringResource(R.string.v2_acct_email_waiting_value)
-        } else {
-            account.email?.let(AccountFormat::ltr)
-        },
-        icon = EchoIcons.SignInEmail,
-        onClick = { onOpen(AccountRoute.Email) }
-    )
+fun SignInRows(account: AccountDto, security: AccountSecurityDto?, onOpen: (AccountRoute) -> Unit, back: AccountRoute? = null) {
     EchoSettingRow(
         stringResource(R.string.v2_acct_password),
+        Modifier.focusedIf(back == AccountRoute.Password),
         value = stringResource(if (account.hasPassword) R.string.v2_acct_password_value_set else R.string.v2_acct_password_value_none),
         icon = EchoIcons.SignInPassword,
         onClick = { onOpen(AccountRoute.Password) }
     )
     EchoSettingRow(
         stringResource(R.string.v2_acct_two_step),
+        Modifier.focusedIf(back == AccountRoute.TwoStep),
         value = stringResource(if (account.twoFactor) R.string.v2_set_value_on else R.string.v2_set_value_off),
         icon = EchoIcons.SignInTwoStep,
         onClick = { onOpen(AccountRoute.TwoStep) }
     )
     if (security != null) {
-        EchoSettingRow(stringResource(R.string.v2_acct_methods), icon = EchoIcons.SignInMethods, onClick = { onOpen(AccountRoute.Methods) })
         EchoSettingRow(
-            stringResource(R.string.v2_acct_sessions),
-            subtitle = stringResource(R.string.v2_acct_sessions_sub),
-            icon = EchoIcons.SignInSessions,
-            onClick = { onOpen(AccountRoute.Sessions) }
+            stringResource(R.string.v2_acct_methods),
+            Modifier.focusedIf(back == AccountRoute.Methods),
+            icon = EchoIcons.SignInMethods,
+            onClick = { onOpen(AccountRoute.Methods) }
         )
     }
 }
 
 /**
- * Settings' Account & plan (UX-11, two levels): one page with Profile, then [plan] (Plan & usage), Sign-in & security,
- * [yourData] and [devices] as titled sections; Email, Password, Two-step sign-in, Google and passkeys, and Browsers and
- * devices open as pages under it, Back returning here. Signed out, only [plan] shows. [highlight] is a setting a
- * search opened (lit and scrolled to), [target] a section ("profile", "plan", "account", "devices") scrolled to.
+ * Settings' Account & plan (UX-11, two levels): one page with Profile, then [plan] (Plan & usage), Sign-in & security
+ * (with [everywhere], Sign out everywhere) and [devices] as titled sections, as on the computer; Email, Password,
+ * Two-step sign-in, and Google and passkeys open as pages under it, Back returning to the row that opened them with the
+ * page as it was (nothing read again unless the page changed something). Signed out, only [plan] shows. [highlight] is
+ * a setting a search opened (lit and kept in view), [target] a section ("profile", "plan", "account", "devices").
  */
 @Composable
 fun AccountAndPlanPage(
@@ -246,13 +258,17 @@ fun AccountAndPlanPage(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     onSignedOut: () -> Unit = {},
-    language: @Composable ColumnScope.() -> Unit = {},
     plan: @Composable () -> Unit = {},
-    yourData: @Composable () -> Unit = {},
+    everywhere: @Composable () -> Unit = {},
+    /** A search for Sign-in & security lights its title. */
+    signInLit: Boolean = false,
     devices: @Composable () -> Unit = {}
 ) {
     val actions = accountActions()
     var route by rememberSaveable { mutableStateOf(AccountRoute.Hub) }
+    // The row the page under this one was opened from, and where this page was scrolled: kept while that page is open.
+    var opener by rememberSaveable { mutableStateOf<AccountRoute?>(null) }
+    val scroll = rememberScrollState()
     var account by remember { mutableStateOf<AccountDto?>(null) }
     var security by remember { mutableStateOf<AccountSecurityDto?>(null) }
     var rules by remember { mutableStateOf<PasswordRulesDto?>(null) }
@@ -277,10 +293,11 @@ fun AccountAndPlanPage(
             loading = false
         }
     }
-    val back: () -> Unit = {
-        route = AccountRoute.Hub
-        reload++
+    val open: (AccountRoute) -> Unit = {
+        opener = it
+        route = it
     }
+    val back: () -> Unit = { route = AccountRoute.Hub }
     BackHandler(enabled = route != AccountRoute.Hub) { back() }
     val a = account
     val s = security
@@ -289,7 +306,11 @@ fun AccountAndPlanPage(
         when (route) {
             AccountRoute.Email -> EmailPage(a, proof, { account = it }, onBack = back, modifier = modifier)
 
-            AccountRoute.Password -> PasswordPage(a, rules, onDone = back, onBack = back, modifier = modifier)
+            // A password set or changed: the account is read again (its row says Set).
+            AccountRoute.Password -> PasswordPage(a, rules, onDone = {
+                reload++
+                back()
+            }, onBack = back, modifier = modifier)
 
             AccountRoute.TwoStep -> TwoStepPage(a, s?.twoFactor?.recoveryCodesLeft, onChanged = {
                 reload++
@@ -306,7 +327,7 @@ fun AccountAndPlanPage(
         }
         return
     }
-    com.echoledger.mobile.ui.v2.settings.SettingsGroupColumn(title, target, onBack, modifier) {
+    com.echoledger.mobile.ui.v2.settings.SettingsGroupColumn(title, target, onBack, modifier, scroll = scroll) {
         if (signedIn) {
             when {
                 a == null && loading -> {
@@ -327,21 +348,26 @@ fun AccountAndPlanPage(
                     ProblemBanner(problem?.takeIf { it == AccountProblem.SignedOut })
                 }
 
-                else -> ProfilePage(a, { account = it }, onEmail = { route = AccountRoute.Email }, onBack = onBack, language = language)
+                else -> ProfilePage(
+                    a,
+                    { account = it },
+                    onEmail = { open(AccountRoute.Email) },
+                    onBack = onBack,
+                    highlight = highlight,
+                    emailFocused = opener == AccountRoute.Email
+                )
             }
         }
         plan()
         if (signedIn && a != null) {
+            // Sign-in & security, as on the computer: the password, two-step sign-in, Google and passkeys, Sign out everywhere.
             com.echoledger.mobile.ui.v2.settings.SettingsSectionTitle(
                 stringResource(R.string.v2_set_page_account),
-                Modifier.broughtIntoViewIf(target == "account")
+                Modifier.broughtIntoViewIf(target == "account").highlightedIf(signInLit)
             )
-            EchoSectionHeader(stringResource(R.string.v2_acct_section_signin), Modifier.highlightedIf(highlight == "account.signin"))
-            EchoGroupCard { SignInRows(a, s, onOpen = { route = it }) }
+            EchoGroupCard { SignInRows(a, s, onOpen = open, back = opener) }
+            everywhere()
         }
-        if (signedIn) {
-            yourData()
-            devices()
-        }
+        if (signedIn) devices()
     }
 }

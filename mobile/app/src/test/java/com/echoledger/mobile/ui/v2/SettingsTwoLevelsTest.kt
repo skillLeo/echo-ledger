@@ -46,6 +46,10 @@ import com.echoledger.mobile.ui.v2.shell.Profile
 import com.echoledger.mobile.ui.v2.shell.ProfileState
 import com.echoledger.mobile.ui.v2.theme.EchoLanguage
 import com.echoledger.mobile.ui.v2.theme.EchoV2Theme
+import java.io.File
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -192,15 +196,11 @@ class SettingsTwoLevelsTest : ScreenTest() {
     @Test
     fun signInsRowsHaveIconsOfTheirOwnOnAccountAndPlan() {
         val icons = listOf(
-            EchoIcons.SignInEmail,
             EchoIcons.SignInPassword,
             EchoIcons.SignInTwoStep,
             EchoIcons.SignInMethods,
-            EchoIcons.SignInSessions,
-            EchoIcons.Person,
-            EchoIcons.Export,
             UsageMeterIcon
-        ) + SettingsTree.goals.map { it.first.icon } + EchoIcons.SignOut
+        ) + SettingsTree.goals.map { it.first.icon } + SettingsTree.pageIcons.getValue("profile") + EchoIcons.SignOut
         val shared = icons.groupBy { it.name }.filterValues { it.size > 1 }.keys
         assertTrue("shared icons: $shared", shared.isEmpty())
     }
@@ -226,6 +226,23 @@ class SettingsTwoLevelsTest : ScreenTest() {
         themed { VoicePage(AppSettings(), {}, history, null, {}) }
         val name = en.getString(R.string.v2_vc_keyboard)
         compose.onNode(hasText(name, substring = true) and hasText("Keyboard off", substring = true)).assertExists()
+    }
+
+    @Test
+    fun groupAndSectionNamesInUrduAreTheComputersAndTheWebsites() {
+        val ur = V2Testing.resources(EchoLanguage.Urdu)
+        val elsewhere = listOf("../../desktop/src/i18n/ur.json", "../../web/lang/ur.json").map {
+            Json.parseToJsonElement(File(it).readText()).jsonObject
+        }
+        val strings = R.string::class.java.fields.map { it.getInt(null) }
+        for (english in listOf("Privacy & data", "Setup & health", "Sign-in & security", "Account & security")) {
+            val ids = strings.filter { en.getString(it) == english }
+            assertTrue("no phone words for $english", ids.isNotEmpty())
+            for (other in elsewhere) {
+                val urdu = other.getValue(english).jsonPrimitive.content
+                ids.forEach { assertEquals("${en.getResourceEntryName(it)} ($english)", urdu, ur.getString(it)) }
+            }
+        }
     }
 
     private fun androidx.compose.ui.test.SemanticsNodeInteractionsProvider.onNodeWithText(text: String) = onNode(hasText(text))

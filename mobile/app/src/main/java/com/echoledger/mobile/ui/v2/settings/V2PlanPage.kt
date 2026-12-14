@@ -187,7 +187,9 @@ fun PlanPage(
     cancelRequest: suspend (String) -> String?,
     modifier: Modifier = Modifier,
     loadRequest: suspend () -> Unit = {},
-    canPay: Boolean = manualPayments
+    canPay: Boolean = manualPayments,
+    /** Limits the page around this one shows already ("monthly_minutes" as Account & plan's bar): no meter for them here. */
+    elsewhere: Set<String> = emptySet()
 ) {
     val res = LocalContext.current.resources
     val scope = rememberCoroutineScope()
@@ -219,7 +221,7 @@ fun PlanPage(
             )
         }
         problem?.let { Note(it) }
-        Column(Modifier.highlightedIf(highlight == "plan.usage")) { ThisMonth(res, plan, onOpenKey) }
+        Column(Modifier.highlightedIf(highlight == "plan.usage")) { ThisMonth(res, plan, onOpenKey, elsewhere) }
         Included(res, plan, canPay) { everyFeature = true }
         if (canBuy && plan.higherPlans.isNotEmpty()) {
             Column(Modifier.bringIntoViewRequester(plansAt).highlightedIf(highlight == "plan.pay" || highlight == "plan.promo")) {
@@ -356,20 +358,24 @@ private fun RequestCard(plan: PlanState, r: UpgradeRequestDto, onStep: (FlowStep
     }
 }
 
-/** This month: transcription minutes (or the Groq key line on Free), storage, devices and team members as meters. */
+/**
+ * This month: transcription minutes (or the Groq key line on Free), storage, devices and team members as meters; none
+ * for the limits shown [elsewhere], and no heading of its own under the minutes' bar ("This month" already).
+ */
 @Composable
-private fun ThisMonth(res: Resources, plan: PlanState, onOpenKey: () -> Unit) {
-    val minutes = plan.limits["monthly_minutes"]
+private fun ThisMonth(res: Resources, plan: PlanState, onOpenKey: () -> Unit, elsewhere: Set<String>) {
+    val minutesAbove = "monthly_minutes" in elsewhere
+    val minutes = plan.limits["monthly_minutes"]?.takeIf { !minutesAbove }
     val reset = PlanFormat.shortDate(minutes?.resetsAt) ?: PlanFormat.nextReset()
     val hasMinutes = (minutes?.limit ?: 0) > 0
     val storage = plan.limits["storage_bytes"]
-    val devices = plan.limits["devices"]
+    val devices = plan.limits["devices"]?.takeIf { "devices" !in elsewhere }
     val seats = plan.limits["seats"]?.takeIf { (it.limit ?: 0) > 1 }
-    val keyLine = !hasMinutes && plan.needsOwnKey
+    val keyLine = !minutesAbove && !hasMinutes && plan.needsOwnKey
     if (!keyLine && minutes == null && storage == null && devices == null && seats == null) return
-    EchoSectionHeader(stringResource(R.string.v2_pl_this_month))
+    if (!minutesAbove) EchoSectionHeader(stringResource(R.string.v2_pl_this_month))
     // Each meter is a limit's row (its name, "x of y" and the bar), so they share the card, as on the desktop.
-    EchoGroupCard {
+    EchoGroupCard(if (minutesAbove) Modifier.padding(top = EchoTokens.Space.s16) else Modifier) {
         if (keyLine) {
             EchoSettingRow(
                 stringResource(R.string.v2_pl_transcription),

@@ -153,8 +153,8 @@ class LongPressTwinsShotsTest : ScreenTest() {
             scale = s
             round++
             compose.waitForIdle()
-            val chip = if (l == EchoLanguage.Urdu) "بغیر ٹرانسکرپٹ" else "Untranscribed"
-            pumpUntil("$l: the status chip") {
+            val chip = if (l == EchoLanguage.Urdu) "صرف آڈیو" else "Audio only"
+            pumpUntil("$l: the state") {
                 compose.onAllNodesWithText(chip, substring = true, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
             }
             compose.waitForIdle()

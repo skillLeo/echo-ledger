@@ -62,9 +62,18 @@ class DataActions(
  * Your data on the v2 components (classic's Account page, the same calls): Export my data (one ZIP; it is made on the
  * server and looked at again every 5 s), Download the export, Try again; Sign out everywhere (asks); Delete my account
  * (the password, or the authenticator code when two-step is on, or the web page), and the deletion date while pending.
+ * In Settings it is part of Privacy & data, as on the computer, and Sign out everywhere is Sign-in & security's
+ * ([everywhere] false).
  */
 @Composable
-fun YourDataPage(actions: DataActions, serverUrl: String?, highlight: String?, onBack: () -> Unit, modifier: Modifier = Modifier) {
+fun YourDataPage(
+    actions: DataActions,
+    serverUrl: String?,
+    highlight: String?,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+    everywhere: Boolean = true
+) {
     val context = LocalContext.current
     val c = EchoV2.colors
     val scope = rememberCoroutineScope()
@@ -140,14 +149,16 @@ fun YourDataPage(actions: DataActions, serverUrl: String?, highlight: String?, o
                 )
             }
         }
-        EchoSectionHeader(stringResource(R.string.v2_data_signin))
+        if (everywhere) EchoSectionHeader(stringResource(R.string.v2_data_signin))
         Column(pad, verticalArrangement = Arrangement.spacedBy(EchoTokens.Space.s8)) {
-            EchoButton(
-                stringResource(R.string.v2_data_everywhere),
-                { askSignOut = true },
-                Modifier.highlightedIf(highlight == "account.everywhere"),
-                kind = EchoButtonKind.Secondary
-            )
+            if (everywhere) {
+                EchoButton(
+                    stringResource(R.string.v2_data_everywhere),
+                    { askSignOut = true },
+                    Modifier.highlightedIf(highlight == "account.everywhere"),
+                    kind = EchoButtonKind.Secondary
+                )
+            }
             EchoButton(
                 stringResource(R.string.v2_data_delete),
                 { deleting = true },
@@ -156,26 +167,46 @@ fun YourDataPage(actions: DataActions, serverUrl: String?, highlight: String?, o
             )
         }
     }
-    if (askSignOut) {
-        EchoDialog(
-            title = stringResource(R.string.v2_data_everywhere_title),
-            text = stringResource(R.string.v2_data_everywhere_body),
-            confirmLabel = stringResource(R.string.v2_data_sign_out),
-            onConfirm = {
-                askSignOut = false
-                scope.launch { actions.signOutEverywhere() }
-            },
-            dismissLabel = v2Text.cancel,
-            onDismiss = { askSignOut = false },
-            destructive = true
-        )
-    }
+    if (askSignOut) EverywhereDialog(actions) { askSignOut = false }
     if (deleting) {
         DeleteSheet(account, serverUrl, actions, onDone = { at ->
             deleting = false
             if (!at.isNullOrEmpty()) account = account?.copy(deletesAt = at)
         })
     }
+}
+
+/** Sign out everywhere?, then signs out on every phone, computer and browser. */
+@Composable
+private fun EverywhereDialog(actions: DataActions, onDone: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    EchoDialog(
+        title = stringResource(R.string.v2_data_everywhere_title),
+        text = stringResource(R.string.v2_data_everywhere_body),
+        confirmLabel = stringResource(R.string.v2_data_sign_out),
+        onConfirm = {
+            onDone()
+            scope.launch { actions.signOutEverywhere() }
+        },
+        dismissLabel = v2Text.cancel,
+        onDismiss = onDone,
+        destructive = true
+    )
+}
+
+/** Sign-in & security's Sign out everywhere (as on the computer): asks first; [lit] when a search opened it. */
+@Composable
+fun SignOutEverywhere(actions: DataActions, lit: Boolean) {
+    var asking by remember { mutableStateOf(false) }
+    EchoButton(
+        stringResource(R.string.v2_data_everywhere),
+        { asking = true },
+        Modifier
+            .padding(horizontal = EchoTokens.Layout.pagePaddingMobile, vertical = EchoTokens.Space.s8)
+            .highlightedIf(lit),
+        kind = EchoButtonKind.Secondary
+    )
+    if (asking) EverywhereDialog(actions) { asking = false }
 }
 
 /** Delete your account: the password (or the authenticator code), Delete; or the web page for a Google-only account. */
@@ -250,7 +281,7 @@ private fun DeleteSheet(account: AccountDto?, serverUrl: String?, actions: DataA
  * session with when it was seen; Rename; Sign out, which asks) and the account's recent activity under them.
  */
 @Composable
-fun DevicesPage(highlight: String?, onBack: () -> Unit, modifier: Modifier = Modifier) {
+fun DevicesPage(highlight: String?, onBack: () -> Unit, modifier: Modifier = Modifier, limit: Long? = null) {
     val actions = accountActions()
     var security by remember { mutableStateOf<AccountSecurityDto?>(null) }
     var loaded by remember { mutableStateOf(false) }
@@ -269,7 +300,8 @@ fun DevicesPage(highlight: String?, onBack: () -> Unit, modifier: Modifier = Mod
             activity = true,
             lit = highlight == "devices.list",
             title = R.string.v2_set_page_devices,
-            id = "devices"
+            id = "devices",
+            limit = limit
         )
         return
     }

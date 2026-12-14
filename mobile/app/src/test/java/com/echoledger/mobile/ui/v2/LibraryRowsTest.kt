@@ -155,7 +155,10 @@ class LibraryRowsTest : ScreenTest() {
         assertTrue(compose.onAllNodesWithText("42:10", substring = true, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
     }
 
-    /** UX-16 part 2: a state on line 2 (Untranscribed, Transcribing) takes the snippet's place; beside it only the project. */
+    /**
+     * UX-16 part 2: a state on line 2 takes the snippet's place, beside it only the project; in the plan's words, as on
+     * the computer: grey "Audio only", never an "Untranscribed" chip.
+     */
     @Test
     fun aStateOnLineTwoTakesTheSnippetsPlaceWithOnlyTheProjectBesideIt() {
         seed(
@@ -163,13 +166,14 @@ class LibraryRowsTest : ScreenTest() {
             ServerFixtures.libraryItem("01JB", title = "Rehman Textiles", preview = "Sent the samples today")
         )
         val waiting = compose.onNode(row("Bilal Traders")).fetchSemanticsNode()
-        assertTrue(hasText("Untranscribed", substring = true).matches(waiting))
+        assertTrue(hasText("Audio only", substring = true).matches(waiting))
+        assertTrue(!hasText("Untranscribed", substring = true).matches(waiting))
         assertTrue(hasText("Acme Holdings", substring = true).matches(waiting))
         assertTrue("no snippet beside the state", !hasText("Thanks for calling", substring = true).matches(waiting))
         // A transcribed row keeps its snippet.
         val done = compose.onNode(row("Rehman Textiles")).fetchSemanticsNode()
         assertTrue(hasText("Sent the samples today", substring = true).matches(done))
-        assertTrue(!hasText("Untranscribed", substring = true).matches(done))
+        assertTrue(!hasText("Audio only", substring = true).matches(done))
     }
 
     /** Review of UX-16: away from the Pinned header (Group by None, App…), a pinned row carries its pin. */

@@ -24,7 +24,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
-import com.echoledger.mobile.BuildConfig
 import com.echoledger.mobile.R
 import com.echoledger.mobile.core.SettingsIndex
 import com.echoledger.mobile.data.AppSettings
@@ -63,9 +62,10 @@ object SettingsSearch {
         return if (page == goal) goal else res.getString(R.string.v2_set_path, goal, page)
     }
 
-    /** Every setting v2 shows: the index's (minus the hidden ones) and v2's own. */
-    fun items(): List<SettingsIndex.Item> =
-        SettingsIndex.items.filter { it.id !in SettingsTree.hiddenItems && SettingsTree.goalOf(it.page) != null } + SettingsTree.extraItems
+    /** Every setting v2 shows: the index's (minus the hidden ones, the moved ones at their v2 home) and v2's own. */
+    fun items(): List<SettingsIndex.Item> = SettingsIndex.items
+        .filter { it.id !in SettingsTree.hiddenItems && SettingsTree.goalOf(it.page) != null }
+        .map { item -> SettingsTree.movedItems[item.id]?.let { item.copy(page = it) } ?: item } + SettingsTree.extraItems
 
     /**
      * The settings matching [query]: the index's own ranking (English and Roman Urdu words), then any whose title in
@@ -87,58 +87,6 @@ object SettingsSearch {
     }
 }
 
-/** A page's value on its root row, in the screen's language; null for pages that show none. */
-fun pageValue(res: Resources, page: String, s: AppSettings, voiceKeyboard: Boolean = false): String? = when (page) {
-    "appearance" -> res.getString(
-        when (s.themeMode) {
-            "light" -> R.string.v2_set_value_light
-            "dark" -> R.string.v2_set_value_dark
-            else -> R.string.v2_set_value_system
-        }
-    )
-
-    "notifications" -> when {
-        !s.activityNotifications -> res.getString(R.string.v2_set_value_off)
-        s.quietHours -> res.getString(R.string.v2_set_value_quiet, s.quietFrom, s.quietTo)
-        else -> res.getString(R.string.v2_set_value_on)
-    }
-
-    "lock" -> res.getString(if (s.appLockEnabled) R.string.v2_set_value_on else R.string.v2_set_value_off)
-
-    // The values classic's Settings list shows (SettingsScreens.pageValue), from the same settings, in the screen's language.
-    "mic" -> res.getString(if (s.micSource == "mic") R.string.v2_set_value_raw_mic else R.string.v2_set_value_automatic)
-
-    // v2.1 UX-16: the real setting, never an instruction ("Tap to start"): whether the voice keyboard is on.
-    "voice" -> res.getString(if (voiceKeyboard) R.string.v2_set_value_keyboard_on else R.string.v2_set_value_keyboard_off)
-
-    "key" -> res.getString(if (s.plan.transcriptionKey?.set == true) R.string.v2_set_value_added else R.string.v2_set_value_not_added)
-
-    // Not in the plan: the plan's badge, as classic's tag.
-    "games" -> s.plan.lockFor("live_translate")?.badge
-        ?: s.liveTranslate.game.games.size.takeIf { it > 0 }?.let { res.getQuantityString(R.plurals.v2_set_value_games, it, it) }
-        ?: res.getString(R.string.v2_set_value_not_set_up)
-
-    "videos" -> s.plan.lockFor("live_translate")?.badge
-        ?: s.liveTranslate.watch.apps.size.takeIf { it > 0 }?.let { res.getQuantityString(R.plurals.v2_set_value_apps, it, it) }
-        ?: res.getString(R.string.v2_set_value_not_set_up)
-
-    "plan" -> s.plan.displayName.takeIf { s.plan.name != null || s.plan.key != null }
-
-    "captions" -> res.getString(if (s.captionsEnabled) R.string.v2_set_value_on else R.string.v2_set_value_off)
-
-    "language" -> if (s.transcriptionLanguage ==
-        null
-    ) {
-        res.getString(R.string.v2_set_value_automatic)
-    } else {
-        s.transcriptionLanguage.uppercase()
-    }
-
-    "about" -> BuildConfig.VERSION_NAME
-
-    else -> null
-}
-
 /** What the person is looking at inside Settings v2. */
 sealed interface SettingsRoute {
     data object Root : SettingsRoute
@@ -155,10 +103,8 @@ sealed interface SettingsRoute {
 
 /** Where Settings opens for a page asked for from elsewhere: its group's page at that page, else the page itself. */
 fun routeFor(page: String, highlight: String? = null): SettingsRoute {
-    // Profile is the first section of Account & plan.
-    val id = if (page == "profile") "account" else page
-    val goal = SettingsTree.goalOf(id) ?: return SettingsRoute.Page(page, highlight)
-    if (id == "help") return SettingsRoute.Page(id, highlight)
+    val goal = SettingsTree.goalOf(page) ?: return SettingsRoute.Page(page, highlight)
+    if (page == "help") return SettingsRoute.Page(page, highlight)
     // A page opens its group at its section; a setting a search found also lights itself and scrolls on to it once it
     // is drawn (Storage's after it loads). Account & plan's sections load in turn, so there only the setting scrolls.
     val target = page.takeIf { highlight == null || goal != SettingsGoal.Account }
@@ -188,7 +134,9 @@ fun V2SettingsScreen(
     initialPage: String? = null
 ) {
     val settings by vm.settings.collectAsState()
-    var route by remember(initialPage) { mutableStateOf(initialPage?.let { routeFor(it) } ?: SettingsRoute.Root) }
+    // A page asked for from elsewhere (a recording's Check your key): Back from it leaves Settings for where it was asked.
+    val asked = remember(initialPage) { initialPage?.let { routeFor(it) } }
+    var route by remember(initialPage) { mutableStateOf(asked ?: SettingsRoute.Root) }
     var profile by remember { mutableStateOf<ProfileState>(ProfileState.Loading) }
     var attempt by remember { mutableIntStateOf(0) }
     var confirmSignOut by remember { mutableStateOf(false) }
@@ -201,11 +149,12 @@ fun V2SettingsScreen(
         profile =
             if (account == null && storage == null) ProfileState.Error else ProfileState.Ready(profileOf(account, storage, settings.plan))
     }
-    // Back from a page goes to its group's page, from a group's page to Settings.
+    // Back from a page goes to its group's page, from a group's page to Settings; from the page asked for, out of Settings.
     val up: () -> Unit = {
-        route = when (val r = route) {
-            is SettingsRoute.Page -> SettingsTree.goalOf(r.id)?.let { SettingsRoute.Group(it, target = r.id) } ?: SettingsRoute.Root
-            else -> SettingsRoute.Root
+        when (val r = route) {
+            asked -> onBack()
+            is SettingsRoute.Page -> route = SettingsTree.goalOf(r.id)?.let { SettingsRoute.Group(it, target = r.id) } ?: SettingsRoute.Root
+            else -> route = SettingsRoute.Root
         }
     }
     androidx.activity.compose.BackHandler(enabled = route != SettingsRoute.Root) { up() }
@@ -215,6 +164,14 @@ fun V2SettingsScreen(
         return
     }
     val open: (String, String?) -> Unit = { page, highlight -> route = routeFor(page, highlight) }
+    val accountCalls = com.echoledger.mobile.ui.v2.account.accountActions()
+    val data = DataActions(
+        account = { vm.account() },
+        startExport = { vm.startExport() },
+        exportStatus = { vm.exportStatus(it) },
+        signOutEverywhere = { vm.signOutEverywhere() },
+        deleteAccount = { password, code -> accountCalls.deleteAccount(password, code) }
+    )
 
     @Composable
     fun page(id: String, highlight: String?, back: () -> Unit) {
@@ -240,7 +197,9 @@ fun V2SettingsScreen(
                 onOpenKey = { open("key", null) },
                 onFlow = { flow = it },
                 cancelRequest = { id -> vm.cancelUpgradeRequest(id).error },
-                loadRequest = { vm.loadUpgradeRequest() }
+                loadRequest = { vm.loadUpgradeRequest() },
+                // On Account & plan this month's minutes are the bar above it and the devices Devices' own count.
+                elsewhere = if (LocalSettingsSection.current.inGroup) shownElsewhere(settings) else emptySet()
             )
 
             "games" -> GamesPage(settings, vm::updateSettings, highlight, back)
@@ -284,7 +243,7 @@ fun V2SettingsScreen(
 
             "key" -> KeyPage(vm, settings.plan, highlight, back)
 
-            "devices" -> DevicesPage(highlight, back)
+            "devices" -> DevicesPage(highlight, back, limit = settings.plan.limits["devices"]?.limit)
 
             "about" -> {
                 val update by vm.updateStatus.collectAsState()
@@ -305,10 +264,20 @@ fun V2SettingsScreen(
 
             "lock" -> AppLockPage(settings, vm::updateSettings, { vm.setWidgetHideTitles(it) }, highlight, back)
 
-            // Export or delete my data opens Your data in Account & plan, lit.
-            "privacy" -> PrivacyPage(settings, vm::updateSettings, highlight, { p ->
-                open(p, if (p == "account") "account.export" else null)
-            }, back)
+            // Your data (Export my data, Delete my account) is part of Privacy & data's page, as on the computer.
+            "privacy" -> PrivacyPage(
+                settings,
+                vm::updateSettings,
+                highlight,
+                { p -> open(p, null) },
+                back,
+                // Signed out there is no account's data: nothing in its place.
+                yourData = if (LocalSettingsSection.current.inGroup) {
+                    { if (settings.serverUrl != null) YourDataPage(data, settings.serverUrl, highlight, onBack = back, everywhere = false) }
+                } else {
+                    null
+                }
+            )
 
             "storage" -> StoragePage(
                 load = { vm.storage() },
@@ -324,7 +293,7 @@ fun V2SettingsScreen(
                 HelpSection { route = SettingsRoute.Page("help") }
             } else {
                 val toSetup = { open(SettingsTree.SETUP, null) }
-                if (help != null) HelpPage(vm, help, toSetup, back) else PhoneCheck(vm, toSetup, back)
+                if (help != null) HelpPage(vm, help, toSetup, back, lit = highlight == "help.check") else PhoneCheck(vm, toSetup, back)
             }
 
             else -> openClassicPage(id, back)
@@ -338,34 +307,23 @@ fun V2SettingsScreen(
             // Setup & health is one page with its own frame (its checks and the capture helper).
             SettingsGoal.Setup -> setupPage(r.highlight, up)
 
-            SettingsGoal.Account -> {
-                val accountCalls = com.echoledger.mobile.ui.v2.account.accountActions()
-                val data = DataActions(
-                    account = { vm.account() },
-                    startExport = { vm.startExport() },
-                    exportStatus = { vm.exportStatus(it) },
-                    signOutEverywhere = { vm.signOutEverywhere() },
-                    deleteAccount = { password, code -> accountCalls.deleteAccount(password, code) }
-                )
-                com.echoledger.mobile.ui.v2.account.AccountAndPlanPage(
-                    title = stringResource(r.goal.title),
-                    serverUrl = settings.serverUrl,
-                    signedIn = settings.serverUrl != null,
-                    highlight = r.highlight,
-                    target = r.target,
-                    onBack = up,
-                    modifier = modifier,
-                    onSignedOut = { vm.unpair() },
-                    language = {
-                        AppLanguageChoice(settings, vm::updateSettings, { vm.setAccountLanguage(it) })
-                    },
-                    plan = {
-                        AccountPlanSection(settings, r.target, onUsage = { open("plan", "plan.usage") }) { page("plan", r.highlight, up) }
-                    },
-                    yourData = { YourDataPage(data, settings.serverUrl, r.highlight, onBack = up) },
-                    devices = { page("devices", r.highlight, up) }
-                )
-            }
+            SettingsGoal.Account -> com.echoledger.mobile.ui.v2.account.AccountAndPlanPage(
+                title = stringResource(r.goal.title),
+                serverUrl = settings.serverUrl,
+                signedIn = settings.serverUrl != null,
+                highlight = r.highlight,
+                target = r.target,
+                onBack = up,
+                modifier = modifier,
+                onSignedOut = { vm.unpair() },
+                plan = {
+                    AccountPlanSection(settings, r.target, onUsage = { open("plan", "plan.usage") }) { page("plan", r.highlight, up) }
+                },
+                // Sign out everywhere is Sign-in & security's, as on the computer.
+                everywhere = { SignOutEverywhere(data, lit = r.highlight == "account.everywhere") },
+                signInLit = r.highlight == "account.signin",
+                devices = { page("devices", r.highlight, up) }
+            )
 
             else -> SettingsGroupPage(
                 r.goal,
@@ -417,6 +375,13 @@ fun AccountPlanSection(settings: AppSettings, target: String?, onUsage: () -> Un
         LocalSettingsSection provides LocalSettingsSection.current.copy(titles = used == null && LocalSettingsSection.current.titles)
     ) { planPage() }
 }
+
+/**
+ * The plan's limits Account & plan shows elsewhere than on the plan's page: this month's minutes as the bar above it,
+ * and the devices as Devices' count.
+ */
+fun shownElsewhere(settings: AppSettings): Set<String> =
+    setOfNotNull("monthly_minutes".takeIf { settings.plan.usedMinutes != null }, "devices".takeIf { settings.serverUrl != null })
 
 /** About & help's Help: one row, no title over it (as on the computer), that opens Help (guides, what's new, support, the phone check). */
 @Composable
@@ -595,13 +560,14 @@ fun UsageMeter(used: Long, monthly: Long?, onClick: () -> Unit) {
 }
 
 @Composable
-private fun HelpPage(vm: MainViewModel, help: HelpSource, onSetup: () -> Unit, onBack: () -> Unit) {
+private fun HelpPage(vm: MainViewModel, help: HelpSource, onSetup: () -> Unit, onBack: () -> Unit, lit: Boolean) {
     var phoneCheck by remember { mutableStateOf(false) }
     if (phoneCheck) {
         androidx.activity.compose.BackHandler { phoneCheck = false }
         PhoneCheck(vm, onSetup) { phoneCheck = false }
     } else {
-        V2HelpScreen(help, onPhoneCheck = { phoneCheck = true }, onBack = onBack)
+        // A search for the device check lights its row (Help's own page, its guides above it).
+        V2HelpScreen(help, onPhoneCheck = { phoneCheck = true }, onBack = onBack, phoneCheckLit = lit)
     }
 }
 

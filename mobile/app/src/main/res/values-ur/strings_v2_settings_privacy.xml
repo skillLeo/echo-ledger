@@ -4,8 +4,8 @@
     <string name="v2_priv_lock_title">ایپ لاک</string>
     <string name="v2_priv_lock_line">EchoLedger کھلنے پر آپ کا فنگر پرنٹ، چہرہ یا اسکرین لاک مانگیں۔</string>
     <string name="v2_priv_lock_no_screen_lock">ایپ لاک کے لیے اس فون پر اسکرین لاک لگائیں۔</string>
-    <string name="v2_priv_lock_security_update">ایپ لاک کے لیے تازہ ترین سیکیورٹی اپ ڈیٹ انسٹال کریں۔</string>
-    <string name="v2_priv_lock_open_security">سیکیورٹی کی ترتیبات کھولیں</string>
+    <string name="v2_priv_lock_security_update">ایپ لاک کے لیے تازہ ترین سکیورٹی اپ ڈیٹ انسٹال کریں۔</string>
+    <string name="v2_priv_lock_open_security">سکیورٹی کی ترتیبات کھولیں</string>
     <string name="v2_priv_lock_after">کب لاک ہو</string>
     <string name="v2_priv_lock_now">فوراً</string>
     <string name="v2_priv_lock_1min">1 منٹ بعد</string>

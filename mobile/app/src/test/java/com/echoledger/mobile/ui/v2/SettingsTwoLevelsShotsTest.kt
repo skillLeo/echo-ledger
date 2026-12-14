@@ -120,7 +120,14 @@ class SettingsTwoLevelsShotsTest : ScreenTest() {
         runBlocking {
             app.graph.library.refresh()
             app.graph.settings.update {
-                it.copy(setupCardHidden = true, recordHintDone = true, plan = PlanState(usedMinutes = 120, monthlyMinutes = 300))
+                // A plan with its real limits: the minutes once (the bar), the storage, the devices as Devices' count.
+                val limits = mapOf(
+                    "monthly_minutes" to com.echoledger.mobile.data.LimitDto(300, 120),
+                    "storage_bytes" to com.echoledger.mobile.data.LimitDto(5_000_000_000, 1_500_000_000),
+                    "devices" to com.echoledger.mobile.data.LimitDto(5, 3)
+                )
+                val plan = PlanState(name = "Pro", key = "pro", usedMinutes = 120, monthlyMinutes = 300, limits = limits)
+                it.copy(setupCardHidden = true, recordHintDone = true, plan = plan)
             }
         }
     }
@@ -214,7 +221,7 @@ class SettingsTwoLevelsShotsTest : ScreenTest() {
         shoot("settings-account") {
             openSettings()
             openGroup(R.string.v2_set_group_account)
-            val signIn = hasText(words(R.string.v2_acct_section_signin))
+            val signIn = hasText(words(R.string.v2_set_page_account)) and isHeading()
             compose.waitUntil(5_000) { compose.onAllNodes(signIn).fetchSemanticsNodes().isNotEmpty() }
         }
     )
@@ -229,8 +236,19 @@ class SettingsTwoLevelsShotsTest : ScreenTest() {
             val title = hasText(words(R.string.v2_set_page_account)) and isHeading()
             compose.waitUntil(5_000) { compose.onAllNodes(title).fetchSemanticsNodes().isNotEmpty() }
             compose.waitForIdle()
-            // Its last row at the bottom, so the whole section shows above it.
-            compose.onNode(hasText(words(R.string.v2_acct_sessions), substring = true) and hasClickAction()).performScrollTo()
+            // Its last control at the bottom, so the whole section shows above it.
+            compose.onNode(hasText(words(R.string.v2_data_everywhere)) and hasClickAction()).performScrollTo()
+        }
+    )
+
+    @Test
+    fun privacyAndDataWithYourData() = assertEquals(
+        all,
+        shoot("settings-privacy") {
+            openSettings()
+            openGroup(R.string.v2_set_group_privacy)
+            // Export and Delete my account in the page, as on the computer.
+            compose.onNode(hasText(words(R.string.v2_data_delete)) and hasClickAction()).performScrollTo()
         }
     )
 
@@ -248,5 +266,15 @@ class SettingsTwoLevelsShotsTest : ScreenTest() {
     )
 
     @Test
-    fun theLibrarysLineTwoWithAState() = assertEquals(all, shoot("library-states"))
+    fun theLibrarysLineTwoWithAState() = assertEquals(
+        all,
+        shoot("library-states") {
+            // At the largest text the rows with a state start the list, so the bottom bar covers none of their line 2.
+            if (scale > 1f) {
+                val first = hasText("Bilal Traders", substring = true)
+                compose.waitUntil(5_000) { compose.onAllNodes(first).fetchSemanticsNodes().isNotEmpty() }
+                compose.onAllNodes(hasScrollToIndexAction()).onFirst().performScrollToNode(first)
+            }
+        }
+    )
 }

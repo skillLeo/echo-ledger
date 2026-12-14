@@ -1676,7 +1676,7 @@ private fun rowProblem(row: V2Row, mark: EndMark, measurer: TextMeasurer): (@Com
 
 /** A Library row's status badge, short enough to leave room for its length and the mark before it (FIX-09). */
 private fun rowStatus(row: V2Row, mark: EndMark, text: V2Text, measurer: TextMeasurer): (@Composable () -> Unit)? =
-    statusBadge(row.status, text)?.let { badge -> { LeaveRoomForLength(row, mark, measurer, badge) } }
+    statusBadge(row.status, text, row.item.transcript?.finalProgress)?.let { badge -> { LeaveRoomForLength(row, mark, measurer, badge) } }
 
 /** [LeaveRoomForLength] for a Library [row]: its length, and the [mark] its end shows before it (see metaEnd). */
 @Composable
@@ -1779,13 +1779,37 @@ fun RowSourceLogo(row: V2Row) {
     )
 }
 
-/** At most one badge per row: only what needs attention. */
-private fun statusBadge(status: RowStatus, text: V2Text): (@Composable () -> Unit)? = when (status) {
-    RowStatus.Done -> null
-    RowStatus.Untranscribed -> ({ EchoStatus(text.untranscribed, EchoStatusKind.Neutral) })
-    RowStatus.Transcribing -> ({ EchoStatus(text.transcribing, EchoStatusKind.Accent) })
-    RowStatus.Failed -> ({ EchoStatus(text.failed, EchoStatusKind.Danger) })
+/**
+ * The state at the start of line 2, in the plan's words and as the computer's row has it: "Audio only" in grey,
+ * "Transcribing…" in grey after a small progress ring (how far the parts are), and only a failure as a badge, since it
+ * needs the person.
+ */
+private fun statusBadge(status: RowStatus, text: V2Text, progress: com.echoledger.mobile.data.ProgressDto?): (@Composable () -> Unit)? =
+    when (status) {
+        RowStatus.Done -> null
+        RowStatus.Untranscribed -> ({ StateWords(stringResource(R.string.v2_lib_audio_only)) })
+        RowStatus.Transcribing -> ({ TranscribingWords(progress) })
+        RowStatus.Failed -> ({ EchoStatus(text.failed, EchoStatusKind.Danger) })
+    }
+
+/** "Transcribing…" in grey after a small ring showing how many of its parts are done. */
+@Composable
+private fun TranscribingWords(progress: com.echoledger.mobile.data.ProgressDto?) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(EchoTokens.Space.s4)) {
+        com.echoledger.mobile.ui.v2.components.EchoProgressRing(progress?.takeIf { it.total > 0 }?.let { it.done * 100 / it.total })
+        StateWords(stringResource(R.string.v2_lib_state_transcribing))
+    }
 }
+
+/** A row's state in words, grey and on one line (it ends in "…" when the line is short of room). */
+@Composable
+private fun StateWords(words: String) = Text(
+    words,
+    style = EchoV2.type.meta,
+    color = EchoV2.colors.textSecondary,
+    maxLines = 1,
+    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+)
 
 /** How often the Library asks again while something is on its way (classic's LIVE_REFRESH_MS). */
 private const val LIVE_REFRESH_MS = 5_000L

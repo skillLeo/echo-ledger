@@ -3,6 +3,7 @@ package com.echoledger.mobile.ui.v2.settings
 import android.content.Intent
 import android.provider.Settings
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -17,6 +19,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -46,10 +50,21 @@ import com.echoledger.mobile.ui.v2.theme.EchoV2
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
 import kotlinx.coroutines.launch
 
-/** A setting a search result jumped to: scrolled to, and drawn on the accent's soft fill (static; nothing moves). */
+/**
+ * A setting a search result jumped to: scrolled to (and kept in view while its page fills in), drawn on the accent's
+ * soft fill (static; nothing moves), and focused, so TalkBack starts there (the computer's reveal focuses the row too).
+ */
 @Composable
-fun Modifier.highlightedIf(on: Boolean): Modifier =
-    if (on) broughtIntoViewIf(true).background(EchoV2.colors.accentSoft).semantics { this[Highlighted] = true } else this
+fun Modifier.highlightedIf(on: Boolean): Modifier {
+    if (!on) return this
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(focus) { runCatching { focus.requestFocus() } }
+    return broughtIntoViewIf(true, setting = true)
+        .background(EchoV2.colors.accentSoft)
+        .semantics { this[Highlighted] = true }
+        .focusRequester(focus)
+        .focusable()
+}
 
 /** Marks the setting a search result lit (tests find it by this; TalkBack reads nothing new). */
 val Highlighted = androidx.compose.ui.semantics.SemanticsPropertyKey<Boolean>("Highlighted")

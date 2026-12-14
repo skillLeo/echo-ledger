@@ -35,31 +35,31 @@ import org.robolectric.annotation.GraphicsMode
 class StatusRowLengthTest : ScreenTest() {
     @Test
     fun atTheLargestTextATranscribingRowWithScreensKeepsItsLengthWhole() =
-        row(EchoLanguage.English, 2f, "processing", "\"screen_count\":14", R.string.v2_transcribing)
+        row(EchoLanguage.English, 2f, "processing", "\"screen_count\":14", R.string.v2_lib_state_transcribing)
 
     @Test
     @Config(qualifiers = "+ur-ldrtl")
     fun inUrduALargerTextTranscribingRowWithScreensKeepsItsLengthWhole() =
-        row(EchoLanguage.Urdu, 1.3f, "processing", "\"screen_count\":14", R.string.v2_transcribing)
+        row(EchoLanguage.Urdu, 1.3f, "processing", "\"screen_count\":14", R.string.v2_lib_state_transcribing)
 
     @Test
     @Config(qualifiers = "+ur-ldrtl")
     fun atTheLargestTextInUrduATranscribingRowWithScreensKeepsItsLengthWhole() =
-        row(EchoLanguage.Urdu, 2f, "processing", "\"screen_count\":14", R.string.v2_transcribing)
+        row(EchoLanguage.Urdu, 2f, "processing", "\"screen_count\":14", R.string.v2_lib_state_transcribing)
 
     @Test
     @Config(qualifiers = "+ur-ldrtl")
     fun atTheLargestTextInUrduAnImportantTranscribingRowKeepsItsLengthWhole() =
-        row(EchoLanguage.Urdu, 2f, "processing", "\"important\":true", R.string.v2_transcribing)
+        row(EchoLanguage.Urdu, 2f, "processing", "\"important\":true", R.string.v2_lib_state_transcribing)
 
     @Test
     fun atTheLargestTextAnUntranscribedRowWithScreensKeepsItsLengthWhole() =
-        row(EchoLanguage.English, 2f, null, "\"screen_count\":14", R.string.v2_untranscribed)
+        row(EchoLanguage.English, 2f, null, "\"screen_count\":14", R.string.v2_lib_audio_only)
 
     @Test
     @Config(qualifiers = "+ur-ldrtl")
     fun atTheLargestTextInUrduAnUntranscribedRowWithScreensKeepsItsLengthWhole() =
-        row(EchoLanguage.Urdu, 2f, null, "\"screen_count\":14", R.string.v2_untranscribed)
+        row(EchoLanguage.Urdu, 2f, null, "\"screen_count\":14", R.string.v2_lib_audio_only)
 
     /**
      * Review of FIX-09: at the largest text, a long length ("1:42:10") and a wide mark (120 screens) on a narrow phone
@@ -68,11 +68,11 @@ class StatusRowLengthTest : ScreenTest() {
      */
     @Test
     @Config(qualifiers = "w320dp-h700dp-420dpi")
-    fun onA320DpPhoneAtTheLargestTextAStatusKeepsItsLeastRoom() = narrow("processing", R.string.v2_transcribing)
+    fun onA320DpPhoneAtTheLargestTextAStatusKeepsItsLeastRoom() = narrow("processing", R.string.v2_lib_state_transcribing)
 
     @Test
     @Config(qualifiers = "w280dp-h640dp-420dpi")
-    fun onA280DpPhoneAtTheLargestTextAStatusKeepsItsLeastRoom() = narrow("processing", R.string.v2_transcribing)
+    fun onA280DpPhoneAtTheLargestTextAStatusKeepsItsLeastRoom() = narrow("processing", R.string.v2_lib_state_transcribing)
 
     /** The same for a failed transcript's red line. */
     @Test
