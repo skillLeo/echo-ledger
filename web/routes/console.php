@@ -61,6 +61,8 @@ Schedule::command('recordings:empty-trash')->hourly()->withoutOverlapping(30);
 // corrected and logged.
 Schedule::command('storage:alerts')->hourly()->withoutOverlapping(30);
 Schedule::command('storage:recount')->dailyAt('02:30')->withoutOverlapping(60);
+// Since STO-D: storage add-ons whose period is over are written down as ended (they stop counting at their end).
+Schedule::command('storage:expire-addons')->hourlyAt(20)->withoutOverlapping(30);
 
 // Since v1.5: accounts past their 7-day deletion grace are erased; "Export my data" ZIPs go 24 hours after they are made.
 Schedule::command('echoledger:erase-accounts')->hourly()->withoutOverlapping(60);

@@ -40,6 +40,9 @@ function secDeviceGuardedRoutes(): array
         'DELETE upgrade-requests/{id}/proofs/{proof}' => ['DELETE', '/api/upgrade-requests/'.Fx::MISSING_ID.'/proofs/'.Fx::MISSING_ID, 'sessions:write'],
         'POST upgrade-requests/{id}/paid' => ['POST', '/api/upgrade-requests/'.Fx::MISSING_ID.'/paid', 'sessions:write'],
         'POST upgrade-requests/{id}/cancel' => ['POST', '/api/upgrade-requests/'.Fx::MISSING_ID.'/cancel', 'sessions:write'],
+        // Since STO-D: storage add-ons, the packs and asking for one.
+        'GET v1/storage/addons' => ['GET', '/api/v1/storage/addons', 'library:read'],
+        'POST v1/storage/addon-requests' => ['POST', '/api/v1/storage/addon-requests', 'sessions:write'],
         'POST promo-codes/check' => ['POST', '/api/promo-codes/check', 'config:read'],
         'GET clients' => ['GET', '/api/clients', 'library:read'],
         'DELETE clients/{id}' => ['DELETE', '/api/clients/'.Fx::MISSING_ID, 'sessions:write'],
@@ -288,8 +291,9 @@ it('exposes exactly the documented public API routes and guards every other one'
     // 2.0.0-t: Mark as unread (DELETE sessions/{id}/opened); 2.0.0-w: the five call rules routes; 2.0.0-x: three more;
     // 2.0.0-y: Mark as read / unread for many; 2.0.0-ab: Improve (start, read, stop) and the versions (read, use);
     // 2.0.0-ad: the refused live sessions; 2.0.0-ai: archive and unarchive a project; 2.0.0-al: storage, free up and restore audio;
-    // 2.0.0-am: Keep recordings for (read, preview, change); 2.1 (AIX-01): a For AI export.
-    expect($guarded)->toBe(203);
+    // 2.1 (AIX-01): a For AI export; STO-D: the storage add-ons and asking for one; 2.0.0-am: Keep recordings for (read,
+    // preview, change).
+    expect($guarded)->toBe(205);
 });
 
 it('rejects a missing token with 401 JSON, not a redirect', function (string $method, string $uri) {

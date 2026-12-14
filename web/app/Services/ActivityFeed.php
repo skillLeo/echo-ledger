@@ -63,11 +63,13 @@ final class ActivityFeed
 
     /**
      * Since v1.6 also the person's upgrade request decided, the super admin's new request and unusual use; since v1.7
-     * staff asking the person for another payment receipt; since v1.8 a call an app saw but did not record.
+     * staff asking the person for another payment receipt; since v1.8 a call an app saw but did not record; since STO-D a
+     * storage add-on asked for, approved or declined.
      */
     public const KINDS = ['transcript_ready', 'transcript_failed', 'upload_failed', 'device_paired', 'budget_warn', 'budget_reached', 'shared_with_you',
         'upgrade_approved', 'upgrade_declined', 'upgrade_requested', 'unusual_usage', 'cost_alert', 'upgrade_receipt_requested', 'missed_recording',
-        self::SERVER_PROBLEM, self::STORAGE_ALERT];
+        self::SERVER_PROBLEM, self::STORAGE_ALERT, 'storage_addon_requested', 'storage_addon_approved', 'storage_addon_declined',
+        'storage_addon_ending', 'storage_addon_ended'];
 
     /**
      * Since STO-B (docs/PLAN_STORAGE.md §3): the person's storage level (notice, warning, urgent, full) or a recording

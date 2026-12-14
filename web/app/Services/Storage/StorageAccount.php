@@ -9,6 +9,7 @@ use App\Exceptions\ApiError;
 use App\Models\Plan;
 use App\Models\StorageBonus;
 use App\Models\User;
+use App\Models\UserAddon;
 use App\Services\Entitlements\Entitlements;
 use App\Support\Formats;
 use Illuminate\Support\Facades\DB;
@@ -82,16 +83,19 @@ final class StorageAccount
         return (int) StorageBonus::query()->where('user_id', $userId)->active()->sum('bytes');
     }
 
-    /** Storage add-ons the person pays for (STO-D, `user_addons`): 0 until that table exists. */
+    /** Storage add-ons the person bought and that are running (STO-D, `user_addons`); 0 before that table exists. */
     public function addonBytes(int $userId): int
     {
-        $this->addons ??= Schema::hasTable('user_addons');
-        if (! $this->addons) {
+        if (! $this->hasAddons()) {
             return 0;
         }
 
-        return (int) DB::table('user_addons')->where('user_id', $userId)
-            ->where(fn ($q) => $q->whereNull('ends_at')->orWhere('ends_at', '>', now()))->sum('bytes');
+        return (int) UserAddon::query()->where('user_id', $userId)->running()->sum('bytes');
+    }
+
+    private function hasAddons(): bool
+    {
+        return $this->addons ??= Schema::hasTable('user_addons');
     }
 
     /** Plan + bonus + add-ons; null = Unlimited. */
@@ -234,6 +238,9 @@ final class StorageAccount
             'plan' => ['key' => $plan->key, 'name' => $plan->name, 'storage_bytes' => $this->planBytes($user->id)],
             'bonus_bytes' => $this->bonusBytes($user->id),
             'addon_bytes' => $this->addonBytes($user->id),
+            // Since STO-D: the add-ons counting now, and where "Get more storage" opens (the packs, or the plans).
+            'addons' => $this->hasAddons() ? app(StorageAddons::class)->running($user->id)->map(fn (UserAddon $addon): array => StorageAddons::addonPayload($addon))->values()->all() : [],
+            'get_more_url' => app(StorageAddons::class)->buyUrl($user),
             'addons_allowed' => $plan->addons_allowed,
             'full_device_days' => $plan->full_device_days,
             'levels' => $this->settings->percents(),

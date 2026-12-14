@@ -7,6 +7,9 @@
             <div class="el-meter-bar" aria-hidden="true"><div class="el-meter-fill" style="width: {{ $percent }}%"></div></div>
         @endif
     </div>
+    @if ($more ?? null)
+        <x-el.row :title="__('Get more storage')" :value="$more['value'] !== null ? new \Illuminate\Support\HtmlString('<bdi>'.e($more['value']).'</bdi>') : null" :href="$more['url']" chevron />
+    @endif
     <x-el.row setting="storage.bin" :title="__('Bin')" :value="$bin" :href="$binUrl" :chevron="$binUrl !== null" />
 </x-el.section>
 

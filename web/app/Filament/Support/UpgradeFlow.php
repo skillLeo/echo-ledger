@@ -16,6 +16,7 @@ use App\Services\Entitlements\Features;
 use App\Services\Entitlements\PromoCodes;
 use App\Services\Entitlements\UpgradeRequests;
 use App\Services\SettingsRepository;
+use App\Services\Storage\StorageAddons;
 use App\Support\Formats;
 use DateTimeInterface;
 use Illuminate\Support\Carbon;
@@ -81,6 +82,21 @@ final class UpgradeFlow
     }
 
     /**
+     * What the request is for, in the console's language: the plan's name, or since STO-D "+5 GB storage" for a storage
+     * add-on.
+     */
+    public static function requestName(UpgradeRequest $request): string
+    {
+        return $request->isStorage() ? __(':size storage', ['size' => self::addonSize($request)]) : self::planName($request->plan);
+    }
+
+    /** A storage request's size, "+5 GB". */
+    public static function addonSize(UpgradeRequest $request): string
+    {
+        return StorageAddons::size($request->addonBytes());
+    }
+
+    /**
      * The names of several plans in one query (a list of requests), each as planName() gives it.
      *
      * @param  list<string|null>  $keys
@@ -106,7 +122,7 @@ final class UpgradeFlow
             return Formats::rupees($payload['amount_due_pkr']);
         }
 
-        return trim(str_replace([' a month', ' / month'], '', (string) ($payload['amount_due'] ?? '')));
+        return trim(str_replace([' a month', ' / month', ' a year', ' / year'], '', (string) ($payload['amount_due'] ?? '')));
     }
 
     /** The amount as digits only, for the copy button ("2999"). */
@@ -188,7 +204,7 @@ final class UpgradeFlow
         $stage = self::stage($request);
         $payload = self::payload($request);
         $payment = is_array($payload['payment'] ?? null) ? $payload['payment'] : [];
-        $plan = (string) ($payload['plan_name'] ?? self::planName($request->plan));
+        $plan = (string) ($payload['plan_name'] ?? self::requestName($request));
         $reference = self::reference($request);
         $reply = is_string($payload['reply'] ?? null) && trim((string) $payload['reply']) !== '' ? trim((string) $payload['reply']) : null;
 
@@ -207,8 +223,8 @@ final class UpgradeFlow
                 'primary' => ['label' => 'Add receipt', 'url' => self::receiptUrl($request)], 'secondary' => ['label' => 'Payment details', 'url' => self::payUrl($request)]],
             'declined' => ['stage' => $stage, 'title' => __("We couldn't confirm your payment"), 'tag' => __('Not approved'), 'tone' => 'neutral',
                 'body' => array_values(array_filter([$reply, __("If you've paid, reply to our email with your transaction ID and we'll look again.")])),
-                'primary' => ['label' => 'Request again', 'url' => self::chooseUrl($request->plan)], 'secondary' => ['label' => 'Dismiss', 'action' => 'dismissRequest']],
-            'approved' => ['stage' => $stage, 'title' => __("You're on :plan", ['plan' => $plan]), 'tag' => __('Approved'), 'tone' => 'success',
+                'primary' => ['label' => 'Request again', 'url' => $request->isStorage() ? StorageAddons::packsUrl() : self::chooseUrl($request->plan)], 'secondary' => ['label' => 'Dismiss', 'action' => 'dismissRequest']],
+            'approved' => ['stage' => $stage, 'title' => $request->isStorage() ? __(':size storage added', ['size' => self::addonSize($request)]) : __("You're on :plan", ['plan' => $plan]), 'tag' => __('Approved'), 'tone' => 'success',
                 'body' => [self::approvedLine($request, $plan)],
                 'primary' => null, 'secondary' => ['label' => 'Dismiss', 'action' => 'dismissRequest']],
             'cancelled' => ['stage' => $stage, 'title' => __('You cancelled your :plan request', ['plan' => $plan]), 'tag' => __('upgrade_context.tag_cancelled'), 'tone' => 'neutral',
@@ -272,7 +288,7 @@ final class UpgradeFlow
     {
         $payload = self::payload($request);
         $stage = self::stage($request);
-        $plan = (string) ($payload['plan_name'] ?? self::planName($request->plan));
+        $plan = (string) ($payload['plan_name'] ?? self::requestName($request));
         $times = [];
         foreach ((array) ($payload['timeline'] ?? []) as $step) {
             if (is_array($step) && is_string($step['step'] ?? null)) {

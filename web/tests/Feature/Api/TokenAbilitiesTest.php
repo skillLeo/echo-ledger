@@ -140,6 +140,8 @@ function abilityRoutes(): array
         'storage meter' => ['GET', '/api/storage', 'library:read'],
         'storage (STO-B)' => ['GET', '/api/v1/storage', 'library:read'],
         'free up storage' => ['POST', '/api/v1/storage/free-up', 'sessions:write'],
+        'storage add-ons (STO-D)' => ['GET', '/api/v1/storage/addons', 'library:read'],
+        'ask for a storage add-on' => ['POST', '/api/v1/storage/addon-requests', 'sessions:write'],
         'restore audio from Trash' => ['POST', "/api/sessions/{$id}/audio/restore", 'sessions:write'],
         'restore session' => ['POST', "/api/sessions/{$id}/restore", 'sessions:write'],
         'erase from bin' => ['DELETE', "/api/bin/{$id}", 'sessions:write'],

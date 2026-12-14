@@ -123,11 +123,11 @@ final class SettingsContext
             && $p->key !== Plan::FREE));
     }
 
-    /** The person's newest upgrade request, open or decided. */
+    /** The person's newest upgrade request for a plan, open or decided (a storage add-on's is on Settings › Storage). */
     public function latestRequest(): ?UpgradeRequest
     {
         if (! $this->requestRead) {
-            $this->request = UpgradeRequest::query()->where('user_id', $this->user->id)->orderByDesc('created_at')->orderByDesc('id')->first();
+            $this->request = UpgradeRequest::query()->forPlans()->where('user_id', $this->user->id)->orderByDesc('created_at')->orderByDesc('id')->first();
             $this->requestRead = true;
         }
 
