@@ -761,6 +761,10 @@
   "keys": [
    "a|downloads page",
    "a|continue to echoledger"
+  ],
+  "contains": [
+   "aria-current=\"page\"  data-page-tab=\"get-the-apps\"",
+   "aria-current=\"page\"  data-settings-group=\"setup\""
   ]
  },
  "WEB-LAS-001": {
@@ -941,7 +945,8 @@
    "button|sign in a device"
   ],
   "contains": [
-   "aria-current=\"page\"  data-page-tab=\"devices\""
+   "aria-current=\"page\"  data-page-tab=\"devices\"",
+   "aria-current=\"page\"  data-settings-group=\"setup\""
   ]
  },
  "WEB-SET-012": {
