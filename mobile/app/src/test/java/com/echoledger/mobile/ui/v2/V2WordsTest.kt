@@ -51,6 +51,25 @@ class V2WordsTest {
         for (key in named) assertEquals(key, elsewhere.first(), ur[key])
     }
 
+    /**
+     * The place a recording goes to is called Trash, as on the computer (go.trash) and in its Urdu (ردی): never
+     * "Recently deleted", in its title or in a line that points to it.
+     */
+    @Test
+    fun theTrashHasOneNameAsOnTheComputer() {
+        val en = strings("values")
+        val ur = strings("values-ur")
+        assertEquals("Trash", en["v2_trash"])
+        assertEquals(urduElsewhere("Trash").first(), ur["v2_trash"])
+        assertEquals("ردی", ur["v2_trash"])
+        assertEquals("the Library's place and the page are one name", en["v2_trash"], en["v2_lf_trash"])
+        val other = listOf("recently deleted", "حال ہی میں حذف شدہ")
+        for ((folder, words) in listOf("values" to en, "values-ur" to ur)) {
+            val said = words.filterValues { line -> other.any { line.contains(it, ignoreCase = true) } }
+            assertTrue("$folder still says Recently deleted: ${said.keys}", said.isEmpty())
+        }
+    }
+
     @Test
     fun aRecordingsSendToATeammateSaysWhatTheProjectMenuSays() {
         // Both open a sheet that asks for more, so both end in "…", in English and Urdu.
@@ -229,6 +248,17 @@ class V2WordsTest {
             VmMessages.localize(ur, "Monthly limit reached — raise it in Settings")
         )
         assertEquals("Restored", VmMessages.localize(V2Testing.resources(EchoLanguage.English), "Restored"))
+    }
+
+    /** The server's count of recordings moved to the trash is a plural: one recording, never "1 recordings". */
+    @Test
+    fun theServersCountOfRecordingsMovedToTheTrashIsAPlural() {
+        val en = V2Testing.resources(EchoLanguage.English)
+        val ur = V2Testing.resources(EchoLanguage.Urdu)
+        assertEquals("1 recording moved to trash", VmMessages.localize(en, "1 deleted"))
+        assertEquals("3 recordings moved to trash", VmMessages.localize(en, "3 deleted"))
+        assertEquals("1 ریکارڈنگ ردی میں چلی گئی", VmMessages.localize(ur, "1 deleted"))
+        assertEquals("3 ریکارڈنگز ردی میں چلی گئیں", VmMessages.localize(ur, "3 deleted"))
     }
 
     /**

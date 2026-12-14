@@ -141,9 +141,10 @@ object VmMessages {
 
     /**
      * The view model's sentences with a value in them: the exact Kotlin template in MainViewModel.kt (the test finds
-     * each there), the pattern that reads it back, and the key that says it in the screen's language.
+     * each there), the pattern that reads it back, and the key that says it in the screen's language: a plurals
+     * resource when [plural], counted by the number the pattern found ("1 recording moved to trash").
      */
-    class Template(val source: String, val pattern: Regex, val key: Int, val sample: String? = null)
+    class Template(val source: String, val pattern: Regex, val key: Int, val sample: String? = null, val plural: Boolean = false)
 
     val templates = listOf(
         Template("Signed in to \${payload.url.removePrefix(\"https://\")}", Regex("""Signed in to (.+)"""), R.string.v2_vm_signed_in_to),
@@ -156,7 +157,7 @@ object VmMessages {
             R.string.v2_vm_project_deleted_moved,
             sample = "Project deleted · 3 recordings moved to No project"
         ),
-        Template("\$changed deleted", Regex("""(\d+) deleted"""), R.string.v2_vm_many_deleted),
+        Template("\$changed deleted", Regex("""(\d+) deleted"""), R.plurals.v2_vm_many_deleted, plural = true),
         Template("\$changed recordings updated", Regex("""(\d+) recordings updated"""), R.string.v2_vm_many_updated),
         Template("Added “\${term.trim()}” to the vocabulary", Regex("""Added “(.+)” to the vocabulary"""), R.string.v2_vm_term_added)
     )
@@ -171,7 +172,14 @@ object VmMessages {
         exact[english]?.let { return res.getString(it) }
         for (t in templates) {
             // The value sits between the sentence's own isolate marks: it can't close them early or leave one open.
-            t.pattern.matchEntire(english)?.let { m -> return res.getString(t.key, AccountFormat.balanced(m.groupValues[1])) }
+            t.pattern.matchEntire(english)?.let { m ->
+                val value = AccountFormat.balanced(m.groupValues[1])
+                return if (t.plural) {
+                    res.getQuantityString(t.key, m.groupValues[1].toIntOrNull() ?: 0, value)
+                } else {
+                    res.getString(t.key, value)
+                }
+            }
         }
         return english
     }

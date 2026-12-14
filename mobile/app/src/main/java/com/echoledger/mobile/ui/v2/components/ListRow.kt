@@ -252,7 +252,9 @@ fun EchoSettingRow(
     content: Boolean = false,
     onClick: (() -> Unit)? = null,
     /** The icon in the warning colour: something needs the person (the line under the profile card). */
-    warning: Boolean = false
+    warning: Boolean = false,
+    /** For the line itself (the node a tap and TalkBack reach), where [modifier] is for its place. */
+    lineModifier: Modifier = Modifier
 ) {
     val c = EchoV2.colors
     val type = EchoV2.type
@@ -260,7 +262,7 @@ fun EchoSettingRow(
         // A value takes at most this share of the row, so long titles keep their room and short values hug the end.
         val valueMax = maxWidth * 0.45f
         Row(
-            Modifier
+            lineModifier
                 .fillMaxWidth()
                 .defaultMinSize(minHeight = EchoTokens.Layout.rowMobile)
                 .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)

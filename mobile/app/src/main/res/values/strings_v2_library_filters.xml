@@ -11,6 +11,8 @@
     <string name="v2_lf_not_transcribed">Not transcribed</string>
     <string name="v2_lf_new_view">New view</string>
     <string name="v2_lf_new_label">New label</string>
+    <!-- The menu line that opens the New label sheet (actions.json label.new). -->
+    <string name="v2_lf_new_label_ask">New label…</string>
     <string name="v2_lf_no_views">Save the filters you use often as a view: Filters, then Save as view.</string>
     <string name="v2_lf_calls">Calls</string>
     <string name="v2_lf_meetings">Meetings</string>

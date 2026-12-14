@@ -237,6 +237,13 @@ tasks.withType<Test>().configureEach {
     // A safety net: a test task that hangs (a held request, a thread that never ends) is stopped, never left running.
     timeout.set(Duration.ofMinutes(30))
     systemProperty("screenshots.dir", designScreens.absolutePath)
+    // Tests read the computer's actions and the computer's and website's Urdu (ActionsJsonTest, V2WordsTest): a change
+    // there runs them again, never a cached pass that missed the drift.
+    inputs.files(
+        rootProject.file("../desktop/src/v2/actions/actions.json"),
+        rootProject.file("../desktop/src/i18n/ur.json"),
+        rootProject.file("../web/lang/ur.json")
+    ).withPropertyName("sharedWords").withPathSensitivity(PathSensitivity.RELATIVE)
     // The Google Play build runs its own tests (its merged manifest and switches) and the shared update rules; all
     // other code is shared and tested once, in the website build, whose behaviour those tests describe.
     if (name.startsWith("testPlay")) {

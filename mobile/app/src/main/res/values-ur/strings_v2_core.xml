@@ -9,7 +9,7 @@
     <string name="v2_search_recordings">ریکارڈنگز تلاش کریں</string>
     <string name="v2_today">آج</string>
     <string name="v2_untranscribed">بغیر ٹرانسکرپٹ</string>
-    <string name="v2_trash">حال ہی میں حذف شدہ</string>
+    <string name="v2_trash">ردی</string>
     <string name="v2_yesterday">کل</string>
     <string name="v2_transcribing">ٹرانسکرپٹ بن رہا ہے</string>
     <string name="v2_uploading">اپ لوڈ ہو رہی ہے</string>
@@ -28,11 +28,8 @@
     <string name="v2_delete">حذف کریں</string>
     <string name="v2_cancel">منسوخ</string>
     <string name="v2_restore">واپس لائیں</string>
-    <string name="v2_erase_now">ابھی مٹا دیں</string>
-    <string name="v2_erase_title">یہ ریکارڈنگ ابھی مٹا دیں؟</string>
-    <string name="v2_erase_body">آڈیو اور ٹرانسکرپٹ ہمیشہ کے لیے مٹ جائیں گے۔ یہ واپس نہیں ہو سکتا۔</string>
-    <string name="v2_trash_empty_title">حال ہی میں کچھ حذف نہیں ہوا</string>
-    <string name="v2_trash_error">حال ہی میں حذف شدہ لوڈ نہیں ہو سکیں۔ انٹرنیٹ کنکشن چیک کریں۔</string>
+    <string name="v2_trash_empty_title">ردی خالی ہے</string>
+    <string name="v2_trash_error">ردی لوڈ نہیں ہو سکی۔ انٹرنیٹ کنکشن چیک کریں۔</string>
     <string name="v2_trash_keeps">حذف کی ہوئی ریکارڈنگز یہاں %1$s رہتی ہیں، پھر ان کی آڈیو اور ٹرانسکرپٹ مٹا دیے جاتے ہیں۔</string>
     <string name="v2_erases_on">%1$s کو مٹ جائے گی</string>
     <string name="v2_share">شیئر</string>
@@ -190,7 +187,10 @@
     <string name="v2_vm_key_not_saved">کی محفوظ نہیں ہو سکی۔</string>
     <string name="v2_vm_sign_in_first">پہلے اس فون پر سائن اِن کریں۔</string>
     <string name="v2_vm_signed_in_as">%1$s کے طور پر سائن اِن ہو گیا</string>
-    <string name="v2_vm_many_deleted">%1$s حذف ہو گئیں</string>
+    <plurals name="v2_vm_many_deleted">
+        <item quantity="one">%1$s ریکارڈنگ ردی میں چلی گئی</item>
+        <item quantity="other">%1$s ریکارڈنگز ردی میں چلی گئیں</item>
+    </plurals>
     <string name="v2_vm_many_updated">%1$s ریکارڈنگز اپ ڈیٹ ہو گئیں</string>
     <string name="v2_vm_signed_in_to">⁦%1$s⁩ پر سائن اِن ہو گیا</string>
     <string name="v2_vm_sent_many">%1$s لوگوں کو بھیج دی گئی</string>

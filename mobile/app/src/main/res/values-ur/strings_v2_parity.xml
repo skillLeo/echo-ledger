@@ -8,8 +8,6 @@
     <string name="v2_lib_upload_dismiss">ہٹائیں</string>
     <string name="v2_lib_upload_more">%1$s کے لیے مزید</string>
     <string name="v2_lib_upload_retry">دوبارہ اپ لوڈ کریں</string>
-    <string name="v2_lib_upload_delete">ریکارڈنگ حذف کریں…</string>
-    <string name="v2_lib_upload_delete_title">یہ ریکارڈنگ حذف کریں؟</string>
     <string name="v2_lib_upload_delete_body">یہ کبھی اپ لوڈ نہیں ہوئی، اس لیے اس کی واحد کاپی اسی فون پر ہے۔ اسے واپس نہیں لایا جا سکتا۔</string>
     <string name="v2_share_anyone">لنک والا کوئی بھی</string>
     <string name="v2_share_anyone_password">لنک اور پاس ورڈ والا کوئی بھی</string>

@@ -202,7 +202,7 @@ class VisualReviewTest {
                     val b = bounds(icon)
                     assertTrue("$at: $name on screen ($b in $width)", b.left >= 0f && b.right <= width + 0.5f)
                 }
-                // Share and Select all moved into ⋮.
+                // Share or export and Select all left the bar: Select all is in ⋮, the files are Export ▸'s.
                 compose.onNode(hasContentDescription(words("Share or export", "شیئر یا ایکسپورٹ"))).assertDoesNotExist()
                 compose.onNode(hasContentDescription(words("Select all", "سب منتخب کریں"))).assertDoesNotExist()
             }
@@ -214,7 +214,7 @@ class VisualReviewTest {
         var selectAll: Boolean? = null
         show { bar(1, OrganiseChoices(pin = true, unpin = false, keep = false, unkeep = true)) { selectAll = it } }
         compose.onNodeWithContentDescription("More").performClick()
-        for (shown in listOf("Select all", "Share", "Pin", "Delete with plan", "Rename…", "Export", "Move to trash…")) {
+        for (shown in listOf("Select all", "Pin", "Delete with plan", "Rename…", "Export", "Move to trash…")) {
             compose.onNode(hasText(shown) and hasClickAction()).assertExists()
         }
         // Only what applies: not pinned, so no Unpin; all kept, so no Keep forever.
@@ -223,7 +223,8 @@ class VisualReviewTest {
         // The formats are one Export ▸ away, not inline.
         compose.onNodeWithText("Word (.docx)").assertDoesNotExist()
         compose.onNode(hasText("Export") and hasClickAction()).performClick()
-        for (format in listOf("Word (.docx)", "Text (.txt)", "Markdown (.md)", "Subtitles (.srt)", "Web subtitles (.vtt)", "JSON")) {
+        val formats = listOf("Word (.docx)", "Text (.txt)", "Markdown (.md)", "Subtitles (.srt)", "Web subtitles (.vtt)", "JSON (.json)")
+        for (format in formats) {
             compose.onNodeWithText(format).assertIsDisplayed()
         }
         compose.onNodeWithText("Pin").assertDoesNotExist()
@@ -232,10 +233,9 @@ class VisualReviewTest {
         compose.onNodeWithText("Pin").assertExists()
         compose.onNode(hasText("Select all") and hasClickAction()).performClick()
         assertEquals(true, selectAll)
-        // Share opens the formats as a sheet, as the bar's icon did.
+        // No Share beside it: on the computer Share is a link or people, so the files are Export ▸'s alone.
         compose.onNodeWithContentDescription("More").performClick()
-        compose.onNode(hasText("Share") and hasClickAction()).performClick()
-        compose.onNodeWithText("Export as").assertExists()
+        compose.onNodeWithText("Share").assertDoesNotExist()
     }
 
     // Point 4: a selected row is tinted.

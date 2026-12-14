@@ -857,11 +857,41 @@ describe("MainApp action runner", () => {
 
   it("signing out from Settings returns to the sign-in form", async () => {
     await renderPaired();
-    respond("unpair", makeStatus({ paired: false, serverUrl: null, deviceName: null }));
+    // As the core: once signed out, its status says so.
+    const signedOut = makeStatus({ paired: false, serverUrl: null, deviceName: null });
+    respondWith("unpair", () => {
+      respond("app_status", signedOut);
+      return signedOut;
+    });
     fireEvent.click(nav("Settings"));
     fireEvent.click(await within(await screen.findByRole("navigation", { name: "Settings" })).findByRole("button", { name: "Sign out" }));
     fireEvent.click(within(screen.getByRole("alertdialog", { name: "Sign out of this computer?" })).getByRole("button", { name: "Sign out" }));
     expect(await screen.findByRole("heading", { name: "Sign in to EchoLedger" })).toBeInTheDocument();
+  });
+
+  it("a status read asked before signing out, answered after it, never puts the signed-in app back", async () => {
+    await renderPaired();
+    // The 1.5 s status read goes out while the person signs out, and its answer (still signed in, as it was when read)
+    // comes after the sign-out's: a slow computer (CI's Intel Mac) does that.
+    let stale: (v: unknown) => void = () => undefined;
+    const signedOut = makeStatus({ paired: false, serverUrl: null, deviceName: null });
+    let held = false;
+    respondWith("app_status", () => {
+      if (held) return signedOut;
+      held = true;
+      return new Promise((resolve) => (stale = resolve));
+    });
+    const asked = callsOf("app_status").length;
+    await waitFor(() => expect(callsOf("app_status").length).toBe(asked + 1));
+    respond("unpair", signedOut);
+    fireEvent.click(nav("Settings"));
+    fireEvent.click(await within(await screen.findByRole("navigation", { name: "Settings" })).findByRole("button", { name: "Sign out" }));
+    fireEvent.click(within(screen.getByRole("alertdialog", { name: "Sign out of this computer?" })).getByRole("button", { name: "Sign out" }));
+    expect(await screen.findByRole("heading", { name: "Sign in to EchoLedger" })).toBeInTheDocument();
+    await act(async () => stale(makeStatus()));
+    await flushAsync();
+    expect(screen.getByRole("heading", { name: "Sign in to EchoLedger" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Library" })).not.toBeInTheDocument();
   });
 });
 

@@ -2,11 +2,16 @@ package com.echoledger.mobile.ui.v2
 
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.VectorGroup
 import androidx.compose.ui.graphics.vector.VectorPath
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.hasClickAction
@@ -148,7 +153,7 @@ class OnOffActionsTest {
         lineDraws("Pin", EchoIcons.Pin)
         lineDraws("Mark as important", EchoIcons.Important)
         lineDraws("Keep forever", EchoIcons.Keep)
-        lineDraws("Mark as read", EchoIcons.Check)
+        lineDraws("Mark as read", EchoIcons.Read)
     }
 
     @Test
@@ -182,7 +187,7 @@ class OnOffActionsTest {
         lineDraws("Not important", EchoIcons.NotImportant)
         lineDraws("Keep forever", EchoIcons.Keep)
         lineDraws("Delete with plan", EchoIcons.KeepOff)
-        lineDraws("Mark as read", EchoIcons.Check)
+        lineDraws("Mark as read", EchoIcons.Read)
         lineDraws("Mark as unread", EchoIcons.Unread)
     }
 
@@ -224,4 +229,41 @@ class OnOffActionsTest {
 
     @Test
     fun `a plain rows swipe offers Pin with the pin`() = swipeShows(pinned = false, "Pin", EchoIcons.Pin)
+
+    /**
+     * A swipe's words are never cut off: held a little, the row's back shows only its icon at the edge the row leaves
+     * (the words there but hidden); once the row has moved far enough for all of them, they show. Both sides.
+     */
+    @Test
+    fun `a swipe shows its words only once all of them fit`() {
+        // Each side gets a fresh row, so the first swipe's settling can't carry into the second.
+        var side by mutableStateOf(false)
+        compose.setContent {
+            EchoV2Theme(darkTheme = false, language = EchoLanguage.English) {
+                key(side) {
+                    SwipeRow(pinned = false, enabled = true, onPin = {}, onDelete = {}) {
+                        androidx.compose.material3.Text("A call", Modifier.fillMaxWidth().height(EchoTokens.Space.s64))
+                    }
+                }
+            }
+        }
+        val hidden = SemanticsMatcher.keyIsDefined(SemanticsProperties.HideFromAccessibility)
+        for ((toEnd, words, icon) in listOf(Triple(false, "Move to trash", EchoIcons.Delete), Triple(true, "Pin", EchoIcons.Pin))) {
+            side = toEnd
+            compose.waitForIdle()
+            val way = if (toEnd) 1f else -1f
+            compose.onNodeWithText("A call").performTouchInput {
+                down(if (toEnd) centerLeft + Offset(width * 0.05f, 0f) else centerRight - Offset(width * 0.05f, 0f))
+                moveBy(Offset(way * width * 0.08f, 0f))
+            }
+            compose.waitForIdle()
+            compose.onNode(SemanticsMatcher.expectValue(ActionIconKey, icon.name)).assertExists()
+            compose.onNode(hasText(words) and hidden).assertExists()
+            compose.onNodeWithText("A call").performTouchInput { moveBy(Offset(way * width * 0.6f, 0f)) }
+            compose.waitForIdle()
+            compose.onNode(hasText(words) and !hidden).assertExists()
+            compose.onNodeWithText("A call").performTouchInput { up() }
+            compose.waitForIdle()
+        }
+    }
 }

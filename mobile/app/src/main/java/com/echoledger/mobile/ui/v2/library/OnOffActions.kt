@@ -5,12 +5,14 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.semantics
 import com.echoledger.mobile.data.LibraryItem
-import com.echoledger.mobile.ui.v2.components.EchoIcons
 
-/** One side of an on/off action: its command ([PhoneAction], so its words are actions.json's), and its icon. */
-data class OnOffAction(val action: PhoneAction, val stateOn: Boolean, val icon: ImageVector) {
+/** One side of an on/off action: its command ([PhoneAction], so its words and its icon are actions.json's). */
+data class OnOffAction(val action: PhoneAction, val stateOn: Boolean) {
     /** The words for what a tap does. */
     val label: Int get() = action.words(stateOn)
+
+    /** The icon for what a tap does: the crossed-out one on the side that undoes a state. */
+    val icon: ImageVector get() = action.icon(stateOn)!!
 }
 
 /**
@@ -19,16 +21,15 @@ data class OnOffAction(val action: PhoneAction, val stateOn: Boolean, val icon: 
  * offers them: the recording's ⋮, the selection's ⋮ and a row's swipe.
  */
 object OnOffActions {
-    fun pin(pinned: Boolean) = OnOffAction(PhoneAction.Pin, pinned, if (pinned) EchoIcons.Unpin else EchoIcons.Pin)
+    fun pin(pinned: Boolean) = OnOffAction(PhoneAction.Pin, pinned)
 
-    fun important(important: Boolean) =
-        OnOffAction(PhoneAction.Important, important, if (important) EchoIcons.NotImportant else EchoIcons.Important)
+    fun important(important: Boolean) = OnOffAction(PhoneAction.Important, important)
 
     /** Keep forever, or Delete with plan: the plan's clean-up applies to it again. */
-    fun keep(kept: Boolean) = OnOffAction(PhoneAction.KeepForever, kept, if (kept) EchoIcons.KeepOff else EchoIcons.Keep)
+    fun keep(kept: Boolean) = OnOffAction(PhoneAction.KeepForever, kept)
 
     /** Mark as unread for a recording that has been read (or that an older server says nothing about), else Mark as read. */
-    fun read(read: Boolean) = OnOffAction(PhoneAction.Unread, !read, if (read) EchoIcons.Unread else EchoIcons.Check)
+    fun read(read: Boolean) = OnOffAction(PhoneAction.Unread, !read)
 }
 
 /**

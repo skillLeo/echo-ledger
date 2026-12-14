@@ -22,6 +22,7 @@ import com.echoledger.mobile.overlay.DecisionPopup
 import com.echoledger.mobile.testsupport.ScreenTest
 import com.echoledger.mobile.testsupport.peekRecording
 import com.echoledger.mobile.testsupport.pumpUntil
+import com.echoledger.mobile.testsupport.settle
 import com.echoledger.mobile.testsupport.storeRecording
 import com.echoledger.mobile.ui.v2.components.EchoToastHost
 import com.echoledger.mobile.ui.v2.components.EchoToastState
@@ -55,10 +56,19 @@ class CallLinesTest : ScreenTest() {
         android.provider.Settings.Global.putFloat(app.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 0f)
     }
 
+    /**
+     * Nothing of this test reaches the next one. The screen goes first (ScreenTest's own @After runs only after this one),
+     * with the frame clock running again (a test that stops it would otherwise leave the screen up until the rule ends,
+     * after every @After): as the app's host leaves, a line still showing ("Deleted" in the two quick choices) goes on in a
+     * notification, through a card step. The drain then waits for that step with the main thread turning (a step may
+     * need it), so it never posts the notification in the next test.
+     */
     @After
     fun closeCard() {
+        compose.mainClock.autoAdvance = true
+        closeScreen()
         DecisionPopup.resetForTest()
-        DecisionPopup.drainForTest()
+        settle("the card's steps") { DecisionPopup.drainForTest() }
         shadowOf(android.os.Looper.getMainLooper()).idle()
         DecisionPopup.resetForTest()
     }
