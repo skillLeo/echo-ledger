@@ -50,7 +50,8 @@ it('says a time on Privacy & data in Urdu too, never an English am or pm', funct
 });
 
 it('keeps Storage\'s amount in its own order on a right-to-left page', function () {
-    expect(settingsValuesPage($this, 'ur'))->toMatch('#<span class="el-set-value" style="max-width:60%"><bdi>[^<]*[KMG]B</bdi></span>#u');
+    // Since STO-C each size in its own direction inside the Urdu sentence ("1 KB استعمال ہو چکی ہے").
+    expect(settingsValuesPage($this, 'ur', '/app/settings/storage'))->toMatch('#<span class="el-set-value" style="max-width:60%;white-space:normal;text-align:end">\x{2068}?<bdi>[^<]*[KMG]B</bdi>\x{2069}? استعمال ہو چکی ہے</span>#u');
 });
 
 it('names the recording page\'s view choices in Urdu for a screen reader ("Show as")', function () {

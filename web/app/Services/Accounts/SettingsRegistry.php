@@ -106,9 +106,17 @@ final class SettingsRegistry
                 'keywords' => ['email', 'mail', 'receipt email'], 'ru' => ['email'], 'ur' => ['ای میل']]),
 
             $e('storage', 'Storage', 'storage', 'page', ['section' => 'App', 'keywords' => ['space', 'storage', 'disk', 'full', 'gb'], 'ru' => ['jagah', 'memory'], 'ur' => ['جگہ', 'اسٹوریج']]),
-            $e('storage.used', 'Your storage', 'storage', 'info', ['keywords' => ['used space', 'quota']]),
+            // STO-C: the page in WhatsApp's order: what is used and by what, the plan, extra storage, Free up space, how
+            // long recordings are kept, and what the apps do when storage is full.
+            $e('storage.used', 'Your storage', 'storage', 'info', ['keywords' => ['used space', 'quota', 'audio', 'screen moments', 'files', "what's using space"]]),
+            $e('storage.plan', 'Plan', 'storage', 'info', ['keywords' => ['change plan', 'storage plan']]),
+            $e('storage.extra', 'Extra storage', 'storage', 'action', ['keywords' => ['add-on', 'addon', 'add-ons', 'get more storage', 'buy storage', 'more space'],
+                'ru' => ['zyada jagah', 'aur jagah'], 'ur' => ['اضافی', 'مزید']]),
+            $e('storage.free_up', 'Free up space', 'storage', 'action', ['keywords' => ['free up', 'clean up', 'clear space', 'delete old audio', 'empty trash'],
+                'ru' => ['jagah khali', 'safai'], 'ur' => ['خالی']]),
             $e('storage.retention', 'Recordings kept', 'storage', 'info', ['keywords' => ['retention', 'auto delete', 'how long'], 'ru' => ['kitne din']]),
             $e('storage.bin', 'Bin', 'storage', 'info', ['keywords' => ['trash', 'deleted', 'restore', 'recently deleted'], 'ru' => ['kachra', 'mitaya hua']]),
+            $e('storage.when_full', 'When storage is full', 'storage', 'info', ['keywords' => ['full', 'kept on phone', 'kept on computer', 'offline', 'safety net']]),
             $e('shortcuts', 'Keyboard shortcuts', 'shortcuts', 'page', ['section' => 'App', 'keywords' => ['hotkeys', 'keys', 'keyboard']]),
 
             // Account
