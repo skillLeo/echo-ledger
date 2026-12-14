@@ -297,8 +297,9 @@ from the server's owner shows at the top of the Library until you close it.
 The console in the browser has the computer app's frame.
 
 - **The sidebar** lists **Home**, **Library** (the arrow shows its smart folders with their counts), **Projects** (your
-  pinned ones), **Activity** (its number counts only what needs you), **Shared** (**With me**, **My links**, **Request
-  links**) and **Upload**; **Help & shortcuts**, **Account** and **Collapse sidebar** are at the bottom. Type in **Find
+  pinned ones), **Activity** (its number counts only what needs you), **Shared** and **Upload**; **Help & shortcuts**,
+  **Account** and **Collapse sidebar** are at the bottom. **Shared** is one place with two tabs: **With me** (what
+  others sent you) and **By me**, with **My links**, **Request links** and **Sent to people** under it. Type in **Find
   a page** to jump to any page, smart folder, project or Account tab. Drag its right edge to make it wider or narrower
   (200 to 320 pixels; double-click it for the usual width), press **[** to fold it to icons and back. **Account →
   Preferences → Sidebar style** makes it **Light**, **Dark** or **Soft grey**. The console remembers all of this for
@@ -310,6 +311,11 @@ The console in the browser has the computer app's frame.
   for **Upload files**, **New project** and **Request link**; the bell; help; and the menu under your initials:
   **Account**, **Plan & usage**, **Workspace** (owners and admins), the **Admin panel** (staff only), the theme and
   **Sign out**.
+- **Shared › By me › Sent to people** lists every recording and project you sent to someone in this workspace, newest
+  first: to whom, your note, when, and whether they saved a copy. A title opens the recording or project while it is
+  still there and yours to open (not one in **Recently deleted**). **Stop sharing** is in the row's **⋮** menu, in red.
+  For members and viewers, **By me** is **Sent to people** alone. In **Shared › With me**, **Save to my library** is on
+  the row and **Remove** in its **⋮** menu.
 - **Pages** show where they are above the title (for example **Shared › With me**) and one line about what they hold.
   In the Library a recording opens in a panel on the right (**Esc** closes it) with **Open**, **Send to WhatsApp** and
   **Copy text** (the whole transcript, in the view it opens in) and the start of the transcript. A project's tabs show
@@ -670,7 +676,8 @@ A sent project holds the recordings that were in it when you sent it, while they
 later is not sent until you send the project again; its brief, notes and files stay current.
 
 **Sent to** (in the same menu) lists whom you sent a recording or project to. **Stop sharing** takes it off their list
-and they can no longer open it. A copy they already saved stays theirs.
+and they can no longer open it. A copy they already saved stays theirs. In the web console, **Shared › By me › Sent to
+people** lists everything you sent in the workspace in one place.
 
 **Request files** makes a link anyone can use to send you voice notes, recordings or documents, without an account.
 Choose a project (or the Inbox), when the link stops working, and how many files and megabytes it takes. Audio and

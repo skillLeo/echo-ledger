@@ -177,6 +177,8 @@ export const SETTINGS: readonly SettingEntry[] = [
   { id: "captions.lines", title: "Lines", page: "captions.style", kind: "segmented", resettable: true,
     options: opts(["2", "2"], ["3", "3", true], ["5", "5"]), keywords: ["rows", "how many lines"], ru: ["lines"] },
   { id: "captions.position", title: "Position", page: "captions.style", kind: "choice", resettable: true,
+    // With the pill on the screen the captions are in its stack (PILL-06); this corner is theirs without it.
+    description: "Where captions sit when the pill is hidden.",
     options: opts(["bottom_right", "Bottom right", true], ["top_right", "Top right"], ["bottom_left", "Bottom left"], ["top_left", "Top left"]),
     keywords: ["top", "bottom", "place", "corner"], ru: ["upar", "neeche"], ur: ["اوپر", "نیچے"] },
   { id: "captions.width", title: "Width", page: "captions.style", kind: "segmented", resettable: true,

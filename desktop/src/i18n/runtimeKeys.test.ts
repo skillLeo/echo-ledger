@@ -34,6 +34,17 @@ describe("the words screens get at run time have their Urdu", () => {
     expect(lines.filter((l) => !catalogue[l])).toEqual([]);
   });
 
+  it("the dictation box's lines from the core: the microphone off, and a dictation that ended", () => {
+    const src = join(here, "..", "..", "src-tauri", "src");
+    const constant = (file: string, name: string) => new RegExp(`pub const ${name}: &str = "([^"]+)";`).exec(readFileSync(join(src, file), "utf8"))?.[1] ?? name;
+    const lines = [constant("permissions.rs", "NO_DICTATION"), ...["DICTATION_BUSY", "DICTATION_UNAVAILABLE", "DICTATION_DROPPED"].map((name) => constant(join("stt", "one_stream.rs"), name))];
+    expect(lines).toEqual([
+      "The microphone is off for EchoLedger. Allow it in your computer's privacy settings.",
+      "Dictation is busy right now. Try again in a minute.", "Dictation isn't available right now.", "Dictation lost its connection. Try again.",
+    ]);
+    expect(lines.filter((l) => !catalogue[l])).toEqual([]);
+  });
+
   it("every heading the server writes on a call note, as the web says it", () => {
     const headings = serverHeadings();
     expect(headings).toEqual(expect.arrayContaining(["Asked for", "Changes", "Decisions", "My action items"]));

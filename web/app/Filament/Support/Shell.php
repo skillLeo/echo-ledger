@@ -17,6 +17,7 @@ use App\Filament\Pages\RecentlyDeleted;
 use App\Filament\Pages\RequestLinksPage;
 use App\Filament\Pages\Search;
 use App\Filament\Pages\Security;
+use App\Filament\Pages\SentByMe;
 use App\Filament\Pages\SharedWithMe;
 use App\Filament\Pages\Shares;
 use App\Filament\Pages\Upload;
@@ -355,6 +356,8 @@ final class Shell
             ['upload', 'Upload', '', Upload::getUrl(panel: 'app'), 'import files add audio video', Upload::canAccess()],
             ['search', 'Search', '', Search::getUrl(panel: 'app'), 'find words transcript', Search::canAccess()],
             ['shared-with-me', 'Shared with me', 'Shared', SharedWithMe::getUrl(panel: 'app'), 'sent teammates received', SharedWithMe::canAccess()],
+            // Reached from Shared's tabs, which only the new frame has (the page opens only there).
+            ['sent-by-me', 'Sent to people', 'Shared', SentByMe::getUrl(panel: 'app'), 'sent by me teammates stop sharing', SentByMe::canAccess()],
             ['links', 'My links', 'Shared', Shares::getUrl(panel: 'app'), 'share links public', Shares::canAccess()],
             ['request-links', 'Request links', 'Shared', RequestLinksPage::getUrl(panel: 'app'), 'ask files upload link', RequestLinksPage::canAccess()],
             ['recently-deleted', 'Recently deleted', 'Library', RecentlyDeleted::getUrl(panel: 'app'), 'trash restore bin', RecentlyDeleted::canAccess()],
@@ -362,7 +365,8 @@ final class Shell
             ['assist-preps', 'Preps', 'Live Assist', AssistPreps::getUrl(panel: 'app'), 'live assist prepare meeting interview schedule', AssistPreps::canAccess()],
             ['assist-settings', 'Live Assist settings', 'Live Assist', AssistSettings::getUrl(panel: 'app'), 'live assist defaults mode hints language', AssistSettings::canAccess()],
             ['help', 'Help', '', Help::getUrl(panel: 'app'), 'guide support contact whats new questions', Help::canAccess()],
-            ['get-the-apps', 'Get the apps', '', GetTheApps::getUrl(panel: 'app'), 'download install phone computer record', true],
+            // In the new frame Get the apps is a tab of Settings' Setup & health (DES-07), found by its name too.
+            ['get-the-apps', 'Get the apps', '', GetTheApps::getUrl(panel: 'app'), 'download install phone computer record'.(ConsoleV2::frame() ? ' setup health' : ''), true],
             ['usage', 'Usage details', 'Settings', Usage::getUrl(panel: 'app'), 'minutes cost budget usage', Usage::canAccess()],
             ['security-activity', 'Sign-in activity', 'Settings', Security::getUrl(panel: 'app'), 'audit log sign ins history', Security::canAccess()],
             ['admin', 'Admin panel', 'Staff', AdminDashboard::getUrl(panel: 'admin'), 'staff customers plans', StaffAccess::isStaff()],
@@ -378,7 +382,7 @@ final class Shell
         if ($context !== null) {
             $pages[] = ['id' => 'settings', 'label' => 'Settings', 'group' => '', 'url' => EditProfile::settingsUrl(), 'words' => 'account preferences options'];
             foreach (SettingsRegistry::PAGES as $page => $id) {
-                $entry = SettingsRegistry::byId()[$id];
+                $entry = NavFrame::withSetupWords(SettingsRegistry::byId()[$id]);
                 if ($context->available($entry)) {
                     $pages[] = ['id' => 'settings-'.$page, 'label' => (string) $entry['title'], 'group' => 'Settings', 'url' => $context->url($entry),
                         'words' => implode(' ', array_map('strval', [...(array) $entry['keywords'], ...(array) $entry['aliases']]))];
@@ -421,13 +425,18 @@ final class Shell
      */
     public static function crumbs(string $page, string $title): array
     {
+        // In the new frame Get the apps and the devices list are Setup & health's tabs (DES-07): Settings' pages draw no
+        // trail, the panel shows the group.
+        if (in_array($page, [GetTheApps::class, ListDevices::class], true) && ConsoleV2::frame()) {
+            return [];
+        }
         $profile = EditProfile::settingsUrl();
         $library = CaptureSessionResource::canAccess() ? CaptureSessionResource::getUrl('index', panel: 'app') : null;
         $shared = self::sharedPlaces()[0]['url'] ?? null;
         $section = match ($page) {
             ListCaptureSessions::class, ListClients::class, Activity::class, EditProfile::class => [],
             Upload::class, RecentlyDeleted::class, Search::class => $library !== null ? [$library => 'Library'] : [],
-            SharedWithMe::class, Shares::class, RequestLinksPage::class => $shared !== null ? [$shared => 'Shared'] : [],
+            SharedWithMe::class, SentByMe::class, Shares::class, RequestLinksPage::class => $shared !== null ? [$shared => 'Shared'] : [],
             ListDevices::class, Usage::class, WorkspaceSettings::class => [$profile => 'Settings'],
             GetTheApps::class => [Dashboard::getUrl(panel: 'app') => 'Home'],
             AssistSessions::class, AssistPreps::class, AssistSettings::class => [AssistSessions::getUrl(panel: 'app') => 'Live Assist'],
@@ -438,6 +447,7 @@ final class Shell
         }
         $label = match ($page) {
             SharedWithMe::class => 'With me',
+            SentByMe::class => 'Sent to people',
             Shares::class => 'My links',
             AssistSessions::class => 'Sessions',
             AssistPreps::class => 'Preps',
