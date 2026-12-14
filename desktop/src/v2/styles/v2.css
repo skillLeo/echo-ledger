@@ -2329,6 +2329,8 @@ body.dragging-views .el-nav-row--end { display: block; min-block-size: var(--el-
    as the list chips' row does: one line, no fade (no gradients, DS rule 1), no scrollbar drawn; the tab at the edge
    shows there is more. */
 .el-lib-tabs { display: flex; align-self: stretch; gap: var(--el-space-4); flex: 0 1 auto; min-inline-size: 0; }
+/* UX-17: beside the preview pane, the tabs with no room go under More, right after the last one shown. */
+.el-lib-tabs__more { flex: none; display: inline-flex; align-items: center; margin-inline-start: var(--el-space-4); }
 /* While they scroll the scroller reaches over the row's hairline, so the chosen tab's line still sits on it, and a
    tab's focus ring is drawn inside it, where the scroller cannot cut it. */
 .el-lib-tabs--scrolls {
@@ -2371,8 +2373,13 @@ body.dragging-views .el-nav-row--end { display: block; min-block-size: var(--el-
 .el-rec--compact { block-size: var(--el-layout-row-compact); }
 .el-rec:hover { background: var(--el-role-bg-subtle); }
 .el-rec--selected { background: var(--el-role-accent-soft); }
-/* UX-17: the recording the preview pane shows, in the selection's tint (no tick: it isn't picked). */
-.el-rec--current { background: var(--el-role-accent-soft); }
+/* UX-17: the recording the preview pane shows: a neutral grey with a bar on the start side, never the selection's accent
+   (UX-25 keeps the accent for picked rows); none while selecting. */
+.el-rec--current { background: color-mix(in srgb, var(--el-role-text-primary) var(--el-rec-last-hover-mix), transparent); }
+.el-rec--current::before {
+  content: ""; position: absolute; inset-block: var(--el-space-8); inset-inline-start: 0; inline-size: var(--el-space-2);
+  border-radius: var(--el-radius-full); background: var(--el-role-text-secondary);
+}
 /* UX-25: the recording you came back from keeps a quiet neutral grey (Mail's last-viewed row): the text colour at 6%, so
    it is never the accent of a selection and never a tick; it goes when another row is opened or pressed, the view
    changes, or after 60 s. */
@@ -2433,6 +2440,12 @@ body.dragging-views .el-nav-row--end { display: block; min-block-size: var(--el-
 .el-rec__actions { position: absolute; inset-block: 0; inset-inline-end: var(--el-space-12); display: none; align-items: center; gap: var(--el-space-2); }
 .el-rec--actions:hover .el-rec__actions, .el-rec--actions:focus-within .el-rec__actions, .el-rec__actions:has([aria-expanded="true"]) { display: flex; }
 .el-rec--actions:hover .el-rec__end, .el-rec--actions:focus-within .el-rec__end, .el-rec--actions:has(.el-rec__actions [aria-expanded="true"]) .el-rec__end { visibility: hidden; }
+/* UX-17: the preview pane's row, focused by a click, is marked, not hovered: its tick box and tools wait for the pointer
+   or the keyboard, and its time stays. */
+.el-rec--current.el-rec--actions:not(:hover):not(:has(:focus-visible, [aria-expanded="true"])) .el-rec__actions { display: none; }
+.el-rec--current.el-rec--actions:not(:hover):not(:has(:focus-visible, [aria-expanded="true"])) .el-rec__end { visibility: visible; }
+.el-rec--current:not(:hover):not(:has(:focus-visible)) .el-rec__pick { display: none; }
+.el-rec--current:not(:hover):not(:has(:focus-visible)) .el-rec__mark { display: inline-flex; }
 /* Line 2's state: grey words; Failed · Retry and No audio in the danger colour (the only red on a row). */
 .el-rec-state { display: inline-flex; align-items: center; gap: var(--el-space-4); min-inline-size: 0; max-inline-size: 100%; }
 .el-rec-state > span[dir] { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

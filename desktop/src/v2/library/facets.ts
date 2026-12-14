@@ -287,6 +287,8 @@ const addDays = (day: string, n: number) => {
 export type Context = {
   /** Opened on this computer since the list was read: not unread any more, before the server says so. */
   read?: ReadonlySet<string>;
+  /** Read from the Library's preview pane in this place (UX-17): still in Unread until the place changes. */
+  stillUnread?: ReadonlySet<string>;
   /** The ids the server files as Imported (for items without the server's facets). */
   imported?: ReadonlySet<string>;
   /** The person's projects as a tree, and their labels in order (the panel offers them all, empty ones too). */
@@ -349,7 +351,7 @@ export function prepare(items: readonly LibraryItem[], context: Context = {}): {
         marked,
         bookmarks: [...new Set(bookmarks)],
       },
-      unread: item.opened === false && !context.read?.has(item.id),
+      unread: (item.opened === false && !context.read?.has(item.id)) || !!context.stillUnread?.has(item.id),
       needs: needsYou(item, now),
       title: foldText(item.title ?? ""),
       text: foldText(item.transcript?.preview ?? ""),

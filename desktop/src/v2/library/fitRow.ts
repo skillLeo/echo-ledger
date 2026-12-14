@@ -14,6 +14,68 @@ export function fitRow(row: number, tabs: number, endLabelled: number, endIcons:
 }
 
 /**
+ * UX-17: beside the preview pane, how many of the kinds' tabs show before More takes the rest (pure): null when all of
+ * them fit with the end's controls; else as many as fit with More after them, one at least (the one chosen).
+ * `gap` is the tabs' own gap (also before More); GAP sits before the end.
+ */
+export function tabsThatFit(row: number, tabs: readonly number[], gap: number, more: number, end: number): number | null {
+  const all = tabs.reduce((sum, w, i) => sum + w + (i ? gap : 0), 0);
+  if (all + GAP + end <= row) return null;
+  let fit = 0;
+  let width = 0;
+  for (const w of tabs) {
+    const next = width + (fit ? gap : 0) + w;
+    if (next + gap + more + GAP + end > row) break;
+    width = next;
+    fit++;
+  }
+  return Math.max(1, fit);
+}
+
+/**
+ * UX-17: the tabs beside the preview pane, measured as the row changes: how many show before More (null: all, or not
+ * beside the pane). Each tab's width is kept from when it was last on screen ([data-kind]), as is More's
+ * ([data-tabs-more]); one never seen shows them all once to be measured. No ResizeObserver (a test): all of them.
+ */
+export function useTabsFit(on: boolean, row: RefObject<HTMLElement | null>, tabs: RefObject<HTMLElement | null>, end: RefObject<HTMLElement | null>, kinds: readonly string[]): number | null {
+  const [fit, setFit] = useState<number | null>(null);
+  const shown = useRef(fit);
+  shown.current = fit;
+  const widths = useRef(new Map<string, number>());
+  const more = useRef(0);
+  const measure = useRef(() => {});
+  measure.current = () => {
+    const box = row.current;
+    const list = tabs.current;
+    const e = end.current;
+    let next: number | null = null;
+    if (on && box && list && e) {
+      for (const tab of list.querySelectorAll<HTMLElement>("[data-kind]")) widths.current.set(tab.dataset.kind ?? "", tab.getBoundingClientRect().width);
+      const moreButton = box.querySelector<HTMLElement>("[data-tabs-more]");
+      if (moreButton) more.current = moreButton.getBoundingClientRect().width;
+      const known = kinds.map((k) => widths.current.get(k));
+      if (known.every((w): w is number => w !== undefined)) {
+        const gap = parseFloat(getComputedStyle(list).columnGap) || 0;
+        next = tabsThatFit(box.clientWidth, known, gap, more.current || (known[0] ?? 0) * 1.5, e.getBoundingClientRect().width);
+      }
+    }
+    if (next !== shown.current) setFit(next);
+  };
+  // After each render (More comes or goes, a tab's words change), and whenever the row or the end changes size.
+  useLayoutEffect(() => {
+    if (on && typeof ResizeObserver !== "undefined") measure.current();
+  });
+  useLayoutEffect(() => {
+    if (!on || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => measure.current());
+    for (const el of [row.current, end.current]) if (el) observer.observe(el);
+    return () => observer.disconnect();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [on]);
+  return on ? fit : null;
+}
+
+/**
  * The row's state, measured whenever any of its parts changes size: the row (the window), each tab (its count's words:
  * 9 → 10 widens it with no resize of the row), and the end (its labels, the Filters count). In a test with no
  * ResizeObserver there is no layout: labels shown, nothing scrolls.
