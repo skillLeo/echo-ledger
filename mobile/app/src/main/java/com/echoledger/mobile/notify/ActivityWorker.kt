@@ -58,7 +58,9 @@ class ActivityWorker(context: Context, params: WorkerParameters) : CoroutineWork
                     text.first,
                     text.second,
                     item.sessionId,
-                    category = NotifyCategory.forActivity(item.kind)
+                    category = NotifyCategory.forActivity(item.kind),
+                    // A storage alert opens Settings › Storage (STO-C).
+                    opens = com.echoledger.mobile.MainActivity.OPEN_STORAGE.takeIf { item.kind == STORAGE_ALERT }
                 )
             }
         }
@@ -67,6 +69,7 @@ class ActivityWorker(context: Context, params: WorkerParameters) : CoroutineWork
 
     companion object {
         private const val NAME = "activity-poll"
+        const val STORAGE_ALERT = "storage_alert"
 
         /**
          * The kind of the one line said for several items ([kinds], each let through): theirs when they share one, else

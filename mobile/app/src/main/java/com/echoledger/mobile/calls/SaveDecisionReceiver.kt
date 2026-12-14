@@ -456,7 +456,7 @@ object Decisions {
     private const val KEPT = "queued"
 
     /** What Discard can still take back: waiting, or kept and not sent yet (an upload that failed counts). */
-    private val DISCARDABLE = setOf(WAITING, KEPT, "uploading", "failed")
+    private val DISCARDABLE = setOf(WAITING, KEPT, "uploading", "failed", com.echoledger.mobile.core.StorageRules.HELD)
 
     /** A call discarded from the after-call chip, its file kept for Undo until [LocalRecording.discardAt]. */
     const val DISCARDING = "discarding"

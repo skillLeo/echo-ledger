@@ -295,13 +295,33 @@ fun V2SettingsScreen(
                 }
             )
 
-            "storage" -> StoragePage(
-                load = { vm.storage() },
-                planStorage = settings.plan.limits["storage_bytes"],
-                keepHours = settings.trashKeepHours,
-                highlight = highlight,
-                onBack = back
-            )
+            "storage" -> {
+                // STO-C: read again as the page opens; the shell's Free up space and Get more storage.
+                val context = LocalContext.current
+                LaunchedEffect(Unit) {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        runCatching { com.echoledger.mobile.net.StorageWatch.refresh(context) }
+                    }
+                }
+                val storage by com.echoledger.mobile.net.StorageWatch.info.collectAsState()
+                val pending by vm.pending.collectAsState()
+                val held = remember(pending) {
+                    pending.filter { it.state == com.echoledger.mobile.core.StorageRules.HELD }
+                        .let { com.echoledger.mobile.ui.v2.storage.HeldSummary(it.size, it.sumOf { r -> r.plainSize }) }
+                }
+                val actions = com.echoledger.mobile.ui.v2.storage.LocalStorageActions.current
+                StoragePage(
+                    load = { vm.storage() },
+                    planStorage = settings.plan.limits["storage_bytes"],
+                    keepHours = settings.trashKeepHours,
+                    highlight = highlight,
+                    onBack = back,
+                    storage = storage,
+                    held = held,
+                    onFreeUp = actions?.freeUp,
+                    onGetMore = actions?.getMore ?: onUpgrade
+                )
+            }
 
             // Help v2 (guides, what's new, contact support) and its phone check; without Help's source, the phone check.
             // In About & help it is one row that opens it.

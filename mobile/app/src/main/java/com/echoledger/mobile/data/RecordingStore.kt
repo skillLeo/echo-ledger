@@ -104,7 +104,14 @@ data class LocalRecording(
      * ring was cut off: [startedAt] can be a few seconds later). The server counts the call as waiting 4 hours after it,
      * by the server's clock (com.echoledger.mobile.ui.ActivityBadge.bell). Null with no session, and in older recordings.
      */
-    val serverStartedAt: String? = null
+    val serverStartedAt: String? = null,
+    /**
+     * STO-C: when this recording was first kept on the phone because the account's storage was full (state
+     * [com.echoledger.mobile.core.StorageRules.HELD], epoch ms), and the plan's days it may wait before the person is
+     * asked (`full_device_days`). It is never deleted for it, and goes again once the storage has room.
+     */
+    val storageHeldAt: Long? = null,
+    val storageHeldDays: Int? = null
 )
 
 /**

@@ -18,6 +18,7 @@ import com.echoledger.mobile.calls.Decisions
 import com.echoledger.mobile.core.Owner
 import com.echoledger.mobile.core.RowProgress
 import com.echoledger.mobile.core.SharedNotes
+import com.echoledger.mobile.core.StorageRules
 import com.echoledger.mobile.data.ArtifactDto
 import com.echoledger.mobile.data.CallerDto
 import com.echoledger.mobile.data.CreateSessionRequest
@@ -37,6 +38,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.contentOrNull
 
 /**
  * Resumable upload of one encrypted local recording (WorkManager; survives restarts, waits for network).
@@ -123,7 +125,8 @@ class UploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                     Result.failure()
                 }
 
-                is ApiException -> onApiError(id, e)
+                // Storage full (STO-C): kept on this phone, never deleted and never retried in a loop.
+                is ApiException -> if (storageFull(e)) hold(id, e) else onApiError(id, e)
 
                 is IOException -> {
                     keep(id) { it.copy(state = "queued", lastError = friendly(e)) }
@@ -405,6 +408,40 @@ class UploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         runCatching { api.postTranscript(sessionId, DeviceTranscript("live", rec.liveProvider ?: "assemblyai", null, rec.liveSegments)) }
     }
 
+    /** `507 storage_full`, or what an older contract says for it (`403 storage_limit_reached`, `limit_reached` of storage). */
+    private fun storageFull(e: ApiException): Boolean {
+        val limit = (e.body?.get("limit") as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull
+        return StorageRules.isStorageFull(e.status, e.code, limit)
+    }
+
+    /**
+     * The account's storage is full (STO-C): the recording stays on this phone ([StorageRules.HELD], with when it was first
+     * held and the plan's days), this run stops without a retry, and the storage is read again (without sending anything:
+     * the server counted uploads still under way). It goes again only once the storage shows room ([StorageWatch]). The
+     * first time, its notification says it was not saved to the account and is kept here.
+     */
+    private suspend fun hold(id: String, e: ApiException): Result {
+        val days = (e.body?.get("full_device_days") as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull?.toIntOrNull()
+        val now = System.currentTimeMillis()
+        var first = false
+        val held = keep(id) {
+            first = it.storageHeldAt == null
+            it.copy(
+                state = StorageRules.HELD,
+                lastError = STORAGE_FULL,
+                storageHeldAt = it.storageHeldAt ?: now,
+                storageHeldDays = days ?: it.storageHeldDays
+            )
+        }
+        if (held?.state != StorageRules.HELD) return Result.success()
+        StorageWatch.markFull(days)
+        runCatching { StorageWatch.refresh(applicationContext, resume = false) }
+        if (first) com.echoledger.mobile.notify.Notifications.storageHeld(applicationContext, held)
+        com.echoledger.mobile.notify.AfterCallNotice.groupMemberDone(applicationContext, id, ready = false)
+        WidgetStateStore.refresh(applicationContext)
+        return Result.success()
+    }
+
     private fun onApiError(id: String, e: ApiException): Result {
         val graph = (applicationContext as EchoLedgerApp).graph
         if (e.code == DUPLICATE) {
@@ -457,6 +494,7 @@ class UploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         private const val UPDATE_RECHECK_SECONDS = 6 * 3600L
         private const val MAINTENANCE_RECHECK_SECONDS = 600L
         const val ALREADY_THERE = "Already in your Library"
+        const val STORAGE_FULL = "On this phone only · storage full"
         const val NO_CONNECTION = "No connection to your server. It uploads by itself when the phone is back online."
         const val INTERRUPTED = "The upload was interrupted. It tries again by itself; tap Retry to try now."
         const val FAILED = "The upload did not go through. Tap Retry; if it keeps failing, copy diagnostics in Settings › Help."
