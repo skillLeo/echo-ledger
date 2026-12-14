@@ -14,6 +14,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Prunable;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Carbon;
+use Throwable;
 
 /**
  * One uploaded audio artifact of a session (PLAN.md D5). Stored encrypted on the `recordings` disk.
@@ -33,7 +34,8 @@ use Illuminate\Support\Carbon;
  * @property list<int> $received_chunks
  * @property UploadStatus $upload_status
  * @property string|null $stored_path
- * @property int|null $stored_size_bytes
+ * @property int|null $stored_size_bytes what this recording adds to storage: 0 while it reads another's file (STO-E)
+ * @property string|null $shared_file_of the same person's recording whose stored file this one reads (STO-E); null: its own
  * @property string $key_id
  * @property Carbon|null $assembled_at
  * @property Carbon|null $upload_started_at when the current upload began (since 2.0.0-p; null on older rows)
@@ -51,7 +53,7 @@ class Recording extends Model
         'capture_session_id', 'role', 'mime', 'codec', 'channels', 'sample_rate', 'duration_ms',
         'declared_size_bytes', 'sha256', 'chunk_size_bytes', 'total_chunks', 'received_chunks', 'upload_status',
         'stored_path', 'stored_size_bytes', 'key_id', 'assembled_at', 'error', 'upload_started_at', 'assembling_since',
-        'recovery_rounds',
+        'recovery_rounds', 'shared_file_of',
     ];
 
     /** @return BelongsTo<CaptureSession, $this> */
@@ -79,12 +81,46 @@ class Recording extends Model
         return static::query()->where('created_at', '<', now()->subDays($days));
     }
 
+    /**
+     * The recording the stored file was encrypted for, which the file is bound to (RecordingCipher): this one, or since
+     * STO-E the same person's earlier recording of the very same file, whose file it reads.
+     */
+    public function fileRecordingId(): string
+    {
+        return $this->shared_file_of ?? $this->id;
+    }
+
     public function deleteFiles(): void
     {
         // Neither throws: missing files must never block deletion or pruning.
         $files = app(RecordingFiles::class);
-        $files->erase($this->stored_path);
+        if ($this->stored_path !== null && $this->stored_path !== '') {
+            $this->releaseStoredFile($files);
+        }
         $files->eraseFolder($this->partsDirectory());
+    }
+
+    /**
+     * The stored file goes only when no other recording reads it (STO-E: the same person's duplicate uploads share one
+     * file). While one does, it keeps the file and, if this one carried its bytes, carries them from now on, so the
+     * person's storage still counts the file once. A failed check keeps the file: an orphan costs space, a file erased
+     * under another recording costs its audio.
+     */
+    private function releaseStoredFile(RecordingFiles $files): void
+    {
+        try {
+            $heir = static::query()->where('stored_path', $this->stored_path)->whereKeyNot($this->id)->orderBy('created_at')->orderBy('id')->first();
+            if ($heir === null) {
+                $files->erase($this->stored_path);
+
+                return;
+            }
+            if ((int) $this->stored_size_bytes > 0 && ! static::query()->where('stored_path', $this->stored_path)->where('stored_size_bytes', '>', 0)->exists()) {
+                $heir->update(['stored_size_bytes' => $this->stored_size_bytes]);
+            }
+        } catch (Throwable $e) {
+            report($e);
+        }
     }
 
     protected static function booted(): void

@@ -124,6 +124,7 @@ final class StorageMeter
      */
     public function recountAll(bool $log = true): array
     {
+        $this->recarrySharedFiles();
         $this->recountSessions();
         $totals = $this->totalsByPerson();
         $people = 0;
@@ -149,6 +150,30 @@ final class StorageMeter
         }
 
         return ['people' => $people, 'corrected' => count($drift), 'drift' => $drift];
+    }
+
+    /**
+     * A stored file several of the person's recordings read (STO-E) counts once, in the row that carries its size. When
+     * that row went without its events (removed by the database with its recording), no row carries it: the earliest
+     * row still reading the file carries it from now on, at the file's size on the disk.
+     */
+    private function recarrySharedFiles(): void
+    {
+        $paths = DB::table('recordings')->whereNotNull('shared_file_of')->whereNotNull('stored_path')->distinct()->pluck('stored_path');
+        foreach ($paths as $path) {
+            try {
+                if (DB::table('recordings')->where('stored_path', $path)->where('stored_size_bytes', '>', 0)->exists()) {
+                    continue;
+                }
+                $heir = DB::table('recordings')->where('stored_path', $path)->orderBy('created_at')->orderBy('id')->value('id');
+                $files = app(RecordingFiles::class);
+                if ($heir !== null && $files->exists((string) $path)) {
+                    DB::table('recordings')->where('id', $heir)->update(['stored_size_bytes' => (int) $files->disk()->size((string) $path)]);
+                }
+            } catch (Throwable $e) {
+                report($e);
+            }
+        }
     }
 
     /** Every recording's size_bytes from its stored audio and screens. */

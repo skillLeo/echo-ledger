@@ -141,12 +141,15 @@ final class StorageAccount
         return $level;
     }
 
-    /** The person's own bytes per hour of call, from their recordings with audio (10 minutes at least), else the guess. */
+    /**
+     * The person's own bytes per hour of call, from their recordings with audio (10 minutes at least), else the guess.
+     * A recording reading another's file (STO-E, the same file uploaded twice) stores nothing of its own: left out.
+     */
     public function bytesPerHour(int $userId): int
     {
         $row = DB::table('capture_sessions as s')
             ->where('s.user_id', $userId)->whereNull('s.deleted_at')->whereNull('s.audio_deleted_at')->where('s.duration_ms', '>', 0)
-            ->whereExists(fn ($q) => $q->from('recordings')->whereColumn('recordings.capture_session_id', 's.id')->whereNotNull('stored_path'))
+            ->whereExists(fn ($q) => $q->from('recordings')->whereColumn('recordings.capture_session_id', 's.id')->whereNotNull('stored_path')->whereNull('shared_file_of'))
             ->selectRaw('COALESCE(SUM(s.duration_ms), 0) AS ms')
             ->selectRaw('COALESCE(SUM((SELECT COALESCE(SUM(COALESCE(r.stored_size_bytes, 0)), 0) FROM recordings r WHERE r.capture_session_id = s.id AND r.stored_path IS NOT NULL)), 0) AS bytes')
             ->first();

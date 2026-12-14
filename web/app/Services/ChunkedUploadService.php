@@ -339,7 +339,7 @@ final class ChunkedUploadService
                 return;
             }
 
-            $this->storeEncrypted($recording, $plainPath);
+            $this->storeOnce($recording, $plainPath);
             $this->files()->eraseFolder($recording->partsDirectory());
         } finally {
             if (is_resource($out)) {
@@ -370,6 +370,54 @@ final class ChunkedUploadService
         } catch (Throwable) {
             return false;
         }
+    }
+
+    /**
+     * Stores a verified upload once per person (STO-E, docs/PLAN_STORAGE.md §2): when the same person already has the
+     * very same file (same SHA-256 and size) stored for a recording that is not in Trash, the new recording reads that
+     * file and adds nothing to their storage; otherwise it is encrypted as its own file. Never across people.
+     */
+    public function storeOnce(Recording $recording, string $plainPath): void
+    {
+        if (! $this->reuseStoredFile($recording)) {
+            $this->storeEncrypted($recording, $plainPath);
+        }
+    }
+
+    /**
+     * Points [$recording] at the same person's stored copy of its file. The copy's row is locked while it is read, so a
+     * delete running at the same time either sees this recording using the file (and keeps it) or has already removed
+     * the row (and this recording keeps its own file).
+     */
+    private function reuseStoredFile(Recording $recording): bool
+    {
+        $userId = CaptureSession::acrossPeople()->withTrashed()->whereKey($recording->capture_session_id)->value('user_id');
+        if ($userId === null) {
+            return false;
+        }
+        $live = CaptureSession::acrossPeople()->where('user_id', $userId)->whereNull('audio_deleted_at')->whereNull('media_erased_at')->select('id');
+
+        return DB::transaction(function () use ($recording, $live): bool {
+            $copy = Recording::query()->whereKeyNot($recording->id)
+                ->where('sha256', $recording->sha256)->where('declared_size_bytes', $recording->declared_size_bytes)
+                ->where('upload_status', UploadStatus::Ready->value)->whereNotNull('stored_path')->where('stored_path', '!=', '')
+                ->whereIn('capture_session_id', $live)
+                ->orderBy('created_at')->orderBy('id')->lockForUpdate()->first();
+            if ($copy === null || ! $this->files()->exists((string) $copy->stored_path)) {
+                return false;
+            }
+            $recording->update([
+                'stored_path' => $copy->stored_path,
+                'stored_size_bytes' => 0,
+                'shared_file_of' => $copy->fileRecordingId(),
+                'key_id' => $copy->key_id,
+                'upload_status' => UploadStatus::Ready,
+                'assembled_at' => now(),
+                'error' => null,
+            ]);
+
+            return true;
+        });
     }
 
     /** Encrypts a verified plaintext file into the recordings disk and marks the recording ready. */
@@ -454,7 +502,7 @@ final class ChunkedUploadService
             throw new ApiError(409, 'audio_in_trash', AudioBin::IN_TRASH_MESSAGE);
         }
         $path = $this->tempPath($recording->role === RecordingRole::Primary ? 'primary' : $recording->role->value);
-        $this->files()->decryptToFile((string) $recording->stored_path, $path, $recording->id);
+        $this->files()->decryptToFile((string) $recording->stored_path, $path, $recording->fileRecordingId());
 
         return $path;
     }
