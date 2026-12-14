@@ -49,7 +49,7 @@ trait ManagesSecurityPages
             'passkeysOn' => $this->context()->flag('full_console'),
             'passkeys' => Passkey::query()->where('user_id', $user->id)->latest()->get()->map(fn (Passkey $p): array => [
                 'id' => $p->id, 'name' => $p->name,
-                'value' => $p->last_used_at !== null ? __('Used :when', ['when' => $p->last_used_at->diffForHumans(short: true)]) : __('Added :date', ['date' => Formats::shortDate($p->created_at)]),
+                'value' => $p->last_used_at !== null ? __('Used :when', ['when' => Formats::ago($p->last_used_at)]) : __('Added :date', ['date' => Formats::shortDate($p->created_at)]),
             ])->all(),
             'maxPasskeys' => Passkeys::MAX_PER_USER,
             'browsersOn' => WebSessions::available(),
