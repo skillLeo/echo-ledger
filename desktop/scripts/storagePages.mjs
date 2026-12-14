@@ -3,7 +3,9 @@
 // row at warning, urgent and full, the Free up space sheet, the Library's recordings kept on this computer while the
 // storage is full, and a recording whose audio is in the Trash. In English and in Urdu (right to left), on a Mac, light
 // and dark, at 1280 × 800, in the screens fixture with &storage=<level>. Each picture is
-// docs/design/screens/desktop/sto-c/<scene>-<lang>-<theme>.png. The run fails when a scene doesn't show.
+// docs/design/screens/desktop/sto-c/<scene>-<lang>-<theme>.png. The "-narrow" scenes are the banner at the window's
+// smallest size (720 × 560). The run fails when a scene doesn't show, or when the banner doesn't hold its words: every
+// line inside the banner, none under its buttons, in every language and at every width.
 //   node scripts/storagePages.mjs            (ONLY=free-up,audio-trash takes those scenes only)
 import { createServer } from "vite";
 import { chromium } from "playwright";
@@ -30,6 +32,8 @@ const SCENES = [
   ["banner-warning", "library", "&storage=near", "[data-testid=storage-banner][data-level=warning]"],
   ["banner-urgent", "library", "&storage=urgent", "[data-testid=storage-banner][data-level=urgent]"],
   ["banner-full", "library", "&storage=full", "[data-testid=storage-banner][data-level=full]"],
+  ["banner-warning-narrow", "library", "&storage=near", "[data-testid=storage-banner][data-level=warning]"],
+  ["banner-full-narrow", "library", "&storage=full", "[data-testid=storage-banner][data-level=full]"],
   ["free-up", "library", "&storage=near", "[data-testid=free-up-sheet] [data-choice=old_audio]"],
   ["row-device-only", "library", "&storage=full&uploads=held", "[data-testid=storage-full-uploads] ~ * [data-testid=held-line], [data-testid=storage-full-uploads] + * [data-testid=held-line]"],
   ["audio-trash", "library", "&storage=normal&audiotrash=1", "[data-testid=audio-trash][data-state=trash]"],
@@ -38,7 +42,8 @@ try {
   for (const lang of ["en", "ur"]) {
     for (const theme of ["light", "dark"]) {
       for (const [scene, fixture, query, must] of SCENES.filter(([scene]) => !process.env.ONLY || process.env.ONLY.split(",").includes(scene))) {
-        const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, colorScheme: theme, reducedMotion: "reduce" });
+        const viewport = scene.endsWith("-narrow") ? { width: 720, height: 560 } : { width: 1280, height: 800 };
+        const page = await browser.newPage({ viewport, colorScheme: theme, reducedMotion: "reduce" });
         page.setDefaultTimeout(120_000);
         const flags = `${FLAGS}${lang === "ur" ? ",v21_urdu&applang=ur" : ""}`;
         await page.goto(`${base}scripts/screens/index.html?screen=${fixture}${query}&uiflags=${flags}&platform=macos&lights=1&theme=${theme}`);
@@ -65,6 +70,11 @@ try {
           await page.locator('.el-rail__item[data-place="library"]').first().click().catch(() => undefined);
           await page.locator("[data-row-id]").first().waitFor();
           await page.waitForTimeout(1200);
+          // At the smallest window the Library's panel opens over the page as a flyout: closed, as a person would.
+          if (scene.endsWith("-narrow")) {
+            await page.keyboard.press("Escape");
+            await page.waitForTimeout(600);
+          }
           if (scene === "free-up") {
             await page.locator("[data-testid=storage-banner] button").first().click();
             await page.locator("[data-testid=free-up-sheet] [data-choice]").first().waitFor();
@@ -83,6 +93,23 @@ try {
         await page.waitForTimeout(500);
         const shown = await page.evaluate((must) => !!document.querySelector(must), must);
         const name = `${scene}-${lang}-${theme}`;
+        // The banner holds its words: it grows with them, so no line is cut at its foot or hidden under its buttons.
+        const cut = await page.evaluate(() => {
+          const banner = document.querySelector("[data-testid=storage-banner]");
+          const text = banner?.querySelector(".el-storage-banner__text");
+          if (!banner || !text) return null;
+          const box = banner.getBoundingClientRect();
+          const words = text.getBoundingClientRect();
+          if (banner.scrollHeight > banner.clientHeight + 1 || text.scrollHeight > text.clientHeight + 1) return "its words overflow it";
+          if (words.top < box.top - 1 || words.bottom > box.bottom + 1) return "a line is outside it";
+          for (const button of banner.querySelectorAll("button")) {
+            const b = button.getBoundingClientRect();
+            const overlaps = b.left < words.right - 1 && b.right > words.left + 1 && b.top < words.bottom - 1 && b.bottom > words.top + 1;
+            if (overlaps) return `"${button.textContent}" covers its words`;
+          }
+          return null;
+        });
+        if (cut) problems.push(`${name}: the banner is cut: ${cut}`);
         await page.mouse.move(0, 0);
         await page.screenshot({ path: join(out, `${name}.png`) });
         const dir = await page.evaluate(() => document.documentElement.dir || "-");

@@ -42,11 +42,25 @@
 .el-storage-note__text { white-space: normal; }
 
 /* ---- The banner ---------------------------------------------------------------------------------------------- */
-.el-storage-banner { flex-wrap: wrap; row-gap: var(--el-space-8); }
-.el-storage-banner__text { flex: 1 1 calc(var(--el-space-64) * 5); }
+/* The banner is its own container: wide, the icon, the words, the actions and ✕ sit in one row; narrow (a small window,
+   long Urdu), the actions go under the words and ✕ stays at the top's end. The words always wrap and the banner grows
+   with them, so no line is ever cut or hidden under a button (scripts/storagePages.mjs checks it at every width). */
+.el-storage-banner { display: block; container-type: inline-size; flex: none; }
+.el-storage-banner__body {
+  display: grid; align-items: center; column-gap: var(--el-space-12); row-gap: var(--el-space-8);
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  grid-template-areas: "icon text actions close";
+}
+.el-storage-banner__icon { grid-area: icon; display: inline-flex; }
+.el-storage-banner__text { grid-area: text; min-inline-size: 0; white-space: normal; overflow-wrap: anywhere; }
+.el-storage-banner__actions { grid-area: actions; }
+.el-storage-banner__close { grid-area: close; }
+@container (max-width: 640px) {
+  .el-storage-banner__body { grid-template-areas: "icon text close" ". actions actions"; align-items: start; }
+  .el-storage-banner__actions { justify-self: start; }
+}
 .el-banner--warning .el-storage-banner__icon { color: var(--el-role-warning-default); }
 .el-banner--danger .el-storage-banner__icon { color: var(--el-role-danger-default); }
-.el-storage-banner__actions { flex: none; }
 
 /* ---- Free up space --------------------------------------------------------------------------------------------- */
 .el-freeup { display: flex; flex-direction: column; gap: var(--el-space-12); min-block-size: calc(var(--el-space-64) * 2); }

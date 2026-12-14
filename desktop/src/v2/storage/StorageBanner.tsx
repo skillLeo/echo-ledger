@@ -26,6 +26,9 @@ export function StorageBanner({ space, onFreeUp, onGetMore }: {
   return (
     <div className={`el-banner el-banner--${tone} el-banner--app el-storage-banner`} role={banner === "warning" ? "status" : "alert"}
       data-testid="storage-banner" data-level={banner}>
+      {/* Icon, words, the two actions and ✕ in a row; in a narrow banner the actions go under the words, ✕ stays at the
+          top's end (storage.css), so the banner grows with its words in every language and at every width. */}
+      <div className="el-storage-banner__body">
       <span className="el-banner__icon el-storage-banner__icon" aria-hidden="true"><Icon icon={Icons.StorageIcon} /></span>
       <span className="el-banner__text el-storage-banner__text" dir={lineDir(text)}>{text}</span>
       <span className="el-banner__actions el-storage-banner__actions">
@@ -34,8 +37,9 @@ export function StorageBanner({ space, onFreeUp, onGetMore }: {
       </span>
       {closable(banner) && (
         <Button size="sm" variant="quiet" icon={Icons.CloseIcon} aria-label={t("Hide for a day")} title={t("Hide for a day")}
-          onClick={() => setClosed(closeBanner(levelOf(space)))} />
+          onClick={() => setClosed(closeBanner(levelOf(space)))} className="el-storage-banner__close" />
       )}
+      </div>
     </div>
   );
 }
