@@ -11,8 +11,11 @@ data class OnOffAction(val action: PhoneAction, val stateOn: Boolean) {
     /** The words for what a tap does. */
     val label: Int get() = action.words(stateOn)
 
-    /** The icon for what a tap does: the crossed-out one on the side that undoes a state. */
-    val icon: ImageVector get() = action.icon(stateOn)!!
+    /**
+     * The icon for what a tap does: the crossed-out one on the side that undoes a state. Every action has one but a few
+     * lines of words alone (ActionsJsonTest).
+     */
+    val icon: ImageVector? get() = action.icon(stateOn)
 }
 
 /**

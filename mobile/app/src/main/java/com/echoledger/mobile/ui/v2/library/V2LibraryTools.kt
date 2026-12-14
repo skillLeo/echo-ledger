@@ -688,7 +688,7 @@ fun SwipeRow(pinned: Boolean, enabled: Boolean, onPin: () -> Unit, onDelete: () 
                     )
                 }
                 if (!toPin) words()
-                Icon(side.icon, null, Modifier.size(EchoTokens.Icon.lg).actionIcon(side.icon), tint = ink)
+                side.icon?.let { Icon(it, null, Modifier.size(EchoTokens.Icon.lg).actionIcon(it), tint = ink) }
                 if (toPin) words()
             }
         }

@@ -17,6 +17,7 @@ import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
@@ -24,6 +25,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -51,6 +53,8 @@ import com.echoledger.mobile.ui.v2.library.ImproveSheet
 import com.echoledger.mobile.ui.v2.library.LibraryMenuActions
 import com.echoledger.mobile.ui.v2.library.LibraryMenuData
 import com.echoledger.mobile.ui.v2.library.LibraryMenuSheet
+import com.echoledger.mobile.ui.v2.library.LibraryModel
+import com.echoledger.mobile.ui.v2.library.LibraryState
 import com.echoledger.mobile.ui.v2.library.LibraryTarget
 import com.echoledger.mobile.ui.v2.library.LineActionsSheet
 import com.echoledger.mobile.ui.v2.library.LineUi
@@ -69,16 +73,20 @@ import com.echoledger.mobile.ui.v2.library.ShareLines
 import com.echoledger.mobile.ui.v2.library.SwipeRow
 import com.echoledger.mobile.ui.v2.library.TranscriptState
 import com.echoledger.mobile.ui.v2.library.UploadMenuContent
+import com.echoledger.mobile.ui.v2.library.V2LibraryContent
 import com.echoledger.mobile.ui.v2.library.V2RecordingContent
 import com.echoledger.mobile.ui.v2.library.V2TrashContent
 import com.echoledger.mobile.ui.v2.library.exportWords
 import com.echoledger.mobile.ui.v2.library.rowTalkBack
 import com.echoledger.mobile.ui.v2.live.V2PillMenu
 import com.echoledger.mobile.ui.v2.live.V2RecordingPill
+import com.echoledger.mobile.ui.v2.shell.v2Text
 import com.echoledger.mobile.ui.v2.theme.EchoLanguage
 import com.echoledger.mobile.ui.v2.theme.EchoV2Theme
 import com.echoledger.mobile.ui.v2.tokens.EchoTokens
 import java.io.File
+import java.time.ZonedDateTime
+import java.util.Locale
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -87,6 +95,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -479,21 +488,57 @@ class ActionsJsonTest {
     }
 
     /**
-     * Every menu helper that draws an action's icon without a fallback (a bar button, a ⋮ line, a sub-menu, the pill's
-     * buttons and lines) is only ever given an action that has one, so none can crash for want of an icon.
+     * Every action has an icon (its on side too), so no line or button can crash or go bare for want of one; only the
+     * lines of words alone in [WORDS_ONLY] have none, and each of those must really have none.
      */
     @Test
-    fun everyActionAHelperDrawsHasAnIcon() {
-        val helpers = Regex("""\b(ActionButton|ActionItem|SubMenuItem|PillButton|MenuRow)\(\s*PhoneAction\.(\w+)""")
-        val src = repoFile("mobile/app/src/main/java/com/echoledger/mobile/ui/v2/library/PhoneActions.kt").parentFile.parentFile
-        val used = src.walkTopDown().filter { it.extension == "kt" }
-            .flatMap { file -> helpers.findAll(file.readText()).map { "${file.name}: ${it.groupValues[1]}" to it.groupValues[2] } }
-            .toList()
-        assertTrue("the helpers are used: $used", used.size >= 10)
-        for ((where, name) in used) {
-            val action = PhoneAction.valueOf(name)
-            assertNotNull("$where draws $name, which has no icon", action.icon())
-            if (action.on != null) assertNotNull("$where draws $name on, which has no icon", action.icon(stateOn = true))
+    fun everyActionHasAnIconButTheWordsOnlyOnes() {
+        for (action in PhoneAction.entries) {
+            if (action in WORDS_ONLY) {
+                assertNull("${action.name} has an icon now: take it out of WORDS_ONLY", action.icon())
+            } else {
+                assertNotNull("${action.name} has no icon", action.icon())
+                assertNotNull("${action.name} has no icon for its on side", action.icon(stateOn = true))
+            }
+        }
+    }
+
+    /**
+     * A row's long press (the Library without its tools) moves the recording to the trash at once, as the swipe does:
+     * its line says so in the swipe's words, with no "…", and no question follows.
+     */
+    @Test
+    fun aRowsLongPressMovesToTrashAtOnceInTheSwipesWords() {
+        for (language in languages) {
+            val urdu = language == EchoLanguage.Urdu
+            val locale = if (urdu) Locale.forLanguageTag("ur-PK") else Locale.UK
+            val now = ZonedDateTime.parse("2026-11-17T12:00:00+05:00[Asia/Karachi]")
+            val items = V2Fixtures.library(urdu)
+            val deleted = mutableListOf<String>()
+            show(language) {
+                V2LibraryContent(
+                    state = LibraryState.Ready(LibraryModel.rows(items, emptySet(), "", now, v2Text, locale), emptyList(), false, true),
+                    query = "",
+                    onQuery = {},
+                    views = emptySet(),
+                    onToggleView = {},
+                    initials = "AS",
+                    onOpen = {},
+                    onDelete = { deleted += it.id },
+                    onRetryUpload = {},
+                    onRetry = {},
+                    onTrash = {},
+                    onAccount = {}
+                )
+            }
+            compose.onAllNodes(hasText(checkNotNull(items.first().title))).onFirst().performTouchInput { longClick() }
+            compose.waitForIdle()
+            val words = res(language).getString(PhoneAction.SwipeToTrash.label)
+            assertTrue("actions.json says $words ($language)", words in wordsOf("recording.moveToTrash", language))
+            compose.onNode(hasTestTag(TAG + "recording.moveToTrash") and hasText(words) and hasClickAction()).performClick()
+            compose.waitForIdle()
+            assertEquals("moved at once ($language)", listOf(items.first().id), deleted)
+            compose.onAllNodes(isDialog()).assertCountEquals(0)
         }
     }
 
@@ -716,6 +761,9 @@ class ActionsJsonTest {
     }
 
     companion object {
+        /** The actions that are lines of words alone: the script menu's choices and a view's Move up and Move down. */
+        private val WORDS_ONLY = setOf(PhoneAction.ScriptUrdu, PhoneAction.ScriptRomanUrdu, PhoneAction.MoveUp, PhoneAction.MoveDown)
+
         private const val TAG = "action:"
 
         /**
