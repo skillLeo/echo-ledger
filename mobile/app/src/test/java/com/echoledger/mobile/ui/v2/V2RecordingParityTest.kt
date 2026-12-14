@@ -219,7 +219,7 @@ class V2RecordingParityTest : ScreenTest() {
         open(item(important = false))
         awaitText("Hi, thanks for calling.")
         press("Share")
-        press("Send to a teammate")
+        press("Send to a teammate…")
         awaitText("Their emails")
         awaitText("Note (optional)")
         val fields = compose.onAllNodes(androidx.compose.ui.test.hasSetTextAction())

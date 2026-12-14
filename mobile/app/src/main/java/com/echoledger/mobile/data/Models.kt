@@ -1008,7 +1008,9 @@ data class ClientDto(
     @SerialName("parent_id") val parentId: String? = null,
     val path: List<NamedRef> = emptyList(),
     @SerialName("children_count") val childrenCount: Int = 0,
-    @SerialName("nested_session_count") val nestedSessionCount: Int? = null
+    @SerialName("nested_session_count") val nestedSessionCount: Int? = null,
+    /** Since 2.0.0-ai (UX-09): when it was archived (ISO-8601), or null while it is not (and on an older server). */
+    @SerialName("archived_at") val archivedAt: String? = null
 )
 
 /** A filing rule of a project (since v1.5): "title" contains, "app" (a source_app), or a "contact". */
@@ -1320,7 +1322,14 @@ data class SecurityEventDto(
 )
 
 @Serializable
-data class ClientsResponse(val data: List<ClientDto>)
+data class ClientsResponse(
+    val data: List<ClientDto>,
+    /**
+     * Whether the server's projects carry `archived_at` (even when null): a server of 2.0.0-ai or later, which can archive
+     * (UX-09). Read from the answer itself ([com.echoledger.mobile.net.ApiClient.clients]), never sent.
+     */
+    @kotlinx.serialization.Transient val archiveKnown: Boolean = false
+)
 
 /** `POST /api/live-translate/token` (since v1.3, Phase B): a temporary Soniox key and how to open its WebSocket. */
 @Serializable
