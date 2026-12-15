@@ -59,3 +59,9 @@
 .el-change-plan__pay { display: flex; flex-direction: column; margin-inline-end: auto; }
 .el-change-plan__done { display: flex; flex-direction: column; gap: var(--el-space-8); }
 .el-change-plan__done p { margin: 0; }
+
+/* A destructive action said quietly (Cancel this change): red words, no fill or border, the danger tint on hover. */
+.el-button--quiet-danger { color: var(--el-role-danger-default); }
+.el-button--quiet-danger:hover:not(:disabled) { background: var(--el-role-danger-soft); }
+.el-change-plan__waiting { margin: 0; }
+.el-plan-card__about { text-wrap: pretty; }

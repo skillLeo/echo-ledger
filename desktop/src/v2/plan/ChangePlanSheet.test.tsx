@@ -190,11 +190,11 @@ describe("Change plan", () => {
     expect(screen.queryByRole("button", { name: "Request Pro" })).toBeNull();
   });
 
-  it("a change already waiting is said before asking, and nothing more can be asked", async () => {
-    const next = { key: "free", name: "Free", starts_at: FEB, until: null };
-    show(onBusiness({ plan: { key: "business", name: "Business", badge: null, color: null, expires_at: FEB, trial_minutes_left: null, next } }), "pro");
+  it("a change already waiting (said by the preview) is said before asking, and nothing more can be asked", async () => {
+    respondWith("plan_change_preview", ({ plan }) => preview(String(plan), { waiting: { key: "free", name: "Free", starts_at: FEB, until: null } }));
+    show(onBusiness(), "pro");
     const dialog = await screen.findByRole("dialog", { name: "Change plan" });
-    expect(dialog).toHaveTextContent("Your plan moves to Free on 1 February 2027. To choose another plan, cancel that change on Plan & billing first.");
+    await waitFor(() => expect(dialog).toHaveTextContent("Your plan moves to Free on 1 February 2027. To choose another plan, cancel that change on Plan & billing first."));
     expect(within(dialog).queryByRole("button", { name: "Request Pro" })).toBeNull();
   });
 
@@ -243,20 +243,38 @@ describe("where Change plan opens from", () => {
     act(() => resetEntitlementsForTests(e));
     render(<><PlanPageV2 e={e} role="owner" workspace="Acme" onKey={vi.fn()} /><ChangePlanSheet /></>);
     const lower = screen.getByRole("region", { name: "Lower plans" });
-    expect(within(lower).getByText("Transcripts use your own free Groq key.")).toBeInTheDocument();
+    // Its full stop held to the word before it (never alone on a line).
+    expect(within(lower).getByText("Transcripts use your own free Groq key\u2060.")).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Higher plans" })).toBeInTheDocument();
     fireEvent.click(within(lower).getByRole("button", { name: "Choose Free" }));
     expect(screen.getByRole("dialog", { name: "Change plan" })).toBeInTheDocument();
     expect(screen.getByRole("radio", { name: /^Free/ })).toBeChecked();
   });
 
-  it("Plan & usage says a change waiting to start, and offers no other lower plan until then", () => {
+  it("Plan & usage, while a change waits: only the line and Cancel this change, a quiet red button, one date style", () => {
     const next = { key: "pro", name: "Pro", starts_at: FEB, until: null };
     const e = onBusiness({ plan: { key: "business", name: "Business", badge: null, color: null, expires_at: FEB, trial_minutes_left: null, next } });
     render(<PlanPageV2 e={e} role="owner" workspace="Acme" onKey={vi.fn()} />);
     expect(screen.getByText("Your plan moves to Pro on 1 February 2027.")).toBeInTheDocument();
-    expect(within(screen.getByRole("region", { name: "Lower plans" })).queryByRole("button")).toBeNull();
+    expect(screen.getByText("Paid until 1 February 2027")).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Lower plans" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Higher plans" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Plans" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Change plan" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Upgrade/ })).toBeNull();
+    const cancel = screen.getByRole("button", { name: "Cancel this change" });
+    expect(cancel).toHaveClass("el-button--quiet", "el-button--quiet-danger");
+    expect(cancel).not.toHaveClass("el-button--danger");
+  });
+
+  it("Change plan from Storage, while a change waits: the line and Cancel this change, no plans to pick", async () => {
+    const next = { key: "free", name: "Free", starts_at: FEB, until: null };
+    show(onBusiness({ plan: { key: "business", name: "Business", badge: null, color: null, expires_at: FEB, trial_minutes_left: null, next } }));
+    const dialog = await screen.findByRole("dialog", { name: "Change plan" });
+    expect(within(dialog).queryByRole("radiogroup")).toBeNull();
+    expect(dialog).toHaveTextContent("Your plan moves to Free on 1 February 2027.");
+    expect(within(dialog).getByRole("button", { name: "Cancel this change" })).toHaveClass("el-button--quiet-danger");
+    expect(callsOf("plan_change_preview")).toEqual([]);
   });
 
   it("Plan & usage offers no plan change to anyone but the owner or an admin", () => {

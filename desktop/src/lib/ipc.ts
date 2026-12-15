@@ -198,6 +198,9 @@ export interface FeatureEntitlement {
   enabled: boolean;
   name: string | null;
   description: string | null;
+  /** The server's Urdu for the name and the description, when it sends them. */
+  name_ur?: string | null;
+  description_ur?: string | null;
   cost: string | null;
   lowest_plan: string | null;
 }
@@ -311,6 +314,8 @@ export interface OfferedPlan {
   price_text?: string | null;
   highlights?: string[];
   description: string | null;
+  /** The server's Urdu for the description, when it sends it. */
+  description_ur?: string | null;
   features: string[];
   limits: Record<string, number | null>;
   /** Since 2.0.0-ap: against the plan in use; none from an older server, where the window ranks the plans itself. */

@@ -2,8 +2,8 @@
 // asking for a lower plan, and the line for a change waiting to start. An older server (no `change`) keeps today's
 // ranking and lists no lower plans.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { plansAbove, plansBelow } from "./entitlements";
-import { askLabel, changeRows, nextLine, refusalLine } from "./planChange";
+import { featureWords, planDescription, plansAbove, plansBelow } from "./entitlements";
+import { askLabel, changeRows, keepStop, nextLine, refusalLine } from "./planChange";
 import type { Entitlements, OfferedPlan, PlanChangePreview } from "./ipc";
 import { makeEntitlements } from "../test/fixtures";
 import { resetLanguageForTests, setLanguage } from "../i18n";
@@ -153,5 +153,30 @@ describe("what a lower plan changes", () => {
     expect(rows.find((r) => r.id === "seats")?.sub).toBe("سب لوگ رہیں گے۔ کوئی نیا شامل نہیں ہو سکے گا۔");
     expect(plain(askLabel(lowerPreview({ payment: false }), "Free"))).toBe("Free پر جائیں");
     expect(refusalLine({ result: "not_allowed", message: "x" }, onBusiness())).toBe("اس ورک اسپیس کا پلان صرف مالک یا ایڈمن تبدیل کر سکتا ہے۔");
+  });
+});
+
+describe("words the server sends in the person's language", () => {
+  afterEach(() => resetLanguageForTests());
+
+  it("uses a plan's and a feature's Urdu when there is one, else its English", async () => {
+    const pro = { ...plan("pro", "Pro", "lower"), description: "For one person.", description_ur: "ایک فرد کے لیے۔" };
+    const e = makeEntitlements({ features: { ...makeEntitlements().features,
+      views: { enabled: false, name: "Transcript views", name_ur: "ٹرانسکرپٹ کے انداز", description: "Read it.", description_ur: "پڑھیں۔", cost: "paid", lowest_plan: "pro" } } });
+    expect(planDescription(pro)).toBe("For one person.");
+    expect(featureWords(e, "views").name).toBe("Transcript views");
+    await setLanguage("ur", { root: false });
+    expect(planDescription(pro)).toBe("ایک فرد کے لیے۔");
+    expect(featureWords(e, "views")).toEqual({ name: "ٹرانسکرپٹ کے انداز", description: "پڑھیں۔" });
+    expect(planDescription({ ...pro, description_ur: "  " })).toBe("For one person.");
+    expect(planDescription({ ...pro, description: null, description_ur: null })).toBeNull();
+  });
+
+  it("never leaves a full stop alone on a line", () => {
+    expect(keepStop("Nothing is deleted .")).toBe("Nothing is deleted\u2060.");
+    expect(keepStop("کچھ حذف نہیں ہوگا۔")).toBe("کچھ حذف نہیں ہوگا\u2060۔");
+    expect(keepStop("Pro\u2069.")).toBe("Pro\u2069\u2060.");
+    expect(keepStop("No stop")).toBe("No stop");
+    expect(keepStop("")).toBe("");
   });
 });

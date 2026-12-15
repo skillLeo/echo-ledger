@@ -5,10 +5,11 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { api, errorMessage, type Entitlements, type LimitEntitlement, type UpgradeRequest } from "../../../lib/ipc";
 import {
-  featureWords, isLocked, isTopPlan, noteUpgradeRequest, openRequest, openUpgradeSheet, planName, plansAbove, plansBelow, priceText, refreshEntitlements, refreshUpgradeRequest,
+  featureWords, isLocked, isTopPlan, noteUpgradeRequest, openRequest, openUpgradeSheet, planDescription, planName, plansAbove, plansBelow, priceText, refreshEntitlements, refreshUpgradeRequest,
   requestStage,
 } from "../../../lib/entitlements";
-import { cancelRefusalLine, nextLine, openChangePlan } from "../../../lib/planChange";
+import { keepStop, nextLine, openChangePlan } from "../../../lib/planChange";
+import { CancelChange } from "../../plan/CancelChange";
 import { count, formatTime, rowDate, rowDateWithYear, rupees, sentenceDate } from "../../../lib/format";
 import { fillWidth } from "../../../lib/motion";
 import { setting } from "../../../lib/settingsRegistry";
@@ -270,8 +271,10 @@ export function PlanPageV2({ e, role, workspace, onKey, run }: { e: Entitlements
   const name = plan ? planName(plan) : null;
   const isFree = !plan || plan.key === "free";
   const top = isTopPlan(e);
-  const above = plansAbove(e);
-  const below = plansBelow(e);
+  // While a change waits to start, no plan is offered: the line and Cancel this change only.
+  const waiting = !!e.plan?.next;
+  const above = waiting ? [] : plansAbove(e);
+  const below = waiting ? [] : plansBelow(e);
   const moves = nextLine(e);
   const allowed = canUpgrade(role);
   const quiet = !!open || !allowed;
@@ -297,27 +300,6 @@ export function PlanPageV2({ e, role, workspace, onKey, run }: { e: Entitlements
       void refreshUpgradeRequest();
     }
   };
-  // Cancel this change (2.0.0-ap): the change waiting to start is cancelled; the plan stays as it is.
-  const [undoing, setUndoing] = useState<"ask" | "busy" | null>(null);
-  const [undoError, setUndoError] = useState<string | null>(null);
-  const undo = async () => {
-    setUndoing("busy");
-    setUndoError(null);
-    try {
-      const answer = await api.cancelPlanChange();
-      void refreshEntitlements();
-      if (answer.result === "cancelled") {
-        noteUpgradeRequest(answer.request);
-        setUndoing(null);
-        void run?.(async () => undefined, t("Change cancelled"));
-        return;
-      }
-      setUndoError(cancelRefusalLine(answer));
-    } catch (err) {
-      setUndoError(errorMessage(err));
-    }
-    setUndoing("ask");
-  };
   const minutes = e.limits.monthly_minutes;
   const ownKey = isLocked(e, "platform_transcription") || !minutes || minutes.limit === 0;
   const uploads = e.limits.uploads_per_day;
@@ -336,7 +318,7 @@ export function PlanPageV2({ e, role, workspace, onKey, run }: { e: Entitlements
                 : t(":workspace's plan is managed by its owner.", { workspace })} />}
               {isFree && allowed && <Line text={t("Transcripts use your own free Groq key.")} />}
               {!isFree && price && <Line className="el-tabular" text={price} />}
-              {!isFree && <Line text={plan?.expires_at ? t("Paid until :date", { date: rowDateWithYear(plan.expires_at) }) : t("No end date")} />}
+              {!isFree && <Line text={plan?.expires_at ? t("Paid until :date", { date: sentenceDate(plan.expires_at) }) : t("No end date")} />}
               {plan?.trial_minutes_left ? <Line text={tc(":minutes trial minutes left", plan.trial_minutes_left, { minutes: count(plan.trial_minutes_left) })} /> : null}
               {allowed && !open && top && <Line text={t("You're on our top plan.")} />}
               {moves && <Line className="el-plan-card__next" text={moves} />}
@@ -344,14 +326,14 @@ export function PlanPageV2({ e, role, workspace, onKey, run }: { e: Entitlements
             {/* While a change waits to start, Cancel this change takes Change plan's place (the owner or an admin). */}
             {allowed && moves && (
               <div className="el-plan-card__actions" id="setting-plan.cancel-change" data-setting="plan.cancel-change" tabIndex={-1}>
-                <Button variant="danger" onClick={() => { setUndoError(null); setUndoing("ask"); }}>{t("Cancel this change")}</Button>
+                <CancelChange plan={name ?? ""} onCancelled={() => void run?.(async () => undefined, t("Change cancelled"))} />
               </div>
             )}
-            {allowed && !open && (next || (below.length > 0 && !plan?.next)) && (
+            {allowed && !open && (next || below.length > 0) && (
               <div className="el-plan-card__actions" id="setting-plan.upgrade" data-setting="plan.upgrade" tabIndex={-1}>
                 {next && <Button variant="primary" onClick={() => flow(next.key)}>{isFree ? t("Upgrade") : t("Upgrade to :plan", { plan: planName(next) })}</Button>}
                 {isFree && above.length > 0 && <Button variant="quiet" onClick={scrollToPlans}>{t("Compare plans")}</Button>}
-                {below.length > 0 && !plan?.next && <Button variant={next ? "quiet" : "secondary"} onClick={() => openChangePlan(null)}>{t("Change plan")}</Button>}
+                {below.length > 0 && <Button variant={next ? "quiet" : "secondary"} onClick={() => openChangePlan(null)}>{t("Change plan")}</Button>}
               </div>
             )}
           </div>
@@ -414,23 +396,14 @@ export function PlanPageV2({ e, role, workspace, onKey, run }: { e: Entitlements
             <Card key={p.key}>
               <div className="el-plan-card" data-testid={`plan-${p.key}`}>
                 <div className="el-plan-card__head"><span className="el-title-s">{planName(p)}</span>{planPrice(p) && <span className="el-secondary el-tabular">{planPrice(p)}</span>}</div>
-                {p.key === "free" && <div className="el-plan-card__body el-secondary"><Line text={t("Transcripts use your own free Groq key.")} /></div>}
+                {/* Free says how transcripts are made (the web's line); another plan its description, the server's Urdu when sent. */}
+                {(p.key === "free" || planDescription(p)) && <div className="el-plan-card__body el-secondary"><Line className="el-plan-card__about" text={keepStop(p.key === "free" ? t("Transcripts use your own free Groq key.") : planDescription(p)!)} /></div>}
                 {/* What changes is said in Change plan, before anything is asked; nothing more while a change waits to start. */}
-                {!open && !e.plan?.next && <div className="el-plan-card__actions"><Button onClick={() => openChangePlan(p.key)}>{t("Choose :plan", { plan: planName(p) })}</Button></div>}
+                {!open && <div className="el-plan-card__actions"><Button onClick={() => openChangePlan(p.key)}>{t("Choose :plan", { plan: planName(p) })}</Button></div>}
               </div>
             </Card>
           ))}
         </section>
-      )}
-      {undoing && plan?.next && (
-        <Dialog open alert title={t("Stay on :plan?", { plan: name ?? "" })}
-          description={t("The change is cancelled and nothing else changes. If you paid for it, write to us and we will refund it.")}
-          onClose={() => { setUndoing(null); setUndoError(null); }}
-          actions={<>
-            {undoError && <p dir={lineDir(undoError)} className="el-field__error" role="alert">{undoError}</p>}
-            <Button onClick={() => { setUndoing(null); setUndoError(null); }}>{t("Keep the change")}</Button>
-            <Button variant="danger" loading={undoing === "busy"} onClick={() => void undo()}>{t("Cancel this change")}</Button>
-          </>} />
       )}
       {cancelling && (
         <Dialog open alert title={t("Cancel this request?")} description={t("If you've already paid, add your receipt instead. Cancelling doesn't refund a payment.")}

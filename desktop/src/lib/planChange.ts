@@ -36,6 +36,12 @@ export function useChangePlan(): ChangeRequest {
 
 // ---- Words ----------------------------------------------------------------------------------------------------------
 
+/** A line whose full stop (". " or Urdu "۔") never goes to a line of its own: a word joiner holds it to the word
+ * before (a space before it goes). */
+export function keepStop(line: string): string {
+  return line.replace(/\s*([.۔])$/u, "\u2060$1");
+}
+
 /** A plan's name by its key, from the plans on offer (or the change waiting, or made from its key). */
 function nameOf(e: Entitlements | null | undefined, key: string): string {
   const offered = e?.plans.find((p) => p.key === key);

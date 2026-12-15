@@ -8,7 +8,10 @@ import { api, errorMessage, type Entitlements, type OfferedPlan, type PlanChange
 import {
   noteUpgradeRequest, openUpgradeSheet, planName, plansAbove, plansBelow, priceText, refreshEntitlements, requestStage, useEntitlements,
 } from "../../lib/entitlements";
-import { askLabel, changeRows, closeChangePlan, notAllowedLine, refusalLine, useChangePlan, waitingLine } from "../../lib/planChange";
+import { askLabel, changeRows, closeChangePlan, nextLine, notAllowedLine, refusalLine, useChangePlan, waitingLine } from "../../lib/planChange";
+import { CancelChange } from "./CancelChange";
+import { canUpgrade } from "../../views/main/Upgrade";
+import { useAccount } from "../../views/main/AccountSettings";
 import { rupees, sentenceDate } from "../../lib/format";
 import { Button, Checkbox, Dialog, Loading, Radio, Skeleton } from "../components";
 import { language, lineDir, t } from "../../i18n";
@@ -40,6 +43,29 @@ type Preview = { plan: string; data: PlanChangePreview | null; error: string | n
 type Refused = "not_allowed" | "waiting" | null;
 
 function ChangePlan({ e, initial }: { e: Entitlements; initial: string | null }) {
+  if (e.plan?.next?.starts_at) return <Waiting e={e} />;
+  return <Choose e={e} initial={initial} />;
+}
+
+/** While a change waits to start: the line and Cancel this change only (no plan is offered until it is cancelled). */
+function Waiting({ e }: { e: Entitlements }) {
+  const line = nextLine(e) ?? "";
+  const current = e.plan ? planName(e.plan) : "";
+  // Who may cancel: the workspace's owner or an admin (`workspace.role`); nothing until the account is read.
+  const [account] = useAccount();
+  const allowed = account !== undefined && canUpgrade(account?.workspace?.role ?? null);
+  return (
+    <Dialog open title={t("Change plan")} onClose={closeChangePlan}
+      actions={<Button variant="secondary" onClick={closeChangePlan}>{t("Close")}</Button>}>
+      <div className="el-change-plan" data-testid="change-plan">
+        <p className="el-change-plan__waiting" dir={lineDir(line)}>{line}</p>
+        {allowed && <div><CancelChange plan={current} onCancelled={closeChangePlan} /></div>}
+      </div>
+    </Dialog>
+  );
+}
+
+function Choose({ e, initial }: { e: Entitlements; initial: string | null }) {
   const higher = plansAbove(e);
   const lower = plansBelow(e);
   const all = [...higher, ...lower];
