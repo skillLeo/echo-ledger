@@ -65,9 +65,9 @@ describe("the Library's right-click menus (UX-22)", () => {
     const menu = screen.getByRole("menu", { name: "Recording actions" });
     // Transcribed: no Transcribe; Ask about this and Share wait for what runs them (left out, not greyed). Read: Mark as
     // unread (contract 2.0.0-t).
-    expect(groups(menu)).toEqual([["Open"], ["Pin", "Mark as important", "Mark as unread", "Labels", "Move to project"], ["Rename…", "Export", "For AI, with screens"], ["Move to trash"]]);
+    expect(groups(menu)).toEqual([["Open"], ["Pin", "Mark as important", "Mark as unread", "Labels", "Move to project"], ["Rename…", "Export", "For AI, with screens"], ["Move to Trash"]]);
     expect(within(menu).queryByText(/Select|Keep forever|Copy for AI|WhatsApp/)).toBeNull();
-    expect(within(menu).getByRole("menuitem", { name: "Move to trash" })).toHaveClass("el-menu__option--danger");
+    expect(within(menu).getByRole("menuitem", { name: "Move to Trash" })).toHaveClass("el-menu__option--danger");
     // No title for one recording.
     expect(menu.querySelector(".el-menu__title")).toBeNull();
     fireEvent.keyDown(menu, { key: "Escape" });
@@ -86,7 +86,7 @@ describe("the Library's right-click menus (UX-22)", () => {
     fireEvent.contextMenu(row("Voice note"), { clientX: 40, clientY: 60 });
     const menu = screen.getByRole("menu", { name: "Actions for 2 recordings" });
     expect(menu.querySelector(".el-menu__title")).toHaveTextContent("2 recordings");
-    expect(groups(menu)).toEqual([["Transcribe"], ["Pin", "Mark as important", "Mark as unread", "Labels", "Move to project"], ["Export"], ["Move to trash"]]);
+    expect(groups(menu)).toEqual([["Transcribe"], ["Pin", "Mark as important", "Mark as unread", "Labels", "Move to project"], ["Export"], ["Move to Trash"]]);
     fireEvent.click(within(menu).getByRole("menuitem", { name: /^Mark as important/ }));
     await act(flushAsync);
     expect(callsOf("sessions_bulk")).toEqual([{ ids: ["bilal", "voice"], action: "important", clientId: null, label: null }]);
@@ -98,7 +98,7 @@ describe("the Library's right-click menus (UX-22)", () => {
     await show();
     fireEvent.click(screen.getByRole("button", { name: "More for Bilal Qureshi" }));
     const more = screen.getByRole("menu", { name: "More for Bilal Qureshi" });
-    expect(words(more)).toEqual(["Open", "Pin", "Mark as important", "Mark as unread", "Labels", "Move to project", "Rename…", "Export", "For AI, with screens", "Move to trash"]);
+    expect(words(more)).toEqual(["Open", "Pin", "Mark as important", "Mark as unread", "Labels", "Move to project", "Rename…", "Export", "For AI, with screens", "Move to Trash"]);
     fireEvent.click(within(more).getByRole("menuitem", { name: "Move to project" }));
     const projects = screen.getByRole("menu", { name: "Move to project" });
     expect(words(projects)).toEqual(["No project", "Qureshi Textiles"]);
@@ -196,7 +196,7 @@ describe("the Library's right-click menus (UX-22)", () => {
     const menu = screen.getByRole("menu", { name: "Recording actions" });
     expect(keysOf(menu)).toEqual({
       Open: "Enter", Transcribe: "Ctrl+T", Pin: null, "Mark as important": "Ctrl+Shift+L", "Mark as unread": "Ctrl+Shift+U", Labels: null, "Move to project": null,
-      "Rename…": "F2", Export: null, "Move to trash": "Delete",
+      "Rename…": "F2", Export: null, "Move to Trash": "Delete",
     });
     fireEvent.keyDown(menu, { key: "Escape" });
     act(() => row("Bilal Qureshi").focus());
@@ -366,9 +366,9 @@ describe("the Library's right-click menus (UX-22)", () => {
     // Trash's empty space: Empty trash…, which asks first.
     fireEvent.contextMenu(screen.getByRole("heading", { level: 1, name: /^Trash/ }).closest(".el-lib__main") as HTMLElement, { clientX: 300, clientY: 600 });
     const trash = screen.getByRole("menu", { name: "Trash actions" });
-    expect(groups(trash)).toEqual([["Empty trash…"]]);
-    expect(within(trash).getByRole("menuitem", { name: "Empty trash…" })).toHaveClass("el-menu__option--danger");
-    fireEvent.click(within(trash).getByRole("menuitem", { name: "Empty trash…" }));
+    expect(groups(trash)).toEqual([["Empty Trash…"]]);
+    expect(within(trash).getByRole("menuitem", { name: "Empty Trash…" })).toHaveClass("el-menu__option--danger");
+    fireEvent.click(within(trash).getByRole("menuitem", { name: "Empty Trash…" }));
     await act(flushAsync);
     // Old call was restored: the trash held only Older call.
     expect(callsOf("bin_erase")).toEqual([{ id: "old2" }]);

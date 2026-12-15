@@ -59,6 +59,20 @@ pub struct StorageSpace {
     /// signed-in server ([`get_more_link`]).
     #[serde(default)]
     pub get_more_url: Option<String>,
+    /// The person's own Keep recordings for (since 2.0.0-ao): `Some(Some(days))`, `Some(None)` when nothing is deleted
+    /// (the server's null), `None` from an older server (no field: the window says GET /api/storage's days then).
+    #[serde(default, deserialize_with = "days_or_null", skip_serializing_if = "Option::is_none")]
+    pub retention_days: Option<Option<u32>>,
+}
+
+/// `retention_days` as sent: a whole number of days or null; anything else reads as not said.
+fn days_or_null<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<Option<u32>>, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(match value {
+        serde_json::Value::Null => Some(None),
+        serde_json::Value::Number(n) => n.as_u64().and_then(|d| u32::try_from(d).ok()).map(Some),
+        _ => None,
+    })
 }
 
 /// A running storage add-on (2.0.0-an): its name ("+5 GB"), size, period and when it ends.
@@ -125,6 +139,7 @@ impl Default for StorageSpace {
             text: String::new(),
             addons: Vec::new(),
             get_more_url: None,
+            retention_days: None,
         }
     }
 }
@@ -1048,5 +1063,28 @@ mod tests {
         assert_eq!(sent["get_more_url"], "https://echo.example.test/app/settings/storage/more");
         let older: StorageSpace = serde_json::from_value(serde_json::json!({"used_bytes": 1, "total_bytes": 2})).unwrap();
         assert!(older.addons.is_empty() && older.get_more_url.is_none());
+    }
+
+    #[test]
+    fn the_storage_says_the_person_s_own_days_kept_forever_or_nothing_from_an_older_server() {
+        let read = |extra: serde_json::Value| -> StorageSpace {
+            let mut body = serde_json::json!({"used_bytes": 1, "total_bytes": 2});
+            body.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            serde_json::from_value(body).unwrap()
+        };
+        // 2.0.0-ao: the days in use for this person (their Keep recordings for), null when nothing is deleted.
+        let chosen = read(serde_json::json!({"retention_days": 14}));
+        assert_eq!(chosen.retention_days, Some(Some(14)));
+        assert_eq!(serde_json::to_value(&chosen).unwrap()["retention_days"], 14);
+        let forever = read(serde_json::json!({"retention_days": null}));
+        assert_eq!(forever.retention_days, Some(None));
+        let sent = serde_json::to_value(&forever).unwrap();
+        assert!(sent.as_object().unwrap().contains_key("retention_days") && sent["retention_days"].is_null(), "null is said on as null");
+        // An older server: no field, and none said on (the window falls back to GET /api/storage's days).
+        let older = read(serde_json::json!({}));
+        assert_eq!(older.retention_days, None);
+        assert!(!serde_json::to_value(&older).unwrap().as_object().unwrap().contains_key("retention_days"));
+        // Anything else is not a day count: read as not said.
+        assert_eq!(read(serde_json::json!({"retention_days": "14"})).retention_days, None);
     }
 }

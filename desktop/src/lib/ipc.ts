@@ -2148,6 +2148,11 @@ export interface StorageSpace {
   addons?: StorageAddon[];
   /** Where Get more storage opens on the website (since 2.0.0-an); opened only on the signed-in server. */
   get_more_url?: string | null;
+  /**
+   * The person's own Keep recordings for (since 2.0.0-ao): days, null when nothing is deleted; left out by an older
+   * server (GET /api/storage's `retention_days` says the days then).
+   */
+  retention_days?: number | null;
 }
 /** A running storage add-on (2.0.0-an): its name ("+5 GB"), size, period and when it ends. */
 export interface StorageAddon {

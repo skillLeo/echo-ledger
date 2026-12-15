@@ -27,6 +27,15 @@ describe("the action list (actions.json)", () => {
     }
   });
 
+  it("Trash is a place, named with its capital in every label and question (Move to Trash, Empty Trash…)", () => {
+    const of = (id: string) => ACTIONS.find((a) => a.id === id)!;
+    expect(of("recording.moveToTrash").label).toBe("Move to Trash");
+    expect(of("trash.empty").label).toBe("Empty Trash…");
+    expect(of("trash.empty").confirm).toBe("Empty the Trash? Its recordings can't be brought back.");
+    expect(of("recording.deleteNow").confirm).toBe("Delete immediately? It can't be brought back from the Trash.");
+    for (const a of ACTIONS) expect(`${a.label} ${a.confirm ?? ""}`, a.id).not.toMatch(/\btrash\b/);
+  });
+
   it("Pause recording has the pause glyph, and Resume (its paused state) the play glyph, as Stop has its square", () => {
     const glyph = (paused: boolean) => menuItems(["live.pauseRecording"], { platform: "windows", state: { recording: true, paused } })[0].icon;
     expect(glyph(false)).toBe(Icons.PauseIcon);
@@ -105,7 +114,7 @@ describe("the labels", () => {
     expect(macTitle("Account & plan…")).toBe("Account & Plan…");
     expect(macTitle("For 15 minutes")).toBe("For 15 Minutes");
     expect(actionLabel("recording.moveToTrash", mac)).toBe("Move to Trash");
-    expect(actionLabel("recording.moveToTrash", win)).toBe("Move to trash");
+    expect(actionLabel("recording.moveToTrash", win)).toBe("Move to Trash");
   });
 
   it("labels follow the app's state: Pin ↔ Unpin, Mark as Unread ↔ Mark as Read, Hide ↔ Show Sidebar, Undo <what>", () => {

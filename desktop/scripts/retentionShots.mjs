@@ -3,7 +3,7 @@
 // days chosen, 7, 14 and 30 open, 60 and 90 in Pro, Never delete in Business), on a
 // Mac window of 1280 × 800, English and Urdu ("&applang=ur" with v21_urdu), light and dark. Each picture is
 // docs/v2/design-review/RET-01/desktop/<scene>-<lang>-<theme>.png:
-//   row       Privacy & data's page at Storage: the two rows and the line under them
+//   row       Storage's page at Keep recordings for: the two rows and the line under them
 //   choices   Keep recordings for's choices open: 60 and 90 days with Pro's tag, Custom…, Never delete with Business's
 //   custom    Custom… with 21 days typed, and the line saying what goes
 //   confirm   7 days chosen: what the server would move to Trash now, asked before it is saved
@@ -28,13 +28,13 @@ const browser = await chromium.launch();
 await mkdir(out, { recursive: true });
 const problems = [];
 const scenes = (process.env.KEEP_SCENES ?? "row,choices,custom,confirm").split(",").map((s) => s.trim()).filter(Boolean);
-/** Privacy & data's place among the panel's groups (Storage is a section of its page). */
-const PRIVACY_GROUP = 3;
+/** Storage's place among the panel's groups (its own row, after Privacy & data). */
+const STORAGE_GROUP = 4;
 
-const openPrivacy = async (page) => {
+const openStorage = async (page) => {
   const rows = page.locator(".el-panel .el-nav-list .el-nav-item--row");
   if (!(await rows.count())) await page.locator('.el-rail__item[data-place="settings"]').first().click();
-  await rows.nth(PRIVACY_GROUP).click();
+  await rows.nth(STORAGE_GROUP).click();
   await page.locator('[data-v2="settings-group"]').first().waitFor();
   await page.waitForTimeout(400);
   const row = page.locator('[id="setting-storage.retention"]');
@@ -54,7 +54,7 @@ try {
         await page.locator('[data-v2="settings"], [data-v2="settings-group"]').first().waitFor();
         if (lang === "ur") await page.waitForFunction(() => document.documentElement.dir === "rtl", null, { timeout: 30_000 }).catch(() => undefined);
         await page.waitForTimeout(800);
-        const row = await openPrivacy(page);
+        const row = await openStorage(page);
         if (scene !== "row") {
           await row.getByRole("combobox").click();
           await page.getByRole("listbox").waitFor();

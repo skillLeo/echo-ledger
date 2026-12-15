@@ -522,19 +522,19 @@ const commands: Record<string, (args: Args) => unknown> = {
       : [];
     return { data, next_page: null };
   },
-  // `&bin=1`: three recordings in Trash, one with no title, erased 48 hours after they were deleted.
+  // `&bin=1`: three recordings in Trash, one with no title, erased 7 days (the server's default) after they were deleted.
   bin_list: () => {
     if (params.get("bin") !== "1") return null;
     const hoursAgo = (h: number) => new Date(Date.now() - h * 3_600_000).toISOString();
-    const erase = (h: number) => new Date(Date.now() + (48 - h) * 3_600_000).toISOString();
+    const erase = (h: number) => new Date(Date.now() + (168 - h) * 3_600_000).toISOString();
     return { data: [
       { id: "b1", title: "Supplier call with Bilal", client: null, started_at: hoursAgo(30), duration_ms: 754_000, deleted_at: hoursAgo(2), erase_at: erase(2) },
       { id: "b2", title: "", client: null, started_at: hoursAgo(50), duration_ms: 65_000, deleted_at: hoursAgo(20), erase_at: erase(20) },
       { id: "b3", title: "Weekly sync (old)", client: null, started_at: hoursAgo(200), duration_ms: 2_520_000, deleted_at: hoursAgo(40), erase_at: erase(40) },
     ] };
   },
-  // With &keep=1 (STO-A) the server's Trash keeps 7 days, as retention says.
-  trash_keep_hours: () => (params.get("keep") === "1" ? 168 : 48),
+  // The server's Trash keeps 7 days (its default since RET-01, `trash.keep_hours` 168), as retention says.
+  trash_keep_hours: () => 168,
   session_notes: ({ id }) => (id === "r5" ? { data: NOTES_R5 } : null),
   client_workspace: ({ id }) => ({ data: id === "c-acme" ? WORKSPACE : { ...WORKSPACE, client: { ...WORKSPACE.client, id, name: CLIENTS.find((c) => c.id === id)?.name ?? "" }, brief: null, memory: [], notes: [], files: [] } }),
   client_ask: () => ({ data: ANSWER }),
@@ -724,8 +724,10 @@ if (storageScene) {
     empty_trash: { count: 4, bytes: 30 * MiB, frees_now: true, permanent: true },
   };
   const statusBefore = commands.app_status;
-  commands.app_status = (args) => ({ ...(statusBefore(args) as object), storage: space, storageHeld: held });
-  commands.storage_space = () => space;
+  // With `&keep=1` the storage says the person's own days (2.0.0-ao), following Keep recordings for; else none (older).
+  const spaceNow = () => (retention ? { ...space, retention_days: retention.effective_days } : space);
+  commands.app_status = (args) => ({ ...(statusBefore(args) as object), storage: spaceNow(), storageHeld: held });
+  commands.storage_space = () => spaceNow();
   commands.storage_addons = () => (addonsHere ? { allowed: true, active: [running], upcoming: [upcoming] } : { allowed: false, active: [], upcoming: [] });
   // The pill while recording says the storage from urgent up; `&pillblocked=1`: nothing records, and the core's
   // "pill:blocked" (window.fixtureEmit) shows a call not recorded for full storage.

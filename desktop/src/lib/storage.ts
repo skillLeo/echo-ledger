@@ -154,17 +154,17 @@ export function keptTime(days: number, lang?: Lang): string {
   return tc(":count day|:count days", days);
 }
 
-/** "kept 30 days"; a plan that deletes nothing by itself (0 days): "kept until you delete them". */
-export function keptLine(days: number, lang?: Lang): string {
+/** "kept 30 days"; nothing deleted (null, or 0 from GET /api/storage): "kept forever". */
+export function keptLine(days: number | null, lang?: Lang): string {
   const { t } = wordsIn(lang);
-  return days > 0 ? t("kept :time", { time: keptTime(days, lang) }) : t("kept until you delete them");
+  return days !== null && days > 0 ? t("kept :time", { time: keptTime(days, lang) }) : t("kept forever");
 }
 
 export type StorageSummary = { text: string; tone: "" | "warn" | "full" };
 
 /**
  * Settings' Storage row, under its name: "1.2 GB of 10 GB used · kept 30 days" (Unlimited: "1.2 GB used · kept 30 days"),
- * amber at warning and urgent, red when full. From a server without storage, today's size of the recordings; null until
+ * the person's own Keep recordings for ("kept forever" when nothing is deleted), amber at warning and urgent, red when full. From a server without storage, today's size of the recordings; null until
  * something is known.
  */
 export function storageSummary(space: StorageSpace | null | undefined, info: Pick<StorageInfo, "recordings_bytes" | "retention_days"> | null | undefined, lang?: Lang): StorageSummary | null {
@@ -172,8 +172,10 @@ export function storageSummary(space: StorageSpace | null | undefined, info: Pic
   if (space === null) return info ? { text: fileSize(info.recordings_bytes), tone: "" } : null;
   const used = usedLine(space, lang);
   const level = unlimited(space) ? "ok" : levelOf(space);
+  // The person's own days (2.0.0-ao); from an older server, GET /api/storage's.
+  const days = space.retention_days !== undefined ? space.retention_days : info ? info.retention_days : undefined;
   return {
-    text: info ? `${used} · ${keptLine(info.retention_days, lang)}` : used,
+    text: days !== undefined ? `${used} · ${keptLine(days, lang)}` : used,
     tone: level === "full" ? "full" : level === "warning" || level === "urgent" ? "warn" : "",
   };
 }
@@ -318,6 +320,21 @@ export function useKnownStorage(): StorageSpace | null {
   }, () => known);
 }
 
+const changedListeners = new Set<() => void>();
+/** The storage changed here (Keep recordings for saved): every view of it reads it again. */
+export function storageChanged(): void {
+  changedListeners.forEach((l) => l());
+}
+function useStorageChanges(): number {
+  const [seq, setSeq] = useState(0);
+  useEffect(() => {
+    const bump = () => setSeq((n) => n + 1);
+    changedListeners.add(bump);
+    return () => void changedListeners.delete(bump);
+  }, []);
+  return seq;
+}
+
 /**
  * Settings › Storage: the storage read from the server now, then kept up to date with the core's status (`app:status`);
  * `undefined` until the first answer, null from a server without storage.
@@ -325,6 +342,7 @@ export function useKnownStorage(): StorageSpace | null {
 export function useStorageSpace(): { space: StorageSpace | null | undefined; held: StorageHeld } {
   const [space, setSpace] = useState<StorageSpace | null | undefined>(undefined);
   const [held, setHeld] = useState<StorageHeld>({ count: 0, bytes: 0 });
+  const changes = useStorageChanges();
   useEffect(() => {
     let live = true;
     // A status from before the storage was read says none: what was read stays.
@@ -340,7 +358,7 @@ export function useStorageSpace(): { space: StorageSpace | null | undefined; hel
       live = false;
       void stop.then((un) => un());
     };
-  }, []);
+  }, [changes]);
   return { space, held };
 }
 
@@ -348,13 +366,14 @@ export function useStorageSpace(): { space: StorageSpace | null | undefined; hel
 export function useStorageSummary(lang?: Lang): StorageSummary | null {
   const { space } = useStorageSpace();
   const [info, setInfo] = useState<StorageInfo | null>(null);
+  const changes = useStorageChanges();
   useEffect(() => {
     let live = true;
     api.storage().then((i) => live && setInfo(i ?? null), () => undefined);
     return () => {
       live = false;
     };
-  }, []);
+  }, [changes]);
   return storageSummary(space, info, lang);
 }
 

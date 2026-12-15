@@ -38,8 +38,11 @@ export function StoragePageV2({ limitBytes = null, retention = null }: { limitBy
   const percent = info && limitBytes ? Math.min(100, Math.round((info.recordings_bytes / limitBytes) * 100)) : null;
   const tone = percent === null ? "" : percent >= 100 ? "full" : percent >= 80 ? "warn" : "";
   const used = info ? storageValue(info.recordings_bytes, limitBytes) : t("Checking…");
+  // With Keep recordings for above (its own note says what is kept), Trash's note as on the web; else today's whole note.
   const footer = <>
-    <p>{t("Recordings are deleted after the time your plan keeps them, unless you keep them or their project does. Deleted recordings stay in Trash for :time.", { time: trashTime(trashHours) })}</p>
+    <p>{retention
+      ? t("Trash keeps them for :trash, so you can still bring them back. After that they are erased for good.", { trash: trashTime(trashHours) })
+      : t("Recordings are deleted after the time your plan keeps them, unless you keep them or their project does. Deleted recordings stay in Trash for :time.", { time: trashTime(trashHours) })}</p>
     {error && <p className="el-field__error" role="alert">{error}</p>}
   </>;
   const keptRows = <>

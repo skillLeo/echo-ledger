@@ -18,7 +18,8 @@ import { FLAGS } from "../src/v2/gallery/cases.mjs";
 const desktop = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = join(desktop, "..", "docs", "design", "screens", "desktop", "sto-c");
 process.env.ECHOLEDGER_DEFAULT_SERVER ??= "https://ledger.example.com";
-const server = await createServer({ root: desktop, logLevel: "error", server: { port: 5276, strictPort: false } });
+// The repository's folder too: with "&keep=1" the fixture reads the server's Keep recordings for sample (docs/api-samples).
+const server = await createServer({ root: desktop, logLevel: "error", server: { port: 5276, strictPort: false, fs: { allow: [join(desktop, "..")] } } });
 await server.listen();
 const base = server.resolvedUrls.local[0];
 const browser = await chromium.launch();
@@ -30,12 +31,13 @@ const SCENES = [
   ["storage-near", "settings", "&storage=near", "[data-testid=storage-space][data-level=warning]"],
   ["storage-full", "settings", "&storage=full", "[data-testid=storage-space][data-level=full]"],
   ["storage-unlimited", "settings", "&storage=unlimited", "[data-testid=storage-space]"],
-  // Settings' list with Storage as its own row after Privacy & data, its line under the name (red when full), and the
-  // Storage page from top to bottom in a tall window: usage, plan, Extra storage, Free up space, what is kept, safety net.
-  ["settings-list-normal", "settings", "&storage=normal&addons=1", ".el-nav-item__sub"],
-  ["settings-list-full", "settings", "&storage=full", ".el-nav-item__sub.el-storage-value--full"],
-  ["storage-page", "settings", "&storage=normal&addons=1", "[data-part=usage] ~ [data-part=plan] ~ [data-part=extra] ~ [data-part=free-up] ~ [data-part=kept] ~ [data-part=safety-net]"],
-  ["storage-page-full", "settings", "&storage=full", "[data-part=usage] ~ [data-part=plan] ~ [data-part=free-up] ~ [data-part=kept] ~ [data-part=safety-net]"],
+  // Settings' list with Storage as its own row after Privacy & data, its line under the name (the person's own days; red
+  // when full), and the Storage page from top to bottom in a tall window: usage, plan, Extra storage, Free up space, Keep
+  // recordings for (RET-01, "&keep=1") with what is kept, safety net.
+  ["settings-list-normal", "settings", "&storage=normal&addons=1&keep=1", ".el-nav-item__sub"],
+  ["settings-list-full", "settings", "&storage=full&keep=1", ".el-nav-item__sub.el-storage-value--full"],
+  ["storage-page", "settings", "&storage=normal&addons=1&keep=1", "[data-part=usage] ~ [data-part=plan] ~ [data-part=extra] ~ [data-part=free-up] ~ [data-part=kept] ~ [data-part=safety-net]"],
+  ["storage-page-full", "settings", "&storage=full&keep=1", "[data-part=usage] ~ [data-part=plan] ~ [data-part=free-up] ~ [data-part=kept] ~ [data-part=safety-net]"],
   ["banner-warning", "library", "&storage=near", "[data-testid=storage-banner][data-level=warning]"],
   ["banner-urgent", "library", "&storage=urgent", "[data-testid=storage-banner][data-level=urgent]"],
   ["banner-full", "library", "&storage=full", "[data-testid=storage-banner][data-level=full]"],

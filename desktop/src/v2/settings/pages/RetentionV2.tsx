@@ -10,6 +10,7 @@ import { replyText, type AccountReply } from "../../../lib/account";
 import { openUpgradeSheet, planName, useEntitlements } from "../../../lib/entitlements";
 import { fileSize } from "../../../lib/format";
 import { setting } from "../../../lib/settingsRegistry";
+import { storageChanged } from "../../../lib/storage";
 import { Button, Dialog, ListRow, Select, TextField, type SelectOption } from "../../components";
 import { Group, type Run } from "./rows";
 import { t, tc } from "../../../i18n";
@@ -18,6 +19,8 @@ import { t, tc } from "../../../i18n";
 const PLAN_DEFAULT = "default";
 const CUSTOM = "custom";
 const NEVER = "0";
+/** How many days before anything moves to Trash the server warns (the web's RetentionPolicy::WARN_DAYS). */
+const WARN_DAYS = 3;
 /** Days as the server takes them for Custom… when it says no range. */
 const MOST_DAYS = 3650;
 
@@ -83,6 +86,8 @@ export function RetentionGroup({ account, onAccount, run }: { account: Account; 
     }, words);
     setBusy(false);
     if (!reply) return;
+    // Settings' Storage row says the person's days (storage's retention_days): read the storage again.
+    storageChanged();
     // What shows is the server's answer, never the choice made here; an answer this can't read reads the account again.
     const fresh = retentionOf({ retention: reply.data });
     if (fresh) return onAccount({ ...account, retention: fresh });
@@ -148,7 +153,9 @@ export function RetentionGroup({ account, onAccount, run }: { account: Account; 
 
   return (
     <>
-      <Group footer={<p>{t("Recordings you keep forever, projects kept forever, and recordings still uploading or transcribing are never deleted automatically.")}</p>}>
+      {/* Under it, as on the web: what is never deleted, and the warning before anything moves (RetentionPolicy::WARN_DAYS). */}
+      <Group footer={<p>{t("Recordings you keep forever, projects kept forever, and recordings still uploading or transcribing are never deleted automatically.")}{" "}
+        {t("We tell you :days days before anything moves to Trash.", { days: WARN_DAYS })}</p>}>
         <ListRow compact anchor="storage.retention" title={keepTitle}
           control={<Select label={keepTitle} hideLabel value={value} options={options} shown={keptWords(r.effective_days)} disabled={busy} onChange={choose} className="el-setting__select" />} />
         <ListRow compact anchor="storage.retention_scope" title={scopeTitle} meta={r.scope === "audio" ? t("Keep transcripts, summaries and screen moments. Recommended.") : undefined}

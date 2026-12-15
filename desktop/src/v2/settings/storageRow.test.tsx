@@ -7,7 +7,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { flushAsync, resetTauriMock, respond } from "../../test/tauri";
 import { makeSettings, makeStatus } from "../../test/fixtures";
 import { makeSpace } from "../../test/storageFixtures";
-import { GB } from "../../lib/storage";
+import { GB, storageChanged } from "../../lib/storage";
 import { fileSize } from "../../lib/format";
 import { searchSettings } from "../../lib/settingsIndex";
 import { SettingsPanel } from "../shell/PlacePanels";
@@ -100,7 +100,29 @@ describe("the Storage row's live line", () => {
     const space = makeSpace({ total_bytes: null, percent: null, level: "ok", used_bytes: Math.round(1.2 * GB), plan: { key: "business", name: "Business", storage_bytes: null } });
     expect(await line(space)).toHaveTextContent(/^1\.2 GB used · kept 30 days$/);
     cleanup();
-    expect(await line(space, 0)).toHaveTextContent(/^1\.2 GB used · kept until you delete them$/);
+    expect(await line(space, 0)).toHaveTextContent(/^1\.2 GB used · kept forever$/);
+  });
+
+  it("the person's own Keep recordings for (storage's retention_days, 2.0.0-ao), not the plan's days", async () => {
+    // The plan keeps 30 days (GET /api/storage); the person chose 14.
+    expect(await line(makeSpace({ level: "ok", retention_days: 14 }), 30)).toHaveTextContent(/· kept 14 days$/);
+    cleanup();
+    // null: nothing is deleted.
+    expect(await line(makeSpace({ level: "ok", retention_days: null }), 30)).toHaveTextContent(/· kept forever$/);
+    cleanup();
+    // No field (an older server): GET /api/storage's days, as before.
+    const older = makeSpace({ level: "ok" });
+    delete (older as { retention_days?: unknown }).retention_days;
+    expect(await line(older, 90)).toHaveTextContent(/· kept 90 days$/);
+  });
+
+  it("follows a change to Keep recordings for: the storage is read again", async () => {
+    const sub = await line(makeSpace({ level: "ok", retention_days: 30 }));
+    expect(sub).toHaveTextContent(/kept 30 days$/);
+    respond("storage_space", makeSpace({ level: "ok", retention_days: 7 }));
+    await act(() => storageChanged());
+    await flush();
+    expect(sub).toHaveTextContent(/kept 7 days$/);
   });
 
   it("an older server (no storage to say): today's size of the recordings", async () => {
@@ -121,6 +143,9 @@ describe("the Storage row's live line", () => {
     const sub = await line(makeSpace({ level: "ok", used_bytes: Math.round(1.2 * GB), total_bytes: 10 * GB }), 30, "اسٹوریج");
     expect(sub.textContent).toContain("1.2 GB");
     expect(sub.textContent!.replace(/[\u2066-\u2069]/g, "")).toContain("30 دن رکھی جاتی ہیں");
+    cleanup();
+    const forever = await line(makeSpace({ level: "ok", retention_days: null }), 30, "اسٹوریج");
+    expect(forever.textContent).toContain("ہمیشہ رکھی جاتی ہیں");
     expect(sub).toHaveAttribute("dir", "rtl");
     expect(sub.textContent).not.toMatch(/used|kept|days/);
   });

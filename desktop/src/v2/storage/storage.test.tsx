@@ -5,7 +5,7 @@
 // the Trash (Restore audio, and gone for good), and every word of them in Urdu.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { callsOf, emitEvent, fail, flushAsync, resetTauriMock, respond, respondWith } from "../../test/tauri";
@@ -279,6 +279,29 @@ describe("Settings › Storage's block", () => {
     await flush();
     expect(screen.getByText("Earlier row")).toBeInTheDocument();
     expect(screen.queryByTestId("storage-space")).toBeNull();
+  });
+});
+
+describe("hours of calls left", () => {
+  it("are the server's own (hours_left), whatever the rate; none when the server says none", async () => {
+    const { hoursLeftLine } = await import("../../lib/storage");
+    expect(hoursLeftLine(makeSpace({ hours_left: 7.4, bytes_per_hour: 28 * MB }))).toBe("about 7 hours of calls left");
+    expect(hoursLeftLine(makeSpace({ hours_left: 7.4, bytes_per_hour: 14 * MB }))).toBe("about 7 hours of calls left");
+    expect(hoursLeftLine(makeSpace({ hours_left: null, bytes_per_hour: 28 * MB }))).toBeNull();
+  });
+
+  it("no file of the app works them out from a rate of its own (STO-E changes the server's)", () => {
+    const files: string[] = [];
+    const walk = (dir: string) => {
+      for (const name of readdirSync(dir)) {
+        const path = join(dir, name);
+        if (statSync(path).isDirectory()) walk(path);
+        else if (/\.(ts|tsx)$/.test(name) && !/\.test\.|test[\\/]|gallery/.test(path)) files.push(path);
+      }
+    };
+    walk(src);
+    const found = files.filter((f) => /bytes_per_hour\s*[*/]|\/\s*\(?\s*1[0-9]\s*\*\s*(MB|MiB|1024)|MB_PER_HOUR|BYTES_PER_HOUR/.test(readFileSync(f, "utf8")));
+    expect(found).toEqual([]);
   });
 });
 

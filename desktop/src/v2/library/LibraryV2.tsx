@@ -1767,14 +1767,14 @@ export function LibraryV2({ onImport, onRecord, openRequest, viewRequest, review
     box.addEventListener("contextmenu", on);
     return () => box.removeEventListener("contextmenu", on);
   }, []);
-  /** Empty trash…: asks, then erases every recording in Trash (their audio and transcripts), and says how many. */
+  /** Empty Trash…: asks, then erases every recording in Trash (their audio and transcripts), and says how many. */
   const emptyTrash = async () => {
     const all = bin ?? [];
     if (!all.length) return;
     const ok = await confirmAction({
-      title: t("Empty the trash?"),
+      title: t("Empty the Trash?"),
       body: tc(":count recording and their transcripts are erased from the server. This can't be undone.|:count recordings and their transcripts are erased from the server. This can't be undone.", all.length),
-      confirm: t("Empty trash"), tone: "danger",
+      confirm: t("Empty Trash"), tone: "danger",
     });
     if (!ok) return;
     let erased = 0;
