@@ -235,6 +235,8 @@ Route::middleware(['auth:sanctum', EnsureNotSuspended::class, TouchDevice::class
                 Route::delete('upgrade-requests/{id}/proofs/{proof}', [UpgradeRequestController::class, 'destroyProof'])->name('api.upgrade-requests.proofs.destroy');
                 Route::post('upgrade-requests/{id}/paid', [UpgradeRequestController::class, 'paid'])->name('api.upgrade-requests.paid');
                 Route::post('upgrade-requests/{id}/cancel', [UpgradeRequestController::class, 'cancel'])->name('api.upgrade-requests.cancel');
+                // Since 2.0.0-ap: the owner or an admin cancels the plan change waiting to start in the workspace.
+                Route::post('v1/plan-change/cancel', [PlanChangeController::class, 'cancel'])->name('api.v1.plan-change.cancel');
             });
             Route::post('account/sign-out-everywhere', [AccountController::class, 'signOutEverywhere'])->name('api.account.sign-out-everywhere');
             // Since 2.0.0-w (B5): changing the call rules, only while the call_rules flag is on; 60 a minute per person.

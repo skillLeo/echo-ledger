@@ -185,7 +185,7 @@
                 "uploads_per_day": 50,
                 "ai_usd_month": 0
             },
-            "change": "higher"
+            "change": "current"
         },
         {
             "key": "pro",

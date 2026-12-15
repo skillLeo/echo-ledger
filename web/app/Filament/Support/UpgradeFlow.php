@@ -232,8 +232,16 @@ final class UpgradeFlow
             }, 'tag' => __('Approved'), 'tone' => 'success',
                 'body' => [self::approvedLine($request, $plan)],
                 'primary' => null, 'secondary' => ['label' => 'Dismiss', 'action' => 'dismissRequest']],
-            'cancelled' => ['stage' => $stage, 'title' => __('You cancelled your :plan request', ['plan' => $plan]), 'tag' => __('upgrade_context.tag_cancelled'), 'tone' => 'neutral',
-                'body' => [__('You can start again any time.')], 'primary' => null, 'secondary' => null],
+            // Since 2.0.0-ap: a plan change approved to start later, then cancelled (by the workspace or by our team).
+            'cancelled' => $request->starts_at !== null && $request->started_at === null && $request->approved_plan !== null
+                ? ['stage' => $stage, 'title' => __('Your move to :plan is cancelled', ['plan' => $plan]), 'tag' => __('upgrade_context.tag_cancelled'), 'tone' => 'neutral',
+                    'body' => [match (true) {
+                        $request->reply === UpgradeRequests::TEAM_CHANGED => __(UpgradeRequests::TEAM_CHANGED),
+                        $request->decided_by !== null && filled($request->reply) => (string) $request->reply,
+                        default => __('You stay on your plan. Nothing is deleted.'),
+                    }], 'primary' => null, 'secondary' => null]
+                : ['stage' => $stage, 'title' => __('You cancelled your :plan request', ['plan' => $plan]), 'tag' => __('upgrade_context.tag_cancelled'), 'tone' => 'neutral',
+                    'body' => [__('You can start again any time.')], 'primary' => null, 'secondary' => null],
             default => ['stage' => 'awaiting_payment', 'title' => __(':plan requested', ['plan' => $plan]), 'tag' => __('Waiting for payment'), 'tone' => 'neutral',
                 'body' => [$reference !== null
                     ? __('Send :amount to our bank account, then add a screenshot of the receipt. Reference :reference.', ['amount' => self::amount($request), 'reference' => $reference])

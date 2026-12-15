@@ -14,6 +14,7 @@ use App\Services\AuditLog;
 use App\Services\Entitlements\Entitlements;
 use App\Services\Entitlements\Features;
 use App\Services\Entitlements\PaymentDetails;
+use App\Services\Entitlements\UpgradeRequests;
 use App\Services\SettingsRepository;
 use App\Services\Staff\StaffAccess;
 use App\Support\Brand;
@@ -328,7 +329,8 @@ class Plans extends Page implements HasTable
                 Action::make('assign')->label('Assign')->icon(Heroicon::OutlinedArrowRightCircle)->color('gray')
                     ->authorize(fn (): bool => StaffAccess::can('customers.manage'))
                     ->visible(fn (Plan $record): bool => ! $record->isArchived())
-                    ->modalDescription('The workspace is on this plan from now on: its limits and features apply at once. With an end date it goes back to the default plan then.')
+                    ->modalDescription('The workspace is on this plan from now on: its limits and features apply at once. With an end date it goes back to the default plan then. '
+                        .'A plan change waiting to start there moves to the new end on the same plan, or is cancelled on another plan or with no end date (the customer is told).')
                     ->schema([
                         Select::make('workspace_id')->label('Workspace')->required()->searchable()->options(fn (): array => self::workspaceOptions()),
                         DateTimePicker::make('until')->label('Until (optional)')->minDate(now())->seconds(false),
@@ -337,10 +339,19 @@ class Plans extends Page implements HasTable
                         $workspace = Workspace::query()->find((int) $data['workspace_id']);
                         if ($workspace instanceof Workspace) {
                             $until = filled($data['until'] ?? null) ? Carbon::parse((string) $data['until']) : null;
+                            $before = app(Entitlements::class)->plan($workspace->id);
                             $workspace->forceFill(['plan_id' => $record->id, 'plan_expires_at' => $until])->save();
                             app(Entitlements::class)->forget();
                             app(AuditLog::class)->record('plan_assigned', (int) auth()->id(), $workspace, "{$workspace->name} is now on the {$record->name} plan".($until !== null ? ' until '.$until->toDateString() : ''));
-                            Notification::make()->title(e("{$workspace->name} is now on {$record->name}"))->success()->send();
+                            /** @var User $staff */
+                            $staff = auth()->user();
+                            // Since 2.0.0-ap: a plan change waiting to start there moves to the new end, or is cancelled.
+                            $waiting = app(UpgradeRequests::class)->afterStaffChange($workspace->id, $before, $record, $until, $staff);
+                            Notification::make()->title(e("{$workspace->name} is now on {$record->name}"))
+                                ->body(match ($waiting) {
+                                    'moved' => 'The plan change waiting there moved to the new end.', 'cancelled' => 'The plan change waiting there was cancelled; the customer is told.', default => null
+                                })
+                                ->success()->send();
                         }
                     }),
                 Action::make('delete')->label('Delete')->icon(Heroicon::OutlinedTrash)->color('danger')

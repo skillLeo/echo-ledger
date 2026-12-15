@@ -53,6 +53,13 @@ class Plan extends Model
 {
     public const PERSONAL = 'personal';
 
+    /** Since 2.0.0-ap: how one plan stands to another (changeBetween()); the words of the API's `change`. */
+    public const HIGHER = 'higher';
+
+    public const LOWER = 'lower';
+
+    public const SAME = 'current';
+
     /** The plan new sign-ups get (since v1.5). */
     public const FREE = 'free';
 
@@ -166,14 +173,30 @@ class Plan extends Model
     }
 
     /**
-     * Whether this plan ranks above [$other] (the order on the comparison, then the price): the one rule for which
-     * plans are higher and which are lower, on the web and in the API (since 2.0.0-ap). Two plans at the same place
-     * and price rank above neither.
+     * Since 2.0.0-ap, the one rule for which plans are higher and which are lower (the web's plan lists, the
+     * entitlements' cards, asking, approving and the plan change preview): `higher`, `lower`, or `current` for the
+     * same plan and for one at the same place and price, which cannot be asked for. A plan that costs nothing never
+     * ranks above one with a price (nor a priced one below it); otherwise plans rank by their place on the comparison,
+     * then their price by bank transfer in rupees.
      */
+    public static function changeBetween(self $current, self $plan): string
+    {
+        if ($plan->is($current)) {
+            return self::SAME;
+        }
+        $rank = match (true) {
+            $plan->costsNothing() && ! $current->costsNothing() => -1,
+            ! $plan->costsNothing() && $current->costsNothing() => 1,
+            default => [$plan->sort_order, $plan->pricePkr() ?? 0] <=> [$current->sort_order, $current->pricePkr() ?? 0],
+        };
+
+        return $rank > 0 ? self::HIGHER : ($rank < 0 ? self::LOWER : self::SAME);
+    }
+
+    /** Whether this plan ranks above [$other] (changeBetween()). */
     public function ranksAbove(self $other): bool
     {
-        return $this->sort_order > $other->sort_order
-            || ($this->sort_order === $other->sort_order && (float) $this->price_usd > (float) $other->price_usd);
+        return self::changeBetween($other, $this) === self::HIGHER;
     }
 
     /** Since 2.0.0-ap: nothing to pay for this plan (no price in any form, and no price text other than "Free"). */

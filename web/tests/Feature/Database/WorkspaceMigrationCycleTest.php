@@ -1887,18 +1887,28 @@ it('adds the plan change fields, keeps every request, and on the way back keeps 
     $older = (string) Str::ulid();
     $waiting = (string) Str::ulid();
     $db->table('upgrade_requests')->insert(['id' => $older, 'user_id' => $user, 'workspace_id' => $workspace, 'plan' => 'business', 'status' => 'approved', 'created_at' => $now, 'updated_at' => $now]);
+    $db->table('plans')->where('key', 'pro')->update(['price_pkr' => 2999]);
     $db->table('upgrade_requests')->insert(['id' => $waiting, 'user_id' => $user, 'workspace_id' => $workspace, 'plan' => 'pro', 'status' => 'approved', 'approved_plan' => 'pro',
         'approved_until' => $until, 'direction' => 'lower', 'starts_at' => $end, 'created_at' => $now, 'updated_at' => $now]);
+    // A move to Free (no price, no end) and a priced plan with no end: nothing paid ahead, so nothing is kept for them.
+    $toFree = $db->table('workspaces')->insertGetId(['name' => 'Shop', 'plan_id' => $business, 'plan_expires_at' => $end, 'created_at' => $now, 'updated_at' => $now]);
+    $noEnd = $db->table('workspaces')->insertGetId(['name' => 'Office', 'plan_id' => $business, 'plan_expires_at' => $end, 'created_at' => $now, 'updated_at' => $now]);
+    $db->table('upgrade_requests')->insert(['id' => (string) Str::ulid(), 'user_id' => $user, 'workspace_id' => $toFree, 'plan' => 'free', 'status' => 'approved', 'approved_plan' => 'free',
+        'approved_until' => null, 'direction' => 'lower', 'starts_at' => $end, 'created_at' => $now, 'updated_at' => $now]);
+    $db->table('upgrade_requests')->insert(['id' => (string) Str::ulid(), 'user_id' => $user, 'workspace_id' => $noEnd, 'plan' => 'pro', 'status' => 'approved', 'approved_plan' => 'pro',
+        'approved_until' => null, 'direction' => 'lower', 'starts_at' => $end, 'created_at' => $now, 'updated_at' => $now]);
 
     // Back: the waiting lower plan can't be kept, so the workspace keeps its plan until the end of the time paid for.
     cycleArtisan('migrate:rollback', ['--step' => PLAN_CHANGE_STEPS]);
     expect($schema->hasColumn('upgrade_requests', 'direction'))->toBeFalse()
         ->and($schema->hasColumn('upgrade_requests', 'starts_at'))->toBeFalse()
-        ->and($db->table('upgrade_requests')->count())->toBe(2)
+        ->and($db->table('upgrade_requests')->count())->toBe(4)
         ->and((int) $db->table('workspaces')->where('id', $workspace)->value('plan_id'))->toBe($business)
-        ->and(Carbon::parse((string) $db->table('workspaces')->where('id', $workspace)->value('plan_expires_at'))->equalTo($until))->toBeTrue();
+        ->and(Carbon::parse((string) $db->table('workspaces')->where('id', $workspace)->value('plan_expires_at'))->equalTo($until))->toBeTrue()
+        ->and(Carbon::parse((string) $db->table('workspaces')->where('id', $toFree)->value('plan_expires_at'))->equalTo($end))->toBeTrue()
+        ->and(Carbon::parse((string) $db->table('workspaces')->where('id', $noEnd)->value('plan_expires_at'))->equalTo($end))->toBeTrue();
 
     cycleArtisan('migrate');
     expect($schema->hasColumns('upgrade_requests', ['direction', 'starts_at', 'started_at']))->toBeTrue()
-        ->and($db->table('upgrade_requests')->whereNull('direction')->count())->toBe(2);
+        ->and($db->table('upgrade_requests')->whereNull('direction')->count())->toBe(4);
 });

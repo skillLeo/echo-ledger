@@ -21,6 +21,7 @@ use App\Services\Accounts\SettingsRegistry;
 use App\Services\Entitlements\Entitlements;
 use App\Services\Entitlements\Features;
 use App\Services\Entitlements\TranscriptionKeys;
+use App\Services\Entitlements\UpgradeRequests;
 use App\Services\WebSessions;
 use App\Services\Workspaces\ConsoleAccess;
 use App\Services\Workspaces\CurrentWorkspace;
@@ -44,6 +45,10 @@ final class SettingsContext
 
     private bool $requestRead = false;
 
+    private ?UpgradeRequest $waiting = null;
+
+    private bool $waitingRead = false;
+
     public function __construct(public readonly User $user)
     {
         $workspace = $this->workspaceId();
@@ -60,9 +65,12 @@ final class SettingsContext
             'free_or_key' => ! $platform || $key,
             'key' => $key,
             'buyer' => $buyer,
-            'can_upgrade' => $buyer && $higher && ! $this->hasOpenRequest(),
+            // Since 2.0.0-ap not while a plan change waits to start in the workspace (one at a time).
+            'can_upgrade' => $buyer && $higher && ! $this->hasOpenRequest() && $this->waitingChange() === null,
             // Since 2.0.0-ap: a plan below this one to move to (the owner's or an admin's to ask for).
-            'can_change_plan' => $buyer && $role !== null && $role->manages() && $this->lowerPlans() !== [] && ! $this->hasOpenRequest(),
+            'can_change_plan' => $buyer && $role !== null && $role->manages() && $this->lowerPlans() !== [] && ! $this->hasOpenRequest() && $this->waitingChange() === null,
+            // Since 2.0.0-ap: the change waiting to start may be cancelled here (by the owner or an admin).
+            'can_cancel_change' => $role !== null && $role->manages() && $this->waitingChange() !== null,
             'seats' => $seats === null || $seats > 1,
             'team_member' => $team,
             'two_step' => $user->hasTwoFactor(),
@@ -122,8 +130,7 @@ final class SettingsContext
     {
         $current = $this->plan();
 
-        return array_values(array_filter(app(Entitlements::class)->offered(), fn (Plan $p): bool => ! $p->is($current)
-            && $p->ranksAbove($current) && $p->key !== Plan::FREE));
+        return array_values(array_filter(app(Entitlements::class)->offered(), fn (Plan $p): bool => Plan::changeBetween($current, $p) === Plan::HIGHER));
     }
 
     /** @return list<Plan> since 2.0.0-ap: the plans on offer ranked below the current one, cheapest first */
@@ -131,7 +138,7 @@ final class SettingsContext
     {
         $current = $this->plan();
 
-        return array_values(array_filter(app(Entitlements::class)->offered(), fn (Plan $p): bool => ! $p->is($current) && $current->ranksAbove($p)));
+        return array_values(array_filter(app(Entitlements::class)->offered(), fn (Plan $p): bool => Plan::changeBetween($current, $p) === Plan::LOWER));
     }
 
     /** The person's newest upgrade request for a plan, open or decided (a storage add-on's is on Settings › Storage). */
@@ -155,6 +162,18 @@ final class SettingsContext
     public function hasOpenRequest(): bool
     {
         return $this->openRequest() !== null;
+    }
+
+    /** Since 2.0.0-ap: the plan change approved to start later in the workspace, or null. */
+    public function waitingChange(): ?UpgradeRequest
+    {
+        if (! $this->waitingRead) {
+            $workspace = $this->workspaceId();
+            $this->waiting = $workspace > 0 ? UpgradeRequests::waitingFor($workspace) : null;
+            $this->waitingRead = true;
+        }
+
+        return $this->waiting;
     }
 
     /**

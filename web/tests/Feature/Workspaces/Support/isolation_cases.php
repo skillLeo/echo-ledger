@@ -438,7 +438,7 @@ function isoApiCases(array $b): array
         // Entitlements (v1.6): only the device's own person in its own workspace, never B's numbers or names.
         'api.me.entitlements' => ['GET', '/api/me/entitlements', [], 'list'],
         // Since 2.0.0-ap: a plan change's preview counts only the device's own person and its workspace.
-        'api.v1.plan-change' => ['GET', '/api/v1/plan-change?plan=free', [], fn (TestResponse $r): bool => $r->status() === 200
+        'api.v1.plan-change' => ['GET', '/api/v1/plan-change?plan=pro', [], fn (TestResponse $r): bool => $r->status() === 200
             && $r->json('data.storage.used_bytes') === app(StorageMeter::class)->count($b['alice']->id)['total'] && $r->json('data.waiting') === null],
         // A person's own key: only ever their own (no id in the request); a wrong key says so and changes nothing of B.
         'api.me.transcription-key.put' => ['PUT', '/api/me/transcription-key', ['provider' => 'groq', 'key' => 'short'],
@@ -455,6 +455,9 @@ function isoApiCases(array $b): array
         'api.upgrade-requests.proofs.destroy' => ['DELETE', "/api/upgrade-requests/{$b['upgrade']->id}/proofs/{$b['proof']->id}", [], 404],
         'api.upgrade-requests.paid' => ['POST', "/api/upgrade-requests/{$b['upgrade']->id}/paid", ['payment_reference' => 'HIJACK'], 404],
         'api.upgrade-requests.cancel' => ['POST', "/api/upgrade-requests/{$b['upgrade']->id}/cancel", [], 404],
+        // Since 2.0.0-ap: only the device's own workspace's waiting change; B's requests stay as they are.
+        'api.v1.plan-change.cancel' => ['POST', '/api/v1/plan-change/cancel', [], fn (TestResponse $r): bool => $r->status() === 404
+            && $r->json('code') === 'not_found' && unscoped(fn (): bool => UpgradeRequest::query()->whereKey($b['upgrade']->id)->value('status') === UpgradeRequest::PENDING)],
         // Since STO-D: the storage add-ons list shows A's own requests only (none), and asking never makes one for B.
         'api.v1.storage.addons' => ['GET', '/api/v1/storage/addons', [], fn (TestResponse $r): bool => $r->status() === 200 && $r->json('data.request') === null],
         'api.v1.storage.addon-requests.store' => ['POST', '/api/v1/storage/addon-requests', ['addon_id' => 999999, 'user_id' => $b['bob']->id],

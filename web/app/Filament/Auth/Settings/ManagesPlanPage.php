@@ -16,6 +16,7 @@ use App\Services\Entitlements\Entitlements;
 use App\Services\Entitlements\Features;
 use App\Services\Entitlements\PaymentProofs;
 use App\Services\Entitlements\PromoCodes;
+use App\Services\Entitlements\UpgradeRequests;
 use App\Support\Brand;
 use App\Support\Formats;
 use Filament\Actions\Action;
@@ -53,7 +54,10 @@ trait ManagesPlanPage
         }
         $matrixPlans = array_values(array_filter($offered, fn (Plan $p): bool => $p->key !== 'personal'));
         $features = app(Entitlements::class)->features($context->workspaceId(), $context->user->id);
-        $history = UpgradeRequest::query()->forPlans()->where('user_id', $context->user->id)->orderByDesc('created_at')->limit(5)->get();
+        // Payments only: a move to a lower plan with nothing to pay is no payment (Plan & billing says when it starts).
+        $history = UpgradeRequest::query()->forPlans()->where('user_id', $context->user->id)
+            ->where(fn ($q) => $q->whereNull('direction')->orWhere('direction', '!=', UpgradeRequest::LOWER)->orWhere('amount_due_pkr', '>', 0))
+            ->orderByDesc('created_at')->limit(5)->get();
         $planNames = UpgradeFlow::planNames($history->pluck('plan')->all());
         $trial = app(Entitlements::class)->trialMinutesLeft($context->workspaceId(), $context->user->id);
         $owner = $context->flag('member') && $workspace !== null ? User::query()->find(Entitlements::ownerOf($workspace->id)) : null;
@@ -67,12 +71,15 @@ trait ManagesPlanPage
             'trial' => $trial > 0 ? __(':minutes trial minutes left', ['minutes' => number_format($trial)]) : null,
             'managed' => $owner !== null ? __(':workspace is on :plan. Managed by :owner.', ['workspace' => $workspace->name, 'plan' => $plan->name, 'owner' => $owner->name]) : null,
             'buyer' => $buyer && ! $context->flag('member'),
-            'open' => $open !== null,
+            // Since 2.0.0-ap a plan change waiting to start counts as open: no Upgrade, Choose or promo code until it
+            // starts or is cancelled (it shows with its Cancel instead).
+            'open' => $open !== null || $context->waitingChange() !== null,
             'next' => $higher[0] ?? null,
             'top' => $higher === [],
             'upgradeUrl' => UpgradeFlow::chooseUrl($higher[0]->key ?? null),
             // Since 2.0.0-ap: Change plan, to a plan below this one (the nearest chosen), and the change waiting to start.
             'changeUrl' => $context->flag('can_change_plan') ? UpgradeFlow::chooseUrl(($lowerPlans = $context->lowerPlans()) !== [] ? $lowerPlans[array_key_last($lowerPlans)]->key : null) : null,
+            'cancelChange' => $context->flag('can_cancel_change'),
             'nextLine' => ($waiting = Entitlements::nextPayload($context->workspaceId())) !== null
                 ? __('Your plan moves to :plan on :date.', ['plan' => $waiting['name'], 'date' => UpgradeFlow::longDay($waiting['starts_at'])]) : null,
             'request' => $showCard ? UpgradeFlow::card($request) : null,
@@ -190,6 +197,32 @@ trait ManagesPlanPage
                 }
                 SettingsContext::forget();
                 Notification::make()->title(__('Request cancelled'))->success()->send();
+            });
+    }
+
+    /** Since 2.0.0-ap: the owner or an admin cancels the plan change waiting to start; the workspace keeps its plan. */
+    public function cancelPlanChangeAction(): Action
+    {
+        return Action::make('cancelPlanChange')->label(__('Cancel this change'))->color('danger')
+            ->requiresConfirmation()->modalIcon(null)
+            ->modalHeading(fn (): string => __('Stay on :plan?', ['plan' => $this->context()->plan()->name]))
+            ->modalDescription(__('The change is cancelled and nothing else changes. If you paid for it, write to us and we will refund it.'))
+            ->modalCancelActionLabel(__('Keep the change'))->modalSubmitActionLabel(__('Cancel this change'))
+            ->action(function (): void {
+                $context = $this->context();
+                try {
+                    app(UpgradeRequests::class)->cancelWaiting($context->workspaceId(), $context->user);
+                } catch (ApiError $e) {
+                    Notification::make()->title(match ($e->apiCode()) {
+                        'not_allowed' => __('Only the owner or an admin can change this workspace\'s plan.'),
+                        'plan_change_started' => __('This change has started already.'),
+                        default => __('No plan change is waiting.'),
+                    })->danger()->send();
+
+                    throw new Halt;
+                }
+                SettingsContext::forget();
+                Notification::make()->title(__('Change cancelled'))->success()->send();
             });
     }
 }
