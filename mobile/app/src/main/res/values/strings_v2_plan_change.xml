@@ -14,7 +14,6 @@
     <string name="v2_chp_now">Now</string>
     <string name="v2_chp_keep_until">Until then you keep %1$s.</string>
     <string name="v2_chp_storage_over">Your recordings use %1$s. %2$s has %3$s. Nothing is deleted. New recordings wait on this phone until you free up space or get more storage.</string>
-    <string name="v2_chp_storage_sub">Nothing is deleted. New recordings wait on your devices until you free up space or get more storage.</string>
     <string name="v2_chp_minutes">Transcription minutes</string>
     <string name="v2_chp_minutes_over">Transcription pauses until the 1st of next month.</string>
     <string name="v2_chp_devices_over">Your devices stay signed in. A new one can sign in once you remove one.</string>
@@ -31,4 +30,5 @@
     <string name="v2_chp_too_many">You have asked a few times today. Try again tomorrow.</string>
     <string name="v2_chp_done_now">You\'re on %1$s now.</string>
     <string name="v2_chp_done_body">Your plan stays as it is until then. Nothing is deleted.</string>
+    <string name="v2_chp_write_to_change">To change that, write to us.</string>
 </resources>

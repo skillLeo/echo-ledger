@@ -208,7 +208,8 @@ fun PlanPage(
     val open = request?.open == true
     SettingsPageFrame(stringResource(R.string.v2_set_page_plan), onBack, modifier, id = "plan", bottom = EchoTokens.Space.s24) {
         Column(Modifier.highlightedIf(highlight == "plan.upgrade")) {
-            CurrentPlan(plan, canBuy && !open, member, showPrice = canBuy, onUpgrade = {
+            // One change waits to start at a time (`409 plan_change_waiting`): no Upgrade or Choose until it starts.
+            CurrentPlan(plan, canBuy && !open && plan.next == null, member, showPrice = canBuy, onUpgrade = {
                 onFlow(FlowStart(plan.higherPlans.firstOrNull()?.key))
             }) {
                 scope.launch { plansAt.bringIntoView() }
@@ -228,7 +229,7 @@ fun PlanPage(
         Included(res, plan, canPay) { everyFeature = true }
         if (canBuy && (plan.higherPlans.isNotEmpty() || plan.lowerPlans.isNotEmpty())) {
             Column(Modifier.bringIntoViewRequester(plansAt).highlightedIf(highlight == "plan.pay" || highlight == "plan.promo")) {
-                Plans(plan, enabled = !open) { offer -> onFlow(FlowStart(offer.key)) }
+                Plans(plan, enabled = !open && plan.next == null) { offer -> onFlow(FlowStart(offer.key)) }
             }
         }
         if (canBuy) Note(stringResource(R.string.v2_pl_bank))
@@ -304,12 +305,13 @@ private fun CurrentPlan(
         // Since 2.0.0-ap: a change approved and waiting to start ("Your plan moves to Pro on 1 Feb 2027.").
         plan.next?.let { n ->
             val name = n.name.ifBlank { PlanState.planName(n.key) }
+            val day = PlanFormat.dateWithYear(n.startsAt)
             Text(
-                PlanFormat.dateWithYear(n.startsAt)?.let { stringResource(R.string.v2_chp_moves_to, name, it) }
-                    ?: stringResource(R.string.v2_chp_moves_to_soon, name),
+                day?.let { stringResource(R.string.v2_chp_moves_to, name, it) } ?: stringResource(R.string.v2_chp_moves_to_soon, name),
                 style = EchoV2.type.body,
                 color = c.textPrimary
             )
+            if (!member) Line(stringResource(R.string.v2_chp_write_to_change))
         }
         if (canUpgrade) {
             val next = plan.higherPlans.firstOrNull()
@@ -327,7 +329,12 @@ private fun CurrentPlan(
             }
         }
     }
-    if (paid && until != null) PlanFormat.longDate(plan.expiresAt)?.let { Note(stringResource(R.string.v2_pl_stops_on, it)) }
+    // With a change waiting the plan does not stop then: it moves on (the card says to which plan and when).
+    if (paid && until != null &&
+        plan.next == null
+    ) {
+        PlanFormat.longDate(plan.expiresAt)?.let { Note(stringResource(R.string.v2_pl_stops_on, it)) }
+    }
 }
 
 @Composable
@@ -529,11 +536,16 @@ private fun Plans(plan: PlanState, enabled: Boolean, onChoose: (PlanOfferDto) ->
 private fun PlanCard(offer: PlanOfferDto, enabled: Boolean, onChoose: (PlanOfferDto) -> Unit, lines: @Composable () -> Unit) {
     val c = EchoV2.colors
     EchoCard(Modifier.padding(horizontal = EchoTokens.Layout.pagePaddingMobile, vertical = EchoTokens.Space.s4)) {
+        val price = PlanFormat.price(offer.priceText, offer.pricePkr, offer.price)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(offer.name, style = EchoV2.type.bodyStrong, color = c.textPrimary, modifier = Modifier.weight(1f))
-            (PlanFormat.price(offer.priceText, offer.pricePkr, offer.price) ?: offer.description?.takeIf { it.isNotBlank() })?.let {
-                Text(it, style = EchoV2.type.body, color = c.textSecondary, modifier = Modifier.weight(1f, fill = false))
-            }
+            price?.let { Text(it, style = EchoV2.type.body, color = c.textSecondary) }
+        }
+        // A plan that costs nothing says what it is instead ("Transcripts use your own free Groq key.").
+        if (price == null) {
+            offer.description?.takeIf {
+                it.isNotBlank()
+            }?.let { Text(it, style = EchoV2.type.content(it, EchoV2.type.body), color = c.textSecondary) }
         }
         lines()
         if (enabled) {

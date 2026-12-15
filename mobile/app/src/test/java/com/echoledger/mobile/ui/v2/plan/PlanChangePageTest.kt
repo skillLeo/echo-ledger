@@ -176,12 +176,21 @@ class PlanChangePageTest : ScreenTest() {
     }
 
     @Test
-    fun planAndUsageListsHigherPlansThenLowerPlansAndSaysWhenAChangeStarts() {
+    fun aChangeWaitingToStartIsOnThePlanCardAndNothingElseCanBeAskedUntilThen() {
+        planPage(PlanDownFixtures.business(next = PlanNextDto("pro", "Pro", STARTS)), mutableListOf())
+        waitFor("Your plan moves to Pro on 1 Feb 2027.")
+        assertTrue(shown("To change that, write to us."))
+        assertFalse("the plan does not stop then", shown("Your plan stops on"))
+        assertFalse(shown("Upgrade to Ultra"))
+        assertFalse(shown("Choose Free"))
+    }
+
+    @Test
+    fun planAndUsageListsHigherPlansThenLowerPlans() {
         val flows = mutableListOf<FlowStart>()
-        planPage(PlanDownFixtures.business(next = PlanNextDto("pro", "Pro", STARTS)), flows)
+        planPage(PlanDownFixtures.business(), flows)
         waitFor("Lower plans")
         assertTrue(shown("Higher plans"))
-        assertTrue(shown("Your plan moves to Pro on 1 Feb 2027."))
         val higher = compose.onNodeWithText("Choose Ultra").fetchSemanticsNode().boundsInRoot.top
         val lowerPro = compose.onNodeWithText("Choose Pro").fetchSemanticsNode().boundsInRoot.top
         val lowerFree = compose.onNodeWithText("Choose Free").fetchSemanticsNode().boundsInRoot.top

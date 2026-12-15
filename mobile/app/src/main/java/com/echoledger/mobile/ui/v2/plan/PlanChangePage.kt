@@ -30,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import com.echoledger.mobile.R
 import com.echoledger.mobile.core.PlanAsk
 import com.echoledger.mobile.core.PlanChangeRules
@@ -328,7 +329,8 @@ private fun RowOf(res: Resources, plan: PlanState, offer: PlanOfferDto, row: Cha
         is ChangeRow.Storage -> line(
             stringResource(R.string.v2_pl_storage),
             stringResource(R.string.v2_pl_of, StorageRules.size(row.used), StorageRules.size(row.total)),
-            if (row.over) stringResource(R.string.v2_chp_storage_sub) else null,
+            // Over it, the sentence above What changes says what happens.
+            null,
             row.over
         )
 
@@ -384,9 +386,17 @@ private fun Done(plan: PlanState, request: UpgradeRequestDto, onClose: () -> Uni
                 stringResource(R.string.v2_chp_done_now, name)
             },
             style = EchoV2.type.titleS,
-            color = c.textPrimary
+            color = c.textPrimary,
+            textAlign = TextAlign.Center
         )
-        if (later) Text(stringResource(R.string.v2_chp_done_body), style = EchoV2.type.body, color = c.textSecondary)
+        if (later) {
+            Text(
+                stringResource(R.string.v2_chp_done_body),
+                style = EchoV2.type.body,
+                color = c.textSecondary,
+                textAlign = TextAlign.Center
+            )
+        }
         Box(Modifier.fillMaxWidth()) { EchoButton(stringResource(R.string.v2_up_done), onClose, modifier = Modifier.fillMaxWidth()) }
     }
 }

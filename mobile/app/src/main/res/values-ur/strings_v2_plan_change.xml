@@ -14,7 +14,6 @@
     <string name="v2_chp_now">ابھی</string>
     <string name="v2_chp_keep_until">تب تک آپ کا %1$s پلان رہے گا۔</string>
     <string name="v2_chp_storage_over">آپ کی ریکارڈنگز %1$s جگہ لیتی ہیں۔ %2$s میں %3$s ہے۔ کچھ ڈیلیٹ نہیں ہوگا۔ نئی ریکارڈنگز اس فون پر رہیں گی جب تک آپ جگہ خالی نہ کریں یا مزید اسٹوریج نہ لیں۔</string>
-    <string name="v2_chp_storage_sub">کچھ ڈیلیٹ نہیں ہوگا۔ نئی ریکارڈنگز آپ کی ڈیوائسز پر رہیں گی جب تک آپ جگہ خالی نہ کریں یا مزید اسٹوریج نہ لیں۔</string>
     <string name="v2_chp_minutes">ٹرانسکرپشن منٹ</string>
     <string name="v2_chp_minutes_over">اگلے مہینے کی 1 تاریخ تک ٹرانسکرپشن رکی رہے گی۔</string>
     <string name="v2_chp_devices_over">آپ کی ڈیوائسز سائن اِن رہیں گی۔ کوئی ایک ہٹانے کے بعد نئی ڈیوائس سائن اِن ہو سکے گی۔</string>
@@ -31,4 +30,5 @@
     <string name="v2_chp_too_many">آپ آج کئی بار درخواست کر چکے ہیں۔ کل دوبارہ کوشش کریں۔</string>
     <string name="v2_chp_done_now">اب آپ %1$s پر ہیں۔</string>
     <string name="v2_chp_done_body">تب تک آپ کا پلان ویسا ہی رہے گا۔ کچھ بھی حذف نہیں ہوتا۔</string>
+    <string name="v2_chp_write_to_change">اسے بدلنے کے لیے ہمیں لکھیں۔</string>
 </resources>
