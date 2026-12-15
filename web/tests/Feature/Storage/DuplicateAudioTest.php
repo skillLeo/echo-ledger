@@ -392,9 +392,11 @@ it('hands the bytes to a duplicate still in use when the recording carrying them
     expect(app(AudioBin::class)->restore($firstSession->refresh()))->toBeTrue();
     expect(stoePlays($first->fresh()))->toBe($plain)->and(stoeCounter($user))->toBe($bytes);
 
-    // The whole recording to Trash: the same.
-    $secondSession->refresh()->delete();
-    expect((int) $first->fresh()->stored_size_bytes)->toBe($bytes)
+    // The whole recording to Trash (finished, so its audio waits there): the same.
+    $secondSession->refresh()->forceFill(['status' => 'completed'])->save();
+    $secondSession->delete();
+    expect(Recording::query()->find($second->id))->not->toBeNull()
+        ->and((int) $first->fresh()->stored_size_bytes)->toBe($bytes)
         ->and(app(StorageMeter::class)->count($user->id))->toMatchArray(['audio' => $bytes, 'trash' => 0]);
 });
 
