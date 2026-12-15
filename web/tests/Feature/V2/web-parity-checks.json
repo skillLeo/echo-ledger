@@ -745,11 +745,11 @@
    "button|languages",
    "button|app lock",
    "button|notifications (since v.)",
-   "button|keep recordings for a set time (retention)",
+   "button|storage (since ..)",
    "button|usage and budget",
    "button|plans, paid features and your own transcription key (computer, since v.)",
    "button|screen moments: what was on the screen (since v.)",
-   "button|ask an ai assistant about your recordings (since v.)",
+   "button|ask an ai assistant about your recordings (since v.)", "button|smaller call audio on the computer (since ..)",
    "button|live translate: games and videos",
    "button|something is wrong?"
   ]
