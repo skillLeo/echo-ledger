@@ -645,7 +645,18 @@ data class EntitlementPlanDto(
     val badge: String = "",
     val color: String? = null,
     @SerialName("expires_at") val expiresAt: String? = null,
-    @SerialName("trial_minutes_left") val trialMinutesLeft: Long = 0
+    @SerialName("trial_minutes_left") val trialMinutesLeft: Long = 0,
+    /** Since 2.0.0-ap: the plan approved to start when this one ends, or null. */
+    val next: PlanNextDto? = null
+)
+
+/** Since 2.0.0-ap (`plan.next`, the preview's `waiting`): a plan change approved and waiting to start. */
+@Serializable
+data class PlanNextDto(
+    val key: String = "",
+    val name: String = "",
+    @SerialName("starts_at") val startsAt: String? = null,
+    val until: String? = null
 )
 
 @Serializable
@@ -683,7 +694,10 @@ data class UpgradeRequestDto(
     @SerialName("reference_code") val referenceCode: String? = null,
     @SerialName("amount_due_pkr") val amountDuePkr: Long? = null,
     val payment: PaymentDto? = null,
-    val timeline: List<TimelineStepDto> = emptyList()
+    val timeline: List<TimelineStepDto> = emptyList(),
+    /** Since 2.0.0-ap: `higher` or `lower` as it was when asked (null for storage and older requests), and when it starts. */
+    val change: String? = null,
+    @SerialName("starts_at") val startsAt: String? = null
 ) {
     /** Where the request stands; an older server sends no `payment`, so it is worked out from `status`. */
     val stage: String
@@ -775,7 +789,69 @@ data class PlanOfferDto(
     val limits: Map<String, Long?> = emptyMap(),
     /** Since v1.7: the price in whole rupees and as shown ("Rs 2,999 a month"). */
     @SerialName("price_pkr") val pricePkr: Long? = null,
-    @SerialName("price_text") val priceText: String? = null
+    @SerialName("price_text") val priceText: String? = null,
+    /** Since 2.0.0-ap: where this plan is from the one in use, `current`, `higher` or `lower`; null on an older server. */
+    val change: String? = null
+)
+
+/**
+ * `GET /api/v1/plan-change?plan=` (since 2.0.0-ap, docs/API.md "Changing plan"): what moving to a plan would do. It
+ * changes nothing; the apps show it before a lower plan is asked for.
+ */
+@Serializable
+data class PlanChangeDto(
+    val plan: PlanOfferDto? = null,
+    val change: String = "",
+    val current: PlanChangeCurrentDto? = null,
+    /** false: this person may not ask for any plan change (`403 not_allowed`). */
+    val allowed: Boolean = true,
+    /** false: nothing to pay, the request is approved at once. */
+    val payment: Boolean = true,
+    /** When a lower plan would start; null: once approved. */
+    @SerialName("starts_at") val startsAt: String? = null,
+    /** A change already waiting to start (a request is then `409 plan_change_waiting`). */
+    val waiting: PlanNextDto? = null,
+    val storage: PlanChangeStorageDto = PlanChangeStorageDto(),
+    @SerialName("monthly_minutes") val monthlyMinutes: PlanChangeUseDto = PlanChangeUseDto(),
+    val devices: PlanChangeUseDto = PlanChangeUseDto(),
+    val seats: PlanChangeUseDto = PlanChangeUseDto(),
+    @SerialName("retention_days") val retentionDays: PlanChangeKeepDto = PlanChangeKeepDto(),
+    /** true: the request needs `confirm_retention` (a lower plan that keeps recordings for fewer days). */
+    @SerialName("needs_confirm") val needsConfirm: Boolean = false,
+    @SerialName("features_lost") val featuresLost: List<String> = emptyList()
+)
+
+@Serializable
+data class PlanChangeResponse(val data: PlanChangeDto)
+
+@Serializable
+data class PlanChangeCurrentDto(val key: String = "", val name: String = "", @SerialName("expires_at") val expiresAt: String? = null)
+
+@Serializable
+data class PlanChangeStorageDto(
+    @SerialName("used_bytes") val usedBytes: Long = 0,
+    @SerialName("total_bytes") val totalBytes: Long? = null,
+    val over: Boolean = false,
+    @SerialName("over_bytes") val overBytes: Long = 0
+)
+
+/** Minutes, devices or seats: what is used now against the new plan's limit (null: no limit). */
+@Serializable
+data class PlanChangeUseDto(val used: Long = 0, val limit: Long? = null, val over: Boolean = false)
+
+/** How long recordings are kept now and on the new plan (null: never deleted), and what would move to Trash today. */
+@Serializable
+data class PlanChangeKeepDto(
+    val now: Long? = null,
+    val new: Long? = null,
+    val shorter: Boolean = false,
+    val scope: String = "all",
+    val recordings: Long = 0,
+    val bytes: Long = 0,
+    @SerialName("warn_days") val warnDays: Int = 3,
+    @SerialName("trash_days") val trashDays: Int = 7,
+    /** A ready sentence in the person's app language, shown as it is. */
+    val message: String? = null
 )
 
 /** `POST /api/auth/start` (since v1.6): whether the email has an account, and what it can sign in with. */
