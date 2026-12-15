@@ -158,7 +158,7 @@ class AboutPageParityTest : ScreenTest() {
         assertTrue(shown("Looking for updates…"))
         status = UpdateStatus.Available(release)
         compose.waitForIdle()
-        assertTrue(shown("EchoLedger 2.1.0 is ready to install (30.0 MB)."))
+        assertTrue(shown("EchoLedger 2.1.0 is ready to install (30 MB)."))
         press("Update")
         assertEquals("install 2.1.0", calls.last())
         status = UpdateStatus.Downloading(release, 40)

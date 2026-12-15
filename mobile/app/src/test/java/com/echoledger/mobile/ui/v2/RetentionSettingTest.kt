@@ -215,7 +215,7 @@ class RetentionSettingTest : ScreenTest() {
         val preview = previews().single().url
         assertEquals("7", preview.queryParameter("days"))
         assertEquals("audio", preview.queryParameter("scope"))
-        val says = "The audio of 42 recordings (610 MB) moves to Trash at the next daily cleanup, around 03:00, and stays there for 7 days."
+        val says = "The audio of 42 recordings $enSize moves to Trash at the next daily cleanup, around 03:00, and stays there for 7 days."
         assertTrue("says what really happens", exists(says))
         assertTrue("nothing written before Delete", puts().isEmpty())
         clickLast(words(R.string.v2_lib_cancel))
@@ -398,7 +398,7 @@ class RetentionSettingTest : ScreenTest() {
         pumpUntil("asked") { exists("ریکارڈنگز 7 دن رکھیں؟") }
         assertTrue(
             exists(
-                "42 ریکارڈنگز کی آڈیو (\u2066610 MB\u2069) اگلی روزانہ صفائی پر، تقریباً 03:00 بجے، ردی میں چلی جائے گی اور وہاں 7 دن رہے گی۔"
+                "42 ریکارڈنگز کی آڈیو (\u2066581.7 MB\u2069) اگلی روزانہ صفائی پر، تقریباً 03:00 بجے، ردی میں چلی جائے گی اور وہاں 7 دن رہے گی۔"
             )
         )
         assertTrue("nothing written before Delete", puts().isEmpty())
@@ -416,13 +416,14 @@ class RetentionSettingTest : ScreenTest() {
 
     private fun button(label: String) = compose.onAllNodes(hasText(label) and hasClickAction()).fetchSemanticsNodes().isNotEmpty()
 
-    private val ur610 = "(\u2066610 MB\u2069)"
+    private val enSize = "(581.7 MB)"
+    private val urSize = "(\u2066581.7 MB\u2069)"
 
     @Test
     fun oneRecordingsAudioInEnglish() {
         confirmFor(1, "audio", EchoLanguage.English)
         assertTrue(
-            exists("The audio of 1 recording (610 MB) moves to Trash at the next daily cleanup, around 03:00, and stays there for 7 days.")
+            exists("The audio of 1 recording $enSize moves to Trash at the next daily cleanup, around 03:00, and stays there for 7 days.")
         )
         assertTrue("the button says what happens", button("Move to Trash"))
         assertFalse(button(words(R.string.v2_delete)))
@@ -432,28 +433,28 @@ class RetentionSettingTest : ScreenTest() {
     fun twoRecordingsAudioInEnglish() {
         confirmFor(2, "audio", EchoLanguage.English)
         assertTrue(
-            exists("The audio of 2 recordings (610 MB) moves to Trash at the next daily cleanup, around 03:00, and stays there for 7 days.")
+            exists("The audio of 2 recordings $enSize moves to Trash at the next daily cleanup, around 03:00, and stays there for 7 days.")
         )
     }
 
     @Test
     fun oneRecordingEverythingInEnglish() {
         confirmFor(1, "all", EchoLanguage.English)
-        assertTrue(exists("1 recording (610 MB) moves to Trash at the next daily cleanup, around 03:00, and stays there for 7 days."))
+        assertTrue(exists("1 recording $enSize moves to Trash at the next daily cleanup, around 03:00, and stays there for 7 days."))
         assertTrue("the button says what happens", button("Move to Trash"))
     }
 
     @Test
     fun twoRecordingsEverythingInEnglish() {
         confirmFor(2, "all", EchoLanguage.English)
-        assertTrue(exists("2 recordings (610 MB) move to Trash at the next daily cleanup, around 03:00, and stay there for 7 days."))
+        assertTrue(exists("2 recordings $enSize move to Trash at the next daily cleanup, around 03:00, and stay there for 7 days."))
     }
 
     @Test
     fun oneRecordingsAudioInUrdu() {
         confirmFor(1, "audio", EchoLanguage.Urdu)
         assertTrue(
-            exists("1 ریکارڈنگ کی آڈیو $ur610 اگلی روزانہ صفائی پر، تقریباً 03:00 بجے، ردی میں چلی جائے گی اور وہاں 7 دن رہے گی۔")
+            exists("1 ریکارڈنگ کی آڈیو $urSize اگلی روزانہ صفائی پر، تقریباً 03:00 بجے، ردی میں چلی جائے گی اور وہاں 7 دن رہے گی۔")
         )
         assertTrue("the button says what happens", button("ردی میں ڈالیں"))
     }
@@ -462,21 +463,21 @@ class RetentionSettingTest : ScreenTest() {
     fun twoRecordingsAudioInUrdu() {
         confirmFor(2, "audio", EchoLanguage.Urdu)
         assertTrue(
-            exists("2 ریکارڈنگز کی آڈیو $ur610 اگلی روزانہ صفائی پر، تقریباً 03:00 بجے، ردی میں چلی جائے گی اور وہاں 7 دن رہے گی۔")
+            exists("2 ریکارڈنگز کی آڈیو $urSize اگلی روزانہ صفائی پر، تقریباً 03:00 بجے، ردی میں چلی جائے گی اور وہاں 7 دن رہے گی۔")
         )
     }
 
     @Test
     fun oneRecordingEverythingInUrdu() {
         confirmFor(1, "all", EchoLanguage.Urdu)
-        assertTrue(exists("1 ریکارڈنگ $ur610 اگلی روزانہ صفائی پر، تقریباً 03:00 بجے، ردی میں چلی جائے گی اور وہاں 7 دن رہے گی۔"))
+        assertTrue(exists("1 ریکارڈنگ $urSize اگلی روزانہ صفائی پر، تقریباً 03:00 بجے، ردی میں چلی جائے گی اور وہاں 7 دن رہے گی۔"))
         assertTrue("the button says what happens", button("ردی میں ڈالیں"))
     }
 
     @Test
     fun twoRecordingsEverythingInUrdu() {
         confirmFor(2, "all", EchoLanguage.Urdu)
-        assertTrue(exists("2 ریکارڈنگز $ur610 اگلی روزانہ صفائی پر، تقریباً 03:00 بجے، ردی میں چلی جائیں گی اور وہاں 7 دن رہیں گی۔"))
+        assertTrue(exists("2 ریکارڈنگز $urSize اگلی روزانہ صفائی پر، تقریباً 03:00 بجے، ردی میں چلی جائیں گی اور وہاں 7 دن رہیں گی۔"))
     }
 
     /** Trash time comes from the preview's `trash_days`, with a proper singular: 1 day, never "1 days". */
@@ -484,7 +485,7 @@ class RetentionSettingTest : ScreenTest() {
     fun aOneDayTrashSaysOneDayInEnglish() {
         confirmFor(2, "audio", EchoLanguage.English, trashDays = 1)
         assertTrue(
-            exists("The audio of 2 recordings (610 MB) moves to Trash at the next daily cleanup, around 03:00, and stays there for 1 day.")
+            exists("The audio of 2 recordings $enSize moves to Trash at the next daily cleanup, around 03:00, and stays there for 1 day.")
         )
         assertFalse(exists("1 days", substring = true))
     }
@@ -492,21 +493,21 @@ class RetentionSettingTest : ScreenTest() {
     @Test
     fun aOneDayTrashSaysOneDayInEnglishForEverything() {
         confirmFor(1, "all", EchoLanguage.English, trashDays = 1)
-        assertTrue(exists("1 recording (610 MB) moves to Trash at the next daily cleanup, around 03:00, and stays there for 1 day."))
+        assertTrue(exists("1 recording $enSize moves to Trash at the next daily cleanup, around 03:00, and stays there for 1 day."))
     }
 
     @Test
     fun aOneDayTrashSaysOneDayInUrdu() {
         confirmFor(2, "audio", EchoLanguage.Urdu, trashDays = 1)
         assertTrue(
-            exists("2 ریکارڈنگز کی آڈیو $ur610 اگلی روزانہ صفائی پر، تقریباً 03:00 بجے، ردی میں چلی جائے گی اور وہاں 1 دن رہے گی۔")
+            exists("2 ریکارڈنگز کی آڈیو $urSize اگلی روزانہ صفائی پر، تقریباً 03:00 بجے، ردی میں چلی جائے گی اور وہاں 1 دن رہے گی۔")
         )
     }
 
     @Test
     fun aOneDayTrashSaysOneDayInUrduForEverything() {
         confirmFor(2, "all", EchoLanguage.Urdu, trashDays = 1)
-        assertTrue(exists("2 ریکارڈنگز $ur610 اگلی روزانہ صفائی پر، تقریباً 03:00 بجے، ردی میں چلی جائیں گی اور وہاں 1 دن رہیں گی۔"))
+        assertTrue(exists("2 ریکارڈنگز $urSize اگلی روزانہ صفائی پر، تقریباً 03:00 بجے، ردی میں چلی جائیں گی اور وہاں 1 دن رہیں گی۔"))
     }
 
     /** The server's own answer (docs/api-samples/settings_retention_locked.json): every lock and its plan are the answer's. */

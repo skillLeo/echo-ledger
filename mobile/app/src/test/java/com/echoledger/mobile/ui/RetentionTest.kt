@@ -129,7 +129,7 @@ class RetentionTest : ScreenTest() {
             )
         }
         pumpUntil("storage to load") {
-            runCatching { compose.onNodeWithText("Recordings on the server: 3.0 GB in 42 files.").assertExists() }.isSuccess
+            runCatching { compose.onNodeWithText("Recordings on the server: 3 GB in 42 files.").assertExists() }.isSuccess
         }
         compose.onNodeWithContentDescription("Plan storage used").assertExists()
         compose.onNodeWithText("Your plan's storage: 3 GB of 10 GB").assertExists()
@@ -137,7 +137,7 @@ class RetentionTest : ScreenTest() {
             "Recordings are deleted after 14 days unless kept. Deleted recordings can be restored for 3 days."
         ).assertExists()
         compose.onAllNodesWithText("disk", substring = true).assertCountEquals(0)
-        compose.onAllNodesWithText("25.0 GB", substring = true).assertCountEquals(0)
+        compose.onAllNodesWithText("25 GB", substring = true).assertCountEquals(0)
     }
 
     private fun androidx.compose.ui.test.junit4.ComposeContentTestRule.onAllNodesWithTextFirst(text: String) =
