@@ -323,7 +323,7 @@ final class CaptureSessionsTable
                 ->alpineClickHandler("\$dispatch('el-upload-pick')"),
             DeleteAction::make('deleteFailed')->label(fn (): string => $t('Delete'))->button()->size(Size::Small)->color('gray')
                 ->visible(fn (HasTable $livewire): bool => $failedView($livewire))
-                ->modalDescription(fn (): string => $t('Deletes the recording and transcript on every device. You can restore it from Recently deleted for :hours hours.', ['hours' => CaptureSession::binHours()])),
+                ->modalDescription(fn (): string => $t('Deletes the recording and transcript on every device. You can restore it from Recently deleted for :time.', ['time' => CaptureSession::binWords()])),
         ];
     }
 
@@ -938,7 +938,7 @@ final class CaptureSessionsTable
     /** A row's Delete, with its question: classic's More, and the new Library's left swipe on a phone. */
     public static function rowDeleteAction(): DeleteAction
     {
-        return DeleteAction::make()->label(__('Delete'))->modalDescription(__('Deletes the recording and transcript on every device. You can restore it from Recently deleted for :hours hours.', ['hours' => CaptureSession::binHours()]));
+        return DeleteAction::make()->label(__('Delete'))->modalDescription(__('Deletes the recording and transcript on every device. You can restore it from Recently deleted for :time.', ['time' => CaptureSession::binWords()]));
     }
 
     /**

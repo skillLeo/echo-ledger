@@ -368,5 +368,5 @@ describe('the assembly job', function () {
 it('is scheduled every five minutes', function () {
     Artisan::call('schedule:list');
 
-    expect(Artisan::output())->toMatch('#\*/5\s+\* \* \* \*\s+php artisan recordings:recover#');
+    expect(Artisan::output())->toMatch('#\*/5\s+\*\s+\*\s+\*\s+\*\s+php artisan recordings:recover#');
 });

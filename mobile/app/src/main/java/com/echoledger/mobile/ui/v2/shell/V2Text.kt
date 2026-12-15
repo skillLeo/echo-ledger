@@ -20,6 +20,9 @@ data class V2Text(
     val today: String,
     val untranscribed: String,
     val trash: String,
+    /** STO-A: a Trash row holding only a recording's audio, and a Library row whose audio retention moved to Trash. */
+    val audioOnly: String,
+    val audioInTrash: String,
     val yesterday: String,
     val transcribing: String,
     val uploading: String,
@@ -89,6 +92,8 @@ data class V2Text(
             today = res.getString(R.string.v2_today),
             untranscribed = res.getString(R.string.v2_untranscribed),
             trash = res.getString(R.string.v2_trash),
+            audioOnly = res.getString(R.string.v2_sto_audio_only),
+            audioInTrash = res.getString(R.string.v2_sto_audio_in_trash),
             yesterday = res.getString(R.string.v2_yesterday),
             transcribing = res.getString(R.string.v2_transcribing),
             uploading = res.getString(R.string.v2_uploading),

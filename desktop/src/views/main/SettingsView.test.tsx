@@ -281,6 +281,8 @@ describe("every row comes from the registry, and every entry has its row", () =>
     "share_privacy.old_windows", "share_privacy.displays",
     // Since 2.0.0-l, on a server with the account routes only (the fixture's account is from an older one).
     "profile.picture", "security.passkeys",
+    // Since 2.0.0-al, in the new look's Storage only, on a server that sends retention.
+    "storage.retention_scope",
     "profile.workspace", "plan.usage.members", "plan.usage.uploads", "plan.request", "plan.history", "plan.payment_details", "plan.receipt"]);
   const pages = SETTINGS.filter((e) => e.kind === "page").map((e) => e.id);
 

@@ -113,7 +113,7 @@ class RetentionTest : ScreenTest() {
         compose.onNodeWithText("Erase now").performClick()
         pumpUntil("the second to be erased") { erased == listOf("s2") }
         pumpUntil("the bin to be empty") {
-            runCatching { compose.onNodeWithText("Nothing deleted in the last 48 hours.").assertExists() }.isSuccess
+            runCatching { compose.onNodeWithText("Nothing deleted in the last 7 days.").assertExists() }.isSuccess
         }
     }
 
@@ -133,7 +133,7 @@ class RetentionTest : ScreenTest() {
         compose.onNodeWithContentDescription("Plan storage used").assertExists()
         compose.onNodeWithText("Your plan's storage: 3 GB of 10 GB").assertExists()
         compose.onNodeWithText(
-            "Recordings are deleted after 14 days unless kept. Deleted recordings can be restored for 72 hours."
+            "Recordings are deleted after 14 days unless kept. Deleted recordings can be restored for 3 days."
         ).assertExists()
         compose.onAllNodesWithText("disk", substring = true).assertCountEquals(0)
         compose.onAllNodesWithText("25.0 GB", substring = true).assertCountEquals(0)

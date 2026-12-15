@@ -412,7 +412,13 @@ private fun V2RecordingPage(
             // scope (the page's own scope is cancelled with it). Undo shows only once the server has it in Trash.
             val keep = vm.viewModelScope
             keep.launch {
-                if (vm.deleteAndWait(item)) toasts.showUndo(text.deleted, undo) { keep.launch { vm.restore(item.id) } }
+                if (vm.deleteAndWait(item)) {
+                    toasts.showUndo(text.deleted, undo) {
+                        keep.launch {
+                            if (vm.restore(item.id, quiet = true)) offerKeepForever(toasts, vm, res, listOf(item.id), text.restored)
+                        }
+                    }
+                }
             }
             onBack()
         }, onDismiss = { sheet = null })

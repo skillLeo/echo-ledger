@@ -4,14 +4,14 @@ declare(strict_types=1);
 
 namespace App\Filament\Support;
 
+use App\Services\Retention\RetentionChoice;
 use App\Services\Storage\StorageAccount;
-use App\Services\Workspaces\PlanLimits;
 use App\Support\Formats;
 use Illuminate\Support\HtmlString;
 
 /**
  * Settings › Storage's words, the website's own (STO-C): the person's storage as GET /api/v1/storage counts it (their
- * counter against their plan + bonus + add-ons, 1024-based) and how long their recordings are kept. The panel's Storage
+ * counter against their plan + bonus + add-ons, 1024-based) and how long their recordings are kept (their own Keep recordings for, RET-01). The panel's Storage
  * row shows its line ("1.2 GB of 10 GB used · kept 30 days"), amber from the warning level and red when full.
  */
 final class StorageSettings
@@ -30,7 +30,7 @@ final class StorageSettings
         $level = $account->level($used, $total);
 
         return [
-            'text' => self::used($used, $total).' · '.self::kept(app(PlanLimits::class)->retentionDays($context->workspaceId())),
+            'text' => self::used($used, $total).' · '.self::kept(app(RetentionChoice::class)->effectiveDays($context->user, $context->workspaceId())),
             'tone' => match ($level) {
                 'warning', 'urgent' => 'is-warning',
                 'full' => 'is-danger',
@@ -56,10 +56,10 @@ final class StorageSettings
         return new HtmlString(strtr($text, array_map(fn (string $size): string => '<bdi>'.e($size).'</bdi>', $sizes)));
     }
 
-    /** "kept 30 days", "kept 1 year", or "kept until you delete them" when the plan keeps recordings for good. */
+    /** "kept 30 days", "kept 1 year", or "kept forever" when their recordings are never deleted (the plan's or their choice). */
     public static function kept(?int $days): string
     {
-        return $days === null ? __('kept until you delete them') : __('kept :time', ['time' => self::days($days)]);
+        return $days === null ? __('kept forever') : __('kept :time', ['time' => self::days($days)]);
     }
 
     /** "30 days", "1 year", in the console's language. */

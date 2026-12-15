@@ -228,7 +228,7 @@ describe('the panels', function () {
         // (A transcription key is for a plan that brings its own: one page here.)
         // Setup & health is one of them since DES-07. Two levels (UX-11): a group is one page, so no count of pages.
         // Since STO-C Storage is a group of its own, right after Privacy & data, with its live line.
-        expect(array_values($settings))->toBe(['Settings', 'Transcription & language', 'Privacy & data', 'Storage 0 MB used · kept until you delete them', 'Notifications', 'Appearance', 'Account & plan', 'Setup & health', 'Shortcuts', 'About & help']);
+        expect(array_values($settings))->toBe(['Settings', 'Transcription & language', 'Privacy & data', 'Storage 0 MB used · kept 30 days', 'Notifications', 'Appearance', 'Account & plan', 'Setup & health', 'Shortcuts', 'About & help']);
     });
 
     it('shows Projects\' Pinned and Recent, every level of the tree', function () {

@@ -265,7 +265,8 @@ fun LibraryScreen(
                                 picked = picked - done.done - done.notFound
                                 vm.showMessage(classicOpenedWords(context.resources, done, read))
                             }
-                        }
+                        },
+                        keepHours = appSettings.trashKeepHours
                     )
                 }
             } else if (!searching) {
@@ -402,7 +403,8 @@ fun LibraryScreen(
                                     load = { vm.binOrError() },
                                     restore = { vm.restore(it) },
                                     erase = { vm.eraseNow(it) },
-                                    onClose = { binOpen = false }
+                                    onClose = { binOpen = false },
+                                    keepHours = appSettings.trashKeepHours
                                 )
                             }
                         }

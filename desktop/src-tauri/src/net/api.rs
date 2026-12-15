@@ -1524,7 +1524,7 @@ impl ApiClient {
         let resp = self.authed(self.http.delete(self.url(&format!("devices/{id}"))))?.send().await?;
         Self::ok_empty(resp).await
     }
-    /// `GET /api/bin` (since v1.1): recordings deleted in the last 48 hours.
+    /// `GET /api/bin` (since v1.1): recordings deleted within the server's Trash hours.
     pub async fn bin(&self) -> AppResult<serde_json::Value> {
         let resp = self.authed(self.http.get(self.url("bin")))?.send().await?;
         Self::parse(resp).await
@@ -1536,7 +1536,7 @@ impl ApiClient {
         Self::parse(resp).await
     }
 
-    /// `DELETE /api/bin/{id}` (since v1.1): erase now instead of after 48 hours.
+    /// `DELETE /api/bin/{id}` (since v1.1): erase now instead of after the server's Trash hours.
     pub async fn erase_from_bin(&self, id: &str) -> AppResult<()> {
         let resp = self.authed(self.http.delete(self.url(&format!("bin/{id}"))))?.send().await?;
         Self::ok_empty(resp).await
@@ -1583,6 +1583,12 @@ impl ApiClient {
     /// `GET /api/storage` (since v1.1): the storage meter and the retention in days.
     pub async fn storage(&self) -> AppResult<serde_json::Value> {
         let resp = self.authed(self.http.get(self.url("storage")))?.send().await?;
+        Self::parse(resp).await
+    }
+    /// `GET /api/settings/retention/preview?days=&scope=` (2.0.0-am): what that choice would move to Trash at the next run.
+    pub async fn retention_preview(&self, days: u32, scope: &str) -> AppResult<crate::net::models::RetentionPreview> {
+        let request = self.http.get(self.url("settings/retention/preview")).query(&[("days", days.to_string()), ("scope", scope.to_string())]);
+        let resp = self.authed(request)?.send().await?;
         Self::parse(resp).await
     }
     /// `GET /api/activity?limit=` (since v1.1): the activity centre, newest first.

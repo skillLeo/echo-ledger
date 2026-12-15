@@ -104,7 +104,9 @@ dataset('settings pages', [
     ]],
     'storage' => ['/app/settings/storage', [
         '<span class="el-set-title">آپ کی اسٹوریج</span>', '<span class="el-set-title">Your storage</span>',
-        'حذف شدہ ریکارڈنگز 48 گھنٹے تک حال ہی میں حذف شدہ میں رہتی ہیں، پھر مٹا دی جاتی ہیں۔', 'Deleted recordings stay in Recently deleted for 48 hours, then they are erased.',
+        'ردی انہیں 7 دن رکھتی ہے، اس دوران آپ انہیں واپس لا سکتے ہیں۔ اس کے بعد وہ ہمیشہ کے لیے مٹ جاتی ہیں۔', 'Trash keeps them for 7 days, so you can still bring them back. After that they are erased for good.',
+        // Since STO-A: Keep recordings for and What to delete.
+        '#storage.retention_scope' => ['کیا حذف ہو', 'What to delete'],
     ]],
     'help' => ['/app/settings/help', [
         '<h2 class="el-set-head">سوالات</h2>', '<h2 class="el-set-head">Questions</h2>',
@@ -344,12 +346,13 @@ it('reads the short context words from lang/*/settings_context.php, and "Setting
 
 it('shows the context words in place in Urdu, and the same English as before', function () {
     settingsUrduAs($this, 'ur');
-    expect(settingsUrduRow(settingsUrduHtml($this, '/app/settings/storage'), 'storage.retention'))->toBe('ریکارڈنگز کتنی دیر رہیں');
+    // Since STO-A the Storage row is the person's own choice, in the apps' words.
+    expect(settingsUrduRow(settingsUrduHtml($this, '/app/settings/storage'), 'storage.retention'))->toBe('ریکارڈنگز کتنے دن رکھیں');
     Livewire::test(EditProfile::class, ['subpage' => 'appearance'])
         ->assertActionExists('resetPage', fn (Action $a): bool => $a->getModalSubmitActionLabel() === 'واپس لائیں');
 
     settingsUrduAs($this, 'en');
-    expect(settingsUrduRow(settingsUrduHtml($this, '/app/settings/storage'), 'storage.retention'))->toBe('Recordings kept');
+    expect(settingsUrduRow(settingsUrduHtml($this, '/app/settings/storage'), 'storage.retention'))->toBe('Keep recordings for');
     Livewire::test(EditProfile::class, ['subpage' => 'appearance'])
         ->assertActionExists('resetPage', fn (Action $a): bool => $a->getModalSubmitActionLabel() === 'Reset');
 });

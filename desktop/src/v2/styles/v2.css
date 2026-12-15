@@ -987,8 +987,8 @@ button.el-step__head { cursor: pointer; }
   .el-aftercall { animation: none; }
   .el-aftercall__line > span { animation: none; transform: scaleX(var(--from, 1)); }
 }
-/* The small after-call card (UX-12): 320 x 72 next to the pill, in the pill's floating look (its surface, hairline and
-   small shadow) with the larger card's radius. "Ali · 2:38 saved" over Transcribe and a quiet Delete; its 8 s line
+/* The small after-call card (UX-12): 320 x 72 next to the pill, in the pill's look (its dark surface, hairline and
+   shadow, below) with the larger card's radius. "Ali · 2:38 saved" over Transcribe and a quiet Delete; its 8 s line
    runs along its foot and stops, neutral, while the mouse is over it. The window keeps room for the shadow around it. */
 .review-root.el-mini-root { padding: var(--el-space-12); }
 .el-mini-stack { display: flex; flex-direction: column; align-items: center; gap: var(--el-space-8); inline-size: 100%; min-inline-size: 0; }
@@ -1054,6 +1054,31 @@ button.el-step__head { cursor: pointer; }
   .el-mini { animation: none; }
   .el-mini__line > span { animation: none; transform: scaleX(var(--from, 1)); }
 }
+/* Beside the pill, the small card and the grouped card take the pill's look (role.hud, docs/v2/pill.md): always dark,
+   in both themes, so the two read as one thing. The solid surface only: the card's window has no material under it.
+   Transcribe is the accent with the surface's colour in it (5.6:1); hover and pressed mix the pill's white into it. */
+.el-mini-stack :is(.el-mini, .el-aftercall) {
+  background: var(--el-role-hud-surface);
+  color: var(--el-role-hud-text);
+  border-color: var(--el-role-hud-border);
+  box-shadow: var(--el-component-pill-shadow);
+}
+.el-mini-stack :is(.el-mini__status, .el-secondary) { color: var(--el-role-hud-text-secondary); }
+.el-mini-stack :is(.el-mini__error, .el-field__error) { color: var(--el-role-hud-danger); }
+.el-mini-stack .el-avatar { background: var(--el-role-hud-hover); color: var(--el-role-hud-text); }
+.el-mini-stack .el-aftercall__held { border-block-start-color: var(--el-role-hud-separator); }
+.el-mini-stack .el-mini__line { background: var(--el-role-hud-separator); }
+.el-mini-stack .el-mini__line > span { background: var(--el-role-hud-accent); }
+.el-mini-stack .el-mini--held .el-mini__line > span { background: var(--el-role-hud-text-secondary); }
+.el-mini-stack .el-button--quiet { color: var(--el-role-hud-text); }
+.el-mini-stack .el-button--quiet:hover:not(:disabled) { background: var(--el-role-hud-hover); }
+.el-mini-stack .el-button--quiet:active:not(:disabled) { background: var(--el-role-hud-pressed); }
+.el-mini-stack .el-button--primary { background: var(--el-role-hud-accent); color: var(--el-role-hud-surface); }
+.el-mini-stack .el-button--primary:hover:not(:disabled) { background: color-mix(in srgb, var(--el-role-hud-accent) 88%, var(--el-role-hud-text)); }
+.el-mini-stack .el-button--primary:active:not(:disabled) { background: color-mix(in srgb, var(--el-role-hud-accent) 80%, var(--el-role-hud-text)); }
+.el-mini-stack .el-button:disabled { color: var(--el-role-hud-text-secondary); }
+.el-mini-stack .el-button--primary:disabled { background: var(--el-role-hud-selected); }
+.el-mini-stack :focus-visible { outline-color: var(--el-role-hud-accent); }
 
 /* The pill's menu (Transcribe this call, Save audio only, Stop and delete) and the start banner, under the pill. */
 .el-pill-stack { display: flex; flex-direction: column; align-items: center; gap: var(--el-space-4); max-inline-size: 100%; min-inline-size: 0; flex-shrink: 0; }

@@ -402,8 +402,8 @@ fun V2LibraryScreen(
             val message = if (went.size == 1) text.deleted else deletedN(went.size)
             toasts.showUndo(message, undo) {
                 scope.launch {
-                    val back = vm.restoreMany(went)
-                    if (back > 0) toasts.show(restoredN(back))
+                    val back = vm.restoreManyIds(went)
+                    offerKeepForever(toasts, vm, context.resources, back, restoredN(back.size))
                 }
             }
         }

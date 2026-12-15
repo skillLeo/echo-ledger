@@ -13,6 +13,7 @@ use App\Models\UserAddon;
 use App\Models\Workspace;
 use App\Services\Accounts\SettingsIndex;
 use App\Services\Accounts\SettingsRegistry;
+use App\Services\SettingsRepository;
 use App\Services\Storage\FreeUp;
 use App\Services\Workspaces\Workspaces;
 use App\Support\Formats;
@@ -133,14 +134,19 @@ it('turns the line amber at the warning and urgent levels and red when full', fu
     'over' => [12.0, 'is-danger'],
 ]);
 
-it('says only what is used when the storage is Unlimited, and the site\'s words when recordings are kept for good', function () {
+it('says only what is used when the storage is Unlimited, and "kept forever" when recordings are never deleted', function () {
     storageWorld($this, null, (int) (1.2 * STO_GB));
     expect(storagePanelRow(storageHtml($this)))->toContain('<span class="v2-sb-note">1.2 GB used · kept 30 days</span>');
 
-    storageWorld($this, null, 512 * St::MB, null);
-    expect(storagePanelRow(storageHtml($this)))->toContain('<span class="v2-sb-note">512 MB used · kept until you delete them</span>');
+    // Never deleted (a plan that allows it, and the person chose it): "kept forever".
+    storageWorld($this, null, 512 * St::MB, null, ['never_delete_allowed' => true]);
+    $this->person->forceFill(['retention_days' => 0])->save();
+    expect(storagePanelRow(storageHtml($this)))->toContain('<span class="v2-sb-note">512 MB used · kept forever</span>');
 
+    // A year: the plan's default, with the console keeping recordings that long too (RET-01 holds it to both).
+    app(SettingsRepository::class)->set('retention_days', 365);
     storageWorld($this, 2 * STO_GB, 0, 365);
+    $this->person->forceFill(['retention_days' => null])->save();
     expect(storagePanelRow(storageHtml($this)))->toContain('<span class="v2-sb-note">0 MB of 2 GB used · kept 1 year</span>');
 });
 
@@ -161,7 +167,7 @@ it('lays its page out in order: usage, plan, extra storage, free up space, how l
     $html = storageHtml($this);
 
     preg_match_all('~data-storage-section="([a-z-]+)"~', $html, $m);
-    expect($m[1])->toBe(['usage', 'plan', 'extra', 'free-up', 'kept', 'when-full']);
+    expect($m[1])->toBe(['usage', 'plan', 'extra', 'free-up', 'kept', 'trash', 'when-full']);
     // (1) The bar and what uses the space.
     expect($html)->toContain('id="setting-storage.used"')->toContain('<bdi>1.2 GB</bdi> of <bdi>10 GB</bdi> used')->toContain('aria-label="Your storage: 1.2 GB of 10 GB used"')
         ->toContain('<span class="el-set-title">Audio</span>')->toContain('<span class="el-set-title">Screen moments</span>')
@@ -285,6 +291,45 @@ it('still frees up space for a member who records in the workspace', function ()
         ->call('previewFreeUp')->assertSee('1 item · 40 MB')
         ->call('applyFreeUp')->assertSee('Audio moved to the Trash. 40 MB comes back when the Trash is emptied.');
     expect(CaptureSession::query()->find($old->id)->audio_deleted_at)->not->toBeNull();
+});
+
+it('names Trash with the server\'s own time, in days or hours with the right singular, never a fixed 48 hours', function (int $hours, string $words, string $urdu) {
+    storageWorld($this, 10 * STO_GB, STO_GB);
+    app(SettingsRepository::class)->set('trash.keep_hours', $hours);
+
+    $html = storageHtml($this);
+    $trash = (string) preg_replace('~^.*?(data-storage-section="trash".*?</section>).*$~s', '$1', $html);
+    expect($trash)->toContain('<span class="el-set-title">Trash</span>')->toContain($words)
+        ->toContain("Trash keeps them for {$words}, so you can still bring them back. After that they are erased for good.")
+        ->and($html)->not->toContain('48 hours')->not->toContain('>Bin<')->not->toContain('Recently deleted for');
+    expect(storageHtml($this, '/app/settings/storage', 'ur'))->toContain('<span class="el-set-title">ردی</span>')->toContain($urdu);
+})->with([
+    'the default week' => [168, '7 days', '7 دن'],
+    'one day' => [24, '1 day', '1 دن'],
+    'hours' => [36, '36 hours', '36 گھنٹے'],
+    'one hour' => [1, '1 hour', '1 گھنٹہ'],
+]);
+
+it('says under Keep recordings for what is never deleted and that people are told 3 days before, in RET-01\'s words', function () {
+    storageWorld($this, 10 * STO_GB, STO_GB);
+    $kept = (string) preg_replace('~^.*?(data-storage-section="kept".*?</section>).*$~s', '$1', storageHtml($this));
+    expect($kept)->toContain("wire:click=\"mountAction('keepRecordings')\"")->toContain("wire:click=\"mountAction('retentionScope')\"")
+        ->toContain('Recordings you keep forever, projects kept forever, and recordings still uploading or transcribing are never deleted automatically. We tell you 3 days before anything moves to Trash.');
+    $urdu = (string) preg_replace('~^.*?(data-storage-section="kept".*?</section>).*$~s', '$1', storageHtml($this, '/app/settings/storage', 'ur'));
+    expect($urdu)->toContain('کچھ بھی ردی میں جانے سے 3 دن پہلے ہم آپ کو بتاتے ہیں۔');
+});
+
+it('keeps the row\'s "kept" in step with the person\'s own Keep recordings for', function () {
+    storageWorld($this, 10 * STO_GB, STO_GB, 30);
+    $this->person->forceFill(['retention_days' => 7])->save();
+
+    expect(storagePanelRow(storageHtml($this)))->toContain('1 GB of 10 GB used · kept 7 days');
+
+    // The plan deletes after 30 days by default, and lets them choose Never delete: "kept forever".
+    storageWorld($this, 10 * STO_GB, STO_GB, 30, ['never_delete_allowed' => true]);
+    $this->person->forceFill(['retention_days' => 0])->save();
+    expect(storagePanelRow(storageHtml($this)))->toContain('1 GB of 10 GB used · kept forever')
+        ->and(storagePanelRow(storageHtml($this, '/app/settings/storage', 'ur')))->toContain('ہمیشہ رکھی جاتی ہیں');
 });
 
 it('reads right to left in Urdu: the row, its line, the page\'s sections and the safety net', function () {

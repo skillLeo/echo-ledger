@@ -116,6 +116,7 @@ describe('a recording the user keeps', function () {
         Transcript::query()->where('capture_session_id', $sessionId)->update(['created_at' => $old]);
         $storedPath = unscoped(fn () => Recording::query()->where('capture_session_id', $sessionId)->value('stored_path'));
 
+        retentionMovesEverything();
         Artisan::call('recordings:retention');
 
         $this->asToken($token)->getJson("/api/sessions/{$sessionId}")->assertNotFound();

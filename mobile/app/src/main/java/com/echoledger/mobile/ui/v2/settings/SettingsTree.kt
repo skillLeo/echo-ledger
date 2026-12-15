@@ -141,7 +141,21 @@ object SettingsTree {
             "dictation dictionary replacements spelling names"
         ),
         SettingsIndex.Item("voice.snippets", "voice", "", "Voice snippets", "dictation snippets phrase insert signature"),
-        SettingsIndex.Item("voice.history", "voice", "", "Recent dictations", "dictation recent history copy clear")
+        SettingsIndex.Item("voice.history", "voice", "", "Recent dictations", "dictation recent history copy clear"),
+        SettingsIndex.Item(
+            Retention.KEEP_ID,
+            "storage",
+            "",
+            "Keep recordings for",
+            "keep recordings kept days retention delete old clean up auto trash never custom rakhein din"
+        ),
+        SettingsIndex.Item(
+            Retention.SCOPE_ID,
+            "storage",
+            "",
+            "What to delete",
+            "what to delete audio only everything transcripts retention clean up"
+        )
     )
 
     fun goalOf(page: String): SettingsGoal? = goals.firstOrNull { page in it.second }?.first
@@ -241,6 +255,8 @@ object SettingsTree {
         "account.delete" to R.string.v2_set_item_account_delete,
         "devices.list" to R.string.v2_set_item_devices_list,
         "privacy.consent" to R.string.v2_set_item_privacy_consent,
+        Retention.KEEP_ID to R.string.v2_sto_keep_title,
+        Retention.SCOPE_ID to R.string.v2_sto_what,
         "help.check" to R.string.v2_set_item_help_check,
         "about.version" to R.string.v2_set_item_about_version,
         "about.transfer" to R.string.v2_set_item_about_transfer,

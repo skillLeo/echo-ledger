@@ -219,6 +219,10 @@ it('keeps the shape of every answer the apps read', function () {
     $record('config', $api()->getJson('/api/config'));
     $record('account', $api()->getJson('/api/account'));
     $record('storage', $api()->getJson('/api/storage'));
+    // Since 2.0.0-al (STO-A): Settings › Storage › Keep recordings for and What to delete.
+    $record('settings_retention', $api()->getJson('/api/settings/retention'));
+    $record('settings_retention_preview', $api()->getJson('/api/settings/retention/preview?days=7&scope=audio'));
+    $record('settings_retention_update', $api()->putJson('/api/settings/retention', ['days' => 14, 'scope' => 'audio']));
     $record('security', $api()->getJson('/api/security'));
 
     // Since v1.6 (P1): the email first, a code by email, a new address's sign-up token; entitlements, the person's own
@@ -386,6 +390,15 @@ it('keeps the shape of every answer the apps read', function () {
     $record('session_restore', $api()->postJson("/api/sessions/{$session->id}/restore"));
     $record('account_export', $api()->postJson('/api/account/export'));
     $record('client_delete', $api()->deleteJson("/api/clients/{$projectId}"));
+
+    // Since 2.0.0-am (STO-A): one plan answer with locked choices. The desktop and phone tests read this very file and
+    // must lock exactly what it locks: the apps never keep their own list of which plan allows what.
+    Plan::query()->where('key', 'pro')->update(['max_retention_days' => 90]);
+    Plan::query()->where('key', 'business')->update(['max_retention_days' => 365, 'never_delete_allowed' => true]);
+    app('auth')->forgetGuards();
+    $locked = $record('settings_retention_locked', $api()->getJson('/api/settings/retention'));
+    expect(collect($locked['options'] ?? [])->mapWithKeys(fn (array $o): array => [$o['days'] => $o['available'] ? null : $o['lowest_plan']])->all())
+        ->toBe([7 => null, 14 => null, 30 => null, 60 => 'pro', 90 => 'pro', 0 => 'business']);
 
     expect($differences)->toBe([], "The API's answers changed. If that is meant: UPDATE_API_SAMPLES=1 php vendor/bin/pest tests/Feature/Api/ApiSamplesTest.php\n");
     expect(array_map(fn (string $f): string => basename($f, '.json'), glob("{$dir}/*.json") ?: []))->each->toBeIn($seen);

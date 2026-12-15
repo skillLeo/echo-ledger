@@ -51,16 +51,16 @@ afterEach(() => {
 
 describe("D1's words, in English as before and in Urdu", () => {
   it("the Trash words: the time it keeps, when one is erased, the sentence; a count of recordings", async () => {
-    expect([trashTime(48), trashTime(1), trashTime(720)]).toEqual(["48 hours", "1 hour", "30 days"]);
-    expect(binSentence(48)).toBe("Deleted recordings stay here for 48 hours, then their audio and transcripts are erased.");
+    expect([trashTime(48), trashTime(1), trashTime(720)]).toEqual(["2 days", "1 hour", "30 days"]);
+    expect(binSentence(48)).toBe("Deleted recordings stay here for 2 days, then their audio and transcripts are erased.");
     const now = Date.parse("2026-10-28T10:00:00Z");
     expect([eraseInWords("2026-10-28T15:30:00Z", now), eraseInWords("2026-10-28T11:10:00Z", now), eraseInWords("2026-10-28T10:20:00Z", now)])
       .toEqual(["erased in 5 hours", "erased in 1 hour", "erased soon"]);
     expect([recordings(1), recordings(3000)]).toEqual(["1 recording", "3000 recordings"]);
     await urdu();
-    expect(trashTime(48)).toBe(`${iso(48)} گھنٹے`);
+    expect(trashTime(48)).toBe(`${iso(2)} دن`);
     expect(trashTime(720)).toBe(`${iso(30)} دن`);
-    expect(binSentence(48)).toBe(`حذف شدہ ریکارڈنگز ${iso(`${iso(48)} گھنٹے`)} تک یہاں رہتی ہیں، پھر ان کی آڈیو اور ٹرانسکرپٹس مٹا دیے جاتے ہیں۔`);
+    expect(binSentence(48)).toBe(`حذف شدہ ریکارڈنگز ${iso(`${iso(2)} دن`)} تک یہاں رہتی ہیں، پھر ان کی آڈیو اور ٹرانسکرپٹس مٹا دیے جاتے ہیں۔`);
     expect(eraseInWords("2026-10-28T15:30:00Z", now)).toBe(`${iso(5)} گھنٹوں میں مٹ جائے گی`);
     expect(eraseInWords("2026-10-28T11:10:00Z", now)).toBe(`${iso(1)} گھنٹے میں مٹ جائے گی`);
     expect(recordings(1)).toBe(`${iso(1)} ریکارڈنگ`);

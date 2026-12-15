@@ -341,6 +341,13 @@ function afterCallState(): AfterCallState {
 }
 
 let accountLanguage = params.get("applang") === "ur" ? "ur" : "en";
+// `&keep=1` (STO-A): the server's own answer, docs/api-samples/settings_retention_locked.json (kept true by the server's
+// ApiSamplesTest; retentionShots.mjs lets the screens server read it): 14 days chosen, 7, 14 and 30 open, 60 and 90 in
+// Pro, Never delete in Business. Read only then, so the other screens never ask for a file outside this folder.
+type RetentionAnswer = { days: number | null; scope: "audio" | "all"; effective_days: number | null; default_days: number | null; [more: string]: unknown };
+let retention: RetentionAnswer | null = params.get("keep") === "1"
+  ? (await import("../../../docs/api-samples/settings_retention_locked.json")).default as RetentionAnswer
+  : null;
 let recordingStarted = false;
 const commands: Record<string, (args: Args) => unknown> = {
   ready_last: () => READY_REPORT,
@@ -388,8 +395,11 @@ const commands: Record<string, (args: Args) => unknown> = {
   // `&email=…`: the account's email (D-229: a long one on the profile card).
   // `&photo=1`: the account has a photo (account_avatar_image answers it); `&photo=broken`: it has one that cannot be
   // read (the initials stand in, UX-18).
+  // `&keep=1`: the account says how long recordings are kept (STO-A), as the server's sample above; a shorter choice would
+  // move 17 of the 42 recordings' audio (318 MB of the 774 MB storage_info says) to Trash.
   account_get: () => ({
     ...(params.get("deleting") === "1" ? { ...ACCOUNT, deletes_at: "2026-12-09T10:00:00Z" } : ACCOUNT),
+    ...(retention ? { retention } : {}),
     ...(params.get("email") ? { email: params.get("email") } : {}),
     ...(params.get("photo") === "1" ? { avatar_url: "https://ledger.example.com/api/avatars/1/1763700000?signature=fixture", avatar_version: 1763700000 }
       : params.get("photo") === "broken" ? { avatar_url: "https://ledger.example.com/api/avatars/1/1?signature=fixture", avatar_version: 1 } : {}),
@@ -397,6 +407,12 @@ const commands: Record<string, (args: Args) => unknown> = {
   }),
   // Only the language is answered; every other account action (the Security page's "security"…) gets nothing, as before.
   account_call: ({ action, body }) => {
+    if (action === "retention" && retention) {
+      const change = (body ?? {}) as { days?: number | null; scope?: "audio" | "all" };
+      const days = change.days === undefined ? retention.days : change.days;
+      retention = { ...retention, days, scope: change.scope ?? retention.scope, effective_days: days === 0 ? null : days ?? retention.default_days };
+      return { ok: true, status: 200, data: retention, code: null, message: null, accepts: [], errorCodes: null, errors: null };
+    }
     if (action !== "language") return null;
     accountLanguage = String((body as { language?: string } | null)?.language ?? "en");
     return { ok: true, status: 200, data: { ...ACCOUNT, language: accountLanguage }, code: null, message: null, accepts: [], errorCodes: null, errors: null };
@@ -517,7 +533,8 @@ const commands: Record<string, (args: Args) => unknown> = {
       { id: "b3", title: "Weekly sync (old)", client: null, started_at: hoursAgo(200), duration_ms: 2_520_000, deleted_at: hoursAgo(40), erase_at: erase(40) },
     ] };
   },
-  trash_keep_hours: () => 48,
+  // With &keep=1 (STO-A) the server's Trash keeps 7 days, as retention says.
+  trash_keep_hours: () => (params.get("keep") === "1" ? 168 : 48),
   session_notes: ({ id }) => (id === "r5" ? { data: NOTES_R5 } : null),
   client_workspace: ({ id }) => ({ data: id === "c-acme" ? WORKSPACE : { ...WORKSPACE, client: { ...WORKSPACE.client, id, name: CLIENTS.find((c) => c.id === id)?.name ?? "" }, brief: null, memory: [], notes: [], files: [] } }),
   client_ask: () => ({ data: ANSWER }),
@@ -592,6 +609,7 @@ const commands: Record<string, (args: Args) => unknown> = {
     { id: 1, event: "sign_in", label: "Signed in", summary: "Signed in", actor: "device", device: "Work laptop", at: new Date(Date.now() - 3_600_000).toISOString() },
     { id: 2, event: "two_factor_on", label: "Two-step on", summary: "Two-step sign-in turned on", actor: "web", device: null, at: new Date(Date.now() - 86_400_000).toISOString() },
   ] }),
+  retention_preview: ({ days, scope }: Args) => ({ days, scope, recordings: 17, bytes: 333_447_168, trash_days: 7 }),
   storage_info: () => ({ recordings_bytes: 812_000_000, recordings_count: 42, disk_free_bytes: 80_123_456_789, disk_total_bytes: 107_374_182_400, retention_days: 30 }),
   dictation_history: () => [{ at: new Date(Date.now() - 600_000).toISOString(), text: "Please send the signed proforma by Thursday, and copy Bilal on it." },
     { at: new Date(Date.now() - 3_600_000).toISOString(), text: "Meeting moved to 4 pm." }],

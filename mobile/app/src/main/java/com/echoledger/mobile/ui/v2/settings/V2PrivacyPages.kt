@@ -243,7 +243,8 @@ fun PrivacyPage(
 /**
  * Storage: this person's recordings on the server ([load], `GET /api/storage`; never the server's own disk), the
  * plan's storage with its meter, how long recordings are kept (the server's retention days) and how long Trash can
- * restore them ([keepHours], the server's `trash.keep_hours`: "48 hours"; 720 in whole days).
+ * restore them ([keepHours], the server's `trash.keep_hours`: "7 days"; whole days in days, else hours). Signed in to
+ * a server that has it (STO-A), how long is the account's own choice: Keep recordings for and What to delete ([RetentionSetting]).
  */
 @Composable
 fun StoragePage(
@@ -262,7 +263,14 @@ fun StoragePage(
     /** The plans flow Plan & usage opens; null where the person can't change it. */
     onChangePlan: (() -> Unit)? = null,
     /** `GET /api/v1/storage/addons` (2.0.0-an): the running and upcoming add-ons; null from an older server. */
-    loadAddons: suspend () -> com.echoledger.mobile.data.StorageAddonsDto? = { null }
+    loadAddons: suspend () -> com.echoledger.mobile.data.StorageAddonsDto? = { null },
+    /** The account's retention; null signed out or from an older server, which shows the plain line instead. */
+    retention: com.echoledger.mobile.data.RetentionDto? = null,
+    plan: com.echoledger.mobile.core.PlanState = com.echoledger.mobile.core.PlanState(),
+    /** The retention as the server holds it after a change. */
+    onRetention: (com.echoledger.mobile.data.RetentionDto) -> Unit = {},
+    /** A choice the plan doesn't include: the plans, at the cheapest that has it. */
+    onLocked: (com.echoledger.mobile.ui.FlowStart) -> Unit = {}
 ) {
     val res = LocalContext.current.resources
     var addons by remember { mutableStateOf<com.echoledger.mobile.data.StorageAddonsDto?>(null) }
@@ -297,20 +305,26 @@ fun StoragePage(
             // Only the person's storage answered (`GET /api/storage` did not): the space, without the recordings' lines.
             current == null -> {
                 StorageSpace(storage, null, planStorage, held, highlight, onFreeUp, onGetMore, onChangePlan, addons)
-                storage?.let { com.echoledger.mobile.ui.v2.storage.StorageSafetyNet(it) }
             }
 
             else -> {
                 StorageSpace(storage, current, planStorage, held, highlight, onFreeUp, onGetMore, onChangePlan, addons)
-                Column(Modifier.highlightedIf(highlight == "storage.kept")) {
-                    EchoSectionHeader(stringResource(R.string.v2_set_item_storage_kept))
-                    Note(stringResource(R.string.v2_priv_storage_kept, daysWords(res, current.retentionDays)))
-                    Note(stringResource(R.string.v2_priv_storage_restore, keepWords(res, keepHours)))
-                }
-                // The phone's safety net last, under how long recordings are kept.
-                storage?.let { com.echoledger.mobile.ui.v2.storage.StorageSafetyNet(it) }
             }
         }
+        // How long recordings are kept (RET-01): Keep recordings for and What to delete, else the server's line.
+        if (retention != null || current != null) {
+            Column(Modifier.highlightedIf(highlight == "storage.kept")) {
+                EchoSectionHeader(stringResource(R.string.v2_set_item_storage_kept))
+                when {
+                    retention != null -> RetentionSetting(retention, plan, onRetention, onLocked, highlight)
+                    current != null && current.retentionDays <= 0 -> Note(stringResource(R.string.v2_sto_saved_never))
+                    current != null -> Note(stringResource(R.string.v2_priv_storage_kept, daysWords(res, current.retentionDays)))
+                }
+                Note(stringResource(R.string.v2_priv_storage_restore, keepWords(res, retention?.let { it.trashDays * 24 } ?: keepHours)))
+            }
+        }
+        // The phone's safety net last, under how long recordings are kept.
+        if (loaded) storage?.let { com.echoledger.mobile.ui.v2.storage.StorageSafetyNet(it) }
     }
 }
 

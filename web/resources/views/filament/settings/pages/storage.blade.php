@@ -1,7 +1,7 @@
 {{--
     Settings › Storage (STO-C), in WhatsApp's order: (1) how much is used, with the bar, and what uses the space; (2) the
     plan and Change plan; (3) extra storage: the add-ons running and coming, and Get more storage; (4) Free up space, a
-    preview first and then exactly what it counted; (5) how long recordings are kept and the Bin, as they were; (6) what
+    preview first and then exactly what it counted; (5) Keep recordings for and What to delete (RET-01), then Trash; (6) what
     the apps do with new recordings while storage is full. Each part is `data-storage-section`.
 --}}
 @php
@@ -90,9 +90,14 @@
 </x-el.section>
 @endif
 
-<x-el.section data-storage-section="kept" :footer="__('Deleted recordings stay in Recently deleted for :time, then they are erased.', ['time' => $bin])">
-    <x-el.row setting="storage.retention" :title="__('settings_context.recordings_kept')" :value="$retention" />
-    <x-el.row setting="storage.bin" :title="__('Bin')" :value="$bin" :href="$binUrl" :chevron="$binUrl !== null" />
+{{-- (5) Keep recordings for and What to delete (RET-01, as they behave there), then Trash with the server's own time. --}}
+<x-el.section data-storage-section="kept" :footer="$keptFoot">
+    <x-el.row setting="storage.retention" :title="__('Keep recordings for')" :value="$retention" click="mountAction('keepRecordings')" />
+    <x-el.row setting="storage.retention_scope" :title="__('What to delete')" :value="$scope" click="mountAction('retentionScope')" />
+</x-el.section>
+
+<x-el.section data-storage-section="trash" :footer="__('Trash keeps them for :trash, so you can still bring them back. After that they are erased for good.', ['trash' => $bin])">
+    <x-el.row setting="storage.bin" :title="__('Trash')" :value="$bin" :href="$binUrl" :chevron="$binUrl !== null" />
 </x-el.section>
 
 <section class="el-set-section" data-storage-section="when-full" id="setting-storage.when_full" tabindex="-1" data-setting="storage.when_full">

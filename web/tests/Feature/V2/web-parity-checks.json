@@ -880,7 +880,7 @@
   "page": "settings-storage",
   "scope": "main",
   "keys": [
-   "a|bin hours"
+   "a|trash days"
   ],
   "contains": [
    "aria-current=\"page\"  data-settings-group=\"storage\""

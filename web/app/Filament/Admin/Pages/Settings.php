@@ -134,6 +134,7 @@ class Settings extends Page
         return [
             'retention_days' => $all['retention_days'],
             'trash_keep_hours' => (int) ($all['trash.keep_hours'] ?? SettingsRepository::TRASH_HOURS_DEFAULT),
+            'retention_dry_run' => ($all['retention.dry_run'] ?? true) !== false,
             'retention_preset' => in_array((int) $all['retention_days'], RetentionPolicy::PRESETS, true) ? (string) $all['retention_days'] : 'custom',
             'provider_live_captions' => $all['provider.live_captions'],
             'provider_dictation' => $all['provider.dictation'],
@@ -503,11 +504,14 @@ class Settings extends Page
                             ->afterStateUpdated(fn (?string $state, Set $set) => is_numeric($state) ? $set('retention_days', (int) $state) : null),
                         TextInput::make('retention_days')->label('Days')
                             ->numeric()->minValue(1)->maxValue(365)->required()
-                            ->helperText('Older recordings go to Trash, then are erased. Kept recordings and projects with their own setting are exempt.'),
+                            ->helperText('For plans without their own default (Plans › Keep recordings), which new plans copy. Older recordings go to Trash, then are erased. Kept recordings and projects with their own setting are exempt.'),
                         // Since v2.0 (owner's decision 2026-11-17): Trash's time, the same the apps read (trash.keep_hours).
                         TextInput::make('trash_keep_hours')->label('Keep deleted recordings in Trash (hours)')
                             ->integer()->minValue(SettingsRepository::TRASH_HOURS_MIN)->maxValue(SettingsRepository::TRASH_HOURS_MAX)->required()
                             ->helperText('A deleted recording can be restored for this long, then its audio and transcript are erased for good. 1 to 720 hours (30 days).'),
+                        // Since STO-A: the daily run only logs what it would move until this is turned off (the owner approves).
+                        Toggle::make('retention_dry_run')->label('Retention dry run')->columnSpanFull()
+                            ->helperText('On: the daily clean-up at 03:00 only logs how many recordings it would move to Trash (counts and ids, never content) and moves nothing. Turn off only when real deletion is approved; take a backup first.'),
                     ]),
                     $this->section('limit')
                         ->description('For the whole server, per calendar month in the time zone above. At the limit, devices show "Monthly transcription limit reached" and new transcripts wait. Leave a limit empty for none.')
@@ -854,6 +858,7 @@ class Settings extends Page
         $settings->setMany([
             'retention_days' => (int) $state['retention_days'],
             'trash.keep_hours' => (int) $state['trash_keep_hours'],
+            'retention.dry_run' => (bool) ($state['retention_dry_run'] ?? true),
             'provider.live_captions' => $state['provider_live_captions'],
             'provider.dictation' => $state['provider_dictation'],
             'provider.final_transcript' => $state['provider_final_transcript'],

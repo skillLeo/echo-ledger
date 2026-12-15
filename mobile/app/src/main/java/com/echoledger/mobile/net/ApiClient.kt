@@ -1214,6 +1214,12 @@ class ApiClient(baseUrl: String, pins: List<String>, private val token: String?,
     suspend fun workspace(id: String): com.echoledger.mobile.data.WorkspaceDto =
         call(request("clients/$id/workspace").get().build(), com.echoledger.mobile.data.WorkspaceResponse.serializer())!!.data
 
+    /** `PATCH /api/clients/{id}` with `keep_forever` (STO-A): retention never deletes the project's recordings. */
+    suspend fun setProjectKeepForever(id: String, on: Boolean): ClientDto {
+        val body = buildJsonObject { put("keep_forever", on) }.toString().toRequestBody(jsonType)
+        return call(request("clients/${segment(id)}").patch(body).build(), ClientResponse.serializer())!!.data
+    }
+
     /** `PATCH /api/clients/{id}` with `ai_notes`: call notes and memory after each call for this client. */
     suspend fun setClientAiNotes(id: String, on: Boolean) {
         val body = buildJsonObject { put("ai_notes", on) }.toString().toRequestBody(jsonType)
@@ -1491,7 +1497,7 @@ class ApiClient(baseUrl: String, pins: List<String>, private val token: String?,
         return call(request("account/ui").put(body).build(), com.echoledger.mobile.data.UiChoiceDto.serializer())!!
     }
 
-    /** `GET /api/bin` (since v1.1): recordings deleted in the last 48 hours. */
+    /** `GET /api/bin` (since v1.1): recordings in Trash (kept for the server's `trash.keep_hours`). */
     suspend fun bin(): BinResponse = call(request("bin").get().build(), BinResponse.serializer())!!
 
     /** `POST /api/sessions/{id}/restore` (since v1.1): out of the undo bin. */
@@ -1527,7 +1533,7 @@ class ApiClient(baseUrl: String, pins: List<String>, private val token: String?,
         allowEmpty = true
     ) ?: com.echoledger.mobile.data.OpenedAnswer()
 
-    /** `DELETE /api/bin/{id}` (since v1.1): erase now instead of after 48 hours. */
+    /** `DELETE /api/bin/{id}` (since v1.1): erase now instead of when Trash time ends. */
     suspend fun eraseFromBin(id: String) {
         call(request("bin/$id").delete().build(), null as KSerializer<Unit>?)
     }
@@ -1628,6 +1634,31 @@ class ApiClient(baseUrl: String, pins: List<String>, private val token: String?,
     /** `PATCH /api/account {language}` (BE-06): the account's language, `en` or `ur`, for every device. */
     suspend fun updateLanguage(language: String): com.echoledger.mobile.data.AccountDto =
         call(request("account").patch(jsonBody { put("language", language) }).build(), com.echoledger.mobile.data.AccountDto.serializer())!!
+
+    /** `GET /api/settings/retention` (contract 2.0.0-am, STO-A): Keep recordings for and What to delete. */
+    suspend fun retention(): com.echoledger.mobile.data.RetentionDto =
+        call(request("settings/retention").get().build(), com.echoledger.mobile.data.RetentionDto.serializer())!!
+
+    /**
+     * `PUT /api/settings/retention {days}`: 1–3,650, 0 for Never delete, null for the plan's default; the retention as it
+     * is now.
+     */
+    suspend fun setRetentionDays(days: Int?): com.echoledger.mobile.data.RetentionDto = call(
+        request("settings/retention").put(jsonBody { put("days", days) }).build(),
+        com.echoledger.mobile.data.RetentionDto.serializer()
+    )!!
+
+    /** `PUT /api/settings/retention {scope}`: "audio" (keep transcripts) or "all"; the retention as it is now. */
+    suspend fun setRetentionScope(scope: String): com.echoledger.mobile.data.RetentionDto = call(
+        request("settings/retention").put(jsonBody { put("scope", scope) }).build(),
+        com.echoledger.mobile.data.RetentionDto.serializer()
+    )!!
+
+    /** `GET /api/settings/retention/preview?days&scope`: what [days] and [scope] would move to Trash at the next run. */
+    suspend fun retentionPreview(days: Int, scope: String): com.echoledger.mobile.data.RetentionPreviewDto = call(
+        request("settings/retention/preview?days=$days&scope=${segment(scope)}").get().build(),
+        com.echoledger.mobile.data.RetentionPreviewDto.serializer()
+    )!!
 
     /** `POST /api/account/avatar`, multipart `image` (a JPEG made on the phone, at most 5 MB). */
     suspend fun uploadAvatar(jpeg: ByteArray): com.echoledger.mobile.data.AvatarDto {

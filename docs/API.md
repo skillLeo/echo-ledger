@@ -4,8 +4,9 @@ Server: `web/` (Laravel). Clients: `desktop/` (Tauri, all HTTP in Rust) and `mob
 If implementation and this file disagree, fix one of them in the same change — never leave drift.
 
 **Contract revision: 2.0.0-ao (2026-12-15; accepted when merged)** — bumped whenever a section below changes; briefs name the revision they build on. After the freeze, only its owner changes this file, always with a bump.
-2.0.0-ao (proposed 2026-12-15, accepted when merged; STO-C, the app version header, built on 2.0.0-an): the desktop and phone apps send `X-App-Version: <version>` (e.g. `2.2.0`) on every authenticated call. A valid value (`major.minor[.patch]` with an optional `-suffix` or `+build`, at most 32 characters) that differs from the device's stored `app_version` replaces it, at most once per device every 10 minutes; an invalid header is ignored, and the header never fails a call. The version checks of the call itself (`507 storage_full` or the 403 an older app knows, `limit_reached` or the code before it) follow a valid header over the stored version, so an app updated in place gets the new answer on its first call, without signing in again. Without the header nothing changes: the version from pairing or sign-in counts. Browsers, the console and request links are not devices and are not affected. **Clients** (2.2.0 and later, STO-C): send the header on every API call, with the running app's version.
-2.0.0-an (proposed 2026-12-15, accepted when merged; STO-D, storage add-ons, built on 2.0.0-al; see "Storage add-ons (since 2.0.0-an)"): storage can be bought without changing plan. `GET /api/v1/storage/addons` (`library:read`) lists the packs the person's plan may buy, their running add-ons and their newest storage request; `POST /api/v1/storage/addon-requests` (`sessions:write`, throttled as upgrade requests) asks for one (`403 addons_not_allowed`, `404 addon_not_found`, `409 request_pending`). A storage request is an upgrade request object with `kind: "storage"` and `addon`; it is paid, sent receipts and cancelled with the existing `/api/upgrade-requests/{id}/…` endpoints, and decided by staff in the same inbox. Every upgrade request object gains `kind` (`plan` | `storage`) and `addon` (null for a plan). `GET /api/upgrade-requests/latest` and `upgrade_request` in the entitlements stay plan requests only. `GET /api/v1/storage` gains `addons` (the running add-ons) and `get_more_url` (where Get more storage opens on the website). Activity gains `storage_addon_requested`, `storage_addon_approved`, `storage_addon_declined`, `storage_addon_ending` (3 days before an add-on ends) and `storage_addon_ended` (on the end day). Nothing renews by itself (bank transfer: no automatic payments, no proration): renewing is a new request, and one approved before the end starts when the old one ends (no gap, no overlap); not renewing is how to cancel. `GET /api/v1/storage/addons` also lists `upcoming` (renewals that start later). The request's `currency` is saved when it is made. Only additions: older apps ignore them. **Clients** (STO-C and later): Get more storage opens `get_more_url`.
+2.0.0-ao (proposed 2026-12-15, accepted when merged; STO-C, the app version header, built on 2.0.0-an): the desktop and phone apps send `X-App-Version: <version>` (e.g. `2.2.0`) on every authenticated call. A valid value (`major.minor[.patch]` with an optional `-suffix` or `+build`, at most 32 characters) that differs from the device's stored `app_version` replaces it, at most once per device every 10 minutes; an invalid header is ignored, and the header never fails a call. The version checks of the call itself (`507 storage_full` or the 403 an older app knows, `limit_reached` or the code before it) follow a valid header over the stored version, so an app updated in place gets the new answer on its first call, without signing in again. Without the header nothing changes: the version from pairing or sign-in counts. Browsers, the console and request links are not devices and are not affected. `GET /api/v1/storage` gains `retention_days`: the person's own Keep recordings for in days (their choice held to the plan, the same days `GET /api/storage` sends), `null` when their recordings are never deleted. **Clients** (2.2.0 and later, STO-C): send the header on every API call, with the running app's version; show `retention_days` as "kept 30 days", or "kept forever" for `null`.
+2.0.0-an (proposed 2026-12-15, accepted when merged; STO-D, storage add-ons, built on 2.0.0-al; lands after 2.0.0-am (STO-A), which it leaves as it is; see "Storage add-ons (since 2.0.0-an)"): storage can be bought without changing plan. `GET /api/v1/storage/addons` (`library:read`) lists the packs the person's plan may buy, their running add-ons and their newest storage request; `POST /api/v1/storage/addon-requests` (`sessions:write`, throttled as upgrade requests) asks for one (`403 addons_not_allowed`, `404 addon_not_found`, `409 request_pending`). A storage request is an upgrade request object with `kind: "storage"` and `addon`; it is paid, sent receipts and cancelled with the existing `/api/upgrade-requests/{id}/…` endpoints, and decided by staff in the same inbox. Every upgrade request object gains `kind` (`plan` | `storage`) and `addon` (null for a plan). `GET /api/upgrade-requests/latest` and `upgrade_request` in the entitlements stay plan requests only. `GET /api/v1/storage` gains `addons` (the running add-ons) and `get_more_url` (where Get more storage opens on the website). Activity gains `storage_addon_requested`, `storage_addon_approved`, `storage_addon_declined`, `storage_addon_ending` (3 days before an add-on ends) and `storage_addon_ended` (on the end day). Nothing renews by itself (bank transfer: no automatic payments, no proration): renewing is a new request, and one approved before the end starts when the old one ends (no gap, no overlap); not renewing is how to cancel. `GET /api/v1/storage/addons` also lists `upcoming` (renewals that start later). The request's `currency` is saved when it is made. Only additions: older apps ignore them. **Clients** (STO-C and later): Get more storage opens `get_more_url`.
+2.0.0-am (proposed 2026-12-14, accepted when merged; STO-A, keeping recordings, built on 2.0.0-al): each person chooses how long recordings are kept and what goes (Settings › Storage › **Keep recordings for**: 7, 14, 30, 60, 90 days, Custom 1–3650, or Never delete; **What to delete**: Audio only, the default, or Everything), on the server, the same on every device. `GET /api/account` gains `retention`; `GET`/`PUT /api/settings/retention` and `GET /api/settings/retention/preview` are new; `GET /api/storage` and `GET /api/config` `retention_days` now give the person's own days (0 = never deleted); project objects gain `keep_forever` (`PATCH /api/clients/{id}` takes it); Library items gain `expires_scope` and `audio_deleted_at`; `GET /api/bin` items gain `audio_only`, and restoring one brings its audio back; Activity gains the daily kind `retention_warning`. The run is daily at 03:00 PKT and a dry run (it only logs) until an admin turns it off; Trash keeps 7 days by default (was 48 hours). See "Keeping recordings (since 2.0.0-al)". Additions only: older apps keep working and show the person's days where they showed the workspace's. **Clients** (Mac, Windows and Android ship together): Settings › Storage shows the two rows and the shorter-period preview; the project menu gains "Keep this project's recordings forever".
 2.0.0-al (proposed 2026-12-14, accepted when merged; STO-B, storage limits, built on 2.0.0-ak, see "Storage (since 2.0.0-al)"): storage is counted per person (their own recordings, screen moments and project files, the Trash included; a recording shared with someone counts for its owner only) against their plan's storage plus any bonus storage. `GET /api/v1/storage` (`library:read`) gives used, total, the breakdown, the level and the hours left; `POST /api/v1/storage/free-up` (`sessions:write`) previews and applies freeing space. An upload that would pass the person's storage now answers `507 storage_full` (with `used_bytes`, `total_bytes`, `level` and `full_device_days`) instead of `403 storage_limit_reached` / `403 limit_reached` (`limit: storage_bytes`); reads, search, Ask, export, delete and transcribing stored audio keep working. Activity gains the kind `storage_alert` (with `level`), one item per person. Audio that Free up space sent to the Trash shows as the session's `audio_deleted_at`, does not play, export or transcribe while there (`409 audio_in_trash`), and comes back with `POST /api/sessions/{id}/audio/restore` (`sessions:write`, `409 audio_gone` once the Trash let go of it). Apps before 2.2.0 (by the device's `app_version`, desktop and phone alike: every shipped 2.0.x and 2.1.0 included) never see the `507`: they get the code they already treat as "keep it, do not retry", with the same message and fields: `403 limit_reached` from v1.6.0, `403 storage_limit_reached` before; browsers, the console and request links get the `507`. **Clients** (2.2.0 and later, STO-C): treat `507 storage_full` as "keep it on the device, show Free up space / Get more storage", not as an error to retry.
 2.0.0-ak (proposed 2026-12-11, accepted when merged; MOM-01c, built on 2.0.0-aj): `POST /api/sessions/{id}/screens` takes an optional `ocr_text`, the text the device read on the picture (at most 20000 characters; kept without control characters or bidi overrides, trimmed to 4000, searchable at once). The server's own reading replaces it when it has text; the device's is the fallback.
 2.0.0-aj (proposed 2026-12-11, accepted when merged; MOM-01b, built on 2.0.0-ah): `POST /api/sessions/{id}/screens` no longer refuses screens per hour (it refused the 121st of any hour); 400 a recording stays, and its refusal is now `409 screen_limit_reached`, for that one screen only (`too_many_screens` before, which older apps took as "send no more" for the whole recording). Apps refuse the one screen and keep capturing and sending the rest.
@@ -841,6 +842,68 @@ so nothing changes for anyone who does not choose.
   design** while `can_try`, and v2 Settings › Appearance shows **Switch back to classic** while `can_switch_back`.
   The phone and desktop apps show the same two rows in their Settings › Appearance, re-read `GET /api/config` right
   after the `PUT`, and switch on the next screen the person opens, never in the middle of a recording.
+
+### Keeping recordings (since 2.0.0-am)
+Settings › Storage › **Keep recordings for** and **What to delete** (docs/PLAN_STORAGE.md §1), the person's own,
+kept on the server. The plan sets the longest choice and whether Never delete is allowed; a person who never chose
+keeps the plan's default exactly as before. What applies is the shortest of the person's choice and the plan's longest
+(a project's own `retention_days` still count, whichever comes first).
+
+`GET /api/account` gains `retention`, and `GET /api/settings/retention` — `config:read` answers the same object:
+```json
+{"days": null, "scope": "audio", "effective_days": 30, "default_days": 30, "max_days": 30, "never_allowed": false,
+ "options": [{"days": 7, "available": true, "lowest_plan": null}, {"days": 14, "available": true, "lowest_plan": null},
+             {"days": 30, "available": true, "lowest_plan": null}, {"days": 60, "available": false, "lowest_plan": "pro"},
+             {"days": 90, "available": false, "lowest_plan": "pro"}, {"days": 0, "available": false, "lowest_plan": "ultra"}],
+ "custom": {"min": 1, "max": 30}, "trash_days": 7, "trash_hours": 168}
+```
+- `days`: the person's choice, 1–3650, `0` = Never delete, `null` = never chose (the plan's default applies).
+- `scope`: `"audio"` (the default: only the audio goes; transcripts, summaries and screen moments stay) or `"all"`.
+- `effective_days`: what applies now in the device's workspace; `null` = never deleted. `default_days`: what applies
+  with no choice (`null` = never). `max_days`: the longest choice (`null` = up to 3650). `options`: the listed choices
+  in this order (`0` = Never delete), each with whether it can be chosen and, when not, the cheapest plan on offer that
+  allows it (`null` = none: show it as not available). `custom`: the range of Custom….
+- `GET /api/storage` and `GET /api/config` `retention_days` are the person's `effective_days` (`0` = never deleted).
+
+`PUT /api/settings/retention` — `sessions:write`: `{"days"?: int | null, "scope"?: "audio" | "all"}` (either or both;
+`"days": null` goes back to the plan's default). `200` answers the object above. `422 validation_failed` (fields `days`,
+`scope`, code `invalid`) for anything else; `403 feature_not_in_plan` with `feature: "retention"` and `lowest_plan` for
+more days than the plan allows, or Never delete when it does not.
+
+`GET /api/settings/retention/preview?days=&scope=` — `config:read`: what that choice would move to Trash at the next run,
+from the person's own recordings, without the exceptions below:
+`{"days": 7, "scope": "audio", "recordings": 42, "bytes": 3328599654, "trash_days": 7}`. The apps show it before saving a
+shorter period ("The audio of 42 recordings (3.1 GB) moves to Trash at the next daily cleanup, around 03:00, and stays there for 7 days.") and save without
+asking when `recordings` is 0 or the period is longer.
+
+The run (`recordings:retention`, daily at 03:00 PKT, 500 at a time; stopped part-way, the next run carries on):
+- Never moved: recordings kept forever (`keep`), recordings of a project with `keep_forever` or below one, recordings
+  still recording, uploading or processing, recordings with a transcript still being made, and for 7 days recordings
+  just restored from Trash. Under Audio only, recordings with no transcript (`audio_only`, `failed`) keep their audio.
+- Warned first: nothing moves unless its owner was told at least 3 days before (a warning counts for 7 days), except
+  what the person moved themselves by confirming a shorter period (it goes at the next run). A shorter limit they did
+  not choose (a downgrade, an admin lowering a plan), a missed run, the end of a restore's wait and the day real
+  deletion is turned on all warn first and move 3 days later. A warning is used once: a recording no longer due within
+  3 days (a longer period, chosen or not), kept (itself or a project above it, turned on or off) or being transcribed
+  loses it, and is warned again before it moves.
+- A recording sent to a teammate keeps the longer of its owner's period and the workspace's, and only its audio goes.
+- Audio only: the recording stays in the Library with `audio_deleted_at` set; its audio is listed in `GET /api/bin` with
+  `audio_only: true` and comes back with `POST /api/sessions/{id}/restore`; after Trash's days its audio files are
+  erased (`DELETE /api/bin/{id}` erases them at once). Everything: the whole recording goes to Trash, as before.
+- The warning is one Activity item a day, kind `retention_warning` ("12 recordings will lose their audio in 3 days";
+  "will be deleted" for what goes whole, and then what was sent to a teammate is said to lose only its audio), for
+  everything due within 3 days and not told yet; a later run the same day adds to it and makes it unread again. The
+  apps show it as a notification like any Activity item. With the day's first item the person also gets an email (at
+  most one a day, English or Urdu as their app language): how many recordings move to Trash or lose their audio, the
+  day, how long Trash keeps them, and buttons to the recordings and to Keep recordings for. It is a data-safety notice:
+  it comes even when Usage & limits emails are off. A recording counts as warned only once the item is written and the
+  email queued; the dry run sends nothing. The rows say when (`expires_at`: the rules' date, and never before
+  3 days after the warning; and `expires_scope`: `"audio"` or `"all"`), for the recording's owner only (`null` for a
+  teammate it was sent to).
+- Until an admin turns off Admin › Settings › Storage › Retention dry run (on by default), the run only logs how many
+  recordings it would move and their ids (never their content), moves nothing and warns nobody.
+- Projects: `keep_forever` on every project object; `PATCH /api/clients/{id}` `{"keep_forever": true | false}` for the
+  project's maker, like its other fields.
 
 ### `GET /api/clients` — `library:read`
 `200 {"data": [{"id": "01JB…", "name": "Acme Holdings", "color": "#8B5CF6", "avatar": "AH", "pinned": true, "retention_days": null, "keyterm_count": 12, "session_count": 40, "updated_at": "…"}]}`
@@ -3034,7 +3097,7 @@ Always the device's own person, whatever workspace:
           "level": "warning", "hours_left": 14.6, "bytes_per_hour": 14680064,
           "breakdown": {"audio": 1800000000, "screens": 100000000, "files": 20000000, "trash": 12735283},
           "plan": {"key": "free", "name": "Free", "storage_bytes": 2147483648},
-          "bonus_bytes": 0, "addon_bytes": 0, "addons_allowed": false, "full_device_days": 7,
+          "bonus_bytes": 0, "addon_bytes": 0, "addons_allowed": false, "full_device_days": 7, "retention_days": 30,
           "levels": {"notice": 80, "warning": 90, "urgent": 95, "full": 100},
           "text": "1.8 GB of 2 GB used",
           "addons": [], "get_more_url": "https://<server>/app/settings/storage/more"}}
@@ -3044,6 +3107,9 @@ Since 2.0.0-an `addons` lists the storage add-ons counting now (as `active` in `
 `used_bytes` is the person's counter, kept on every upload and delete and checked every night; reading this changes
 nothing, so apps may ask it for their banners. `total_bytes`, `free_bytes`, `percent` and `hours_left` are `null` when the storage is Unlimited. `hours_left` is the
 free space over the person's own average bytes per recorded hour (14 MB an hour until they have ten minutes of audio).
+Since 2.0.0-ao `retention_days` is the person's own Keep recordings for in days (their choice, held to the plan; the
+plan's default while they have not chosen), as `GET /api/storage` sends it, and `null` when their recordings are never
+deleted (`0` in `GET /api/storage`).
 
 ### Storage add-ons (since 2.0.0-an)
 Storage bought on top of the plan without changing it (docs/PLAN_STORAGE.md §5). Staff offer packs (a size, a price a

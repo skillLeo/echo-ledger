@@ -101,7 +101,8 @@ object LibraryModel {
         return V2Row(
             id = item.id,
             title = item.title?.takeIf { it.isNotBlank() } ?: source,
-            meta = meta(item, source),
+            // STO-A: retention moved its audio to Trash (the transcript stays), said first.
+            meta = meta(item, source).let { m -> if (item.audioDeletedAt != null) "${text.audioInTrash} · $m" else m },
             time = time(item, now, text, locale),
             duration = item.durationMs?.takeIf { it > 0 }?.let { formatClock(it + 500) }.orEmpty(),
             icon = icon(app),

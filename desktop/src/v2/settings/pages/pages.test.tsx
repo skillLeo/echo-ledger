@@ -573,21 +573,20 @@ describe("Storage v2", () => {
     expect(screen.getByText("Trash")).toBeInTheDocument();
   });
 
-  it("says the same facts as today's page (today's says the Bin keeps 2 days; v2 says Trash, with the server's hours)", async () => {
+  it("says the same facts as today's page (the Bin there, Trash here, both with the server's hours)", async () => {
     resetTrashKeepHoursForTests();
     respond("storage_info", { recordings_bytes: 10_000, recordings_count: 1, disk_free_bytes: null, disk_total_bytes: null, retention_days: 30 });
-    respond("trash_keep_hours", 48);
+    respond("trash_keep_hours", 72);
     render(<StoragePage limitBytes={null} />);
     await act(flushAsync);
     const today = document.body.textContent ?? "";
     cleanup();
     await show("storage");
     const v2 = document.body.textContent ?? "";
-    for (const fact of ["Your storage", "1 recording", "Recordings kept", "30 days"]) {
+    for (const fact of ["Your storage", "1 recording", "Keep recordings for", "30 days", "3 days"]) {
       expect(today, fact).toContain(fact);
       expect(v2, fact).toContain(fact);
     }
-    expect(v2).toContain("48 hours");
   });
 
   it("one page in this order: the usage, the plan (Change plan), extra storage (running, upcoming, Get more), Free up space, what is kept, the safety net", async () => {
@@ -612,10 +611,31 @@ describe("Storage v2", () => {
     expect(part("extra").getByText("+10 GB").closest("li")).toHaveTextContent("From 1 Jan 2027");
     expect(part("extra").getByRole("button", { name: "Get more storage" })).toBeInTheDocument();
     expect(part("free-up").getByRole("button", { name: "Free up space" })).toBeInTheDocument();
-    expect(part("kept").getByText("Recordings kept")).toBeInTheDocument();
+    expect(part("kept").getByText("Keep recordings for")).toBeInTheDocument();
     expect(part("kept").getByText("30 days")).toBeInTheDocument();
     expect(part("kept").getByText("Trash")).toBeInTheDocument();
     expect(part("safety-net").getByTestId("storage-safety-net")).toBeInTheDocument();
+  });
+
+  it("Keep recordings for (RET-01) is the fifth part: after Free up space, before the safety net, in place of the Recordings kept row", async () => {
+    respond("storage_info", { recordings_bytes: 10_000, recordings_count: 1, disk_free_bytes: null, disk_total_bytes: null, retention_days: 30 });
+    respond("trash_keep_hours", 168);
+    respond("app_status", makeStatus());
+    respond("storage_space", STORAGE_SPACE);
+    respond("storage_addons", null);
+    const retention = {
+      days: null, scope: "audio", effective_days: 30, default_days: 30, max_days: 30, never_allowed: false,
+      options: [7, 14, 30].map((days) => ({ days, available: true, lowest_plan: null })), custom: { min: 1, max: 30 }, trash_days: 7, trash_hours: 168,
+    };
+    respond("account_get", { ...ACCOUNT, retention });
+    resetEntitlementsForTests(sampleEntitlements("pro"));
+    await show("storage");
+    const keep = screen.getByRole("combobox", { name: /^Keep recordings for/ });
+    const after = (a: Node, b: Node) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(after(document.querySelector('[data-part="free-up"]')!, keep)).toBe(true);
+    expect(after(keep, document.querySelector('[data-part="kept"]')!)).toBe(true);
+    expect(after(keep, document.querySelector('[data-part="safety-net"]')!)).toBe(true);
+    expect(document.querySelectorAll('[data-setting="storage.retention"]')).toHaveLength(1);
   });
 
   it("Change plan opens the plans as Settings › Plan opens them", async () => {

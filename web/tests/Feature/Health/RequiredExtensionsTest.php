@@ -190,7 +190,7 @@ describe('the health check', function () {
     it('runs every five minutes', function () {
         Artisan::call('schedule:list');
 
-        expect(Artisan::output())->toMatch('#\*/5\s+\* \* \* \*\s+php artisan echoledger:health --report#');
+        expect(Artisan::output())->toMatch('#\*/5\s+\*\s+\*\s+\*\s+\*\s+php artisan echoledger:health --report#');
     });
 });
 

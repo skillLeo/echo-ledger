@@ -240,7 +240,7 @@ class Activity extends Page
             'transcript_ready' => 'indigo',
             'transcript_failed', 'upload_failed', 'budget_reached' => 'red',
             // Since v1.8: a call an app did not record; the fix is in that app.
-            'budget_warn', 'missed_recording' => 'amber',
+            'budget_warn', 'missed_recording', 'retention_warning' => 'amber',
             default => 'slate',
         };
     }
@@ -256,6 +256,7 @@ class Activity extends Page
             'budget_warn', 'budget_reached' => 'heroicon-o-chart-bar',
             'shared_with_you' => 'heroicon-o-users',
             'missed_recording' => 'heroicon-o-phone-x-mark',
+            'retention_warning' => 'heroicon-o-clock',
             default => 'heroicon-o-bell',
         };
     }
