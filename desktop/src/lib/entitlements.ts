@@ -4,7 +4,7 @@
 // what its plan leaves out).
 import { useSyncExternalStore } from "react";
 import { api, type Entitlements, type OfferedPlan, type PaymentStage, type PromoCheck, type UpgradeRequest } from "./ipc";
-import { wordsIn, type Lang } from "../i18n";
+import { language, wordsIn, type Lang } from "../i18n";
 
 /** undefined: not read yet; null: an older server (or signed out). */
 let current: Entitlements | null | undefined = undefined;
@@ -250,6 +250,17 @@ export function priceText(plan: Pick<OfferedPlan, "price" | "price_pkr" | "price
   if (typeof plan.price_pkr === "number" && plan.price_pkr > 0) return `Rs ${Math.round(plan.price_pkr).toLocaleString("en-US")} a month`;
   const old = plan.price?.trim();
   return old && /\d/.test(old) ? old.replace(/\s*\/\s*month$/i, " a month") : null;
+}
+
+/**
+ * A plan's price a month as the windows show it: the server's words in English (priceText); in another language
+ * the app's words around "Rs 2,999", which sits in one isolate so right to left it still reads Rs 2,999. None for a
+ * plan without a price.
+ */
+export function monthlyPrice(plan: Pick<OfferedPlan, "price" | "price_pkr" | "price_text">, lang: Lang = language()): string | null {
+  const pkr = typeof plan.price_pkr === "number" && plan.price_pkr > 0 ? Math.round(plan.price_pkr) : null;
+  if (lang === "en" || pkr === null) return priceText(plan);
+  return wordsIn(lang).t(":price a month", { price: `Rs ${pkr.toLocaleString("en-US")}` });
 }
 
 /** Whether this person transcribes with their own key: the plan has no platform transcription. */

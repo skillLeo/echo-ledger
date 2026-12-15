@@ -6,7 +6,7 @@
 import { useEffect, useId, useState } from "react";
 import { api, errorMessage, type Entitlements, type OfferedPlan, type PlanChangePreview, type UpgradeRequest } from "../../lib/ipc";
 import {
-  noteUpgradeRequest, openUpgradeSheet, planName, plansAbove, plansBelow, priceText, refreshEntitlements, requestStage, useEntitlements,
+  monthlyPrice, noteUpgradeRequest, openUpgradeSheet, planName, plansAbove, plansBelow, refreshEntitlements, requestStage, useEntitlements,
 } from "../../lib/entitlements";
 import { askLabel, changeRows, closeChangePlan, nextLine, notAllowedLine, refusalLine, useChangePlan, waitingLine } from "../../lib/planChange";
 import { CancelChange } from "./CancelChange";
@@ -14,7 +14,7 @@ import { canUpgrade } from "../../views/main/Upgrade";
 import { useAccount } from "../../views/main/AccountSettings";
 import { rupees, sentenceDate } from "../../lib/format";
 import { Button, Checkbox, Dialog, Loading, Radio, Skeleton } from "../components";
-import { language, lineDir, t } from "../../i18n";
+import { lineDir, t } from "../../i18n";
 import "./plan.css";
 
 /** The one Change plan sheet, held by the main window and opened from Storage and Plan & usage. */
@@ -27,9 +27,9 @@ export function ChangePlanSheet() {
 
 /** A plan's price as the sheet says it: the server's words in English, the app's own from the amount in another language. */
 function priceOf(plan: OfferedPlan): string | null {
-  const pkr = typeof plan.price_pkr === "number" && plan.price_pkr > 0 ? Math.round(plan.price_pkr) : null;
-  if (pkr === null) return plan.key === "free" ? t("Transcripts use your own free Groq key.") : priceText(plan);
-  return language() === "en" ? priceText(plan) : t("Rs :amount a month", { amount: pkr.toLocaleString("en-US") });
+  const pkr = typeof plan.price_pkr === "number" && plan.price_pkr > 0 ? plan.price_pkr : null;
+  if (pkr === null && plan.key === "free") return t("Transcripts use your own free Groq key.");
+  return monthlyPrice(plan);
 }
 
 /** What is paid for the chosen plan: Nothing (a free lower plan), else its price in rupees. */

@@ -2990,5 +2990,6 @@
   "You move to :plan on :date": "آپ :date کو :plan پر منتقل ہو جائیں گے",
   "Your move to :plan is cancelled": ":plan پر منتقلی منسوخ ہو گئی",
   "You stay on your plan. Nothing is deleted.": "آپ اپنے پلان پر ہی رہیں گے۔ کچھ بھی حذف نہیں ہوتا۔",
-  "Cancelled": "منسوخ ہو گیا"
+  "Cancelled": "منسوخ ہو گیا",
+  ":price a month": ":price ماہانہ"
 }

@@ -2,7 +2,7 @@
 // asking for a lower plan, and the line for a change waiting to start. An older server (no `change`) keeps today's
 // ranking and lists no lower plans.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { featureWords, planDescription, plansAbove, plansBelow } from "./entitlements";
+import { featureWords, monthlyPrice, planDescription, plansAbove, plansBelow } from "./entitlements";
 import { askLabel, changeRows, keepStop, nextLine, refusalLine } from "./planChange";
 import type { Entitlements, OfferedPlan, PlanChangePreview } from "./ipc";
 import { makeEntitlements } from "../test/fixtures";
@@ -175,5 +175,19 @@ describe("words the server sends in the person's language", () => {
     expect(keepStop("Pro\u2069.")).toBe("Pro\u2069\u2060.");
     expect(keepStop("No stop")).toBe("No stop");
     expect(keepStop("")).toBe("");
+  });
+});
+
+describe("a plan's price a month", () => {
+  afterEach(() => resetLanguageForTests());
+
+  it("is the server's words in English, and Rs with its amount kept whole in Urdu", async () => {
+    const pro = { ...plan("pro", "Pro", "lower", 2999), price_text: "Rs 2,999 a month" };
+    expect(monthlyPrice(pro)).toBe("Rs 2,999 a month");
+    await setLanguage("ur", { root: false });
+    const line = monthlyPrice(pro)!;
+    // "Rs 2,999" in one isolate, so right to left it still reads Rs 2,999 (not 2,999 Rs).
+    expect(line).toMatch(/^\u2068Rs 2,999\u2069 ماہانہ$/);
+    expect(monthlyPrice(plan("free", "Free", "lower", 0))).toBeNull();
   });
 });

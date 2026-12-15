@@ -257,6 +257,7 @@ describe("where Change plan opens from", () => {
     render(<PlanPageV2 e={e} role="owner" workspace="Acme" onKey={vi.fn()} />);
     expect(screen.getByText("Your plan moves to Pro on 1 February 2027.")).toBeInTheDocument();
     expect(screen.getByText("Paid until 1 February 2027")).toBeInTheDocument();
+    expect(screen.queryByText(/There is nothing to cancel/)).toBeNull();
     expect(screen.queryByRole("region", { name: "Lower plans" })).toBeNull();
     expect(screen.queryByRole("region", { name: "Higher plans" })).toBeNull();
     expect(screen.queryByRole("region", { name: "Plans" })).toBeNull();

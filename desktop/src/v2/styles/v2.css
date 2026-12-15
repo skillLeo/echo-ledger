@@ -1601,6 +1601,8 @@ pre.el-code { padding: var(--el-space-12); overflow-x: auto; white-space: pre; }
 .el-settings-part + .el-settings-part { margin-block-start: var(--el-space-8); padding-block-start: var(--el-space-24); border-block-start: var(--el-border-hairline) solid var(--el-role-border-default); }
 .el-settings-part__title:focus { outline: none; }
 .el-settings-part__title:focus-visible { outline: var(--el-focus-width) solid var(--el-role-accent-focus); outline-offset: var(--el-focus-offset); }
+/* Focus a page moved there after a click: no ring (the ring is for the keyboard). */
+[data-focus="quiet"]:focus-visible { outline: none; }
 .el-settings-kept[hidden] { display: none; }
 .el-settings-part__title { color: var(--el-role-text-primary); padding-inline: var(--el-space-4); }
 .el-setting__select { min-inline-size: calc(var(--el-space-64) * 3.5); max-inline-size: calc(var(--el-space-64) * 5); }

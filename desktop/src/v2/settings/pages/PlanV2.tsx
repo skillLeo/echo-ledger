@@ -5,7 +5,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { api, errorMessage, type Entitlements, type LimitEntitlement, type UpgradeRequest } from "../../../lib/ipc";
 import {
-  featureWords, isLocked, isTopPlan, noteUpgradeRequest, openRequest, openUpgradeSheet, planDescription, planName, plansAbove, plansBelow, priceText, refreshEntitlements, refreshUpgradeRequest,
+  featureWords, isLocked, isTopPlan, monthlyPrice, noteUpgradeRequest, openRequest, openUpgradeSheet, planDescription, planName, plansAbove, plansBelow, priceText, refreshEntitlements, refreshUpgradeRequest,
   requestStage,
 } from "../../../lib/entitlements";
 import { keepStop, nextLine, openChangePlan } from "../../../lib/planChange";
@@ -47,9 +47,7 @@ function usedLine(limitKey: string, percent: number, resets: string | null, upgr
  * amount when the server gives it (classic's upgrade sheet keeps priceText's English).
  */
 function planPrice(plan: Parameters<typeof priceText>[0]): string | null {
-  const pkr = typeof plan.price_pkr === "number" && plan.price_pkr > 0 ? Math.round(plan.price_pkr) : null;
-  if (language() === "en" || pkr === null) return priceText(plan);
-  return t("Rs :amount a month", { amount: pkr.toLocaleString("en-US") });
+  return monthlyPrice(plan);
 }
 
 /**
@@ -338,7 +336,8 @@ export function PlanPageV2({ e, role, workspace, onKey, run }: { e: Entitlements
             )}
           </div>
         </Card>
-        {!isFree && plan?.expires_at && <div className="el-group__note el-caption el-secondary"><Line text={t("Your plan stops on :date. There is nothing to cancel.", { date: sentenceDate(plan.expires_at) })} /></div>}
+        {/* "There is nothing to cancel" would contradict Cancel this change while a change waits. */}
+        {!isFree && plan?.expires_at && !waiting && <div className="el-group__note el-caption el-secondary"><Line text={t("Your plan stops on :date. There is nothing to cancel.", { date: sentenceDate(plan.expires_at) })} /></div>}
       </section>
       {request && requestShown(request) && (
         <RequestCardV2 e={e} request={request} onOpen={() => status("status")} onPay={() => status("pay")} onReceipt={() => status("receipt")} onCancel={() => setCancelling("ask")}
